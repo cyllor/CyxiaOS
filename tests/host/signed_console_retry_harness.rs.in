@@ -1,0 +1,303 @@
+
+extern crate self as cyxia_kernel_core;
+pub mod control_plane { pub mod role_budget_v0199 { pub use crate::{Settlement, Turn}; } }
+use core::sync::atomic::{AtomicU64, Ordering};
+use security::Error as SvcError;
+static IRQS: [AtomicU64; 1] = [AtomicU64::new(0)];
+static ONLINE: AtomicU64 = AtomicU64::new(15);
+static STOPPED: AtomicU64 = AtomicU64::new(0);
+static FAILURES: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+#[derive(Clone,Copy,Debug,PartialEq,Eq)] struct Sample { wall:u64, cpu_tick:u64 }
+#[derive(Debug,PartialEq,Eq)] enum Fault {
+    Operation(Error), Coordination(u64), Budget(u64,u64), Deadline,
+}
+impl From<Error> for Fault { fn from(error:Error)->Self { Self::Operation(error) } }
+#[derive(Debug)] enum PlatformError { Again, Invalid }
+trait ConsoleOps { fn try_write(&mut self, bytes:&[u8])->Result<usize,PlatformError>; }
+thread_local! {
+    static CLOCK:std::cell::Cell<Sample>=const {std::cell::Cell::new(Sample{wall:1,cpu_tick:0})};
+    static OWNERS:std::cell::RefCell<Owners>=std::cell::RefCell::new(Owners::default());
+}
+#[derive(Default)] struct Owners {
+    control:bool, settlement:bool, unknown:bool, reports:bool,
+    controls:usize, settlements:usize, completed:usize,
+}
+fn clock()->Sample {CLOCK.with(|c|c.get())}
+fn now_ns()->u64 {clock().wall}
+fn advance(wall:u64,cpu:u64) {CLOCK.with(|c|{let s=c.get();c.set(Sample{wall:s.wall+wall,cpu_tick:s.cpu_tick+cpu});});}
+fn wall_at(wall:u64) {assert!(wall>=now_ns());advance(wall-now_ns(),0);}
+mod timer {
+    pub fn cpu_ticks()->u64 {super::clock().cpu_tick}
+    pub fn cpu_ns(ticks:u64)->u64 {ticks}
+}
+struct Pl011 {blocked:bool, written:Vec<u8>}
+impl Pl011 {
+    fn try_write_before(&mut self,bytes:&[u8],mut permitted:impl FnMut()->bool)->usize {
+        let mut done=0;
+        for &byte in bytes {
+            if !permitted() || self.blocked || !permitted() {break;}
+            advance(100,100);self.written.push(byte);done+=1;
+        }
+        done
+    }
+    fn try_read(&mut self)->Result<Option<u8>,PlatformError> {advance(100,100);Ok(None)}
+}
+fn report_payload<'a>(_:&'a mut [u8],_:&str,_:u64,_:u64,_:u64)->&'a [u8] {
+    advance(20_000,20_000);b"frame"
+}
+fn enqueue_resident_frame(queue:&mut OutputQueue<128>,bytes:&[u8])->Result<(),PlatformError> {queue.enqueue(bytes)}
+mod resident {
+    use super::*;
+    // ACTUAL_CONSOLE_CONSTANTS
+    // ACTUAL_CONSOLE
+}
+mod console_turn {
+    // ACTUAL_TURN
+}
+struct Task;
+fn queue_progress(_: &mut [Task;ROLE_COUNT],_:u64,pending:&mut OutputQueue<128>)->Result<(),Error> {
+    advance(20_000,20_000);pending.enqueue(b"progress").map_err(|_|Error::Denied)
+}
+fn console_reports_pending()->bool {OWNERS.with(|o|o.borrow().reports)}
+mod signed_control {
+    pub fn native_pending()->bool {super::OWNERS.with(|o|o.borrow().control)}
+}
+mod signed_business {
+    use super::*;
+    pub fn settlement_pending()->bool {OWNERS.with(|o|o.borrow().settlement)}
+    pub fn settlement_poll_needed()->bool {settlement_pending()}
+    pub fn settlement_recovery_step(checkpoint:&mut impl FnMut()->Result<(),SvcError>)->Result<Option<()>,SvcError> {
+        checkpoint()?;advance(5_000,5_000);
+        OWNERS.with(|o| {let mut o=o.borrow_mut();o.settlements+=1;if o.unknown {Err(SvcError::Unknown)} else {Ok(Some(()))}})
+    }
+    pub fn settlement_recovery_complete(_:()) {OWNERS.with(|o|o.borrow_mut().completed+=1);}
+    pub fn progress()->[u64;3] {[1,2,3]}
+}
+fn advance_control(_: &mut Budget,poll:&mut u64)->Result<(),Fault> {
+    OWNERS.with(|o|o.borrow_mut().controls+=1);advance(100,100);
+    *poll=now_ns().checked_add(CONTROL_POLL_NS).ok_or(Error::Clock)?;Ok(())
+}
+struct CountedLedger {
+    inner:Cpu0BudgetLedger, attempts:Vec<(Class,u64,Result<Turn,Error>)>, inject:Option<Error>,
+    return_delay:u64,
+}
+impl CountedLedger {
+    fn reserve_kernel_with_wall(&mut self,cpu:usize,class:Class,amount:u64,wall:u64,now:u64)->Result<Turn,Error> {
+        let result=if let Some(error)=self.inject.take() {Err(error)} else {
+            self.inner.reserve_kernel_with_wall(cpu,class,amount,wall,now)
+        };
+        self.attempts.push((class,now,result));
+        advance(core::mem::take(&mut self.return_delay),0);result
+    }
+    fn console_attempts(&self)->Vec<(u64,Result<Turn,Error>)> {
+        self.attempts.iter().filter(|r|r.0==Class::Coordination).map(|r|(r.1,r.2)).collect()
+    }
+}
+struct Budget {
+    ledger:CountedLedger, cursor:Sample, waits:Vec<u64>, samples:usize,
+    idle_cpu:u64, sample_error:Option<Error>, settled:Vec<(Turn,u64)>,
+}
+impl Budget {
+    fn new(spent:u64)->Self {
+        CLOCK.with(|c|c.set(Sample{wall:1,cpu_tick:0}));
+        OWNERS.with(|o|*o.borrow_mut()=Owners::default());
+        let mut inner=Cpu0BudgetLedger::new();inner.start_continuous(0,1,||Ok(())).unwrap();
+        if spent!=0 {
+            let grant=inner.reserve_kernel_with_wall(0,Class::Coordination,KERNEL_COORDINATION_LIMIT_NS,MAX_WALL_NS,1).unwrap();
+            advance(spent,spent);assert!(!inner.settle(0,grant,spent,now_ns()).unwrap().overrun);
+        }
+        Self{ledger:CountedLedger{inner,attempts:Vec::new(),inject:None,return_delay:0},cursor:clock(),waits:Vec::new(),
+             samples:0,idle_cpu:0,sample_error:None,settled:Vec::new()}
+    }
+    fn sample_gap(&mut self)->Result<Sample,Fault> {
+        self.samples+=1;
+        if let Some(error)=self.sample_error.take() {return Err(error.into());}
+        let end=clock();let actual=end.cpu_tick.checked_sub(self.cursor.cpu_tick).ok_or(Error::Clock)?;
+        let receipt=self.ledger.inner.account_coordination_gap(0,self.cursor.wall,end.wall,actual)?;
+        self.cursor=end;
+        if receipt.overrun {return Err(Fault::Coordination(actual));}
+        Ok(end)
+    }
+    fn settle_observing(&mut self,grant:Turn,start:Sample,_:u64,observe:impl FnOnce(Sample,Settlement))->Result<u64,Fault> {
+        let end=clock();let actual=end.cpu_tick.checked_sub(start.cpu_tick).ok_or(Error::Clock)?;
+        let receipt=self.ledger.inner.settle(0,grant,actual,end.wall)?;
+        self.cursor=end;self.settled.push((grant,actual));observe(end,receipt);
+        if actual>grant.reserved_ns() {return Err(Fault::Budget(actual,grant.reserved_ns()));}
+        if receipt.overrun || receipt.crossed_window {return Err(Fault::Deadline);}
+        Ok(actual)
+    }
+    fn settle(&mut self,grant:Turn,start:Sample,returned:u64)->Result<u64,Fault> {
+        self.settle_observing(grant,start,returned,|_,_|())
+    }
+    fn idle_until(&mut self,deadline:u64)->Result<(),Fault> {
+        advance(self.idle_cpu,self.idle_cpu);self.sample_gap()?;self.waits.push(deadline);Ok(())
+    }
+    fn queue_evidence(&mut self,pending:&mut OutputQueue<128>)->Result<(),Error> {
+        advance(20_000,20_000);pending.enqueue(b"budget").map_err(|_|Error::Denied)
+    }
+}
+struct State {
+    ready:Option<usize>, pending:OutputQueue<128>, evidence:EvidenceFrame,
+    command:usize, blocked:bool, console_window:u64, dispatches:usize, written:Vec<u8>,
+}
+impl State {
+    fn pending()->Self {
+        let mut pending=OutputQueue::new();pending.enqueue(b"owed-suffix").unwrap();
+        Self{ready:Some(3),pending,evidence:EvidenceFrame::Budget,command:4,blocked:true,
+             console_window:0,dispatches:0,written:Vec::new()}
+    }
+    fn suffix(&self)->Vec<u8> {
+        (0..self.pending.len).map(|i|self.pending.bytes[(self.pending.head+i)%128]).collect()
+    }
+}
+#[derive(Clone,Copy)] struct Step {at:u64,before_console_wall:u64,before_console_cpu:u64}
+impl Step {
+    fn at(at:u64)->Self {Self{at,before_console_wall:0,before_console_cpu:0}}
+}
+fn production_iterations(budget:&mut Budget,state:&mut State,steps:&[Step])->Result<(),Fault> {
+    let next_window=state.console_window;
+    // ACTUAL_INITIALIZE
+    let mut ready_record=state.ready;
+    let mut next_evidence=state.evidence;
+    let mut command=state.command;
+    let mut proof_window=EVIDENCE_WINDOWS;
+    let pending=&mut state.pending;
+    let tasks=&mut [const{Task};ROLE_COUNT];
+    let boot_epoch=1;
+    let boot_actors=[Identity{id:1,generation:1};ROLE_COUNT];
+    let mut uart=Pl011{blocked:state.blocked,written:Vec::new()};
+    let control_open=true;
+    let dispatch_ready=true;
+    let mut control_poll_ns=0;
+    for step in steps {
+        wall_at(step.at);
+        let now=now_ns();let window=now/WINDOW_NS;
+        let roster_reported=ready_record.is_none();
+        state.dispatches+=1;
+        advance(step.before_console_wall,step.before_console_cpu);
+        // ACTUAL_ITERATION
+        budget.idle_until(wake)?;
+    }
+    state.ready=ready_record;state.evidence=next_evidence;state.command=command;
+    state.console_window=console_window;state.written=uart.written;Ok(())
+}
+
+#[test] fn exhausted_console_is_attempted_once_while_other_owners_keep_running() {
+    let mut b=Budget::new(1_200_000);b.idle_cpu=100;
+    OWNERS.with(|o|{let mut o=o.borrow_mut();o.control=true;o.settlement=true;});
+    let mut state=State::pending();let original=state.suffix();
+    let steps=[Step::at(2_000_000),Step::at(5_000_000),Step::at(8_000_000)];
+    production_iterations(&mut b,&mut state,&steps).unwrap();
+    assert_eq!(b.ledger.console_attempts().len(),1,"unchanged full console quota cannot become admissible again in this window");
+    assert_eq!(state.ready,Some(3));assert_eq!(state.evidence,EvidenceFrame::Budget);
+    assert_eq!(state.command,4);assert_eq!(state.suffix(),original);assert!(state.written.is_empty());
+    assert_eq!(state.dispatches,3);assert_eq!(b.waits.len(),3);
+    OWNERS.with(|o|{let o=o.borrow();assert_eq!(o.controls,3);assert_eq!(o.settlements,3);assert_eq!(o.completed,3);});
+    assert_eq!(b.ledger.inner.lifetime_spent(Class::Recovery),15_000);
+    assert_eq!(b.ledger.inner.lifetime_spent(Class::Coordination),1_200_600);
+    assert_eq!(clock().cpu_tick,b.ledger.inner.lifetime_spent(Class::Recovery)+b.ledger.inner.lifetime_spent(Class::Coordination));
+    for (&wake,step) in b.waits.iter().zip(steps) {assert_eq!(wake,step.at+100+CONTROL_POLL_NS);}
+}
+#[test] fn real_new_window_readmits_and_drains_the_original_suffix() {
+    let mut b=Budget::new(1_200_000);let mut state=State::pending();state.blocked=false;
+    production_iterations(&mut b,&mut state,&[Step::at(2_000_000),Step::at(4_000_000),Step::at(WINDOW_NS)]).unwrap();
+    let attempts=b.ledger.console_attempts();assert_eq!(attempts.len(),2);
+    assert_eq!(attempts[0].1,Err(Error::Exhausted));assert_eq!(attempts[1].0,WINDOW_NS);
+    assert_eq!(attempts[1].1.unwrap().reserved_ns(),CONSOLE_TURN_NS);
+    assert_eq!(state.written,b"owed-suffix");assert_eq!(state.ready,Some(4));assert_eq!(state.pending.pending(),0);
+    assert_eq!(state.evidence,EvidenceFrame::Budget);assert_eq!(state.command,4);
+    assert_eq!(b.ledger.inner.lifetime_spent(Class::Coordination),1_201_100);
+    assert_eq!(b.waits[2],WINDOW_NS+1_100+CONSOLE_RETRY_NS);
+}
+#[test] fn refusal_uses_actual_sample_window_after_preceding_work_crosses_boundary() {
+    let mut b=Budget::new(0);let mut state=State::pending();
+    let first=Step{at:WINDOW_NS-100,before_console_wall:1_200_100,before_console_cpu:1_200_000};
+    production_iterations(&mut b,&mut state,&[first,Step::at(WINDOW_NS+2_000_000),Step::at(2*WINDOW_NS)]).unwrap();
+    let attempts=b.ledger.console_attempts();assert_eq!(attempts.len(),2,"the stale loop window must not expire the refusal immediately");
+    assert_eq!(attempts[0].0,WINDOW_NS+1_200_000);assert_eq!(attempts[0].1,Err(Error::Exhausted));
+    assert_eq!(attempts[1].0,2*WINDOW_NS);assert!(attempts[1].1.is_ok());
+}
+#[test] fn fresh_clock_opens_retry_when_preceding_work_reaches_boundary() {
+    let mut b=Budget::new(1_200_000);let mut state=State::pending();
+    let crossing=Step{at:WINDOW_NS-100,before_console_wall:100,before_console_cpu:0};
+    production_iterations(&mut b,&mut state,&[Step::at(2_000_000),crossing]).unwrap();
+    let attempts=b.ledger.console_attempts();assert_eq!(attempts.len(),2,"a stale loop timestamp must not defer an eligible new-window retry");
+    assert_eq!(attempts[1].0,WINDOW_NS);assert!(attempts[1].1.is_ok());
+}
+#[test] fn insufficient_wall_margin_refuses_until_next_aligned_window() {
+    let mut b=Budget::new(0);let mut state=State::pending();
+    production_iterations(&mut b,&mut state,&[Step::at(WINDOW_NS-900_000),Step::at(WINDOW_NS-500_000),Step::at(WINDOW_NS)]).unwrap();
+    let attempts=b.ledger.console_attempts();assert_eq!(attempts.len(),2);assert_eq!(attempts[0].1,Err(Error::Exhausted));
+    assert_eq!(attempts[1].0,WINDOW_NS);assert!(attempts[1].1.is_ok());
+}
+#[test] fn late_admission_return_keeps_the_original_sample_retry_boundary() {
+    let mut b=Budget::new(0);b.ledger.return_delay=1;let mut state=State::pending();
+    production_iterations(&mut b,&mut state,&[Step::at(WINDOW_NS-1),Step::at(WINDOW_NS)]).unwrap();
+    let attempts=b.ledger.console_attempts();assert_eq!(attempts.len(),2,"a late refusal must not suppress the following real window");
+    assert_eq!(attempts[0].0,WINDOW_NS-1);assert_eq!(attempts[0].1,Err(Error::Exhausted));
+    assert_eq!(attempts[1].0,WINDOW_NS);assert!(attempts[1].1.is_ok());
+}
+#[test] fn successful_partial_turn_keeps_original_retry_and_full_admission() {
+    let mut b=Budget::new(0);let mut state=State::pending();
+    production_iterations(&mut b,&mut state,&[Step::at(1),Step::at(CONSOLE_RETRY_NS+1)]).unwrap();
+    let attempts=b.ledger.console_attempts();assert_eq!(attempts.len(),2);
+    for (_,result) in attempts {assert_eq!(result.unwrap().reserved_ns(),1_000_000);}
+    assert_eq!(b.waits,vec![CONSOLE_RETRY_NS+1,2*CONSOLE_RETRY_NS+1]);
+    assert_eq!(state.suffix(),b"owed-suffix");assert_eq!(state.ready,Some(3));
+}
+#[test] fn retained_evidence_retries_even_without_a_ready_record_or_output() {
+    let mut b=Budget::new(1_200_000);let mut state=State::pending();
+    state.ready=None;state.pending=OutputQueue::new();state.console_window=1;
+    production_iterations(&mut b,&mut state,&[Step::at(2_000_000),Step::at(4_000_000),Step::at(WINDOW_NS)]).unwrap();
+    assert_eq!(b.ledger.console_attempts().len(),2);assert_eq!(state.evidence,EvidenceFrame::Business);
+    assert_eq!(state.suffix(),b"budget");assert_eq!(state.ready,None);
+}
+#[test] fn non_exhausted_admission_errors_propagate_instead_of_becoming_retries() {
+    for error in [Error::Invalid,Error::Busy,Error::Stale,Error::Expired,Error::Denied,Error::NotReady,Error::Clock] {
+        let mut b=Budget::new(0);b.ledger.inject=Some(error);let mut state=State::pending();
+        assert_eq!(production_iterations(&mut b,&mut state,&[Step::at(1),Step::at(2_000_000)]),Err(Fault::Operation(error)));
+        assert_eq!(b.ledger.console_attempts().len(),1);assert!(b.waits.is_empty());
+    }
+    let mut b=Budget::new(0);b.sample_error=Some(Error::Clock);let mut state=State::pending();
+    assert_eq!(production_iterations(&mut b,&mut state,&[Step::at(1)]),Err(Fault::Operation(Error::Clock)));
+    assert!(b.ledger.console_attempts().is_empty());
+}
+#[test] fn unknown_business_completion_is_not_a_console_refusal() {
+    let mut b=Budget::new(0);let mut state=State::pending();
+    OWNERS.with(|o|{let mut o=o.borrow_mut();o.settlement=true;o.unknown=true;});
+    production_iterations(&mut b,&mut state,&[Step::at(1),Step::at(3_000_000)]).unwrap();
+    assert_eq!(b.ledger.console_attempts().len(),2);
+    OWNERS.with(|o|{let o=o.borrow();assert_eq!(o.settlements,2);assert_eq!(o.completed,0);});
+    assert_eq!(b.ledger.inner.lifetime_spent(Class::Recovery),10_000);
+}
+#[test] fn skipped_console_still_charges_idle_entry_and_reports_coordination_overrun() {
+    let mut b=Budget::new(1_200_000);b.idle_cpu=450_000;let mut state=State::pending();
+    assert_eq!(production_iterations(&mut b,&mut state,&[Step::at(2_000_000),Step::at(4_000_000)]),Err(Fault::Coordination(450_000)));
+    assert_eq!(b.ledger.console_attempts().len(),1);
+    assert_eq!(b.ledger.inner.lifetime_spent(Class::Coordination),2_100_000);
+    assert!(b.ledger.inner.ordinary_closed());assert_eq!(b.waits.len(),1);
+}
+#[test] fn every_fixed_console_exhaustion_reason_is_monotone_until_window_end() {
+    // Fault-seeded snapshots isolate each private ledger check. Role/domain
+    // checks and requested==0 cannot apply to the fixed trusted console call.
+    // These snapshots are not claims that valid native execution can overflow.
+    for reason in 0..6 {
+        let mut ledger=Cpu0BudgetLedger::new();ledger.enter_window(1).unwrap();
+        match reason {
+            0=>{}, // final fraction of the current wall window
+            1=>ledger.spent[Class::Operations.index()]=LIMIT_NS-500_000,
+            2=>ledger.spent[Class::Coordination.index()]=CLASS_LIMITS[Class::Coordination.index()]-500_000,
+            3=>ledger.kernel_coordination_spent=KERNEL_COORDINATION_LIMIT_NS-500_000,
+            4=>ledger.serial=u64::MAX,
+            5=>{ledger.spent[0]=u64::MAX;ledger.spent[1]=1;},
+            _=>unreachable!(),
+        }
+        let first=if reason==0 {WINDOW_NS-900_000} else {1};
+        for now in [first,WINDOW_NS-500_000,WINDOW_NS-1] {
+            assert_eq!(ledger.reserve_kernel_with_wall(0,Class::Coordination,CONSOLE_TURN_NS,MAX_WALL_NS,now),Err(Error::Exhausted),"reason {reason}, time {now}");
+            assert!(ledger.active.is_none());
+        }
+        let result=ledger.reserve_kernel_with_wall(0,Class::Coordination,CONSOLE_TURN_NS,MAX_WALL_NS,WINDOW_NS);
+        if reason==4 {assert_eq!(result,Err(Error::Exhausted));} else {assert!(result.is_ok());}
+    }
+}

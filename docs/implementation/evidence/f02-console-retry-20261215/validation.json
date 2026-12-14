@@ -1,0 +1,488 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-15",
+  "timezone": "Asia/Shanghai",
+  "scope": "F02 bounded console admission retry only",
+  "code_commit": "95dab6ad5cbf1dd1609a55090b52544b4de51d52",
+  "published_parent_integrated": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+  "executed_candidate_commit": "e973b3122847387f30a870c76ce583596aaf37fd",
+  "executed_candidate_tree": "6e60cc16093860acf275e38830bdea726b9b4eab",
+  "host": {
+    "baseline": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+    "commit": "95dab6ad5cbf1dd1609a55090b52544b4de51d52",
+    "sources": {
+      "kernel/src/arch/aarch64/production/signed_resident.rs": "d352ad80b0b6f4df1ad514e116ca8c47290062b4963ab86f670137edbb54612f",
+      "tests/host/test_signed_console_retry.py": "a69c13c2cc8366bf771c9a72d529cf9a00fe496341e944e31258064bb4a1f5d2",
+      "tests/host/signed_console_retry_harness.rs.in": "20d651bb64e5e913b43694e4a32dcc56278563d29eb3be7435e83776008b11d9"
+    },
+    "red": {
+      "compiled": true,
+      "passed": 5,
+      "failed": 6,
+      "directory": "red"
+    },
+    "green_initial": {
+      "passed": 11,
+      "directory": "green"
+    },
+    "green_final": {
+      "passed": 12,
+      "directory": "green-final"
+    },
+    "regression": {
+      "python_cases": 5,
+      "positive_rust_cases": 54,
+      "expected_historical_negative_cases": 1,
+      "exit": 0,
+      "directory": "regression"
+    },
+    "native_performance": "not measured by this subtask",
+    "invariants": [
+      "same-window Exhausted cache only",
+      "retry boundary from actual start.wall",
+      "eligibility reads fresh now_ns",
+      "fixed full 1ms console reservation unchanged",
+      "pending output/evidence retained",
+      "other owners retain original branches",
+      "idle/gap and turn settlement charges retained",
+      "non-Exhausted admission failures propagate",
+      "Unknown business completion is independent of console refusal"
+    ]
+  },
+  "integrated_checks": {
+    "cwd": "/workspace/scratch/2fac07ba18f8/CyxiaOS",
+    "inputs": {
+      "kernel/src/arch/aarch64/production/signed_resident.rs": "ad661228b106fd3f51c51ccc1659c772e5307748650675b91c98351d85c63eda",
+      "tests/host/test_signed_console_retry.py": "a69c13c2cc8366bf771c9a72d529cf9a00fe496341e944e31258064bb4a1f5d2",
+      "tests/host/signed_console_retry_harness.rs.in": "20d651bb64e5e913b43694e4a32dcc56278563d29eb3be7435e83776008b11d9",
+      ".github/workflows/native-owner-executors.yml": "e17786a7bd894a13a377498c982041ba8df517f97fec31c7a876e8c177b7e5a9",
+      "ports/chromium/sandbox_profiles.json": "c6843ea25b940c8c520124e6d0d94bf066c082b35a026c9828704588acbee37c",
+      "ports/chromium/upstream.lock.json": "e6ee411b1ed51914e665836be594d49d003d4c2739d103b2bcb77c6f1545b0b9",
+      "ports/chromium/profile_binding_candidates.json": "e12ab1245c25ab44d3dbdfceb9a02f9c2394afd5d4db819773ab3b4e786ad880"
+    },
+    "workflow_parse": "PASS",
+    "commands": [
+      {
+        "label": "binding-check",
+        "command": [
+          "python3",
+          "-B",
+          "tools/chromium_profile_bindings.py",
+          "check"
+        ],
+        "exit": 0,
+        "elapsed_seconds": 0.2885415554046631
+      },
+      {
+        "label": "bindings-tests",
+        "command": [
+          "python3",
+          "-B",
+          "-m",
+          "unittest",
+          "-v",
+          "tests.host.test_chromium_binding_freshness",
+          "tests.host.test_chromium_profile_bindings"
+        ],
+        "exit": 0,
+        "elapsed_seconds": 3.1000325679779053
+      },
+      {
+        "label": "console-integrated",
+        "command": [
+          "bash",
+          "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+          "python3",
+          "-B",
+          "-m",
+          "unittest",
+          "-v",
+          "tests.host.test_signed_console_retry"
+        ],
+        "exit": 0,
+        "elapsed_seconds": 1.6372592449188232
+      },
+      {
+        "label": "fmt-check",
+        "command": [
+          "bash",
+          "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+          "cargo",
+          "fmt",
+          "--all",
+          "--",
+          "--check"
+        ],
+        "exit": 0,
+        "elapsed_seconds": 6.710973024368286
+      },
+      {
+        "label": "diff-check",
+        "command": [
+          "git",
+          "diff",
+          "--check"
+        ],
+        "exit": 0,
+        "elapsed_seconds": 0.05091094970703125
+      }
+    ],
+    "status": "PASS"
+  },
+  "source_bindings": {
+    "schema_version": 1,
+    "base_commit": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+    "integrated_head_before_refresh": "f891f7108836708c308e8a2d920c80abc0e52a2f",
+    "changed_sources": {
+      "kernel/src/arch/aarch64/production/signed_resident.rs": {
+        "previous_sha256": "ae430d9d7daaf46b0f17c9b1598720c7a6f0a36f6cbdcec1247b7bd679573f7c",
+        "sha256": "ad661228b106fd3f51c51ccc1659c772e5307748650675b91c98351d85c63eda"
+      },
+      "ports/chromium/sandbox_profiles.json": {
+        "previous_sha256": "f8736e9b90a74f019b8daf00158a01daec882b449c51c09dd7c213f4413364f2",
+        "sha256": "c6843ea25b940c8c520124e6d0d94bf066c082b35a026c9828704588acbee37c"
+      },
+      "ports/chromium/upstream.lock.json": {
+        "previous_sha256": "c65d8b4b295633de39e2c7140f64969a2c04aa6ee2e826af87feaee8ba985d95",
+        "sha256": "e6ee411b1ed51914e665836be594d49d003d4c2739d103b2bcb77c6f1545b0b9"
+      }
+    },
+    "active_ref_updates": {
+      "ports/chromium/sandbox_profiles.json": 8,
+      "ports/chromium/upstream.lock.json": 8
+    },
+    "historical_rebindings_preserved": true,
+    "states": {
+      "status": "CANDIDATE",
+      "runtime_validation": "NOT_RUN",
+      "gate_claims": "NONE",
+      "candidate_only": true,
+      "frozen_design_package_untouched": true,
+      "pending_gate": "G1",
+      "proposal_revision_reference": "0.2"
+    },
+    "file_hashes_after": {
+      "ports/chromium/sandbox_profiles.json": "c6843ea25b940c8c520124e6d0d94bf066c082b35a026c9828704588acbee37c",
+      "ports/chromium/upstream.lock.json": "e6ee411b1ed51914e665836be594d49d003d4c2739d103b2bcb77c6f1545b0b9",
+      "ports/chromium/profile_binding_candidates.json": "e12ab1245c25ab44d3dbdfceb9a02f9c2394afd5d4db819773ab3b4e786ad880"
+    }
+  },
+  "independent_review": {
+    "reviewed_commit": "f891f7108836708c308e8a2d920c80abc0e52a2f",
+    "comparison_base": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+    "verdict": "NO_BLOCKING_FINDINGS_WITHIN_SCOPE",
+    "source_sha256": {
+      "kernel/src/arch/aarch64/production/signed_resident.rs": "ad661228b106fd3f51c51ccc1659c772e5307748650675b91c98351d85c63eda",
+      "kernel/src/arch/aarch64/production/signed_resident/console_turn.rs": "68a8bb5c4a9490557806f474b3578102429240311819e5dfc4c4497dbc3ad4f3",
+      "kernel/src/arch/aarch64/production/resident.rs": "96e18312e7ad38cb3bb28b545b9b4095ad153b1f8e7f91e43290bb383cb4f897",
+      "crates/kernel-core/src/control_plane/role_budget_v0199.rs": "6fd65a1b443766504171491de7d78d9b800e4f041e9e7e70b1f27bfb395c3b37",
+      "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "4bb305f0a1fe31e39ac8a2cacb5f14ca258679892624a16099a1a54a4acd78e8",
+      "crates/kernel-core/src/control_plane/mod.rs": "4c67246f94a019fe63a1fc26409568adb4add82c3497d21f6ce04f59d87bbcee",
+      "crates/kernel-core/src/security/mod.rs": "6147ebc3689fb0ff951345bad6c84bc76aa1104a6253244033a74f0e2528e69a",
+      "crates/kernel-core/src/console.rs": "20cf8f57c6ff7bc55ac9d0e63e7fe4bbb5786e485d548d7499e99ae7e9e63ff8",
+      "crates/contracts/src/resource.rs": "31ece4cb03cd9206790b1d5ab4cbf15d02489982896cc50a3826e9380fcbbfd3",
+      "tests/host/test_signed_recovery_admission.py": "8a888e13f3ec20edd504dd0e07c5d6eee7a8512c50a413fe5d603595237e0948",
+      "tests/host/test_signed_startup_wait.py": "e41b70c6e9672d4cd728e57139283c1b67ee282878e482cd934184499b22a209",
+      "tests/host/test_signed_console_retry.py": "a69c13c2cc8366bf771c9a72d529cf9a00fe496341e944e31258064bb4a1f5d2",
+      "tests/host/signed_console_retry_harness.rs.in": "20d651bb64e5e913b43694e4a32dcc56278563d29eb3be7435e83776008b11d9"
+    },
+    "extraction_equivalence": {
+      "equal_bytes": true,
+      "sha256": "de66097c7479a50030fac8c5cd5f279d29b41ea0be1969775ff55a732f0d2ba1",
+      "operation": "source_program only; no compilation or test run"
+    },
+    "independent_guest_run": false
+  },
+  "native": {
+    "baseline": {
+      "schema_version": 1,
+      "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+      "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+      "case": "jit",
+      "status": "FAIL",
+      "guest_execution": true,
+      "build_return_codes": {
+        "prepare": 0,
+        "unsigned-build": 0,
+        "sign-lifecycle": 0,
+        "signed-build": 0,
+        "guest": 1
+      },
+      "signed_elf_sha256": "8e2f6d9521833837a22fdb32e457c675bc77733b2a0864cab1ef6678d07fab64",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "business_ready_seen": false,
+      "console_retry_reached": "NOT_PROVEN",
+      "trace": {
+        "sha256": "d6f192a3d2dee47d37c931af62ac9cf18138df37f894387438a29eee3f6715ec",
+        "sealed": false,
+        "header": [
+          0,
+          0,
+          0,
+          28169312,
+          176154,
+          28123648,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "nonzero_rows": 34,
+        "nonzero_prefix_contiguous": true,
+        "final_row": [
+          701056800,
+          45704521,
+          0,
+          0,
+          0,
+          701055376,
+          0,
+          0
+        ],
+        "previous_row": [
+          624875152,
+          44240707,
+          0,
+          0,
+          0,
+          624873424,
+          0,
+          0
+        ],
+        "last_gap_cpu_ns": 1463814,
+        "last_gap_wall_ns": 76181648,
+        "last_gap_crossed_window": true,
+        "interpretation": "Unsealed stopped Guest diagnostics; not formal acceptance or a complete counterfactual performance measure."
+      },
+      "wait_probe": {
+        "sha256": "46520f1d2e9b6cbb0fa1e7802c90df70ca412612c68e03906f0e5c43137b597d",
+        "header": [
+          4853007205249143857,
+          2,
+          14,
+          7,
+          7
+        ],
+        "latest": [
+          700000000,
+          624875152,
+          44240707,
+          0,
+          626318048,
+          45683143,
+          0,
+          701050784,
+          45701163,
+          0,
+          701053008,
+          45702676,
+          0,
+          701056800,
+          45704521,
+          0,
+          1,
+          1463814,
+          701034784,
+          45691757,
+          0,
+          701046144,
+          45699270,
+          0
+        ],
+        "maximum": [
+          700000000,
+          624875152,
+          44240707,
+          0,
+          626318048,
+          45683143,
+          0,
+          701050784,
+          45701163,
+          0,
+          701053008,
+          45702676,
+          0,
+          701056800,
+          45704521,
+          0,
+          1,
+          1463814,
+          701034784,
+          45691757,
+          0,
+          701046144,
+          45699270,
+          0
+        ]
+      },
+      "limit": "This source fails before BUSINESS_READY and before the modified resident console path. The pair cannot establish native console performance or WCET."
+    },
+    "candidate": {
+      "schema_version": 1,
+      "source_commit": "e973b3122847387f30a870c76ce583596aaf37fd",
+      "source_tree": "6e60cc16093860acf275e38830bdea726b9b4eab",
+      "case": "jit",
+      "status": "FAIL",
+      "guest_execution": true,
+      "build_return_codes": {
+        "prepare": 0,
+        "unsigned-build": 0,
+        "sign-lifecycle": 0,
+        "signed-build": 0,
+        "guest": 1
+      },
+      "signed_elf_sha256": "7a7a9afb3846c566c23f6c08dcb7a424017eda7649bd8b87fa33f1efab754b43",
+      "terminal_failure": {
+        "marker": "SECURE_DEGRADED",
+        "phase": "before_linux_retirement",
+        "validated_uart_frame": true
+      },
+      "business_ready_seen": false,
+      "console_retry_reached": "NOT_REACHED_BEFORE_BUSINESS_READY",
+      "terminal_markers": [
+        "V020_SIGNED_RESIDENT_OVERRUN a=0 b=9043493 c=8000000",
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "serial_sha256": "d2b41ba9c923af598f626e00ba105a73cc2e76aef64dac119d90e1ac05a0a87e",
+      "interpretation": "The unchanged original native judge failed before the modified console loop. No console performance, WCET, native workload acceptance or browser claim.",
+      "trace": {
+        "sha256": "98960c6479c0cabdef41f3244b798f92fc4fd0f2e1f6d2064257a99920c14a27",
+        "sealed": false,
+        "header": [
+          0,
+          0,
+          0,
+          25149136,
+          9419,
+          25116528,
+          0,
+          31,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          26
+        ],
+        "nonzero_rows": 571,
+        "nonzero_prefix_contiguous": true,
+        "last_rows": [
+          [
+            567,
+            [
+              11305970704,
+              521318370,
+              0,
+              0,
+              0,
+              11305969520,
+              0,
+              0
+            ]
+          ],
+          [
+            568,
+            [
+              11401903296,
+              521507741,
+              0,
+              0,
+              0,
+              11401901888,
+              0,
+              0
+            ]
+          ],
+          [
+            569,
+            [
+              11401930112,
+              521533881,
+              0,
+              0,
+              0,
+              11401928528,
+              0,
+              0
+            ]
+          ],
+          [
+            570,
+            [
+              11412774608,
+              530577374,
+              8000000,
+              11451930112,
+              5,
+              11412773024,
+              0,
+              0
+            ]
+          ]
+        ],
+        "interpretation": "Unsealed stopped-Guest diagnostic prefix; not formal acceptance."
+      },
+      "serial_display_sha256": "f7dc324cb6160d0d1df6e5afbb45f390402b18a14f819a84664880bcbd8f6735",
+      "terminal_markers_source": "driver-generated serial.txt display; untouched framed serial.bin retained separately"
+    },
+    "guest_runs_per_source": 1,
+    "original_judge_unchanged": true,
+    "timeout_seconds": 60,
+    "isolated_performance_comparison": false,
+    "adjustment_record": "host/native-plan.json",
+    "all_prior_plan_versions_preserved": true
+  },
+  "evidence_archive": {
+    "schema_version": 1,
+    "archive": "validation-evidence.tar.gz",
+    "bytes": 2253299,
+    "sha256": "534e63535e319b650ebcfef90a1340c741beea59774a8595b64c933fae52a3ca",
+    "members_verified": 182,
+    "verification": "Every retained member read back from the archive and checked against its original digest. Original raw disks retained losslessly as gzip with raw byte counts and SHA-256."
+  },
+  "formal_verdict_changed": false,
+  "native_acceptance": "FAIL_BEFORE_MODIFIED_CONSOLE_LOOP",
+  "browser_acceptance": "NOT_RUN",
+  "performance_or_wcet_claim": false,
+  "remaining_blockers": [
+    "Native startup Recovery exceeded the original 8 ms grant in the candidate.",
+    "Baseline native startup Coordination failed before BUSINESS_READY.",
+    "Run-time cumulative Coordination and existing F02 lifecycle/normal-execution acceptance remain open."
+  ],
+  "report_path": "docs/implementation/f02-console-retry-20261215.md",
+  "report_sha256": "8e335f2a93cd0aa51711d759e190a2319edbfe29e3cdf55652424b654780112d",
+  "local_commit_provenance": {
+    "bundle_path": "docs/implementation/evidence/f02-console-retry-20261215/local-snapshots.bundle",
+    "bytes": 2241220,
+    "sha256": "d8e8fd1b6694923fab28c9afee084e3f22164dd4e3c895e0aba33617a2ffd8f5",
+    "verification_exit": 0,
+    "published_prerequisite": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+    "native_execution_commit": "e973b3122847387f30a870c76ce583596aaf37fd",
+    "original_delivery_snapshot": "15a2a12f73b7491779fa2748a53c527ca8e1eeeb"
+  }
+}
