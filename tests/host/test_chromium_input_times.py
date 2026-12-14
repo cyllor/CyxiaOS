@@ -102,3 +102,50 @@ class InputTimes(unittest.TestCase):
                         ci.stabilize_input_times(work, self.source, wayland=True)
                     self.assertEqual(path.read_bytes(), b"modified fixture\n")
                     self.assertEqual(path.stat().st_mtime_ns, changed_ns)
+
+    def test_verified_sdk_systemd_names_keep_bytes_and_stable_times(self):
+        # These names occur in the actual verified Debian SDK. A literal
+        # backslash is a filename character on the Linux build host.
+        names = ("usr/lib/systemd/system/getty@.service",
+                 r"usr/lib/systemd/system/system-systemd\x2dcryptsetup.slice")
+        with patch.object(ci.build, "git", return_value=str(self.epoch)), \
+             patch.object(ci.sdk, "verify_sdk", side_effect=lambda root: self.sdk_receipts[root]):
+            for index, name in enumerate(names):
+                with self.subTest(name=name):
+                    work, _ = self.prepared("sdk-name-" + str(index), self.stamp + 123)
+                    path = work / "sdk/sysroot" / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"verified systemd unit fixture\n")
+                    self.sdk_receipts[work / "sdk"]["trees"]["sysroot"] = ci.sdk.tree_identity(work / "sdk/sysroot")
+                    report = ci.stabilize_input_times(work, self.source)
+                    self.assertEqual(path.read_bytes(), b"verified systemd unit fixture\n")
+                    self.assertEqual(path.stat().st_mtime_ns, self.stamp)
+                    self.assertEqual(report["sdk_files"], 3)
+
+    def test_sdk_paths_cannot_escape_or_follow_file_and_parent_symlinks(self):
+        with patch.object(ci.build, "git", return_value=str(self.epoch)), \
+             patch.object(ci.sdk, "verify_sdk", side_effect=lambda root: self.sdk_receipts[root]):
+            for case in ("traversal", "file-symlink", "parent-symlink"):
+                with self.subTest(case=case):
+                    untouched_ns = self.stamp + 5_000_000_321
+                    work, _ = self.prepared(case, untouched_ns)
+                    sentinel = work / "outside/input.h"
+                    sentinel.parent.mkdir()
+                    sentinel.write_bytes(b"outside sentinel\n")
+                    os.utime(sentinel, ns=(untouched_ns, untouched_ns))
+                    if case == "traversal":
+                        name = "../../outside/input.h"
+                    elif case == "file-symlink":
+                        name = "usr/include/changed.h"
+                        (work / "sdk/sysroot" / name).symlink_to(sentinel)
+                    else:
+                        name = "usr/changed/input.h"
+                        (work / "sdk/sysroot/usr/changed").symlink_to(sentinel.parent, target_is_directory=True)
+                    # The stabilizer must reject a malformed path or a file
+                    # replaced after verification, before changing its time.
+                    self.sdk_receipts[work / "sdk"]["trees"]["sysroot"]["files"][name] = {
+                        "kind": "file", "executable": False, **identity(sentinel.read_bytes())}
+                    with self.assertRaises(ValueError):
+                        ci.stabilize_input_times(work, self.source)
+                    self.assertEqual(sentinel.read_bytes(), b"outside sentinel\n")
+                    self.assertEqual(sentinel.stat().st_mtime_ns, untouched_ns)

@@ -165,8 +165,13 @@ def stabilize_input_times(work, source, *, wayland=False):
     sdk.require(0 < epoch < (1 << 63) // 1_000_000_000, "Invalid source timestamp")
     stamp = epoch * 1_000_000_000
 
-    def retime(root, name, expected=None):
-        path = root / port.relative_path(name)
+    def retime(root, name, expected=None, *, sdk_input=False):
+        # The pinned SDK contains valid POSIX names such as getty@.service and
+        # escaped systemd unit names. Its verified archive paths have
+        # a different alphabet from our deliberately narrow source overlays.
+        relative = sdk.archive_path(name) if sdk_input else port.relative_path(name)
+        sdk.require(str(relative) == name, "Non-canonical input path: " + name)
+        path = root / relative
         sdk.require(path.resolve() == path and path.is_file(), "Input is not a regular file: " + name)
         if expected is not None:
             sdk.require(identity(path)["sha256"] == expected, "Input bytes changed: " + name)
@@ -178,7 +183,7 @@ def stabilize_input_times(work, source, *, wayland=False):
     for name, tree in receipt["trees"].items():
         for relative, row in tree["files"].items():
             if row["kind"] == "file":
-                retime(work / "sdk", name + "/" + relative)
+                retime(work / "sdk", name + "/" + relative, sdk_input=True)
                 sdk_files += 1
     prepared = sdk.document(work / "build/source-receipt.json")
     overlays = prepared["port"]["overlays"]
@@ -483,6 +488,7 @@ def run(args):
             # freeing this owned archive leaves headroom for object files.
             if archive is not None:
                 archive.unlink()
+            report["stage"] = "input-timestamps"
             report["input_timestamps"] = stabilize_input_times(work, report["source"], wayland=wayland)
             binding = checkpoint_binding(work, report["source"], wayland=wayland)
             if wayland:
