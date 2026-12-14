@@ -765,15 +765,25 @@ impl Group {
                 };
                 admission.completed_ns=now_ns();txn.admission=Some(admission);
             }
-            owner.complete_started(admission.started,d02::Completion{outcome:admission.outcome,completed_ns:admission.completed_ns},now_ns(),|ticket,completion|{
+            let confirmed=owner.complete_started(admission.started,d02::Completion{outcome:admission.outcome,completed_ns:admission.completed_ns},now_ns(),|ticket,completion|{
                 if ticket.request!=req{return Err(Error::Stale);}
                 match completion.outcome{
                     d02::Outcome::Created(actor) if actor==txn.actor&&scheduler.thread_affinity(child)==Ok(1<<cpu)=>Ok(()),
                     d02::Outcome::NoEffect if scheduler.thread_affinity(child).is_err()=>Ok(()),_=>Err(Error::Stale),
                 }
             }).map_err(|_|RuntimeError::Retained)?;
+            // Only the D02 owner can confirm the staged scheduler effect.
+            // Unknown retains the exact constructor in Admit, never Ready or Abort.
+            match (confirmed, admission.outcome) {
+                (d02::State::Created(actor), d02::Outcome::Created(effect))
+                    if actor == effect && actor == txn.actor => (),
+                (d02::State::Rejected, d02::Outcome::NoEffect) => {
+                    txn.pending=None;txn.admission=None;
+                    return Err(RuntimeError::Rejected(-11));
+                },
+                _ => return Err(RuntimeError::Retained),
+            }
             txn.pending=None;txn.admission=None;
-            if admission.outcome!=d02::Outcome::Created(txn.actor){return Err(RuntimeError::Rejected(-11));}
             txn.receipt=Some(ChildReceipt{request_id:txn.request,digest:txn.digest,terminal:None});Ok(())
         }).unwrap_or(Err(RuntimeError::Retained))
     }

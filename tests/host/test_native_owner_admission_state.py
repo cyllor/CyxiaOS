@@ -406,6 +406,37 @@ fn a_full_caller_summary_leaves_the_original_rejection_replayable(){
     assert_eq!(scheduler().thread_count(),0);
 }
 #[test]
+fn old_actor_effect_cannot_be_published_after_d02_returns_unknown(){
+    let(mut g,req)=setup();fresh_thread(&mut g,req);
+    // Fault injection: the owner remembers a fully retired identity despite
+    // a stale native selection. The scheduler has no remaining live record.
+    let old=d02::Request{request_id:1,digest:[0x55;32],..req};
+    d02().submit(old,7,|_|Ok(())).unwrap();
+    let started=d02().start_one(7,0,|_|Ok(())).unwrap().unwrap();
+    let effect=d02::Outcome::Created(g.child.actor);
+    let state=d02().complete_started(started,d02::Completion{outcome:effect,completed_ns:7},7,|_,_|Ok(())).unwrap();
+    assert_eq!(state,d02::State::Created(g.child.actor));
+    d02().exited(g.child.actor,7,||Ok(())).unwrap();
+    d02().retire_acknowledged_thread(old,g.child.actor,7,|_,_|Ok(())).unwrap();
+    let mut retained=None;
+    for now in [8,9,WINDOW_NS+7] {
+        NOW.store(now,Ordering::Relaxed);
+        let result=g.runtime_admit(req.request_id,req.digest);
+        assert_eq!(d02().query(req.caller,req.request_id),Ok(d02::State::Unknown));
+        assert_eq!(result,Err(RuntimeError::Retained));
+        assert_eq!(g.pending,Some(req));assert!(g.receipt.is_none());
+        let ticket=g.runtime.admission.unwrap();
+        assert_eq!(ticket.started.request,req);
+        assert_eq!(ticket.outcome,effect);assert_eq!(ticket.completed_ns,8);
+        assert_eq!(retained.get_or_insert(ticket),&ticket);
+        assert!(!g.runtime.child.unwrap().released);
+        assert_eq!(scheduler().thread_count(),1);
+        assert_eq!(scheduler().dispatch(GROUP_CPU,layout(7),now,2_000_000),Ok(None));
+        assert!(!g.runtime_drain_creation_step());
+        assert_eq!(g.runtime.admission,retained);assert_eq!(g.pending,Some(req));
+    }
+}
+#[test]
 fn scheduler_residency_keeps_a_rejected_row_intact(){
     let(mut g,req)=setup();fresh_thread(&mut g,req);
     DENY_AFTER.store(1,Ordering::Relaxed);
@@ -461,7 +492,7 @@ class NativeAdmissionStateTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True, capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("17 passed", ran.stdout)
+            self.assertIn("18 passed", ran.stdout)
 
 
 if __name__ == "__main__":

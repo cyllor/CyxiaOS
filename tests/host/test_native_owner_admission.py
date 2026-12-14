@@ -65,7 +65,7 @@ mod d02{
     impl Owner{
         pub fn submit(&mut self,_:Request,_:u64,_:impl Fn(&Request)->Result<(),Error>)->Result<State,Error>{panic!("D02 must not be entered")}
         pub fn start_one(&mut self,_:u64,_:usize,_:impl Fn(&Request)->Result<(),Error>)->Result<Option<Started>,Error>{panic!("D02 must not be entered")}
-        pub fn complete_started(&mut self,_:Started,_:Completion,_:u64,_:impl Fn(&Started,&Completion)->Result<(),Error>)->Result<(),Error>{panic!("D02 must not be entered")}
+        pub fn complete_started(&mut self,_:Started,_:Completion,_:u64,_:impl Fn(&Started,&Completion)->Result<(),Error>)->Result<State,Error>{panic!("D02 must not be entered")}
     }
 }
 static mut D02:d02::Owner=d02::Owner;

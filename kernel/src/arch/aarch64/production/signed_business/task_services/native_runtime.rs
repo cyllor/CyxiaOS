@@ -1489,7 +1489,7 @@ impl Group {
                 admitted.completed_ns=now_ns();
                 self.runtime.admission=Some(admitted);
             }
-            d02.complete_started(admitted.started,d02::Completion{outcome:admitted.outcome,completed_ns:admitted.completed_ns},now_ns(),|ticket,completion| {
+            let confirmed=d02.complete_started(admitted.started,d02::Completion{outcome:admitted.outcome,completed_ns:admitted.completed_ns},now_ns(),|ticket,completion| {
                 if ticket.request != req {return Err(Error::Stale);}
                 match completion.outcome {
                     d02::Outcome::Created(actor) if actor == self.child.actor && scheduler.thread_affinity(child)==Ok(1<<child_cpu) => Ok(()),
@@ -1499,12 +1499,22 @@ impl Group {
             }).map_err(|error|{
                 self.runtime_admission_diagnostic(request_id,6,1,error as u64);RuntimeError::Retained
             })?;
-            self.runtime.admission=None;
-            if admitted.outcome==d02::Outcome::NoEffect {
-                self.runtime_acknowledge_rejected_thread(req,d02,scheduler);
+            // D02 can retain a reported scheduler effect as Unknown when the
+            // actor is already fenced. Keep the blocked reservation, ticket
+            // and original completion sample until the owner confirms them.
+            match (confirmed, admitted.outcome) {
+                (d02::State::Created(actor), d02::Outcome::Created(effect))
+                    if actor == effect && actor == self.child.actor => (),
+                (d02::State::Rejected, d02::Outcome::NoEffect) => {
+                    self.runtime.admission=None;
+                    self.runtime_acknowledge_rejected_thread(req,d02,scheduler);
+                    self.pending=None;
+                    return Err(RuntimeError::Rejected(-11));
+                },
+                _ => return Err(RuntimeError::Retained),
             }
-            self.pending = None;
-            if admitted.outcome!=d02::Outcome::Created(self.child.actor){return Err(RuntimeError::Rejected(-11));}
+            self.runtime.admission=None;
+            self.pending=None;
             self.receipt = Some(ChildReceipt{request_id,digest,terminal:None});
             Ok(())
         }).unwrap_or_else(|| {
