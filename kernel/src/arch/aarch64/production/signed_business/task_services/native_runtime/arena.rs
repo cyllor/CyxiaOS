@@ -973,13 +973,14 @@ impl Group {
 }
 
 impl Group {
-    fn runtime_wait_target(&self,parent:ProcessKey,pid:u64)->Result<Option<ProcessKey>,RuntimeError>{
-        if pid as i64 == -1{
+    fn runtime_wait_target(&self,parent:ProcessKey,pid:i32)->Result<Option<ProcessKey>,RuntimeError>{
+        if pid == -1{
             return self.runtime.processes.iter().any(|p|p.record.parent()==Some(parent)&&p.record.phase()!=Phase::Vacant&&!p.record.reaped)
                 .then_some(None).ok_or(RuntimeError::Rejected(-10));
         }
+        if pid<=0{return Err(RuntimeError::Rejected(-10));}
         self.runtime.processes.iter().find_map(|p|{
-            (p.record.parent()==Some(parent)&&p.record.actor().id==pid&&p.record.phase()!=Phase::Vacant&&!p.record.reaped)
+            (p.record.parent()==Some(parent)&&p.record.actor().id==pid as u64&&p.record.phase()!=Phase::Vacant&&!p.record.reaped)
                 .then(||p.record.key()).flatten()
         }).map(Some).ok_or(RuntimeError::Rejected(-10))
     }
@@ -1025,14 +1026,17 @@ impl Group {
     }
     pub(super) fn runtime_arena_wait4(&mut self,regs:&[u64;31])->Result<Option<i64>,RuntimeError>{
         let parent=self.runtime_selected_context().record.process().ok_or(RuntimeError::Rejected(-116))?;
-        if regs[2]&!1!=0||regs[3]!=0{return Err(RuntimeError::Rejected(-38));}
-        let target=self.runtime_wait_target(parent,regs[0])?;
+        // Only the Linux int arguments use the low register words. Resolve
+        // the selected child to its complete generation-bearing ProcessKey.
+        let options=regs[2] as u32;
+        if options&!1!=0||regs[3]!=0{return Err(RuntimeError::Rejected(-38));}
+        let target=self.runtime_wait_target(parent,regs[0] as i32)?;
         let child=target.and_then(|key|self.runtime.processes.get(key.slot())).map(|p|p.record.actor()).unwrap_or(Identity{id:0,generation:0});
         wait_diagnostic::begin(self.runtime_current_actor(),child,regs);
         let result=(||{
             let terminal=self.runtime.processes.iter().any(|p|p.record.key().is_some_and(|key|target.is_none_or(|target|target==key))&&p.record.terminal(parent).is_some());
             if let Some(value)=self.runtime_wait_status(parent,target,regs[1])?{return Ok(Some(value));}
-            if regs[2]&1!=0&&!terminal{return Ok(Some(0));}
+            if options&1!=0&&!terminal{return Ok(Some(0));}
             if regs[1]!=0{
                 let validated=self.runtime_validate_write(self.runtime_current_space(),regs[1],4);
                 wait_diagnostic::probe(1,validated);

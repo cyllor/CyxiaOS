@@ -2083,11 +2083,16 @@ impl Group {
         #[cfg(feature="v0303-group-arena-trial")]
         if self.runtime_arena(){return self.runtime_arena_wait4(regs);}
         wait_diagnostic::begin(self.runtime_current_actor(),self.child.actor,regs);
+        // Linux wait4 takes a signed pid_t and 32-bit options. A write to
+        // W0 leaves -1 zero-extended in X0. Keep pointers, the protected
+        // actor ID and the raw diagnostic registers at full width.
+        let pid=regs[0] as i32;
+        let options=regs[2] as u32;
         let result=(||{
         if self.runtime.current!=0 || self.runtime.child.as_ref().is_none_or(|c|c.mode==Mode::Thread||c.reaped)
-            || (regs[0] as i64 != -1 && regs[0]!=self.child.actor.id)
+            || (pid != -1 && (pid<=0 || pid as u64!=self.child.actor.id))
         {return Err(RuntimeError::Rejected(-10));}
-        if regs[2] & !1 !=0 || regs[3]!=0 {return Err(RuntimeError::Rejected(-38));}
+        if options & !1 !=0 || regs[3]!=0 {return Err(RuntimeError::Rejected(-38));}
         if let Some((code,_))=self.receipt.and_then(|r|r.terminal) {
             if regs[1]!=0 {
                 let copied=self.runtime_user_write(self.owner,regs[1],&((code&255)<<8).to_le_bytes());
@@ -2106,7 +2111,7 @@ impl Group {
             self.runtime.child.as_mut().unwrap().reaped=true;
             return Ok(Some(self.child.actor.id as i64));
         }
-        if regs[2]&1!=0 {return Ok(Some(0));}
+        if options&1!=0 {return Ok(Some(0));}
         if regs[1]!=0 {
             let validated=self.runtime_validate_write(self.owner,regs[1],4);
             wait_diagnostic::probe(1,validated);

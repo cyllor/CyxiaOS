@@ -225,6 +225,31 @@ mod native {
                 let mut context=ContextRecord::empty(); let key=context.reserve(1,identity(1),parent).unwrap();
                 assert_eq!(context.lend(key),Err(RuntimeError::Retained)); context.abandon_prepared(key).unwrap();
             }
+            #[test] fn linux_pid_t_any_child_reaps_only_one_matching_zombie() {
+                for selector in [u64::MAX,0xffff_ffff,0xace0_1234_ffff_ffff] {
+                    let mut group=group();terminal(&mut group,2,19);
+                    let query=regs(selector,0x1_0000_8000,1);
+                    assert_eq!(group.runtime_arena_wait4(&query),Ok(Some(102)));
+                    assert_eq!(group.writes,vec![(identity(0),0x1_0000_8000,(19i32<<8).to_le_bytes().to_vec())]);
+                    commit_wait(&mut group,102);
+                    assert_eq!(group.runtime_arena_wait4(&query),Ok(Some(0)));
+                    assert_eq!(group.writes.len(),1);
+                }
+            }
+            #[test] fn linux_int_options_and_positive_pid_keep_exact_child_key() {
+                let mut group=group();let child=group.runtime.processes[1].record.key().unwrap();
+                let mut query=regs(101,0x1_0000_8000,0x1234_5678_0000_0001);
+                assert_eq!(group.runtime_arena_wait4(&query),Ok(Some(0)));
+                query[0]|=0xabc0_0000_0000_0000;
+                query[2]|=2;
+                assert_eq!(group.runtime_arena_wait4(&query),Err(RuntimeError::Rejected(-38)));
+                query[2]=0;query[3]=1<<32;
+                assert_eq!(group.runtime_arena_wait4(&query),Err(RuntimeError::Rejected(-38)));
+                query[3]=0;
+                assert_eq!(group.runtime_arena_wait4(&query),Ok(None));
+                assert!(matches!(group.runtime.contexts[0].wait,
+                    Some(Wait::ArenaChild{target:Some(key),status:0x1_0000_8000,..}) if key==child));
+            }
             #[test] fn busy_copyout_preserves_terminal_and_original_wait() {
                 for error in [RuntimeError::Retained,RuntimeError::Rejected(-11)] {
                     let mut group=group(); let child=terminal(&mut group,1,37);

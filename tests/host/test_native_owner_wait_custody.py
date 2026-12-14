@@ -129,6 +129,33 @@ fn held_wait(g:&Group,index:usize)->Option<[u64;5]>{
 fn completed_child(g:&mut Group,code:i32){g.receipt.as_mut().unwrap().terminal=Some((code,77));}
 
 #[test]
+fn wait_custody_linux_pid_t_selectors_reap_exactly_once(){
+    for selector in [u64::MAX,0xffff_ffff,0xace0_1234_ffff_ffff] {
+        let mut g=wait_group();let mut context=wait_context(&g,0);
+        context.regs[0]=selector;context.regs[1]=0x1_0000_4000;
+        completed_child(&mut g,37);
+        assert_eq!(g.runtime_wait4(&context.regs),Ok(Some(g.child.actor.id as i64)));
+        assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(-10)));
+        assert_eq!(COPIES.with(|v|v.borrow().clone()),vec![(0x1_0000_4000,(37i32<<8).to_le_bytes().to_vec())]);
+    }
+}
+
+#[test]
+fn wait_custody_linux_int_options_never_truncate_pointers_or_owner_ids(){
+    let mut g=wait_group();let mut context=wait_context(&g,0x1234_5678_0000_0001);
+    assert_eq!(g.runtime_wait4(&context.regs),Ok(Some(0)));
+    context.regs[0]|=0xabc0_0000_0000_0000;
+    assert_eq!(g.runtime_wait4(&context.regs),Ok(Some(0)));
+    context.regs[2]|=2;
+    assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(-38)));
+    context.regs[2]=0;context.regs[3]=1<<32;
+    assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(-38)));
+    context.regs[3]=0;g.child.actor.id|=1<<32;
+    assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(-10)));
+    assert_eq!(held_wait(&g,0),None);assert_eq!(COPY_ATTEMPTS.get(),0);
+}
+
+#[test]
 fn wait_custody_blocked_child_copyout_retries_then_reaps_once(){
     for error in [RuntimeError::Retained,RuntimeError::Rejected(-11)]{
         let mut g=wait_group();let context=wait_context(&g,0);let words=context_words(&context);
@@ -362,7 +389,7 @@ class NativeOwnerWaitCustodyTests(unittest.TestCase):
             ran = subprocess.run([str(binary), "wait_custody_", "--test-threads=1"],
                                  text=True, capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("7 passed", ran.stdout)
+            self.assertIn("9 passed", ran.stdout)
 
     def test_actual_terminal_wait_and_resume_observations(self):
         runtime = RUNTIME.read_text()
