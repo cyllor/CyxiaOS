@@ -6,12 +6,12 @@
 
 | 路径 | 内容与维护边界 |
 | --- | --- |
-| [完整设计](../design/v0.30.3/README_设计文档索引.md) | 155 个原文件，包含 SAD-00、F01–F15、Word/Markdown、审核、契约、来源映射与校验清单；与已交付完整目录逐文件保持字节一致。 |
-| [G1 准备包](../design/v0.30.3-g1-preparation/README_G1准备索引.md) | 66 个原文件，包含候选契约、两个脚本中的六个有限模型、校验器、实际交付运行记录、源码快照及嵌入的原设计 ZIP；内部路径和清单保持原样。 |
+| [完整设计](../archive/design/README.md#member-8cf8576d2dc3) | 155 个原文件，包含 SAD-00、F01–F15、Word/Markdown、审核、契约、来源映射与校验清单；与已交付完整目录逐文件保持字节一致。 |
+| [G1 准备包](../archive/design/README.md#member-2a81c2cfac01) | 66 个原文件，包含候选契约、两个脚本中的六个有限模型、校验器、实际交付运行记录、源码快照及嵌入的原设计 ZIP；内部路径和清单保持原样。 |
 | [cyx 插件源](../../plugins/cyx/) | 本轮刷新插件源的位置；插件身份、专业技能与共用参考资料随源版本维护。具体更新内容和发布状态以该目录的说明及本轮真实发布结果为准。 |
 | [准备检查 CI](../../.github/workflows/v0303-preparation.yml) | 仓库级文档、技能与准备证据检查入口；只按实际运行输出判断本次结果。 |
 
-原 `docs/design/v0.30.2/`、`docs/design/v0.30.2-attachment-r3-cdcf/` 及历史冻结件保留。根 README 与文档导航增加 V0.30.3 入口；旧 V0.20、V0.19 等带版本的实现说明不做全文替换。
+原 `docs/design/v0.30.2/`、`docs/design/v0.30.2-attachment-r3-cdcf/` 及历史冻结件现按原路径保存在[设计归档](../archive/design/README.md)内。根 README 与文档导航增加 V0.30.3 入口；旧 V0.20、V0.19 等带版本的实现说明不做全文替换。
 
 本次工作没有把 `VERSION` 改成设计版号；同步时实际值仍为 `0.20.0-dev`。文档和 skills 刷新不等于业务代码已实现 V0.30.3，也不改变旧 ABI、介质或机器测试目录。
 
@@ -26,22 +26,28 @@
 从仓库根目录运行：
 
 ```sh
-python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/reproduced
+work=$(mktemp -d "${TMPDIR:?}/design.XXXXXXXX")
+python3 -B tools/design_archive.py --extract "$work/history"
+prep="$work/history/docs/design/v0.30.3-g1-preparation"
+python3 -B "$prep/tools/run_all.py" --output results/reproduced
 ```
 
 完整 CI 对应命令为：
 
 ```sh
 python3 -B tools/verify_v0303_sync.py --self-test --output artifacts/v0303-preparation/sync-check.json
-python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/ci-local-sync
-python3 -B tools/verify_v0303_sync.py --run-summary docs/design/v0.30.3-g1-preparation/results/ci-local-sync/run_summary.json --output artifacts/v0303-preparation/fresh-result-check.json
+work=$(mktemp -d "${TMPDIR:?}/design.XXXXXXXX")
+python3 -B tools/design_archive.py --extract "$work/history"
+prep="$work/history/docs/design/v0.30.3-g1-preparation"
+python3 -B "$prep/tools/run_all.py" --output results/ci-local-sync
+python3 -B tools/verify_v0303_sync.py --run-summary "$prep/results/ci-local-sync/run_summary.json" --output artifacts/v0303-preparation/fresh-result-check.json
 ```
 
 以上 `ci-local-sync` 已用于本轮实际执行，复跑时换用新的 `results/ci-...` 名称。要求 Python 3.10 或更高版本，仅使用标准库。`--output` 相对准备包根目录解析，必须位于包内且为新的或空的子目录。再次运行可使用 `--output results/recheck-02`，不要覆盖 `results/delivery_run/` 原始交付记录。
 
 总入口核对原设计 ZIP、19 份设计来源、14 个选定源码文件、未绑定部署参数和辅助证据记录，再执行模型与校验器负向检查。模型输入与检查器位于同一脚本；它们不是正式独立判定器，也不提供内核执行、内存序、真实硬件或实时性证明。
 
-原交付记录见 [运行摘要](../design/v0.30.3-g1-preparation/results/delivery_run/run_summary.json)：六模型检查 23,376 个可达状态、335,019 条转换边，捕捉 16 个故意错误变异；28 个校验器正反例和 3 个实际 CLI 拒绝用例符合预期。这些数字属于原包中已执行的辅助检查。本轮仓库路径下的新检查结果应另行记录，不复用旧结果冒充重跑成功。
+原交付记录见 [运行摘要](../archive/design/README.md#member-bb2d82e26409)：六模型检查 23,376 个可达状态、335,019 条转换边，捕捉 16 个故意错误变异；28 个校验器正反例和 3 个实际 CLI 拒绝用例符合预期。这些数字属于原包中已执行的辅助检查。本轮仓库路径下的新检查结果应另行记录，不复用旧结果冒充重跑成功。
 
 ## 本轮同步与检查状态
 
@@ -53,7 +59,7 @@ python3 -B tools/verify_v0303_sync.py --run-summary docs/design/v0.30.3-g1-prepa
 - G0 `REVIEW_PENDING`，G1 `NOT_READY`；正式 `MODEL_CHECK` 及 G2/G3/G4-QEMU/G5-ARCH 为 `NOT_RUN`。
 - 本轮未执行原生内核、QEMU 或实体平台验收。
 
-九族的 72 项 OPEN 是冻结核对项，14 个部署参数仍需真实平台数据绑定。后续实现和批准应按 [冻结登记](../design/v0.30.3-g1-preparation/contracts/freeze_register.json) 逐项落实，不能由准备脚本的成功退出码代替。
+九族的 72 项 OPEN 是冻结核对项，14 个部署参数仍需真实平台数据绑定。后续实现和批准应按 [冻结登记](../archive/design/README.md#member-a94a2332b049) 逐项落实，不能由准备脚本的成功退出码代替。
 
 ## 字节保真与工作流边界
 

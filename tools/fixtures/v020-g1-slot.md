@@ -28,4 +28,4 @@ cargo test --locked -p cyxia-kernel-core --test snapshot_slot_candidate
 Python 独立编解码固定 14 页样例与 14 组描述页向量。向量覆盖槽 0 和槽 7，以及镜像末页、物理位置、
 UUID、容器与槽代际、捕获 LSN、保留字节和校验值的变更。Rust 对合法向量重编码逐字节比对，并验证
 空槽视图拒绝非空载荷。签名统一卷通过独立历史根校验接收非空载荷。
-[G1 介质冻结件](../../docs/design/v0.20-g1-media-freeze.md)
+[G1 介质冻结件](../../docs/archive/design/README.md#member-f94fe7d9f807)

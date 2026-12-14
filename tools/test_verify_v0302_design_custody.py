@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from tools import verify_v0302_design_custody as v
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = v.design_archive.archived_root(Path(__file__).resolve().parents[1])
 
 
 class DesignCustody(unittest.TestCase):

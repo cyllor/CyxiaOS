@@ -8,6 +8,11 @@ from pathlib import Path
 import re
 import subprocess
 
+if __package__:
+    from . import design_archive
+else:
+    import design_archive
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTRY = ROOT / "docs/design/v0.30.2-test-registry-candidate.json"
 STATUSES = ("PASS", "FAIL", "NOT_RUN", "INCOMPLETE", "INVALID_EVIDENCE")
@@ -363,6 +368,9 @@ def formal_snapshot(path):
     scope = "Design registry snapshot only; CI runtime summaries do not promote formal acceptance."
     snapshot = dict(path=str(path))
     try:
+        if path == DEFAULT_REGISTRY:
+            path = design_archive.legacy_file(ROOT, path.relative_to(ROOT))
+            snapshot.update(archive=str(design_archive.ARCHIVE), archive_sha256=design_archive.EXPECTED_SHA256)
         require(path.is_file() and not path.is_symlink() and path.stat().st_size <= 8 * 1024 * 1024,
                 "missing, linked or oversized design registry")
         raw = path.read_bytes()

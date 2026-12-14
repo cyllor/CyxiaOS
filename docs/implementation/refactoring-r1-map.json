@@ -16,22 +16,23 @@
   "source_policy": "baseline_chains, existing source_paths and source_manifest retain the ed4bbb baseline meanings. implementation_delta and final_source_manifest bind the implemented source separately. Static existence, historical evidence and host results do not certify target execution.",
   "catalogs": {
     "main_package": {
-      "path": "docs/design/v0.30.3/包清单.json",
+      "path": "docs/design/v0.30.3/manifest.json",
       "inherited_design_entries": 199,
-      "new_proposed_candidates": 8
+      "new_proposed_candidates": 8,
+      "source_member": "docs/design/v0.30.3/包清单.json"
     },
     "lac": {
-      "path": "docs/design/v0.30.3/04_Linux应用兼容/verification_plan.json",
+      "path": "docs/design/v0.30.3/verification/lac/verification_plan.json",
       "requirement_count": 10,
       "test_group_count": 19,
       "independent_case_id_schema": "not supplied by this source; do not invent"
     },
     "browser": {
-      "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "requirement_count": 28,
       "test_group_count": 28,
       "independent_case_count": 124,
-      "profile_path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json"
+      "profile_path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json"
     },
     "refactoring": {
       "plan_path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md",
@@ -1324,7 +1325,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     },
@@ -1375,7 +1376,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     },
@@ -1420,7 +1421,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     },
@@ -1470,7 +1471,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     },
@@ -1551,7 +1552,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     }
@@ -6363,7 +6364,7 @@
       "git_blob_sha": "74940fb4db2e8ee5279509385b202dd40b9efeeb"
     },
     {
-      "path": "docs/design/v0.30.3/04_Linux应用兼容/verification_plan.json",
+      "path": "docs/design/v0.30.3/verification/lac/verification_plan.json",
       "source_commit": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
       "git_blob_sha": "9e3f68f98aef59cc50963b620d7dec606735483d"
     },
@@ -6373,12 +6374,12 @@
       "git_blob_sha": "c6e545c1aa4ffefc6c55f304dae912d60a3788b6"
     },
     {
-      "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+      "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
       "source_commit": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
       "git_blob_sha": "80ce805d77b43dbce6e7e4e88bdf3b2c9e98baeb"
     },
     {
-      "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "source_commit": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
       "git_blob_sha": "550bfdabf8fe7f6143b20586ce8f14e7909312d3"
     },
@@ -6854,7 +6855,7 @@
         "changed_from_baseline": false
       },
       {
-        "path": "docs/design/v0.30.3/04_Linux应用兼容/verification_plan.json",
+        "path": "docs/design/v0.30.3/verification/lac/verification_plan.json",
         "source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
         "git_blob_sha": "9e3f68f98aef59cc50963b620d7dec606735483d",
         "changed_from_baseline": false
@@ -6866,13 +6867,13 @@
         "changed_from_baseline": false
       },
       {
-        "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+        "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
         "source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
         "git_blob_sha": "80ce805d77b43dbce6e7e4e88bdf3b2c9e98baeb",
         "changed_from_baseline": false
       },
       {
-        "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+        "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
         "source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
         "git_blob_sha": "550bfdabf8fe7f6143b20586ce8f14e7909312d3",
         "changed_from_baseline": false
@@ -7593,7 +7594,7 @@
       "Observation-mode overhead and preregistered workload comparison",
       "CLI/content_shell/full-browser separate runtime closure"
     ],
-    "current_navigation": "docs/design/v0.30.3-refactoring/README.md",
+    "current_navigation": "docs/design/v0.30.3/04_实施阶段与开放事项.md",
     "original_hashed_r1_files_changed": false,
     "platform_gate_read_scope": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/integration-gates-review.json"
   },
@@ -9152,5 +9153,10 @@
       "result": "PASS",
       "native_verdict_inherited": false
     }
+  },
+  "design_archive": {
+    "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+    "sha256": "b6e60c21e4a07d820829abdb0a98fd5f05956789ff774f2573cba6fdcbb6a5fc",
+    "resolution": "Historical docs/design paths use the original member names inside this archive. Current contracts, verification snapshots and the consolidated manifest remain in the working tree."
   }
 }

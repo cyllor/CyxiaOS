@@ -1,0 +1,181 @@
+{
+  "base_commit": "f7b842106754e765b943a96fc5090190893b53ee",
+  "draft_19_markdown_sha256_sequence": "7d2cc2a8d85d7a8c753980b5e88df9222c59c0ecc48011fec35b3412fba8f38a",
+  "archive": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+  "archive_sha256": "b6e60c21e4a07d820829abdb0a98fd5f05956789ff774f2573cba6fdcbb6a5fc",
+  "archived_inputs": {
+    "docs/design/v0.30.3/包清单.json": "3cd24866b49fc03ef1fb58c7e29a83c5e61ee2c362c2ce53c5146933fc36e5d5",
+    "docs/design/v0.30.3-g1-preparation/package_manifest.json": "a7ef5ff0acd831115eee9c690e1b52b83596e16f4d5844f5bb501d0ff087373f",
+    "docs/design/v0.30.3-refactoring/r1/sync_manifest.json": "7454c131e19f953d6684d6d87a55d91e169d9cc7b0954a1757df670eae3da5ce",
+    "docs/design/v0.30.3-linux-app-compatibility/manifest.json": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc"
+  },
+  "rt_input_commit": "9277fc98139ba4196b86e775a112e63625ab9830",
+  "rt_document_hashes": {
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_V0.30.3_Realtime_Design_R1_2_20261212.md": "f647979091d69225d8a26d4ed7e0a8c84cc2b2f7dde980fbb2391ad9758e1e44",
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Parallel_Contract_R1_2.md": "6c4ca8c247b8042bfb47e8e814811f85331b21591c0e548fc2fe0fd8b6be266c",
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_ADR_R1_2.md": "538ccb629a79e654e6bbbf57895b2c0aaa96a46a439b0648f8a65ba7975c644d",
+    "docs/design/v0.30.3-realtime/r1.2/manifest.json": "5a5fe611d24f5122e747da152ca6a81042ad11154e6104bdc8db8cd444c1603d"
+  },
+  "machine_inputs": {
+    "verification/rt/CyxiaOS_RT_Evidence_Plan_R1_2.json": {
+      "revision": "9277fc98139ba4196b86e775a112e63625ab9830",
+      "source": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Evidence_Plan_R1_2.json",
+      "sha256": "7e148a6609ffb6ffa0d7d67479b51a1bbc4646b959fe35c7e5dd69bd609c6467"
+    },
+    "verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv": {
+      "revision": "9277fc98139ba4196b86e775a112e63625ab9830",
+      "source": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Verification_Matrix_R1_2.csv",
+      "sha256": "141eb6589aed1199cd73dff067c07e0a12d268dbfc6d622f5f7d186d5e1b1f35"
+    },
+    "verification/rt/source_evidence.json": {
+      "revision": "9277fc98139ba4196b86e775a112e63625ab9830",
+      "source": "docs/design/v0.30.3-realtime/r1.2/source_evidence.json",
+      "sha256": "e2c2e43d6dcac7cdb355a00542b6fbe8ffbd03fbd6bc506c9755ab7a1698c854"
+    },
+    "verification/rt/CyxiaOS_RT_Profile_Candidate_R1_2.json": {
+      "revision": "9277fc98139ba4196b86e775a112e63625ab9830",
+      "source": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "sha256": "154a6bf86803bb6f43a16c3695874857573c893abc0166e2fb1c249861f7bbaa"
+    },
+    "verification/rt/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json": {
+      "revision": "9277fc98139ba4196b86e775a112e63625ab9830",
+      "source": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json",
+      "sha256": "ef458db385c5a1a40b1c020de92610215b0fda304d3dafac4bd2cc5a024835da"
+    },
+    "verification/inherited_199.json": {
+      "source": "docs/design/v0.30.3-g1-preparation/contracts/inherited_199.json",
+      "sha256": "fbd0011656bde1cc64372bb556c84efd73d7427cddcee4378bfe9fd224343d70"
+    },
+    "verification/candidates_8.json": {
+      "source": "docs/design/v0.30.3-g1-preparation/contracts/candidates_8.json",
+      "sha256": "7adc3547bd95f78b80abf831cfc35b330bf23f6be324dca0245da307bf3a679a"
+    },
+    "contracts/g1/auxiliary_record_template.json": {
+      "source": "docs/design/v0.30.3-g1-preparation/contracts/auxiliary_record_template.json",
+      "sha256": "840ee86095a7f7ba1d093d9118b8a11eac8d7b9ba1309153cf2ae331770dfbd9"
+    },
+    "contracts/g1/records.json": {
+      "source": "docs/design/v0.30.3-g1-preparation/contracts/records.json",
+      "sha256": "2b888756fe370dad7989d6e9d493fc2382b55daeb5a0a2d310c0a1e472e10121"
+    },
+    "contracts/g1/fixtures.json": {
+      "source": "docs/design/v0.30.3-g1-preparation/contracts/fixtures.json",
+      "sha256": "567faee83c523003981623baf219e514eb9e22737de2d43692f807c610218299"
+    },
+    "contracts/g1/freeze_register.json": {
+      "source": "docs/design/v0.30.3-g1-preparation/contracts/freeze_register.json",
+      "sha256": "525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd"
+    },
+    "contracts/g1/profile_candidate.json": {
+      "source": "docs/design/v0.30.3-g1-preparation/contracts/profile_candidate.json",
+      "sha256": "1cc46bb464b02ee75f66d0f8d72ccff222bf065c3def0dbc06b4cb4162b7d57b"
+    },
+    "verification/lac/verification_plan.json": {
+      "source": "docs/design/v0.30.3/04_Linux应用兼容/verification_plan.json",
+      "sha256": "f71d7c9a03282a20956241647469c50c759358017817efe9c2794e2fd7f38339"
+    },
+    "verification/browser/verification_plan.json": {
+      "source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18"
+    },
+    "verification/browser/audit_response.json": {
+      "source": "docs/design/v0.30.3/05_浏览器移植/audit_response.json",
+      "sha256": "81bfd583493e400e8977ff868a4801eb50fbc8b253cedd154f77a93695c62e90"
+    },
+    "contracts/browser/profile_candidate.json": {
+      "source": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+      "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796"
+    },
+    "contracts/lac/runtime_bundle_candidate.json": {
+      "source": "docs/design/v0.30.3/04_Linux应用兼容/runtime_bundle_candidate.json",
+      "sha256": "f57ad5637069bb402b0a54773ff004eb2ca0d3551068c56e2c02a21cdf50a654"
+    },
+    "verification/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213_Findings.csv": {
+      "source": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213_Findings.csv",
+      "sha256": "ac5192357c64fa06931491d5763d035d12d2b2f9f949263b5430fe132812f80f"
+    },
+    "verification/r1/CyxiaOS_V0303_Refactoring_Verification_R1_20261213.csv": {
+      "source": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Verification_R1_20261213.csv",
+      "sha256": "c52bf9c53952684d45ad99f359bd4579939989088e8dd26610d4bf4f5acbaf06"
+    },
+    "verification/r1/CyxiaOS_V0303_Refactoring_Work_Packages_R1_20261213.csv": {
+      "source": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Work_Packages_R1_20261213.csv",
+      "sha256": "adaeda2c14a8a6316b87794ffc0c670673b0c3c54eff1d912af436c3ddd86212"
+    },
+    "verification/browser/b1_case_bindings.json": {
+      "source": "ports/chromium/b1_case_bindings.json",
+      "revision": "f7b842106754e765b943a96fc5090190893b53ee",
+      "sha256": "d930aa18e34751460283e19c269afa1a86f04246eb8ee97a49d6a0973e07cd18"
+    },
+    "verification/r1/refactoring-r1-map.json": {
+      "source": "docs/implementation/refactoring-r1-map.json",
+      "revision": "f7b842106754e765b943a96fc5090190893b53ee",
+      "sha256": "44816cc05e5903a0bbed3313c804f5efa21884fcdc33b8eca90ee68316c963ed"
+    }
+  },
+  "port_profile": {
+    "file": "verification/browser/profile_binding_candidates.json",
+    "source": "ports/chromium/profile_binding_candidates.json",
+    "rebased_fields": "paths_only",
+    "base_sha256": "038b5ddcc6e79768945bd8bbdfa6e9892ec6da8978022e6d74b9f33dfb7d5264"
+  },
+  "logical_paths": {
+    "docs/design/v0.30.3/SAD-00_总体架构设计.md": "01_总体架构设计.md",
+    "docs/design/v0.30.3/00_架构总览与版本决策.md": "01_总体架构设计.md#decisions",
+    "docs/design/v0.30.3/01_功能设计/F01_原生启动与平台HAL.md": "分册/F01_原生启动与平台HAL.md",
+    "docs/design/v0.30.3/01_功能设计/F02_CPU调度与进程管理.md": "分册/F02_CPU调度与进程管理.md",
+    "docs/design/v0.30.3/01_功能设计/F03_内存管理与地址空间.md": "分册/F03_内存管理与地址空间.md",
+    "docs/design/v0.30.3/01_功能设计/F04_系统调用与IPC.md": "分册/F04_系统调用与IPC.md",
+    "docs/design/v0.30.3/01_功能设计/F05_文件系统与持久事务.md": "分册/F05_文件系统与持久事务.md",
+    "docs/design/v0.30.3/01_功能设计/F06_不可变快照与可信恢复.md": "分册/F06_不可变快照与可信恢复.md",
+    "docs/design/v0.30.3/01_功能设计/F07_原生网络与认证隔离.md": "分册/F07_原生网络与认证隔离.md",
+    "docs/design/v0.30.3/01_功能设计/F08_设备驱动中断与IO.md": "分册/F08_设备驱动中断与IO.md",
+    "docs/design/v0.30.3/01_功能设计/F09_时钟与定时器.md": "分册/F09_时钟与定时器.md",
+    "docs/design/v0.30.3/01_功能设计/F10_能耗代理与后台预算.md": "分册/F10_能耗代理与后台预算.md",
+    "docs/design/v0.30.3/01_功能设计/F11_AI控制平面与策略闭环.md": "分册/F11_AI控制平面与策略闭环.md",
+    "docs/design/v0.30.3/01_功能设计/F12_并发机制与分片资源账本.md": "分册/F12_并发机制与分片资源账本.md",
+    "docs/design/v0.30.3/01_功能设计/F13_统一安全底座与审计.md": "分册/F13_统一安全底座与审计.md",
+    "docs/design/v0.30.3/01_功能设计/F14_诊断故障恢复与安全执行.md": "分册/F14_诊断故障恢复与安全执行.md",
+    "docs/design/v0.30.3/01_功能设计/F15_验证验收与工程交付.md": "分册/F15_验证验收与工程交付.md",
+    "docs/design/v0.30.3/02_架构审核/ACM_合规与未决矩阵.md": "03_需求与验收追溯矩阵.md#acm",
+    "docs/design/v0.30.3/02_架构审核/ICD_跨册接口契约.md": "02_架构决策与接口契约.md#icd",
+    "docs/design/v0.30.3/02_架构审核/ADR_架构决策记录.md": "02_架构决策与接口契约.md#adr",
+    "docs/design/v0.30.3/02_架构审核/AVP_架构验证计划.md": "03_需求与验收追溯矩阵.md#avp",
+    "docs/design/v0.30.3/02_架构审核/TM_威胁与故障模型.md": "02_架构决策与接口契约.md#tm",
+    "docs/design/v0.30.3/02_架构审核/版本兼容矩阵.md": "02_架构决策与接口契约.md#versions",
+    "docs/design/v0.30.3/02_架构审核/继承验收矩阵_199项.md": "03_需求与验收追溯矩阵.md#inherited",
+    "docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md": "01_总体架构设计.md#lac",
+    "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md": "01_总体架构设计.md#browser",
+    "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md": "04_实施阶段与开放事项.md#r1",
+    "docs/design/v0.30.3-g1-preparation/CyxiaOS-V0.30.3_G1契约与验证准备.md": "02_架构决策与接口契约.md#g1",
+    "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json": "contracts/browser/profile_candidate.json",
+    "docs/design/v0.30.3/05_浏览器移植/verification_plan.json": "verification/browser/verification_plan.json",
+    "docs/design/v0.30.3/04_Linux应用兼容/verification_plan.json": "verification/lac/verification_plan.json",
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_V0.30.3_Realtime_Design_R1_2_20261212.md": "01_总体架构设计.md#rt-1",
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Parallel_Contract_R1_2.md": "分册/F02_CPU调度与进程管理.md#par-1",
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_ADR_R1_2.md": "02_架构决策与接口契约.md#rt-adr",
+    "docs/design/v0.30.3/README_设计文档索引.md": "README.md",
+    "docs/design/v0.30.3/包清单.json": "manifest.json",
+    "docs/design/v0.30.3-refactoring/README.md": "04_实施阶段与开放事项.md#r1",
+    "docs/design/v0.30.3-g1-preparation/README_G1准备索引.md": "02_架构决策与接口契约.md#g1",
+    "docs/design/v0.30.3/04_Linux应用兼容/README.md": "01_总体架构设计.md#lac",
+    "docs/design/v0.30.3/05_浏览器移植/README.md": "01_总体架构设计.md#browser",
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Evidence_Plan_R1_2.json": "verification/rt/CyxiaOS_RT_Evidence_Plan_R1_2.json",
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Verification_Matrix_R1_2.csv": "verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv",
+    "docs/design/v0.30.3-realtime/r1.2/source_evidence.json": "verification/rt/source_evidence.json",
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Profile_Candidate_R1_2.json": "verification/rt/CyxiaOS_RT_Profile_Candidate_R1_2.json",
+    "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json": "verification/rt/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json",
+    "docs/design/v0.30.3-g1-preparation/contracts/inherited_199.json": "verification/inherited_199.json",
+    "docs/design/v0.30.3-g1-preparation/contracts/candidates_8.json": "verification/candidates_8.json",
+    "docs/design/v0.30.3-g1-preparation/contracts/auxiliary_record_template.json": "contracts/g1/auxiliary_record_template.json",
+    "docs/design/v0.30.3-g1-preparation/contracts/records.json": "contracts/g1/records.json",
+    "docs/design/v0.30.3-g1-preparation/contracts/fixtures.json": "contracts/g1/fixtures.json",
+    "docs/design/v0.30.3-g1-preparation/contracts/freeze_register.json": "contracts/g1/freeze_register.json",
+    "docs/design/v0.30.3-g1-preparation/contracts/profile_candidate.json": "contracts/g1/profile_candidate.json",
+    "docs/design/v0.30.3/05_浏览器移植/audit_response.json": "verification/browser/audit_response.json",
+    "docs/design/v0.30.3/04_Linux应用兼容/runtime_bundle_candidate.json": "contracts/lac/runtime_bundle_candidate.json",
+    "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213_Findings.csv": "verification/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213_Findings.csv",
+    "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Verification_R1_20261213.csv": "verification/r1/CyxiaOS_V0303_Refactoring_Verification_R1_20261213.csv",
+    "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Work_Packages_R1_20261213.csv": "verification/r1/CyxiaOS_V0303_Refactoring_Work_Packages_R1_20261213.csv"
+  }
+}

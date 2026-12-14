@@ -6,9 +6,9 @@
 
 读取同一固定提交中的三个入口：
 
-- [V0.30.3 完整设计](../design/v0.30.3/README_设计文档索引.md)。
-- [G1 准备包](../design/v0.30.3-g1-preparation/README_G1准备索引.md)。
-- [Linux 应用兼容增量](../design/v0.30.3-linux-app-compatibility/README.md)，主提案修订 0.2。
+- [V0.30.3 完整设计](../archive/design/README.md#member-8cf8576d2dc3)。
+- [G1 准备包](../archive/design/README.md#member-2a81c2cfac01)。
+- [Linux 应用兼容增量](../archive/design/README.md#member-946933100e89)，主提案修订 0.2。
 
 每个实际任务提示词绑定本次同步的准确设计提交。原生生产源码继续取当前有效派工的准确 base/head/tree；设计提交不等于开发分支 HEAD。核对增量 manifest、verification_plan、历史原稿和审计对象身份，再读取相应分册正文；不能仅凭提示词或技能快照实现接口。
 

@@ -34,4 +34,4 @@ cargo test --locked -p cyxia-kernel-core --test snapshot_catalog_candidate
 39 个独立向量覆盖单槽、双槽、八槽、删除中、回收后水位、跨卷及代际不一致。
 Rust 与 Python 对合法目录逐字节重编码，并核对每个向量的实际块读取序列。
 生产挂载根据签名布局核对非空目录、历史目录树和完整分配位图。历史句柄和变更端点仍需独立的原生授权。
-[对应槽格式](v020-g1-slot.md) · [G1 冻结件](../../docs/design/v0.20-g1-media-freeze.md)
+[对应槽格式](v020-g1-slot.md) · [G1 冻结件](../../docs/archive/design/README.md#member-f94fe7d9f807)

@@ -12,7 +12,8 @@ on:
       - '.cargo/**'
       - 'rust-toolchain*'
       - 'vendor/**'
-      - 'docs/design/baselines/v0.19.9-implementation-spec.txt'
+      - 'docs/archive/design/**'
+      - 'tools/design_archive.py'
       - 'tools/check_v0199_h04_model.py'
       - 'tools/check_v0199_h05_model.py'
       - 'tools/check_v0199_sec_f12_model.py'
@@ -29,7 +30,8 @@ on:
       - '.cargo/**'
       - 'rust-toolchain*'
       - 'vendor/**'
-      - 'docs/design/baselines/v0.19.9-implementation-spec.txt'
+      - 'docs/archive/design/**'
+      - 'tools/design_archive.py'
       - 'tools/check_v0199_h04_model.py'
       - 'tools/check_v0199_h05_model.py'
       - 'tools/check_v0199_sec_f12_model.py'
@@ -73,7 +75,7 @@ jobs:
           cargo fetch --locked 2>&1 | tee "$dir/fetch.log"
           cargo build --locked --offline -p cyxia-kernel-core --example "$example" 2>&1 | tee "$dir/build.log"
           cp "$CARGO_TARGET_DIR/debug/examples/$example" "$dir/harness"
-          sha256sum "$dir/harness" "$checker" "crates/kernel-core/examples/$example.rs" Cargo.lock docs/design/baselines/v0.19.9-implementation-spec.txt > "$dir/pre-run.sha256"
+          sha256sum "$dir/harness" "$checker" "crates/kernel-core/examples/$example.rs" Cargo.lock docs/archive/design/pre-consolidation-v0.30.3.zip > "$dir/pre-run.sha256"
           set -x
           harness_rc=0
           timeout 300s "$dir/harness" > "$dir/observed.tsv" 2> "$dir/harness.stderr" || harness_rc=$?

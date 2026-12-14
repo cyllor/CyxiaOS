@@ -1,0 +1,2441 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "b1_case_binding_candidates_not_group_verdict",
+  "proposal_revision": "0.2",
+  "status": "CANDIDATE",
+  "runtime_validation": "NOT_RUN",
+  "governance": {
+    "group_execution_status": "NOT_RUN",
+    "judge_promotion": "FORBIDDEN",
+    "frozen_design_package": "READ_ONLY",
+    "browser_run": "FORBIDDEN",
+    "verification_plan_sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
+    "note": "WP-10 candidate bindings only; all 28 groups remain NOT_RUN at group level; no PASS is ever written to the frozen verification_plan.json"
+  },
+  "lane_dependencies": {
+    "WP-02": {
+      "interface": "ports/chromium/profile_binding_candidates.json",
+      "expected_shape": "38 keys, each binding_status CANDIDATE/STILL_UNBOUND + value + owner + required_before + evidence_refs",
+      "consumption": "optional at classify time; PENDING_PARALLEL_LANE until the lane lands; values are never fabricated here"
+    },
+    "WP-03": {
+      "interface": "ports/chromium/source_inventory.json + ports/chromium/jit_write_inventory.json",
+      "consumption": "source inventory read to ground BP-T17 BLOCKED reasons; jit_write_inventory PENDING_PARALLEL_LANE"
+    },
+    "WP-01": {
+      "interface": "ports/chromium/sandbox_profiles.json digest rebind (SG-1)",
+      "consumption": "layout-check command candidates stay exit 1 until WP-01 lands"
+    },
+    "WP-04": {
+      "interface": "browser_layout.rs ASLR/guard candidate",
+      "consumption": "BP-T22-02 ASLR sub-obligation BLOCKED until candidate + B0 threshold"
+    },
+    "WP-06": {
+      "interface": "linux_vm.rs mmap/mprotect/munmap candidate",
+      "consumption": "BP-T22-03/05 target-semantics prerequisite"
+    },
+    "WP-07": {
+      "interface": "process_templates/inheritance_matrix/abi_bridge_matrix",
+      "consumption": "BP-T18 residual matrix; BP-T19/T21 unblock preconditions"
+    },
+    "WP-08": {
+      "interface": "transitions/asid_retirement protocol candidate",
+      "consumption": "BP-T17/T22-05/T26 residual obligations"
+    }
+  },
+  "cases": [
+    {
+      "case_id": "BP-T17-01",
+      "group_id": "BP-T17",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "v8.jit_write_inventory",
+        "v8.publication_contract",
+        "v8.sandbox_security_profile",
+        "features.wasm_scope",
+        "budget.physical_commit_and_metadata"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.jit_write_inventory": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.publication_contract": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.sandbox_security_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "features.wasm_scope": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.physical_commit_and_metadata": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs + table_budget.rs constants (FrameMeta remains the only physical authority)"
+        }
+      },
+      "classification": "BLOCKED",
+      "blocked_reason": "V8 engine unbuilt; source_inventory jit_integration_state=INCOMPLETE (3 JIT files only); full v8.jit_write_inventory and v8.publication_contract absent; first compile/publication needs the complete enabled write-site inventory and target JIT runtime, both forbidden/absent in this lane.",
+      "mechanism_refs": [],
+      "judge": null,
+      "command_candidate": null,
+      "input_candidate": null,
+      "budget_candidate": null,
+      "stop_conditions": null,
+      "unblock_preconditions": [
+        "WP-03 full jit_write_inventory (all enabled write/patch/flush/retirement sites at pinned V8 87d7094b)",
+        "WP-08 publication/retirement protocol candidate mapped to transitions.rs/asid_retirement.rs",
+        "B0 v8.jit_write_inventory / v8.publication_contract / features.wasm_scope bindings",
+        "complete V8 target build (forbidden lane goal) and NATIVE_HARDWARE_RUNTIME ARCH_A53 cache/publication evidence"
+      ],
+      "dependencies": [
+        "WP-03 full jit_write_inventory (all enabled write/patch/flush/retirement sites at pinned V8 87d7094b)",
+        "WP-08 publication/retirement protocol candidate mapped to transitions.rs/asid_retirement.rs"
+      ],
+      "negative_controls": [
+        "NC-GOV-09"
+      ]
+    },
+    {
+      "case_id": "BP-T17-02",
+      "group_id": "BP-T17",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "v8.jit_write_inventory",
+        "v8.publication_contract",
+        "v8.sandbox_security_profile",
+        "features.wasm_scope",
+        "budget.physical_commit_and_metadata"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.jit_write_inventory": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.publication_contract": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.sandbox_security_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "features.wasm_scope": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.physical_commit_and_metadata": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs + table_budget.rs constants (FrameMeta remains the only physical authority)"
+        }
+      },
+      "classification": "BLOCKED",
+      "blocked_reason": "Optimize/recompile/deoptimization write paths have no inventoried mechanism: jit_write_inventory INCOMPLETE, publication contract UNBOUND, no engine build; host judge cannot oracle a mechanism that does not exist.",
+      "mechanism_refs": [],
+      "judge": null,
+      "command_candidate": null,
+      "input_candidate": null,
+      "budget_candidate": null,
+      "stop_conditions": null,
+      "unblock_preconditions": [
+        "WP-03 full write-site inventory incl. optimizing/deopt paths",
+        "WP-08 publication protocol candidate",
+        "B0 v8 bindings",
+        "target JIT runtime evidence (forbidden in this lane)"
+      ],
+      "dependencies": [
+        "WP-03 full write-site inventory incl. optimizing/deopt paths",
+        "WP-08 publication protocol candidate"
+      ],
+      "negative_controls": [
+        "NC-GOV-09"
+      ]
+    },
+    {
+      "case_id": "BP-T17-03",
+      "group_id": "BP-T17",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "v8.jit_write_inventory",
+        "v8.publication_contract",
+        "v8.sandbox_security_profile",
+        "features.wasm_scope",
+        "budget.physical_commit_and_metadata"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.jit_write_inventory": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.publication_contract": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.sandbox_security_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "features.wasm_scope": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.physical_commit_and_metadata": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs + table_budget.rs constants (FrameMeta remains the only physical authority)"
+        }
+      },
+      "classification": "BLOCKED",
+      "blocked_reason": "Relocation/code reclamation requires the publication/retirement protocol and complete write-site inventory; asid_retirement.rs provides native retirement obligations but no V8 code-reclamation mechanism exists.",
+      "mechanism_refs": [],
+      "judge": null,
+      "command_candidate": null,
+      "input_candidate": null,
+      "budget_candidate": null,
+      "stop_conditions": null,
+      "unblock_preconditions": [
+        "WP-03 inventory",
+        "WP-08 WRITABLE_NX->...->RETIRED protocol candidate",
+        "B0 v8 bindings",
+        "target reclamation runtime evidence (forbidden in this lane)"
+      ],
+      "dependencies": [
+        "WP-03 inventory",
+        "WP-08 WRITABLE_NX->...->RETIRED protocol candidate"
+      ],
+      "negative_controls": [
+        "NC-GOV-09"
+      ]
+    },
+    {
+      "case_id": "BP-T18-01",
+      "group_id": "BP-T18",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.abi_native_bridge",
+        "security.process_templates"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.abi_native_bridge": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.process_templates": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/syscall_binding.rs",
+        "crates/kernel-core/src/security/syscall_binding/tests.rs",
+        "crates/kernel-core/src/security/syscall_v3.rs"
+      ],
+      "judge": {
+        "id": "judge_abi_install",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "abi_install_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel-core",
+          "--features",
+          "v0302-candidate",
+          "security::syscall_binding"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "PENDING_BOUNDED_HARNESS: abi_*_v1 JSON observations need a bounded export harness (WP-07 entry-matrix candidate); the host judge skeleton is exercisable today with synthetic records only",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "personality": "native_v3 production constructor only",
+        "holder": "authenticated Identity{id,generation} from the protected registry",
+        "root_asid": "nonzero 48-bit page-aligned root with nonzero upper generation bits",
+        "package_abi": "frozen ABI_VERSION=3"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_records": 64
+      },
+      "stop_conditions": [
+        "admission deviating from the frozen native_from_registry rule stops the case as REJECTED",
+        "invalid holder/ABI/root never creates a binding",
+        "host skeleton never executes target code"
+      ],
+      "residual_obligations": [
+        "NATIVE_QEMU_RUNTIME: sandbox installation effective before the first untrusted instruction (Linux loader path forbidden in this lane)",
+        "security.abi_native_bridge / security.process_templates formal bindings (WP-07/WP-02)"
+      ],
+      "dependencies": [
+        "WP-07 abi_native_bridge entry matrix + process_templates",
+        "WP-02 profile binding candidates",
+        "WP-01 toolchain unblock (SG-1)"
+      ],
+      "negative_controls": [
+        "NC-T18-01-a",
+        "NC-T18-01-b",
+        "NC-GOV-10"
+      ]
+    },
+    {
+      "case_id": "BP-T18-02",
+      "group_id": "BP-T18",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.abi_native_bridge",
+        "security.process_templates"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.abi_native_bridge": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.process_templates": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/syscall_binding.rs",
+        "crates/kernel-core/src/security/syscall_binding/tests.rs",
+        "crates/kernel-core/src/security/syscall_v3.rs"
+      ],
+      "judge": {
+        "id": "judge_abi_collision",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "abi_collision_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel-core",
+          "--features",
+          "v0302-candidate",
+          "security::syscall_binding"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "PENDING_BOUNDED_HARNESS: abi_*_v1 JSON observations need a bounded export harness (WP-07 entry-matrix candidate); the host judge skeleton is exercisable today with synthetic records only",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "numbers": "0x40/0x50 shared native numbers plus legacy 0x43595810",
+        "personalities": "native_v3 and the reserved internal linux branch (no production Linux constructor)"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_records": 64
+      },
+      "stop_conditions": [
+        "Linux branch must refuse every number with -38 without calling native/legacy authority",
+        "a Linux number cannot switch the installed native personality",
+        "wrong-table dispatch stops the case as REJECTED"
+      ],
+      "residual_obligations": [
+        "NATIVE_QEMU_RUNTIME: protected entry trajectory on the real dispatcher",
+        "security.abi_native_bridge binding (WP-07/WP-02)"
+      ],
+      "dependencies": [
+        "WP-07 abi_native_bridge entry matrix",
+        "WP-02 profile binding candidates"
+      ],
+      "negative_controls": [
+        "NC-T18-02-a",
+        "NC-T18-02-b"
+      ]
+    },
+    {
+      "case_id": "BP-T18-03",
+      "group_id": "BP-T18",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.abi_native_bridge",
+        "security.process_templates"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.abi_native_bridge": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.process_templates": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/syscall_binding.rs",
+        "crates/kernel-core/src/security/syscall_binding/tests.rs",
+        "crates/kernel-core/src/security/syscall_v3.rs"
+      ],
+      "judge": {
+        "id": "judge_abi_forged",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "abi_forged_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel-core",
+          "--features",
+          "v0302-candidate",
+          "security::syscall_binding"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "PENDING_BOUNDED_HARNESS: abi_*_v1 JSON observations need a bounded export harness (WP-07 entry-matrix candidate); the host judge skeleton is exercisable today with synthetic records only",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "snapshots": "installed vs captured holder/generation/root_asid/personality",
+        "forgery": "stale generation, replaced holder, drifted root, personality swap"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_records": 64
+      },
+      "stop_conditions": [
+        "any snapshot mismatch fails before decode with Unauthorized",
+        "no authority closure invocation on refused paths"
+      ],
+      "residual_obligations": [
+        "NATIVE_QEMU_RUNTIME: raw bypass calls and forged roles on the target entry path",
+        "BP-T18-05 controlled renderer escalation negative stays B2 (WP-07)"
+      ],
+      "dependencies": [
+        "WP-07 abi_native_bridge entry matrix",
+        "WP-02 profile binding candidates"
+      ],
+      "negative_controls": [
+        "NC-T18-03-a"
+      ]
+    },
+    {
+      "case_id": "BP-T18-04",
+      "group_id": "BP-T18",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.abi_native_bridge",
+        "security.process_templates"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.abi_native_bridge": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.process_templates": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/syscall_binding.rs",
+        "crates/kernel-core/src/security/syscall_binding/tests.rs",
+        "crates/kernel-core/src/security/syscall_v3.rs"
+      ],
+      "judge": {
+        "id": "judge_abi_unknown_install",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "abi_unknown_install_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel-core",
+          "--features",
+          "v0302-candidate",
+          "security::syscall_binding"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "PENDING_BOUNDED_HARNESS: abi_*_v1 JSON observations need a bounded export harness (WP-07 entry-matrix candidate); the host judge skeleton is exercisable today with synthetic records only",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "scenarios": "unknown/reserved numbers, invalid registration, failed installation",
+        "numbers": "0, 5, 0x14, 0x23, 0x33, 0x44, 0x51, 222, 0x43595810, u64::MAX"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_records": 64
+      },
+      "stop_conditions": [
+        "reserved numbers refuse with -2 without reaching authority",
+        "installation failure fails closed and creates no binding",
+        "unknown policy never admits"
+      ],
+      "residual_obligations": [
+        "NATIVE_QEMU_RUNTIME: unknown-policy and install-failure trajectories on target",
+        "security.process_templates binding (WP-07/WP-02)"
+      ],
+      "dependencies": [
+        "WP-07 process_templates + install-failure fail-closed types",
+        "WP-02 profile binding candidates"
+      ],
+      "negative_controls": [
+        "NC-T18-04-a",
+        "NC-T18-04-b"
+      ]
+    },
+    {
+      "case_id": "BP-T19-01",
+      "group_id": "BP-T19",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.inheritance_matrix",
+        "security.process_templates",
+        "security.revocation_and_retirement",
+        "budget.processes_and_threads"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.inheritance_matrix": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.process_templates": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.revocation_and_retirement": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.processes_and_threads": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "BLOCKED",
+      "blocked_reason": "No fork/COW implementation exists; LAC LA-R01..R10 all NOT_RUN and version-matched fork/COW prerequisite evidence is absent (BA-07); sanitized-commit point has no mechanism to judge.",
+      "mechanism_refs": [],
+      "judge": null,
+      "command_candidate": null,
+      "input_candidate": null,
+      "budget_candidate": null,
+      "stop_conditions": null,
+      "unblock_preconditions": [
+        "WP-07 inheritance_matrix whitelist + privilege-drop commit point candidate",
+        "version-matched fork/COW prerequisite evidence (LAC)",
+        "B0 security.inheritance_matrix binding",
+        "derivation runtime (forbidden in this lane)"
+      ],
+      "dependencies": [
+        "WP-07 inheritance_matrix whitelist + privilege-drop commit point candidate"
+      ],
+      "negative_controls": [
+        "NC-GOV-09"
+      ]
+    },
+    {
+      "case_id": "BP-T19-02",
+      "group_id": "BP-T19",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.inheritance_matrix",
+        "security.process_templates",
+        "security.revocation_and_retirement",
+        "budget.processes_and_threads"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.inheritance_matrix": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.process_templates": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.revocation_and_retirement": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.processes_and_threads": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "BLOCKED",
+      "blocked_reason": "security.inheritance_matrix UNBOUND; no machine-readable FD/OFD/mapping/capability whitelist mechanism (WP-07 candidate types only); nothing to enforce or judge yet.",
+      "mechanism_refs": [],
+      "judge": null,
+      "command_candidate": null,
+      "input_candidate": null,
+      "budget_candidate": null,
+      "stop_conditions": null,
+      "unblock_preconditions": [
+        "WP-07 inheritance_matrix candidate (§5.1.1 table)",
+        "B0 binding",
+        "host negatives after the matrix lands"
+      ],
+      "dependencies": [
+        "WP-07 inheritance_matrix candidate (§5.1.1 table)"
+      ],
+      "negative_controls": [
+        "NC-GOV-09"
+      ]
+    },
+    {
+      "case_id": "BP-T19-03",
+      "group_id": "BP-T19",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.inheritance_matrix",
+        "security.process_templates",
+        "security.revocation_and_retirement",
+        "budget.processes_and_threads"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.inheritance_matrix": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.process_templates": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.revocation_and_retirement": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.processes_and_threads": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "BLOCKED",
+      "blocked_reason": "No CLOEXEC / non-exec derivation path mechanism; inheritance matrix and privilege-drop commit point pending WP-07.",
+      "mechanism_refs": [],
+      "judge": null,
+      "command_candidate": null,
+      "input_candidate": null,
+      "budget_candidate": null,
+      "stop_conditions": null,
+      "unblock_preconditions": [
+        "WP-07 inheritance_matrix + CLOEXEC contract candidate",
+        "B0 binding",
+        "derivation runtime (forbidden)"
+      ],
+      "dependencies": [
+        "WP-07 inheritance_matrix + CLOEXEC contract candidate"
+      ],
+      "negative_controls": [
+        "NC-GOV-09"
+      ]
+    },
+    {
+      "case_id": "BP-T19-04",
+      "group_id": "BP-T19",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "security.inheritance_matrix",
+        "security.process_templates",
+        "security.revocation_and_retirement",
+        "budget.processes_and_threads"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.inheritance_matrix": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.process_templates": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.revocation_and_retirement": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.processes_and_threads": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "BLOCKED",
+      "blocked_reason": "No derived-task thread/TLS/futex/signal/altstack/wait lifecycle implementation; budget.processes_and_threads UNBOUND.",
+      "mechanism_refs": [],
+      "judge": null,
+      "command_candidate": null,
+      "input_candidate": null,
+      "budget_candidate": null,
+      "stop_conditions": null,
+      "unblock_preconditions": [
+        "WP-07 lifecycle contract candidate",
+        "WP-02 budget.processes_and_threads binding",
+        "thread lifecycle runtime (forbidden in this lane)"
+      ],
+      "dependencies": [
+        "WP-07 lifecycle contract candidate",
+        "WP-02 budget.processes_and_threads binding"
+      ],
+      "negative_controls": [
+        "NC-GOV-09"
+      ]
+    },
+    {
+      "case_id": "BP-T21-01",
+      "group_id": "BP-T21",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "ipc.transport_and_schema",
+        "security.revocation_and_retirement",
+        "budget.fd_ipc_and_shared_objects"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "ipc.transport_and_schema": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.revocation_and_retirement": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.fd_ipc_and_shared_objects": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "BLOCKED",
+      "blocked_reason": "No Mojo transport/message/attachment/event mechanism; ipc.transport_and_schema UNBOUND. FrameMeta shared-page single accounting is an adjacent native foundation, not this case's message/event closed loop.",
+      "mechanism_refs": [],
+      "judge": null,
+      "command_candidate": null,
+      "input_candidate": null,
+      "budget_candidate": null,
+      "stop_conditions": null,
+      "unblock_preconditions": [
+        "WP-02 ipc.transport_and_schema binding candidate (socket/SCM/memfd/seal/event/stable-input boundary)",
+        "WP-07 transport contract types",
+        "Mojo integration (B3, forbidden in this lane)"
+      ],
+      "dependencies": [
+        "WP-02 ipc.transport_and_schema binding candidate (socket/SCM/memfd/seal/event/stable-input boundary)",
+        "WP-07 transport contract types"
+      ],
+      "negative_controls": [
+        "NC-GOV-09"
+      ]
+    },
+    {
+      "case_id": "BP-T21-03",
+      "group_id": "BP-T21",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "ipc.transport_and_schema",
+        "security.revocation_and_retirement",
+        "budget.fd_ipc_and_shared_objects"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "ipc.transport_and_schema": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "security.revocation_and_retirement": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.fd_ipc_and_shared_objects": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "BLOCKED",
+      "blocked_reason": "No FD reuse/SCM in-flight/close-notification mechanism; budget.fd_ipc_and_shared_objects UNBOUND; revocation race contracts absent.",
+      "mechanism_refs": [],
+      "judge": null,
+      "command_candidate": null,
+      "input_candidate": null,
+      "budget_candidate": null,
+      "stop_conditions": null,
+      "unblock_preconditions": [
+        "WP-02 ipc.transport_and_schema + budget.fd_ipc_and_shared_objects bindings",
+        "WP-07 FD reuse/revocation contract candidate",
+        "IPC runtime (forbidden in this lane)"
+      ],
+      "dependencies": [
+        "WP-02 ipc.transport_and_schema + budget.fd_ipc_and_shared_objects bindings",
+        "WP-07 FD reuse/revocation contract candidate"
+      ],
+      "negative_controls": [
+        "NC-GOV-09"
+      ]
+    },
+    {
+      "case_id": "BP-T22-01",
+      "group_id": "BP-T22",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "platform.va_layout",
+        "v8.reservation_layout",
+        "v8.sandbox_security_profile",
+        "budget.virtual_ranges_and_mappings",
+        "budget.physical_commit_and_metadata"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.va_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/browser_layout.rs (trial v1; formal Profile binding pending WP-04)"
+        },
+        "v8.reservation_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/sandbox_profiles.json (small-va trial; formal binding pending WP-02/WP-04)"
+        },
+        "v8.sandbox_security_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.virtual_ranges_and_mappings": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs Limits + virtual_ranges.rs constants"
+        },
+        "budget.physical_commit_and_metadata": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs + table_budget.rs constants (FrameMeta remains the only physical authority)"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/memory/browser_layout.rs",
+        "crates/kernel-core/src/security/memory/virtual_ranges.rs",
+        "tools/chromium_va_layout.py",
+        "tests/host/test_chromium_browser_vm.py"
+      ],
+      "judge": {
+        "id": "judge_layout_reservation",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "layout_reservation_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "python3",
+          "-B",
+          "tools/chromium_port.py",
+          "layout-check",
+          "--sandbox-profile",
+          "cyxiaos-arm64-small-va"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "layout-check report + evaluate_trial_layout recomputation; command currently exit 1 until WP-01 rebinds the drifted kernel/Cargo.toml digest (SG-1); trial cross-check: python3 -m unittest tests/host/test_chromium_browser_vm.py",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "layout": "CYX-BROWSER-VM-BOUNDED-TRIAL-V1: 12 regions, 39-bit/4KiB, 512 GiB coverage, 256 GiB V8 reservation",
+        "profile": "cyxiaos-arm64-small-va (trial, not the formal Profile)"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_regions": 12
+      },
+      "stop_conditions": [
+        "LayoutError stops evaluation",
+        "trial layout never grants production readiness",
+        "missing/overlapping/unaligned regions refuse"
+      ],
+      "residual_obligations": [
+        "platform.va_layout formal binding (trial != Profile; WP-04 full process-class layout)",
+        "NATIVE_QEMU_RUNTIME/NATIVE_HARDWARE_RUNTIME: actual reservation, loader/libc/stack/shared/IPC classes",
+        "256 GiB actual reservation run BLOCKED by capacity (192 GiB window / 8-page grant; design-level decision)"
+      ],
+      "dependencies": [
+        "WP-01 SG-1 digest rebind",
+        "WP-04 complete layout candidate",
+        "WP-02 platform.va_layout binding"
+      ],
+      "negative_controls": [
+        "NC-T22-01-a",
+        "NC-T22-01-b"
+      ]
+    },
+    {
+      "case_id": "BP-T22-02",
+      "group_id": "BP-T22",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "platform.va_layout",
+        "v8.reservation_layout",
+        "v8.sandbox_security_profile",
+        "budget.virtual_ranges_and_mappings",
+        "budget.physical_commit_and_metadata"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.va_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/browser_layout.rs (trial v1; formal Profile binding pending WP-04)"
+        },
+        "v8.reservation_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/sandbox_profiles.json (small-va trial; formal binding pending WP-02/WP-04)"
+        },
+        "v8.sandbox_security_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.virtual_ranges_and_mappings": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs Limits + virtual_ranges.rs constants"
+        },
+        "budget.physical_commit_and_metadata": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs + table_budget.rs constants (FrameMeta remains the only physical authority)"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/memory/browser_layout.rs",
+        "crates/kernel-core/src/security/memory/virtual_ranges.rs",
+        "tools/chromium_va_layout.py",
+        "tests/host/test_chromium_browser_vm.py"
+      ],
+      "judge": {
+        "id": "judge_layout_guard_aslr",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "layout_guard_aslr_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "python3",
+          "-B",
+          "tools/chromium_port.py",
+          "layout-check",
+          "--sandbox-profile",
+          "cyxiaos-arm64-small-va"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "guard geometry recomputed by evaluate_trial_layout; ASLR sub-obligation stays BLOCKED until WP-04 lands a bounded candidate and B0 freezes its threshold",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "guards": "front/trailing 64 GiB around the 128 GiB sandbox inside the 256 GiB reservation",
+        "aslr": "absent today: first_fit is explicitly not ASLR"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_regions": 12
+      },
+      "stop_conditions": [
+        "guard partition mismatch refuses",
+        "ASLR candidate must fail closed on insufficient entropy",
+        "no invented threshold: unbound B0 threshold keeps the case BLOCKED"
+      ],
+      "residual_obligations": [
+        "WP-04 bounded ASLR candidate (entropy fail-closed)",
+        "B0 ASLR threshold freeze",
+        "target guard-access negative evidence"
+      ],
+      "dependencies": [
+        "WP-04 ASLR/guard candidate",
+        "WP-02 platform.va_layout binding",
+        "WP-01 SG-1 digest rebind"
+      ],
+      "negative_controls": [
+        "NC-T22-02-a"
+      ]
+    },
+    {
+      "case_id": "BP-T22-03",
+      "group_id": "BP-T22",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "platform.va_layout",
+        "v8.reservation_layout",
+        "v8.sandbox_security_profile",
+        "budget.virtual_ranges_and_mappings",
+        "budget.physical_commit_and_metadata"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.va_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/browser_layout.rs (trial v1; formal Profile binding pending WP-04)"
+        },
+        "v8.reservation_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/sandbox_profiles.json (small-va trial; formal binding pending WP-02/WP-04)"
+        },
+        "v8.sandbox_security_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.virtual_ranges_and_mappings": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs Limits + virtual_ranges.rs constants"
+        },
+        "budget.physical_commit_and_metadata": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs + table_budget.rs constants (FrameMeta remains the only physical authority)"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/memory/vm_budget.rs",
+        "crates/kernel-core/src/security/memory/table_budget.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/tables.rs",
+        "tests/host/test_chromium_native_vm.py"
+      ],
+      "judge": {
+        "id": "judge_vm_admission",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "vm_admission_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel-core",
+          "--features",
+          "v0302-candidate",
+          "security::memory::vm_budget"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "vm_admission_v1 observations from the bounded native VM harness (WP-06 surface); host oracle mirrors VmBudget::new/check/preflight and is cross-pinned by the compiled Rust tests",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "dimensions": "virtual_pages / committed_pages / page_table_pages / metadata_bytes",
+        "accounting": "shared physical pages counted once (FrameMeta single authority); page tables and metadata have separate owners"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_records": 64
+      },
+      "stop_conditions": [
+        "any dimension over limit refuses before publication",
+        "checked-add overflow refuses",
+        "no resource published before every dimension passes"
+      ],
+      "residual_obligations": [
+        "WP-06 mmap/mprotect/munmap candidate semantics (BP-T22-03 prerequisite)",
+        "NATIVE_QEMU_RUNTIME: real on-demand L2/L3 commit and per-owner split accounting",
+        "FrameMeta physical cross-check on target"
+      ],
+      "dependencies": [
+        "WP-06 Linux VM candidate",
+        "WP-05 page-table enforcement",
+        "WP-02 budget bindings"
+      ],
+      "negative_controls": [
+        "NC-T22-03-a"
+      ]
+    },
+    {
+      "case_id": "BP-T22-04",
+      "group_id": "BP-T22",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "platform.va_layout",
+        "v8.reservation_layout",
+        "v8.sandbox_security_profile",
+        "budget.virtual_ranges_and_mappings",
+        "budget.physical_commit_and_metadata"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.va_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/browser_layout.rs (trial v1; formal Profile binding pending WP-04)"
+        },
+        "v8.reservation_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/sandbox_profiles.json (small-va trial; formal binding pending WP-02/WP-04)"
+        },
+        "v8.sandbox_security_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.virtual_ranges_and_mappings": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs Limits + virtual_ranges.rs constants"
+        },
+        "budget.physical_commit_and_metadata": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs + table_budget.rs constants (FrameMeta remains the only physical authority)"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/memory/vm_budget.rs",
+        "crates/kernel-core/src/security/memory/virtual_ranges.rs",
+        "tools/chromium_va_layout.py"
+      ],
+      "judge": {
+        "id": "judge_vm_admission",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "vm_admission_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel-core",
+          "--features",
+          "v0302-candidate",
+          "security::memory::virtual_ranges"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "vm_admission_v1 refusal observations (capacity/overflow/collision); first_fit collision oracle mirrored on host, cross-pinned by compiled Rust tests",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "scenarios": "capacity exhaustion, u64 checked-add overflow, first_fit collision jump",
+        "invariant": "limits never widen on refusal; no silent security weakening"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_records": 64
+      },
+      "stop_conditions": [
+        "overflow must refuse (CAPACITY), never wrap",
+        "collision placement must jump past live extents",
+        "limits_before == limits_after on every refusal"
+      ],
+      "residual_obligations": [
+        "WP-04 guard/alignment enforcement",
+        "WP-06 destructive MAP_FIXED refusal negatives",
+        "target collision/overflow runtime evidence"
+      ],
+      "dependencies": [
+        "WP-04 guard/alignment candidate",
+        "WP-06 Linux VM refusal negatives",
+        "WP-02 budget bindings"
+      ],
+      "negative_controls": [
+        "NC-T22-04-a",
+        "NC-T22-04-b",
+        "NC-T22-04-c"
+      ]
+    },
+    {
+      "case_id": "BP-T22-05",
+      "group_id": "BP-T22",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "platform.va_layout",
+        "v8.reservation_layout",
+        "v8.sandbox_security_profile",
+        "budget.virtual_ranges_and_mappings",
+        "budget.physical_commit_and_metadata"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.va_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/browser_layout.rs (trial v1; formal Profile binding pending WP-04)"
+        },
+        "v8.reservation_layout": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/sandbox_profiles.json (small-va trial; formal binding pending WP-02/WP-04)"
+        },
+        "v8.sandbox_security_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.virtual_ranges_and_mappings": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs Limits + virtual_ranges.rs constants"
+        },
+        "budget.physical_commit_and_metadata": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs + table_budget.rs constants (FrameMeta remains the only physical authority)"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/memory/virtual_ranges.rs",
+        "crates/kernel-core/src/security/memory/asid_retirement.rs"
+      ],
+      "judge": {
+        "id": "judge_release_rereserve",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "release_rereserve_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel-core",
+          "--features",
+          "v0302-candidate",
+          "security::memory::virtual_ranges"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "release_rereserve_v1 observations: VirtualReservation::removed run subtraction + full re-admission; retirement proof obligations cross-checked by WP-08 protocol candidate",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "release": "live contained range with mapping-revoked and zero-reference proof",
+        "identity": "fully released reservation retains original identity/dimensions for old receipts",
+        "rereservation": "freed VA reuse must pass the complete admission oracle again"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_records": 64
+      },
+      "stop_conditions": [
+        "release without mapping/reference proof refuses",
+        "stale range crossing a released hole refuses",
+        "run subtraction and active count must match exactly",
+        "re-reservation never inherits old authorization"
+      ],
+      "residual_obligations": [
+        "WP-06 munmap candidate semantics",
+        "WP-08 retirement/release proof protocol",
+        "NATIVE_QEMU_RUNTIME: real release and re-reservation trajectory"
+      ],
+      "dependencies": [
+        "WP-06 Linux VM candidate",
+        "WP-08 retirement protocol candidate",
+        "WP-02 budget bindings"
+      ],
+      "negative_controls": [
+        "NC-T22-05-a",
+        "NC-T22-05-b"
+      ]
+    },
+    {
+      "case_id": "BP-T24-01",
+      "group_id": "BP-T24",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "budget.processes_and_threads",
+        "budget.physical_commit_and_metadata",
+        "budget.virtual_ranges_and_mappings",
+        "budget.fd_ipc_and_shared_objects",
+        "budget.surfaces_and_input",
+        "budget.network",
+        "budget.profile_cache_temp_download",
+        "budget.pending_results_and_retirement"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.processes_and_threads": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.physical_commit_and_metadata": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs + table_budget.rs constants (FrameMeta remains the only physical authority)"
+        },
+        "budget.virtual_ranges_and_mappings": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "crates/kernel-core/src/security/memory/vm_budget.rs Limits + virtual_ranges.rs constants"
+        },
+        "budget.fd_ipc_and_shared_objects": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.surfaces_and_input": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.network": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.profile_cache_temp_download": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.pending_results_and_retirement": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "crates/kernel-core/src/security/memory/vm_budget.rs",
+        "crates/kernel-core/src/security/memory/table_budget.rs"
+      ],
+      "judge": {
+        "id": "judge_vm_admission",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "vm_admission_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "cargo",
+          "test",
+          "--locked",
+          "--offline",
+          "-p",
+          "cyxia-kernel-core",
+          "--features",
+          "v0302-candidate",
+          "security::memory::vm_budget"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "vm_admission_v1 exhaustion observations — VM dimension ONLY; process/thread/FD dimensions have no mechanism and stay BLOCKED within this case",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "dimension": "VM four-dimension exhaustion (virtual/committed/page-table/metadata)",
+        "invariants": "bounded refusal, no budget reset, no unbounded records, completion supply preserved"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_records": 64
+      },
+      "stop_conditions": [
+        "exhaustion must refuse with CAPACITY and no published next usage",
+        "limits never reset after refusal",
+        "process/thread/FD exhaustion sub-scenarios remain BLOCKED (no mechanism)"
+      ],
+      "residual_obligations": [
+        "budget.processes_and_threads / budget.fd_ipc_and_shared_objects bindings (WP-02)",
+        "thread/FD budget dimension candidate types (WP-08)",
+        "browser pressure run forbidden in this lane"
+      ],
+      "dependencies": [
+        "WP-02 budget binding candidates",
+        "WP-08 new budget dimension candidates"
+      ],
+      "negative_controls": [
+        "NC-T24-01-a",
+        "NC-T24-01-b"
+      ]
+    },
+    {
+      "case_id": "BP-T25-05",
+      "group_id": "BP-T25",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "tools/verify_v0302_control_attachment.py",
+        "tools/test_verify_v0302_control_attachment.py",
+        "tools/chromium_native_compile_fixture.py"
+      ],
+      "judge": {
+        "id": "judge_cold_off",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "cold_off_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "python3",
+          "-B",
+          "tools/verify_v0302_control_attachment.py",
+          "capture-off",
+          "--qemu",
+          "<pinned-qemu-path>",
+          "--elf",
+          "<signed-D01-fixture-elf>",
+          "--seed",
+          "<seed-raw>",
+          "--catalog",
+          "<fixture-catalog>",
+          "--epoch",
+          "<boot-epoch>",
+          "--timeout",
+          "45"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "existing bounded cold-OFF runtime fixture (signed D01, COMPILE_ONLY fixture catalog built by chromium_native_compile_fixture.py); host replay: serial subcommand on an existing framed capture; judge delegates to check_serial(expect=off)",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "fixture": "disposable signed D01 fixture with control plane OFF",
+        "epoch": "fixed BootEpoch (0 < epoch < 2^48)",
+        "acceptance": "business CPUs keep advancing; Supervisor activity or same-boot audit fence; no control readiness; no ordinary Decision execution"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 45,
+        "max_serial_lines": 4096,
+        "max_line_chars": 512,
+        "uart_bytes": 2097152
+      },
+      "stop_conditions": [
+        "TERMINAL fence labels stop the capture",
+        "QMP stop after >=3 business samples",
+        "fixture timeout <= 90 s",
+        "UART bounded to 2 MiB",
+        "OFF controller/publisher protected probes must stay zero"
+      ],
+      "residual_obligations": [
+        "browser cold-OFF full flow (BP-T25-01..04) stays B3/B4 NOT_RUN — this skeleton covers the B1 minimal-runtime acceptance invariant on the existing signed fixture only",
+        "budget.completion_and_recovery binding (WP-02)",
+        "cold-OFF boot manifest binding"
+      ],
+      "dependencies": [
+        "existing cold-OFF runtime fixture (verify_v0302_control_attachment capture-off)",
+        "WP-02 budget.completion_and_recovery binding",
+        "WP-09 evidence registration for any new capture"
+      ],
+      "negative_controls": [
+        "NC-T25-05-a",
+        "NC-T25-05-b",
+        "NC-T25-05-c"
+      ]
+    },
+    {
+      "case_id": "BP-T26-01",
+      "group_id": "BP-T26",
+      "required_profile_bindings": [
+        "build.chromium_revision",
+        "build.v8_revision",
+        "build.toolchain_and_arguments",
+        "build.runtime_closure",
+        "platform.hal_profile",
+        "verification.inputs_and_judges",
+        "verification.workflows_and_denominator",
+        "budget.completion_and_recovery",
+        "v8.publication_contract",
+        "budget.processes_and_threads"
+      ],
+      "profile_binding_state": {
+        "build.chromium_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.v8_revision": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.toolchain_and_arguments": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "ports/chromium/upstream.lock.json"
+        },
+        "build.runtime_closure": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "platform.hal_profile": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.inputs_and_judges": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "verification.workflows_and_denominator": {
+          "state": "CANDIDATE_PENDING_WP02",
+          "candidate_owner": "WP-02",
+          "candidate_source": "frozen verification_plan.json 124-case denominator"
+        },
+        "budget.completion_and_recovery": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "v8.publication_contract": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        },
+        "budget.processes_and_threads": {
+          "state": "UNBOUND",
+          "candidate_owner": "WP-02"
+        }
+      },
+      "classification": "JUDGE_CANDIDATE",
+      "mechanism_refs": [
+        "tools/verify_chromium_window_native.py",
+        "tools/verify_chromium_retirement_native.py",
+        "crates/kernel-core/src/security/syscall_binding.rs",
+        "crates/kernel-core/src/security/memory/asid_retirement.rs"
+      ],
+      "judge": {
+        "id": "judge_cpu_topology",
+        "kind": "HOST_ORACLE_SKELETON",
+        "module": "tools/verify_chromium_b1_cases.py",
+        "evidence_schema": "cpu_topology_v1",
+        "independence": "recomputes the frozen oracle from raw records; producer status/verdict fields are rejected, never consumed"
+      },
+      "command_candidate": {
+        "argv": [
+          "python3",
+          "-B",
+          "tools/verify_chromium_window_native.py",
+          "--elf",
+          "<window-fixture-elf>",
+          "--output",
+          "<run-dir>",
+          "--qemu-sha256",
+          "<pinned-qemu-digest>",
+          "--cpus",
+          "1",
+          "--timeout",
+          "30"
+        ],
+        "command_status": "CANDIDATE_NOT_REGISTERED",
+        "evidence_export": "normalized cpu_topology_v1 records extracted from window (1/4 CPU) and retirement (1/2/4 CPU) summary.json; bounded QEMU negative extension: forged budget-reset/duplicate-owner/unsupported-topology records must be REJECTED by the host checker",
+        "runs_in_this_lane": false
+      },
+      "input_candidate": {
+        "topologies": "window fixture 1 & 4 CPU (window runs on CPU0); retirement fixture 1/2/4 CPU",
+        "invariants": "ABI authentication has no CPU argument; cumulative budget never resets; owner/generation never duplicates across configurations"
+      },
+      "budget_candidate": {
+        "max_evidence_bytes": 262144,
+        "timeout_seconds": 30,
+        "max_reports": 8,
+        "uart_bytes": 65536
+      },
+      "stop_conditions": [
+        "per-fixture deadline 30 s (hard bound 120 s)",
+        "vCPU inventory mismatch stops the run",
+        "budget reset or duplicate owner stops the case as REJECTED",
+        "window serial wire bounded to 64 KiB"
+      ],
+      "residual_obligations": [
+        "real migration forbidden: signed-task owner fixed at CPU2 today (migratable owner pending)",
+        "v8.publication_contract migration ACK (WP-08)",
+        "BP-T26-03 cumulative-budget migration evidence stays B4",
+        "r8/r9 evidence registration (WP-09) before any RUNTIME_QEMU claim is consumed"
+      ],
+      "dependencies": [
+        "WP-08 publication/migration ACK protocol",
+        "WP-09 r8/r9 evidence registration",
+        "WP-02 budget.processes_and_threads binding"
+      ],
+      "negative_controls": [
+        "NC-T26-01-a",
+        "NC-T26-01-b",
+        "NC-T26-01-c"
+      ]
+    }
+  ]
+}

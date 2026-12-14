@@ -39,7 +39,7 @@
 **冻结证据中的 VERSION 痕迹**（只读历史，不构成活消费者）：
 
 - `docs/implementation/v16-verification.json:14`、`v16-reintegration-verification.json:149`：`"VERSION": "b896b16f…"`，即 `sha256("0.16.0-dev\n")`（已计算核对）。仅被 `v16-source.yml` 在 `CyxiaOS-V0.16` 分支上消费。
-- `docs/design/v0.30.3-g1-preparation/source_snapshot/git/VERSION`：冻结快照副本（`0.20.0-dev`）。`tools/verify_v0303_sync.py:290` 明确把 `source_snapshot` 排除在检查之外，不与活文件比对。
+- [归档](../archive/design/README.md)中的 `docs/design/v0.30.3-g1-preparation/source_snapshot/git/VERSION`：冻结快照副本（`0.20.0-dev`）。`tools/verify_v0303_sync.py:290` 明确把 `source_snapshot` 排除在检查之外，不与活文件比对。
 - `docs/implementation/v15-source-baseline.json`、`v16-source-baseline.json`、`v18-immutable-snapshot-validation.json`、`docs/releases/v0.14.json`、`v0.18.json`：`software_version` 历史字段；活消费者仅 `tools/test_v15_snapshot.py:16`（对 v15 快照清单的钉扎，属历史分支证据链）。
 
 ## 3. 其他版本锚点分类
@@ -51,7 +51,7 @@
 | 独立 crate 版本：`user/local-echo`、`user/prototype-governance`、`user/prototype-learning` | `0.1.0` | maintained | 与产品版号解耦；local-echo 同时受锁文件约束 |
 | 特性开关版号锚：`v0301-sharded-tickets`、`v0301-candidate`、`v0302-candidate`、`v0302-resident-stop-selftest`、`v0302-cdcf-*`、`v020-production*`（`kernel/Cargo.toml:60-110` 等） | 按名钉扎 | maintained / pinned-by-CI+test | `v0302-development.yml` 构建矩阵与大量 host 测试按名引用；改名即断 CI。V0.30.3 新工作应**新增**特性名而非重命名 |
 | `docs/releases/` 命名（v0.12/v0.14/v0.18/v0.19/v0.20 的 .md/.json） | 历史 | frozen | 历史发布记录；无 v0.30 条目，新建不属于本审计范围 |
-| 设计主包 `docs/design/v0.30.3/包清单.json` | `"version": "CyxiaOS-V0.30.3"`（2026-12-07，DRAFT，source_commit b06c713e…） | maintained / pinned-by-test | `tools/verify_v0303_sync.py`、`tools/verify_linux_app_compatibility.py:47-50` 的 `DESIGN_INTEGRATION_BINDING` 绑定该清单 |
+| 设计主包 [归档](../archive/design/README.md)中的 `docs/design/v0.30.3/包清单.json` | `"version": "CyxiaOS-V0.30.3"`（2026-12-07，DRAFT，source_commit b06c713e…） | maintained / pinned-by-test | `tools/verify_v0303_sync.py`、`tools/verify_linux_app_compatibility.py:47-50` 的 `DESIGN_INTEGRATION_BINDING` 绑定该清单 |
 | LAC 专章修订 | `INTEGRATION_REVISION = "linux-app-integration-r1"`、`CURRENT_REVISION = "0.3"`、`package_id = "CyxiaOS-V0.30.3-LAC"` | pinned-by-test | `tools/verify_linux_app_compatibility.py:26-28,275`；插件索引 `PLUGIN_BINDING` 必须一致 |
 | 插件版本 `plugins/cyx/index.json` | `1.2.1`（6 插件） | maintained / pinned-by-test | `tools/verify_v0303_sync.py:314-321`：索引 ↔ 各 manifest 版本一致性 + SEMVER 校验 |
 | V0.30.3 导航/基线文本（README、plugins/cyx/**/architecture-baseline.md 等） | `V0.30.3` | maintained / pinned-by-test | `verify_v0303_sync.py:168-180` 只选 V0.30.3 导航段 |

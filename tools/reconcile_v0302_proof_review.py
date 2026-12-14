@@ -11,6 +11,7 @@ import sys
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
+from . import design_archive
 from . import verify_v0302_design_custody as custody
 from . import verify_v020_g0_freeze as historical
 from .verify_v0199_verdicts import STABLE_CASES, strict_json
@@ -101,7 +102,7 @@ def historical_preservation_review(design, legacy, direct_source, previous_desig
 
 
 def historical_lock(root):
-    raw = (root / historical.LOCK).read_bytes()
+    raw = design_archive.legacy_file(root, historical.LOCK).read_bytes()
     require(custody.digest(raw) == LEGACY_LOCK_SHA256, "unapproved historical lock identity")
     lock = strict_json(raw)
     require(lock["schema"] == "cyxia-v020-g0-baseline-lock/v1", "unknown historical lock")
@@ -118,7 +119,7 @@ def source_differences(locked, observed):
 
 def historical_sources(root):
     lock = historical_lock(root)
-    observed = historical.source_hashes(lambda path: (root / path).read_bytes())
+    observed = historical.source_hashes(lambda path: design_archive.legacy_file(root, path).read_bytes())
     return {"source_commit": lock["source_commit"], "baseline_sha256": lock["baseline_sha256"],
             "observed_baseline_sha256": historical.freeze_digest(observed),
             "source_digest_differences": source_differences(lock["sources"], observed)}
@@ -152,7 +153,7 @@ def historical_proof_tables(root, mapping):
     is a proof-table projection, not a claim to reconstruct old DOCX bytes.
     Call after custody.review has verified both mapping generations.
     """
-    package = root / custody.DESIGN
+    package = design_archive.archived_root(root) / custody.DESIGN
     expected = {i.removeprefix("SEC-") for i in mapping["original_stable_test_ids"]}
     require(expected == set(STABLE_CASES.values()), "historical and mapped stable identities differ")
     f15 = next(d for d in mapping["documents"] if d["module"] == "F15")
@@ -187,7 +188,7 @@ def review_revision_input(root, mapping):
     require(len(documents) == len(custody.MODULES)
             and {d["module"] for d in documents} == custody.MODULES,
             "revision input module set mismatch")
-    previous = custody.previous_mapping(root / custody.DESIGN)
+    previous = custody.previous_mapping(design_archive.archived_root(root) / custody.DESIGN)
     manifest = git_object(root, "blob", f'{source["commit"]}:{custody.DESIGN}/{custody.MANIFEST}')
     require(custody.digest(manifest) == custody.PREVIOUS_MANIFEST_SHA256,
             "revision input manifest differs from the previous package")
@@ -216,7 +217,7 @@ def review_reference_commits(root, development_commit, mapping):
     for path, sha256 in payloads.items():
         raw = git_object(root, "blob", f"{DESIGN_SOURCE}:{custody.DESIGN}/{path}")
         require(custody.digest(raw) == sha256, f"design source payload differs: {path}")
-    initial = custody.initial_mapping(root / custody.DESIGN)
+    initial = custody.initial_mapping(design_archive.archived_root(root) / custody.DESIGN)
     for document in initial["documents"]:
         path = DIRECT_SOURCE_ROOT / document["docx_path"]
         raw = git_object(root, "blob", f"{DIRECT_SOURCE}:{path}")
@@ -274,7 +275,7 @@ def review_reference_commits(root, development_commit, mapping):
 
 def report(root, development_commit=None):
     verified = custody.review(root)
-    package = root / custody.DESIGN
+    package = design_archive.archived_root(root) / custody.DESIGN
     mapping = strict_json((package / custody.ATTACH / "文档映射.json").read_bytes())
     expected = {i.removeprefix("SEC-") for i in mapping["original_stable_test_ids"]}
     require(expected == set(STABLE_CASES.values()), "historical and mapped stable identities differ")

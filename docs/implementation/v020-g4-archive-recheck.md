@@ -33,7 +33,7 @@ SHA-256。剩余上传项仅核对元数据。所有这些运行均按各自 SHA
 
 ## 正式缺口
 
-- G0 基线已复审冻结。G1 为 `NOT_READY`，正式运行仍需冻结生产配置和独立核验的 G1 批准证据。 [G0 基线](../design/v0.20-g0-baseline-freeze.md)
+- G0 基线已复审冻结。G1 为 `NOT_READY`，正式运行仍需冻结生产配置和独立核验的 G1 批准证据。 [G0 基线](../archive/design/README.md#member-897db320f622)
 - G4-QEMU 为 `NOT_RUN`。需要受信冻结运行清单及独立锚定摘要，绑定部署镜像、设计、规则／安全配置、
   种子、注入点及检查器身份。运行、静态 EL1 与模型检查须各由适用独立检查器生成正式 Verdict v4，
   并附匹配的逐证明证据清单及原始文件。
@@ -109,6 +109,6 @@ python3 -B tools/issue_v0199_verdict.py issue "${proof_args[@]}" \
 python3 -B tools/issue_v0199_verdict.py verify "${proof_args[@]}" --output "$VERDICT_REPORT"
 ```
 
-目前注册了 `SEC-D08/RUNTIME_QEMU`。独立检查器从 QMP 请求和回复、串口帧及盘面重建两次重开的结果，核对 FLUSH 缺失时可写挂载被拒绝且零读、零写、零刷盘，具备 FLUSH 时实际持久提交。聚合仍要求 262 条 G4 证明，缺失的键记为 `NOT_RUN`。V0.20 发布还需 G0/G1 生效和经批准的完整归档。 [G4 验收门槛](../design/v0.20-native-local-system.md#7-验收与发布) · [受保护回归](../../.github/workflows/v20-protected-control-gates.yml)
+目前注册了 `SEC-D08/RUNTIME_QEMU`。独立检查器从 QMP 请求和回复、串口帧及盘面重建两次重开的结果，核对 FLUSH 缺失时可写挂载被拒绝且零读、零写、零刷盘，具备 FLUSH 时实际持久提交。聚合仍要求 262 条 G4 证明，缺失的键记为 `NOT_RUN`。V0.20 发布还需 G0/G1 生效和经批准的完整归档。 [G4 验收门槛](../archive/design/README.md#member-b43b9d32cb66) · [受保护回归](../../.github/workflows/v20-protected-control-gates.yml)
 
 本地链路演练使用 `582b936a` 的两个 AArch64 ELF、固定四核 QEMU 和符合基线的签名测试配置。先冻结运行清单，再捕获并封存 13 个原始证据对象。D08 的 320 字节记录在独立复验后为 `PASS`，演练汇总为 1 条 `PASS`、261 条 `NOT_RUN`。记录和报告位于本地 `artifacts/v020-d08-verdict.fdmeTEc7/`，其摘要用于演练。正式验收仍需独立确认运行和捕获摘要。

@@ -11,12 +11,12 @@
   "wp02_lane": "WP-02",
   "generated_by": "tools/chromium_profile_bindings.py (WP-02)",
   "design_source": {
-    "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+    "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
     "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
     "binding_count": 38
   },
   "design_plan": {
-    "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+    "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
     "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18"
   },
   "binding_policy": [
@@ -65,7 +65,7 @@
           "locator": "chromium"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.build.chromium_revision"
         }
@@ -110,7 +110,7 @@
           "locator": "v8"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.build.v8_revision"
         }
@@ -181,7 +181,7 @@
           "locator": "profiles gn_args"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.build.toolchain_and_arguments"
         }
@@ -291,7 +291,7 @@
           "locator": "AnonymousGeometry"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.platform.va_layout"
         }
@@ -354,7 +354,7 @@
           "locator": "v8.small_va"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.v8.reservation_layout"
         }
@@ -411,7 +411,7 @@
           "sha256": "8893c2d63d74f73b01a7a0a88239459b3944a5e6b37f68ade26817ec4483a38d"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.virtual_ranges_and_mappings"
         },
@@ -471,7 +471,7 @@
           "locator": "current_backend"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.physical_commit_and_metadata"
         },
@@ -513,12 +513,12 @@
       "derivation": "逐项解析冻结 verification_plan.json 重算：28 requirements/28 groups/124 cases（123 REQUIRED+1 CONDITIONAL BP-T17-06），全部 NOT_RUN。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+          "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
           "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
           "locator": "requirements/test_groups/cases"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.verification.workflows_and_denominator"
         }
@@ -567,12 +567,13 @@
       "derivation": "§6.2 五行可信上下文表 → ba05_web_principal_hooks 映射钩子（frame/worker/origin、Profile/Partition、用户文件/权限、网络 factory、原生能力/请求）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§6.2"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.security.web_principal_binding"
         },
@@ -602,7 +603,7 @@
           "locator": "dependencies"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.build.runtime_closure"
         }
@@ -619,7 +620,7 @@
       "blocking_reason": "HAL/VA 后端 Profile 属设计级决策（§5.3.1 两条合法路径），任何 lane 不得预选；REF-A53-QEMU-4 仅为参考后端证据，AArch64 候选不自动等于 REF-A53；256 GiB 预留与 192 GiB 选址窗/8 页 grant 的容量冲突需新 Profile 决策。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.platform.hal_profile"
         },
@@ -629,7 +630,8 @@
           "locator": "reference_backend"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.3.1"
         },
@@ -651,7 +653,7 @@
       "blocking_reason": "small-va 为 EXPERIMENTAL_SOURCE_CONFIGURATION，其安全属性（access_masks/pointer_shift/部分预留）未验证；禁止容量不足时静默弱化后继承原结论；选定启用需新 Profile 与对应证据（v8.reservation_layout 候选仅为几何，不构成安全 profile 绑定）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.v8.sandbox_security_profile"
         },
@@ -678,7 +680,7 @@
       "blocking_reason": "现有盘点仅 3 文件、jit_integration_state=INCOMPLETE；完整启用写/patch/flush/退休接点清单（§5.3.2 表，固定 V8 87d7094b）由 WP-03 产出中，尚未冻结。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.v8.jit_write_inventory"
         },
@@ -704,7 +706,7 @@
       "blocking_reason": "停止写入/别名撤销/权限转换/缓存维护/目标 CPU 代际 ACK/失败隔离/退休协议尚未冻结；WP-08 协议候选映射到 transitions.rs/asid_retirement.rs 进行中，无已批准机器编码。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.v8.publication_contract"
         },
@@ -734,7 +736,7 @@
       "blocking_reason": "所选构建 JS/Wasm 启用范围属 B0 产品决策，尚未记录；BP-T17-06 条件必需性依赖此决定；upstream jit_disabled=false 不等于 Wasm 范围已绑定。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.features.wasm_scope"
         },
@@ -744,7 +746,7 @@
           "locator": "v8"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+          "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
           "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
           "locator": "cases BP-T17-06"
         }
@@ -761,7 +763,7 @@
       "blocking_reason": "进程 ABI/安装者/受保护入口/授权检查/失败语义入口矩阵未绑定；WP-07 abi_bridge_matrix 候选进行中；AbiBinding Linux 分支保持 -ENOSYS，不得新增隐含调用号或混表回退。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.security.abi_native_bridge"
         },
@@ -783,7 +785,7 @@
       "blocking_reason": "按角色与包代际的最小对象视图/权限/预算/安装失败行为模板未绑定；WP-07 process_templates 候选进行中；用户可写角色字符串不能授权。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.security.process_templates"
         },
@@ -805,7 +807,7 @@
       "blocking_reason": "每种派生关系 FD/OFD/Mojo/映射/capability/显示凭据/代际/预算白名单及缩权提交点未绑定（§5.1.1）；无版本匹配 fork/COW 前置证据（BA-07，LAC LA-R01..R10 NOT_RUN）；WP-07 inheritance_matrix 候选进行中。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.security.inheritance_matrix"
         },
@@ -831,7 +833,7 @@
       "blocking_reason": "新受理关闭/硬件失效/页与引用退休/原请求结果·收据·恢复义务的分别约束未冻结；原生 asid_retirement 非遗忘义务为基础，但浏览器撤权/退出契约候选由 WP-08 产出中。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.security.revocation_and_retirement"
         },
@@ -857,12 +859,13 @@
       "blocking_reason": "socket/SCM/memfd/seal/共享页/事件语义、稳定输入边界与来源/代际检查须从冻结构建提取实际 Mojo 调用清单；当前无冻结构建，FrameMeta 共享页单次计账仅为原生基础，IPC 契约未绑定。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.ipc.transport_and_schema"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.2"
         },
@@ -884,7 +887,7 @@
       "blocking_reason": "Ozone/X11 软件路径仅为 candidate_direction 偏好，非绑定；真实进程拓扑/像素/缓冲/呈现/销毁协议与共享对象所有者未固定（B2 前置，无图形原型产物）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.graphics.backend_and_surface"
         },
@@ -894,7 +897,8 @@
           "locator": "target.window_backend_candidate"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.4"
         }
@@ -911,12 +915,13 @@
       "blocking_reason": "可信会话成员/连接持有者/输入与剪贴板权限未列出；renderer 不得持通用 X server 凭据的会话契约未绑定（B2 显示接入前置）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.graphics.session_policy"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.4"
         }
@@ -933,7 +938,7 @@
       "blocking_reason": "字体/locale/IME 协议、组合/提交/取消/焦点及剪贴板边界与测试语料未固定；无字体/locale 契约产物可派生（B2 输入原型前置，WP-02/WP-10 契约候选待建）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.input.font_locale_ime_clipboard"
         },
@@ -955,7 +960,7 @@
       "blocking_reason": "TCP/DNS 路径/地址族/代理/非阻塞与取消未固定；相邻 v0303-app-net EL1 TCP/DHCP slice1 非浏览器 Network Service 实现，不能据此绑定浏览器网络配置（B3 前置）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.network.protocol_dns_proxy_address_family"
         },
@@ -977,12 +982,13 @@
       "blocking_reason": "CA/信任配置/证书链/主机名规则/熵与时间来源及失效行为未固定；原生固定认证身份不得复用为 Web PKI（B3 HTTPS 前置，无产物可派生）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.network.pki_time_entropy"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.5"
         }
@@ -999,12 +1005,13 @@
       "blocking_reason": "Cookie/站点存储/书签/历史/下载各自的持久承诺/同步返回点/重启与故障期望未分别定义（B3 资料/文件前置，无 Profile 持久契约产物）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.storage.profile_and_durability"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.6"
         }
@@ -1021,12 +1028,13 @@
       "blocking_reason": "用户选择凭据/对象范围/有效期/重放与撤销语义未明确；路径字符串不等于授权；BA-05 映射钩子已给契约候选，但文件授权 broker 接口未实现（B3 前置，WP-07）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.storage.file_selection_authority"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§6.2"
         },
@@ -1048,12 +1056,13 @@
       "blocking_reason": "不可变代码闭包/父子代际/数据迁移·回退/当前撤销授权规则未固定；原生业务 epoch/帧代际机制为基础，但浏览器更新策略契约未绑定（更新能力实现/试验前置）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.update.runtime_and_data_policy"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§5.6"
         }
@@ -1070,7 +1079,7 @@
       "blocking_reason": "有限进程/线程/标签上限/派生额度/拒绝策略未绑定；现 signed-task CPU2 固定，无可迁进程所有者与浏览器多进程预算产物；数量须与实际对象元数据/恢复供给一致（WP-08/WP-10）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.processes_and_threads"
         },
@@ -1097,7 +1106,7 @@
       "blocking_reason": "FD/OFD/IPC 大小/附件/共享对象/在途引用/等待·事件记录/扫描批量的有限上限未绑定；无 IPC/FD 预算产物（WP-02/WP-07 契约候选待建）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.fd_ipc_and_shared_objects"
         },
@@ -1119,7 +1128,7 @@
       "blocking_reason": "surface/缓冲/像素容量/输入·IME·剪贴板消息与队列上限未绑定（B2 前置，无图形/输入预算产物）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.surfaces_and_input"
         },
@@ -1141,7 +1150,7 @@
       "blocking_reason": "连接/DNS·请求/流/缓冲/取消·重试/恢复上限未绑定（B3 网络前置，无浏览器网络预算产物）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.network"
         },
@@ -1163,7 +1172,7 @@
       "blocking_reason": "Profile/cache/temporary/download 各自有限空间与对象配额未绑定；必要持久完成供给未保留定义（B3 文件/资料前置）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.profile_cache_temp_download"
         },
@@ -1185,7 +1194,7 @@
       "blocking_reason": "所用对象的独立必要完成/撤权/恢复供给及停止条件未冻结；普通额度耗尽不得耗尽已受理义务供给的契约未绑定（任何原型运行前置，WP-10 绑定既有 OFF 运行夹具）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.completion_and_recovery"
         },
@@ -1207,7 +1216,7 @@
       "blocking_reason": "未知结果/收据/保管者重建/退休水位/原键保留的有限上界未绑定；不得用超时推定底层停止；现 64 收据槽仅为原生 owner 结构上限，非浏览器异步/UNKNOWN 契约（WP-08）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.budget.pending_results_and_retirement"
         },
@@ -1234,12 +1243,12 @@
       "blocking_reason": "28 组 judge.implementation 全为 null、command_status=NOT_IMPLEMENTED；输入/故障种子/独立判定器版本/命令/期望数据·轨迹/证据路径未固定（WP-10 判定器骨架进行中）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.verification.inputs_and_judges"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+          "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
           "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18",
           "locator": "test_groups.judge"
         },
@@ -1261,12 +1270,13 @@
       "blocking_reason": "负载/预热·重复/测量位置/观测扰动/时延·容量·恢复阈值未冻结；方案阶段不承诺数值，校准后形成新 Profile 修订（相应测量运行前置）。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.verification.thresholds_and_measurement"
         },
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+          "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+          "archive_member": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
           "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf",
           "locator": "§8"
         }
@@ -1283,7 +1293,7 @@
       "blocking_reason": "无与当前切片版本/平台/Profile 相符的 LAC/浏览器前置退出证据可选：LAC LA-R01..R10 均 NOT_RUN，formal gates G1 NOT_READY/G2..G5 NOT_RUN；静态准备检查（lac-check）非退出证据，未来证据不作为 B0 准入。",
       "evidence_refs": [
         {
-          "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+          "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
           "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796",
           "locator": "bindings.verification.prior_evidence_selection"
         },

@@ -1,0 +1,2617 @@
+{
+  "archive": "pre-consolidation-v0.30.3.zip",
+  "sha256": "b6e60c21e4a07d820829abdb0a98fd5f05956789ff774f2573cba6fdcbb6a5fc",
+  "source_commit": "f7b842106754e765b943a96fc5090190893b53ee",
+  "design_files_at_commit": 449,
+  "original_draft_files": 19,
+  "file_count": 521,
+  "realtime_commit": "9277fc98139ba4196b86e775a112e63625ab9830",
+  "realtime_files": 43,
+  "files": [
+    {
+      "path": ".github/workflows/v0303-preparation.yml",
+      "bytes": 5849,
+      "sha256": "ce4ce170d9f3e3aaac84a91ce87fbdde13a2e26a9bd72685663b367ee39e56fd"
+    },
+    {
+      "path": "docs/README.md",
+      "bytes": 2990,
+      "sha256": "260d72a095a5b63234ae9a471eb270a6fbed8c958975caee5a0e272b49123d78"
+    },
+    {
+      "path": "docs/design/README.md",
+      "bytes": 8757,
+      "sha256": "1220a23e170d5e2491591a0f44dd49aa98833ced1e9005f1f4495fcaaa86c681"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS-ai-decision-contract.md",
+      "bytes": 23567,
+      "sha256": "2acc55645aadcd231cd9f44fe2a941f47d0f30d701db41424588851c723ae524"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS-design.md",
+      "bytes": 42847,
+      "sha256": "9cc3065f939f35efe63cf9b00a4310736e62800b280462c0d7dea91f3f016ec2"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS-detailed-design.md",
+      "bytes": 102354,
+      "sha256": "6333e3935ab2a35cb958b9404e216a7f18cb9a03d67931e72a10ff10e3af5b60"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS-gui-design.md",
+      "bytes": 16847,
+      "sha256": "24bfa9f94007b69070505d40ff2b29616d37cc578d1e8b5d21e79464da77d581"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS-learning-prototype-design.md",
+      "bytes": 16549,
+      "sha256": "a90d28a9220e19f4a9ce124ff5f205b2bc61bbebf405d811bc147afea4069482"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS-linux-compatibility-design.md",
+      "bytes": 11115,
+      "sha256": "e97c0e388ee0bebebfeb3fe64a9333226944a0bf265659fed95cbab0ec7f5c67"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS-posix-design.md",
+      "bytes": 18486,
+      "sha256": "910aacf86c177fb250cbbb165496ee193bd9e6094379de972c7078f698d6a241"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS-system-prototype-design.md",
+      "bytes": 8118,
+      "sha256": "69d501074a9cf1605efa425cbf30e12af79eda7ba3be7931b373df2819956a46"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS-v0.17-platform-design.md",
+      "bytes": 7058,
+      "sha256": "02d1d03a54c282efc3ce5a4ca0b33013e752035ecc7a51e8ecb102c0e0be8537"
+    },
+    {
+      "path": "docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx",
+      "bytes": 107958,
+      "sha256": "01f8c315018d8117c0b43671add6527fe76d0b83caabe865b5d714a99fa135a0"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-09-v016-unpassed-next-design.md",
+      "bytes": 5154,
+      "sha256": "e3073ccace6c15dc27aae574ce3156de2f3c53ebe97a4a2ec087ecf1986707e0"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-14-v017-x86-runtime-design.md",
+      "bytes": 13034,
+      "sha256": "60b925bd39c5a5dff89f7f7754e4aad5a4e7d7309153f6e9626165852aaa4479"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-cosmic-inotify.md",
+      "bytes": 3036,
+      "sha256": "0f9750d45ea596426dfe96089b1304ae15f6123d6b75dc7516069c1ff3cf6f81"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-cosmic-nested-epoll.md",
+      "bytes": 2107,
+      "sha256": "0200e672c86a641e421e427fc0191f78bbd70952750ebf48267875d3ef080b6f"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-cosmic-notifications-native.md",
+      "bytes": 2935,
+      "sha256": "57198460212e5c54cde9e9670af6ed5387135fb9c65533125263f157857ab804"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-cosmic-persistent-config.md",
+      "bytes": 3137,
+      "sha256": "2ff2833af0e586f7b48748be51352d448c667737b31fd08827d431016b3dec2d"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-cosmic-runtime-locks.md",
+      "bytes": 2534,
+      "sha256": "0c0080b98ca0a7821dafdb705a8dab25dbf4b2af897c9f0d57f8af06b74127fe"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-cosmic-session-bus.md",
+      "bytes": 5507,
+      "sha256": "d977a72c52b65ab2078f0c78984b53e4b2efb18877eb2085a60551b0d61ceb07"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-cosmic-session-native-process.md",
+      "bytes": 2649,
+      "sha256": "5871b07fda1ab6bc1cf43afd7c9f9c4f600cd79d8ad6abad37d5d3c0d02b5a36"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-cosmic-settings-native.md",
+      "bytes": 5651,
+      "sha256": "d01e5d90b78e64254576b26ed0f697a6744e6717a11419bfb409712ef4d6737c"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-cosmic-xkb-assets.md",
+      "bytes": 3076,
+      "sha256": "584cd30c3ef553d3ddda6e5b646a4fc95b8f028a23a2403bbc05371641b6637d"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-full-os-heap-capacity.md",
+      "bytes": 2578,
+      "sha256": "b278287efeb9387bd807ebade840521b4b2d45a1456394125d4aa897d56291d4"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-full-os-image-capacity.md",
+      "bytes": 3274,
+      "sha256": "80b512ed2571595903f27b90fa2de6371c6c0210ead22d345006dabb445a186e"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-shared-anonymous-pool.md",
+      "bytes": 3608,
+      "sha256": "8de0d5f4950f1dd2a95e644bcf5699f60db66ad315bcd3f5e2959daf97219256"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-15-x86-detached-thread-exit.md",
+      "bytes": 2071,
+      "sha256": "82600a48df34c56ad105adf2aa2010a5be627adccef1303762175f9afbbef2a9"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-17-cosmic-session-process-capacity.md",
+      "bytes": 16519,
+      "sha256": "865928c98fdc0ed45a88d07d257bdb628cfefa8afff374c6295a13057144cd39"
+    },
+    {
+      "path": "docs/design/archive/specs/2026-11-25-v020-wave11-production-wiring-design.md",
+      "bytes": 8534,
+      "sha256": "fc84e05a0947ac04647c318852534b73b65f0cb4d51ca9116e100c6412ebb9ba"
+    },
+    {
+      "path": "docs/design/archive/v17-system-capacity-design-20261121.md",
+      "bytes": 19072,
+      "sha256": "f32db9fcd63cee31429e5571900609690a77a90865bb65ac93eaec5fccde8e76"
+    },
+    {
+      "path": "docs/design/baselines/v0.19.9-implementation-spec.txt",
+      "bytes": 515232,
+      "sha256": "16a53c5c4f89df55425ce6c3898e00175c05c9c1185e8926a9abd6c737782843"
+    },
+    {
+      "path": "docs/design/v0.19.10-immutable-snapshots.md",
+      "bytes": 10234,
+      "sha256": "64f3042287c7bd006e108b0a9de79cb26323260012c3492f1983c1940aadbad5"
+    },
+    {
+      "path": "docs/design/v0.20-g0-baseline-freeze.md",
+      "bytes": 6084,
+      "sha256": "b6c2aae7af70624b7535448def3e78baa9c8f76fa4b9eda03ce9f1d2a5692a88"
+    },
+    {
+      "path": "docs/design/v0.20-g0-baseline-lock.json",
+      "bytes": 1706,
+      "sha256": "c96d3bfcb006436eb9f10778dee23baf3860905dffeb9ad29624d927fc8afe2b"
+    },
+    {
+      "path": "docs/design/v0.20-g1-media-freeze.md",
+      "bytes": 41882,
+      "sha256": "07b3b622fd9cc863fbd5e1b8861019e34336e54e34d15681b46e994ea38c21ee"
+    },
+    {
+      "path": "docs/design/v0.20-g1-media-unification-proposal.md",
+      "bytes": 27863,
+      "sha256": "c529140642d840bb1c76485a196a480cea453876c76befebd91ebafa211ccfba"
+    },
+    {
+      "path": "docs/design/v0.20-g1-parameter-bindings.json",
+      "bytes": 113090,
+      "sha256": "0ddf475b11638ef6bae86e3369e95443464f7ebfd6536b5f6a059c32d77ca5cd"
+    },
+    {
+      "path": "docs/design/v0.20-g1-protection-candidate.md",
+      "bytes": 3245,
+      "sha256": "0c9221df3b4df49f0a3748a8ee928822ccb99f72c07fbf36b712673d6d8a1523"
+    },
+    {
+      "path": "docs/design/v0.20-g1-snapshot-parameters.md",
+      "bytes": 18931,
+      "sha256": "bd7b1a60e2f8ecf09a291e0344020a68b655b94bcedf00a3e2df8cdaaf510f43"
+    },
+    {
+      "path": "docs/design/v0.20-g1-snapshot-wire.md",
+      "bytes": 14727,
+      "sha256": "809249a294208e8b76399e707c14bb26b1667bde81597fe47686573308a06569"
+    },
+    {
+      "path": "docs/design/v0.20-native-local-system.md",
+      "bytes": 29313,
+      "sha256": "48424f361ba261f288a502a89f6cd19a6dead8f47a8c5fdb650496d80913ef6f"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F01_原生启动与平台HAL.docx",
+      "bytes": 63594,
+      "sha256": "69cca1aea360db22edab45cb6b1510df732c93233b3cd46304ad05469ea7358b"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F02_CPU调度与进程管理.docx",
+      "bytes": 51174,
+      "sha256": "556118ce46a6e3b0e4105ba0955910993afa1d86b726e277b3e494035b15089f"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F03_内存管理与地址空间.docx",
+      "bytes": 51840,
+      "sha256": "1ead4d99ed10d8ae8a8864d554f9a226c48ce2e10c24ff8757bf0126fcbc905f"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F04_系统调用与IPC.docx",
+      "bytes": 60144,
+      "sha256": "f202ef3da3a6c852c1ff72e692f04b5e9290f70aca6fe2ef0efd411b36f8df25"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F05_文件系统与持久事务.docx",
+      "bytes": 70411,
+      "sha256": "a3078054cad10844848a8bda4fd017aef7c1e01a6058bc325df11be7ff4db3e5"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F06_不可变快照与可信恢复.docx",
+      "bytes": 54721,
+      "sha256": "aaa1148b8d4072e03d536c200d3ea7f89e6b1d3c0feae3db89e061ed5b559bd0"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F07_原生网络与认证隔离.docx",
+      "bytes": 59420,
+      "sha256": "5029c7ae0e861f7d4f82569b506653ac5efcd6b59b3b1b93b13d86ac6e6fcbde"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F08_设备驱动中断与IO.docx",
+      "bytes": 53394,
+      "sha256": "d067f5b2f07889187d9848982e14022cb5f7afb909c0abfb985216020fc3fc9c"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F09_时钟与定时器.docx",
+      "bytes": 44071,
+      "sha256": "91fd07394a935b7fd7b0939f1dbb5717c2debec258696416d52ed3c31804c7e0"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F10_能耗代理与后台预算.docx",
+      "bytes": 44564,
+      "sha256": "9d9a2bcc20f8371b571cbf8e2f1c4f99b370e1370062aeb5752365fb984c56c7"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F11_AI控制平面与策略闭环.docx",
+      "bytes": 84203,
+      "sha256": "bf8c18d55f923c9795fffc14efc2db499b87088a5214e7677b2ec1b89fe8b9a6"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F12_并发机制与分片资源账本.docx",
+      "bytes": 60101,
+      "sha256": "dda081c9b8cffd2817afd80059e3c75186d4473f0e805e4e0e1b35bef3e3f0a6"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F13_统一安全底座与审计.docx",
+      "bytes": 76371,
+      "sha256": "477a95b04e0a97e244f95aaaa0288e8207a428c0673bbaf9b9ffdf66b63ac11f"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F14_诊断故障恢复与安全执行.docx",
+      "bytes": 50001,
+      "sha256": "abba93003b7edae3c01528212daf16e8c273c34e8a8134a422c468bc1ae40683"
+    },
+    {
+      "path": "docs/design/v0.30.1/01_功能设计/F15_验证验收与工程交付.docx",
+      "bytes": 74595,
+      "sha256": "1205f2a0fc1302347bbe3679a7f7430a768260d18996e2498fe685f4e1cb7b38"
+    },
+    {
+      "path": "docs/design/v0.30.1/02_复核附件/SHA256SUMS.txt",
+      "bytes": 2164,
+      "sha256": "7346d7125a2e3768826d451d48b957340e9958ca9992b2ae9483f3eaa3ffa4f6"
+    },
+    {
+      "path": "docs/design/v0.30.1/02_复核附件/复核报告.md",
+      "bytes": 3816,
+      "sha256": "cfe6a91b72c7010e7656251f7bab3a27ac45c6829e96796a6b36df55c42e38a0"
+    },
+    {
+      "path": "docs/design/v0.30.1/02_复核附件/文档映射.json",
+      "bytes": 164680,
+      "sha256": "5195c411e7858743803737de1ac0b4e479aacd9cd0bafebf69cc81cd56ccd7c5"
+    },
+    {
+      "path": "docs/design/v0.30.1/README_设计文档索引.md",
+      "bytes": 28395,
+      "sha256": "741115d79b5c8f1725b528dbca5b4bfc2171de9af6807ea3aed78e1ece4dc547"
+    },
+    {
+      "path": "docs/design/v0.30.1/SAD-00_总体架构设计.docx",
+      "bytes": 69825,
+      "sha256": "b13ad2e8b96dbfb42309db1a02c75d2f7293d9e5540ca410a270bb099aabc4b1"
+    },
+    {
+      "path": "docs/design/v0.30.2-architecture-audit.md",
+      "bytes": 9558,
+      "sha256": "fc5c86f9c562b8eee307834a2b873478f0bd7b729d5f2f87e8ed1d74a797391a"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F01_原生启动与平台HAL.md",
+      "bytes": 49492,
+      "sha256": "30af96fa755c9c1249e72d03468d653a2e2b1244062bb4953980fe3c6ce77b98"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F02_CPU调度与进程管理.md",
+      "bytes": 23505,
+      "sha256": "2cba48037c9e03bb65d4d433757bebe86415d401c3646abb32363aad170a258e"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F03_内存管理与地址空间.md",
+      "bytes": 21141,
+      "sha256": "8bc99b8f01b1eddf61db218a640eeced8fdc00cf753420d252643ef1c6ad728b"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F04_系统调用与IPC.md",
+      "bytes": 40117,
+      "sha256": "eb61047724d6b881496348b7a537693f2bbc47d86b5419aa10625bff22163069"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F05_文件系统与持久事务.md",
+      "bytes": 60215,
+      "sha256": "14ca6862dd5c4c9d7c922fce1d48d7945b9ed6374fc81a53dc8d82090ece1fc9"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F06_不可变快照与可信恢复.md",
+      "bytes": 31478,
+      "sha256": "ca902a98a71b4ca93eca4a693fb648b24386a832d151fedf45d74ece2f4aba5a"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F07_原生网络与认证隔离.md",
+      "bytes": 36140,
+      "sha256": "f7f23fd6dcbb8f898a1be97405712ead4ed4d63abc406e9237646cb2597c918a"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "bytes": 46867,
+      "sha256": "5bef984886db7ad632c3762667504aecad72a36d8082e8a79f0ff6388308173c"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F09_时钟与定时器.md",
+      "bytes": 7991,
+      "sha256": "a6d0f7eb37b1fc56b47c91d2542b70d80beed5da6980684871515bb91b5f0ace"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F10_能耗代理与后台预算.md",
+      "bytes": 7900,
+      "sha256": "1d301c21e049c37de601b3d6659923527e55bf2191ec4780d14003bdbfab8d7a"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F11_AI控制平面与策略闭环.md",
+      "bytes": 103011,
+      "sha256": "7713bd5f7a3ecb9c65d3f7e676941cbce8b8efa68816171dbc3bfbb27fae6172"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F12_并发机制与分片资源账本.md",
+      "bytes": 41390,
+      "sha256": "9cb14fe5528bf4ba8814ede720de40145cfeb6b396de267edf1de8f10e147a1f"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F13_统一安全底座与审计.md",
+      "bytes": 87118,
+      "sha256": "86380242920bf8d51a51f7fe4896b0a037287da86415f22dc239eacd722b9a4b"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "bytes": 22239,
+      "sha256": "65569bc4975a51b2188e004e9c2cbcea2fba4fc83f592a1daed5773c48835455"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "bytes": 86734,
+      "sha256": "a433abdb20f245bbf1a7e7e10465f22e52d332f85d0899efa7010a4d38e709d1"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/SHA256SUMS.txt",
+      "bytes": 5387,
+      "sha256": "d8522346807d2b1a42b2e1b8a3e41505cb3b15d1feb6734d84ec2af47459daa6"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/README.md",
+      "bytes": 2040,
+      "sha256": "6b8f4f0792669c5e3e679056cecdaa58d21cd4bce5e45e3231de73251af4d05a"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r1-SHA256SUMS.txt",
+      "bytes": 4651,
+      "sha256": "370384fcb374fc318c6ed68d57797e46e12d7695d9ff46003804d70a1033c667"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r1-map.json",
+      "bytes": 278703,
+      "sha256": "98d6ad5f76d4f07a0da233d793a261376f7e7c2571bbe3bb4224c1497cfdd097"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r1-review.md",
+      "bytes": 7401,
+      "sha256": "155ef3c7505e8a366cbd12a848a12abe10a2d3531fed60f1e7e8b38d9166fb49"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-SHA256SUMS.txt",
+      "bytes": 4997,
+      "sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-compatibility.md",
+      "bytes": 8699,
+      "sha256": "e0dc7b1f33c6286ecb52a746a461f8df6654085d3e99fa60c64cf40f655840a6"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-map.json",
+      "bytes": 347944,
+      "sha256": "25209f5fb68bd6576f9eb9ef6a2f0cf227766729e4b51d6758262bc00575b648"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-review.md",
+      "bytes": 5059,
+      "sha256": "268436a5560439fd86563ce9f6828d591aa7acead96820cd4460fffbb896219d"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-test-matrix.md",
+      "bytes": 69038,
+      "sha256": "54a8594be56cf3ec901d89193169e7aaab6f2c67e52bc2382ff6374a1acfa864"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/initial-v0302-SHA256SUMS.txt",
+      "bytes": 4205,
+      "sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/initial-v0302-map.json",
+      "bytes": 665326,
+      "sha256": "13958d37bda83d886f579c32136d42f7a9bb99b640735f42e2cfd6cbeda618b8"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/initial-v0302-review.md",
+      "bytes": 6004,
+      "sha256": "cee02a0f2a56c85ebd16631f6d89b2c6a3023af21218926fd8424255b0bcc036"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/修订复核说明.md",
+      "bytes": 5048,
+      "sha256": "961052c42986c001970d4b89d0c7d433efb8fab9dd0d7fb57b71088193203880"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/复核报告.md",
+      "bytes": 1420,
+      "sha256": "ad80c410c37cc8f2a36e175339b0b84b4e9067888444aab841bdc579841961df"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/文档映射.json",
+      "bytes": 15635,
+      "sha256": "67e5a1ecd73cb49f5d9b3506d31a89e24e19e42c1a4b65524d2838a9748afbec"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/新增验收矩阵.md",
+      "bytes": 4378,
+      "sha256": "80b2d1ad76f74eb792c6bd91a4bf637a36ec1bde3c5655c73b9e0f27ad539152"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/版本兼容矩阵.md",
+      "bytes": 10558,
+      "sha256": "482a6dd1082400b9b5d29826cd8d4f8118b34dc248eaa486b0cf504dfa4cfc36"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/验收矩阵.md",
+      "bytes": 73468,
+      "sha256": "48f5adce8a93007b7341907f1f4fe3034abc04699b1a828d96caf34944baa92c"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/README_设计文档索引.md",
+      "bytes": 48569,
+      "sha256": "aaef078d5c77afd0e2c7b1c5a51e92d99eb6623c0e9ba7426d9b2f480afd9873"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/SAD-00_总体架构设计.md",
+      "bytes": 62596,
+      "sha256": "107f7d9fc744d69e8a53dd95dfc548a15a70272e28a984e4e5202e6324e5d41a"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F01.md",
+      "bytes": 1445,
+      "sha256": "3ee7d6d963a2b7686b91ce45b78c57246ae4c0b6954485b3b6689bc47cc95ca1"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F02.md",
+      "bytes": 1133,
+      "sha256": "0cd5f1bf3cdad07a51debdf60ec41496a73dc9012d9a670002fa1b918a588db5"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F03.md",
+      "bytes": 1194,
+      "sha256": "ec128b1301a5681e50f537534be09fba154020376547622f0da6116e9b199708"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F04.md",
+      "bytes": 1172,
+      "sha256": "9d0280dbd8cf377d0e1adc08991c16529ab6b0dc303006fac3f2d35709b2a41e"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F05.md",
+      "bytes": 1058,
+      "sha256": "4d674fc08308c97927dd8817c429e0f7ab019b345b57e681c0d9ce56a10c2717"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F06.md",
+      "bytes": 798,
+      "sha256": "1c1547d2e0d81b59e7f198a29916f3a871e2ef8f8230f56e2fcf63eed3b0b5a2"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F07.md",
+      "bytes": 803,
+      "sha256": "86b3f1e27bc499a13d067706230c65769e6db13934c99b2fe7c0087cc47570a5"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F08.md",
+      "bytes": 23738,
+      "sha256": "e3a3bb2fa6e2946cb7a85e97604f79abaa751973db7cf83da3e82cf05f6cc8d3"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F09.md",
+      "bytes": 703,
+      "sha256": "38f469811ea2cc4c8349cedcb7b26c343cd3ffc148c1c6d8f3b3b9057bb61ab3"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F10.md",
+      "bytes": 632,
+      "sha256": "de139022ef33de0aa0101dcbe39c94bab2aeb7f022348655829825c6c2ae85e5"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F11.md",
+      "bytes": 1775,
+      "sha256": "b9034e5b8c737bcea5bd5ff74c9055095524e2ad417e0a540bb0fe65156b83ab"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F12.md",
+      "bytes": 3569,
+      "sha256": "3e7469254849f52c0fcfbcbbbbc25b365ac5446d4d03387ab3003fca5bc9cc59"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F13.md",
+      "bytes": 2861,
+      "sha256": "b624f155d6dcacb43da7b4a70205a28880f04fdddb20372d46f5a38bf9039668"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F14.md",
+      "bytes": 1554,
+      "sha256": "54a007eceefa13ed08547194e41aeab6e60467c20b9687fee9827a51e627ad9c"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F15.md",
+      "bytes": 4752,
+      "sha256": "199f653131412680b2a16b2ecb04833f19455f5bbcda7ef5a5a0664277eaa06e"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/修订条款/SAD-00.md",
+      "bytes": 5269,
+      "sha256": "d79f51e5f2d3acb839ff7e4e74601b6881b8532477fb23ee7ba65ebe5dc3ad24"
+    },
+    {
+      "path": "docs/design/v0.30.2-attachment-r3-cdcf/合订增量设计.md",
+      "bytes": 53420,
+      "sha256": "8e4d165c99b3480a6abbca55dbe3c2933c4ecb23a8155b738b0eaa4f65d99793"
+    },
+    {
+      "path": "docs/design/v0.30.2-control-plane-performance.md",
+      "bytes": 6976,
+      "sha256": "6406cb7996dd8ad9f88e9d8fa93ccee6f8fc4ab4114c52f5dad6935263196b2a"
+    },
+    {
+      "path": "docs/design/v0.30.2-g0-source-review.md",
+      "bytes": 5273,
+      "sha256": "bf5206694fa5a1cef16bb2ae4772d53b9630eaf30eb451ce38ae5ebb9fadfec5"
+    },
+    {
+      "path": "docs/design/v0.30.2-g1-test-registry-candidate.md",
+      "bytes": 2939,
+      "sha256": "08d348120ad7a2c178105ba0521ee27010ac99c6777afa03241caa1eb65d2a96"
+    },
+    {
+      "path": "docs/design/v0.30.2-revisions.md",
+      "bytes": 787,
+      "sha256": "e74514e16718bf70e4f94d15ef52961dd703f430a21be0928635646cc8b54421"
+    },
+    {
+      "path": "docs/design/v0.30.2-test-registry-candidate.json",
+      "bytes": 91129,
+      "sha256": "b6407527228a2d748adf85a6604ca38a7cfdc6d91a58640a7c9b81ff45f01a17"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F01_原生启动与平台HAL.docx",
+      "bytes": 69709,
+      "sha256": "8d91b5f027f28c4389a3b3353188014a6f27b3c0d15855b155277ab0abdc25da"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F01_原生启动与平台HAL.md",
+      "bytes": 47623,
+      "sha256": "8902b89b79fe38a934fba22c1cbf710ccecb27d736333127f538d11e0aa6e41a"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F02_CPU调度与进程管理.docx",
+      "bytes": 56632,
+      "sha256": "140725060f2756a9e06ceddb84315e9dccbd20bec6371ed612e7fd672b65f138"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F02_CPU调度与进程管理.md",
+      "bytes": 21948,
+      "sha256": "473d3c72c4c75ab1be524875a49e2060fe7791e2770fbfe60e2ca84383b5dacc"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F03_内存管理与地址空间.docx",
+      "bytes": 55538,
+      "sha256": "4e843a6355a1dd7c06601f111c15608c64f82ff79b17d2551d00437a447dc0b5"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F03_内存管理与地址空间.md",
+      "bytes": 19523,
+      "sha256": "c2628ce2d047a47a4be5e4c40a5fb69896da6331493fb6cce9b4b5f7305301e7"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F04_系统调用与IPC.docx",
+      "bytes": 66378,
+      "sha256": "e64650e3dfd11cb1adc7603ff17898c7a7319db54e999a00b4e378220f2471be"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F04_系统调用与IPC.md",
+      "bytes": 38521,
+      "sha256": "01d447807a2b7fea800c90da4fa16c88cc54c6d2e20ce835e9cdb312f71bd563"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F05_文件系统与持久事务.docx",
+      "bytes": 74422,
+      "sha256": "dc5482f4c34439224beb18214a822b26df88b4e29c406fcf991d0c74e1aea9dd"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F05_文件系统与持久事务.md",
+      "bytes": 58733,
+      "sha256": "9dc14ef780922ce7464619461b3bac99ca6bd79bdefa99330c970f3ebe5246e7"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F06_不可变快照与可信恢复.docx",
+      "bytes": 58972,
+      "sha256": "f814c718b4d4a40b790292e03b08fb67bc03f1b90c42688a6b015baa73bd9393"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F06_不可变快照与可信恢复.md",
+      "bytes": 30256,
+      "sha256": "15bc55f9ee4c86b9cf2d98b42c4b10932b6d19a0a531bc40c8da90ffdfe618e3"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F07_原生网络与认证隔离.docx",
+      "bytes": 63201,
+      "sha256": "e43432f7a57d3e63d1424f361902ca888beef73a7d7a54dab47062d795704bcf"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F07_原生网络与认证隔离.md",
+      "bytes": 34913,
+      "sha256": "ddfeb5921cdcb5514d071d5a483251b6cd215f0c4f68b57b6e28a6c37adffc54"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F08_设备驱动中断与IO.docx",
+      "bytes": 57389,
+      "sha256": "26991f41704844b63f7a20bf6cdcc6ddbc6b8b95b7c758681a411c978f0c7afd"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F08_设备驱动中断与IO.md",
+      "bytes": 22625,
+      "sha256": "5ebb83686998fec26ca65717e05bf9a07aa34b44d7a1315fc6542e4cd514f562"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F09_时钟与定时器.docx",
+      "bytes": 47751,
+      "sha256": "14eb43ce90b07d414c0dcb48afb9df3a14ab5a8ad7993034f061c391c6a29cc3"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F09_时钟与定时器.md",
+      "bytes": 6864,
+      "sha256": "5259127e9043f8b371cff2f0dbe580d27e3e2ac814763b42b56630cc847bc951"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F10_能耗代理与后台预算.docx",
+      "bytes": 47783,
+      "sha256": "f01dc5a8bc4c344fe9025d612a7bbe385d1d3f0251b89499e97d4a9aacae00b7"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F10_能耗代理与后台预算.md",
+      "bytes": 6844,
+      "sha256": "1cb5856ec8bbdada98016dea1c2785228ad0a5ffe927c171789bfaa6a2140b87"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F11_AI控制平面与策略闭环.docx",
+      "bytes": 97347,
+      "sha256": "097c1c82999954e2b042cc868a27cf1702d14391f081f02516d1fef6a99f1c02"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F11_AI控制平面与策略闭环.md",
+      "bytes": 100812,
+      "sha256": "e240a4e0fc6184cca947cffb02a947be0409008e197faa72080dc2acd110f2b3"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F12_并发机制与分片资源账本.docx",
+      "bytes": 64392,
+      "sha256": "b7a1c939d5df1c827955fea76c6639eef87e8da849f01a2c06de37e86dceb0cb"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F12_并发机制与分片资源账本.md",
+      "bytes": 37369,
+      "sha256": "c3614b09114ec45b1217796206c2fd56edb604a7a7418a2fd2ce44ed846db2f9"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F13_统一安全底座与审计.docx",
+      "bytes": 85711,
+      "sha256": "e7250fd2534957a6c647350e8ef1cfe7c3417fd2b221ac7d65b3ee48ef2a4e18"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F13_统一安全底座与审计.md",
+      "bytes": 83817,
+      "sha256": "a7feb665b84061d5227891b433acbdc9578285fe540a0ef084f2167862d3754d"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F14_诊断故障恢复与安全执行.docx",
+      "bytes": 55528,
+      "sha256": "3f0c84acb9bbd4e47e8fa879446ccf5235f4b5322c6ccd3f1f2f632294f12b49"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "bytes": 20261,
+      "sha256": "c1172d6549ce45f6044f0fd30580ab3fdd56bee397064172406da853131e181e"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F15_验证验收与工程交付.docx",
+      "bytes": 87365,
+      "sha256": "a942133a7bc28bec1ba5a99fa3eee68381b2586eeb864c99d23258ed2e742031"
+    },
+    {
+      "path": "docs/design/v0.30.2/01_功能设计/F15_验证验收与工程交付.md",
+      "bytes": 81541,
+      "sha256": "ababcd943e77027da3c131e318ca6413371835399ee0face17a965c145ed767f"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/SHA256SUMS.txt",
+      "bytes": 4997,
+      "sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/history/README.md",
+      "bytes": 1641,
+      "sha256": "3039d1361fb39467469bf1868630d83cf3a812f2fcc858f3d5762c2abe23d400"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/history/attachment-r1-SHA256SUMS.txt",
+      "bytes": 4651,
+      "sha256": "370384fcb374fc318c6ed68d57797e46e12d7695d9ff46003804d70a1033c667"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/history/attachment-r1-map.json",
+      "bytes": 278703,
+      "sha256": "98d6ad5f76d4f07a0da233d793a261376f7e7c2571bbe3bb4224c1497cfdd097"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/history/attachment-r1-review.md",
+      "bytes": 7401,
+      "sha256": "155ef3c7505e8a366cbd12a848a12abe10a2d3531fed60f1e7e8b38d9166fb49"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/history/initial-v0302-SHA256SUMS.txt",
+      "bytes": 4205,
+      "sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/history/initial-v0302-map.json",
+      "bytes": 665326,
+      "sha256": "13958d37bda83d886f579c32136d42f7a9bb99b640735f42e2cfd6cbeda618b8"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/history/initial-v0302-review.md",
+      "bytes": 6004,
+      "sha256": "cee02a0f2a56c85ebd16631f6d89b2c6a3023af21218926fd8424255b0bcc036"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/复核报告.md",
+      "bytes": 5059,
+      "sha256": "268436a5560439fd86563ce9f6828d591aa7acead96820cd4460fffbb896219d"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/文档映射.json",
+      "bytes": 347944,
+      "sha256": "25209f5fb68bd6576f9eb9ef6a2f0cf227766729e4b51d6758262bc00575b648"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/版本兼容矩阵.md",
+      "bytes": 8699,
+      "sha256": "e0dc7b1f33c6286ecb52a746a461f8df6654085d3e99fa60c64cf40f655840a6"
+    },
+    {
+      "path": "docs/design/v0.30.2/02_复核附件/验收矩阵.md",
+      "bytes": 69038,
+      "sha256": "54a8594be56cf3ec901d89193169e7aaab6f2c67e52bc2382ff6374a1acfa864"
+    },
+    {
+      "path": "docs/design/v0.30.2/README_设计文档索引.md",
+      "bytes": 45368,
+      "sha256": "635c93e1d98b66a92c85211f22a0a645ec3b7afff7f7811d9f7d54e74512173c"
+    },
+    {
+      "path": "docs/design/v0.30.2/SAD-00_总体架构设计.docx",
+      "bytes": 78018,
+      "sha256": "151f0d7d73d8bf546717095eb46ef76a02dcb65bdf9a04a0aa246a55895322a1"
+    },
+    {
+      "path": "docs/design/v0.30.2/SAD-00_总体架构设计.md",
+      "bytes": 56816,
+      "sha256": "536a88d2be6a713bf3e3c98cf91593ee3fb3bd677790ab6471cf8faac094ac0a"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/01_总体设计.md",
+      "bytes": 88660,
+      "sha256": "878c474db21b91b5d138c121ee56b4d36d143fb3d1026e105315cf084234675c"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/02_分册融合.md",
+      "bytes": 5664,
+      "sha256": "c47ac41b5aade561c9c8f3e6bbdab7e075409302067fb38712f2c4838ccd8581"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/03_追溯表.md",
+      "bytes": 40646,
+      "sha256": "f8e0400d23ef690b5428f8936d3089db39e4e5347b9c612bd8c649bf5468ab99"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/README.md",
+      "bytes": 1421,
+      "sha256": "e0dc9db2e367bde17bb59b89d42c90d447016de3f66b9a6a4ef2a62918c71551"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F01_原生启动与平台HAL.md",
+      "bytes": 56078,
+      "sha256": "970261a85758bbee1cb7a1c9736c206a4c4799553d7a4c3f336cf5e88da67716"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F02_CPU调度与进程管理.md",
+      "bytes": 95346,
+      "sha256": "b7da8af8a00dd6138e68ac9f726610cb792c591a8e45019a6689b26355c51967"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F03_内存管理与地址空间.md",
+      "bytes": 41011,
+      "sha256": "5835e0d6963244d246d3c1e2f10a4b0f7f52778f0117f1f30cb4f1bc39689357"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F04_系统调用与IPC.md",
+      "bytes": 62816,
+      "sha256": "db7a2e15ca9f791c9f78c91efa1e273ede45044e82f018967e0f9684105a2973"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F05_文件系统与持久事务.md",
+      "bytes": 73837,
+      "sha256": "25eb1f1d41c6a406927557a54744d2a338cc4d64730b95f34d556656fde250aa"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F06_不可变快照与可信恢复.md",
+      "bytes": 36180,
+      "sha256": "0583a61a0f9a3c245e441f4d67391bd20221578d91f7652b3a5bd8cc57f77c4a"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F07_原生网络与认证隔离.md",
+      "bytes": 44293,
+      "sha256": "c952af9647bd2cf6fda1d398af51fb4b9d7c027454fcd5ea8dc57e638b8bab0c"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F08_设备驱动中断与IO.md",
+      "bytes": 62395,
+      "sha256": "0e7f47dfb78720f203456a1e0f15eaa41812f2773db669df7cff4bcf0ffdfdf7"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F09_时钟与定时器.md",
+      "bytes": 13743,
+      "sha256": "836027d57024a69753bcbd6b1b509770acc04af3f407cc8f1b579b4d457f207a"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F10_能耗代理与后台预算.md",
+      "bytes": 12058,
+      "sha256": "d8a2ea19ab96dbfe01bc56bf7c637e891befd856337008209d42166169d7c05f"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F11_AI控制平面与策略闭环.md",
+      "bytes": 127628,
+      "sha256": "9970dbb41fe5a9e4e97be4be0e41a5158ddff85e879ec804cfd5f1cb6c396077"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F12_并发机制与分片资源账本.md",
+      "bytes": 60871,
+      "sha256": "a71e09d5e63529108409539e712988ac866c0a411f2df551b1b0330a7664e5d0"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F13_统一安全底座与审计.md",
+      "bytes": 111035,
+      "sha256": "188916320233f461806f4b3d4e8498685c1a8ba6e8653313187eaba8dca34398"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F14_诊断故障恢复与安全执行.md",
+      "bytes": 29725,
+      "sha256": "d49f776d54cc46c19d7952b1c2c330f60c2da70b498ae124d0ce521a62965ccc"
+    },
+    {
+      "path": "docs/design/v0.30.3-consolidated/分册/F15_验证验收与工程交付.md",
+      "bytes": 202048,
+      "sha256": "ff0f847c4fe172388f65103bd28e565e3400bc0b5ae704518e0b5b3c9df094c9"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/CyxiaOS-V0.30.3_G1契约与验证准备.docx",
+      "bytes": 64812,
+      "sha256": "1ced9071eea1a611f22f7998160c94a67e21762a3d2e91c098f4baf1065dcd0b"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/CyxiaOS-V0.30.3_G1契约与验证准备.md",
+      "bytes": 42793,
+      "sha256": "fb5f91ea3550f49fd602a24cf035bfff5834ef4b70f15770ac9a569a9a80aade"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/README_G1准备索引.md",
+      "bytes": 2504,
+      "sha256": "c8fe34107d1da8fa16baec799da1e223c761768f01b4c9218602a442f2ef5962"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/SHA256SUMS.txt",
+      "bytes": 7027,
+      "sha256": "6cb40009594952da3e44ec42702c233355bee200daa94ba9a1c305193276288a"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/baseline/CyxiaOS-V0.30.3_设计文档包.zip",
+      "bytes": 2939325,
+      "sha256": "43ffa8915acfd3c9af356a15342166fff158c6c8d30f392f5bc7cf23a6c89324"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/contracts/auxiliary_record_template.json",
+      "bytes": 1585,
+      "sha256": "840ee86095a7f7ba1d093d9118b8a11eac8d7b9ba1309153cf2ae331770dfbd9"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/contracts/candidates_8.json",
+      "bytes": 6150,
+      "sha256": "7adc3547bd95f78b80abf831cfc35b330bf23f6be324dca0245da307bf3a679a"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/contracts/fixtures.json",
+      "bytes": 5790,
+      "sha256": "567faee83c523003981623baf219e514eb9e22737de2d43692f807c610218299"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/contracts/freeze_register.json",
+      "bytes": 60598,
+      "sha256": "525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/contracts/inherited_199.json",
+      "bytes": 96142,
+      "sha256": "fbd0011656bde1cc64372bb556c84efd73d7427cddcee4378bfe9fd224343d70"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/contracts/profile_candidate.json",
+      "bytes": 3515,
+      "sha256": "1cc46bb464b02ee75f66d0f8d72ccff222bf065c3def0dbc06b4cb4162b7d57b"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/contracts/records.json",
+      "bytes": 4424,
+      "sha256": "2b888756fe370dad7989d6e9d493fc2382b55daeb5a0a2d310c0a1e472e10121"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/core_contracts.md",
+      "bytes": 9905,
+      "sha256": "7177ccddcfb820592978a229f533c81659255d413302239e4a6ae8cf9bf2a170"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/core_model_reproducibility.json",
+      "bytes": 6330,
+      "sha256": "70e963e70a269fca269443255d8a5064abc71cff553b5a70c650f5649c5695b4"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/delivery_qa/delivery_static_check.json",
+      "bytes": 13029,
+      "sha256": "53a3d2f79317e7a79ba5c750657dde68db9d116184ae2048aa1e6f6afdca8f83"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/delivery_qa/visual_core_pages.json",
+      "bytes": 1703,
+      "sha256": "1bb1fe38634d417f7a1ea76ecf4885fd4b64c0496ec611b5c47dc262d7fa230d"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/delivery_qa/visual_review_summary.json",
+      "bytes": 1696,
+      "sha256": "d42f413e2ef29d18e9b1d7050ce56b8643804fb912ca3b62cd89de7c6c1d00bc"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/delivery_qa/visual_root_pages.json",
+      "bytes": 1779,
+      "sha256": "de810fcb26a1ac68f2f6c214cdd3210a01d78a3d646bb3804935787b23e99d7f"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/delivery_qa/visual_security_pages.json",
+      "bytes": 2221,
+      "sha256": "21af2a3fb4c0dae46bb943af597ebc9446e397524455778a9e71bd6ac6350c9f"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/delivery_qa/visual_validation_pages.json",
+      "bytes": 1634,
+      "sha256": "3eb5b0dda0e1ce2bcfbeb11026c4cd83d5724d178eca4a26daa40b30c2af61a0"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/delivery_qa/word_text_fidelity.json",
+      "bytes": 992,
+      "sha256": "d76b60f0752b58a2e6cf7e1c23e9d78bfb715f44de54953e34fbff76ef040d7b"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/security_contracts.md",
+      "bytes": 9641,
+      "sha256": "9a0e7436b64992cb9ec8e6e6c86b22f5b893cda7b2c87631f40af1cb7142c09b"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/security_model_state_limit_check.json",
+      "bytes": 16798,
+      "sha256": "cb5165fe44abf0944859ab58dafcd43caf890ed4be26f0c313c5327539a2c171"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/security_source_map.json",
+      "bytes": 2282,
+      "sha256": "d205f833f2d74742c3cce5f92459a070495cb877be31973434198455bf92e068"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/security_validation_summary.json",
+      "bytes": 494,
+      "sha256": "97374d9d26cc5cff6ac6829bee95c6d2b8cbf69727c30a8d918da2425b2b65ae"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/source_references.json",
+      "bytes": 2110,
+      "sha256": "b401b358a88fbd20c8caff4d275c549b3d1de727ba8ca18c30e26d650e6839d6"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/validation_contract.md",
+      "bytes": 9176,
+      "sha256": "8107385f8507ff6a869783d8c9feaf4d4ab58a7284b7bafc9a3397f58a5adee5"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/documents/validation_independent_review.json",
+      "bytes": 3063,
+      "sha256": "18a65cfc0aac0d926764ad85f8a3e57cc9643c5531faa838eb3b1d92f7614443"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/models/core_models.py",
+      "bytes": 24035,
+      "sha256": "c33bf139457e295e2ee4e57de20bd36ba5c398d6978708792989ec6a263bea21"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/models/security_models.py",
+      "bytes": 26703,
+      "sha256": "8275dd8848f078aa022598a526772d1a3cb558121dbb467656373fe3f149884a"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/package_manifest.json",
+      "bytes": 11790,
+      "sha256": "a7ef5ff0acd831115eee9c690e1b52b83596e16f4d5844f5bb501d0ff087373f"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/cli_negative_checks.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/cli_negative_checks.stdout.txt",
+      "bytes": 58,
+      "sha256": "56e95f685578a71088e94f874f2b0469c2d7557e3c080a4d33ba5b1fe6f4b575"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/cli_negative_results.json",
+      "bytes": 1923,
+      "sha256": "9655a61a4eba93e04069459e66aa313f962351295962ec90fa2753b14ed5da02"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/core.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/core.stdout.txt",
+      "bytes": 163,
+      "sha256": "934ec9ba7d3f929e015e9860f82fcbc95d5cee2d1c4200cefce432c720ab67ee"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/core_model_results.json",
+      "bytes": 75302,
+      "sha256": "c9c4c90677c99125e1b7ddda2f6ac44542c2342e1ec20383da320a7778cf3a71"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/input_verification.json",
+      "bytes": 3871,
+      "sha256": "1cc06199432b4a5ac6f768b914ff17b15f287ffbe79f5bced7146b4339b5bc88"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/preparation_records.json",
+      "bytes": 17610,
+      "sha256": "9d6eb9806163499b0eed4c9a9dc616ab1c2fcfc48217db0a8dab3a9b60352b1e"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/preparation_validation.json",
+      "bytes": 24923,
+      "sha256": "69e3ee63da6517b63661a976f7b81f42f039903e4a4207027e6fa90f421a0214"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/preparation_validator.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/preparation_validator.stdout.txt",
+      "bytes": 159,
+      "sha256": "68f93e8acce90d9a656d1fbc67697be0c2b6286aa8b350fc6e1f4b3f37ac4495"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/run_summary.json",
+      "bytes": 4977,
+      "sha256": "3a777624c575946d151aeb1e5621dfcf5d5d479d8cd6ae96f658ff08a8a7ea95"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/security.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/security.stdout.txt",
+      "bytes": 396,
+      "sha256": "b82d8f35c22f56623a6feeee10fbea8433861aabb88a804adcf8efe73a688296"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/results/delivery_run/security_model_results.json",
+      "bytes": 75760,
+      "sha256": "11b45e591c8ab2406a0b9001b3abb456d1053df76a6f3cb0dd325fdcd2e56565"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/Cargo.toml",
+      "bytes": 1356,
+      "sha256": "abcf243611b7bf262065efde41dfadbf7924b9e50e49be54b05e3e5360159124"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/VERSION",
+      "bytes": 11,
+      "sha256": "2a7277272fe2f84d53410c9fdca304b047db0cd5c7ac4627848ceb4d42d5e80b"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/crates/kernel-core/src/control_plane/advice_disposition_v1.rs",
+      "bytes": 18960,
+      "sha256": "30e1c8ad4feb96a6a25639a0bbd725cb2ab2e20dbc8ce4c8002a000ff9b6e2a1"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/crates/kernel-core/src/control_plane/advice_envelope_v1.rs",
+      "bytes": 10449,
+      "sha256": "10cb8dda5ceb33930c10c3ffdbd062077fad2d7c0814149376df60a406aa5879"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/crates/kernel-core/src/control_plane/security_finding.rs",
+      "bytes": 52332,
+      "sha256": "d3690a42e47c79841fbc954f91224c19464e1cb95a90f6d0c952c2fe4a9eb311"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/crates/kernel-core/src/security/file_admission_flow_v1.rs",
+      "bytes": 57462,
+      "sha256": "041dc1b22e78d9b2b34660b1337fb99eeeb083ca1282f2e4589545f5b649826b"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/crates/kernel-core/src/security/verdict_v4.rs",
+      "bytes": 6637,
+      "sha256": "18a49fc73651eca13cebe86720042ac4886925bf7dbc8179e2096d4533a5ed07"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/crates/kernel-core/src/v0302/budget.rs",
+      "bytes": 24140,
+      "sha256": "6051f6c04df286f5fcef7a48206db80589124c24034a6c5492a1addcc5f91a0d"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/crates/kernel-core/src/v0302/configuration.rs",
+      "bytes": 14655,
+      "sha256": "0c21ad51d378f0a9a5466ef37cf603c1a7c87569ac239dff571486f11fc61cb8"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/docs/implementation/v0302-layout-inheritance-review.md",
+      "bytes": 10786,
+      "sha256": "349e4e8d00cd5c68475191bf76e26def11d490507c70a352a6a2394e51058c96"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/docs/implementation/v0302-refactor.md",
+      "bytes": 11045,
+      "sha256": "d6872591259b4237338885c7622e215b7cbc903da5ac8ae886c1863f86ce73e4"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/rust-toolchain.toml",
+      "bytes": 176,
+      "sha256": "2e1127f012533c789851133a83e45b057b124f963797d21889b4be2e88a7aabf"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/tools/verify_v0302_control_attachment.py",
+      "bytes": 12388,
+      "sha256": "cb663f2c53cbbc742e9c2142a7b9ba9110f191bc2024b3f96fc9b1d2edb7e25b"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/git/tools/verify_v0302_test_registry_candidate.py",
+      "bytes": 7952,
+      "sha256": "308f980330e0ccc1d8448c4a265567e237e3fe3f16e30dd36cc723d8cb57456e"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/source_snapshot/source_manifest.json",
+      "bytes": 8382,
+      "sha256": "5ca631e0eb1fb15b007c7e209fa70ae3161e80701fae1af0b1bd64ffdf7f3e6e"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/tools/check_cli_fail_closed.py",
+      "bytes": 3116,
+      "sha256": "d65d6e1d584b2a1a1f0c00cc987ae8f26922e03fbe2f8056f2130b91faa8211a"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/tools/run_all.py",
+      "bytes": 13010,
+      "sha256": "7ebc8fe01f4efc5b237fb96a879e9dbbd5154bfcd383eb66d961cd2d44c65304"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/tools/validate_preparation.py",
+      "bytes": 23746,
+      "sha256": "28b47d829f057ab13ce49efb10d8212fdcbb77b1aa52f80fd80e97f1f0c0f337"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/交付复核记录.md",
+      "bytes": 7902,
+      "sha256": "d169eb599b837a26291d362dda730ded1e51fd80b8bc0008aff1f32504e52d6e"
+    },
+    {
+      "path": "docs/design/v0.30.3-g1-preparation/运行结果与复现.md",
+      "bytes": 4132,
+      "sha256": "17cbdc27f50cf868af66eeb18e797e580fe01e121d232b8d09aad140bc6554c4"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/CyxiaOS-V0.30.3-Linux-App-Compatibility-CyxAudit.md",
+      "bytes": 22676,
+      "sha256": "2a675101ff919d51481550fb5b2e6697671549e98fe8b12b462a79d64b9bffe2"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+      "bytes": 85582,
+      "sha256": "dead27a062f90add8404f22fd240287477f0026c22edeb021fd347d4d35d7abd"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/README.md",
+      "bytes": 5203,
+      "sha256": "4e298b6e03e89abb237b10afece206b33c036f2e45709a11ad79490e60848608"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/REVISION_NOTES.md",
+      "bytes": 6696,
+      "sha256": "0a4c7c848ccebc3f19b053da7fcc93b15ad4bdd8728a22c283b96664bdc31c6b"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/SHA256SUMS.txt",
+      "bytes": 831,
+      "sha256": "c37f44cf30079976e71f1c2a8f7642770e5b5f28d4c1f7ee949d19196cce2ac6"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/history/README.md",
+      "bytes": 1374,
+      "sha256": "fc9569ddfa62bd3242df509b747fa61b22436a57dbb4136793314f99e0096263"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/history/cyxaudit-r0.1.md",
+      "bytes": 22773,
+      "sha256": "e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/history/proposal-r0.1.md",
+      "bytes": 70528,
+      "sha256": "39494e95309bc2d34c8f7745efe0993c4eda13214430521ac6bb9d8402e6cf8e"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/manifest.json",
+      "bytes": 4012,
+      "sha256": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc"
+    },
+    {
+      "path": "docs/design/v0.30.3-linux-app-compatibility/verification_plan.json",
+      "bytes": 49394,
+      "sha256": "a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/README.md",
+      "bytes": 3176,
+      "sha256": "33942f2c09ffd1159bb58ba8e1aa9c6f73f474c1f8568e0505ebbeb2c8bc8ca4"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/SHA256SUMS.txt",
+      "bytes": 4196,
+      "sha256": "f1c207ba5dd122dcb6f16dcf2dd4e44cdc70de5a79f4fef7542bd672701458ff"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/manifest.json",
+      "bytes": 8890,
+      "sha256": "263acc4bb73eee93ca1f39b9e2994fe026e0decc74ef599198b3a324caba1774"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/CyxiaOS_RT_ADR_R1.md",
+      "bytes": 9440,
+      "sha256": "ba779a6b5d9cba8e62c6bffe45f30d42b8a4dec576cff07a8afe1d6ed28b19c6"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/CyxiaOS_RT_Evidence_Plan_R1.json",
+      "bytes": 136945,
+      "sha256": "76e4fbba694ccd9edebc8ad675bff32b4250b2c1e6e0cf8c1db72fbcd83a9b0d"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/CyxiaOS_RT_Profile_Candidate_R1.json",
+      "bytes": 34774,
+      "sha256": "28cf6fedeb0cba22911f709e0a8dde3a4727b7846dd6395dd0da360443d640cc"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/CyxiaOS_RT_Reaudit_R1_1_20261212.md",
+      "bytes": 16374,
+      "sha256": "9630a2232aac42486e7eaed2ad296fc5f523fe250b5f5ab25cb5410db1f1da65"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/CyxiaOS_RT_Verification_Matrix_R1.csv",
+      "bytes": 29246,
+      "sha256": "6e6fb7c8a40429cd48ebbf8670a9fc962099eea7c28f28bd9610dc97ebe33cc1"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/CyxiaOS_V0.30.3_Realtime_Design_R1_20261212.md",
+      "bytes": 55167,
+      "sha256": "d431944302432c2dc227fd528c168ffa5ee86531bdfefec18c91df7483fcb650"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/README.md",
+      "bytes": 3634,
+      "sha256": "b897231c449990bad6c31ac637e8d48d7206384700079259db3fda67396f670b"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/SHA256SUMS.txt",
+      "bytes": 2182,
+      "sha256": "aa3e2cd76f3288b57364d76c1439b17e0c66a7db66ffcbe312c1259ff0174d76"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/artifact_validation.json",
+      "bytes": 1397,
+      "sha256": "faf962caa14a5e6a513595a4147992b61e436170c739db4ab103bff94c1c5836"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/design_review.md",
+      "bytes": 2299,
+      "sha256": "4b7cd76b01320cb08e2797150eb980651ca21f2eb2e97ce56dd336b02834aa66"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/reaudit_manifest.json",
+      "bytes": 8349,
+      "sha256": "894c37654a16ab1e16778ac5e43059cc5720c76d5dc0ffff24185e9e56c82d81"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/review_input_R1/CyxiaOS_RT_ADR_R1.md",
+      "bytes": 6932,
+      "sha256": "ecc063f860b5be03f1ddb05b946cd8f99d6460150832d9d319ecbd92d41f7a6e"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/review_input_R1/CyxiaOS_RT_Profile_Candidate_R1.json",
+      "bytes": 22432,
+      "sha256": "f2c58d64ae5ce0c5bf2670ba787ad1573ec46f9f909eda5bfa4ad742cefac164"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/review_input_R1/CyxiaOS_RT_Verification_Matrix_R1.csv",
+      "bytes": 13594,
+      "sha256": "64d7ea82b0c850daf8a4f4761c912db1410acbed1db7d70fc942152f930143fb"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/review_input_R1/CyxiaOS_V0.30.3_Realtime_Design_R1_20261212.md",
+      "bytes": 43725,
+      "sha256": "35ae8419d768afdbfc2b49fe7d2169b15389cf52d9c269ba8f68e15e12f10502"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/review_input_R1/README.md",
+      "bytes": 2128,
+      "sha256": "b3f11df3803e49b23c5d4643be8d74382b8a9f33ebca2a99773864535b4349c5"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/review_input_R1/SHA256SUMS.txt",
+      "bytes": 744,
+      "sha256": "621a60ece9a74076dc239d0533a39f33b594733df0e9e5e38d33e67fffb49b73"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/review_input_R1/artifact_validation.json",
+      "bytes": 879,
+      "sha256": "2fbf2229a7bd976a3efddf818d21122359b50b5760e190e68d8b2f3253374f2d"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/review_input_R1/design_review.md",
+      "bytes": 2022,
+      "sha256": "3bd42e3db1e2c10c7856e5cf138e18518340142a3aa1cd018b6bd9810ee60b08"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/review_input_R1/source_evidence.json",
+      "bytes": 5893,
+      "sha256": "10279cd860b064bca8ebd5b390da3db829862676e9226d781b843e811821d13e"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/rt_audit_math_check.json",
+      "bytes": 2136,
+      "sha256": "aef828d1ea7433bea38a20af87d8b391bcfc4fbd74d7716e4f5afb5b17a0d522"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/rt_audit_math_check.py",
+      "bytes": 4468,
+      "sha256": "ac5061fd7e45c416b59505b781c64d0782a5a376c03a692d9b4c5f1a59aafaba"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.1/source_evidence.json",
+      "bytes": 6032,
+      "sha256": "b19ef993ca1288de60350ec8a62fc8e2b10e2d819c373d894ff892af99a04c7e"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_ADR_R1_2.md",
+      "bytes": 14767,
+      "sha256": "538ccb629a79e654e6bbbf57895b2c0aaa96a46a439b0648f8a65ba7975c644d"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Evidence_Plan_R1_2.json",
+      "bytes": 411180,
+      "sha256": "7e148a6609ffb6ffa0d7d67479b51a1bbc4646b959fe35c7e5dd69bd609c6467"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Parallel_Contract_R1_2.md",
+      "bytes": 22005,
+      "sha256": "6c4ca8c247b8042bfb47e8e814811f85331b21591c0e548fc2fe0fd8b6be266c"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json",
+      "bytes": 84484,
+      "sha256": "ef458db385c5a1a40b1c020de92610215b0fda304d3dafac4bd2cc5a024835da"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "bytes": 37084,
+      "sha256": "154a6bf86803bb6f43a16c3695874857573c893abc0166e2fb1c249861f7bbaa"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_RT_Verification_Matrix_R1_2.csv",
+      "bytes": 48404,
+      "sha256": "141eb6589aed1199cd73dff067c07e0a12d268dbfc6d622f5f7d186d5e1b1f35"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/CyxiaOS_V0.30.3_Realtime_Design_R1_2_20261212.md",
+      "bytes": 70555,
+      "sha256": "f647979091d69225d8a26d4ed7e0a8c84cc2b2f7dde980fbb2391ad9758e1e44"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/README.md",
+      "bytes": 3235,
+      "sha256": "5229b10ed0c26930d28a5d4e8b2315132815c4d72dc0bfabe9285a2891048323"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/SHA256SUMS.txt",
+      "bytes": 1332,
+      "sha256": "22be81f9acca06c20b3006c96f827af0447ea10382efa9e8686f5b100b06b3ba"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/artifact_validation.json",
+      "bytes": 4280,
+      "sha256": "dfb11ef1785da14d6d59f76488e8a78211a5288a5ac54a66c0ec5ece184061dd"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/artifact_validation_inputs.json",
+      "bytes": 4079,
+      "sha256": "86048b0e86ac0e5b2dbf413f657471c9af40e4cc393c3651b64be59d5f6217fa"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/design_review.md",
+      "bytes": 4160,
+      "sha256": "f9433ced7fd3135a129c4ee70e66a0243a399aa819d1a4d044dddc08416f8204"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/manifest.json",
+      "bytes": 3489,
+      "sha256": "5a5fe611d24f5122e747da152ca6a81042ad11154e6104bdc8db8cd444c1603d"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/revision_notes.md",
+      "bytes": 3996,
+      "sha256": "218bd14e773818f35f20ecf320eff8dc8515d76d4a15b8a33223f92ce4dc35ea"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/r1.2/source_evidence.json",
+      "bytes": 7318,
+      "sha256": "e2c2e43d6dcac7cdb355a00542b6fbe8ffbd03fbd6bc506c9755ab7a1698c854"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/refresh_record_R1_2.json",
+      "bytes": 2209,
+      "sha256": "d6173b0a1a1b912c82f330d4796f6ca11674684db499a7adce9e5c059127c73a"
+    },
+    {
+      "path": "docs/design/v0.30.3-realtime/sync_record.json",
+      "bytes": 6244,
+      "sha256": "37d26bb5f18a8ccc9c9f37be9cc299bcc00c27d1895307c2612d95f781975811"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/README.md",
+      "bytes": 3049,
+      "sha256": "678948621b728046a59b52473f7d944652dd26402a43262d28e05964e42b433c"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213.md",
+      "bytes": 25175,
+      "sha256": "5271e31c0d042b9d5f0ded43835372ec30838fd885a331f92adfb96662ec789b"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213_Evidence.json",
+      "bytes": 32819,
+      "sha256": "e7388d1bff8e9142fd2d5e85fbc2c14ef7d140a1da208abf70e0516b67882dba"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213_Findings.csv",
+      "bytes": 5536,
+      "sha256": "ac5192357c64fa06931491d5763d035d12d2b2f9f949263b5430fe132812f80f"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Package_R1_20261213.zip",
+      "bytes": 325132,
+      "sha256": "4fcb38a76a6a651671f6bbad5e6b1e168b400bd0059ee5af6e1970cd4791184a"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.docx",
+      "bytes": 291515,
+      "sha256": "06c85f27472f019f97f36ed2fe587d93a32664d31d6d594f755e2a13fad4a5b3"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md",
+      "bytes": 54894,
+      "sha256": "0cdf8d00dba4a591f91b5cd0ee9a4934e8a724948fe0de6f3bb52c69c8d35b45"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Sources_R1_20261213.json",
+      "bytes": 12036,
+      "sha256": "566aeec9b72761d498df0498c852fc44ba963ca7600d37fae190c3e7d012a238"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Verification_R1_20261213.csv",
+      "bytes": 9467,
+      "sha256": "c52bf9c53952684d45ad99f359bd4579939989088e8dd26610d4bf4f5acbaf06"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Work_Packages_R1_20261213.csv",
+      "bytes": 5056,
+      "sha256": "adaeda2c14a8a6316b87794ffc0c670673b0c3c54eff1d912af436c3ddd86212"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/README.md",
+      "bytes": 4981,
+      "sha256": "aea909736437e34d2e473ef77c6c7e8107e0f5de29c8d3aacc66d2e593acda39"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/SHA256SUMS.txt",
+      "bytes": 1232,
+      "sha256": "a58b9c182c85fff4c954d921a8c544f27e556bba2263ae227accf7a33d7e7601"
+    },
+    {
+      "path": "docs/design/v0.30.3-refactoring/r1/sync_manifest.json",
+      "bytes": 9772,
+      "sha256": "7454c131e19f953d6684d6d87a55d91e169d9cc7b0954a1757df670eae3da5ce"
+    },
+    {
+      "path": "docs/design/v0.30.3/00_架构总览与版本决策.docx",
+      "bytes": 46897,
+      "sha256": "ae7a9d2f0d719e8909d8f210c4712abd93160f6b276b63be5dbdf272452be966"
+    },
+    {
+      "path": "docs/design/v0.30.3/00_架构总览与版本决策.md",
+      "bytes": 14390,
+      "sha256": "c16d7034e34d64f02d99968a7ed39b965ae8f269e54fcf75dbdf85d6ce6bda23"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F01_原生启动与平台HAL.docx",
+      "bytes": 67692,
+      "sha256": "8bd1fa041bc120065bed57feb034cfd46b21c46177da0e129e81dff157ab5adf"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F01_原生启动与平台HAL.md",
+      "bytes": 53975,
+      "sha256": "0d6c5bd6d53213448d503b7bf75894dd0fe3c6863ade32684ffdee4a288984c0"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F02_CPU调度与进程管理.docx",
+      "bytes": 54417,
+      "sha256": "4914bfaf27b7d53d3369320140431cde9c6457976a0235ebdeae2cea227b4420"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F02_CPU调度与进程管理.md",
+      "bytes": 28377,
+      "sha256": "01796b1d80b0285c33aae745f438357d25a1d292a326285b95d14f6b56ba9027"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F03_内存管理与地址空间.docx",
+      "bytes": 53369,
+      "sha256": "6737aacd4899847aac8b1d5ec6ba374bf7e0ed821b431beede02c5267e1e4eb5"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F03_内存管理与地址空间.md",
+      "bytes": 25614,
+      "sha256": "5fb08885a2bbde49bae925631fb4d5a21c945025b1fa2e386ff312c38638f888"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F04_系统调用与IPC.docx",
+      "bytes": 64568,
+      "sha256": "9a8b5ee4decf215846a01fb3afc7b76308a2bcb20e5960c69fe94f2e7f036be9"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F04_系统调用与IPC.md",
+      "bytes": 45471,
+      "sha256": "af65558aa26cbc3a390f96390163056f1ed59d61e04650eec7c893b8f3de5834"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F05_文件系统与持久事务.docx",
+      "bytes": 73106,
+      "sha256": "6895733ca9deab44b138d531a62168ceb746f2682c8188dfd07fb05fbddef5f3"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F05_文件系统与持久事务.md",
+      "bytes": 65700,
+      "sha256": "7acfe9a5616da721e4ce0961bb25e6a69b894a142834c8d6d7f3a216fc8b7ecc"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F06_不可变快照与可信恢复.docx",
+      "bytes": 56740,
+      "sha256": "11d089d2c0f8897f3e9283e3521840cb11c4d8de5c9a77fc6d425616ec56fb3d"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F06_不可变快照与可信恢复.md",
+      "bytes": 34761,
+      "sha256": "83fee9927c4f86ab48a82e911f3815b8c29864180195c54c7c8e22ed58e351ad"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F07_原生网络与认证隔离.docx",
+      "bytes": 61133,
+      "sha256": "01763421ef0386bb1ff2a1a357e70ab52935e98d1486aa3860eccdc0ec6f85dd"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F07_原生网络与认证隔离.md",
+      "bytes": 40214,
+      "sha256": "ede3c1d9a279c3e6db980773a97f397523c9cdf36cfaf68221cc59faf739c9f8"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F08_设备驱动中断与IO.docx",
+      "bytes": 70582,
+      "sha256": "9460e8cba90b24962d5f8602a8c5e3ea3a5355c82c0b5e0da4304fbf8e408f79"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F08_设备驱动中断与IO.md",
+      "bytes": 54933,
+      "sha256": "e1afcc9a37e53484eb61b470dd95ae49bee84ab7023926d7e368ff30f1d34e24"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F09_时钟与定时器.docx",
+      "bytes": 44697,
+      "sha256": "5cb1e2b305e4e581aec9e797a156fe7046d381390a78926678b84f8b2143b92a"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F09_时钟与定时器.md",
+      "bytes": 10891,
+      "sha256": "9f2261cad9c4a355e6305b216f9d979392a88260d572ea0e737bae1c5e44ca2a"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F10_能耗代理与后台预算.docx",
+      "bytes": 44631,
+      "sha256": "959a16fe952912e95064cbad6ecef28a5f847f0395c98de6cccd6f1c1907ecb3"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F10_能耗代理与后台预算.md",
+      "bytes": 10680,
+      "sha256": "9d09256ae250917f116511f757827edc54cd6dabef4a5f52c500f92b2e896713"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F11_AI控制平面与策略闭环.docx",
+      "bytes": 96508,
+      "sha256": "b52290257b42b488989aeac7158c4069613bb759caa8de9898d40c3f07f7f0b4"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F11_AI控制平面与策略闭环.md",
+      "bytes": 109277,
+      "sha256": "3d1b34a4c260f2aa0ea1363876e8a3f6df0765ebb422e39f22e2c3db3c31480e"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F12_并发机制与分片资源账本.docx",
+      "bytes": 62176,
+      "sha256": "a50e13ea56ccb18efadb285c541e06b9408f2fc9e39b7a1965df4c0677dce633"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F12_并发机制与分片资源账本.md",
+      "bytes": 44992,
+      "sha256": "a9aa9e04574dd2c53c45b828d8dcae7c835f66fd533ebbbe0e38a187c2a82962"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F13_统一安全底座与审计.docx",
+      "bytes": 90759,
+      "sha256": "a87a1ba57cd8af92a420fbb4a662ad0bd0fa8c0d3388c623090f37b91ad3a0fb"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F13_统一安全底座与审计.md",
+      "bytes": 95427,
+      "sha256": "60dee7af5084d3a9c6be63b00056a871d4de7c92919f3fec0da2f868e9657e80"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F14_诊断故障恢复与安全执行.docx",
+      "bytes": 53312,
+      "sha256": "1f9cae818a4d061815b1e2b95e1f5779680e457e7bdbb3b7c9a048e69d02292b"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "bytes": 26656,
+      "sha256": "48a00eabd47a2aa63a97ba53ba901cc8203d2351847de069d2fa303d32501c3b"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F15_验证验收与工程交付.docx",
+      "bytes": 88453,
+      "sha256": "ead5f2ed61e6b8a2481fd9571cb0dfe85b28398d68c5c1964b3066ab78be3509"
+    },
+    {
+      "path": "docs/design/v0.30.3/01_功能设计/F15_验证验收与工程交付.md",
+      "bytes": 95176,
+      "sha256": "cc6d5b994a99a71ca3146261037514a1aac23f0c5fb217eb01f9032db389e99a"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/ACM_合规与未决矩阵.md",
+      "bytes": 5599,
+      "sha256": "9f96fd776343386fea938fa60eabc16caea3e24259c803b743ed19e1ce4b758c"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/ADR_架构决策记录.md",
+      "bytes": 6058,
+      "sha256": "9024f007e395ed5207d71d72ad7dd42aec365b2f4f40c60cbe1155e03269bcb0"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/AVP_架构验证计划.md",
+      "bytes": 13335,
+      "sha256": "b9c07ee6d88e2fc9380dd8ae57e8a2911595d83aa109fd6479ae9c8e31b052f6"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/ICD_跨册接口契约.md",
+      "bytes": 8306,
+      "sha256": "26ecf255f8a012c0f57e1349a293aeea92f69297ff3be3d4ecde10141fa3f44a"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/Linux兼容合入复核.md",
+      "bytes": 7250,
+      "sha256": "f29ed1cacf24189402724ce07678e1f7debdde25933122976b424483cfcf41e0"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/TM_威胁与故障模型.md",
+      "bytes": 5997,
+      "sha256": "013af94ce6331d125abc00e74b1601e66511fd38eab13ae7ddee4b5df49d9af6"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/专项报告/AI安全与恢复.md",
+      "bytes": 9034,
+      "sha256": "7cf547ee5ca8ad7fc91af410512c84ea142e52156edd65ebf13027c488c7d4e2"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/专项报告/数据与验收.md",
+      "bytes": 7681,
+      "sha256": "8d55f229ab8c1410e59e1d2021b0387c85b1372a81ef1a883c9e53d8514f033e"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/专项报告/核心与CDCF.md",
+      "bytes": 13639,
+      "sha256": "414bb24f11300bb1024ffaaec8b440d4fa4fc36e67ad311b557e467d6c1042c6"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付复核记录.md",
+      "bytes": 6989,
+      "sha256": "f2879beecf8d0edc69170a8099f86d92619dcc529f94753dcaa7549000f8c890"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付证据/Linux兼容纳入_MD_Word保真.json",
+      "bytes": 12975,
+      "sha256": "dfce67b8ce71354d3ea4913ba5a83c6f986e9ffa1f204adc9e27ff519fc75455"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付证据/Linux兼容纳入_Word渲染核验.json",
+      "bytes": 136372,
+      "sha256": "de96f9675317f0e5c63aa897e70163f99a4e154a571581be91ef378040639111"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付证据/Markdown_Word内容保真核验.json",
+      "bytes": 11536,
+      "sha256": "43ee2e1f5fbe4e9c409ce701af46f572abe08cf0b2dd03441b4a2b761637033d"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付证据/Word逐页目视核验.json",
+      "bytes": 43657,
+      "sha256": "9fd82aed9d99a641ca534bf10ab92af23d8261a4a2840f0cfd651298fbc0ce3d"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付证据/代际命名一致性核验.json",
+      "bytes": 25077,
+      "sha256": "b1cacd2c819a8cf607d21a42c7dd6e2858095e59289932aefd10f4fd103d0d97"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付证据/修订元数据复现核验.json",
+      "bytes": 8227,
+      "sha256": "20fbd47d5babb0a67bd50a8588f58a46bdafe5f870f1cbc3ad4a1f3fc2882c26"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付证据/浏览器纳入_MD_Word保真.json",
+      "bytes": 15897,
+      "sha256": "0c9aade595f4ff53d1779ddc6172251f1fc50090f922da6ed105a31e41b7ac3a"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付证据/浏览器纳入_Word渲染核验.json",
+      "bytes": 11065,
+      "sha256": "2ca8930e0290f2c94105702836780d26b621405e42442ec7b06e790a7516c21d"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/交付证据/静态结构与追溯核验.json",
+      "bytes": 247683,
+      "sha256": "49d62ec897f90c8d02e12e47cf84fe858a689b9e1fb3f97bc3e5804ccba462e6"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/新增架构验证候选.json",
+      "bytes": 6150,
+      "sha256": "7adc3547bd95f78b80abf831cfc35b330bf23f6be324dca0245da307bf3a679a"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/架构审核报告.docx",
+      "bytes": 55794,
+      "sha256": "c924e0f3c0c5c5aba3379c1ad1eb3c2c861a3a411d5148b60ad43c3f91d9dc7d"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/架构审核报告.md",
+      "bytes": 32814,
+      "sha256": "e27baf4e529cbc2aa98a87cbd31196331ab6e491103658f067ef0c57ec78efc6"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/版本兼容矩阵.md",
+      "bytes": 11692,
+      "sha256": "217dc4ae94a62b0fe4cec19d8f7df28e49718376beae31c93c18ccfa05b21255"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/继承验收目录_199项.json",
+      "bytes": 96142,
+      "sha256": "fbd0011656bde1cc64372bb556c84efd73d7427cddcee4378bfe9fd224343d70"
+    },
+    {
+      "path": "docs/design/v0.30.3/02_架构审核/继承验收矩阵_199项.md",
+      "bytes": 73675,
+      "sha256": "e403b6f57934b41042c2883616fc4c2d3cbe1842c58ac205d200336c8d8a4cf7"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入前/SHA256SUMS.txt",
+      "bytes": 21583,
+      "sha256": "d404738536efa3e7ad489ded1602c9c8dbc506ce2540ab7803b952345c0bc476"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入前/包清单.json",
+      "bytes": 32895,
+      "sha256": "5c7fdb244276bd754e6eb2f23305b11ae03cc611e5cef42b08b3b37fed005dff"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入记录.json",
+      "bytes": 69082,
+      "sha256": "2d5df95ca1fa4c35a785377179df8af4dda993ffe3287348392875afc677110c"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/候选合入前/README.md",
+      "bytes": 2621,
+      "sha256": "a9033b789cea02b7602e198389540e9baf93f6ef64a88bbea9c3fee419c968e8"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/候选合入前/browser-r1-preimages.zip",
+      "bytes": 661859,
+      "sha256": "751fc677c92f354a6d478f6a4d5b639373e5eb6ac094ac02bda3acce70c57b70"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-architecture-audit.md",
+      "bytes": 9558,
+      "sha256": "fc5c86f9c562b8eee307834a2b873478f0bd7b729d5f2f87e8ed1d74a797391a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F01_原生启动与平台HAL.md",
+      "bytes": 49492,
+      "sha256": "30af96fa755c9c1249e72d03468d653a2e2b1244062bb4953980fe3c6ce77b98"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F02_CPU调度与进程管理.md",
+      "bytes": 23505,
+      "sha256": "2cba48037c9e03bb65d4d433757bebe86415d401c3646abb32363aad170a258e"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F03_内存管理与地址空间.md",
+      "bytes": 21141,
+      "sha256": "8bc99b8f01b1eddf61db218a640eeced8fdc00cf753420d252643ef1c6ad728b"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F04_系统调用与IPC.md",
+      "bytes": 40117,
+      "sha256": "eb61047724d6b881496348b7a537693f2bbc47d86b5419aa10625bff22163069"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F05_文件系统与持久事务.md",
+      "bytes": 60215,
+      "sha256": "14ca6862dd5c4c9d7c922fce1d48d7945b9ed6374fc81a53dc8d82090ece1fc9"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F06_不可变快照与可信恢复.md",
+      "bytes": 31478,
+      "sha256": "ca902a98a71b4ca93eca4a693fb648b24386a832d151fedf45d74ece2f4aba5a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F07_原生网络与认证隔离.md",
+      "bytes": 36140,
+      "sha256": "f7f23fd6dcbb8f898a1be97405712ead4ed4d63abc406e9237646cb2597c918a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md",
+      "bytes": 46867,
+      "sha256": "5bef984886db7ad632c3762667504aecad72a36d8082e8a79f0ff6388308173c"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F09_时钟与定时器.md",
+      "bytes": 7991,
+      "sha256": "a6d0f7eb37b1fc56b47c91d2542b70d80beed5da6980684871515bb91b5f0ace"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F10_能耗代理与后台预算.md",
+      "bytes": 7900,
+      "sha256": "1d301c21e049c37de601b3d6659923527e55bf2191ec4780d14003bdbfab8d7a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F11_AI控制平面与策略闭环.md",
+      "bytes": 103011,
+      "sha256": "7713bd5f7a3ecb9c65d3f7e676941cbce8b8efa68816171dbc3bfbb27fae6172"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F12_并发机制与分片资源账本.md",
+      "bytes": 41390,
+      "sha256": "9cb14fe5528bf4ba8814ede720de40145cfeb6b396de267edf1de8f10e147a1f"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F13_统一安全底座与审计.md",
+      "bytes": 87118,
+      "sha256": "86380242920bf8d51a51f7fe4896b0a037287da86415f22dc239eacd722b9a4b"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "bytes": 22239,
+      "sha256": "65569bc4975a51b2188e004e9c2cbcea2fba4fc83f592a1daed5773c48835455"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/01_功能设计/F15_验证验收与工程交付.md",
+      "bytes": 86734,
+      "sha256": "a433abdb20f245bbf1a7e7e10465f22e52d332f85d0899efa7010a4d38e709d1"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/SHA256SUMS.txt",
+      "bytes": 5387,
+      "sha256": "d8522346807d2b1a42b2e1b8a3e41505cb3b15d1feb6734d84ec2af47459daa6"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/README.md",
+      "bytes": 2040,
+      "sha256": "6b8f4f0792669c5e3e679056cecdaa58d21cd4bce5e45e3231de73251af4d05a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r1-SHA256SUMS.txt",
+      "bytes": 4651,
+      "sha256": "370384fcb374fc318c6ed68d57797e46e12d7695d9ff46003804d70a1033c667"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r1-review.md",
+      "bytes": 7401,
+      "sha256": "155ef3c7505e8a366cbd12a848a12abe10a2d3531fed60f1e7e8b38d9166fb49"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-SHA256SUMS.txt",
+      "bytes": 4997,
+      "sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-compatibility.md",
+      "bytes": 8699,
+      "sha256": "e0dc7b1f33c6286ecb52a746a461f8df6654085d3e99fa60c64cf40f655840a6"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-review.md",
+      "bytes": 5059,
+      "sha256": "268436a5560439fd86563ce9f6828d591aa7acead96820cd4460fffbb896219d"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/attachment-r2-test-matrix.md",
+      "bytes": 69038,
+      "sha256": "54a8594be56cf3ec901d89193169e7aaab6f2c67e52bc2382ff6374a1acfa864"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/initial-v0302-SHA256SUMS.txt",
+      "bytes": 4205,
+      "sha256": "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/history/initial-v0302-review.md",
+      "bytes": 6004,
+      "sha256": "cee02a0f2a56c85ebd16631f6d89b2c6a3023af21218926fd8424255b0bcc036"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/修订复核说明.md",
+      "bytes": 5048,
+      "sha256": "961052c42986c001970d4b89d0c7d433efb8fab9dd0d7fb57b71088193203880"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/复核报告.md",
+      "bytes": 1420,
+      "sha256": "ad80c410c37cc8f2a36e175339b0b84b4e9067888444aab841bdc579841961df"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/文档映射.json",
+      "bytes": 15635,
+      "sha256": "67e5a1ecd73cb49f5d9b3506d31a89e24e19e42c1a4b65524d2838a9748afbec"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/新增验收矩阵.md",
+      "bytes": 4378,
+      "sha256": "80b2d1ad76f74eb792c6bd91a4bf637a36ec1bde3c5655c73b9e0f27ad539152"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/版本兼容矩阵.md",
+      "bytes": 10558,
+      "sha256": "482a6dd1082400b9b5d29826cd8d4f8118b34dc248eaa486b0cf504dfa4cfc36"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/02_复核附件/验收矩阵.md",
+      "bytes": 73468,
+      "sha256": "48f5adce8a93007b7341907f1f4fe3034abc04699b1a828d96caf34944baa92c"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/README_设计文档索引.md",
+      "bytes": 48569,
+      "sha256": "aaef078d5c77afd0e2c7b1c5a51e92d99eb6623c0e9ba7426d9b2f480afd9873"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/SAD-00_总体架构设计.md",
+      "bytes": 62596,
+      "sha256": "107f7d9fc744d69e8a53dd95dfc548a15a70272e28a984e4e5202e6324e5d41a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F01.md",
+      "bytes": 1445,
+      "sha256": "3ee7d6d963a2b7686b91ce45b78c57246ae4c0b6954485b3b6689bc47cc95ca1"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F02.md",
+      "bytes": 1133,
+      "sha256": "0cd5f1bf3cdad07a51debdf60ec41496a73dc9012d9a670002fa1b918a588db5"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F03.md",
+      "bytes": 1194,
+      "sha256": "ec128b1301a5681e50f537534be09fba154020376547622f0da6116e9b199708"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F04.md",
+      "bytes": 1172,
+      "sha256": "9d0280dbd8cf377d0e1adc08991c16529ab6b0dc303006fac3f2d35709b2a41e"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F05.md",
+      "bytes": 1058,
+      "sha256": "4d674fc08308c97927dd8817c429e0f7ab019b345b57e681c0d9ce56a10c2717"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F06.md",
+      "bytes": 798,
+      "sha256": "1c1547d2e0d81b59e7f198a29916f3a871e2ef8f8230f56e2fcf63eed3b0b5a2"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F07.md",
+      "bytes": 803,
+      "sha256": "86b3f1e27bc499a13d067706230c65769e6db13934c99b2fe7c0087cc47570a5"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F08.md",
+      "bytes": 23738,
+      "sha256": "e3a3bb2fa6e2946cb7a85e97604f79abaa751973db7cf83da3e82cf05f6cc8d3"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F09.md",
+      "bytes": 703,
+      "sha256": "38f469811ea2cc4c8349cedcb7b26c343cd3ffc148c1c6d8f3b3b9057bb61ab3"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F10.md",
+      "bytes": 632,
+      "sha256": "de139022ef33de0aa0101dcbe39c94bab2aeb7f022348655829825c6c2ae85e5"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F11.md",
+      "bytes": 1775,
+      "sha256": "b9034e5b8c737bcea5bd5ff74c9055095524e2ad417e0a540bb0fe65156b83ab"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F12.md",
+      "bytes": 3569,
+      "sha256": "3e7469254849f52c0fcfbcbbbbc25b365ac5446d4d03387ab3003fca5bc9cc59"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F13.md",
+      "bytes": 2861,
+      "sha256": "b624f155d6dcacb43da7b4a70205a28880f04fdddb20372d46f5a38bf9039668"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F14.md",
+      "bytes": 1554,
+      "sha256": "54a007eceefa13ed08547194e41aeab6e60467c20b9687fee9827a51e627ad9c"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/F15.md",
+      "bytes": 4752,
+      "sha256": "199f653131412680b2a16b2ecb04833f19455f5bbcda7ef5a5a0664277eaa06e"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/修订条款/SAD-00.md",
+      "bytes": 5269,
+      "sha256": "d79f51e5f2d3acb839ff7e4e74601b6881b8532477fb23ee7ba65ebe5dc3ad24"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-attachment-r3-cdcf/合订增量设计.md",
+      "bytes": 53420,
+      "sha256": "8e4d165c99b3480a6abbca55dbe3c2933c4ecb23a8155b738b0eaa4f65d99793"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-control-plane-performance.md",
+      "bytes": 6976,
+      "sha256": "6406cb7996dd8ad9f88e9d8fa93ccee6f8fc4ab4114c52f5dad6935263196b2a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-g0-source-review.md",
+      "bytes": 5273,
+      "sha256": "bf5206694fa5a1cef16bb2ae4772d53b9630eaf30eb451ce38ae5ebb9fadfec5"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-g1-test-registry-candidate.md",
+      "bytes": 2598,
+      "sha256": "a947767913a1f987c9293b5cdea1a3352bf82c3da4c0ca0ae22f3491849725a8"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-revisions.md",
+      "bytes": 787,
+      "sha256": "e74514e16718bf70e4f94d15ef52961dd703f430a21be0928635646cc8b54421"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2-test-registry-candidate.json",
+      "bytes": 64111,
+      "sha256": "4b19a37b31bfe5ff86e361237c2d7c116c7efa0e4dae62e58f5e357d0fdd35b4"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F01_原生启动与平台HAL.md",
+      "bytes": 47623,
+      "sha256": "8902b89b79fe38a934fba22c1cbf710ccecb27d736333127f538d11e0aa6e41a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F02_CPU调度与进程管理.md",
+      "bytes": 21948,
+      "sha256": "473d3c72c4c75ab1be524875a49e2060fe7791e2770fbfe60e2ca84383b5dacc"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F03_内存管理与地址空间.md",
+      "bytes": 19523,
+      "sha256": "c2628ce2d047a47a4be5e4c40a5fb69896da6331493fb6cce9b4b5f7305301e7"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F04_系统调用与IPC.md",
+      "bytes": 38521,
+      "sha256": "01d447807a2b7fea800c90da4fa16c88cc54c6d2e20ce835e9cdb312f71bd563"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F05_文件系统与持久事务.md",
+      "bytes": 58733,
+      "sha256": "9dc14ef780922ce7464619461b3bac99ca6bd79bdefa99330c970f3ebe5246e7"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F06_不可变快照与可信恢复.md",
+      "bytes": 30256,
+      "sha256": "15bc55f9ee4c86b9cf2d98b42c4b10932b6d19a0a531bc40c8da90ffdfe618e3"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F07_原生网络与认证隔离.md",
+      "bytes": 34913,
+      "sha256": "ddfeb5921cdcb5514d071d5a483251b6cd215f0c4f68b57b6e28a6c37adffc54"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F08_设备驱动中断与IO.md",
+      "bytes": 22625,
+      "sha256": "5ebb83686998fec26ca65717e05bf9a07aa34b44d7a1315fc6542e4cd514f562"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F09_时钟与定时器.md",
+      "bytes": 6864,
+      "sha256": "5259127e9043f8b371cff2f0dbe580d27e3e2ac814763b42b56630cc847bc951"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F10_能耗代理与后台预算.md",
+      "bytes": 6844,
+      "sha256": "1cb5856ec8bbdada98016dea1c2785228ad0a5ffe927c171789bfaa6a2140b87"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F11_AI控制平面与策略闭环.md",
+      "bytes": 100812,
+      "sha256": "e240a4e0fc6184cca947cffb02a947be0409008e197faa72080dc2acd110f2b3"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F12_并发机制与分片资源账本.md",
+      "bytes": 37369,
+      "sha256": "c3614b09114ec45b1217796206c2fd56edb604a7a7418a2fd2ce44ed846db2f9"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F13_统一安全底座与审计.md",
+      "bytes": 83817,
+      "sha256": "a7feb665b84061d5227891b433acbdc9578285fe540a0ef084f2167862d3754d"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F14_诊断故障恢复与安全执行.md",
+      "bytes": 20261,
+      "sha256": "c1172d6549ce45f6044f0fd30580ab3fdd56bee397064172406da853131e181e"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/01_功能设计/F15_验证验收与工程交付.md",
+      "bytes": 81541,
+      "sha256": "ababcd943e77027da3c131e318ca6413371835399ee0face17a965c145ed767f"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/02_复核附件/SHA256SUMS.txt",
+      "bytes": 4997,
+      "sha256": "a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/02_复核附件/复核报告.md",
+      "bytes": 5059,
+      "sha256": "268436a5560439fd86563ce9f6828d591aa7acead96820cd4460fffbb896219d"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/02_复核附件/版本兼容矩阵.md",
+      "bytes": 8699,
+      "sha256": "e0dc7b1f33c6286ecb52a746a461f8df6654085d3e99fa60c64cf40f655840a6"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/02_复核附件/验收矩阵.md",
+      "bytes": 69038,
+      "sha256": "54a8594be56cf3ec901d89193169e7aaab6f2c67e52bc2382ff6374a1acfa864"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/README_设计文档索引.md",
+      "bytes": 45368,
+      "sha256": "635c93e1d98b66a92c85211f22a0a645ec3b7afff7f7811d9f7d54e74512173c"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/历史原文/docs/design/v0.30.2/SAD-00_总体架构设计.md",
+      "bytes": 56816,
+      "sha256": "536a88d2be6a713bf3e3c98cf91593ee3fb3bd677790ab6471cf8faac094ac0a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/文档映射.json",
+      "bytes": 11269,
+      "sha256": "67005c07031e856cc8cc185367bf7997e141e02b470c27fa161b4e33500dea1f"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F01.diff",
+      "bytes": 10186,
+      "sha256": "d53378a2a91bd42ed4b6f0d1ea17dbd9391ef52bc7302038a7c9e599dd05f95a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F02.diff",
+      "bytes": 8297,
+      "sha256": "23457e96effce50e8b3460290eb52c76b744a18bf4466f0e8e1086928d581a1e"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F03.diff",
+      "bytes": 7038,
+      "sha256": "951de8d71d4f12f6393c24041fdd4705b77a60cbb21819f174cf6b8e3f9c1f72"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F04.diff",
+      "bytes": 10888,
+      "sha256": "eae5761a856267cb6685127371e0c6878d866a5af529a9484da24cce869678dd"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F05.diff",
+      "bytes": 11329,
+      "sha256": "bf148f776e17ec57119f1cae67311b7ba5fb72faadf140ff8c5a7ee114d470fc"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F06.diff",
+      "bytes": 7110,
+      "sha256": "16bff1cf62ff1bbf65736e44d9e87aede774feedc4ca5fd4656096eb97fd0bdd"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F07.diff",
+      "bytes": 8796,
+      "sha256": "6fc807a17ff6ccb3cf1456ba831c367b0d3ca7cd5606463d16235e5bf295b0b3"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F08.diff",
+      "bytes": 20104,
+      "sha256": "628d1259cbfe473fccd5c5c13b8e6fbccc8d602b94114e97ea2194267674f13a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F09.diff",
+      "bytes": 7769,
+      "sha256": "b14e24b90644c536fca233244ebc8ce4dac38b4d7c3a9be1cefaceca0e0775b1"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F10.diff",
+      "bytes": 5024,
+      "sha256": "f335ca4709843dbb737d8c20681d9f01fe0e303b3611d00ba5e761995ad1b734"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F11.diff",
+      "bytes": 21887,
+      "sha256": "0ab218ebef80abb0359d03cac8a5233c3f8a8a4b2cd7e0aaa28152483ee5ac48"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F12.diff",
+      "bytes": 11739,
+      "sha256": "d6d07fdd9fe6a02b7b54e606511349cf995698b7a3b49d74b59f8ae1c17c7514"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F13.diff",
+      "bytes": 20205,
+      "sha256": "21f04c083b28b8e9b388bb2b82b00fada422e0cd4d7dc47d05ac0b3aaeb3a9b4"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F14.diff",
+      "bytes": 12394,
+      "sha256": "d9047e73e3171543d608cebd3ea764d6aa1f7b56b2f7891cc777cacf486dd5bf"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/F15.diff",
+      "bytes": 19199,
+      "sha256": "477d22b88625fe4d5fe6ea8f3c2dff08971c2e901d64184c3d2507edb6b90ec0"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/正文差异/SAD-00.diff",
+      "bytes": 22933,
+      "sha256": "becd073c2dbea936d6134bca36cc6f5a236cce3300d8fb913a341f1683283a8a"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/浏览器与LAC候选合入记录.json",
+      "bytes": 16661,
+      "sha256": "9c5c86c65af5dcc9c464acf360ef9eb3325ab94f2a3b4c856d725856d5e8157c"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/浏览器合入前/CyxiaOS-V0.30.3_设计文档包.zip",
+      "bytes": 3342176,
+      "sha256": "6382ad2e336c23b0555774d615669821d7312c0e9fe38f1e092b2f6db3ee09a2"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/浏览器移植合入记录.json",
+      "bytes": 58051,
+      "sha256": "fe1274170cf6be0e74c4972e28b7303c504f759729ef4d4295897e675f94e09c"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/源文件清单.json",
+      "bytes": 29828,
+      "sha256": "0a825e815b440ecb52db13a07f0732da8a7bf4f49f6ded69da6e1077bdfa63ca"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/精确修订记录.json",
+      "bytes": 31147,
+      "sha256": "163426f245dac0b89ed7329c023dbeda888fe7b202b4d2510e73ab4788bf2b3f"
+    },
+    {
+      "path": "docs/design/v0.30.3/03_来源与追溯/附件修订记录.json",
+      "bytes": 552,
+      "sha256": "1fe294d9aaf39f221a102417c3191f2f3cf790f5f1b33838d14189185895ab44"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-CyxAudit.md",
+      "bytes": 23675,
+      "sha256": "40b78c666be8a9b0c24ca73c38bcfc48cd44ae0e71dd3386a36358586a11d463"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.docx",
+      "bytes": 97050,
+      "sha256": "c0d6cf66cbace3ff0b0ec7ee7324fc598c9baf6eee3ff634a74dbb3f8e712f66"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md",
+      "bytes": 97155,
+      "sha256": "a2ae841c3aa5154f5e3d0b72a70d5ca8f253dedb9e0376a2689d86a680f430b1"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/INTEGRATION_NOTES.md",
+      "bytes": 6060,
+      "sha256": "dcc8e2de7b9e3e16e2236f590dd570371f959a8ca66942b959b50b94952f8455"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/README.md",
+      "bytes": 2674,
+      "sha256": "111c7a89d0e813aab0beabd5191087ccc37c4e58df3dc87fc440496d733bb6f4"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/REVISION_NOTES.md",
+      "bytes": 7895,
+      "sha256": "ecf28cb0657a8f1f9d2517747525f321a4574d10c91e33e52295025100633fcc"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/SHA256SUMS.txt",
+      "bytes": 1514,
+      "sha256": "b76028e44a711cce31e008a36b9f620a7a02692e2d9b76d95b4d07a9423cc5ff"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/history/README.md",
+      "bytes": 1613,
+      "sha256": "47db1b09227e33a2b60f853b87f1138214cd941b1ee2754b00fdff30b37ad224"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/history/SHA256SUMS-r0.2.txt",
+      "bytes": 831,
+      "sha256": "c37f44cf30079976e71f1c2a8f7642770e5b5f28d4c1f7ee949d19196cce2ac6"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/history/cyxaudit-r0.1.md",
+      "bytes": 22773,
+      "sha256": "e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/history/manifest-r0.2.json",
+      "bytes": 4012,
+      "sha256": "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/history/proposal-r0.1.md",
+      "bytes": 70528,
+      "sha256": "39494e95309bc2d34c8f7745efe0993c4eda13214430521ac6bb9d8402e6cf8e"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/history/proposal-r0.2.md",
+      "bytes": 85582,
+      "sha256": "dead27a062f90add8404f22fd240287477f0026c22edeb021fd347d4d35d7abd"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/history/verification-plan-r0.2.json",
+      "bytes": 49394,
+      "sha256": "a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/manifest.json",
+      "bytes": 6562,
+      "sha256": "40ce19fdd5fa0c2ab1ff4837c09747d544c3c710a89ae1c8c14babdc2062a6b4"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/runtime_bundle_candidate.json",
+      "bytes": 6588,
+      "sha256": "f57ad5637069bb402b0a54773ff004eb2ca0d3551068c56e2c02a21cdf50a654"
+    },
+    {
+      "path": "docs/design/v0.30.3/04_Linux应用兼容/verification_plan.json",
+      "bytes": 49394,
+      "sha256": "f71d7c9a03282a20956241647469c50c759358017817efe9c2794e2fd7f38339"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.docx",
+      "bytes": 68667,
+      "sha256": "32a9ef0f75524d7bc81093baafd386e130397cadf84f727d79b0a0e59f843849"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md",
+      "bytes": 49134,
+      "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/README.md",
+      "bytes": 6096,
+      "sha256": "a07458d63b36327c68dd70ed2d980e4d9d9f357d162beb07b4a06ae4dc3c43f7"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/SHA256SUMS.txt",
+      "bytes": 912,
+      "sha256": "ad7f3cf7bd44143299e2f61b1afb7598a3c808a4247e4346284a3d67816c4d3a"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/audit_response.json",
+      "bytes": 5148,
+      "sha256": "81bfd583493e400e8977ff868a4801eb50fbc8b253cedd154f77a93695c62e90"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/history/cyxaudit-evidence-r0.1.json",
+      "bytes": 17651,
+      "sha256": "9d6b0eb60700871d29b82c981937e5c4eeb68ca03b7b640b0f7461e9f997a190"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/history/cyxaudit-r0.1.md",
+      "bytes": 28614,
+      "sha256": "739e80b7e71e353aa81075a796892003bdc74d110bbd12399a9d832bfd7cb34d"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/history/proposal-r0.1.md",
+      "bytes": 18583,
+      "sha256": "e7fb63745ba9f4b7a5f1db005b19f8ea395dd5f978e3f44d1ad67ba3102b3820"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/manifest.json",
+      "bytes": 2924,
+      "sha256": "c39f92bf5f3e5d7fdf8976c716b2f50b64bbead343f50bf0497d1882f79ca5f1"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+      "bytes": 16646,
+      "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796"
+    },
+    {
+      "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "bytes": 176825,
+      "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18"
+    },
+    {
+      "path": "docs/design/v0.30.3/CyxiaOS-V0.30.3_完整合订设计.md",
+      "bytes": 1026062,
+      "sha256": "ef05eb20181cf0f8426dac10afcbb72f2f799d2b8633f1164e2f1da42dd58d26"
+    },
+    {
+      "path": "docs/design/v0.30.3/README_设计文档索引.md",
+      "bytes": 7873,
+      "sha256": "16e340932f461e9a833509414779877ceb0aa89a28e95c2dd0092eae6b713629"
+    },
+    {
+      "path": "docs/design/v0.30.3/SAD-00_总体架构设计.docx",
+      "bytes": 76970,
+      "sha256": "50e8cbff81d7e5badb30a40671a6c0d4b0823a405b9f37137730f2d1eb885eff"
+    },
+    {
+      "path": "docs/design/v0.30.3/SAD-00_总体架构设计.md",
+      "bytes": 67721,
+      "sha256": "2a2fac8f40c02c049390e168232ef3870d829d78fc612f4f56e107d2f2b3a7ad"
+    },
+    {
+      "path": "docs/design/v0.30.3/SHA256SUMS.txt",
+      "bytes": 26351,
+      "sha256": "7b6d657932a2eeb72f8feb0f895fc4a1cbea0a3bc612c808b27cf95911f66011"
+    },
+    {
+      "path": "docs/design/v0.30.3/包清单.json",
+      "bytes": 43376,
+      "sha256": "3cd24866b49fc03ef1fb58c7e29a83c5e61ee2c362c2ce53c5146933fc36e5d5"
+    },
+    {
+      "path": "docs/implementation/v0303-linux-compatibility-recheck.md",
+      "bytes": 11736,
+      "sha256": "724ce03c8bfc4ffbacf81ae3383a22914c36be7ca8a9f6d44594f0380d94ac61"
+    },
+    {
+      "path": "docs/implementation/v0303-linux-compatibility-sync.md",
+      "bytes": 7043,
+      "sha256": "7297bf0d2ed53a75dc4a0fcefbcfada9c681b8a80acb9e04a916e0d7abad181f"
+    },
+    {
+      "path": "migration/docs/design/README.md",
+      "bytes": 4534,
+      "sha256": "4304b1f225fcf60ab0eb1c250521da7a7f4da1e6ab0dc7dcc19c80323655a243"
+    },
+    {
+      "path": "migration/docs/design/archive/v0303/README.md",
+      "bytes": 1166,
+      "sha256": "022808f1d590d5c7cf073b856dc193eed47df677d9e75adcfb9c08b2e1607a0f"
+    },
+    {
+      "path": "migration/docs/design/archive/v0303/docs/README.md",
+      "bytes": 276,
+      "sha256": "dc7ba051c03ef287c2a6ff77da0ce2ca83c6bdfabebbec3073f4e8607899aee2"
+    },
+    {
+      "path": "migration/docs/design/archive/v0303/docs/design/README.md",
+      "bytes": 369,
+      "sha256": "2934d5cec78dffa2fd115329bae30adb50c25cede0d22cdfc5315e39220a18ed"
+    },
+    {
+      "path": "migration/docs/design/archive/v0303/docs/design/v0.30.3-refactoring/README.md",
+      "bytes": 3208,
+      "sha256": "59deaef7e2738b2fbc3bad16fcc26d86187102d2cb82fcad2ccbf08e4b38635d"
+    },
+    {
+      "path": "migration/docs/design/archive/v0303/docs/implementation/v0303-linux-compatibility-sync.md",
+      "bytes": 7085,
+      "sha256": "70c8d959f0585425b6ab8c43eab7fa1d4000c0d572266145b3300272f8583200"
+    }
+  ]
+}

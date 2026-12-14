@@ -1,48 +1,22 @@
 # CyxiaOS
 
-[文档总目录](docs/README.md) · [V0.30.3 完整设计（草案）](docs/design/v0.30.3/README_设计文档索引.md) · [G1 契约与验证准备](docs/design/v0.30.3-g1-preparation/README_G1准备索引.md) · [Linux 应用兼容专章](docs/design/v0.30.3/04_Linux应用兼容/README.md) · [浏览器移植专章](docs/design/v0.30.3/05_浏览器移植/README.md)
+[文档总目录](docs/README.md)
 
-## V0.30.3 设计与验证准备
+## V0.30.3 开发设计
 
-V0.30.3 延续已确认的统一 CPU 调度、控制面可选接入方向。Linux 应用兼容方案已纳入主设计包，与 SAD-00、功能分册、治理附件和合订本共同维护；集成修订保留准确来源及历史对象。新契约为 Proposed，G0 `REVIEW_PENDING`、G1 `NOT_READY`；正式 `MODEL_CHECK`、QEMU 与实体运行均未因此变为通过。软件 `VERSION` 仍按现有代码维护，文档版号不代表系统发布。
+[融合设计目录](docs/design/v0.30.3/README.md) · [总体架构](docs/design/v0.30.3/01_总体架构设计.md) · [分册与接口](docs/design/v0.30.3/02_架构决策与接口契约.md) · [需求与验收](docs/design/v0.30.3/03_需求与验收追溯矩阵.md) · [实施与未决事项](docs/design/v0.30.3/04_实施阶段与开放事项.md)
 
-[主包合入与复现说明](docs/implementation/v0303-linux-compatibility-integration.md) · [首次同步记录](docs/implementation/v0303-design-skills-ci-sync.md) · [准备检查 CI](.github/workflows/v0303-preparation.yml)
-
-在仓库根目录可执行以下准备检查，仅需 Python 3.10+ 标准库；输出是有限抽象模型与资料校验结果，不是原生验收。
-
-```sh
-python3 -B -c 'import shutil; shutil.copytree("docs/design/v0.30.3-g1-preparation", "artifacts/v0303-preparation/manual-package")'
-python3 -B artifacts/v0303-preparation/manual-package/tools/run_all.py --output results/reproduced
-python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/manual-package/results/reproduced/run_summary.json
-```
-
-每轮使用新的副本目录（示例为 `manual-package`）；输出目录相对副本根目录，必须为新的或空的目录。规范准备包保持 66 个文件的精确身份，运行输出和原交付证据分别保留。
-
-## V0.30.3 Linux 应用兼容设计（修订 0.3）
-
-主设计包内的专章提供兼容方案、分册责任映射和可校验阶段/测试计划。修订 0.3 纳入主包并更新来源定位，延续 0.2 的设计准入与运行退出分离规则；0.1 审计对象和 0.2 修订原件分别保留。提案保持 `Proposed`，所有新增兼容运行为 `NOT_RUN`；静态 CI 不代表 Linux 应用已支持，也不提升既有 G0/G1 或运行门。
-
-[当前专章索引](docs/design/v0.30.3/04_Linux应用兼容/README.md) · [方案 0.3](docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md) · [主包合入记录](docs/implementation/v0303-linux-compatibility-integration.md) · [集成前 0.2 快照](docs/design/v0.30.3-linux-app-compatibility/README.md)
-
-## V0.30.3 浏览器移植设计（修订 0.2）
-
-浏览器方案已按 CyxAudit 建议纳入主包：候选路线为 AArch64 Chromium 源码移植、同 ISA Linux/POSIX 能力与 CyxiaOS 原生沙箱，先多进程 content_shell 和软件呈现，再完整浏览器。五项关键适配契约与 28 项需求、28 个验证组、124 个候选子场景逐项关联；实际构建和 38 项配置绑定仍为 `UNBOUND`，新增运行 `NOT_RUN`。
-
-主包修订为 `browser-port-integration-r1`，同步 Markdown/Word、相关分册、治理附件、合订本及清单；合入前快照和原审计保留，静态校验不提升正式工程门。[浏览器方案](docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) · [验证计划](docs/design/v0.30.3/05_浏览器移植/verification_plan.json) · [合入与复现](docs/implementation/v0303-browser-port-integration.md)
-
-### Chromium 移植实现
-
-已开始按该设计实施：固定 Chromium/V8 来源，提供真实 V8 沙箱预留补丁和源码准备工具，并把受保护 ABI 选择接入 AArch64 原生角色注册与分派路径。当前交付为 B0/B1 的有界实现增量；完整 Chromium 构建、Linux 包准入和浏览器原生运行尚未完成。后续已加入显式 256 GiB 完整虚拟预留候选、V8 访问掩码/公开配置传播及原生 VA 准入检查，并将区间预留、稀疏页状态、FrameMeta 按需多级表页、任务至组预算及临时页表写窗口接入真实 VM owner；默认 2 MiB 地址区域之外新增显式 2 GiB 内部试验配置，两者仍受 8 页 VM grant 限制，浏览器运行继续被阻止。第六批进一步封存业务固定五表、迁移运行期根表写入，并校验窗口祖先及 KASLR 双别名；第七批已将窗口 L3 及正常／桥接／维护共七张控制页的日常别名设为 RO/NX，开关槽位经过独立维护根的闭合交换；真实硬件权限与 TLB 验证仍待完成。源码、复现命令与验证边界见 [Chromium 移植入口](ports/chromium/README.md)、[首批实施记录](docs/implementation/v0303-chromium-port-foundation.md)、[小 VA 实施记录](docs/implementation/v0303-chromium-small-va.md)、[原生 VM 实施记录](docs/implementation/v0303-chromium-native-vm.md) 、[动态表页实施记录](docs/implementation/v0303-chromium-table-pages.md) 、[按需多级表实施记录](docs/implementation/v0303-chromium-demand-tables.md) 、[固定表封存实施记录](docs/implementation/v0303-chromium-fixed-tables.md) 和 [窗口维护实施记录](docs/implementation/v0303-chromium-window-maintenance.md)。
+统一 CPU 调度与控制面可选接入已确认。其余新增契约保持 Proposed，G0 为 REVIEW_PENDING，G1 为 NOT_READY。正式 MODEL_CHECK 与运行门禁未提升。
 
 ## V0.30.3 开发主线（统一集成）
 
 开发主线分支为 `work/v0303-unified-integration`，在 V0.30.2 线（`work/v0302-unified-cpu-refactor`）之上统一集成三条候选工作流：
 
-- **应用网络 Slice 1**（`work/v0303-app-net-slice1-01`）：opt-in feature `v0303-app-net`，为 EL0 任务提供 AF_INET/SOCK_STREAM socket 与静态/DHCPv4 地址配置。该配置是候选（G1-pending），不是生产部署；默认构建闭包与原生 SEC-N 认证回声端点不变。[实施计划](docs/superpowers/plans/2026-12-07-v0303-app-net-slice1.md) · [F07 规格](docs/design/v0.30.3/01_功能设计/F07_原生网络与认证隔离.md)；实施台账 `docs/implementation/v0303-app-net-slice1.md` 随集成合入。
-- **Chromium 移植基础**（`work/v0303-chromium-port-foundation`）：固定上游来源与源码准备、V8 沙箱预留补丁、受保护 ABI 分派，以及 VM 页表、窗口维护与 ASID 回收等自测增量；尚未生成完整目标二进制，也未在 CyxiaOS 运行浏览器。实施记录 `docs/implementation/v0303-chromium-port-foundation.md` 与 `ports/chromium/` 随集成合入；[浏览器移植设计](docs/design/v0.30.3/05_浏览器移植/README.md)。
+- **应用网络 Slice 1**（`work/v0303-app-net-slice1-01`）：opt-in feature `v0303-app-net`，为 EL0 任务提供 AF_INET/SOCK_STREAM socket 与静态/DHCPv4 地址配置。该配置是候选（G1-pending），不是生产部署；默认构建闭包与原生 SEC-N 认证回声端点不变。[实施计划](docs/superpowers/plans/2026-12-07-v0303-app-net-slice1.md) · [F07 规格](docs/design/v0.30.3/分册/F07_原生网络与认证隔离.md)；实施台账 `docs/implementation/v0303-app-net-slice1.md` 随集成合入。
+- **Chromium 158** 的 [AArch64 原生 Wayland 离线试验](docs/handoffs/2026-12-13-chromium158-cosmic-wayland/README.md)已运行多进程 content_shell。[生产检查](docs/design/v0.30.3/04_实施阶段与开放事项.md#v4)仍受 V4 安装包四项上限和四项未绑定的运行契约阻断。移植记录见 [Chromium](ports/chromium/README.md)。
 - **POSIX 作业控制与 OpenSSH**（`work/posix-job-control-v0303-20261209`）：有界作业控制与终端语义、Bash fork/exec 前置、OpenSSH 服务端与交互 PTY 移植。记录 `docs/ports/posix-job-control.md`、`docs/ports/openssh.md` 等随集成合入。
 
-V0.30.3 设计包仍为 DRAFT：G0 `REVIEW_PENDING`、G1 `NOT_READY`。上述集成均为候选实现与证据，不构成任何验收门通过；下方 V0.30.2 构建命令在主线继续有效。[设计文档索引](docs/design/v0.30.3/README_设计文档索引.md)
+V0.30.3 设计仍为 Proposed：G0 `REVIEW_PENDING`、G1 `NOT_READY`。上述集成均为候选实现与证据，不构成任何验收门通过；下方 V0.30.2 构建命令在主线继续有效。[设计文档索引](docs/design/v0.30.3/README.md)
 
 ## V0.30.2 单机开发候选
 
@@ -58,7 +32,7 @@ python3 -B tools/verify_v0302_x86.py --build artifacts/v0302-x86-build --output 
 
 `CyxiaOS-V0.20` 分支的版本号为 `0.20.0-dev`。控制面固定在 CPU0，普通业务只在 CPU1–3 运行。CPU0 失效时停止新的控制发布，业务核不接任控制核。
 
-V0.20 在锁定的 Cortex-A53 QEMU 上验收，以 G4-QEMU 为最终门槛。实体板卡验收可单独发起。[V0.20 验收约束](docs/design/v0.20-native-local-system.md#7-验收与发布)
+V0.20 在锁定的 Cortex-A53 QEMU 上验收，以 G4-QEMU 为最终门槛。实体板卡验收可单独发起。[V0.20 验收约束](docs/archive/design/README.md#member-b43b9d32cb66)
 
 第十一波在 AArch64 `v020-production` 启动配置接入 FrameMeta 静态页登记、RecoveryProof v2 发布门、建议链桥接计量，以及真实 VirtIO-net TCP 转接和 EL0 Admission 收据校验。
 
@@ -78,7 +52,7 @@ V0.20 在锁定的 Cortex-A53 QEMU 上验收，以 G4-QEMU 为最终门槛。实
 
 第二十波通过 AArch64 `v020-production-file-sessions` 为签名暂存卷启用四个独立的只读句柄，核对单句柄关闭、顺序 ACK、精确重放和根授权撤销。 [第二十波接入](docs/releases/v0.20.md#第二十波多句柄只读文件服务)
 
-[**V0.20 原生单机架构设计**](docs/design/v0.20-native-local-system.md) · [**V0.20 变更与逐项验收状态**](docs/releases/v0.20.md) · [**V0.20 生产路径与介质暂存 CI**](.github/workflows/v020-production.yml) · [**V0.20 并行 CI**](.github/workflows/v20-native-hardening.yml)
+[**V0.20 原生单机架构设计**](docs/archive/design/README.md#member-b43b9d32cb66) · [**V0.20 变更与逐项验收状态**](docs/releases/v0.20.md) · [**V0.20 生产路径与介质暂存 CI**](.github/workflows/v020-production.yml) · [**V0.20 并行 CI**](.github/workflows/v20-native-hardening.yml)
 
 ---
 
@@ -99,7 +73,7 @@ x86-64 正式运行时、COSMIC 移植、启动容量探测及内核热路径优
 AArch64 保留兼容验证。默认 x86 客体配置为 **1 GiB、4 vCPU**。
 
 [版本说明](docs/releases/v0.18.md) 汇总主要改动和逐项验证状态。
-[V0.17 平台设计](docs/design/archive/CyxiaOS-v0.17-platform-design.md) 记录平台选择，
+[V0.17 平台设计](docs/archive/design/README.md#member-394bb5e4fd15) 记录平台选择，
 [系统与桌面集成记录](docs/implementation/v17-os-cosmic-20261115.md)
 和 [V0.17 开发记录](docs/implementation/v17-development.md) 保存历史验证。
 
@@ -193,7 +167,7 @@ posix run preempt
 
 目标为 **LXDE 轻量桌面 + X.Org/X11 + Linux 应用兼容层 + GTK/Qt 运行库**，后续扩展 Wayland/Xwayland。兼容层保留自研内核与本地 AI 调度；当前已运行指定静态移植程序，发行版原二进制与广泛应用兼容仍待逐项验收。`python3 tools/graphics.py` 保留真实客体彩条和原始输入诊断，见 [实现与验证](docs/implementation/graphics-bringup.md)；原生 X11 集成使用独立桌面启动入口。
 
-详见 [桌面移植设计](docs/design/archive/CyxiaOS-gui-design.md)和 [Linux 应用兼容设计](docs/design/archive/CyxiaOS-linux-compatibility-design.md)。原 LVGL 工作台路线已被替代；现有 POSIX/Linux ABI 子集及 X11 集成不能视为完整 Linux 应用环境。
+详见 [桌面移植设计](docs/archive/design/README.md#member-f1737f2a1955)和 [Linux 应用兼容设计](docs/archive/design/README.md#member-d3e38008f4dc)。原 LVGL 工作台路线已被替代；现有 POSIX/Linux ABI 子集及 X11 集成不能视为完整 Linux 应用环境。
 
 桌面上游版本和真实剩余依赖见 [移植清单](docs/implementation/desktop-port-inventory.md)。源码身份、构建和运行验收分别记录；获取到上游源码不代表已经移植成功。
 
@@ -245,7 +219,7 @@ python3 tools/run_qemu.py --elf target/aarch64-unknown-none-softfloat/release/cy
 
 ## 设计与实施
 
-- [历史设计与专项规格](docs/design/README.md#历史设计与专项规格)
+- [历史设计与专项规格归档](docs/archive/design/README.md)
 - [V0.17 历史实施路线](docs/implementation/CyxiaOS-code-implementation-plan.md)
 - [M1 接口与边界](docs/implementation/m1-interfaces.md)
 - [M1 实测环境](docs/implementation/m1-environment.md)

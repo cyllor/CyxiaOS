@@ -22,8 +22,9 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DESIGN = Path("docs/design/v0.30.3/05_浏览器移植")
-PLAN_NAME = "verification_plan.json"
+DESIGN = Path("docs/design/v0.30.3")
+PLAN_NAME = "verification/browser/verification_plan.json"
+PROFILE_NAME = "contracts/browser/profile_candidate.json"
 BINDINGS_REL = Path("ports/chromium/b1_case_bindings.json")
 WP02_REL = Path("ports/chromium/profile_binding_candidates.json")
 WP03_INVENTORY_REL = Path("ports/chromium/source_inventory.json")
@@ -200,7 +201,7 @@ def consume_wp02(root, plan):
     frozen_keys = set(plan["profile_candidate"]["bindings"]) if isinstance(
         plan.get("profile_candidate"), dict) else None
     if frozen_keys is None:
-        profile = json.loads((Path(root) / DESIGN / "profile_candidate.json").read_text())
+        profile = json.loads((Path(root) / DESIGN / PROFILE_NAME).read_text())
         frozen_keys = set(profile["bindings"])
     require(len(frozen_keys) == 38, "frozen profile candidate must carry 38 binding keys")
     if not path.exists():

@@ -353,6 +353,9 @@ def main() -> None:
     parser.add_argument('--word', action='store_true', help='regenerate the nine changed/new Word documents')
     parser.add_argument('--finalize', action='store_true', help='bind current artifacts and QA reports in manifests')
     args = parser.parse_args()
+    if (REPO / "docs/design/v0.30.3/manifest.json").exists():
+        raise SystemExit("Historical generator requires a pre-consolidation checkout. "
+                         "Use tools/verify_v0303_consolidated.py --refresh for the live design.")
     if not any((args.content, args.word, args.finalize)):
         parser.error('choose --content, --word and/or --finalize')
     if args.content:

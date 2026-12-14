@@ -2,7 +2,7 @@
 
 ## 版本、范围与证据
 
-本参考随技能源 1.2.1 提供，对应主包整合修订 `linux-app-integration-r1` 与兼容专章修订 0.3。先读取 `docs/design/v0.30.3/README_设计文档索引.md`、`包清单.json`、SAD-00 和相关 F01–F15 分册，再读取 `docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md`、同目录 `manifest.json` 与 `verification_plan.json`。按准确设计提交及主包合入记录核对来源；本参考不能代替当次规范、真实源码或远端实际可读取性。
+按 `docs/design/v0.30.3/README.md` 读取总体架构、分册和 03 追溯矩阵。LAC 0.3 的运行时闭包见 `docs/design/v0.30.3/contracts/lac/runtime_bundle_candidate.json`，验证计划见 `docs/design/v0.30.3/verification/lac/verification_plan.json`。按实际提交、清单和来源索引核验。
 
 专章 0.3 更新主包纳入、来源定位和相对链接，技术方案与阶段逻辑保持；0.2 提案及计划原件在专章 `history/` 追溯。原方案分析源码 `82081bf009310850100be8c6bddaa1b64631dc67` 属历史来源，不代表当前生产 HEAD。LAC 与 LA-ADR-001–008 保持 Proposed，新增运行验证 NOT_RUN；G0 REVIEW_PENDING、G1 NOT_READY、正式 MODEL_CHECK NOT_RUN 是本轮快照。后续结论须按真实批准与证据更新，不把快照永久化。
 

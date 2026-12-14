@@ -17,11 +17,11 @@
 
 以下要求持续保留：正式成员原生运行 CyxiaOS；运营大脑与安全大脑相互隔离且仅提供建议；各机制、资源子系统和服务具有同等架构地位；业务热路径不等待模型。OFF 须保留本地必要规则、合法新业务与旧义务处理。
 
-设计依据见 [V0.30.3 索引](../../docs/design/v0.30.3/README_设计文档索引.md)；接口与证明状态见 [G1 准备包](../../docs/design/v0.30.3-g1-preparation/README_G1准备索引.md)。本次快照仍为 G0 `REVIEW_PENDING`、G1 `NOT_READY`、正式 `MODEL_CHECK NOT_RUN`。版本刷新与辅助检查成功均不批准这些工程门。
+开发从 [V0.30.3 融合设计](../../docs/design/v0.30.3/README.md) 进入，按[接口责任和冻结登记](../../docs/design/v0.30.3/02_架构决策与接口契约.md#g1)核对。G0 为 REVIEW_PENDING，G1 为 NOT_READY，正式 MODEL_CHECK 为 NOT_RUN。
 
 ## 主包 Linux 应用兼容专章
 
-本版统一读取 V0.30.3 的 SAD-00、相关分册与 [Linux 应用兼容专章](../../docs/design/v0.30.3/04_Linux应用兼容/README.md)。主包整合修订为 `linux-app-integration-r1`，专章修订 0.3；索引通过 `design_integration` 绑定主包清单与合入记录，通过 `linux_app_compatibility` 绑定专章清单。原独立包及 0.2 原件保留历史追溯。候选路线为同 ISA 用户态 ABI 前端、固定运行时、原生唯一权威；Proposed 与新增运行 NOT_RUN 保持，不宣称 V0.30.3 已完整兼容 Linux。
+从 [Linux 应用配置](../../docs/design/v0.30.3/01_总体架构设计.md#lac) 和 [阶段条件](../../docs/design/v0.30.3/03_需求与验收追溯矩阵.md#conditions)读取适用约束。插件索引绑定融合清单、来源索引与 LAC 验证计划。
 
 - 按受保护进程属性选择 ABI，覆盖 `0x40`/`0x50` 冲突，保护原生调用与旧 wire；原始二进制、Linux 重新构建、源码移植分别记账。
 - 实现准入冻结当前切片直接依赖，有限隔离原型与阶段退出/能力启用证明分开；兼容 L0–L6 与主线集成 L1/L2/L3 分开，不自动扩大生产派工或既有验收分母。原 0.2 定点复审的关闭建议不自动成为 0.3 复核通过或 LAC-AUD-001 正式关闭，也不把 V01–V05 补证场景定性为已证实缺陷。

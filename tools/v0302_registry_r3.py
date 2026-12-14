@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 
+from . import design_archive
 from . import verify_v0302_design_custody as custody
 from .verify_v0199_verdicts import strict_json
 
@@ -50,6 +51,7 @@ INPUTS = {
 
 
 def read_source(root, name):
+    root = design_archive.archived_root(root)
     path = root / PACKAGE / name
     custody.require(path.resolve() == root.resolve() / PACKAGE / name, "linked R3 registry input")
     return path.read_bytes()
@@ -99,7 +101,7 @@ def extend(root, registry, proof_classes):
         document = documents[module]
         name = document["source_markdown"]
         raw = checked(name)
-        source = (root / custody.DESIGN / name).read_bytes()
+        source = (design_archive.archived_root(root) / custody.DESIGN / name).read_bytes()
         custody.require(custody.digest(source) == document["source_markdown_sha256"]
                         and custody.digest(raw) == document["target_markdown_sha256"],
                         f"R3 {module} differs from the verified R2 text or its pinned R3 extension")

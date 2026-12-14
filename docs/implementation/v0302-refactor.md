@@ -1,6 +1,6 @@
 # V0.30.2 候选实现
 
-实现分支为 `work/v0302-unified-cpu-refactor`。当前规范是 V0.30.2 `attachment-r2`，清单散列 `a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e`；实际源码基线由每轮有效派工单独绑定。当前[设计包](../design/v0.30.2/README_设计文档索引.md)与[架构整改记录](../design/v0.30.2-architecture-audit.md)共同说明目标及未完成范围。
+实现分支为 `work/v0302-unified-cpu-refactor`。当前规范是 V0.30.2 `attachment-r2`，清单散列 `a18c0151fa63c93e9b0418df5714d9e56f1bafe4aeb6fad8310985b16bb4b42e`；实际源码基线由每轮有效派工单独绑定。当前[设计包](../archive/design/README.md#member-417275733b03)与[架构整改记录](../archive/design/README.md#member-5a0d3865a22b)共同说明目标及未完成范围。
 
 以下“十项开发任务”和首轮记录保留当时基线 `78af643ff45624c24ff984471fbea38f41cfed7f`、初版设计 `c6c50c6ef227f4a54a08c4cc1ed51a524ca38b07` 的历史结果，不作为当前修订的完整实现声明。调度依据 CPU 资格，权限依据逻辑主体。
 
