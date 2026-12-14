@@ -34,7 +34,7 @@ class SignedD01Observation(unittest.TestCase):
                 '[workspace]\n'
             )
             (path / "harness.rs").write_text(program())
-            cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin/cargo"
+            cargo = os.environ.get("CARGO") or "cargo"
             result = subprocess.run(
                 [str(cargo), "test", "--offline", "--manifest-path", str(path / "Cargo.toml"),
                  "--", "--test-threads=1"],
