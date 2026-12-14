@@ -1,5 +1,6 @@
 """Adversarial replay tests; synthetic records are never native evidence."""
 import copy
+from hashlib import sha256
 import json
 from pathlib import Path
 import struct
@@ -65,6 +66,132 @@ def reference_qmp():
         records += [{"direction": "send", "message": {"execute": name, "id": seq}},
                     {"direction": "receive", "message": {"return": value, "id": seq}}]
     return records
+
+
+class StartupWaitDiagnostics(unittest.TestCase):
+    @staticmethod
+    def trace(quiescent=True):
+        def sample(start, duration):
+            def point(offset):
+                return [start + offset * 2, start + offset, start // 500 + int(offset >= 40)]
+            return [start + 60, *point(0), *point(5), *point(40), *point(42),
+                    *point(duration), 0, duration,
+                    *(point(30) + point(34) if quiescent else [0] * 6)]
+        return [0x4359585741495431, 2, 4, 2, 1, *sample(500, 45), *sample(100, 55)]
+
+    @staticmethod
+    def decode(words):
+        from tools.verify_v0303_realtime_default import decode_startup_wait
+        data = struct.pack(f"<{len(words)}Q", *words)
+        return decode_startup_wait(data, sha256(data).hexdigest())
+
+    def test_v2_places_appended_phases_in_execution_order_and_preserves_both_samples(self):
+        decoded = self.decode(self.trace())
+        self.assertEqual((decoded["count"], decoded["maximum_ordinal"]), (2, 1))
+        self.assertEqual(decoded["maximum"]["cpu_ns"], 55)
+        latest = decoded["latest"]
+        self.assertEqual(latest["cpu_ns"], 45)
+        self.assertEqual(latest["wall_ns"], 90)
+        self.assertFalse(latest["gap_fault"])
+        self.assertEqual([s["cpu_ns"] for s in latest["segments"]], [5, 25, 4, 6, 2, 3])
+        self.assertEqual([s["irqs"] for s in latest["segments"]], [0, 0, 0, 1, 0, 0])
+        self.assertEqual(latest["segments"][1]["to"], "wfi_return")
+        self.assertEqual(latest["segments"][2]["to"], "timer_deasserted")
+        self.assertFalse(decoded["authoritative"])
+        self.assertNotIn("status", decoded)
+
+    def test_zero_and_nonquiescent_traces_do_not_invent_samples(self):
+        empty = self.decode([0] * 53)
+        self.assertEqual(empty["count"], 0)
+        self.assertNotIn("latest", empty)
+        words = self.trace(False)
+        words[4] = 2
+        words[21] = 1
+        words[29:] = words[5:29]
+        summary = self.decode(words)
+        self.assertEqual(summary["latest"], summary["maximum"])
+        self.assertTrue(summary["latest"]["gap_fault"])
+        self.assertEqual([s["cpu_ns"] for s in summary["latest"]["segments"]], [5, 35, 2, 3])
+        self.assertFalse(summary["latest"]["quiescent_samples"])
+
+    def test_first_maximum_survives_equal_duration_but_cannot_overlap_the_latest(self):
+        words = self.trace()
+        words[18:21] = [610, 555, 2]
+        words[22] = 55
+        self.assertEqual(self.decode(words)["maximum_ordinal"], 1)
+        words[42] = 501
+        with self.assertRaises(ValueError):
+            self.decode(words)
+
+    def test_refuse_torn_malformed_and_inconsistent_samples(self):
+        for index, value in ((0, 1), (1, 1), (2, 3), (2, 6), (3, 0), (4, 0), (4, 3),
+                             (4, 2), (5, 500), (21, 2), (22, 46), (29+16, 2),
+                             (29+17, 0), (9, 499), (10, 499), (20, 0), (23, 700)):
+            with self.subTest(index=index, value=value), self.assertRaises(ValueError):
+                words = self.trace()
+                words[index] = value
+                self.decode(words)
+        words = self.trace()
+        words[23:26] = [0] * 3
+        with self.assertRaises(ValueError):
+            self.decode(words)
+        words = self.trace()
+        words[18:21] = [612, 556, 1]
+        words[22] = 56
+        with self.assertRaises(ValueError):
+            self.decode(words)
+        for invalid in ([], [0] * 52, [0] * 54, self.trace()[:-1]):
+            with self.assertRaises(ValueError):
+                self.decode(invalid)
+
+    def test_offline_attachment_never_changes_workload_result_or_capture_errors(self):
+        from tools.verify_v0303_realtime_default import annotate_startup_wait
+        name = "V020_SIGNED_STARTUP_WAIT_TRACE"
+        raw = struct.pack("<53Q", *self.trace())
+        meta = {"file": name + ".bin", "sha256": sha256(raw).hexdigest(),
+                "bytes": len(raw), "location": {"size": len(raw)}, "complete": True}
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            for kind in ("ok", "missing", "digest", "short", "extended", "partial", "torn", "pass"):
+                with self.subTest(kind=kind):
+                    report = copy.deepcopy(meta)
+                    observations = {"reports": {name: report}, "errors": {"other": "prior failure"},
+                                    "authoritative": False}
+                    run = {"status": "PASS" if kind == "pass" else "FAIL", "error": "original",
+                           "failure_observations": observations}
+                    file = folder / report["file"]
+                    file.write_bytes(raw)
+                    if kind == "missing":
+                        file.unlink()
+                    if kind == "digest":
+                        report["sha256"] = "0" * 64
+                    if kind == "short":
+                        file.write_bytes(raw[:-1])
+                    if kind == "extended":
+                        file.write_bytes(raw + b"x")
+                    if kind == "partial":
+                        report["complete"] = False
+                        observations["errors"][name] = "capture incomplete"
+                    if kind == "torn":
+                        torn = raw[:16] + struct.pack("<Q", 3) + raw[24:]
+                        file.write_bytes(torn)
+                        report["sha256"] = sha256(torn).hexdigest()
+                    before = copy.deepcopy(run)
+                    annotate_startup_wait(folder, run)
+                    self.assertEqual(run["status"], before["status"])
+                    self.assertEqual(run["error"], "original")
+                    self.assertEqual(observations["errors"]["other"], "prior failure")
+                    if kind == "ok":
+                        self.assertEqual(observations["startup_wait"]["sha256"], meta["sha256"])
+                        file.write_bytes(raw[:-1])
+                        annotate_startup_wait(folder, run)
+                        self.assertNotIn("startup_wait", observations)
+                        self.assertIn(name, observations["errors"])
+                    elif kind in ("partial", "pass"):
+                        self.assertEqual(run, before)
+                    else:
+                        self.assertNotIn("startup_wait", observations)
+                        self.assertIn(name, observations["errors"])
 
 
 class RealtimeDefaultTests(unittest.TestCase):
@@ -196,7 +323,6 @@ class RealtimeDefaultTests(unittest.TestCase):
                 self.assertEqual(qmp.reads, 2)
 
     def test_failure_role_probes_are_bounded_optional_and_share_original_allowance(self):
-        from hashlib import sha256
         from verify_v020_role_recovery import PROBE_OFFSET, ROLE_BYTES, ROLES
 
         backing_pa = 0x50000000

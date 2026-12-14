@@ -641,6 +641,84 @@ def probe_locations(kernel):
                         "size": PROBE_BYTES} for slot in (1, 2, 3)}
 
 
+STARTUP_WAIT = "V020_SIGNED_STARTUP_WAIT_TRACE"
+WAIT_V2 = struct.Struct("<53Q")  # 5 header words + latest and maximum, 24 words each
+
+
+def decode_startup_wait(raw, expected_sha256):
+    """Decode only stopped WaitProbe V2 on the pinned 1 GHz PMU QEMU profile.
+
+    The probe records the result of idle accounting. It cannot establish
+    a root cause. Other turns can fail after the last successful wait.
+    """
+    require(len(raw) == WAIT_V2.size, "invalid startup wait extent")
+    digest = sha256(raw).hexdigest()
+    require(digest == expected_sha256, "startup wait SHA-256 mismatch")
+    words = WAIT_V2.unpack(raw)
+    magic, version, sequence, count, ordinal = words[:5]
+    result = {"authoritative": False, "sha256": digest, "count": count}
+    if not any(words):
+        return result  # No completed observation. No synthetic zero-duration wait.
+    require((magic, version) == (0x4359585741495431, 2), "unknown startup wait format")
+    require(sequence == 2 * count and 1 <= ordinal <= count,
+            "uncommitted startup wait sequence or invalid maximum index")
+
+    def sample(row):
+        # Internal phase numbers from signed_resident::wait_until. V2 appends
+        # phases 3 and 4 without changing the original phase 0,1,2 offsets.
+        require(row[0] > row[1] and row[16] in (0, 1), "invalid wait deadline or fault")
+        points = [("start", 1), ("timer_armed", 4)]
+        quiescent = any(row[18:21])
+        require(quiescent == any(row[21:24]), "partial quiescent wait observations")
+        if quiescent:
+            points.extend([("wfi_return", 18), ("timer_deasserted", 21)])
+        points.extend([("irq_masked", 7), ("timer_disabled", 10), ("end", 13)])
+        segments = []
+        for (before, i), (after, j) in zip(points, points[1:]):
+            wall, cpu, irqs = (row[j + k] - row[i + k] for k in range(3))
+            require(min(wall, cpu, irqs) >= 0, "regressed startup wait counter")
+            segments.append({"from": before, "to": after, "wall_ns": wall,
+                             "cpu_ns": cpu, "irqs": irqs})
+        require(row[17] == row[14] - row[2], "inconsistent startup wait PMU delta")
+        return {"deadline_ns": row[0], "start_wall_ns": row[1], "end_wall_ns": row[13],
+                "wall_ns": row[13] - row[1], "cpu_ns": row[17],
+                "irqs": row[15] - row[3], "gap_fault": bool(row[16]),
+                "quiescent_samples": quiescent, "segments": segments}
+
+    latest, maximum = words[5:29], words[29:]
+    result.update(version=version, sequence=sequence, maximum_ordinal=ordinal,
+                  latest=sample(latest), maximum=sample(maximum))
+    if ordinal == count:
+        require(latest == maximum, "latest startup wait differs from its maximum copy")
+    else:
+        # Equal durations retain the first maximum. The writer is CPU0 only.
+        require(maximum[17] >= latest[17] and all(maximum[i + 13] <= latest[i + 1] for i in range(3)),
+                "inconsistent earlier startup wait maximum")
+    return result
+
+
+def annotate_startup_wait(output, result):
+    """Best-effort offline analysis. Never spend QMP time or change the verdict."""
+    observations = result.get("failure_observations")
+    if result.get("status") != "FAIL" or not observations or STARTUP_WAIT in observations["errors"]:
+        return
+    observations.pop("startup_wait", None)  # Never retain a stale decoded sample on recheck.
+    report = observations["reports"].get(STARTUP_WAIT)
+    if report is None:
+        return
+    try:
+        name = STARTUP_WAIT + ".bin"
+        require(isinstance(report, dict) and report.get("file") == name and report.get("complete") is True
+                and isinstance(report.get("location"), dict)
+                and report.get("bytes") == report["location"].get("size") == WAIT_V2.size,
+                "incomplete startup wait capture")
+        with (output / name).open("rb") as stream:
+            raw = stream.read(WAIT_V2.size + 1)
+        observations["startup_wait"] = decode_startup_wait(raw, report.get("sha256"))
+    except (OSError, ValueError) as error:
+        observations["errors"][STARTUP_WAIT] = str(error)
+
+
 def capture_failure_observations(qmp, kernel, output):
     """Existing observations, inside the failed VM's shared stop allowance.
 
@@ -656,7 +734,7 @@ def capture_failure_observations(qmp, kernel, output):
     loads = [load for load in decode_elf(raw)["segments"] if load["type"] == 1]
     result = {"authoritative": False, "reports": {}, "errors": {}}
     for name, bound in (("V020_SIGNED_CPU_BUDGET_TRACE", 1 << 20),
-                        ("V020_SIGNED_STARTUP_WAIT_TRACE", 4096)):
+                        (STARTUP_WAIT, 4096)):
         try:
             location = symbol(raw, name, loads)
             require(0 < location["size"] <= bound and location["size"] % 8 == 0,
@@ -821,6 +899,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     result["probe_sha256"] = {slot: sha256(value).hexdigest() for slot, value in probes.items()}
     if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
         result.update(status="FAIL", error="QEMU shutdown or final UART extent differs")
+    annotate_startup_wait(output, result)
     write_json(output / "run.json", result)
     return result
 
