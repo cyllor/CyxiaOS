@@ -3064,6 +3064,7 @@ fn run_tasks(
     let mut next_window = now_ns() / WINDOW_NS;
     let mut proof_window = next_window + EVIDENCE_WINDOWS;
     let mut console_window = next_window;
+    let mut console_retry_after = 0;
     #[cfg(cyxia_business_package)]
     let mut control_poll_ns = 0;
     #[cfg(cyxia_startup_catalog)]
@@ -3287,11 +3288,12 @@ fn run_tasks(
             }
         }
         let mut wake = next_boundary(now)?;
-        if window >= console_window
+        if (window >= console_window
             || ready_record.is_some()
             || pending.pending() != 0
             || console_reports_pending()
-            || !matches!(next_evidence, EvidenceFrame::Roles)
+            || !matches!(next_evidence, EvidenceFrame::Roles))
+            && now_ns() >= console_retry_after
         {
             let start = budget.sample_gap()?;
             match budget.ledger.reserve_kernel_with_wall(
@@ -3360,7 +3362,13 @@ fn run_tasks(
                             wake.min(now_ns().checked_add(CONSOLE_RETRY_NS).ok_or(Error::Clock)?);
                     }
                 }
-                Err(Error::Exhausted) => {}
+                Err(Error::Exhausted) => {
+                    // This fixed full grant cannot regain credit or wall
+                    // headroom in the same window. Use the actual sample:
+                    // preceding paid work may have crossed the loop's window.
+                    // Retain pending output while other owners keep running.
+                    console_retry_after = next_boundary(start.wall)?;
+                }
                 Err(error) => return Err(error.into()),
             }
         }
