@@ -38,6 +38,7 @@ use cyxia_kernel_core::{
         registered_gate_v3::{
             Publication, RegisteredDecisionGate, TERMINAL_HISTORY, TrustedRegistrationScope,
         },
+        role_budget_v0199::WINDOW_NS,
         role_manifest_v0199::{
             AUDIT_READ, DECISION_REGISTER, PUBLISH_PLAN, READ_DECISIONS, ROLE_COUNT, SnapshotView,
         },
@@ -541,31 +542,44 @@ pub(crate) fn native_pending() -> bool {
 }
 
 pub(crate) fn snapshot_due(now: u64) -> bool {
-    with_control(|state| state.snapshot_due(now))
+    snapshot_phase(now).is_some()
+}
+
+enum SnapshotPhase {
+    Capture = 1,
+    Derive = 2,
+    Publish = 3,
 }
 
 pub(crate) fn snapshot_phase(now: u64) -> Option<u64> {
-    with_control(
-        |state| match state.prepared_sample.as_ref().map(|p| &p.stage) {
-            Some(PreparedSampleStage::Captured(_)) => Some(2),
-            Some(PreparedSampleStage::Derived(_)) => Some(3),
-            None => state.new_snapshot_due(now).then_some(1),
-        },
-    )
+    with_control(|state| state.next_snapshot_phase(now).map(|phase| phase as u64))
 }
 
 pub(crate) fn refresh_snapshot(now: u64) -> Result<(), Error> {
     with_control(|state| {
-        if !state.snapshot_due(now) {
+        let Some(phase) = state.next_snapshot_phase(now) else {
             return Ok(());
-        }
+        };
         let setup = state.setup.ok_or(Error::NotReady)?;
-        if let Some(prepared) = state.prepared_sample.take() {
+        if state.sample.as_ref().is_some_and(|s| now < s.at)
+            || state
+                .prepared_sample
+                .as_ref()
+                .is_some_and(|p| now < p.observation.sampled_ns)
+        {
+            return Err(Error::Clock);
+        }
+        if !matches!(phase, SnapshotPhase::Capture) {
+            let prepared = state.prepared_sample.take().ok_or(Error::NotReady)?;
             return match state.advance_snapshot(setup, prepared, now) {
                 Err(Error::Busy | Error::NotReady | Error::Stale) => Ok(()),
                 result => result,
             };
         }
+        // Discarding unpublished state needs no separate grant. Do only
+        // the new capture here, leaving derivation and publish prepaid
+        // independently even after an interrupted refresh.
+        state.prepared_sample = None;
         match setup.observe(now) {
             Ok(o) => state.prepare_snapshot(setup, o),
             Err(Error::Busy | Error::NotReady | Error::Stale) => Ok(()),
@@ -575,24 +589,43 @@ pub(crate) fn refresh_snapshot(now: u64) -> Result<(), Error> {
 }
 
 impl NativeControl {
-    fn snapshot_due(&self, now: u64) -> bool {
-        self.prepared_sample.is_some() || self.new_snapshot_due(now)
-    }
-
-    fn new_snapshot_due(&self, now: u64) -> bool {
-        self.setup.is_some_and(|setup| {
-            self.sample.is_none_or(|sample| {
-                let due = if signed_business::is_staged_epoch(setup.boot_epoch) {
-                    now.saturating_sub(sample.at) >= MAX_AGE_NS
-                } else {
-                    now / MAX_AGE_NS != sample.at / MAX_AGE_NS
-                };
-                due || sample.base_version != self.desired.version()
-            })
-        }) && self
+    fn next_snapshot_phase(&self, now: u64) -> Option<SnapshotPhase> {
+        let setup = self.setup?;
+        if self
             .plan
             .as_ref()
-            .is_none_or(|plan| matches!(plan.stage, Stage::Prepared) && now >= plan.expires_ns)
+            .is_some_and(|plan| !matches!(plan.stage, Stage::Prepared) || now < plan.expires_ns)
+        {
+            return None;
+        }
+        // Staged refresh is requested only for a stopped ReadSnapshot.
+        // A new read needs this window's row so its Resolve can use the
+        // next full Decision grant. Already-read rows keep their original
+        // sampled_ns + MAX_AGE_NS deadline across that boundary.
+        let current = |at, base| {
+            base == self.desired.version()
+                && now / WINDOW_NS == at / WINDOW_NS
+                && now.checked_sub(at).is_some_and(|age| age < MAX_AGE_NS)
+        };
+        if self
+            .sample
+            .as_ref()
+            .is_some_and(|s| current(s.at, s.base_version))
+        {
+            return None;
+        }
+        Some(match self.prepared_sample.as_ref() {
+            Some(p)
+                if p.controller_epoch == setup.controller_epoch
+                    && current(p.observation.sampled_ns, p.base_version) =>
+            {
+                match p.stage {
+                    PreparedSampleStage::Captured(_) => SnapshotPhase::Derive,
+                    PreparedSampleStage::Derived(_) => SnapshotPhase::Publish,
+                }
+            }
+            _ => SnapshotPhase::Capture,
+        })
     }
 
     fn prepare_snapshot(&mut self, setup: Setup, o: D01Observation) -> Result<(), Error> {
@@ -635,13 +668,6 @@ impl NativeControl {
         now: u64,
     ) -> Result<(), Error> {
         let sampled_ns = prepared.observation.sampled_ns;
-        if !self.new_snapshot_due(now)
-            || prepared.controller_epoch != setup.controller_epoch
-            || prepared.base_version != self.desired.version()
-            || now.checked_sub(sampled_ns).ok_or(Error::Clock)? >= MAX_AGE_NS
-        {
-            return Err(Error::Stale);
-        }
         match prepared.stage {
             PreparedSampleStage::Captured(snapshot) => {
                 let candidates = derive_candidates(
@@ -659,7 +685,13 @@ impl NativeControl {
             PreparedSampleStage::Derived(candidates) => {
                 let (snapshot, frozen) = candidates.finish();
                 signed_d01::check_scope(setup.boot_epoch)?;
-                if now_ns().checked_sub(sampled_ns).ok_or(Error::Clock)? >= MAX_AGE_NS {
+                let finished = now_ns();
+                if finished < now {
+                    return Err(Error::Clock);
+                }
+                if finished.checked_sub(sampled_ns).ok_or(Error::Clock)? >= MAX_AGE_NS
+                    || finished / WINDOW_NS != sampled_ns / WINDOW_NS
+                {
                     return Err(Error::Stale);
                 }
                 self.commit_snapshot(

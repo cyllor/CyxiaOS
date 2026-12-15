@@ -91,21 +91,30 @@ pub(super) fn closed() -> bool {
     unsafe { copy.read_volatile() == 0 && table.read_volatile() == 0 }
 }
 
-fn require_state(cpu: usize, path: Path, context: Context, index: usize, expected: u64) {
+fn require_context(cpu: usize, context: Context) {
     if arch::registered_slot() != Some(cpu) || arch::context() != context {
         arch::fatal();
     }
+}
+
+fn require_slots(path: Path, index: usize, expected: u64) {
+    let (Ok(selected), Ok(other)) = (path.entry(index), path.entry(index ^ 1)) else {
+        arch::fatal();
+    };
+    // SAFETY: both callers validated the pinned path under masked DAIF.
+    if unsafe { selected.read_volatile() != expected || other.read_volatile() != 0 } {
+        arch::fatal();
+    }
+}
+
+fn require_state(cpu: usize, path: Path, context: Context, index: usize, expected: u64) {
+    require_context(cpu, context);
     // SAFETY: normal context was restored and the callback cannot alter the
     // boot-owned paths. A mismatch is terminal and does not manufacture ACKs.
     if unsafe { path.validate() }.is_err() {
         arch::fatal();
     }
-    let (Ok(selected), Ok(other)) = (path.entry(index), path.entry(index ^ 1)) else {
-        arch::fatal();
-    };
-    if unsafe { selected.read_volatile() != expected || other.read_volatile() != 0 } {
-        arch::fatal();
-    }
+    require_slots(path, index, expected);
 }
 
 /// Borrow one copy or table slot while its backing authority remains held.
@@ -125,7 +134,11 @@ pub(super) unsafe fn with_slot<R>(
 ) -> Result<R, Error> {
     validate_descriptor(index, descriptor)?;
     let (cpu, path, context) = current()?;
-    require_state(cpu, path, context, index, 0);
+    // current() just validated all seven pages with DAIF masked. There
+    // has been no exchange or callback since that scan. Recheck both slot
+    // words and the owner here, then rescan after every transition.
+    require_context(cpu, context);
+    require_slots(path, index, 0);
     let entry_va = window_path::MAINTENANCE_VA + index as u64 * 8;
     // SAFETY: every root/link/alias and the exact two-slot offset were checked.
     // The backend returns only after bridge invalidation and normal restore.

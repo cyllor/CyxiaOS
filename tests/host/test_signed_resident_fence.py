@@ -170,6 +170,7 @@ fn invoke(operation:impl FnOnce())->Handoff{
 }
 #[test]fn metadata_charges_all_and_only_enabled_observer_storage(){
  let mut expected=core::mem::size_of::<DenialCounters>()+IRQ_TIMING_BYTES+budget_trace::WAIT_TRACE_BYTES
+  +core::mem::size_of::<AtomicU64>() // CPU0 scratch read pause in every startup catalog
   +core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()+signed_business::SETTLEMENT_METADATA_BYTES
   +core::mem::size_of::<[DecisionTotals;2]>()+core::mem::size_of::<[[u64;5];3]>()+core::mem::size_of::<AtomicU64>();
  #[cfg(feature="v0303-dynamic-runtime-trial")]{

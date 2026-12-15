@@ -59,7 +59,7 @@ pub(super) fn sha256(bytes: &[u8]) -> [u8; 32] {
                 .wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
-        for (&k, w) in K.iter().zip(w) {
+        for (&k, &w) in K.iter().zip(&w) {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let t1 = h
                 .wrapping_add(s1)

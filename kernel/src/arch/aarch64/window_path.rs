@@ -26,13 +26,20 @@ const MAINTENANCE_WINDOWS: usize = super::SECONDARY_COPY_WINDOWS + 1;
 const MAINTENANCE_WINDOWS: usize = 1;
 const _: () = {
     assert!(PAGE_SIZE == 4096 && ENTRIES == 512);
+    assert!(super::HIGH.is_multiple_of(PAGE_SIZE));
+    assert!(super::HIGH <= u64::MAX - KERNEL_POOL_END);
+    assert!(core::mem::size_of::<u128>() == 2 * core::mem::size_of::<u64>());
+    assert!(core::mem::align_of::<u128>() <= 16);
     assert!(COPY_SLOT == 0 && TABLE_SLOT == 1);
     assert!(TABLE_SLOT < ROOT_INDEX && MAINTENANCE_ROOT_INDEX == ROOT_INDEX + 1);
     assert!(MAINTENANCE_ROOT_INDEX < ENTRIES);
+    assert!((TABLE_SLOT + 1).is_multiple_of(2));
+    assert!((MAINTENANCE_ROOT_INDEX + 1).is_multiple_of(2));
     assert!((ROOT_INDEX - TABLE_SLOT - 1).is_multiple_of(4));
     assert!((ENTRIES - MAINTENANCE_ROOT_INDEX - 1).is_multiple_of(4));
     assert!(RAM_BASE.is_multiple_of(PAGE_SIZE));
     assert!(KERNEL_POOL_END.is_multiple_of(PAGE_SIZE));
+    assert!(RAM_BASE < KERNEL_POOL_END);
     assert!(KERNEL_POOL_END < 1 << 48);
     assert!((MAINTENANCE_VA >> 30) & 511 == MAINTENANCE_ROOT_INDEX as u64);
     assert!((MAINTENANCE_VA >> 21) & 511 == 0);
@@ -149,22 +156,25 @@ impl Path {
 
     fn validate_pages(self) -> Result<(), Error> {
         let pages = self.pages();
-        for (index, page) in pages.into_iter().enumerate() {
-            if !page.is_multiple_of(PAGE_SIZE)
-                || !(RAM_BASE..KERNEL_POOL_END).contains(&page)
-                || page
-                    .checked_add(PAGE_SIZE)
-                    .is_none_or(|end| end > KERNEL_POOL_END)
-                || pages[..index].contains(&page)
-            {
-                return Err(Error::Unauthorized);
+        // Check all seven extents and all 21 pairs before accessing any
+        // alias. Comparing the start to the last valid page avoids adding
+        // PAGE_SIZE to a potentially invalid physical address.
+        let mut invalid = false;
+        for (index, &page) in pages.iter().enumerate() {
+            invalid |= !page.is_multiple_of(PAGE_SIZE);
+            invalid |= !(RAM_BASE..=KERNEL_POOL_END - PAGE_SIZE).contains(&page);
+            for &prior in &pages[..index] {
+                invalid |= prior == page;
             }
         }
-        Ok(())
+        if invalid {
+            Err(Error::Unauthorized)
+        } else {
+            Ok(())
+        }
     }
 
     fn validate_aliases(self, aliases: [Option<u64>; 7]) -> Result<(), Error> {
-        self.validate_pages()?;
         let permissions = PagePermissions::new(false, false).map_err(|_| Error::Invalid)?;
         for (physical, observed) in self.pages().into_iter().zip(aliases) {
             let expected =
@@ -178,7 +188,6 @@ impl Path {
     }
 
     fn validate_links(self, root_word: u64, middle_word: u64) -> Result<(), Error> {
-        self.validate_pages()?;
         if root_word != (self.middle | 3) || middle_word != (self.leaf | 3) {
             return Err(Error::Unauthorized);
         }
@@ -226,6 +235,8 @@ impl Path {
     /// Only this CPU may edit its two normal leaf slots via the maintenance
     /// round trip. No shared ancestor or ordinary alias writer may race here.
     pub(super) unsafe fn validate(self) -> Result<(), Error> {
+        // Geometry is immutable in this invocation. The alias and link
+        // checks below operate on the very same validated page addresses.
         self.validate_pages()?;
         self.validate_aliases(
             self.pages()
@@ -243,9 +254,10 @@ impl Path {
         let edit_leaf = mmu::encode_leaf(PhysAddr(self.leaf), permissions, mmu::MemoryAttr::Normal)
             .map_err(|_| Error::Invalid)?
             | NON_GLOBAL;
-        self.validate_links(unsafe { root.add(ROOT_INDEX).read_volatile() }, unsafe {
-            middle.add(MIDDLE_INDEX).read_volatile()
-        })?;
+        self.validate_links(
+            unsafe { root.wrapping_add(ROOT_INDEX).read_volatile() },
+            unsafe { middle.wrapping_add(MIDDLE_INDEX).read_volatile() },
+        )?;
         // Only these four indices can differ from the common layout.
         // Keep their exact descriptor and live-slot rules out of the hot
         // loop used by every checked startup copy.
@@ -255,9 +267,9 @@ impl Path {
             unsafe {
                 self.validate_root_words(
                     index,
-                    root.add(index).read_volatile(),
-                    bridge.add(index).read_volatile(),
-                    maintenance.add(index).read_volatile(),
+                    root.wrapping_add(index).read_volatile(),
+                    bridge.wrapping_add(index).read_volatile(),
+                    maintenance.wrapping_add(index).read_volatile(),
                 )?;
                 let normal_child = if index == 0 { self.leaf | 3 } else { 0 };
                 let maintenance_child = if index == 0 {
@@ -266,38 +278,43 @@ impl Path {
                     0
                 };
                 let maintenance_mapping = if index == 0 { edit_leaf } else { 0 };
-                if middle.add(index).read_volatile() != normal_child
-                    || maintenance_middle.add(index).read_volatile() != maintenance_child
-                    || maintenance_leaf.add(index).read_volatile() != maintenance_mapping
-                    || (index > TABLE_SLOT && leaf.add(index).read_volatile() != 0)
+                if middle.wrapping_add(index).read_volatile() != normal_child
+                    || maintenance_middle.wrapping_add(index).read_volatile() != maintenance_child
+                    || maintenance_leaf.wrapping_add(index).read_volatile() != maintenance_mapping
+                    || (index > TABLE_SLOT && leaf.wrapping_add(index).read_volatile() != 0)
                 {
                     return Err(Error::Unauthorized);
                 }
             }
         }
-        // At every other index all three roots must agree and the four
-        // subordinate words must be zero. OR differences so that errors
-        // cannot cancel each other, retaining every volatile observation.
-        let mut mismatch = 0;
+        // SAFETY: only the ordinary ranges below call this helper. Both
+        // start on an even descriptor and have complete groups of four.
+        // Every pair is 16-byte aligned, wholly inside a pinned Normal
+        // page and comprises two initialized words. The owner excludes
+        // writers across the scan. No atomic 128-bit access is required.
+        let pair = |page: *const u64, index: usize| unsafe {
+            page.wrapping_add(index).cast::<u128>().read_volatile()
+        };
+        let mut mismatch = 0u128;
         for range in [
             TABLE_SLOT + 1..ROOT_INDEX,
             MAINTENANCE_ROOT_INDEX + 1..ENTRIES,
         ] {
-            // Both ranges contain complete groups of four. Amortize the loop
-            // branch while retaining every volatile descriptor read.
-            for first in range.step_by(4) {
-                for offset in 0..4 {
-                    let index = first + offset;
-                    // SAFETY: the same seven pinned pages were checked above.
-                    unsafe {
-                        let normal = root.add(index).read_volatile();
-                        mismatch |= normal ^ bridge.add(index).read_volatile();
-                        mismatch |= normal ^ maintenance.add(index).read_volatile();
-                        mismatch |= middle.add(index).read_volatile();
-                        mismatch |= maintenance_middle.add(index).read_volatile();
-                        mismatch |= maintenance_leaf.add(index).read_volatile();
-                        mismatch |= leaf.add(index).read_volatile();
-                    }
+            // Compare the three roots at identical offsets. OR every
+            // difference independently so two faults cannot cancel.
+            for first in range.clone().step_by(4) {
+                for index in [first, first + 2] {
+                    let normal = pair(root, index);
+                    mismatch |= normal ^ pair(bridge, index);
+                    mismatch |= normal ^ pair(maintenance, index);
+                }
+            }
+            // Subordinate entries are all zero here. Scan each page in
+            // order instead of interleaving seven page streams.
+            for page in [middle, maintenance_middle, maintenance_leaf, leaf] {
+                for first in range.clone().step_by(4) {
+                    mismatch |= pair(page, first);
+                    mismatch |= pair(page, first + 2);
                 }
             }
         }

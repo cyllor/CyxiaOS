@@ -17,7 +17,7 @@ from tests.host.test_signed_startup_wait import function
 ROOT = Path(os.environ.get("CYXIA_TEST_ROOT", Path(__file__).resolve().parents[2]))
 
 
-def source_program():
+def ledger_source():
     ledger = (ROOT / "crates/kernel-core/src/control_plane/role_budget_v0199.rs").read_text()
     contracts = (ROOT / "crates/contracts/src/resource.rs").read_text()
     manifest = (ROOT / "crates/kernel-core/src/control_plane/role_manifest_v0199.rs").read_text()
@@ -45,9 +45,14 @@ def source_program():
                "pub fn account_coordination_gap(", "fn time(", "fn enter_window(",
                "pub fn reserve_kernel_with_wall(", "fn reserve(", "pub fn settle("]
     definitions.append("impl Cpu0BudgetLedger {" + "\n".join(function(ledger, s) for s in methods) + "}")
+    return "#![allow(dead_code)]\n" + "\n".join(constants + definitions)
+
+
+def source_program():
+    resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
     native = function(resident, "fn reserve_recovery(")
     boundary = function(resident, "fn next_boundary(")
-    return "#![allow(dead_code)]\n" + "\n".join(constants + definitions) + SEAM.replace("// NATIVE_RESERVE", native).replace("// NATIVE_BOUNDARY", boundary) + CASES
+    return ledger_source() + SEAM.replace("// NATIVE_RESERVE", native).replace("// NATIVE_BOUNDARY", boundary) + CASES
 
 
 SEAM = r'''
@@ -163,11 +168,12 @@ class SignedRecoveryAdmissionTests(unittest.TestCase):
     def test_measured_wait_segments_keep_original_limits_and_exact_total(self):
         # Compile the native Sample methods and actual ledger, including the
         # old unsplit fallback, without a scheduler or wall-time interpolator.
-        code = source_program().split("#[derive(Clone,Copy,Debug,PartialEq,Eq)] struct Sample")[0]
+        code = ledger_source()
         resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
         code += "#[derive(Clone,Copy,Debug,PartialEq,Eq)]\n" + function(resident, "pub(super) struct Sample {").replace("pub(super) ", "")
         code += "\nimpl Sample {\n" + function(resident, "fn cpu_since(")
         code += function(resident, "pub(super) fn account_gap(").replace("pub(super) ", "")
+        code += function(resident, "fn bracket(")
         code += function(resident, "fn wait_edge(")
         code += function(resident, "fn account_idle(")
         code += r"""
@@ -178,6 +184,8 @@ mod timer { pub fn cpu_ns(t:u64)->u64{t} pub fn frequency()->u64{1_000_000_000} 
 fn now_ns()->u64 { WINDOW_NS-1 }
 #[test]
 fn bracket_includes_the_last_clock_quantum(){
+    assert_eq!(Sample::bracket(41,17,40,16),None);
+    assert_eq!(Sample::bracket(u64::MAX-1,17,u64::MAX-1,16),None);
     assert_eq!(Sample::wait_edge(WINDOW_NS-2,17),None);
     assert_eq!(Sample::wait_edge(WINDOW_NS,17),None);
 }

@@ -96,7 +96,7 @@ const fn kernel_metadata_charge() -> usize {
     let bytes = bytes + signed_business::REALTIME_METADATA_BYTES;
     #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + budget_trace::WAIT_TRACE_BYTES;
-    #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+    #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + core::mem::size_of::<AtomicU64>(); // CPU0 scratch idle request
     #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
     let bytes = bytes + crate::virtio_platform::BLOCK_BUDGET_OBSERVATION_BYTES;
@@ -194,6 +194,8 @@ const STARTUP_OPERATION_MARGIN_NS: u64 = 2_000_000;
 const MEDIA_OPERATION_MARGIN_NS: u64 = 3_500_000;
 #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
 const FILE_RECOVERY_RETRY_NS: u64 = 2_000_000;
+#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+const MIN_FILE_RECOVERY_NS: u64 = 2 * STARTUP_OPERATION_MARGIN_NS;
 const FATAL_ROLE_CONTEXT: u64 = 0x5731_1340;
 const NO_MEDIA: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=signed_media_unavailable command=status\n";
@@ -1051,24 +1053,26 @@ pub(super) struct Sample {
 }
 
 impl Sample {
+    // A PMU read is usable only if its entire wall bracket, including
+    // the last timer quantum, identifies a single accounting window.
+    fn bracket(before: u64, cpu_tick: u64, after: u64, tick_ns: u64) -> Option<Self> {
+        let wall = after.checked_add(tick_ns)?;
+        (before <= after && before < wall && before / WINDOW_NS == wall / WINDOW_NS)
+            .then_some(Self { wall, cpu_tick, before })
+    }
+
     fn now() -> Result<Self, Error> {
         let frequency = timer::frequency();
         if frequency == 0 {
             return Err(Error::Clock);
         }
         let tick_ns = 1_000_000_000u64.div_ceil(frequency);
-        // As in the native budget harness, bracket the PMU observation
-        // inside one aligned window, including the final timer quantum.
+        let wall = || timer::wall_ns_from_ticks(timer::ticks(), frequency).ok_or(Error::Clock);
         for _ in 0..8 {
-            let before = now_ns();
+            let before = wall()?;
             let cpu_tick = timer::cpu_ticks();
-            let wall = now_ns().checked_add(tick_ns).ok_or(Error::Clock)?;
-            if before < wall && before / WINDOW_NS == wall / WINDOW_NS {
-                return Ok(Self {
-                    wall,
-                    cpu_tick,
-                    before,
-                });
+            if let Some(sample) = Self::bracket(before, cpu_tick, wall()?, tick_ns) {
+                return Ok(sample);
             }
         }
         Err(Error::Clock)
@@ -1099,9 +1103,7 @@ impl Sample {
     fn wait_edge(before: u64, cpu_tick: u64) -> Option<Self> {
         let frequency = core::num::NonZeroU64::new(timer::frequency())?;
         let quantum = 1_000_000_000u64.div_ceil(frequency.get());
-        let wall = now_ns().checked_add(quantum)?;
-        (before < wall && before / WINDOW_NS == wall / WINDOW_NS)
-            .then_some(Self { wall, cpu_tick, before })
+        Self::bracket(before, cpu_tick, now_ns(), quantum)
     }
 
     #[cfg(cyxia_startup_catalog)]
@@ -1258,7 +1260,7 @@ impl Budget {
         // The admission floor covers two runtime guards and also exceeds
         // the larger startup media guard. Later CPU-limited checkpoints
         // still require the normal full refill.
-        if remaining < 2 * STARTUP_OPERATION_MARGIN_NS {
+        if remaining < MIN_FILE_RECOVERY_NS {
             return Ok(None);
         }
         match self.ledger.reserve_kernel_with_wall(
@@ -1487,7 +1489,12 @@ impl<'a> RecoveryBatches<'a> {
         Ok(())
     }
 
-    fn next_operation(&mut self, separate: bool, wall_margin_ns: u64) -> Result<(), Fault> {
+    fn next_operation(
+        &mut self,
+        separate: bool,
+        wall_margin_ns: u64,
+        _read_pause: Option<u64>,
+    ) -> Result<(), Fault> {
         if separate {
             crate::virtio_platform::block_budget_observation::recovery_budget_step(7, 0, 0);
         }
@@ -1500,6 +1507,18 @@ impl<'a> RecoveryBatches<'a> {
                 .checked_sub(start.cpu_tick)
                 .map(timer::cpu_ns)
                 .ok_or(Error::Clock)?;
+            // A read pause voluntarily gives up this paid turn. Skip the
+            // hint if even an on-time wake could not refill in this window.
+            // The ordinary checkpoint below still enforces both margins.
+            #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+            if let Some(deadline) = _read_pause
+                && grant.reserved_ns().saturating_sub(elapsed) >= MIN_FILE_RECOVERY_NS
+                && next_boundary(start.wall)?.saturating_sub(deadline) >= MAX_WALL_NS
+                && self.budget.ledger.spent(Class::Coordination) < KERNEL_COORDINATION_LIMIT_NS / 2
+                && now_ns() < deadline
+            {
+                return self.idle_for_read(start.wall / WINDOW_NS, deadline);
+            }
             let can_continue =
                 !separate && elapsed < grant.reserved_ns() - self.operation_margin_ns;
             if can_continue {
@@ -1541,36 +1560,23 @@ impl<'a> RecoveryBatches<'a> {
     }
 
     fn checkpoint(&mut self) -> Result<(), SvcError> {
-        self.prepay(false, self.operation_margin_ns)
+        self.prepay(false, self.operation_margin_ns, None)
     }
 
-    /// A slow FILE poll can use very little CPU while the device or host
-    /// consumes most of the wall grant. Keep half a turn in reserve at
-    /// these checkpoints. A debit or deadline fault still stops the I/O
-    /// before any refill, and the driver's submission clock never moves.
+    /// Require half of the wall grant at boot media checkpoints, including
+    /// the ordinary signed build. Never carry a paid turn into a voluntary
+    /// wait for a stalled zero scan. Only the dynamic FILE path can refill
+    /// in the same window. The driver's original request deadline stands.
     fn checkpoint_io(&mut self) -> Result<(), SvcError> {
-        #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
-        if scratch_idle_deadline().load(Ordering::Relaxed) != 0 {
-            let deadline = scratch_idle_deadline().swap(0, Ordering::Relaxed);
-            // A voluntary hint may be skipped. Leave at least half the EL1
-            // coordination supply available for ordinary dispatch and gaps.
-            if self.fault.is_none()
-                && let Some((start, _)) = self.active
-                && self.budget.ledger.spent(Class::Coordination) < KERNEL_COORDINATION_LIMIT_NS / 2
-                && now_ns() < deadline
-            {
-                return self.idle_for_read(start.wall / WINDOW_NS, deadline).map_err(|fault| {
-                    self.fault = Some(fault);
-                    SvcError::Unknown
-                });
-            }
-        }
-        let margin = if cfg!(feature = "v0303-dynamic-runtime-trial") {
+        let pause = (scratch_idle_deadline().load(Ordering::Relaxed) != 0)
+            .then(|| scratch_idle_deadline().swap(0, Ordering::Relaxed));
+        let trial = cfg!(feature = "v0303-dynamic-runtime-trial");
+        let margin = if trial || self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS {
             MAX_WALL_NS / 2
         } else {
             self.operation_margin_ns
         };
-        self.prepay(false, margin)
+        self.prepay(!trial && pause.is_some(), margin, pause)
     }
 
     /// Settle all prior work before yielding. The ordinary idle path
@@ -1579,8 +1585,13 @@ impl<'a> RecoveryBatches<'a> {
     #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
     fn idle_for_read(&mut self, window: u64, deadline: u64) -> Result<(), Fault> {
         self.settle_batch()?;
-        self.budget.idle_until(deadline)?;
-        self.active = self.budget.try_reserve_runtime_recovery(window)?;
+        // Settlement itself can consume the last few ticks of headroom.
+        if RECOVERY_NS.saturating_sub(self.budget.ledger.spent(Class::Recovery))
+            >= MIN_FILE_RECOVERY_NS
+        {
+            self.budget.idle_until(deadline)?;
+            self.active = self.budget.try_reserve_runtime_recovery(window)?;
+        }
         if self.active.is_none() {
             self.active = Some(self.budget.reserve_recovery()?);
         }
@@ -1588,17 +1599,23 @@ impl<'a> RecoveryBatches<'a> {
     }
 
     fn prepay_signature(&mut self) -> Result<(), SvcError> {
-        self.prepay(true, self.operation_margin_ns)
+        self.prepay(true, self.operation_margin_ns, None)
     }
 
-    fn prepay(&mut self, separate: bool, wall_margin_ns: u64) -> Result<(), SvcError> {
+    fn prepay(
+        &mut self,
+        separate: bool,
+        wall_margin_ns: u64,
+        read_pause: Option<u64>,
+    ) -> Result<(), SvcError> {
         if self.fault.is_some() {
             return Err(SvcError::Unknown);
         }
-        self.next_operation(separate, wall_margin_ns).map_err(|fault| {
-            self.fault = Some(fault);
-            SvcError::Unknown
-        })
+        self.next_operation(separate, wall_margin_ns, read_pause)
+            .map_err(|fault| {
+                self.fault = Some(fault);
+                SvcError::Unknown
+            })
     }
 
     fn settle_checked(&mut self) -> Result<(), Fault> {
@@ -1805,6 +1822,13 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         // trap. A partial window can be too short for that indivisible
         // phase. Wait for a fresh grant within the same Decision quota.
         Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS,
+        // Once the sample window has closed even the next full Resolve
+        // grant cannot meet this row's original deadline. Do not risk
+        // the indivisible input copy on a short tail. A full turn still
+        // authenticates the request and returns the normal service result.
+        Some(svc) if staged && svc.startup_register && signed_control::snapshot_due(now_ns()) => {
+            DECISION_DOMAIN_LIMIT_NS
+        }
         // Use the first window's remaining credit for the bounded input
         // copy. Its resolve can then use a fresh domain window while the
         // same snapshot is still live.
@@ -1821,9 +1845,10 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         Some(svc) if staged && svc.phase != DecisionServicePhase::Ingress => {
             CONTROL_STARTUP_ENTRY_CREDIT_NS
         }
-        // Start the lifetime of the controller's observed sample with
-        // enough Decision credit for its copy and subsequent computation.
-        Some(svc) if staged && svc.startup_snapshot => CONTROL_DECISION_TURN_NS,
+        // Do not spend part of the only window available for the read,
+        // EL0 computation and registration ingress on the initial trap.
+        // The startup loop checks this before starting the sample clock.
+        Some(svc) if staged && svc.startup_snapshot => DECISION_DOMAIN_LIMIT_NS,
         // A stopped SVC cannot be interrupted halfway through a checked
         // copy or publication. Fund at least a normal service grant.
         Some(_) => DECISION_ROLE_QUANTUM_NS,
@@ -2627,7 +2652,7 @@ fn run_quantum(
     let ttbr0 = member.ttbr0_root | (u64::from(asid) << 48);
     let binding = registered_role_binding(index, member, ttbr0).ok_or(Error::Denied)?;
     #[cfg(cyxia_business_package)]
-    if let Some(stopped) = task.decision_svc {
+    let pending_read = if let Some(stopped) = task.decision_svc {
         if stopped.actor != member.actor
             || stopped.root_asid != ttbr0
             || binding.native_version() != Some(ABI_VERSION)
@@ -2637,6 +2662,7 @@ fn run_quantum(
         // The captured role has remained stopped. The normal syscall path
         // revalidates its live binding, ABI, rights, buffers and deadline.
         let number = task.context.regs[8];
+        let selector = task.context.regs[0];
         charge.service_phase = if number == 0x50 {
             stopped.phase as u64
         } else {
@@ -2645,23 +2671,38 @@ fn run_quantum(
         let entry = timer::cpu_ticks();
         let action = task.syscall(binding, index, member, services, stopped.root_asid, policy);
         charge.record_svc(number, entry);
-        return match action? {
+        match action? {
             TaskAction::ContinueService(phase) => {
                 task.decision_svc = Some(StoppedDecisionSvc { phase, ..stopped });
                 charge.continue_decision = true;
-                Ok(None)
+                return Ok(None);
+            }
+            TaskAction::Resume
+                if staged_decision
+                    && stopped.startup_snapshot
+                    && !stopped.startup_register
+                    && stopped.phase == DecisionServicePhase::Ingress
+                    && member.role == Role::DeterministicController
+                    && number == 0x40
+                    && task.context.regs[0] == 0 =>
+            {
+                // Until the first entry, the controller is still stopped.
+                // Only x0 was replaced by the result of this read-only call.
+                Some(selector)
             }
             completed @ (TaskAction::Resume | TaskAction::EndTurn) => {
                 task.decision_svc = None;
                 charge.continue_decision = matches!(completed, TaskAction::Resume);
-                Ok(None)
+                return Ok(None);
             }
             TaskAction::Exit(status) => {
                 task.decision_svc = None;
-                Ok(Some(RoleStop::Exited(status)))
+                return Ok(Some(RoleStop::Exited(status)));
             }
-        };
-    }
+        }
+    } else {
+        None
+    };
     for _ in 0..trap_limit {
         let wall_ticks = timer::ticks();
         let wall_left = grant
@@ -2684,6 +2725,22 @@ fn run_quantum(
         }
         let remaining = cpu_left.min(wall_left).saturating_sub(exit_margin_ns);
         let ticks = (u128::from(remaining) * u128::from(timer::frequency()) / 1_000_000_000) as u64;
+        #[cfg(cyxia_business_package)]
+        if charge.returns == 0
+            && let Some(selector) = pending_read
+        {
+            if ticks == 0 && cpu_ns <= grant.reserved_ns() && wall_left != 0 {
+                // No EL0 entry can fit before the exit reserve. The only
+                // output is on this stopped role's private stack. Keep the
+                // original read, never a span, reply or authorization. After
+                // settlement, the next full grant revalidates and copies a
+                // fresh row under the unchanged startup deadline.
+                task.context.regs[0] = selector;
+                return Ok(None);
+            }
+            // Consume the trap before any EL0 entry, including a timer exit.
+            task.decision_svc = None;
+        }
         if ticks == 0 {
             break;
         }
@@ -2830,11 +2887,14 @@ fn run_quantum(
 #[cfg(cyxia_business_package)]
 fn control_turn(
     budget: &mut Budget,
+    window: Option<u64>,
     work: impl FnOnce(u64) -> Result<(), Error>,
-) -> Result<(), Fault> {
+) -> Result<bool, Fault> {
     let start = budget.sample_gap()?;
-    if next_boundary(start.wall)? - start.wall < CONTROL_TURN_NS {
-        return Ok(());
+    if window.is_some_and(|w| w != start.wall / WINDOW_NS)
+        || next_boundary(start.wall)? - start.wall < CONTROL_TURN_NS
+    {
+        return Ok(false);
     }
     let grant = match budget.ledger.reserve_kernel_with_wall(
         0,
@@ -2844,34 +2904,45 @@ fn control_turn(
         start.wall,
     ) {
         Ok(grant) => grant,
-        Err(Error::Exhausted) => return Ok(()),
+        Err(Error::Exhausted) => return Ok(false),
         Err(error) => return Err(error.into()),
     };
     let result = work(start.wall);
     budget.settle(grant, start, 0)?;
-    result.map_err(Fault::from)
+    result?;
+    Ok(true)
 }
 
 #[cfg(cyxia_business_package)]
 fn advance_control(budget: &mut Budget, poll_ns: &mut u64) -> Result<(), Fault> {
-    control_turn(budget, signed_control::tick_native)?;
+    control_turn(budget, None, signed_control::tick_native)?;
     *poll_ns = now_ns().checked_add(CONTROL_POLL_NS).ok_or(Error::Clock)?;
     Ok(())
 }
 
 #[cfg(cyxia_business_package)]
-fn refresh_control_snapshot_if_due(budget: &mut Budget) -> Result<(), Fault> {
+fn refresh_control_snapshot_if_due(budget: &mut Budget, window: u64) -> Result<(), Fault> {
     // Capture, candidate derivation, and digest/publication each reserve
     // their own Coordination grant. Readers see only the committed pair.
     for _ in 0..CONTROL_SNAPSHOT_PHASES {
-        let Some(phase) = signed_control::snapshot_phase(now_ns()) else {
+        let now = now_ns();
+        if now / WINDOW_NS != window {
+            break;
+        }
+        let Some(phase) = signed_control::snapshot_phase(now) else {
             break;
         };
-        if let Err(fault) = control_turn(budget, signed_control::refresh_snapshot) {
-            if let Fault::Budget { used, prepaid, .. } = fault {
-                report("V0301_SIGNED_SNAPSHOT_PHASE", phase, used, prepaid);
+        // Denial cannot replenish this window. Leave the private stage
+        // intact and let the next dispatch re-evaluate its freshness.
+        match control_turn(budget, Some(window), signed_control::refresh_snapshot) {
+            Ok(true) => {}
+            Ok(false) => break,
+            Err(fault) => {
+                if let Fault::Budget { used, prepaid, .. } = fault {
+                    report("V0301_SIGNED_SNAPSHOT_PHASE", phase, used, prepaid);
+                }
+                return Err(fault);
             }
-            return Err(fault);
         }
     }
     Ok(())
@@ -2952,7 +3023,7 @@ fn await_deterministic_control(
                 if next_boundary(now)? - now < CONTROL_SNAPSHOT_PHASES * CONTROL_TURN_NS + credit {
                     break;
                 }
-                refresh_control_snapshot_if_due(budget)?;
+                refresh_control_snapshot_if_due(budget, window)?;
                 let now = now_ns();
                 if now >= deadline || now / WINDOW_NS != window || signed_control::snapshot_due(now)
                 {
@@ -3025,7 +3096,7 @@ impl RecoverySchedule {
         !competing
             && window + 1 == next_role_window
             && window >= self.extra_after
-            && remaining >= 2 * STARTUP_OPERATION_MARGIN_NS
+            && remaining >= MIN_FILE_RECOVERY_NS
             && WINDOW_NS - now % WINDOW_NS >= MAX_WALL_NS
     }
 
@@ -3187,7 +3258,7 @@ fn run_tasks(
             }
             #[cfg(cyxia_business_package)]
             if crate::CONTROL_PLANE_ENABLED {
-                refresh_control_snapshot_if_due(budget)?;
+                refresh_control_snapshot_if_due(budget, now_ns() / WINDOW_NS)?;
             }
             let policy = boot.policy().map_err(|_| Error::Denied)?;
             let live = manifest.validated_lifecycle()?;
@@ -3206,7 +3277,7 @@ fn run_tasks(
                 {
                     // A busy business scheduler can defer the opening sample.
                     // Retry between role turns using Coordination credit.
-                    refresh_control_snapshot_if_due(budget)?;
+                    refresh_control_snapshot_if_due(budget, role_window)?;
                 }
                 continuations[index] = turn(
                     &policy,
@@ -3262,7 +3333,7 @@ fn run_tasks(
                     };
                     #[cfg(cyxia_business_package)]
                     if rounds > 1 && now_ns() / WINDOW_NS == role_window {
-                        refresh_control_snapshot_if_due(budget)?;
+                        refresh_control_snapshot_if_due(budget, role_window)?;
                     }
                     for round in 2..=rounds {
                         if now_ns() / WINDOW_NS != role_window {
@@ -3601,13 +3672,13 @@ fn next_boundary(now_ns: u64) -> Result<u64, Error> {
 
 // One synchronous CPU0 request, never a cross-CPU mailbox. No pointer
 // escapes the call and no timer or DMA authority is conveyed by this slot.
-#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+#[cfg(cyxia_startup_catalog)]
 fn scratch_idle_deadline() -> &'static AtomicU64 {
     static DEADLINE: AtomicU64 = AtomicU64::new(0);
     &DEADLINE
 }
 
-#[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
+#[cfg(cyxia_startup_catalog)]
 fn request_scratch_idle<E>(
     deadline: u64,
     checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
@@ -3623,7 +3694,7 @@ fn request_scratch_idle<E>(
 
 /// Yield only after a drained READ. The next full poll is still metered,
 /// with the same queue tokens, device deadline and immutable FILE request.
-#[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+#[cfg(cyxia_startup_catalog)]
 pub(in super::super) fn pause_scratch_read(
     started_ns: u64,
     quiescent_boot: bool,
@@ -3639,6 +3710,18 @@ pub(in super::super) fn pause_scratch_read(
         return Ok(());
     };
     if start.wall < started_ns || deadline - started_ns > WINDOW_NS {
+        return Ok(());
+    }
+    if !cfg!(feature = "v0303-dynamic-runtime-trial") {
+        // Only the full-grant boot scanner reaches this branch. Eight empty
+        // polls alone may be very fast. Defer a slow batch once, and only
+        // before its first window boundary. A crossed batch must poll again.
+        if quiescent_boot
+            && start.wall / WINDOW_NS == started_ns / WINDOW_NS
+            && start.wall - started_ns >= STARTUP_OPERATION_MARGIN_NS
+        {
+            request_scratch_idle(deadline, checkpoint)?;
+        }
         return Ok(());
     }
     #[cfg(cyxia_file_read_client)]

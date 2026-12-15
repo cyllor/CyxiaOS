@@ -1,8 +1,8 @@
-"""Exercise the production FILE reply path and CopyWindow checks on host RAM.
+"""Exercise FILE and Publisher copies with the production CopyWindow on host RAM.
 
-The architectural register reads, page walk, window descriptor install and
-FILE ledger are explicit seams. Authorization, frame routing, response copy
-and volatile readback use the production implementations.
+The harness models register reads, page walks, descriptor installation and the
+FILE ledger. It can corrupt a byte after a reply store. Authorization, frame
+routing, the copy itself and volatile readback use the production code.
 """
 import os
 from pathlib import Path
@@ -27,6 +27,7 @@ def program():
         block(mem, "pub fn checked_user_span(").replace("fn checked_user_span(", "fn checked_span(")
     ])
     copies = "\n".join(block(source, name) for name in (
+        "enum CopyBuffer<", "unsafe fn copy_buffer(",
         "pub(crate) unsafe fn copy_in(", "pub(crate) unsafe fn copy_out_and_check(",
         "unsafe fn matches_reply(", "pub(crate) unsafe fn exchange_and_check<",
         "fn copy_fragment<", "fn copy_fragments<"))
@@ -53,7 +54,7 @@ class FileOwnerCopyTests(unittest.TestCase):
                     binary = Path(tmp) / ("dynamic" if dynamic else "ordinary")
                     features = ["--cfg", 'feature="v0303-dynamic-runtime-trial"'] if dynamic else []
                     built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "-O",
-                        "--test", "--cfg", "cyxia_file_read_client", *features,
+                        "--test", "--cfg", "cyxia_file_read_client", "--cfg", "cyxia_startup_catalog", *features,
                         str(source), "-o", str(binary)], text=True, capture_output=True, timeout=60)
                     self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
                     ran = subprocess.run([str(binary), "--test-threads=1", "--nocapture"],
@@ -64,7 +65,7 @@ class FileOwnerCopyTests(unittest.TestCase):
 
 HARNESS = r'''
 #![allow(dead_code,non_upper_case_globals)]
-use std::{cell::{Cell, RefCell},ptr};
+use std::cell::{Cell, RefCell};
 #[derive(Debug,PartialEq,Eq)] enum Error{Invalid,Unauthorized,Stale,Busy}
 #[derive(Clone,Copy)] struct Identity{id:u64,generation:u64}
 const OWNER:Identity=Identity{id:12,generation:7};
@@ -90,6 +91,8 @@ const COMPLETE_REPLY_BYTES:usize=8;
 thread_local! {
     static PAGE_BYTES:RefCell<[u8;8192]>=const{RefCell::new([0;8192])};
     static ACTIVE:Cell<bool>=const{Cell::new(false)};
+    static FLIP_BYTE:Cell<Option<usize>>=const{Cell::new(None)};
+    static WRITABLE:RefCell<Vec<bool>>=const{RefCell::new(Vec::new())};
     static OPENS:Cell<usize>=const{Cell::new(0)};
     static CALLS:Cell<usize>=const{Cell::new(0)};
     static BAD_PAN:Cell<bool>=const{Cell::new(false)};
@@ -128,6 +131,7 @@ mod window_maintenance{
     use super::*;
     pub unsafe fn with_slot<T>(slot:usize,leaf:u64,op:impl FnOnce()->T)->Result<T,Error>{
         assert_eq!(slot,0);assert!(leaf&NON_GLOBAL!=0);
+        WRITABLE.with_borrow_mut(|v|v.push(leaf&1!=0));
         assert!(!ACTIVE.replace(true));OPENS.set(OPENS.get()+1);
         let result=op();
         assert!(ACTIVE.replace(false));Ok(result)
@@ -135,6 +139,19 @@ mod window_maintenance{
 }
 mod machine{pub mod copy_window{
     use super::super::*;
+    // Corruption after an otherwise successful store must reach the real
+    // volatile comparison while this same writable lease remains active.
+    mod ptr {
+        pub use std::ptr::addr_of;
+        pub unsafe fn copy_nonoverlapping(src:*const u8,dst:*mut u8,len:usize) {
+            unsafe { std::ptr::copy_nonoverlapping(src,dst,len) };
+            if let Some(i)=crate::FLIP_BYTE.take() {
+                assert!(i<len && crate::ACTIVE.get());
+                assert_eq!(crate::WRITABLE.with_borrow(|v|v.last().copied()),Some(true));
+                unsafe { *dst.add(i)^=1; }
+            }
+        }
+    }
     // COPIES
 }}
 struct Stack;
@@ -199,7 +216,61 @@ use business::owner::call;
 fn reset(fill:u8){
     PAGE_BYTES.with_borrow_mut(|b|b.fill(fill));
     OPENS.set(0);CALLS.set(0);BAD_PAN.set(false);DENY_REPLY.set(false);
+    FLIP_BYTE.set(None);WRITABLE.with_borrow_mut(Vec::clear);
     SPANS.with_borrow_mut(Vec::clear);assert!(!ACTIVE.get());
+}
+#[test]
+fn publisher_requests_and_replies_use_separate_exact_permissions() {
+    let owner = Identity { id:8, generation:1 };
+    for (addr, len, reply, capacity) in [(0xea0,72,0x954,48),(19,72,1001,304),(4095,1,1,1)] {
+        reset(0x5a);
+        let mut bytes=vec![0;len];
+        unsafe{machine::copy_window::copy_in(RAM_BASE+addr,owner,ASID,&mut bytes)}.unwrap();
+        assert_eq!(bytes,vec![0x5a;len]);
+        assert_eq!(WRITABLE.with_borrow(Clone::clone),[false]);
+        assert!(!ACTIVE.get());
+        let expected=vec![0x3c;capacity];
+        let copy=||unsafe{machine::copy_window::copy_out_and_check(RAM_BASE+reply,owner,ASID,&expected)};
+        BAD_PAN.set(true);
+        assert!(copy().is_err());
+        assert_eq!(WRITABLE.with_borrow(Clone::clone),[false]);
+        assert!(PAGE_BYTES.with_borrow(|ram|ram.iter().all(|&b|b==0x5a)));
+        BAD_PAN.set(false);
+        assert_eq!(copy(),Ok(true));
+        assert_eq!(WRITABLE.with_borrow(Clone::clone),[false,true]);
+        assert!(!ACTIVE.get());
+        PAGE_BYTES.with_borrow(|ram|for (i,&byte) in ram.iter().enumerate(){
+            assert_eq!(byte,if (reply as usize..reply as usize+capacity).contains(&i){0x3c}else{0x5a});
+        });
+    }
+}
+#[test]
+fn shared_copy_rejects_invalid_identity_or_page_without_opening_a_lease() {
+    for (id,generation,asid,offset) in [(0,1,ASID,0),(8,0,ASID,0),(8,1,0,0),(8,1,ASID,4095)] {
+        reset(0x5a);
+        let owner=Identity {id,generation};
+        let mut request=[0;72];
+        assert!(unsafe{machine::copy_window::copy_in(RAM_BASE+offset,owner,asid,&mut request)}.is_err());
+        assert_eq!(request,[0;72]);
+        assert!(unsafe{machine::copy_window::copy_out_and_check(RAM_BASE+offset,owner,asid,&[0;48])}.is_err());
+        assert_eq!(OPENS.get(),0);
+        assert!(PAGE_BYTES.with_borrow(|ram|ram.iter().all(|&b|b==0x5a)));
+    }
+}
+#[test]
+fn publisher_reply_detects_every_single_byte_fault_and_closes_the_window() {
+    let owner=Identity { id:8, generation:1 };
+    for (offset,len) in [(0x954,48),(1001,304)] {
+        let reply=vec![0x3c;len];
+        for i in 0..len {
+            reset(0x5a);
+            FLIP_BYTE.set(Some(i));
+            let result=unsafe{machine::copy_window::copy_out_and_check(RAM_BASE+offset,owner,ASID,&reply)};
+            assert_eq!(result,Ok(false), "missed corrupted byte {i} of {len}");
+            assert_eq!(WRITABLE.with_borrow(Clone::clone),[true]);
+            assert!(!ACTIVE.get());
+        }
+    }
 }
 #[test]
 fn actual_owner_layout_both_directions_keeps_two_authorizations_and_exact_reply() {

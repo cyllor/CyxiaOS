@@ -15,7 +15,7 @@ from tests.host import test_scratch_block_metered as block
 from tests.host import test_scratch_zero_batch as zero
 
 
-def source(boot):
+def source(boot, dynamic=True):
     scratch = block.SCRATCH.read_text()
     signed = (block.ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
     wait, call = waits.wait_source()
@@ -49,7 +49,7 @@ def source(boot):
         seam = zero.SEAM.split("struct Disk<'a>")[0]
         funcs = ("drive_metered", "read_zero_batch", "check_zero_blocks_metered")
         seam = seam.replace("if self.empty_polls.contains(&self.polls)", "if cold(self.polls)")
-        tests = BOOT
+        tests = BOOT if dynamic else DEFAULT_BOOT
     else:
         seam = block.SEAM + """
 extern crate self as cyxia_kernel_core;
@@ -77,7 +77,9 @@ fn admit_ordinary(_: &ScratchBlock,_:usize)->Result<(),SecurityError>{Ok(())}
     if "fn seal_timed_out_request(" in scratch:
         funcs += ("seal_timed_out_request",)
     actual = "\n".join(block.function(scratch, name) for name in (*funcs, "finish_io"))
-    return seam + CLOCK + timer + block.observer_module(False) + actual + tests
+    if not dynamic:
+        timer = timer.replace("fn scratch_idle_deadline()", "pub(crate) fn scratch_idle_deadline()")
+    return seam + (CLOCK if dynamic else DEFAULT_CLOCK) + timer + block.observer_module(False) + actual + tests
 
 
 TERMINAL = r"""
@@ -101,6 +103,58 @@ static CONFIRMED_EPOCH: AtomicU64=AtomicU64::new(1);
 impl Board {fn now_ns(&self)->u64 {host::with(|s| s.now)}}
 fn cold(_:usize)->bool{
     host::with(|s| {s.now+=10_000;s.now<2_000_000})
+}
+"""
+
+DEFAULT_CLOCK = r"""
+use std::sync::atomic::AtomicU64;
+impl Board {fn now_ns(&self)->u64 {host::with(|s| s.now)}}
+fn cold(_:usize)->bool {
+    host::with(|s| {s.now+=250_000;s.now<6_000_000})
+}
+"""
+
+DEFAULT_BOOT = r"""
+#[test] fn only_a_slow_read_in_the_original_window_requests_a_full_refill() {
+    host::reset(host::Wake::Timer);
+    let mut calls=0;
+    for (now,boot,expected) in [
+        (2_000_009,true,0), (2_000_010,false,0), (2_000_010,true,1),
+        (100_000_000,true,1), (9,true,1),
+    ] {
+        host::with(|s|s.now=now);
+        production::pause_scratch_read(10,boot,&mut||{
+            calls+=1;assert_ne!(production::scratch_idle_deadline().load(Ordering::Relaxed),0);
+            Ok(())
+        }).unwrap();
+        assert_eq!(calls,expected);
+        assert_eq!(production::scratch_idle_deadline().load(Ordering::Relaxed),0);
+    }
+    // A caller that cannot settle must not arm a timer inside its grant.
+    host::with(|s|assert_eq!(s.waits,0));
+}
+#[test] fn default_scan_still_needs_eight_real_acks_or_transfers_all_pins_on_refusal() {
+    for refuse in [false,true] {
+        host::reset(host::Wake::Timer);
+        let mut d=ScratchBlock::default();let mut n=0;let mut hints=0;
+        let result=check_zero_blocks_metered(&mut d,64,4,&mut n,&mut ||{
+            if production::scratch_idle_deadline().swap(0,Ordering::Relaxed)!=0 {
+                hints+=1;
+                if refuse {return Err(SecurityError::Budget)}
+                host::with(|s|s.now=100_000_000);
+            }
+            Ok(())
+        });
+        assert_eq!(hints,1);
+        assert_eq!(d.requests.len(),8);
+        if refuse {
+            assert_eq!((result,n,d.acks.len(),d.stops),(Err(SecurityError::Budget),0,0,0));
+            assert!(d.pending.iter().all(|b|*b)&&d.retained&&d.fenced);
+        } else {
+            assert_eq!((result,n,d.acks.len(),d.stops),(Ok(true),4,8,0));
+            assert!(d.is_quiescent());
+        }
+    }
 }
 """
 
@@ -237,16 +291,17 @@ class ReadPauseTests(unittest.TestCase):
     def test_delayed_empty_polls(self):
         with tempfile.TemporaryDirectory(prefix="cpu-read-pause-") as tmp:
             root = Path(tmp)
-            for boot in (False, True):
-                with self.subTest(boot=boot):
+            for boot, dynamic in ((False, True), (True, True), (True, False)):
+                with self.subTest(boot=boot, dynamic=dynamic):
                     program = root / "read.rs"
-                    program.write_text(source(boot))
+                    program.write_text(source(boot, dynamic))
                     binary = root / "read"
                     cmd = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                           "--cfg", "cyxia_startup_catalog", "--cfg", "cyxia_file_read_client",
-                           "--cfg", "cyxia_business_realtime",
-                           "--cfg", 'feature="v0303-dynamic-runtime-trial"',
+                           "--cfg", "cyxia_startup_catalog", "--cfg", "cyxia_business_realtime",
                            str(program), "-o", str(binary)]
+                    if dynamic:
+                        cmd += ["--cfg", "cyxia_file_read_client",
+                                "--cfg", 'feature="v0303-dynamic-runtime-trial"']
                     built = subprocess.run(cmd, text=True, capture_output=True, timeout=60)
                     self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
                     ran = subprocess.run([str(binary), "--test-threads=1", "--nocapture"],

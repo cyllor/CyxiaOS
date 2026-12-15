@@ -579,7 +579,12 @@ pub(super) fn registered_role_abi(
 /// v3 only. The opt-in candidate path (`admit_linux_runtime_candidate`,
 /// v0302-candidate) is owner-installed and unwired; it enrolls no backend, so a
 /// Linux binding still refuses every call with ENOSYS until a verified loader.
+///
+/// Keep one copy of the registry walk for entry, stopped SVC dispatch and
+/// both copy directions. Each call still reads the current CPU and live
+/// binding. Inlining here duplicates cold code inside the Publisher grant.
 #[cfg(cyxia_signed_resident)]
+#[inline(never)]
 pub(super) fn registered_role_binding(
     index: usize,
     member: NativeRole,
@@ -589,8 +594,9 @@ pub(super) fn registered_role_binding(
     if cpu != profile::CONTROL_CPU || ROLES.get(index) != Some(&member.role) {
         return None;
     }
-    // SAFETY: CPU0 is the only accessor, including for task retirement.
-    match unsafe { registration(index).read() } {
+    // SAFETY: CPU0 is the sole foreground owner. The borrow ends at this
+    // check, before the next opportunity to publish or retire a binding.
+    match unsafe { &*registration(index) } {
         Registration::Live(binding) => binding.authenticate_binding(member, captured_ttbr0, cpu),
         _ => None,
     }

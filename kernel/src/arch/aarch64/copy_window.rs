@@ -76,11 +76,9 @@ pub(crate) unsafe fn copy_in(
     user_asid: u8,
     output: &mut [u8],
 ) -> Result<(), Error> {
-    copy_fragment(physical, owner, user_asid, output.len(), false, |mapped| {
-        // SAFETY: the caller guarantees that these ranges are disjoint and
-        // copy_fragment bounds the mapped input to the checked page.
-        unsafe { ptr::copy_nonoverlapping(mapped, output.as_mut_ptr(), output.len()) };
-    })
+    // SAFETY: the checked, stable user page and disjoint output satisfy
+    // copy_buffer's read contract.
+    unsafe { copy_buffer(physical, owner, user_asid, CopyBuffer::FromUser(output)) }.map(|_| ())
 }
 
 /// Read one futex word through the same pinned, read-only software-PAN window.
@@ -169,12 +167,59 @@ pub(crate) unsafe fn copy_out_and_check(
     user_asid: u8,
     input: &[u8],
 ) -> Result<bool, Error> {
-    copy_fragment(physical, owner, user_asid, input.len(), true, |mapped| {
-        // SAFETY: the checked destination is a writable Normal-memory
-        // mapping. It stays installed until after the volatile comparison.
-        unsafe {
-            ptr::copy_nonoverlapping(input.as_ptr(), mapped, input.len());
-            matches_reply(mapped, input)
+    // SAFETY: the writable page is pinned exclusively across the copy and
+    // readback, and the input is independent of the user mapping.
+    unsafe { copy_buffer(physical, owner, user_asid, CopyBuffer::ToUser(input)) }
+}
+
+// Keep the mapping and teardown code shared between a cold request and
+// its reply. Only code is shared: each call opens a fresh authorized lease.
+enum CopyBuffer<'a> {
+    FromUser(&'a mut [u8]),
+    #[cfg(any(
+        cyxia_startup_catalog,
+        feature = "v020-production-live-control",
+        feature = "v020-production-fsync-scratch"
+    ))]
+    ToUser(&'a [u8]),
+}
+
+/// # Safety
+/// The caller pins a checked user page, disjoint from the EL1 buffer, with
+/// stable contents for a read or exclusive write permission for a reply.
+#[inline(never)]
+unsafe fn copy_buffer(
+    physical: u64,
+    owner: Identity,
+    user_asid: u8,
+    buffer: CopyBuffer<'_>,
+) -> Result<bool, Error> {
+    let (length, write) = match &buffer {
+        CopyBuffer::FromUser(out) => (out.len(), false),
+        #[cfg(any(
+            cyxia_startup_catalog,
+            feature = "v020-production-live-control",
+            feature = "v020-production-fsync-scratch"
+        ))]
+        CopyBuffer::ToUser(input) => (input.len(), true),
+    };
+    copy_fragment(physical, owner, user_asid, length, write, |mapped| {
+        // SAFETY: the direction and exact length above come from this
+        // same disjoint buffer. The lease stays live through readback.
+        match buffer {
+            CopyBuffer::FromUser(out) => {
+                unsafe { ptr::copy_nonoverlapping(mapped, out.as_mut_ptr(), out.len()) };
+                true
+            }
+            #[cfg(any(
+                cyxia_startup_catalog,
+                feature = "v020-production-live-control",
+                feature = "v020-production-fsync-scratch"
+            ))]
+            CopyBuffer::ToUser(input) => unsafe {
+                ptr::copy_nonoverlapping(input.as_ptr(), mapped, input.len());
+                matches_reply(mapped, input)
+            },
         }
     })
 }
