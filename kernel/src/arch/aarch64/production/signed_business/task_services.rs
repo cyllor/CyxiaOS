@@ -1176,7 +1176,15 @@ impl Group {
                 _ => fatal(BUSINESS_FAULT),
             }
             self.last_spawn_id = self.last_spawn_id.max(req.request_id);
-            let started = match d02.start_one(now, scheduler.thread_count(), authorize) {
+            let started = match d02.start_one_with_registry(
+                now,
+                scheduler.thread_count(),
+                |actor| scheduler.thread_affinity(ObjectKey {
+                    id: actor.id,
+                    generation: actor.generation,
+                }).is_ok(),
+                authorize,
+            ) {
                 Ok(Some(ticket)) => ticket,
                 Ok(None) => return Err(Errno::Again),
                 Err(error) => {

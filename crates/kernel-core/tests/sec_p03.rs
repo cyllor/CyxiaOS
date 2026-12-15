@@ -50,9 +50,22 @@ fn thread(req: Request) -> ThreadSpec {
     }
 }
 
-// Every admitted thread in this fixture belongs to this one D02 owner.
+// Use the full scheduler count, just as the fixed and arena constructors do.
 fn create(owner: &mut Owner, scheduler: &mut Scheduler, id: u64, now: u64) {
-    let started = owner.start_one(now, 0, |_| Ok(())).unwrap().unwrap();
+    let started = owner
+        .start_one_with_registry(
+            now,
+            scheduler.thread_count(),
+            |actor| scheduler.thread_affinity(key(actor)).is_ok(),
+            |_| Ok(()),
+        )
+        .unwrap()
+        .unwrap_or_else(|| {
+            panic!(
+                "refused request {id} at {} registered threads",
+                scheduler.thread_count()
+            )
+        });
     assert_eq!(started.request, request(id));
     assert_eq!(started.policy_version, 0);
     let spec = thread(started.request);
@@ -174,4 +187,77 @@ fn ref_64_live_and_64_pending_preserve_existing_work_and_recovery_without_policy
     assert_eq!(owner.start_one(end, 0, |_| panic!()), Ok(None));
     assert_eq!(owner.query(request(66).caller, 66), Ok(State::Queued));
     assert_eq!(owner.receipt_capacity().retired, 1);
+}
+
+#[test]
+fn shared_inventory_deducts_only_the_exact_registered_generation() {
+    let mut owner = Owner::empty();
+    owner.bind(1, 1, || Ok(())).unwrap();
+    let mut scheduler = Scheduler::new();
+    for group in (1..=3).map(identity) {
+        owner.register_group(group, || Ok(())).unwrap();
+        scheduler.register_group(key(group)).unwrap();
+    }
+    owner.submit(request(1), 1, |_| Ok(())).unwrap();
+    create(&mut owner, &mut scheduler, 1, 1);
+    let original = thread(request(1)).key;
+    scheduler.remove(original).unwrap();
+    owner.submit(request(2), 2, |_| Ok(())).unwrap();
+    // The scheduler slot was reused, but D02 has not confirmed the exit.
+    let successor = ObjectKey {
+        generation: 2,
+        ..original
+    };
+    scheduler
+        .admit(
+            ThreadSpec {
+                key: successor,
+                ..thread(request(1))
+            },
+            LAYOUT,
+            2,
+        )
+        .unwrap();
+    // Fill the rest with real scheduler entries outside the D02 group.
+    for id in 2_000..2_062 {
+        scheduler
+            .admit(
+                ThreadSpec {
+                    key: key(identity(id)),
+                    group: key(identity(3)),
+                    ..thread(request(1))
+                },
+                LAYOUT,
+                2,
+            )
+            .unwrap();
+    }
+    assert_eq!(scheduler.thread_count(), 63);
+    let contains = |actor| scheduler.thread_affinity(key(actor)).is_ok();
+    assert!(contains(Identity {
+        id: original.id,
+        generation: 2
+    }));
+    assert_eq!(
+        owner.start_one_with_registry(2, scheduler.thread_count(), contains, |_| panic!()),
+        Ok(None)
+    );
+    assert_eq!(owner.counts(), (1, 1, 0));
+    owner.exited(identity(original.id), 2, || Ok(())).unwrap();
+    let unresolved = owner
+        .start_one_with_registry(2, scheduler.thread_count(), contains, |_| Ok(()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(unresolved.request, request(2));
+    owner.submit(request(3), 2, |_| Ok(())).unwrap();
+    assert_eq!(
+        owner.start_one_with_registry(
+            2,
+            scheduler.thread_count(),
+            |_| panic!("unknown has no actor"),
+            |_| panic!()
+        ),
+        Ok(None)
+    );
+    assert_eq!(owner.counts(), (1, 0, 1));
 }

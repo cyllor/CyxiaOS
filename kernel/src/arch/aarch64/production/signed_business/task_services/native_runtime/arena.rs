@@ -750,7 +750,13 @@ impl Group {
                 d02::State::Queued=>{
                     txn.pending=Some(req);
                     if txn.admission.is_some(){return Err(RuntimeError::Retained);}
-                    let started=owner.start_one(now_ns(),scheduler.thread_count(),authorize).map_err(|_|RuntimeError::Retained)?.ok_or(RuntimeError::Retained)?;
+                    let started=owner.start_one_with_registry(
+                        now_ns(), scheduler.thread_count(),
+                        |actor| scheduler.thread_affinity(ObjectKey {
+                            id:actor.id, generation:actor.generation,
+                        }).is_ok(),
+                        authorize,
+                    ).map_err(|_|RuntimeError::Retained)?.ok_or(RuntimeError::Retained)?;
                     if started.request!=req{fatal(BUSINESS_FAULT);}
                     txn.admission=Some(Admission{started,outcome:d02::Outcome::Unknown,completed_ns:0});
                 },

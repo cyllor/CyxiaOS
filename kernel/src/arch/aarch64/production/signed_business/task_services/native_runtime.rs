@@ -1459,7 +1459,13 @@ impl Group {
                 d02::State::Queued=>{
                     self.pending=Some(req);
                     if self.runtime.admission.is_some(){return Err(RuntimeError::Retained);}
-                    let started=match d02.start_one(now_ns(),scheduler.thread_count(),authorize){
+                    let started=match d02.start_one_with_registry(
+                        now_ns(), scheduler.thread_count(),
+                        |actor| scheduler.thread_affinity(ObjectKey {
+                            id:actor.id, generation:actor.generation,
+                        }).is_ok(),
+                        authorize,
+                    ){
                         Ok(Some(started))=>started,
                         Ok(None)=>{self.runtime_admission_diagnostic(request_id,4,0,0);return Err(RuntimeError::Retained);},
                         Err(error)=>{self.runtime_admission_diagnostic(request_id,4,1,error as u64);return Err(RuntimeError::Retained);},

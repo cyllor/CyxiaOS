@@ -632,6 +632,22 @@ impl Owner {
         other_live: usize,
         authorize: impl FnOnce(&Request) -> Result<(), Error>,
     ) -> Result<Option<Started>, Error> {
+        // Legacy callers already supply a disjoint inventory.
+        self.start_one_with_registry(now, other_live, |_| false, authorize)
+    }
+
+    /// For a shared scheduler registry, count the union of its live entries
+    /// and this owner's occupied rows. The protected caller must supply the
+    /// count and exact (id, generation) lookup under the same scheduler gate.
+    /// A missing registration, including a removed task awaiting D02 exit,
+    /// or an Unknown effect still consumes its original D02 credit.
+    pub fn start_one_with_registry(
+        &mut self,
+        now: u64,
+        registered: usize,
+        contains: impl Fn(Identity) -> bool,
+        authorize: impl FnOnce(&Request) -> Result<(), Error>,
+    ) -> Result<Option<Started>, Error> {
         self.ready(now)?;
         // Derive occupancy from the existing receipts (including UNKNOWN),
         // not a second counter that can be released ahead of completion proof.
@@ -641,8 +657,27 @@ impl Owner {
             occupied += 1;
             group_occupied[self.group(row.req.group)?] += 1;
         }
-        if other_live.checked_add(occupied).ok_or(Error::Exhausted)? >= MAX_THREADS {
+        let mut upper = registered.checked_add(occupied).ok_or(Error::Exhausted)?;
+        if registered >= MAX_THREADS || occupied >= MAX_THREADS {
             return Ok(None);
+        }
+        if upper >= MAX_THREADS {
+            // Only a potential capacity refusal needs identity lookups.
+            // finish() excludes two occupied Created rows for one task.
+            // Stop as soon as the upper bound proves a free slot.
+            for row in self.rows.iter().flatten().filter(|r| r.occupied) {
+                if let State::Created(actor) = row.state
+                    && contains(actor)
+                {
+                    upper -= 1;
+                    if upper < MAX_THREADS {
+                        break;
+                    }
+                }
+            }
+            if upper >= MAX_THREADS {
+                return Ok(None);
+            }
         }
         let mut best = None;
         for (i, r) in self
