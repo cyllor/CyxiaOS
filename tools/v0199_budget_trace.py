@@ -8,6 +8,7 @@ HEADER = struct.Struct("<6Q")
 ROW = struct.Struct("<6Q")
 TRACE_BYTES = ((HEADER.size + CAPACITY * ROW.size + 4095) // 4096) * 4096
 MAGIC = 0x4359584255444731
+FAILURE_MAGIC = 0x435958424641494C
 WINDOW = 100_000_000
 TOTAL_LIMIT = 70_000_000
 CLASS_LIMITS = (30_000_000, 8_000_000, 7_500_000, 8_000_000, 8_000_000, 8_500_000)
@@ -41,6 +42,79 @@ DECISION_DOMAIN_QUOTA = 500_000
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def inspect_failure_trace(raw):
+    """Describe only a terminal diagnostic prefix, never an acceptance result."""
+    require(len(raw) == TRACE_BYTES, "wrong failure trace size")
+    magic, version, count, wall, counter, before = HEADER.unpack_from(raw)
+    require(magic == FAILURE_MAGIC and version == 4 and 0 < count <= CAPACITY,
+            "unsealed or non-failure CPU0 trace")
+    require(before < wall and before // WINDOW == wall // WINDOW,
+            "failure trace origin straddles a window")
+    end_offset = HEADER.size + count * ROW.size
+    require(not any(raw[end_offset:]), "unexpected unused failure trace bytes")
+    origin_wall, origin_counter = wall, counter
+    last_debit = 0
+    for end, tick, quota, deadline, scope, lower in ROW.iter_unpack(raw[HEADER.size:end_offset]):
+        require(end >= wall and tick >= counter and before <= lower < end
+                and lower // WINDOW == end // WINDOW,
+                "regressed or unbounded failure trace sample")
+        last_debit = tick - counter
+        require(last_debit <= end - before, "failure CPU0 execution exceeds wall bounds")
+        wall, counter, before = end, tick, lower
+    return dict(scope="terminal_failure_prefix_only", intervals=count,
+                start_wall_ns=origin_wall, end_wall_ns=wall,
+                sampled_cpu_ns=counter-origin_counter, last_debit_ns=last_debit)
+
+
+
+SUSTAINED_FAILURE_MAGIC = 0x435958534641494C
+
+
+def inspect_sustained_failure(page, raw):
+    """Decode the terminal-only decision return overlay, never a PASS verdict."""
+    require(len(page) == 4096, "wrong terminal native page size")
+    words = struct.unpack("<512Q", page)
+    require(words[0] == words[72] == 0 and words[128:130] == (SUSTAINED_FAILURE_MAGIC, 16),
+            "invalid sustained failure overlay")
+    prefix = inspect_failure_trace(raw)
+    windows = list(struct.iter_unpack("<6Q", page[80 * 8:128 * 8]))
+    returns = list(struct.iter_unpack("<8Q", page[130 * 8:258 * 8]))
+    trace = list(ROW.iter_unpack(raw[HEADER.size:HEADER.size + prefix["intervals"] * ROW.size]))
+    first = windows[0][0]
+    seen = set()
+    details = []
+    union = 0
+    previous_end = 0
+    for i, (window, begin, end, mask, refused, reads) in enumerate(windows):
+        require(window == first + i and max(1, previous_end) <= begin < end <= len(trace)
+                and mask & 0xF3 == 0xF3 and mask <= 0xFF and (refused, reads) == (3, 4),
+                "invalid terminal sustained window")
+        union |= mask
+        previous_end = end
+        for index in (2, 3):
+            grants = [n for n in range(begin, end)
+                      if ((trace[n][4] >> 8) & 0xff) == index + 1]
+            expected_scope = (2 << 32) | (1 << 16) | ((index + 1) << 8) | 3
+            require(len(grants) == 1 and trace[grants[0]][2] == 250_000
+                    and trace[grants[0]][4] == expected_scope
+                    and trace[grants[0] - 1][0] // WINDOW == window
+                    and (trace[grants[0]][0] - 1) // WINDOW == window,
+                    "missing exact terminal decision grant")
+    require(union != 0xff, "terminal sustained failure has complete progress")
+    for window, index, before_pc, after_pc, preemptions, clocks, yields, calls in returns:
+        key = (window, index)
+        require(first <= window < first + 8 and index in (2, 3) and key not in seen
+                and preemptions + clocks + yields + calls <= 1
+                and bool(windows[window - first][3] & (1 << index)) == (calls == 1),
+                "invalid terminal decision return")
+        seen.add(key)
+        details.append(dict(window=window, role_index=index, before_pc=before_pc, after_pc=after_pc,
+                            timer_returns=preemptions, clock_calls=clocks, yields=yields, role_calls=calls))
+    return dict(scope="terminal_sustained_failure_only", progress_mask=union,
+                missing_role_indices=[i for i in range(8) if not union & (1 << i)],
+                budget_prefix=prefix, decision_returns=details)
 
 
 def verify_trace(raw, summary, replacement_roles=None, recovery_slices=None, *, boot_accounting=None):

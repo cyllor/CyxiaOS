@@ -73,6 +73,43 @@ class OverrunDiagnosticTests(unittest.TestCase):
                 v.overrun_diagnostic(bad)
 
 
+    def test_supervisor_overrun_phases_are_role_bound_and_not_a_success(self):
+        phases = b'V0199_SUPERVISOR_OVERRUN_PHASES a=300000 b=430000 c=490000\n'
+        trap = b'V0199_SUPERVISOR_OVERRUN_TRAP a=8 b=1409286144 c=80\n'
+        overrun = b'V0199_BOOTSTRAP_OVERRUN a=11 b=511195 c=500000\n'
+        raw = phases + trap + overrun
+        result = v.overrun_diagnostic(raw)
+        self.assertEqual((result['role'], result['cpu_excess_ns'], result['before_enter_ns'],
+                          result['after_exit_ns'], result['after_dispatch_ns'], result['syscall_x8']),
+                         (11, 11195, 300000, 430000, 490000, 80))
+        # A final timer return has no dispatch; no stale previous dispatch sample.
+        timer = raw.replace(b'c=490000', b'c=0').replace(b'a=8 b=1409286144 c=80', b'a=9 b=0 c=80')
+        self.assertEqual(v.overrun_diagnostic(timer)['after_dispatch_ns'], 0)
+        for bad in (phases + overrun, trap + phases + overrun, raw + phases,
+                    raw.replace(b'a=11 b=', b'a=2 b='),
+                    raw.replace(b'c=500000', b'c=250000'),
+                    raw.replace(b'c=490000', b'c=512000'),
+                    raw.replace(b'b=430000', b'b=290000'),
+                    raw.replace(b'b=430000', b'b=0'),
+                    phases.replace(b'SUPERVISOR', b'DECISION') + raw):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                v.overrun_diagnostic(bad)
+
+    def test_invalid_phase_record_does_not_discard_stopped_prefix(self):
+        from unittest.mock import Mock
+        serial = (b'V0199_SUPERVISOR_OVERRUN_PHASES a=1 b=2 c=3\n'
+                  b'V0199_BOOTSTRAP_OVERRUN a=11 b=511195 c=500000\n')
+        qmp, acceptance, output = Mock(), Mock(), Path('unused')
+        acceptance.capture_overrun.return_value = {'scope': 'terminal_failure_prefix_only'}
+        report = {'status': 'FAIL'}
+        v.capture_terminal_overrun(serial, qmp, acceptance, output, report)
+        self.assertEqual(report['status'], 'FAIL')
+        self.assertIn('cpu0_overrun_parse_error', report)
+        self.assertNotIn('cpu0_overrun', report)
+        qmp.execute.assert_called_once_with('stop')
+        acceptance.capture_overrun.assert_called_once_with(qmp, output)
+        self.assertEqual(report['cpu0_overrun_capture']['scope'], 'terminal_failure_prefix_only')
+
     def test_recovery_checkpoint_requires_consistent_debit_and_reservation(self):
         checkpoint = b'V0199_RECOVERY_OVERRUN_PHASE a=12 b=8 c=2100000\n'
         overrun = b'V0199_BOOTSTRAP_OVERRUN a=7 b=2100000 c=2000000\n'

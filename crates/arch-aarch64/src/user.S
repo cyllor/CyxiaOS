@@ -69,6 +69,50 @@ cyxia_enter_user:
  msr spsr_el1, x9
  ldr x9, [x30, #264]
  msr sp_el0, x9
+.if {diagnostic_decision_timer}
+ // x3: absolute wall ceiling in CNT ticks (already excludes exit guard).
+ // x4: last observed PMU tick; x5: absolute prepaid CPU ceiling (excluding
+ // exit guard); x6: maximum diagnostic EL0 slice in ns. The PMU of this
+ // pinned QEMU profile counts execution ns, not physical CPU cycles.
+ // Restore FP/TLS and prepare ELR before starting the short wall slice.
+ // Recheck CPU headroom here: entry work is charged to the SAME turn.
+ cbz x3, .Lentry_timer_done
+ isb
+ mrs x9, pmccntr_el0
+ cmp x9, x4
+ b.lo .Lentry_timer_bad_clock
+ subs x10, x5, x9
+ b.ls .Lentry_timer_expired
+ cmp x10, x6
+ csel x10, x10, x6, lo
+ // Floor conversion never rounds the remaining allowance upward.
+ mrs x9, cntfrq_el0
+ mov w9, w9
+ mul x10, x10, x9
+ movz x9, #0xca00
+ movk x9, #0x3b9a, lsl #16
+ udiv x10, x10, x9
+ b .Lentry_timer_wall
+.Lentry_timer_bad_clock:
+ // A regressing accounting clock is not credit. Stop through the existing
+ // EL1 unexpected-exception path, never enter EL0 on a fabricated interval.
+ brk #0x199
+ b .Luser_admission_closed
+.Lentry_timer_expired:
+ mov x10, xzr
+.Lentry_timer_wall:
+ isb
+ mrs x9, cntpct_el0
+ adds x10, x9, x10
+ csel x10, x10, x3, cc
+ cmp x10, x3
+ csel x10, x10, x3, lo
+ msr cntp_cval_el0, x10
+ mov x9, #1
+ msr cntp_ctl_el0, x9
+ isb
+.Lentry_timer_done:
+.endif
  ldr x9, =EXCEPTION_ADMISSION_CLOSED
  ldar x9, [x9]
  cbnz x9, .Luser_admission_closed

@@ -11,7 +11,8 @@ from unittest.mock import patch
 import zlib
 
 import check_v0199_d08_verdict as judge
-from verify_v0199_d08_flush import COUNTERS, DRIVER_OK, FAILED, FLUSH, STARTUP, VERSION_1, reopen_argv
+from verify_v0199_d08_flush import (COUNTERS, DRIVER_OK, ERROR_COUNTERS, FAILED, FLUSH,
+                                    OTHER_COUNTERS, STARTUP, VERSION_1, reopen_argv)
 
 
 def serial_frames(lines):
@@ -56,7 +57,9 @@ def capture(phase, original_paths):
             "file": str(original_paths["scratch_path"]), "ro": False, "drv": "raw",
             "image": {"virtual-size": judge.SCRATCH_BYTES}, "cache": {"no-flush": False},
         }}])
-        exchange("query-blockstats", [{"device": "scratch", "stats": dict.fromkeys(COUNTERS, count)}])
+        stats = {**dict.fromkeys(COUNTERS, count), **dict.fromkeys(OTHER_COUNTERS + ERROR_COUNTERS, 0),
+                 "account_failed": True, "account_invalid": True}
+        exchange("query-blockstats", [{"device": "scratch", "stats": stats}])
 
     exchange("qmp_capabilities", {})
     exchange("query-cpus-fast", [{"cpu-index": i, "qom-type": "cortex-a53-arm-cpu"} for i in range(4)])
@@ -131,6 +134,19 @@ class D08VerdictTests(unittest.TestCase):
         with self.assertRaises(judge.D08VerdictError) as exc:
             self.replay(phase, self.stage(phase, raw, transcript))
         self.assertEqual(exc.exception.reason_code, 4)
+
+    def test_formal_replay_rejects_hidden_failed_or_invalid_io(self):
+        phase = "without-flush"
+        for key, value in (("failed_wr_operations", 1), ("invalid_flush_operations", 1),
+                           ("account_failed", False), ("account_invalid", False)):
+            raw, transcript = capture(phase, self.original_paths)
+            stats = [row["message"]["return"][0]["stats"] for row in transcript
+                     if isinstance(row["message"].get("return"), list) and row["message"]["return"]
+                     and "stats" in row["message"]["return"][0]]
+            stats[-1][key] = value
+            with self.subTest(key=key), self.assertRaises(judge.D08VerdictError) as exc:
+                self.replay(phase, self.stage(phase, raw, transcript))
+            self.assertEqual(exc.exception.reason_code, 5)
 
     def test_missing_frozen_input_and_missing_capture_remain_not_run(self):
         with self.assertRaises(judge.D08VerdictError) as exc:

@@ -266,11 +266,15 @@ def aggregate(manifest_raw, locked_digest, root, *, a53_lock=None, check_verdict
                         and v["binary_hash"] == a53_lock["boot_image_sha256"],
                         "ARCH_A53 platform or kernel differs from the frozen input")
             members = {}
-            if v["evidence_count"]:
+            # Explicit frozen evidence metadata binds even an empty verdict.
+            # Nonempty evidence requires both fields, including legacy runs.
+            if v["evidence_count"] or "evidence_count" in item:
                 require(v["evidence_count"] == item.get("evidence_count"),
                         "evidence count differs from frozen input")
+            if v["evidence_count"] or "evidence_digest" in item:
                 require(v["evidence_digest"] == item.get("evidence_digest"),
                         "evidence digest differs from frozen input")
+            if v["evidence_count"]:
                 m = safe_file(root, f'evidence/{stem}.json').read_bytes()
                 members = evidence_members(m, root, run, key, v["evidence_count"], v["evidence_digest"],
                                            a53_lock=a53_lock if physical else None)

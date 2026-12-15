@@ -29,6 +29,12 @@ VERSION_1 = "VIRTIO_F_VERSION_1"
 DRIVER_OK = "VIRTIO_CONFIG_S_DRIVER_OK"
 FAILED = "VIRTIO_CONFIG_S_FAILED"
 COUNTERS = ("rd_operations", "wr_operations", "flush_operations")
+# A failed or invalid request can leave the successful operation counters at
+# zero. The pinned QEMU exposes these counters separately. Do not interpret
+# zero successes as proof that a refused mount never accessed the device.
+OTHER_COUNTERS = ("unmap_operations", "zone_append_operations")
+ERROR_COUNTERS = tuple(f"{prefix}_{counter}" for prefix in ("failed", "invalid")
+                       for counter in COUNTERS + OTHER_COUNTERS)
 
 
 def names(labels):
@@ -43,6 +49,13 @@ def device_snapshot(qmp, disk: Path) -> dict:
               if item.get("device") == "scratch")
     require(drive.get("qdev") == "d08" and drive["inserted"]["file"] == str(disk),
             "QEMU block backend differs from the writable scratch input")
+    require(stats.get("account_failed") is True and stats.get("account_invalid") is True,
+            "QEMU block failure/invalid accounting is disabled or missing")
+    require(all(type(stats.get(key)) is int and 0 <= stats[key] < 2**64
+                for key in COUNTERS + OTHER_COUNTERS + ERROR_COUNTERS),
+            "missing or invalid QEMU block operation counter")
+    require(all(stats[key] == 0 for key in OTHER_COUNTERS + ERROR_COUNTERS),
+            "unexpected failed, invalid or non-mount block operation")
     return {"virtio": status, "drive": drive["inserted"], "operations": {k: stats[k] for k in COUNTERS}}
 
 
@@ -321,11 +334,14 @@ def main() -> int:
     parser.add_argument("--qemu-sha256", required=True)
     parser.add_argument("--offline-config", type=Path,
                         help="exact signed config installed in both catalog-built ELF files")
+    parser.add_argument("--catalog", type=Path, help="exact canonical signed D08 test catalog")
     parser.add_argument("--pre-run", type=Path)
     parser.add_argument("--pre-run-sha256")
     parser.add_argument("--input-root", type=Path)
     parser.add_argument("--timeout", type=float, default=45)
     args = parser.parse_args()
+    if args.catalog is not None and args.offline_config is None:
+        parser.error("--catalog requires --offline-config to identify the exact signed envelope")
     binding = (args.pre_run, args.pre_run_sha256, args.input_root)
     if any(binding) and (not all(binding) or args.offline_config is None):
         parser.error("formal capture requires --pre-run, --pre-run-sha256, --input-root and --offline-config")
@@ -348,6 +364,17 @@ def main() -> int:
               "timeout_seconds": args.timeout,
               **identity, **images, **run_binding}
     try:
+        catalog = args.catalog.resolve(strict=True) if args.catalog else None
+        if catalog:
+            # Diagnostic capture input validation; formal replay uses its own
+            # frozen profile/config inputs, not this public test root.
+            from v020_g4_d08_catalog import read_catalog
+            policy, catalog_hashes = read_catalog(catalog)
+            require(policy == offline_config, "catalog differs from the signed offline config")
+        else:
+            catalog_hashes = None
+        result["policy_input_scope"] = "canonical-test-catalog" if catalog else ("explicit-offline-config" if offline_config is not None else "legacy-opaque-scratch")
+        result["catalog_sha256"] = catalog_hashes
         disk = output / "scratch.raw"
         require("," not in str(disk), "scratch path cannot contain a comma in QEMU drive options")
         create_scratch(disk)
@@ -373,6 +400,8 @@ def main() -> int:
                 "paired boots used different media or another device feature changed")
         require(sha(fresh) == images["fresh_elf_sha256"] and sha(reopen_elf) == images["reopen_elf_sha256"]
                 and sha(binary) == identity["qemu_sha256"], "an input binary changed during the run")
+        if catalog:
+            require(read_catalog(catalog) == (offline_config, catalog_hashes), "catalog changed during the run")
         result["status"] = "PASS"
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
