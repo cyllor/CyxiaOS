@@ -410,7 +410,7 @@ jobs:
             tests.host.test_chromium_wayland_build \
             tests.host.test_chromium_wayland_policy tests.host.test_chromium_wayland_desktop \
             tests.host.test_chromium_wayland_roles tests.host.test_chromium_wayland_streams \
-            tests.host.test_chromium_wayland_session \
+            tests.host.test_chromium_wayland_session tests.host.test_chromium_runtime_package \
             2>&1 | tee artifacts/chromium-ci/chromium-wayland-host.log
       - name: Run Linux process feature security regressions
         run: |
