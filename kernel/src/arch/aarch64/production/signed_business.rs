@@ -1015,10 +1015,16 @@ pub(crate) fn worker(slot: usize) -> ! {
         };
         #[cfg(cyxia_resident_net)]
         if dispatch.thread == network_worker::thread(epoch) {
-            let state = network_worker::advance(dispatch, started);
+            let (state, step_succeeded) = network_worker::advance(dispatch, started);
             let settled = loop {
                 if let Some(result) = try_scheduler(|scheduler| {
-                    scheduler.complete(dispatch, timer::cpu_elapsed_ns(started), state, now_ns())
+                    scheduler.settle_dispatch(
+                        dispatch,
+                        timer::cpu_elapsed_ns(started),
+                        state,
+                        now_ns(),
+                        step_succeeded,
+                    )
                 }) {
                     break result;
                 }

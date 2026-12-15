@@ -146,13 +146,17 @@ pub(super) fn open(epoch: u64) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) fn advance(dispatch: Dispatch, started: u64) -> RunState {
+/// Return the scheduler state and whether the existing Resident step returned Ok.
+/// A known skipped or failed step must never acknowledge a workload. An Ok
+/// still uses the legacy Resident step contract; it does not prove an inner
+/// network effect (including the Resident's own deadline guard).
+pub(super) fn advance(dispatch: Dispatch, started: u64) -> (RunState, bool) {
     if cpu::slot() != CPU
         || dispatch.cpu != CPU as u16
         || dispatch.thread != thread(dispatch.core_generation)
         || PUBLISHED.load(Ordering::Acquire) != dispatch.core_generation
     {
-        return RunState::Exited;
+        return (RunState::Exited, false);
     }
     let now = now_ns();
     let Some(end) = dispatch
@@ -161,7 +165,7 @@ pub(super) fn advance(dispatch: Dispatch, started: u64) -> RunState {
         .and_then(|w| w.checked_mul(WINDOW_NS))
     else {
         close();
-        return RunState::Exited;
+        return (RunState::Exited, false);
     };
     let remaining = dispatch
         .reserved_ns
@@ -169,16 +173,16 @@ pub(super) fn advance(dispatch: Dispatch, started: u64) -> RunState {
         .min(end.saturating_sub(now))
         .saturating_sub(EXIT_MARGIN_NS);
     if remaining == 0 {
-        return RunState::Runnable;
+        return (RunState::Runnable, false);
     }
     // SAFETY: only CPU1 enters here under its exact single live dispatch.
     // A concurrent close clears admission and never borrows the engine.
     let engine = unsafe { (*addr_of_mut!(ENGINE)).assume_init_mut() };
     if engine.step(now + remaining).is_err() {
         close();
-        return RunState::Exited;
+        return (RunState::Exited, false);
     }
-    RunState::Runnable
+    (RunState::Runnable, true)
 }
 
 pub(super) fn retire_owned() {
@@ -281,10 +285,16 @@ fn run(epoch: u64) {
             )
         });
         if let Some(Ok(Some(grant))) = selection {
-            let state = advance(grant, start);
+            let (state, step_succeeded) = advance(grant, start);
             let settled = loop {
                 if let Some(result) = with_scheduler(|scheduler| {
-                    scheduler.complete(grant, timer::cpu_elapsed_ns(start), state, now_ns())
+                    scheduler.settle_dispatch(
+                        grant,
+                        timer::cpu_elapsed_ns(start),
+                        state,
+                        now_ns(),
+                        step_succeeded,
+                    )
                 }) {
                     break result;
                 }
