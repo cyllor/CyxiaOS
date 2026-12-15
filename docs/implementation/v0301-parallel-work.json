@@ -3585,9 +3585,9 @@
       "dependencies": [
         "R224-IPC-V302-RIGHTS-RECEIPT-PARSER-01"
       ],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Correct existing auxiliary snapshot framing and terminal adjudication only. Require one anchored schema=1 header and unique exact END in the command window, no missing, duplicate, malformed or outside-frame required rows; preserve strict field parsing and valid prompt suffix behavior. Reject late Guest failure, final serial read error and premature nonzero/unknown QEMU exit; PASS only after valid terminal checks, preserve failure/timeout/unknown logs and cleanup. Independent RED/GREEN for each defect, positive and negative controls, existing 18 field cases and adjacent host regressions. Do not change product code, resource authority, ABI, formal verdict, shared workflow or public branches. Review all existing run_probe callers; hold if shared behavior requires edits outside allowlist. No private fixture/log publication. Main schedules CI and applicable native regression. V303 successor: recover prior immutable R230/R250/R251 candidates and preserve their original identities; compare current #278-merged helper and original 37 adjacent cases; 12 auxiliary cases alone do not close existing 3 failures. No blind patch migration; do not edit shared caller outside whitelist. If extra files or scope are needed, HOLD for main. New candidate only after activation.",
-      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist.",
+      "activation": "Historical implementation accounted for in V303-20261215. Closed for repeat edits. Remaining verification stays open.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3683,9 +3683,9 @@
       "dependencies": [
         "R48-SINGLE-TCP-CHECKPOINT-PORT-01"
       ],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "SUPERSEDED_BY_V303-20261215-NET-01",
       "scope": "Narrow V303 successor to parked R157: reproduce the three R237 HOST_TEST failures on exact new base before editing, verify normal resident reachability separately. Correct rejection-specific relisten only with trusted cause and existing close/FIN and TX completion custody; direct connect/listen must not bypass unsettled previous TX. Preserve initial valid listen/connect, authenticated passive close, duplicate and late completions, existing TIME_WAIT profile semantics and unrelated legitimate progress. No blanket global device drain as proof of per-request retirement; if existing interface cannot prove required identity/custody, HOLD and specify shared contract. Do not modify tcp_set, app-net backend, drivers, network_worker, admission, TLS, shared API, Cargo, workflows, formal acceptance or any other file. R246 accepted RESET slot retirement is a distinct dependent follow-on, not authorized here; historical #272 overlaps tcp_set and must be reconciled before any future grant. Preserve historical R11/R72/R157 package identities and RED evidence; recover applicable original immutable patch if available, otherwise record failure to recover and make a new narrow candidate, never claim recovered bytes. Main schedules exact RED/GREEN, adjacent transport and native Echo applicable regression; host synthetic witness is not physical DMA proof. No expansion of capability or acceptance.",
-      "activation": "PROPOSED until exact ledger merged via standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages and sole file/object ownership independently checked; candidate-v4 private schema bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only and existing private evidence custody. No public write, duplicate Actions, shared contract change, G1 freeze, production capability enablement or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority.",
+      "activation": "Old binding retired. New proposal requires independent activation. Do not resume using this package.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3854,9 +3854,9 @@
       "dependencies": [
         "R76-IPC-D05-ADMISSION-EFFECT-01"
       ],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "SUPERSEDED_BY_V303-20261215-IPC-01",
       "scope": "Narrow successor to parked R82/R157. Preserve original immutable history and #247 L2 candidate; do not recreate or claim recovery of missing historical manifest/logs. Reuse recovered R82 patch only after verifying the exact current preimages and independently reviewed predecessor interval correction; reproduce baseline and predecessor expiry counterexamples, and verify admission/rejection causality for all twelve distinct reference transitions among 8/32/64/128. APPLIED only for an actual authorized fresh admission or actual quota-only denial during both current and relevant predecessor effective intervals. Preserve existing FIFO, accepted and UNKNOWN obligations, original receipt, duplicate/replay/invalid/unauthorized/other-error refusal, old generations, expiry before/equal/after, receive/ACK and credit custody. Run all three applicable host suites including corrected Owner unit tests, adjacent regression and native/cross-ISA applicable verification. If original authority or error provenance cannot be proven from existing interface, HOLD; no shared queue/ABI/manifest/Cargo/workflow edits or capacity expansion. #247 remains main-owned L2, #294 independent terminal evidence candidate remains separate. #298 changes a read-only Cargo dependency; recheck before activation and before candidate consumption. New private handoff only; no product enablement or formal verdict.",
-      "activation": "PROPOSED until this exact ledger is merged through standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages/new-file absence and sole file/object authority independently checked. Preserve actual prior standard Reference-registers failure and all applicable unresolved safety/validation obligations; no diagnostic or later unrelated success erases it. candidate-v4 bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only verification and existing private evidence custody. No public writes, duplicate Actions, shared contract change, G1 freeze, capability enablement or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority.",
+      "activation": "Old binding retired. New proposal requires independent activation. Do not resume using this package.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3902,9 +3902,9 @@
       ],
       "shared_interface_version": "Existing candidate-internal implementation only; no shared signature or frozen ABI changes",
       "dependencies": [],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Retain original R260/R265 fixtures and reproduce three failures on exact base before change. Bind clear_child_tid and robust obligations to actual original mapping/backing identity and generation; do not allow old obligation to mutate a reused mapping. Complete actual matching WAITV index for both clear_child_tid and robust owner-death; include normal/repeated/invalid/stale exits, multiple entries, nonzero matching index, positive controls and 29 existing tests. Define failure/partial progress and retained pending obligation explicitly; characterization PASS is not formal semantics. Internal bounded candidate only; inline tests in same file, no public key/layout/API/ABI change, no new native hooks, no enablement. If shared contract or extra file required, HOLD with concrete evidence. R301 exact rebind: repeat the original three and four later exit-binding RED assertions and the 29 existing tests on this exact base before editing; if the old failures do not reproduce, report the actual outcome rather than fabricate RED. The four later assertions cover private mapping slot reuse with equal numeric generation, shared backing reuse, unresolved registration later binding, and partial robust-exit retry custody. This remains a single-file candidate; the new native-owner feature and native_process module are read-only and are not an authorization for native scheduler or syscall integration. Preserve all original inputs and results at their historical identities.",
-      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and every listed preimage, private candidate-v4 schema, sole file/object ownership and dependency closure are rechecked. No previous grant or PASS is inherited. Before activation read-only review and existing private custody only. Main coordinates new RED/GREEN and regression runs. No public specialist writes, shared authority/ABI/feature changes, G1 freeze, product enablement, or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority.",
+      "activation": "Historical implementation accounted for in V303-20261215. Closed for repeat edits. Remaining verification stays open.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3957,9 +3957,9 @@
       "dependencies": [
         "R53-F12-ROOT-VERSION-CUSTODY-01"
       ],
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "scope": "Narrow root-only successor of R255, not approval of its shared recovery/quota/request-ledger contract. First reproduce actual near-exhaustion admission/optional mutation with existing live root obligations on the exact base; main schedules exact HOST RED/GREEN and regressions. Derive finite remaining semantic-version demand from actual Pending/Unknown/Imported/Cancelled transitions: include mark_unknown where applicable, reliable terminal finish/reconcile, and terminal ACK; check addition/overflow and all concurrently retained records. New export, root registration, group binding and shard grant must not consume versions needed by already admitted obligations. Reject before any effect, preserve one root authority, exact request/receipt identity, idempotent duplicate/failed verifier behavior, unchanged source/target custody, no wrap/reset. Existing artificially exhausted fixture must retain UNKNOWN and no early release; preserve its no-mutation and local-progress checks, distinguish unreachable test-only injection from reachable admission. Cover mixed multiple records, optional operations, valid terminal/ACK progression, denied admission, repeated/failed callbacks, local sequence independence and old valid regressions. Only page_transfer.rs internal code and inline tests; quota.rs, versions.rs, PageRequestLedger, PageCompletion, paired quota/credit/FrameMeta paths, all shared signatures and native owners are read-only. No fixed CPU-index expansion, no capacity increase, no production enablement. If direct safe progress requires local sequence/headroom or cross-ledger/native/shared contract beyond this file, stop with exact evidence and HOLD rather than widen scope. The wider R255, #250 actual execution billing and independent native recovery supply remain separately HOLD; no historical PASS or FAIL retirement.",
-      "activation": "PROPOSED until exact ledger PR is merged through standard PR into work/v0303-unified-integration, applicable pre/post-merge CI succeeds, main rechecks exact current compatible head/tree, eight listed read-only/writable preimages, ancestor R53, sole file/object owner and candidate-v4 schema blob 89cc8a9acad9a5d8a75c95b41e6387de2e602cc1. Before effective activation only read-only verification and existing private custody. No specialist public writes or duplicate CI. Schema structural match is not approval. Direct root-only slice must remain isolated; no shared contract freeze or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority.",
+      "activation": "Historical implementation accounted for in V303-20261215. Closed for repeat edits. Remaining verification stays open.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -3985,7 +3985,7 @@
       "base_sha": "6c6cb3f584e2ef6621cfb71a1e664b7c8a502afc",
       "base_tree": "ce6529faccb88e4a15943efd92d8a465f12db5bc",
       "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "SUPERSEDED_BY_V303-20261215-HAL-01",
       "design_refs": "V303 R2 F03 actual validated manageable physical range, unique FrameMeta index, platform-equivalent mapping protection; F01 boot/HAL, SAD-00 capacity vs actual profile. #274 and PR315/317 capture-only evidence, run 48949546883 attempt 1, not formal permission proof.",
       "authority_objects": [
         "x86 normal-RAM direct-map construction and matching runtime address admission for this bounded slice; no second physical allocator, FrameMeta authority, DMA/TLB retirement authority or MMIO discovery redesign"
@@ -4010,7 +4010,7 @@
       "shared_interface_version": "Existing internal KernelLayout/install and runtime adapter pair only; any proposed internal layout field must be reviewed atomically by main before integration; no external ABI, wire, schema, capability or G1 change.",
       "dependencies": [],
       "scope": "Reproduce 256 MiB reference Guest's actual 1 GiB normal-RAM mapping window and test valid/invalid bounds against exact base. RUNTIME_RAM_BYTES/MAX_RUNTIME_PHYSICAL_MEMORY are finite implementation limits, not installed/authorized RAM. Derive normal-RAM coverage from validated PcBootInfo ram_regions with checked aligned intervals; preserve specifically justified boot/kernel/table/AP/mailbox/firmware/reserved mappings and guards, device window and existing physical W^X. Do not treat highest address or total free bytes as proof of a contiguous RAM region. Audit kernel_phys/kernel_va and all affected runtime mapping and alias paths so a checked address conversion cannot silently accept an unmapped hole; keep early boot firmware accesses separate from post-install authorization. Include zero/overflow/overlap, sparse RAM, reserved holes, legitimate bootstrap and existing permissions controls; 256 MiB and supported alternate RAM profiles in actual x86 Guest, capture/replay with exact expected RAM and no inherited PASS; main arranges actual Rust/Cargo and QEMU. If required boot provenance, required reserved-region coverage, shared KernelMappings/FrameMeta API, device semantics or cross-file dependencies cannot be preserved within the two files, HOLD with exact evidence and request main review, no blanket unmap or new authority. No new page-table write-protection, TLB, DMA or hardware claim; those remain distinct dependent obligations. Inline tests only; no external file edits.",
-      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable pre/post-merge CI succeeds, current compatible preimages and dependency closure, sole file/object ownership, and candidate-v4 schema/design/branch identity are independently rechecked by main. Before activation read-only and existing evidence custody only. No public writes, duplicate Actions, independent shared contract/ABI/schema change, default capability enablement or formal verdict. Do not publish any non-public evidence or credentials to the handoff repository; if its visibility prevents a permitted complete handoff, report the precise custody blocker. R332 rebind: this updated package binding remains conditional until the rebind ledger PR and applicable pre/post-merge CI succeed and current preimages and ownership are rechecked. Prior candidate bytes and receipts remain bound to original R327 source, no PASS inheritance; revalidate on exact current base. Non-public handoff remains prohibited to public storage; no expansion of authority. R333: supersedes the unmerged R332 candidate binding after PR325; opt-in real-time trial remains out of scope; require exact new combined CI and unchanged file/authority bounds before activation.",
+      "activation": "Old binding retired. New proposal requires independent activation. Do not resume using this package.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -4035,7 +4035,7 @@
       "base_sha": "6c6cb3f584e2ef6621cfb71a1e664b7c8a502afc",
       "base_tree": "ce6529faccb88e4a15943efd92d8a465f12db5bc",
       "design_commit": "af39191ee6028e7fddd29835e881681ea7e6ca1f",
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "SUPERSEDED_BY_V303-20261215-AI-01",
       "design_refs": "V303 R2 F11 shared eligible CPU pool (placement is not authorization) and explicit legacy FeatureSchema v3 / SnapshotReply v3 boundary; F02 CPU ID does not grant permission; F13 independent live capability and object generation checks. Historical #250 head f641b27f0d7c5220d024fc4625fcd698b37c77ce, snapshot_store_v3.rs patch and registered holder tests only.",
       "authority_objects": [
         "Existing snapshot store registered-holder read component only, not native signed_control, scheduler, model schema or publication authority"
@@ -4059,7 +4059,7 @@
         "R11-AI-01"
       ],
       "scope": "Reconstruct historical #250 registered-holder read split from exact patch, not mechanical cherry-pick. Preserve boot-not-ready precedence, legacy CPU0 placement checks and legacy v3 statistics/encoding. Separate placement-neutral registered-view helper only for authenticated holder and exact live grant, no raw CPU number authority; deny mismatched holder/selector/domain, role/view/mask/endpoint/target mismatch and verifier errors, stale boot/ledger/core generations, expiry and target retirement; no bypass of live cap callback. Reproduce existing legacy regressions and historical registered operations/security view test with exact source; add negative controls for revoked grant, mismatched identity, stale generations and error ordering. Review existing call sites and with_control locking; main owns native signed_control/native.rs and decides later whether any compatible production adapter transition is lawful; do not re-label legacy v3 as shared CPU view or activate unfrozen SharedCpuFeatureView. If no safe distinct contract is available, HOLD and report; no change of role manifest, native adapter, budget, capability or model. Main schedules exact component RED/GREEN, adjacent host and later authorized native cross-CPU proof separately; no old PASS inherited.",
-      "activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable pre/post-merge CI succeeds, current compatible preimages and dependency closure, sole file/object ownership, and candidate-v4 schema/design/branch identity are independently rechecked by main. Before activation read-only and existing evidence custody only. No public writes, duplicate Actions, independent shared contract/ABI/schema change, default capability enablement or formal verdict. Do not publish any non-public evidence or credentials to the handoff repository; if its visibility prevents a permitted complete handoff, report the precise custody blocker. R332 rebind: this updated package binding remains conditional until the rebind ledger PR and applicable pre/post-merge CI succeed and current preimages and ownership are rechecked. Prior candidate bytes and receipts remain bound to original R327 source, no PASS inheritance; revalidate on exact current base. Non-public handoff remains prohibited to public storage; no expansion of authority. R333: supersedes the unmerged R332 candidate binding after PR325; opt-in real-time trial remains out of scope; require exact new combined CI and unchanged file/authority bounds before activation.",
+      "activation": "Old binding retired. New proposal requires independent activation. Do not resume using this package.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -4075,6 +4075,1026 @@
         "private_ref": null
       },
       "historical_predecessor": "R11-AI-01"
+    },
+    {
+      "package_id": "V303-20261215-CPU-01",
+      "task_id": "Automation_c08a1f7cf6ac81919737534f13fc72cd",
+      "role": "CPU 并发机制",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F02 F09 F12 F14",
+      "group": "执行与实时",
+      "priority_batch": "A",
+      "authority_objects": [
+        "牵头调度、进程退出与 F09 逻辑定时器、绝对期限和取消语义。HAL 提供时钟读数与中断，F12 负责费用。",
+        "仅限所列测试、夹具或独立检查器。涉及生产改动需交相应所有者另行明确分配。"
+      ],
+      "existing_files": [
+        "tests/host/test_signed_scheduler_settlement.py",
+        "tests/host/native_scheduler_settlement_harness.rs.in"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tests/host/test_signed_scheduler_settlement.py",
+        "tests/host/native_scheduler_settlement_harness.rs.in"
+      ],
+      "read_only_dependencies": [
+        "kernel/src/arch/aarch64/production/signed_business.rs",
+        "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+        "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs",
+        "crates/kernel-core/src/control_plane/dispatch.rs",
+        "crates/kernel-core/src/v0302/time.rs",
+        "Cargo.lock",
+        "crates/prototype/src/domains/tasks.rs",
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
+        "crates/prototype/src/domains/tasks/scheduler/observation.rs",
+        "crates/prototype/src/domains/tasks/scheduler/telemetry.rs",
+        "crates/prototype/src/domains/types.rs",
+        "crates/contracts/src/realtime.rs",
+        "crates/contracts/src/resource.rs",
+        "tests/host/test_native_arena_recovery.py",
+        "tests/host/test_chromium_native_vm.py",
+        "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "tests/host/test_signed_recovery_admission.py",
+        "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+        "tests/host/test_signed_startup_wait.py",
+        "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
+        "crates/kernel-core/src/control_plane/mod.rs"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "承接 R402 已退出 Worker 独立退休反例，验证自身收据、其他槽已结算责任及错误返回。",
+      "follow_up": "验证并行组重复移除、跨核停止和出错后的有偿恢复。与 IPC 核对原生 futex 退出绑定。",
+      "exit_checks": "无关槽不阻塞已结清者，自身未结不提前退休，错误不能伪报完成。共享生产入口交主任务。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_signed_scheduler_settlement"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tests/host/test_signed_scheduler_settlement.py": "ac7436e0bf1577a5a240cda9dd1224e4dae38ea4",
+          "tests/host/native_scheduler_settlement_harness.rs.in": "f9b11b01db99e77defba36dfdb900834a2524482"
+        },
+        "read_only_blobs": {
+          "kernel/src/arch/aarch64/production/signed_business.rs": "4bd03e09cbb47abd7143518a953f270fb7d8afb0",
+          "kernel/src/arch/aarch64/production/signed_business/settlement.rs": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+          "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs": "149b74d96d6d680d33fb6295e83ce9499d60ce00",
+          "crates/kernel-core/src/control_plane/dispatch.rs": "5ca963144b41fe741c31685b8532a3d19efb44b3",
+          "crates/kernel-core/src/v0302/time.rs": "c9b9576a4201b9bf857571fc9446b9308813d3b7",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134",
+          "crates/prototype/src/domains/tasks.rs": "62bf58d382b5fa300c5c5383b4b477422ce06b4e",
+          "crates/prototype/src/domains/tasks/scheduler.rs": "0068c27b4602657896afbbfe2b000932ba963c66",
+          "crates/prototype/src/domains/tasks/scheduler/realtime.rs": "3390da0cc94040e3e6cc8cddc9aef436de75ffaa",
+          "crates/prototype/src/domains/tasks/scheduler/observation.rs": "42239019f4e9102396504a37470471a96ca50a3f",
+          "crates/prototype/src/domains/tasks/scheduler/telemetry.rs": "90073986c78c585ec64165e2b1858bfdf32f3bb7",
+          "crates/prototype/src/domains/types.rs": "82017a1823cf8390bfb9c0805d252660c708bff4",
+          "crates/contracts/src/realtime.rs": "2b20707c5f170148451aff544bea3ab6cd57d98c",
+          "crates/contracts/src/resource.rs": "bf606638d1bf5ab5582201eb8a71c5b00cffa96c",
+          "tests/host/test_native_arena_recovery.py": "3fcddf5ca5f391526b61aa8b35f3069253aa1a82",
+          "tests/host/test_chromium_native_vm.py": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
+          "crates/kernel-core/src/control_plane/role_budget_v0199.rs": "561b92fb35348184908329886f4e3bf9d683440b",
+          "tests/host/test_signed_recovery_admission.py": "df9b42512d51c233c12657b77c1a7d48c9ef2067",
+          "kernel/src/arch/aarch64/production/signed_resident.rs": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+          "kernel/src/arch/aarch64/production/signed_business/file_owner.rs": "1b6c96e8318b488ec0cfd7c8e57f532e98d32bd8",
+          "tests/host/test_signed_startup_wait.py": "c47743945d0695c0ea20b4a20cc42ce2187abe99",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "V303-20261215-F12-01",
+      "task_id": "Automation_f5faa81d9bc081918fe34f8c13951bd5",
+      "role": "F12 额度信用",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F12 F10 F02",
+      "group": "执行与实时",
+      "priority_batch": "A",
+      "authority_objects": [
+        "牵头额度、结算和 F10 后台 OPTIONAL 预算约束，F14 测成本，AI 只提供建议。",
+        "仅限 OptionalStatus 相关的后台 CPU 保留和跨窗口核算，不改共享合同、恢复白名单、策略或预算值。"
+      ],
+      "existing_files": [
+        "crates/prototype/tests/domain_maintenance.rs",
+        "crates/prototype/src/domains/maintenance.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/prototype/tests/domain_maintenance.rs",
+        "crates/prototype/src/domains/maintenance.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/prototype/Cargo.toml",
+        "crates/kernel-core/src/v0302/budget.rs",
+        "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+        "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs",
+        "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "Cargo.lock",
+        "crates/prototype/src/domains/types.rs",
+        "crates/contracts/src/resource.rs"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "核对已结算未交付、跨窗口重试与恢复费用，检查可选任务只用未承诺余量。",
+      "follow_up": "在冷 OFF、额度耗尽和窗口变更下验证必要完成供给，单列 R255 共享恢复合同。",
+      "exit_checks": "没有双扣、重发或提前返还，后台工作不挤占已承诺供给。",
+      "verification": [
+        "cargo test --locked --offline -p cyxia-prototype --test domain_maintenance"
+      ],
+      "activation": "Original package binding remains non-active. The main-owned PR366 zero-commitment frozen OPTIONAL admission slice is integrated on L1; do not repeat those edits or inherit old write authority. Remaining nonzero commitments, window/accounting and recovery supply require exact successor binding and package-specific confirmation. Original base and all prior failure/obligation identities are retained.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/prototype/tests/domain_maintenance.rs": "f4bbe499dadf9fd3fcabcc88146dcf00047e6b81",
+          "crates/prototype/src/domains/maintenance.rs": "40b3612e29b8944ce26c2fbca3cf7a248817bbab"
+        },
+        "read_only_blobs": {
+          "crates/prototype/Cargo.toml": "8aa5b6cfd2f7622f5e4c3234d56af7e5b031e121",
+          "crates/kernel-core/src/v0302/budget.rs": "3cfe402eedad980783ce12d55c28663183fe1d8b",
+          "kernel/src/arch/aarch64/production/signed_business/settlement.rs": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+          "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs": "149b74d96d6d680d33fb6295e83ce9499d60ce00",
+          "kernel/src/arch/aarch64/production/signed_resident.rs": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134",
+          "crates/prototype/src/domains/types.rs": "82017a1823cf8390bfb9c0805d252660c708bff4",
+          "crates/contracts/src/resource.rs": "bf606638d1bf5ab5582201eb8a71c5b00cffa96c"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "V303-20261215-F13-01",
+      "task_id": "Automation_18d70ddff7e0819185d1f55b7485c3ba",
+      "role": "F13 安全授权",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F13 F03 F04",
+      "group": "内存与安全",
+      "priority_batch": "A",
+      "authority_objects": [
+        "牵头授权、撤权和拒绝证据。与物理页专项分开记录权限变化、硬件失效及释放。",
+        "仅限所列测试、夹具或独立检查器。涉及生产改动需交相应所有者另行明确分配。"
+      ],
+      "existing_files": [
+        "tests/host/page_mapping_revoke_cases.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tests/host/page_mapping_revoke_cases.rs"
+      ],
+      "read_only_dependencies": [
+        "tests/host/test_page_map_batch.py",
+        "crates/posix/src/shared_memory.rs",
+        "kernel/src/desktop/user/shared_memory.rs",
+        "kernel/src/desktop/address_space.rs",
+        "crates/arch-x86_64/src/space.rs",
+        "crates/posix/src/usermem.rs",
+        "kernel/src/desktop/process_arch.rs",
+        "crates/contracts/src/resource.rs",
+        "crates/posix/src/vm.rs",
+        "crates/posix/src/vm/free_ranges.rs",
+        "crates/posix/src/vm/cow.rs",
+        "kernel/src/desktop/memory/user_heap.rs",
+        "crates/arch-x86_64/src/code_permissions.rs"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "验证跨地址空间映射撤权后拒绝新借用和权限恢复。",
+      "follow_up": "联合 F03 核对既有别名、晚到访问及代际复用，补拒绝和审计负例。",
+      "exit_checks": "旧授权不复活，逻辑拒绝不能代替映射失效或物理回收。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_page_map_batch"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tests/host/page_mapping_revoke_cases.rs": "0bf9e9d0fdb116eadcdf3c52fb733da7b31bba5b"
+        },
+        "read_only_blobs": {
+          "tests/host/test_page_map_batch.py": "9fe0b3d709c41b9eaf8564a7adb61222de4d7bbf",
+          "crates/posix/src/shared_memory.rs": "b0937007078f390042188dfedead7d1ebfbbd687",
+          "kernel/src/desktop/user/shared_memory.rs": "048c67bb2676b3b1aa2d9c22ccace143ab7d3c65",
+          "kernel/src/desktop/address_space.rs": "dcc17d111d9803beebd3a39457435676e673f822",
+          "crates/arch-x86_64/src/space.rs": "dc72ff3399a9f1822d8d51c8ee04b4376076c7d3",
+          "crates/posix/src/usermem.rs": "3a521f51b2e5d8fcc4e604eca49ca8685c9b118f",
+          "kernel/src/desktop/process_arch.rs": "019b1ed5fb6a7357d0df3d7e536c60ea6e7d7a44",
+          "crates/contracts/src/resource.rs": "bf606638d1bf5ab5582201eb8a71c5b00cffa96c",
+          "crates/posix/src/vm.rs": "b23adbb38ca41babd49946ad992449354d36a428",
+          "crates/posix/src/vm/free_ranges.rs": "147794e0db9b950a767305eb4f77004585015431",
+          "crates/posix/src/vm/cow.rs": "35ecdaab01e66c18a1895a977ea664ecf0376211",
+          "kernel/src/desktop/memory/user_heap.rs": "d16c092e3c919b01b59c65062e2583dac8a8270a",
+          "crates/arch-x86_64/src/code_permissions.rs": "447639e39649bdb0b5348b09fa2e91279ae6a265"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "V303-20261215-PHYS-01",
+      "task_id": "Automation_cfbfd23e5914819188ef9a2d75fc62e3",
+      "role": "物理页与回收",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F03 F01 F08 F13",
+      "group": "内存与安全",
+      "priority_batch": "B",
+      "authority_objects": [
+        "牵头完整 F03，包括 VM、地址空间、COW、JIT、页表与回收。设备停止事实由 HAL 提供。",
+        "仅限所列测试、夹具或独立检查器。涉及生产改动需交相应所有者另行明确分配。"
+      ],
+      "existing_files": [
+        "tests/host/test_unmap_preflight_observation.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tests/host/test_unmap_preflight_observation.py"
+      ],
+      "read_only_dependencies": [
+        "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+        "crates/kernel-core/src/security/memory/asid_retirement.rs",
+        "crates/kernel-core/src/security/memory/transitions.rs",
+        "crates/kernel-core/src/security/memory/mapped_backing.rs",
+        "tests/host/test_native_arena_retired.py",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
+        "tests/host/test_chromium_native_vm.py",
+        "tests/host/test_native_dynamic_sdk_fixture.py",
+        "tools/doctor.py",
+        "tools/native_dynamic_sdk_fixture.py",
+        "tools/v0303_linux_process_fixture.py",
+        "kernel/src/arch/aarch64/production/signed_business.rs",
+        "crates/kernel-core/src/control_plane/control_rpc_v1.rs",
+        "Cargo.toml",
+        "rust-toolchain.toml",
+        ".cargo/config.toml"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "按原 Renderer 地址空间和请求追到 Unmap 的 Finalize、页引用与最终释放。",
+      "follow_up": "补跨核确认、残留引用及新代际复用的反例，核对 JIT 旧执行引用。",
+      "exit_checks": "目标确认完成与真实释放分列，缺证明继续保管。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_unmap_preflight_observation tests.host.test_native_arena_retired"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tests/host/test_unmap_preflight_observation.py": "c1f602043cafa35fd0f5b421827bdacba79884b7"
+        },
+        "read_only_blobs": {
+          "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "79158957da391971405e1b74a5148c08a5691b14",
+          "crates/kernel-core/src/security/memory/asid_retirement.rs": "e9e84396b55b100d3526303336f8ea322cd2cd88",
+          "crates/kernel-core/src/security/memory/transitions.rs": "6e6564f7f4fcf3fa4d2d01ec477dab322953a203",
+          "crates/kernel-core/src/security/memory/mapped_backing.rs": "24906b03ab9ca3395cf32f84a211e0b35cdb5032",
+          "tests/host/test_native_arena_retired.py": "2bd93d7b4541d31db18d96b1256bf4804828c417",
+          "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": "09e28741d7dc218309a5fb07d7d7384b4952b8d6",
+          "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "f786a5403faa74f2dde7823ae2ed473f7e9c0e6d",
+          "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": "163865b22bf9d2c020b59bb68f3a95aab415b8fd",
+          "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": "4dfbee6c9b9f2d45c625ba223911a032a3e2a80d",
+          "tests/host/test_chromium_native_vm.py": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
+          "tests/host/test_native_dynamic_sdk_fixture.py": "47f4ad69f68de17bd4429fd82fee7de2fe967a0e",
+          "tools/doctor.py": "5fd55e8d5a0ee81d607979aac9c9a2ce9a47e936",
+          "tools/native_dynamic_sdk_fixture.py": "beb82c6f0cbb54935692fada2fd43eec52a6dac9",
+          "tools/v0303_linux_process_fixture.py": "05a5e57d4506e5232c658fddede424b8a2168bfe",
+          "kernel/src/arch/aarch64/production/signed_business.rs": "4bd03e09cbb47abd7143518a953f270fb7d8afb0",
+          "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "0f4fbc3a857478e2d26d3bdff20e9389016de675",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "V303-20261215-HAL-01",
+      "task_id": "Automation_6a41cedaa3ac819182d01eff740f8d9b",
+      "role": "HAL 引导适配",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F01 F08 F09 F03",
+      "group": "平台与持久化",
+      "priority_batch": "A",
+      "authority_objects": [
+        "牵头平台、硬件计时及 F08 设备生命周期。先分别核定时基和设备停止，再推进平台接线。",
+        "继承旧包中全部限制和未决条件。先复验当前依赖，经主任务确认后才可在指定范围内形成候选。"
+      ],
+      "existing_files": [
+        "crates/arch-x86_64/src/kernel_space.rs",
+        "kernel/src/arch/x86_64/runtime.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/arch-x86_64/src/kernel_space.rs",
+        "kernel/src/arch/x86_64/runtime.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/platform-pc/Cargo.toml",
+        "crates/arch-x86_64/src/space.rs",
+        "crates/platform-pc/src/boot.rs",
+        "crates/platform-pc/src/acpi.rs",
+        "crates/arch-x86_64/Cargo.toml",
+        "kernel/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "沿 R327 核对 x86 正常 RAM 范围与保留孔洞，复查 Cargo 依赖。AArch64 的 PMU 时基证据交 CPU 和 F14。",
+      "follow_up": "在实际内存配置下核对有效映射和访问边界，随后单列 IRQ、DMA 停止。",
+      "exit_checks": "启动、访存和停止各自出证，跨架构不互代。",
+      "verification": [
+        "cargo test --locked --offline -p cyxia-arch-x86_64"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/arch-x86_64/src/kernel_space.rs": "d2f9a1880598d4f5ac3030d4ec3055d45ed457af",
+          "kernel/src/arch/x86_64/runtime.rs": "01d29ec528777b004473218e883af2cb7ec17239"
+        },
+        "read_only_blobs": {
+          "crates/platform-pc/Cargo.toml": "16fb2c242bdb8dba6727e374ad55a986ab9bca09",
+          "crates/arch-x86_64/src/space.rs": "dc72ff3399a9f1822d8d51c8ee04b4376076c7d3",
+          "crates/platform-pc/src/boot.rs": "ed346bdf3b0df90491d71d86d6c422518e18a664",
+          "crates/platform-pc/src/acpi.rs": "b3341c06c77eeb00c6a19c2402cb0a2d98458c9c",
+          "crates/arch-x86_64/Cargo.toml": "b809fb092a72e20bc6395d11234ac7e623b3b51b",
+          "kernel/Cargo.toml": "46a8931a837d6131286c85f1b3c777a1103cb0b2",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "private_ref": null
+      },
+      "supersedes": "R327-HAL-V303-X86-RAM-BOUNDS-01",
+      "inherited_limits": "Retain predecessor tests, non-goals, negative controls and unresolved shared-contract restrictions. Reproduce against this checkout before making changes. Historical inputs and stale patches are not authorizations."
+    },
+    {
+      "package_id": "V303-20261215-FILE-01",
+      "task_id": "Automation_c1574819ec688191962a21ef76cab01f",
+      "role": "文件快照恢复",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F05 F06 F08",
+      "group": "平台与持久化",
+      "priority_batch": "A",
+      "authority_objects": [
+        "牵头持久事务、快照、启动日志与恢复。设备完成由 HAL 提供。",
+        "仅在复现后调整 Journal::inspect 读取的分批和推进逻辑，保持格式、校验、写入次序和重开语义，证据不足只补测试。"
+      ],
+      "existing_files": [
+        "tests/host/test_signed_runtime_recovery.py",
+        "crates/kernel-core/src/security/recovery_v1/resident.rs",
+        "crates/kernel-core/tests/file_transactions_v1.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tests/host/test_signed_runtime_recovery.py",
+        "crates/kernel-core/src/security/recovery_v1/resident.rs",
+        "crates/kernel-core/tests/file_transactions_v1.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/kernel-core/src/security/recovery_v1.rs",
+        "kernel/src/arch/aarch64/production/recovery.rs",
+        "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "Cargo.lock",
+        "tests/host/test_signed_recovery_admission.py",
+        "tests/host/test_signed_startup_wait.py",
+        "kernel/src/arch/aarch64/scratch_blk.rs",
+        "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "crates/kernel-core/src/security/epoch_redo_v0199.rs",
+        "crates/kernel-core/src/security/file_mount_v1.rs",
+        "crates/kernel-core/Cargo.toml",
+        "crates/contracts/src/resource.rs",
+        "crates/kernel-core/src/control_plane/mod.rs",
+        "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
+        "tests/fixtures/v020-signed-scratch/config.bin",
+        "Cargo.toml",
+        "rust-toolchain.toml",
+        ".cargo/config.toml"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "追踪 Journal::inspect 空闲尾扫描、批次读及原设备请求，复核 Dynamic Epoll 启动。",
+      "follow_up": "补中断读取、异常尾部、崩溃重开和原请求恢复用例，交服务专项接续。",
+      "exit_checks": "仅按请求身份归因。提交或重启后不可重复生效，证据不齐保留未知。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_signed_runtime_recovery && cargo test --locked --offline -p cyxia-kernel-core --test file_transactions_v1"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tests/host/test_signed_runtime_recovery.py": "aa325aaf535988e00f68dfce0d546c3153237cfd",
+          "crates/kernel-core/src/security/recovery_v1/resident.rs": "d348249618613f1df4499eaf9ea01d6e09bccc99",
+          "crates/kernel-core/tests/file_transactions_v1.rs": "66fe13fa70b1705d8dd6069aad4865ff1e1235fd"
+        },
+        "read_only_blobs": {
+          "crates/kernel-core/src/security/recovery_v1.rs": "ae3d65e4802299338cc212e85bb4f9b624c07303",
+          "kernel/src/arch/aarch64/production/recovery.rs": "305495627e588df77d61b7d27da501ce0dcc99e7",
+          "kernel/src/arch/aarch64/production/signed_resident.rs": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134",
+          "tests/host/test_signed_recovery_admission.py": "df9b42512d51c233c12657b77c1a7d48c9ef2067",
+          "tests/host/test_signed_startup_wait.py": "c47743945d0695c0ea20b4a20cc42ce2187abe99",
+          "kernel/src/arch/aarch64/scratch_blk.rs": "41dfd08e374d31706ed1b7a5b0c47d9a474f33a4",
+          "crates/kernel-core/src/control_plane/role_budget_v0199.rs": "561b92fb35348184908329886f4e3bf9d683440b",
+          "crates/kernel-core/src/security/epoch_redo_v0199.rs": "5eabf1856f165e932cc28cb691a83f16dc41379d",
+          "crates/kernel-core/src/security/file_mount_v1.rs": "9512fce93149f7a347ceab7172fe4f68333f2409",
+          "crates/kernel-core/Cargo.toml": "10f36ea7e6f834d7400b11ea77e98d4f06b3b9d7",
+          "crates/contracts/src/resource.rs": "bf606638d1bf5ab5582201eb8a71c5b00cffa96c",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "tests/fixtures/v020-signed-scratch/config.bin": "319866299635ec9748e18533e877aeec815513bb",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "V303-20261215-SVC-01",
+      "task_id": "Automation_ed2d4ae10c3481918f7078ff6564c189",
+      "role": "服务生命周期",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F02 F04 F05 F14",
+      "group": "应用运行时",
+      "priority_batch": "B",
+      "authority_objects": [
+        "牵头服务与动态运行时编排，接收各域停止事实并处理恢复交接，不接管对象账本。",
+        "仅限所列测试、夹具或独立检查器。涉及生产改动需交相应所有者另行明确分配。"
+      ],
+      "existing_files": [
+        "tests/host/native_arena_recovery_harness.rs.in"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tests/host/native_arena_recovery_harness.rs.in"
+      ],
+      "read_only_dependencies": [
+        "kernel/src/arch/aarch64/production/signed_business.rs",
+        "kernel/src/arch/aarch64/production/recovery.rs",
+        "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs",
+        "Cargo.lock",
+        "crates/prototype/src/domains/tasks.rs",
+        "crates/prototype/src/domains/tasks/scheduler.rs",
+        "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
+        "crates/prototype/src/domains/tasks/scheduler/observation.rs",
+        "crates/prototype/src/domains/tasks/scheduler/telemetry.rs",
+        "crates/prototype/src/domains/types.rs",
+        "crates/contracts/src/realtime.rs",
+        "crates/contracts/src/resource.rs",
+        "tests/host/test_native_arena_recovery.py",
+        "tests/host/test_chromium_native_vm.py",
+        "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "tests/host/test_signed_recovery_admission.py",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
+        "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
+        "crates/kernel-core/src/control_plane/dispatch.rs",
+        "tests/host/test_signed_worker_dispatch.py",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs",
+        "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+        "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs",
+        "tests/host/test_native_arena_exit.py"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "核对 Dynamic 首次退出检查、调度器移除、恢复写入者停止三段顺序。",
+      "follow_up": "验证错误返回后仍可恢复、旧代际排空并有序接管，独立追踪 SDK 与 Arena。",
+      "exit_checks": "写入者停止不等于全部退休。各未结义务保留可追踪主体。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_native_arena_recovery"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tests/host/native_arena_recovery_harness.rs.in": "aa1849a51d8ed7d3729b4c5e015c0f0a27215ed3"
+        },
+        "read_only_blobs": {
+          "kernel/src/arch/aarch64/production/signed_business.rs": "4bd03e09cbb47abd7143518a953f270fb7d8afb0",
+          "kernel/src/arch/aarch64/production/recovery.rs": "305495627e588df77d61b7d27da501ce0dcc99e7",
+          "kernel/src/arch/aarch64/production/signed_resident.rs": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+          "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/arena.rs": "9773c4c68992666d6bd07320a2cce566467e7988",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134",
+          "crates/prototype/src/domains/tasks.rs": "62bf58d382b5fa300c5c5383b4b477422ce06b4e",
+          "crates/prototype/src/domains/tasks/scheduler.rs": "0068c27b4602657896afbbfe2b000932ba963c66",
+          "crates/prototype/src/domains/tasks/scheduler/realtime.rs": "3390da0cc94040e3e6cc8cddc9aef436de75ffaa",
+          "crates/prototype/src/domains/tasks/scheduler/observation.rs": "42239019f4e9102396504a37470471a96ca50a3f",
+          "crates/prototype/src/domains/tasks/scheduler/telemetry.rs": "90073986c78c585ec64165e2b1858bfdf32f3bb7",
+          "crates/prototype/src/domains/types.rs": "82017a1823cf8390bfb9c0805d252660c708bff4",
+          "crates/contracts/src/realtime.rs": "2b20707c5f170148451aff544bea3ab6cd57d98c",
+          "crates/contracts/src/resource.rs": "bf606638d1bf5ab5582201eb8a71c5b00cffa96c",
+          "tests/host/test_native_arena_recovery.py": "3fcddf5ca5f391526b61aa8b35f3069253aa1a82",
+          "tests/host/test_chromium_native_vm.py": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
+          "crates/kernel-core/src/control_plane/role_budget_v0199.rs": "561b92fb35348184908329886f4e3bf9d683440b",
+          "tests/host/test_signed_recovery_admission.py": "df9b42512d51c233c12657b77c1a7d48c9ef2067",
+          "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": "09e28741d7dc218309a5fb07d7d7384b4952b8d6",
+          "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "f786a5403faa74f2dde7823ae2ed473f7e9c0e6d",
+          "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": "b977513bd950d8283ef9c6d19aa21ebf58b850f6",
+          "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": "4dfbee6c9b9f2d45c625ba223911a032a3e2a80d",
+          "crates/kernel-core/src/control_plane/dispatch.rs": "5ca963144b41fe741c31685b8532a3d19efb44b3",
+          "tests/host/test_signed_worker_dispatch.py": "09504e0dfeccb2ed422976572db26dced0e3cb7d",
+          "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs": "2ffe6eabe7eeaed1c3de29e8faf12373a54690ad",
+          "kernel/src/arch/aarch64/production/signed_business/settlement.rs": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+          "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs": "64ac868193d434634a35a87d073c227e3f21c8e7",
+          "tests/host/test_native_arena_exit.py": "b4abaf81e42b698695b99ac0cc23b069382ab3b3"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "V303-20261215-IPC-01",
+      "task_id": "Automation_2200c0719acc8191a7c0e6e666e8a1e6",
+      "role": "IPC 通知机制",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F04 F02 F12",
+      "group": "应用运行时",
+      "priority_batch": "B",
+      "authority_objects": [
+        "牵头 ABI、等待、信号、epoll 与在途引用。对象状态由对象所有者提供，CPU 负责可运行转换。",
+        "继承旧包中全部限制和未决条件。先复验当前依赖，经主任务确认后才可在指定范围内形成候选。"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs"
+      ],
+      "new_files": [
+        "crates/kernel-core/tests/d05_transition_effect.rs"
+      ],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/d05_owner_v0199.rs",
+        "crates/kernel-core/tests/v0301_ipc_notify.rs",
+        "crates/kernel-core/tests/d05_transition_effect.rs"
+      ],
+      "read_only_dependencies": [
+        "tests/host/test_native_signal_restart.py",
+        "tests/host/native_signal_restart_harness.rs.in",
+        "tests/host/test_native_owner_pipe_continuation.py",
+        "tests/host/test_native_wait_signal_mask.py",
+        "tests/host/test_chromium_native_vm.py",
+        "crates/kernel-core/src/security/ipc_receive_v3.rs",
+        "crates/kernel-core/src/control_plane/mod.rs",
+        "crates/kernel-core/src/control_plane/control_rpc_v1.rs",
+        "crates/kernel-core/src/control_plane/action_schema_v2.rs",
+        "crates/kernel-core/src/control_plane/apply_report_v1.rs",
+        "crates/kernel-core/src/control_plane/apply_work_v1.rs",
+        "crates/kernel-core/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [
+        "R76-IPC-D05-ADMISSION-EFFECT-01"
+      ],
+      "scope": "复用 R402 信号重启宿主结果，提交原生验证入口。对 R281 D05 的副作用合同及变化依赖做复核。",
+      "follow_up": "验证取消、信号、超时和迟到交付只产生一次终态，跟进真实 Guest 接线。",
+      "exit_checks": "按原键保留已提交 I/O 和未送达收据，D05 共享合同未定前仅做独立验证。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_native_signal_restart && cargo test --locked --offline -p cyxia-kernel-core --features v0301-candidate --test v0301_ipc_notify"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/d05_owner_v0199.rs": "a429b658993be5e8ac6ae9d6d2498b8e875ef58c",
+          "crates/kernel-core/tests/v0301_ipc_notify.rs": "61de8b1863f10ff20fc4a66f2989d10a4e4a5bfa"
+        },
+        "read_only_blobs": {
+          "tests/host/test_native_signal_restart.py": "b446dfcda9f6a5f8e5ad8a2ca3e3d2c8e647f582",
+          "tests/host/native_signal_restart_harness.rs.in": "fd48f11668c879781facda45a958ccf6c3c8ee28",
+          "tests/host/test_native_owner_pipe_continuation.py": "daf338509b96920da58f3a9958cdd9dd8bb7587f",
+          "tests/host/test_native_wait_signal_mask.py": "e5df473dcc0e03861924e98e1a0d31cb09a34810",
+          "tests/host/test_chromium_native_vm.py": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
+          "crates/kernel-core/src/security/ipc_receive_v3.rs": "c13148f64aa058bfd09b774c455fc73ddd2db509",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b",
+          "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "0f4fbc3a857478e2d26d3bdff20e9389016de675",
+          "crates/kernel-core/src/control_plane/action_schema_v2.rs": "9e62110c80926c0ed636a9069c2fde272581a05b",
+          "crates/kernel-core/src/control_plane/apply_report_v1.rs": "b5878cd26f26319a2c84ce71d9278946c2c8d9d8",
+          "crates/kernel-core/src/control_plane/apply_work_v1.rs": "1ad19da684b23f94adaa50efebfecc82448a8988",
+          "crates/kernel-core/Cargo.toml": "10f36ea7e6f834d7400b11ea77e98d4f06b3b9d7",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "private_ref": null
+      },
+      "supersedes": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+      "inherited_limits": "Retain predecessor tests, non-goals, negative controls and unresolved shared-contract restrictions. Reproduce against this checkout before making changes. Historical inputs and stale patches are not authorizations."
+    },
+    {
+      "package_id": "V303-20261215-NET-01",
+      "task_id": "Automation_75d530b4eaa88191a23e3b3fd85629f4",
+      "role": "本机网络",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F07 F08 F04",
+      "group": "应用运行时",
+      "priority_batch": "A",
+      "authority_objects": [
+        "牵头本机网络和应用网络。分清认证 Echo 与应用 TCP、DNS、TLS，按实际工作流提供联网证据。",
+        "继承旧包中全部限制和未决条件。先复验当前依赖，经主任务确认后才可在指定范围内形成候选。"
+      ],
+      "existing_files": [
+        "crates/net-transport/src/tcp.rs",
+        "crates/net-transport/src/local_echo_tcp.rs",
+        "crates/net-transport/tests/tcp_contract.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/net-transport/src/tcp.rs",
+        "crates/net-transport/src/local_echo_tcp.rs",
+        "crates/net-transport/tests/tcp_contract.rs"
+      ],
+      "read_only_dependencies": [
+        "crates/net-transport/src/device.rs",
+        "crates/net-transport/src/tcp/close_tests.rs",
+        "crates/net-transport/src/tcp/observe.rs",
+        "crates/net-transport/src/tcp_set.rs",
+        "crates/net-transport/src/lib.rs",
+        "crates/net-transport/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [
+        "R48-SINGLE-TCP-CHECKPOINT-PORT-01"
+      ],
+      "scope": "复验 R269 的 RESET、迟到完成及重新监听，核对 Cargo.lock 与发送责任。",
+      "follow_up": "验证旧连接完成不会释放新连接资源，随后补应用连接取消、DNS 和证书用例。",
+      "exit_checks": "保留旧失败。硬件完成、协议终态与资源释放分别核验。",
+      "verification": [
+        "cargo test --locked --offline -p cyxia-net-transport --features smoltcp --test tcp_contract"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/net-transport/src/tcp.rs": "1124b12c2d87fd142cc36ba34f2992baa4e94394",
+          "crates/net-transport/src/local_echo_tcp.rs": "d2113e82e116fd59c67d26604a9ae6ae0252a209",
+          "crates/net-transport/tests/tcp_contract.rs": "d76a662fd5c3e96da1b92536ee84dd412a15e331"
+        },
+        "read_only_blobs": {
+          "crates/net-transport/src/device.rs": "7ab2daa1953b7c651cfaea7a04d6edbbc5ae894d",
+          "crates/net-transport/src/tcp/close_tests.rs": "fbe1817cd43216a4e80adc3a24b5fbd2c795eebc",
+          "crates/net-transport/src/tcp/observe.rs": "32e7138cf1030e43ec3dc4a7e0979274d041c54d",
+          "crates/net-transport/src/tcp_set.rs": "d00e236b2f30109a6d46adb7aeb5402a5a8337e5",
+          "crates/net-transport/src/lib.rs": "82544dd239dbbc0754efa7f4cb65e40cc9f7f118",
+          "crates/net-transport/Cargo.toml": "9aabe1410f1309182c461edf4151a3e7b71138b8",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "private_ref": null
+      },
+      "supersedes": "R269-NET-V303-TCP-RETIREMENT-01",
+      "inherited_limits": "Retain predecessor tests, non-goals, negative controls and unresolved shared-contract restrictions. Reproduce against this checkout before making changes. Historical inputs and stale patches are not authorizations."
+    },
+    {
+      "package_id": "V303-20261215-AI-01",
+      "task_id": "Automation_c3e231a7a9a881918c39deeff3ffa2dd",
+      "role": "AI 控制隔离",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F11 F13 F02",
+      "group": "控制与诊断",
+      "priority_batch": "A",
+      "authority_objects": [
+        "牵头双脑隔离和真实接入状态。保留本地执行权边界。",
+        "继承旧包中全部限制和未决条件。先复验当前依赖，经主任务确认后才可在指定范围内形成候选。"
+      ],
+      "existing_files": [
+        "crates/kernel-core/src/control_plane/snapshot_store_v3.rs"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "crates/kernel-core/src/control_plane/snapshot_store_v3.rs"
+      ],
+      "read_only_dependencies": [
+        "tests/host/test_signed_control_snapshot.py",
+        "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "kernel/src/arch/aarch64/production/signed_control.rs",
+        "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
+        "kernel/src/arch/aarch64/production/signed_control/native.rs",
+        "crates/kernel-core/tests/v0301_ai_observation.rs",
+        "crates/kernel-core/Cargo.toml",
+        "Cargo.lock"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [
+        "R11-AI-01"
+      ],
+      "scope": "沿 R327 重新核对已变化的持有者读取和当前身份，分开验证授权、ATTACHED、DETACHED 及 AI 模式。",
+      "follow_up": "冷 OFF 同时验证合法新业务与旧义务收尾，向 F14 交同配置接入证据。",
+      "exit_checks": "旧持有者拒绝，未装载可选控制面仍能本地完成业务。不得覆盖新快照优化。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_signed_control_snapshot && cargo test --locked --offline -p cyxia-kernel-core --features v0301-candidate --test v0301_ai_observation"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "crates/kernel-core/src/control_plane/snapshot_store_v3.rs": "89547a2da1af5f6869cec2a822fc34ae5c64017f"
+        },
+        "read_only_blobs": {
+          "tests/host/test_signed_control_snapshot.py": "0cfeb9165d438a3c0b8a3369380b9d1af4fbdcde",
+          "kernel/src/arch/aarch64/production/signed_resident.rs": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+          "kernel/src/arch/aarch64/production/signed_control.rs": "c2b3f102d8e0a13cbe8b0e6ef47c19e5af92f8ca",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "kernel/src/arch/aarch64/production/signed_control/native.rs": "25b16372de857e6345f453763d64d59ed3abe8c4",
+          "crates/kernel-core/tests/v0301_ai_observation.rs": "c40622f67a2aa9bb73c6f9dfc245ea0a93e3111a",
+          "crates/kernel-core/Cargo.toml": "10f36ea7e6f834d7400b11ea77e98d4f06b3b9d7",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "private_ref": null
+      },
+      "supersedes": "R327-AI-V303-SNAPSHOT-HOLDER-READ-01",
+      "inherited_limits": "Retain predecessor tests, non-goals, negative controls and unresolved shared-contract restrictions. Reproduce against this checkout before making changes. Historical inputs and stale patches are not authorizations."
+    },
+    {
+      "package_id": "V303-20261215-F14-01",
+      "task_id": "Automation_ad9c6b0a2e388191a9adc6e3a6d34784",
+      "role": "F14 性能验证",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F14 F11 F10 F12 F09",
+      "group": "控制与诊断",
+      "priority_batch": "B",
+      "authority_objects": [
+        "牵头跨域因果诊断、故障恢复协调和系统性能。各域分别证明实际停止，服务专项实现编排。",
+        "仅限所列测试、夹具或独立检查器。涉及生产改动需交相应所有者另行明确分配。"
+      ],
+      "existing_files": [
+        "tools/test_control_settlement_evidence.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tools/test_control_settlement_evidence.py"
+      ],
+      "read_only_dependencies": [
+        "kernel/src/arch/aarch64/production/signed_budget_trace.rs",
+        "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+        "tools/summarize_control_plane_runtime.py",
+        "tools/verify_v0303_realtime_default.py",
+        "tools/verify_domains.py",
+        "tools/test_verify_domains.py",
+        "tools/build_unified.py",
+        "tools/check_elf.py",
+        "tools/doctor.py",
+        "tools/verify_smp.py",
+        "tools/build_sources.py",
+        "tools/check_v13_preparation_stack.py",
+        "tools/elf64.py",
+        "Cargo.toml",
+        "rust-toolchain.toml",
+        ".cargo/config.toml"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "追踪备用结算检查点到完成发布之间的 CPU 成本，关联原请求、恢复额度与停止确认。",
+      "follow_up": "取得同条件 ON/OFF 对照，复用 Chromium 原始测量，核对服务恢复和隔离。",
+      "exit_checks": "实际 CPU 与墙钟分开。缺测不估算，三层结果分别报告。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_control_settlement_evidence"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tools/test_control_settlement_evidence.py": "04a833c091e52776c44487c100b55f4c1ddd76f1"
+        },
+        "read_only_blobs": {
+          "kernel/src/arch/aarch64/production/signed_budget_trace.rs": "ad4819acd9de046df164cee3bb9c9931238d7729",
+          "kernel/src/arch/aarch64/production/signed_resident.rs": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+          "kernel/src/arch/aarch64/production/signed_business/settlement.rs": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+          "tools/summarize_control_plane_runtime.py": "1e739950b940b4662795bcf56964327d0cb998a9",
+          "tools/verify_v0303_realtime_default.py": "a9a90f3e6338fa7efa0b749e85a21c8e49eff543",
+          "tools/verify_domains.py": "f2754afe934c122de2de552f7aaea738f2e631a1",
+          "tools/test_verify_domains.py": "e2f9e0fd342039bb5257e106be46897740a37c88",
+          "tools/build_unified.py": "010d1a6e4bb7279aa6d564831cb3666b2c136b1f",
+          "tools/check_elf.py": "7af95dd05131a9122f5a2e8a69e16dfae690f72b",
+          "tools/doctor.py": "5fd55e8d5a0ee81d607979aac9c9a2ce9a47e936",
+          "tools/verify_smp.py": "c820e121a1ce719fd987b64411f13a0d7131bea8",
+          "tools/build_sources.py": "605c4af8d1d14eaa1a956afd5037beb86a1ee864",
+          "tools/check_v13_preparation_stack.py": "69d90a2e5c625c37e57f7000a7384c3aca401d9b",
+          "tools/elf64.py": "26ec5745b910bf1b50fb668a3168cf96885a89f1",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "V303-20261215-CHROMIUM-01",
+      "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+      "role": "Chromium 测试",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F08 F03 F04 F15 BR",
+      "group": "独立验证",
+      "priority_batch": "A",
+      "authority_objects": [
+        "牵头 Chromium 应用测试和测量，单机化历史包只归档。F14 复用同一批样本分析系统成本。",
+        "仅限所列测试、夹具或独立检查器。涉及生产改动需交相应所有者另行明确分配。"
+      ],
+      "existing_files": [
+        "tests/host/test_chromium_wayland_session.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tests/host/test_chromium_wayland_session.py"
+      ],
+      "read_only_dependencies": [
+        "tools/chromium_wayland_session.py",
+        "tools/chromium_wayland_session_check.py",
+        "tools/chromium_wayland_image.py",
+        "tests/host/test_chromium_runtime_package.py",
+        "tools/chromium_runtime_closure.py",
+        "tools/chromium_runtime_package.py",
+        "tests/host/test_chromium_sdk.py"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "对齐主线与 COSMIC 测试分支，按相同构建、页面、缓存、输入和时源配对，复核冷启动、首帧、输入响应和退出。",
+      "follow_up": "补首帧、交互、帧时间和资源测点的测试负例。按 B2、B3 分列离线 content_shell 和完整浏览器。",
+      "exit_checks": "保留每次失败和真实分母。整场耗时不得冒充首帧，缺测报 NOT_RUN。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_chromium_wayland_session tests.host.test_chromium_runtime_package"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tests/host/test_chromium_wayland_session.py": "bb2a752a7a4174e119326bfdbd92cba4e858dbee"
+        },
+        "read_only_blobs": {
+          "tools/chromium_wayland_session.py": "3dbc4a5dbd10d4d8bbe6d8e18ed62cf2481f9fd7",
+          "tools/chromium_wayland_session_check.py": "cd436e03e4b2fd4824cf72b60ff54ed25af38fd0",
+          "tools/chromium_wayland_image.py": "6a1fc99e962085875ac4f1fd0c7dbe18fd98a115",
+          "tests/host/test_chromium_runtime_package.py": "43e8e3cd97791d143af3c7993fcbe63d8e326dd3",
+          "tools/chromium_runtime_closure.py": "95b371c289e193b72eb6194cd9655c205d140a05",
+          "tools/chromium_runtime_package.py": "e16fc0bba872f56f4262487dc00a2bb066878e6a",
+          "tests/host/test_chromium_sdk.py": "8a5ba94666fdc3a90f257bd933fb572740015832"
+        },
+        "private_ref": null
+      }
+    },
+    {
+      "package_id": "V303-20261215-MODEL-01",
+      "task_id": "Automation_42a2145b73108191946e20b927ad7fe3",
+      "role": "静态模型证明",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F12 F13 F14 F15",
+      "group": "独立验证",
+      "priority_batch": "B",
+      "authority_objects": [
+        "牵头静态检查、有限模型及反例。向 F15 提供原件与模型边界。",
+        "仅限所列测试、夹具或独立检查器。涉及生产改动需交相应所有者另行明确分配。"
+      ],
+      "existing_files": [],
+      "new_files": [
+        "tools/test_v0303_h04_replay.py"
+      ],
+      "file_whitelist": [
+        "tools/test_v0303_h04_replay.py"
+      ],
+      "read_only_dependencies": [
+        "tools/check_v0199_h04_model.py",
+        "crates/kernel-core/src/control_plane/registered_gate_v3.rs",
+        "crates/kernel-core/src/control_plane/apply_report_v1.rs",
+        "crates/kernel-core/src/control_plane/apply_work_v1.rs",
+        "Cargo.lock",
+        "crates/kernel-core/src/control_plane/advice_envelope_v1.rs",
+        "crates/kernel-core/src/control_plane/advice_ledger_v0199.rs",
+        "crates/kernel-core/src/control_plane/advice_disposition_v1.rs",
+        "crates/kernel-core/src/control_plane/desired_plan_v0199.rs"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "验证 H04 恢复授权、同版本重放与 UNKNOWN，补真实回调及所有者交接条件。",
+      "follow_up": "验证停止集合和费用守恒交错，交付正负向量及遗漏范围。",
+      "exit_checks": "保留反例和搜索边界，不把有限检查升为正式 MODEL_CHECK。",
+      "verification": [
+        "cargo test --locked --offline -p cyxia-kernel-core --features v0301-candidate --lib registered_gate_v3"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {},
+        "read_only_blobs": {
+          "tools/check_v0199_h04_model.py": "a786990fab606641581c4f0c8d01b95b48d1d925",
+          "crates/kernel-core/src/control_plane/registered_gate_v3.rs": "0d382aa2c514ebe3b59959584738ca655dd44959",
+          "crates/kernel-core/src/control_plane/apply_report_v1.rs": "b5878cd26f26319a2c84ce71d9278946c2c8d9d8",
+          "crates/kernel-core/src/control_plane/apply_work_v1.rs": "1ad19da684b23f94adaa50efebfecc82448a8988",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134",
+          "crates/kernel-core/src/control_plane/advice_envelope_v1.rs": "e13de1782e5b77cbd1963348c6422c5abe59d96b",
+          "crates/kernel-core/src/control_plane/advice_ledger_v0199.rs": "1abefe3b47627648e650586120b6a31ad8a4b898",
+          "crates/kernel-core/src/control_plane/advice_disposition_v1.rs": "1e379874554d94f51c9b18f03c0c82cffb533cfa",
+          "crates/kernel-core/src/control_plane/desired_plan_v0199.rs": "8a2aa0bcf43ce3713453636d8b3e19b56bdad8c0"
+        },
+        "private_ref": null
+      },
+      "after_fixture_creation": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_v0303_h04_replay"
+      ]
+    },
+    {
+      "package_id": "V303-20261215-F15-01",
+      "task_id": "Automation_589b698a2f0481918a63a3d47063cfdc",
+      "role": "F15 验收取证",
+      "base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+      "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+      "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "design_refs": "F15 F14 F08",
+      "group": "独立验证",
+      "priority_batch": "B",
+      "authority_objects": [
+        "独立复核验收分母、原始证据、适用性及缺口。不得自行批准正式结论。",
+        "仅限所列测试、夹具或独立检查器。涉及生产改动需交相应所有者另行明确分配。"
+      ],
+      "existing_files": [
+        "tools/test_verify_cdcf_devices.py"
+      ],
+      "new_files": [],
+      "file_whitelist": [
+        "tools/test_verify_cdcf_devices.py"
+      ],
+      "read_only_dependencies": [
+        "tools/verify_cdcf_devices.py",
+        "tools/summarize_control_plane_runtime.py",
+        "tools/verify_v0303_realtime_default.py",
+        "tools/v0199-required-proof-inventory.json",
+        "tools/verify_v020_panic_stop.py"
+      ],
+      "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
+      "dependencies": [],
+      "scope": "按最新超时规则复核未结结果，核对 CDCF 设备实际执行和生产者身份，保留无效证据。",
+      "follow_up": "独立抽验各组新增证据，复核浏览器 case、运行时故障和模型边界，列出未覆盖的原生路径。",
+      "exit_checks": "同一执行只计一次。配置、执行和正式判定分列，不改生产逻辑或正式台账。",
+      "verification": [
+        "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_verify_cdcf_devices"
+      ],
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "delivery": {
+        "state": "NOT_RUN",
+        "observed_base_blobs": {
+          "tools/test_verify_cdcf_devices.py": "1dd88dcd346da78a2a19805b8978aa94aaf0718c"
+        },
+        "read_only_blobs": {
+          "tools/verify_cdcf_devices.py": "607e4091724faf65fd30490aec8715a0fde98c2a",
+          "tools/summarize_control_plane_runtime.py": "1e739950b940b4662795bcf56964327d0cb998a9",
+          "tools/verify_v0303_realtime_default.py": "a9a90f3e6338fa7efa0b749e85a21c8e49eff543",
+          "tools/v0199-required-proof-inventory.json": "cd4677eb21ad3c46cf774c18acc9c365e777bcee",
+          "tools/verify_v020_panic_stop.py": "4ce170bcc9c3b2333e53ff78bca4e08f1fcffa4d"
+        },
+        "private_ref": null
+      }
     }
   ],
   "dependency_dag": [
@@ -4452,6 +5472,21 @@
       "from": "R11-AI-01",
       "to": "R327-AI-V303-SNAPSHOT-HOLDER-READ-01",
       "condition": "Preserve original integrated observation/advice identity; independently verify exact base, current authorization and legacy v3 semantics; no inherited native PASS."
+    },
+    {
+      "to": "V303-20261215-IPC-01",
+      "condition": "Recheck predecessor scope and current compatible dependencies, including outstanding shared-contract holds, before activation.",
+      "from": "R76-IPC-D05-ADMISSION-EFFECT-01"
+    },
+    {
+      "to": "V303-20261215-NET-01",
+      "condition": "Recheck predecessor scope and current compatible dependencies, including outstanding shared-contract holds, before activation.",
+      "from": "R48-SINGLE-TCP-CHECKPOINT-PORT-01"
+    },
+    {
+      "to": "V303-20261215-AI-01",
+      "condition": "Recheck predecessor scope and current compatible dependencies, including outstanding shared-contract holds, before activation.",
+      "from": "R11-AI-01"
     }
   ],
   "previous_round": {
@@ -8147,5 +9182,360 @@
       }
     ],
     "unchanged": "All prior keys and 102 packages unchanged; no package activation, write grant, machine ABI freeze, default capability enablement, production acceptance or formal verdict. Current L1 failures retained. Checkpoint candidate only until standard PR and applicable CI/readback."
+  },
+  "v303_20261215_dispatch": {
+    "record_kind": "SIX_GROUP_DISPATCH_PROPOSAL",
+    "id": "V303-20261215",
+    "date": "2026-12-15",
+    "state": "PROPOSED_NO_ACTIVATION",
+    "source_head": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+    "source_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+    "source_ledger_blob": "0873f287dd316c7215336f04527dff3f28854a4b",
+    "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+    "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+    "design_identity": "Fusion 2026-12-14, 19 original texts. The design commit identifies a local mirror, not an L1 checkout. Verify under the authorized source map. The original top-level design_commit remains pinned for historical CI consumers.",
+    "main_task": "6b0b307e819c8191af851dec7a234717",
+    "groups": {
+      "执行与实时": [
+        "V303-20261215-CPU-01",
+        "V303-20261215-F12-01"
+      ],
+      "内存与安全": [
+        "V303-20261215-F13-01",
+        "V303-20261215-PHYS-01"
+      ],
+      "平台与持久化": [
+        "V303-20261215-HAL-01",
+        "V303-20261215-FILE-01"
+      ],
+      "应用运行时": [
+        "V303-20261215-SVC-01",
+        "V303-20261215-IPC-01",
+        "V303-20261215-NET-01"
+      ],
+      "控制与诊断": [
+        "V303-20261215-AI-01",
+        "V303-20261215-F14-01"
+      ],
+      "独立验证": [
+        "V303-20261215-CHROMIUM-01",
+        "V303-20261215-MODEL-01",
+        "V303-20261215-F15-01"
+      ]
+    },
+    "batches": {
+      "A": [
+        "V303-20261215-CPU-01",
+        "V303-20261215-F12-01",
+        "V303-20261215-F13-01",
+        "V303-20261215-HAL-01",
+        "V303-20261215-FILE-01",
+        "V303-20261215-NET-01",
+        "V303-20261215-AI-01",
+        "V303-20261215-CHROMIUM-01"
+      ],
+      "B": [
+        "V303-20261215-PHYS-01",
+        "V303-20261215-SVC-01",
+        "V303-20261215-IPC-01",
+        "V303-20261215-F14-01",
+        "V303-20261215-MODEL-01",
+        "V303-20261215-F15-01"
+      ]
+    },
+    "legacy_review": [
+      {
+        "package_id": "R252-IPC-V303-SNAPSHOT-TERMINAL-01",
+        "previous_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "successor": null,
+        "changed_blobs_at_review": {
+          "tools/os_signal_restart.py": "a4ae5a255c60db238bbc4f55d202acb2bb0d55fa",
+          "tools/test_os_signal_restart.py": "95dd1432dfd261818f196b6323469598d302c6b0"
+        },
+        "integrated_commits": [
+          "843a05b913f2f3f075080473e696e08a2a83986a",
+          "f87002694422545cd0549ee4e40eebbdac6b8e88"
+        ],
+        "integration_via": "f7b842106754e765b943a96fc5090190893b53ee",
+        "scope": "snapshot framing and terminal windows only. Current D05 contract, native signal delivery and evidence remain separate.",
+        "disposition": "INTEGRATED_CANDIDATE_ONLY",
+        "previous_activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable CI succeeds; main must also verify versioned private handoff schema explicitly accepts this exact design identity and branch, predecessor #276 current dependency/field-parser coverage, latest compatible preimages and no competing file/object authority. Until then read-only and existing private evidence custody only. No public writes, duplicate Actions, new shared interface/ABI/schema or formal verdict by specialist."
+      },
+      {
+        "package_id": "R301-CPU-V303-FUTEX-EXIT-CUSTODY-01",
+        "previous_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "successor": null,
+        "changed_blobs_at_review": {
+          "crates/posix/src/futex.rs": "180f9a1ff58754ee2deee47b0928f4cae0961d40",
+          "crates/posix/src/lib.rs": "b24f943188f5e01eeed721631cb4fa194f8de887",
+          "crates/posix/Cargo.toml": "ca218da19a2e1f2fe9f0360be8386f53c7a9e1fa",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "integrated_commits": [
+          "c948b740e94ad63520abb99b68cd76a6a2051628",
+          "3b75625b9250499ec76c35927216580915a9e8bd"
+        ],
+        "integration_via": "f7b842106754e765b943a96fc5090190893b53ee",
+        "scope": "opt-in Futex exit custody only. Recheck the native mapping identity and exit path separately.",
+        "disposition": "INTEGRATED_CANDIDATE_ONLY",
+        "previous_activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and every listed preimage, private candidate-v4 schema, sole file/object ownership and dependency closure are rechecked. No previous grant or PASS is inherited. Before activation read-only review and existing private custody only. Main coordinates new RED/GREEN and regression runs. No public specialist writes, shared authority/ABI/feature changes, G1 freeze, product enablement, or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority."
+      },
+      {
+        "package_id": "R312-F12-V303-ROOT-HEADROOM-01",
+        "previous_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "successor": null,
+        "changed_blobs_at_review": {
+          "crates/kernel-core/src/v0301_candidate/page_transfer.rs": "9411b25788f766d84949885fe49dde862b2cbac1",
+          "crates/kernel-core/Cargo.toml": "10f36ea7e6f834d7400b11ea77e98d4f06b3b9d7",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "integrated_commits": [
+          "c4dc6b777bd0d385f872c1e60755a4561b37a4cc"
+        ],
+        "integration_via": "f7b842106754e765b943a96fc5090190893b53ee",
+        "scope": "root version headroom only. R255 and local recovery supply are not closed.",
+        "disposition": "INTEGRATED_CANDIDATE_ONLY",
+        "previous_activation": "PROPOSED until exact ledger PR is merged through standard PR into work/v0303-unified-integration, applicable pre/post-merge CI succeeds, main rechecks exact current compatible head/tree, eight listed read-only/writable preimages, ancestor R53, sole file/object owner and candidate-v4 schema blob 89cc8a9acad9a5d8a75c95b41e6387de2e602cc1. Before effective activation only read-only verification and existing private custody. No specialist public writes or duplicate CI. Schema structural match is not approval. Direct root-only slice must remain isolated; no shared contract freeze or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority."
+      },
+      {
+        "package_id": "R327-HAL-V303-X86-RAM-BOUNDS-01",
+        "previous_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "successor": "V303-20261215-HAL-01",
+        "changed_blobs_at_review": {
+          "kernel/Cargo.toml": "46a8931a837d6131286c85f1b3c777a1103cb0b2",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "disposition": "SUPERSEDED_BY_V303-20261215-HAL-01",
+        "previous_activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable pre/post-merge CI succeeds, current compatible preimages and dependency closure, sole file/object ownership, and candidate-v4 schema/design/branch identity are independently rechecked by main. Before activation read-only and existing evidence custody only. No public writes, duplicate Actions, independent shared contract/ABI/schema change, default capability enablement or formal verdict. Do not publish any non-public evidence or credentials to the handoff repository; if its visibility prevents a permitted complete handoff, report the precise custody blocker. R332 rebind: this updated package binding remains conditional until the rebind ledger PR and applicable pre/post-merge CI succeed and current preimages and ownership are rechecked. Prior candidate bytes and receipts remain bound to original R327 source, no PASS inheritance; revalidate on exact current base. Non-public handoff remains prohibited to public storage; no expansion of authority. R333: supersedes the unmerged R332 candidate binding after PR325; opt-in real-time trial remains out of scope; require exact new combined CI and unchanged file/authority bounds before activation."
+      },
+      {
+        "package_id": "R281-IPC-V303-D05-EFFECT-CUSTODY-01",
+        "previous_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "successor": "V303-20261215-IPC-01",
+        "changed_blobs_at_review": {
+          "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "0f4fbc3a857478e2d26d3bdff20e9389016de675",
+          "crates/kernel-core/Cargo.toml": "10f36ea7e6f834d7400b11ea77e98d4f06b3b9d7",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "disposition": "SUPERSEDED_BY_V303-20261215-IPC-01",
+        "previous_activation": "PROPOSED until this exact ledger is merged through standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages/new-file absence and sole file/object authority independently checked. Preserve actual prior standard Reference-registers failure and all applicable unresolved safety/validation obligations; no diagnostic or later unrelated success erases it. candidate-v4 bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only verification and existing private evidence custody. No public writes, duplicate Actions, shared contract change, G1 freeze, capability enablement or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority."
+      },
+      {
+        "package_id": "R269-NET-V303-TCP-RETIREMENT-01",
+        "previous_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "successor": "V303-20261215-NET-01",
+        "changed_blobs_at_review": {
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "disposition": "SUPERSEDED_BY_V303-20261215-NET-01",
+        "previous_activation": "PROPOSED until exact ledger merged via standard PR into work/v0303-unified-integration, applicable CI including post-merge succeeds, current source/tree and all listed preimages and sole file/object ownership independently checked; candidate-v4 private schema bound to af39191ee6028e7fddd29835e881681ea7e6ca1f. Before activation read-only and existing private evidence custody. No public write, duplicate Actions, shared contract change, G1 freeze, production capability enablement or formal verdict. R336 limited rebind: PROPOSED until this ledger PR and applicable pre/post-merge CI succeed; recheck exact source, every preimage, scope/object ownership and prerequisites. Preserve original candidate and prior failure/NOT_RUN identities; no inherited PASS. Existing public PR #308 (Futex) and #313 (F12) remain main-owned, reuse their exact candidate when appropriate; do not duplicate or overwrite it. Non-public materials must not be uploaded to a public queue. Network shared retirement/custody interface remains unapproved; if needed, HOLD and request main-owned contract. No broadened authority."
+      },
+      {
+        "package_id": "R327-AI-V303-SNAPSHOT-HOLDER-READ-01",
+        "previous_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+        "successor": "V303-20261215-AI-01",
+        "changed_blobs_at_review": {
+          "crates/kernel-core/src/control_plane/snapshot_store_v3.rs": "89547a2da1af5f6869cec2a822fc34ae5c64017f",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "kernel/src/arch/aarch64/production/signed_control/native.rs": "25b16372de857e6345f453763d64d59ed3abe8c4",
+          "crates/kernel-core/Cargo.toml": "10f36ea7e6f834d7400b11ea77e98d4f06b3b9d7",
+          "Cargo.lock": "ca0981f88d5a40b71bf89c35bc7bc5f0e1f90134"
+        },
+        "disposition": "SUPERSEDED_BY_V303-20261215-AI-01",
+        "previous_activation": "PROPOSED until this exact ledger is merged by standard PR into work/v0303-unified-integration and applicable pre/post-merge CI succeeds, current compatible preimages and dependency closure, sole file/object ownership, and candidate-v4 schema/design/branch identity are independently rechecked by main. Before activation read-only and existing evidence custody only. No public writes, duplicate Actions, independent shared contract/ABI/schema change, default capability enablement or formal verdict. Do not publish any non-public evidence or credentials to the handoff repository; if its visibility prevents a permitted complete handoff, report the precise custody blocker. R332 rebind: this updated package binding remains conditional until the rebind ledger PR and applicable pre/post-merge CI succeed and current preimages and ownership are rechecked. Prior candidate bytes and receipts remain bound to original R327 source, no PASS inheritance; revalidate on exact current base. Non-public handoff remains prohibited to public storage; no expansion of authority. R333: supersedes the unmerged R332 candidate binding after PR325; opt-in real-time trial remains out of scope; require exact new combined CI and unchanged file/authority bounds before activation."
+      }
+    ],
+    "rules": [
+      "Each package starts with existing read-only reproduction, then its own scoped candidate after activation. Review follow_up against the same scope or assign a new package. No implicit rights to edit follow-up files or shared interfaces. The priority batches are not fixed time slots.",
+      "Use packages and dependency_dag in this ledger only. This checkpoint governs this series only. Preserve prior identities, counterexamples, partial results, parked cases and outstanding requests. No prior PASS, write grant or approval transfers.",
+      "Read-only review, existing tests and preparation of reproducible inputs may proceed independently. A and B specify priority, not an all-to-all barrier. Start ready items across groups, target 5–8 at once if compatible. On a blocked item take the next independent item. No required parallelism or all-green quota.",
+      "Only main coordinates shared objects, public integration, CI and durable dispositions. Use a standard ledger PR, current applicable CI, per-package dependency and object checks and recorded activation before a specialist edits an isolated candidate. No public worker writes or duplicate runs. A changed read dependency needs re-evaluation. A new file must remain absent.",
+      "Do not send private material to a public destination. Use only authorized handoff compatible with the fusion identity. Historical candidate-v4/validation-request-v3 bindings do not grant new rights. Main may validate complete public inputs independently. A requested run has no result until execution.",
+      "Report each producer run/attempt and digest once, then reference it by consumer and assertion. Preserve independent F15 review. Check late deliveries before closing the round and carry unfinished work by original run ID. Keep formal verdicts and production gates unchanged."
+    ],
+    "legacy_role_change": {
+      "task_id": "Automation_8001a86224148191b7111f2d84ee2559",
+      "previous_role": "单机化开发",
+      "role": "Chromium 测试",
+      "policy": "Keep the original ten historical entries and regression obligations. No transfer of earlier file or object rights."
+    },
+    "main_follow_up": [
+      "Coordinate the shared signed_business.rs path with CPU, F12 and service recovery. Verify R402 against the real native call chain, including error returns and parallel retirement. Isolated host results alone do not close the product path.",
+      "Review #363 on its own tested tree. Reuse the existing IPC signal restart evidence and arrange missing guest or permanent CI coverage only once.",
+      "Check incoming handoff against the exact package and current evidence. Record owner, request ID, verified input, remaining condition and next action before carrying it forward. Product time overruns alone do not block development integration. Runner, framework and CI quota failures retain their original treatment."
+    ],
+    "r404_review": {
+      "record_kind": "DIRECT_DEPENDENCY_AND_HANDOFF_REVIEW",
+      "source_head": "bff09f140b47177b312f2741c4bdc628ae56724d",
+      "source_tree": "16b36bda6fd3cff7e32db6f68ea91ff23abbe4d6",
+      "source_ledger_blob": "3659d7415e6d2e19f189735edbf34561c1efb3a4",
+      "dispatch_pr": 364,
+      "dispatch_pre_run": 49554132848,
+      "dispatch_post_run": 49556191007,
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "handoff": {
+        "repository": "cyllor/CyxiaOS-integration-private",
+        "visibility": "public",
+        "pr": 6,
+        "merge": "04c751a4947f1742fde175024a4e3a1ef8db9956",
+        "tree": "a6a2489952429963d09d4d48b4d011eb9656c7fe",
+        "candidate_schema": "schema/candidate-v5.json",
+        "request_schema": "schema/validation-request-v4.json",
+        "pre_run": 49569887051,
+        "post_run": 49570114189,
+        "scope": "Public inputs only, structural validation; no specialist public write grant and no private material."
+      },
+      "new_read_only_bindings": {
+        "CPU": {
+          "kernel/src/arch/aarch64/production/signed_business/file_owner.rs": "1b6c96e8318b488ec0cfd7c8e57f532e98d32bd8",
+          "tests/host/test_signed_startup_wait.py": "c47743945d0695c0ea20b4a20cc42ce2187abe99",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b"
+        },
+        "SVC": {
+          "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs": "2ffe6eabe7eeaed1c3de29e8faf12373a54690ad",
+          "kernel/src/arch/aarch64/production/signed_business/settlement.rs": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+          "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs": "64ac868193d434634a35a87d073c227e3f21c8e7",
+          "tests/host/test_native_arena_exit.py": "b4abaf81e42b698695b99ac0cc23b069382ab3b3"
+        }
+      },
+      "validation": {
+        "repository": "cyllor/CyxiaOS-integration-private",
+        "run": 49570314895,
+        "attempt": 1,
+        "checkout": "bff09f140b47177b312f2741c4bdc628ae56724d",
+        "tree": "16b36bda6fd3cff7e32db6f68ea91ff23abbe4d6",
+        "requests": [
+          {
+            "id": "R404-F12-OPTIONAL-FREEZE-HOST-01",
+            "job": 152633746333,
+            "artifact": 16894573486,
+            "result": "FAIL",
+            "exit_code": 101,
+            "scope": "20 original tests pass; two new zero-commitment frozen admission assertions fail. Actual native reachability not proven."
+          },
+          {
+            "id": "R404-SVC-ARENA-RECOVERY-HOST-01",
+            "job": 152633747004,
+            "artifact": 16894753683,
+            "result": "PASS",
+            "exit_code": 0,
+            "scope": "4 existing Python wrappers pass including mutation controls; not native retirement proof."
+          }
+        ]
+      },
+      "activation": "Still conditional. CPU and SVC add only the eight confirmed direct read dependencies; remaining transitive closure, package-specific object boundaries and main confirmation are required. F12 next isolated candidate is limited to zero-commitment OPTIONAL frozen admission with original receipts/accounting and existing commitment regression. No change to any file whitelist, shared authority, budget, or package state. No specialist public writes. Main may independently validate complete public inputs.",
+      "next_queue": [
+        "F12 minimal zero-commitment frozen-admission candidate and RED/GREEN, preserving existing commitments; CPU and SVC test-only closure against exact source; independent CHROMIUM/F14/F15 tests where ready.",
+        "HAL, FILE, F13 and PHYS direct non-timeout regressions; retain shared object dependencies.",
+        "NET, IPC and AI shared contract review before any product mutation; MODEL and F15 independent validation may proceed when ready."
+      ],
+      "merge_rule": "Only a target-specific standard PR with all necessary non-timeout tests passed on the exact merge tree; product-only timeout evidence stays separate, no PASS relabeling. No auto merge ahead of the gate."
+    },
+    "r407_review": {
+      "record_kind": "DIRECT_INPUT_BINDING_AND_PARTIAL_INTEGRATION_REVIEW",
+      "source_head": "22f0dc8588c0e443ddda1d905fb8a65995e40f67",
+      "source_tree": "0f5cf08f4fbdd74ed686b28430354f132cdeb7fc",
+      "source_ledger_blob": "233b9214c89b3fc8ab1e8aaccc32f07af5899a65",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "new_read_only_bindings": {
+        "V303-20261215-F14-01": {
+          "tools/build_unified.py": "010d1a6e4bb7279aa6d564831cb3666b2c136b1f",
+          "tools/check_elf.py": "7af95dd05131a9122f5a2e8a69e16dfae690f72b",
+          "tools/doctor.py": "5fd55e8d5a0ee81d607979aac9c9a2ce9a47e936",
+          "tools/verify_smp.py": "c820e121a1ce719fd987b64411f13a0d7131bea8",
+          "tools/build_sources.py": "605c4af8d1d14eaa1a956afd5037beb86a1ee864",
+          "tools/check_v13_preparation_stack.py": "69d90a2e5c625c37e57f7000a7384c3aca401d9b",
+          "tools/elf64.py": "26ec5745b910bf1b50fb668a3168cf96885a89f1",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+        },
+        "V303-20261215-FILE-01": {
+          "crates/contracts/src/resource.rs": "bf606638d1bf5ab5582201eb8a71c5b00cffa96c",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "tests/fixtures/v020-signed-scratch/config.bin": "319866299635ec9748e18533e877aeec815513bb",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+        },
+        "V303-20261215-PHYS-01": {
+          "tools/doctor.py": "5fd55e8d5a0ee81d607979aac9c9a2ce9a47e936",
+          "tools/native_dynamic_sdk_fixture.py": "beb82c6f0cbb54935692fada2fd43eec52a6dac9",
+          "tools/v0303_linux_process_fixture.py": "05a5e57d4506e5232c658fddede424b8a2168bfe",
+          "kernel/src/arch/aarch64/production/signed_business.rs": "4bd03e09cbb47abd7143518a953f270fb7d8afb0",
+          "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "0f4fbc3a857478e2d26d3bdff20e9389016de675",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+        }
+      },
+      "verification": {
+        "repository": "cyllor/CyxiaOS-integration-private",
+        "run": 49583675740,
+        "attempt": 1,
+        "checkout": "69810fae33640ec04c6ad1330f00e62e21223606",
+        "tree": "a4bcfac44e7d6c68da70810235d92aa710aba9d4",
+        "jobs": [
+          {
+            "package_id": "V303-20261215-F14-01",
+            "job": 152681669369,
+            "result": "PASS",
+            "scope": "5 existing host tests; no physical performance verdict"
+          },
+          {
+            "package_id": "V303-20261215-FILE-01",
+            "job": 152681669055,
+            "result": "PASS",
+            "scope": "2 existing signed recovery wrappers; exact transaction command remains open"
+          },
+          {
+            "package_id": "V303-20261215-PHYS-01",
+            "job": 152681668359,
+            "result": "PASS",
+            "scope": "9 existing host tests; actual DMA/TLB retirement remains open"
+          }
+        ]
+      },
+      "f12_partial_integration": {
+        "package_id": "V303-20261215-F12-01",
+        "pr": 366,
+        "merge": "22f0dc8588c0e443ddda1d905fb8a65995e40f67",
+        "tree": "0f5cf08f4fbdd74ed686b28430354f132cdeb7fc",
+        "changed_preimages": {
+          "crates/prototype/tests/domain_maintenance.rs": {
+            "before": "f4bbe499dadf9fd3fcabcc88146dcf00047e6b81",
+            "after": "05c888672c5dc69eaa1b95c873a2e438d4d4b3bb"
+          },
+          "crates/prototype/src/domains/maintenance.rs": {
+            "before": "40b3612e29b8944ce26c2fbca3cf7a248817bbab",
+            "after": "06d882ffd38cd807a731eeca43cf0295ad8d8fd4"
+          }
+        },
+        "red": {
+          "run": 49570314895,
+          "job": 152633746333,
+          "result": "FAIL",
+          "exit_code": 101
+        },
+        "isolated_green": {
+          "run": 49584298713,
+          "job": 152683907396,
+          "result": "PASS",
+          "exit_code": 0
+        },
+        "pre_merge_run": 49585178106,
+        "post_merge_run": 49598022941,
+        "scope": "Only zero-commitment frozen OPTIONAL admission. Original package base stays immutable. No activation, no claim of whole-package completion or native recovery supply.",
+        "open": [
+          "Nonzero commitment identity and consumption window",
+          "Late completion, original receipts and independent recovery supply",
+          "R255 shared contract and native runtime failures"
+        ]
+      },
+      "activation": "No package state, writable whitelist or authority object changed. New read-only bindings are exact inputs from the completed host workflow, not a proof of full transitive closure. Recheck applicable pre/post-merge CI, exact current preimages and package-specific remaining dependencies before confirmation. Public-source evidence only; no specialist public writes.",
+      "merge_rule": "Standard PR only after applicable necessary non-timeout checks pass on actual merge tree. Preserve failures and product-only timeout evidence separately."
+    }
   }
 }
