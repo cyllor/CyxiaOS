@@ -292,6 +292,11 @@ impl BlockSessionV1 {
             RequestStatus::Pending => {}
         }
         let request = entry.request.as_ref().ok_or(Error::Response)?;
+        // Match the lower queue's observation boundary. A clock sample taken
+        // after an empty poll (including IRQ ACK) cannot establish that the
+        // queue was still empty at the original deadline. No deadline is
+        // renewed: the next poll observes completion or expiry again.
+        let observed_ns = p.now_ns();
         let error = match device.poll_retained(p) {
             Ok(Some(done))
                 if Some(done.token) == entry.token && done.operation == request.operation =>
@@ -303,7 +308,7 @@ impl BlockSessionV1 {
                 return Ok(Some(done.operation));
             }
             Ok(Some(_)) => Error::Response,
-            Ok(None) if p.now_ns() >= request.deadline_ns => return Err(Error::Timeout),
+            Ok(None) if observed_ns >= request.deadline_ns => return Err(Error::Timeout),
             Ok(None) => return Ok(None),
             Err(error) => error,
         };
