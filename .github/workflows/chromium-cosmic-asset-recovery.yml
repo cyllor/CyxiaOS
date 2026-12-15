@@ -1,0 +1,306 @@
+name: Recover pinned diagnostic COSMIC assets and run hosted Wayland guest
+
+on:
+  push:
+    branches: ['ci/resume-content-shell-3d694279-j10']
+    paths: ['.github/workflows/chromium-cosmic-asset-recovery.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: chromium-cosmic-asset-recovery-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SOURCE_SHA: e408a41f61053db804996c070c41145980d0a15e
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  PYTHONDONTWRITEBYTECODE: '1'
+  STATIC_RUN: '49517874758'
+  STATIC_ARTIFACT: '16867472785'
+  STATIC_DIGEST: 'sha256:4a6f363fabe610b5cbbd00cf79247cce58138f6907b080e635a637519511cc40'
+  EVIDENCE_ARTIFACT: '16867169259'
+  EVIDENCE_DIGEST: 'sha256:fb3e3c94512cb9d1b8fea83747a022eedfa4eaa43b948d76444446cfb57ef362'
+  HOSTED_RUN: '49437831604'
+  MEDIA_ARTIFACT: '16832695861'
+  MEDIA_DIGEST: 'sha256:3a3981d68bce673fe53ddfe83361d8b0d2406827d90eaee434119b764e949a37'
+  QEMU_ARTIFACT: '16832337226'
+  QEMU_DIGEST: 'sha256:647658de5a30181923831ab5925e121dffc8e6c60901c6157f21c3d0a0a995f3'
+  DIAGNOSTIC_ASSETS: '82aa8daf315832c21617c7a774b4dcef746f6e9a53016928069486d4d1b753c8'
+  HISTORICAL_ASSETS: '47a4f77c86bb58d4a9e06d83c0078f32ceb0a95196c912356facec5bdb67a4ca'
+  EXPECTED_SHELL: '7fcb9a5fd40fc5c98388870405370f90d1ea4a45e0dbf020e7eaeb67dfd937bd'
+
+jobs:
+  candidate-catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify immutable source artifacts and producer step results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p compositor-evidence
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          python3 - <<'PYTHON'
+          import json,os,urllib.request
+          from pathlib import Path
+          e=os.environ
+          base='https://api.github.com/repos/'+e['GITHUB_REPOSITORY']+'/actions/'
+          headers={'Authorization':'Bearer '+e['GH_TOKEN'],'Accept':'application/vnd.github+json'}
+          def get(path):
+              with urllib.request.urlopen(urllib.request.Request(base+path,headers=headers),timeout=30) as f: return json.load(f)
+          rows={}
+          for label,run in [('STATIC','STATIC_RUN'),('EVIDENCE','STATIC_RUN'),('MEDIA','HOSTED_RUN'),('QEMU','HOSTED_RUN')]:
+              a=get('artifacts/'+e[label+'_ARTIFACT'])
+              assert str(a['id'])==e[label+'_ARTIFACT'] and not a['expired']
+              assert str(a['workflow_run']['id'])==e[run] and a['digest']==e[label+'_DIGEST']
+              assert 0<a['size_in_bytes']<2*1024**3
+              rows[label]={'id':a['id'],'run':a['workflow_run']['id'],'digest':a['digest'],'bytes':a['size_in_bytes']}
+          j=get('runs/'+e['STATIC_RUN']+'/jobs')['jobs']
+          steps={s['name']:s['conclusion'] for job in j for s in job['steps']}
+          assert steps['Compile static native COSMIC and client independently of historical assets']=='success'
+          assert steps['Retain genuine static AArch64 compositor binaries']=='success'
+          Path('compositor-evidence/artifact-provenance.json').write_text(json.dumps(rows,indent=2))
+          PYTHON
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          run-id: ${{ env.STATIC_RUN }}
+          artifact-ids: ${{ env.STATIC_ARTIFACT }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/static-compositor
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          run-id: ${{ env.STATIC_RUN }}
+          artifact-ids: ${{ env.EVIDENCE_ARTIFACT }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-evidence
+      - name: Restore pinned source archives without rebuilding compositor
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: artifacts/desktop-sources
+          key: cosmic-sdk-archives-v1-e408a41f61053db804996c070c41145980d0a15e-49517874758-1
+      - name: Build only the SDK required to reconstruct the keyboard and locale assets
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component llvm-tools-preview --target aarch64-unknown-linux-musl
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make cmake pkg-config ninja-build python3-venv autoconf automake libtool gettext texinfo bison flex
+          python3 -m venv artifacts/sysroot/build-tools
+          artifacts/sysroot/build-tools/bin/python -m pip install --require-hashes --only-binary=:all: -r ports/libc/build-tools.lock
+          python3 -B tools/build_sysroot.py build --jobs 4 2>&1 | tee compositor-evidence/sysroot.log
+          python3 -B tools/build_sysroot.py xorg-bootstrap --jobs 4 2>&1 | tee compositor-evidence/xorg.log
+      - name: Reconstruct pinned keyboard and font asset candidate
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/reconstructed/rootfs"
+          python3 -B tools/desktop_ports.py --manifest ports/xkb/manifest.json fetch --package xkeyboard-config --online 2>&1 | tee compositor-evidence/xkb-source.log
+          python3 -B tools/install_xkb_data.py --output "$RUNNER_TEMP/xkb-data" 2>&1 | tee compositor-evidence/xkb-assets.log
+          python3 -B tools/build_xkb.py build --fetch --output "$RUNNER_TEMP/xkb-host" --rootfs "$RUNNER_TEMP/xkb-data/rootfs" --jobs 4 2>&1 | tee compositor-evidence/xkm.log
+          python3 -B tools/cosmic_ports.py fetch --component cosmic-notifications 2>&1 | tee compositor-evidence/notification-source.log
+          git init "$RUNNER_TEMP/libcosmic"
+          git -C "$RUNNER_TEMP/libcosmic" remote add origin https://github.com/pop-os/libcosmic.git
+          git -C "$RUNNER_TEMP/libcosmic" fetch --depth=1 origin 5a8bd9482a35ae94c1e54edf77b331c6b970f170
+          git -C "$RUNNER_TEMP/libcosmic" checkout --detach FETCH_HEAD
+          python3 -B tools/install_cosmic_fonts_v1.py --output "$RUNNER_TEMP/cosmic-fonts" --checkout "$RUNNER_TEMP/libcosmic" --notification-lock "$PWD/artifacts/cosmic-sources/cosmic-notifications/Cargo.lock" 2>&1 | tee compositor-evidence/fonts.log
+          python3 - <<'PYTHON'
+          import json,os,shutil,sys
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import build_cosmic_comp_aarch64 as comp
+          import install_cosmic_locale_v1 as locale
+          p=Path(os.environ['RUNNER_TEMP']); seed=p/'reconstructed/rootfs'; sdk=Path('artifacts/sysroot/aarch64-musl')
+          e=Path('compositor-evidence'); previous=json.loads((p/'previous-evidence/asset-result.json').read_text())
+          expected=previous['actual']
+          assert previous['status']=='MISMATCH' and previous['expected']==comp.ASSETS==os.environ['HISTORICAL_ASSETS']
+          assert expected['sha256']==os.environ['DIAGNOSTIC_ASSETS'] and len(expected['files'])==47
+          def copy(src,dst):
+              assert src.is_file() and not src.is_symlink(), 'missing regular input: '+str(src)
+              dst.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(src,dst)
+          for source in (p/'xkb-data/rootfs',p/'cosmic-fonts/rootfs'):
+              for path in source.rglob('*'):
+                  if path.is_file(): copy(path,seed/path.relative_to(source))
+          for guest,row in locale.FILES.items():
+              src=sdk/row['source_group']/row['source_relative']
+              assert comp.base.digest(src)==row['sha256'] and src.stat().st_size==row['bytes']
+              copy(src,seed/guest.lstrip('/'))
+          copy(Path('ports/dbus/session.conf'),seed/'etc/dbus-1/session.conf')
+          copy(Path('ports/cosmic/native-workspace-applets-v1/hicolor-index.theme'),seed/'usr/share/icons/hicolor/index.theme')
+          # This is a separate diagnostic asset profile, not an update of ASSETS.
+          # The prior failed run pins every file, and independent source recipes
+          # must reproduce identical bytes. No new unlisted file is admitted.
+          out=Path('diagnostic-catalog'); out.mkdir()
+          root=out/'rootfs'; root.mkdir()
+          (seed/'etc/passwd').write_text("root:x:0:0:root:/:/bin/cyxia-sh\ncyxia:x:1000:1000:Cyxia:/run/user/1000:/bin/cyxia-sh\n")
+          (seed/'etc/group').write_text("root:x:0:\ncyxia:x:1000:\n")
+          prefixes=('usr/share/X11/','usr/share/fonts/cosmic/','usr/share/licenses/libX11/','usr/share/licenses/cosmic-fonts/')
+          exact={'usr/share/icons/hicolor/index.theme','etc/dbus-1/session.conf','etc/passwd','etc/group'}
+          for rel,row in expected['files'].items():
+              path=Path(rel)
+              assert not path.is_absolute() and '..' not in path.parts
+              assert rel in exact or rel.startswith(prefixes)
+              src=seed/path
+              assert src.is_file() and not src.is_symlink()
+              assert src.stat().st_size==row['bytes'] and comp.base.digest(src)==row['sha256'], 'asset mismatch: '+rel
+              copy(src,root/path)
+          actual=comp.base.tree_identity(root)
+          (e/'asset-recovery.json').write_text(json.dumps({'expected':expected,'actual':actual,'historical_expected':comp.ASSETS,'historical_match':False,'diagnostic_only':True},indent=2))
+          assert actual==expected and actual['sha256']!=comp.ASSETS
+          static=p/'static-compositor'; report=json.loads((static/'build-report.json').read_text())
+          assert report['status']=='STATIC_ELF_BUILT_NOT_RUN' and report['source']['sha256']==comp.TREES['comp']
+          assert report['guest_execution'] is False and report['production_acceptance'] is False
+          pins={'probe':'f8c4265c258539557dca3fee1731c7f70904592206ef8cf731caad9a3c7662e6',
+                'cosmic-comp':'3931ddff3eea9f58cc34912b5390020c1597dd10232558f475089b13540e1aaa',
+                'wayland-client-probe':'998cbe33c9920b6aaac9c7cc5f37f6aed9e6c71bf56bb4ce6aa66ff812dcc567'}
+          assert set(report['executables'])==set(pins)
+          for name,pin in pins.items():
+              src=static/(name+'.elf')
+              assert comp.describe(src)==report['executables'][name] and comp.base.digest(src)==pin
+              copy(src,out/src.name)
+          report.update(status='DIAGNOSTIC_CATALOG_BUILT_NOT_RUN',assets=actual['sha256'],
+                        historical_assets_verified=False,diagnostic_only=True,asset_file_count=47,
+                        static_artifact=os.environ['STATIC_ARTIFACT'])
+          (out/'build-report.json').write_text(json.dumps(report,indent=2))
+          print(json.dumps({'status':report['status'],'assets':actual['sha256'],'files':len(actual['files']),'executables':report['executables'],'production_acceptance':False},indent=2))
+          PYTHON
+      - name: Publish new diagnostic catalog only after exact file and ELF verification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cosmic-diagnostic-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: diagnostic-catalog/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain isolated catalog reconstruction diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cosmic-diagnostic-catalog-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: compositor-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+  hosted-guest:
+    needs: [candidate-catalog]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          run-id: ${{ env.HOSTED_RUN }}
+          artifact-ids: ${{ env.MEDIA_ARTIFACT }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/guest-media
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          run-id: ${{ env.HOSTED_RUN }}
+          artifact-ids: ${{ env.QEMU_ARTIFACT }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/qemu-artifact
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: cosmic-diagnostic-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cosmic-catalog
+      - name: Verify candidate media, catalog, and exact Linux emulator
+        run: |
+          set -euo pipefail
+          mkdir -p guest-evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libglib2.0-0t64 libpixman-1-0 libfdt1
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component llvm-tools-preview --target aarch64-unknown-none-softfloat
+          git clone --depth=1 --branch v10.2.2 --single-branch https://github.com/qemu/qemu.git "$RUNNER_TEMP/qemu"
+          for patch in cyxia-per-vcpu-pmu.patch cyxia-mttcg-cntpct.patch; do
+            git -C "$RUNNER_TEMP/qemu" apply --check "$GITHUB_WORKSPACE/tools/qemu/$patch"
+            git -C "$RUNNER_TEMP/qemu" apply "$GITHUB_WORKSPACE/tools/qemu/$patch"
+          done
+          mkdir -p "$RUNNER_TEMP/qemu/build"
+          install -m 0755 "$RUNNER_TEMP/qemu-artifact/qemu-system-aarch64" "$RUNNER_TEMP/qemu/build/qemu-system-aarch64"
+          python3 - <<'PYTHON'
+          import json, os, sys, shutil
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import chromium_wayland_image as media
+          import linux_process_native_ci as ci
+          import build_cosmic_comp_aarch64 as comp
+          p=Path(os.environ['RUNNER_TEMP']); m=p/'guest-media'; c=p/'cosmic-catalog'; q=p/'qemu'
+          pin=media.v5.Binding(**json.loads((m/'binding.json').read_text()))
+          assert pin.shell==os.environ['EXPECTED_SHELL']
+          report=media.v5.verify(m/'browser.v5',pin)
+          assert (m/'wayland_medium.rs').read_text()==media.rust_pin(pin,report)
+          qemu=ci.qemu_identity(q,q/'build/qemu-system-aarch64')
+          assert qemu==json.loads((p/'qemu-artifact/identity.json').read_text())
+          build=json.loads((c/'build-report.json').read_text())
+          assert build['source']['sha256']==comp.TREES['comp'] and build['assets']==os.environ['DIAGNOSTIC_ASSETS']
+          assert build['status']=='DIAGNOSTIC_CATALOG_BUILT_NOT_RUN' and build['diagnostic_only'] is True and build['historical_assets_verified'] is False
+          assert build['production_acceptance'] is False and build['guest_execution'] is False
+          assert comp.ASSETS==os.environ['HISTORICAL_ASSETS'] and build['assets']!=comp.ASSETS
+          tree=comp.base.tree_identity(c/'rootfs')
+          assert tree['sha256']==build['assets'] and len(tree['files'])==47
+          for name,row in build['executables'].items():
+              assert name in ('probe','cosmic-comp','wayland-client-probe') and comp.describe(c/(name+'.elf'))==row
+          assert set(build['executables'])=={'probe','cosmic-comp','wayland-client-probe'}
+          # This is a temporary, test-only kernel binding, not a change to the branch or production policy.
+          pin_file=Path('kernel/src/arch/aarch64/smp/browser_start/wayland_medium.rs')
+          shutil.copyfile(m/'wayland_medium.rs',pin_file)
+          Path('guest-evidence/inputs.json').write_text(json.dumps({'media':report,'qemu':qemu,'catalog':build,'source_commit':os.environ['SOURCE_SHA'],'test_only_binding':True,'historical_asset_gate':'NOT_SATISFIED','diagnostic_asset_profile':True},indent=2))
+          PYTHON
+          git diff --check
+          test "$(git diff --name-only HEAD)" = kernel/src/arch/aarch64/smp/browser_start/wayland_medium.rs || test -z "$(git diff --name-only HEAD)"
+      - name: Build isolated AArch64 test kernel against the generated binding
+        run: |
+          set -euo pipefail
+          export CYXIA_SYSROOT="$RUNNER_TEMP/cosmic-catalog" CYXIA_CONTROL_PLANE=off CYXIA_CC="$(command -v clang)"
+          cargo +1.95.0 build --release --locked --no-default-features \
+            --features v0303-browser-wayland-selftest -p cyxia-kernel --jobs 4 \
+            --target aarch64-unknown-none-softfloat --target-dir "$RUNNER_TEMP/guest-kernel" 2>&1 | tee guest-evidence/kernel-build.log
+      - name: Execute three isolated native Wayland sessions
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/qemu/build:$PATH"
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu/pc-bios"
+          python3 - <<'PYTHON'
+          import json, os, sys, time
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import chromium_wayland_session as session
+          from linux_process_native_ci import qemu_identity
+          p=Path(os.environ['RUNNER_TEMP']); q=p/'qemu'; m=p/'guest-media'; c=p/'cosmic-catalog'; e=Path('guest-evidence').resolve()
+          # The original Mac digest remains untouched in repository source. Bind the Linux
+          # binary to the exact reviewed source/patches and this workflow's build receipt.
+          identity=qemu_identity(q,q/'build/qemu-system-aarch64')
+          assert identity==json.loads((p/'qemu-artifact/identity.json').read_text())
+          session.QEMU=identity['binary_sha256']
+          rows=[]
+          for i in range(1,4):
+              capture=e/('cold-'+str(i)); t=time.monotonic()
+              try:
+                  rc=session.run(q,p/'guest-kernel/aarch64-unknown-none-softfloat/release/cyxia-kernel',m/'browser.v5',m/'binding.json',c/'cosmic-comp.elf',capture)
+              except Exception as ex:
+                  rc=1; (e/('cold-'+str(i)+'-error.txt')).write_text(str(ex))
+              result=json.loads((capture/'result.json').read_text()) if (capture/'result.json').is_file() else {}
+              checks=result.get('checks',{})
+              passed=rc==0 and result.get('status')=='PASS' and result.get('target')=='content_shell' and len(checks)==10 and all(checks.values())
+              rows.append({'attempt':i,'passed':passed,'returncode':rc,'host_elapsed_seconds':round(time.monotonic()-t,3),'checks':checks})
+              (e/'cold-start-summary.json').write_text(json.dumps({'observations':rows,'target':'content_shell','production_acceptance':False,'historical_asset_gate':'NOT_SATISFIED','diagnostic_asset_profile':True,'full_chrome':'NOT_RUN','web_benchmarks':'NOT_RUN'},indent=2))
+          raise SystemExit(0 if all(x['passed'] for x in rows) else 1)
+          PYTHON
+      - name: Publish actual guest evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: chromium-diagnostic-guest-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: guest-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
