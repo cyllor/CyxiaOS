@@ -4212,7 +4212,7 @@
       "verification": [
         "cargo test --locked --offline -p cyxia-prototype --test domain_maintenance"
       ],
-      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "activation": "Original package binding remains non-active. The main-owned PR366 zero-commitment frozen OPTIONAL admission slice is integrated on L1; do not repeat those edits or inherit old write authority. Remaining nonzero commitments, window/accounting and recovery supply require exact successor binding and package-specific confirmation. Original base and all prior failure/obligation identities are retained.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -4336,7 +4336,15 @@
         "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
         "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
         "tests/host/test_chromium_native_vm.py",
-        "tests/host/test_native_dynamic_sdk_fixture.py"
+        "tests/host/test_native_dynamic_sdk_fixture.py",
+        "tools/doctor.py",
+        "tools/native_dynamic_sdk_fixture.py",
+        "tools/v0303_linux_process_fixture.py",
+        "kernel/src/arch/aarch64/production/signed_business.rs",
+        "crates/kernel-core/src/control_plane/control_rpc_v1.rs",
+        "Cargo.toml",
+        "rust-toolchain.toml",
+        ".cargo/config.toml"
       ],
       "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
       "dependencies": [],
@@ -4363,7 +4371,15 @@
           "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": "163865b22bf9d2c020b59bb68f3a95aab415b8fd",
           "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": "4dfbee6c9b9f2d45c625ba223911a032a3e2a80d",
           "tests/host/test_chromium_native_vm.py": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
-          "tests/host/test_native_dynamic_sdk_fixture.py": "47f4ad69f68de17bd4429fd82fee7de2fe967a0e"
+          "tests/host/test_native_dynamic_sdk_fixture.py": "47f4ad69f68de17bd4429fd82fee7de2fe967a0e",
+          "tools/doctor.py": "5fd55e8d5a0ee81d607979aac9c9a2ce9a47e936",
+          "tools/native_dynamic_sdk_fixture.py": "beb82c6f0cbb54935692fada2fd43eec52a6dac9",
+          "tools/v0303_linux_process_fixture.py": "05a5e57d4506e5232c658fddede424b8a2168bfe",
+          "kernel/src/arch/aarch64/production/signed_business.rs": "4bd03e09cbb47abd7143518a953f270fb7d8afb0",
+          "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "0f4fbc3a857478e2d26d3bdff20e9389016de675",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
         },
         "private_ref": null
       }
@@ -4469,7 +4485,14 @@
         "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
         "crates/kernel-core/src/security/epoch_redo_v0199.rs",
         "crates/kernel-core/src/security/file_mount_v1.rs",
-        "crates/kernel-core/Cargo.toml"
+        "crates/kernel-core/Cargo.toml",
+        "crates/contracts/src/resource.rs",
+        "crates/kernel-core/src/control_plane/mod.rs",
+        "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
+        "tests/fixtures/v020-signed-scratch/config.bin",
+        "Cargo.toml",
+        "rust-toolchain.toml",
+        ".cargo/config.toml"
       ],
       "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
       "dependencies": [],
@@ -4498,7 +4521,14 @@
           "crates/kernel-core/src/control_plane/role_budget_v0199.rs": "561b92fb35348184908329886f4e3bf9d683440b",
           "crates/kernel-core/src/security/epoch_redo_v0199.rs": "5eabf1856f165e932cc28cb691a83f16dc41379d",
           "crates/kernel-core/src/security/file_mount_v1.rs": "9512fce93149f7a347ceab7172fe4f68333f2409",
-          "crates/kernel-core/Cargo.toml": "10f36ea7e6f834d7400b11ea77e98d4f06b3b9d7"
+          "crates/kernel-core/Cargo.toml": "10f36ea7e6f834d7400b11ea77e98d4f06b3b9d7",
+          "crates/contracts/src/resource.rs": "bf606638d1bf5ab5582201eb8a71c5b00cffa96c",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "tests/fixtures/v020-signed-scratch/config.bin": "319866299635ec9748e18533e877aeec815513bb",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
         },
         "private_ref": null
       }
@@ -4843,7 +4873,17 @@
         "tools/summarize_control_plane_runtime.py",
         "tools/verify_v0303_realtime_default.py",
         "tools/verify_domains.py",
-        "tools/test_verify_domains.py"
+        "tools/test_verify_domains.py",
+        "tools/build_unified.py",
+        "tools/check_elf.py",
+        "tools/doctor.py",
+        "tools/verify_smp.py",
+        "tools/build_sources.py",
+        "tools/check_v13_preparation_stack.py",
+        "tools/elf64.py",
+        "Cargo.toml",
+        "rust-toolchain.toml",
+        ".cargo/config.toml"
       ],
       "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
       "dependencies": [],
@@ -4866,7 +4906,17 @@
           "tools/summarize_control_plane_runtime.py": "1e739950b940b4662795bcf56964327d0cb998a9",
           "tools/verify_v0303_realtime_default.py": "a9a90f3e6338fa7efa0b749e85a21c8e49eff543",
           "tools/verify_domains.py": "f2754afe934c122de2de552f7aaea738f2e631a1",
-          "tools/test_verify_domains.py": "e2f9e0fd342039bb5257e106be46897740a37c88"
+          "tools/test_verify_domains.py": "e2f9e0fd342039bb5257e106be46897740a37c88",
+          "tools/build_unified.py": "010d1a6e4bb7279aa6d564831cb3666b2c136b1f",
+          "tools/check_elf.py": "7af95dd05131a9122f5a2e8a69e16dfae690f72b",
+          "tools/doctor.py": "5fd55e8d5a0ee81d607979aac9c9a2ce9a47e936",
+          "tools/verify_smp.py": "c820e121a1ce719fd987b64411f13a0d7131bea8",
+          "tools/build_sources.py": "605c4af8d1d14eaa1a956afd5037beb86a1ee864",
+          "tools/check_v13_preparation_stack.py": "69d90a2e5c625c37e57f7000a7384c3aca401d9b",
+          "tools/elf64.py": "26ec5745b910bf1b50fb668a3168cf96885a89f1",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
         },
         "private_ref": null
       }
@@ -9381,6 +9431,111 @@
         "NET, IPC and AI shared contract review before any product mutation; MODEL and F15 independent validation may proceed when ready."
       ],
       "merge_rule": "Only a target-specific standard PR with all necessary non-timeout tests passed on the exact merge tree; product-only timeout evidence stays separate, no PASS relabeling. No auto merge ahead of the gate."
+    },
+    "r407_review": {
+      "record_kind": "DIRECT_INPUT_BINDING_AND_PARTIAL_INTEGRATION_REVIEW",
+      "source_head": "22f0dc8588c0e443ddda1d905fb8a65995e40f67",
+      "source_tree": "0f5cf08f4fbdd74ed686b28430354f132cdeb7fc",
+      "source_ledger_blob": "233b9214c89b3fc8ab1e8aaccc32f07af5899a65",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "new_read_only_bindings": {
+        "V303-20261215-F14-01": {
+          "tools/build_unified.py": "010d1a6e4bb7279aa6d564831cb3666b2c136b1f",
+          "tools/check_elf.py": "7af95dd05131a9122f5a2e8a69e16dfae690f72b",
+          "tools/doctor.py": "5fd55e8d5a0ee81d607979aac9c9a2ce9a47e936",
+          "tools/verify_smp.py": "c820e121a1ce719fd987b64411f13a0d7131bea8",
+          "tools/build_sources.py": "605c4af8d1d14eaa1a956afd5037beb86a1ee864",
+          "tools/check_v13_preparation_stack.py": "69d90a2e5c625c37e57f7000a7384c3aca401d9b",
+          "tools/elf64.py": "26ec5745b910bf1b50fb668a3168cf96885a89f1",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+        },
+        "V303-20261215-FILE-01": {
+          "crates/contracts/src/resource.rs": "bf606638d1bf5ab5582201eb8a71c5b00cffa96c",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "tests/fixtures/v020-signed-scratch/config.bin": "319866299635ec9748e18533e877aeec815513bb",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+        },
+        "V303-20261215-PHYS-01": {
+          "tools/doctor.py": "5fd55e8d5a0ee81d607979aac9c9a2ce9a47e936",
+          "tools/native_dynamic_sdk_fixture.py": "beb82c6f0cbb54935692fada2fd43eec52a6dac9",
+          "tools/v0303_linux_process_fixture.py": "05a5e57d4506e5232c658fddede424b8a2168bfe",
+          "kernel/src/arch/aarch64/production/signed_business.rs": "4bd03e09cbb47abd7143518a953f270fb7d8afb0",
+          "crates/kernel-core/src/control_plane/control_rpc_v1.rs": "0f4fbc3a857478e2d26d3bdff20e9389016de675",
+          "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
+          "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+        }
+      },
+      "verification": {
+        "repository": "cyllor/CyxiaOS-integration-private",
+        "run": 49583675740,
+        "attempt": 1,
+        "checkout": "69810fae33640ec04c6ad1330f00e62e21223606",
+        "tree": "a4bcfac44e7d6c68da70810235d92aa710aba9d4",
+        "jobs": [
+          {
+            "package_id": "V303-20261215-F14-01",
+            "job": 152681669369,
+            "result": "PASS",
+            "scope": "5 existing host tests; no physical performance verdict"
+          },
+          {
+            "package_id": "V303-20261215-FILE-01",
+            "job": 152681669055,
+            "result": "PASS",
+            "scope": "2 existing signed recovery wrappers; exact transaction command remains open"
+          },
+          {
+            "package_id": "V303-20261215-PHYS-01",
+            "job": 152681668359,
+            "result": "PASS",
+            "scope": "9 existing host tests; actual DMA/TLB retirement remains open"
+          }
+        ]
+      },
+      "f12_partial_integration": {
+        "package_id": "V303-20261215-F12-01",
+        "pr": 366,
+        "merge": "22f0dc8588c0e443ddda1d905fb8a65995e40f67",
+        "tree": "0f5cf08f4fbdd74ed686b28430354f132cdeb7fc",
+        "changed_preimages": {
+          "crates/prototype/tests/domain_maintenance.rs": {
+            "before": "f4bbe499dadf9fd3fcabcc88146dcf00047e6b81",
+            "after": "05c888672c5dc69eaa1b95c873a2e438d4d4b3bb"
+          },
+          "crates/prototype/src/domains/maintenance.rs": {
+            "before": "40b3612e29b8944ce26c2fbca3cf7a248817bbab",
+            "after": "06d882ffd38cd807a731eeca43cf0295ad8d8fd4"
+          }
+        },
+        "red": {
+          "run": 49570314895,
+          "job": 152633746333,
+          "result": "FAIL",
+          "exit_code": 101
+        },
+        "isolated_green": {
+          "run": 49584298713,
+          "job": 152683907396,
+          "result": "PASS",
+          "exit_code": 0
+        },
+        "pre_merge_run": 49585178106,
+        "post_merge_run": 49598022941,
+        "scope": "Only zero-commitment frozen OPTIONAL admission. Original package base stays immutable. No activation, no claim of whole-package completion or native recovery supply.",
+        "open": [
+          "Nonzero commitment identity and consumption window",
+          "Late completion, original receipts and independent recovery supply",
+          "R255 shared contract and native runtime failures"
+        ]
+      },
+      "activation": "No package state, writable whitelist or authority object changed. New read-only bindings are exact inputs from the completed host workflow, not a proof of full transitive closure. Recheck applicable pre/post-merge CI, exact current preimages and package-specific remaining dependencies before confirmation. Public-source evidence only; no specialist public writes.",
+      "merge_rule": "Standard PR only after applicable necessary non-timeout checks pass on actual merge tree. Preserve failures and product-only timeout evidence separately."
     }
   }
 }
