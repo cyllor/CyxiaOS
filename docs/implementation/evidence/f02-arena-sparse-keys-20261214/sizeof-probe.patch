@@ -1,0 +1,23 @@
+--- a/kernel/src/arch/aarch64/production/signed_business/task_vm.rs
++++ b/kernel/src/arch/aarch64/production/signed_business/task_vm.rs
+@@ -3129,3 +3129,11 @@
+         (physical, self.active_pages())
+     }
+ }
++
++// Independent analysis only: deliberate type diagnostics; original gates remain.
++const DIAGNOSTIC_PAGE_ROW: [(); 0] = [(); core::mem::size_of::<Option<PageEntry<PageState>>>()];
++const DIAGNOSTIC_PAGE_STATE: [(); 0] = [(); core::mem::size_of::<PageState>()];
++const DIAGNOSTIC_SPARSE_ROWS: [(); 0] = [(); core::mem::size_of::<PageStates>()];
++const DIAGNOSTIC_VM_POOL: [(); 0] = [(); core::mem::size_of::<VmPool>()];
++const DIAGNOSTIC_PENDING_UNMAP: [(); 0] = [(); core::mem::size_of::<Option<PendingUnmap>>()];
++const DIAGNOSTIC_PENDING_PROTECT: [(); 0] = [(); core::mem::size_of::<Option<PendingProtect>>()];
+--- a/kernel/src/arch/aarch64/production/signed_resident.rs
++++ b/kernel/src/arch/aarch64/production/signed_resident.rs
+@@ -4022,3 +4022,6 @@
+     );
+     fence(info, budget, pending, fault)
+ }
++
++// Independent analysis only: deliberate type diagnostics; original gates remain.
++const DIAGNOSTIC_KERNEL_CHARGE: [(); 0] = [(); kernel_metadata_charge()];

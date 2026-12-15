@@ -25,6 +25,15 @@ pub(in super::super) use fork_retirement::{
     complete_retirement, recover_retirement, recovery_pending, request_retirement,
     retirement_requested, retirement_settled, retirement_settlement_failed,
 };
+#[cfg(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+#[path = "parallel/legacy_retirement.rs"]
+mod legacy_retirement;
+#[cfg(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+pub(in super::super) use legacy_retirement::{
+    complete_retirement, recover_retirement, recovery_pending, request_retirement,
+    retirement_requested, retirement_settled, retirement_settlement_failed,
+    retire_child, root_retirement_complete, fixed_child_finalizer, request_failed_dispatch,
+};
 #[cfg(feature = "v0303-group-arena-trial")]
 pub(super) const CONTEXT_SLOTS: usize = 3;
 #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -41,6 +50,7 @@ pub(in super::super) const METADATA_BYTES: usize = core::mem::size_of::<Custody>
     + child_failure::METADATA_BYTES
     + ARENA_METADATA_BYTES
     + FORK_RETIREMENT_BYTES
+    + LEGACY_RETIREMENT_BYTES
     + core::mem::size_of::<[Option<u64>; CONTEXT_SLOTS]>();
 #[cfg(feature = "v0303-group-arena-trial")]
 const ARENA_METADATA_BYTES: usize = arena::METADATA_BYTES;
@@ -52,6 +62,10 @@ const FORK_RETIREMENT_BYTES: usize = fork_retirement::METADATA_BYTES
     + fork_observation::METADATA_BYTES;
 #[cfg(not(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial"))))]
 const FORK_RETIREMENT_BYTES: usize = 0;
+#[cfg(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+const LEGACY_RETIREMENT_BYTES: usize = legacy_retirement::METADATA_BYTES;
+#[cfg(not(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial"))))]
+const LEGACY_RETIREMENT_BYTES: usize = 0;
 
 fn actor(epoch: u64) -> Identity {
     let key = thread(GROUP_CPU, epoch);
@@ -175,6 +189,10 @@ pub(in super::super) fn drive(
         fatal(BUSINESS_FAULT);
     }
     let index = usize::from(key != thread(GROUP_CPU, key.generation));
+    #[cfg(any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial"))]
+    if index != 0 && legacy_retirement::child_closing(key) {
+        return Turn { state: RunState::Blocked, code: 0, entered: false, continued: true };
+    }
     let Some(_context_loan) = CUSTODY.try_context(index) else {
         return Turn::pending();
     };
@@ -194,7 +212,7 @@ pub(in super::super) fn drive(
         );
     }
     let mut context = user::Context::empty();
-    drive_context(
+    let turn = drive_context(
         index,
         slot,
         key.generation,
@@ -203,7 +221,15 @@ pub(in super::super) fn drive(
         exec,
         deadline,
         deadline_ns,
-    )
+    );
+    #[cfg(any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial"))]
+    if turn.state == RunState::Exited {
+        // Retain the stopped child's result before dropping its Context loan.
+        // The original active Dispatch still prevents Recovery from starting;
+        // parent closure cannot race past this handoff and replace the code.
+        legacy_retirement::retire_child(key, turn.code);
+    }
+    turn
 }
 
 #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -427,7 +453,7 @@ fn enter_detached(
     deadline: u64,
     tracked: bool,
 ) -> Stopped {
-    if cpu::registered_slot() != Some(slot) || !crate::machine::table_window::closed() {
+    if !on_signed_cpu(slot) || !crate::machine::table_window::closed() {
         fatal(BUSINESS_FAULT);
     }
     let (active, stopped) = entry_mailboxes(slot, tracked);
@@ -458,10 +484,12 @@ fn enter_detached(
         cpu::disable_timer();
     }
     ENTERED.fetch_and(!bit, Ordering::AcqRel);
-    let captured = stopped.swap(0, Ordering::AcqRel);
-    if active.swap(0, Ordering::AcqRel) != 0 || context.kind == 0 || captured != root_asid {
+    if active.load(Ordering::Acquire) != 0 || context.kind == 0 {
         fatal(BUSINESS_FAULT);
     }
+    let captured = stopped
+        .compare_exchange(root_asid, 0, Ordering::AcqRel, Ordering::Acquire)
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     Stopped {
         event: exec.handle_return(context),
         root_asid: captured,
@@ -525,7 +553,7 @@ pub(in super::super) fn observe_child_dispatch(key: ObjectKey, slot: usize,
     });
 }
 
-#[cfg(not(feature = "v0303-group-arena-trial"))]
+#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
 pub(in super::super) fn retire_child(key: ObjectKey, code: i32) {
     let epoch = key.generation;
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -544,6 +572,14 @@ pub(in super::super) fn retire_child(key: ObjectKey, code: i32) {
 }
 
 pub(in super::super) fn retire(epoch: u64) {
+    #[cfg(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+    {
+        legacy_retirement::request_owner_retirement(epoch);
+        // No Group borrow, owner activation, dispatch or context loan crosses
+        // this wait. The preallocated finalizer owns the original obligations.
+        while !retirement_settled(epoch) { poll_later(); }
+        return;
+    }
     #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
     if !fork_retirement::claim_owner_drain(epoch) {
         while !retirement_settled(epoch) { poll_later(); }
@@ -557,7 +593,7 @@ pub(in super::super) fn retire(epoch: u64) {
         while !retirement_settled(epoch) { poll_later(); }
         return;
     }
-    #[cfg(not(feature = "v0303-group-arena-trial"))]
+    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
     {
     CUSTODY.close();
     while CUSTODY.outstanding() != 0 {
@@ -589,11 +625,19 @@ pub(in super::super) fn root_retirement_complete(task: ObjectKey) -> bool {
 pub(in super::super) fn retirement_complete(epoch: u64) {
     #[cfg(feature = "v0303-group-arena-trial")]
     { let _ = epoch; return; }
-    #[cfg(not(feature = "v0303-group-arena-trial"))]
+    #[cfg(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+    {
+        legacy_retirement::acknowledge_worker_tail(epoch);
+        // The original root/Context/D01 tail is now returned. Terminal record
+        // publication and its own debit belong to CPU0's retained finalizer.
+        // No Group metadata or owner activation crosses this worker wait.
+        while !legacy_retirement::retirement_published(epoch) { poll_later(); }
+        return;
+    }
+    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
     {
     let token = owner_context::registration(actor(epoch)).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     let _active = owner_context::activate(token).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
     if retirement_requested(epoch) {
         if !retirement_settled(epoch) { fatal(BUSINESS_FAULT); }
         finish(|group| {
@@ -602,7 +646,6 @@ pub(in super::super) fn retirement_complete(epoch: u64) {
         });
         return;
     }
-    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
     fork_retirement::finish_owner_drain(epoch);
     finish(|group| group.finish_linux_retirement());
     }
@@ -612,6 +655,13 @@ pub(in super::super) fn retirement_complete(epoch: u64) {
 /// the fixed parent root. Reacquire that exact registered owner only for
 /// this final clear; scheduler removal remains outside this scope.
 pub(in super::super) fn clear_parent_root(holder: Identity, tables: fixed_tables::Root) {
+    #[cfg(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+    {
+        let task = ObjectKey { id: holder.id, generation: holder.generation };
+        if !root_retirement_complete(task) { fatal(BUSINESS_FAULT); }
+        let _ = tables;
+        return;
+    }
     #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
     if retirement_requested(holder.generation) {
         let task = ObjectKey { id: holder.id, generation: holder.generation };

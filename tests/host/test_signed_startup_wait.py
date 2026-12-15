@@ -25,24 +25,59 @@ def function(source, signature):
     return source[start:end]
 
 
-def wait_source():
-    source = RESIDENT.read_text()
-    start = source.index("fn wait_until(")
-    body = source.index("{", start)
-    depth = 1
-    end = body + 1
-    while depth:
-        depth += (source[end] == "{") - (source[end] == "}")
-        end += 1
-    wait = source[start:end]
+def model_mask(wait):
     masked = r'core::arch::asm!\(\s*"msr daifset, #2",\s*"isb",\s*options\(nomem, nostack, preserves_flags\),?\s*\);'
     wait, count = re.subn(masked, "host::mask_irqs();", wait)
     if count != 1:
         raise AssertionError("the actual wait must restore one IRQ mask")
+    return wait
+
+
+def wait_source():
+    wait = model_mask(function(RESIDENT.read_text(), "fn wait_until("))
     # Execute the pre-fix implementation too, so its failure is behavioral
     # (an unnecessary timer IRQ), rather than an incompatible test signature.
-    call = "wait_until(deadline, quiescent, &mut probe)" if "quiescent_boot: bool" in wait else "wait_until(deadline, &mut probe)"
+    if "mut observe:" in wait:
+        call = r"""
+        let mut count = 0;
+        let result = wait_until(deadline, quiescent, &mut probe, |i, wall, _| {
+            assert_eq!(i, count);
+            host::with(|s| {
+                assert!(s.armed && s.masked);
+                assert_eq!(s.now, wall);
+                assert_eq!(s.events.last(), Some(if i == 0 { &"arm" } else { &"wfi" }));
+            });
+            count += 1;
+        });
+        assert_eq!(count, if quiescent && result == Ok(true) { 2 } else { 0 });
+        result
+        """
+    elif "quiescent_boot: bool" in wait:
+        call = "wait_until(deadline, quiescent, &mut probe)"
+    else:
+        call = "wait_until(deadline, &mut probe)"
     return wait, call
+
+
+def secondary_source():
+    business = RESIDENT.with_name("signed_business.rs").read_text()
+    worker = function(business, "pub(crate) fn worker(")
+    zero_epoch = re.search(r"0 => (sleep_until\(.*\)),", worker)[1]
+    rt = (RESIDENT.parent / "signed_business/realtime.rs").read_text()
+    return "\n".join((
+        model_mask(function(business, "fn sleep_until(")),
+        function(business, "pub(crate) fn idle_timer_period("),
+        function(business, "fn poll_later("),
+        "mod realtime { use std::sync::atomic::{AtomicU64, Ordering};",
+        "    pub(super) static NEXT_EVENT: [AtomicU64; 2] = [const {AtomicU64::new(u64::MAX)}; 2];",
+        function(rt, "pub(super) fn idle_until("),
+        "}",
+        *re.findall(r"const (?:STARTUP_)?POLL_NS: u64 = [\d_]+;", business),
+        "fn secondary_wait(startup: bool) {",
+        "    host::with(|s| s.secondary = true);",
+        f"    if startup {{ {zero_epoch}; }} else {{ poll_later(); }}",
+        "}",
+    ))
 
 
 HARNESS = r'''
@@ -52,19 +87,20 @@ static IRQS: [AtomicU64; 1] = [AtomicU64::new(0)];
 mod host {
     use std::cell::RefCell;
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Wake { Timer, Sgi, TimerAndSgi, Spurious, SoftwareTimer }
+    pub enum Wake { Timer, Sgi, SgiBeforeWfi, TimerAndSgi, Spurious, SoftwareTimer }
     #[derive(Debug)]
     pub struct State {
         pub now: u64, pub deadline: u64, pub armed: bool, pub masked: bool,
         pub level: bool, pub sgi: bool, pub software_timer: bool,
         pub timer_irqs: u64, pub sgi_irqs: u64, pub waits: u64,
-        pub wake: Wake, pub events: Vec<&'static str>,
+        pub wake: Wake, pub events: Vec<&'static str>, pub secondary: bool, pub rearms: u64,
     }
     impl State {
         fn new(wake: Wake) -> Self {
             Self { now: 10, deadline: 0, armed: false, masked: true,
                 level: false, sgi: false, software_timer: false,
-                timer_irqs: 0, sgi_irqs: 0, waits: 0, wake, events: Vec::new() }
+                timer_irqs: 0, sgi_irqs: 0, waits: 0, wake, events: Vec::new(),
+                secondary: false, rearms: 0 }
         }
         fn deliver(&mut self) {
             if self.masked { return; }
@@ -74,9 +110,13 @@ mod host {
             if self.level || self.software_timer {
                 self.events.push("timer_irq"); self.timer_irqs += 1;
                 self.level = false; self.software_timer = false;
-                // The actual CPU0 handler rearms a periodic EL1 tick.
-                self.armed = true; self.deadline = self.now + 1;
-                super::IRQS[0].fetch_add(1, super::Ordering::Relaxed);
+                // CPU0 always rearms. A secondary only rearms an active idle owner.
+                let period = if self.secondary { super::production::idle_timer_period(1) }
+                    else { super::IRQS[0].fetch_add(1, super::Ordering::Relaxed); Some(1) };
+                self.armed = period.is_some();
+                if let Some(period) = period {
+                    self.rearms += 1; self.deadline = self.now + period;
+                }
             }
         }
     }
@@ -94,6 +134,9 @@ mod host {
             match s.wake {
                 Wake::Timer => { s.now = s.deadline; s.level = true; }
                 Wake::Sgi => { s.now = s.deadline - 1; s.sgi = true; }
+                Wake::SgiBeforeWfi => {
+                    assert!(s.sgi && s.masked, "publication IRQ consumed before WFI");
+                }
                 Wake::TimerAndSgi => { s.now = s.deadline; s.level = true; s.sgi = true; }
                 Wake::Spurious => { s.now += 1; }
                 Wake::SoftwareTimer => { s.now = s.deadline; s.level = true; s.software_timer = true; }
@@ -105,6 +148,11 @@ mod host {
 }
 mod production {
     use super::{IRQS, Ordering, host};
+    use std::sync::atomic::AtomicBool;
+    static IDLE_ARMED: [AtomicBool; 1] = [AtomicBool::new(false)];
+    const BUSINESS_CORES: usize = 1;
+    const BUSINESS_FAULT: u64 = 0;
+    fn fatal(_: u64) -> ! { panic!("unexpected worker fault") }
     #[derive(Debug, PartialEq, Eq)] enum Error { Clock }
     mod timer {
         use super::host;
@@ -112,13 +160,18 @@ mod production {
         pub fn ticks() -> u64 { host::with(|s| s.now) }
         pub fn cpu_ticks() -> u64 { 0 }
         pub unsafe fn arm(deadline: u64) {
-            host::with(|s| { assert!(s.masked); s.events.push("arm"); s.armed = true; s.deadline = deadline; });
+            host::with(|s| {
+                assert!(s.masked); s.events.push("arm"); s.armed = true; s.deadline = deadline;
+                if s.wake == host::Wake::SgiBeforeWfi { s.sgi = true; }
+            });
         }
         pub unsafe fn enable_irqs() { host::enable_irqs(); }
         pub fn idle() { host::idle(); }
     }
     mod cpu {
         use super::host;
+        pub fn slot() -> usize { 1 }
+        pub fn registered_slot() -> Option<usize> { Some(slot()) }
         pub unsafe fn disable_timer() {
             host::with(|s| { assert!(s.masked); s.events.push("disable"); s.armed = false; s.level = false; });
         }
@@ -128,6 +181,7 @@ mod production {
         impl WaitProbe { pub fn phase(&mut self, _: usize, _: u64, _: u64, _: u64) {} }
     }
     fn now_ns() -> u64 { timer::ticks() }
+    // ACTUAL_SECONDARY
     // ACTUAL_WAIT
     fn run(deadline: u64, quiescent: bool) -> Result<bool, Error> {
         let mut probe = budget_trace::WaitProbe;
@@ -190,11 +244,136 @@ mod production {
             host::with(|s| { assert!(s.events.is_empty()); assert!(s.masked && !s.armed); });
         }
     }
+    #[test]
+    fn unpublished_secondary_avoids_the_timer_irq_and_preserves_other_wakes() {
+        for (wake, sgis, timers) in [(host::Wake::Timer, 0, 0), (host::Wake::Sgi, 1, 0),
+            (host::Wake::SgiBeforeWfi, 1, 0), (host::Wake::TimerAndSgi, 1, 0),
+            (host::Wake::Spurious, 0, 0),
+            (host::Wake::SoftwareTimer, 0, 1)] {
+            host::reset(wake);
+            secondary_wait(true);
+            host::with(|s| {
+                assert_eq!((s.timer_irqs, s.sgi_irqs, s.rearms), (timers, sgis, 0), "{wake:?}");
+                assert_eq!((s.waits, s.deadline), (1, 10 + 100_000_000));
+                assert!(s.masked && !s.armed && !s.sgi && !s.software_timer);
+                assert_eq!(idle_timer_period(1), None);
+            });
+        }
+    }
+    #[test]
+    fn published_secondary_keeps_its_interrupt_and_periodic_fallback() {
+        host::reset(host::Wake::Timer);
+        secondary_wait(false);
+        host::with(|s| {
+            assert_eq!((s.timer_irqs, s.rearms, s.waits), (1, 1, 1));
+            assert_eq!((s.now, s.deadline), (10 + 2_000_000, 10 + 4_000_000));
+            assert_eq!(s.events, ["arm", "enable", "wfi", "timer_irq", "mask", "disable"]);
+            assert!(s.masked && !s.armed);
+            assert_eq!(idle_timer_period(1), None);
+        });
+    }
+    #[test]
+    fn published_secondary_uses_an_earlier_realtime_alarm() {
+        host::reset(host::Wake::Timer);
+        realtime::NEXT_EVENT[1].store(101, Ordering::Release);
+        secondary_wait(false);
+        realtime::NEXT_EVENT[1].store(u64::MAX, Ordering::Release);
+        host::with(|s| {
+            assert_eq!((s.now, s.timer_irqs, s.rearms, s.waits), (101, 1, 1, 1));
+            assert!(s.masked && !s.armed);
+            assert_eq!(idle_timer_period(1), None);
+        });
+    }
 }
 '''
 
 
 class SignedStartupWait(unittest.TestCase):
+    def test_fixed_signed_startup_checks_gic_capacity_and_boot_identity(self):
+        smp = (RESIDENT.parent.parent / "smp.rs").read_text()
+        startup = function(smp, "fn bring_up_production(")
+        start = startup.index("let controller = unsafe { Gic::new(resource)")
+        end = startup.index("// SAFETY: CPU0 owns these pre-SMP writes", start)
+        gic = (ROOT / "crates/driver-gicv2/src/lib.rs").read_text()
+        signed = RESIDENT.with_name("signed_business.rs").read_text()
+        harness = r'''
+#![allow(dead_code)]
+use std::sync::atomic::{AtomicU64, Ordering};
+const VARIABLE_RESIDENT_CPUS: bool = false;
+struct Gic { dist: u32 }
+impl Gic {
+    unsafe fn new(resource: u32) -> Option<Self> { Some(Self { dist: resource }) }
+    unsafe fn read(&self, register: u32, offset: usize) -> u32 {
+        assert_eq!(offset, 4);
+        register
+    }
+    // ACTUAL_COUNT
+}
+fn report(label: &str, count: u64, available: u64, _: u64) {
+    assert_eq!((label, count, available), ("SMP_REJECT_GIC_CAPACITY", 4, 3));
+}
+fn bring_up(resource: u32) {
+    let count = 4usize;
+    // ACTUAL_CHECK
+}
+#[test]
+fn fixed_profile_checks_the_controller_before_sharing_it() {
+    // GICD_TYPER.CPUNumber is interfaces minus one. Line count is independent.
+    let typer = |interfaces: u32| ((interfaces - 1) << 5) | 31;
+    let failure = std::panic::catch_unwind(|| bring_up(typer(3))).unwrap_err();
+    assert_eq!(failure.downcast_ref::<&str>(), Some(&"DTB CPUs exceed GIC CPU interfaces"));
+    bring_up(typer(4));
+    bring_up(typer(8));
+}
+const REQUIRED_ONLINE: u64 = 15;
+const BUSINESS_MASK: u64 = 14;
+const CLOSED: u64 = u64::MAX;
+static AFFINITIES: [AtomicU64; 8] = [const { AtomicU64::new(u64::MAX) }; 8];
+static ONLINE: AtomicU64 = AtomicU64::new(0);
+static PREPARED: AtomicU64 = AtomicU64::new(BUSINESS_MASK);
+static STAGED_EPOCH: AtomicU64 = AtomicU64::new(0);
+static EPOCH: AtomicU64 = AtomicU64::new(0);
+static MPIDR: AtomicU64 = AtomicU64::new(7);
+mod cpu {
+    pub fn registered_slot() -> Option<usize> { Some(0) }
+    pub fn affinity() -> u64 { super::MPIDR.load(super::Ordering::Acquire) }
+}
+#[derive(Debug, Eq, PartialEq)] enum Error { Denied }
+struct ConfirmedBootPolicy<'a>(&'a u64);
+impl ConfirmedBootPolicy<'_> { fn boot_epoch(&self) -> u64 { *self.0 } }
+// ACTUAL_IDENTITY
+// ACTUAL_SEAL
+#[test]
+fn seal_needs_the_bootstrap_affinity_and_exact_online_set() {
+    let count = 4;
+    let affinities = [0x81_0000_0007, 7, 0x302, 0];
+    // ACTUAL_HANDOFF
+    let policy = ConfirmedBootPolicy(&41);
+    ONLINE.store(REQUIRED_ONLINE, Ordering::Release);
+    assert_eq!(seal_prepared(&policy), Err(Error::Denied), "same Aff0, different Aff3");
+    MPIDR.store(affinities[0], Ordering::Release);
+    for mask in [1, 3, 7, 31] {
+        ONLINE.store(mask, Ordering::Release);
+        assert_eq!(seal_prepared(&policy), Err(Error::Denied));
+    }
+    assert_eq!(STAGED_EPOCH.load(Ordering::Acquire), 0);
+    ONLINE.store(REQUIRED_ONLINE, Ordering::Release);
+    assert_eq!(seal_prepared(&policy), Ok(()));
+    assert_eq!(STAGED_EPOCH.load(Ordering::Acquire), 41);
+}
+'''
+        harness = harness.replace("// ACTUAL_CHECK", startup[start:end])
+        harness = harness.replace("// ACTUAL_COUNT", function(gic, "pub fn cpu_interface_count("))
+        harness = harness.replace("// ACTUAL_HANDOFF", function(startup, "for (slot, &affinity) in affinities"))
+        harness = harness.replace("// ACTUAL_IDENTITY", function(signed, "fn on_signed_cpu("))
+        harness = harness.replace("// ACTUAL_SEAL", function(signed, "fn seal_prepared("))
+        with tempfile.TemporaryDirectory(prefix="cyx-signed-gic-") as work:
+            source, binary = Path(work) / "gic.rs", Path(work) / "gic"
+            source.write_text(harness)
+            subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                            str(source), "-o", str(binary)], check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=30)
+
     def test_startup_reports_use_actual_call_sites_and_preserve_profile_delivery(self):
         resident = RESIDENT.read_text()
         smp = (ROOT / "kernel/src/arch/aarch64/smp.rs").read_text()
@@ -364,20 +543,21 @@ mod native {
     def test_actual_wait_keeps_runtime_and_sgi_delivery_while_avoiding_boot_timer_irq(self):
         wait, call = wait_source()
         harness = HARNESS.replace("// ACTUAL_WAIT", wait).replace("// ACTUAL_CALL", call)
+        harness = harness.replace("// ACTUAL_SECONDARY", secondary_source())
         with tempfile.TemporaryDirectory(prefix="cyx-startup-wait-") as temporary:
             source = Path(temporary) / "wait.rs"
             binary = Path(temporary) / "wait"
             source.write_text(harness)
             compiled = subprocess.run(
                 [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--cfg", "cyxia_startup_catalog",
-                 "--test", str(source), "-o", str(binary)],
+                 "--cfg", "cyxia_business_realtime", "--test", str(source), "-o", str(binary)],
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1"],
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("6 passed; 0 failed", ran.stdout)
+            self.assertIn("9 passed; 0 failed", ran.stdout)
             print(ran.stdout)
 
 

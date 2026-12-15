@@ -1,0 +1,12 @@
+{
+  "failure_run": 49320069756,
+  "failure_job": 151760560212,
+  "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49320069756",
+  "pr_head": "40e541ca895378d453c9b3385d1bfb7cc29ffae1",
+  "failure_stage": "QEMU dependencies: external Microsoft Ubuntu noble source HTTP 403; apt exit 100",
+  "fix": "Reuse existing signed Ubuntu-only native_owner_qemu_deps.sh build profile; same required packages; original apt failure remains fatal",
+  "job_log_sha256": "e91698d9a7ec03caa61fe33e12d755d9071a131a1e573e43ba28e03ee50366bd",
+  "host_log_sha256": "cc4e237011cad503211963cde35a69c378ac4fab500f8f8f50721a784f389885",
+  "native_execution": "NOT_RUN_BY_THIS_CHANGE",
+  "formal_verdict": false
+}

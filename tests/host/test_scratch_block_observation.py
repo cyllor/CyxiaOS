@@ -74,7 +74,7 @@ OBSERVER_CASES = r'''
             checkpoint_exit(observed,None);
         }
         assert_eq!(timer::READS.load(Ordering::Relaxed)-start,30);
-        assert_eq!((get(1),get(ORDINAL),get(POLL_ORDINAL)),(3,15,15));
+        assert_eq!((get(1),get(ORDINAL),get(POLL_ORDINAL)),(4,15,15));
         for at in [PREVIOUS, ENTRY, EXIT] {
             assert_eq!((get(at),get(at+2)),(0,0));
         }
@@ -105,6 +105,34 @@ OBSERVER_CASES = r'''
         before(Work::Acknowledge,0); queue_stage(20);
         let observed=checkpoint_enter(true); checkpoint_exit(observed,None);
         assert_eq!(snapshot(),frozen,"later work replaced first refusal");
+        assert_eq!(timer::READS.load(Ordering::Relaxed),reads);
+    }
+    #[test] fn budget_steps_copy_existing_samples_only_inside_one_callback() {
+        reset();
+        let prior=snapshot(); let reads=timer::READS.load(Ordering::Relaxed);
+        recovery_budget_step(1,50,100);
+        assert_eq!(snapshot(),prior); assert_eq!(timer::READS.load(Ordering::Relaxed),reads);
+        assert!(enter()); before(Work::Poll,u64::MAX);
+        let prior=snapshot(); recovery_budget_step(1,50,100); assert_eq!(snapshot(),prior);
+        assert!(checkpoint_enter(true));
+        let reads=timer::READS.load(Ordering::Relaxed);
+        for (stage,a,b) in [(1,50,120),(6,0,0),(2,2000,0),(3,130,0),(4,0,0),(5,160,0)] {
+            recovery_budget_step(stage,a,b);
+        }
+        assert_eq!(timer::READS.load(Ordering::Relaxed),reads,"budget observer read a new clock");
+        assert_eq!([get(12),get(14),get(15),get(17),get(18),get(20)], [50,120,2000,130,160,63]);
+        assert_eq!(get(2),get(31)); assert_eq!(get(2)%2,0);
+        let prior=snapshot(); cpu::CPU.store(1,Ordering::Relaxed);
+        recovery_budget_step(1,999,1000); assert_eq!(snapshot(),prior);
+        cpu::CPU.store(0,Ordering::Relaxed);
+        checkpoint_exit(true,None);
+        let prior=snapshot(); recovery_budget_step(1,999,1000); assert_eq!(snapshot(),prior);
+        assert!(checkpoint_enter(true));
+        assert_eq!([get(12),get(14),get(15),get(17),get(18),get(20)], [0;6]);
+        recovery_budget_step(1,120,140);
+        checkpoint_exit(true,Some(SecurityError::Unknown));
+        let prior=snapshot(); let reads=timer::READS.load(Ordering::Relaxed);
+        recovery_budget_step(5,999,0); assert_eq!(snapshot(),prior);
         assert_eq!(timer::READS.load(Ordering::Relaxed),reads);
     }
     #[test] fn scopes_reset_previous_success_ordinals_and_queue_labels() {
@@ -277,6 +305,42 @@ def refusal_words():
 
 
 class BlockObservationDecodeTests(unittest.TestCase):
+    def test_v4_reuses_budget_samples_without_fabricating_inner_wall_time(self):
+        words = refusal_words(); words[1] = 4
+        words[12], words[14], words[15] = 100, 260, 9000
+        words[17], words[18], words[20] = 270, 310, 63
+        words[16], words[19] = 250, 330
+        result = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+        self.assertFalse(result["clock_uncertain"])
+        self.assertFalse(result["intervals"]["checkpoint_callback"]["wall_observed"])
+        self.assertEqual(result["intervals"]["checkpoint_callback"]["cpu_ns"], 80)
+        budget = result["recovery_callback"]
+        self.assertFalse(budget["authoritative"])
+        self.assertEqual(budget["decision_wall_ns"], 9000)
+        self.assertEqual(budget["intervals"]["callback_entry_to_decision"]["cpu_ns"], 10)
+        self.assertEqual(budget["intervals"]["grant_used_at_decision"]["cpu_ns"], 160)
+        self.assertEqual(budget["intervals"]["decision_to_settlement"]["cpu_ns"], 10)
+        self.assertEqual(budget["intervals"]["settlement_to_new_grant"]["cpu_ns"], 40)
+        self.assertNotIn("callback_entry_wall_before", result)
+        self.assertNotIn("completed", result)
+
+    def test_v4_absent_steps_and_regression_remain_unknown(self):
+        words = refusal_words(); words[1] = 4
+        for index in (12, 14, 15, 17, 18, 20):
+            words[index] = 0
+        result = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+        self.assertIsNone(result["recovery_callback"]["decision_cpu"])
+        self.assertFalse(result["recovery_callback"]["intervals"]["callback_entry_to_decision"]["observed"])
+        words[12], words[14], words[20] = 100, words[16] - 1, 1
+        result = fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+        interval = result["recovery_callback"]["intervals"]["callback_entry_to_decision"]
+        self.assertTrue(result["clock_uncertain"])
+        self.assertTrue(interval["clock_uncertain"])
+        self.assertNotIn("cpu_ns", interval)
+        words[20] = 256
+        with self.assertRaisesRegex(ValueError, "unknown Recovery"):
+            fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
+
     def test_v3_begin_stages_are_bounded_and_never_poll_or_publication_proof(self):
         boundaries = {
             36: "status_checked_before_capacity",

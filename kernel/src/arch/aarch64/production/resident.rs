@@ -15,7 +15,7 @@ use super::{
 #[cfg(not(cyxia_signed_resident))]
 use crate::ExceptionFrame;
 use crate::{UART, machine::enqueue_resident_frame};
-use cyxia_contracts::{PhysAddr, UartResource};
+use cyxia_contracts::{ConsoleOps, PhysAddr, PlatformError, UartResource};
 use cyxia_driver_pl011::Pl011;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::role_budget_v0199::Class;
@@ -32,6 +32,7 @@ use super::startup_catalog;
 
 const STATUS: &[u8] = b"status";
 const DISCARD_LINE: usize = STATUS.len() + 1;
+const STATUS_PENDING: usize = STATUS.len() + 2;
 const RX_BYTES_PER_TURN: usize = 16;
 const TX_BYTES_PER_TURN: usize = 64;
 const CONSOLE_TURN_NS: u64 = 1_000_000;
@@ -120,9 +121,46 @@ pub(crate) fn exception(frame: &mut ExceptionFrame, kind: u64, irq: Option<crate
     super::exception(frame, kind, irq);
 }
 
+/// Checkpoints identify bounded work for the signed CPU0 console turn. They
+/// do not make an individual MMIO access preemptible or certify its WCET.
+#[derive(Clone, Copy)]
+#[repr(u64)]
+pub(super) enum ConsoleStep {
+    Encode = 1,
+    TxStatus = 2,
+    TxData = 3,
+    Receive = 4,
+    Status = 5,
+    Settle = 6,
+}
+
 pub(super) fn drain_console(uart: &mut Pl011, pending: &mut OutputQueue<128>) {
+    drain_console_before(uart, pending, &mut |_| true);
+}
+
+pub(super) fn drain_console_before(
+    uart: &mut Pl011,
+    pending: &mut OutputQueue<128>,
+    permitted: &mut impl FnMut(ConsoleStep) -> bool,
+) {
+    struct Bounded<'a, F> {
+        uart: &'a mut Pl011,
+        permitted: &'a mut F,
+    }
+    impl<F: FnMut(ConsoleStep) -> bool> ConsoleOps for Bounded<'_, F> {
+        fn try_write(&mut self, bytes: &[u8]) -> Result<usize, PlatformError> {
+            let mut data = false;
+            Ok(self.uart.try_write_before(bytes, || {
+                let step = if data { ConsoleStep::TxData } else { ConsoleStep::TxStatus };
+                data = !data;
+                (self.permitted)(step)
+            }))
+        }
+    }
+    // OutputQueue advances only by the driver's successful byte count. A
+    // denied checkpoint retains the exact suffix, including wrapped queues.
     pending
-        .drain(uart, TX_BYTES_PER_TURN)
+        .drain(&mut Bounded { uart, permitted }, TX_BYTES_PER_TURN)
         .expect("bounded PL011 transmit");
 }
 
@@ -134,34 +172,34 @@ pub(super) fn poll_console(
     command: &mut usize,
     interrupts: u64,
 ) {
-    drain_console(uart, pending);
+    poll_console_before(uart, pending, command, interrupts, &mut |_| true);
+}
+
+pub(super) fn poll_console_before(
+    uart: &mut Pl011,
+    pending: &mut OutputQueue<128>,
+    command: &mut usize,
+    interrupts: u64,
+    permitted: &mut impl FnMut(ConsoleStep) -> bool,
+) {
+    drain_console_before(uart, pending, permitted);
     if pending.pending() != 0 {
         return;
     }
+    if *command == STATUS_PENDING {
+        queue_status_before(pending, command, interrupts, permitted);
+        return;
+    }
     for _ in 0..RX_BYTES_PER_TURN {
+        if !permitted(ConsoleStep::Receive) {
+            return;
+        }
         match uart.try_read() {
             Ok(Some(b'\n' | b'\r')) => {
                 let matched = *command == STATUS.len();
-                *command = 0;
+                *command = if matched { STATUS_PENDING } else { 0 };
                 if matched {
-                    let online = ONLINE.load(Ordering::Acquire);
-                    let stopped = STOPPED.load(Ordering::Acquire);
-                    let unavailable =
-                        FAILURES
-                            .iter()
-                            .enumerate()
-                            .fold(stopped, |mask, (slot, error)| {
-                                mask | (u64::from(error.load(Ordering::Acquire) != 0) << slot)
-                            });
-                    let mut text = [0; 96];
-                    let payload = report_payload(
-                        &mut text,
-                        "V020_RESIDENT_STATUS",
-                        online,
-                        unavailable,
-                        interrupts,
-                    );
-                    enqueue_resident_frame(pending, payload).expect("resident status frame");
+                    queue_status_before(pending, command, interrupts, permitted);
                     return;
                 }
             }
@@ -170,6 +208,28 @@ pub(super) fn poll_console(
             Ok(None) => return,
         }
     }
+}
+
+fn queue_status_before(
+    pending: &mut OutputQueue<128>,
+    command: &mut usize,
+    interrupts: u64,
+    permitted: &mut impl FnMut(ConsoleStep) -> bool,
+) {
+    if !permitted(ConsoleStep::Status) {
+        // The complete command remains owed; no new RX is consumed until its
+        // response can be encoded under a later original Coordination turn.
+        return;
+    }
+    let online = ONLINE.load(Ordering::Acquire);
+    let stopped = STOPPED.load(Ordering::Acquire);
+    let unavailable = FAILURES.iter().enumerate().fold(stopped, |mask, (slot, error)| {
+        mask | (u64::from(error.load(Ordering::Acquire) != 0) << slot)
+    });
+    let mut text = [0; 96];
+    let payload = report_payload(&mut text, "V020_RESIDENT_STATUS", online, unavailable, interrupts);
+    enqueue_resident_frame(pending, payload).expect("resident status frame");
+    *command = 0;
 }
 
 #[cfg(not(cyxia_signed_resident))]

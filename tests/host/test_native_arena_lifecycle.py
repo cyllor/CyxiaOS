@@ -39,6 +39,7 @@ def actual_items():
         "pub(in super::super) fn runtime_take_context(",
         "pub(in super::super) fn runtime_return_context(",
         "fn runtime_wait_target(", "fn runtime_wait_status(",
+        "pub(super) fn runtime_commit_arena_wait(", "fn runtime_reap_orphaned_zombies(",
         "pub(super) fn runtime_arena_wait4(", "fn runtime_release_zombies(",
         "pub(in super::super) fn runtime_arena_wake(",
     )
@@ -59,6 +60,7 @@ def actual_items():
         block(runtime, "fn runtime_futex_wait_result("),
         block(runtime, "fn runtime_pipe_wait_result("),
         block(runtime, "fn runtime_publish_wait("),
+        block(runtime, "fn runtime_complete_wait("),
         block(runtime, "pub(super) fn runtime_linux("),
         block(services, "fn wake_retained("), "}",
         block(parallel, "pub(in super::super) struct Turn {"),

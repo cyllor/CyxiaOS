@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "kind": "HOST_CI_WIRING_CHECK",
+  "guest_execution": false,
+  "formal_verdict": false,
+  "production_acceptance": false,
+  "source_sha256": {
+    ".github/workflows/chromium-port-foundation.yml": "1805d8ec3cd0682489f59c9cf4245e8750488f447856fc9887592617b90cf0ff",
+    ".github/workflows/native-dynamic-sdk.yml": "ad0aad99120541e1f62c4768a18574335dd1264a8fa008c58cfa305a66cd71be",
+    "tools/native_dynamic_sdk_ci.py": "8102b9108f4a7a61c6562c40dde89ac340904bf37b748f2a82847933907e9493",
+    "tests/host/test_dynamic_vm_metadata.py": "f316cff402b14090dcefb8524fbadfa40a4170563c5407a3d27e0104e30a042b"
+  },
+  "command": [
+    "bash",
+    "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+    "python3",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.host.test_native_dynamic_sdk_ci",
+    "tests.host.test_native_dynamic_parallel_ci"
+  ],
+  "observed_exit_code": 0,
+  "unittest_result": {
+    "tests": 18,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 1.165
+  },
+  "other_checks": {
+    "python_ast": "PASS",
+    "both_workflow_yaml_parse": "PASS",
+    "git_diff_check": "PASS"
+  },
+  "scope": "Existing orchestration/rejection tests and workflow syntax. No new Guest execution; combined signed ELF charge will be checked after publishing the exact source. Raw command output is in the session tool transcript, not reconstructed as a log."
+}

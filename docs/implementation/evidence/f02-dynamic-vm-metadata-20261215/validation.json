@@ -1,0 +1,651 @@
+{
+  "kind": "F02_DYNAMIC_VM_METADATA_REPRESENTATION_VALIDATION",
+  "formal_verdict": false,
+  "guest_execution": false,
+  "remote_push": false,
+  "base_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+  "source_inputs": {
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "56ef22d4c47fa565b960e81c2800cc180a7eec999524e36ab69382735b012ab9",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs": "ea7ad6337f48a0ebe5fb4b730bce16530cc6af2e06a40dd878c3e737893202db",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs": "e8fa65d8b29a939d4b7c63be82e5a8db9f12d69e61208d25cc15f268f3191db4",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": "e4eefc755bc5f789669096bce8b0076266ac03b9ef32e62e05156733774795b8",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs": "b5da1fc3e5ae007a2442f54abfd9a811dfd7f37178d58eefa4eed7f3b2fef532",
+    "kernel/src/arch/aarch64/production/signed_resident.rs": "ae430d9d7daaf46b0f17c9b1598720c7a6f0a36f6cbdcec1247b7bd679573f7c",
+    "tests/host/chromium_native_vm_harness.rs.in": "ee5c0197e301c299d539acd1823afe8a07ae4a40955081782b09381f3209463c",
+    "tests/host/test_chromium_native_vm.py": "9c960621a47a89931dae71f6c46be3962a144edcf5aab65e1b533837d08e61ea",
+    "tests/host/test_dynamic_vm_metadata.py": "f316cff402b14090dcefb8524fbadfa40a4170563c5407a3d27e0104e30a042b"
+  },
+  "environment": {
+    "wrapper": "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+    "wrapper_sha256": "e16f315ce340e3dd5f748bd1363ad026b0e2909eb666946ad5dd859201864c1c",
+    "toolchain": "rustc 1.95.0 (59807616e 2026-04-14)",
+    "target": "aarch64-unknown-none-softfloat",
+    "default_features": true,
+    "F02_TARGET_DIR": "/workspace/scratch/20e588206383/target-dynamic-metadata",
+    "CYXIA_CONTROL_PLANE": "off",
+    "CYXIA_STARTUP_CATALOG_DIR": "/workspace/scratch/20e588206383/dynamic-metadata-evidence/fixture/catalog"
+  },
+  "commands": {
+    "unsigned_and_signed_build": [
+      "cargo",
+      "build",
+      "--locked",
+      "--offline",
+      "--release",
+      "-p",
+      "cyxia-kernel",
+      "--target",
+      "aarch64-unknown-none-softfloat",
+      "--features",
+      "v0303-dynamic-channel-trial",
+      "--message-format=json-render-diagnostics"
+    ],
+    "sign_lifecycle": [
+      "python3",
+      "-B",
+      "tools/v0303_linux_process_fixture.py",
+      "sign-lifecycle",
+      "--fixture",
+      "/workspace/scratch/20e588206383/dynamic-metadata-evidence/fixture",
+      "--message",
+      "/workspace/scratch/20e588206383/dynamic-metadata-evidence/final/lifecycle-message.bin"
+    ],
+    "behavior": [
+      "python3",
+      "-B",
+      "-m",
+      "unittest",
+      "tests.host.test_dynamic_vm_metadata.DynamicVmMetadataTests.test_actual_pending_mapping_and_cleanup_behavior",
+      "tests.host.test_dynamic_vm_metadata.DynamicVmMetadataTests.test_negative_controls_detect_lost_or_prematurely_freed_responsibilities",
+      "-v"
+    ],
+    "charge": [
+      "python3",
+      "-B",
+      "-m",
+      "unittest",
+      "tests.host.test_dynamic_vm_metadata.DynamicVmMetadataTests.test_signed_elf_passes_actual_startup_charge_gate",
+      "-v"
+    ]
+  },
+  "baseline": {
+    "elf": "/workspace/scratch/20e588206383/native-ci-diagnosis/epoll-kernel.elf",
+    "elf_sha256": "8332dce633035b733daef6158bb296821fe13dbdca759bdfb6e757f4823665db",
+    "kernel_metadata_bytes": 564765,
+    "limit_bytes": 524288,
+    "charge_gate_run_exit": 101,
+    "compile_gate_exit": 101,
+    "compile_gate_error": "E0080"
+  },
+  "final": {
+    "kind": "COMPLETE_AARCH64_SIGNED_METADATA_BUILD",
+    "guest_execution": false,
+    "formal_verdict": false,
+    "source_base": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+    "source_inputs": {
+      "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "56ef22d4c47fa565b960e81c2800cc180a7eec999524e36ab69382735b012ab9",
+      "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs": "ea7ad6337f48a0ebe5fb4b730bce16530cc6af2e06a40dd878c3e737893202db",
+      "kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs": "e8fa65d8b29a939d4b7c63be82e5a8db9f12d69e61208d25cc15f268f3191db4",
+      "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": "e4eefc755bc5f789669096bce8b0076266ac03b9ef32e62e05156733774795b8",
+      "kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs": "b5da1fc3e5ae007a2442f54abfd9a811dfd7f37178d58eefa4eed7f3b2fef532",
+      "kernel/src/arch/aarch64/production/signed_resident.rs": "ae430d9d7daaf46b0f17c9b1598720c7a6f0a36f6cbdcec1247b7bd679573f7c",
+      "tests/host/chromium_native_vm_harness.rs.in": "ee5c0197e301c299d539acd1823afe8a07ae4a40955081782b09381f3209463c",
+      "tests/host/test_chromium_native_vm.py": "9c960621a47a89931dae71f6c46be3962a144edcf5aab65e1b533837d08e61ea",
+      "tests/host/test_dynamic_vm_metadata.py": "f316cff402b14090dcefb8524fbadfa40a4170563c5407a3d27e0104e30a042b"
+    },
+    "elf": "/workspace/scratch/20e588206383/dynamic-metadata-evidence/final/signed-kernel.elf",
+    "sha256": "7cb57e0646a1fe9aff704cf91e06c609b155100561d83f073a171fd74ed31397",
+    "report": [
+      4853007162367295793,
+      1,
+      509693,
+      524288
+    ],
+    "vm_report": [
+      4853007201155105104,
+      5,
+      8,
+      2304,
+      64,
+      128,
+      32,
+      87200,
+      129024,
+      1728,
+      458752,
+      118,
+      0
+    ],
+    "unsigned_signed_roster_match": true,
+    "signature_embedded": true,
+    "features": [
+      "default",
+      "legacy-desktop",
+      "prototype-memory",
+      "selftest",
+      "smp-selftest",
+      "v0199-local-native",
+      "v020-production",
+      "v0302-candidate",
+      "v0303-browser-capacity-trial",
+      "v0303-browser-runtime-trial",
+      "v0303-browser-vm-trial",
+      "v0303-dynamic-channel-trial",
+      "v0303-dynamic-runtime-trial",
+      "v0303-dynamic-thread-trial",
+      "v0303-jit-tombstone-trial",
+      "v0303-linux-process-trial",
+      "v0303-linux-vm-trial",
+      "v0303-native-owner-trial",
+      "v0303-realtime",
+      "v0303-vm-table-trial"
+    ],
+    "cfgs": [
+      "cyxia_business_package",
+      "cyxia_business_task_services",
+      "cyxia_control_plane_disabled",
+      "cyxia_file_owner_package",
+      "cyxia_file_read_client",
+      "cyxia_lifecycle_package_signature",
+      "cyxia_signed_resident",
+      "cyxia_startup_catalog"
+    ]
+  },
+  "checks": [
+    {
+      "name": "final_actual_behavior",
+      "exit": 0,
+      "rust_positive_cases": 4,
+      "mutants_compile_exit": 0,
+      "mutants_run_exit": 101,
+      "mutants": 3,
+      "scope": "final exact source and test hashes",
+      "raw": "final/behavior.log"
+    },
+    {
+      "name": "browser_feature_matrix",
+      "exit": 0,
+      "python_methods": 5,
+      "scope": "preformat exact source; final unsigned/signed ELF unchanged by formatting",
+      "raw": "browser-matrix.log"
+    },
+    {
+      "name": "other_vm_matrix",
+      "exit": 0,
+      "python_methods": 27,
+      "scope": "preformat exact source; final unsigned/signed ELF unchanged by formatting",
+      "raw": "other-matrix.log"
+    },
+    {
+      "name": "actual_signed_charge_gate",
+      "exit": 0,
+      "scope": "final signed ELF; production check_charges",
+      "raw": "final/charge/signed-charge-run.log"
+    },
+    {
+      "name": "unsigned_build",
+      "exit": 0,
+      "raw": "final/unsigned-build.jsonl"
+    },
+    {
+      "name": "signed_build",
+      "exit": 0,
+      "raw": "final/signed-build.jsonl"
+    }
+  ],
+  "cfg_checks": [
+    {
+      "profile": "runtime-fork-vm",
+      "feature": "v0303-native-fork-vm-trial",
+      "command": [
+        "bash",
+        "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+        "cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-native-fork-vm-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "returncode": 0,
+      "fixture": "/workspace/scratch/20e588206383/dynamic-metadata-evidence/cfg-fixtures/runtime-fork-vm",
+      "guest_execution": false
+    },
+    {
+      "profile": "runtime-arena",
+      "feature": "v0303-group-arena-trial",
+      "command": [
+        "bash",
+        "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+        "cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-group-arena-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "returncode": 0,
+      "fixture": "/workspace/scratch/20e588206383/dynamic-metadata-evidence/cfg-fixtures/runtime-arena",
+      "guest_execution": false
+    },
+    {
+      "profile": "runtime-epoll",
+      "feature": "v0303-native-ipc-trial",
+      "command": [
+        "bash",
+        "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+        "cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-native-ipc-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "returncode": 0,
+      "fixture": "/workspace/scratch/20e588206383/dynamic-metadata-evidence/cfg-fixtures/runtime-epoll",
+      "guest_execution": false
+    }
+  ],
+  "fixture_manifest": {
+    "bootstrap-public.bin": {
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    "catalog/business-package.elf": {
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    "catalog/business-package.sig": {
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    "catalog/business-task-services.bin": {
+      "bytes": 32,
+      "sha256": "3780fd558e3198488a203a575be380134ec69d27d6604117620412478fe76240"
+    },
+    "catalog/business-task-services.sig": {
+      "bytes": 64,
+      "sha256": "a20cf696115513dba8b5262865a70d2be5e81e2aa0c3730a69b69035fc3ced90"
+    },
+    "catalog/dynamic-sdk-manifest.bin": {
+      "bytes": 768,
+      "sha256": "60809d5366cedbcf655f7ebef9f182844220e336debc3e714c31fd00b267aed8"
+    },
+    "catalog/dynamic-sdk-manifest.sig": {
+      "bytes": 64,
+      "sha256": "1c72b3c0cdfe79694a89f56bced7b6c6d65c63f55469f1fb0e18a92f77943726"
+    },
+    "catalog/file-client.bin": {
+      "bytes": 64,
+      "sha256": "18cb0117383513081fc10d3ce418e1d21735f0799dae67d89e84e521b8fdc9de"
+    },
+    "catalog/file-client.sig": {
+      "bytes": 64,
+      "sha256": "43f6d8d2708cbcb804d4a1ce850aa8df7425d78ff10207ac8afba2d5144b3fbb"
+    },
+    "catalog/file-owner.bin": {
+      "bytes": 24,
+      "sha256": "9572f55566d110cf5918e91296cbc80dd25eee43b68c9ceb82fd11cd014e5221"
+    },
+    "catalog/file-owner.elf": {
+      "bytes": 69808,
+      "sha256": "4274e2e2d0ae39aa01e2f917e75e4a838fb86a1d918910c8e2d0ee3d955b81d7"
+    },
+    "catalog/file-owner.sig": {
+      "bytes": 64,
+      "sha256": "470872f1fb61831141457730f3d2b7f5f34aa0b8ab98fc8bb0409e6bf1fbf5b2"
+    },
+    "catalog/file-volume.bin": {
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    "catalog/file-volume.sig": {
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    "catalog/key-generation.txt": {
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "catalog/key-manifest.bin": {
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    "catalog/lifecycle-packages.sig": {
+      "bytes": 64,
+      "sha256": "b673c1a545ee17a33614529eefce85edabd9582656d71b8d0dd09fced96ad3f3"
+    },
+    "catalog/linux-process-to-sign.bin": {
+      "bytes": 98,
+      "sha256": "f4d04fd745b6012ae5b06bfe9bb003234453cd5a74771ebb453a8d54b2d54ed7"
+    },
+    "catalog/linux-process.elf": {
+      "bytes": 6240,
+      "sha256": "49e7893b13f0cffa37cd590ec97b4860947903782172e100dd0d91916d5dc4f0"
+    },
+    "catalog/linux-process.sig": {
+      "bytes": 64,
+      "sha256": "087bc822e3aaad4359667111aaebd7226fcf6e5aaf625848618259d5a57f6be4"
+    },
+    "catalog/native-owner-runtime.bin": {
+      "bytes": 128,
+      "sha256": "d81f235ce6d405d3c923532666daa34d9b9050b6e58bf2df23a420ad09c016f9"
+    },
+    "catalog/native-owner-runtime.sig": {
+      "bytes": 64,
+      "sha256": "f0597b7176e22c268682f8847412fd8f5b12099747bd363fa8859e192ed5a09b"
+    },
+    "catalog/offline-config.bin": {
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    "catalog/offline-ed25519-pubkey.bin": {
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    "catalog/rule-profile.bin": {
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    "catalog/sdk-runtime.bundle": {
+      "bytes": 221184,
+      "sha256": "d72da03f3013294257cfa786e92b5719e250eb17e8032d5ff001500c626ab93b"
+    },
+    "catalog/security-profile.bin": {
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    "lifecycle.json": {
+      "bytes": 384,
+      "sha256": "089e1c1bdab9b0ba8fef351cc4723c31ae5eebe8b10e0361a23c899df89b7143"
+    },
+    "native/business-package-to-sign.bin": {
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    "native/business-package.elf": {
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    "native/business-task-services-to-sign.bin": {
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    "native/business-task-services.bin": {
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    "prepare.json": {
+      "bytes": 18712,
+      "sha256": "fcf9beceedcfc8d063b0244abd4a5329a85b97054ee9c126158b7844747c94a2"
+    }
+  },
+  "evidence_root": "/workspace/scratch/20e588206383/dynamic-metadata-evidence",
+  "archive": {
+    "path": "validation-evidence.tar.gz",
+    "bytes": 3783176,
+    "sha256": "9183a0de92ea057e570b8585be036d97a74d03e2721b638ee33b9564ccd117aa",
+    "raw_files": 234,
+    "raw_sha256": {
+      "arena-layout/arena-browser-compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "arena-layout/arena-browser-image-compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "arena-layout/arena-browser-image-run.log": "927857025a364cf22df6140a5d3d131293514fde928bd4fc2fb3991edeb7cc6b",
+      "arena-layout/arena-browser-image.rs": "dfe090e263e37bebf64949043694b0eb3d3b3be2cab82ba17799d71061f07b27",
+      "arena-layout/arena-browser-run.log": "66066c3d22129758e4b1ee8ffa9c4c4707b0c0365b44b2e349d0e16bfda5db88",
+      "arena-layout/arena-browser.rs": "dfe090e263e37bebf64949043694b0eb3d3b3be2cab82ba17799d71061f07b27",
+      "arena-layout/arena-compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "arena-layout/arena-run.log": "42cecda1500e050046490569f16672aa8f73ec2c9781982418feda832f8f801a",
+      "arena-layout/arena.rs": "dfe090e263e37bebf64949043694b0eb3d3b3be2cab82ba17799d71061f07b27",
+      "arena-layout/ordinary-compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "arena-layout/ordinary-run.log": "211edeb9584f22e4ef08b6d5e439bc18f3aad070973eb507db3c9aa0e065f2bf",
+      "arena-layout/ordinary.rs": "7f9c8368067acaa6112f387d1c940efcd822b1c036af67ef028a5f52a9b7dab3",
+      "browser-matrix/browser-image-vm/compile.log": "15d0b0720c41a4132cd8eca286270116b8a40ba9e8a4b9d686ef95c4a4253277",
+      "browser-matrix/browser-image-vm/harness.rs": "78a7f3bcf5c419dae29c2853b0bbbf8750294cc567d3746e45bf1e71272fc082",
+      "browser-matrix/browser-image-vm/receipt.json": "8aac705e7b9d2f41c78486dbb62cf573d5f28fcaf883c886fee44d29b4d5c2d9",
+      "browser-matrix/browser-image-vm/run.log": "788a37025e5baba82ee2e09390109521ea72cf3ff3f1c6c5ebe8e39ce3109b14",
+      "browser-matrix/browser-runtime-vm/compile.log": "37ddf5b1f29c381b9dd67af64ba1648cd1c99b2a7b0f945c1de2f0ca4aaa36c3",
+      "browser-matrix/browser-runtime-vm/harness.rs": "78a7f3bcf5c419dae29c2853b0bbbf8750294cc567d3746e45bf1e71272fc082",
+      "browser-matrix/browser-runtime-vm/receipt.json": "0fa6fb58ae029de1d93706981ca79c2be11702074e927d03a89017d85b0813eb",
+      "browser-matrix/browser-runtime-vm/run.log": "ab139f0f1f2a33dd671df7f0c6731d4e4f571c8da46fc2f6616bab0d481cf9d6",
+      "browser-matrix/mapping-storage-browser/compile.log": "9926ba47c34700719a0eb8d1a89a4b0300f00f28df7cf49f71a8219750b5981c",
+      "browser-matrix/mapping-storage-browser/harness.rs": "78a7f3bcf5c419dae29c2853b0bbbf8750294cc567d3746e45bf1e71272fc082",
+      "browser-matrix/mapping-storage-browser/receipt.json": "4be471b0e92536e82ed7833ca44d957218d31ee26c5035e39d59042e437bf815",
+      "browser-matrix/mapping-storage-browser/run.log": "ad6281b2cf89d32d162609aee2e3473ce00dfca43471b5ab0541161016a0a0f7",
+      "browser-matrix/mapping-storage-nonbrowser/compile.log": "d9722d460b707eaf4b7e575f5e6b7b794142f3de79869cbb46dd9045ba09c70b",
+      "browser-matrix/mapping-storage-nonbrowser/harness.rs": "6754a7d44409dcd603900d5bda9938a367e27381753756c0bc60c2154b515947",
+      "browser-matrix/mapping-storage-nonbrowser/receipt.json": "ddfd826fc851ac0f8a8d23817637eb70b7aaef072f143712d9913179972d906f",
+      "browser-matrix/mapping-storage-nonbrowser/run.log": "361b7fc0c2f113d158c3ba62a09ec82b4e3dd55fa24b11f0df9fd083f5a5889f",
+      "browser-matrix/sdk-runtime-storage-vm/compile.log": "ad7fcc65aeb2ad1affa85fdae6970559fe44760a889ee9479512b080efabf7d7",
+      "browser-matrix/sdk-runtime-storage-vm/harness.rs": "6754a7d44409dcd603900d5bda9938a367e27381753756c0bc60c2154b515947",
+      "browser-matrix/sdk-runtime-storage-vm/receipt.json": "0c989f65e266f625df7fd910f8e79bae34e0362b63f4f3ec0fb9fd62c564b4d2",
+      "browser-matrix/sdk-runtime-storage-vm/run.log": "71720d35cca0c206ec6e99c9494b8bd74e913dadf8a4312c038bdd5dc99f74e6",
+      "browser-matrix/segmented-runtime-vm/compile.log": "2bbf11b99258cdff1a2fbb9cb538cf712705700ba0f82e19493b2c3f9bd7d2e8",
+      "browser-matrix/segmented-runtime-vm/harness.rs": "78a7f3bcf5c419dae29c2853b0bbbf8750294cc567d3746e45bf1e71272fc082",
+      "browser-matrix/segmented-runtime-vm/receipt.json": "7ac30a23f5f687650fd28a6e72f5aca63aa5de3699bde014518f49f39347087a",
+      "browser-matrix/segmented-runtime-vm/run.log": "d6d666d58ce5a9a19a35b3fed86d0ccead325138a56ff3582656415720e1d91a",
+      "browser-matrix.log": "f2a47b7ead317d746470f85fdb4341273318cbeb369ef5a0c0f8892b3f81b9ef",
+      "cfg-checks.json": "1e9915f801784370fabaaf1659b4c7d252619b032896edc7c970298bb023ab8f",
+      "final/behavior/dynamic-metadata-behavior/compile.log": "6c00b93140d9108c65bf6a0bc540b3a3f60eafb127a4835de61ecc2e9d639449",
+      "final/behavior/dynamic-metadata-behavior/harness.rs": "46c5a43312a60cb0e7d4100475ef9d93b6cb4fe4084ee79dd4ca5c07e73a1057",
+      "final/behavior/dynamic-metadata-behavior/receipt.json": "cf154e3a7805c4361ef8bccd26feebd8a947fb75b159ee18da6616505f889230",
+      "final/behavior/dynamic-metadata-behavior/run.log": "4a9f1c1c95a2d5acd4b564d3f580a240cd69e5f77edd102790ed11e39ad7d5ee",
+      "final/behavior/negative-lost-owned-pending/compile.log": "985cd8effa11aec17d312e0a0d981a50d64a4803b22f86138c45eaab028e6045",
+      "final/behavior/negative-lost-owned-pending/harness.rs": "4e58f0a1191b50ee23fa336f9fa1d057f43350ce33826b0a68109f42bc18c616",
+      "final/behavior/negative-lost-owned-pending/receipt.json": "4a94268abe0cd17e34002c1efbf4aefbf49c699f8dead82e6cf2ff7bd0d08b0f",
+      "final/behavior/negative-lost-owned-pending/run.log": "4109c572f43bea939e3389c2776b3430bd15b036cc185dbc2625d71044e35a7a",
+      "final/behavior/negative-premature-second-release/compile.log": "85293ceadf57c46a904c553b279286e57f6aecd5fa8aad79ac902582ab17d035",
+      "final/behavior/negative-premature-second-release/harness.rs": "74abc02c14d3137af726e1db2c087119f98de7b4ff6cbe785e056d8482157fc9",
+      "final/behavior/negative-premature-second-release/receipt.json": "be3fee8225eae19f650f8941c8a445c30ec489d5749fd06fc6fd98657ec0cb29",
+      "final/behavior/negative-premature-second-release/run.log": "d1e38860fed30e8cbc294ab9a0f2e11bacaa68369ed0792e1dd7d5f3825378b3",
+      "final/behavior/negative-transient-ninth-pending/compile.log": "15effaea2a8509fd98a7333b19b5bbd5001ea3b3617f65b7d7a2747d93ab90a4",
+      "final/behavior/negative-transient-ninth-pending/harness.rs": "76abeddc0731d1a636719a318fbcaef59bb60fe3024add0f84e6ab2ce93e757d",
+      "final/behavior/negative-transient-ninth-pending/receipt.json": "4852498121366419665ed8cb5ab58d1e41532f89bb9df2869326340975b052ed",
+      "final/behavior/negative-transient-ninth-pending/run.log": "94e7894d7ccc1b1338d05095ad2b985c27dacfab203daf087ac60523641b8d62",
+      "final/behavior.log": "c48f10c9400dbf8d259ad67f025dc5e2992dbc1f9cbd10a1244716b21d103d1d",
+      "final/charge/signed-charge-compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "final/charge/signed-charge-receipt.json": "0d4c402baa4825df602789043294399e5a73cc2162b4f77b66ba53cd78d4365f",
+      "final/charge/signed-charge-run.log": "86300bd7943369a45a8c36b6c5362f81f833532186a8e573d0f135637ab533e0",
+      "final/charge/signed-charge.rs": "b391487015ddc1b324e64f597324035c89554818515f2993a039cf573bc62cd7",
+      "final/charge.log": "0435f1a2423ea0ada16acd63edad452e2b20539ad5a95c7e399143ca3789914a",
+      "final/implementation.patch": "f59b9a2a3de70d5228bb6583324fd9bd2670f4dd9c5b9092ad3dea65c835b6a3",
+      "final/sign-lifecycle.jsonl": "089e1c1bdab9b0ba8fef351cc4723c31ae5eebe8b10e0361a23c899df89b7143",
+      "final/sign-lifecycle.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "final/signed-build-receipt.json": "6ec1cd4b08355190374ac518cb080b7306c82905145bf0e238e67df511759579",
+      "final/signed-build.jsonl": "9fe4a3f8cb2314628e0d6715c8fb27f8ed96804a61119748513d7b9fde095852",
+      "final/signed-build.stderr": "5f22e29e2daf5390137d404e880b16981c0828c24feb242bd6b6466e4dda4118",
+      "final/signed-metadata-report.json": "9d45bae7587e61ec18234506427aac2a370ea3cdc795f1f7738e5ad42fe73c05",
+      "final/source-inputs.json": "8bf932dcfc0a923235db2b849c81b4b8cb1110dc91de5e6c98f44b0c1a7bca44",
+      "final/unsigned-build-receipt.json": "959dac807c8135a5346e6bf72aad740a34cd2cc4195ca5c838c0b39746cfa8f0",
+      "final/unsigned-build.jsonl": "9244c90b84c5c5e4ae01cb34571e7060528576355e5510634f26662d69a726af",
+      "final/unsigned-build.stderr": "e7eb57022a706cecef0de442966a2a6ac8bf91da9dbb2b2742bc435c15804116",
+      "formatting-regions.json": "de945dd88195b54cdcef1e6f667d8ba7e6276fe06f02898249c5c12409e610c4",
+      "green-behavior-1/dynamic-metadata-behavior/compile-failed-7e58c2842874.json": "6152e2d0f04559cea8ce7e9a9cf50fbe643f8990c6a3bb4e88293447307c92ec",
+      "green-behavior-1/dynamic-metadata-behavior/compile-failed-7e58c2842874.log": "51b2e70ac1f82d02626e929a1f0bdb4c6748837a9bc04fc1ea8fabb43de67824",
+      "green-behavior-1/dynamic-metadata-behavior/compile.log": "51b2e70ac1f82d02626e929a1f0bdb4c6748837a9bc04fc1ea8fabb43de67824",
+      "green-behavior-1/dynamic-metadata-behavior/harness.rs": "7e58c28428744a0ac58783e4b2e2ee7dcd51b50cc400cdea0ff04593f0b4cf3f",
+      "green-behavior-1/dynamic-metadata-behavior/receipt.json": "6152e2d0f04559cea8ce7e9a9cf50fbe643f8990c6a3bb4e88293447307c92ec",
+      "green-behavior-2/dynamic-metadata-behavior/compile.log": "3ad139418457831ed138003f7d69d1c853f21685e68e1d8d7291d491dc6bd756",
+      "green-behavior-2/dynamic-metadata-behavior/harness.rs": "7e58c28428744a0ac58783e4b2e2ee7dcd51b50cc400cdea0ff04593f0b4cf3f",
+      "green-behavior-2/dynamic-metadata-behavior/receipt.json": "ffb782f54d2dbb837ce7ab5e26d8494feca339f726d240094a47210da5cb0f5b",
+      "green-behavior-2/dynamic-metadata-behavior/run.log": "2bff73fe26a5c5e982eb416b7ba83f587a78bb1ee2a8a017f8fb0af08061dbf4",
+      "green-behavior-final/dynamic-metadata-behavior/compile.log": "d316dd6f0f2e9ee9357dc60036c24ce9fa084d17c3d2b376c95cf4ae3f59eba3",
+      "green-behavior-final/dynamic-metadata-behavior/harness.rs": "a265fa31824d17ea71d8d87f10f51aa1f764c5b8bab961a916a1453a97bb0f8e",
+      "green-behavior-final/dynamic-metadata-behavior/receipt.json": "9f4e2b998374af3ad144604fc0151cbdd40352783eebe678ec58754a3a465a3f",
+      "green-behavior-final/dynamic-metadata-behavior/run.log": "7e78c778daf6a7c2b275350a26ad59966009b0a9b50268d4656e0e9415f95a9e",
+      "green-behavior-final/negative-lost-owned-pending/compile.log": "1304490239a7726315b21573ff001a6d547fe400f30b2f2c3e63527159f1f158",
+      "green-behavior-final/negative-lost-owned-pending/harness.rs": "20136ad7f751ac6b7878684e58b13204b4c287e24a92a23025cc5c1884c46d76",
+      "green-behavior-final/negative-lost-owned-pending/receipt.json": "33df742573c06973dc0ba9922c112558642e001e1deca9ec30655b55849db1b3",
+      "green-behavior-final/negative-lost-owned-pending/run.log": "b3a27b9179da74ad0b050f2479cb72f637aa158af5540f026c36bb1821ea75eb",
+      "green-behavior-final/negative-premature-second-release/compile.log": "5981e32d482b32f0dea2f1df8c99e0519223fb0379d517a288d78abaa843b930",
+      "green-behavior-final/negative-premature-second-release/harness.rs": "7f23d5b4c4e5fcd9bac50e7415a6ba3ade2eb689999d082cb1d50afab91ca831",
+      "green-behavior-final/negative-premature-second-release/receipt.json": "553a1573034ee634984debe4438e26ac177337ff8772bd4fd120cf987f40b5a8",
+      "green-behavior-final/negative-premature-second-release/run.log": "66070331b595091abd3e84fbcf159e4c34f2402937e0c6fbebe4e0ba62e4687c",
+      "green-behavior-final/negative-transient-ninth-pending/compile.log": "f9ffb111dbb37681bc46fd711687a876decce290a9ee16687fc9987b1a5679e2",
+      "green-behavior-final/negative-transient-ninth-pending/harness.rs": "d4fc87bb92d0bdfe5bb9dc3f544cf292dd053f6bba703a0645a0c46ec1ab831a",
+      "green-behavior-final/negative-transient-ninth-pending/receipt.json": "dc2032cafc29e649f57a19006650386ee752ab85e6b18158122a7c6cfcb6b87d",
+      "green-behavior-final/negative-transient-ninth-pending/run.log": "c1ab3b2795cb9bf1ede7a158c85a541874d15a81d04716200b3875f578192dfc",
+      "green-behavior-final.log": "b2a7d8ad1d8e01e8789dd0befe7879166edef383dbf9026145148abf44807270",
+      "green-charge/signed-charge-compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "green-charge/signed-charge-receipt.json": "18ee18cc404933e483d31406e1f3a5bf52f5aa1d8a2cb21bb1f4ca28ddb32f88",
+      "green-charge/signed-charge-run.log": "14df08f3c9aae3049f3e24b6b174fab0c7ff706070d1becb21afa989e39e6c24",
+      "green-charge/signed-charge.rs": "b391487015ddc1b324e64f597324035c89554818515f2993a039cf573bc62cd7",
+      "green-charge.log": "ea88a5c98d30dc87c4e9716351c48e36f4d90e15a4b835c49195da0fc1589f37",
+      "green-unsigned-build-1.jsonl": "4ad62d78d92a851a15e9f41f4a014607077f32fcf27c06bcdf2f0a38b7dba5d8",
+      "green-unsigned-build-1.stderr": "7443e1c892d8fdab64aeb50069242a33159f8eedabf16feebd378bd564a037c1",
+      "other-matrix/actual/compile.log": "c4572b2f8397b25aeaf1ac558c67dbe8db4bd04c392125d234f9cbb08f339d9b",
+      "other-matrix/actual/harness.rs": "df0d58180f3c32224b926ac930415927e0c278ae8056d01e2e1e35b01431bf39",
+      "other-matrix/actual/receipt.json": "49c7870613d8f13951a80e2ddabd43b249c583a3b2818bbdd79f661bac10da13",
+      "other-matrix/actual/run.log": "0e4a509413adee38de5249df45dd1819fdcda0065b49aa5ef2c77819239548f9",
+      "other-matrix/chromium-vm-reclaim/compile.log": "37d3b6e080bf82b744ffb60192f49e81213806f9ac51e7ca92a1d650e913e9ba",
+      "other-matrix/chromium-vm-reclaim/harness.rs": "ed264d74bad824f3410435fcdfbe4fcb90e0e3a9b0b1b70a7526d665e6f05065",
+      "other-matrix/chromium-vm-reclaim/receipt.json": "ceec5e69961b12a2abcc51d521d447fb8026f1ff4d318f3554e7fe26f202bf6c",
+      "other-matrix/chromium-vm-reclaim/run.log": "403473766b63a3280f98568223f0fee0265f061f31a7f18660dd0de9a2c4fb95",
+      "other-matrix/leaf-table-image/compile.log": "018d91fa97144bf56cb18a8ac925c9333d8385788e82e3f3c73b69513eeeb723",
+      "other-matrix/leaf-table-image/harness.rs": "d995e311f6747b47f06816ce352dac916600a418567398652de07202b0d6bdf7",
+      "other-matrix/leaf-table-image/receipt.json": "84df69c9d12edbd3a8ee881f3b15714bbf8a0c77a1dea30ebb34fa668ecc3c0a",
+      "other-matrix/leaf-table-image/run.log": "130a03d065cd3c9b10e10d110ed63eaca47668227ded4cda4e4c78abd0f25226",
+      "other-matrix/negative-abandoned-fault-row/compile.log": "eb7335fa4c872889365bb079715c5067462b704dff914d44306f1e8dfe25ebc8",
+      "other-matrix/negative-abandoned-fault-row/harness.rs": "c4982a631bde7a36f1aa09e42e00ad9c5273890abfc1cc914cde6e0607907c86",
+      "other-matrix/negative-abandoned-fault-row/receipt.json": "c1b7dfac9c4cfb5629b47c1f62ce6bd0800a7d8b40159785f4b3c95c880120f0",
+      "other-matrix/negative-abandoned-fault-row/run.log": "8323f45e9fe72b14bbde5f951280f91dc3410d856a2233c601a94261ffc47fa9",
+      "other-matrix/negative-leaf-aperture/compile.log": "cf49e107afc055ec6e6e517fbe7b58fcabb1064bbff1bb8a1d1c0755ab76ad19",
+      "other-matrix/negative-leaf-aperture/harness.rs": "1794706160702eb6d885dd98e3089ea2d7008eab2307989a4362964e67ae0e74",
+      "other-matrix/negative-leaf-aperture/receipt.json": "a90df3eb256f6d7af541896e69b454f39a60faa9f7e48343e3139109bcac24b0",
+      "other-matrix/negative-leaf-aperture/run.log": "d9687dea99d0cf12c5173ad801da0ed00dfd0a1c9fe82d4773b02998a2be19a2",
+      "other-matrix/negative-leaf-coverage/compile.log": "7cfe24018936d0f5e429354447f0c2541bc4e2a3c55e58c8eb4e4733206cdd28",
+      "other-matrix/negative-leaf-coverage/harness.rs": "0268f36228401f4bf99e364de0816a7f9e6a37be1ab285124f20fa3ccaa77818",
+      "other-matrix/negative-leaf-coverage/receipt.json": "723e57536ba443ec01711b7ec62ae2fa6b388deb1b14775f500bd1cf5577222d",
+      "other-matrix/negative-leaf-coverage/run.log": "af0cdbce35bfe02d5e98f2b50ed185298563180e3afecd70b19a2d0262cd93e4",
+      "other-matrix/negative-leaf-geometry/compile.log": "5b871df92451ca4800d85bcd813e6a89c89b5b9a1efa1c853bc7d6938e98cf79",
+      "other-matrix/negative-leaf-geometry/harness.rs": "4d1b8e2cf67b4884a31e9a71bfc0b166eeaa7f53b336bcaf269c62092dd3ad11",
+      "other-matrix/negative-leaf-geometry/receipt.json": "d41715e85a18cfab76618f12404e6452e628dfed900ee07c48c3cc10b0e02d35",
+      "other-matrix/negative-leaf-geometry/run.log": "674f92dde85d3586a6af79497ae38e20fae770fe758efa851dbb9e0c1c6cc95c",
+      "other-matrix/negative-leaf-reverse/compile.log": "d06c6acfe73115e65f88d916c1244765b66041e7ba94ae81a11fa4db6b16e0cc",
+      "other-matrix/negative-leaf-reverse/harness.rs": "dbb603ac5e2edbbb334e0d50f0c6f14098743bcff8c23bd01670069514bede1c",
+      "other-matrix/negative-leaf-reverse/receipt.json": "9ccb7c0fe10b0efefd3a6c4a3b471427d1745d685abd602a1e323344b70d510c",
+      "other-matrix/negative-leaf-reverse/run.log": "47867cd6208b5d5d0032fc39052e329dee48663b80227a8b1cf5398aa632900c",
+      "other-matrix/negative-leaf-table-search/compile.log": "56bd856a1f5065758cd1ca710056d4c5f599388a72ea447603967845cb8b3f8a",
+      "other-matrix/negative-leaf-table-search/harness.rs": "346793b0f466d7f500e8e1548c9bf278d9849bbccd756f972a6e5a78851ac55e",
+      "other-matrix/negative-leaf-table-search/receipt.json": "8e14c5f1a23daa463aa0409b6e0e718ef4f6204c0eb9a4dae13700658accae27",
+      "other-matrix/negative-leaf-table-search/run.log": "49e0e9782f1e4107f505687440908340921477764472cf817399b8d23dab79d4",
+      "other-matrix/negative-linux-fixed-zero/compile.log": "d7fe888f32ce007d1ac9ab72345a08050e57c6f8bd065fa22c17f7f656b80b8d",
+      "other-matrix/negative-linux-fixed-zero/harness.rs": "07e845d3eca2e2433d7f9898a0751c9c8553d431d7f9dffef489adcfb0b71e80",
+      "other-matrix/negative-linux-fixed-zero/receipt.json": "9f1ab84145f489172dee06c5724b286e06e31c0a0efa5305036b13dfa96d2382",
+      "other-matrix/negative-linux-fixed-zero/run.log": "e0cb7b7ab6441c622ae7fb77de860482be916c85f5c291539c670bfd5a902f63",
+      "other-matrix/negative-lost-reservation/compile.log": "52c9331f8efe2a8dafc5ac68f2f6454e99205d50bf1f15f59b1ffc191d7f0ac2",
+      "other-matrix/negative-lost-reservation/harness.rs": "02bd4c554019545a0a781aaca53698e24dce9c2af1fc3e2f12834b5edb5ecd5e",
+      "other-matrix/negative-lost-reservation/receipt.json": "e7cf8842bb591ab48734c8fc73c79dc91950f9db769a088e00c1af45348c8ab5",
+      "other-matrix/negative-lost-reservation/run.log": "be7a9a61f1e24c3610ff2ffa19f56a007e9446f2261ba1b394fee111255f9ee0",
+      "other-matrix/negative-paid-exit-backing-batch/compile.log": "174dff541bab3e3e3f5090bd36e1518a3045453925c5b1aa5434f0d1fdbac18b",
+      "other-matrix/negative-paid-exit-backing-batch/harness.rs": "918d187b85a7a414e9bd4e5966e373f40efd07baf3fa0edd5f6cdceaaeb95058",
+      "other-matrix/negative-paid-exit-backing-batch/receipt.json": "3589a5f188a90db6b67ed3855294a4a016677f142faece1719b4da28f60f4e2a",
+      "other-matrix/negative-paid-exit-backing-batch/run.log": "9e41013572e27cbd731ce965f2176169f9ad7fa87b31b6cb604cd7e475217362",
+      "other-matrix/negative-paid-exit-batch/compile.log": "15ef2eead278a55ddaf294a2d22406967fb7769f034a94452952f04862df40e9",
+      "other-matrix/negative-paid-exit-batch/harness.rs": "d0d7a20e3b449b2d2e854eee6b2f2d3411fdb3c9601de6e0cf248f9a66e556ad",
+      "other-matrix/negative-paid-exit-batch/receipt.json": "506ecd38ccede389d098734857b960dfc764aa0f621ca89389d777ca39cf37c9",
+      "other-matrix/negative-paid-exit-batch/run.log": "53dd52dc6e9ef67baa7d8d224c916ad162d18ef31ec17383bf8d713c2a3825e3",
+      "other-matrix/negative-protect-inline-settle/compile.log": "44890fc5b5325a9aae4e8efb97ad673e64e7660436145fd8d493152de08d9607",
+      "other-matrix/negative-protect-inline-settle/harness.rs": "a8391baa29337ce5b0f5446a077aa9f0450c90abc1c6779545b8086077030886",
+      "other-matrix/negative-protect-inline-settle/receipt.json": "463e23bd7215be82119ea9fee3897d4867d7b6f60f21f62e56911ab398b3150f",
+      "other-matrix/negative-protect-inline-settle/run.log": "a08d646614de7b8333e132fe297c696dca1e76869d883ae1d4cc8ee125bb6931",
+      "other-matrix/negative-unmap-data-batch/compile.log": "a567a85e75fcf832a57d8af13e035d075bf6367b51f623372e0f9e98b754a002",
+      "other-matrix/negative-unmap-data-batch/harness.rs": "baa2e216fa59f91864e8ffa49fb5b701c9758c05c698d16196a668fe85e5b9bf",
+      "other-matrix/negative-unmap-data-batch/receipt.json": "69e30faef0e01153da48d589a3d015d9f2a6b19f20e76d55bbd3a0c046216fb0",
+      "other-matrix/negative-unmap-data-batch/run.log": "f537e1015cf2f777beea4b41f41510f89371086f00d2e6389f2169ba1c560729",
+      "other-matrix/negative-unmap-double-release/compile.log": "0ca79ac0ae202d6167b78b81eea83dc12b8f4c1e0aeabbf5c8454a70259bc0cc",
+      "other-matrix/negative-unmap-double-release/harness.rs": "1b634b9da0062ee6d003bc870b7fcc29b112157b1fc13406d0e33c5419d36778",
+      "other-matrix/negative-unmap-double-release/receipt.json": "d922827410851c640e34211c21b8b7c6637f2bf0c51c2334130734c3a2e51354",
+      "other-matrix/negative-unmap-double-release/run.log": "2ba652ba2ba5cee68ccdd3ae4b2570170ad3e3f1b286b0bacf6257732d2bfb81",
+      "other-matrix/negative-unmap-expired-continuation/compile.log": "e9e4a6011afc2fabd81a1edc73238f3b60238e51f6718eeb317e94c36121d744",
+      "other-matrix/negative-unmap-expired-continuation/harness.rs": "2c13ba559547390353c2374e2a911b5d27e476a51d208e4dc06b14a84d56b234",
+      "other-matrix/negative-unmap-expired-continuation/receipt.json": "d5e8ac4d41bc63ce7ff1b07d763efb0730e7998af905fe7bee171fa9ec5149ba",
+      "other-matrix/negative-unmap-expired-continuation/run.log": "ea6e9375c2b78e12c2f8c8dc0f01a3eeb37614bf68f30e0ef4c2007013d210e1",
+      "other-matrix/negative-unmap-no-progress/compile.log": "5772b57e7a087e1043bbb48be76c0eafb1bfb8081927ded0dc9f066fb19c949f",
+      "other-matrix/negative-unmap-no-progress/harness.rs": "e71f9dd7c476597dfb922230a0c47d99a4dbf70570a5261cd282e152587b7cbf",
+      "other-matrix/negative-unmap-no-progress/receipt.json": "dc2cf1ecc874fc1233caada624ee4bf608645644eb81ccb6c8f4672522f901ee",
+      "other-matrix/negative-unmap-no-progress/run.log": "50be124602a239e62ed7cd24edf269798a5bbd0deb1c48f10842b5fe27c4b1b8",
+      "other-matrix/negative-unmap-prune-finalize-same-turn/compile.log": "290aa7a80ad3955749c670519ab6c536aeb69997dc60828d0844e9708a6fa9cd",
+      "other-matrix/negative-unmap-prune-finalize-same-turn/harness.rs": "717327eeb19a59037f6ccb119d9bb8aab91750515bc501886f6f24cf948d008f",
+      "other-matrix/negative-unmap-prune-finalize-same-turn/receipt.json": "78678d78b54357173c6c124c4ebb084f7510e0c73292d24fe0572d8b566d6a05",
+      "other-matrix/negative-unmap-prune-finalize-same-turn/run.log": "a24fcc444dac3b0dac1ff08bad8884955eaea0e9557cd4f10b4df7fc50ec122d",
+      "other-matrix/pool-fault-closed-gate-negative/compile.log": "3959402d64b41f3b493711a2bd353a283261a290a13996022b48ec0d236440fa",
+      "other-matrix/pool-fault-closed-gate-negative/counted_virtual_ranges.rs": "fbe955dd26ff63241eafb292403a32d6d2a52e0ca7193d6335a411070e9a8d04",
+      "other-matrix/pool-fault-closed-gate-negative/harness.rs": "2537f8fb70c44e3b1b0a1195978a6787e59cd0c9675c99102f167e42dc28bc00",
+      "other-matrix/pool-fault-closed-gate-negative/receipt.json": "6ae67b3b3cd7b222b6df4c4e97324cfbf1b31478d968110491808eaf81f5e302",
+      "other-matrix/pool-fault-closed-gate-negative/run.log": "6d50d1a9761af4a0917184b0817146b144da001e17baf3495e65142552351098",
+      "other-matrix/pool-fault-cost/compile.log": "6ddd441e4c12624db67a79ba54ce89a7605aa53861a69be930f241861118e576",
+      "other-matrix/pool-fault-cost/cost-instrumentation.json": "230d0aaca9f12b1fd9c6f59641e4bb0a190b43e40d8483208f44a1ba2ac70fd0",
+      "other-matrix/pool-fault-cost/counted_virtual_ranges.rs": "fbe955dd26ff63241eafb292403a32d6d2a52e0ca7193d6335a411070e9a8d04",
+      "other-matrix/pool-fault-cost/harness.rs": "ff0fdecee5bc813af187f648bdcea74c9b5447db917ee3d7afbf014957d09b6a",
+      "other-matrix/pool-fault-cost/receipt.json": "4e098bdf9518b1e5f0f57f939da3c2625cfc0a7b688c38fe7791b6b2e7f4e846",
+      "other-matrix/pool-fault-cost/run.log": "6977d3daeda5b309f4948ba233de450b50971e8d8bc7d6afc2ca85147c981c8d",
+      "other-matrix/pool-fault-make-gate-negative/compile.log": "245a3b51b159f5d136ec99d19958368ddd74c1fc5e4e41d208e3311a88602778",
+      "other-matrix/pool-fault-make-gate-negative/counted_virtual_ranges.rs": "fbe955dd26ff63241eafb292403a32d6d2a52e0ca7193d6335a411070e9a8d04",
+      "other-matrix/pool-fault-make-gate-negative/harness.rs": "1bf0c25a3d84e269bf81cfe37a70c7a26aaa551e91ee981de4b791ef3328e137",
+      "other-matrix/pool-fault-make-gate-negative/receipt.json": "250ac3d4eb1ddd40320411a841aab586e8e6f780d770eefe481de21f3bb91c37",
+      "other-matrix/pool-fault-make-gate-negative/run.log": "42d51bbd4691f8e43467d8e7c271fe6a20d27825122cdbf8a04a68934b062481",
+      "other-matrix/sparse-cost/compile.log": "177532259a1f1e7c556a99dfeea09bca46e43548826ebed73791dafc6cc0c58a",
+      "other-matrix/sparse-cost/cost-instrumentation.json": "5155dc6378e128aeae411275956e979690f6754a00171e7fb4518d709689e2c0",
+      "other-matrix/sparse-cost/counted_virtual_ranges.rs": "fbe955dd26ff63241eafb292403a32d6d2a52e0ca7193d6335a411070e9a8d04",
+      "other-matrix/sparse-cost/harness.rs": "3bf7dff193490539e325aba6f22060854e192a67c35d857e48ff9b42f9f4cf39",
+      "other-matrix/sparse-cost/receipt.json": "af7a82179adb44cc1eef4dbc059f55bc4f468dbc149cea0eabb50f409eef4d4d",
+      "other-matrix/sparse-cost/run.log": "1ae34d2568010db5e3d486498d0b34b524c29df686f2068627c08828a2dec587",
+      "other-matrix.log": "fc55943b7a95bef457277c9fdce173dc72428979422786ab3cfdea0985c5d1fb",
+      "preformat-source/kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs": "96b901280c790e965e9ab3714a5773e405d6510c307f20c1f85e9e4c4d3de1d4",
+      "preformat-source/kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs": "34bc5485d974a4326fa3625a9b0fc8f65a3ba518cdc1f57668c57363797738ef",
+      "preformat-source/kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "f3fafba252da347450a339c8a4d2c4ee37cc03202150ff35674c0e3bca052b08",
+      "preformat-source/kernel/src/arch/aarch64/production/signed_resident.rs": "cecf12fbcd76b03f4f24b20d891c4347530505e324cec8a62b8d2c9cfbc52ff4",
+      "red-behavior/dynamic-metadata-behavior/compile.log": "cfd2f90c3a09141e865cea7b59fff39ed802d2f2db450516a1365c73390ea09f",
+      "red-behavior/dynamic-metadata-behavior/harness.rs": "a8572ef01dd086c02a1efa835a7931fe672837dbcd373de3f59c165d81afad37",
+      "red-behavior/dynamic-metadata-behavior/receipt.json": "5435cebc4d29344e122aae3aabd016db1c0ae9198b8a7472e1ae1ab7e8d07d92",
+      "red-behavior/dynamic-metadata-behavior/run.log": "46d18b5c4d9e12f94a63556c0dad357ac64fe5cf898c4fbf413f089047aaabd2",
+      "red-build.jsonl": "ce139e4b382c149b9c45762de88d1f517bda2dede8a6dd3c25e315fe76cf032b",
+      "red-build.stderr": "43cc31b364365a6834dfce01d3b6e4f82631e7d25c9d52bfc23a569fe3c69751",
+      "red-charge/signed-charge-compile.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "red-charge/signed-charge-receipt.json": "b4c476b73bed787ee2b356ef88a4d7dc23e3f44e2c1a5150cb2f37f5c0100ad3",
+      "red-charge/signed-charge-run.log": "0a304f3774a4a137abf38428038661eaeac5813565b726351e2f97fd57511a42",
+      "red-charge/signed-charge.rs": "5db9ea43adf4a20891c712c2750feabf65a8d3696fac64ec6e8aaf7621f62495",
+      "runtime-arena-check.jsonl": "417721f84c0ca5a2e83144fd7cda6ca9dbf720ac161edd633adcfa230cff13bf",
+      "runtime-arena-check.stderr": "0cc89f31658f51c57370174655d7fb33638ec5d3a9ee2ec35875f3ed9a9fbd01",
+      "runtime-epoll-check.jsonl": "b7b94ec2ee53453e8f53455438e8df3ca38375f04f433aaecb2600448e2dc04c",
+      "runtime-epoll-check.stderr": "72927b21533b4bf900b2b99406f47dd78898ee720bff5f6bdc49221bc6757816",
+      "runtime-fork-vm-check.jsonl": "eb6bb7554103ba5061f75067f97136bffa7a1245171dbbc9350bed4741cadbda",
+      "runtime-fork-vm-check.stderr": "03a4094ed5726a7ce0329cbab1763dbaa46016876ff66257fdaf0d9bd186adc7",
+      "sign-lifecycle.jsonl": "6cdd7180d5b41e4f9dcfad694ba429eebfb543f6971aec37b5455627ba1f9367",
+      "sign-lifecycle.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signed-build-receipt.json": "6ec1cd4b08355190374ac518cb080b7306c82905145bf0e238e67df511759579",
+      "signed-build.jsonl": "3ba4811b991e59248028d6cfe59d543f79ed7e1e329a58c0fd734df8ef87d1d0",
+      "signed-build.stderr": "ff9be073c06acb887d1a9244caca22be6834b9a90839f5aefc0adacaba29fae3",
+      "signed-metadata-report.json": "b0588d199f416f12d277bf2da9737e8b58bafa059983e855ee452d870a805767",
+      "unsigned-build-receipt.json": "959dac807c8135a5346e6bf72aad740a34cd2cc4195ca5c838c0b39746cfa8f0",
+      "unsigned-build-state.json": "2fac32a9363ff08ca1b389c6282533ad639f252b7b16c924933334b66bbe5831",
+      "unsigned-build.jsonl": "f3b81bfcc6b9e33d36fe27c72b278d37b60e64e2dfa9b1fc0227ab87b70c36e9",
+      "unsigned-build.stderr": "d4b48dba34b894446551840cec8ff12401d7e864acf5a7b20041d994583d8328"
+    }
+  },
+  "limitations": [
+    "No guest or physical hardware execution",
+    "Host ledger/table/cache transport seams are not native effect evidence",
+    "No exact browser-image signed fixture available; image remains covered by host cfg matrix",
+    "Previous native CI failures remain authoritative for their inputs",
+    "Chromium source-binding refresh and combined integration are delegated to root"
+  ]
+}

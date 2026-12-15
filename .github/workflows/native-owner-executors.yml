@@ -53,6 +53,10 @@ on:
       - 'tests/host/native_wait_sigreturn_harness.rs.in'
       - 'tests/host/test_native_boot_poll_gate.py'
       - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/*native_futex_requeue*'
+      - 'tests/host/*native_receipt_retirement*'
+      - 'tests/host/*native_legacy*'
+      - 'tests/host/native_legacy_history/**'
       - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
       - 'tests/host/*native*fork*'
@@ -129,6 +133,10 @@ on:
       - 'tests/host/native_wait_sigreturn_harness.rs.in'
       - 'tests/host/test_native_boot_poll_gate.py'
       - 'tests/host/test_native_thread_signal_fixture.py'
+      - 'tests/host/*native_futex_requeue*'
+      - 'tests/host/*native_receipt_retirement*'
+      - 'tests/host/*native_legacy*'
+      - 'tests/host/native_legacy_history/**'
       - 'tests/host/native_epoll_phase10.py'
       - 'tests/host/test_native_fork_error_observation.py'
       - 'tests/host/*native*fork*'
@@ -240,6 +248,8 @@ jobs:
               tests.host.test_native_owner_dynamic_image tests.host.test_native_owner_group_custody \
               tests.host.test_native_owner_parallel_ci tests.host.test_chromium_vm_expansion \
               tests.host.test_native_owner_stop tests.host.test_native_owner_recycle \
+              tests.host.test_native_receipt_retirement \
+              tests.host.test_native_legacy_recovery tests.host.test_native_legacy_drain \
               tests.host.test_native_owner_runtime_lifecycle tests.host.test_native_owner_pipe_continuation \
               tests.host.test_native_owner_memory_scope \
               tests.host.test_native_owner_endpoint_identity \
@@ -252,6 +262,7 @@ jobs:
               tests.host.test_native_epoll_close \
               tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
               tests.host.test_native_thread_signal_fixture \
+              tests.host.test_native_futex_requeue tests.host.test_native_futex_requeue_signal \
               tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \
               tests.host.test_native_fork_observation \
               tests.host.test_native_fork_drain tests.host.test_stopped_worker_registers \
@@ -262,11 +273,12 @@ jobs:
               tests.host.test_file_zero_scan tests.host.test_scratch_zero_batch \
               tests.host.test_native_qmp_host_timing \
               tests.host.test_native_vm_pool tests.host.test_native_runtime_registry \
-              tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle \
+              tests.host.test_native_managed_root_fence tests.host.test_native_arena_lifecycle tests.host.test_native_arena_history \
               tests.host.test_native_arena_progress \
               tests.host.test_native_arena_admission tests.host.test_native_arena_sandbox \
               tests.host.test_native_arena_dispatch tests.host.test_native_arena_exit \
               tests.host.test_native_arena_exit_budget tests.host.test_native_arena_recovery \
+              tests.host.test_native_arena_sparse_layout \
               tests.host.test_native_arena_abort tests.host.test_native_arena_boot \
               tests.host.test_native_arena_retired tests.host.test_native_root_metadata \
               tests.host.test_native_owner_build_input tests.host.test_native_owner_arena_fixture \

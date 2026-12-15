@@ -41,9 +41,10 @@ struct GroupSpec{id:u64}
 struct Grant{package_id:u64,child_budget_ns:u64}
 impl Grant{fn group(&self,_:u64)->GroupSpec{GroupSpec{id:0x2000}}}
 struct ThreadSpec{key:u64,group:GroupSpec,cpu:u16,allowed_mask:u64,minimum_ns:u64,budget_ns:u64}
+type ObjectKey = Identity;
 struct Scheduler;
 impl Scheduler{
-    fn thread_affinity(&self,_:u64)->Result<u64,Error>{panic!("busy scheduler must not be entered")}
+    fn thread_affinity(&self,_:impl Copy)->Result<u64,Error>{panic!("busy scheduler must not be entered")}
     fn thread_count(&self)->usize{panic!("busy scheduler must not be entered")}
     fn prepare_admission(&mut self,_:ThreadSpec,_:(),_:u64)->Result<Option<()>,Error>{panic!("busy scheduler must not be entered")}
     fn set_runnable(&mut self,_:u64,_:bool,_:u64)->Result<(),Error>{panic!("busy scheduler must not be entered")}
@@ -64,8 +65,8 @@ mod d02{
     pub struct Owner;
     impl Owner{
         pub fn submit(&mut self,_:Request,_:u64,_:impl Fn(&Request)->Result<(),Error>)->Result<State,Error>{panic!("D02 must not be entered")}
-        pub fn start_one(&mut self,_:u64,_:usize,_:impl Fn(&Request)->Result<(),Error>)->Result<Option<Started>,Error>{panic!("D02 must not be entered")}
-        pub fn complete_started(&mut self,_:Started,_:Completion,_:u64,_:impl Fn(&Started,&Completion)->Result<(),Error>)->Result<(),Error>{panic!("D02 must not be entered")}
+        pub fn start_one_with_registry(&mut self,_:u64,_:usize,_:impl Fn(Identity)->bool,_:impl Fn(&Request)->Result<(),Error>)->Result<Option<Started>,Error>{panic!("D02 must not be entered")}
+        pub fn complete_started(&mut self,_:Started,_:Completion,_:u64,_:impl Fn(&Started,&Completion)->Result<(),Error>)->Result<State,Error>{panic!("D02 must not be entered")}
     }
 }
 static mut D02:d02::Owner=d02::Owner;
@@ -88,6 +89,9 @@ struct ProcessRuntime{descriptors:Option<Descriptors>}
 struct State{admission:Option<Admission>,processes:[ProcessRuntime;2],child:Option<Child>,pipes:Pipes}
 struct Group{owner:Space,child:Space,grant:Grant,pending:Option<d02::Request>,receipt:Option<ChildReceipt>,runtime:State}
 impl Group{
+    fn runtime_acknowledge_rejected_thread(&mut self, _: d02::Request, _: &mut d02::Owner, _: &Scheduler) {
+        panic!("unexpected thread rejection in this fixture");
+    }
     fn child_key(&self)->u64{self.child.actor.id}
     // ACTUAL_METHOD
 }

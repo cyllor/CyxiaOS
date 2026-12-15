@@ -1,0 +1,211 @@
+
+const USR:u32=10;
+fn call(g:&mut Group,c:&mut user::Context,nr:u64,args:&[u64])->Option<RunState>{
+    c.regs[8]=nr;c.esr=0x5600_0000;c.regs[..args.len()].copy_from_slice(args);
+    g.runtime_syscall(c,0x1000,100)
+}
+fn install(g:&mut Group,c:&mut user::Context,flags:u64){
+    let action=Action{handler:0x2000,flags,restorer:0,mask:1<<11};
+    g.memory[256..288].copy_from_slice(&action.encode());
+    assert_eq!(call(g,c,134,&[USR as u64,256,0,8]),Some(RunState::Runnable));
+    assert_eq!(c.regs[0] as i64,0);
+}
+fn raise(g:&mut Group){
+    g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,USR,
+        signal::Info{code:0,sender_pid:1,address:0},false).unwrap();
+}
+fn start(flags:u64)->(Group,user::Context){
+    let(mut g,mut c)=setup();
+    let mut bytes=[0;2];
+    assert_eq!(g.runtime.processes[0].descriptors.as_ref().unwrap().read(&mut g.runtime.pipes,0,&mut bytes).unwrap(),2);
+    install(&mut g,&mut c,flags);
+    c.regs[..6].copy_from_slice(&[0,32,1,0,0,0]);c.regs[8]=63;c.pc=0x3004;
+    (g,c)
+}
+fn cancel_and_finish(g:&mut Group,c:&mut user::Context){
+    assert!(g.runtime_cancel_wait(0,-4));
+    assert!(!g.runtime_cancel_wait(0,-4));
+    assert_eq!(g.runtime_resume_wait(c,100),Some(RunState::Runnable));
+    assert_eq!(c.regs[0] as i64,-4);
+    assert!(g.runtime.contexts[0].wait.is_none()&&g.runtime.contexts[0].pipe_operation.is_none());
+}
+fn handler(g:&mut Group,c:&mut user::Context){
+    assert_eq!(g.runtime_deliver_signal(c),Some(RunState::Runnable));
+    assert_eq!(c.pc,0x2000);
+    assert_eq!(c.regs[30],0x10000+signal::vdso_image::CODE_OFFSET);
+}
+fn sigreturn(g:&mut Group,c:&mut user::Context){
+    assert_eq!(call(g,c,139,&[]),Some(RunState::Runnable));
+}
+fn clean(g:&mut Group){
+    assert!(g.runtime_thread_exit(0));
+    g.runtime.processes[0].descriptors.as_mut().unwrap().close_all(&mut g.runtime.pipes).unwrap();
+    assert_eq!(g.objects.snapshot().references,0);
+    assert_eq!(g.runtime.pipes.free(),g.runtime.pipes.capacity());
+}
+
+#[test]
+fn pipe_restart_restores_original_call_only_after_original_lease_finishes(){
+    let(mut g,mut c)=start(signal::SA_RESTART);let original=c.clone();
+    let baseline=g.objects.snapshot().references;
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    assert_eq!(g.objects.snapshot().references,baseline+1);
+    raise(&mut g);cancel_and_finish(&mut g,&mut c);
+    assert_eq!(g.objects.snapshot().references,baseline);
+    assert!(g.runtime.contexts[0].interrupted_syscall.is_some());
+    handler(&mut g,&mut c);assert!(g.runtime.contexts[0].interrupted_syscall.is_none());
+    sigreturn(&mut g,&mut c);
+    assert_eq!(c.pc,original.pc-4);assert_eq!(&c.regs[..9],&original.regs[..9]);
+    assert_eq!(g.runtime.processes[0].descriptors.as_ref().unwrap().write(&mut g.runtime.pipes,1,b"z",1).unwrap(),1);
+    c.pc=original.pc; // EL0 re-executes the restored SVC; this harness models that one trap.
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Runnable));
+    assert_eq!(c.regs[0],1);assert_eq!(g.memory[32],b'z');clean(&mut g);
+}
+
+#[test]
+fn ordinary_handler_without_sa_restart_preserves_eintr(){
+    let(mut g,mut c)=start(0);let original=c.clone();
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    raise(&mut g);cancel_and_finish(&mut g,&mut c);handler(&mut g,&mut c);sigreturn(&mut g,&mut c);
+    assert_eq!(c.pc,original.pc);assert_eq!(c.regs[0] as i64,-4);
+    assert!(g.runtime.contexts[0].interrupted_syscall.is_none());clean(&mut g);
+}
+
+#[test]
+fn busy_frame_copy_keeps_the_one_restart_receipt_until_publication(){
+    let(mut g,mut c)=start(signal::SA_RESTART);let original=c.clone();
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    raise(&mut g);cancel_and_finish(&mut g,&mut c);let interrupted=c.clone();
+    g.copy_out_error=Some(-11);
+    for _ in 0..3{
+        assert_eq!(g.runtime_deliver_signal(&mut c),Some(RunState::Blocked));
+        assert_eq!(c.regs,interrupted.regs);assert_eq!(c.pc,interrupted.pc);
+        assert!(g.runtime.contexts[0].interrupted_syscall.is_some());
+    }
+    g.copy_out_error=None;handler(&mut g,&mut c);sigreturn(&mut g,&mut c);
+    assert_eq!(c.pc,original.pc-4);assert_eq!(&c.regs[..9],&original.regs[..9]);clean(&mut g);
+}
+
+#[test]
+fn committed_read_delivery_keeps_bytes_and_is_never_restarted(){
+    let(mut g,mut c)=setup();install(&mut g,&mut c,signal::SA_RESTART);
+    c.regs[..6].copy_from_slice(&[0,32,1,0,0,0]);c.regs[8]=63;let pc=c.pc;
+    g.copy_out_error=Some(-11);
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    assert!(matches!(g.runtime.contexts[0].pipe_operation.as_ref().unwrap().phase,PipePhase::Deliver(1)));
+    raise(&mut g);assert!(!g.runtime_cancel_wait(0,-4));
+    assert_eq!(g.runtime_resume_wait(&mut c,100),Some(RunState::Blocked));
+    assert!(g.runtime.contexts[0].interrupted_syscall.is_none());
+    g.copy_out_error=None;
+    assert_eq!(g.runtime_resume_wait(&mut c,100),Some(RunState::Runnable));
+    assert_eq!(c.regs[0],1);assert_eq!(g.memory[32],b'a');
+    handler(&mut g,&mut c);sigreturn(&mut g,&mut c);
+    assert_eq!(c.regs[0],1);assert_eq!(c.pc,pc);
+    let mut remaining=[0;1];
+    assert_eq!(g.runtime.processes[0].descriptors.as_ref().unwrap().read(&mut g.runtime.pipes,0,&mut remaining).unwrap(),1);
+    assert_eq!(&remaining,b"b");clean(&mut g);
+}
+
+#[test]
+fn partial_write_result_survives_sa_restart_without_duplication(){
+    let(mut g,mut c)=start(signal::SA_RESTART);g.memory[64..64+PAGE].fill(0x6b);
+    c.regs[..6].copy_from_slice(&[1,64,(PAGE+17) as u64,0,0,0]);c.regs[8]=64;let pc=c.pc;
+    raise(&mut g);
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Runnable));
+    assert_eq!(c.regs[0],PAGE as u64);assert!(g.runtime.contexts[0].interrupted_syscall.is_none());
+    handler(&mut g,&mut c);sigreturn(&mut g,&mut c);
+    assert_eq!(c.pc,pc);assert_eq!(c.regs[0],PAGE as u64);
+    let mut bytes=[0;PAGE];
+    assert_eq!(g.runtime.processes[0].descriptors.as_ref().unwrap().read(&mut g.runtime.pipes,0,&mut bytes).unwrap(),PAGE);
+    assert!(bytes.iter().all(|b|*b==0x6b));clean(&mut g);
+}
+
+#[test]
+fn reused_fd_does_not_redirect_cancel_but_reentered_syscall_looks_up_the_new_fd(){
+    let(mut g,mut c)=start(signal::SA_RESTART);let original=c.clone();
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    let fds=g.runtime.processes[0].descriptors.as_mut().unwrap();
+    fds.close(&mut g.runtime.pipes,0).unwrap();
+    let pair=fds.pipe2(&mut g.runtime.pipes,0).unwrap();assert_eq!(pair[0],0);
+    fds.write(&mut g.runtime.pipes,pair[1],b"N",1).unwrap();
+    raise(&mut g);cancel_and_finish(&mut g,&mut c);handler(&mut g,&mut c);sigreturn(&mut g,&mut c);
+    assert_eq!(c.pc,original.pc-4);c.pc=original.pc;
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Runnable));
+    assert_eq!(g.memory[32],b'N');assert_eq!(c.regs[0],1);clean(&mut g);
+}
+
+#[test]
+fn actual_futex_untimed_restarts_but_timed_wait_retains_eintr(){
+    for timeout in [0,128]{for operation in [128,137]{
+        let(mut g,mut c)=start(signal::SA_RESTART);
+        g.memory[128..136].copy_from_slice(&1u64.to_le_bytes());
+        c.regs[..6].copy_from_slice(&[512,operation,0,timeout,0,1]);c.regs[8]=98;let original=c.clone();
+        assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+        assert!(matches!(g.runtime.contexts[0].wait,Some(Wait::Futex{..})));
+        raise(&mut g);cancel_and_finish(&mut g,&mut c);handler(&mut g,&mut c);sigreturn(&mut g,&mut c);
+        assert_eq!(c.pc,original.pc-if timeout==0{4}else{0});
+        assert_eq!(c.regs[0],if timeout==0{512}else{(-4i64) as u64});clean(&mut g);
+    }}
+}
+
+#[test]
+fn already_pending_handler_cancels_the_new_enrollment_before_delivery(){
+    let(mut g,mut c)=start(signal::SA_RESTART);let original=c.clone();raise(&mut g);
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    assert!(g.runtime.contexts[0].wait.is_none());assert_eq!(g.runtime.contexts[0].wake_result,Some(-4));
+    assert_eq!(g.runtime_resume_wait(&mut c,100),Some(RunState::Runnable));
+    handler(&mut g,&mut c);sigreturn(&mut g,&mut c);assert_eq!(c.pc,original.pc-4);clean(&mut g);
+}
+
+#[test]
+fn receipt_is_impossible_while_original_lease_or_unknown_effect_is_owned(){
+    assert_eq!(std::mem::size_of::<InterruptedSyscall>(),72);
+    assert_eq!(std::mem::size_of::<Option<InterruptedSyscall>>(),80);
+    println!("RESTART_REGISTER_BYTES=72 RESTART_CONTEXT_SLOT_BYTES=80");
+    let(mut g,mut c)=start(signal::SA_RESTART);
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    assert!(g.runtime_cancel_wait(0,-4));let original=c.clone();
+    raise(&mut g);
+    assert_eq!(g.runtime_deliver_signal(&mut c),Some(RunState::Blocked));
+    assert_eq!(c.regs,original.regs);assert_eq!(c.pc,original.pc);
+    // Even an erroneous caller cannot turn retained custody into restart.
+    g.runtime_complete_wait(&mut c,-4);assert!(g.runtime.contexts[0].interrupted_syscall.is_none());
+    c=original;g.runtime.contexts[0].retained=true;
+    g.runtime_complete_wait(&mut c,-4);assert!(g.runtime.contexts[0].interrupted_syscall.is_none());
+    clean(&mut g);
+}
+
+#[test]
+fn nested_altstack_handlers_return_via_vdso_without_a_private_frame_chain(){
+    let(mut g,mut c)=start(signal::SA_RESTART|signal::SA_NODEFER|signal::SA_ONSTACK);
+    g.runtime.contexts[0].altstack=AltStack{base:16384,size:16384};let original=c.clone();
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    raise(&mut g);cancel_and_finish(&mut g,&mut c);handler(&mut g,&mut c);let outer=c.clone();
+    assert!(c.sp>=16384);assert!(g.runtime.contexts[0].interrupted_syscall.is_none());
+    raise(&mut g);handler(&mut g,&mut c);assert!(c.sp<outer.sp&&c.sp>=16384);
+    sigreturn(&mut g,&mut c);assert_eq!(c.pc,outer.pc);assert_eq!(c.sp,outer.sp);assert_eq!(c.regs,outer.regs);
+    sigreturn(&mut g,&mut c);assert_eq!(c.pc,original.pc-4);assert_eq!(c.sp,original.sp);
+    assert_eq!(&c.regs[..9],&original.regs[..9]);clean(&mut g);
+}
+
+#[test]
+fn ignored_disposition_restarts_without_handler_and_exit_discards_receipt(){
+    let(mut g,mut c)=start(signal::SA_RESTART);let original=c.clone();
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    raise(&mut g);cancel_and_finish(&mut g,&mut c);
+    g.runtime.processes[0].actions.set_action(USR,Action{handler:1,..Action::DEFAULT}).unwrap();
+    assert_eq!(g.runtime_deliver_signal(&mut c),None);assert_eq!(c.pc,original.pc-4);
+    c=original;install(&mut g,&mut c,signal::SA_RESTART);c.regs[..6].copy_from_slice(&[0,32,1,0,0,0]);c.regs[8]=63;
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    raise(&mut g);cancel_and_finish(&mut g,&mut c);assert!(g.runtime.contexts[0].interrupted_syscall.is_some());
+    assert!(g.runtime_thread_exit(0));assert!(g.runtime.contexts[0].interrupted_syscall.is_none());clean(&mut g);
+}
+
+#[test]
+fn changed_stopped_context_and_positive_results_never_replay_a_stale_receipt(){
+    let(mut g,mut c)=start(signal::SA_RESTART);
+    assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+    raise(&mut g);cancel_and_finish(&mut g,&mut c);c.pc+=4;let pc=c.pc;
+    handler(&mut g,&mut c);sigreturn(&mut g,&mut c);assert_eq!(c.pc,pc);assert_eq!(c.regs[0] as i64,-4);
+    c.regs[8]=63;g.runtime_complete_wait(&mut c,1);assert!(g.runtime.contexts[0].interrupted_syscall.is_none());clean(&mut g);
+}

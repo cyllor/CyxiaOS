@@ -1,0 +1,186 @@
+{
+  "kind": "F02_06_NATIVE_SIGNAL_IMPLEMENTATION_EVIDENCE",
+  "date": "2026-12-14 Asia/Shanghai",
+  "base_commit": "e5afe97011aebb825952f2d023cccb3b6c288396",
+  "capability": {
+    "architecture": "AARCH64",
+    "native_vdso": "IMPLEMENTED_RX_ET_DYN",
+    "caught_restart_adapters": [
+      63,
+      64,
+      98,
+      260
+    ],
+    "timed_futex_caught_handler": "EINTR",
+    "linux_l2": "NOT_CLAIMED",
+    "unwinder_runtime": "NOT_RUN",
+    "production_acceptance": false
+  },
+  "host": {
+    "python_methods_passed": 30,
+    "posix_signal_tests_passed": 37,
+    "restart_rust_cases_passed": 12,
+    "new_restart_mutations_detected": 3,
+    "actual_sigreturn_rust_cases_passed": 10,
+    "old_behavior_red": {
+      "passed": 8,
+      "failed": 2,
+      "errno": [
+        -22,
+        -95
+      ]
+    }
+  },
+  "native": {
+    "source_bound_runtime_thread": "FAIL_STARTUP_RECOVERY_WORKLOAD_NOT_REACHED",
+    "managed_root_guest": "NOT_RUN",
+    "guest_interrupted_restart": "NOT_RUN",
+    "typecheck_only_profiles": [
+      "v0303-group-parallel-trial",
+      "v0303-group-parallel-trial,v0303-dynamic-channel-trial",
+      "v0303-group-arena-trial"
+    ],
+    "guest_execution": true,
+    "runtime_thread_attempts": [
+      {
+        "capture": "trial/guest",
+        "status": "FAIL",
+        "guest_execution": true,
+        "workload_result": "NOT_REACHED",
+        "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "resident_overrun_ns": 9573582,
+        "budget_ns": 8000000,
+        "linux_report": {
+          "magic": 0,
+          "version": 0,
+          "state": 0,
+          "task_id": 0,
+          "generation": 0,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 0,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "transport": {
+          "frames": 27,
+          "lost": 0,
+          "corrupt": 0,
+          "pending_bytes": 0
+        }
+      },
+      {
+        "capture": "retry1",
+        "status": "FAIL",
+        "guest_execution": true,
+        "workload_result": "NOT_REACHED",
+        "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "resident_overrun_ns": 17073175,
+        "budget_ns": 8000000,
+        "linux_report": {
+          "magic": 0,
+          "version": 0,
+          "state": 0,
+          "task_id": 0,
+          "generation": 0,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 0,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "transport": {
+          "frames": 29,
+          "lost": 0,
+          "corrupt": 0,
+          "pending_bytes": 0
+        }
+      }
+    ],
+    "signed_elf_build": "PASS",
+    "final_typechecks": "PASS_AT_SOURCE_CHECKPOINT",
+    "source_prefix_files_matched": 2535
+  },
+  "source_files": {
+    "crates/posix/src/signal.rs": "c3f879d134f7ef81f1ffc47fd4fdade16a118cb34a9905f506ca5fbe678db8ee",
+    "crates/posix/src/signal/vdso_image.rs": "32d0f138d74265ba723fa7da2d2776fce131cd494ff19c359c05fde7b02ebdd1",
+    "crates/posix/src/signal/vdso_trampoline.rs": "f037fddf8143a1b55b7564c1fbbfd7986ef9b059bb448d2b0f40e9401157e9d3",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "5e899e928910f76c436bccd928646aa5528efae11427570360ead89cb219eb5b",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "8049ec0768ce400798b7cd3dde39e2f17597fc93f5a600685608084d228f1a3d",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_image.rs": "25dd56fc5acac25d135df8be2fd9d3fedb306e09f056d89acd033ad862e901a4",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs": "396d369441b7481a627e6177b9ec4364ed998836f8c3f66ad27f553d20f09fa7",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs": "5bab9be1dfd0f95989dcb65308b8475ac155d4c3966d7891b35250ca8585e030",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "b3428d1739e18b4223613031020133f049c2f412ac2d09327bdc3ba6b7c4a139",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/signal_restart.rs": "beb7ec657c745fb02b37b05ed19e9325758b24b8476bca268188f5c331261b76",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "2a94df47e59daea4ae68b4bfabdc2402062ea25a88fad890e8d1d8b43b51c460",
+    "tests/host/native_dynamic_exit_boundary_harness.rs.in": "f3b3134828bcb61e79d9b5f76697d27fbf0c56698d2664af3aa8cf1873721012",
+    "tests/host/native_dynamic_stack_copy_harness.rs.in": "6fcb91a71ca0c2251b2ffaefc48eb6c7c79b93719d1795a37391cbe256e45d14",
+    "tests/host/native_fork_drain_harness.rs.in": "ed312a0ec75c6f67e8aedd6d3d6aab01cdf2ef3059228e123c990af6553c2129",
+    "tests/host/native_signal_restart_harness.rs.in": "6edd37e92f3dc83a89fcaa6e7d2a567f506c3e1c3d13c07d25d0201af0a49d52",
+    "tests/host/native_wait_signal_mask_harness.rs.in": "94fadc47919c2a909a9a041eeea1cb8d958fd1818520798aa4a9a4c57a1d6043",
+    "tests/host/native_wait_sigreturn_harness.rs.in": "63710680bb9aa8dcce055c913b7e5210e8a244ed1a23a3b910c6b2d013564ca6",
+    "tests/host/test_chromium_x11.py": "9a87771c05ce1259e2aa0df2390ae4023e04fc1eac797c0319536db4855b0ffe",
+    "tests/host/test_native_dynamic_exit_boundary.py": "0f33ef54b72ecc57ee021fa47fe6e51784a673bcfd544dc635f38daba0bf9381",
+    "tests/host/test_native_dynamic_stack_copy.py": "21935f8f08d7362598494188206570370515ca4962ea36c69a1f35001c8d4ea8",
+    "tests/host/test_native_owner_pipe_continuation.py": "9e988eb0e84f639f320460861ca04d6ef82cb7753c16587193d7a872294b1c9d",
+    "tests/host/test_native_owner_runtime_lifecycle.py": "463498c85c98387d6929368e2101cb0ab31b26c2156de06d8191ce77a5ff7df9",
+    "tests/host/test_native_owner_wait_custody.py": "b9099cac592284a6863bc70ac8f0013c63de65b217fe14572246e1289b981274",
+    "tests/host/test_native_signal_restart.py": "923ee635d4b720b4cecfaf9c32ec8504ea03390b4b79934eafc293df59e46420",
+    "tests/host/test_native_sigreturn_vdso.py": "892ff36dfaba8d510f2da09405647e96c432983d7b831d38e02f18a909c8af4c",
+    "tests/host/test_native_thread_signal_fixture.py": "a8ffc276cecb5ba2990c1890fe9418423295c1d5e5a10af2a3e8c271f4d7bc1d",
+    "tests/host/test_native_wait_signal_mask.py": "c66dc029c4a75d0edf7842fcc122aac6376c7d11f283521e6181da610f0c65d9",
+    "tests/host/test_native_wait_sigreturn.py": "ace87e0d9d48fe0cf1d8268cf17580a700bad536299f98807a694746bd01db5b",
+    "tools/chromium_va_layout.py": "3c551e4e9ac3dc7691677096fc39835d514d31490a871ed998def659d0d831e2",
+    "tools/fixtures/v0303-native-runtime-thread.S": "977f02d68c2c846767fb0274e39b3c0ae59e360fe67beecdfe77a6a50a0ffd3a",
+    "tools/native_owner_native_ci.py": "bd8321ad7b676affd4e2ffaabbb73e4b596de25450e6ebfa696203675afcc3ce"
+  },
+  "evidence_files": {
+    "fixture-contract.json.gz": "317d7888edf5ea4e42a47f4ca53cc23093fc41ec3cfe65d8daa10674de83bbf7",
+    "fixture-mutations.json.gz": "75430ed7c05fc9eccb0c5cc720beff931cbfe770ae9a2df4f486ba24287b1984",
+    "host-final.log.gz": "66e299fe8b36ecfddf28926d0a20910f536565fdf1c293f45a07d672de12f52d",
+    "host-integration-attempt.log.gz": "47a6c283397d1569d836082defc2f8a248c858669ea6b102533407a1b297c72f",
+    "native-arena-check.log.gz": "458dff8a3c0a981f8ae7eefd95de747ae40519fdb4e3d89854849c9433dd70cf",
+    "native-capture-manifest.json": "ed400b67507121fcf61fc25cab0db16e240393e6a52229d74f17d2e3c0109074",
+    "native-captures.tar.gz": "81b4437ba987e18ad79f4bc21d2395594c390ffe023485c85e9b73bc76644445",
+    "native-checks.json.gz": "c9dda8765e10aace01355ee1f2254821ece0a3273358215facf32fbd383a46f0",
+    "native-dynamic-check.log.gz": "9e4e858842d1c6c3e10f2bdad4700c1b5146ca113983d1c1a8aaa0185a73a5e0",
+    "native-group-check.log.gz": "12b8111e8066a90900e98d909711c9de6cd7fcc411564737284e6bcb9e11c5ce",
+    "native-initial-backing-assert.log.gz": "c547faef7b577de55e257b467989637832c495a4774102ddf9578fa7a395bef5",
+    "native-source.bundle": "73f9bcbe89f5908a499f983ed645460e9ae086fd49be8b61f46bcc7de357cf1c",
+    "posix-signal.log.gz": "15856606ded57139bf8df288ad181ad7766fa147750b44f46996713d495e674c",
+    "red.log.gz": "f1c04075341a1686bba586ceccdb23dec6ecb8f98bc721764b5ab0a7a02f6ce7",
+    "restart-actual-result.log.gz": "453d8f0886271e89dec01b4976e7f7e03916421f78d03f72d6fcbc4262abdd44",
+    "restart-actual-source.json.gz": "39a74cf345853ce7d29c70eac1acfcceeacfe7af8e5c0fbb96f5104ce6911654",
+    "restart-clear-receipt-before-frame-copy-result.log.gz": "41bfff45b6cd6934ffb766cadcbb3789f24510e8d5889ac09572ca6fc147207b",
+    "restart-clear-receipt-before-frame-copy-source.json.gz": "08303a01d39db00dff0baa0fe17d2e216df1ad13604834073f2c4268aedae0a0",
+    "restart-publish-before-lease-release-result.log.gz": "d2a331437cd6a978eebe6295cbc30c28d402097298d81029b1b0f455b20e16cf",
+    "restart-publish-before-lease-release-source.json.gz": "8c470b90809fc05425a47c3a7aca4a1c638aafdbbcead06844fa8e030919b17d",
+    "restart-skip-frame-rewind-result.log.gz": "ba727a1c786b25ecaaeb8cdeae891c5b17f6a373b8744f11ba871d710a2431d5",
+    "restart-skip-frame-rewind-source.json.gz": "ef72942d2e0333efc14eb2dbd4a329bd678bcfae67e0193f6e19c5f8bfa44806",
+    "sigreturn-actual-result.log.gz": "5274bc59ee4b283ca3cc0cfa5ce81c82cc2da545c76c861069f462afdec44073",
+    "sigreturn-actual-source.json.gz": "fdc6f0c10b32e7ac2a0026e0b008f1d420592c32cf4cf693ab17c3a1fa79403e",
+    "sigreturn-drop-restored-mask-result.log.gz": "f3953befd2583c4d3e08d964743a911c220a0e1351e0f70cdb5065a8e3c937a9",
+    "sigreturn-drop-restored-mask-source.json.gz": "255ed03d07e951f79c465d3317eed9363f679fb4a5bd70c4a5a56c1ab235a491",
+    "sigreturn-drop-restored-registers-result.log.gz": "91a9b49452e5fff68b589fa9e9368d45660a3b1e56398ecdd4d81eb66cb3094a",
+    "sigreturn-drop-restored-registers-source.json.gz": "2af7f07c8dc2b6e5e1b3e0dc403d13f639d07c62e08d675f4c0a2b3547604132",
+    "sigreturn-save-temporary-mask-result.log.gz": "fe66f4d828c7249429667f63bcc5f337cb88a698e8beb62eb15d793049d3e0b4",
+    "sigreturn-save-temporary-mask-source.json.gz": "b3e0f81ea16f971bb5cf262037a3b351ffd313fb9b659fc2a9d868a90e3378e7",
+    "sigreturn-treat-busy-as-bad-frame-result.log.gz": "99ee73758a715692a499bf0d09444d3035d1238992e5c0fe2511dfbee5f0f534",
+    "sigreturn-treat-busy-as-bad-frame-source.json.gz": "59397eefe6a9bb5d6da33e743b0e08a5c04cf745e0838055d778b60b2d690030",
+    "vdso-image-contract.json.gz": "f4f0dff7ff92a0b09cbc40cfdcd71a10aa9dc79e39d7bff436d9b53ddd551882",
+    "vdso-readelf.log.gz": "a0cdb6606abc663f04b2f5769f32818e2f60477198d41f7c1749a5b652b8ff71",
+    "vdso.elf.gz": "b64174d9fdd2198c25d11f3fde703b28ccc33d5b7585f153eb527e5c7ad2cac7",
+    "wait-regression.log.gz": "ab86663d0d694e4dda303983d2c7fc32bb4b9a233a680e37350a96c574e50411"
+  },
+  "notes": [
+    "Initial red is actual old source behavior, not compilation failure.",
+    "The initial host regression failure was the new type missing from one extraction harness; the final 30-method run passes.",
+    "The initial target build caught a Backing-size table-count assertion; the helper is now counted as data and the five-page table contract remains.",
+    "Raw logs are gzip wrapped, not rewritten. Source-binding JSON is not edited here."
+  ],
+  "source_checkpoint": "7089bc6302ac7e68fc1521049cd94b3ddb82ce51"
+}

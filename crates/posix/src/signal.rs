@@ -12,8 +12,9 @@
 //! silently coalesces. Standard signals coalesce as required by their ABI.
 use crate::Errno;
 
-/// AArch64 minimal vDSO signal-return trampoline candidate (LAC LA-T04).
-/// Pure bounded semantics; not called by the default delivery path.
+/// Actual immutable ELF page copied by the native AArch64 root owner.
+pub mod vdso_image;
+/// AArch64 trampoline validation and isolated candidate frame-state helpers.
 pub mod vdso_trampoline;
 
 pub const COUNT: usize = 64;
@@ -58,6 +59,21 @@ impl Action {
         Self::decode_for(bytes, crate::ImageAbi::Aarch64)
     }
     pub fn decode_for(bytes: &[u8; 32], abi: crate::ImageAbi) -> Result<Self, Errno> {
+        let action = Self::decode_fields(bytes)?;
+        action.validate_for(abi)?;
+        Ok(action)
+    }
+    /// Explicit mapping-aware entry point; the ordinary strict decoder stays
+    /// unchanged for callers that have not proved an RX AArch64 vDSO mapping.
+    pub fn decode_with_vdso(
+        bytes: &[u8; 32],
+        vdso: &vdso_trampoline::SigreturnVdso,
+    ) -> Result<Self, Errno> {
+        let action = Self::decode_fields(bytes)?;
+        vdso_trampoline::validate_action(&action, crate::ImageAbi::Aarch64, Some(vdso))?;
+        Ok(action)
+    }
+    fn decode_fields(bytes: &[u8; 32]) -> Result<Self, Errno> {
         // musl's public sa_flags is signed int, while its k_sigaction.flags is
         // unsigned long. SA_RESETHAND therefore arrives sign-extended on LP64.
         // Accept only canonical zero/int32 extensions; unrelated high bits
@@ -74,7 +90,6 @@ impl Action {
             restorer: get64(bytes, 16),
             mask: get64(bytes, 24) & !UNBLOCKABLE,
         };
-        action.validate_for(abi)?;
         Ok(action)
     }
     pub fn encode(self) -> [u8; 32] {
@@ -290,6 +305,28 @@ impl Actions {
         abi: crate::ImageAbi,
     ) -> Result<(), Errno> {
         Self::validate_action_for(signal, action, abi)?;
+        action.mask &= !UNBLOCKABLE;
+        self.actions[index(signal)?] = action;
+        Ok(())
+    }
+    pub fn validate_action_with_vdso(
+        signal: u32,
+        action: Action,
+        vdso: &vdso_trampoline::SigreturnVdso,
+    ) -> Result<(), Errno> {
+        index(signal)?;
+        if signal == 9 || signal == 19 {
+            return Err(Errno::Inval);
+        }
+        vdso_trampoline::validate_action(&action, crate::ImageAbi::Aarch64, Some(vdso))
+    }
+    pub fn set_action_with_vdso(
+        &mut self,
+        signal: u32,
+        mut action: Action,
+        vdso: &vdso_trampoline::SigreturnVdso,
+    ) -> Result<(), Errno> {
+        Self::validate_action_with_vdso(signal, action, vdso)?;
         action.mask &= !UNBLOCKABLE;
         self.actions[index(signal)?] = action;
         Ok(())

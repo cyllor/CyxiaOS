@@ -1,0 +1,14 @@
+rustc 1.95.0 (59807616e 2026-04-14)
+binary: rustc
+commit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860
+commit-date: 2026-04-14
+host: x86_64-unknown-linux-gnu
+release: 1.95.0
+LLVM version: 22.1.2
+cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+Python 3.12.16
+host=Linux-6.18.64-x86_64-with-glibc2.41
+base_commit=4cbf7c5a946ab036a4cd0b1545e7dace2f9e500d
+CARGO_INCREMENTAL=0
+CARGO_PROFILE_TEST_DEBUG=0
+network=offline

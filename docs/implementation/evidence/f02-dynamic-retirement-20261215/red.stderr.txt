@@ -1,0 +1,51 @@
+
+thread 'dynamic_owner_checks_run_before_linux_terminal_store' (115) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'dynamic_owner_checks_run_before_linux_terminal_store' (115) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:1239:2:
+assertion `left == right` failed: Linux reached state 4 while the dynamic owner was live
+  left: 4
+ right: 0
+
+thread 'retained_exit_code_cannot_be_replaced_before_vm_retirement' (125) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'retirement_report_still_requires_original_state_and_file_custody_gates' (126) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'retirement_report_still_requires_original_state_and_file_custody_gates' (126) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'retirement_report_still_requires_original_state_and_file_custody_gates' (126) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'retirement_report_still_requires_original_state_and_file_custody_gates' (126) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'retirement_report_still_requires_original_state_and_file_custody_gates' (126) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'retirement_report_still_requires_original_state_and_file_custody_gates' (126) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'retirement_report_still_requires_original_state_and_file_custody_gates' (126) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'retirement_report_still_requires_original_state_and_file_custody_gates' (126) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'retirement_report_still_requires_original_state_and_file_custody_gates' (126) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'serial_forced_retirement_retains_boot_and_accepted_read_before_teardown' (128) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:1202:72:
+retirement gate was bypassed: ()
+
+thread 'stage_nine_without_the_actual_file_drain_is_not_a_terminal_proof' (129) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:1202:72:
+retirement gate was bypassed: ()
+
+thread 'vm_refusal_and_live_usage_cannot_cross_file_retirement_gate' (130) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>
+
+thread 'vm_refusal_and_live_usage_cannot_cross_file_retirement_gate' (130) panicked at /tmp/cyx-dynamic-exit-c0n33yof/exit.rs:8:25:
+Box<dyn Any>

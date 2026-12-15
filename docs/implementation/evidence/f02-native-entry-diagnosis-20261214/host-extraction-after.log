@@ -1,0 +1,10 @@
+test_actual_legacy_entry_registry_busy_is_unentered_and_retryable (tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_actual_legacy_entry_registry_busy_is_unentered_and_retryable) ... ok
+test_negative_control_legacy_registry_refusal_is_not_entry_authority (tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_negative_control_legacy_registry_refusal_is_not_entry_authority) ... ok
+test_actual_native_table_owner_and_real_ledger (tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_actual_native_table_owner_and_real_ledger) ... ok
+test_negative_control_actual_entry_requires_both_owner_hooks (tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_negative_control_actual_entry_requires_both_owner_hooks) ... ok
+test_negative_control_cpu0_requires_its_route_and_exact_captured_translation (tests.host.test_chromium_page_tables.ChromiumPageTableTests.test_negative_control_cpu0_requires_its_route_and_exact_captured_translation) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 27.825s
+
+OK

@@ -39,10 +39,13 @@ def clone_source():
                  "CLONE_CHILD_CLEARTID", "CLONE_CHILD_SETTID", "THREAD_REQUIRED", "THREAD_OPTIONAL")
     template = Path(__file__).with_name("native_owner_clone_harness.rs.in").read_text()
     replacements = {
-        "// ACTUAL_CLONE_CONSTANTS": "\n".join(declaration(runtime, name) for name in constants),
+        "// ACTUAL_CLONE_CONSTANTS": "\n".join(declaration(runtime, name) for name in constants)
+            + "\nmod cyxia_posix { pub mod process_identity { "
+            + declaration((ROOT / "crates/posix/src/process_identity.rs").read_text(), "CLONE_DETACHED") + " }}",
         "// ACTUAL_USER_CONTEXT": block(context, "pub struct Context {", True)
             + "\n" + block(context, "impl Context {"),
         "// ACTUAL_CLONE_CONTEXT": block(runtime, "fn clone_context("),
+        "// ACTUAL_CHILD_RECORD": block(runtime, "struct Child {"),
         "// ACTUAL_CLONE_METHOD": block(runtime, "fn runtime_clone("),
         "// ACTUAL_DISCONNECT": block(SERVICES.read_text(), "fn disconnect_child("),
     }
@@ -89,6 +92,9 @@ def wake_source():
     scheduler = scheduler.replace("mod observation;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
         + '"] mod observation;', 1)
+    scheduler = scheduler.replace("mod telemetry;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/telemetry.rs")
+        + '"] mod telemetry;', 1)
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     business = (SERVICES.parent.parent / "signed_business.rs").read_text()
     pool = (SERVICES.parent / "task_vm/pool.rs").read_text()
@@ -211,7 +217,7 @@ HARNESS = r'''
 #![allow(dead_code)]
 use std::sync::atomic::{AtomicU64, Ordering};
 const CHILD_ID:u64=0x120;
-const CHILD_LIFETIMES:u64=32;
+const THREAD_LIFETIMES:u64=224;
 const BUSINESS_FAULT:u32=1;
 static NATIVE_CHILD_ID:AtomicU64=AtomicU64::new(CHILD_ID);
 fn fatal(_:u32)->!{panic!("native lifecycle precondition failed")}
@@ -235,7 +241,7 @@ struct AltStack;
 impl AltStack{const DISABLED:Self=Self;}
 struct ProcessRuntime{descriptors:Option<u8>}
 struct ContextRuntime{
-    wait:Option<u8>,wake_result:Option<i64>,clear_tid:u64,robust_list:u64,retained:bool,exit_pending:bool,
+    wait:Option<u8>,wake_result:Option<i64>,interrupted_syscall:Option<()>,clear_tid:u64,robust_list:u64,retained:bool,exit_pending:bool,
     signals:Signals,altstack:AltStack,signal_stopped:bool,signal_resume:bool,pipe_operation:Option<u8>,
 }
 struct State{
@@ -248,10 +254,15 @@ struct Group{
 }
 impl Group{
     // Explicit endpoint authority seam; its actual method has separate tests.
+    fn native_owner_can_recycle_child(&self,actor:Identity)->bool{
+        self.endpoint_ready && actor==self.child.actor
+    }
     fn native_owner_recycle_child(&mut self,actor:Identity)->bool{
         if !self.endpoint_ready || actor!=self.child.actor{return false;}
         self.endpoint_resets+=1;true
     }
+    // Actual D02/recipient protocol executes in test_native_receipt_retirement.
+    fn runtime_retire_thread_receipt(&mut self)->Result<(),RuntimeError>{Ok(())}
     // ACTUAL_METHODS
 }
 fn retired()->Group{
@@ -259,7 +270,7 @@ fn retired()->Group{
         runtime:State{
             child:Some(Child{mode:Mode::Thread,released:false}),child_retired:None,
             admission:None,launch:None,exec:None,processes:std::array::from_fn(|_|ProcessRuntime{descriptors:None}),
-            contexts:std::array::from_fn(|_|ContextRuntime{wait:None,wake_result:None,clear_tid:0,robust_list:0,
+            contexts:std::array::from_fn(|_|ContextRuntime{wait:None,wake_result:None,interrupted_syscall:None,clear_tid:0,robust_list:0,
                 retained:false,exit_pending:false,signals:Signals,altstack:AltStack,signal_stopped:false,
                 signal_resume:false,pipe_operation:None}),
         },
@@ -303,7 +314,7 @@ fn every_pending_obligation_preserves_old_identity_and_receipt(){
 #[test]
 fn all_lifetimes_have_distinct_ids_and_capacity_exhaustion_is_stable(){
     let mut g=retired();
-    for expected in CHILD_ID+1..CHILD_ID+CHILD_LIFETIMES{
+    for expected in CHILD_ID+1..CHILD_ID+THREAD_LIFETIMES{
         g.runtime_child_retirement_complete();
         assert_eq!(g.runtime_recycle_thread_slot(),Ok(()));
         assert_eq!(g.child.actor.id,expected);
@@ -313,7 +324,7 @@ fn all_lifetimes_have_distinct_ids_and_capacity_exhaustion_is_stable(){
     g.runtime_child_retirement_complete();
     assert_eq!(g.runtime_recycle_thread_slot(),Err(RuntimeError::Rejected(-11)));
     assert_eq!(g.runtime_recycle_thread_slot(),Err(RuntimeError::Rejected(-11)));
-    assert_eq!(g.child.actor.id,CHILD_ID+CHILD_LIFETIMES-1);
+    assert_eq!(g.child.actor.id,CHILD_ID+THREAD_LIFETIMES-1);
 }
 #[test]
 fn independent_process_and_live_context_cannot_borrow_thread_reuse(){
@@ -398,15 +409,16 @@ class NativeRuntimeLifecycleTests(unittest.TestCase):
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("10 passed", ran.stdout)  # Eight wake cases and two shared-contract cases.
+            # Eight wake cases, two shared-contract cases, one owner-telemetry case.
+            self.assertIn("11 passed", ran.stdout)
 
     def test_actual_clone_discharges_only_an_admitted_unused_root(self):
         rustc = os.environ.get("RUSTC", "rustc")
         actual = clone_source()
         profiles = (
-            ("parallel", ("v0303-group-parallel-trial",), 6),
-            ("legacy", (), 2),
-            ("fork-vm", ("v0303-group-parallel-trial", "v0303-native-fork-vm-trial"), 2),
+            ("parallel", ("v0303-group-parallel-trial",), 13),
+            ("legacy", (), 9),
+            ("fork-vm", ("v0303-group-parallel-trial", "v0303-native-fork-vm-trial"), 9),
         )
         for name, features, passed in profiles:
             with self.subTest(profile=name), tempfile.TemporaryDirectory(prefix="cyx-native-clone-") as directory:

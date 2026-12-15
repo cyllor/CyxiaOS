@@ -40,6 +40,46 @@ pub const MAX_CONTEXTS: u16 = 2;
 pub const MAX_FDS: u16 = 16;
 pub const MAX_IPC_ENDPOINTS: u16 = 8;
 
+/// Cumulative limits of the existing native-owner trial profile. They are
+/// separate from max_processes/max_contexts, which describe live capacity.
+/// CYXOWNR1 and CYXGRP01 retain their exact signed wire formats; this names
+/// their existing implementation horizon and does not reinterpret padding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LifecycleLimits {
+    pub profile_revision: u16,
+    pub child_identities_per_group_boot: u64,
+    pub constructor_receipts_per_owner: usize,
+    pub reuse_retired_identity: bool,
+    /// Automatic eviction of terminal but unconfirmed history is unsupported.
+    pub evict_terminal_receipt: bool,
+    /// Protected same-root thread recipient after complete physical retirement.
+    pub retire_acknowledged_thread_receipt: bool,
+    /// Arena wait-result commit or fully retired-parent supervisor, followed
+    /// by exact Context/root retirement under the original D02 owner.
+    pub retire_acknowledged_arena_receipt: bool,
+    pub history_callers_per_owner: usize,
+    pub retired_task_summaries_per_owner: usize,
+}
+
+/// Fully acknowledged serial same-root threads use the consecutive IDs
+/// below the reserved network worker. Actual grants may end earlier.
+pub const SAME_ROOT_THREAD_LIFETIMES: u64 = 224;
+
+/// Base limits for the independent process and arena paths. Only verified
+/// two-thread profiles select the serial thread horizon below.
+pub const NATIVE_LIFECYCLE_LIMITS: LifecycleLimits = LifecycleLimits {
+    profile_revision: 4,
+    child_identities_per_group_boot: 32,
+    constructor_receipts_per_owner: crate::control_plane::d02_owner_v0199::MAX_RETAINED_RECEIPTS,
+    reuse_retired_identity: false,
+    evict_terminal_receipt: false,
+    retire_acknowledged_thread_receipt: true,
+    retire_acknowledged_arena_receipt: false,
+    history_callers_per_owner: crate::control_plane::d02_owner_v0199::MAX_HISTORY_CALLERS,
+    retired_task_summaries_per_owner:
+        crate::control_plane::d02_owner_v0199::MAX_RETIRED_TASK_IDENTITIES,
+};
+
 /// Catalog qualification only. This is not a runnable process, installed
 /// sandbox, resource reservation or completed JIT publication. The native
 /// owner must install and check those mechanisms before releasing execution.
@@ -64,6 +104,22 @@ pub struct VerifiedNativeOwnerRuntime {
 }
 
 impl VerifiedNativeOwnerRuntime {
+    /// Authenticated runtime kind plus its implementation's finite horizon.
+    /// This describes supported service capacity, not an additional grant.
+    pub const fn lifecycle_limits(self) -> LifecycleLimits {
+        let mut limits = NATIVE_LIFECYCLE_LIMITS;
+        limits.retire_acknowledged_thread_receipt = self.threads >= 2 && self.contexts >= 2;
+        #[cfg(feature = "v0303-group-arena-trial")]
+        if self.group.is_some() {
+            limits.retire_acknowledged_thread_receipt = false;
+            limits.retire_acknowledged_arena_receipt = self.processes >= 2 && self.contexts >= 2;
+        }
+        if limits.retire_acknowledged_thread_receipt {
+            limits.child_identities_per_group_boot = SAME_ROOT_THREAD_LIFETIMES;
+        }
+        limits
+    }
+
     pub const fn execution_model(self) -> u32 {
         self.execution_model
     }

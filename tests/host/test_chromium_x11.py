@@ -59,7 +59,7 @@ fn main(){
     for (path, shell) in [("/app/out/CyxiaOSArm64/content_shell",true),("/app/content_shell",true),
                           ("/app/library-probe",false),("/app/content_shell2",false)] {
         let mut stack=[0u8;4096];
-        let entry=launch::build_initial_stack(&mut stack,base,&app,&loader,[11;16],path.as_bytes()).unwrap();
+        let entry=launch::build_initial_stack(&mut stack,base,&app,&loader,[11;16],0x10000,path.as_bytes()).unwrap();
         assert_eq!(entry.pc,loader.entry());
         assert_eq!(entry.tpidr_el0,0);
         assert_eq!(entry.sp % 16,0);
@@ -72,6 +72,13 @@ fn main(){
             std::str::from_utf8(&bytes[..bytes.iter().position(|&v|v==0).unwrap()]).unwrap()
         };
         assert_eq!(text(1),path);
+        // The stack builder emits the actual pre-mapped helper's ELF base.
+        let mut aux=word(0) as usize+2;
+        while word(aux)!=0 {aux+=1;}
+        aux+=1;
+        let mut vdso=None;
+        while word(aux)!=0 {if word(aux)==33{vdso=Some(word(aux+1));}aux+=2;}
+        assert_eq!(vdso,Some(0x10000));
         let argc=word(0) as usize;
         assert_eq!(word(argc+1),0);
         assert_eq!(text(argc+2),"LD_LIBRARY_PATH=/lib/aarch64-linux-gnu");

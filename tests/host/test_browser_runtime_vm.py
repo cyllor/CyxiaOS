@@ -442,9 +442,7 @@ CASES = r'''
 '''
 
 
-def process_source():
-    # Only the fixture's class, base and capacity differ from the V1 harness.
-    # No production bodies or outcomes are substituted.
+def large_frame_source():
     actual = source()
     for old, new, count in (
         # One spare simulated frame ensures the first denial comes from the
@@ -452,6 +450,18 @@ def process_source():
         ("const SEAM_FRAMES: usize = 64;", "const SEAM_FRAMES: usize = SPARSE_PAGE_SLOTS + MAX_PAGES + 1;", 1),
         ("RefCell<Box<[[u8; PAGE]; SEAM_FRAMES]>> = RefCell::new(Box::new([[0; PAGE]; SEAM_FRAMES]))",
          "RefCell<Box<[[u8; PAGE]]>> = RefCell::new(vec![[0; PAGE]; SEAM_FRAMES].into_boxed_slice())", 1),
+    ):
+        if actual.count(old) != count:
+            raise AssertionError(f"stale VM fixture at {old}")
+        actual = actual.replace(old, new, count)
+    return actual
+
+
+def process_source():
+    # Only the fixture's class, base and capacity differ from the V1 harness.
+    # No production bodies or outcomes are substituted.
+    actual = large_frame_source()
+    for old, new, count in (
         ("use crate::security::memory::browser_layout::{BrowserLayout, Purpose};",
          "use crate::security::memory::browser_layout::{BrowserLayout, Purpose, ProcessLayout, ProcessClass, V8_RESERVATION_BYTES};", 1),
         ("base: 64 << 30,", "base: 32 << 30,", 2),

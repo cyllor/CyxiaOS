@@ -8,7 +8,9 @@ use cyxia_kernel_core::security::memory::transitions::CPU_COUNT;
 use zeroize::Zeroize;
 const TABLES: usize = 5;
 const IMAGE_PAGES: usize = IMAGE_BYTES / PAGE;
-const DATA_PAGES: usize = (IMAGE_BYTES + ROLE_STACK_BYTES) / PAGE;
+const STACK_PAGES: usize = ROLE_STACK_BYTES / PAGE;
+const SIGRETURN_PAGE: usize = IMAGE_PAGES + STACK_PAGES;
+const DATA_PAGES: usize = SIGRETURN_PAGE + 1;
 const ROOT: usize = 0;
 const IMAGE_MIDDLE: usize = 1;
 const STACK_MIDDLE: usize = 2;
@@ -139,7 +141,7 @@ fn allocated(ledger: &Ledger<'_>, frame: Frame) -> Result<(), SvcError> {
     Ok(())
 }
 fn image_flags(layout: Layout, image: &PieImage<'_>) -> Result<[u32; IMAGE_PAGES], SvcError> {
-    if !placement::validate_image_and_stack(layout.image, layout.stack_top, IMAGE_BYTES as u64)
+    if !placement::validate_image_and_stack(layout.image, layout.stack_top, (IMAGE_BYTES + PAGE) as u64)
         || image.native_tls_reserved_bytes() > PAGE
     {
         return Err(SvcError::Unauthorized);
@@ -148,7 +150,7 @@ fn image_flags(layout: Layout, image: &PieImage<'_>) -> Result<[u32; IMAGE_PAGES
     if (layout.image >> 30 & 511) == (stack >> 30 & 511)
         || layout.image & ((1 << 21) - 1) != 0
         || stack >> 12 & 511 == 0
-        || (stack >> 12 & 511) + (DATA_PAGES - IMAGE_PAGES) as u64 > 512
+        || (stack >> 12 & 511) + STACK_PAGES as u64 > 512
     {
         return Err(SvcError::Invalid);
     }
@@ -291,6 +293,21 @@ impl RootToken {
         // ledger borrow prevents releasing them during the bounded window.
         unsafe { table_window::with_entry(self.address(), index, operation) }
     }
+    pub(super) fn sigreturn_vdso(self, space: Space) -> Result<cyxia_posix::signal::vdso_trampoline::SigreturnVdso, Errno> {
+        let binding = owner_context::binding(space).map_err(|_| Errno::Auth)?;
+        self.validate_binding(binding).map_err(|_| Errno::Auth)?;
+        let _access = super::runtime_registry::root_access(self.registry_slot, binding).map_err(|_| Errno::Again)?;
+        let base = space.layout.image.checked_add(IMAGE_BYTES as u64).ok_or(Errno::Fault)?;
+        // fragment verifies the exact root path, canonical frame generation,
+        // ownership and absence of a writable direct alias under this pin.
+        let physical = self.fragment(space, base, PAGE, false)?.physical;
+        let entry = read_table(self.tables[IMAGE_LEAF], IMAGE_PAGES).map_err(|_| Errno::Fault)?;
+        if entry != mmu::encode_user_leaf(PhysAddr(physical), false, true).map_err(|_| Errno::Fault)? {
+            return Err(Errno::Fault);
+        }
+        cyxia_posix::signal::vdso_image::at(base).map_err(|_| Errno::Fault)
+    }
+
     pub(super) fn fragment(
         self,
         space: Space,
@@ -304,7 +321,7 @@ impl RootToken {
             .map_err(|_| Errno::Again)?;
         let stack = space.layout.stack_top - ROLE_STACK_BYTES as u64;
         let (base, bytes, middle, leaf) = if address < stack {
-            (space.layout.image, IMAGE_BYTES, IMAGE_MIDDLE, IMAGE_LEAF)
+            (space.layout.image, IMAGE_BYTES + PAGE, IMAGE_MIDDLE, IMAGE_LEAF)
         } else {
             (stack, ROLE_STACK_BYTES, STACK_MIDDLE, STACK_LEAF)
         };
@@ -482,6 +499,8 @@ impl RootLease {
     fn data_slot(&self, index: usize) -> (usize, usize, u32) {
         if index < IMAGE_PAGES {
             (IMAGE_LEAF, index, self.flags[index])
+        } else if index == SIGRETURN_PAGE {
+            (IMAGE_LEAF, IMAGE_PAGES, 5)
         } else {
             let stack = self.layout.stack_top - ROLE_STACK_BYTES as u64;
             (
@@ -572,6 +591,9 @@ impl RootLease {
                     if self.flags[index] & 1 != 0 {
                         sync_code(crate::HIGH + address, PAGE);
                     }
+                } else if index == SIGRETURN_PAGE {
+                    page.copy_from_slice(&cyxia_posix::signal::vdso_image::IMAGE);
+                    sync_code(crate::HIGH + address, PAGE);
                 } else {
                     if index == IMAGE_PAGES {
                         image
@@ -581,15 +603,15 @@ impl RootLease {
                             )
                             .map_err(|_| SvcError::Invalid)?;
                     }
-                    if index + 1 == DATA_PAGES {
+                    if index + 1 == SIGRETURN_PAGE {
                         let entry = self
                             .layout
                             .image
                             .checked_add(image.entry)
                             .ok_or(SvcError::Invalid)?;
-                        let words = [0u64, 0, 0, 6, PAGE as u64, 9, entry, 0, 0, 0];
+                        let words = [0u64, 0, 0, 6, PAGE as u64, 9, entry, 33, self.layout.image + IMAGE_BYTES as u64, 0, 0, 0];
                         for (word, out) in
-                            words.into_iter().zip(page[PAGE - 80..].chunks_exact_mut(8))
+                            words.into_iter().zip(page[PAGE - 96..].chunks_exact_mut(8))
                         {
                             out.copy_from_slice(&word.to_le_bytes());
                         }
@@ -745,7 +767,7 @@ impl RootLease {
             .image
             .checked_add(image.entry)
             .ok_or(SvcError::Invalid)?;
-        context.sp = self.layout.stack_top - 80;
+        context.sp = self.layout.stack_top - 96;
         context.tpidr_el0 = image
             .native_tls_pointer(self.layout.stack_top - ROLE_STACK_BYTES as u64)
             .map_err(|_| SvcError::Invalid)?;

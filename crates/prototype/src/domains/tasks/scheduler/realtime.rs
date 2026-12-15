@@ -61,6 +61,10 @@ impl RealtimeState {
         }
     }
 
+    pub(super) fn staged_for(&self, generation: u64) -> bool {
+        self.pending_activation && self.generation == generation && self.failure.is_none()
+    }
+
     pub(super) fn close(&mut self, reason: RealtimeFailure) {
         self.failure.get_or_insert(reason);
     }
@@ -144,6 +148,12 @@ impl RealtimeState {
         } else {
             0
         }
+    }
+
+    /// Observation only: a dormant phase is not time spent waiting in the
+    /// runnable queue. The original job remains authoritative for release.
+    pub(super) fn observation_release_ns(&self) -> Option<u64> {
+        self.job.map(|job| job.nominal_ns)
     }
 
     fn event(&self, runnable: bool) -> Option<u64> {
@@ -271,7 +281,11 @@ impl Scheduler {
         }
         // Include CPUs that have only control receipts and therefore need
         // not occur in the business dispatch index.
-        if self.cpus.iter().any(|cpu| cpu.credit.is_some()) {
+        if self
+            .cpus
+            .iter()
+            .any(|cpu| cpu.credit.is_some() || cpu.completion.is_some())
+        {
             return Err(Error::Busy);
         }
         let mut count = 0;
@@ -383,6 +397,7 @@ impl Scheduler {
             return Err(Error::NotReady);
         }
         if self.cpus[cpu].credit.is_some()
+            || self.cpus[cpu].completion.is_some()
             || self
                 .active_dispatches()
                 .any(|a| usize::from(a.home_cpu) == cpu)

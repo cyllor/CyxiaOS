@@ -127,7 +127,7 @@ class NativeWaitSigreturnTests(unittest.TestCase):
     def test_actual_sigreturn_and_dispatch_continuation(self):
         result = execute(self.directory / "actual", self.libraries)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("8 passed", result.stdout)
+        self.assertIn("10 passed", result.stdout)
         print(result.stdout)
 
     def test_frame_mask_and_saved_register_negative_controls(self):

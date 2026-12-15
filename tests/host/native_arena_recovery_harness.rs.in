@@ -65,6 +65,7 @@ impl Descriptors{fn close_all(&mut self,_:&mut ())->Result<(),SvcError>{
 }}
 struct Linux{code:Option<u8>,retired:bool}
 impl Linux{
+    fn pending(&self)->bool{false}
     fn exit_native(&mut self,code:u8)->u8{event("linux-close");*self.code.get_or_insert(code)}
     fn vm_retired(&mut self,view:&View){assert!(view.retired);self.retired=true;event("vm-proof");}
     fn finish_retirement(&self,_:Space){assert!(self.retired);event("linux-terminal");}
@@ -72,9 +73,9 @@ impl Linux{
 struct Registration;impl Registration{fn retire(&mut self){event("registration-retired");}}
 struct Birth{registration:Registration,released:bool}
 struct ProcessRuntime{record:ProcessRecord,scheduler_removed:bool,d02_exited:bool,
-    finalizer:Option<owner_context::Finalizer>,descriptors:Option<Descriptors>,linux:Option<Linux>}
+    finalizer:Option<owner_context::Finalizer>,descriptors:Option<Descriptors>,linux:Option<Linux>,sandbox:Option<()>}
 struct ContextRuntime{record:ContextRecord,saved:Option<user::Context>,exit_pending:bool,
-    forced_exit:Option<i32>,pipe_operation:Option<PipeOperation>,wait:Option<()>,wake_result:Option<i64>,
+    forced_exit:Option<i32>,pipe_operation:Option<PipeOperation>,wait:Option<()>,wake_result:Option<i64>,interrupted_syscall:Option<()>,
     retained:bool,robust_list:u64,clear_tid:u64,signals:Signals,signal_resume:bool,birth:Option<Birth>}
 struct Runtime{current_key:Option<ContextKey>,processes:[ProcessRuntime;3],contexts:[ContextRuntime;3],
     pipes:(),constructor:Option<()>,prepared_exec:Option<Descriptors>,exec:Option<()>,exec_in_progress:Option<usize>}
@@ -140,6 +141,11 @@ impl Group{
     fn runtime_linux_mut(&mut self)->&mut Linux{let index=self.runtime.current_key.unwrap().slot();
         if index==0{&mut self.linux}else{self.runtime.processes[index].linux.as_mut().unwrap()}}
     fn native_owner_shutdown_complete(&self)->bool{true}
+    fn native_owner_quiescent(&self)->bool{true}
+    // Explicit D02 seam for the paid recovery coordinator. The original
+    // D02 row, full request digest, capacity and caller proof are exercised
+    // without this seam by test_native_arena_history.
+    fn runtime_acknowledge_arena_history(&mut self,_:ProcessKey)->Result<(),RuntimeError>{event("history-ack");Ok(())}
     fn runtime_context_object(&self,key:ContextKey)->Result<ObjectKey,RuntimeError>{
         let actor=self.runtime.contexts[key.slot()].record.actor();Ok(ObjectKey{id:actor.id,generation:actor.generation})}
     fn wake_retained(&self,_:ObjectKey)->bool{panic!("closed-group drain must not depend on a business wake")}
@@ -215,10 +221,10 @@ fn setup(){
     let owner=Space{actor:actor(258),tables:Some(RootProvenance::Fixed(0x1000)),slot:0};
     let child=Space{actor:actor(288),tables:Some(RootProvenance::Managed(0x2000)),slot:1};
     let mut group=Group{runtime:Runtime{current_key:None,pipes:(),constructor:None,prepared_exec:None,exec:None,exec_in_progress:None,
-        processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),scheduler_removed:false,d02_exited:false,
+        processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),scheduler_removed:false,d02_exited:false,sandbox:None,
             finalizer:None,descriptors:None,linux:None}),
         contexts:std::array::from_fn(|_|ContextRuntime{record:ContextRecord::empty(),saved:None,exit_pending:false,forced_exit:None,
-            pipe_operation:None,wait:None,wake_result:None,retained:false,robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,birth:None})},
+            pipe_operation:None,wait:None,wake_result:None,interrupted_syscall:Some(()),retained:false,robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,birth:None})},
         owner,registration:actor(258),vm:Pool{spaces:[Some(owner),Some(child),None],retired:[false;3]},linux:Linux{code:None,retired:false}};
     for (index,space) in [owner,child].into_iter().enumerate(){
         let parent=if index==0{None}else{group.runtime.processes[0].record.key()};
@@ -231,6 +237,10 @@ fn setup(){
         group.runtime.contexts[index].record.publish(context).unwrap();
         group.runtime.contexts[index].saved=Some(user::Context{regs:[0;31]});
     }
+    // The unused Context is not part of this retirement. The opaque restart
+    // seam checks clearing only; actual register bytes/metadata are tested by
+    // the signal restart and native storage harnesses.
+    group.runtime.contexts[2].interrupted_syscall=None;
     group.runtime.contexts[0].pipe_operation=Some(PipeOperation{lease:Lease{live:true}});
     group.runtime.contexts[0].wait=Some(());group.runtime.contexts[0].retained=true;
     GROUP.with(|v|*v.borrow_mut()=Some(group));
@@ -258,7 +268,7 @@ fn assert_terminal(){
     with_group(|g|{
         assert!(g.runtime_root_retired(key(258)));
         assert!(g.runtime.processes.iter().all(|p|matches!(p.record.phase(),Phase::Vacant|Phase::Zombie)&&p.descriptors.is_none()&&p.finalizer.is_none()));
-        assert!(g.runtime.contexts.iter().all(|c|!c.record.loaned()&&c.saved.is_none()&&c.pipe_operation.is_none()&&c.wait.is_none()));
+        assert!(g.runtime.contexts.iter().all(|c|!c.record.loaned()&&c.saved.is_none()&&c.pipe_operation.is_none()&&c.wait.is_none()&&c.interrupted_syscall.is_none()));
         assert_eq!(g.runtime.processes[0].record.exit_code,125);assert_eq!(g.runtime.processes[1].record.exit_code,125);
     });
     assert_eq!(PIPE_REFS.get(),0);assert_eq!(task_services::parallel::outstanding(),0);
@@ -319,10 +329,16 @@ fn assert_terminal(){
         setup();task_services::parallel::request_retirement(7);
         let mut budget=fixture_budget();let mut tasks=tasks();let mut cursor=ROLE_COUNT;
         for _ in 0..4{role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();}
-        assert_terminal();with_group(|g|g.runtime.processes[0].scheduler_removed=false);
+        with_group(|g|{
+            assert_eq!(g.runtime.processes[1].record.phase(),Phase::Zombie);
+            assert!(!g.runtime_root_retired(key(258)),"physical retirement still owes the original child history");
+            // Keep the pure outer proof independently necessary after the
+            // next paid step consumes the explicit history adapter.
+            g.owner.tables=Some(RootProvenance::Fixed(1));
+        });
         role_turn(&mut budget,&mut tasks,&mut cursor).unwrap();assert!(arena_recovery_pending());
         assert!(!task_services::parallel::retirement_settled(7));
-        with_group(|g|g.runtime.processes[0].scheduler_removed=true);
+        with_group(|g|g.owner.tables=None);
         budget.fail_settle=true;assert_eq!(role_turn(&mut budget,&mut tasks,&mut cursor),Err(Fault::Settlement));
         assert!(arena_recovery_pending());assert!(!task_services::parallel::retirement_settled(7));assert_terminal();
     }
