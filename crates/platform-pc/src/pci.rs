@@ -172,6 +172,7 @@ pub fn parse_virtio(
     let mut regions = [None; 4];
     let mut multiplier = 0;
     let mut msix = None;
+    let mut msix_regions = None;
     let mut msi = None;
     while pointer != 0 {
         let at = pointer as usize;
@@ -269,6 +270,7 @@ pub fn parse_virtio(
                 if overlaps(a, b) {
                     return Err(Error::Address);
                 }
+                msix_regions = Some([a, b]);
                 msix = Some(pointer);
             }
             5 => {
@@ -299,6 +301,19 @@ pub fn parse_virtio(
             }
         }
     }
+    // Capabilities may occur in either order. Validate the physical resources
+    // together, not only within each group of capabilities.
+    if let Some(interrupt_regions) = msix_regions {
+        for interrupt in interrupt_regions {
+            if regions
+                .iter()
+                .flatten()
+                .any(|region| overlaps(interrupt, *region))
+            {
+                return Err(Error::Address);
+            }
+        }
+    }
     let minimum = match device_id {
         1 => 6,
         2 => 8,
@@ -326,7 +341,11 @@ pub fn parse_virtio(
     })
 }
 
-fn probe_disabled(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Bar>; 6], Error> {
+fn probe_disabled(
+    config: &mut impl ConfigAccess,
+    bdf: Bdf,
+    restored: &mut bool,
+) -> Result<[Option<Bar>; 6], Error> {
     let mut bars = [None; 6];
     let mut slot = 0;
     while slot < 6 {
@@ -342,6 +361,9 @@ fn probe_disabled(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Ba
         } else {
             0
         };
+        // Until both halves have been read back, a failed probe may leave an
+        // unknown address installed. Never reopen decode on that path.
+        *restored = false;
         let measured = (|| {
             config.write_u32(bdf, offset, u32::MAX)?;
             if wide {
@@ -364,8 +386,22 @@ fn probe_disabled(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Ba
         let restore_low = config.write_u32(bdf, offset, original);
         restore_high?;
         restore_low?;
+        if config.read_u32(bdf, offset)? != original
+            || (wide && config.read_u32(bdf, offset + 4)? != high)
+        {
+            return Err(Error::Access);
+        }
+        *restored = true;
         let (mask, upper_mask) = measured?;
-        let mask_low = mask & if io { !3 } else { !15 };
+        let flag_mask = if io { 3 } else { 15 };
+        let mask_low = mask & !flag_mask;
+        // A sizing observation must preserve the BAR's read-only type bits.
+        // An assigned or typed resource cannot silently become absent.
+        if mask & flag_mask != original & flag_mask
+            || (mask_low == 0 && upper_mask == 0 && (original != 0 || high != 0))
+        {
+            return Err(Error::Address);
+        }
         if mask_low != 0 || upper_mask != 0 {
             let (base, len, kind) = if wide {
                 let bits = u64::from(mask_low) | u64::from(upper_mask) << 32;
@@ -392,17 +428,27 @@ fn probe_disabled(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Ba
 }
 
 /// Destructive BAR sizing is permitted only during cold discovery before any
-/// driver owns the function. All BARs and command decode bits are restored,
-/// including failure paths. W1C PCI status bits are never written back as ones.
+/// driver owns the function. Command decode is restored only when all touched
+/// BARs have been verified restored. Unknown restoration leaves decode closed
+/// and returns an error; the caller must not admit the function on error.
+/// W1C PCI status bits are never written back as ones. This is not a DMA drain
+/// or isolation proof.
 pub fn probe_bars(config: &mut impl ConfigAccess, bdf: Bdf) -> Result<[Option<Bar>; 6], Error> {
     bdf.config_address(0)?;
     let command = config.read_u32(bdf, 4)? & 0xffff;
-    if let Err(error) = config.write_u32(bdf, 4, command & !7) {
-        let _ = config.write_u32(bdf, 4, command);
-        return Err(error);
+    config.write_u32(bdf, 4, command & !7)?;
+    if config.read_u32(bdf, 4)? & 7 != 0 {
+        return Err(Error::Access);
     }
-    let result = probe_disabled(config, bdf);
+    let mut restored = true;
+    let result = probe_disabled(config, bdf, &mut restored);
+    if !restored {
+        return Err(Error::Access);
+    }
     config.write_u32(bdf, 4, command)?;
+    if config.read_u32(bdf, 4)? & 7 != command & 7 {
+        return Err(Error::Access);
+    }
     result
 }
 
@@ -485,25 +531,70 @@ pub fn discover_bus(config: &mut impl ConfigAccess, bus: u8) -> Result<PciDevice
     Ok(devices)
 }
 
-/// Enable actual memory/BM DMA for a mapped driver operating in polling mode.
-/// MSI/MSI-X and INTx remain disabled; this establishes no IRQ routing proof.
+fn close_polling_command(
+    config: &mut impl ConfigAccess,
+    bdf: Bdf,
+    command: u32,
+) -> Result<(), Error> {
+    // Preserve unrelated command bits, keep W1C status bits zero, and mask INTx.
+    let closed = ((command & 0xffff) | (1 << 10)) & !7;
+    config.write_u32(bdf, 4, closed)?;
+    if config.read_u32(bdf, 4)? & 0x407 != closed & 0x407 {
+        return Err(Error::Access);
+    }
+    Ok(())
+}
+
+/// Enable actual memory/BM DMA for a mapped, exclusively claimed cold driver
+/// operating in polling mode. MSI/MSI-X and INTx remain disabled; this
+/// establishes no IRQ routing or DMA-drain proof.
 pub fn enable_polling(
     config: &mut impl ConfigAccess,
     device: &VirtioPciDevice,
 ) -> Result<(), Error> {
+    // BAR discovery restores the original command register. Do not assume the
+    // function entered this transaction with address decode and BM disabled.
+    let command = match config.read_u32(device.bdf, 4) {
+        Ok(command) => command & 0xffff,
+        Err(error) => {
+            // One bounded recovery read may supply the bits needed for a
+            // closing write. Never guess the command or proceed to enable.
+            if let Ok(command) = config.read_u32(device.bdf, 4) {
+                close_polling_command(config, device.bdf, command)?;
+            }
+            return Err(error);
+        }
+    };
+    if command & 7 != 0 {
+        close_polling_command(config, device.bdf, command)?;
+    }
     if let Some(at) = device.msix_capability {
         let value = config.read_u32(device.bdf, u16::from(at))?;
         config.write_u32(device.bdf, u16::from(at), (value & !(1 << 31)) | (1 << 30))?;
+        if config.read_u32(device.bdf, u16::from(at))? & (3 << 30) != 1 << 30 {
+            return Err(Error::Access);
+        }
     }
     if let Some(at) = device.msi_capability {
         let value = config.read_u32(device.bdf, u16::from(at))?;
         config.write_u32(device.bdf, u16::from(at), value & !(1 << 16))?;
+        if config.read_u32(device.bdf, u16::from(at))? & (1 << 16) != 0 {
+            return Err(Error::Access);
+        }
     }
-    let command = config.read_u32(device.bdf, 4)? & 0xffff;
     let command = (command | 6 | (1 << 10)) & !1;
-    config.write_u32(device.bdf, 4, command)?;
-    if config.read_u32(device.bdf, 4)? & 0x407 != command & 0x407 {
-        return Err(Error::Access);
+    let enabled = (|| {
+        config.write_u32(device.bdf, 4, command)?;
+        if config.read_u32(device.bdf, 4)? & 0x407 != command & 0x407 {
+            return Err(Error::Access);
+        }
+        Ok(())
+    })();
+    if let Err(error) = enabled {
+        // A failed write/readback is not a stopped device. Close the gate if
+        // observable, and leave all cleanup/custody to the exclusive owner.
+        close_polling_command(config, device.bdf, command)?;
+        return Err(error);
     }
     Ok(())
 }
