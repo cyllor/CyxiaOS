@@ -491,45 +491,96 @@ fn v019_sec_n06_actual_tls_plaintext_requires_exact_generation_bound_active_tick
     admission.finish_drain(active).unwrap(); // host witness; native must prove TX/DMA
     assert_eq!(admission.finish_drain(active), Err(AdmissionError::Stale));
 }
+// Synthetic deterministic identities solely for the global/individual quota
+// regression. Re-sign the existing self-signed test DER template with each
+// test key; no production credential, TLS shortcut or forged EchoProof.
+fn quota_test_identity(seed: u8) -> (Vec<u8>, Vec<u8>) {
+    quota_test_identity_serial(seed, 0)
+}
+
+fn quota_test_identity_serial(seed: u8, serial_xor: u8) -> (Vec<u8>, Vec<u8>) {
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    let private_seed = [seed; 32];
+    let key = Ed25519KeyPair::from_seed_unchecked(&private_seed).unwrap();
+    let mut cert = include_bytes!("../tests/fixtures/a-test-cert.der").to_vec();
+    assert_eq!(cert.len(), 347);
+    assert_eq!(&cert[144..156], &ED25519_SPKI_PREFIX);
+    assert_eq!(
+        &cert[273..283],
+        &[0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x41, 0]
+    );
+    cert[34] ^= serial_xor;
+    cert[156..188].copy_from_slice(key.public_key().as_ref());
+    let sig = key.sign(&cert[4..273]);
+    cert[283..347].copy_from_slice(sig.as_ref());
+    let mut pkcs8 = vec![
+        0x30, 0x2e, 2, 1, 0, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 4, 0x22, 4, 0x20,
+    ];
+    pkcs8.extend_from_slice(&private_seed);
+    (cert, pkcs8)
+}
+
 #[test]
 fn v019_sec_n03_16_authenticated_connections_do_not_steal_17th_active_credit() {
     use crate::admission::{ACTIVE, Admission, Error as AdmissionError};
-    let locals = v019_local_pairings();
+    let mut fixtures: Vec<_> = (1..=6).map(quota_test_identity).collect();
+    fixtures.sort_by_key(|(cert, _)| node_id(&CertificateDer::from(cert.as_slice())).unwrap());
+    let ids: Vec<_> = fixtures
+        .iter()
+        .map(|(cert, _)| node_id(&CertificateDer::from(cert.as_slice())).unwrap())
+        .collect();
+    assert!(ids.windows(2).all(|w| w[0] < w[1]));
+    let pairs: Vec<_> = (0..5)
+        .map(|i| {
+            let make = |j: usize, peer: [u8; 32]| {
+                Pairing::new_local_echo(
+                    CertificateDer::from(fixtures[j].0.clone()),
+                    PrivatePkcs8KeyDer::from(fixtures[j].1.clone()).into(),
+                    peer,
+                    Arc::new(Time),
+                )
+                .unwrap()
+            };
+            [make(i, ids[5]), make(5, ids[i])]
+        })
+        .collect();
     let mut gate = Admission::new();
     let mut tickets = [None; ACTIVE];
-    for (i, out) in tickets.iter_mut().enumerate() {
-        let pending = gate.begin(i as u32 + 1, i as u64 + 1, 32).unwrap();
+    let admit = |gate: &mut Admission, peer: usize, ip: u32, second: u64| {
+        let pending = gate.begin(ip, second, 32).unwrap();
         let mut client_buf = Buffers::new();
         let mut server_buf = Buffers::new();
-        let mut client = locals[0].client(&mut client_buf, 0).unwrap();
-        let mut server = locals[1].server(&mut server_buf, 0).unwrap();
+        let mut client = pairs[peer][0].client(&mut client_buf, 0).unwrap();
+        let mut server = pairs[peer][1].server(&mut server_buf, 0).unwrap();
         handshake(&mut client, &mut server);
-        *out = Some(gate.authenticate(pending, &server).unwrap());
+        assert_eq!(server.authenticated_peer(), Some(ids[peer]));
+        gate.authenticate(pending, &server)
+    };
+    for (i, out) in tickets.iter_mut().enumerate() {
+        *out = Some(admit(&mut gate, i / 4, i as u32 + 1, i as u64 + 1).unwrap());
     }
     assert_eq!(gate.active_count(), ACTIVE);
-    let pending = gate.begin(99, 17, 32).unwrap();
-    let mut client_buf = Buffers::new();
-    let mut server_buf = Buffers::new();
-    let mut client = locals[0].client(&mut client_buf, 0).unwrap();
-    let mut server = locals[1].server(&mut server_buf, 0).unwrap();
-    handshake(&mut client, &mut server);
-    assert_eq!(
-        gate.authenticate(pending, &server),
-        Err(AdmissionError::Capacity)
-    );
+    // A fifth distinct client is below its own cap; the global cap denies it.
+    assert_eq!(admit(&mut gate, 4, 99, 17), Err(AdmissionError::Capacity));
     assert_eq!(gate.active_count(), ACTIVE);
     assert_eq!(gate.pending_count(), 0);
+    let retired = tickets[0].take().unwrap();
+    gate.begin_drain(retired).unwrap();
+    assert_eq!(admit(&mut gate, 4, 99, 18), Err(AdmissionError::Capacity));
+    gate.finish_drain(retired).unwrap(); // host witness; native proves TX/DMA
+    tickets[0] = Some(admit(&mut gate, 4, 99, 19).unwrap());
+    assert_eq!(gate.active_count(), ACTIVE);
     gate.begin_restart();
     assert!(gate.restarting());
     assert_eq!(gate.finish_restart(), Err(AdmissionError::Busy));
-    assert_eq!(gate.begin(100, 18, 32), Err(AdmissionError::Busy));
+    assert_eq!(gate.begin(100, 20, 32), Err(AdmissionError::Busy));
     for ticket in tickets.into_iter().flatten() {
         gate.finish_drain(ticket).unwrap();
     }
     assert_eq!(gate.active_count(), 0);
     gate.finish_restart().unwrap();
     assert!(!gate.restarting());
-    let fresh = gate.begin(100, 18, 32).unwrap();
+    let fresh = gate.begin(100, 20, 32).unwrap();
     gate.reject(fresh).unwrap();
 }
 
@@ -1008,4 +1059,94 @@ fn authenticated_normal_close_requires_both_alerts_an_empty_output_and_live_proo
     server.abort();
     assert!(!server.retirement_tls_ready());
     assert!(server.local_echo_proof().is_none());
+}
+#[test]
+fn r87_sec_n03_one_authenticated_peer_cannot_consume_fifth_active_slot() {
+    use crate::admission::{Admission, Error as AdmissionError};
+    let locals = v019_local_pairings();
+    let mut gate = Admission::new();
+    let mut tickets = Vec::new();
+    for i in 0..4 {
+        let pending = gate.begin(i + 1, u64::from(i) + 1, 16).unwrap();
+        let mut client_buf = Buffers::new();
+        let mut server_buf = Buffers::new();
+        let mut client = locals[0].client(&mut client_buf, 0).unwrap();
+        let mut server = locals[1].server(&mut server_buf, 0).unwrap();
+        handshake(&mut client, &mut server);
+        tickets.push(gate.authenticate(pending, &server).unwrap());
+    }
+    let try_peer = |gate: &mut Admission, ip, time| {
+        let pending = gate.begin(ip, time, 16).unwrap();
+        let mut client_buf = Buffers::new();
+        let mut server_buf = Buffers::new();
+        let mut client = locals[0].client(&mut client_buf, 0).unwrap();
+        let mut server = locals[1].server(&mut server_buf, 0).unwrap();
+        handshake(&mut client, &mut server);
+        gate.authenticate(pending, &server)
+    };
+    assert_eq!(try_peer(&mut gate, 99, 5), Err(AdmissionError::Capacity));
+    assert_eq!(gate.pending_count(), 0);
+    assert_eq!(gate.active_count(), 4);
+    assert_eq!(try_peer(&mut gate, 1, 6), Err(AdmissionError::Capacity));
+    assert_eq!(gate.pending_count(), 0);
+    gate.begin_drain(tickets[0]).unwrap();
+    assert_eq!(try_peer(&mut gate, 100, 7), Err(AdmissionError::Capacity));
+    assert_eq!(gate.active_count(), 4);
+    gate.finish_drain(tickets[0]).unwrap(); // host-only retirement witness
+    assert_eq!(gate.finish_drain(tickets[0]), Err(AdmissionError::Stale));
+    let new = try_peer(&mut gate, 100, 8).unwrap();
+    assert_eq!(gate.active_count(), 4);
+    assert_ne!(new, tickets[0]);
+    assert_eq!(gate.pending_count(), 0);
+}
+
+#[test]
+fn sec_n03_reissued_certificate_same_key_shares_active_quota() {
+    use crate::admission::{Admission, Error as AdmissionError};
+    let mut seeds = [1, 2];
+    seeds.sort_by_key(|&seed| node_id(&CertificateDer::from(quota_test_identity(seed).0)).unwrap());
+    let (cert_a, key_a) = quota_test_identity_serial(seeds[0], 0);
+    let (cert_b, key_b) = quota_test_identity_serial(seeds[0], 1);
+    let (cert_s, key_s) = quota_test_identity(seeds[1]);
+    assert_ne!(cert_a, cert_b);
+    let client_id = node_id(&CertificateDer::from(cert_a.as_slice())).unwrap();
+    assert_eq!(
+        node_id(&CertificateDer::from(cert_b.as_slice())).unwrap(),
+        client_id
+    );
+    let server_id = node_id(&CertificateDer::from(cert_s.as_slice())).unwrap();
+    let server_pair = Pairing::new_local_echo(
+        CertificateDer::from(cert_s),
+        PrivatePkcs8KeyDer::from(key_s).into(),
+        client_id,
+        Arc::new(Time),
+    )
+    .unwrap();
+    let clients = [(cert_a, key_a), (cert_b, key_b)].map(|(cert, key)| {
+        Pairing::new_local_echo(
+            CertificateDer::from(cert),
+            PrivatePkcs8KeyDer::from(key).into(),
+            server_id,
+            Arc::new(Time),
+        )
+        .unwrap()
+    });
+    let mut gate = Admission::new();
+    for i in 0..5 {
+        let pending = gate.begin(i as u32 + 1, i as u64 + 1, 16).unwrap();
+        let mut client_buf = Buffers::new();
+        let mut server_buf = Buffers::new();
+        let mut client = clients[i % 2].client(&mut client_buf, 0).unwrap();
+        let mut server = server_pair.server(&mut server_buf, 0).unwrap();
+        handshake(&mut client, &mut server);
+        assert_eq!(server.authenticated_peer(), Some(client_id));
+        let result = gate.authenticate(pending, &server);
+        if i < 4 {
+            assert!(result.is_ok());
+        } else {
+            assert_eq!(result, Err(AdmissionError::Capacity));
+        }
+    }
+    assert_eq!(gate.active_count(), 4);
+    assert_eq!(gate.pending_count(), 0);
 }

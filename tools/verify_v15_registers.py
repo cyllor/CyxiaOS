@@ -243,6 +243,11 @@ def check(data, config):
             else:
                 require(c[36]==8 and c[34]>>26==0x15 and c[34]&0xffff==0x606,
                         'fault/unknown SVC counted as successful syscall boundary')
+        # The reference EL0 program never clears ready. Every subsequent turn
+        # is captured until the Timer or SVC lane has filled its four slots.
+        first_full_turn = min(r[32 + 3*EVENT], r[32 + 7*EVENT])
+        require(all(turn in seen for turn in range(min(seen), first_full_turn, 2)),
+                f'missing ready capture on CPU {cpu}, context {local}')
         cpu_terminal.setdefault(cpu, []).append((r[8], max(seen)))
         counts.append({'cpu':cpu,'context':local,'timer':r[4],'svc':r[5],'turns':r[8]})
     # Producer serializes both local contexts on each reference CPU. The

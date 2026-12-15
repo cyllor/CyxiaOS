@@ -32,6 +32,21 @@ def fixture():
     return w, config
 
 
+def with_uncaptured_turn_pair(words, cpu, after):
+    """Insert one turn for each local context before either has exited."""
+    changed = words.copy()
+    for row in range(2*(cpu-1), 2*cpu):
+        b = 64 + row*ROW
+        assert after < changed[b+8]
+        changed[b+8] += 2
+        for slot in range(8):
+            e = b + 32 + slot*EVENT
+            if changed[e] > after:
+                changed[e] += 2
+                changed[e+6] += 2
+    return changed
+
+
 class Contract(unittest.TestCase):
     def test_platform_queries_are_required_exactly_once(self):
         platform={'cpus':[{'cpu-index':i} for i in range(4)],'memory':{'base-memory':1024**3}}
@@ -104,6 +119,21 @@ class Contract(unittest.TestCase):
         x[e+1] = earliest-1
         with self.assertRaisesRegex(ValueError, 'capture precedes initialization counter'):
             check(struct.pack('<%dQ'%WORDS,*x),c)
+
+    def test_turns_after_ready_are_captured_until_a_boundary_kind_is_full(self):
+        w, c = fixture()
+        for cpu in (1, 2, 3):
+            for after in range(15):
+                words = with_uncaptured_turn_pair(w, cpu, after)
+                raw = struct.pack('<%dQ' % WORDS, *words)
+                with self.subTest(cpu=cpu, after=after):
+                    # Both contexts may be unready before turn 1. At turn 8
+                    # both have recorded their fourth Timer boundary.
+                    if after == 0 or after >= 8:
+                        self.assertEqual(check(raw, c)['status'], 'STRUCTURE_VALID')
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'missing ready capture'):
+                            check(raw, c)
 
     def test_reference_producer_terminal_and_slot_custody(self):
         w, c = fixture()
