@@ -35,16 +35,12 @@ def source(boot, dynamic=True):
     struct Sample { wall:u64 }
     impl Sample { fn now() -> Result<Self,Error> { Ok(Self{wall:now_ns()}) } }
     // MARGIN
-    // WINDOW
     mod cpu {
     """)
     timer = timer.replace("impl WaitProbe {", """impl WaitProbe {
         pub fn new(_:u64,_:super::Sample,_:u64)->Self {Self}
     """)
-    constants = (block.ROOT / "crates/contracts/src/resource.rs").read_text()
     timer = timer.replace("// MARGIN", declaration(signed, "STARTUP_OPERATION_MARGIN_NS"))
-    timer = timer.replace("// WINDOW", declaration(constants, "CPU_ACCOUNTING_WINDOW_NS")
-                          .replace("CPU_ACCOUNTING_WINDOW_NS", "WINDOW_NS"))
     if boot:
         seam = zero.SEAM.split("struct Disk<'a>")[0]
         funcs = ("drive_metered", "read_zero_batch", "check_zero_blocks_metered")

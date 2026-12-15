@@ -188,8 +188,13 @@ pub(super) fn submit(request: Request) -> Option<Receipt> {
     if cpu::registered_slot() != Some(slot) || mailbox.occupied() {
         fatal(BUSINESS_FAULT);
     }
-    if let Some(receipt) = try_scheduler(|scheduler| apply(scheduler, request)) {
-        return Some(receipt);
+    // Like the recovery consumer, a stopped peer needs only the settlement
+    // gate. Routing this through ordinary admission would send every other
+    // in-flight dispatch to CPU0 while even one receipt awaits delivery.
+    // No new work can start past that mailbox, so at most the other active
+    // slots can compete here, once each. Never touch another slot's custody.
+    if try_claim_settlement_scheduler() {
+        return Some(access_scheduler(|scheduler| apply(scheduler, request)));
     }
     mailbox
         .publish(

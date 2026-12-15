@@ -161,6 +161,7 @@ class ChromiumWindowMaintenanceTests(unittest.TestCase):
             "dense_common_roots_match_by_position_across_the_two_special_links",
             "paired_descriptor_boundaries_preserve_both_words_and_reject_matching_faults",
             "callback_corruption_stops_before_the_second_exchange",
+            "callback_alias_changes_are_detected_with_unchanged_geometry",
             "actual_bridge_and_maintenance_links_reject_extra_or_foreign_paths",
             "actual_maintenance_pages_must_be_distinct_aligned_and_statically_bounded",
         ):

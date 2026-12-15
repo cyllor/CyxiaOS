@@ -248,10 +248,9 @@ pub(super) fn settle_dispatch(
         failed,
         periodic_sleep,
     } = turn;
-    if scheduler.active(usize::from(dispatch.cpu)) != Some(dispatch) {
-        return Err(ScheduleError::Stale);
-    }
-    let realtime = scheduler.realtime_status(dispatch.thread)?.is_some();
+    // The active slot authenticates the CPU, grant, key and home CPU.
+    // Avoid a second roster search and a full status copy just to classify.
+    let realtime = scheduler.active_is_realtime(&dispatch)?;
     let unknown_execution = realtime && entered && actual_ns == 0;
     if realtime && failed && !unknown_execution {
         // Close before charging the fault so Exited cannot acknowledge a

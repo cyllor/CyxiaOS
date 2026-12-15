@@ -13,7 +13,14 @@ SECTIONS {
  .boot_tables (NOLOAD) : { __boot_bss_start = .; *(.boot.bss) __boot_bss_end = .; } :tables
  . = HIGH + ALIGN(.,4096);
  __text_start = .;
- .text : AT(ADDR(.text)-HIGH) { *(.text .text.*) } :text
+ .text : AT(ADDR(.text)-HIGH) {
+   /* Keep both hot validation loops inside one translation page even
+      when optional instrumentation or package selection shifts code. */
+   *(.text.window_scan)
+   __window_scan_end = .;
+   *(.text .text.*)
+ } :text
+ ASSERT(__window_scan_end - __text_start <= 4096, "window scan exceeds a text page")
  __el1_text_file_end = .;
  . = ALIGN(4096); __text_end = .;
  __ro_start = .;

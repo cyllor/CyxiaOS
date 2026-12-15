@@ -479,7 +479,9 @@ impl SignedCaller {
     }
 
     pub(super) fn registered(&self) -> bool {
-        registered_role_abi(self.index, self.member, self.root_asid) == Some(ABI_VERSION)
+        registered_role_binding(self.index, &self.member, self.root_asid)
+            .and_then(AbiBinding::native_version)
+            == Some(ABI_VERSION)
     }
 }
 
@@ -566,10 +568,10 @@ impl Services {
     }
 
     #[cfg(cyxia_startup_catalog)]
-    fn caller(&self, index: usize, member: NativeRole, root_asid: u64) -> SignedCaller {
+    fn caller(&self, index: usize, member: &NativeRole, root_asid: u64) -> SignedCaller {
         SignedCaller {
             index,
-            member,
+            member: *member,
             root_asid,
             session: self.attachments[index]
                 .as_ref()
@@ -1347,7 +1349,7 @@ impl Budget {
             let observed = self.sample_gap();
             #[cfg(cyxia_startup_catalog)]
             let observed = if let Some(c) = self.continuous.as_mut()
-                && self.quiescent_boot
+                && (self.quiescent_boot || edges.iter().all(Option::is_some))
             {
                 let receipt = c.cursor.account_idle(&mut self.ledger, edges, |row| {
                     c.trace.record(row, None, 0);
@@ -1686,7 +1688,7 @@ impl Task {
         &mut self,
         binding: AbiBinding,
         index: usize,
-        member: NativeRole,
+        member: &NativeRole,
         services: &mut Services,
         captured_ttbr0: u64,
         policy: &ConfirmedBootPolicy<'_>,
@@ -1698,14 +1700,16 @@ impl Task {
         #[cfg(cyxia_startup_catalog)]
         let caller = services.caller(index, member, captured_ttbr0);
         #[cfg(cyxia_business_package)]
-        let caller = SignedCaller {
-            // A new Operations attachment between trap and any resumed phase
-            // cannot bless the old copied or still-unread assisted request.
-            advice_session: self
+        let caller = {
+            let mut caller = caller;
+            // Revalidate only the session captured by this stopped request.
+            // A later Operations attachment cannot bless an earlier request.
+            caller.advice_session = self
                 .decision_svc
+                .as_ref()
                 .and_then(|stopped| stopped.advice_session)
-                .filter(|captured| Some(*captured) == services.advice_session()),
-            ..caller
+                .filter(|captured| Some(*captured) == services.advice_session());
+            caller
         };
         let ctx = &mut self.context;
         #[cfg(cyxia_startup_catalog)]
@@ -1768,7 +1772,7 @@ impl Task {
                         &caller,
                         capabilities,
                         selector,
-                        call,
+                        &call,
                         stopped.phase,
                         &mut services.decision_inputs[slot],
                         startup_reply,
@@ -1815,6 +1819,33 @@ fn reservation(role: Role, round: u16) -> (Class, u16, u64) {
 }
 
 #[cfg(cyxia_business_package)]
+fn publisher_input_pending(task: &Task) -> bool {
+    // A captured number is only a scheduling hint. The actual SVC still
+    // goes through the live ABI, rights, generation and buffer checks.
+    task.decision_svc
+        .is_some_and(|svc| svc.phase == DecisionServicePhase::Ingress)
+        && task.context.regs[8] == 0x50
+}
+
+#[cfg(cyxia_business_package)]
+fn ordinary_role_order(publisher_first: bool) -> [usize; ROLE_COUNT] {
+    let mut order = core::array::from_fn(|index| index);
+    if publisher_first {
+        let slot = |role| ROLES.iter().position(|&r| r == role).unwrap();
+        order.swap(slot(Role::DeterministicController), slot(Role::Publisher));
+    }
+    order
+}
+
+#[cfg(cyxia_business_package)]
+fn publisher_rpc_continues(tasks: &[Task; ROLE_COUNT], resume: &[bool; ROLE_COUNT]) -> bool {
+    let index = ROLES.iter().position(|&r| r == Role::Publisher).unwrap();
+    // A refused turn clears its continuation, immediately yielding the
+    // remaining credit to its peer. The captured number grants no rights.
+    resume[index] && tasks[index].decision_svc.is_some() && tasks[index].context.regs[8] == 0x50
+}
+
+#[cfg(cyxia_business_package)]
 fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
     let staged = signed_business::is_staged_epoch(boot_epoch);
     match task.decision_svc {
@@ -1852,6 +1883,17 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         // A runtime ReadSnapshot also needs an indivisible protected
         // transfer. Defer a short tail, retaining the normal turn cap.
         Some(svc) if svc.snapshot_read => CONTROL_DECISION_TURN_NS,
+        // A deferred Publisher Clock starts a new deadline. Wait for a
+        // fresh shared window before sampling, still capping the actual
+        // grant at CONTROL_DECISION_TURN_NS. Never re-time a captured RPC.
+        Some(_) if role == Role::Publisher && task.context.regs[8] == 4 => {
+            DECISION_DOMAIN_LIMIT_NS
+        }
+        // The Publisher's protected request copy also needs an entire
+        // ordinary turn. Resolve and SubmitPlan can still use short tails.
+        Some(_) if role == Role::Publisher && publisher_input_pending(task) => {
+            CONTROL_DECISION_TURN_NS
+        }
         // A stopped SVC cannot be interrupted halfway through a checked
         // copy or publication. Fund at least a normal service grant.
         Some(_) => DECISION_ROLE_QUANTUM_NS,
@@ -2120,7 +2162,9 @@ fn turn(
     execution: &Execution,
     services: &mut Services,
 ) -> Result<bool, Fault> {
-    let member = manifest.manifest().members[index];
+    // The validated roster is immutable throughout the turn. Borrow its
+    // actual row for each live registration check, including each return.
+    let member = &manifest.manifest().members[index];
     if !role_dispatch_enabled(member.role) {
         return Ok(false);
     }
@@ -2145,20 +2189,21 @@ fn turn(
         }
     };
     #[cfg(cyxia_business_package)]
-    let quota = if class == Class::Decision && signed_control::native_active() {
+    let (quota, fresh_domain) = if class == Class::Decision && signed_control::native_active() {
         let credit = budget.ledger.decision_credit(domain, start.wall)?;
         if credit < minimum_decision_grant(policy.boot_epoch(), member.role, task) {
             return Ok(false);
         }
-        if signed_business::is_staged_epoch(policy.boot_epoch()) {
+        let turn_limit = if signed_business::is_staged_epoch(policy.boot_epoch()) {
             // Startup schedules just one authorizer in each window. The
             // existing domain/role/CPU ledger remains the upper bound.
             credit
         } else {
             CONTROL_DECISION_TURN_NS.min(credit)
-        }
+        };
+        (turn_limit, credit == DECISION_DOMAIN_LIMIT_NS)
     } else {
-        quota
+        (quota, false)
     };
     #[cfg(cyxia_business_package)]
     if class == Class::Decision && next_boundary(start.wall)? - start.wall < quota {
@@ -2196,6 +2241,8 @@ fn turn(
             &grant,
             &start,
             &mut charge,
+            #[cfg(cyxia_business_package)]
+            fresh_domain,
             execution,
             services,
             policy,
@@ -2247,6 +2294,7 @@ fn turn(
     }
     let used = settlement?;
     if let Some(stop) = result? {
+        let member = *member;
         #[cfg(cyxia_startup_catalog)]
         if !LOAD_EVIDENCE {
             task.context = user::Context::empty();
@@ -2614,12 +2662,13 @@ fn recover_one_role(
 }
 
 fn run_quantum(
-    member: NativeRole,
+    member: &NativeRole,
     index: usize,
     task: &mut Task,
     grant: &Turn,
     start: &Sample,
     charge: &mut QuantumCharge,
+    #[cfg(cyxia_business_package)] fresh_domain: bool,
     execution: &Execution,
     services: &mut Services,
     policy: &ConfirmedBootPolicy<'_>,
@@ -2694,6 +2743,17 @@ fn run_quantum(
                 // Until the first entry, the controller is still stopped.
                 // Only x0 was replaced by the result of this read-only call.
                 Some(selector)
+            }
+            TaskAction::Resume
+                if !staged_decision
+                    && member.role == Role::Publisher
+                    && number == 4
+                    && (task.context.regs[0] as i64) > 0 =>
+            {
+                // The real clock has just been sampled by the authenticated
+                // syscall. Resume under the same timer and exit margin.
+                task.decision_svc = None;
+                None
             }
             completed @ (TaskAction::Resume | TaskAction::EndTurn) => {
                 task.decision_svc = None;
@@ -2799,7 +2859,15 @@ fn run_quantum(
                 #[cfg(cyxia_business_package)]
                 if binding.native_version() == Some(ABI_VERSION)
                     && native_decision
-                    && matches!(number, 0x40 | 0x41 | 0x50)
+                    && (matches!(number, 0x40 | 0x41 | 0x50)
+                        // Keep the Clock trap stopped if a partial window
+                        // would start a lookup deadline without room for
+                        // its input. Leave post-publication polling alone.
+                        || (number == 4
+                            && member.role == Role::Publisher
+                            && !staged_decision
+                            && !fresh_domain
+                            && !signed_control::native_pending()))
                 {
                     // A real captured SVC is the boundary. No acceptance or
                     // copy happens until the same actor has fresh credit.
@@ -3154,6 +3222,8 @@ fn run_tasks(
     let mut console_retry_after = 0;
     #[cfg(cyxia_business_package)]
     let mut control_poll_ns = 0;
+    #[cfg(cyxia_business_package)]
+    let mut publisher_led = false;
     #[cfg(cyxia_startup_catalog)]
     let mut recovery_cursor = 0;
     #[cfg(cyxia_startup_catalog)]
@@ -3285,7 +3355,27 @@ fn run_tasks(
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             recovery_schedule.roles_completed(role_window);
             let mut continuations = [false; ROLE_COUNT];
-            for (index, task) in tasks.iter_mut().enumerate() {
+            #[cfg(cyxia_business_package)]
+            let order = {
+                // Alternate first access, including the turn that takes
+                // Clock and traps into DecisionRead.
+                publisher_led = control_open && !publisher_led;
+                ordinary_role_order(publisher_led)
+            };
+            #[cfg(not(cyxia_business_package))]
+            let order = 0..ROLE_COUNT;
+            for index in order {
+                #[cfg(cyxia_business_package)]
+                if publisher_led
+                    && ROLES[index] == Role::DeterministicController
+                    && publisher_rpc_continues(tasks, &continuations)
+                {
+                    // Defer only the competing Decision peer. Reconsider it
+                    // as soon as the stopped RPC completes or cannot run.
+                    continuations[index] = true;
+                    continue;
+                }
+                let task = &mut tasks[index];
                 #[cfg(cyxia_business_package)]
                 if crate::CONTROL_PLANE_ENABLED
                     && live.manifest().members[index].role == Role::Security
@@ -3314,15 +3404,28 @@ fn run_tasks(
                 }
             }
             // Return to the scheduler between the trap, checked copy, native
-            // operation and EL0 reply. Other roles receive their first turn
-            // before continuations compete for the same domain credit.
+            // operation and EL0 reply. Unrelated roles receive their first
+            // turn before continuations compete for the same domain credit.
             // A checked DecisionRead followed by Publish needs more than
             // four legs. Keep serving a paid, progressing continuation
             // while its real role/domain/window reservation admits it.
             while continuations.contains(&true) && now_ns() / WINDOW_NS == role_window {
-                for (index, resume) in continuations.iter_mut().enumerate() {
-                    if *resume {
-                        *resume = turn(
+                #[cfg(cyxia_business_package)]
+                let order = ordinary_role_order(
+                    control_open && publisher_rpc_continues(tasks, &continuations),
+                );
+                #[cfg(not(cyxia_business_package))]
+                let order = 0..ROLE_COUNT;
+                for index in order {
+                    if continuations[index] {
+                        #[cfg(cyxia_business_package)]
+                        if control_open
+                            && ROLES[index] == Role::DeterministicController
+                            && publisher_rpc_continues(tasks, &continuations)
+                        {
+                            continue;
+                        }
+                        continuations[index] = turn(
                             &policy,
                             &live,
                             (index, 1, role_window),
@@ -3775,13 +3878,19 @@ fn wait_until(
         timer::arm(deadline);
     }
     #[cfg(cyxia_startup_catalog)]
-    {
+    let bracket_wait = {
         let (wall, tick) = (now_ns(), timer::cpu_ticks());
-        if quiescent_boot {
+        // RT also waits with IRQs masked. Only sample its extra edge when
+        // the armed deadline could carry setup into a later window. An
+        // early SGI or invalid bracket keeps the conservative gap charge.
+        let bracket = quiescent_boot
+            || (cfg!(cyxia_business_realtime) && wall / WINDOW_NS < deadline_ns / WINDOW_NS);
+        if bracket {
             observe(0, wall, tick);
         }
         probe.phase(0, wall, tick, super::IRQS[0].load(Ordering::Relaxed));
-    }
+        bracket
+    };
     if quiescent_boot {
         timer::idle();
         #[cfg(cyxia_startup_catalog)]
@@ -3803,6 +3912,12 @@ fn wait_until(
     // Keep the live timer asserted for the ordinary runtime IRQ handler.
     if !quiescent_boot && cfg!(cyxia_business_realtime) {
         timer::idle();
+        #[cfg(cyxia_startup_catalog)]
+        if bracket_wait {
+            // The end sample follows unmask and cleanup. It includes the
+            // entire interrupt handler, even if the wake was simultaneous.
+            observe(1, now_ns(), timer::cpu_ticks());
+        }
     }
     unsafe {
         timer::enable_irqs();

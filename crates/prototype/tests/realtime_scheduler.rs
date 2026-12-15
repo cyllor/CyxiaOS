@@ -665,6 +665,27 @@ fn staged_realtime_waits_for_shared_activation_after_arbitrary_startup_delay() {
 }
 
 #[test]
+fn sparse_activation_keeps_the_highest_slot_after_peer_removal() {
+    let mut s = scheduler();
+    let last = cyxia_prototype::domains::tasks::MAX_THREADS as u64;
+    for id in 1..last {
+        s.admit(spec(id, MS), layout(), 0).unwrap();
+    }
+    s.stage_realtime(spec(last, 10 * MS), rt(5 * MS, 8), layout(), 0)
+        .unwrap();
+    for id in 1..last {
+        s.remove(key(id)).unwrap();
+    }
+    s.admit(spec(1, MS), layout(), 0).unwrap();
+    assert_eq!(s.activate_staged_realtime(1, 3 * MS), Ok(1));
+    assert_eq!(s.realtime_status(key(1)), Ok(None));
+    assert_eq!(s.next_realtime_event(0), Some(8 * MS));
+    let activated = s.realtime_status(key(last)).unwrap().unwrap();
+    assert!(!activated.pending_activation);
+    assert_eq!(activated.contract.anchor_ns, 8 * MS);
+}
+
+#[test]
 fn staged_activation_is_once_only_and_never_reanchors_existing_absolute_jobs() {
     let mut s = scheduler();
     s.admit_realtime(spec(1, 30 * MS), rt(0, 8), layout(), 0)

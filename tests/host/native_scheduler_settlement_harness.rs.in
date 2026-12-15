@@ -131,6 +131,37 @@ fn receive(slot: usize) -> settlement::Receipt {
     assert_eq!(receipt.finished_ns, 900_001);
     assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(70_000));
 }
+#[test] fn stopped_peers_settle_locally_without_reopening_ordinary_admission() {
+    // Four grants already existed when the first CPU lost the gate.
+    let grants = [grant(0), grant(1), grant(2), grant(3)];
+    suspend(grants[3], 40_000);
+    let mut recovered = None;
+    for slot in 0..3 {
+        match slot {
+            0 => assert!(settlement::pending()),
+            1 => recovered = Some(recover().unwrap()),
+            2 => settlement::complete(recovered.take().unwrap()),
+            _ => unreachable!(),
+        }
+        CPU.set(slot);
+        let cost = 10_000 + slot as u64;
+        WALL_NOW.store(80_001 + slot as u64, Ordering::Release);
+        let receipt = settlement::submit(request(grants[slot], cost))
+            .expect("an unrelated retained receipt caused another CPU0 handoff");
+        assert_eq!(receipt.result, Ok(()));
+        assert_eq!(receipt.request.dispatch, grants[slot]);
+        assert_eq!(receipt.finished_ns, 80_001 + slot as u64);
+        assert_eq!(inspect(|s| s.cpu_spent_ns(slot)), Ok(cost));
+        assert_eq!(inspect(|s| s.active(slot)), None);
+        assert!(settlement::take(slot).is_none());
+        assert!(try_scheduler(|_| ()).is_none(), "undelivered peer lost priority");
+        assert_eq!(settlement::pending(), slot == 0);
+    }
+    assert_eq!(receive(3).request.dispatch, grants[3]);
+    assert_eq!(try_scheduler(|s| s.cpu_spent_ns(3)), Some(Ok(40_000)));
+    assert!(!settlement::occupied());
+    assert!(recover().is_none());
+}
 #[test] fn busy_recovery_attempt_returns_without_claiming_or_forgetting() {
     let dispatch = grant(2);
     suspend(dispatch, 70_000);
@@ -320,6 +351,9 @@ mod signed_business {
     mailbox.publish(key, 99).unwrap();
     let claim = mailbox.claim().unwrap();
     assert_eq!(claim.request(), 99);
+    // Moving a claim must not copy the worker's full dispatch.
+    assert_eq!(core::mem::size_of_val(&claim),
+        core::mem::size_of::<mailbox_under_test::Claim<'_, [u64; 128], u64>>());
     drop(claim);
     assert!(mailbox.occupied());
     assert!(!mailbox.pending());

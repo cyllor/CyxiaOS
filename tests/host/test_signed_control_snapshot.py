@@ -50,6 +50,9 @@ def program():
                       function(control, "struct PreparedSample {"),
                       function(control, "enum PreparedSampleStage {"), methods,
                       function(control, "fn derive_candidates("),
+                      function(resident, "fn publisher_input_pending("),
+                      function(resident, "fn ordinary_role_order("),
+                      function(resident, "fn publisher_rpc_continues("),
                       function(resident, "fn minimum_decision_grant("),
                       function(resident, "fn next_boundary("),
                       function(resident, "fn control_turn("), refresh,
@@ -64,7 +67,7 @@ use cyxia_kernel_core::control_plane::{
     Error, Identity, action_schema_v2::ActionV2,
     candidate_registry_v0199::{CatalogEntry, FrozenCandidates, PreparedCandidates},
     role_budget_v0199::{Class, Cpu0BudgetLedger, DECISION_DOMAIN_LIMIT_NS, KERNEL_COORDINATION_LIMIT_NS, Turn, WINDOW_NS},
-    role_manifest_v0199::Role,
+    role_manifest_v0199::{ROLE_COUNT, ROLES, Role},
     snapshot_store_v3::{DomainObservation, PreparedSnapshot, SnapshotStore, Target},
 };
 
@@ -142,7 +145,10 @@ struct StoppedDecisionSvc {
     startup_register: bool,
     snapshot_read: bool,
 }
-struct Task { decision_svc: Option<StoppedDecisionSvc> }
+#[derive(Default)]
+struct RegisterImage { regs: [u64; 9] }
+#[derive(Default)]
+struct Task { decision_svc: Option<StoppedDecisionSvc>, context: RegisterImage }
 mod signed_business { pub fn is_staged_epoch(epoch:u64) -> bool {epoch == super::BOOT} }
 mod signed_d01 {
     pub fn check_scope(epoch:u64) -> Result<(),super::Error> {
@@ -166,9 +172,9 @@ mod reentry {
     enum TaskAction { ContinueService(DecisionServicePhase), Resume, EndTurn, Exit(i32) }
     #[derive(Debug,PartialEq)]
     enum RoleStop { Exited(i32), Arm(u64) }
-    struct Grant(u64);
+    struct Grant(u64,u64);
     impl Grant {
-        fn reserved_ns(&self)->u64 { DECISION_DOMAIN_LIMIT_NS }
+        fn reserved_ns(&self)->u64 { self.1 }
         fn deadline_ns(&self)->u64 { self.0 }
     }
     struct Start { cpu_tick:u64 }
@@ -193,13 +199,15 @@ mod reentry {
         task.context.regs[0]=result as u64;
         let action:Result<TaskAction,Error>=Ok(TaskAction::Resume);
         let pending_read=/*DISPATCH*/;
-        let grant=Grant(timer::ticks()+wall_left);
+        let grant=Grant(timer::ticks()+wall_left, if staged_decision {
+            DECISION_DOMAIN_LIMIT_NS
+        } else { CONTROL_DECISION_TURN_NS });
         let mut start=Start {cpu_tick:timer::cpu_ticks()-used};
-        let exit_margin_ns=CONTROL_STARTUP_EXIT_NS;
+        let exit_margin_ns=if staged_decision { CONTROL_STARTUP_EXIT_NS } else { CONTROL_DECISION_EXIT_NS };
         let trap_limit=4;
         /*ARM*/
             assert!(task.decision_svc.is_none() && !charge.continue_decision);
-            assert_eq!(task.context.regs[0],0);
+            assert_eq!(task.context.regs[0],if number == 4 { result as u64 } else { 0 });
             if return_to_loop {
                 // A later iteration must leave the new EL0 register image alone.
                 task.context.regs[0]=0xbeef;
@@ -232,7 +240,7 @@ mod reentry {
             assert_eq!(task.context.regs,REQUEST);
             let svc=task.decision_svc.unwrap();
             assert!(svc.snapshot_read && svc.phase==DecisionServicePhase::Ingress);
-            assert_eq!(minimum_decision_grant(BOOT,role,&Task{decision_svc:Some(svc)}),
+            assert_eq!(minimum_decision_grant(BOOT,role,&Task{decision_svc:Some(svc),..Task::default()}),
                        DECISION_DOMAIN_LIMIT_NS);
             assert_eq!(dispatch(&mut task,true,role,0x40,0,195919,500000,false).unwrap(),
                        Some(RoleStop::Arm(104081)));
@@ -261,12 +269,24 @@ mod reentry {
         }
     }
     #[test]
+    fn stopped_publisher_clock_returns_once_under_the_original_timer() {
+        let mut task = held();
+        task.decision_svc.as_mut().unwrap().snapshot_read = false;
+        let now = 197_020_000;
+        let result = dispatch(&mut task,false,Role::Publisher,4,now,40_000,170_000,false);
+        assert_eq!(result.unwrap(),Some(RoleStop::Arm(20_000)));
+        assert!(task.decision_svc.is_none());
+        assert_eq!(task.context.regs[0],now as u64);
+    }
+    #[test]
     fn refused_and_unrelated_calls_never_resume_directly() {
         let controller=Role::DeterministicController;
         for (staged,role,no,flagged,status) in [
             (false,controller,0x40,true,0),(true,controller,0x40,true,-4),
             (true,controller,0x40,false,0),(true,controller,0x50,true,0),
             (true,Role::Publisher,0x40,true,0),
+            (false,Role::Publisher,4,false,-4),(true,Role::Publisher,4,false,300),
+            (false,controller,4,false,300),
         ] {
             for cpu in [0,400000] {
                 let mut task=held();
@@ -439,7 +459,7 @@ fn clock_regression_and_expiry_during_digest_never_publish() {
 fn stopped_read_cannot_start_the_sample_clock_on_a_partial_grant() {
     let task = Task { decision_svc:Some(StoppedDecisionSvc {
         phase: DecisionServicePhase::Ingress, startup_register:false, snapshot_read:true,
-    }) };
+    }), ..Task::default() };
     // The initial trap used 80,912 ns in the failed native trace. Starting
     // a read on the 419,088 ns tail left no room to reach registration.
     let floor = minimum_decision_grant(BOOT,Role::DeterministicController,&task);
@@ -454,13 +474,85 @@ fn stopped_read_cannot_start_the_sample_clock_on_a_partial_grant() {
 }
 
 #[test]
+fn publisher_input_rejects_the_observed_short_grant() {
+    let mut task = Task::default();
+    task.decision_svc = Some(StoppedDecisionSvc {
+        phase:DecisionServicePhase::Ingress, startup_register:false, snapshot_read:false,
+    });
+    task.context.regs[8] = 0x50;
+    let floor = |task:&Task| minimum_decision_grant(BOOT+1,Role::Publisher,task);
+    assert_eq!(minimum_decision_grant(BOOT,Role::Publisher,&task),DECISION_DOMAIN_LIMIT_NS);
+    // The controller spent 156,335 ns before the 425,458 ns Publisher turn.
+    assert!(DECISION_DOMAIN_LIMIT_NS - 156_335 < floor(&task));
+    assert_eq!(floor(&task), CONTROL_DECISION_TURN_NS);
+    assert_eq!(floor(&task), 400_000);
+    // Do not impose that floor on the next leg or on SubmitPlan.
+    task.decision_svc.as_mut().unwrap().phase = DecisionServicePhase::Resolve;
+    assert_eq!(floor(&task), DECISION_ROLE_QUANTUM_NS);
+    task.decision_svc.as_mut().unwrap().phase = DecisionServicePhase::Ingress;
+    task.context.regs[8] = 0x41;
+    assert_eq!(floor(&task), DECISION_ROLE_QUANTUM_NS);
+    task.context.regs[8] = 4;
+    assert_eq!(floor(&task), DECISION_DOMAIN_LIMIT_NS);
+    assert_eq!(floor(&task).min(CONTROL_DECISION_TURN_NS), 400_000);
+}
+
+#[test]
+fn waiting_publisher_and_controller_each_get_first_access_to_shared_credit() {
+    let mut tasks: [Task; ROLE_COUNT] = core::array::from_fn(|_| Task::default());
+    let slot = |role| ROLES.iter().position(|&r| r == role).unwrap();
+    let publisher = slot(Role::Publisher);
+    let controller = slot(Role::DeterministicController);
+    let normal = core::array::from_fn(|index| index);
+    let mut rotated = normal;
+    rotated.swap(controller, publisher);
+    let mut led = false;
+    for index in [publisher, controller] {
+        tasks[index].decision_svc = Some(StoppedDecisionSvc {
+            phase:DecisionServicePhase::Ingress, startup_register:false, snapshot_read:index==controller,
+        });
+        tasks[index].context.regs[8] = if index==publisher {0x50} else {0x40};
+    }
+    assert_eq!(ordinary_role_order(false), normal);
+    for order in [rotated, normal, rotated, normal] {
+        led = !led;
+        assert_eq!(ordinary_role_order(led), order);
+        // After a 156,335 ns debit only the first request can be admitted.
+        let first = order[controller];
+        let second = order[publisher];
+        assert!(DECISION_DOMAIN_LIMIT_NS >= minimum_decision_grant(BOOT+1,ROLES[first],&tasks[first]));
+        assert!(DECISION_DOMAIN_LIMIT_NS - 156_335
+                < minimum_decision_grant(BOOT+1,ROLES[second],&tasks[second]));
+    }
+    // Clock and input fit. Interleaving a 150 us controller leg would
+    // leave only 240 us for Resolve. Finish this admitted RPC first.
+    let mut resume = [true; ROLE_COUNT];
+    let after_clock = DECISION_DOMAIN_LIMIT_NS - 40_000;
+    assert!(publisher_rpc_continues(&tasks, &resume));
+    assert!(after_clock >= minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher]));
+    tasks[publisher].decision_svc.as_mut().unwrap().phase = DecisionServicePhase::Resolve;
+    let after_input = after_clock - 110_000;
+    let resolve = minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher]);
+    assert!(after_input >= resolve && after_input - 150_000 < resolve);
+    assert!(publisher_rpc_continues(&tasks, &resume));
+    resume[publisher] = false;
+    assert!(!publisher_rpc_continues(&tasks, &resume));
+    resume[publisher] = true;
+    tasks[publisher].context.regs[8] = 0x41;
+    assert!(!publisher_rpc_continues(&tasks, &resume));
+    tasks[publisher].context.regs[8] = 0x50;
+    tasks[publisher].decision_svc = None;
+    assert!(!publisher_rpc_continues(&tasks, &resume));
+}
+
+#[test]
 fn late_registration_cannot_spend_a_partial_window_on_an_unusable_row() {
     let mut budget = Cpu0BudgetLedger::new();
     assert_eq!(phases(&mut budget,START), [1,2,3]);
     let floor = |epoch,phase| minimum_decision_grant(epoch,Role::DeterministicController,
         &Task {decision_svc:Some(StoppedDecisionSvc {
             phase, startup_register:true, snapshot_read:false,
-        })});
+        }),..Task::default()});
     use DecisionServicePhase::{Ingress,Resolve};
     assert_eq!(floor(BOOT,Ingress),CONTROL_STARTUP_REGISTER_INGRESS_NS);
     assert_eq!(floor(BOOT,Resolve),DECISION_DOMAIN_LIMIT_NS);
@@ -546,5 +638,5 @@ class SignedControlSnapshot(unittest.TestCase):
                 cwd=ROOT, text=True, capture_output=True, timeout=180,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("15 passed; 0 failed", result.stdout)
+            self.assertIn("18 passed; 0 failed", result.stdout)
             print(result.stdout)

@@ -569,7 +569,7 @@ pub(super) fn registered_role_abi(
     member: NativeRole,
     captured_ttbr0: u64,
 ) -> Option<u16> {
-    registered_role_binding(index, member, captured_ttbr0).and_then(AbiBinding::native_version)
+    registered_role_binding(index, &member, captured_ttbr0).and_then(AbiBinding::native_version)
 }
 
 /// Return the installed personality only after the existing live registration,
@@ -587,7 +587,7 @@ pub(super) fn registered_role_abi(
 #[inline(never)]
 pub(super) fn registered_role_binding(
     index: usize,
-    member: NativeRole,
+    member: &NativeRole,
     captured_ttbr0: u64,
 ) -> Option<AbiBinding> {
     let cpu = super::cpu::registered_slot()?;
@@ -597,7 +597,7 @@ pub(super) fn registered_role_binding(
     // SAFETY: CPU0 is the sole foreground owner. The borrow ends at this
     // check, before the next opportunity to publish or retire a binding.
     match unsafe { &*registration(index) } {
-        Registration::Live(binding) => binding.authenticate_binding(member, captured_ttbr0, cpu),
+        Registration::Live(binding) => binding.authenticate_binding(*member, captured_ttbr0, cpu),
         _ => None,
     }
 }

@@ -41,6 +41,9 @@ def source_program():
     rt = rt_path.read_text()
     assert rt.count(sig) == 1
     rt = rt.replace(sig, sig + "crate::QUERIES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);")
+    active = "pub fn active_is_realtime(&self, dispatch: &Dispatch) -> Result<bool, Error> {"
+    assert rt.count(active) == 1
+    rt = rt.replace(active, active + "crate::CLASSIFICATIONS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);")
     scheduler = scheduler_source()
     marker = f'#[path = "{rt_path}"] mod realtime;'
     assert scheduler.count(marker) == 1
@@ -61,6 +64,7 @@ use std::sync::{Mutex,atomic::{AtomicBool,Ordering}};
 const MS:u64=1_000_000;
 const SLOT:usize=2;
 const EPOCH:u64=7;
+static CLASSIFICATIONS:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);
 static QUERIES:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);
 static LIVE:AtomicBool=AtomicBool::new(true);
 type Event=(&'static str,usize,u64,u64);
@@ -220,9 +224,11 @@ fn successful_native_sleep_completes_only_the_settled_job() {
 fn arbitrary_io_block_does_not_complete_a_periodic_job() {
     let(mut s,d)=setup(true);
     QUERIES.store(0,Ordering::Relaxed);
+    CLASSIFICATIONS.store(0,Ordering::Relaxed);
     assert_eq!(adapter::settle_dispatch(&mut s,d,MS/2,MS,
         adapter::Turn{state:RunState::Blocked,entered:true,failed:false,periodic_sleep:None}),Ok(()));
-    assert_eq!(QUERIES.load(Ordering::Relaxed),2,"unchanged status was queried twice after settlement");
+    assert_eq!(CLASSIFICATIONS.load(Ordering::Relaxed),1,"classify the exact live dispatch once");
+    assert_eq!(QUERIES.load(Ordering::Relaxed),1,"only read the full post-settlement status");
     let status=s.realtime_status(task()).unwrap().unwrap();
     assert!(!status.completed);
     assert_eq!(status.consumed_ns,MS/2);
@@ -297,6 +303,11 @@ fn stale_fault_receipt_cannot_revoke_the_next_period_or_its_active_grant() {
         adapter::Turn{state:RunState::Blocked,entered:true,failed:false,periodic_sleep:Some(50*MS)}).unwrap();
     s.set_runnable(task(),true,50*MS).unwrap();
     let current=s.dispatch(SLOT,layout(),50*MS,MS).unwrap().unwrap();
+    assert_eq!(s.active_is_realtime(&current),Ok(true));
+    assert_eq!(s.active_is_realtime(&old),Err(ScheduleError::Stale));
+    let mut forged = current;
+    forged.reserved_ns += 1;
+    assert_eq!(s.active_is_realtime(&forged),Err(ScheduleError::Stale));
     let before=s.realtime_status(task()).unwrap();
     let spent=s.cpu_spent_ns(SLOT);
     EVENTS.lock().unwrap().clear();

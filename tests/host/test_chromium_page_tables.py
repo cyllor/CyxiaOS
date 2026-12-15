@@ -1478,9 +1478,9 @@ fn static_ledger_must_not_mutate_in_callback(fixed: fixed_tables::Root, ledger: 
 
     def test_negative_control_missing_root_ancestor_check_is_detected(self):
         source = WINDOW_PATH.read_text()
-        original = "if observed != Some(expected) {"
+        original = "aliases_match &= observed == Some(expected);"
         self.assertEqual(source.count(original), 1)
-        mutant = source.replace(original, "if physical != self.root && observed != Some(expected) {")
+        mutant = source.replace(original, "aliases_match &= physical == path.root || observed == Some(expected);")
         result = execute(self.folder / "negative-missing-root-ancestor", self.dependencies, TABLES.read_text(),
             ("--exact", "production::actual_window_path_requires_all_control_aliases_readonly"),
             "negative-missing-root-ancestor", window_path_source=mutant)

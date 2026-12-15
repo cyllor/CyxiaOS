@@ -87,6 +87,15 @@ pub(super) struct Path {
     maintenance_leaf: u64,
 }
 
+/// The seven boot addresses and the descriptors they must have for this
+/// lease. Never retain an observed descriptor or an authorization result.
+pub(super) struct CheckedGeometry {
+    path: Path,
+    leaf: *const u64,
+    expected_aliases: [u64; 7],
+    expected_edit_leaf: u64,
+}
+
 /// A single observation of the live words after a full path check. This
 /// neither caches their values nor grants access across a transition.
 pub(super) struct CheckedSlots(*const u64);
@@ -94,7 +103,7 @@ pub(super) struct CheckedSlots(*const u64);
 impl CheckedSlots {
     /// # Safety
     /// Consume immediately in the same masked, pinned normal context, with
-    /// no intervening exchange or callback since `Path::checked_slots`.
+    /// no intervening exchange or callback since `CheckedGeometry::checked_slots`.
     pub(super) unsafe fn matches(self, index: usize, expected: u64) -> bool {
         if index > TABLE_SLOT {
             return false;
@@ -217,21 +226,6 @@ impl Path {
         }
     }
 
-    fn validate_aliases(self, aliases: [Option<u64>; 7]) -> Result<(), Error> {
-        let permissions = PagePermissions::new(false, false).map_err(|_| Error::Invalid)?;
-        // Borrow both fixed arrays so the alias checks need no owning
-        // iterator state on the EL1 stack.
-        for (&physical, &observed) in self.pages().iter().zip(&aliases) {
-            let expected =
-                mmu::encode_leaf(PhysAddr(physical), permissions, mmu::MemoryAttr::Normal)
-                    .map_err(|_| Error::Invalid)?;
-            if observed != Some(expected) {
-                return Err(Error::Unauthorized);
-            }
-        }
-        Ok(())
-    }
-
     fn validate_links(self, root_word: u64, middle_word: u64) -> Result<(), Error> {
         if root_word != (self.middle | 3) || middle_word != (self.leaf | 3) {
             return Err(Error::Unauthorized);
@@ -273,15 +267,38 @@ impl Path {
         ))
     }
 
-    /// # Safety
-    /// Same as `validate`. The returned observation must be consumed before
-    /// the next transition, while the same CPU still owns this path.
-    pub(super) unsafe fn checked_slots(&self) -> Result<CheckedSlots, Error> {
-        // SAFETY: the caller upholds the full path validation contract.
-        unsafe { self.validate()? };
-        Ok(CheckedSlots(ptr::without_provenance(
-            (super::HIGH + self.leaf) as usize,
-        )))
+    pub(super) fn checked_geometry(self) -> Result<CheckedGeometry, Error> {
+        // entry checks bounds, alignment and all 21 pairs before any
+        // dereference. The immutable addresses cannot change in a lease.
+        let leaf = self.entry(COPY_SLOT)?;
+        let ro = PagePermissions::new(false, false).map_err(|_| Error::Invalid)?;
+        let rw = PagePermissions::new(true, false).map_err(|_| Error::Invalid)?;
+        let descriptor = |physical, permissions| {
+            mmu::encode_leaf(PhysAddr(physical), permissions, mmu::MemoryAttr::Normal)
+                .map_err(|_| Error::Invalid)
+        };
+        let mut expected_aliases = [0; 7];
+        for (expected, physical) in expected_aliases.iter_mut().zip(self.pages()) {
+            *expected = descriptor(physical, ro)?;
+        }
+        Ok(CheckedGeometry {
+            path: self,
+            leaf,
+            expected_aliases,
+            expected_edit_leaf: descriptor(self.leaf, rw)? | NON_GLOBAL,
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) unsafe fn validate(self) -> Result<(), Error> {
+        // Exercise the same geometry and live checks in the host observers.
+        unsafe { self.checked_geometry()?.checked_slots() }.map(drop)
+    }
+}
+
+impl CheckedGeometry {
+    pub(super) fn path(&self) -> Path {
+        self.path
     }
 
     /// # Safety
@@ -290,26 +307,33 @@ impl Path {
     /// pages and all common RAM/device/KASLR subtrees remain pinned and owned.
     /// Only this CPU may edit its two normal leaf slots via the maintenance
     /// round trip. No shared ancestor or ordinary alias writer may race here.
-    pub(super) unsafe fn validate(self) -> Result<(), Error> {
-        // Geometry is immutable in this invocation. The alias and link
-        // checks below operate on the very same validated page addresses.
-        let leaf = self.entry(COPY_SLOT)?;
-        self.validate_aliases(
-            self.pages()
-                .map(|physical| unsafe { PageAliases::for_page(physical).read() }),
-        )?;
+    /// Consume the result before any exchange or callback.
+    #[cfg_attr(
+        all(target_arch = "aarch64", not(debug_assertions)),
+        unsafe(link_section = ".text.window_scan")
+    )]
+    #[inline(never)]
+    pub(super) unsafe fn checked_slots(&self) -> Result<CheckedSlots, Error> {
+        let path = self.path;
+        let leaf = self.leaf;
+        let mut aliases_match = true;
+        for (&physical, &expected) in path.pages().iter().zip(&self.expected_aliases) {
+            // SAFETY: all extents were checked before the first load. Read
+            // both live aliases again, including after the callback.
+            let observed = unsafe { PageAliases::for_page(physical).read() };
+            aliases_match &= observed == Some(expected);
+        }
+        if !aliases_match {
+            return Err(Error::Unauthorized);
+        }
         let pointer = |physical| ptr::without_provenance::<u64>((super::HIGH + physical) as usize);
-        let root = pointer(self.root);
-        let middle = pointer(self.middle);
-        let bridge = pointer(self.bridge);
-        let maintenance = pointer(self.maintenance);
-        let maintenance_middle = pointer(self.maintenance_middle);
-        let maintenance_leaf = pointer(self.maintenance_leaf);
-        let permissions = PagePermissions::new(true, false).map_err(|_| Error::Invalid)?;
-        let edit_leaf = mmu::encode_leaf(PhysAddr(self.leaf), permissions, mmu::MemoryAttr::Normal)
-            .map_err(|_| Error::Invalid)?
-            | NON_GLOBAL;
-        self.validate_links(
+        let root = pointer(path.root);
+        let middle = pointer(path.middle);
+        let bridge = pointer(path.bridge);
+        let maintenance = pointer(path.maintenance);
+        let maintenance_middle = pointer(path.maintenance_middle);
+        let maintenance_leaf = pointer(path.maintenance_leaf);
+        path.validate_links(
             unsafe { root.wrapping_add(ROOT_INDEX).read_volatile() },
             unsafe { middle.wrapping_add(MIDDLE_INDEX).read_volatile() },
         )?;
@@ -319,7 +343,7 @@ impl Path {
             // SAFETY: all seven complete static pages have exact RO/NX aliases;
             // every index is bounded and all supported mappings were checked.
             unsafe {
-                self.validate_root_words(
+                path.validate_root_words(
                     index,
                     root.wrapping_add(index).read_volatile(),
                     bridge.wrapping_add(index).read_volatile(),
@@ -328,13 +352,17 @@ impl Path {
                 if index > TABLE_SLOT {
                     continue;
                 }
-                let normal_child = if index == 0 { self.leaf | 3 } else { 0 };
+                let normal_child = if index == 0 { path.leaf | 3 } else { 0 };
                 let maintenance_child = if index == 0 {
-                    self.maintenance_leaf | 3
+                    path.maintenance_leaf | 3
                 } else {
                     0
                 };
-                let maintenance_mapping = if index == 0 { edit_leaf } else { 0 };
+                let maintenance_mapping = if index == 0 {
+                    self.expected_edit_leaf
+                } else {
+                    0
+                };
                 if middle.wrapping_add(index).read_volatile() != normal_child
                     || maintenance_middle.wrapping_add(index).read_volatile() != maintenance_child
                     || maintenance_leaf.wrapping_add(index).read_volatile() != maintenance_mapping
@@ -364,6 +392,10 @@ impl Path {
         // Share the unrolled loop across both 252-word spans. Carry
         // differences forward, never a previous validation result.
         #[inline(never)]
+        #[cfg_attr(
+            all(target_arch = "aarch64", not(debug_assertions)),
+            unsafe(link_section = ".text.window_scan")
+        )]
         fn scan_roots(
             first: usize,
             mut mismatch: u128,
@@ -393,6 +425,6 @@ impl Path {
         if mismatch != 0 {
             return Err(Error::Unauthorized);
         }
-        Ok(())
+        Ok(CheckedSlots(leaf))
     }
 }

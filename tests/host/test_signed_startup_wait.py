@@ -49,7 +49,8 @@ def wait_source():
             });
             count += 1;
         });
-        assert_eq!(count, if quiescent && result == Ok(true) { 2 } else { 0 });
+        let bracketed = quiescent || cfg!(cyxia_business_realtime) && deadline >= WINDOW_NS;
+        assert_eq!(count, if bracketed && result == Ok(true) { 2 } else { 0 });
         result
         """
     elif "quiescent_boot: bool" in wait:
@@ -79,6 +80,10 @@ def secondary_source():
         "}",
     ))
 
+
+# Both this model and the scratch read harness exercise the same RT wait.
+WINDOW = next(line for line in (ROOT / "crates/contracts/src/resource.rs").read_text().splitlines()
+              if line.startswith("pub const CPU_ACCOUNTING_WINDOW_NS:"))
 
 HARNESS = r'''
 #![allow(dead_code, unused_unsafe, unused_variables)]
@@ -151,6 +156,7 @@ mod production {
     use std::sync::atomic::AtomicBool;
     static IDLE_ARMED: [AtomicBool; 1] = [AtomicBool::new(false)];
     const BUSINESS_CORES: usize = 1;
+    // ACCOUNTING_WINDOW
     const BUSINESS_FAULT: u64 = 0;
     fn fatal(_: u64) -> ! { panic!("unexpected worker fault") }
     #[derive(Debug, PartialEq, Eq)] enum Error { Clock }
@@ -216,6 +222,19 @@ mod production {
                 assert_eq!((s.waits, s.sgi_irqs, s.timer_irqs), (1, 1, timers));
                 assert!(s.masked && !s.armed && !s.sgi);
                 if timers == 0 { assert!(s.now < 100); }
+            });
+        }
+    }
+    #[test]
+    fn rt_window_wait_observes_both_masked_edges_and_still_delivers_irqs() {
+        for (wake, sgis, timers) in [(host::Wake::Timer, 0, 1), (host::Wake::SgiBeforeWfi, 1, 0),
+                                     (host::Wake::Sgi, 1, 0), (host::Wake::TimerAndSgi, 1, 1)] {
+            host::reset(wake);
+            assert_eq!(run(WINDOW_NS, false), Ok(true));
+            host::with(|s| {
+                assert_eq!((s.waits, s.sgi_irqs, s.timer_irqs), (1, sgis, timers));
+                assert_eq!(&s.events[..3], &["arm", "wfi", "enable"]);
+                assert!(s.masked && !s.armed && !s.sgi);
             });
         }
     }
@@ -298,7 +317,7 @@ mod production {
         });
     }
 }
-'''
+'''.replace("// ACCOUNTING_WINDOW", WINDOW.replace("CPU_ACCOUNTING_WINDOW_NS", "WINDOW_NS"))
 
 
 class SignedStartupWait(unittest.TestCase):
@@ -570,7 +589,7 @@ mod native {
             ran = subprocess.run([str(binary), "--test-threads=1"],
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("10 passed; 0 failed", ran.stdout)
+            self.assertIn("11 passed; 0 failed", ran.stdout)
             print(ran.stdout)
 
 

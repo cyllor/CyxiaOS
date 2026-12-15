@@ -484,7 +484,7 @@ impl Slot {
         caller: Caller,
         copied: &CopiedRequest<'_>,
         ack: u64,
-        reply: Frame,
+        reply: &Frame,
     ) -> &Entry {
         let wire = copied.bytes();
         let r = copied.request();
@@ -493,18 +493,21 @@ impl Slot {
             seq: r.seq,
             request_hash: Sha256::digest(wire).into(),
         };
-        let mut request = [0; FRAME_BYTES];
-        request[..wire.len()].copy_from_slice(wire);
         if ack != 0 {
             self.retired = ack;
         }
-        self.entry.insert(Entry {
+        // The exclusive slot cannot be observed until this call returns.
+        // Decode bounded the immutable wire to FRAME_BYTES. Populate its
+        // retained prefix directly and keep the unused tail zero on reuse.
+        let entry = self.entry.insert(Entry {
             ticket,
-            request,
+            request: [0; FRAME_BYTES],
             len: wire.len() as u16,
             op: r.op,
-            reply,
-        })
+            reply: *reply,
+        });
+        entry.request[..wire.len()].copy_from_slice(wire);
+        entry
     }
 }
 /// Ten ordinary reservations and six independent recovery reservations.
@@ -658,7 +661,8 @@ impl RpcTable {
                     0,
                     observed_generation,
                     &[],
-                )?;
+                );
+                let reply = reply.as_ref().map_err(|e| *e)?;
                 Ok(Admission::Execute(
                     slot.retain(caller, &copied, ack, reply).ticket,
                 ))
@@ -708,7 +712,8 @@ impl RpcTable {
                     result,
                     scope.observed_generation,
                     payload,
-                )?;
+                );
+                let reply = reply.as_ref().map_err(|e| *e)?;
                 deliver(&slot.retain(caller, copied, ack, reply).reply)
             }
         }
@@ -976,6 +981,47 @@ mod tests {
             put64(&mut b, 48, 7);
         }
         (b, n)
+    }
+
+    #[test]
+    fn retaining_shorter_request_preserves_wire_and_clears_old_tail() {
+        let caller = caller();
+        let mut table = RpcTable::new();
+        table.bind(caller, false).unwrap();
+        let (mut long, n) = req(Op::AuditAck, 1, 0);
+        put64(&mut long, 48, 7);
+        put64(&mut long, 56, 1);
+        long[64..n].fill(0xab);
+        let Admission::Execute(first) = table
+            .admit(caller, &long[..n], FRAME_BYTES, 1, 1000, 7, |_| Ok(()))
+            .unwrap()
+        else {
+            panic!()
+        };
+        table
+            .complete(first, State::Done, 0, 7, &[], || Ok(()))
+            .unwrap();
+        let (short, n) = req(Op::AuditRead, 2, 1);
+        let wire = &short[..n];
+        let Admission::Execute(next) = table
+            .admit(caller, wire, FRAME_BYTES, 2, 1000, 7, |_| Ok(()))
+            .unwrap()
+        else {
+            panic!()
+        };
+        let slot = table.slot(caller).unwrap();
+        let entry = slot.entry.as_ref().unwrap();
+        assert_eq!(slot.retired, 1);
+        assert_eq!(entry.ticket, next);
+        assert_eq!(next.request_hash, <[u8; 32]>::from(Sha256::digest(wire)));
+        assert_eq!(usize::from(entry.len), n);
+        assert_eq!(&entry.request[..n], wire);
+        assert!(entry.request[n..].iter().all(|byte| *byte == 0));
+        let replay = Admission::Replay(entry.reply);
+        assert_eq!(
+            table.admit(caller, wire, FRAME_BYTES, 3, 1000, 7, |_| panic!()),
+            Ok(replay)
+        );
     }
 
     #[test]

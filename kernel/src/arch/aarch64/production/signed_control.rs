@@ -408,7 +408,6 @@ fn authenticated_call(
 }
 
 #[cfg(cyxia_business_package)]
-#[derive(Clone, Copy, PartialEq, Eq)]
 struct DecisionServiceBinding {
     holder: cyxia_kernel_core::control_plane::Identity,
     root_asid: u64,
@@ -418,27 +417,11 @@ struct DecisionServiceBinding {
 
 #[cfg(cyxia_business_package)]
 impl DecisionServiceBinding {
-    fn authenticate(
-        caller: &SignedCaller,
-        capabilities: u64,
-        selector: u64,
-        call: ValidatedCall,
-    ) -> Result<Self, RpcError> {
-        if call.operation != Syscall::ServiceCall
-            || !matches!(
-                caller.member.role,
-                Role::DeterministicController | Role::Publisher
-            )
-            || !authenticated_call(caller, capabilities, selector, &call)
-        {
-            return Err(RpcError::Auth);
-        }
-        Ok(Self {
-            holder: caller.member.actor,
-            root_asid: caller.root_asid(),
-            advice_session: caller.advice_session,
-            call,
-        })
+    fn matches(&self, caller: &SignedCaller, call: &ValidatedCall) -> bool {
+        self.holder == caller.member.actor
+            && self.root_asid == caller.root_asid()
+            && self.advice_session == caller.advice_session
+            && &self.call == call
     }
 }
 
@@ -493,7 +476,7 @@ pub(super) fn advance_decision_service(
     caller: &SignedCaller,
     capabilities: u64,
     selector: u64,
-    call: ValidatedCall,
+    call: &ValidatedCall,
     phase: DecisionServicePhase,
     input: &mut DecisionServiceInput,
     startup_reply: Option<&mut PublisherReply>,
@@ -503,16 +486,33 @@ pub(super) fn advance_decision_service(
         if phase == Ingress {
             input.binding = None;
         }
-        let binding = DecisionServiceBinding::authenticate(caller, capabilities, selector, call)?;
-        if phase != Ingress && input.binding.as_ref() != Some(&binding) {
+        let role = caller.member.role;
+        if call.operation != Syscall::ServiceCall
+            || !matches!(role, Role::DeterministicController | Role::Publisher)
+            || !authenticated_call(caller, capabilities, selector, call)
+        {
             return Err(RpcError::Auth);
         }
-        let role = caller.member.role;
-        let (len, cap) = service_bounds(role, call.args)?;
+        // Check the stored binding in place on every continuation. Only
+        // a successful ingress needs to materialize a new binding.
+        if phase != Ingress
+            && !input
+                .binding
+                .as_ref()
+                .is_some_and(|b| b.matches(caller, call))
+        {
+            return Err(RpcError::Auth);
+        }
+        let (len, cap) = service_bounds(role, &call.args)?;
         match (phase, startup_reply) {
             (Ingress, _) => {
                 copy_service_input(caller, call.args[1], &mut input.wire[..len])?;
-                input.binding = Some(binding);
+                input.binding = Some(DecisionServiceBinding {
+                    holder: caller.member.actor,
+                    root_asid: caller.root_asid(),
+                    advice_session: caller.advice_session,
+                    call: *call,
+                });
                 Ok(Some(Resolve))
             }
             (Resolve, Some(reply)) if role == Role::Publisher => {
@@ -541,7 +541,7 @@ pub(super) fn advance_decision_service(
     .map_err(|error| error as i64)
 }
 
-fn service_bounds(role: Role, args: [u64; 6]) -> Result<(usize, usize), RpcError> {
+fn service_bounds(role: Role, args: &[u64; 6]) -> Result<(usize, usize), RpcError> {
     if args[3] != 0 {
         return Err(RpcError::Auth);
     }
@@ -572,7 +572,7 @@ fn copy_service_input(
 }
 
 fn service_call(caller: &SignedCaller, capabilities: u64, args: [u64; 6]) -> Result<(), RpcError> {
-    let (len, cap) = service_bounds(caller.member.role, args)?;
+    let (len, cap) = service_bounds(caller.member.role, &args)?;
     let mut storage = [0; FRAME_BYTES];
     let wire = &mut storage[..len];
     copy_service_input(caller, args[1], wire)?;
@@ -586,9 +586,9 @@ fn dispatch_copied_service(
     wire: &[u8],
     cap: usize,
 ) -> Result<(), RpcError> {
-    let member = caller.member;
+    let role = caller.member.role;
     let len = wire.len();
-    if member.role == Role::DeterministicController {
+    if role == Role::DeterministicController {
         let decision =
             DecisionRecordV3::decode(&wire[..DECISION_BYTES]).map_err(|_| RpcError::Format)?;
         if len == ASSISTED_BYTES {
@@ -607,19 +607,17 @@ fn dispatch_copied_service(
         let _ = output;
         return Err(RpcError::Again);
     }
-    let copied = authorized_rpc_request(member.role, capabilities, wire)?;
-    let request = *copied.request();
-    let output = rpc_output(caller, args[4], cap, request.op)?;
+    let copied = authorized_rpc_request(role, capabilities, wire)?;
+    let op = copied.request().op;
+    let output = rpc_output(caller, args[4], cap, op)?;
     #[cfg(cyxia_business_package)]
-    if member.role == Role::Publisher && matches!(request.op, Op::DecisionRead | Op::Ack) {
+    if role == Role::Publisher && matches!(op, Op::DecisionRead | Op::Ack) {
         return native::read_decision(caller, args, &copied, output);
     }
-    if member.role != Role::Supervisor
-        || !matches!(request.op, Op::AuditRead | Op::AuditAck | Op::Ack)
-    {
+    if role != Role::Supervisor || !matches!(op, Op::AuditRead | Op::AuditAck | Op::Ack) {
         return Err(RpcError::Again);
     }
-    audit(member, args[0], wire, request, cap, output)
+    audit(caller.member, args[0], wire, *copied.request(), cap, output)
 }
 
 fn authorized_rpc_request(
