@@ -78,6 +78,7 @@ jobs:
           limit=8*1024*1024
           xkb=json.loads(Path('ports/cosmic/xkbcommon-source.json').read_text())
           groups={'core':sdk.load_manifest()['packages'],'graphics':[*sdk.load_manifest(sdk.XORG_MANIFEST,xorg=True)['packages'],*sdk.server_manifest()['packages'],xkb,*xkb['host_tools']]}
+          groups['mesa-cxx']=json.loads(Path('ports/cosmic/mesa-source.json').read_text())['target_cxx']['packages']
           packages=groups[sys.argv[1]]
           evidence=Path('compositor-evidence/sdk-source-results.jsonl')
           def record(**row):
@@ -188,7 +189,109 @@ jobs:
           python3 -B tools/build_sysroot.py server-bootstrap --jobs 4 2>&1 | tee compositor-evidence/graphics-sdk.log
           SDK="$PWD/artifacts/sysroot/aarch64-musl"
           python3 -B tools/build_xkbcommon.py build --arch aarch64 --output "$SDK" --jobs 4 2>&1 | tee compositor-evidence/xkbcommon.log
-          python3 -B tools/build_mesa.py build --arch aarch64 --profile native-surfaceless --sysroot "$SDK" --fetch --jobs 4 --host-python /usr/bin/python3 2>&1 | tee compositor-evidence/mesa.log
+      - name: Prepare and verify pinned Mesa release source
+        run: |
+          set -euo pipefail
+          SDK="$PWD/artifacts/sysroot/aarch64-musl"
+          python3 -B tools/build_mesa.py prepare --arch aarch64 --profile native-surfaceless --sysroot "$SDK" --fetch --jobs 4 --host-python /usr/bin/python3 2>&1 | tee compositor-evidence/mesa-source.log
+      - name: Fetch pinned Mesa Linux UAPI with bounded HTTP backoff
+        run: |
+          set -euo pipefail
+          python3 -u -B - <<'PYTHON' 2>&1 | tee compositor-evidence/mesa-uapi-fetch.log
+          import hashlib,json,os,sys,tempfile,time
+          from pathlib import Path,PurePosixPath
+          from urllib.error import HTTPError,URLError
+          from urllib.request import Request,build_opener
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import desktop_ports as ports
+          from range_download import retry_delay
+          package=json.loads(Path('ports/cosmic/mesa-source.json').read_text())
+          lock=package['target_uapi']
+          base='https://raw.githubusercontent.com/torvalds/linux/'+lock['source_commit']+'/'
+          assert lock['source_url']==base and lock['architecture']=='arm64'
+          pinned={item['source_path']:item['sha256'] for item in lock['files'].values()}
+          pinned.update(lock['provenance'])
+          cache=ports.DEFAULT_CACHE/('mesa-uapi-'+lock['source_commit'])
+          target=Path('artifacts/sysroot/aarch64-musl/mesa-uapi-source')
+          limit=256*1024
+          deadline=time.monotonic()+900
+          evidence=Path('compositor-evidence/mesa-uapi-results.jsonl')
+          def record(**row):
+              print(json.dumps(row),flush=True)
+              with evidence.open('a') as file: file.write(json.dumps(row)+'\n')
+          def remaining():
+              budget=deadline-time.monotonic()
+              if budget<=0: raise RuntimeError('UAPI overall retrieval budget exhausted')
+              return budget
+          def verified(path,pin):
+              if path.is_symlink() or path.exists() and not path.is_file():
+                  raise RuntimeError('Invalid UAPI cache path: '+str(path))
+              if not path.is_file(): return None
+              if path.stat().st_size>limit: raise RuntimeError('Oversized cached UAPI file: '+str(path))
+              content=path.read_bytes()
+              if hashlib.sha256(content).hexdigest()!=pin:
+                  raise RuntimeError('Invalid cached UAPI digest: '+str(path))
+              return content
+          def publish(path,content):
+              path.parent.mkdir(parents=True,exist_ok=True)
+              with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as handle:
+                  name=Path(handle.name)
+                  handle.write(content); handle.flush(); os.fsync(handle.fileno())
+              try: os.link(name,path)
+              finally: name.unlink(missing_ok=True)
+          def retrieve(relative,pin):
+              url=base+relative
+              for attempt in range(5):
+                  retry_after=None; status=None
+                  try:
+                      with build_opener(ports.HTTPSRedirects()).open(Request(url,headers={'User-Agent':'CyxiaOS-mesa-uapi/1','Accept-Encoding':'identity'}),timeout=min(30,remaining())) as response:
+                          ports.https_url(response.geturl(),redirects=True)
+                          content=response.read(limit+1)
+                      if len(content)>limit or hashlib.sha256(content).hexdigest()!=pin:
+                          record(path=relative,stage='digest_rejected',actual=hashlib.sha256(content).hexdigest(),expected=pin,bytes=len(content))
+                          raise RuntimeError('Pinned UAPI digest or size mismatch: '+relative)
+                      return content
+                  except HTTPError as err:
+                      status=err.code
+                      retry_after=err.headers.get('Retry-After') if err.headers else None
+                      err.close()
+                      record(path=relative,stage='http_error',status=status,attempt=attempt+1)
+                      if status not in (408,429,500,502,503,504): raise
+                  except (URLError,TimeoutError,ConnectionError) as err:
+                      record(path=relative,stage='transport_error',error=type(err).__name__,attempt=attempt+1)
+                  if attempt==4: raise RuntimeError('UAPI retrieval retry limit: '+relative)
+                  delay=retry_delay(retry_after,attempt,time.time())
+                  if status==429: delay=max(delay,min(15*2**attempt,120))
+                  if delay>=remaining(): raise RuntimeError('Retry-After exceeds bounded UAPI budget: '+relative)
+                  record(path=relative,stage='backoff',seconds=delay)
+                  time.sleep(delay)
+          for relative,pin in pinned.items():
+              path=PurePosixPath(relative)
+              if path.is_absolute() or '..' in path.parts: raise RuntimeError('Invalid locked UAPI path')
+              record(path=relative,stage='begin',url=base+relative,expected=pin)
+              # Cache only exact original file bytes; no precompiled host/target state.
+              entry=cache/relative
+              content=verified(entry,pin)
+              if content is None:
+                  content=retrieve(relative,pin)
+                  publish(entry,content)
+                  record(path=relative,stage='download_verified',sha256=pin,bytes=len(content))
+                  time.sleep(0.5)
+              else: record(path=relative,stage='cache_verified',sha256=pin,bytes=len(content))
+              destination=target/relative
+              if verified(destination,pin) is None: publish(destination,content)
+              assert verified(destination,pin)==content
+          record(stage='complete',verified=len(pinned),commit=lock['source_commit'])
+          PYTHON
+      - name: Fetch pinned Mesa C++ source archives
+        run: |
+          set -euo pipefail
+          python3 -u -B "$RUNNER_TEMP/fetch-cosmic-sdk.py" mesa-cxx 2>&1 | tee compositor-evidence/mesa-cxx-fetch.log
+      - name: Compile Mesa from verified source and UAPI inputs
+        run: |
+          set -euo pipefail
+          SDK="$PWD/artifacts/sysroot/aarch64-musl"
+          python3 -B tools/build_mesa.py build --arch aarch64 --profile native-surfaceless --sysroot "$SDK" --fetch --resume --jobs 4 --host-python /usr/bin/python3 2>&1 | tee compositor-evidence/mesa.log
       - name: Compile static native COSMIC and client independently of historical assets
         run: |
           set -euo pipefail
