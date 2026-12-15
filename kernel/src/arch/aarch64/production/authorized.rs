@@ -33,7 +33,6 @@ mod signed_control;
 mod signed_d01;
 #[path = "signed_resident.rs"]
 mod signed_resident;
-#[cfg(feature = "v0303-dynamic-runtime-trial")]
 pub(super) use signed_resident::pause_scratch_read;
 mod signed_syscalls;
 #[path = "startup_catalog.rs"]

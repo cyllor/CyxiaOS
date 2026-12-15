@@ -1,0 +1,26 @@
+{
+  "parent": "fdcdcb62368e7bb86268b1d6d2e035f7aec48539",
+  "agent_commit": "86b71d9e30a2cde6a97658da9855fc71e76628f6",
+  "host_methods_passed": 137,
+  "aarch64_arena_typecheck": "PASS",
+  "format": "PASS",
+  "integration_guest": "NOT_RUN",
+  "production_acceptance": false,
+  "logs": [
+    {
+      "name": "host",
+      "sha256": "7312b57df2959cd6298371a70c6597dd0c6bc9773f12b6b58012409ad74705b1",
+      "result": "PASS"
+    },
+    {
+      "name": "check",
+      "sha256": "a822a34ab3154b425191c6cd4f3c20bd32de40ec14d7ec3ab401a29c69c95de3",
+      "result": "PASS"
+    },
+    {
+      "name": "format",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "result": "PASS"
+    }
+  ]
+}

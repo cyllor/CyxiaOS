@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 import tracemalloc
+import struct
+import zlib
 import unittest
 
 from tests.host.test_v0303_realtime import events, frame
@@ -25,6 +27,19 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "a" * 40
 TREE = "b" * 40
 RUN_URL = "https://github.com/cyllor/CyxiaOS/actions/runs/12345"
+
+# Fixed positive fixture from the PCI producer contract, not the report checker.
+PCI_FAULT_FIXTURE = '''[set-state]
+event = "write_aio"
+state = "1"
+new_state = "2"
+[inject-error]
+event = "flush_to_disk"
+state = "2"
+iotype = "flush"
+errno = "5"
+once = "on"
+'''
 
 
 def digest(path):
@@ -331,6 +346,339 @@ class RuntimeReportingTests(unittest.TestCase):
         result = self.summary()
         self.assertEqual(result["execution"]["counts"]["PASS"], 0)
         self.assertEqual(result["execution"]["status"], "INVALID_EVIDENCE")
+
+    def x86_storage_fixture(self, kind):
+        # Synthetic receipt-boundary fixture only, not a native recovery proof.
+        directory = self.evidence / "cdcf/x86-off" / kind
+        put(self.build / "source.txt", SOURCE + "\n" + TREE + "\n")
+        # Source and kernel bindings are exercised by the production case wrapper.
+        build = self.evidence / "cdcf/x86-off/build"
+        elf = put(build / "kernel.elf", b"synthetic x86 ELF")
+        manifest = put_json(build / "build-manifest.json", {"control_plane": "off", "source_sha256": "c" * 64})
+        report = {"status": "PASS", "formal_verdict": False, "physical_power_loss_verified": False,
+                  "control_plane": "off", "source_sha256": "c" * 64,
+                  "kernel_sha256": digest(elf), "build_manifest_sha256": digest(manifest)}
+        blank = b"\0" * (2 * 1024 * 1024)
+
+        width = 768 * 512
+        old_value = b"cdcf-prior-committed"
+        new_value = b"cdcf-second-uncommitted"
+
+        def slot(generation, value):
+            # Nonzero second half makes the torn payload distinguishable.
+            payload = value.ljust(512, b"x")
+            header = b"CYXSNAP1" + struct.pack("<IIQII", 1, 512, generation, len(payload), zlib.crc32(payload))
+            header = header.ljust(508, b"\0")
+            header += struct.pack("<I", zlib.crc32(header))
+            return (header + payload).ljust(width, b"\0")
+
+        seed_raw = slot(1, old_value) + blank[width:]
+        stable_raw = seed_raw[:width] + slot(2, new_value) + seed_raw[2 * width:]
+
+        def raw(name, data):
+            return digest(put(directory / name, data))
+
+        def guest(prefix):
+            for name in ("argv.json", "commands.json", "qmp.json", "qemu-stderr.log", "serial.raw"):
+                put(directory / prefix / name, "synthetic " + name)
+
+        def counters(**values):
+            result = dict.fromkeys(("rd_operations", "wr_operations", "wr_bytes", "flush_operations",
+                                    "failed_rd_operations", "failed_wr_operations", "failed_flush_operations"), 0)
+            result.update(values)
+            return result
+
+        def cold_guest(prefix, generation):
+            guest(prefix)
+            marker = f"STORAGE_RECOVERED generation={generation} slot={generation - 1} BOOTSTRAP\n".encode()
+            value = old_value if generation == 1 else new_value
+            put(directory / prefix / "serial.raw", marker + value + b"\r\n")
+            put_json(directory / prefix / "commands.json", [{"command": "cat /cdcf-state", "serial_offset": len(marker)}])
+            put_json(directory / prefix / "qmp.json", [
+                {"direction": "send", "message": {"execute": "query-blockstats", "id": 2}},
+                {"direction": "receive", "message": {"id": 2, "return": [
+                    {"node-name": "cdcf-disk", "stats": dict(counters(rd_operations=3), account_failed=True)}]}}
+            ])
+
+        def wire_fixture(name, mutation, phase):
+            # A synthetic, deterministic post-arm trace with real NBD bytes
+            # and explicit completion/ACK records. No Guest execution here.
+            prefix = directory / name / "nbd"
+            inputs = put_json(directory / name / "inputs.json", {
+                "phase": phase, "mutation": mutation, "seed_sha256": report["seed_disk_sha256"],
+                "build_manifest_sha256": report["build_manifest_sha256"]})
+            binding = digest(inputs)
+            put_json(prefix / "start.json", dict(version=2, run_id="synthetic", size=len(seed_raw),
+                     disk_initial_sha256=report["seed_disk_sha256"], phase=phase, cut=mutation,
+                     unflushed="drop", max_pending_sectors=32768, trace_encoding="raw",
+                     event_clock="host-monotonic-ns-v1", mutation_scope="post-arm-v1", arm_input_sha256=binding))
+            rows, stream = [], bytearray()
+            pending = {}
+            flushes = acks = requests = raw_mutations = armed_mutations = 0
+            stable = bytearray(seed_raw)
+            cut = None
+
+            def event(name, **fields):
+                row = dict(event=name, monotonic_ns=len(rows), **fields)
+                rows.append(row)
+                return row
+
+            def request(kind, offset, body, armed):
+                nonlocal requests, raw_mutations, armed_mutations, flushes, acks, cut
+                requests += 1
+                raw_mutations += 1
+                armed_mutations += int(armed)
+                ordinal = armed_mutations if armed else 0
+                header = struct.pack(">IHHQQI", 0x25609513, 0, kind, requests, offset, len(body))
+                event("request", id=requests, kind=kind, handle=requests, offset=offset, length=len(body),
+                      mutation=ordinal, raw_mutation=raw_mutations, scope="armed" if armed else "prepare",
+                      wire_offset=len(stream), data_sha256=hashlib.sha256(body).hexdigest())
+                stream.extend(header + body)
+                selected = armed and mutation != 0 and ordinal == mutation
+                if not (selected and phase == "before"):
+                    if kind == 1:
+                        pending[offset] = body
+                    else:
+                        for at, value in pending.items():
+                            stable[at:at + 512] = value
+                        pending.clear()
+                        flushes += 1
+                    event("complete", id=requests, pending_sectors=len(pending), flushes=flushes)
+                    event("ack", id=requests, reply=struct.pack(">IIQ", 0x67446698, 0, requests).hex(),
+                          data_sha256=hashlib.sha256(b"").hexdigest())
+                    acks += 1
+                if selected:
+                    cut = event("cut", id=requests, mutation=ordinal, raw_mutation=raw_mutations,
+                                phase=phase, surviving_offsets=[], discarded_sectors=len(pending),
+                                acks=acks, flushes=flushes)
+                    return False
+                return True
+
+            request(3, 0, b"", False)
+            event("arm", input_sha256=binding, requests=requests, raw_mutations=raw_mutations,
+                  acks=acks, flushes=flushes, pending_sectors=0)
+            for kind, offset, body in ((1, width + 512, stable_raw[width + 512:width + 1024]),
+                                       (3, 0, b""), (1, width, stable_raw[width:width + 512]), (3, 0, b"")):
+                if not request(kind, offset, body, True):
+                    break
+            raw_bytes = bytes(stream)
+            events = "".join(json.dumps(row) + "\n" for row in rows).encode()
+            put(prefix / "requests.bin", raw_bytes)
+            put(prefix / "events.jsonl", events)
+            put_json(prefix / "capture.json", dict(version=1, events_raw_sha256=hashlib.sha256(events).hexdigest(),
+                                                    requests_raw_sha256=hashlib.sha256(raw_bytes).hexdigest()))
+            disk_hash = raw(name + "/disk.raw", bytes(stable))
+            proof = dict(version=2, run_id="synthetic", requests=requests, mutations=armed_mutations,
+                         flushes=flushes, acknowledged_flushes=flushes, reordered_replies=False, cut=cut,
+                         disk_final_sha256=disk_hash, raw_mutations=raw_mutations, mutation_scope="post-arm-v1")
+            return proof, disk_hash
+
+        guest("seed")
+        report["seed_disk_sha256"] = raw("committed.raw", seed_raw)
+        if kind == "media-cut":
+            report["stable_disk_sha256"] = raw("complete/disk.raw", stable_raw)
+            report["second"] = {"length": 512}
+            report["cases"] = {}
+            for name in ("complete", "before-payload-flush", "before-header-flush", "after-header-flush-ack"):
+                guest(name + "/guest")
+            report["clean_trace"], _ = wire_fixture("complete", 0, "before")
+            report["mutations"] = [[1, width + 512, 512], [3, 0, 0], [1, width, 512], [3, 0, 0]]
+            for name, generation, phase, flushes in (
+                ("before-payload-flush", 1, "before", 0), ("before-header-flush", 1, "before", 1),
+                ("after-header-flush-ack", 2, "after-ack", 2),
+                ("torn-header", 1, None, None), ("torn-payload", 1, None, None),
+            ):
+                cold_guest(name + "/reboot", generation)
+                if name.startswith("torn-"):
+                    offset = width + (512 if name == "torn-payload" else 0)
+                    data = stable_raw[:offset + 256] + seed_raw[offset + 256:offset + 512] + stable_raw[offset + 512:]
+                if phase:
+                    proof, disk = wire_fixture(name, 2 if name == "before-payload-flush" else 4, phase)
+                else:
+                    disk = raw(name + "/disk.raw", data)
+                case = {"cold": {"generation": generation, "slot": generation - 1,
+                                 "disk_sha256": disk, "qmp": counters(rd_operations=3)}}
+                if phase:
+                    case["wire"] = proof
+                report["cases"][name] = case
+        else:
+            guest("fault")
+            cold_guest("reboot", 1)
+            put(directory / "fault/blkdebug.ini", PCI_FAULT_FIXTURE)
+            fault_raw = seed_raw[:width] + bytes(512) + stable_raw[width + 512:]
+            report.update(final_disk_sha256=raw("fault.raw", fault_raw),
+                          seed_stats=counters(flush_operations=2), before=counters(),
+                          verified=counters(rd_operations=3, wr_operations=1, wr_bytes=512, failed_flush_operations=1),
+                          rejected=counters(rd_operations=3, wr_operations=1, wr_bytes=512, failed_flush_operations=1),
+                          reboot_stats=counters(rd_operations=3), committed={"length": 512}, attempted_bytes=512,
+                          reset_observed_ns=42, block_io_error={"node-name": "cdcf-disk", "operation": "write", "action": "report"})
+
+            def qmp_stats(prefix, values, fault=False):
+                rows = []
+                for i, value in enumerate(values, 1):
+                    if fault and i == 2:
+                        rows.append({"direction": "receive", "message": {"event": "BLOCK_IO_ERROR",
+                                     "data": report["block_io_error"]}})
+                    rows.extend([{"direction": "send", "message": {"execute": "query-blockstats", "id": i}},
+                                 {"direction": "receive", "message": {"id": i, "return": [
+                                     {"node-name": "cdcf-disk", "stats": dict(value, account_failed=True)}]}}])
+                put_json(directory / prefix / "qmp.json", rows)
+
+            qmp_stats("seed", [report["seed_stats"]])
+            qmp_stats("fault", [report[k] for k in ("before", "verified", "rejected")], fault=True)
+            attempt = (b"STORAGE_CHECKPOINT_BEGIN generation=2 bytes=512 \n"
+                       b"STORAGE_RECOVERY operation=Flush result=unknown dma_stop=Ok(42) backend=ModernPci\n"
+                       b"STORAGE_REBIND mode=read-only\nSTORAGE_VERIFIED_READ_ONLY generation=1 slot=0\n")
+            put(directory / "fault/serial.raw", attempt + b"STORAGE_CHECKPOINT_REJECT read-only or absent\n")
+            put_json(directory / "fault/commands.json", [{"command": "storage checkpoint", "serial_offset": 0},
+                     {"command": "storage checkpoint", "serial_offset": len(attempt)}])
+        report["evidence_sha256"] = {str(path.relative_to(directory)): digest(path)
+                                     for path in directory.rglob("*") if path.is_file() and path.name not in ("disk.raw", "committed.raw", "fault.raw")}
+        return directory, report
+
+    def x86_storage_status(self, kind, directory, report):
+        put_json(directory / "summary.json", report)
+        context = dict(evidence_root=self.evidence, build_root=self.build,
+                       source_sha=SOURCE, source_tree=TREE, run_id="12345", run_attempt=1,
+                       job_result="success", compiled_source_sha256="c" * 64)
+        spec = next(item for item in reporting.cdcf_specs() if item[0] == "x86-off-" + kind)
+        return reporting.assess_cdcf(context, spec)["status"]
+
+    def test_x86_storage_receipt_boundaries(self):
+        kind = "media-cut"
+        directory, original = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+        for case in ("missing-index", "null-cases", "wrong-cold", "wrong-stage"):
+            with self.subTest(case=case):
+                report = copy.deepcopy(original)
+                if case == "missing-index":
+                    report["evidence_sha256"] = {"seed/serial.raw": report["evidence_sha256"]["seed/serial.raw"]}
+                elif case == "null-cases":
+                    report["cases"] = dict.fromkeys(report["cases"])
+                elif case == "wrong-cold":
+                    report["cases"]["after-header-flush-ack"]["cold"].update(generation=1, slot=0)
+                else:
+                    wire = report["cases"]["after-header-flush-ack"]["wire"]
+                    wire["cut"]["phase"] = "before"
+                    wire["acknowledged_flushes"] = 1
+                self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+        shutil.copyfile(directory / "before-header-flush/disk.raw", directory / "after-header-flush-ack/disk.raw")
+        self.assertEqual(self.x86_storage_status(kind, directory, original), "INVALID_EVIDENCE")
+
+    def test_x86_pci_storage_receipt_boundaries(self):
+        kind = "pci-recovery"
+        directory, report = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "PASS")
+        report["verified"].update(flush_operations=1, failed_flush_operations=0)
+        report["rejected"] = report["verified"].copy()
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+
+    def test_x86_storage_raw_semantics(self):
+        kind = "media-cut"
+        directory, original = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+        for mutation in ("wrong-medium", "empty-wire", "empty-uart", "qmp-write", "untorn-medium"):
+            with self.subTest(mutation=mutation):
+                report = copy.deepcopy(original)
+                name = "after-header-flush-ack"
+                if mutation in ("wrong-medium", "untorn-medium"):
+                    if mutation == "untorn-medium":
+                        name = "torn-header"
+                        source = directory / "complete/disk.raw"
+                    else:
+                        source = directory / "before-header-flush/disk.raw"
+                    path = directory / name / "disk.raw"
+                    old = path.read_bytes()
+                    shutil.copyfile(source, path)
+                    new_hash = digest(path)
+                    report["cases"][name]["cold"]["disk_sha256"] = new_hash
+                    if "wire" in report["cases"][name]:
+                        report["cases"][name]["wire"]["disk_final_sha256"] = new_hash
+                else:
+                    relative = name + ("/nbd/requests.bin" if mutation == "empty-wire" else
+                                       "/reboot/serial.raw" if mutation == "empty-uart" else "/reboot/qmp.json")
+                    path = directory / relative
+                    old = path.read_bytes()
+                    if mutation == "qmp-write":
+                        data = json.loads(old)
+                        data[1]["message"]["return"][0]["stats"].update(wr_operations=1, flush_operations=1)
+                        put_json(path, data)
+                    else:
+                        path.write_bytes(b"")
+                    report["evidence_sha256"][relative] = digest(path)
+                try:
+                    self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+                finally:
+                    path.write_bytes(old)
+                self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+
+    def test_x86_nbd_raw_replay_negative_controls(self):
+        kind = "media-cut"
+        directory, original = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+        prefix = "after-header-flush-ack/nbd/"
+        for mutation in ("magic", "payload", "one-byte", "missing-events"):
+            with self.subTest(mutation=mutation):
+                report = copy.deepcopy(original)
+                wire = directory / (prefix + "requests.bin")
+                events_path = directory / (prefix + "events.jsonl")
+                capture = directory / (prefix + "capture.json")
+                old = {p: p.read_bytes() for p in (wire, events_path, capture)}
+                try:
+                    if mutation == "missing-events":
+                        rows = [json.loads(line) for line in old[events_path].splitlines()]
+                        put(events_path, "".join(json.dumps(r) + "\n" for r in rows if r["event"] in ("arm", "cut")))
+                    elif mutation == "one-byte":
+                        put(wire, b"x")
+                    else:
+                        modified = bytearray(old[wire])
+                        # The first request is preparation FLUSH; the next
+                        # header begins at byte 28 and WRITE data at byte 56.
+                        modified[0 if mutation == "magic" else 56] ^= 1
+                        put(wire, bytes(modified))
+                    put_json(capture, dict(version=1, events_raw_sha256=digest(events_path), requests_raw_sha256=digest(wire)))
+                    for p in old:
+                        report["evidence_sha256"][str(p.relative_to(directory))] = digest(p)
+                    self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+                finally:
+                    for p, data in old.items():
+                        p.write_bytes(data)
+                self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+
+    def test_x86_pci_fault_raw_negative_controls(self):
+        kind = "pci-recovery"
+        directory, original = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+        for relative, replacement in (("fault/qmp.json", b"[]"), ("fault/serial.raw", b""),
+                                      ("fault/blkdebug.ini", b"[set-state]\nevent = \"write_aio\"\n")):
+            with self.subTest(relative=relative):
+                report = copy.deepcopy(original)
+                path = directory / relative
+                old = path.read_bytes()
+                try:
+                    put(path, replacement)
+                    report["evidence_sha256"][relative] = digest(path)
+                    self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+                finally:
+                    path.write_bytes(old)
+                self.assertEqual(self.x86_storage_status(kind, directory, original), "PASS")
+
+    def test_x86_pci_fault_config_rejects_nonce_with_updated_digest(self):
+        kind = "pci-recovery"
+        directory, report = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "PASS")
+        path = put(directory / "fault/blkdebug.ini",
+                   PCI_FAULT_FIXTURE.replace('\nonce = "on"\n', '\nnonce = "on"\n'))
+        report["evidence_sha256"]["fault/blkdebug.ini"] = digest(path)
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
+
+    def test_x86_pci_empty_raw_reboot(self):
+        kind = "pci-recovery"
+        directory, report = self.x86_storage_fixture(kind)
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "PASS")
+        path = put(directory / "reboot/serial.raw", b"")
+        report["evidence_sha256"]["reboot/serial.raw"] = digest(path)
+        self.assertEqual(self.x86_storage_status(kind, directory, report), "INVALID_EVIDENCE")
 
     def test_markdown_identifies_raw_evidence_and_keeps_scope_separate(self):
         self.realtime()

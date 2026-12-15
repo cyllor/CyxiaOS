@@ -1,0 +1,277 @@
+#![allow(dead_code)]
+use std::sync::atomic::{AtomicU64, Ordering};
+use cyxia_kernel_core::control_plane::cpu0_v0199::{BUSINESS_MASK, BUSINESS_THREAD_ID_BASE};
+use cyxia_prototype::domains::{ObjectKey, tasks::{CpuLayout, RunState, Scheduler, ThreadSpec}};
+
+static ONLINE: AtomicU64 = AtomicU64::new(15);
+static CLOCK: AtomicU64 = AtomicU64::new(0);
+
+mod production {
+    use super::*;
+    mod role_loader {
+        pub fn now_ns() -> u64 { super::CLOCK.load(super::Ordering::Acquire) }
+    }
+    mod signed_business {
+        use super::*;
+        pub(super) static OWNER: std::sync::Mutex<Scheduler> = std::sync::Mutex::new(Scheduler::new());
+        pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
+            let mut owner = OWNER.try_lock().ok()?;
+            Some(access(&mut owner))
+        }
+        pub(super) fn is_live_epoch(epoch: u64) -> bool { epoch == 7 }
+        pub(super) fn is_staged_epoch(_: u64) -> bool { false }
+    }
+    #[path = "ACTUAL_SIGNED_D01"]
+    mod signed_d01;
+
+    fn key(id: u64) -> ObjectKey { ObjectKey { id, generation: 7 } }
+    fn layout() -> CpuLayout { CpuLayout { business_mask: BUSINESS_MASK, healthy_mask: 15, generation: 7 } }
+    fn reset_group() {
+        CLOCK.store(0, Ordering::Release);
+        ONLINE.store(15, Ordering::Release);
+        let mut owner = signed_business::OWNER.lock().unwrap();
+        *owner = Scheduler::new();
+        owner.register_group(key(BUSINESS_THREAD_ID_BASE)).unwrap();
+    }
+    fn reset() {
+        reset_group();
+        let mut owner = signed_business::OWNER.lock().unwrap();
+        for cpu in 1..=3 {
+            owner.admit(ThreadSpec { key:key(100 + cpu), group:key(BUSINESS_THREAD_ID_BASE),
+                cpu:cpu as u16, allowed_mask:1 << cpu, minimum_ns:0, budget_ns:20_000_000 }, layout(), 0).unwrap();
+        }
+    }
+
+    #[test]
+    fn queue_depth_excludes_an_already_dispatched_context() {
+        reset();
+        let active = signed_business::OWNER.lock().unwrap().dispatch(1, layout(), 0, 1_000).unwrap().unwrap();
+        let observation = signed_d01::observe(7, None).unwrap();
+        assert_eq!(observation.domain.fields[0], Some(2), "running context is not queued");
+        let group = signed_business::OWNER.lock().unwrap()
+            .group_observation(key(BUSINESS_THREAD_ID_BASE), 0).unwrap();
+        assert_eq!(observation.scheduling.group, group);
+        assert_eq!(signed_business::OWNER.lock().unwrap().active(1), Some(active));
+    }
+
+    #[test]
+    fn wait_p99_comes_from_an_executed_dispatch() {
+        reset();
+        {
+            let mut owner = signed_business::OWNER.lock().unwrap();
+            let dispatch = owner.dispatch(1, layout(), 10_000, 1_000).unwrap().unwrap();
+            owner.complete(dispatch, 500, RunState::Blocked, 10_500).unwrap();
+        }
+        CLOCK.store(10_500, Ordering::Release);
+        let observation = signed_d01::observe(7, None).unwrap();
+        assert_eq!(observation.domain.fields[1], Some(10), "missing real queue-wait observation");
+    }
+
+    #[test]
+    fn native_adapter_exports_all_four_legacy_fields_and_retains_raw_totals() {
+        reset();
+        let before = signed_d01::observe(7, None).unwrap();
+        {
+            let mut owner = signed_business::OWNER.lock().unwrap();
+            let dispatch = owner.dispatch(1, layout(), 1_000_000, 1_000_000).unwrap().unwrap();
+            owner.complete(dispatch, 300_000, RunState::Blocked, 1_300_000).unwrap();
+            owner.set_runnable(key(101), true, 1_400_000).unwrap();
+        }
+        CLOCK.store(10_000_000, Ordering::Release);
+        let after = signed_d01::observe(7, Some(&before)).unwrap();
+        assert_eq!(after.domain.fields, [Some(3), Some(1_000), Some(10), Some(100)]);
+        assert_eq!(after.scheduling.cumulative_actual_ns, Some(300_000));
+        assert_eq!(after.scheduling.cumulative_wakeups, Some(1));
+
+        let mut fields = [None; 12];
+        fields[8..].copy_from_slice(&after.domain.fields);
+        let reply = cyxia_control_model::native_v0199::SnapshotReplyV3 {
+            snapshot_seq:1, boot_epoch:7, ledger_generation:after.ledger_generation,
+            core_generation:after.core_generation, target_id:after.domain.target.object.id,
+            target_generation:7, sampled_ns:after.sampled_ns, domain:1, fields,
+        };
+        let wire = reply.encode().unwrap();
+        assert_eq!(wire.len(), 264);
+        assert_eq!(u16::from_le_bytes(wire[4..6].try_into().unwrap()), 3);
+        assert_eq!(cyxia_control_model::native_v0199::SnapshotReplyV3::decode(&wire).unwrap(), reply);
+    }
+
+    #[test]
+    fn absent_reader_does_not_reset_native_counts_or_hold_business_progress() {
+        reset();
+        {
+            let mut owner = signed_business::OWNER.lock().unwrap();
+            for turn in 0..8 {
+                let now = 100 + turn * 100;
+                let dispatch = owner.dispatch(1, layout(), now, 100).unwrap().unwrap();
+                owner.complete(dispatch, 20, RunState::Blocked, now + 20).unwrap();
+                owner.set_runnable(key(101), true, now + 30).unwrap();
+            }
+        }
+        CLOCK.store(1_000, Ordering::Release);
+        let observation = signed_d01::observe(7, None).unwrap();
+        assert_eq!(observation.scheduling.cumulative_actual_ns, Some(160));
+        assert_eq!(observation.scheduling.cumulative_wakeups, Some(8));
+        assert_eq!(observation.scheduling.wait_samples_recorded, Some(8));
+        assert_eq!(observation.domain.fields[2..], [None, None]);
+    }
+
+    #[test]
+    fn occupancy_validates_raw_time_before_rounding_to_per_mille() {
+        // CPU and wall clocks are independent. A valid prepaid receipt can
+        // make a comparison interval unusable without invalidating the debit.
+        for (last_cpu_ns, expected) in [(9_999, Some(999)), (10_000, Some(1_000)), (10_001, None)] {
+            reset();
+            let before = signed_d01::observe(7, None).unwrap();
+            {
+                let mut owner = signed_business::OWNER.lock().unwrap();
+                let grants = [1, 2, 3].map(|cpu| owner.dispatch(cpu, layout(), 0, 20_000).unwrap().unwrap());
+                for (grant, actual) in grants.into_iter().zip([10_000, 10_000, last_cpu_ns]) {
+                    owner.complete(grant, actual, RunState::Runnable, 10_000).unwrap();
+                }
+            }
+            CLOCK.store(10_000, Ordering::Release);
+            let after = signed_d01::observe(7, Some(&before)).unwrap();
+            assert_eq!(after.scheduling.cumulative_actual_ns, Some(20_000 + last_cpu_ns));
+            assert_eq!(after.domain.fields, [Some(3), Some(0), expected, Some(0)]);
+        }
+    }
+
+    #[test]
+    fn migration_and_slot_reuse_count_receipts_once_with_or_without_intermediate_reads() {
+        for read_during_turn in [false, true] {
+            reset_group();
+            let group = key(BUSINESS_THREAD_ID_BASE);
+            let spec = ThreadSpec { key: key(201), group, cpu: 1, allowed_mask: BUSINESS_MASK,
+                minimum_ns: 0, budget_ns: 20_000_000 };
+            signed_business::OWNER.lock().unwrap().admit(spec, layout(), 0).unwrap();
+            let first = signed_d01::observe(7, None).unwrap();
+            let moved = {
+                let mut owner = signed_business::OWNER.lock().unwrap();
+                let grant = owner.dispatch(1, layout(), 10_000, 50_000).unwrap().unwrap();
+                owner.complete(grant, 30_000, RunState::Blocked, 40_000).unwrap();
+                owner.relocate(spec.key, 3, layout(), 50_000).unwrap();
+                owner.set_runnable(spec.key, true, 60_000).unwrap();
+                assert!(owner.dispatch(1, layout(), 70_000, 50_000).unwrap().is_none());
+                owner.dispatch(3, layout(), 80_001, 50_000).unwrap().unwrap()
+            };
+            if read_during_turn {
+                CLOCK.store(90_000, Ordering::Release);
+                let active = signed_d01::observe(7, Some(&first)).unwrap();
+                assert_eq!(active.scheduling.active_cpus, 1 << 3);
+                assert_eq!(active.scheduling.cumulative_actual_ns, Some(30_000));
+                assert_eq!(active.domain.fields, [Some(0), Some(10), None, Some(11_111)]);
+            }
+            {
+                let mut owner = signed_business::OWNER.lock().unwrap();
+                owner.complete(moved, 45_000, RunState::Exited, 125_001).unwrap();
+                owner.remove(spec.key).unwrap();
+                assert_eq!(owner.cpu_spent_ns(1), Ok(30_000));
+                assert_eq!(owner.cpu_spent_ns(3), Ok(75_000));
+            }
+            if read_during_turn {
+                CLOCK.store(130_000, Ordering::Release);
+                assert!(matches!(signed_d01::observe(7, None), Err(cyxia_kernel_core::control_plane::Error::Stale)));
+            }
+            {
+                let mut owner = signed_business::OWNER.lock().unwrap();
+                owner.admit(ThreadSpec { key: key(202), cpu: 2, ..spec }, layout(), 140_000).unwrap();
+                assert_eq!(owner.complete(moved, 45_000, RunState::Runnable, 150_000),
+                    Err(cyxia_prototype::domains::Error::Stale));
+                assert_eq!(owner.thread_cpu_ns(key(202)), Ok(0));
+            }
+            CLOCK.store(250_000, Ordering::Release);
+            let after = signed_d01::observe(7, Some(&first)).unwrap();
+            // Migration carries the 30 us budget debit, not a second CPU receipt.
+            assert_eq!(after.scheduling.cumulative_actual_ns, Some(75_000));
+            assert_eq!(after.scheduling.cumulative_wakeups, Some(1));
+            assert_eq!(after.scheduling.wait_samples_recorded, Some(2));
+            assert_eq!(after.scheduling.wait_p99_ns, Some(20_001));
+            assert_eq!(after.domain.fields, [Some(1), Some(21), Some(100), Some(4_000)]);
+        }
+    }
+
+    #[test]
+    fn topology_and_generation_changes_invalidate_only_legacy_rate_comparison() {
+        reset();
+        let before = signed_d01::observe(7, None).unwrap();
+        CLOCK.store(10_000, Ordering::Release);
+        let current = signed_d01::observe(7, None).unwrap();
+        assert_eq!(current.with_previous(Some(&before)).domain.fields[2..], [Some(0), Some(0)]);
+        let mut changed = current;
+        changed.capacity_cpu_mask ^= 1;
+        assert_eq!(changed.with_previous(Some(&before)).domain.fields[2..], [None, None]);
+        changed = current;
+        changed.core_generation += 1;
+        assert_eq!(changed.with_previous(Some(&before)).domain.fields[2..], [None, None]);
+        changed = current;
+        changed.ledger_generation += 1;
+        assert_eq!(changed.with_previous(Some(&before)).domain.fields[2..], [None, None]);
+    }
+
+    #[test]
+    fn registration_checks_live_scheduler_scope_without_resampling_history() {
+        use cyxia_kernel_core::control_plane::Error;
+        reset();
+        let prior = signed_d01::observe(7, None).unwrap();
+        let target = prior.domain.target;
+        let check = |o: &signed_d01::D01Observation| signed_d01::recheck(7, target, o);
+        assert_eq!(check(&prior), Ok(()));
+        let mut stale = prior;
+        stale.current_weight += 1;
+        assert_eq!(check(&stale), Err(Error::Stale));
+        stale = prior;
+        stale.ledger_generation += 1;
+        assert_eq!(check(&stale), Err(Error::Stale));
+        stale = prior;
+        stale.core_generation += 1;
+        assert_eq!(check(&stale), Err(Error::Stale));
+        stale = prior;
+        stale.domain.target.object.generation += 1;
+        assert_eq!(check(&stale), Err(Error::Stale));
+        let mut owner = signed_business::OWNER.lock().unwrap();
+        assert_eq!(check(&prior), Err(Error::Busy));
+        owner.dispatch(1, layout(), 100, 1000).unwrap().unwrap();
+        drop(owner);
+        assert_eq!(check(&prior), Err(Error::Stale));
+        CLOCK.store(100, Ordering::Release);
+        assert_eq!(check(&prior), Ok(()));
+        ONLINE.store(7, Ordering::Release);
+        assert_eq!(check(&prior), Err(Error::Stale));
+        reset_group();
+        assert_eq!(check(&prior), Err(Error::Stale));
+    }
+
+    #[test]
+    fn registration_observes_policy_expiry_without_extending_or_erasing_it() {
+        use cyxia_kernel_core::control_plane::Error;
+        use cyxia_prototype::domains::PolicyStamp;
+        reset();
+        let group = key(BUSINESS_THREAD_ID_BASE);
+        let stamp = PolicyStamp::new(7, 10, 10).unwrap();
+        signed_business::OWNER.lock().unwrap().install_weight(group, 4, stamp, 10).unwrap();
+        CLOCK.store(10, Ordering::Release);
+        let prior = signed_d01::observe(7, None).unwrap();
+        assert_eq!(prior.current_weight, 4);
+        CLOCK.store(stamp.installed_until_ns - 1, Ordering::Release);
+        assert_eq!(signed_d01::recheck(7, prior.domain.target, &prior), Ok(()));
+        CLOCK.store(stamp.installed_until_ns, Ordering::Release);
+        assert_eq!(signed_d01::recheck(7, prior.domain.target, &prior), Err(Error::Stale));
+        assert_eq!(signed_d01::observe(7, None).unwrap().current_weight, 1);
+        let owner = signed_business::OWNER.lock().unwrap();
+        assert_eq!(owner.weight_version(group), Ok(7));
+        assert_eq!(owner.last_now_ns(), 10);
+    }
+
+    #[test]
+    fn native_scope_gate_preserves_busy_stale_and_layout_rejection() {
+        reset();
+        assert!(matches!(signed_d01::observe(8, None), Err(cyxia_kernel_core::control_plane::Error::Stale)));
+        let held = signed_business::OWNER.lock().unwrap();
+        assert!(matches!(signed_d01::observe(7, None), Err(cyxia_kernel_core::control_plane::Error::Busy)));
+        drop(held);
+        ONLINE.store(7, Ordering::Release);
+        assert!(matches!(signed_d01::observe(7, None), Err(cyxia_kernel_core::control_plane::Error::Stale)));
+        ONLINE.store(15, Ordering::Release);
+    }
+}

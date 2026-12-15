@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-15",
+  "timezone": "Asia/Shanghai",
+  "scope": "F02 business/control completion occupied-window accounting",
+  "evidence_kind": "STATIC_MODEL_HOST",
+  "formal_verdict": false,
+  "guest_execution": "NOT_RUN",
+  "origin_commit": "29dbf3d1d87fe2bd8a1777c1c5ddf73a75618f83",
+  "origin_parent": "af4bf3199dc83d5bed6dc10bfcb837ef187bbb27",
+  "integration_parent": "6d287613342324a192ef80ec62c63546aea90de9",
+  "integration": {
+    "cmd": [
+      "bash",
+      "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+      "cargo",
+      "test",
+      "--locked",
+      "--offline",
+      "-p",
+      "cyxia-prototype"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 62.76718258857727,
+    "base_commit": "6d287613342324a192ef80ec62c63546aea90de9",
+    "scheduler_sha256_before": "39460561e0a17a2955eac65064de7fcbd8ba89d126aa9fa1df29bf18bce06bc5",
+    "scheduler_sha256_after": "39460561e0a17a2955eac65064de7fcbd8ba89d126aa9fa1df29bf18bce06bc5",
+    "working_patch": true,
+    "passed": 918,
+    "failed": 0,
+    "ignored": 0,
+    "result_groups": 131
+  },
+  "source_sha256": {
+    "crates/prototype/src/domains/tasks/scheduler.rs": "39460561e0a17a2955eac65064de7fcbd8ba89d126aa9fa1df29bf18bce06bc5",
+    "crates/prototype/tests/dispatch_window_boundaries.rs": "78ecb853c11f209b82ffe359ad34d78a5660e19f53ca77ae50a3f09f16c0dd4c",
+    "crates/prototype/tests/control_overrun_carry.rs": "f92f846dba7c5473a44fb032f45284ead702ac3cb4fa2af8880994341b4aadda",
+    "crates/prototype/tests/completion_window_boundaries.rs": "cdf4423867150bb41ab544508733a13eaaf7e6271aaeb50d5f292802cee1939b"
+  },
+  "original_red": {
+    "passed": 2,
+    "failed": 3,
+    "exit_code": 101
+  },
+  "original_green": {
+    "passed": 149,
+    "failed": 0,
+    "exit_code": 0
+  },
+  "checks": [
+    {
+      "command": [
+        "bash",
+        "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+        "cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-prototype",
+        "--target",
+        "aarch64-unknown-none-softfloat"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 4.862966299057007
+    },
+    {
+      "command": [
+        "bash",
+        "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+        "cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-prototype",
+        "--target",
+        "x86_64-unknown-none"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 6.291054010391235
+    },
+    {
+      "command": [
+        "bash",
+        "/workspace/scratch/267b16a8f356/build-env/run-f02-env.sh",
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "independent_review": {
+    "result": "NO_BLOCKER",
+    "scope": "combined source and behavior cases; no native acceptance"
+  },
+  "artifacts": [
+    {
+      "file": "red.log.gz",
+      "sha256": "d62b8236e092bbe2c86d7715dff6c4f2a0e92be5287874c2c6681ee67940e04c",
+      "raw_sha256": "34bb329f84771cec37d9dbfeec858acc6647dc78c9db339ff944f734b414e629",
+      "raw_bytes": 2030
+    },
+    {
+      "file": "red.json.gz",
+      "sha256": "625bab64be9c3726ea173b918d0ca878deb647ac994d7d5ae05b25a66dc0c622",
+      "raw_sha256": "96198c1ccf44be2e932b50203eb5b36e0f5bb3d914d0cbb22948054be534a47c",
+      "raw_bytes": 791
+    },
+    {
+      "file": "green.log.gz",
+      "sha256": "763852748d01ce9bf14e8045a6a5d83ac85302d9cdbf55bbe914bc2dac64a85c",
+      "raw_sha256": "6cbde332ca6b18ce1cfdf1d3a63c27d6af85be52567d15ed3ab4e66df3df38ce",
+      "raw_bytes": 13877
+    },
+    {
+      "file": "green.json.gz",
+      "sha256": "cdd5246cbee33faec8240c87bab62d624ea4affa2ee19bdef40199fa4036e534",
+      "raw_sha256": "d7cfc59bc09bbb6655bde1fe5ed4de7f95796a0aa715540e00e0ad35053b985d",
+      "raw_bytes": 1051
+    },
+    {
+      "file": "checks.json.gz",
+      "sha256": "7b9fa2bb2235718145dc8046c68076e4aeff098d63edbe3446447b2a2e024b48",
+      "raw_sha256": "7c81e761abdb0ac18b759a13f092b2697f9ba7a9cf73fee2b3908298476a4f42",
+      "raw_bytes": 351
+    },
+    {
+      "file": "format.log.gz",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_bytes": 0
+    },
+    {
+      "file": "diff-check.log.gz",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_bytes": 0
+    },
+    {
+      "file": "integration-full.log.gz",
+      "sha256": "0a58e640c7c1d790c5cafab3d254f84d9da80726a40166d27da0cd46e83c0e45",
+      "raw_sha256": "d5fb0aaff9439795869edf0feaf03546a2c5e65da075bbe0510e70b3b5fe9947",
+      "raw_bytes": 116387
+    },
+    {
+      "file": "integration-full.json.gz",
+      "sha256": "800d15ba928421453cbb16e6d9676cb425b12d8030796e45abc91865ca124653",
+      "raw_sha256": "b9fa02bba3c99a582d6faded3c48da01a565914ddf587256d30bd403ef420acf",
+      "raw_bytes": 522
+    },
+    {
+      "file": "integration-arm.log.gz",
+      "sha256": "65ba80abc13ef1a0160d003f0ef00931fdce0a229eef47149ae1f9ef8dde9b32",
+      "raw_sha256": "b692532cfc7d4e9f8908ebe040ac4bf77ec76a2a89b04831a1a80a5b97a8da4e",
+      "raw_bytes": 165
+    },
+    {
+      "file": "integration-arm.json.gz",
+      "sha256": "58e3b2e72c44520ec40465a0f43e3d9e39a6152f11d3c0d28efc62dd911b1908",
+      "raw_sha256": "edafa52b4057a50a04e40bf71e704489f5bcf413b6e6eb8fe0780e2539852d88",
+      "raw_bytes": 302
+    },
+    {
+      "file": "integration-x86.log.gz",
+      "sha256": "80f660b7fbfbfc684b55bf440b063b62965d2e79b791583eaa7892a332b12512",
+      "raw_sha256": "9a9159d6e5c836e419fbf7de4ac90815cb5c0c23ccb81d77751d16b63d82d68e",
+      "raw_bytes": 165
+    },
+    {
+      "file": "integration-x86.json.gz",
+      "sha256": "22be201806f25f3abbee2702bd4cf96401728187096f0597809068f6e7cf0bfa",
+      "raw_sha256": "ff00d7c5ffdaeedc76697e8c82844066db062c17002f59eb5077b9354295e66b",
+      "raw_bytes": 291
+    },
+    {
+      "file": "integration-format.log.gz",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_bytes": 0
+    },
+    {
+      "file": "integration-format.json.gz",
+      "sha256": "4e1bdd519890b396edc3ea47e4d5873b9efa2d3a535145bc151fc25e57747bf0",
+      "raw_sha256": "39ba3a852924b1e99c72fe80ce921d9e81d504ba5ba2c165b14a49bcd17b6207",
+      "raw_bytes": 178
+    }
+  ],
+  "notes": [
+    "Original RED/GREEN source identities differ from combined source and are retained separately.",
+    "149 focused cases overlap the 918 combined cases; do not add them.",
+    "No normal CPU0, stop/retirement, timing or formal acceptance claim."
+  ]
+}

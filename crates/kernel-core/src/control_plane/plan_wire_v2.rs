@@ -29,6 +29,7 @@ fn le32(b: &[u8], at: usize) -> Result<u32, Error> {
     let x = b.get(at..at + 4).ok_or(Error::Invalid)?;
     Ok(u32::from_le_bytes([x[0], x[1], x[2], x[3]]))
 }
+#[inline(always)]
 fn le64(b: &[u8], at: usize) -> Result<u64, Error> {
     let x = b.get(at..at + 8).ok_or(Error::Invalid)?;
     Ok(u64::from_le_bytes([
@@ -122,9 +123,41 @@ pub fn encode_single_action_validated<'a>(
     if header.action_count != 1 || payload_len > MAX_PAYLOAD_BYTES {
         return Err(Error::Invalid);
     }
-    let n = PLAN_HEADER_BYTES + POLICY_ENVELOPE_BYTES + payload_len;
+    let n = PREFIX_BYTES + payload_len;
     let frame = out.get_mut(..n).ok_or(Error::Invalid)?;
-    frame.fill(0);
+    let prefix = encode_prefix(&header, &action, payload_len);
+    frame[..PREFIX_BYTES].copy_from_slice(&prefix.0);
+    frame[PREFIX_BYTES..PREFIX_BYTES + 2].copy_from_slice(&action.candidate_index.to_le_bytes());
+    frame[PREFIX_BYTES + 2..].copy_from_slice(action.action_payload);
+    Ok(EncodedSingleAction {
+        plan: PlanV2::decode(frame)?,
+    })
+}
+
+// Wire buffers allow any alignment. Fill the fixed prefix using aligned
+// stores, then copy it into the caller's frame in a single operation.
+const PREFIX_BYTES: usize = PLAN_HEADER_BYTES + POLICY_ENVELOPE_BYTES;
+#[repr(align(8))]
+struct WireBlock<const N: usize>([u8; N]);
+
+impl<const N: usize> WireBlock<N> {
+    // Keep the aligned return slot separate. Inlining here folds the copy
+    // back into repeated byte loads on strict-alignment AArch64.
+    #[inline(never)]
+    fn read(src: &[u8; N]) -> Self {
+        Self(*src)
+    }
+}
+
+#[inline(never)]
+fn encode_prefix(
+    header: &PlanHeaderV2,
+    action: &PolicyActionV2<'_>,
+    payload_len: usize,
+) -> WireBlock<PREFIX_BYTES> {
+    let n = PREFIX_BYTES + payload_len;
+    let mut prefix = WireBlock([0; PREFIX_BYTES]);
+    let frame = &mut prefix.0;
     frame[0..4].copy_from_slice(&PLAN_MAGIC.to_le_bytes());
     frame[4..6].copy_from_slice(&PLAN_VERSION.to_le_bytes());
     frame[6..8].copy_from_slice(&(PLAN_HEADER_BYTES as u16).to_le_bytes());
@@ -162,21 +195,16 @@ pub fn encode_single_action_validated<'a>(
     }
     a[80..112].copy_from_slice(&action.model_hash);
     a[112..144].copy_from_slice(&action.candidate_set_hash);
-    a[144..146].copy_from_slice(&action.candidate_index.to_le_bytes());
-    a[146..].copy_from_slice(action.action_payload);
-    Ok(EncodedSingleAction {
-        plan: PlanV2::decode(frame)?,
-    })
+    prefix
 }
 
 fn action_at(frame: &[u8], at: usize) -> Result<(PolicyActionV2<'_>, usize), Error> {
-    let h = frame
-        .get(
-            at..at
-                .checked_add(POLICY_ENVELOPE_BYTES)
-                .ok_or(Error::Invalid)?,
-        )
+    let envelope = frame
+        .get(at..)
+        .and_then(|rest| rest.first_chunk())
         .ok_or(Error::Invalid)?;
+    let aligned = WireBlock::<POLICY_ENVELOPE_BYTES>::read(envelope);
+    let h = &aligned.0;
     if le32(h, 0)? != POLICY_MAGIC
         || le16(h, 4)? != POLICY_VERSION
         || usize::from(le16(h, 6)?) != POLICY_ENVELOPE_BYTES
@@ -230,24 +258,28 @@ fn action_at(frame: &[u8], at: usize) -> Result<(PolicyActionV2<'_>, usize), Err
 
 impl<'a> PlanV2<'a> {
     pub fn decode(frame: &'a [u8]) -> Result<Self, Error> {
-        if frame.len() < PLAN_HEADER_BYTES
-            || frame.len() > MAX_PLAN_BYTES
-            || le32(frame, 0)? != PLAN_MAGIC
-            || le16(frame, 4)? != PLAN_VERSION
-            || usize::from(le16(frame, 6)?) != PLAN_HEADER_BYTES
-            || usize::try_from(le32(frame, 8)?).map_err(|_| Error::Invalid)? != frame.len()
+        if frame.len() > MAX_PLAN_BYTES {
+            return Err(Error::Invalid);
+        }
+        let aligned =
+            WireBlock::<PLAN_HEADER_BYTES>::read(frame.first_chunk().ok_or(Error::Invalid)?);
+        let h = &aligned.0;
+        if le32(h, 0)? != PLAN_MAGIC
+            || le16(h, 4)? != PLAN_VERSION
+            || usize::from(le16(h, 6)?) != PLAN_HEADER_BYTES
+            || usize::try_from(le32(h, 8)?).map_err(|_| Error::Invalid)? != frame.len()
         {
             return Err(Error::Invalid);
         }
-        let count = usize::from(le16(frame, 12)?);
-        let flags = le16(frame, 14)?;
+        let count = usize::from(le16(h, 12)?);
+        let flags = le16(h, 14)?;
         let header = PlanHeaderV2 {
-            plan_seq: le64(frame, 16)?,
-            base_plan_version: le64(frame, 24)?,
-            active_model_generation: le64(frame, 32)?,
-            controller_epoch: le64(frame, 40)?,
-            snapshot_seq: le64(frame, 48)?,
-            active_until_local_ns: le64(frame, 56)?,
+            plan_seq: le64(h, 16)?,
+            base_plan_version: le64(h, 24)?,
+            active_model_generation: le64(h, 32)?,
+            controller_epoch: le64(h, 40)?,
+            snapshot_seq: le64(h, 48)?,
+            active_until_local_ns: le64(h, 56)?,
             action_count: count as u16,
             flags,
         };
@@ -439,6 +471,31 @@ mod tests {
         b[h + 146..h + 148].copy_from_slice(&2u16.to_le_bytes());
         b
     }
+    #[test]
+    fn single_action_rewrites_exact_prefix_at_every_alignment() {
+        let bytes = plan();
+        let parsed = PlanV2::decode(&bytes).unwrap();
+        let action = parsed.action(0).unwrap();
+        for offset in 0..8 {
+            let mut storage = [0xa5; 212 + 8];
+            let encoded =
+                encode_single_action_validated(parsed.header, action, &mut storage[offset..])
+                    .unwrap();
+            assert_eq!(encoded.bytes(), bytes);
+            assert_eq!(encoded.decoded().action(0), Ok(action));
+            assert!(storage[..offset].iter().all(|b| *b == 0xa5));
+            assert!(storage[offset + bytes.len()..].iter().all(|b| *b == 0xa5));
+            assert!(
+                encode_single_action_validated(
+                    parsed.header,
+                    action,
+                    &mut storage[offset..offset + bytes.len() - 1],
+                )
+                .is_err()
+            );
+        }
+    }
+
     #[test]
     fn decode_local_plan_v2_without_making_it_executable() {
         let b = plan();

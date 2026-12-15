@@ -9,7 +9,10 @@ use cyxia_kernel_core::control_plane::{
     cpu0_v0199::{BUSINESS_MASK, BUSINESS_THREAD_ID_BASE, ONLINE},
     snapshot_store_v3::{DomainObservation, Target},
 };
-use cyxia_prototype::domains::{Error as SchedulerError, ObjectKey, PolicyStamp, tasks::Scheduler};
+use cyxia_prototype::domains::{
+    Error as SchedulerError, ObjectKey, PolicyStamp,
+    tasks::{GroupSchedulingObservation, Scheduler},
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct D01Observation {
@@ -18,6 +21,26 @@ pub(super) struct D01Observation {
     pub sampled_ns: u64,
     pub ledger_generation: u64,
     pub core_generation: u64,
+    /// Raw v1 owner observation retained with the protected published sample.
+    /// It is not encoded in the old u16 CPU-occupancy wire field.
+    pub scheduling: GroupSchedulingObservation,
+    pub capacity_cpu_mask: u64,
+}
+
+impl D01Observation {
+    pub(super) fn with_previous(mut self, previous: Option<&Self>) -> Self {
+        let previous = previous.filter(|previous| {
+            previous.domain.target == self.domain.target
+                && previous.ledger_generation == self.ledger_generation
+                && previous.core_generation == self.core_generation
+                && previous.capacity_cpu_mask == self.capacity_cpu_mask
+        });
+        self.domain.fields = self.scheduling.legacy_d01_fields(
+            previous.map(|previous| &previous.scheduling),
+            self.capacity_cpu_mask.count_ones(),
+        );
+        self
+    }
 }
 
 pub(super) const fn target(epoch: u64) -> Target {
@@ -83,27 +106,61 @@ pub(super) fn check_scope(epoch: u64) -> Result<(), Error> {
     })
 }
 
-pub(super) fn observe(epoch: u64, _now_ns: u64) -> Result<D01Observation, Error> {
-    inspect(epoch, true, |scheduler, object| {
-        let group = scheduler
-            .group_observation(object, now_ns())
-            .map_err(scheduler_error)?;
-        if group.threads == 0 {
-            return Err(Error::Stale);
-        }
-        Ok(D01Observation {
-            domain: DomainObservation {
-                target: target(epoch),
-                fields: [Some(group.runnable as u64), None, None, None],
-            },
-            current_weight: group.current_weight,
-            sampled_ns: group.sampled_ns,
-            // These two admissions are installed once for this BootEpoch.
-            // Any loss of the fixed scheduler layout closes access above.
-            ledger_generation: epoch,
-            core_generation: epoch,
-        })
-    })
+// Registration and publication compare only the live group identity,
+// generations, membership and weight. Check those under the same gate
+// and clock floor as capture, without copying or summarizing telemetry.
+pub(super) fn recheck(
+    epoch: u64,
+    expected: Target,
+    observation: &D01Observation,
+) -> Result<(), Error> {
+    let weight = inspect(epoch, true, |scheduler, object| {
+        scheduler
+            .observed_member_weight(object, now_ns())
+            .map_err(scheduler_error)
+    })?;
+    if expected != target(epoch)
+        || observation.domain.target != expected
+        || observation.ledger_generation != epoch
+        || observation.core_generation != epoch
+        || observation.current_weight != weight
+    {
+        return Err(Error::Stale);
+    }
+    Ok(())
+}
+
+pub(super) fn observe(
+    epoch: u64,
+    previous: Option<&D01Observation>,
+) -> Result<D01Observation, Error> {
+    let captured = inspect(epoch, true, |scheduler, object| {
+        scheduler
+            .group_scheduling_snapshot(object, now_ns())
+            .map_err(scheduler_error)
+    })?;
+    // Exact percentile selection is bounded by the v1 sample capacity and is
+    // performed after try_scheduler released its short owner/IRQ gate.
+    let scheduling = captured.summarize();
+    let group = scheduling.group;
+    if group.threads == 0 {
+        return Err(Error::Stale);
+    }
+    Ok(D01Observation {
+        domain: DomainObservation {
+            target: target(epoch),
+            fields: [None; 4],
+        },
+        current_weight: group.current_weight,
+        sampled_ns: group.sampled_ns,
+        // These two admissions and the eligible pool are installed once for
+        // this BootEpoch. Any loss of that layout closes inspect above.
+        ledger_generation: epoch,
+        core_generation: epoch,
+        scheduling,
+        capacity_cpu_mask: BUSINESS_MASK,
+    }
+    .with_previous(previous))
 }
 
 fn weight(work: ApplyWorkV1<'_>) -> Result<u16, Error> {

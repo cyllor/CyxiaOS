@@ -17,6 +17,37 @@ from test_chromium_native_vm import ROOT, block, declaration
 BUSINESS = ROOT / "kernel/src/arch/aarch64/production/signed_business.rs"
 OBSERVER = BUSINESS.with_suffix("") / "worker_observation.rs"
 FILE_OBSERVER = BUSINESS.with_suffix("") / "file_worker_observation.rs"
+SETTLEMENT = BUSINESS.with_suffix("") / "settlement.rs"
+FINISH = BUSINESS.with_suffix("") / "settlement_finish.rs"
+
+
+def settlement_adapter_source():
+    actual = SETTLEMENT.read_text()
+    records = "\n".join(block(actual, marker, True) for marker in (
+        "pub(super) enum Origin {", "pub(super) struct Request {",
+        "impl Request {", "pub(super) struct Receipt {"))
+    apply = block(actual, "fn apply(").replace("fn apply(", "pub(super) fn apply(", 1)
+    return ("mod settlement_adapter { use super::*; use domains::Error as ScheduleError;\n"
+            "fn layout(_:u64)->CpuLayout { super::placement() }\n" + records + "\n" + apply + "\n}\n")
+
+
+def settlement_closure(business, finish=None):
+    """Actual stop samples, settlement adapter and original-CPU failure record.
+
+    The host delivers the receipt immediately on the original CPU. Deferred
+    delivery and independent grant failure are exercised by the mailbox suite.
+    """
+    finish = FINISH.read_text() if finish is None else finish
+    begin = business.index("        let mut request = settlement::Request::new(dispatch, next, entered);")
+    end = business.index("if let Some(receipt) = settlement::submit(request)", begin)
+    request = business[begin:end].replace("settlement::", "settlement_adapter::")
+    observer = finish.index("worker_observation::record_snapshot(")
+    failure = block(finish[finish.rfind("if let Err(error) = settled {", 0, observer):],
+                    "if let Err(error) = settled {")
+    return ("|scheduler| {\n" + request + "\n"
+            "let receipt = settlement_adapter::apply(scheduler, request);\n"
+            "let settled=receipt.result; let cost=receipt.request.cost_ns; let finished_ns=receipt.finished_ns;\n"
+            + failure + "\n(settled,cost,finished_ns)\n}")
 
 
 def source(historical=False):
@@ -24,12 +55,21 @@ def source(historical=False):
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     types = (ROOT / "crates/prototype/src/domains/types.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    # Count secondary scheduler reservations in the actual worker closure.
+    signature = ("pub fn resize_dispatch(&mut self, d: Dispatch, reserved_ns: u64) "
+                 "-> Result<Dispatch, Error> {")
+    assert scheduler.count(signature) == 1
+    scheduler = scheduler.replace(
+        signature, signature + "crate::RESIZES.fetch_add(1,core::sync::atomic::Ordering::Relaxed);", 1)
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
     scheduler = scheduler.replace("mod observation;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
         + '"] mod observation;', 1)
+    scheduler = scheduler.replace("mod telemetry;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/telemetry.rs")
+        + '"] mod telemetry;', 1)
     window = declaration((ROOT / "crates/contracts/src/resource.rs").read_text(),
                          "CPU_ACCOUNTING_WINDOW_NS")
     support = "\n".join(declaration(tasks, name) for name in
@@ -49,14 +89,13 @@ def source(historical=False):
              + str(BUSINESS.with_suffix("") / "native_turn.rs") + '"] mod native_turn;\n')
     observer = OBSERVER.read_text()
     dispatch = block(business[business.index("let dispatched = try_scheduler"):], "|scheduler| {")
-    settlement = block(business[business.index("let (settled, _cost, _finished_ns) = settle_scheduler"):],
-                       "|scheduler| {")
+    settlement = settlement_closure(business)
     # Inner module documentation precedes its unchanged production items.
     code += (HARNESS.replace("// ACTUAL_ROUTE", route).replace("// ACTUAL_OBSERVER", observer)
              .replace("// ACTUAL_FILE_OBSERVER", FILE_OBSERVER.read_text())
              .replace("// ACTUAL_DISPATCH", dispatch.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1))
              .replace("// ACTUAL_SETTLEMENT", settlement.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1)))
-    return code
+    return code + settlement_adapter_source()
 
 
 def execute(historical=False, selected=(), *, image=False, default_realtime=False):
@@ -105,6 +144,7 @@ use domains::{Error,ObjectKey,tasks::{CpuLayout,Dispatch,RunState,Scheduler,Thre
 use core::sync::atomic::{AtomicU64,Ordering};
 const GROUP_CPU:usize=2;
 const MAX_SLICE_NS:u64=2_000_000;const HEADROOM_NS:u64=5_000_000;
+static RESIZES:AtomicU64=AtomicU64::new(0);
 static EPOCH:AtomicU64=AtomicU64::new(7);
 static WALL_NS:AtomicU64=AtomicU64::new(1);static NEXT_WALL_NS:AtomicU64=AtomicU64::new(1);
 static CPU_NS:AtomicU64=AtomicU64::new(0);
@@ -132,6 +172,7 @@ fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u6
  let index=slot-1;let context=&Context{esr:0x15000000,far:0,pc:0x80000};
  let next=RunState::Runnable;let entered=true;let failed=false;
  // CPU2 never publishes this CPU1/CPU3 timing seam; the real closure keeps its guard.
+ let owner_turn=dispatch.thread!=thread;let linux_continued=false;let child_exit=0;
  let linux_setup_ns=100;let linux_before_settle_ns=200;
  let turn_path=file_worker_observation::TurnPath::Timer;let wall=1_499_900;let exit_margin=500_000;
  CPU_NS.store(cost,Ordering::Release);WALL_NS.store(finished,Ordering::Release);NEXT_WALL_NS.store(finished,Ordering::Release);
@@ -148,6 +189,7 @@ fn default_native_root_without_manifest() {
  s.admit(ThreadSpec{key:root,group,cpu:2,allowed_mask:4,minimum_ns:0,budget_ns:6_000_000},placement(),1).unwrap();
  let grant=native_dispatch(&mut s,1,1,100_000).unwrap().unwrap();
  assert_eq!(grant.reserved_ns,4_000_000);
+ assert_eq!(RESIZES.load(Ordering::Relaxed),0,"plain root stop must be prepaid by the initial dispatch");
  assert_eq!(s.realtime_status(root),Ok(None));
  assert_eq!(native_settle(&mut s,grant,3_000_000,3_000_001).0,Ok(()));
  assert_eq!(s.quarantine_mask(),0);

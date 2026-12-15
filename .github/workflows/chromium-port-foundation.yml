@@ -24,6 +24,7 @@ on:
       - 'tools/fixtures/v0303-browser-vm.S'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_sparse_vm_cost.py'
+      - 'tests/host/test_dynamic_vm_metadata.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
       - 'tests/host/test_native_arena_exit_budget.py'
@@ -166,6 +167,7 @@ on:
       - 'tools/fixtures/v0303-browser-vm.S'
       - 'tests/host/test_chromium_*.py'
       - 'tests/host/test_sparse_vm_cost.py'
+      - 'tests/host/test_dynamic_vm_metadata.py'
       - 'tests/host/test_native_vm_fault_cost.py'
       - 'tests/host/test_parallel_fault_linux_custody.py'
       - 'tests/host/test_native_arena_exit_budget.py'
@@ -442,6 +444,7 @@ jobs:
           set -euo pipefail
           RUSTC="$(rustup which rustc)" CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/chromium-ci/native-vm" \
             python3 -B -m unittest -v tests.host.test_chromium_native_vm tests.host.test_chromium_vm_reclaim \
+              tests.host.test_dynamic_vm_metadata \
               tests.host.test_native_jit_lazy tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
             2>&1 | tee artifacts/chromium-ci/native-vm.log
       - name: Execute the production table owner with the canonical FrameMeta ledger (WP-05)

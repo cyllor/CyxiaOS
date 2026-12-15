@@ -111,6 +111,76 @@ def decode(raw):
     return result
 
 
+def reference_topology(transcript, events):
+    """Bind this fixed boot to the final stopped VM, never to an EL0 CPU claim."""
+    # Qmp.execute has a single outstanding numbered request. A partial-frame
+    # stop may resume; only the final stop can supply the topology evidence.
+    pending = None
+    sequence = 0
+    stopped = False
+    status = cpus = None
+    for row in transcript:
+        require(isinstance(row, dict) and isinstance(row.get("message"), dict),
+                "invalid QMP record")
+        msg = row["message"]
+        if row.get("direction") == "send":
+            sequence += 1
+            require(pending is None and type(msg.get("id")) is int and msg["id"] == sequence
+                    and isinstance(msg.get("execute"), str), "ambiguous QMP command")
+            pending = msg["execute"]
+            if status is not None:
+                require(pending == ("query-cpus-fast" if cpus is None else "quit"),
+                        "command interrupted stopped topology capture")
+        else:
+            require(row.get("direction") == "receive", "invalid QMP direction")
+            if "id" not in msg:
+                require("return" not in msg and "error" not in msg, "unbound QMP reply")
+                if msg.get("event") in ("RESUME", "RESET"):
+                    require(status is None, "VM changed during stopped topology capture")
+                    stopped = False
+                continue
+            require(pending is not None and type(msg["id"]) is int and msg["id"] == sequence
+                    and "return" in msg and "error" not in msg, "unmatched QMP reply")
+            value = msg["return"]
+            if pending == "stop":
+                stopped = True
+            elif pending == "cont":
+                stopped = False
+            elif pending == "query-status":
+                require(stopped and status is None and isinstance(value, dict)
+                        and value.get("running") is False and value.get("status") == "paused",
+                        "reference topology needs a stopped VM")
+                status = value
+            elif pending == "query-cpus-fast":
+                require(stopped and status is not None and isinstance(value, list),
+                        "missing stopped CPU inventory")
+                cpus = value
+            pending = None
+    require(stopped and pending in (None, "quit") and cpus is not None and len(cpus) == 4,
+            "missing four-vCPU reference inventory")
+    indices, threads = set(), set()
+    for cpu in cpus:
+        require(isinstance(cpu, dict) and cpu.get("target") == "aarch64"
+                and cpu.get("qom-type") == "cortex-a53-arm-cpu"
+                and type(cpu.get("cpu-index")) is int and cpu["cpu-index"] in range(4)
+                and type(cpu.get("thread-id")) is int and cpu["thread-id"] > 0,
+                "invalid reference CPU")
+        indices.add(cpu["cpu-index"])
+        threads.add(cpu["thread-id"])
+    require(len(indices) == len(threads) == 4, "duplicate CPU or shared MTTCG thread")
+    online = sum(1 << i for i in indices)
+    boot = [r[1:] for r in events if r[0] == "SMP_BOOT_OK"]
+    roster = [r[1:] for r in events if r[0] == "V020_SIGNED_BUSINESS_READY"]
+    epochs = [r[3] for r in events if r[0] == "CYXIA_CONTROL_PLANE"]
+    require(boot == [(len(indices), online, 0)] and len(epochs) == 1 and epochs[0] > 0
+            and roster == [(epochs[0], 14, 0)], "guest boot or roster differs from reference")
+    # QMP indices describe provisioned vCPUs. The roster describes admission.
+    # Neither is evidence that a specific thread executed on a specific CPU.
+    return {"profile": "REF-A53-QEMU-4", "vcpu_indices": sorted(indices), "online_mask": online,
+            "business_mask": roster[0][1], "boot_epoch": epochs[0],
+            "cpu0_business_execution": "NOT_RUN", "SEC-P06": "NOT_RUN"}
+
+
 def periodic_capture_ready(events):
     """Choose the observation boundary independently of counter values."""
     completed = sum(row[0] == "RT_COMPLETE" for row in events)
@@ -571,6 +641,148 @@ def probe_locations(kernel):
                         "size": PROBE_BYTES} for slot in (1, 2, 3)}
 
 
+STARTUP_WAIT = "V020_SIGNED_STARTUP_WAIT_TRACE"
+WAIT_V2 = struct.Struct("<53Q")  # 5 header words + latest and maximum, 24 words each
+
+
+def decode_startup_wait(raw, expected_sha256):
+    """Decode only stopped WaitProbe V2 on the pinned 1 GHz PMU QEMU profile.
+
+    The probe records the result of idle accounting. It cannot establish
+    a root cause. Other turns can fail after the last successful wait.
+    """
+    require(len(raw) == WAIT_V2.size, "invalid startup wait extent")
+    digest = sha256(raw).hexdigest()
+    require(digest == expected_sha256, "startup wait SHA-256 mismatch")
+    words = WAIT_V2.unpack(raw)
+    magic, version, sequence, count, ordinal = words[:5]
+    result = {"authoritative": False, "sha256": digest, "count": count}
+    if not any(words):
+        return result  # No completed observation. No synthetic zero-duration wait.
+    require((magic, version) == (0x4359585741495431, 2), "unknown startup wait format")
+    require(sequence == 2 * count and 1 <= ordinal <= count,
+            "uncommitted startup wait sequence or invalid maximum index")
+
+    def sample(row):
+        # Internal phase numbers from signed_resident::wait_until. V2 appends
+        # phases 3 and 4 without changing the original phase 0,1,2 offsets.
+        require(row[0] > row[1] and row[16] in (0, 1), "invalid wait deadline or fault")
+        points = [("start", 1), ("timer_armed", 4)]
+        quiescent = any(row[18:21])
+        require(quiescent == any(row[21:24]), "partial quiescent wait observations")
+        if quiescent:
+            points.extend([("wfi_return", 18), ("timer_deasserted", 21)])
+        points.extend([("irq_masked", 7), ("timer_disabled", 10), ("end", 13)])
+        segments = []
+        for (before, i), (after, j) in zip(points, points[1:]):
+            wall, cpu, irqs = (row[j + k] - row[i + k] for k in range(3))
+            require(min(wall, cpu, irqs) >= 0, "regressed startup wait counter")
+            segments.append({"from": before, "to": after, "wall_ns": wall,
+                             "cpu_ns": cpu, "irqs": irqs})
+        require(row[17] == row[14] - row[2], "inconsistent startup wait PMU delta")
+        return {"deadline_ns": row[0], "start_wall_ns": row[1], "end_wall_ns": row[13],
+                "wall_ns": row[13] - row[1], "cpu_ns": row[17],
+                "irqs": row[15] - row[3], "gap_fault": bool(row[16]),
+                "quiescent_samples": quiescent, "segments": segments}
+
+    latest, maximum = words[5:29], words[29:]
+    result.update(version=version, sequence=sequence, maximum_ordinal=ordinal,
+                  latest=sample(latest), maximum=sample(maximum))
+    if ordinal == count:
+        require(latest == maximum, "latest startup wait differs from its maximum copy")
+    else:
+        # Equal durations retain the first maximum. The writer is CPU0 only.
+        require(maximum[17] >= latest[17] and all(maximum[i + 13] <= latest[i + 1] for i in range(3)),
+                "inconsistent earlier startup wait maximum")
+    return result
+
+
+def annotate_startup_wait(output, result):
+    """Best-effort offline analysis. Never spend QMP time or change the verdict."""
+    observations = result.get("failure_observations")
+    if result.get("status") != "FAIL" or not observations or STARTUP_WAIT in observations["errors"]:
+        return
+    observations.pop("startup_wait", None)  # Never retain a stale decoded sample on recheck.
+    report = observations["reports"].get(STARTUP_WAIT)
+    if report is None:
+        return
+    try:
+        name = STARTUP_WAIT + ".bin"
+        require(isinstance(report, dict) and report.get("file") == name and report.get("complete") is True
+                and isinstance(report.get("location"), dict)
+                and report.get("bytes") == report["location"].get("size") == WAIT_V2.size,
+                "incomplete startup wait capture")
+        with (output / name).open("rb") as stream:
+            raw = stream.read(WAIT_V2.size + 1)
+        observations["startup_wait"] = decode_startup_wait(raw, report.get("sha256"))
+    except (OSError, ValueError) as error:
+        observations["errors"][STARTUP_WAIT] = str(error)
+
+
+def scratch_error_location(raw, loads):
+    """Resolve only the three diagnostic AtomicU64 objects of this ELF."""
+    require(any(load["flags"] & 2 for load in loads), "missing writable kernel LOAD")
+    parsed = decode_elf(raw)
+    off, size, count = parsed["section_offset"], parsed["section_size"], parsed["section_count"]
+    require(size == 64 and 0 < count <= 1024 and off >= 64
+            and off + size * count <= len(raw), "bad kernel sections")
+    sections = [struct.unpack_from("<IIQQQQIIQQ", raw, off + size * i) for i in range(count)]
+    labels = ("LAST_ERROR_CODE", "LAST_ERROR_SITE", "LAST_ERROR_SECTOR")
+    names = {label: [] for label in labels}
+    pattern = re.compile(rb"_ZN12cyxia_kernel3smp11scratch_blk(?:15(LAST_ERROR_CODE|LAST_ERROR_SITE)|17(LAST_ERROR_SECTOR))17h[0-9a-f]{16}E(?:\.[0-9]+)?")
+    for section in sections:
+        if section[1] != 2:
+            continue
+        require(section[6] < count and section[9] == 24 and section[5] % 24 == 0
+                and section[4] + section[5] <= len(raw), "bad scratch symbol table")
+        strings = sections[section[6]]
+        require(strings[1] == 3 and strings[4] + strings[5] <= len(raw), "bad scratch symbol strings")
+        table = raw[strings[4]:strings[4] + strings[5]]
+        for position in range(section[4], section[4] + section[5], 24):
+            index, info, _, shndx, _, length = struct.unpack_from("<IBBHQQ", raw, position)
+            require(index < len(table), "bad scratch symbol name offset")
+            end = table.find(b"\0", index)
+            require(end >= 0, "unterminated scratch symbol")
+            match = pattern.fullmatch(table[index:end])
+            if match:
+                require(info & 15 == 1 and 0 < shndx < count and length == 8,
+                        "invalid scratch error object")
+                label = (match[1] or match[2]).decode("ascii")
+                names[label].append(table[index:end].decode("ascii"))
+    require(all(len(names[label]) == 1 for label in labels), "missing or ambiguous scratch error symbols")
+    locations = [symbol(raw, names[label][0], loads) for label in labels]
+    first = locations[0]
+    require(all(loc["size"] == 8 and loc["pa"] == first["pa"] + i * 8
+                and loc["va"] == first["va"] + i * 8
+                for i, loc in enumerate(locations)) and first["pa"] % 8 == 0,
+            "scratch error objects not contiguous aligned words")
+    require(sum(1 for seg in loads if seg["flags"] & 2 and seg["va"] <= first["va"]
+                and first["va"] + 24 <= seg["va"] + seg["mem"]
+                and first["va"] - seg["va"] + seg["pa"] == first["pa"]) == 1,
+            "scratch error extent not in unique writable LOAD")
+    return {"pa": first["pa"], "va": first["va"], "size": 24,
+            "symbols": {label: names[label][0] for label in labels}}
+
+
+def capture_scratch_error(qmp, raw, loads, output, result):
+    """Optional stopped read; never renew the shared deadline or alter a verdict."""
+    name = "scratch-first-error"
+    try:
+        require(qmp.deadline is not None and math.isfinite(qmp.deadline)
+                and time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+        location = scratch_error_location(raw, loads)
+        require(time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+        path = output / (name + ".bin")
+        qmp.execute("pmemsave", {"val": location["pa"], "size": location["size"], "filename": str(path)})
+        data = path.read_bytes()
+        result["reports"][name] = {"file": path.name, "location": location,
+            "bytes": len(data), "sha256": sha256(data).hexdigest(),
+            "complete": len(data) == location["size"], "authoritative": False}
+        require(len(data) == location["size"], "partial scratch error observation")
+    except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+        result["errors"][name] = str(error)
+
+
 def capture_failure_observations(qmp, kernel, output):
     """Existing observations, inside the failed VM's shared stop allowance.
 
@@ -580,13 +792,14 @@ def capture_failure_observations(qmp, kernel, output):
     require(qmp.deadline is not None and math.isfinite(qmp.deadline)
             and time.monotonic() < qmp.deadline,
             "failure observations require the existing finite QMP allowance")
-    require(qmp.execute("query-status").get("running") is False,
+    stopped = qmp.execute("query-status")
+    require(stopped.get("running") is False,
             "failure observations require an already stopped VM")
     raw = kernel.read_bytes()
     loads = [load for load in decode_elf(raw)["segments"] if load["type"] == 1]
     result = {"authoritative": False, "reports": {}, "errors": {}}
     for name, bound in (("V020_SIGNED_CPU_BUDGET_TRACE", 1 << 20),
-                        ("V020_SIGNED_STARTUP_WAIT_TRACE", 4096)):
+                        (STARTUP_WAIT, 4096)):
         try:
             location = symbol(raw, name, loads)
             require(0 < location["size"] <= bound and location["size"] % 8 == 0,
@@ -601,6 +814,10 @@ def capture_failure_observations(qmp, kernel, output):
             require(len(data) == location["size"], "partial stopped startup observation")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["errors"][name] = str(error)
+    if stopped.get("status") == "paused":
+        capture_scratch_error(qmp, raw, loads, output, result)
+    else:
+        result["errors"]["scratch-first-error"] = "scratch error capture requires paused VM"
     # Reuse the signed role layout already checked by the resident/D01 tools.
     # Read only the existing eight-word Controller/Publisher probe prefixes.
     # They are diagnostic user-written bytes, not authenticated progress,
@@ -704,7 +921,12 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 serial_read()
                 if candidate():
                     freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
-                    verdict = check(decode(bytes(raw_serial)), case, control_plane)
+                    # Read after the final stop to keep the guest observation window unchanged.
+                    qmp.execute("query-status")
+                    qmp.execute("query-cpus-fast")
+                    observed = decode(bytes(raw_serial))
+                    result["topology"] = reference_topology(qmp.transcript, observed)
+                    verdict = check(observed, case, control_plane)
                     probe_results = {slot: verify_probe(value, case,
                         verdict["completed_jobs"] if slot == "2" else 1)
                         for slot, value in probes.items()}
@@ -737,6 +959,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 transport.close()
             if qmp:
                 (output / "qmp.jsonl").write_text("".join(json.dumps(row) + "\n" for row in qmp.transcript))
+                result["qmp_sha256"] = digest(output / "qmp.jsonl")
     (output / "serial.bin").write_bytes(raw_serial)
     (output / "serial.txt").write_bytes(serial)
     result["transport"] = {"frames": decoder.frames, "lost": decoder.loss,
@@ -745,17 +968,36 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     result["probe_sha256"] = {slot: sha256(value).hexdigest() for slot, value in probes.items()}
     if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
         result.update(status="FAIL", error="QEMU shutdown or final UART extent differs")
+    annotate_startup_wait(output, result)
     write_json(output / "run.json", result)
     return result
 
 
 def replay(directory, case, control_plane="off"):
     directory = Path(directory)
-    verdict = check(decode((directory / "serial.bin").read_bytes()), case, control_plane)
-    probes = {str(slot): verify_probe((directory / f"probe-{slot}.bin").read_bytes(), case,
-              verdict["completed_jobs"] if slot == 2 else 1) for slot in (1, 2, 3)}
-    return {"verdict": verdict, "probes": probes, "evidence": "RAW_UART_AND_EL0_READBACK",
-            "guest_execution": "REQUIRES_MATCHING_CAPTURE_PROVENANCE"}
+    serial = (directory / "serial.bin").read_bytes()
+    events = decode(serial)
+    verdict = check(events, case, control_plane)
+    raw = {str(i): (directory / f"probe-{i}.bin").read_bytes() for i in (1, 2, 3)}
+    probes = {slot: verify_probe(data, case, verdict["completed_jobs"] if slot == "2" else 1)
+              for slot, data in raw.items()}
+    result = {"verdict": verdict, "probes": probes, "evidence": "RAW_UART_AND_EL0_READBACK",
+              "guest_execution": "REQUIRES_MATCHING_CAPTURE_PROVENANCE"}
+    # Legacy UART and probe fixtures remain replayable without acquiring a
+    # topology claim. Recompute every new capture from the same bytes we hash.
+    report = directory / "run.json"
+    saved = json.loads(report.read_bytes()) if report.exists() else {}
+    require(isinstance(saved, dict), "invalid capture summary")
+    if "qmp_sha256" in saved or "topology" in saved:
+        qmp = (directory / "qmp.jsonl").read_bytes()
+        require(saved.get("status") == "PASS" and saved.get("qmp_sha256") == sha256(qmp).hexdigest()
+                and saved.get("serial_sha256") == sha256(serial).hexdigest()
+                and saved.get("probe_sha256") == {k: sha256(v).hexdigest() for k, v in raw.items()},
+                "raw capture digest or status differs")
+        topology = reference_topology((json.loads(line) for line in qmp.splitlines()), events)
+        require(saved.get("topology") == topology, "stopped topology differs from capture")
+        result.update(topology=topology, qmp_sha256=saved["qmp_sha256"])
+    return result
 
 
 def attest_production_qemu(binary, source):
@@ -830,6 +1072,9 @@ def run(args):
             result["cases"][label] = {"prepared": prepared, "build": built, "run": captured}
             if captured["status"] == "PASS":
                 independently = replay(work / "capture", case, control_plane)
+                require(independently.get("topology") == captured["topology"]
+                        and independently.get("qmp_sha256") == captured["qmp_sha256"],
+                        "QMP replay differs from capture")
                 require(independently["verdict"] == captured["verdict"]
                         and independently["probes"] == captured["probes"], "raw replay differs from capture")
             write_json(output / "result.json", result)

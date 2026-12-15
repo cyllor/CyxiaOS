@@ -1,0 +1,84 @@
+{
+  "kind": "F02_07_PUBLISHED_BASE_FULL_OWNER_ACCOUNTING",
+  "date": "2026-12-14 Asia/Shanghai",
+  "parent": "f80627368a0b336817b6319f3d8ff9411b5dc592",
+  "source_checkpoint": "5935f8aa12c5f19a39233f77f9b005f29378e533",
+  "source_tree": "ffddbc2a33f4510cb01b4d6527279de9554cce50",
+  "source_sha256": {
+    ".github/workflows/native-owner-executors.yml": "8800f0ff6afd312fea6d35c9852b9ae7edc9c1052d6bc5fe93564ecb7b328337",
+    "crates/kernel-core/src/control_plane/d02_owner_v0199.rs": "2aff7a8df960c43524e0609f4918c74f230a2b6064ac9f14e0c5ab8477849a48",
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner.rs": "cbc176848edcc28565cba6ad133f7cba8f3dd5a9b691ea5f804aaf222f79b9ba",
+    "crates/kernel-core/tests/v0303_d02_history_retirement.rs": "6606f6e0ed69a884e85bd00fcd68eb7068b0b6f16066665b90cd2079e6ab2ebe",
+    "crates/kernel-core/tests/v0303_lifecycle_capacity.rs": "24908e3f7ab94b4a24f6af4d05cb6cf5c18d5ac5e354b0a640849d48abf3b14d",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "174ec43265225c0086a161f19c66f78d30d221acebd4e4cc9d7fe938d539a9f1",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": "bc72ac7cf82689540e000289a233a175aedbdd3f25a4af29bb8c928c7f2bf128",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "4e14a4f662696a675352515b09290d3b738b1cb14c920a66478b721c4b89a6e3",
+    "ports/chromium/profile_binding_candidates.json": "88af5550c35345192335785480b3933cd1ead104dab44d51924e15c07a8d488c",
+    "ports/chromium/sandbox_profiles.json": "607279f0d47ee5237d39a8b4d2f1dcdf4d74741961d837cfb61e3708bc2cea08",
+    "ports/chromium/upstream.lock.json": "68eb65c1601f445946c6673ef50c0182898bf77f5f2b36e22806cab4583280ee",
+    "tests/host/native_receipt_retirement_harness.rs.in": "2e113fa91f181e341aeceeeab5dbe41722f77e2662976a6799fbb4d3eb59fbb9",
+    "tests/host/test_native_owner_recycle.py": "cb5ae5eb4b5f3e45f5ba8b1bf6851ba968f537c49fc7e3818aaad93228139889",
+    "tests/host/test_native_owner_runtime_lifecycle.py": "630155a88925739a7396e8609f411e4d30ba4ced6fbffa58c2d8a0b9e740e534",
+    "tests/host/test_native_receipt_retirement.py": "df5274d66f126257c864fd1af3c2d55fbc086d8d1bf5681431df3eed5337c3d1",
+    "tests/host/test_process_vm_owner.py": "85aebda70ea17563bc9fc9e832113cdd99085c027d7634bd81135ecba1447a63"
+  },
+  "validation": {
+    "core_rust_cases_passed": 21,
+    "host_methods_passed": 79,
+    "host_run_accounting": [
+      {
+        "log": "f02-07-history-final-host.log.gz",
+        "passed_methods": 71,
+        "loader_errors": 1,
+        "reason": "nonexistent test_native_legacy_retirement module name"
+      },
+      {
+        "log": "f02-07-history-final-retirement.log.gz",
+        "passed_methods": 6,
+        "loader_errors": 1,
+        "reason": "nonexistent test_native_owner_closing module name"
+      },
+      {
+        "log": "f02-07-history-final-group-custody.log.gz",
+        "passed_methods": 2,
+        "loader_errors": 0
+      }
+    ],
+    "actual_retirement_cases": 8,
+    "retirement_mutations_detected": 2,
+    "arena_compile_only": "PASS",
+    "format": "PASS",
+    "guest_execution": false
+  },
+  "metadata": {
+    "history_bytes": 3456,
+    "previously_unaccounted_owner_bytes": 21152,
+    "full_owner_bytes": 24608,
+    "before_compaction_bytes": 528611,
+    "after_compaction_bytes": 512227,
+    "limit_bytes": 524288,
+    "remaining_bytes": 12061,
+    "omitted_full_owner_negative_control": "PASS_EXPECTED_REJECTION"
+  },
+  "remaining": [
+    "32 boot-local child IDs unchanged",
+    "native actor generation reuse OPEN",
+    "arena recipient acknowledgement OPEN",
+    "Guest lifecycle/long-running acceptance NOT_RUN"
+  ],
+  "evidence_sha256": {
+    "f02-07-history-integration-host.log.gz": "7859167829c4843751705d9ea615d5cd3cc60323da2d1dbcb20faf3cac1a05f0",
+    "f02-07-history-final-group-custody.log.gz": "c89bff1943e8db7e43c5a01e6a37ca27f442c132a5cf5c563075106af32b81b2",
+    "f02-07-history-final-core.log.gz": "2b7f4c193f940b5fa524d32836b0e08e3f7b6ec4928c71bbd3445f52fb2e8d67",
+    "f02-07-history-metadata-diagnostic.log.gz": "05a36e9151d15769390d16648ca709158e4a43de0b0f6f86bcadd5835b75324a",
+    "f02-07-history-final-host.log.gz": "d2cb979c12ee4647154a27a2d9f6852a25f6a371628b88853d77198f8c27cb8c",
+    "f02-07-history-integration-storage-recheck.log.gz": "5713ef5c9ec8aaa73605817c03a6c41a018c38f3c6c0072d7ab1372328891745",
+    "source-checkpoint.bundle": "7744e0d00ea475070266f29085304b68e8d34d5e0995cda079cbeb0f423de849",
+    "f02-07-history-integration-format-before.log.gz": "adc3e4b6342533b5cab443ee4429e3f0ebc8afe1ea33ea247537d44fc4df6258",
+    "f02-07-history-final-arena-check.log.gz": "d77c48af61afee357fa20353700e13806dbb4c34f4e86287b299380f60856e05",
+    "f02-07-history-integration-arena-check.log.gz": "a7a125b51756731fb3ef4186f54ad99959a33422e6bffcd8bac1cf7cfbe0e92f",
+    "f02-07-history-integration-core.log.gz": "f6a7237ed3d49e5217a7e6015d957ac6317a70cba2bc6f83b0e18dc21148c11d",
+    "f02-07-history-final-retirement.log.gz": "3560f095020cd19bbf4c06265a8e352bc13c67f2d55036e7825ce933b31ff809",
+    "f02-07-history-final-format.log.gz": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec"
+  }
+}

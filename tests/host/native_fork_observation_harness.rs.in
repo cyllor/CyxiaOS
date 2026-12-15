@@ -43,6 +43,8 @@ fn rejection(result:Result<Option<Dispatch>,Error>,rejected_sequence:u64,
 }
 fn settlement(settled:Result<(),Error>,dispatch:Dispatch,cost:u64,
     finished_ns:u64,slot:usize,epoch:u64,context:&user::Context){
+    struct FrozenEpoch { observed_epoch:u64 }
+    let receipt=FrozenEpoch{observed_epoch:EPOCH.load(Ordering::Acquire)};
     // ACTUAL_SETTLEMENT_OBSERVATION
 }
 fn context()->user::Context{

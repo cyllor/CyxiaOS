@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "kind": "READ_ONLY_REVIEW_SOURCE_REBINDING",
+  "published_source_commit": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+  "original_review_source_commit": "df740b640fef34e184c1f2d1827ae240d24a27bb",
+  "original_review_sha256": "01cf2f19d8edb716cba68fd5483c54b0da4d515f408444270c166c0fd735d843",
+  "all_ten_reviewed_files_byte_identical": true,
+  "source_files": [
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+      "sha256": "76a6f8bfa4c7bd981559ad79f3369c42ad99d8128a38fbe58bfa3749b652168e"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+      "sha256": "e8365efa4042fd0219a43ad340bcd78d0eeeadc506c2b78dd3f1015c23924379"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs",
+      "sha256": "5352743273dc9d98d2c5c7ae6da0830401166d1dd1c2e492e17afc3c96d197eb"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+      "sha256": "ae430d9d7daaf46b0f17c9b1598720c7a6f0a36f6cbdcec1247b7bd679573f7c"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/resident.rs",
+      "sha256": "96e18312e7ad38cb3bb28b545b9b4095ad153b1f8e7f91e43290bb383cb4f897"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/smp.rs",
+      "sha256": "1424f86a2b30fb94e667418b3db0c4c8d06592d1c340e1e6f3c70d00afa5f6a2"
+    },
+    {
+      "path": "kernel/src/platform/virt/domain_platform/ipi.rs",
+      "sha256": "e1a0e2f19f352aed89d5e8d9781ff775d3fce3b9cf5e1fb4b1c978b2e1959e3e"
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
+      "sha256": "2aa8d7773874f2d002689e120d023668bead3a7e220268d74c89b91d54a51d78"
+    },
+    {
+      "path": "tests/host/test_signed_scheduler_settlement.py",
+      "sha256": "559795247a91c0d59ad4f3fbb70310181cde341448545a5a5175598bfd1d9310"
+    },
+    {
+      "path": "tests/host/native_scheduler_settlement_harness.rs.in",
+      "sha256": "b73ca5839c6dfb9bde333b53000d8b32eac1007d985444320a54b82dfaf5933e"
+    }
+  ],
+  "scope": "Original review is preserved unchanged; publication added CI wiring and documents, not changes to these ten reviewed files. This is source inspection, not a Guest or timing proof."
+}

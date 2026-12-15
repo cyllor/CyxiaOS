@@ -156,6 +156,38 @@ pub struct NativeRole {
     pub endpoint_id: u64,
 }
 impl NativeRole {
+    // This comparison is repeated for entry, SVC and each copy direction.
+    // Compare every field together so AArch64 can combine the predicates.
+    // Exhaustive patterns force changes to the live record to be reviewed.
+    // Do not read padding or keep a match across calls.
+    // Separating this reduction from the ABI lookup also prevents the
+    // caller's early returns from turning each field into its own branch.
+    #[inline(never)]
+    fn same_registration(&self, other: &Self) -> bool {
+        let NativeRole {
+            role,
+            actor: Identity { id, generation },
+            ttbr0_root,
+            private_rw: PrivateRegion { base, bytes },
+            caps,
+            control_ns_per_100ms,
+            cpu_mask,
+            thread_count,
+            endpoint_id,
+        } = *other;
+        (self.role == role)
+            & (self.actor.id == id)
+            & (self.actor.generation == generation)
+            & (self.ttbr0_root == ttbr0_root)
+            & (self.private_rw.base == base)
+            & (self.private_rw.bytes == bytes)
+            & (self.caps == caps)
+            & (self.control_ns_per_100ms == control_ns_per_100ms)
+            & (self.cpu_mask == cpu_mask)
+            & (self.thread_count == thread_count)
+            & (self.endpoint_id == endpoint_id)
+    }
+
     fn lifecycle_only(&self) -> bool {
         self.endpoint_id == 0 && self.caps == 0 && self.actor.id == u64::from(self.role.id())
     }
@@ -242,7 +274,7 @@ impl LifecycleBinding {
         captured_ttbr0: u64,
         cpu: usize,
     ) -> Option<AbiBinding> {
-        if cpu != CONTROL_CPU || self.member != member {
+        if cpu != CONTROL_CPU || !self.member.same_registration(&member) {
             return None;
         }
         self.abi.authenticate(member.actor, captured_ttbr0)
@@ -525,6 +557,24 @@ mod tests {
         assert_eq!(binding.authenticate_binding(member, captured, 1), None);
         assert_eq!(binding.authenticate(member, captured ^ (1 << 48), 0), None);
         assert_eq!(binding.authenticate(member, captured ^ 4096, 0), None);
+
+        let mut changed = [member; 11];
+        changed[0].role = Role::Publisher;
+        changed[1].actor.id ^= 1;
+        changed[2].actor.generation ^= 1;
+        changed[3].ttbr0_root ^= PAGE_SIZE;
+        changed[4].private_rw.base ^= PAGE_SIZE;
+        changed[5].private_rw.bytes ^= PAGE_SIZE;
+        changed[6].caps ^= 1;
+        changed[7].control_ns_per_100ms ^= 1;
+        changed[8].cpu_mask ^= 1;
+        changed[9].thread_count ^= 1;
+        changed[10].endpoint_id ^= 1;
+        for candidate in changed {
+            assert_ne!(candidate, member);
+            assert!(!member.same_registration(&candidate));
+            assert_eq!(binding.authenticate_binding(candidate, captured, 0), None);
+        }
 
         let mut stale = member;
         stale.actor.generation -= 1;

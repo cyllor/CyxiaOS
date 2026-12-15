@@ -112,7 +112,7 @@ const FORK_METADATA_BYTES: u64 = 0;
 // include them without allocating those same physical frames a second time.
 const FIXED_TABLE_PAGES_PER_SUBJECT: u16 = 5;
 const _: () = assert!(
-    core::mem::size_of::<Backing>() - IMAGE_BYTES - ROLE_STACK_BYTES
+    core::mem::size_of::<Backing>() - ROOT_IMAGE_BYTES - ROLE_STACK_BYTES
         == FIXED_TABLE_PAGES_PER_SUBJECT as usize * PAGE
 );
 const _: () = assert!(PAGE_TABLE_PAGES_PER_GROUP >= 2 * FIXED_TABLE_PAGES_PER_SUBJECT);
@@ -219,6 +219,9 @@ mod pending {
             }
             Ok(())
         }
+        pub(super) fn check_owned(&self, _: usize) -> Result<(), SvcError> {
+            Ok(())
+        }
         pub(super) fn hold(&mut self, frame: Frame) -> PendingFrame {
             // check() runs under the same exclusive VM borrow, before taking
             // any FrameMeta ownership. A missing key here is an invariant fault.
@@ -253,18 +256,18 @@ mod pending {
 )))]
 mod pending {
     use super::*;
-    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
+    #[cfg(not(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
     pub(super) type PendingFrame = Frame;
-    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     #[derive(Clone, Copy)]
     pub(super) struct PendingFrame {
-        // The SDK/browser/thread/channel profiles need the same compact
+        // The V2 fork, JIT and dynamic profiles need the same compact
         // full identity as segmented images and the multi-process arena. The
         // representation keeps both generations and the exact ledger/owner;
         // it does not reduce sparse capacity or borrow another root's slot.
         pub(super) handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
     }
-    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
     impl From<Frame> for PendingFrame {
         fn from(frame: Frame) -> Self {
             Self {
@@ -272,12 +275,75 @@ mod pending {
             }
         }
     }
+    // The single-root SDK and browser runtimes retain each pending-only
+    // identity in its row. Only MapOwned can keep a reservation alongside a
+    // mapping: owned_mapped permits one set, whose page_count <= MAX_PAGES.
+    // The table belongs to this VmState, never a CPU or execution context.
+    #[cfg(all(
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        not(any(
+            feature = "v0303-browser-image-trial",
+            feature = "v0303-native-fork-vm-trial"
+        ))
+    ))]
+    pub(super) struct PendingFrames {
+        owned_pending: [Option<cyxia_kernel_core::frame_meta_v0199::StoredHandle>; MAX_PAGES],
+    }
+    #[cfg(not(all(
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        not(any(
+            feature = "v0303-browser-image-trial",
+            feature = "v0303-native-fork-vm-trial"
+        ))
+    )))]
     pub(super) struct PendingFrames;
     impl PendingFrames {
         pub(super) const fn empty() -> Self {
-            Self
+            #[cfg(all(
+                any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+                not(any(
+                    feature = "v0303-browser-image-trial",
+                    feature = "v0303-native-fork-vm-trial"
+                ))
+            ))]
+            {
+                Self {
+                    owned_pending: [None; MAX_PAGES],
+                }
+            }
+            #[cfg(not(all(
+                any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+                not(any(
+                    feature = "v0303-browser-image-trial",
+                    feature = "v0303-native-fork-vm-trial"
+                ))
+            )))]
+            {
+                Self
+            }
         }
         pub(super) fn check(&self, _: usize) -> Result<(), SvcError> {
+            Ok(())
+        }
+        pub(super) fn check_owned(&self, count: usize) -> Result<(), SvcError> {
+            #[cfg(all(
+                any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+                not(any(
+                    feature = "v0303-browser-image-trial",
+                    feature = "v0303-native-fork-vm-trial"
+                ))
+            ))]
+            if self
+                .owned_pending
+                .iter()
+                .filter(|slot| slot.is_none())
+                .take(count)
+                .count()
+                < count
+            {
+                return Err(SvcError::Capacity);
+            }
+            let _ = count;
             Ok(())
         }
         pub(super) fn hold(&mut self, frame: Frame) -> PendingFrame {
@@ -288,6 +354,42 @@ mod pending {
         }
         pub(super) fn clear(&mut self, key: &mut Option<PendingFrame>) {
             *key = None;
+        }
+    }
+    #[cfg(all(
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        not(any(
+            feature = "v0303-browser-image-trial",
+            feature = "v0303-native-fork-vm-trial"
+        ))
+    ))]
+    impl PendingFrames {
+        pub(super) fn hold_owned(&mut self, handle: Handle) -> core::num::NonZeroU16 {
+            // MapOwned preflights the complete batch before publishing any
+            // leaf. The same exclusive VM borrow protects this infallible move.
+            let index = self
+                .owned_pending
+                .iter()
+                .position(Option::is_none)
+                .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+            self.owned_pending[index] = Some(handle.into());
+            core::num::NonZeroU16::new(index as u16 + 1).unwrap()
+        }
+        pub(super) fn owned_handle(&self, key: core::num::NonZeroU16) -> Result<Handle, SvcError> {
+            self.owned_pending
+                .get(usize::from(key.get()) - 1)
+                .copied()
+                .flatten()
+                .map(Handle::from)
+                .ok_or(SvcError::Stale)
+        }
+        pub(super) fn clear_owned(&mut self, key: &mut Option<core::num::NonZeroU16>) {
+            if let Some(key) = key.take() {
+                self.owned_pending
+                    .get_mut(usize::from(key.get()) - 1)
+                    .and_then(Option::take)
+                    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+            }
         }
     }
 }
@@ -349,13 +451,33 @@ mod compact {
 
 #[derive(Clone, Copy, Default)]
 struct PageState {
-    // A pending reservation needs its complete ledger identity, not a cached
-    // physical address. Resolve the address from that same ledger at use;
+    // A pending reservation retains its complete ledger identity. Operations
+    // resolve the physical address from that same ledger at use;
     // fork copies retain the self-contained handle, never another root's slot.
-    #[cfg(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(not(all(
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        not(any(
+            feature = "v0303-browser-image-trial",
+            feature = "v0303-native-fork-vm-trial"
+        ))
+    )))]
     reserved: Option<PendingFrame>,
-    #[cfg(not(any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
-    reserved: Option<Frame>,
+    #[cfg(all(
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        not(any(
+            feature = "v0303-browser-image-trial",
+            feature = "v0303-native-fork-vm-trial"
+        ))
+    ))]
+    extra_pending: Option<core::num::NonZeroU16>,
+    #[cfg(all(
+        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        not(any(
+            feature = "v0303-browser-image-trial",
+            feature = "v0303-native-fork-vm-trial"
+        ))
+    ))]
+    primary_is_reserved: bool,
     reserved_committed: bool,
     mapping_record: Option<StoredMapping>,
     retirement_pin: bool,
@@ -375,10 +497,36 @@ const _: () = {
 
 #[cfg(feature = "v0303-browser-runtime-trial")]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
-#[cfg(all(feature = "v0303-dynamic-runtime-trial", not(feature = "v0303-browser-runtime-trial")))]
+#[cfg(all(
+    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    not(any(
+        feature = "v0303-browser-image-trial",
+        feature = "v0303-native-fork-vm-trial"
+    ))
+))]
+const _: () = {
+    assert!(pool::ADDRESS_SPACES == 1);
+    assert!(MAX_PAGES < u16::MAX as usize);
+    // SDK keeps usize/u64 keys. Browser runtime has compact u32/u32 keys.
+    let row_limit = if cfg!(feature = "v0303-browser-runtime-trial") { 56 } else { 64 };
+    assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= row_limit);
+    assert!(core::mem::size_of::<PendingFrames>() <= 224);
+};
+#[cfg(all(
+    any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial"),
+    not(feature = "v0303-browser-runtime-trial")
+))]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
 #[cfg(all(feature = "v0303-group-arena-trial", not(feature = "v0303-segmented-runtime-trial")))]
-const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
+const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 72);
+#[cfg(feature = "v0303-group-arena-trial")]
+const _: () = {
+    // Every possible admitted Profile key fits the existing checked sparse
+    // representation. Include the combined browser aperture and the narrowest
+    // image region form; retain all roots, regions, pages and full values.
+    assert!(pool::ADDRESS_SPACES * REGION_SLOTS <= u16::MAX as usize + 1);
+    assert!(VmPool::implementation_profile().vm.virtual_pages <= u32::MAX as u64 + 1);
+};
 type PageStates = SparsePages<PageState, SPARSE_PAGE_SLOTS>;
 const PAGE_STATE_BYTES: u64 = core::mem::size_of::<PageStates>() as u64;
 /// Initialize storage at its final arena address, one actual Rust `None`
@@ -1437,7 +1585,7 @@ impl Vm<'_> {
             .iter()
             .inspect(|(slot, page, state)| observe(*slot, *page, state))
             .map(|(_, _, state)| {
-                u64::from(state.reserved.is_some())
+                u64::from(state.has_reserved())
                     + u64::from(
                         state
                             .mapping()
@@ -1670,18 +1818,10 @@ impl Vm<'_> {
                     )?;
                     for (offset, frame) in frames.into_iter().take(pages as usize).enumerate() {
                         let frame = frame.unwrap_or_else(|| fatal(BUSINESS_FAULT));
+                        let mut state = PageState::default();
+                        state.hold_reserved(frame, &mut self.header.pending_frames);
                         self.states
-                            .insert(
-                                region,
-                                offset as u64,
-                                PageState {
-                                    reserved: Some(self.header.pending_frames.hold(frame)),
-                                    reserved_committed: false,
-                                    mapping_record: None,
-                                    retirement_pin: false,
-                                    cleanup_stage: 0,
-                                },
-                            )
+                            .insert(region, offset as u64, state)
                             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     }
                 } else {
@@ -1734,16 +1874,21 @@ impl Vm<'_> {
             self.header.base + (region.start() + range.start) * PAGE as u64,
             self.header.page_count as u64 * PAGE as u64,
         )?;
+        let mut independent_pending = 0;
         if self.header.owned_mapped
             || range.clone().any(|i| {
-                self.states
-                    .get(index, i)
-                    .is_some_and(|s| s.mapping().is_some())
+                self.states.get(index, i).is_some_and(|state| {
+                    independent_pending += usize::from(state.has_reserved());
+                    state.mapping().is_some()
+                })
             })
         {
             return Err(Errno::Conflict);
         }
         managed(self.states.can_insert_range(index, range.clone()))?;
+        // Reserve every second-custody slot before any leaf/reference effect.
+        // The exclusive VM borrow and owned_mapped guard cover the full set.
+        managed(self.header.pending_frames.check_owned(independent_pending))?;
         // All ordinary owned frames were registered for this exact holder and
         // epoch during boot. Validate the destination and aliases before any
         // effects. Only this root can map their single live copy.
@@ -1787,7 +1932,7 @@ impl Vm<'_> {
                 let mut state = self.states.get(index, i).copied().unwrap_or_default();
                 // An eager anonymous commitment is independent of this owned
                 // mapping. Retain both obligations until native unmap completes.
-                state.set_mapping(Some(mapping));
+                state.set_owned_mapping(mapping, &mut self.header.pending_frames);
                 self.states
                     .upsert(index, i, state)
                     .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -2358,7 +2503,7 @@ impl Vm<'_> {
         let mut pages = [0; TABLE_PATH_SLOTS];
         let mut count = 0;
         for (slot, offset, state) in self.states.iter() {
-            if state.reserved.is_some() || state.mapping().is_some() {
+            if state.has_reserved() || state.mapping().is_some() {
                 let region = self.regions[slot]
                     .as_ref()
                     .unwrap_or_else(|| fatal(BUSINESS_FAULT));
@@ -2426,9 +2571,11 @@ impl Vm<'_> {
             state.cleanup_stage = 3;
         }
         if state.cleanup_stage == 3 {
-            if let Some(frame) = state.reserved {
-                reclaim(ledger, frame_for(ledger, pending_frames.handle(frame)?))?;
-                pending_frames.clear(&mut state.reserved);
+            if let Some(handle) = state.reserved_handle(pending_frames)? {
+                reclaim(ledger, frame_for(ledger, handle))?;
+                // Keep both the key and its complete identity through Busy,
+                // unknown external references or a failed reclaim attempt.
+                state.clear_reserved(pending_frames);
             }
             state.cleanup_stage = 4;
         }
@@ -2719,7 +2866,7 @@ impl Vm<'_> {
                 VmUsage {
                     committed_pages: u64::from(
                         shared_frame.is_none()
-                            && previous.is_none_or(|state| state.reserved.is_none()),
+                            && previous.is_none_or(|state| !state.has_reserved()),
                     ),
                     ..VmUsage::ZERO
                 },
@@ -2755,14 +2902,14 @@ impl Vm<'_> {
                         admit_vm(subject, deadline_ns)
                     })?;
                 frame
-            } else if let Some(frame) = state.reserved {
+            } else if let Some(handle) = state.reserved_handle(&self.header.pending_frames)? {
                 // An eager or continued reservation already owns its path.
                 // A missing table here is an invariant failure, not a new
                 // allocation that could break its admitted commitment.
                 if level != 0x07 {
                     return Err(SvcError::Conflict);
                 }
-                frame_for(ledger, self.header.pending_frames.handle(frame)?)
+                frame_for(ledger, handle)
             } else {
                 self.header.pending_frames.check(1)?;
                 let frames = self.tables.prepare_range(
@@ -2774,7 +2921,7 @@ impl Vm<'_> {
                     || admit_vm(subject, deadline_ns),
                 )?;
                 let frame = frames[0].unwrap_or_else(|| fatal(BUSINESS_FAULT));
-                state.reserved = Some(self.header.pending_frames.hold(frame));
+                state.hold_reserved(frame, &mut self.header.pending_frames);
                 if defer_anonymous {
                     // The large browser view has already paid for pool/usage
                     // scans and table preparation. Retain its canonical data
@@ -2808,7 +2955,7 @@ impl Vm<'_> {
                         )?;
                         // The source now owns this frame even if publication
                         // of an alias is interrupted. Never reclaim it twice.
-                        self.header.pending_frames.clear(&mut state.reserved);
+                        state.clear_reserved(&mut self.header.pending_frames);
                     } else {
                         self.header.backings.fill_snapshot(
                             ledger,
@@ -2839,12 +2986,10 @@ impl Vm<'_> {
                     })
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            state.set_mapping(Some(mapping));
-            self.header.pending_frames.clear(&mut state.reserved);
-            state.reserved_committed = false;
+            state.publish_from_pending(mapping, &mut self.header.pending_frames);
             Ok(())
         });
-        if state.reserved.is_none() && state.mapping().is_none() {
+        if !state.has_reserved() && state.mapping().is_none() {
             self.states.remove(slot, offset);
         }
         // Busy leaves the original instruction or owner request to retry.

@@ -1,0 +1,26 @@
+{
+  "parent": "13cf6b11c1dd3ff78438f2ec7174d141b3d210db",
+  "agent_commit": "9a8045e615a815ddd52bde1ad17a74706126535c",
+  "checks": {
+    "workspace_format": "PASS",
+    "prototype_rust_tests": 905,
+    "python_methods": 13,
+    "parallel_aarch64_catalog": "PASS",
+    "native_execution_of_new_api": "NOT_RUN_NO_CALLER"
+  },
+  "changed_source_sha256": {
+    "crates/prototype/src/domains/tasks/scheduler.rs": "3b048ea68c26e2eea7c3a26ac7b35f2e17b1b10a959884d07d858f89910c7e71",
+    "crates/prototype/src/domains/tasks/scheduler/realtime.rs": "285af1209c13416b84eae14c323df81f2090822d2ec8ab278452e10c4f9a1a4a",
+    "crates/prototype/tests/stopped_completion_supply.rs": "ac91e20dfd27943c49cc45a909f418c095cc6eb99f94a1febc8c51729c1cc1e9",
+    "ports/chromium/profile_binding_candidates.json": "2aa2d08b7dd370ff7bf0024b09bd90821dd311c215f8f5fffa99e73e5583d46e",
+    "ports/chromium/sandbox_profiles.json": "d22a9763937a20128b73cfac4a69a88660c1b34b2594569d7756c95902cdb94e",
+    "ports/chromium/upstream.lock.json": "26da6490c9debbdb6acc70a3ba343322db44b318ae37c0d610cce7699aecf0a5"
+  },
+  "logs": {
+    "f02-01-integration-format-before.log.gz": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+    "f02-01-integration-prototype.log.gz": "ea39ce153f918772ad876abb48230d975a85d5ad8d30638ffce3a50df4d76f06",
+    "f02-01-integration-host.log.gz": "69f5ed76ad168fd0c72d23924c26588d0eabaf9317fa0b79495819604e7a9714",
+    "f02-01-integration-native-check.log.gz": "4174e3e06f9d7f2087ebaf7f3415741e734f0ac85ea27c4e0bbef6ce166fc92e"
+  },
+  "formal_verdict": false
+}

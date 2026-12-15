@@ -44,7 +44,7 @@ use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_kernel_core::control_plane::Identity;
 #[cfg(cyxia_business_package)]
-use cyxia_kernel_core::control_plane::cpu0_v0199::{BUSINESS_MASK, BUSINESS_THREAD_ID_BASE};
+use cyxia_kernel_core::control_plane::cpu0_v0199::BUSINESS_MASK;
 use cyxia_kernel_core::security::Error;
 #[cfg(cyxia_signed_resident)]
 use cyxia_kernel_core::security::durable_role_epoch_v0199::ConfirmedBootPolicy;
@@ -254,7 +254,7 @@ fn attributed_far(esr: u64, far: u64) -> u64 {
 #[cfg(cyxia_business_package)]
 pub(super) fn record_business_failure(actor: Identity, esr: u64, far: u64) -> Result<(), Error> {
     let i = cyxia_arch_aarch64::cpu::slot();
-    let owned = actor.id == BUSINESS_THREAD_ID_BASE + i as u64;
+    let owned = super::signed_business::is_root_identity(i, actor);
     #[cfg(cyxia_business_task_services)]
     let owned = owned || super::signed_business::is_group_child_identity(i, actor);
     #[cfg(cyxia_file_owner_package)]

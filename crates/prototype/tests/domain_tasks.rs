@@ -2855,3 +2855,159 @@ fn a_home_window_waits_for_both_brokers_even_after_layout_contraction() {
     assert_eq!(s.minimum_ns(usize::MAX), 0);
     assert_eq!(s.admission_observation(64), (0, 0));
 }
+
+#[test]
+fn control_transition_preserves_live_promises_on_the_actual_cpu() {
+    for cpu in [0, 1, 63] {
+        let mut s = Scheduler::new();
+        s.register_group(key(1)).unwrap();
+        let bit = 1u64 << cpu;
+        let business = CpuLayout {
+            business_mask: bit,
+            healthy_mask: bit,
+            generation: 1,
+        };
+        let control = CpuLayout {
+            business_mask: 0,
+            generation: 2,
+            ..business
+        };
+        s.admit(spec(2, 1, cpu as u16, 0, 80_000_000), business, 0)
+            .unwrap();
+        assert_eq!(s.reserve_control(cpu, control, 0, 10_000_001), Ok(None));
+        assert_eq!(s.cpu_window_usage(cpu, 0), Ok((0, 0)));
+        assert_eq!(s.control_active(cpu), None);
+        let c = s
+            .reserve_control(cpu, control, 0, 10_000_000)
+            .unwrap()
+            .unwrap();
+        assert_eq!(c.physical_total_ns, 10_000_000);
+        s.complete_control(c, 8_000_000, 8_000_000).unwrap();
+        assert_eq!(
+            s.reserve_control(cpu, control, 8_000_000, 2_000_001),
+            Ok(None)
+        );
+        assert_eq!(s.admission_observation(cpu), (80_000_000, 0));
+        assert_eq!(
+            s.reserve_control(cpu, control, WINDOW_NS, 10_000_001),
+            Ok(None)
+        );
+        s.remove(key(2)).unwrap();
+        assert!(
+            s.reserve_control(cpu, control, WINDOW_NS, 70_000_000)
+                .unwrap()
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn control_transition_cannot_spend_a_refundable_remote_service_slice() {
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    s.admit(spec(2, 1, 1, 0, 80_000_000), layout(1), 0).unwrap();
+    s.set_runnable(key(2), false, 0).unwrap();
+    let d = s
+        .dispatch_service(key(2), 0, layout(1), 0, 5_000_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        s.reserve_control(1, control_layout(2), 0, 10_000_001),
+        Ok(None)
+    );
+    let c = s
+        .reserve_control(1, control_layout(2), 0, 10_000_000)
+        .unwrap()
+        .unwrap();
+    s.cancel_unstarted(d, 0).unwrap();
+    assert_eq!(s.admission_observation(1), (80_000_000, 0));
+    assert_eq!(s.cpu_spent_ns(0), Ok(0));
+    s.complete_control(c, 10_000_000, 10_000_000).unwrap();
+    assert_eq!(
+        s.reserve_control(1, control_layout(2), 10_000_000, 1),
+        Ok(None)
+    );
+}
+
+#[test]
+fn control_transition_protects_runnable_minima_from_both_execution_envelopes() {
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    s.admit(spec(2, 1, 1, 5_000_000, 10_000_000), layout(1), 0)
+        .unwrap();
+    let now = WINDOW_NS - 8_000_000;
+    let control = control_layout(2);
+    assert_eq!(s.reserve_control(1, control, now, 3_000_001), Ok(None));
+    assert_eq!(
+        s.reserve_control_with_window_headroom(1, control, now, 1, 3_000_001),
+        Ok(None)
+    );
+    let c = s
+        .reserve_control_with_window_headroom(1, control, now, 1, 3_000_000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s.cpu_spent_ns(1), Ok(1));
+    s.complete_control(c, 0, now).unwrap();
+    s.set_runnable(key(2), false, now).unwrap();
+    assert!(
+        s.reserve_control(1, control, now, 8_000_000)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn control_transition_does_not_advance_or_cross_a_resident_rt_release() {
+    use cyxia_contracts::realtime::PeriodicContract;
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    let rt = PeriodicContract {
+        anchor_ns: 3_000_000,
+        period_ns: 50_000_000,
+        deadline_ns: 20_000_000,
+        budget_ns: 5_000_000,
+        priority: 3,
+    };
+    s.admit_realtime(spec(2, 1, 1, 0, 20_000_000), rt, layout(1), 0)
+        .unwrap();
+    let before = s.realtime_status(key(2)).unwrap();
+    let control = control_layout(2);
+    assert_eq!(
+        s.reserve_control_with_window_headroom(1, control, 0, 1, 3_000_001),
+        Ok(None)
+    );
+    let c = s
+        .reserve_control(1, control, 0, 3_000_000)
+        .unwrap()
+        .unwrap();
+    s.complete_control(c, 3_000_000, 3_000_000).unwrap();
+    assert_eq!(s.reserve_control(1, control, 3_000_000, 1), Ok(None));
+    assert_eq!(s.realtime_status(key(2)).unwrap(), before);
+}
+
+#[test]
+fn control_transition_cannot_displace_an_already_released_rt_job() {
+    use cyxia_contracts::realtime::PeriodicContract;
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    let rt = PeriodicContract {
+        anchor_ns: 0,
+        period_ns: 50_000_000,
+        deadline_ns: 20_000_000,
+        budget_ns: 5_000_000,
+        priority: 3,
+    };
+    s.admit_realtime(spec(2, 1, 1, 0, 20_000_000), rt, layout(1), 0)
+        .unwrap();
+    let d = s.dispatch(1, layout(1), 0, 1_000_000).unwrap().unwrap();
+    s.cancel_unstarted(d, 0).unwrap();
+    let before = s.realtime_status(key(2)).unwrap();
+    assert_eq!(s.reserve_control(1, control_layout(2), 0, 1), Ok(None));
+    assert_eq!(s.realtime_status(key(2)).unwrap(), before);
+    s.revoke_realtime(key(2)).unwrap();
+    assert!(
+        s.reserve_control(1, control_layout(2), 0, 1)
+            .unwrap()
+            .is_some()
+    );
+}

@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-15",
+  "timezone": "Asia/Shanghai",
+  "scope": "F02 known control overrun late-window accounting",
+  "evidence_kind": "STATIC_MODEL_HOST",
+  "formal_verdict": false,
+  "guest_execution": "NOT_RUN",
+  "baseline_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+  "rust": "1.95.0 (59807616e 2026-04-14)",
+  "sources": {
+    "baseline_scheduler_sha256": "3b048ea68c26e2eea7c3a26ac7b35f2e17b1b10a959884d07d858f89910c7e71",
+    "tested_files": {
+      "crates/prototype/src/domains/tasks/scheduler.rs": "c9532028fb4cea7acbd9fab10ab1f10a947eba101be8e4ebb7376d0a112365dc",
+      "crates/prototype/tests/control_overrun_carry.rs": "f92f846dba7c5473a44fb032f45284ead702ac3cb4fa2af8880994341b4aadda"
+    }
+  },
+  "runs": [
+    {
+      "command": "cargo test --locked --offline -p cyxia-prototype --test control_overrun_carry -- --nocapture",
+      "stage": "initial test fixture import error",
+      "exit_code": 101,
+      "product_behavior_evidence": false,
+      "log": "red.log.gz"
+    },
+    {
+      "command": "cargo test --locked --offline -p cyxia-prototype --test control_overrun_carry -- --nocapture",
+      "stage": "RED original production source",
+      "exit_code": 101,
+      "passed": 2,
+      "failed": 2,
+      "log": "red-behavior.log.gz"
+    },
+    {
+      "command": "cargo test --locked --offline -p cyxia-prototype --test control_overrun_carry --test stopped_completion_supply --test native_control_settlement --test control_extra_budget -- --nocapture",
+      "stage": "GREEN focused",
+      "exit_code": 0,
+      "passed": 24,
+      "failed": 0,
+      "log": "green.log.gz"
+    },
+    {
+      "command": "cargo test --locked --offline -p cyxia-prototype",
+      "stage": "GREEN full crate including doc tests",
+      "exit_code": 0,
+      "passed": 909,
+      "failed": 0,
+      "ignored": 0,
+      "log": "prototype.log.gz"
+    },
+    {
+      "command": "cargo check --locked --offline -p cyxia-prototype --target aarch64-unknown-none-softfloat",
+      "exit_code": 0,
+      "log": "arm-check.log.gz"
+    },
+    {
+      "command": "cargo check --locked --offline -p cyxia-prototype --target x86_64-unknown-none",
+      "exit_code": 0,
+      "log": "x86-check.log.gz"
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0,
+      "log": "format.log.gz"
+    }
+  ],
+  "artifacts": [
+    {
+      "file": "red.log.gz",
+      "sha256": "6922ef92dbb31b4fe5f574effc45b7b92ba52709fc41f13d5e6c64c3eec4cc8d",
+      "raw_sha256": "b03685755efe5ac6ec0af190922bd5a1dc15ab6c4780891a49805f82a28934e8",
+      "raw_bytes": 977
+    },
+    {
+      "file": "red-behavior.log.gz",
+      "sha256": "45bdf81da55fd11c7aa5eb2659714f4206d86805cc3eba8cc9233fdd36469249",
+      "raw_sha256": "1fcccece7d179b0d7f53380aee909100b9fc1b64754b3dbb3dd74cbf233779f6",
+      "raw_bytes": 1480
+    },
+    {
+      "file": "green.log.gz",
+      "sha256": "1275468b5ecd560ca19a4bb8eeac1d5229d2203575f6be9b17f29a033b147186",
+      "raw_sha256": "f1deef0ad54346862651c4fb0b812038cdd622a4907fe72d3306f429f2d52f71",
+      "raw_bytes": 3134
+    },
+    {
+      "file": "prototype.log.gz",
+      "sha256": "dc93eb6414cc0bd1e28d7410679bcea18793cd3189dc0ddfc1e17c950510ace4",
+      "raw_sha256": "e3855643ec96a38a5202b118b65c7f2c161d75ce78224b0932e97b838c3d3fbd",
+      "raw_bytes": 115076
+    },
+    {
+      "file": "arm-check.log.gz",
+      "sha256": "a987b37b67f3327a675f38e33442a61638706cc91274a495fbdb2fe55698c2fb",
+      "raw_sha256": "11c883d068394783cf58ab15bc3aed5bb0f3a0296ac978e7b1fb59fa8e545cd7",
+      "raw_bytes": 696
+    },
+    {
+      "file": "x86-check.log.gz",
+      "sha256": "8ab39701cf1dbbf04c3de222f257fc4816edade2716e0048662102ae15ebdfe8",
+      "raw_sha256": "e16dd2add74252cc81a91c71134bb20aa732bfc3c55d08d85a86885d2b09aff1",
+      "raw_bytes": 644
+    },
+    {
+      "file": "format.log.gz",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_bytes": 0
+    }
+  ],
+  "notes": [
+    "Focused tests are a subset of the full crate result; counts are not additive.",
+    "Preserve the original 70ms control and 90ms physical limits.",
+    "No native CPU0, process retirement, timing or formal acceptance claim."
+  ]
+}

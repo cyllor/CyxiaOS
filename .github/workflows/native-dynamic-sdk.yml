@@ -74,6 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
+            CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/native-dynamic-sdk/tools/native-vm" \
             python3 -B -m unittest -v tests.host.test_native_dynamic_sdk_fixture \
               tests.host.test_native_dynamic_sdk_ci \
               tests.host.test_native_dynamic_parallel_ci \
@@ -97,6 +98,7 @@ jobs:
               tests.host.test_parallel_vm_refusal \
               tests.host.test_sparse_vm_cost \
               tests.host.test_chromium_native_vm \
+              tests.host.test_dynamic_vm_metadata \
               tests.host.test_chromium_page_tables \
               tests.host.test_signed_recovery_admission \
               tests.host.test_signed_runtime_recovery \

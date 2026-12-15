@@ -1,8 +1,11 @@
-//! AArch64 minimal vDSO signal-return trampoline candidate (LAC LA-T04, lane L6).
+//! AArch64 signal-return instruction and mapping validation (LAC LA-T04).
 //!
-//! CANDIDATE / NOT_RUN: pure bounded semantics for the frozen Linux arm64
-//! signal-return ABI. No production wiring and no gate claim; nothing here is
-//! called by the existing delivery path, so the default closure is unchanged.
+//! The native AArch64 root owner maps `vdso_image::IMAGE` and uses
+//! `SigreturnVdso`, `validate_action` and `handler_return_address`. Mapping,
+//! alias/ownership proofs and publication remain in that owner. The legacy
+//! `HandlerState` model below is still an isolated candidate; the real native
+//! path uses user signal frames, with no private frame chain or nesting cap.
+//! Host helper tests alone do not close a native/runtime or Linux L2 gate.
 //!
 //! Frozen ABI sources (layouts referenced, not copied implementation):
 //! - Linux v6.12 arch/arm64/kernel/vdso/sigreturn.S [W21]: when the application
@@ -58,8 +61,9 @@ pub const PROT_WRITE: u32 = 2;
 pub const PROT_EXEC: u32 = 4;
 const USER_LIMIT: u64 = 1 << 48;
 
-/// Resolve a vDSO symbol by its frozen name/version pair. Unknown names or
-/// versions fail closed instead of yielding a fabricated address.
+/// Resolve a symbol in the original raw-instruction helper model (offset 0).
+/// Production ELF consumers resolve the dynamic symbol in vdso_image::IMAGE,
+/// whose CODE_OFFSET is deliberately distinct. Unknown names/versions fail.
 pub fn symbol_offset(name: &str, version: &str) -> Result<u64, Errno> {
     if name == SYMBOL_NAME && version == VERSION_NAME {
         Ok(SYMBOL_OFFSET)
@@ -123,7 +127,7 @@ impl SigreturnVdso {
     }
 }
 
-/// Candidate disposition validation admitting the arm64 SA_RESTORER-less path.
+/// Disposition validation admitting the mapped arm64 SA_RESTORER-less path.
 /// The default `Action::validate` is unchanged and still requires SA_RESTORER;
 /// only a caller that has actually mapped a validated vDSO may use this form.
 /// x86-64 keeps requiring SA_RESTORER, and a missing vDSO is never papered over.

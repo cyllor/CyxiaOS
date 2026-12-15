@@ -99,6 +99,13 @@ fn group_policy_binds_three_roles_and_one_aggregate_vm_envelope() {
             ),
             (3, 3, 1)
         );
+        let lifecycle = verified.lifecycle_limits();
+        assert_eq!(lifecycle.profile_revision, 4);
+        assert!(lifecycle.retire_acknowledged_arena_receipt);
+        assert!(!lifecycle.retire_acknowledged_thread_receipt);
+        assert!(!lifecycle.reuse_retired_identity);
+        assert!(!lifecycle.evict_terminal_receipt);
+        assert_eq!(lifecycle.child_identities_per_group_boot, 32);
         let group = verified.group_policy().unwrap();
         let browser = group.role(0).unwrap();
         let zygote = group.role(1).unwrap();
@@ -153,6 +160,8 @@ fn group_policy_signatures_do_not_cross_the_legacy_domain() {
             .unwrap();
         assert!(old.group_policy().is_none());
         assert_eq!(old.max_processes(), 2);
+        assert!(!old.lifecycle_limits().retire_acknowledged_arena_receipt);
+        assert!(old.lifecycle_limits().retire_acknowledged_thread_receipt);
         assert_eq!(
             catalog.qualify_native_group_runtime(policy, package, &elf, &legacy, &signed),
             Err(Error::Invalid)

@@ -1,0 +1,22 @@
+{
+  "failure_job": 151766954919,
+  "pr_head": "a43a40aa1a6e606ac3e1ab97136cbf1403e4e0f5",
+  "fix": "actual settlement metadata extraction; original limits preserved",
+  "target_variants": 3,
+  "regression_methods": 5,
+  "result": "PASS",
+  "logs": {
+    "f02-storage-red.log": {
+      "bytes": 5790,
+      "sha256": "99d56ff8b097af51984968407aeb08d3a0c88fd253000b0c3b62f5f506601827"
+    },
+    "f02-storage-green.log": {
+      "bytes": 98,
+      "sha256": "f3c7e1918179d0d8c997bd654659be69e8e67332fafae3c9ec20fe24583cf299"
+    },
+    "f02-storage-regression.log": {
+      "bytes": 104,
+      "sha256": "a0f458f99a88fabfbee2a1efaf2221d0a50f35261c8cc41488df051a942868a6"
+    }
+  }
+}

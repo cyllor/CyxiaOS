@@ -431,39 +431,63 @@ pub fn first_fit_aligned_regions<'a, const RUNS: usize>(
     }
 }
 
-// A V4 image has 64 region slots. Bound the stored slot independently
-// of the 32-bit page offset, with the same conversion in preflight and insert.
+// The native arena and browser profiles bound the stored scope/region key
+// independently of the page offset. Preflight and insert use the same checked
+// conversion; reads widen retained keys before comparing the original input.
+// The V4 image keeps its existing narrower region form, including when it is
+// combined with the arena. No FrameMeta/owner/generation value is compressed.
 #[cfg(feature = "v0303-browser-image-trial")]
-type BrowserRegionKey = u16;
+type SparseRegionKey = u16;
 #[cfg(all(
-    feature = "v0303-browser-runtime-trial",
+    any(
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    ),
     not(feature = "v0303-browser-image-trial")
 ))]
-type BrowserRegionKey = u32;
+type SparseRegionKey = u32;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 /// Opaque row representation used by native in-place initialization. Its
 /// fields remain private: keys and values enter only through SparsePages.
 pub struct PageEntry<T: Copy> {
-    // The 39-bit browser trial has fewer than 2^27 virtual pages and at
-    // most three 64-region scopes. Narrow only this build's storage. Keys
-    // outside either field must fail before admission, never wrap or alias.
-    #[cfg(feature = "v0303-browser-runtime-trial")]
-    region: BrowserRegionKey,
-    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+    // The 39-bit native arena/browser trial has fewer than 2^27 pages per
+    // address space and at most three 64-region scopes. Keys outside either
+    // field must fail before admission, never wrap or alias.
+    #[cfg(any(
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    ))]
+    region: SparseRegionKey,
+    #[cfg(not(any(
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    )))]
     region: usize,
-    #[cfg(feature = "v0303-browser-runtime-trial")]
+    #[cfg(any(
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    ))]
     page: u32,
-    #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+    #[cfg(not(any(
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    )))]
     page: u64,
     value: T,
 }
 
 impl<T: Copy> PageEntry<T> {
     fn key(&self) -> (usize, u64) {
-        #[cfg(feature = "v0303-browser-runtime-trial")]
+        #[cfg(any(
+            feature = "v0303-browser-runtime-trial",
+            feature = "v0303-group-arena-trial"
+        ))]
         return (self.region as usize, u64::from(self.page));
-        #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+        #[cfg(not(any(
+            feature = "v0303-browser-runtime-trial",
+            feature = "v0303-group-arena-trial"
+        )))]
         (self.region, self.page)
     }
 }
@@ -526,8 +550,11 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
         if range.start >= range.end {
             return Err(Error::Invalid);
         }
-        #[cfg(feature = "v0303-browser-runtime-trial")]
-        if BrowserRegionKey::try_from(region).is_err() || u32::try_from(range.end - 1).is_err() {
+        #[cfg(any(
+            feature = "v0303-browser-runtime-trial",
+            feature = "v0303-group-arena-trial"
+        ))]
+        if SparseRegionKey::try_from(region).is_err() || u32::try_from(range.end - 1).is_err() {
             return Err(Error::Capacity);
         }
         let existing = self
@@ -560,9 +587,12 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             .iter_mut()
             .find(|entry| entry.is_none())
             .ok_or(Error::Capacity)?;
-        #[cfg(feature = "v0303-browser-runtime-trial")]
+        #[cfg(any(
+            feature = "v0303-browser-runtime-trial",
+            feature = "v0303-group-arena-trial"
+        ))]
         let (region, page) = (
-            BrowserRegionKey::try_from(region).map_err(|_| Error::Capacity)?,
+            SparseRegionKey::try_from(region).map_err(|_| Error::Capacity)?,
             u32::try_from(page).map_err(|_| Error::Capacity)?,
         );
         *slot = Some(PageEntry {

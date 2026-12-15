@@ -1,0 +1,29 @@
+{
+  "source_checkpoint": "5065debefe4a3f58a16e781923225c41d2a4993f",
+  "native_result": "FAIL",
+  "new_arena_history_path": "NOT_REACHED",
+  "stage": "startup before linux retirement",
+  "terminal_error": "SECURE_DEGRADED",
+  "uart_overrun": {
+    "actor": 0,
+    "observed_ns": 51005979,
+    "prepaid_ns": 8000000
+  },
+  "failure_trace": {
+    "sealed": false,
+    "magic": 0,
+    "version": 0,
+    "count": 0,
+    "not_a_full_accounting_replay": true
+  },
+  "arena_progress_recorded": false,
+  "runtime_wait_recorded": false,
+  "linux_report_state": 0,
+  "budget_unchanged": true,
+  "attempts": 1,
+  "rerun_without_change": false,
+  "physical_resource_retirement_validation": false,
+  "linux_L2_acceptance": false,
+  "formal_gate_status_changed": false,
+  "qemu_serialized_with_other_agents": true
+}

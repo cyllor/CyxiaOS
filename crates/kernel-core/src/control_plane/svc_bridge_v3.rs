@@ -99,7 +99,7 @@ pub fn read_registered_decision_rpc(
     now_ns: u64,
     parent_deadline: u64,
 ) -> Result<super::control_rpc_v1::Frame, super::control_rpc_v1::Error> {
-    authorize_decision_reader(caller, native, args, copied.len())?;
+    authorize_decision_reader(&caller, &native, &args, copied.len())?;
     let copied = CopiedRequest::decode(copied)?;
     read_authorized_decision(
         gate,
@@ -128,7 +128,7 @@ pub fn read_copied_decision_rpc<T>(
     parent_deadline: u64,
     deliver: impl FnOnce(&Frame) -> Result<T, RpcError>,
 ) -> Result<T, RpcError> {
-    authorize_decision_reader(caller, native, args, copied.bytes().len())?;
+    authorize_decision_reader(&caller, &native, &args, copied.bytes().len())?;
     read_authorized_decision(
         gate,
         table,
@@ -186,7 +186,7 @@ pub fn freeze_copied_decision_rpc(
     frozen: &mut FrozenDecisionReply,
 ) -> Result<(), RpcError> {
     frozen.binding = None;
-    authorize_decision_reader(caller, native, args, copied.bytes().len())?;
+    authorize_decision_reader(&caller, &native, &args, copied.bytes().len())?;
     read_authorized_decision(
         gate,
         table,
@@ -229,16 +229,16 @@ pub fn copy_frozen_decision_reply(
         return Err(RpcError::Auth);
     }
     authorize_decision_reader(
-        caller,
-        native,
-        args,
+        &caller,
+        &native,
+        &args,
         HEADER_BYTES + binding.op.request_len(),
     )?;
-    if decision_reader_epoch(gate, caller)? != binding.epoch {
+    if decision_reader_epoch(gate, &caller)? != binding.epoch {
         return Err(RpcError::Stale);
     }
     let bytes = &frozen.bytes[..binding.length];
-    table.check_decision_reply(caller, binding.op, binding.sequence, bytes)?;
+    table.check_decision_reply(&caller, binding.op, binding.sequence, bytes)?;
     copy_and_check(bytes)?;
     Ok(binding.op == Op::DecisionRead
         && bytes.len() == HEADER_BYTES
@@ -247,12 +247,12 @@ pub fn copy_frozen_decision_reply(
 }
 
 fn authorize_decision_reader(
-    caller: Caller,
-    native: VerifiedNativeCaller,
-    args: [u64; 6],
+    caller: &Caller,
+    native: &VerifiedNativeCaller,
+    args: &[u64; 6],
     len: usize,
 ) -> Result<(), RpcError> {
-    decode_v3(native.package_abi, 0x50, args).map_err(|_| RpcError::Format)?;
+    decode_v3(native.package_abi, 0x50, *args).map_err(|_| RpcError::Format)?;
     if native.cpu != 0
         || caller.role != 8
         || caller.holder != native.identity
@@ -269,7 +269,7 @@ fn authorize_decision_reader(
     Ok(())
 }
 
-fn decision_reader_epoch(gate: &RegisteredDecisionGate, caller: Caller) -> Result<u64, RpcError> {
+fn decision_reader_epoch(gate: &RegisteredDecisionGate, caller: &Caller) -> Result<u64, RpcError> {
     let (boot, epoch) = gate
         .publisher_scope(caller.holder)
         .map_err(|_| RpcError::Auth)?;
@@ -293,7 +293,7 @@ fn read_authorized_decision<T>(
     if !matches!(copied.request().op, Op::DecisionRead | Op::Ack) {
         return Err(RpcError::Auth);
     }
-    let epoch = decision_reader_epoch(gate, caller)?;
+    let epoch = decision_reader_epoch(gate, &caller)?;
     let scope = AdmissionScope {
         reply_cap: usize::try_from(reply_cap).map_err(|_| RpcError::Format)?,
         now: now_ns,

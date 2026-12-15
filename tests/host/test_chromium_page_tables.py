@@ -407,15 +407,19 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             block(business, "pub(super) fn is_live_epoch("),
             block(business, "pub(crate) fn verify_captured_root("),
             block(business, "fn consume_captured_root("),
+            block(business, "pub(super) fn tracked_cpu0_stop_pending("),
             block(business, "fn entry_mailboxes("),
             block(business, "pub(in super::super) fn tracked_entry_active(").replace("pub(in super::super)", "pub(crate)"),
             block(business, "pub(in super::super) fn verify_tracked_capture(").replace("pub(in super::super)", "pub(crate)"),
             block(business, "fn with_fixed_table_ledger<T>("),
             block(business, "fn enter("),
+            block(business, "fn entry_fault("),
+            block(business, "fn on_signed_cpu("),
             block(business, "fn enter_tracked("),
         ]),
         "// ACTUAL_OWNER_ENTER_STOP": "\n".join([
             block(services, "pub(super) fn observe_owner_enter("),
+            block(services, "pub(super) fn observe_owner_enter_diagnosed("),
             block(services, "pub(super) fn observe_owner_stopped("),
         ]),
         "// ACTUAL_ENTRY_ROUTING": block(smp, "fn verify_business_trap(")
@@ -423,8 +427,11 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
         "// ACTUAL_ROLE_VERIFY": "\n".join([
             declaration(RESIDENT.read_text(), "CAPTURED"),
             declaration(RESIDENT.read_text(), "FATAL_ROLE_CONTEXT"),
+            block(RESIDENT.read_text(), "pub(super) fn role_entry_pending("),
+            block(RESIDENT.read_text(), "fn take_role_capture("),
+            block(RESIDENT.read_text(), "fn claim_role_entry(").replace("signed_business::", "super::"),
             block(RESIDENT.read_text(), "pub(super) fn verify_captured_role(")
-                .replace("signed_business::tracked_entry_active", "super::tracked_entry_active"),
+                .replace("signed_business::", "super::"),
         ]),
         "// ACTUAL_USER_CONTEXT": "\n".join([
             block(user, "pub struct Context {", True), block(user, "impl Context {"),
@@ -616,7 +623,7 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     business_routines = "\n".join(block(BUSINESS.read_text() if business_source is None else business_source, sig) for sig in (
         "struct Stopped {", "pub(super) fn is_live_epoch(",
         "pub(crate) fn verify_captured_root(", "fn with_fixed_table_ledger<T>(", "fn enter(",
-        "fn enter_tracked("))
+        "fn entry_fault(", "fn on_signed_cpu(", "fn enter_tracked("))
     receipt = {
         "kind": "HOST_ACTUAL_FIXED_AND_DYNAMIC_TABLES_CANONICAL_LEDGER_BOUNDED_HARDWARE_SEAMS", "variant": variant,
         "guest_execution": False, "real_pte_tlb_execution": False, "window_asm_executed": False,
@@ -689,10 +696,10 @@ class ChromiumPageTableTests(unittest.TestCase):
         legacy = entry[entry.index("    if legacy {"):entry.index("    if !is_live_epoch(tables.epoch())")]
         for name, original, replacement in (
             ("busy-authorizes", "Err(SvcError::Busy) => return None,", "Err(SvcError::Busy) => {},"),
-            ("all-errors-retry", "Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),",
-             "Ok(Some(_)) => fatal(BUSINESS_FAULT), Err(_) => return None,"),
-            ("registered-fallback", "Ok(Some(_)) | Err(_) => fatal(BUSINESS_FAULT),",
-             "Ok(Some(_)) => {}, Err(_) => fatal(BUSINESS_FAULT),"),
+            ("all-errors-retry", "Err(error) => entry_fault(4, Some(error)),",
+             "Err(_) => return None,"),
+            ("registered-fallback", "Ok(Some(_)) => entry_fault(4, None),",
+             "Ok(Some(_)) => {},"),
         ):
             with self.subTest(name=name):
                 self.assertEqual(legacy.count(original), 1)
@@ -984,6 +991,10 @@ mod shared_node_regression {
                      "actual_tracked_entry_observes_enter_and_validated_stop_in_order",
                      "actual_tracked_entry_keeps_owner_running_when_stop_is_unproved",
                      "actual_tracked_entry_migrates_seal_cpu2_to_cpu3_without_losing_history",
+                     "actual_cpu0_entry_refuses_outstanding_claims_before_owner_and_context_changes",
+                     "actual_cpu0_capture_refuses_ambiguous_or_unconsumed_evidence",
+                     "actual_cpu0_role_claim_waits_for_tracked_stop_consumption",
+                     "actual_tracked_capture_preserves_prior_words_on_rejection",
                      "actual_tracked_cpu0_entry_uses_registered_mailbox_and_stable_context",
                      "failed_static_root_publication_releases_only_temporary_mapping_and_keeps_custody",
                      "actual_page_aliases_read_and_write_both_pairs_and_single_pool_alias",
@@ -1362,8 +1373,8 @@ fn paid_exit_reclaims_one_canonical_table_per_turn() {
     def test_negative_control_actual_entry_requires_both_owner_hooks(self):
         source = BUSINESS.read_text()
         for name, original, replacement in (
-            ("missing-enter", "match group.observe_owner_enter(tables, context) {",
-             "match Ok::<(), SvcError>(()) {"),
+            ("missing-enter", "match group.observe_owner_enter_diagnosed(tables, context) {",
+             "match Ok::<(), (u8, SvcError)>(()) {"),
             ("missing-stop", "group\n            .observe_owner_stopped(context)",
              "Ok::<(), SvcError>(())"),
         ):
@@ -1467,9 +1478,9 @@ fn static_ledger_must_not_mutate_in_callback(fixed: fixed_tables::Root, ledger: 
 
     def test_negative_control_missing_root_ancestor_check_is_detected(self):
         source = WINDOW_PATH.read_text()
-        original = "if observed != Some(expected) {"
+        original = "aliases_match &= observed == Some(expected);"
         self.assertEqual(source.count(original), 1)
-        mutant = source.replace(original, "if physical != self.root && observed != Some(expected) {")
+        mutant = source.replace(original, "aliases_match &= physical == path.root || observed == Some(expected);")
         result = execute(self.folder / "negative-missing-root-ancestor", self.dependencies, TABLES.read_text(),
             ("--exact", "production::actual_window_path_requires_all_control_aliases_readonly"),
             "negative-missing-root-ancestor", window_path_source=mutant)

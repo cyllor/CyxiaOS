@@ -824,7 +824,8 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertIn("let syscall_abi = verified.syscall_abi();", loader)
         self.assertIn("PIE_SYSCALL_ABI[index].store(syscall_abi, Ordering::Release);", loader)
         self.assertIn("LifecycleBinding::new(member, asid, syscall_abi)?", loader)
-        self.assertIn("binding.authenticate_binding(member, captured_ttbr0, cpu)", loader)
+        self.assertIn("binding.authenticate_binding(*member, captured_ttbr0, cpu)", loader)
+        self.assertIn("registered_role_binding(self.index, &self.member, self.root_asid)", signed)
         self.assertIn("Syscall::Exit | Syscall::Yield | Syscall::Sleep | Syscall::Clock", signed)
         self.assertNotIn("decode_aarch64_authorized_svc_v3(", signed)
         dispatch = binding.split("pub fn dispatch_aarch64(", 1)[1]
@@ -842,10 +843,14 @@ class NativeSecurityWiring(unittest.TestCase):
         quantum = signed.split("fn run_quantum(", 1)[1].split("fn run_tasks(", 1)[0]
         self.assertLess(quantum.index("registered_role_binding(index, member, ttbr0)"),
                         quantum.index("user::enter_pinned_until_retired("))
-        self.assertLess(quantum.index("ACTIVE_ROLE_TTBR0.swap(0, Ordering::AcqRel)"),
-                        quantum.index("let captured_ttbr0 = capture & !CAPTURED"))
-        self.assertLess(quantum.index("let captured_ttbr0 = capture & !CAPTURED"),
-                        quantum.index("execution.handle_return(&mut task.context)"))
+        self.assertLess(quantum.index("if !claim_role_entry(ttbr0)"),
+                        quantum.index("user::enter_pinned_until_retired("))
+        consume = signed.split("fn take_role_capture(", 1)[1].split("fn verify_captured_role(", 1)[0]
+        self.assertLess(consume.index("compare_exchange(ttbr0 | CAPTURED, 0, Ordering::AcqRel"),
+                        consume.index("capture & !CAPTURED"))
+        checked = quantum.index("let captured_ttbr0 = take_role_capture(ttbr0, task.context.kind).ok_or(Error::Denied)?")
+        self.assertLess(quantum.index("user::enter_pinned_until_retired("), checked)
+        self.assertLess(checked, quantum.index("execution.handle_return(&mut task.context)"))
         self.assertLess(quantum.index("execution.handle_return(&mut task.context)"),
                         quantum.index("Return::Syscall => {"))
         returned = quantum.split("Return::Syscall => {", 1)[1]

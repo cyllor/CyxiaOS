@@ -1,0 +1,21 @@
+{
+  "parent_commit": "96cb23c0785ea2fc5d3959d2e1a0376c8000bf66",
+  "agent_commit": "0fcdfaff57b84bf7feaa917c973115e5e68ef756",
+  "python_methods": 23,
+  "parallel_signed_aarch64_check": "PASS",
+  "integrated_guest": "NOT_RUN_STARTUP_BLOCKER_UNRESOLVED",
+  "formal_verdict": false,
+  "source_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": "5536672b62d78f06046c25c01e0e2dbf675f616d0735075723234b66ca09737d",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/legacy_retirement.rs": "d6fe9c84e69366ee70f9ccad9918a7e723da315ea5036f35c854029d7a101923",
+    "ports/chromium/profile_binding_candidates.json": "42b700371df5d65cba2a112c74e104bcd72d05aaeb148554518d394ca84a90a7",
+    "ports/chromium/sandbox_profiles.json": "16b056b13e119ce8843b4610c0c7a28c6d1a4bf5132f0f9704312286eeb67bb9",
+    "ports/chromium/upstream.lock.json": "7ef04ee790f13bd0ffb6cfde5640d257951bf45f663a6e0cc90349b7b124439b",
+    "tests/host/native_legacy_recovery_harness.rs.in": "c296bfb1fe800ae47420be0a34935beecd24c44ef2bd1bce1e5b0d394f8e7796",
+    "tests/host/test_native_legacy_recovery.py": "15bf74d11c1e8527722cd706ce53c852d2ce248f5091df75a987408ec0377e5b"
+  },
+  "logs": {
+    "f02-03-publication-integration-host.log.gz": "d93ac1f1fc36f403c1dd11e849c9effd5e613c8573503ed14019a6a0f7933613",
+    "f02-03-publication-integration-check.log.gz": "9dac660e4c17b6ea15bdadaf2d70c419e21dcbe2f7cab12a162140d297466ad0"
+  }
+}

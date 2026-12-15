@@ -1,0 +1,50 @@
+{
+  "parent": "30203c45a42f27fbe74a44b22d3b8404d9e6e92c",
+  "agent_commit": "e870e82cbba5aa2dd42e45f7d6b0e07d2bbf9081",
+  "native_tested_source": "5065debefe4a3f58a16e781923225c41d2a4993f",
+  "host_methods_passed": 109,
+  "aarch64_arena_typecheck": "PASS",
+  "format": "PASS",
+  "integration_guest": "NOT_RUN",
+  "original_guest": "FAIL: startup Recovery, arena acknowledgement NOT_REACHED",
+  "logs": [
+    {
+      "name": "host",
+      "sha256": "1348e4399e7928ecc5cfd9f9c48fca9218f98dbcc9c119280410fc9a80de39d0",
+      "bytes": 55459,
+      "result": "PASS"
+    },
+    {
+      "name": "check",
+      "sha256": "ada1cbbccff9b1060a110bec0ad7afb2c4454e043483b8d7ab5a75df14a2f4c3",
+      "bytes": 23610,
+      "result": "PASS"
+    },
+    {
+      "name": "format",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "result": "PASS"
+    }
+  ],
+  "sources": {
+    ".github/workflows/native-owner-executors.yml": "33f39cafe345defa18059625ca1e497872199e2f745850dd4682c2f8c74bee5b",
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner.rs": "d940b7fc1203e50a794a9b545e454e1b3d280ee6f8677eaade490e71eecffe9d",
+    "crates/kernel-core/src/security/startup_catalog_v0199/native_owner_group_tests.rs": "c99007a8ff63555437058b784ef4e52e2c8944c67c2aecd3d1d69ba10a802796",
+    "crates/kernel-core/tests/v0303_lifecycle_capacity.rs": "75dd765452509d0bc22803b2d0fcd25a223e4cde21a4b4ac25f7f9dfdafe774f",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": "1cc899855a9629c44caecdfadf4711636b50bef84b4b12944bb327c32dae6fd0",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "8bc052b523f30ad3cd800505dcfe841bf7aee4cd62a6e73d975f0748a415b4c9",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs": "da9bc8745e3ce775426b8e17b9ae8fd45c1c1e262b8d2078d6e00cd4757a8d3d",
+    "ports/chromium/profile_binding_candidates.json": "6400c22d0025e796505c54e9588ef8283764622f77b9d7c327befe7c98570ba5",
+    "ports/chromium/sandbox_profiles.json": "d6ab5d0e8b012b7b3d5770f400f3521ce961725b4e77390a99c99450608be7a7",
+    "ports/chromium/upstream.lock.json": "990b3b9fc1506a5d6adfec96217390b48f997f4bdb398e045f9241d011c9ed2b",
+    "tests/host/native_arena_exit_budget_harness.rs.in": "e8b0c6d4815668dfdd07ed20f30796767f5be3d99ec39a57a22b298cc872a764",
+    "tests/host/native_arena_history_harness.rs.in": "ffcf472adad90b5e23d51946ab7abc219f915ccd68f1bf799d1fe73c4b9dca30",
+    "tests/host/native_arena_lifecycle_harness.rs.in": "b455e5b8dbbe83784aa4d4a971a99bb3a15d615fcb5538ee28481486da7a0d7a",
+    "tests/host/native_arena_recovery_harness.rs.in": "9c5e2b8bc2d46ef7226595d3565c2b4b167a59e23504563790a9230afb61e503",
+    "tests/host/test_native_arena_history.py": "026896f825a53760b4eeeafca22fe494a64b1e105ae98996203b93c78cbd8da6",
+    "tests/host/test_native_arena_lifecycle.py": "ca30c4b7b83df5e7e48862b280b39f332c9843669b5434bf1957ee5526b15db3",
+    "tests/host/test_native_arena_recovery.py": "0d6803c41160ff330404ccff873dc295939c3782dae28f41002223fef32f93e5",
+    "tests/host/test_native_arena_retired.py": "1fa8ad308e079556fce351a6c0835c12063b4a4ea58bd6d65116a6bf4c6c91af"
+  }
+}

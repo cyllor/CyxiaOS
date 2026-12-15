@@ -547,7 +547,7 @@ impl Vm<'_> {
                         else { return Err(Errno::Fault); };
                     match self.states.get(slot, offset) {
                         None => needed += 1,
-                        Some(state) if state.reserved.is_some() && level == 7 => (),
+                        Some(state) if state.has_reserved() && level == 7 => (),
                         Some(_) => return Err(Errno::Conflict),
                     }
                     missing.get_or_insert((address, level, slot, offset));

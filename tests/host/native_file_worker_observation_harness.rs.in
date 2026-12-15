@@ -27,6 +27,7 @@ fn native_dispatch(scheduler:&mut Scheduler,now:u64,next_now:u64,exit_margin:u64
 fn native_settle(scheduler:&mut Scheduler,dispatch:Dispatch,cost:u64,finished:u64)->(Result<(),Error>,u64,u64){
  let slot=usize::from(dispatch.cpu);let epoch=7;let thread=key(256+slot as u64);let placement=placement();let started=0;
  let index=slot-1;let context=&context();let next=RunState::Runnable;let entered=true;let failed=false;
+ let owner_turn=dispatch.thread!=thread;let linux_continued=false;let child_exit=0;
  let linux_setup_ns=100;let linux_before_settle_ns=200;let wall=1_499_900;let exit_margin=500_000;
  let turn_path=if dispatch.thread==thread{file_worker_observation::TurnPath::Timer}
   else{file_worker_observation::TurnPath::FileOwner};
@@ -44,6 +45,8 @@ fn native_exit(dispatch:Dispatch,owner_turn:bool,failed:bool)->u8{
  let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
   let slot=3;let index=2;let epoch=7;let thread=key(259);let placement=placement();
   let storage=core::ptr::null_mut();let context=&mut context();let next=RunState::Exited;
+  struct FrozenEpoch { observed_epoch:u64 }
+  let receipt=FrozenEpoch{observed_epoch:EPOCH.load(Ordering::Acquire)};
   let entered=true;let _cost=50_000;let _finished_ns=100_000;let mut rounds=0;
   let linux_setup_ns=5_000;let linux_before_settle_ns=40_000;let wall=1_495_000;let exit_margin=500_000;
   let turn_path=if failed{file_worker_observation::TurnPath::TerminateTask}
@@ -210,7 +213,7 @@ static WAKES:AtomicU64=AtomicU64::new(0);
 static SLEPT:AtomicU64=AtomicU64::new(0);
 static OWNER:AtomicU64=AtomicU64::new(0);
 fn now_ns()->u64{100+SAMPLES.fetch_add(1,Ordering::Relaxed)}
-fn sleep_until(until:u64){SLEPT.store(until,Ordering::Relaxed)}
+fn sleep_until(until:u64,before_publication:bool){assert!(!before_publication);SLEPT.store(until,Ordering::Relaxed)}
 fn fatal(_:u64)->!{panic!("unexpected fault")}
 fn poll_later(){panic!("unexpected retry")}
 fn try_scheduler(f:impl FnOnce(&mut Scheduler)->Result<(),Error>)->Option<Result<(),Error>>{
@@ -298,8 +301,8 @@ fn run(mode:Mode,event:Return,expected_path:u64,expected_before:u64){
  let mut group=matches!(mode,Mode::GroupChild|Mode::Continuation).then_some(&mut group_storage);
  CPU_NS.store(SETUP,Ordering::Release);
  // ACTUAL_SAMPLED_TURN
- // The real closure takes its cost sample only after settle_scheduler obtains
- // the lock. Inject that later milestone before invoking this exact closure.
+ // The stopped request samples cost before the one-attempt gate acquisition.
+ // Supply that capture milestone before creating the actual retained request.
  CPU_NS.store(COST,Ordering::Release);WALL_NS.store(2_321_364,Ordering::Release);
  NEXT_WALL_NS.store(2_321_364,Ordering::Release);
  let operation=// ACTUAL_SETTLEMENT

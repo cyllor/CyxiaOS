@@ -31,7 +31,7 @@ mod mmu { use super::PhysAddr; // ACTUAL_MMU
 struct Backing {
     root: Page, image_middle: Page, image_leaf: Page,
     stack_middle: Page, stack_leaf: Page,
-    image: [u8; IMAGE_BYTES], stack: [u8; ROLE_STACK_BYTES],
+    image: [u8; IMAGE_BYTES], stack: [u8; ROLE_STACK_BYTES], sigreturn: [u8; PAGE],
 }
 #[derive(Clone, Copy)] struct Layout { image: u64, stack_top: u64 }
 #[derive(Clone, Copy)] struct RootProvenance(u64);
@@ -186,7 +186,8 @@ struct Group { owner: Space, vm: vm::VmPool, dynamic: Dynamic }
 struct Entry { pc: u64, sp: u64, tpidr_el0: u64 }
 // Builder's ELF/auxv semantics have separate tests. The seam gives this copy
 // test an exact, nonzero two-page payload and a distinguishable entry context.
-fn build_initial_stack(out: &mut [u8; 2 * PAGE], base: u64, _: &(), _: &(), entropy: &[u8; 16]) -> Result<Entry, ()> {
+fn build_initial_stack(out: &mut [u8; 2 * PAGE], base: u64, _: &(), _: &(), entropy: &[u8; 16], vdso_base:u64) -> Result<Entry, ()> {
+    assert_eq!(vdso_base, IMAGE + IMAGE_BYTES as u64);
     for (i, b) in out.iter_mut().enumerate() { *b = (i % 251 + 1) as u8; }
     out[..16].copy_from_slice(entropy);
     Ok(Entry { pc: 0x8888, sp: base + 0x800, tpidr_el0: 0x9999 })
@@ -207,11 +208,12 @@ impl Group {
     fn fixture() -> (Box<Backing>, Group, user::Context) {
         let mut backing = Box::new(Backing { root: Page([0; 512]), image_middle: Page([0; 512]),
             image_leaf: Page([0; 512]), stack_middle: Page([0; 512]), stack_leaf: Page([0; 512]),
-            image: [0x55; IMAGE_BYTES], stack: [0; ROLE_STACK_BYTES] });
+            image: [0x55; IMAGE_BYTES], stack: [0; ROLE_STACK_BYTES], sigreturn: [0; PAGE] });
         let b = &mut *backing;
         b.root.0[(IMAGE >> 30 & 511) as usize] = pa(addr_of!(b.image_middle).cast()).0 | 3;
         b.image_middle.0[(IMAGE >> 21 & 511) as usize] = pa(addr_of!(b.image_leaf).cast()).0 | 3;
         b.image_leaf.0[(IMAGE >> 12 & 511) as usize] = mmu::encode_user_leaf(pa(b.image.as_ptr()), false, true).unwrap();
+        b.image_leaf.0[IMAGE_BYTES / PAGE] = mmu::encode_user_leaf(pa(b.sigreturn.as_ptr()), false, true).unwrap();
         // Put stack in a different 1 GiB window so both actual leaf ancestors
         // can be checked independently by Space::leaf in this small fixture.
         let stack = STACK + (1 << 30);
@@ -304,4 +306,20 @@ impl Group {
             assert_eq!(SELECTED.get(), None); assert!(backing.stack.iter().all(|&b| b == 0));
         }
     }
+    #[test] fn actual_helper_lookup_rejects_writable_nx_wrong_page_and_unlinked_root() {
+        let (mut b,g,_) = fixture();
+        let base=IMAGE+IMAGE_BYTES as u64;
+        assert_eq!(g.owner.sigreturn_vdso().unwrap().address(),base+cyxia_posix::signal::vdso_image::CODE_OFFSET);
+        assert!(g.owner.fragment(None,base,PAGE,false).is_ok());
+        assert!(g.owner.fragment(None,base,8,true).is_err());
+        for (physical,write,exec) in [(pa(b.sigreturn.as_ptr()),false,false),
+            (pa(b.sigreturn.as_ptr()),true,false),(pa(b.image.as_ptr()),false,true)] {
+            b.image_leaf.0[IMAGE_BYTES/PAGE]=mmu::encode_user_leaf(physical,write,exec).unwrap();
+            assert!(g.owner.sigreturn_vdso().is_err());
+        }
+        b.image_leaf.0[IMAGE_BYTES/PAGE]=mmu::encode_user_leaf(pa(b.sigreturn.as_ptr()),false,true).unwrap();
+        b.root.0[(IMAGE>>30 &511) as usize]=0;
+        assert!(g.owner.sigreturn_vdso().is_err());
+    }
+
 }

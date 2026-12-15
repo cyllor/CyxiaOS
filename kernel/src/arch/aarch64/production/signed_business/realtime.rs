@@ -53,9 +53,16 @@ fn emit(label: &'static str, slot: usize, b: u64, c: u64) {
         "RT_TAIL" => 9,
         _ => return,
     };
-    if let Some(queue) = cpu::registered_slot().and_then(|cpu| TRACES.get(cpu)) {
-        // SAFETY: registered CPU contexts serialize these observations under
-        // the scheduler gate; IRQ handling never publishes into this queue.
+    // A worker and CPU0 recovery can settle consecutive turns of one
+    // job. Drain its single FIFO in scheduler order, independent of which
+    // registered CPU ran the producer. Never infer CPU custody from slot.
+    if let Some(cpu) = cpu::registered_slot()
+        && cpu < CPUS
+        && let Some(queue) = TRACES.get(slot)
+    {
+        // SAFETY: activation, dispatch, cancellation and both settlement
+        // paths hold the same scheduler gate across publication. Its
+        // Release/Acquire handoff serializes producers. IRQs never emit.
         unsafe {
             queue.push(Event {
                 kind,
@@ -110,16 +117,21 @@ pub(super) fn activate(
     scheduler: &mut Scheduler,
     epoch: u64,
     activation_ns: u64,
-) -> Result<(), ScheduleError> {
+    routes: [(u8, Option<ObjectKey>); BUSINESS_CORES],
+) -> Result<u8, ScheduleError> {
     scheduler.activate_staged_realtime(epoch, activation_ns)?;
-    for slot in 1..=BUSINESS_CORES {
-        let task = thread(slot, epoch);
+    let mut wake = 0;
+    for (slot, (target, task)) in (1..=BUSINESS_CORES).zip(routes) {
+        // The key came from the boot owner's sealed root. The scheduler
+        // still provides the live contract after the common activation.
+        let task = task.ok_or(ScheduleError::Stale)?;
         if let Some(status) = scheduler.realtime_status(task)? {
+            wake |= target;
             admitted(slot, task, status.contract);
         }
         update_alarm(scheduler, slot);
     }
-    Ok(())
+    (wake != 0).then_some(wake).ok_or(ScheduleError::Stale)
 }
 
 fn root_slot(key: ObjectKey) -> Option<usize> {
@@ -236,10 +248,9 @@ pub(super) fn settle_dispatch(
         failed,
         periodic_sleep,
     } = turn;
-    if scheduler.active(usize::from(dispatch.cpu)) != Some(dispatch) {
-        return Err(ScheduleError::Stale);
-    }
-    let realtime = scheduler.realtime_status(dispatch.thread)?.is_some();
+    // The active slot authenticates the CPU, grant, key and home CPU.
+    // Avoid a second roster search and a full status copy just to classify.
+    let realtime = scheduler.active_is_realtime(&dispatch)?;
     let unknown_execution = realtime && entered && actual_ns == 0;
     if realtime && failed && !unknown_execution {
         // Close before charging the fault so Exited cannot acknowledge a
@@ -253,6 +264,11 @@ pub(super) fn settle_dispatch(
         finished_ns,
         entered && (!failed || unknown_execution),
     );
+    // The gate stays held across settlement. A GENERAL thread cannot
+    // acquire a new RT contract during this call.
+    if !realtime {
+        return result;
+    }
     settled(
         scheduler,
         dispatch,
@@ -286,20 +302,27 @@ fn settled(
     if actual_ns > 0 && scheduler.active(usize::from(dispatch.cpu)).is_none() {
         emit("RT_SETTLE", slot, actual_ns, status.consumed_ns);
     }
-    if !super::is_live_epoch(dispatch.core_generation) {
+    let revoke = !super::is_live_epoch(dispatch.core_generation);
+    if revoke {
         scheduler.revoke_realtime(dispatch.thread)?;
     }
-    let mut result = result;
-    if result.is_ok()
+    let complete = result.is_ok()
         && state == RunState::Blocked
-        && periodic_sleep.is_some_and(|wake| wake >= status.next_release_ns)
-    {
+        && periodic_sleep.is_some_and(|wake| wake >= status.next_release_ns);
+    let mut result = result;
+    if complete {
         result =
             scheduler.finish_realtime_job(dispatch.thread, status.next_release_ns, finished_ns);
     }
-    let status = scheduler
-        .realtime_status(dispatch.thread)?
-        .ok_or(ScheduleError::Stale)?;
+    // Only these mutations can change the post-settlement observation
+    // while the owner holds the gate. Even a failed finish can stop a job.
+    let status = if revoke || complete {
+        scheduler
+            .realtime_status(dispatch.thread)?
+            .ok_or(ScheduleError::Stale)?
+    } else {
+        status
+    };
     if status.failure.is_some() {
         stopped(slot, status);
         return Err(ScheduleError::Expired);

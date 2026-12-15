@@ -1781,6 +1781,9 @@ impl Registry {
         let set = self
             .registered_set_by_hash(decision.envelope.candidate_set_hash)
             .ok_or(Error::Stale)?;
+        if set.action(usize::from(decision.candidate_index)) != Some(decision.action) {
+            return Err(Error::Conflict);
+        }
         PolicyStamp::for_action(
             decision.action,
             version,
