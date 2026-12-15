@@ -2,7 +2,7 @@ name: Chromium port foundation
 
 on:
   push:
-    branches: ['work/v0303-*', 'work/v0302-unified-cpu-refactor', 'work/process-vm-*']
+    branches: ['ci/resume-content-shell-3d694279-j10']
     paths:
       - 'ports/chromium/**'
       - 'Cargo.toml'
@@ -142,6 +142,7 @@ on:
       - 'tools/elf64.py'
       - 'tools/doctor.py'
       - '.github/actions/cargo-cache/action.yml'
+      - '.github/workflows/chromium-content-shell.yml'
       - '.github/workflows/chromium-port-foundation.yml'
   pull_request:
     paths:
@@ -283,6 +284,7 @@ on:
       - 'tools/elf64.py'
       - 'tools/doctor.py'
       - '.github/actions/cargo-cache/action.yml'
+      - '.github/workflows/chromium-content-shell.yml'
       - '.github/workflows/chromium-port-foundation.yml'
   workflow_dispatch:
 
@@ -317,6 +319,9 @@ jobs:
             tests.host.test_chromium_port tests.host.test_chromium_browser_profile \
             tests.host.test_chromium_browser_image tests.host.test_range_download tests.host.test_chromium_va_layout \
             tests.host.test_chromium_compile_receipt tests.host.test_chromium_content_shell_ci \
+            tests.host.test_chromium_content_shell_build tests.host.test_chromium_macos_host \
+            tests.host.test_chromium_content_shell_host tests.host.test_chromium_runtime_package \
+            tests.host.test_chromium_checkpoint_precision tests.host.test_chromium_input_times \
             tools.test_v19_native_security_source \
             2>&1 | tee artifacts/chromium-ci/python-tests.log
       - name: Fetch fixed source files and apply the real patch

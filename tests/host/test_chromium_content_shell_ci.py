@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -16,6 +17,29 @@ from unittest.mock import patch
 
 from tools import chromium_content_shell_ci as ci
 from tools import chromium_debian_runtime as runtime
+
+
+class ChromiumWorkflowTests(unittest.TestCase):
+    def workflow(self, filename):
+        path = ci.ROOT / ".github/workflows" / filename
+        try:
+            import yaml
+        except ImportError:
+            if not shutil.which("ruby"):
+                self.skipTest("workflow parsing requires PyYAML or Ruby")
+            return json.loads(subprocess.check_output([
+                "ruby", "-ryaml", "-rjson", "-e", "puts YAML.load_file(ARGV[0]).to_json", str(path)
+            ]))
+        return yaml.safe_load(path.read_text())
+
+    def test_full_build_requires_manual_request_and_owner_review(self):
+        workflow = self.workflow("chromium-content-shell.yml")
+        # YAML 1.1 parsers can decode 'on' as a boolean.
+        events = workflow.get("on", workflow.get(True, workflow.get("true")))
+        self.assertEqual(set(events), {"workflow_dispatch"})
+        job = workflow["jobs"]["content-shell"]
+        self.assertEqual(job["environment"], "chromium-full-build")
+        self.assertEqual(job["if"], "github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10'")
 
 
 class CompleteBuildTests(unittest.TestCase):

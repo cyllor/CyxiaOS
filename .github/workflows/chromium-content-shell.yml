@@ -1,13 +1,6 @@
 name: AArch64 Chromium for COSMIC Wayland
 
 on:
-  push:
-    branches: ['ci/resume-content-shell-3d694279-j10']
-    paths:
-      - 'ports/chromium/**'
-      - 'tools/chromium_*.py'
-      - 'tests/host/test_chromium_*.py'
-      - '.github/workflows/chromium-content-shell.yml'
   workflow_dispatch:
     inputs:
       resume_run_id:
@@ -29,6 +22,8 @@ concurrency:
 
 jobs:
   content-shell:
+    if: github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10'
+    environment: chromium-full-build
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
@@ -85,6 +80,8 @@ jobs:
           from tools.chromium_content_shell_ci import require_checkpoint_run
           run = os.environ.get('REQUESTED_RUN') or (
               os.environ['GITHUB_RUN_ID'] if int(os.environ['GITHUB_RUN_ATTEMPT']) > 1 else '')
+          if os.environ.get('REQUESTED_ARTIFACT') and not run:
+              raise ValueError('An exact checkpoint name requires a run ID')
           if run:
               if not re.fullmatch(r'[0-9]+', run):
                   raise ValueError('Checkpoint run must be numeric')
@@ -102,15 +99,12 @@ jobs:
               requested = os.environ.get('REQUESTED_ARTIFACT')
               records = [row for row in records if not row['expired'] and row['name'].startswith(prefix)
                          and (not requested or row['name'] == requested)]
-              if not records and os.environ.get('REQUESTED_RUN'):
+              if not records:
                   raise ValueError('No retained checkpoint matches this exact source SHA')
-              if records:
-                  selected = max(records, key=lambda row: (row['created_at'], row['id']))
-                  with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-                      output.write('run_id=' + run + '\nartifact_id=' + str(selected['id']) + '\n')
-                  print('Selected exact-source checkpoint', selected['name'])
-              else:
-                  print('No checkpoint was published by the earlier attempt; preparing fresh sources')
+              selected = max(records, key=lambda row: (row['created_at'], row['id']))
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                  output.write('run_id=' + run + '\nartifact_id=' + str(selected['id']) + '\n')
+              print('Selected exact-source checkpoint', selected['name'])
           PY
       - name: Download the selected checkpoint
         if: steps.checkpoint.outputs.artifact_id != ''
@@ -124,11 +118,16 @@ jobs:
       - name: Start the native COSMIC Wayland target and observe Ninja
         id: start
         timeout-minutes: 45
+        env:
+          CHECKPOINT_ID: ${{ steps.checkpoint.outputs.artifact_id }}
         run: |
           set -euo pipefail
+          if [[ -n "$CHECKPOINT_ID" ]]; then
+            test -s "$RUNNER_TEMP/content-shell-checkpoint/checkpoint.json"
+          fi
           setsid bash -c '
             checkpoint=()
-            if [ -f "$RUNNER_TEMP/content-shell-checkpoint/checkpoint.json" ]; then
+            if [ -n "$CHECKPOINT_ID" ]; then
               checkpoint=(--checkpoint "$RUNNER_TEMP/content-shell-checkpoint")
             fi
             python3 -B tools/chromium_content_shell_ci.py \

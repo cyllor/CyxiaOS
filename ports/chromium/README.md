@@ -16,6 +16,12 @@
 
 `cyxia_native_runtime` 默认关闭。显式启用 `cyxia_native_owner_trial` 后，`//cyxia:native_owner` 为 AArch64 试验构建提供 `RuntimeOwner` 和 `JitOwner`。正式 `RuntimeBundle` 的受保护加载与运行准入仍待完成。实施、复现入口和剩余目标依赖见 [SDK 与原生适配记录](../../docs/implementation/v0303-chromium-runtime-adapters.md)。
 
+## Chromium 开发分支与编译审批
+
+`ci/resume-content-shell-3d694279-j10` 上的日常推送运行移植和 SDK 检查。验证 V8 启动、Wayland 渲染及输入时，使用 `chromium-cosmic-hosted-test.yml`。它核对已成功构建的 `content_shell` 所属提交、运行编号、产物编号和 SHA-256，再用当前代码生成测试镜像和内核。产物缺失、过期或校验失败时停止验证。
+
+每次在本机或 CI 全量编译 Chromium 前，必须先取得仓库所有者明确同意。CI 只接受该开发分支上的手动构建请求，`chromium-full-build` 环境由 `cyllor` 审批。续编和重试须使用同一提交的有效检查点。检查点不可用时停止，重新全量编译须另行申请。不要重跑旧版自动编译工作流。
+
 ## 从官方完整源码构建 AArch64 content_shell
 
 Apple Silicon 可使用[macOS 原生宿主交叉编译流程](../../docs/implementation/v0303-chromium-macos-arm64.md)。显式传入 `--mac-host` 后，V8 构建工具使用 Apple SDK，浏览器继续使用 AArch64 Linux ABI，输出位于独立的 `out/CyxiaOSMacArm64`。可加 `--generate-only` 先检查两套编译参数。

@@ -14,7 +14,7 @@ on:
       - 'docs/implementation/v0303-v8-native-jit-wiring.md'
       - '.github/workflows/chromium-runtime-sdk.yml'
   push:
-    branches: ['work/v0303-unified-integration']
+    branches: ['ci/resume-content-shell-3d694279-j10']
     paths:
       - 'ports/chromium/**'
       - 'tools/chromium_*.py'

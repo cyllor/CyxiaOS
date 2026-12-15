@@ -5,6 +5,12 @@ on:
     branches: ['ci/resume-content-shell-3d694279-j10']
     paths:
       - '.github/workflows/chromium-cosmic-hosted-test.yml'
+      - '.github/workflows/chromium-cosmic-media.yml'
+      - 'kernel/src/arch/aarch64/smp/browser_start.rs'
+      - 'kernel/src/arch/aarch64/smp/browser_start/**'
+      - 'tools/chromium_wayland_image.py'
+      - 'tools/chromium_wayland_session*.py'
+      - 'tests/host/test_chromium_wayland_session.py'
       - 'tools/shell.py'
       - 'tools/test_shell_qmp.py'
   workflow_dispatch:
