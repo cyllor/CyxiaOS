@@ -614,3 +614,161 @@ fn failed_serial_confirmation_leaves_exact_receipt_and_previous_boundary() {
         assert_eq!(o.history_capacity().retired_task_fences, 1);
     }
 }
+
+// E02-02, SEC-P08, F02 8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b.
+// Host composition without an AI policy, model or publisher. The harness owns
+// time, static authorization, physical stop and generation issuance. It tests
+// the deterministic fallback, not a native cold-OFF boot or a TID extension.
+#[test]
+fn deterministic_creation_and_recovery_need_no_model_or_policy_refresh() {
+    use cyxia_prototype::domains::{
+        Error as ScheduleError, ObjectKey,
+        tasks::{CpuLayout, RunState, Scheduler, ThreadSpec},
+    };
+    let mut d02 = owner();
+    let mut scheduler = Scheduler::new();
+    let group = ObjectKey {
+        id: GROUP.id,
+        generation: GROUP.generation,
+    };
+    scheduler.register_group(group).unwrap();
+    let mut layout = CpuLayout {
+        generation: 7,
+        business_mask: 1,
+        healthy_mask: 1,
+    };
+    let mut last = None;
+    let mut charged = 0;
+    let mut recoveries = 0;
+    // Two creations exhaust deterministic supply for the current window.
+    // The next queued request must progress on the next aligned refill.
+    let count = 4 * MAX_RETAINED_RECEIPTS as u64;
+    for seq in 1..=count {
+        let req = request(seq);
+        let now = (seq - 1) / 2 * WINDOW + (seq - 1) % 2 * 1_000_000 + 1;
+        if seq == 1 || seq % 2 == 0 {
+            assert_eq!(d02.submit(req, now, |_| Ok(())), Ok(State::Queued));
+        } else {
+            assert_eq!(d02.query(CALLER, seq), Ok(State::Queued));
+        }
+        let ticket = d02
+            .start_one(now, scheduler.thread_count(), |_| Ok(()))
+            .unwrap()
+            .unwrap();
+        assert_eq!((ticket.request, ticket.policy_version), (req, 0));
+        let task = actor(1, seq);
+        let key = ObjectKey {
+            id: task.id,
+            generation: seq,
+        };
+        let spec = ThreadSpec {
+            key,
+            group,
+            cpu: 0,
+            allowed_mask: 1,
+            minimum_ns: 0,
+            budget_ns: 100_000,
+        };
+        scheduler.admit(spec, layout, now).unwrap();
+        scheduler.set_runnable(key, false, now).unwrap();
+        let completed = Completion {
+            outcome: Outcome::Created(task),
+            completed_ns: now,
+        };
+        if seq % 8 == 0 {
+            // Constructor effect exists but confirmation is unresolved.
+            assert_eq!(
+                d02.complete_started(
+                    ticket,
+                    Completion {
+                        outcome: Outcome::Unknown,
+                        ..completed
+                    },
+                    now,
+                    |_, _| Ok(())
+                ),
+                Ok(State::Unknown)
+            );
+            assert_eq!(d02.counts(), (0, 0, 1));
+            assert_eq!(d02.submit(req, now, |_| Ok(())), Ok(State::Unknown));
+            assert!(
+                scheduler
+                    .dispatch(0, layout, now, 10_000)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(
+                d02.reconcile(
+                    CALLER,
+                    seq,
+                    completed,
+                    now,
+                    |original, start, version, proof| {
+                        assert_eq!((original, start, version, proof), (req, now, 0, completed));
+                        Ok(())
+                    }
+                ),
+                Ok(State::Created(task))
+            );
+        } else {
+            assert_eq!(
+                d02.complete_started(ticket, completed, now, |_, _| Ok(())),
+                Ok(State::Created(task))
+            );
+        }
+        scheduler.set_runnable(key, true, now).unwrap();
+        let grant = scheduler.dispatch(0, layout, now, 10_000).unwrap().unwrap();
+        assert_eq!(grant.thread, key);
+        assert_eq!(scheduler.remove(key), Err(ScheduleError::Busy));
+        if let Some(old) = last {
+            assert_eq!(
+                scheduler.complete(old, 1, RunState::Exited, now),
+                Err(ScheduleError::Stale)
+            );
+            assert_eq!(scheduler.active(0), Some(grant));
+        }
+        let fault = seq % 16 == 0;
+        let used = grant.reserved_ns + u64::from(fault);
+        let end = now + used;
+        charged += used;
+        let result = scheduler.complete(grant, used, RunState::Exited, end);
+        if fault {
+            assert_eq!(result, Err(ScheduleError::Budget));
+            assert_eq!(scheduler.stats().quarantine_mask, 1);
+            assert_eq!(
+                scheduler.recover_cpu(0, layout, end),
+                Err(ScheduleError::Stale)
+            );
+            layout.generation += 1;
+            scheduler.recover_cpu(0, layout, end).unwrap();
+            assert_eq!(scheduler.stats().quarantine_mask, 0);
+            recoveries += 1;
+        } else {
+            result.unwrap();
+        }
+        scheduler.remove(key).unwrap();
+        d02.exited(task, end, || Ok(())).unwrap();
+        d02.retire_acknowledged(req, State::Created(task), end, |_, _| Ok(()))
+            .unwrap();
+        assert_eq!(d02.submit(req, end, |_| Ok(())), Err(Error::Stale));
+        assert_eq!(scheduler.stats().actual_ns, charged);
+        assert_eq!(scheduler.thread_count(), 0);
+        assert_eq!(d02.receipt_capacity().retained, 0);
+        assert_eq!(d02.history_capacity().retired_task_fences, 1);
+        if seq % 2 == 0 && seq < count {
+            assert_eq!(
+                d02.submit(request(seq + 1), end, |_| Ok(())),
+                Ok(State::Queued)
+            );
+            assert_eq!(
+                d02.start_one(end, 0, |_| panic!("creation token refunded")),
+                Ok(None)
+            );
+        }
+        last = Some(grant);
+    }
+    assert_eq!(scheduler.stats().dispatches, count);
+    assert_eq!(recoveries, count / 16);
+    assert_eq!(scheduler.stats().overruns, recoveries);
+    assert_eq!(d02.counts(), (0, 0, 0));
+}
