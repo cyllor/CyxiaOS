@@ -73,8 +73,15 @@ mod dispatch {
             Ok((actor.id,2,7))
         }
     }
+    const REQUIRED_ONLINE:u64=15;
+    static ONLINE:AtomicU64=AtomicU64::new(REQUIRED_ONLINE);
+    static AFFINITIES:[AtomicU64;4]=[
+        AtomicU64::new(0x100),AtomicU64::new(0x31),AtomicU64::new(0xab_0000_0031),AtomicU64::new(0),
+    ];
+    static MPIDR:AtomicU64=AtomicU64::new(0xab_0000_0031);
     mod cpu{
         pub fn registered_slot()->Option<usize>{Some(2)}
+        pub fn affinity()->u64{super::MPIDR.load(super::Ordering::Acquire)}
         pub fn disable_timer(){}
     }
     mod timer{pub unsafe fn arm(_:u64){}}
@@ -184,7 +191,17 @@ mod dispatch {
         #[test] fn mismatched_architectural_root_cannot_write_a_stop_ack(){
             WRONG_RETURN.store(true,Ordering::Release);
             let result=std::panic::catch_unwind(||run(false));assert!(result.is_err());
+            assert_eq!(CAPTURED.load(Ordering::Acquire),0xc0u64<<48|0x5000);
             let events=EVENTS.lock().unwrap();assert!(!events.contains(&"stop-ack"));assert!(!events.contains(&"complete-context"));
+        }
+        #[test] fn detached_entry_checks_physical_cpu_before_arming_mailboxes(){
+            MPIDR.store(0x31,Ordering::Release);
+            let result=std::panic::catch_unwind(||run(false));
+            assert!(result.is_err(),"same Aff0 on another cluster entered as slot 2");
+            assert_eq!(ACTIVE.load(Ordering::Acquire),0);
+            assert_eq!(ENTERED.load(Ordering::Acquire),0);
+            let events=EVENTS.lock().unwrap();
+            assert!(!events.contains(&"architectural-entry")&&!events.contains(&"stop-ack"));
         }
     }
 }

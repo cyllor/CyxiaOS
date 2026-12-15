@@ -814,7 +814,7 @@ impl VmPool {
             }
             add(
                 &mut usage.committed_pages,
-                u64::from(state.reserved.is_some())
+                u64::from(state.has_reserved())
                     + u64::from(state.mapping().is_some_and(|m| !m.owned && !m.shared)),
             )?;
         }
@@ -827,7 +827,7 @@ impl VmPool {
                     .iter()
                     .filter(|(r, _, s)| {
                         *r / REGION_SLOTS == target.slot()
-                            && (s.reserved.is_some() || s.mapping().is_some())
+                            && (s.has_reserved() || s.mapping().is_some())
                     })
                     .count() as u64;
                 let active: u64 = self

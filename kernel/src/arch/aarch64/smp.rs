@@ -512,6 +512,15 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
             timer_irq,
         );
         match ack {
+            #[cfg(cyxia_business_realtime)]
+            IrqAck::Active { id, token } if id == production::signed_business::REALTIME_WAKE_IRQ => {
+                if !production::signed_business::valid_realtime_wake(slot, token) {
+                    fatal(10 + kind);
+                }
+                // Complete the full IAR token. A late lower-EL notification
+                // still follows the ordinary preemption and capture path.
+                gic.end(ack);
+            }
             #[cfg(all(cyxia_business_task_services, feature = "v0303-native-owner-trial"))]
             IrqAck::Active { id, .. } if id == production::signed_business::VM_STOP_IRQ => {
                 // A running lane gets no receipt until user.S saves the full
@@ -755,12 +764,10 @@ fn bring_up_production(info: &BootInfo) {
     // SAFETY: The DTB-validated resources use the high Device alias. CPU0
     // exclusively controls the GIC before starting secondaries.
     let controller = unsafe { Gic::new(resource) }.unwrap();
-    if VARIABLE_RESIDENT_CPUS {
-        let interfaces = controller.cpu_interface_count() as usize;
-        if count > interfaces {
-            report("SMP_REJECT_GIC_CAPACITY", count as u64, interfaces as u64, 0);
-            panic!("DTB CPUs exceed GIC CPU interfaces");
-        }
+    let interfaces = controller.cpu_interface_count() as usize;
+    if count > interfaces {
+        report("SMP_REJECT_GIC_CAPACITY", count as u64, interfaces as u64, 0);
+        panic!("DTB CPUs exceed GIC CPU interfaces");
     }
     // SAFETY: CPU0 owns these pre-SMP writes. BOOT_READY releases all state
     // to workers.
@@ -778,6 +785,8 @@ fn bring_up_production(info: &BootInfo) {
         AFFINITIES[slot].store(affinity, Ordering::Release);
     }
     crate::machine::panic_stop::register_cpu(gic(), 0, count == 1);
+    #[cfg(cyxia_business_realtime)]
+    production::signed_business::register_realtime_wake(gic(), 0);
     #[cfg(cyxia_business_task_services)]
     production::signed_business::register_vm_tlb_cpu(gic(), 0);
     BOOT_READY.store(true, Ordering::Release);
@@ -938,6 +947,8 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     }
     #[cfg(feature = "v020-production")]
     crate::machine::panic_stop::register_cpu(gic(), slot, false);
+    #[cfg(cyxia_business_realtime)]
+    production::signed_business::register_realtime_wake(gic(), slot);
     #[cfg(cyxia_business_task_services)]
     production::signed_business::register_vm_tlb_cpu(gic(), slot);
     ONLINE.fetch_or(1 << slot, Ordering::Release);

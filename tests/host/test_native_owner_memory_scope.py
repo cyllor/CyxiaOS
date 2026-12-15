@@ -87,7 +87,7 @@ class NativeOwnerMemoryScopeTests(unittest.TestCase):
         skipped = actual.replace("Ok(true)=>self.owner,Ok(false)=>space,Err(_)=>return false,", "Ok(true)=>return true,Ok(false)=>space,Err(_)=>return false,")
         self.assertNotEqual(skipped, actual)
         self.compile_run(skipped, "legacy", "legacy_child_exec_keeps_parent_vm_guard", 101)
-        peer_guard = 'if !owner_context::staging() && cpu::registered_slot() != Some(GROUP_CPU) {\n            return Err(RuntimeError::Retained);\n        }'
+        peer_guard = 'if !owner_context::staging() && cpu::registered_slot() != Some(GROUP_CPU) && !finalizing {\n            return Err(RuntimeError::Retained);\n        }'
         self.assertIn(peer_guard, actual)
         peer = actual.replace(peer_guard, "// negative control: classify a peer wake as the fixed CPU")
         self.compile_run(peer, "legacy", "peer_wake_retains_fixed_memory_until_owner_cpu_without_ledger_access", 101)

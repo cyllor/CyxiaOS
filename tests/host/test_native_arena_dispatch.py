@@ -21,6 +21,7 @@ def source_parts():
     arena = (services / "parallel/arena.rs").read_text()
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     items = "\n".join((
+        block(services.parent.with_suffix(".rs").read_text(), "fn on_signed_cpu("),
         *(block(parallel, marker) for marker in (
             "fn access<", "fn finish<", "pub(in super::super) struct Turn {", "impl Turn {",
             "fn enter_detached(")),
@@ -52,6 +53,7 @@ class NativeArenaDispatchTests(unittest.TestCase):
                 "entry_gate_busy_has_no_architectural_entry",
                 "closing_continuation_never_activates_the_closed_child",
                 "mismatched_architectural_root_cannot_write_a_stop_ack",
+                "detached_entry_checks_physical_cpu_before_arming_mailboxes",
             ), 0),
             ("drop-pin-before-return", early_drop,
              ("managed_entry_returns_under_its_registry_pin_before_completion",), 101),

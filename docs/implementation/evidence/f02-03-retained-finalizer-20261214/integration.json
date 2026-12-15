@@ -1,0 +1,78 @@
+{
+  "parent_commit": "7cb26fcc24f4784dfec8e04077609ef458ce96e5",
+  "integrated_agent_commit": "7af40055a5d89a45d10647de2514af80d28da54d",
+  "first_host_run": {
+    "python_methods": 103,
+    "failed_methods": 4,
+    "failed_subtests": 10,
+    "reason": "two explicit Context seams missing interrupted_syscall; owner registration test needs its static fork profile"
+  },
+  "affected_recheck": {
+    "python_methods": 4,
+    "result": "PASS",
+    "argv": [
+      "python3",
+      "-B",
+      "-m",
+      "unittest",
+      "tests.host.test_native_legacy_drain.NativeLegacyDrainTests.test_actual_child_and_group_finalizers",
+      "tests.host.test_native_arena_recovery.NativeArenaRecoveryTests.test_actual_paid_recovery_and_parent_child_custody",
+      "tests.host.test_native_arena_recovery.NativeArenaRecoveryTests.test_negative_controls_reject_missing_proofs_and_early_completion",
+      "tests.host.test_process_vm_owner.ProcessVmOwnerTests.test_actual_native_owner_registration_and_tickets"
+    ],
+    "production_changed_after_first_run": false
+  },
+  "distinct_python_methods_verified": 103,
+  "aarch64_checks": {
+    "parallel": "PASS",
+    "dynamic_parallel": "PASS",
+    "integrated_guest_execution": "NOT_RUN"
+  },
+  "open": [
+    "group terminal publication has no independent Recovery grant yet",
+    "source-matched native retirement acceptance remains blocked by original startup limits"
+  ],
+  "formal_verdict": false,
+  "source_sha256": {
+    "kernel/src/arch/aarch64/production/resident.rs": "96e18312e7ad38cb3bb28b545b9b4095ad153b1f8e7f91e43290bb383cb4f897",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "2bdcde690c44c060de03697c59781050ebd4345b0bb241313addb23466bea8b8",
+    "kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs": "613f64ba17cadfdfe7f8f8eaa12c647edfd654cde47637ef181bbcdff21d52f7",
+    "kernel/src/arch/aarch64/production/signed_business/settlement.rs": "e8365efa4042fd0219a43ad340bcd78d0eeeadc506c2b78dd3f1015c23924379",
+    "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs": "58917c5c405f11f27b06d878e2fc8b64a3bcbffda5cca62cb3345bac885c5c3c",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs": "fd5b7847bc68767ed98c03fb310a5482cc5e91fd274a45c40aa16cb31b1e67a7",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": "755207654d559c4e558bbd8bdcb27eadc7f31a80c7fbd14948f62eea1c8379f7",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs": "ff3fc3380e8da268fa9f322f9b9073c11112475992fba2b564e5730c039ca3e5",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "c0eeb95639a24fc8d2712071f3201988cab34ee4087b3484c739a4611f51b76c",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/legacy_retirement.rs": "df41ce5c1a59ab813ea15c340613e0d5da4a00bb39e72bdef939a99b95e75f8e",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs": "5cee96d4b5d19dcce0cab5c311b39326eb8a6a32958bfbd887d1667839c1f0cb",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/legacy_retirement.rs": "238e26a2ba4a176c0dc1d986fd77540e06ba54dd39f20e9dbd08a7744f305ece",
+    "kernel/src/arch/aarch64/production/signed_resident.rs": "6984176df73b1b9eefb1a55ca24689628819e1c36bd4e06a92fecbec3a86194b",
+    "kernel/src/arch/aarch64/production/signed_resident/console_turn.rs": "68a8bb5c4a9490557806f474b3578102429240311819e5dfc4c4497dbc3ad4f3",
+    "ports/chromium/profile_binding_candidates.json": "9e4bb2769f8c20817942c9387426209c1b669433edb08aef0b404e76786d1143",
+    "ports/chromium/sandbox_profiles.json": "29d82f9a5df898a17d60175b9e6fa639f547482073594c0c01b8c3e840daf079",
+    "ports/chromium/upstream.lock.json": "c7d55f0c9d9433ffc25a377f74390510f6479edee1cf168c557f13167287121d",
+    "tests/host/native_arena_recovery_harness.rs.in": "eeea9b1f92926c58bcd4c97a4f015c3e0805ed6b1a98da544a5f6646c0bf8a58",
+    "tests/host/native_dynamic_exit_boundary_harness.rs.in": "63abda210169a59f4cc176679b49802c9b6edc0a073f94e095e0d50916cc294f",
+    "tests/host/native_legacy_drain_harness.rs.in": "29195fff3413e738665cf5a8b6299fd354fb3bb7c7b137ecad2950ec9b02b49e",
+    "tests/host/native_legacy_recovery_harness.rs.in": "80fa2a38230eacdecb0171e6f4ef5e08e7f3d83f1e2dba78df1ad2a73976336c",
+    "tests/host/native_owner_closing_harness.rs.in": "b75c0f6158a99101897e76d764dd63b60b01f3328d47e133a14f799f713e267f",
+    "tests/host/process_vm_owner_context_harness.rs.in": "f2a09681928fe00c5f6e78d29fa1454b06e036be252b80a533e6d9ae5de407e4",
+    "tests/host/signed_console_turn_harness.rs.in": "5e5ce8fe8a2cc013598ef8584a952ddac70029e181e756ff8a6d7e8822e52a5f",
+    "tests/host/test_chromium_binding_freshness.py": "16c7cae555300c87612f942711f30302f1cd473e5f0d137e8e7d124ada3137a7",
+    "tests/host/test_native_arena_recovery.py": "4ecd248adae9c3176101b4728eed012116e8223e19bf33ba2cfde6a60625c272",
+    "tests/host/test_native_dynamic_exit_boundary.py": "1cfc1b80794f08b081cbcf0170202b0e0e0e834f629c6cfbfd989969414ac7d4",
+    "tests/host/test_native_legacy_drain.py": "6dc2fea5de26233a214f7a9ebfafb6ac6aedd1c697208ae5004b4276a43167df",
+    "tests/host/test_native_legacy_recovery.py": "5b887c4d53b24daec53ef27b8d10abdd05d06ec3bb16d62136bc5a117c221826",
+    "tests/host/test_native_owner_memory_scope.py": "41e2f6f5dfcd2619da849604303cc0323f276d7cf5be358ecd9196827d454d8f",
+    "tests/host/test_process_vm_owner.py": "a8c413123c59f7af07b4caf5289c6e23dd7e02c3e302f67c35c1fe2c9dbfc15f",
+    "tests/host/test_signed_console_turn.py": "b3d4ccde000595bf15050dfc33acdc5816fa340045cb42817109ce1243ef9dfb",
+    "tools/chromium_va_layout.py": "5a98b526b0faf6dfb15df9792fc3a30cf1be6333f031c383202f3fbaa3e27c82",
+    "tools/v0303_linux_process_fixture.py": "4367033f00cb15ecaa57bee7f059554e6c6fcdbf8dc3dcdff5d79f008562ff31"
+  },
+  "logs": {
+    "f02-03-integration.log.gz": "bb45888e9d9325a72cfd2c9fd84ba304ecd00291a4d63a1049a5c439c8e4ad9d",
+    "f02-03-integration-harness-repair.log.gz": "f4d0dcdb67333ce5227c42a04b0e36c751cbc2011e665bc9fd1ffa20d815d7e7",
+    "f02-03-integration-parallel-check.log.gz": "2d347caac6b7dbd35f1544b72bef374adcf4564e6b5ef53cfce1f9d58d40a67d",
+    "f02-03-integration-dynamic-check.log.gz": "4cc6cdefbb2c95e10eae29654e84e86a7ac9097e9707afa7e05a944a802f9798"
+  }
+}

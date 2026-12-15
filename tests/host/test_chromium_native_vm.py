@@ -249,6 +249,59 @@ def execute(source, name, filters=(), features=(), extra_inputs=()):
 
 
 class ChromiumNativeVmTests(unittest.TestCase):
+    def test_capacity_rows_preserve_independent_fork_and_mapping_identities(self):
+        # Use the actual V2 storage and conversions. A copy of a pending row
+        # must be self-contained even after its source has been retired.
+        cases = r"""
+        #[test]
+        fn capacity_rows_keep_both_handles_and_all_mapping_bits() {
+            assert_eq!(SPARSE_PAGE_SLOTS, 2048);
+            let mut pending = PendingFrames::empty();
+            let mut rows = vec![PageState::default(); SPARSE_PAGE_SLOTS];
+            for (i, state) in rows.iter_mut().enumerate() {
+                let held = Handle {
+                    table: u32::MAX, index: i as u32, generation: u64::MAX - i as u64,
+                    owner: Owner { slot: u32::MAX - 1, generation: (1 << 63) + i as u64 },
+                };
+                let live = Handle { table: 1, index: u32::MAX - i as u32, ..held };
+                let address = u64::MAX - i as u64 * 4096;
+                state.hold_reserved(Frame { handle: held, address: 0 }, &mut pending);
+                state.reserved_committed = true;
+                state.set_owned_mapping(Mapping {
+                    frame: Frame { handle: live, address }, owned: i & 1 != 0,
+                    shared: i & 2 != 0, write: i & 4 != 0, execute: i & 8 != 0,
+                    present: i & 16 != 0,
+                }, &mut pending);
+            }
+            for (i, state) in rows.iter_mut().enumerate() {
+                let copy = *state;
+                state.clear_reserved(&mut pending);
+                state.set_mapping(None);
+                assert!(!state.has_reserved() && state.mapping().is_none());
+                let held = copy.reserved_handle(&pending).unwrap().unwrap();
+                assert!(copy.reserved_committed);
+                assert_eq!(held, Handle {
+                    table: u32::MAX, index: i as u32, generation: u64::MAX - i as u64,
+                    owner: Owner { slot: u32::MAX - 1, generation: (1 << 63) + i as u64 },
+                });
+                let live = copy.mapping().unwrap();
+                assert_eq!(live.frame.handle, Handle { table: 1, index: u32::MAX - i as u32, ..held });
+                assert_eq!(live.frame.address, u64::MAX - i as u64 * 4096);
+                assert_eq!([live.owned, live.shared, live.write, live.execute, live.present],
+                           [1, 2, 4, 8, 16].map(|mask| i & mask != 0));
+            }
+            assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
+        }
+        """
+        source = harness_source()
+        marker = "    mod tests {\n        use super::*;"
+        self.assertEqual(source.count(marker), 1)
+        result = execute(source.replace(marker, marker + cases), "capacity-row-identities",
+                         ("production::tests::capacity_rows_keep_both_handles",),
+                         features=("v0303-browser-capacity-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 passed; 0 failed", result.stdout)
+
     def test_actual_metadata_reserve_map_and_core_ranges(self):
         result = execute(harness_source(), "actual")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -447,7 +500,7 @@ class ChromiumNativeVmTests(unittest.TestCase):
     def test_negative_control_abandoned_fault_row_is_detected(self):
         source = harness_source()
         original = (
-            "if state.reserved.is_none() && state.mapping().is_none() {\n"
+            "if !state.has_reserved() && state.mapping().is_none() {\n"
             "            self.states.remove(slot, offset);\n"
             "        }"
         )

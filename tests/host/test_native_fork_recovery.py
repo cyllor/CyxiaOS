@@ -40,7 +40,9 @@ def source():
         )),
         "// ACTUAL_SCHEDULER_LOCK": "\n".join((
             declaration(business, "SCHEDULER_HELD"), declaration(business, "SCHEDULER_GATE", "static"),
-            *(block(business, marker) for marker in ("fn try_claim_scheduler(",
+            # These retirement cases begin after delivery; no completion is outstanding.
+            "mod settlement { pub fn occupied()->bool{false} pub fn pending()->bool{false} }",
+            *(block(business, marker) for marker in ("fn try_claim_scheduler(", "fn try_claim_settlement_scheduler(",
                 "pub(super) fn try_scheduler<T>(", "fn access_scheduler<T>(", "fn release_scheduler(")),
         )),
         "// ACTUAL_THREAD": block(business, "fn thread("),

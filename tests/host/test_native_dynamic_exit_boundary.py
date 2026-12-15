@@ -28,6 +28,8 @@ def source(mutant=None):
     observer = (BUSINESS / "file_worker_observation.rs").read_text()
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     dynamic_methods = [
+        "pub(super) fn dynamic_retirement_pending_step(",
+        "pub(super) fn dynamic_finalizer_step(",
         "pub(super) fn dynamic_exit_step(",
         "pub(super) fn dynamic_finish_retirement(",
         "pub(super) fn dynamic_pending(",
@@ -37,11 +39,20 @@ def source(mutant=None):
     ]
     if "pub(super) fn dynamic_thread_exit_complete(" in dynamic:
         dynamic_methods.append("pub(super) fn dynamic_thread_exit_complete(")
+    if "pub(super) fn dynamic_retirement_snapshot(" in dynamic:
+        dynamic_methods.append("pub(super) fn dynamic_retirement_snapshot(")
     methods = "\n".join(block(dynamic, item) for item in dynamic_methods)
+    methods += "\n" + block(services, "pub(super) fn finish_linux_retirement(")
+    # Up to and including the first irreversible cleanup seam. Running this
+    # prefix from the actual serial caller catches a check added too late.
+    retire = block(services, "pub(super) fn retire(&mut self)")
+    first_effect = "self.runtime_drain_creation();"
+    methods += "\n" + retire[:retire.index(first_effect) + len(first_effect)] + "\n}"
+
     methods += "\n" + "\n".join(block(runtime, item) for item in (
         "fn runtime_finish_exit(", "fn runtime_thread_exit(",
         "fn runtime_exit_store(", "fn runtime_owner_died(",
-        "pub(super) fn runtime_resume_wait(",
+        "pub(super) fn runtime_resume_wait(", "fn runtime_complete_wait(",
     ))
     child_prefix = block(runtime, "fn runtime_drive_child_context(")
     child_prefix = child_prefix[:child_prefix.index("        if shared &&")] + "(RunState::Runnable,0,false)}"
@@ -77,12 +88,15 @@ def source(mutant=None):
         "// ACTUAL_CONTEXT": block(context, "pub struct Context {", True) + "\n" + block(context, "impl Context {"),
         "// ACTUAL_DYNAMIC_RECORDS": block(dynamic, "enum Work {", True) + "\n" + block(dynamic, "struct Pending {"),
         "// ACTUAL_DYNAMIC_STATE": state,
+        "// ACTUAL_LINUX_FINISH": block((BUSINESS / "task_services/linux_process.rs").read_text(),
+                                       "pub(super) fn finish_retirement("),
         "// ACTUAL_METHODS": methods.replace("pub(super)", "pub"),
         "// ACTUAL_SYSCALL_ARM": block(business, "signed_exec_trap::Return::Syscall => {"),
         "// ACTUAL_RESUME_BRANCH": block(business, "if let Some(group) = group.as_mut()\n                && let Some(state) = group.resume_linux(context, now.saturating_add(wall))"),
     }
     for marker, actual in replacements.items():
         template = template.replace(marker, actual)
+    template += '\n#[path="' + str(BUSINESS / "task_services/native_runtime/signal_restart.rs") + '"] mod signal_restart;\nuse signal_restart::InterruptedSyscall;\n'
     return template.replace("pub(super)", "pub")
 
 

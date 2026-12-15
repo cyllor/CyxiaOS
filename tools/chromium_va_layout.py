@@ -12,6 +12,7 @@ from pathlib import Path
 
 
 REFERENCE_SOURCES = frozenset((
+    "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
     # Include the concrete owner state and its embedded metadata types. A
     # changed child module must invalidate the binding even when its parent's
     # module declaration and size_of expression remain byte-identical.
@@ -54,6 +55,7 @@ REFERENCE_SOURCES = frozenset((
     "crates/prototype/src/domains/tasks/scheduler.rs",
     "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
     "crates/prototype/src/domains/tasks/scheduler/observation.rs",
+    "crates/prototype/src/domains/tasks/scheduler/telemetry.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
@@ -82,6 +84,9 @@ REFERENCE_SOURCES = frozenset((
     "crates/posix/src/open_description.rs",
     "crates/posix/src/pipe.rs",
     "crates/posix/src/signal.rs",
+    "crates/posix/src/signal/vdso_image.rs",
+    "crates/posix/src/signal/vdso_trampoline.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/signal_restart.rs",
     "crates/posix/src/usermem.rs",
     "crates/posix/src/epoll.rs",
     "crates/posix/src/epoll/nesting.rs",
@@ -129,6 +134,9 @@ REFERENCE_SOURCES = frozenset((
     "kernel/build/business_realtime.rs",
     "kernel/build/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/signed_business.rs",
+    "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs",
+    "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs",
     "kernel/src/arch/aarch64/production/signed_business/native_turn.rs",
     "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
     "kernel/src/arch/aarch64/production/signed_business/realtime/observation.rs",
@@ -150,6 +158,10 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/frames.rs",
     "kernel/src/arch/aarch64/production/frames/dense.rs",
     "kernel/src/arch/aarch64/production/signed_resident.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/legacy_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/legacy_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_resident/console_turn.rs",
+    "kernel/src/arch/aarch64/production/resident.rs",
     "kernel/src/arch/aarch64/production/signed_control/native.rs",
     "kernel/src/arch/aarch64/production/signed_d01.rs",
     "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs",

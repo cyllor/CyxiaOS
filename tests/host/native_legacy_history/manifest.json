@@ -1,0 +1,20 @@
+{
+  "retire_child": {
+    "file": "retire_child-4cbf7c5a.rs",
+    "source_commit": "4cbf7c5a946ab036a4cd0b1545e7dace2f9e500d",
+    "source_path": "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
+    "source_git_blob": "af9b806a5d54c50ff3935c5e8ddc01ee1d00faeb",
+    "source_sha256": "8aa9698778cb365a2733933c9868682fb7bccb738c122faf85d4cfdb7e7702b2",
+    "block_sha256": "3c1715a40e901eccd9338b85757b835015581f47e3cb0444d370bdf224032afc",
+    "extraction": "existing production block() helper; verbatim behavior"
+  },
+  "retirement_complete": {
+    "file": "retirement_complete-aab2b912.rs",
+    "source_commit": "aab2b912d731d31912cbef6167b1443ad09c1dfe",
+    "source_path": "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",
+    "source_git_blob": "64db3ec00fd7275160550d8991afb9906d4cac6a",
+    "source_sha256": "5cee96d4b5d19dcce0cab5c311b39326eb8a6a32958bfbd887d1667839c1f0cb",
+    "block_sha256": "5267f16684267d16bd7e3dc2d7739845673e8bbe68276cc9642301f38488f24c",
+    "extraction": "existing production block() helper; verbatim behavior"
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "parent_commit": "01b462a03277dc4675cb9489ae7a5d808f40dde3",
+  "integration_change": "F02-05 geometry reserves eight auxv words; environment stack carries AT_SYSINFO_EHDR after envp; original snapshot/preflight retained",
+  "first_host_run": {
+    "methods": 181,
+    "failed_methods": 1,
+    "setup_errors": 1,
+    "reason": "integration harness used owner instead of explicit space seam; clang/ld.lld absent from command PATH"
+  },
+  "correction_run": {
+    "methods": 5,
+    "result": "PASS",
+    "changes": "fix test seam name and set existing pinned Clang path; no production changes after first host run"
+  },
+  "distinct_methods_verified": 185,
+  "aarch64_check": {
+    "profile": "v0303-group-parallel-trial",
+    "result": "PASS",
+    "guest_execution": false
+  },
+  "native_guest_result": "original two runs FAIL_STARTUP_RECOVERY; integrated native guest NOT_RUN",
+  "formal_verdict": false,
+  "source_sha256": {
+    "crates/posix/src/signal.rs": "c3f879d134f7ef81f1ffc47fd4fdade16a118cb34a9905f506ca5fbe678db8ee",
+    "crates/posix/src/signal/vdso_image.rs": "32d0f138d74265ba723fa7da2d2776fce131cd494ff19c359c05fde7b02ebdd1",
+    "crates/posix/src/signal/vdso_trampoline.rs": "f037fddf8143a1b55b7564c1fbbfd7986ef9b059bb448d2b0f40e9401157e9d3",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "77cdd2b6e7c029e52a06b4e9f81580c2809b9d39a60cda10a78b5348b7b22404",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "6d40d6be3d3b09b16100219bf148db7f4ba26daf178bb6b622fe8ba08b8f31ed",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_image.rs": "25dd56fc5acac25d135df8be2fd9d3fedb306e09f056d89acd033ad862e901a4",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs": "396d369441b7481a627e6177b9ec4364ed998836f8c3f66ad27f553d20f09fa7",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs": "5bab9be1dfd0f95989dcb65308b8475ac155d4c3966d7891b35250ca8585e030",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "3f4c123aef71af153051a238e933cc2d04e76f3246c9b41fda0424058e672f5d",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/signal_restart.rs": "beb7ec657c745fb02b37b05ed19e9325758b24b8476bca268188f5c331261b76",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "2a94df47e59daea4ae68b4bfabdc2402062ea25a88fad890e8d1d8b43b51c460",
+    "ports/chromium/profile_binding_candidates.json": "252bcd1f8e3f7814877bbee989ad0b86eeb6e0e3ace66bf1e8419ecb360bb89c",
+    "ports/chromium/sandbox_profiles.json": "95071bb2d08b16c018d9b29267fbf46e6bb21cb3401926f1d174b934a4c3f167",
+    "ports/chromium/upstream.lock.json": "16e490d218fd0361fe41305aea34224e2b46b5646bb67a962d67a884ea42104d",
+    "tests/host/native_dynamic_exit_boundary_harness.rs.in": "f3b3134828bcb61e79d9b5f76697d27fbf0c56698d2664af3aa8cf1873721012",
+    "tests/host/native_dynamic_stack_copy_harness.rs.in": "6fcb91a71ca0c2251b2ffaefc48eb6c7c79b93719d1795a37391cbe256e45d14",
+    "tests/host/native_exec_environment_harness.rs.in": "9751c32df036ec20ba73c6caa705e3214a980e3aa8b795364d626661e200dadc",
+    "tests/host/native_fork_drain_harness.rs.in": "ed312a0ec75c6f67e8aedd6d3d6aab01cdf2ef3059228e123c990af6553c2129",
+    "tests/host/native_signal_restart_harness.rs.in": "6edd37e92f3dc83a89fcaa6e7d2a567f506c3e1c3d13c07d25d0201af0a49d52",
+    "tests/host/native_wait_signal_mask_harness.rs.in": "94fadc47919c2a909a9a041eeea1cb8d958fd1818520798aa4a9a4c57a1d6043",
+    "tests/host/native_wait_sigreturn_harness.rs.in": "63710680bb9aa8dcce055c913b7e5210e8a244ed1a23a3b910c6b2d013564ca6",
+    "tests/host/test_chromium_binding_freshness.py": "d702606c6dba0d0f555aa3777c383f6d49e88ffbd652f353ee77a55df9e5d1e8",
+    "tests/host/test_chromium_x11.py": "9a87771c05ce1259e2aa0df2390ae4023e04fc1eac797c0319536db4855b0ffe",
+    "tests/host/test_native_dynamic_exit_boundary.py": "0f33ef54b72ecc57ee021fa47fe6e51784a673bcfd544dc635f38daba0bf9381",
+    "tests/host/test_native_dynamic_stack_copy.py": "21935f8f08d7362598494188206570370515ca4962ea36c69a1f35001c8d4ea8",
+    "tests/host/test_native_exec_environment.py": "b204f72ff6f521511f79d1a5118496897337668befde6a4f7690fa283f182774",
+    "tests/host/test_native_owner_pipe_continuation.py": "9e988eb0e84f639f320460861ca04d6ef82cb7753c16587193d7a872294b1c9d",
+    "tests/host/test_native_owner_runtime_lifecycle.py": "463498c85c98387d6929368e2101cb0ab31b26c2156de06d8191ce77a5ff7df9",
+    "tests/host/test_native_owner_wait_custody.py": "b9099cac592284a6863bc70ac8f0013c63de65b217fe14572246e1289b981274",
+    "tests/host/test_native_signal_restart.py": "923ee635d4b720b4cecfaf9c32ec8504ea03390b4b79934eafc293df59e46420",
+    "tests/host/test_native_sigreturn_vdso.py": "892ff36dfaba8d510f2da09405647e96c432983d7b831d38e02f18a909c8af4c",
+    "tests/host/test_native_thread_signal_fixture.py": "a8ffc276cecb5ba2990c1890fe9418423295c1d5e5a10af2a3e8c271f4d7bc1d",
+    "tests/host/test_native_wait_signal_mask.py": "c66dc029c4a75d0edf7842fcc122aac6376c7d11f283521e6181da610f0c65d9",
+    "tests/host/test_native_wait_sigreturn.py": "ace87e0d9d48fe0cf1d8268cf17580a700bad536299f98807a694746bd01db5b",
+    "tools/chromium_va_layout.py": "e9245038d079f0fcdc85fe4b533546ee22a014382dfa2b958a31d8755ddf0380",
+    "tools/fixtures/v0303-native-runtime-thread.S": "9594c4da84582a7b99c6abf3f013d3e6eab945fa5de55e62c14c530b40438ff2",
+    "tools/native_owner_native_ci.py": "a5df3b375e9da814f3712d493810499a927391141b40a3e5667ed3a74a476f10"
+  },
+  "logs": {
+    "f02-06-integration.log.gz": "8bac2b1ff02f1597d01b2e33bb8dadcd3cb52f1d108f37e9775dd24f44d65dbd",
+    "f02-06-integration-corrections.log.gz": "a60ca6ec3e2f018ae32934cc5eb676724253ceb59abf0aad8ade23026bd2d9bf",
+    "f02-06-integration-native-check.log.gz": "fc72074daae606273b9c168474290304188bda9c7e044512f047464ddea2bc34"
+  }
+}

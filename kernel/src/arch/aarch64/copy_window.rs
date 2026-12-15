@@ -83,6 +83,42 @@ pub(crate) unsafe fn copy_in(
     })
 }
 
+/// Read one futex word through the same pinned, read-only software-PAN window.
+///
+/// # Safety
+/// The caller checked an aligned four-byte user mapping and keeps its exact
+/// backing pinned until return. Other user CPUs may access the word: this
+/// must be one architectural scalar load, never a byte-copy or a Rust
+/// reference with an assumed exclusive lifetime over untrusted user memory.
+#[cfg(feature = "v0303-native-owner-trial")]
+pub(crate) unsafe fn load_futex_word(
+    physical: u64,
+    owner: Identity,
+    user_asid: u8,
+) -> Result<u32, Error> {
+    if physical & 3 != 0 {
+        return Err(Error::Invalid);
+    }
+    copy_fragment(physical, owner, user_asid, 4, false, |mapped| {
+        // SAFETY: the checked Normal-memory window stays live for this one
+        // naturally aligned load. No pointer or user reference escapes it.
+        unsafe { load_futex_u32(mapped.cast()) }
+    })
+}
+
+#[cfg(feature = "v0303-native-owner-trial")]
+unsafe fn load_futex_u32(mapped: *const u32) -> u32 {
+    let value: u32;
+    // SAFETY: the private caller holds the authorized four-byte window.
+    // LDAR reads one aligned word and orders subsequent queue publication;
+    // the enclosing Group owner serializes wait/requeue/wake mutations.
+    unsafe {
+        asm!("ldar {value:w}, [{mapped}]", value = out(reg) value,
+             mapped = in(reg) mapped, options(nostack, preserves_flags));
+    }
+    value
+}
+
 /// Clean a pinned code page to the point of unification without creating a
 /// writable physical alias. Code publication and target ISB/ACK follow later.
 ///

@@ -1,0 +1,17 @@
+{
+  "source_checkpoint": "5065debefe4a3f58a16e781923225c41d2a4993f",
+  "feature": "v0303-group-arena-trial",
+  "symbol": "V0303_KERNEL_METADATA_REPORT",
+  "location": {
+    "va": 18446743799911368336,
+    "pa": 1079723664,
+    "size": 32
+  },
+  "magic": "0x4359584d45544131",
+  "version": 1,
+  "actual_bytes": 512323,
+  "limit_bytes": 524288,
+  "headroom_bytes": 11965,
+  "elf_sha256": "f00b5983b309d83b56580a25386acdf967372ed9bae50ec2bf3e8e8c2e557577",
+  "native_runtime_acceptance": false
+}

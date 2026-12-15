@@ -1,0 +1,63 @@
+{
+  "authoritative": false,
+  "production_acceptance": false,
+  "original_failure": {
+    "source": "851cfcf54c11d1b6bc82e9b26ec416e2d4a60fb6",
+    "reason": "0x53420001",
+    "cpu": 2,
+    "recorded_sp": "0xffffffc040974080",
+    "recorded_elr": "0xffffffc0404c14d8",
+    "elr_interpretation": "WFI return mask instruction, not the active fatal call site",
+    "stack_offset_16_value": "0xffffffc040475eec",
+    "fatal_bl_address": "0xffffffc040475ee8",
+    "fatal_target": "0xffffffc0404ef1c4",
+    "inference": "shared enter_tracked failure tail; exact originating guard remains unknown"
+  },
+  "probe_failure": {
+    "source": "71c5aedb653507a219cce48b9e6c4f6ec016e5ea",
+    "kind": "STARTUP_COORDINATION_OVERRUN",
+    "last_recovery_cpu_ns": 4504904,
+    "limit_recovery_ns": 8000000,
+    "limit_coordination_ns": 2000000,
+    "entry_phase_recorded": false,
+    "wait": {
+      "version": 2,
+      "count": 243,
+      "ordinal_of_largest": 243,
+      "authoritative": false,
+      "deadline_ns": 24300000000,
+      "cpu_endpoints": [
+        1124712906,
+        1124722788,
+        1125498295,
+        1126829782,
+        1127633327,
+        1127641515,
+        1127643961
+      ],
+      "intervals_ns": {
+        "arm_to_sample": 9882,
+        "masked_wfi_to_sample": 775507,
+        "first_disable_to_sample": 1331487,
+        "enable_irq_remask_to_sample": 803545,
+        "second_disable_to_sample": 8188,
+        "settlement_sample": 2446
+      },
+      "total_cpu_ns": 2931055,
+      "irq_counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "format_preflight_note": "First direct cargo fmt omitted the cargo plugin PATH and failed with no such command: fmt; corrected environment passed.",
+  "disassembler_library": {
+    "path": "/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1",
+    "sha256": "3523f50f635d2a1ea47518a392451f2854b92823ceaf1345fb806099dd1a3b8a"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "base_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+  "candidate_commit": "cc115d757a0b16bfb6672316be37a4dab0fc4b35",
+  "candidate_base": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+  "exact_candidate_inputs": {
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "56ef22d4c47fa565b960e81c2800cc180a7eec999524e36ab69382735b012ab9",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs": "ea7ad6337f48a0ebe5fb4b730bce16530cc6af2e06a40dd878c3e737893202db",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs": "e8fa65d8b29a939d4b7c63be82e5a8db9f12d69e61208d25cc15f268f3191db4",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": "e4eefc755bc5f789669096bce8b0076266ac03b9ef32e62e05156733774795b8",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/runtime_image.rs": "b5da1fc3e5ae007a2442f54abfd9a811dfd7f37178d58eefa4eed7f3b2fef532",
+    "kernel/src/arch/aarch64/production/signed_resident.rs": "ae430d9d7daaf46b0f17c9b1598720c7a6f0a36f6cbdcec1247b7bd679573f7c",
+    "tests/host/chromium_native_vm_harness.rs.in": "ee5c0197e301c299d539acd1823afe8a07ae4a40955081782b09381f3209463c",
+    "tests/host/test_chromium_native_vm.py": "9c960621a47a89931dae71f6c46be3962a144edcf5aab65e1b533837d08e61ea",
+    "tests/host/test_dynamic_vm_metadata.py": "f316cff402b14090dcefb8524fbadfa40a4170563c5407a3d27e0104e30a042b"
+  },
+  "archive_entries": 252,
+  "source_refs": 159,
+  "evidence_refs": 107,
+  "scheduler_sha256": "39460561e0a17a2955eac65064de7fcbd8ba89d126aa9fa1df29bf18bce06bc5",
+  "format_exit_code": 0,
+  "guest_execution": "NOT_RUN_AT_THIS_CHECKPOINT",
+  "notes": [
+    "Initial preflight manifest-reader invocation treated the base/files envelope as a flat file map; corrected before any input was accepted. This was a reader invocation error, not a product test."
+  ]
+}
