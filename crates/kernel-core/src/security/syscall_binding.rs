@@ -25,6 +25,10 @@ use super::{
 };
 use crate::control_plane::Identity;
 
+// The in-kernel binding already occupies four words on AArch64. A
+// word-sized tag avoids fragmented, unaligned copies of a padded enum
+// when comparing the entry and trap registrations on strict-align builds.
+#[repr(u64)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Personality {
     NativeV3,

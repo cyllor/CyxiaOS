@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 import re
 import subprocess
+import struct
+import zlib
 
 if __package__:
     from . import design_archive
@@ -31,7 +33,7 @@ def require(condition, message):
         raise InvalidEvidence(message)
 
 
-def strict_json(raw):
+def strict_json(raw, *, expected_type=dict):
     def pairs(items):
         result = {}
         for key, value in items:
@@ -51,7 +53,7 @@ def strict_json(raw):
         result = json.loads(raw, object_pairs_hook=pairs, parse_constant=constant, parse_float=finite)
     except RecursionError as error:
         raise InvalidEvidence("JSON nesting exceeds the decoder limit") from error
-    require(isinstance(result, dict), "JSON report must be an object")
+    require(type(result) is expected_type, "unexpected JSON top-level type")
     return result
 
 
@@ -264,9 +266,343 @@ def check_x86(evidence, directory, report, kind):
     require(isinstance(hashes, dict) and 1 <= len(hashes) <= 256, "missing or oversized x86 evidence index")
     for path, digest in hashes.items():
         evidence.hashed("evidence_root", Path(directory) / path, digest)
+    check_x86_storage_receipts(evidence, Path(directory), report, kind, hashes)
+
+
+_STORAGE_COUNTERS = ("rd_operations", "wr_operations", "wr_bytes", "flush_operations",
+                     "failed_rd_operations", "failed_wr_operations", "failed_flush_operations")
+_STORAGE_GUEST_FILES = ("argv.json", "commands.json", "qmp.json", "qemu-stderr.log", "serial.raw")
+_MEDIA_CUTS = {"before-payload-flush": (1, "before", 0),
+               "before-header-flush": (1, "before", 1),
+               "after-header-flush-ack": (2, "after-ack", 2),
+               "torn-header": (1, None, None), "torn-payload": (1, None, None)}
+
+
+def storage_counters(value):
+    require(isinstance(value, dict) and set(value) == set(_STORAGE_COUNTERS)
+            and all(type(n) is int and n >= 0 for n in value.values()),
+            "missing or invalid storage counters")
+    return value
+
+
+def storage_read_only(value):
+    counters = storage_counters(value)
+    require(counters["rd_operations"] >= 3
+            and all(counters[k] == 0 for k in _STORAGE_COUNTERS if k != "rd_operations"),
+            "cold verification did not remain read-only")
+
+
+def storage_guest_files(prefix):
+    return {prefix + "/" + name for name in _STORAGE_GUEST_FILES}
+
+
+def storage_slot(raw, slot, generation, expected, excluded):
+    """Read the actual two-slot checkpoint bytes; do not trust receipt fields."""
+    width = 768 * 512
+    block = raw[slot * width:(slot + 1) * width]
+    header = block[:512]
+    require(len(block) == width and header[:8] == b"CYXSNAP1", "storage slot identity mismatch")
+    fmt, sector, observed, length, payload_crc = struct.unpack_from("<IIQII", header, 8)
+    require((fmt, sector, observed) == (1, 512, generation)
+            and 0 < length <= width - 512 and header[32:508] == bytes(476)
+            and zlib.crc32(header[:508]) == int.from_bytes(header[508:], "little"),
+            "storage header generation/checksum mismatch")
+    payload = block[512:512 + length]
+    require(zlib.crc32(payload) == payload_crc and expected in payload and excluded not in payload,
+            "storage payload checksum or sentinel mismatch")
+    return block
+
+
+def storage_cold_evidence(evidence, directory, generation, counters):
+    """Bind cold recovery claims to actual UART and the matching QMP response."""
+    raw = evidence.read("evidence_root", directory / "serial.raw", limit=4 * 1024 * 1024)
+    marker = f"STORAGE_RECOVERED generation={generation} slot={generation - 1} BOOTSTRAP".encode()
+    value = b"cdcf-prior-committed" if generation == 1 else b"cdcf-second-uncommitted"
+    commands = strict_json(evidence.read("evidence_root", directory / "commands.json"), expected_type=list)
+    require(len(commands) == 1 and isinstance(commands[0], dict)
+            and commands[0].get("command") == "cat /cdcf-state"
+            and type(commands[0].get("serial_offset")) is int, "cold recovery command identity mismatch")
+    offset = commands[0]["serial_offset"]
+    require(0 <= offset < len(raw) and marker in raw[:offset]
+            and re.search(rb"^" + re.escape(value) + rb"\r?$", raw[offset:], re.MULTILINE) is not None,
+            "cold recovery UART missing generation or observed file content")
+    transcript = strict_json(evidence.read("evidence_root", directory / "qmp.json"), expected_type=list)
+    require(all(isinstance(row, dict) and row.get("direction") in ("send", "receive")
+                and isinstance(row.get("message"), dict) for row in transcript), "invalid cold QMP transcript")
+    queries = [(i, row["message"]) for i, row in enumerate(transcript)
+               if row["direction"] == "send" and row["message"].get("execute") == "query-blockstats"]
+    require(len(queries) == 1, "missing or ambiguous cold QMP blockstats query")
+    i, query = queries[0]
+    ident = query.get("id")
+    require(type(ident) is int and ident > 0, "invalid QMP query identity")
+    replies = [row["message"] for row in transcript[i + 1:]
+               if row["direction"] == "receive" and type(row["message"].get("id")) is int
+               and row["message"]["id"] == ident]
+    require(len(replies) == 1 and "error" not in replies[0] and isinstance(replies[0].get("return"), list),
+            "missing or ambiguous cold QMP response")
+    nodes = [row for row in replies[0]["return"] if isinstance(row, dict) and row.get("node-name") == "cdcf-disk"]
+    require(len(nodes) == 1 and isinstance(nodes[0].get("stats"), dict), "missing cold disk QMP statistics")
+    stats = nodes[0]["stats"]
+    require(stats.get("account_failed") is True, "cold QMP failed operations not accounted")
+    actual = storage_counters({key: stats.get(key) for key in _STORAGE_COUNTERS})
+    storage_read_only(actual)
+    require(actual == counters, "cold QMP statistics contradict receipt")
+
+
+def storage_wire_evidence(evidence, directory, name, report, expected, mutation, phase, schedule):
+    # Reuse the existing read-only wire/durability verifier; the producer
+    # summary is not a substitute for the raw request and completion trace.
+    from check_v13_fault_disk import inspect, decode_events
+
+    prefix = directory / name / "nbd"
+    for filename in ("start.json", "events.jsonl", "requests.bin", "capture.json"):
+        evidence.read("evidence_root", prefix / filename)
+    start = evidence.json("evidence_root", prefix / "start.json")
+    inputs_raw = evidence.read("evidence_root", directory / name / "inputs.json")
+    inputs = strict_json(inputs_raw)
+    require(start.get("version") == 2 and start.get("trace_encoding") == "raw"
+            and start.get("unflushed") == "drop" and start.get("cut") == mutation
+            and start.get("phase") == phase
+            and start.get("arm_input_sha256") == hashlib.sha256(inputs_raw).hexdigest()
+            and inputs.get("phase") == phase and inputs.get("mutation") == mutation
+            and inputs.get("seed_sha256") == report.get("seed_disk_sha256")
+            and inputs.get("build_manifest_sha256") == report.get("build_manifest_sha256"),
+            "NBD fault input/arming mismatch")
+    proof = inspect(evidence.path("evidence_root", directory / "committed.raw"),
+                    evidence.path("evidence_root", directory / name / "disk.raw"),
+                    evidence.path("evidence_root", prefix))
+    require(proof == expected and proof["mutation_scope"] == "post-arm-v1",
+            "NBD replay differs from producer receipt")
+    rows = decode_events(evidence.read("evidence_root", prefix / "events.jsonl"))
+    ops = [(r["kind"], r["offset"], r["length"]) for r in rows
+           if r["event"] == "request" and r["scope"] == "armed" and r["kind"] in (1, 3)]
+    if mutation:
+        require(ops == schedule[:mutation] and proof["cut"] is not None
+                and proof["cut"]["mutation"] == mutation and proof["cut"]["phase"] == phase,
+                "NBD cut differs from checkpoint mutation schedule")
+    else:
+        require(proof["cut"] is None and ops[:len(schedule)] == schedule
+                and all(op == (3, 0, 0) for op in ops[len(schedule):])
+                and report.get("mutations") == [list(op) for op in ops],
+                "NBD complete checkpoint schedule mismatch")
+    return proof
+
+
+_STORAGE_PCI_FAULT = '''[set-state]
+event = "write_aio"
+state = "1"
+new_state = "2"
+[inject-error]
+event = "flush_to_disk"
+state = "2"
+iotype = "flush"
+errno = "5"
+once = "on"
+'''
+
+
+def storage_qmp_stats(evidence, directory, expected):
+    transcript = strict_json(evidence.read("evidence_root", directory / "qmp.json"), expected_type=list)
+    require(all(isinstance(r, dict) and r.get("direction") in ("send", "receive")
+                and isinstance(r.get("message"), dict) for r in transcript), "invalid storage QMP transcript")
+    queries = [(i, r["message"].get("id")) for i, r in enumerate(transcript)
+               if r["direction"] == "send" and r["message"].get("execute") == "query-blockstats"]
+    require(len(queries) == len(expected)
+            and all(type(ident) is int and ident > 0 for _, ident in queries)
+            and len({ident for _, ident in queries}) == len(queries), "missing or ambiguous storage QMP queries")
+    positions = []
+    for n, ((i, ident), wanted) in enumerate(zip(queries, expected)):
+        end = queries[n + 1][0] if n + 1 < len(queries) else len(transcript)
+        replies = [(j, r["message"]) for j, r in enumerate(transcript)
+                   if r["direction"] == "receive" and type(r["message"].get("id")) is int
+                   and r["message"]["id"] == ident]
+        require(len(replies) == 1 and i < replies[0][0] < end
+                and "error" not in replies[0][1] and isinstance(replies[0][1].get("return"), list),
+                "missing or unordered storage QMP response")
+        nodes = [r for r in replies[0][1]["return"] if isinstance(r, dict) and r.get("node-name") == "cdcf-disk"]
+        require(len(nodes) == 1 and isinstance(nodes[0].get("stats"), dict), "missing storage QMP disk stats")
+        stats = nodes[0]["stats"]
+        require(stats.get("account_failed") is True
+                and storage_counters({k: stats.get(k) for k in _STORAGE_COUNTERS}) == wanted,
+                "storage QMP counters contradict receipt")
+        positions.append(replies[0][0])
+    return transcript, positions
+
+
+def storage_pci_fault_evidence(evidence, directory, report, seed, before, verified, rejected):
+    require(evidence.read("evidence_root", directory / "fault/blkdebug.ini") == _STORAGE_PCI_FAULT.encode(),
+            "PCI fault injection configuration mismatch")
+    storage_qmp_stats(evidence, directory / "seed", [seed])
+    transcript, positions = storage_qmp_stats(evidence, directory / "fault", [before, verified, rejected])
+    errors = [(i, r["message"].get("data")) for i, r in enumerate(transcript)
+              if r["direction"] == "receive" and r["message"].get("event") == "BLOCK_IO_ERROR"]
+    require(len(errors) == 1 and positions[0] < errors[0][0] < positions[1]
+            and isinstance(errors[0][1], dict) and errors[0][1] == report.get("block_io_error")
+            and all(errors[0][1].get(k) == v for k, v in
+                    (("node-name", "cdcf-disk"), ("operation", "write"), ("action", "report"))),
+            "PCI raw block error event mismatch")
+    raw = evidence.read("evidence_root", directory / "fault/serial.raw", limit=4 * 1024 * 1024)
+    commands = strict_json(evidence.read("evidence_root", directory / "fault/commands.json"), expected_type=list)
+    checkpoints = [c.get("serial_offset") for c in commands
+                   if isinstance(c, dict) and c.get("command") == "storage checkpoint"]
+    require(len(checkpoints) == 2 and all(type(i) is int for i in checkpoints)
+            and 0 <= checkpoints[0] < checkpoints[1] < len(raw), "PCI fault command boundary mismatch")
+    attempt, retry = raw[checkpoints[0]:checkpoints[1]], raw[checkpoints[1]:]
+    begin = re.search(rb"STORAGE_CHECKPOINT_BEGIN generation=2 bytes=(\d+) ", attempt)
+    stopped = re.search(rb"STORAGE_RECOVERY operation=Flush result=unknown dma_stop=Ok\((\d+)\) backend=ModernPci\r?$",
+                        attempt, re.MULTILINE)
+    require(begin is not None and stopped is not None and begin.end() <= stopped.start()
+            and int(begin[1]) == report.get("attempted_bytes") and int(stopped[1]) == report.get("reset_observed_ns"),
+            "PCI fault UART missing checkpoint or recovery")
+    rebound = re.search(rb"STORAGE_REBIND mode=read-only\r?$", attempt[stopped.end():], re.MULTILINE)
+    require(rebound is not None and b"STORAGE_VERIFIED_READ_ONLY generation=1 slot=0" in
+            attempt[stopped.end() + rebound.end():]
+            and b"STORAGE_CHECKPOINT_REJECT read-only or absent" in retry
+            and b"STORAGE_DURABLE " not in raw[checkpoints[0]:],
+            "PCI fault UART missing ordered read-only recovery or rejection")
+
+
+def check_x86_storage_receipts(evidence, directory, report, kind, hashes):
+    # Mandatory producer files are derived from the fixed scenario layout, not
+    # from the producer-supplied digest keys. Raw media are bound separately
+    # because the original producers omit them from evidence_sha256.
+    required = storage_guest_files("seed")
     if kind == "media-cut":
-        require(set(report.get("cases", {})) == {"before-payload-flush", "before-header-flush",
-                "after-header-flush-ack", "torn-header", "torn-payload"}, "media-cut cases incomplete")
+        cases = report.get("cases")
+        require(isinstance(cases, dict) and set(cases) == set(_MEDIA_CUTS),
+                "media-cut cases incomplete")
+        for name in ("complete", "before-payload-flush", "before-header-flush", "after-header-flush-ack"):
+            required |= storage_guest_files(name + "/guest")
+            required |= {name + "/" + path for path in
+                         ("inputs.json", "nbd/start.json", "nbd/events.jsonl",
+                          "nbd/requests.bin", "nbd/capture.json")}
+        for name in cases:
+            required |= storage_guest_files(name + "/reboot")
+    else:
+        require(kind == "pci-recovery", "unknown x86 storage case")
+        required |= storage_guest_files("fault") | storage_guest_files("reboot") | {"fault/blkdebug.ini"}
+    require(required <= hashes.keys(), "mandatory x86 storage evidence missing from digest index")
+
+    def media(path, digest):
+        relative = directory / path
+        # The pinned storage producer creates an exact 2 MiB two-slot medium.
+        require(evidence.path("evidence_root", relative).stat().st_size == 2 * 1024 * 1024,
+                "x86 storage medium size mismatch")
+        evidence.hashed("evidence_root", relative, digest)
+        return evidence.read("evidence_root", relative, limit=2 * 1024 * 1024)
+
+    old_value = b"cdcf-prior-committed"
+    new_value = b"cdcf-second-uncommitted"
+    seed_raw = media("committed.raw", report.get("seed_disk_sha256"))
+    old_slot = storage_slot(seed_raw, 0, 1, old_value, new_value)
+    if kind == "media-cut":
+        stable_raw = media("complete/disk.raw", report.get("stable_disk_sha256"))
+        require(storage_slot(stable_raw, 0, 1, old_value, new_value) == old_slot,
+                "complete checkpoint changed prior slot")
+        storage_slot(stable_raw, 1, 2, new_value, old_value)
+        second = report.get("second")
+        require(isinstance(second, dict) and type(second.get("length")) is int
+                and 0 < second["length"] <= 768 * 512 - 512, "invalid second checkpoint length")
+        sectors = (second["length"] + 511) // 512
+        width = 768 * 512
+        schedule = [(1, width + (i + 1) * 512, 512) for i in range(sectors)]
+        schedule += [(3, 0, 0), (1, width, 512), (3, 0, 0)]
+        storage_wire_evidence(evidence, directory, "complete", report, report.get("clean_trace"), 0, "before", schedule)
+        for name, (generation, phase, flushes) in _MEDIA_CUTS.items():
+            case = cases[name]
+            require(isinstance(case, dict) and isinstance(case.get("cold"), dict),
+                    "missing media-cut recovery receipt")
+            cold = case["cold"]
+            require(type(cold.get("generation")) is int and cold["generation"] == generation
+                    and type(cold.get("slot")) is int and cold["slot"] == generation - 1,
+                    "media-cut recovery generation/slot mismatch")
+            storage_read_only(cold.get("qmp"))
+            disk_raw = media(name + "/disk.raw", cold.get("disk_sha256"))
+            storage_cold_evidence(evidence, directory / name / "reboot", generation, cold["qmp"])
+            require(storage_slot(disk_raw, 0, 1, old_value, new_value) == old_slot,
+                    "media-cut changed prior slot")
+            if generation == 2:
+                storage_slot(disk_raw, 1, 2, new_value, old_value)
+            else:
+                try:
+                    storage_slot(disk_raw, 1, 2, new_value, old_value)
+                except InvalidEvidence:
+                    pass
+                else:
+                    raise InvalidEvidence("unexpected valid second generation in recovery medium")
+            if phase is None:
+                offset = 768 * 512 + (512 if name == "torn-payload" else 0)
+                mixed = stable_raw[offset:offset + 256] + seed_raw[offset + 256:offset + 512]
+                require(mixed != seed_raw[offset:offset + 512]
+                        and mixed != stable_raw[offset:offset + 512]
+                        and disk_raw == stable_raw[:offset] + mixed + stable_raw[offset + 512:],
+                        "torn medium differs from exact mixed-sector construction")
+            if phase is not None:
+                wire = case.get("wire")
+                require(isinstance(wire, dict) and isinstance(wire.get("cut"), dict),
+                        "missing media-cut boundary receipt")
+                cut = wire["cut"]
+                mutation = sectors + (1 if name == "before-payload-flush" else 3)
+                proof = storage_wire_evidence(evidence, directory, name, report, wire, mutation, phase, schedule)
+                require(proof["cut"]["discarded_sectors"] ==
+                        (sectors if name == "before-payload-flush" else 1 if phase == "before" else 0),
+                        "NBD cut discarded wrong number of sectors")
+                # The wire summary counts preparation FLUSHes too. Bind the
+                # post-arm count to the actual arm and cut records, not zero.
+                events = evidence.read("evidence_root", directory / name / "nbd/events.jsonl")
+                require(events.endswith(b"\n"), "incomplete media-cut event framing")
+                arms, cuts = [], []
+                for line in events.splitlines():
+                    event = strict_json(line)
+                    if event.get("event") == "arm":
+                        arms.append(event)
+                    elif event.get("event") == "cut":
+                        cuts.append(event)
+                require(len(arms) == len(cuts) == 1 and cuts[0] == cut
+                        and type(arms[0].get("flushes")) is int and arms[0]["flushes"] >= 0
+                        and type(cut.get("flushes")) is int
+                        and cut["flushes"] - arms[0]["flushes"] == flushes,
+                        "media-cut event boundary mismatch")
+                require(cut.get("phase") == phase and type(cut.get("mutation")) is int
+                        and cut["mutation"] == mutation
+                        and type(wire.get("acknowledged_flushes")) is int
+                        and wire["acknowledged_flushes"] == cut["flushes"]
+                        and wire.get("disk_final_sha256") == cold.get("disk_sha256"),
+                        "media-cut boundary/ACK/medium mismatch")
+                inputs = evidence.json("evidence_root", directory / name / "inputs.json")
+                require(inputs.get("phase") == phase and type(inputs.get("mutation")) is int
+                        and inputs["mutation"] == mutation
+                        and inputs.get("seed_sha256") == report.get("seed_disk_sha256")
+                        and inputs.get("build_manifest_sha256") == report.get("build_manifest_sha256"),
+                        "media-cut input binding mismatch")
+    else:
+        fault_raw = media("fault.raw", report.get("final_disk_sha256"))
+        require(storage_slot(fault_raw, 0, 1, old_value, new_value) == old_slot
+                and fault_raw[768 * 512:769 * 512] == bytes(512)
+                and new_value in fault_raw[769 * 512:1536 * 512],
+                "PCI fault medium does not preserve old slot and uncommitted payload")
+        seed = storage_counters(report.get("seed_stats"))
+        require(seed["flush_operations"] == 2 and seed["failed_flush_operations"] == 0,
+                "PCI seed durability counters mismatch")
+        before = storage_counters(report.get("before"))
+        verified = storage_counters(report.get("verified"))
+        rejected = storage_counters(report.get("rejected"))
+        committed = report.get("committed")
+        attempted = report.get("attempted_bytes")
+        require(isinstance(committed, dict) and type(committed.get("length")) is int
+                and 0 < committed["length"] <= 768 * 512 - 512
+                and type(attempted) is int and 0 < attempted <= 768 * 512 - 512,
+                "invalid PCI checkpoint length")
+        delta = {key: verified[key] - before[key] for key in _STORAGE_COUNTERS}
+        sectors = (attempted + 511) // 512
+        require(delta["wr_operations"] == sectors and delta["wr_bytes"] == sectors * 512
+                and delta["failed_flush_operations"] == 1 and delta["flush_operations"] == 0
+                and delta["failed_wr_operations"] == delta["failed_rd_operations"] == 0
+                and delta["rd_operations"] == 2 + (committed["length"] + 511) // 512
+                and rejected == verified, "PCI recovery counters mismatch")
+        storage_pci_fault_evidence(evidence, directory, report, seed, before, verified, rejected)
+        storage_read_only(report.get("reboot_stats"))
+        storage_cold_evidence(evidence, directory / "reboot", 1, report["reboot_stats"])
 
 
 def cdcf_specs():

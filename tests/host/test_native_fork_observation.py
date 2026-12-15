@@ -37,6 +37,7 @@ CASES = (
 
 def source():
     business = BUSINESS.read_text()
+    finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
     replacements = {
         "// ACTUAL_SCHEDULER": scheduler_source(),
         "// ACTUAL_THREAD": block(business, "fn thread("),
@@ -44,8 +45,7 @@ def source():
         "// ACTUAL_ADAPTER": block(business, "fn observe_fork_retirement("),
         "// ACTUAL_DISPATCH_OBSERVATION": block(business,
             "if let Err(error) = result\n                && error != cyxia_prototype::domains::Error::Busy"),
-        "// ACTUAL_SETTLEMENT_OBSERVATION": block(business,
-            "if let Err(error) = settled {\n                observe_fork_retirement"),
+        "// ACTUAL_SETTLEMENT_OBSERVATION": block(finish, "if let Err(error) = settled {"),
     }
     code = TEMPLATE.read_text()
     for marker, actual in replacements.items():

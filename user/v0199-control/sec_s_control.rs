@@ -141,7 +141,7 @@ fn query(key: &[u8; 24], reply: &mut [u8; 64]) -> i64 {
     )
 }
 
-fn plan(record: &[u8; RECORD_BYTES], sampled: u64, base: u64) -> [u8; PLAN_BYTES] {
+fn plan_template(record: &[u8; RECORD_BYTES], base: u64) -> [u8; PLAN_BYTES] {
     let mut wire = [0; PLAN_BYTES];
     put(&mut wire, 0, 0x4359_4c31u32.to_le_bytes());
     put(&mut wire, 4, 2u16.to_le_bytes());
@@ -155,26 +155,24 @@ fn plan(record: &[u8; RECORD_BYTES], sampled: u64, base: u64) -> [u8; PLAN_BYTES
     put(&mut wire, 72, 1u16.to_le_bytes());
     put(&mut wire, 74, 1u16.to_le_bytes());
     put(&mut wire, 76, 4u32.to_le_bytes());
-    for (to, from) in [
-        (16, 32),
-        (40, 16),
-        (48, 40),
-        (80, 16),
-        (88, 24),
-        (96, 40),
-        (104, 48),
-        (112, 56),
-        (120, 64),
-        (128, 72),
-        (136, 144),
-    ] {
-        put(&mut wire, to, get64(record, from).to_le_bytes());
-    }
-    put(&mut wire, 56, (sampled + 10_000_000_000).to_le_bytes());
-    wire[176..208].copy_from_slice(&record[224..256]);
+    // Controller epoch, target and boot generation are fixed for the round.
+    wire[40..48].copy_from_slice(&record[16..24]);
+    wire[80..88].copy_from_slice(&record[16..24]);
+    wire[104..120].copy_from_slice(&record[48..64]);
     put(&mut wire, 208, SELECTED.to_le_bytes());
     put(&mut wire, 210, WEIGHT.to_le_bytes());
     wire
+}
+
+fn complete_plan(wire: &mut [u8; PLAN_BYTES], record: &[u8; RECORD_BYTES], sampled: u64) {
+    wire[16..24].copy_from_slice(&record[32..40]);
+    wire[48..56].copy_from_slice(&record[40..48]);
+    put(wire, 56, (sampled + 10_000_000_000).to_le_bytes());
+    wire[88..96].copy_from_slice(&record[24..32]);
+    wire[96..104].copy_from_slice(&record[40..48]);
+    wire[120..136].copy_from_slice(&record[64..80]);
+    wire[136..144].copy_from_slice(&record[144..152]);
+    wire[176..208].copy_from_slice(&record[224..256]);
 }
 
 #[cfg(control_role = "2")]
@@ -195,48 +193,97 @@ const fn hex(s: &str) -> [u8; 32] {
     out
 }
 
+// The soft-float target requires aligned integer loads. Keep the same
+// wire arrays and give their aligned scalar fields an aligned stack base.
+#[cfg(any(control_role = "2", control_role = "8"))]
+#[repr(align(8))]
+struct Aligned<const N: usize>([u8; N]);
+
 #[cfg(control_role = "2")]
-fn candidate_digest(mut snapshot: [u8; 264], base: u64) -> [u8; 32] {
+fn candidate_preimage(base: u64) -> ([u8; 384], audit_hash::PreparedHash<384>) {
     const CONFIG: [u8; 32] = hex(env!("CYX_CONTROL_CATALOG_DIGEST_HEX"));
-    snapshot[72 + 6 * 16 + 2..72 + 7 * 16].fill(0);
-    let label = b"CYX/REGISTERED-CANDIDATES/v0199";
-    let mut bytes = [0; 408];
-    bytes[..31].copy_from_slice(label);
+    let mut bytes = [0; 384];
+    bytes[..31].copy_from_slice(b"CYX/REGISTERED-CANDIDATES/v0199");
     bytes[31..63].copy_from_slice(&CONFIG);
-    bytes[63..327].copy_from_slice(&snapshot);
-    let mut at = 328;
-    // Fields 1..4 are native D01 measurements. Fields 5, 6 and 7 are
-    // the live weight ordinal, absent usage and healthy business layout.
-    for i in 0..4 {
-        let present = snapshot[72 + (8 + i) * 16 + 2];
-        let value = get64(&snapshot, 72 + (8 + i) * 16 + 8);
-        bytes[at] = present;
-        put(&mut bytes, at + 1, value.to_le_bytes());
-        at += 9;
-    }
+    // Fields 5, 6 and 7 are the live weight ordinal, absent usage and
+    // healthy business layout. They are fixed for this controller round.
+    let at = 328 + 4 * 9;
     bytes[at] = 1;
     bytes[at + 1] = u8::from(base != 0);
     bytes[at + 18] = 1;
     bytes[at + 19] = 1;
-    if base == 0 {
-        put(&mut bytes, 391, 2u16.to_le_bytes());
-        bytes[393..403].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0]);
-        audit_hash::sha256(&bytes[..403])
+    // The last block starts at byte 384 with the seven remaining zero
+    // bytes of field 7, followed by the catalog at byte 391.
+    let mut tail = [0; 24];
+    let len = if base == 0 {
+        put(&mut tail, 7, 2u16.to_le_bytes());
+        tail[9..19].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0]);
+        19
     } else {
         // Recovery rounds occur after the one-window weight hold. Weight
         // 4 is now a legal adjacent candidate but outside this signed rule.
-        put(&mut bytes, 391, 3u16.to_le_bytes());
-        bytes[393..].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0, 2, 0, 2, 4, 0]);
-        audit_hash::sha256(&bytes)
+        put(&mut tail, 7, 3u16.to_le_bytes());
+        tail[9..].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0, 2, 0, 2, 4, 0]);
+        24
+    };
+    // Byte 63 is the low byte of the SnapshotReply magic. The actual
+    // response replaces it and the hash checks all 64 bytes before reuse.
+    bytes[63] = 0x4e;
+    let hash = audit_hash::PreparedHash::new(&bytes, &tail[..len]);
+    (bytes, hash)
+}
+
+#[cfg(control_role = "2")]
+fn candidate_digest(
+    snapshot: &[u8; 264],
+    bytes: &mut [u8; 384],
+    hash: &audit_hash::PreparedHash<384>,
+) -> [u8; 32] {
+    // Replace the full row and all four dynamic D01 fields on every
+    // retry. Canonicalize the controller-only field in the preimage.
+    bytes[63..327].copy_from_slice(snapshot);
+    bytes[63 + 72 + 6 * 16 + 2..63 + 72 + 7 * 16].fill(0);
+    for (field, raw) in snapshot[200..]
+        .chunks_exact(16)
+        .zip(bytes[328..364].chunks_exact_mut(9))
+    {
+        raw[0] = field[2];
+        raw[1..].copy_from_slice(&field[8..]);
     }
+    hash.digest(bytes)
 }
 
 #[cfg(control_role = "2")]
 fn controller(cap: u64, boot: u64, base: u64) -> u64 {
-    let mut snapshot = [0; 264];
-    let mut record = [0; RECORD_BYTES];
+    // Decode the signed build input at compile time. Prepare only
+    // snapshot-independent bytes before ReadSnapshot starts the lease.
+    const RULE_HASH: [u8; 32] = hex(env!("CYX_CONTROL_RULE_HASH_HEX"));
+    let mut row = Aligned([0; 264]);
+    let snapshot = &mut row.0;
+    let mut decision = Aligned([0; RECORD_BYTES]);
+    let record = &mut decision.0;
+    put(record, 0, 0x4359_4431u32.to_le_bytes());
+    put(record, 4, 3u16.to_le_bytes());
+    put(record, 6, (RECORD_BYTES as u16).to_le_bytes());
+    for (at, value) in [(8, boot), (16, 1), (48, TARGET), (56, boot), (80, 9)] {
+        put(record, at, value.to_le_bytes());
+    }
+    put(record, 88, 1u32.to_le_bytes());
+    for (at, v) in [
+        (94, 1u16),
+        (96, 1),
+        (102, SELECTED),
+        (104, u16::MAX),
+        (156, SELECTED),
+    ] {
+        put(record, at, v.to_le_bytes());
+    }
+    put(record, 108, 3u32.to_le_bytes());
+    put(record, 152, 3u32.to_le_bytes());
+    put(record, 160, RULE_HASH);
+    let (mut candidates, hash) = candidate_preimage(base);
+    let mut wire = plan_template(record, base);
     let mut output = [0; 8];
-    let mut wire;
     let mut retries = 0;
     let mut retired_seq = 0;
     'attempt: loop {
@@ -248,12 +295,12 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
             continue;
         }
         check(ret == 0, 11);
-        let sampled = get64(&snapshot, 56);
+        let sampled = get64(snapshot, 56);
         check(
-            get64(&snapshot, 16) == boot
-                && get64(&snapshot, 40) == TARGET
-                && get64(&snapshot, 48) == boot
-                && get16(&snapshot, 64) == 1,
+            get64(snapshot, 16) == boot
+                && get64(snapshot, 40) == TARGET
+                && get64(snapshot, 48) == boot
+                && get16(snapshot, 64) == 1,
             12,
         );
         let seq = sampled / WINDOW_NS;
@@ -263,53 +310,44 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
             yield_now();
             continue;
         }
-        let mut r = [0; RECORD_BYTES];
-        put(&mut r, 0, 0x4359_4431u32.to_le_bytes());
-        put(&mut r, 4, 3u16.to_le_bytes());
-        put(&mut r, 6, (RECORD_BYTES as u16).to_le_bytes());
+        // Rebuild both sequence keys, evidence, deadline and hashes from
+        // this accepted read. Nothing extends the previous sample's lease.
         for (at, value) in [
-            (8, boot),
-            (16, 1),
             (24, seq),
             (32, seq),
-            (40, get64(&snapshot, 8)),
-            (48, TARGET),
-            (56, boot),
-            (64, get64(&snapshot, 24)),
-            (72, get64(&snapshot, 32)),
-            (80, 9),
+            (40, get64(snapshot, 8)),
+            (64, get64(snapshot, 24)),
+            (72, get64(snapshot, 32)),
             (144, sampled + WINDOW_NS),
         ] {
-            put(&mut r, at, value.to_le_bytes());
+            put(record, at, value.to_le_bytes());
         }
-        put(&mut r, 88, 1u32.to_le_bytes());
-        for (at, v) in [
-            (94, 1u16),
-            (96, 1),
-            (102, SELECTED),
-            (104, u16::MAX),
-            (156, SELECTED),
-        ] {
-            put(&mut r, at, v.to_le_bytes());
-        }
-        put(&mut r, 108, 3u32.to_le_bytes());
-        put(&mut r, 152, 3u32.to_le_bytes());
-        put(&mut r, 160, hex(env!("CYX_CONTROL_RULE_HASH_HEX")));
-        put(&mut r, 224, candidate_digest(snapshot, base));
-        wire = plan(&r, sampled, base);
-        put(&mut r, 192, audit_hash::sha256(&wire));
-        let result = service(cap, &r, &mut output);
+        put(
+            record,
+            224,
+            candidate_digest(snapshot, &mut candidates, &hash),
+        );
+        complete_plan(&mut wire, record, sampled);
+        put(record, 192, audit_hash::sha256(&wire));
+        let result = service(cap, record, &mut output);
         observe(5, result as u64);
         if matches!(result, E_BUSY | E_AGAIN | E_STALE | E_EXPIRED) {
             retries += 1;
             check(retries < RETRY_LIMIT, 13);
-            yield_now();
+            // After an explicit freshness refusal on the first plan, the
+            // next ReadSnapshot traps and stops the role in its own right.
+            // Avoid an extra Yield trap before that independently paid read.
+            // Keep backpressure and post-registration pacing unchanged.
+            let first_refusal =
+                base == 0 && retired_seq == 0 && matches!(result, E_STALE | E_EXPIRED);
+            if !first_refusal {
+                yield_now();
+            }
             continue;
         }
         check(result == 0 && output == seq.to_le_bytes(), 14);
-        record.copy_from_slice(&r);
         observe(1, 3);
-        observe(3, get64(&snapshot, 8));
+        observe(3, get64(snapshot, 8));
         observe(6, seq);
         // Make the remaining Decision credit available to the Publisher.
         yield_now();
@@ -334,22 +372,22 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
         break;
     }
 
-    let mut stale = record;
+    let mut stale = *record;
     put(&mut stale, 56, (boot + 1).to_le_bytes());
     check(service(cap, &stale, &mut output) == E_STALE, 15);
-    check(publish(&wire, &record) == E_AUTH, 16);
-    let mut changed = record;
+    check(publish(&wire, record) == E_AUTH, 16);
+    let mut changed = *record;
     changed[192] ^= 1;
     check(service(cap, &changed, &mut output) == E_CONFLICT, 18);
     // Retry in a later window: accepting an already applied decision is a
     // read of the original immutable registration.
     yield_now();
     check(
-        service(cap, &record, &mut output) == 0 && output == record[24..32],
+        service(cap, record, &mut output) == 0 && output == record[24..32],
         17,
     );
     observe(1, 31);
-    get64(&record, 32)
+    get64(record, 32)
 }
 
 #[cfg(control_role = "8")]
@@ -357,7 +395,21 @@ fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
     let mut retries = 0;
     let mut previous_miss = None;
     let mut current_miss = None;
-    let mut response = [0; 304];
+    // Keep both wire buffers naturally aligned for the checked stack
+    // copy and readback. Only the sequence, deadline and key vary across
+    // lookups. Prepare the fixed part before taking the RPC clock.
+    let mut input = Aligned([0; 72]);
+    let mut output = Aligned([0; 304]);
+    let request = &mut input.0;
+    let response = &mut output.0;
+    put(request, 0, 0x4359_4351u32.to_le_bytes());
+    put(request, 4, 1u16.to_le_bytes());
+    put(request, 6, 48u16.to_le_bytes());
+    put(request, 8, 9u16.to_le_bytes());
+    put(request, 12, 24u32.to_le_bytes());
+    put(request, 32, 1u64.to_le_bytes());
+    put(request, 48, boot.to_le_bytes());
+    put(request, 56, 1u64.to_le_bytes());
     let (wire, record) = 'attempt: loop {
         let now = clock();
         let current = now / WINDOW_NS;
@@ -376,24 +428,15 @@ fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
         } else {
             WINDOW_NS
         };
-        let mut request = [0; 72];
-        put(&mut request, 0, 0x4359_4351u32.to_le_bytes());
-        put(&mut request, 4, 1u16.to_le_bytes());
-        put(&mut request, 6, 48u16.to_le_bytes());
-        put(&mut request, 8, 9u16.to_le_bytes());
-        put(&mut request, 12, 24u32.to_le_bytes());
         for (at, value) in [
             (16, *seq),
             (24, *seq - 1),
-            (32, 1),
             (40, now + wait_ns),
-            (48, boot),
-            (56, 1),
             (64, decision_seq),
         ] {
-            put(&mut request, at, value.to_le_bytes());
+            put(request, at, value.to_le_bytes());
         }
-        let result = service(cap, &request, &mut response);
+        let result = service(cap, request, response);
         // A preempted Clock-to-DecisionRead may reach EL1 after the RPC
         // deadline. Timeout precedes ticket creation, so keep this RPC
         // sequence and obtain a fresh deadline and DecisionKey.
@@ -407,9 +450,9 @@ fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
         check(
             response[..4] == *b"RCYC"
                 && response[4..12] == [1, 0, 48, 0, 9, 0, 1, 0]
-                && get64(&response, 16) == *seq
-                && get64(&response, 24) == 1
-                && get64(&response, 32) == 1
+                && get64(response, 16) == *seq
+                && get64(response, 24) == 1
+                && get64(response, 32) == 1
                 && response[44..48] == [0; 4],
             22,
         );
@@ -445,7 +488,8 @@ fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
             continue;
         }
         let sampled = expires - WINDOW_NS;
-        let wire = plan(&record, sampled, base);
+        let mut wire = plan_template(&record, base);
+        complete_plan(&mut wire, &record, sampled);
         let mut attempts = 0;
         loop {
             let result = publish(&wire, &record);

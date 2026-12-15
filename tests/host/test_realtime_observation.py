@@ -23,6 +23,12 @@ def source_program():
         '#[path = "realtime/observation.rs"]\nmod observation;',
         '#[path = "' + str(ADAPTER.with_suffix("") / "observation.rs") + '"] mod observation;',
     )
+    # The guest's ELF section name is invalid on Mach-O. Preserve the
+    # actual trace storage and producer, using host placement on Apple only.
+    queue = queue.replace(
+        '#[unsafe(link_section = ".bss.sec_n")]',
+        '#[cfg_attr(not(target_vendor = "apple"), unsafe(link_section = ".bss.sec_n"))]',
+    )
     consumer = "\n".join(block(source, signature) for signature in (
         "pub(super) fn trace_pending(", "pub(super) fn queue_trace(",
     ))
@@ -33,7 +39,7 @@ HARNESS = r'''
 #![allow(dead_code, unused_imports)]
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-const BUSINESS_CORES:usize=1;
+const BUSINESS_CORES:usize=3;
 #[derive(Debug,PartialEq)] enum Error {Denied,Invalid}
 mod cpu {
     use super::*;
@@ -68,6 +74,10 @@ mod production {
         pub(super) fn publish(cpu:usize,value:u64) {
             cpu::select(cpu);
             emit("RT_SETTLE",cpu,value,value);
+        }
+        pub(super) fn settle(cpu:usize,slot:usize,debit:u64,total:u64) {
+            cpu::select(cpu);
+            emit("RT_SETTLE",slot,debit,total);
         }
         pub(super) fn consume(out:&mut OutputQueue<128>)->Result<Option<String>,Error> {
             cpu::select(0);
@@ -111,6 +121,25 @@ mod production {
         assert!(!adapter::is_pending());
     }
     #[test]
+    fn recovery_and_worker_settlements_keep_the_same_jobs_debit_order() {
+        let mut out=OutputQueue::<128>::new();
+        // A deferred settlement can be completed on CPU0. The next
+        // settlement for the same job can come from the worker again.
+        for (cpu,b,c) in [(2,2065542,2065542), (0,1678750,3744292),
+                          (2,1439996,5184288), (0,378084,5562372)] {
+            adapter::settle(cpu,2,b,c);
+        }
+        out.reject=true;
+        assert_eq!(adapter::consume(&mut out),Err(Error::Denied));
+        out.reject=false;
+        for (b,c) in [(2065542,2065542), (1678750,3744292),
+                      (1439996,5184288), (378084,5562372)] {
+            assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),
+                       format!("RT_SETTLE a=2 b={b} c={c}"));
+        }
+        assert!(!adapter::is_pending());
+    }
+    #[test]
     fn full_cpu_does_not_starve_another_producer() {
         let mut out=OutputQueue::<128>::new();
         for value in 0..129 {adapter::publish(0,value);}
@@ -143,6 +172,7 @@ class RealtimeObservation(unittest.TestCase):
             "output_rejection_preserves_the_exact_front_record",
             "busy_output_does_not_retire_or_replace_an_observation",
             "full_cpu_does_not_starve_another_producer",
+            "recovery_and_worker_settlements_keep_the_same_jobs_debit_order",
         ):
             with self.subTest(case=case):
                 result = subprocess.run([str(self.binary), "production::" + case, "--exact",

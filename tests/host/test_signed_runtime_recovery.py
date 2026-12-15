@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tests.host.test_signed_recovery_admission import source_program as full_admission_source
+from tests.host.test_signed_recovery_admission import ledger_source
 from tests.host.test_signed_startup_wait import function
 
 
@@ -24,10 +24,13 @@ def source_program():
     scratch = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
     # Reuse the existing harness's real ledger declarations, not its clock
     # seam or cases. The native full-grant admission remains in this harness.
-    ledger = full_admission_source().split(
-        "#[derive(Clone,Copy,Debug,PartialEq,Eq)] struct Sample", 1)[0]
+    ledger = ledger_source()
     constants = [re.search(r"const " + name + r":.*?;", resident, re.S)[0]
                  for name in ("STARTUP_OPERATION_MARGIN_NS", "MEDIA_OPERATION_MARGIN_NS", "FILE_RECOVERY_RETRY_NS")]
+    # The earlier implementation inlined this floor. Run the same cases
+    # against either revision without substituting a test-only value.
+    if floor := re.search(r"const MIN_FILE_RECOVERY_NS:.*?;", resident, re.S):
+        constants.append(floor[0])
     methods = "\n".join(function(resident, signature) for signature in
                         ("fn reserve_recovery(", "fn try_reserve_runtime_recovery("))
     native = "\n".join(function(resident, signature) for signature in
@@ -72,6 +75,11 @@ mod timer {
     pub fn cpu_ns(ticks:u64)->u64 {ticks}
 }
 mod cpu { pub fn slot()->usize {0} }
+mod virtio_platform {
+    pub mod block_budget_observation {
+        pub fn recovery_budget_step(_:u8,_:u64,_:u64) {}
+    }
+}
 struct CountedLedger { inner:Cpu0BudgetLedger, attempts:usize }
 impl core::ops::Deref for CountedLedger {
     type Target=Cpu0BudgetLedger;
@@ -86,7 +94,7 @@ impl CountedLedger {
 struct Budget {
     ledger:CountedLedger, continuous:Option<()>, cursor:Sample,
     gap_costs:std::collections::VecDeque<u64>, waits:Vec<u64>, late_wake:u64,
-    settled:Vec<(Turn,Sample,u64)>,
+    settled:Vec<(Turn,Sample,u64)>, settle_cost:u64,
 }
 impl Budget {
     fn seeded(spent:u64)->Self {
@@ -99,7 +107,7 @@ impl Budget {
         }
         let cursor=Sample{wall:now,cpu_tick:now};CLOCK.with(|c|c.set(cursor));
         Self{ledger:CountedLedger{inner,attempts:0},continuous:Some(()),cursor,
-             gap_costs:Default::default(),waits:Vec::new(),late_wake:0,settled:Vec::new()}
+             gap_costs:Default::default(),waits:Vec::new(),late_wake:0,settled:Vec::new(),settle_cost:0}
     }
     fn sample_gap(&mut self)->Result<Sample,Fault> {
         let cpu=self.gap_costs.pop_front().unwrap_or(0);advance(cpu,cpu);
@@ -118,12 +126,20 @@ impl Budget {
         Ok(())
     }
     fn settle(&mut self,grant:Turn,start:Sample,_returned:u64)->Result<u64,Fault> {
+        let cost=std::mem::take(&mut self.settle_cost);
+        advance(cost,cost);
         let end=clock();let actual=end.cpu_tick.checked_sub(start.cpu_tick).ok_or(Error::Clock)?;
         let receipt=self.ledger.inner.settle(0,grant,actual,end.wall)?;
         self.cursor=end;self.settled.push((grant,start,actual));
         if actual>grant.reserved_ns() {return Err(Fault::Budget(actual,grant.reserved_ns()));}
         if receipt.overrun || receipt.crossed_window {return Err(Fault::Deadline);}
         Ok(actual)
+    }
+    fn settle_observing(&mut self,grant:Turn,start:Sample,returned:u64,
+                        observe:impl FnOnce(Sample,()))->Result<u64,Fault> {
+        let result=self.settle(grant,start,returned);
+        observe(clock(),());
+        result
     }
     // BUDGET_METHODS
 }
@@ -327,6 +343,83 @@ CASES = r'''
     assert_eq!(b.ledger.lifetime_spent(Class::Recovery),1_829_685);
     assert_eq!(b.ledger.lifetime_spent(Class::Coordination),57_877);
     assert!(!device.fenced && !device.retained);
+}
+// The pause is optional. If its earliest on-time wake could not obtain
+// the original minimum refill, do not strand a usable paid turn.
+#[test] fn read_hint_preserves_paid_work_when_either_refill_floor_is_missed() {
+    for (prior,elapsed,deadline) in [
+        (0,4_000_001,50_000_000), // one ns short of the minimum refill
+        (2_000_000,2_000_001,50_000_000), // the active grant was partial
+        (0,1_000_000,50_000_001), // one ns short of the wall headroom
+    ] {
+        let mut b=Budget::seeded(prior);
+        advance(30_000_000-now_ns(),0);
+        let mut work=RecoveryBatches::try_runtime(&mut b,0).unwrap().unwrap();
+        work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+        let paid=work.active;
+        advance(deadline-250_000-now_ns(),elapsed);
+        assert_eq!(request_scratch_idle(deadline,&mut||work.checkpoint_io()),Ok(true));
+        assert_eq!(work.active,paid);
+        assert_eq!(scratch_idle_deadline().load(Ordering::Relaxed),0);
+        advance(100_000,100_000);
+        assert_eq!(work.finish(),Ok((1,elapsed+100_000)));
+        assert!(b.waits.is_empty());
+        assert_eq!(b.ledger.attempts,1);
+        assert_eq!(b.ledger.lifetime_spent(Class::Recovery),prior+elapsed+100_000);
+    }
+}
+#[test] fn exact_read_refill_floors_still_allow_the_short_pause_and_real_admission() {
+    let mut b=Budget::seeded(0);
+    advance(30_000_000-now_ns(),0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    advance(19_750_000,4_000_000);
+    assert_eq!(request_scratch_idle(now_ns()+250_000,&mut||work.checkpoint_io()),Ok(true));
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,50_000_000);
+    assert_eq!(grant.reserved_ns(),4_000_000);
+    assert_eq!(grant.deadline_ns(),WINDOW_NS);
+    advance(100_000,100_000);
+    assert_eq!(work.finish(),Ok((2,4_100_000)));
+    assert_eq!(b.waits,vec![50_000_000]);
+    assert_eq!(b.ledger.attempts,2);
+}
+#[test] fn read_hint_does_not_add_a_short_wait_before_a_required_full_refill() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    advance(4_500_000,4_500_000); // exactly the media checkpoint threshold
+    assert_eq!(request_scratch_idle(now_ns()+250_000,&mut||work.checkpoint_io()),Ok(true));
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,WINDOW_NS);
+    assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+    advance(100_000,100_000);
+    assert_eq!(work.finish(),Ok((2,4_600_000)));
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),4_600_000);
+}
+#[test] fn actual_settlement_can_exhaust_the_hint_floor_or_fault_before_wait() {
+    for cost in [1,4_000_001] {
+        let mut b=Budget::seeded(0);b.settle_cost=cost;
+        let mut work=RecoveryBatches::new(&mut b);
+        work.checkpoint_io().unwrap();
+        advance(4_000_000,4_000_000); // sufficient until the final PMU sample
+        let result=request_scratch_idle(now_ns()+250_000,&mut||work.checkpoint_io());
+        if cost==1 {
+            assert_eq!(result,Ok(true));
+            assert_eq!(work.active.unwrap().0.wall,WINDOW_NS);
+            advance(1,1);
+            assert_eq!(work.finish(),Ok((2,4_000_002)));
+            assert_eq!(b.waits,vec![WINDOW_NS]);
+        } else {
+            assert_eq!(result,Err(SvcError::Unknown));
+            assert_eq!(work.finish(),Err(Fault::Budget(8_000_001,8_000_000)));
+            assert_eq!(b.ledger.lifetime_spent(Class::Recovery),8_000_001);
+            assert!(b.ledger.ordinary_closed() && b.waits.is_empty());
+        }
+    }
 }
 #[test] fn idle_coordination_overrun_fences_before_readmission() {
     let mut b=Budget::seeded(0);
@@ -542,16 +635,112 @@ fn production_extra_iteration(
 '''
 
 
+def signed_startup_program():
+    """Use the actual no-trial cfg, with no runtime partial-credit helper."""
+    resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
+    scratch = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
+    constants = [re.search(r"const " + name + r":.*?;", resident, re.S)[0]
+                 for name in ("STARTUP_OPERATION_MARGIN_NS", "MEDIA_OPERATION_MARGIN_NS")]
+    native = "\n".join(function(resident, signature) for signature in (
+        "fn next_boundary(", "struct RecoveryBatches<'a>", "impl<'a> RecoveryBatches<'a>",
+        "fn request_scratch_idle", "fn scratch_idle_deadline("))
+    full = function(resident, "fn reserve_recovery(")
+    return (ledger_source() + "\n".join(constants) + SEAM.replace("// BUDGET_METHODS", full)
+            + native + DEVICE + function(scratch, "fn drive_metered(") + STARTUP_CASES)
+
+
+STARTUP_CASES = r'''
+#[test] fn signed_media_requires_a_fresh_full_turn_at_half_wall_but_not_before() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    let mut device=ScratchBlock::default();
+    let status=drive_metered(&mut device,&mut||work.checkpoint_io(),|_,check|{
+        check()?;
+        advance(MAX_WALL_NS/2-1,3_743_919);check()?;
+        assert_eq!(now_ns(),MAX_WALL_NS/2);
+        advance(1,1);check()?;
+        assert_eq!(now_ns(),WINDOW_NS);
+        advance(41_579_008,167_122);check()
+    });
+    // Model two separately interruptible portions of a 66.58 ms batch.
+    // A single uninterrupted operation of the same length must still fail.
+    assert_eq!(status,Ok(()));
+    assert_eq!(work.finish(),Ok((3,3_911_042)));
+    assert_eq!(b.waits,vec![WINDOW_NS,2*WINDOW_NS]);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),3_911_042);
+    assert!(b.settled.iter().all(|(g,s,_)|g.reserved_ns()==RECOVERY_NS
+        && g.deadline_ns()==s.wall+MAX_WALL_NS));
+    assert!(!device.fenced && !device.retained);
+}
+#[test] fn signed_media_does_not_reclassify_a_late_checkpoint_or_forgive_cpu_excess() {
+    for (wall,cpu,fault) in [
+        (102_142_992,3_743_920,Fault::Deadline),
+        (66_579_008,3_911_042,Fault::Deadline),
+        (50_000_001,3_911_042,Fault::Deadline),
+        (12_000_000,8_000_001,Fault::Budget(8_000_001,8_000_000)),
+    ] {
+        let mut b=Budget::seeded(0);
+        let mut work=RecoveryBatches::new(&mut b);
+        work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+        let mut device=ScratchBlock::default();
+        let status=drive_metered(&mut device,&mut||work.checkpoint_io(),|_,check|{
+            check()?; advance(wall,cpu);check()
+        });
+        assert_eq!(status,Err(SvcError::Unknown));
+        assert_eq!(work.finish(),Err(fault));
+        assert!(device.fenced && device.retained && device.finished==0);
+        assert_eq!(b.ledger.lifetime_spent(Class::Recovery),cpu);
+        assert!(b.waits.is_empty());
+        assert_eq!(b.ledger.attempts,1);
+    }
+}
+#[test] fn signed_stalled_read_relinquishes_before_wait_and_renews_in_full() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    advance(6_500_000,3_743_920);
+    assert_eq!(request_scratch_idle(now_ns()+250_000,&mut||work.checkpoint_io()),Ok(true));
+    let (start,grant)=work.active.unwrap();
+    assert_eq!((start.wall,grant.reserved_ns()),(WINDOW_NS,RECOVERY_NS));
+    assert_eq!(scratch_idle_deadline().load(Ordering::Relaxed),0);
+    advance(500_000,167_122);work.checkpoint_io().unwrap();
+    assert_eq!(work.finish(),Ok((2,3_911_042)));
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),3_911_042);
+}
+#[test] fn ordinary_signature_and_non_media_checkpoints_keep_the_original_margin() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.checkpoint().unwrap();
+    advance(25_000_000,1_000_000);work.checkpoint_io().unwrap();
+    assert_eq!(work.active.unwrap().0.wall,1);
+    work.prepay_signature().unwrap();
+    assert_eq!(work.active.unwrap().0.wall,WINDOW_NS);
+    advance(25_000_000,1_000_000);work.checkpoint().unwrap();
+    assert_eq!(work.finish(),Ok((2,2_000_000)));
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+}
+'''
+
+
 class SignedRuntimeRecoveryTests(unittest.TestCase):
+    def test_signed_startup_recovery_without_dynamic_file_features(self):
+        self.compile_run(signed_startup_program(), ["--cfg", "cyxia_startup_catalog"])
+
     def test_native_admission_refill_scheduling_and_custody(self):
+        self.compile_run(source_program(), ["--cfg", "cyxia_startup_catalog",
+                                             "--cfg", "cyxia_file_read_client",
+                                             "--cfg", 'feature="v0303-dynamic-runtime-trial"'])
+
+    def compile_run(self, program, flags):
         with tempfile.TemporaryDirectory(prefix="cyx-runtime-recovery-") as temporary:
             directory = Path(temporary)
             source, binary = directory / "runtime.rs", directory / "runtime"
-            source.write_text(source_program())
+            source.write_text(program)
             built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "-O",
-                                    "--cfg", "cyxia_file_read_client",
-                                    "--cfg", 'feature="v0303-dynamic-runtime-trial"',
-                                    "--test", str(source), "-o", str(binary)],
+                                    *flags, "--test", str(source), "-o", str(binary)],
                                    text=True, capture_output=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1", "--nocapture"], text=True,

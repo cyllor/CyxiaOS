@@ -18,6 +18,9 @@ pub const CONTROL_MASK: u64 = 0b0001;
 pub const BUSINESS_MASK: u64 = 0b1110;
 pub const ALL_BUSINESS_COUNT: u32 = 3;
 pub const BUSINESS_THREAD_ID_BASE: u64 = 0x100;
+/// Reserved even in builds with the network worker disabled. Native child
+/// thread IDs end before this boundary and never overlap service execution.
+pub const NETWORK_WORKER_THREAD_ID: u64 = 0x200;
 pub const CONTROL_BUDGET_NS: u64 = 70_000_000;
 pub const CONTROL_WINDOW_NS: u64 = 100_000_000;
 

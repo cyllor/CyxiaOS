@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "source_commit": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+  "scope": "Read-only diagnosis and exact-method ledger replay; no new Guest. Original files preserved byte-exact.",
+  "archive": {
+    "file": "records.zip",
+    "bytes": 119520,
+    "sha256": "f93823277287572e6d601ab0c7fc42206effc558bd75883ea035c7954f920676"
+  },
+  "members": [
+    {
+      "path": "analyze.py",
+      "bytes": 27088,
+      "sha256": "26616c6c17667ee76acfb39438337a271118a6fe10b39cf28e7d2dbf83dfd2f4"
+    },
+    {
+      "path": "diagnosis.json",
+      "bytes": 22512,
+      "sha256": "8bcc8c06ab7fb2dc98a870b18d58c29d20f7ee0efdcbb4b9a2b03073b92ec168"
+    },
+    {
+      "path": "manifest.json",
+      "bytes": 3953,
+      "sha256": "99be255322fabb2097a79b519c4f4f03c740b37721f8736f2435d059d83d2171"
+    },
+    {
+      "path": "raw/capture-summary.json",
+      "bytes": 4689,
+      "sha256": "b702fd01002eae03996a4d20012b4ef7dec32be8bb0a780f62b06e5aba3924d6"
+    },
+    {
+      "path": "raw/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "7ee9ee9514594752721b7996648a080cb765a37384b118dfd6c8199ef8cbf567"
+    },
+    {
+      "path": "raw/failure-cpu0-budget-trace.bin.gz",
+      "bytes": 27281,
+      "sha256": "87ba4187cd7df2e2414806882e507e7d2dca6059dbaef6cff3e7746680067f1b"
+    },
+    {
+      "path": "raw/failure-irq-timing.bin",
+      "bytes": 1536,
+      "sha256": "59413900d127aa01737283d93a3377456c9c189d64a42a951cfa6c10be69e91c"
+    },
+    {
+      "path": "raw/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "f51b6e79f3883099d22cf52e6dfe0e74357aaa7fcc6d2a93dfbb0f5bc8829f97"
+    },
+    {
+      "path": "raw/ledger-replay.rs",
+      "bytes": 14561,
+      "sha256": "07485f3294acee49a2d12a2ffc3ae67964aa77dd9b552ad86bd0bdebc4d26f37"
+    },
+    {
+      "path": "raw/native-file-owner-budget.bin",
+      "bytes": 9280,
+      "sha256": "61188447d78f993ff3d9ff57be537445c00a8509ef9a02e4d710f3bb653821f3"
+    },
+    {
+      "path": "raw/native-file-owner-windows.bin",
+      "bytes": 2440,
+      "sha256": "e3341c3186e13ce5b81511d3aa442c73c704a38f108b73cb41e1ae3490ceb346"
+    },
+    {
+      "path": "raw/native-resident-fence-observation.bin",
+      "bytes": 80,
+      "sha256": "760457d29538e914d17085a56d961a197257ecd6db6e92d0f5d4c99108fa6dc2"
+    },
+    {
+      "path": "raw/qemu-source.json",
+      "bytes": 1071,
+      "sha256": "463ac3f5c41d4c84d1cb7b97dc82c09e1ddac16db30f11c7cc1116cfd45c4d96"
+    },
+    {
+      "path": "raw/r1-summary.json",
+      "bytes": 965,
+      "sha256": "b7d2c16747ae601dc4701d2c0217589ae022a6a8635061c4e945d0df49f1f953"
+    },
+    {
+      "path": "raw/r2-guest.log",
+      "bytes": 1544,
+      "sha256": "5835b307ddf7923b48c3dda4d8a474999ae1e8629cbf70e5a51e8ff8c50b4c55"
+    },
+    {
+      "path": "raw/r2-summary.json",
+      "bytes": 10250,
+      "sha256": "d1b586a95e9d13e05a32e58ce8a53b0583f984c00cb55a0c3e500a137b3dac5f"
+    },
+    {
+      "path": "raw/replay-all.tsv.gz",
+      "bytes": 43136,
+      "sha256": "1e95ff544140dd59907797627693ee61a271a20a21618e489f93184f9fcc507b"
+    },
+    {
+      "path": "raw/replay-python.py",
+      "bytes": 2946,
+      "sha256": "16589801b0b25738963986e24506afefa12d59c3c9ea37deb64a68b3993c053e"
+    },
+    {
+      "path": "raw/replay-window-330-331.tsv",
+      "bytes": 1725,
+      "sha256": "54fee9b870fd5c7398d39619f2224a11275a30c40049ad8659d4e2747ffd2318"
+    },
+    {
+      "path": "raw/report.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "raw/run.json",
+      "bytes": 31143,
+      "sha256": "e04d2baf56e726420f6b6fb2ac56cf5c9c6024b8c86a235482dc4e821ba78562"
+    },
+    {
+      "path": "raw/serial.bin",
+      "bytes": 3115,
+      "sha256": "bb78686adb93fbba84c3724c68a586ff96b25de6531d761e2b45d49901e40595"
+    },
+    {
+      "path": "raw/serial.txt",
+      "bytes": 1927,
+      "sha256": "15d74ec7368e979903961032fb89b26a2b6cca0966d8d89263dc53e03550455d"
+    },
+    {
+      "path": "raw/source-binding.json",
+      "bytes": 7885,
+      "sha256": "970026b8e55a25dd07c7d0a31815ccea50665398841155882de8fbe69a373f8f"
+    },
+    {
+      "path": "report.md",
+      "bytes": 7883,
+      "sha256": "7ad106ecfa4714b318cf3b722b5b870521ea5649db9289300cb04fd17a4d2cdd"
+    }
+  ],
+  "roundtrip_verified": true
+}

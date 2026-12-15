@@ -40,7 +40,7 @@ pub(super) struct DynamicEntry {
 
 /// Build the real SysV stack for the approved application and interpreter.
 /// Entropy is supplied by the trusted caller. HWCAP is conservatively zero;
-/// no vDSO is named because this slice has not mapped one. Original ld.so sets
+/// the supplied vDSO is the helper sealed by the same root owner. Original ld.so sets
 /// TLS and transfers to AT_ENTRY after relocation and libc initialization.
 pub(super) fn build_initial_stack(
     stack: &mut [u8],
@@ -48,6 +48,7 @@ pub(super) fn build_initial_stack(
     main: &Plan<Region>,
     interpreter: &Plan<Region>,
     random: [u8; 16],
+    vdso_base: u64,
     #[cfg(feature = "v0303-browser-runtime-trial")] executable_path: &[u8],
 ) -> Result<DynamicEntry, Error> {
     #[cfg(not(feature = "v0303-browser-runtime-trial"))]
@@ -67,7 +68,7 @@ pub(super) fn build_initial_stack(
         interp_bias: interpreter.load_bias(),
         hwcap: 0,
         clktck: 100,
-        sysinfo_ehdr: 0,
+        sysinfo_ehdr: vdso_base,
         platform: Some(b"aarch64"),
     };
     let argv: &[&[u8]] = &[executable_path];

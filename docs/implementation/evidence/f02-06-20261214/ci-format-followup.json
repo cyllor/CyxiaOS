@@ -1,0 +1,43 @@
+{
+  "source_parent": "aab2b912d731d31912cbef6167b1443ad09c1dfe",
+  "observed_ci": {
+    "run_id": 49329259743,
+    "job_id": 151793557822,
+    "head": "7cb26fcc24f4784dfec8e04077609ef458ce96e5",
+    "failure": "cargo fmt --all -- --check: crates/posix/src/signal.rs"
+  },
+  "change": "rustfmt only; refresh exact source bindings without changing acceptance status",
+  "checks": [
+    {
+      "argv": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "tests.host.test_chromium_binding_freshness"
+      ],
+      "methods": 9,
+      "exit_code": 0
+    }
+  ],
+  "files": {
+    "crates/posix/src/signal.rs": "d0c615dfa1ac43e1132da32a8962e10798f1db0b46dc6b37ad1f456ae62abc0b",
+    "ports/chromium/sandbox_profiles.json": "963e7be19cbd2a04e1e8d2871a4ec1497f5d7cdbba3e2b4d5834cd592c5aa8c8",
+    "ports/chromium/upstream.lock.json": "c47326b6ed056ec9f40a0943c6af7c3ceb25f7015172507ec5a692459d1615d8",
+    "ports/chromium/profile_binding_candidates.json": "6102cabb31c8e6fcdfb5a1219a6c145549acdc165a3939b8fcdd18596fd0f725"
+  },
+  "logs": {
+    "f02-signal-format-check.log.gz": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+    "f02-signal-format-binding.log.gz": "b53e291509032a0d8e0f935f4391a2006aea33ea5567dcc9e16cd88973b0d4b0"
+  }
+}

@@ -57,7 +57,17 @@ NATIVE_FILE_CUSTODY_SOURCES = (
     "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_bridge.rs",
     "kernel/src/arch/aarch64/production/signed_business/file_owner/execution_lease.rs",
 )
+NATIVE_SIGNAL_SOURCES = (
+    "crates/posix/src/signal/vdso_image.rs",
+    "crates/posix/src/signal/vdso_trampoline.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/signal_restart.rs",
+)
 DYNAMIC_STARTUP_SOURCES = (
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/legacy_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/parallel/legacy_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_resident/console_turn.rs",
+    "kernel/src/arch/aarch64/production/resident.rs",
+    "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
     "crates/contracts/src/lib.rs",
     "crates/contracts/src/realtime.rs",
     "crates/prototype/src/domains/tasks/scheduler.rs",
@@ -69,6 +79,9 @@ DYNAMIC_STARTUP_SOURCES = (
     "kernel/src/arch/aarch64/production/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/network_worker.rs",
     "kernel/src/arch/aarch64/production/signed_business/worker_observation.rs",
+    "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs",
+    "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs",
     "kernel/src/arch/aarch64/production/signed_business/file_worker_observation.rs",
     "kernel/src/arch/aarch64/production/signed_resident.rs",
     "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs",
@@ -94,7 +107,7 @@ class BindingFreshnessTests(unittest.TestCase):
         self.assertEqual({item["path"] for item in evidence}, set(layout.REFERENCE_SOURCES))
         self.assertTrue(set((*NATIVE_GROUP_CAPACITY_SOURCES, *PAGED_STARTUP_SOURCES, *NATIVE_EPOLL_SOURCES,
                              *NATIVE_FILE_CUSTODY_SOURCES,
-                             *DYNAMIC_STARTUP_SOURCES)) <= layout.REFERENCE_SOURCES)
+                             *DYNAMIC_STARTUP_SOURCES, *NATIVE_SIGNAL_SOURCES)) <= layout.REFERENCE_SOURCES)
         for item in evidence:
             with self.subTest(path=item["path"]):
                 self.assertLessEqual(set(item), {"path", "sha256", "drift_reason"})

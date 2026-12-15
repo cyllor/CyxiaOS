@@ -144,6 +144,8 @@ class ChromiumWindowMaintenanceTests(unittest.TestCase):
         result = execute(self.folder / "actual", self.dependencies)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for test in (
+            "one_full_path_check_per_slot_transition",
+            "both_exchange_returns_recheck_context_aliases_paths_and_live_slots",
             "actual_slots_open_and_close_only_the_selected_entry_in_normal_context",
             "actual_callback_error_is_returned_only_after_the_slot_is_closed",
             "actual_wrong_normal_root_is_rejected_before_exchange",
@@ -156,6 +158,10 @@ class ChromiumWindowMaintenanceTests(unittest.TestCase):
             "actual_closed_observes_context_paths_and_both_slots_without_repair",
             "actual_all_seven_control_pages_require_both_exact_readonly_aliases",
             "every_single_word_change_outside_the_two_live_slots_is_rejected",
+            "dense_common_roots_match_by_position_across_the_two_special_links",
+            "paired_descriptor_boundaries_preserve_both_words_and_reject_matching_faults",
+            "callback_corruption_stops_before_the_second_exchange",
+            "callback_alias_changes_are_detected_with_unchanged_geometry",
             "actual_bridge_and_maintenance_links_reject_extra_or_foreign_paths",
             "actual_maintenance_pages_must_be_distinct_aligned_and_statically_bounded",
         ):

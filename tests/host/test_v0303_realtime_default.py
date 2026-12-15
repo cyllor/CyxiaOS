@@ -1,5 +1,6 @@
 """Adversarial replay tests; synthetic records are never native evidence."""
 import copy
+from hashlib import sha256
 import json
 from pathlib import Path
 import struct
@@ -55,7 +56,223 @@ def uart(events):
                     for i, (name, a, b, c) in enumerate(events, 1))
 
 
+def reference_qmp():
+    cpus = [{"cpu-index": i, "thread-id": 100 + i, "target": "aarch64",
+             "qom-type": "cortex-a53-arm-cpu"} for i in range(4)]
+    records = []
+    for seq, (name, value) in enumerate((
+            ("stop", {}), ("query-status", {"running": False, "status": "paused"}),
+            ("query-cpus-fast", cpus)), 1):
+        records += [{"direction": "send", "message": {"execute": name, "id": seq}},
+                    {"direction": "receive", "message": {"return": value, "id": seq}}]
+    return records
+
+
+class StartupWaitDiagnostics(unittest.TestCase):
+    @staticmethod
+    def trace(quiescent=True):
+        def sample(start, duration):
+            def point(offset):
+                return [start + offset * 2, start + offset, start // 500 + int(offset >= 40)]
+            return [start + 60, *point(0), *point(5), *point(40), *point(42),
+                    *point(duration), 0, duration,
+                    *(point(30) + point(34) if quiescent else [0] * 6)]
+        return [0x4359585741495431, 2, 4, 2, 1, *sample(500, 45), *sample(100, 55)]
+
+    @staticmethod
+    def decode(words):
+        from tools.verify_v0303_realtime_default import decode_startup_wait
+        data = struct.pack(f"<{len(words)}Q", *words)
+        return decode_startup_wait(data, sha256(data).hexdigest())
+
+    def test_v2_places_appended_phases_in_execution_order_and_preserves_both_samples(self):
+        decoded = self.decode(self.trace())
+        self.assertEqual((decoded["count"], decoded["maximum_ordinal"]), (2, 1))
+        self.assertEqual(decoded["maximum"]["cpu_ns"], 55)
+        latest = decoded["latest"]
+        self.assertEqual(latest["cpu_ns"], 45)
+        self.assertEqual(latest["wall_ns"], 90)
+        self.assertFalse(latest["gap_fault"])
+        self.assertEqual([s["cpu_ns"] for s in latest["segments"]], [5, 25, 4, 6, 2, 3])
+        self.assertEqual([s["irqs"] for s in latest["segments"]], [0, 0, 0, 1, 0, 0])
+        self.assertEqual(latest["segments"][1]["to"], "wfi_return")
+        self.assertEqual(latest["segments"][2]["to"], "timer_deasserted")
+        self.assertFalse(decoded["authoritative"])
+        self.assertNotIn("status", decoded)
+
+    def test_zero_and_nonquiescent_traces_do_not_invent_samples(self):
+        empty = self.decode([0] * 53)
+        self.assertEqual(empty["count"], 0)
+        self.assertNotIn("latest", empty)
+        words = self.trace(False)
+        words[4] = 2
+        words[21] = 1
+        words[29:] = words[5:29]
+        summary = self.decode(words)
+        self.assertEqual(summary["latest"], summary["maximum"])
+        self.assertTrue(summary["latest"]["gap_fault"])
+        self.assertEqual([s["cpu_ns"] for s in summary["latest"]["segments"]], [5, 35, 2, 3])
+        self.assertFalse(summary["latest"]["quiescent_samples"])
+
+    def test_first_maximum_survives_equal_duration_but_cannot_overlap_the_latest(self):
+        words = self.trace()
+        words[18:21] = [610, 555, 2]
+        words[22] = 55
+        self.assertEqual(self.decode(words)["maximum_ordinal"], 1)
+        words[42] = 501
+        with self.assertRaises(ValueError):
+            self.decode(words)
+
+    def test_refuse_torn_malformed_and_inconsistent_samples(self):
+        for index, value in ((0, 1), (1, 1), (2, 3), (2, 6), (3, 0), (4, 0), (4, 3),
+                             (4, 2), (5, 500), (21, 2), (22, 46), (29+16, 2),
+                             (29+17, 0), (9, 499), (10, 499), (20, 0), (23, 700)):
+            with self.subTest(index=index, value=value), self.assertRaises(ValueError):
+                words = self.trace()
+                words[index] = value
+                self.decode(words)
+        words = self.trace()
+        words[23:26] = [0] * 3
+        with self.assertRaises(ValueError):
+            self.decode(words)
+        words = self.trace()
+        words[18:21] = [612, 556, 1]
+        words[22] = 56
+        with self.assertRaises(ValueError):
+            self.decode(words)
+        for invalid in ([], [0] * 52, [0] * 54, self.trace()[:-1]):
+            with self.assertRaises(ValueError):
+                self.decode(invalid)
+
+    def test_offline_attachment_never_changes_workload_result_or_capture_errors(self):
+        from tools.verify_v0303_realtime_default import annotate_startup_wait
+        name = "V020_SIGNED_STARTUP_WAIT_TRACE"
+        raw = struct.pack("<53Q", *self.trace())
+        meta = {"file": name + ".bin", "sha256": sha256(raw).hexdigest(),
+                "bytes": len(raw), "location": {"size": len(raw)}, "complete": True}
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            for kind in ("ok", "missing", "digest", "short", "extended", "partial", "torn", "pass"):
+                with self.subTest(kind=kind):
+                    report = copy.deepcopy(meta)
+                    observations = {"reports": {name: report}, "errors": {"other": "prior failure"},
+                                    "authoritative": False}
+                    run = {"status": "PASS" if kind == "pass" else "FAIL", "error": "original",
+                           "failure_observations": observations}
+                    file = folder / report["file"]
+                    file.write_bytes(raw)
+                    if kind == "missing":
+                        file.unlink()
+                    if kind == "digest":
+                        report["sha256"] = "0" * 64
+                    if kind == "short":
+                        file.write_bytes(raw[:-1])
+                    if kind == "extended":
+                        file.write_bytes(raw + b"x")
+                    if kind == "partial":
+                        report["complete"] = False
+                        observations["errors"][name] = "capture incomplete"
+                    if kind == "torn":
+                        torn = raw[:16] + struct.pack("<Q", 3) + raw[24:]
+                        file.write_bytes(torn)
+                        report["sha256"] = sha256(torn).hexdigest()
+                    before = copy.deepcopy(run)
+                    annotate_startup_wait(folder, run)
+                    self.assertEqual(run["status"], before["status"])
+                    self.assertEqual(run["error"], "original")
+                    self.assertEqual(observations["errors"]["other"], "prior failure")
+                    if kind == "ok":
+                        self.assertEqual(observations["startup_wait"]["sha256"], meta["sha256"])
+                        file.write_bytes(raw[:-1])
+                        annotate_startup_wait(folder, run)
+                        self.assertNotIn("startup_wait", observations)
+                        self.assertIn(name, observations["errors"])
+                    elif kind in ("partial", "pass"):
+                        self.assertEqual(run, before)
+                    else:
+                        self.assertNotIn("startup_wait", observations)
+                        self.assertIn(name, observations["errors"])
+
+
 class RealtimeDefaultTests(unittest.TestCase):
+    def test_reference_topology_cross_checks_qmp_and_signed_roster(self):
+        from tools.verify_v0303_realtime_default import reference_topology
+        transcript = reference_qmp()
+        found = reference_topology(transcript, rows())
+        self.assertEqual(found["online_mask"], 15)
+        self.assertEqual(found["business_mask"], 14)
+        self.assertEqual(found["boot_epoch"], 13)
+        self.assertEqual(found["vcpu_indices"], [0, 1, 2, 3])
+        self.assertEqual(found["cpu0_business_execution"], "NOT_RUN")
+        self.assertEqual(found["SEC-P06"], "NOT_RUN")
+        for index, replacement in ((0, ("SMP_BOOT_OK", 4, 14, 0)),
+                                   (2, ("V020_SIGNED_BUSINESS_READY", 13, 15, 0)),
+                                   (2, ("V020_SIGNED_BUSINESS_READY", 12, 14, 0))):
+            events = rows()
+            events[index] = replacement
+            with self.assertRaises(ValueError):
+                reference_topology(transcript, events)
+
+    def test_standalone_replay_binds_new_capture_and_keeps_legacy_unqualified(self):
+        from tools.verify_v0303_realtime_default import digest, reference_topology, replay
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            serial, qmp = root / "serial.bin", root / "qmp.jsonl"
+            serial.write_bytes(uart(rows()))
+            terms = 1_000_000
+            for slot in range(1, 4):
+                (root / f"probe-{slot}.bin").write_bytes(struct.pack(
+                    "<8Q", PROBE_MAGIC, 3, terms * (terms + 1) // 2, 1, terms, terms, 0, 0))
+            self.assertNotIn("topology", replay(root, "periodic"))
+            trace = reference_qmp()
+            def store_trace():
+                qmp.write_text("".join(json.dumps(row) + "\n" for row in trace))
+            store_trace()
+            summary = {"status": "PASS", "qmp_sha256": digest(qmp), "serial_sha256": digest(serial),
+                       "probe_sha256": {str(i): digest(root / f"probe-{i}.bin") for i in range(1, 4)},
+                       "topology": reference_topology(trace, rows())}
+            (root / "run.json").write_text(json.dumps(summary))
+            self.assertEqual(replay(root, "periodic")["topology"], summary["topology"])
+            qmp.write_text(qmp.read_text() + " ")
+            with self.assertRaises(ValueError):
+                replay(root, "periodic")
+            trace[-1]["message"]["return"][2]["cpu-index"] = 1
+            store_trace()
+            summary["qmp_sha256"] = digest(qmp)
+            (root / "run.json").write_text(json.dumps(summary))
+            with self.assertRaises(ValueError):
+                replay(root, "periodic")
+
+    def test_reference_topology_rejects_mismatched_or_ambiguous_vcpus(self):
+        from tools.verify_v0303_realtime_default import reference_topology
+        for key, value in (("cpu-index", 1), ("cpu-index", True), ("cpu-index", 7),
+                           ("target", "x86_64"), ("qom-type", "cortex-a57-arm-cpu"),
+                           ("thread-id", 101), ("thread-id", 0)):
+            trace = reference_qmp()
+            trace[-1]["message"]["return"][0][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                reference_topology(trace, rows())
+        trace = reference_qmp()
+        trace[-1]["message"]["return"].pop()
+        with self.assertRaises(ValueError):
+            reference_topology(trace, rows())
+
+    def test_reference_topology_requires_final_stopped_query_and_exact_response(self):
+        from tools.verify_v0303_realtime_default import reference_topology
+        trace = reference_qmp()
+        interrupted = trace[:-2] + [{"direction": "receive", "message": {"event": "RESET"}}] + trace[-2:]
+        for bad in [trace[:-1], trace[2:], interrupted, trace + trace[-1:], trace + trace[-2:],
+                    trace + [{"direction": "receive", "message": {"event": "RESUME"}}]]:
+            with self.assertRaises(ValueError):
+                reference_topology(bad, rows())
+        for index, key, value in ((-1, "id", 2), (-1, "id", True), (-1, "error", {}),
+                                  (-3, "return", {"running": True, "status": "running"}),
+                                  (-2, "execute", "query-memory-size-summary")):
+            bad = copy.deepcopy(trace)
+            bad[index]["message"][key] = value
+            with self.assertRaises(ValueError):
+                reference_topology(bad, rows())
+
     def test_public_catalog_matches_the_external_d01_controller(self):
         from tools.verify_v0303_realtime_default import control_rules
         rules = control_rules()
@@ -67,6 +284,95 @@ class RealtimeDefaultTests(unittest.TestCase):
         # DecisionRecord v3 in sec_s_control uses mask 3 and fallback 1.
         self.assertEqual(sum(1 << n for n in ranks), 3)
         self.assertEqual(min(ranks, key=ranks.get), 1)
+
+    def test_scratch_error_elf_layout_rejects_missing_ambiguous_or_unsafe_objects(self):
+        from tools.elf64 import decode as decode_elf
+        from tools.verify_v0303_realtime_default import scratch_error_location
+
+        def fixture(fault=None):
+            raw = bytearray(4096)
+            va, pa = 0x40000000, 0x100000
+            struct.pack_into("<16sHHIQQQIHHHHHH", raw, 0,
+                             b"\x7fELF\x02\x01\x01" + bytes(9), 2, 183, 1, va,
+                             64, 256, 0, 64, 56, 1, 64, 4, 0)
+            struct.pack_into("<IIQQQQQQ", raw, 64, 1, 4 if fault == "readonly" else 6,
+                             0, va, pa, len(raw), 8192, 4096)
+            labels = ("LAST_ERROR_CODE", "LAST_ERROR_SITE", "LAST_ERROR_SECTOR")
+            strings = bytearray(b"\0")
+            entries = [bytes(24)]
+            for index, label in enumerate(labels):
+                name = f"_ZN12cyxia_kernel3smp11scratch_blk{len(label)}{label}17h0123456789abcdefE.0"
+                if fault == "missing" and index == 1:
+                    name += "invalid"
+                offset = len(strings)
+                strings.extend(name.encode() + b"\0")
+                address = va + 4096 + 8 * index
+                if index == 2 and fault == "gap":
+                    address += 8
+                if index == 2 and fault == "unmapped":
+                    address += 8192
+                entries.append(struct.pack("<IBBHQQ", offset, 2 if fault == "function" and index == 1 else 1,
+                                           0, 3, address, 4 if fault == "width" and index == 1 else 8))
+            if fault == "duplicate":
+                entries.append(entries[1])
+            symtab = b"".join(entries)
+            raw[512:512 + len(strings)] = strings
+            raw[1024:1024 + len(symtab)] = symtab
+            struct.pack_into("<IIQQQQIIQQ", raw, 320, 0, 3, 0, 0, 512, len(strings), 0, 0, 1, 0)
+            struct.pack_into("<IIQQQQIIQQ", raw, 384, 0, 2, 0, 0, 1024, len(symtab), 1, 0, 8, 24)
+            struct.pack_into("<IIQQQQIIQQ", raw, 448, 0, 8, 3, va + 4096, 4096, 24, 0, 0, 8, 0)
+            return bytes(raw)
+
+        raw = fixture()
+        location = scratch_error_location(raw, decode_elf(raw)["segments"])
+        self.assertEqual((location["pa"], location["size"]), (0x101000, 24))
+        for fault in ("missing", "duplicate", "readonly", "gap", "unmapped", "width", "function"):
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                raw = fixture(fault)
+                scratch_error_location(raw, decode_elf(raw)["segments"])
+
+    def test_scratch_error_capture_preserves_partial_and_never_renews_allowance(self):
+        from tools.verify_v0303_realtime_default import capture_scratch_error
+
+        class FakeQmp:
+            def __init__(self, fault):
+                self.fault = fault
+                self.deadline = time.monotonic() + 5
+                self.commands = []
+
+            def execute(self, command, args):
+                self.commands.append((command, args))
+                if self.fault == "timeout":
+                    raise TimeoutError("original timeout")
+                Path(args["filename"]).write_bytes(bytes(7 if self.fault == "partial" else args["size"]))
+
+        for fault in (None, "partial", "timeout", "missing", "expired", "infinite"):
+            with self.subTest(fault=fault), TemporaryDirectory() as temporary:
+                qmp = FakeQmp(fault)
+                if fault == "expired":
+                    qmp.deadline = time.monotonic() - 1
+                if fault == "infinite":
+                    qmp.deadline = float("inf")
+                original = qmp.deadline
+                result = {"authoritative": False, "reports": {}, "errors": {}}
+                with patch("tools.verify_v0303_realtime_default.scratch_error_location",
+                           side_effect=ValueError("missing") if fault == "missing" else None,
+                           return_value={"pa": 4096, "va": 4096, "size": 24}):
+                    capture_scratch_error(qmp, b"", [], Path(temporary), result)
+                self.assertEqual(qmp.deadline, original)
+                self.assertFalse(result["authoritative"])
+                self.assertNotIn("status", result)
+                self.assertEqual(len(qmp.commands), 0 if fault in ("missing", "expired", "infinite") else 1)
+                if qmp.commands:
+                    command, args = qmp.commands[0]
+                    self.assertEqual((command, args["val"], args["size"]), ("pmemsave", 4096, 24))
+                if fault is None:
+                    self.assertTrue(result["reports"]["scratch-first-error"]["complete"])
+                    self.assertFalse(result["reports"]["scratch-first-error"]["authoritative"])
+                else:
+                    self.assertIn("scratch-first-error", result["errors"])
+                    if fault == "partial":
+                        self.assertFalse(result["reports"]["scratch-first-error"]["complete"])
 
     def test_failure_observations_require_stopped_vm_and_do_not_renew_deadline(self):
         class FakeQmp:
@@ -106,7 +412,6 @@ class RealtimeDefaultTests(unittest.TestCase):
                 self.assertEqual(qmp.reads, 2)
 
     def test_failure_role_probes_are_bounded_optional_and_share_original_allowance(self):
-        from hashlib import sha256
         from verify_v020_role_recovery import PROBE_OFFSET, ROLE_BYTES, ROLES
 
         backing_pa = 0x50000000

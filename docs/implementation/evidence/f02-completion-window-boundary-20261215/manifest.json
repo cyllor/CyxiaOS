@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-15",
+  "scope": "F02 paired completion window boundary",
+  "evidence_kind": "STATIC_MODEL_HOST",
+  "formal_verdict": false,
+  "guest_execution": "NOT_RUN",
+  "origin_commit": "af4bf3199dc83d5bed6dc10bfcb837ef187bbb27",
+  "integration_parent": "cb881016acde450f1d2c25127b8a2a4a2e7511a4",
+  "integration_command": "cargo test --locked --offline -p cyxia-prototype --test control_overrun_carry --test completion_window_boundaries --test stopped_completion_supply -- --nocapture",
+  "integration_exit_code": 0,
+  "integration_passed": 22,
+  "integration_failed": 0,
+  "source_sha256": {
+    "crates/prototype/src/domains/tasks/scheduler.rs": "0451ac9e8143bdd79c5ba6616949652f239d312504296712e0f782b4f8315400",
+    "crates/prototype/tests/control_overrun_carry.rs": "f92f846dba7c5473a44fb032f45284ead702ac3cb4fa2af8880994341b4aadda",
+    "crates/prototype/tests/completion_window_boundaries.rs": "cdf4423867150bb41ab544508733a13eaaf7e6271aaeb50d5f292802cee1939b"
+  },
+  "artifacts": [
+    {
+      "file": "red.log.gz",
+      "sha256": "1e5add156aeaa51267accc6ef61ececc5aeec5e8cbefe6f6c0f6d9cf936881ef",
+      "raw_sha256": "81dd6be60b2381ce1b4713171e541ec2e1d61a87d074493cd4f86581166960d6"
+    },
+    {
+      "file": "red.json.gz",
+      "sha256": "8a52ccf845e3f4dcc2dd86f535c89ca60c28738bb7699eec2a877b8fb3f9ba03",
+      "raw_sha256": "c45c4a6ea2087c1cfa718bdd96ec7be79a99664c52c91834c92ef08fa1c94ac8"
+    },
+    {
+      "file": "green.log.gz",
+      "sha256": "4d39cbb12c7ada3c5a90e4e0ea770de2a220c17d467186a46caf54437d1033f9",
+      "raw_sha256": "32a0275fd5b1bc66f4a41db8b0a3dcf3e0c40b4667a509eebc74a91af7ac912c"
+    },
+    {
+      "file": "green.json.gz",
+      "sha256": "97c93f627f849493bed075e9571fc45a656c9f1549f1e12df4e6ac6393be5f06",
+      "raw_sha256": "c0298b4e720a7d352e28d213f251c257317624e98e0e720740c65f3fb645051f"
+    },
+    {
+      "file": "checks.json.gz",
+      "sha256": "7b9fa2bb2235718145dc8046c68076e4aeff098d63edbe3446447b2a2e024b48",
+      "raw_sha256": "7c81e761abdb0ac18b759a13f092b2697f9ba7a9cf73fee2b3908298476a4f42"
+    },
+    {
+      "file": "format.log.gz",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "diff-check.log.gz",
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "integration.log.gz",
+      "sha256": "b106251ebe5e92a328a417a5452449e19ed6c150716cc2a1f000afc42445c553",
+      "raw_sha256": "8f78630a36d9fa2357a30d329ba4cf605c309ebd444f70922b5e2df55ad4ef8e"
+    }
+  ],
+  "notes": [
+    "The independent original and integrated source identities are recorded separately.",
+    "18 original GREEN and 22 integration cases overlap; do not add their counts.",
+    "No CPU0 native, timer or formal acceptance claim."
+  ]
+}

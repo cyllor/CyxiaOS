@@ -61,12 +61,19 @@ pub(in super::super) struct ProcessRecord {
     phase: Phase,
     exit_code: i32,
     reaped: bool,
+    // A copied status is not yet the original parent's committed wait reply.
+    wait_recipient: Option<ContextKey>,
+    wait_committed: bool,
+    // Non-spendable admission projection of successful D02 history acks.
+    // This actor's exec session cannot reset it; only a new Process identity can.
+    spawn_frontier: u64,
 }
 
 impl ProcessRecord {
     pub(in super::super) const fn empty() -> Self {
         Self { generation: 0, key: None, actor: Identity { id: 0, generation: 0 },
-            parent: None, space: None, role: 0, phase: Phase::Vacant, exit_code: 0, reaped: false }
+            parent: None, space: None, role: 0, phase: Phase::Vacant, exit_code: 0, reaped: false,
+            wait_recipient: None, wait_committed: false, spawn_frontier: 0 }
     }
 
     pub(in super::super) fn reserve(&mut self, slot: usize, actor: Identity, parent: Option<ProcessKey>,
@@ -79,6 +86,7 @@ impl ProcessRecord {
         self.generation = generation;
         self.key = Some(key); self.actor = actor; self.parent = parent; self.space = None;
         self.role = role; self.phase = Phase::Reserved; self.exit_code = 0; self.reaped = false;
+        self.wait_recipient = None; self.wait_committed = false; self.spawn_frontier = 0;
         Ok(key)
     }
 
@@ -132,6 +140,17 @@ impl ProcessRecord {
     pub(in super::super) fn reap(&mut self, key: ProcessKey, parent: ProcessKey) -> Result<(), RuntimeError> {
         if !self.matches(key) || self.terminal(parent).is_none() { return Err(RuntimeError::Rejected(-10)); }
         self.reaped = true; Ok(())
+    }
+
+    fn reap_for_wait(&mut self,key:ProcessKey,parent:ProcessKey,recipient:ContextKey)->Result<(),RuntimeError>{
+        self.reap(key,parent)?;
+        self.wait_recipient=Some(recipient);self.wait_committed=false;Ok(())
+    }
+
+    fn allow_new_spawn(&self,key:ProcessKey,caller:Identity,request:u64)->Result<(),RuntimeError>{
+        if !self.matches(key)||self.actor!=caller||self.phase!=Phase::Live{return Err(RuntimeError::Rejected(-116));}
+        if request==0||request<=self.spawn_frontier{return Err(RuntimeError::Rejected(-116));}
+        Ok(())
     }
 
     pub(in super::super) fn release(&mut self, key: ProcessKey) -> Result<(), RuntimeError> {
@@ -466,6 +485,22 @@ impl ContextRecord {
 }
 
 impl Group {
+    /// Replay the one original constructor before applying the admission
+    /// projection to a new request. This check has no actor/VM/FD effect.
+    fn runtime_arena_replay_or_admit(&self,caller:ContextKey,parent:ProcessKey,actor:Identity,
+        request:u64,digest:[u8;32])->Result<bool,RuntimeError>{
+        let parent_record=&self.runtime.processes.get(parent.slot()).ok_or(RuntimeError::Rejected(-116))?.record;
+        if !parent_record.matches(parent)||parent_record.actor()!=actor{return Err(RuntimeError::Rejected(-116));}
+        if let Some(txn)=self.runtime.constructor.as_ref(){
+            if txn.caller!=caller||txn.parent!=parent||txn.request!=request||txn.digest!=digest{
+                return Err(RuntimeError::Rejected(-11));
+            }
+            return Ok(true);
+        }
+        parent_record.allow_new_spawn(parent,actor,request)?;
+        Ok(false)
+    }
+
     pub(super) fn runtime_arena_launch(&mut self,role:u8,fork:bool,request:u64,arguments:&[&[u8]],
         descriptors:&[Descriptor],source_context:&user::Context)->Result<u64,RuntimeError>{
         let caller=self.runtime.current_key.ok_or(RuntimeError::Rejected(-13))?;
@@ -503,11 +538,10 @@ impl Group {
             mappings[mapped]=Mapping{source:descriptor.source,destination,description:identity};mapped+=1;
         }
         let digest:[u8;32]=hash.finalize().into();
-        if let Some(txn)=self.runtime.constructor.as_ref(){
-            if txn.caller!=caller||txn.parent!=parent||txn.request!=request||txn.digest!=digest {
-                return Err(RuntimeError::Rejected(-11));
-            }
-        }else{
+        if !self.runtime_arena_replay_or_admit(caller,parent,source_space.actor,request,digest)?{
+            // An existing constructor above keeps its exact old request even
+            // if another acknowledged result advanced this caller's frontier.
+            // New closed IDs cannot allocate an actor, root, FD or VM effect.
             if self.runtime.processes.iter().filter(|p|p.record.phase()!=Phase::Vacant).count()>=usize::from(profile.max_processes())
                 || self.runtime.contexts.iter().filter(|c|c.record.phase()!=Phase::Vacant).count()>=usize::from(profile.max_contexts())
                 || self.runtime.processes.iter().filter(|p|p.record.phase()!=Phase::Vacant&&p.record.role()==role).count()>=usize::from(child_role.max_processes()) {
@@ -621,7 +655,7 @@ impl Group {
                     self.runtime.processes[txn.process.slot()].linux=Some(linux);
                     self.runtime.processes[txn.process.slot()].sandbox=Some(sandbox);
                     self.runtime.contexts[txn.context.slot()].birth=Some(Child{mode:if txn.fork{Mode::Fork}else{Mode::Exec},role:txn.role,
-                        registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false});
+                        registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false,tid_bytes:[0;2]});
                     Ok(())
                 }).map_err(|_|RuntimeError::Retained)??;
                 // An existing constructor owns every resource on failure,
@@ -716,7 +750,13 @@ impl Group {
                 d02::State::Queued=>{
                     txn.pending=Some(req);
                     if txn.admission.is_some(){return Err(RuntimeError::Retained);}
-                    let started=owner.start_one(now_ns(),scheduler.thread_count(),authorize).map_err(|_|RuntimeError::Retained)?.ok_or(RuntimeError::Retained)?;
+                    let started=owner.start_one_with_registry(
+                        now_ns(), scheduler.thread_count(),
+                        |actor| scheduler.thread_affinity(ObjectKey {
+                            id:actor.id, generation:actor.generation,
+                        }).is_ok(),
+                        authorize,
+                    ).map_err(|_|RuntimeError::Retained)?.ok_or(RuntimeError::Retained)?;
                     if started.request!=req{fatal(BUSINESS_FAULT);}
                     txn.admission=Some(Admission{started,outcome:d02::Outcome::Unknown,completed_ns:0});
                 },
@@ -731,15 +771,25 @@ impl Group {
                 };
                 admission.completed_ns=now_ns();txn.admission=Some(admission);
             }
-            owner.complete_started(admission.started,d02::Completion{outcome:admission.outcome,completed_ns:admission.completed_ns},now_ns(),|ticket,completion|{
+            let confirmed=owner.complete_started(admission.started,d02::Completion{outcome:admission.outcome,completed_ns:admission.completed_ns},now_ns(),|ticket,completion|{
                 if ticket.request!=req{return Err(Error::Stale);}
                 match completion.outcome{
                     d02::Outcome::Created(actor) if actor==txn.actor&&scheduler.thread_affinity(child)==Ok(1<<cpu)=>Ok(()),
                     d02::Outcome::NoEffect if scheduler.thread_affinity(child).is_err()=>Ok(()),_=>Err(Error::Stale),
                 }
             }).map_err(|_|RuntimeError::Retained)?;
+            // Only the D02 owner can confirm the staged scheduler effect.
+            // Unknown retains the exact constructor in Admit, never Ready or Abort.
+            match (confirmed, admission.outcome) {
+                (d02::State::Created(actor), d02::Outcome::Created(effect))
+                    if actor == effect && actor == txn.actor => (),
+                (d02::State::Rejected, d02::Outcome::NoEffect) => {
+                    txn.pending=None;txn.admission=None;
+                    return Err(RuntimeError::Rejected(-11));
+                },
+                _ => return Err(RuntimeError::Retained),
+            }
             txn.pending=None;txn.admission=None;
-            if admission.outcome!=d02::Outcome::Created(txn.actor){return Err(RuntimeError::Rejected(-11));}
             txn.receipt=Some(ChildReceipt{request_id:txn.request,digest:txn.digest,terminal:None});Ok(())
         }).unwrap_or(Err(RuntimeError::Retained))
     }
@@ -939,13 +989,14 @@ impl Group {
 }
 
 impl Group {
-    fn runtime_wait_target(&self,parent:ProcessKey,pid:u64)->Result<Option<ProcessKey>,RuntimeError>{
-        if pid as i64 == -1{
+    fn runtime_wait_target(&self,parent:ProcessKey,pid:i32)->Result<Option<ProcessKey>,RuntimeError>{
+        if pid == -1{
             return self.runtime.processes.iter().any(|p|p.record.parent()==Some(parent)&&p.record.phase()!=Phase::Vacant&&!p.record.reaped)
                 .then_some(None).ok_or(RuntimeError::Rejected(-10));
         }
+        if pid<=0{return Err(RuntimeError::Rejected(-10));}
         self.runtime.processes.iter().find_map(|p|{
-            (p.record.parent()==Some(parent)&&p.record.actor().id==pid&&p.record.phase()!=Phase::Vacant&&!p.record.reaped)
+            (p.record.parent()==Some(parent)&&p.record.actor().id==pid as u64&&p.record.phase()!=Phase::Vacant&&!p.record.reaped)
                 .then(||p.record.key()).flatten()
         }).map(Some).ok_or(RuntimeError::Rejected(-10))
     }
@@ -956,26 +1007,52 @@ impl Group {
             p.record.terminal(parent).map(|code|(key,p.record.actor(),code))
         });
         let Some((key,actor,code))=terminal else{return Ok(None);};
+        let recipient=self.runtime.current_key.ok_or(RuntimeError::Retained)?;
+        let current=self.runtime_checked_context(recipient.slot()).ok_or(RuntimeError::Retained)?;
+        if !current.matches(recipient)||current.process()!=Some(parent)||!self.runtime_context_live(recipient){return Err(RuntimeError::Retained);}
         if status!=0{
             let copied=self.runtime_user_write(self.runtime_current_space(),status,&((code&255)<<8).to_le_bytes());
             wait_diagnostic::probe(3,copied);
             match copied{Ok(())=>(),Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>return Ok(None),Err(error)=>return Err(error)}
         }
-        self.runtime.processes[key.slot()].record.reap(key,parent)?;
+        self.runtime.processes[key.slot()].record.reap_for_wait(key,parent,recipient)?;
         ARENA_REPORT[12].fetch_add(1,Ordering::AcqRel);
-        self.runtime_release_zombies();
         Ok(Some(actor.id as i64))
+    }
+
+    /// Only the original borrowed Context can commit its wait result. Wake
+    /// publication and status copy-out leave the child birth receipt intact.
+    /// Both immediate wait4 and resumed waits call this after writing x0.
+    pub(super) fn runtime_commit_arena_wait(&mut self,context:&user::Context,result:i64)->bool{
+        if !self.runtime_arena()||result<=0||context.regs[8]!=260||context.regs[0]!=result as u64
+            ||context.esr!=0x5600_0000||self.runtime.entering!=core::ptr::from_ref(context) as usize{return false;}
+        let Some(recipient)=self.runtime.current_key else{return false;};
+        let Some(current)=self.runtime_checked_context(recipient.slot())else{return false;};
+        if !current.matches(recipient)||!current.loaned()||!self.runtime_context_live(recipient){return false;}
+        let Some(parent)=current.process()else{return false;};
+        let row=&self.runtime.contexts[recipient.slot()];
+        if row.wait.is_some()||row.wake_result.is_some()||row.retained||row.pipe_operation.is_some(){return false;}
+        let Some(child)=self.runtime.processes.iter_mut().find(|child|child.record.parent()==Some(parent)
+            &&child.record.phase()==Phase::Zombie&&child.record.actor().id==result as u64
+            &&child.record.reaped&&child.record.wait_recipient==Some(recipient))else{return false;};
+        child.record.wait_committed=true;
+        // Physical release and D02 acknowledgement run in a later bounded
+        // owner step, after the original reply has become protected state.
+        true
     }
     pub(super) fn runtime_arena_wait4(&mut self,regs:&[u64;31])->Result<Option<i64>,RuntimeError>{
         let parent=self.runtime_selected_context().record.process().ok_or(RuntimeError::Rejected(-116))?;
-        if regs[2]&!1!=0||regs[3]!=0{return Err(RuntimeError::Rejected(-38));}
-        let target=self.runtime_wait_target(parent,regs[0])?;
+        // Only the Linux int arguments use the low register words. Resolve
+        // the selected child to its complete generation-bearing ProcessKey.
+        let options=regs[2] as u32;
+        if options&!1!=0||regs[3]!=0{return Err(RuntimeError::Rejected(-38));}
+        let target=self.runtime_wait_target(parent,regs[0] as i32)?;
         let child=target.and_then(|key|self.runtime.processes.get(key.slot())).map(|p|p.record.actor()).unwrap_or(Identity{id:0,generation:0});
         wait_diagnostic::begin(self.runtime_current_actor(),child,regs);
         let result=(||{
             let terminal=self.runtime.processes.iter().any(|p|p.record.key().is_some_and(|key|target.is_none_or(|target|target==key))&&p.record.terminal(parent).is_some());
             if let Some(value)=self.runtime_wait_status(parent,target,regs[1])?{return Ok(Some(value));}
-            if regs[2]&1!=0&&!terminal{return Ok(Some(0));}
+            if options&1!=0&&!terminal{return Ok(Some(0));}
             if regs[1]!=0{
                 let validated=self.runtime_validate_write(self.runtime_current_space(),regs[1],4);
                 wait_diagnostic::probe(1,validated);
@@ -985,24 +1062,110 @@ impl Group {
         })();
         wait_diagnostic::immediate(&result);result
     }
-    fn runtime_release_zombies(&mut self){
-        for _ in 0..SLOTS{
-            for slot in 1..SLOTS{
-                let record=&self.runtime.processes[slot].record;
-                let Some(key)=record.key()else{continue;};
-                if record.phase()!=Phase::Zombie||!record.reaped
-                    ||self.runtime.processes.iter().any(|p|p.record.parent()==Some(key)&&p.record.phase()!=Phase::Vacant){continue;}
-                for context in &mut self.runtime.contexts{
-                    if context.record.process()==Some(key){
-                        let context_key=context.record.key().unwrap();
-                        context.record.release(context_key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
-                        context.saved=None;context.birth=None;context.forced_exit=None;
-                    }
-                }
-                self.runtime.processes[slot].record.release(key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
-                self.runtime.processes[slot].sandbox=None;self.runtime.processes[slot].linux=None;
-                self.runtime.processes[slot].scheduler_removed=false;self.runtime.processes[slot].d02_exited=false;
+    /// Exact normal retirement plus a committed wait/supervisor receipt may
+    /// retire one original D02 row. Summary exhaustion or a busy gate retains
+    /// the complete birth and its physical-slot identity for a later attempt.
+    fn runtime_acknowledge_arena_history(&mut self,key:ProcessKey)->Result<(),RuntimeError>{
+        if key.slot()==0||!self.runtime_arena()||!self.native_owner_quiescent()
+            ||self.runtime.constructor.is_some()||self.runtime.exec.is_some()
+            ||self.runtime.prepared_exec.is_some()||self.runtime.exec_in_progress.is_some(){return Err(RuntimeError::Retained);}
+        let process=self.runtime.processes.get(key.slot()).ok_or(RuntimeError::Retained)?;
+        if !process.record.matches(key)||process.record.phase()!=Phase::Zombie||!process.record.reaped
+            ||!process.record.wait_committed||process.record.space().is_some()
+            ||!process.scheduler_removed||!process.d02_exited||process.finalizer.is_some()
+            ||process.descriptors.is_some()||process.linux.as_ref().is_none_or(|linux|linux.pending())
+            ||self.runtime.processes.iter().any(|p|p.record.parent()==Some(key)&&p.record.phase()!=Phase::Vacant){return Err(RuntimeError::Retained);}
+        let parent=process.record.parent().ok_or(RuntimeError::Retained)?;
+        let parent_record=&self.runtime.processes.get(parent.slot()).ok_or(RuntimeError::Retained)?.record;
+        let actor=process.record.actor();let caller=parent_record.actor();
+        if !parent_record.matches(parent)||!caller.valid()||!actor.valid()||caller==actor
+            ||caller.generation!=self.owner.actor.generation||actor.generation!=caller.generation{return Err(RuntimeError::Retained);}
+        let mut contexts=self.runtime.contexts.iter().filter(|row|row.record.process()==Some(key));
+        let row=contexts.next().ok_or(RuntimeError::Retained)?;
+        if contexts.next().is_some()||row.record.key().is_none()||row.record.phase()!=Phase::Zombie
+            ||row.record.actor()!=actor||row.record.loaned()||row.saved.is_some()
+            ||row.wait.is_some()||row.wake_result.is_some()||row.pipe_operation.is_some()
+            ||row.interrupted_syscall.is_some()||row.retained||row.exit_pending
+            ||row.clear_tid!=0||row.robust_list!=0{return Err(RuntimeError::Retained);}
+        #[cfg(feature="v0303-native-ipc-trial")]
+        if row.ipc_input.is_some()||row.poll.is_some()||row.wait_sigmask.is_some(){return Err(RuntimeError::Retained);}
+        let birth=row.birth.as_ref().ok_or(RuntimeError::Retained)?;
+        if birth.released||birth.reaped||birth.request==0||!matches!(birth.mode,Mode::Exec|Mode::Fork)
+            ||birth.role!=process.record.role()||process.sandbox!=Some(birth.sandbox){return Err(RuntimeError::Retained);}
+        let request=d02::Request{caller,request_id:birth.request,
+            package:Identity{id:self.grant.package_id,generation:actor.generation},
+            group:Identity{id:u64::from(self.grant.group_id),generation:actor.generation},digest:birth.digest};
+        let object=ObjectKey{id:actor.id,generation:actor.generation};
+        try_scheduler(|scheduler|{
+            // Check again even for the owner's exact idempotent ack retry.
+            if scheduler.thread_affinity(object).is_ok(){return Err(RuntimeError::Retained);}
+            // SAFETY: original Group metadata ownership and Scheduler gate
+            // are the same sole D02 constructor/retirement serialization.
+            unsafe{&mut *addr_of_mut!(D02)}.retire_acknowledged(request,d02::State::Created(actor),now_ns(),|original,state|{
+                if original==request&&state==d02::State::Created(actor)&&scheduler.thread_affinity(object).is_err(){Ok(())}
+                else{Err(Error::Stale)}
+            }).map_err(|_|RuntimeError::Retained)
+        }).unwrap_or(Err(RuntimeError::Retained))?;
+        // No fallible operation separates the authoritative ack from its
+        // admission projection. This exact parent incarnation remains held
+        // until every descendant has released its own original obligations.
+        let frontier=&mut self.runtime.processes[parent.slot()].record.spawn_frontier;
+        *frontier=(*frontier).max(request.request_id);
+        Ok(())
+    }
+
+    /// A dead parent's protected supervisor can consume an undelivered wait
+    /// only after that exact parent's Context and resources have retired.
+    fn runtime_reap_orphaned_zombies(&mut self){
+        if !self.native_owner_quiescent()||self.runtime.constructor.is_some()||self.runtime.exec.is_some(){return;}
+        for slot in 1..SLOTS{
+            let record=&self.runtime.processes[slot].record;
+            let (Some(key),Some(parent))=(record.key(),record.parent())else{continue;};
+            if record.phase()!=Phase::Zombie||record.wait_committed{continue;}
+            let Some(parent_row)=self.runtime.processes.get(parent.slot())else{continue;};
+            if !parent_row.record.matches(parent)||parent_row.record.phase()!=Phase::Zombie
+                ||parent_row.record.space().is_some()||!parent_row.scheduler_removed
+                ||parent_row.finalizer.is_some()||parent_row.descriptors.is_some()
+                ||(parent.slot()!=0&&(!parent_row.d02_exited||parent_row.linux.as_ref().is_none_or(|linux|linux.pending())))
+                ||(parent.slot()==0&&self.linux.pending()){continue;}
+            let mut found=false;let mut retired=true;
+            for context in self.runtime.contexts.iter().filter(|row|row.record.process()==Some(parent)){
+                found=true;
+                retired&=context.record.actor()==parent_row.record.actor()&&context.record.phase()==Phase::Zombie
+                    &&!context.record.loaned()&&context.saved.is_none()&&context.wait.is_none()
+                    &&context.wake_result.is_none()&&!context.retained&&context.pipe_operation.is_none()
+                    &&context.interrupted_syscall.is_none()&&!context.exit_pending
+                    &&context.clear_tid==0&&context.robust_list==0;
+                #[cfg(feature="v0303-native-ipc-trial")]
+                {retired&=context.ipc_input.is_none()&&context.poll.is_none()&&context.wait_sigmask.is_none();}
             }
+            if !found||!retired{continue;}
+            let record=&mut self.runtime.processes[slot].record;
+            if !record.reaped&&record.reap(key,parent).is_err(){continue;}
+            record.wait_recipient=None;record.wait_committed=true;
+        }
+    }
+
+    fn runtime_release_zombies(&mut self){
+        // One D02 ack attempt per paid owner step, including a failed try.
+        // Cascaded parent releases continue through the existing next wake.
+        for slot in 1..SLOTS{
+            let record=&self.runtime.processes[slot].record;
+            let Some(key)=record.key()else{continue;};
+            if record.phase()!=Phase::Zombie||!record.reaped||!record.wait_committed
+                ||self.runtime.processes.iter().any(|p|p.record.parent()==Some(key)&&p.record.phase()!=Phase::Vacant){continue;}
+            if self.runtime_acknowledge_arena_history(key).is_err(){return;}
+            for context in &mut self.runtime.contexts{
+                if context.record.process()==Some(key){
+                    let context_key=context.record.key().unwrap();
+                    context.record.release(context_key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+                    context.saved=None;context.birth=None;context.forced_exit=None;
+                }
+            }
+            self.runtime.processes[slot].record.release(key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+            self.runtime.processes[slot].sandbox=None;self.runtime.processes[slot].linux=None;
+            self.runtime.processes[slot].scheduler_removed=false;self.runtime.processes[slot].d02_exited=false;
+            return;
         }
     }
     pub(in super::super) fn runtime_prepare_context(&mut self,key:ContextKey,context:&mut user::Context,deadline:u64)->Option<RunState>{
@@ -1230,18 +1393,7 @@ impl Group {
             let ready=ready || matches!(row.wait,Some(Wait::Poll)) && self.runtime_poll_ready();
             if ready{if let Ok(object)=self.runtime_context_object(key){self.wake_retained(object);}}
         }
-        // A dead parent cannot consume another wait. The Group supervisor
-        // takes that terminal receipt, while retaining all live descendants.
-        for slot in 1..SLOTS{
-            let record=&self.runtime.processes[slot].record;
-            let (Some(key),Some(parent))=(record.key(),record.parent())else{continue;};
-            if record.phase()==Phase::Zombie&&!record.reaped{
-                let parent_record=&self.runtime.processes[parent.slot()].record;
-                if parent_record.matches(parent)&&matches!(parent_record.phase(),Phase::Closing|Phase::Zombie){
-                    let _=self.runtime.processes[slot].record.reap(key,parent);
-                }
-            }
-        }
+        self.runtime_reap_orphaned_zombies();
         self.runtime_release_zombies();
         if let Some(key)=selected{
             if self.runtime_select_key(key,entering).is_err(){self.runtime_clear_selection();}
@@ -1353,7 +1505,7 @@ impl Group {
             process.record.space().is_none()&&process.finalizer.is_none()&&process.descriptors.is_none()
                 &&match process.record.phase(){
                     Phase::Vacant=>process.record.key().is_none(),
-                    Phase::Zombie=>process.scheduler_removed&&(index==0||process.d02_exited),
+                    Phase::Zombie=>index==0&&process.scheduler_removed,
                     _=>false,
                 }
         }){return false;}
@@ -1397,6 +1549,9 @@ impl Group {
         }
         if now_ns()>=deadline{return false;}
         if !self.native_owner_shutdown_complete(){return false;}
+        self.runtime_reap_orphaned_zombies();
+        self.runtime_release_zombies();
+        if self.runtime.processes.iter().skip(1).any(|p|p.record.phase()!=Phase::Vacant){return false;}
         let objects=unsafe{&*addr_of!(OBJECTS)};
         if objects.snapshot().references!=0||self.runtime.contexts.iter().any(|c|c.pipe_operation.is_some()||c.wait.is_some()){return false;}
         report(12,0);report(13,0);report(2,4);self.runtime_clear_selection();true

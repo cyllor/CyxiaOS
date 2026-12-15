@@ -26,7 +26,9 @@ class CarriedPublicationBudget(unittest.TestCase):
    run_env=env();run_env['RUST_MIN_STACK']='16777216'
    r=subprocess.run(command,cwd=ROOT,env=run_env,capture_output=True,text=True,timeout=120);self.assertEqual(r.returncode,0,r.stdout+r.stderr);self.assertIn('7 passed; 0 failed',r.stdout)
    clone=d/'prototype';shutil.copytree(ROOT/'crates/prototype',clone,ignore=shutil.ignore_patterns('target','tests','__pycache__'))
-   manifest=(clone/'Cargo.toml').read_text().replace('version.workspace = true','version = "0.1.0"').replace('edition.workspace = true','edition = "2024"').replace('path = "../arch-aarch64"','path = '+json.dumps(str(ROOT/'crates/arch-aarch64')))
+   manifest=(clone/'Cargo.toml').read_text().replace('version.workspace = true','version = "0.1.0"').replace('edition.workspace = true','edition = "2024"')
+   for dependency in ('arch','contracts'):
+    manifest=manifest.replace(f'path = "../{dependency}"','path = '+json.dumps(str(ROOT/'crates'/dependency)))
    (clone/'Cargo.toml').write_text(manifest);(d/'Cargo.toml').write_text((d/'Cargo.toml').read_text().replace(json.dumps(str(ROOT/'crates/prototype')),json.dumps(str(clone))))
    mutants=[
     ('.checked_add(self.carried.ns)','.checked_add(0)','carried publication CPU was ignored'),

@@ -1,0 +1,2438 @@
+{
+  "schema_version": 1,
+  "kind": "READ_ONLY_DIAGNOSIS_OF_ORIGINAL_FAILED_NATIVE_CI",
+  "date": "2026-12-15",
+  "timezone": "Asia/Shanghai",
+  "repository": "cyllor/CyxiaOS",
+  "baseline_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+  "baseline_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+  "workflow_run_id": 49366991981,
+  "workflow_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981",
+  "scope": "All 11 native-owner runtime cases from the unchanged original 19f6 image set; separate same-tree dynamic-epoll corroboration.",
+  "original_results_preserved": true,
+  "new_guest_executions": 0,
+  "ci_reruns_triggered": 0,
+  "production_source_changes": false,
+  "counts": {
+    "cases": 11,
+    "business_ready_observed": 8,
+    "media_timeout": 1,
+    "kernel_metadata_rejection": 2,
+    "coordination_fence_after_business_ready": 8
+  },
+  "cases": [
+    {
+      "mode": "runtime-thread",
+      "run_id": 49366991981,
+      "job_id": 151932642831,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642831",
+      "artifact": {
+        "id": 16797777837,
+        "name": "native-owner-runtime-thread-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 42953034,
+        "sha256": "12b5a1536c2cf2fac9e86d3338c6c2feeda1ac0b5fc4a0f13b35284be21276d8",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16797777837"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-native-owner-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-vm-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "5abbabf903bd1190c56d6fd0abb758596d2acf5ede178ca623b28826bd9cda56",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": false,
+      "business_ready_frames": [],
+      "last_media_step": "V020_W11_MEDIA_STEP a=1 b=1 c=1",
+      "classification": "CAPTURE_TIMEOUT_DURING_MEDIA_RECOVERY",
+      "failure_localization": "recover_resident_for_layout after completed step 1, before step 2 and BUSINESS_READY",
+      "causal_limit": "Timeout location established; no application/exit-path root cause established.",
+      "failure_frames": [],
+      "capture_error": "protected Linux process did not retire before the capture deadline",
+      "last_linux_report": {
+        "magic": 0,
+        "version": 0,
+        "state": 0,
+        "task_id": 0,
+        "generation": 0,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "kernel_metadata": {
+        "charge_bytes": null,
+        "limit_bytes": 524288,
+        "excess_bytes": null,
+        "headroom_bytes": null,
+        "measurement": "SYMBOL_NOT_EXPORTED_NOT_ESTIMATED"
+      },
+      "linked_reports": {
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc04058d600",
+          "file_offset": 1496576,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            1,
+            8,
+            8,
+            16,
+            64,
+            16,
+            36352,
+            960,
+            1728,
+            65536,
+            16,
+            0
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/runtime-thread/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 624,
+          "sha256": "bf240c459ffd1bd97ebd4bc7a049132c4b99c07b386332aaca71cf33e5c06c6a",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-thread/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-thread/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-thread/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-thread/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "e117ce8bbba11cad7ce5557ab514472dc71442773eb83897ed89f5bd8d9008ce",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-thread/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "f2b39451e23da0e6a43683e2c2615369bb39b566125a0f36acc5622cbde5825d",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/runtime-thread/capture-record.json",
+        "sha256": "6897ef7d1e647cad81e4f6215aafbfaee68275fd51b90c72561093289cf1839f"
+      },
+      "linked_report_record": {
+        "path": "raw/runtime-thread/linked-reports.json",
+        "sha256": "6f713ef1aed88425b49e406341f2566bdd36f605596fd075c090bd0f90339f97"
+      }
+    },
+    {
+      "mode": "jit-tombstone",
+      "run_id": 49366991981,
+      "job_id": 151932642868,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642868",
+      "artifact": {
+        "id": 16797368498,
+        "name": "native-owner-jit-tombstone-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 42914039,
+        "sha256": "0ca09334c92f0ab11c90cc1d38c2d372735e862547c927af4ce18651f6e3c4a4",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16797368498"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-jit-tombstone-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-jit-tombstone-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "6384b07b3efd934657360c0ce33a760012ed6c8ee9e0519cc5a9fef560e68f78",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": false,
+      "business_ready_frames": [],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "KERNEL_METADATA_ADMISSION_REJECTION",
+      "failure_localization": "signed_resident::run startup check_charges before BUSINESS_READY",
+      "causal_limit": "Immutable linked charge exceeds unchanged KernelMetadata limit; runtime gate must reject.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_FAULT a=5 b=0 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "last_linux_report": {
+        "magic": 0,
+        "version": 0,
+        "state": 0,
+        "task_id": 0,
+        "generation": 0,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "kernel_metadata": {
+        "charge_bytes": 557082,
+        "limit_bytes": 524288,
+        "excess_bytes": 32794,
+        "headroom_bytes": -32794,
+        "measurement": "ORIGINAL_SIGNED_ELF"
+      },
+      "linked_reports": {
+        "V0303_KERNEL_METADATA_REPORT": {
+          "va": "0xffffffc040590600",
+          "file_offset": 1508864,
+          "bytes": 32,
+          "read_only_pt_load": true,
+          "values": [
+            4853007162367295793,
+            1,
+            557082,
+            524288
+          ]
+        },
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc040590620",
+          "file_offset": 1508896,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            2,
+            8,
+            2048,
+            64,
+            128,
+            32,
+            86928,
+            245760,
+            1728,
+            458752,
+            118,
+            0
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/jit-tombstone/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 1796,
+          "sha256": "f8e08662ab7e2b9f50ccd5fcb9829b97a92c810179a930044e73f9eee50667b4",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit-tombstone/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit-tombstone/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit-tombstone/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit-tombstone/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "c49465ff7c8358c952b6cb420dae6ca639494603675c3a525428f27c41bbf97f",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit-tombstone/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "6b6c3eea12b5771155214240e6b484c27377c51cd090c7c491c84a6d00e82979",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/jit-tombstone/capture-record.json",
+        "sha256": "6701d7b5f34d955d66ae813a1be6c75851e4176cbac6621b87dacb9fe9e4fccb"
+      },
+      "linked_report_record": {
+        "path": "raw/jit-tombstone/linked-reports.json",
+        "sha256": "11d4a89f917b20ef8bbfbc3b1ab9fea1c9748f4af31c0849545490c127466580"
+      }
+    },
+    {
+      "mode": "runtime-fork-vm",
+      "run_id": 49366991981,
+      "job_id": 151932642810,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642810",
+      "artifact": {
+        "id": 16798572237,
+        "name": "native-owner-runtime-fork-vm-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 42956352,
+        "sha256": "bdea2e984aab0e65486110e1bfe649c04583f8667fbe7134af0db54bd40e9a34",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798572237"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-native-fork-vm-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-fork-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "8b5b703458cc1170486debad7b4927c54b209485348d6e30c254c26d68e0c900",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": false,
+      "business_ready_frames": [],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "KERNEL_METADATA_ADMISSION_REJECTION",
+      "failure_localization": "signed_resident::run startup check_charges before BUSINESS_READY",
+      "causal_limit": "Immutable linked charge exceeds unchanged KernelMetadata limit; runtime gate must reject.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_FAULT a=5 b=0 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "last_linux_report": {
+        "magic": 0,
+        "version": 0,
+        "state": 0,
+        "task_id": 0,
+        "generation": 0,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "kernel_metadata": {
+        "charge_bytes": 566850,
+        "limit_bytes": 524288,
+        "excess_bytes": 42562,
+        "headroom_bytes": -42562,
+        "measurement": "ORIGINAL_SIGNED_ELF"
+      },
+      "linked_reports": {
+        "V0303_KERNEL_METADATA_REPORT": {
+          "va": "0xffffffc0405a4648",
+          "file_offset": 1590856,
+          "bytes": 32,
+          "read_only_pt_load": true,
+          "values": [
+            4853007162367295793,
+            1,
+            566850,
+            524288
+          ]
+        },
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc0405a4668",
+          "file_offset": 1590888,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            2,
+            8,
+            2048,
+            64,
+            128,
+            32,
+            95496,
+            245760,
+            1728,
+            458752,
+            118,
+            288
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/runtime-fork-vm/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 1796,
+          "sha256": "99c15d54bfe6d52af4fd69686e532434697d189ed43a93311a9ac1869df8db5b",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork-vm/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork-vm/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork-vm/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork-vm/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "5684354d4e1c14b511dec80232319f6c9a6f40f2be9d39e562de02beb47dc277",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork-vm/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "17e95bb1faebb087de181478e7e6d57f6bc4676295619af49fb597e35b88c9d3",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/runtime-fork-vm/capture-record.json",
+        "sha256": "e4600d4fe926fb0a9770a96be4a6b412a5ad4a3a886a3aa8251648f7b5f3b905"
+      },
+      "linked_report_record": {
+        "path": "raw/runtime-fork-vm/linked-reports.json",
+        "sha256": "4470d155ac6f28aab8dd97028d4970dc199bd04845bceac5343cab4a6cc68e6c"
+      }
+    },
+    {
+      "mode": "jit",
+      "run_id": 49366991981,
+      "job_id": 151932642907,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642907",
+      "artifact": {
+        "id": 16797759717,
+        "name": "native-owner-jit-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 42951015,
+        "sha256": "0d90fefc8b0184af3fc90aa679b1ad8b159886d54f3dd4db9cd3709a65ac3f6f",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16797759717"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-native-owner-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-vm-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "1ad20588f2f617186f72e6955b96e89356c00bca426ad713324e4f38c7c57859",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": true,
+      "business_ready_frames": [
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0"
+      ],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+      "failure_localization": "BUSINESS_READY observed, then RESIDENT_COORD_OVERRUN and SECURE_DEGRADED",
+      "causal_limit": "Observed fence class only. The first cause of the cumulative Coordination overrun and any prior exit=125 are not established by these records.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=4839 b=57431835840 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during stopped_uart_capture",
+      "last_linux_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "kernel_metadata": {
+        "charge_bytes": null,
+        "limit_bytes": 524288,
+        "excess_bytes": null,
+        "headroom_bytes": null,
+        "measurement": "SYMBOL_NOT_EXPORTED_NOT_ESTIMATED"
+      },
+      "linked_reports": {
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc04058d600",
+          "file_offset": 1496576,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            1,
+            8,
+            8,
+            16,
+            64,
+            16,
+            36352,
+            960,
+            1728,
+            65536,
+            16,
+            0
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/jit/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2218,
+          "sha256": "f24e73c7b5ef3f7cfc121bfeceb06fa6de2a943e1d35130ad2898209eeba4dd0",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "040ae2220635c77c653e9db5f8b8a23d53038067b79890fff8ab293a02fd112d",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/jit/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "eb49733db588d596152d903eea1a105546aa3623b616a72af66cb5917b8d9ccd",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/jit/capture-record.json",
+        "sha256": "c777707cdc6edd7f85e4d9671cf55ce376aeb753f24ccf1c5940583172102c7a"
+      },
+      "linked_report_record": {
+        "path": "raw/jit/linked-reports.json",
+        "sha256": "ff260c970af6c4c0e2a91f53b0f64ba36e6952bd4408f53bb2d5d4647265e7b3"
+      }
+    },
+    {
+      "mode": "provider",
+      "run_id": 49366991981,
+      "job_id": 151932642913,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642913",
+      "artifact": {
+        "id": 16798444315,
+        "name": "native-owner-provider-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 43773375,
+        "sha256": "0a852a7892ea06c0183a149572d7a7b6becbdc248df5195ce000016f3737442f",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798444315"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-native-owner-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-vm-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "64e75c77daed9f702d4481543e5a0b82a60279bd4dbb5b996d5162b588dbb387",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": true,
+      "business_ready_frames": [
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0"
+      ],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+      "failure_localization": "BUSINESS_READY observed, then RESIDENT_COORD_OVERRUN and SECURE_DEGRADED",
+      "causal_limit": "Observed fence class only. The first cause of the cumulative Coordination overrun and any prior exit=125 are not established by these records.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=34321 b=42545748000 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "last_linux_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 3,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 1
+      },
+      "kernel_metadata": {
+        "charge_bytes": null,
+        "limit_bytes": 524288,
+        "excess_bytes": null,
+        "headroom_bytes": null,
+        "measurement": "SYMBOL_NOT_EXPORTED_NOT_ESTIMATED"
+      },
+      "linked_reports": {
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc04058d600",
+          "file_offset": 1496576,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            1,
+            8,
+            8,
+            16,
+            64,
+            16,
+            36352,
+            960,
+            1728,
+            65536,
+            16,
+            0
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/provider/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2207,
+          "sha256": "4f7e28cd74fdd6b9b17d08e20c87322cd86bbbe49dd0daa595601807f8e18d6a",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "c4daa1f1139a131ef2754714a0f751e34bcb7155169f8f01b4e760919742e89b",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "02299b6576cb27da422f4304324e66b66714d026dfdf9ecf9303c594d40cb1b7",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "ad5dcb511f9fc4dbc4c57c7b784145aeea812e690e008e584d30ba9871b8e585",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "19416119c9bff76584fec0d725180b0c12204fc26896950438de310235988da3",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/provider/capture-record.json",
+        "sha256": "ccec721d51970a3a2aae8ef9e7a413f315467449f570eb144d6fd8e6f2482912"
+      },
+      "linked_report_record": {
+        "path": "raw/provider/linked-reports.json",
+        "sha256": "97e71b3a757197c39b2817603662dfb9059d812f0f081a6064d5a7599b5dea08"
+      }
+    },
+    {
+      "mode": "provider-dynamic",
+      "run_id": 49366991981,
+      "job_id": 151932642993,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642993",
+      "artifact": {
+        "id": 16798632671,
+        "name": "native-owner-provider-dynamic-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 43760386,
+        "sha256": "09f611325b623cd859af3f8b42ebddf31c30b4382b0c6812cf2be637005ddcd4",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798632671"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-native-owner-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-vm-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "1b9c237d97d2340c1f655bfdb23f306348a5cb82daccc5957051d75cfa33e40d",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": true,
+      "business_ready_frames": [
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0"
+      ],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+      "failure_localization": "BUSINESS_READY observed, then RESIDENT_COORD_OVERRUN and SECURE_DEGRADED",
+      "causal_limit": "Observed fence class only. The first cause of the cumulative Coordination overrun and any prior exit=125 are not established by these records.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=40628 b=34848004976 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "last_linux_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 1,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 1
+      },
+      "kernel_metadata": {
+        "charge_bytes": null,
+        "limit_bytes": 524288,
+        "excess_bytes": null,
+        "headroom_bytes": null,
+        "measurement": "SYMBOL_NOT_EXPORTED_NOT_ESTIMATED"
+      },
+      "linked_reports": {
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc04058d600",
+          "file_offset": 1496576,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            1,
+            8,
+            8,
+            16,
+            64,
+            16,
+            36352,
+            960,
+            1728,
+            65536,
+            16,
+            0
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/provider-dynamic/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2210,
+          "sha256": "29537fb779341d1ba40c382a9acb83b8cfa226daeef49d9efb89039faa3364a3",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider-dynamic/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "911650b064dbd896d70ff3e6eb5d3fee224f3ebd901c0484fc1e56e19e08665e",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider-dynamic/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "98deded4fad97ed189b154b01e3674b137c4535ba2e1a903e39bf46efd800804",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider-dynamic/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider-dynamic/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "aac79646c34a3a701eec50dfeb16f2b27d2a5d4e4076dcade44bffcf4702ec52",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/provider-dynamic/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "77d0b352e5c5567ed6dfb91521a8f0a931b5e1d2c7408bf69d2cc7e6b794d300",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/provider-dynamic/capture-record.json",
+        "sha256": "23ddc5830bfdc6f19951e97e3d5aa314c694b0da95c9804e87f3d8a58c4ae9af"
+      },
+      "linked_report_record": {
+        "path": "raw/provider-dynamic/linked-reports.json",
+        "sha256": "c0ffe4ce2d0345369dbe8f13ed515c486b692b5f81c89197da96f06b0961c4f7"
+      }
+    },
+    {
+      "mode": "runtime-continuation",
+      "run_id": 49366991981,
+      "job_id": 151932642912,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642912",
+      "artifact": {
+        "id": 16796887868,
+        "name": "native-owner-runtime-continuation-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 42910297,
+        "sha256": "2f600ddeeb263469e188cf777b2487ec02922318de81d154e211ccce46fdf430",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16796887868"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-native-owner-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-vm-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "12d96718f3d21b10d05122a61e6a57b2018baf6457307793e0754c97b4710642",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": true,
+      "business_ready_frames": [
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0"
+      ],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+      "failure_localization": "BUSINESS_READY observed, then RESIDENT_COORD_OVERRUN and SECURE_DEGRADED",
+      "causal_limit": "Observed fence class only. The first cause of the cumulative Coordination overrun and any prior exit=125 are not established by these records.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=43896 b=23052686512 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during stopped_uart_capture",
+      "last_linux_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "kernel_metadata": {
+        "charge_bytes": null,
+        "limit_bytes": 524288,
+        "excess_bytes": null,
+        "headroom_bytes": null,
+        "measurement": "SYMBOL_NOT_EXPORTED_NOT_ESTIMATED"
+      },
+      "linked_reports": {
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc04058d600",
+          "file_offset": 1496576,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            1,
+            8,
+            8,
+            16,
+            64,
+            16,
+            36352,
+            960,
+            1728,
+            65536,
+            16,
+            0
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/runtime-continuation/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2243,
+          "sha256": "5eddc4e50aa7c2b048d2ab8896453538c10045aec7f235c7ef992b365d489da2",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-continuation/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-continuation/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-continuation/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-continuation/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "aca1e0d4812ac9cdcbc44ad532bb0a52502f1c38354ab1506d14391080394995",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-continuation/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "9eb150a11b364f03512eea9c6dc00e899712c708a7cc0d7fc8242c49de2ae8a8",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/runtime-continuation/capture-record.json",
+        "sha256": "092d3eef27939f4650a1ae0dbef3dc51043271bab3a682b8a6d3ae9f41cdc3b0"
+      },
+      "linked_report_record": {
+        "path": "raw/runtime-continuation/linked-reports.json",
+        "sha256": "2866566646b8571e0ef9be625f5714f0fbda7aa4d5c5a45deb9b2ab29a083130"
+      }
+    },
+    {
+      "mode": "runtime-fork",
+      "run_id": 49366991981,
+      "job_id": 151932642920,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642920",
+      "artifact": {
+        "id": 16798109140,
+        "name": "native-owner-runtime-fork-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 42952753,
+        "sha256": "889034c8b1a534ace4869cba061fcf3c61acea9f44b5aaa1de34c768ee14ddc0",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798109140"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-native-owner-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-vm-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "a62d16a931a101dfbf619f32cdecfe97a4461d96346c741c460358ef7ee8510c",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": true,
+      "business_ready_frames": [
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0"
+      ],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+      "failure_localization": "BUSINESS_READY observed, then RESIDENT_COORD_OVERRUN and SECURE_DEGRADED",
+      "causal_limit": "Observed fence class only. The first cause of the cumulative Coordination overrun and any prior exit=125 are not established by these records.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=62768 b=57928152496 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during stopped_uart_capture",
+      "last_linux_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "kernel_metadata": {
+        "charge_bytes": null,
+        "limit_bytes": 524288,
+        "excess_bytes": null,
+        "headroom_bytes": null,
+        "measurement": "SYMBOL_NOT_EXPORTED_NOT_ESTIMATED"
+      },
+      "linked_reports": {
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc04058d600",
+          "file_offset": 1496576,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            1,
+            8,
+            8,
+            16,
+            64,
+            16,
+            36352,
+            960,
+            1728,
+            65536,
+            16,
+            0
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/runtime-fork/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2218,
+          "sha256": "24f53e0f46ba1e3c8933c7380d009dbdf371f303f9e7d77c7f10965730a669ef",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "f5cf0ccc8e9017585446bf6727ddd95202d20027f9be407b8072cc8888d46688",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-fork/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "706156c68e7f2275538f5ee50bb61abe99aa4fc776a42502d8a99ee0f8f69845",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/runtime-fork/capture-record.json",
+        "sha256": "0a040d990767bc94468be144ad65cb92ed16e4948889ea55ca3b597c88fd32d5"
+      },
+      "linked_report_record": {
+        "path": "raw/runtime-fork/linked-reports.json",
+        "sha256": "4453b0ffc877bc9bef6c4aebe7691705905e53a31ee2ed55d5e2cfc2e331e509"
+      }
+    },
+    {
+      "mode": "runtime-parallel",
+      "run_id": 49366991981,
+      "job_id": 151932642892,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642892",
+      "artifact": {
+        "id": 16798128928,
+        "name": "native-owner-runtime-parallel-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 42928771,
+        "sha256": "56d85710beb9a2690eb3532be3c64351a77394af010e8f3bed4490827c82e510",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798128928"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-group-parallel-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-vm-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "85e8ea39de87e03c5f0ceb00b89811087d6c31871e3ee718e2569e40f6c8d275",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": true,
+      "business_ready_frames": [
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0"
+      ],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+      "failure_localization": "BUSINESS_READY observed, then RESIDENT_COORD_OVERRUN and SECURE_DEGRADED",
+      "causal_limit": "Observed fence class only. The first cause of the cumulative Coordination overrun and any prior exit=125 are not established by these records.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=23283 b=23369027312 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "last_linux_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 1,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "kernel_metadata": {
+        "charge_bytes": 340186,
+        "limit_bytes": 524288,
+        "excess_bytes": 0,
+        "headroom_bytes": 184102,
+        "measurement": "ORIGINAL_SIGNED_ELF"
+      },
+      "linked_reports": {
+        "V0303_KERNEL_METADATA_REPORT": {
+          "va": "0xffffffc040595660",
+          "file_offset": 1529440,
+          "bytes": 32,
+          "read_only_pt_load": true,
+          "values": [
+            4853007162367295793,
+            1,
+            340186,
+            524288
+          ]
+        },
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc040595680",
+          "file_offset": 1529472,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            1,
+            8,
+            8,
+            16,
+            64,
+            16,
+            36400,
+            960,
+            1728,
+            65536,
+            16,
+            0
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/runtime-parallel/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2281,
+          "sha256": "e298a33876d865748833a0ec602b40e07bbceccf6a3eef8fdbb83d7190c23a84",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-parallel/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "441d4aed35abd31069d92d63b1d00ff4ba77416dc46dadbe68b2d0a547141b31",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-parallel/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-parallel/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-parallel/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "d8b1782faf2e77409b4821658c08201aad7d57ea3bd29f144cf4ff07ecf59a26",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-parallel/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "d159a1dd472a65c2f752418a0ca4106667b91910aa96c1e015fcc05d693abb09",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/runtime-parallel/capture-record.json",
+        "sha256": "4a8992433e20352a52f74d753821e15b686027665cc88ffb819d288fdf3c698a"
+      },
+      "linked_report_record": {
+        "path": "raw/runtime-parallel/linked-reports.json",
+        "sha256": "7fc667555ae155fa822d5bf1f0db61d28191eee1aaa857c37378b5ea09d23c2f"
+      }
+    },
+    {
+      "mode": "runtime-arena",
+      "run_id": 49366991981,
+      "job_id": 151932643097,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932643097",
+      "artifact": {
+        "id": 16798434276,
+        "name": "native-owner-runtime-arena-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 43006971,
+        "sha256": "bb37a0e25d23f4335c841a1ef078e5155a09465d2f3784e17edc6b39b89a9d78",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798434276"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-group-arena-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-group-arena-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-fork-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "fb08f38c05190a585d091701507fc5929842a41de80c2782c41d956e326ee78c",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": true,
+      "business_ready_frames": [
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0"
+      ],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+      "failure_localization": "BUSINESS_READY observed, then RESIDENT_COORD_OVERRUN and SECURE_DEGRADED",
+      "causal_limit": "Observed fence class only. The first cause of the cumulative Coordination overrun and any prior exit=125 are not established by these records.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=34252 b=23654973024 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "last_linux_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 1,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "kernel_metadata": {
+        "charge_bytes": 512323,
+        "limit_bytes": 524288,
+        "excess_bytes": 0,
+        "headroom_bytes": 11965,
+        "measurement": "ORIGINAL_SIGNED_ELF"
+      },
+      "linked_reports": {
+        "V0303_KERNEL_METADATA_REPORT": {
+          "va": "0xffffffc0405b6690",
+          "file_offset": 1664656,
+          "bytes": 32,
+          "read_only_pt_load": true,
+          "values": [
+            4853007162367295793,
+            1,
+            512323,
+            524288
+          ]
+        },
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc0405b66b0",
+          "file_offset": 1664688,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            3,
+            8,
+            2048,
+            64,
+            128,
+            32,
+            115112,
+            147456,
+            1728,
+            458752,
+            113,
+            288
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/runtime-arena/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2242,
+          "sha256": "7283efacccaf30e66a878a799cf38adcf4043d7ac2378f768a8eb8faba856d4e",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-arena/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "441d4aed35abd31069d92d63b1d00ff4ba77416dc46dadbe68b2d0a547141b31",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-arena/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-arena/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-arena/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "6111d588dc6e5eff4901973f5a42b57cbe1cee79fb6d310c93a7ff6c6ec6b306",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-arena/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "e521ad0db8d3bdbb80543e811104422d88509215bc0a1937f78b5a440b2ac31e",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/runtime-arena/capture-record.json",
+        "sha256": "a41698fffe0b6d9dcf5f047feba90e1d3e9f3c1bb4ea987fec57661609cab1c8"
+      },
+      "linked_report_record": {
+        "path": "raw/runtime-arena/linked-reports.json",
+        "sha256": "187cb3869212eb886f345dc9ce5ee8bcea38cbedac9be1dcea2d51df7e81cfa1"
+      }
+    },
+    {
+      "mode": "runtime-epoll",
+      "run_id": 49366991981,
+      "job_id": 151932642877,
+      "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642877",
+      "artifact": {
+        "id": 16798084473,
+        "name": "native-owner-runtime-epoll-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+        "size_bytes": 43085857,
+        "sha256": "91b8c393d9c2561fad8cc64b87d9c627e9bca1b4b3a920469c2977e0d957c167",
+        "hash_verified_against_github_digest": true,
+        "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798084473"
+      },
+      "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+      "feature": "v0303-native-ipc-trial",
+      "signed_features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-vm-trial",
+        "v0303-group-arena-trial",
+        "v0303-group-parallel-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-fork-vm-trial",
+        "v0303-native-ipc-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "signed_cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "signed_kernel_sha256": "a1c6099ff97cf55285e96ad090271cfd6fa4b5e2b4fc3a1d47e46643c97eff3e",
+      "original_trial_status": "FAIL",
+      "original_guest_status": "FAIL",
+      "business_ready_observed": true,
+      "business_ready_frames": [
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0"
+      ],
+      "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+      "classification": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+      "failure_localization": "BUSINESS_READY observed, then RESIDENT_COORD_OVERRUN and SECURE_DEGRADED",
+      "causal_limit": "Observed fence class only. The first cause of the cumulative Coordination overrun and any prior exit=125 are not established by these records.",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=34562 b=41046805456 c=0"
+      ],
+      "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "last_linux_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 2,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 1,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 125,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 1
+      },
+      "kernel_metadata": {
+        "charge_bytes": 514819,
+        "limit_bytes": 524288,
+        "excess_bytes": 0,
+        "headroom_bytes": 9469,
+        "measurement": "ORIGINAL_SIGNED_ELF"
+      },
+      "linked_reports": {
+        "V0303_KERNEL_METADATA_REPORT": {
+          "va": "0xffffffc0405c7770",
+          "file_offset": 1734512,
+          "bytes": 32,
+          "read_only_pt_load": true,
+          "values": [
+            4853007162367295793,
+            1,
+            514819,
+            524288
+          ]
+        },
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc0405c7790",
+          "file_offset": 1734544,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            3,
+            8,
+            2048,
+            64,
+            128,
+            32,
+            115112,
+            147456,
+            1728,
+            458752,
+            113,
+            288
+          ]
+        }
+      },
+      "raw_evidence": [
+        {
+          "path": "raw/runtime-epoll/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2208,
+          "sha256": "8f0de60099e263cf69db9623f4e91f51c7c52c6550da56d70d7d959350e89f7a",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-epoll/report.bin",
+          "archive_member": "trial/guest/report.bin",
+          "bytes": 96,
+          "sha256": "db8afe78a9726d250a33a20899ddc49c0bfc28a561b1e5e6347c2e4e00a00453",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-epoll/diagnostic.bin",
+          "archive_member": "trial/guest/diagnostic.bin",
+          "bytes": 72,
+          "sha256": "a480e22d1f2b53ea7d3ad4745db3c431438e1b5a5bcbc68915f1399ffaf8ab8d",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-epoll/unmap-diagnostic.bin",
+          "archive_member": "trial/guest/unmap-diagnostic.bin",
+          "bytes": 320,
+          "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-epoll/failure-startup-wait-trace.bin",
+          "archive_member": "trial/guest/failure-startup-wait-trace.bin",
+          "bytes": 424,
+          "sha256": "df1980be11ab9a069a188e35c895ec493bb9526e704cda66eaed75870adcb94a",
+          "kind": "ORIGINAL_BYTES"
+        },
+        {
+          "path": "raw/runtime-epoll/failure-block-budget-observation.bin",
+          "archive_member": "trial/guest/failure-block-budget-observation.bin",
+          "bytes": 256,
+          "sha256": "15e341deff16eaddb33a845c19064efd4c127547103640ecfb110ad65184b113",
+          "kind": "ORIGINAL_BYTES"
+        }
+      ],
+      "capture_record": {
+        "path": "raw/runtime-epoll/capture-record.json",
+        "sha256": "e57d29847670fb0cf17c9eff0b1c0e3fe2a0f79bbefc4df783d3b02aaf7180f2"
+      },
+      "linked_report_record": {
+        "path": "raw/runtime-epoll/linked-reports.json",
+        "sha256": "597a04a360d04263bc1b995d2afc222d35ca4a941cd83dc079d2e083e8c8540b"
+      }
+    }
+  ],
+  "runtime_thread_detail": {
+    "evidence_class": "STOPPED_UNSEALED_DIAGNOSTIC_PREFIX_NOT_VERIFIER_PASS",
+    "trace_header_words": 22,
+    "trace_row_words": 8,
+    "trace_capacity": 4096,
+    "header": [
+      0,
+      0,
+      0,
+      31277840,
+      24647,
+      31221520,
+      0,
+      31,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      26
+    ],
+    "media_first_row": 31,
+    "media_end_marker": 0,
+    "all_visible_prefix": {
+      "records": 2998,
+      "start_wall_ns": 31277840,
+      "end_wall_ns": 59907249024,
+      "fully_contained_100ms_windows": 598,
+      "settled_recovery_grants": 600,
+      "unique_windows_with_recovery_settlement": 600,
+      "first_recovery_window": 0,
+      "last_recovery_window": 599,
+      "recovery_cpu_ns": 2693570329,
+      "recovery_min_cpu_ns": 652343,
+      "recovery_max_cpu_ns": 6048531,
+      "overquota_recovery_rows": 0,
+      "late_recovery_rows": 0,
+      "coordination_gap_records": 2398,
+      "coordination_gap_cpu_ns": 52621223
+    },
+    "before_media": {
+      "records": 31,
+      "start_wall_ns": 31277840,
+      "end_wall_ns": 614210112,
+      "fully_contained_100ms_windows": 5,
+      "settled_recovery_grants": 7,
+      "unique_windows_with_recovery_settlement": 7,
+      "first_recovery_window": 0,
+      "last_recovery_window": 6,
+      "recovery_cpu_ns": 32445714,
+      "recovery_min_cpu_ns": 1267069,
+      "recovery_max_cpu_ns": 6048531,
+      "overquota_recovery_rows": 0,
+      "late_recovery_rows": 0,
+      "coordination_gap_records": 24,
+      "coordination_gap_cpu_ns": 1651504
+    },
+    "media_visible_prefix": {
+      "records": 2967,
+      "start_wall_ns": 614210112,
+      "end_wall_ns": 59907249024,
+      "fully_contained_100ms_windows": 592,
+      "settled_recovery_grants": 593,
+      "unique_windows_with_recovery_settlement": 593,
+      "first_recovery_window": 7,
+      "last_recovery_window": 599,
+      "recovery_cpu_ns": 2661124615,
+      "recovery_min_cpu_ns": 652343,
+      "recovery_max_cpu_ns": 4543387,
+      "overquota_recovery_rows": 0,
+      "late_recovery_rows": 0,
+      "coordination_gap_records": 2374,
+      "coordination_gap_cpu_ns": 50969719
+    },
+    "trace_raw_sha256": "bc553c56bd5f33d7ba0d5e0beee391465bfc66fe4be449066927258f5aac2173",
+    "trace_raw_bytes": 266240,
+    "trace_gzip": {
+      "path": "raw/runtime-thread/failure-cpu0-budget-trace.bin.gz",
+      "bytes": 42292,
+      "sha256": "4293b15610006d0e6c7cac3f4883f4d3900114a919f2e6975732e0b9af8d43bf"
+    },
+    "wait_observation": {
+      "version": 2,
+      "completed_waits": 599,
+      "latest_cpu_ns": 48125,
+      "max_recorded_cpu_ns": 90479,
+      "retains": "latest and maximum only, not every wait"
+    },
+    "capture_deadline": {
+      "seconds": 60,
+      "origin": "immediately after QEMU subprocess.Popen, before QMP greeting and before BUSINESS_READY",
+      "failure_capture_does_not_renew_success_deadline": true
+    },
+    "last_media_location": {
+      "completed_step": 1,
+      "next_call": "reopen::recover_resident_for_layout",
+      "first_sector": 28992,
+      "block_4k": 3624,
+      "part_ordinal": 3,
+      "phase": "acknowledge_after",
+      "recovery_decision_used_ns": 4506806,
+      "recovery_settled_cpu_ns": 4511351,
+      "recovery_reserved_ns": 8000000
+    },
+    "journal_remaining_conditional_inference": {
+      "zero_suffix_block_range": [
+        8,
+        4098
+      ],
+      "suffix_blocks": 4090,
+      "remaining_including_current_if_this_is_that_ascending_pass": 474,
+      "remaining_bytes_including_current_if_that_pass": 1941504,
+      "limitation": "A single observed sector does not identify all prior/repeated scans or total boot work remaining."
+    }
+  },
+  "same_tree_other_workflows": [
+    {
+      "mode": "dynamic-epoll",
+      "run_id": 49366992253,
+      "job_id": 151932536174,
+      "source_commit": "f684d18fd1f6d7d39e19c8b167a5ae33f20ac3e9",
+      "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+      "same_tree_as_native_owner_baseline": true,
+      "artifact_id": 16797909666,
+      "artifact_sha256": "950e38932894ede4815168fd289cead243b36eb1465456bf89e0218bc787eb21",
+      "signed_kernel_sha256": "8332dce633035b733daef6158bb296821fe13dbdca759bdfb6e757f4823665db",
+      "business_ready_observed": false,
+      "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "failure_frames": [
+        "V020_SIGNED_RESIDENT_FAULT a=5 b=0 c=0"
+      ],
+      "linked_reports": {
+        "V0303_KERNEL_METADATA_REPORT": {
+          "va": "0xffffffc0405e1a00",
+          "file_offset": 1841664,
+          "bytes": 32,
+          "read_only_pt_load": true,
+          "values": [
+            4853007162367295793,
+            1,
+            564765,
+            524288
+          ]
+        },
+        "V0303_VM_CAPACITY_REPORT": {
+          "va": "0xffffffc0405e1a20",
+          "file_offset": 1841696,
+          "bytes": 104,
+          "read_only_pt_load": true,
+          "values": [
+            4853007201155105104,
+            5,
+            8,
+            2304,
+            64,
+            128,
+            32,
+            86976,
+            184320,
+            1728,
+            458752,
+            118,
+            0
+          ]
+        }
+      },
+      "raw_dir": "raw/dynamic-epoll"
+    }
+  ],
+  "interpretation_limits": [
+    "The generic capture error about failure to retire is not evidence of an exit implementation defect.",
+    "BUSINESS_READY is startup admission evidence, not proof that the workload executed or passed.",
+    "COORD_OVERRUN a is the final interval, not the accumulated 2 ms window debit and not a causal explanation by itself.",
+    "jit, runtime-continuation and runtime-fork had last Linux report state=4 and exit_code=125; stopped_uart_capture failure does not mean retirement was never observed.",
+    "No raw failure in this manifest proves a PMU/runner attribution defect or the old entry-guard failure as a shared root cause.",
+    "Unexported KernelMetadata totals remain null; they are not reconstructed by summing every ELF static.",
+    "The 520-entry indirect pending candidate was not implemented: interrupted faults can retain previous reservations, so the claimed capacity bound was not established.",
+    "Later fixes and their validation are outside this original-baseline diagnosis; historical failures remain FAIL."
+  ],
+  "retention": {
+    "included": "Small original serial/report/observation bytes, one losslessly compressed thread trace, extracted capture records and original signed ELF report values.",
+    "excluded": "Large artifact ZIPs, QEMU executables, full disk images and linked kernel ELFs are not part of this compact evidence set."
+  },
+  "retained_files": [
+    {
+      "path": "raw/dynamic-epoll/linked-reports.json",
+      "bytes": 789,
+      "sha256": "6626e7d233a7b5c8232e879ea51b7feadd3c1a53291de368cb50de84f9ac6834"
+    },
+    {
+      "path": "raw/dynamic-epoll/metadata-breakdown.json",
+      "bytes": 2581,
+      "sha256": "4f9cdbc62d2712a0dfe8b6dca845e0ab7f791c7f80ef84bb48998a2aa561ebc6"
+    },
+    {
+      "path": "raw/dynamic-epoll/native-resident-fence-observation.bin",
+      "bytes": 80,
+      "sha256": "b4a74561598c7ff7332f2de9a6b80e13fe1d8d09cb13d2deb4abcda43ef754ff"
+    },
+    {
+      "path": "raw/dynamic-epoll/report.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "raw/dynamic-epoll/serial.txt",
+      "bytes": 1845,
+      "sha256": "0e4c28eba3e55fd04291a2a202ceda352bf97db0796fe814732e7fdef7b553ca"
+    },
+    {
+      "path": "raw/jit/capture-record.json",
+      "bytes": 977,
+      "sha256": "c777707cdc6edd7f85e4d9671cf55ce376aeb753f24ccf1c5940583172102c7a"
+    },
+    {
+      "path": "raw/jit/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "raw/jit/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "eb49733db588d596152d903eea1a105546aa3623b616a72af66cb5917b8d9ccd"
+    },
+    {
+      "path": "raw/jit/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "040ae2220635c77c653e9db5f8b8a23d53038067b79890fff8ab293a02fd112d"
+    },
+    {
+      "path": "raw/jit/linked-reports.json",
+      "bytes": 522,
+      "sha256": "ff260c970af6c4c0e2a91f53b0f64ba36e6952bd4408f53bb2d5d4647265e7b3"
+    },
+    {
+      "path": "raw/jit/report.bin",
+      "bytes": 96,
+      "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5"
+    },
+    {
+      "path": "raw/jit/serial.txt",
+      "bytes": 2218,
+      "sha256": "f24e73c7b5ef3f7cfc121bfeceb06fa6de2a943e1d35130ad2898209eeba4dd0"
+    },
+    {
+      "path": "raw/jit/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/jit-tombstone/capture-record.json",
+      "bytes": 958,
+      "sha256": "6701d7b5f34d955d66ae813a1be6c75851e4176cbac6621b87dacb9fe9e4fccb"
+    },
+    {
+      "path": "raw/jit-tombstone/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "raw/jit-tombstone/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "6b6c3eea12b5771155214240e6b484c27377c51cd090c7c491c84a6d00e82979"
+    },
+    {
+      "path": "raw/jit-tombstone/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "c49465ff7c8358c952b6cb420dae6ca639494603675c3a525428f27c41bbf97f"
+    },
+    {
+      "path": "raw/jit-tombstone/linked-reports.json",
+      "bytes": 789,
+      "sha256": "11d4a89f917b20ef8bbfbc3b1ab9fea1c9748f4af31c0849545490c127466580"
+    },
+    {
+      "path": "raw/jit-tombstone/report.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "raw/jit-tombstone/serial.txt",
+      "bytes": 1796,
+      "sha256": "f8e08662ab7e2b9f50ccd5fcb9829b97a92c810179a930044e73f9eee50667b4"
+    },
+    {
+      "path": "raw/jit-tombstone/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/provider/capture-record.json",
+      "bytes": 1013,
+      "sha256": "ccec721d51970a3a2aae8ef9e7a413f315467449f570eb144d6fd8e6f2482912"
+    },
+    {
+      "path": "raw/provider/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "02299b6576cb27da422f4304324e66b66714d026dfdf9ecf9303c594d40cb1b7"
+    },
+    {
+      "path": "raw/provider/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "19416119c9bff76584fec0d725180b0c12204fc26896950438de310235988da3"
+    },
+    {
+      "path": "raw/provider/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "ad5dcb511f9fc4dbc4c57c7b784145aeea812e690e008e584d30ba9871b8e585"
+    },
+    {
+      "path": "raw/provider/linked-reports.json",
+      "bytes": 522,
+      "sha256": "97e71b3a757197c39b2817603662dfb9059d812f0f081a6064d5a7599b5dea08"
+    },
+    {
+      "path": "raw/provider/report.bin",
+      "bytes": 96,
+      "sha256": "c4daa1f1139a131ef2754714a0f751e34bcb7155169f8f01b4e760919742e89b"
+    },
+    {
+      "path": "raw/provider/serial.txt",
+      "bytes": 2207,
+      "sha256": "4f7e28cd74fdd6b9b17d08e20c87322cd86bbbe49dd0daa595601807f8e18d6a"
+    },
+    {
+      "path": "raw/provider/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/provider-dynamic/capture-record.json",
+      "bytes": 1031,
+      "sha256": "23ddc5830bfdc6f19951e97e3d5aa314c694b0da95c9804e87f3d8a58c4ae9af"
+    },
+    {
+      "path": "raw/provider-dynamic/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "98deded4fad97ed189b154b01e3674b137c4535ba2e1a903e39bf46efd800804"
+    },
+    {
+      "path": "raw/provider-dynamic/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "77d0b352e5c5567ed6dfb91521a8f0a931b5e1d2c7408bf69d2cc7e6b794d300"
+    },
+    {
+      "path": "raw/provider-dynamic/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "aac79646c34a3a701eec50dfeb16f2b27d2a5d4e4076dcade44bffcf4702ec52"
+    },
+    {
+      "path": "raw/provider-dynamic/linked-reports.json",
+      "bytes": 522,
+      "sha256": "c0ffe4ce2d0345369dbe8f13ed515c486b692b5f81c89197da96f06b0961c4f7"
+    },
+    {
+      "path": "raw/provider-dynamic/report.bin",
+      "bytes": 96,
+      "sha256": "911650b064dbd896d70ff3e6eb5d3fee224f3ebd901c0484fc1e56e19e08665e"
+    },
+    {
+      "path": "raw/provider-dynamic/serial.txt",
+      "bytes": 2210,
+      "sha256": "29537fb779341d1ba40c382a9acb83b8cfa226daeef49d9efb89039faa3364a3"
+    },
+    {
+      "path": "raw/provider-dynamic/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/runtime-arena/capture-record.json",
+      "bytes": 980,
+      "sha256": "a41698fffe0b6d9dcf5f047feba90e1d3e9f3c1bb4ea987fec57661609cab1c8"
+    },
+    {
+      "path": "raw/runtime-arena/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "raw/runtime-arena/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "e521ad0db8d3bdbb80543e811104422d88509215bc0a1937f78b5a440b2ac31e"
+    },
+    {
+      "path": "raw/runtime-arena/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "6111d588dc6e5eff4901973f5a42b57cbe1cee79fb6d310c93a7ff6c6ec6b306"
+    },
+    {
+      "path": "raw/runtime-arena/linked-reports.json",
+      "bytes": 792,
+      "sha256": "187cb3869212eb886f345dc9ce5ee8bcea38cbedac9be1dcea2d51df7e81cfa1"
+    },
+    {
+      "path": "raw/runtime-arena/report.bin",
+      "bytes": 96,
+      "sha256": "441d4aed35abd31069d92d63b1d00ff4ba77416dc46dadbe68b2d0a547141b31"
+    },
+    {
+      "path": "raw/runtime-arena/serial.txt",
+      "bytes": 2242,
+      "sha256": "7283efacccaf30e66a878a799cf38adcf4043d7ac2378f768a8eb8faba856d4e"
+    },
+    {
+      "path": "raw/runtime-arena/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/runtime-continuation/capture-record.json",
+      "bytes": 977,
+      "sha256": "092d3eef27939f4650a1ae0dbef3dc51043271bab3a682b8a6d3ae9f41cdc3b0"
+    },
+    {
+      "path": "raw/runtime-continuation/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "raw/runtime-continuation/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "9eb150a11b364f03512eea9c6dc00e899712c708a7cc0d7fc8242c49de2ae8a8"
+    },
+    {
+      "path": "raw/runtime-continuation/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "aca1e0d4812ac9cdcbc44ad532bb0a52502f1c38354ab1506d14391080394995"
+    },
+    {
+      "path": "raw/runtime-continuation/linked-reports.json",
+      "bytes": 522,
+      "sha256": "2866566646b8571e0ef9be625f5714f0fbda7aa4d5c5a45deb9b2ab29a083130"
+    },
+    {
+      "path": "raw/runtime-continuation/report.bin",
+      "bytes": 96,
+      "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5"
+    },
+    {
+      "path": "raw/runtime-continuation/serial.txt",
+      "bytes": 2243,
+      "sha256": "5eddc4e50aa7c2b048d2ab8896453538c10045aec7f235c7ef992b365d489da2"
+    },
+    {
+      "path": "raw/runtime-continuation/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/runtime-epoll/capture-record.json",
+      "bytes": 1010,
+      "sha256": "e57d29847670fb0cf17c9eff0b1c0e3fe2a0f79bbefc4df783d3b02aaf7180f2"
+    },
+    {
+      "path": "raw/runtime-epoll/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "a480e22d1f2b53ea7d3ad4745db3c431438e1b5a5bcbc68915f1399ffaf8ab8d"
+    },
+    {
+      "path": "raw/runtime-epoll/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "15e341deff16eaddb33a845c19064efd4c127547103640ecfb110ad65184b113"
+    },
+    {
+      "path": "raw/runtime-epoll/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "df1980be11ab9a069a188e35c895ec493bb9526e704cda66eaed75870adcb94a"
+    },
+    {
+      "path": "raw/runtime-epoll/linked-reports.json",
+      "bytes": 792,
+      "sha256": "597a04a360d04263bc1b995d2afc222d35ca4a941cd83dc079d2e083e8c8540b"
+    },
+    {
+      "path": "raw/runtime-epoll/report.bin",
+      "bytes": 96,
+      "sha256": "db8afe78a9726d250a33a20899ddc49c0bfc28a561b1e5e6347c2e4e00a00453"
+    },
+    {
+      "path": "raw/runtime-epoll/serial.txt",
+      "bytes": 2208,
+      "sha256": "8f0de60099e263cf69db9623f4e91f51c7c52c6550da56d70d7d959350e89f7a"
+    },
+    {
+      "path": "raw/runtime-epoll/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/runtime-fork/capture-record.json",
+      "bytes": 977,
+      "sha256": "0a040d990767bc94468be144ad65cb92ed16e4948889ea55ca3b597c88fd32d5"
+    },
+    {
+      "path": "raw/runtime-fork/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "raw/runtime-fork/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "706156c68e7f2275538f5ee50bb61abe99aa4fc776a42502d8a99ee0f8f69845"
+    },
+    {
+      "path": "raw/runtime-fork/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "f5cf0ccc8e9017585446bf6727ddd95202d20027f9be407b8072cc8888d46688"
+    },
+    {
+      "path": "raw/runtime-fork/linked-reports.json",
+      "bytes": 522,
+      "sha256": "4453b0ffc877bc9bef6c4aebe7691705905e53a31ee2ed55d5e2cfc2e331e509"
+    },
+    {
+      "path": "raw/runtime-fork/report.bin",
+      "bytes": 96,
+      "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5"
+    },
+    {
+      "path": "raw/runtime-fork/serial.txt",
+      "bytes": 2218,
+      "sha256": "24f53e0f46ba1e3c8933c7380d009dbdf371f303f9e7d77c7f10965730a669ef"
+    },
+    {
+      "path": "raw/runtime-fork/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/runtime-fork-vm/capture-record.json",
+      "bytes": 958,
+      "sha256": "e4600d4fe926fb0a9770a96be4a6b412a5ad4a3a886a3aa8251648f7b5f3b905"
+    },
+    {
+      "path": "raw/runtime-fork-vm/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "raw/runtime-fork-vm/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "17e95bb1faebb087de181478e7e6d57f6bc4676295619af49fb597e35b88c9d3"
+    },
+    {
+      "path": "raw/runtime-fork-vm/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "5684354d4e1c14b511dec80232319f6c9a6f40f2be9d39e562de02beb47dc277"
+    },
+    {
+      "path": "raw/runtime-fork-vm/linked-reports.json",
+      "bytes": 791,
+      "sha256": "4470d155ac6f28aab8dd97028d4970dc199bd04845bceac5343cab4a6cc68e6c"
+    },
+    {
+      "path": "raw/runtime-fork-vm/report.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "raw/runtime-fork-vm/serial.txt",
+      "bytes": 1796,
+      "sha256": "99c15d54bfe6d52af4fd69686e532434697d189ed43a93311a9ac1869df8db5b"
+    },
+    {
+      "path": "raw/runtime-fork-vm/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/runtime-parallel/capture-record.json",
+      "bytes": 980,
+      "sha256": "4a8992433e20352a52f74d753821e15b686027665cc88ffb819d288fdf3c698a"
+    },
+    {
+      "path": "raw/runtime-parallel/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "raw/runtime-parallel/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "d159a1dd472a65c2f752418a0ca4106667b91910aa96c1e015fcc05d693abb09"
+    },
+    {
+      "path": "raw/runtime-parallel/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "d8b1782faf2e77409b4821658c08201aad7d57ea3bd29f144cf4ff07ecf59a26"
+    },
+    {
+      "path": "raw/runtime-parallel/linked-reports.json",
+      "bytes": 780,
+      "sha256": "7fc667555ae155fa822d5bf1f0db61d28191eee1aaa857c37378b5ea09d23c2f"
+    },
+    {
+      "path": "raw/runtime-parallel/report.bin",
+      "bytes": 96,
+      "sha256": "441d4aed35abd31069d92d63b1d00ff4ba77416dc46dadbe68b2d0a547141b31"
+    },
+    {
+      "path": "raw/runtime-parallel/serial.txt",
+      "bytes": 2281,
+      "sha256": "e298a33876d865748833a0ec602b40e07bbceccf6a3eef8fdbb83d7190c23a84"
+    },
+    {
+      "path": "raw/runtime-parallel/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    {
+      "path": "raw/runtime-thread/capture-record.json",
+      "bytes": 963,
+      "sha256": "6897ef7d1e647cad81e4f6215aafbfaee68275fd51b90c72561093289cf1839f"
+    },
+    {
+      "path": "raw/runtime-thread/diagnostic.bin",
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    {
+      "path": "raw/runtime-thread/failure-block-budget-observation.bin",
+      "bytes": 256,
+      "sha256": "f2b39451e23da0e6a43683e2c2615369bb39b566125a0f36acc5622cbde5825d"
+    },
+    {
+      "path": "raw/runtime-thread/failure-cpu0-budget-trace.bin.gz",
+      "bytes": 42292,
+      "sha256": "4293b15610006d0e6c7cac3f4883f4d3900114a919f2e6975732e0b9af8d43bf"
+    },
+    {
+      "path": "raw/runtime-thread/failure-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "e117ce8bbba11cad7ce5557ab514472dc71442773eb83897ed89f5bd8d9008ce"
+    },
+    {
+      "path": "raw/runtime-thread/linked-reports.json",
+      "bytes": 522,
+      "sha256": "6f713ef1aed88425b49e406341f2566bdd36f605596fd075c090bd0f90339f97"
+    },
+    {
+      "path": "raw/runtime-thread/report.bin",
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    {
+      "path": "raw/runtime-thread/serial.txt",
+      "bytes": 624,
+      "sha256": "bf240c459ffd1bd97ebd4bc7a049132c4b99c07b386332aaca71cf33e5c06c6a"
+    },
+    {
+      "path": "raw/runtime-thread/unmap-diagnostic.bin",
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    }
+  ]
+}

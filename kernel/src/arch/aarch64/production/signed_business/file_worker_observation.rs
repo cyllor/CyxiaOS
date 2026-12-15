@@ -95,6 +95,23 @@ pub(super) struct Turn {
 /// read only through the caller's already-held lock; None is UNOBSERVED.
 /// context is [ESR, FAR, saved ELR/pc] of the base worker, never another actor's
 /// context. An Error discriminant of zero means Format; None is UNOBSERVED.
+/// Capture only scalar scheduler observations while its existing gate is held.
+/// A deferred worker can publish them later on its own CPU without a new lock.
+pub(super) fn snapshot(scheduler: &Scheduler, slot: usize) -> [u64; 4] {
+    let mut active = 0;
+    for cpu in 0..4 {
+        active |= u64::from(scheduler.active(cpu).is_some()) << cpu;
+    }
+    [
+        active,
+        scheduler.last_now_ns(),
+        scheduler.quarantine_mask(),
+        scheduler
+            .recovery_generation_floor(slot)
+            .unwrap_or(UNOBSERVED),
+    ]
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn record(
     slot: usize,
@@ -110,6 +127,37 @@ pub(super) fn record(
     context: Option<[u64; 3]>,
     base_turns: u64,
 ) {
+    record_snapshot(
+        slot,
+        origin,
+        error,
+        expected_epoch,
+        observed_epoch,
+        operation_now_ns,
+        base_thread,
+        turn,
+        placement,
+        scheduler.map(|scheduler| snapshot(scheduler, slot)),
+        context,
+        base_turns,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn record_snapshot(
+    slot: usize,
+    origin: Origin,
+    error: Option<Error>,
+    expected_epoch: u64,
+    observed_epoch: u64,
+    operation_now_ns: u64,
+    base_thread: ObjectKey,
+    turn: Option<Turn>,
+    placement: CpuLayout,
+    snapshot: Option<[u64; 4]>,
+    context: Option<[u64; 3]>,
+    base_turns: u64,
+) {
     let Some((report, magic)) = target(slot) else {
         return;
     };
@@ -120,21 +168,7 @@ pub(super) fn record(
     {
         return;
     }
-    let [active, last_now, quarantine, recovery_floor] =
-        scheduler.map_or([UNOBSERVED; 4], |scheduler| {
-            let mut active = 0;
-            for cpu in 0..4 {
-                active |= u64::from(scheduler.active(cpu).is_some()) << cpu;
-            }
-            [
-                active,
-                scheduler.last_now_ns(),
-                scheduler.quarantine_mask(),
-                scheduler
-                    .recovery_generation_floor(slot)
-                    .unwrap_or(UNOBSERVED),
-            ]
-        });
+    let [active, last_now, quarantine, recovery_floor] = snapshot.unwrap_or([UNOBSERVED; 4]);
     let dispatch = turn.map(|turn| turn.dispatch);
     let timing = turn.and_then(|turn| turn.timing);
     let [esr, far, pc] = context.unwrap_or([UNOBSERVED; 3]);

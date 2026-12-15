@@ -76,11 +76,45 @@ pub(crate) unsafe fn copy_in(
     user_asid: u8,
     output: &mut [u8],
 ) -> Result<(), Error> {
-    copy_fragment(physical, owner, user_asid, output.len(), false, |mapped| {
-        // SAFETY: the caller guarantees that these ranges are disjoint and
-        // copy_fragment bounds the mapped input to the checked page.
-        unsafe { ptr::copy_nonoverlapping(mapped, output.as_mut_ptr(), output.len()) };
+    // SAFETY: the checked, stable user page and disjoint output satisfy
+    // copy_buffer's read contract.
+    unsafe { copy_buffer(physical, owner, user_asid, CopyBuffer::FromUser(output)) }.map(|_| ())
+}
+
+/// Read one futex word through the same pinned, read-only software-PAN window.
+///
+/// # Safety
+/// The caller checked an aligned four-byte user mapping and keeps its exact
+/// backing pinned until return. Other user CPUs may access the word: this
+/// must be one architectural scalar load, never a byte-copy or a Rust
+/// reference with an assumed exclusive lifetime over untrusted user memory.
+#[cfg(feature = "v0303-native-owner-trial")]
+pub(crate) unsafe fn load_futex_word(
+    physical: u64,
+    owner: Identity,
+    user_asid: u8,
+) -> Result<u32, Error> {
+    if physical & 3 != 0 {
+        return Err(Error::Invalid);
+    }
+    copy_fragment(physical, owner, user_asid, 4, false, |mapped| {
+        // SAFETY: the checked Normal-memory window stays live for this one
+        // naturally aligned load. No pointer or user reference escapes it.
+        unsafe { load_futex_u32(mapped.cast()) }
     })
+}
+
+#[cfg(feature = "v0303-native-owner-trial")]
+unsafe fn load_futex_u32(mapped: *const u32) -> u32 {
+    let value: u32;
+    // SAFETY: the private caller holds the authorized four-byte window.
+    // LDAR reads one aligned word and orders subsequent queue publication;
+    // the enclosing Group owner serializes wait/requeue/wake mutations.
+    unsafe {
+        asm!("ldar {value:w}, [{mapped}]", value = out(reg) value,
+             mapped = in(reg) mapped, options(nostack, preserves_flags));
+    }
+    value
 }
 
 /// Clean a pinned code page to the point of unification without creating a
@@ -133,12 +167,59 @@ pub(crate) unsafe fn copy_out_and_check(
     user_asid: u8,
     input: &[u8],
 ) -> Result<bool, Error> {
-    copy_fragment(physical, owner, user_asid, input.len(), true, |mapped| {
-        // SAFETY: the checked destination is a writable Normal-memory
-        // mapping. It stays installed until after the volatile comparison.
-        unsafe {
-            ptr::copy_nonoverlapping(input.as_ptr(), mapped, input.len());
-            matches_reply(mapped, input)
+    // SAFETY: the writable page is pinned exclusively across the copy and
+    // readback, and the input is independent of the user mapping.
+    unsafe { copy_buffer(physical, owner, user_asid, CopyBuffer::ToUser(input)) }
+}
+
+// Keep the mapping and teardown code shared between a cold request and
+// its reply. Only code is shared: each call opens a fresh authorized lease.
+enum CopyBuffer<'a> {
+    FromUser(&'a mut [u8]),
+    #[cfg(any(
+        cyxia_startup_catalog,
+        feature = "v020-production-live-control",
+        feature = "v020-production-fsync-scratch"
+    ))]
+    ToUser(&'a [u8]),
+}
+
+/// # Safety
+/// The caller pins a checked user page, disjoint from the EL1 buffer, with
+/// stable contents for a read or exclusive write permission for a reply.
+#[inline(never)]
+unsafe fn copy_buffer(
+    physical: u64,
+    owner: Identity,
+    user_asid: u8,
+    buffer: CopyBuffer<'_>,
+) -> Result<bool, Error> {
+    let (length, write) = match &buffer {
+        CopyBuffer::FromUser(out) => (out.len(), false),
+        #[cfg(any(
+            cyxia_startup_catalog,
+            feature = "v020-production-live-control",
+            feature = "v020-production-fsync-scratch"
+        ))]
+        CopyBuffer::ToUser(input) => (input.len(), true),
+    };
+    copy_fragment(physical, owner, user_asid, length, write, |mapped| {
+        // SAFETY: the direction and exact length above come from this
+        // same disjoint buffer. The lease stays live through readback.
+        match buffer {
+            CopyBuffer::FromUser(out) => {
+                unsafe { ptr::copy_nonoverlapping(mapped, out.as_mut_ptr(), out.len()) };
+                true
+            }
+            #[cfg(any(
+                cyxia_startup_catalog,
+                feature = "v020-production-live-control",
+                feature = "v020-production-fsync-scratch"
+            ))]
+            CopyBuffer::ToUser(input) => unsafe {
+                ptr::copy_nonoverlapping(input.as_ptr(), mapped, input.len());
+                matches_reply(mapped, input)
+            },
         }
     })
 }
@@ -155,6 +236,22 @@ pub(crate) unsafe fn copy_out_and_check(
 ))]
 unsafe fn matches_reply(mapped: *const u8, input: &[u8]) -> bool {
     const WORD_BYTES: usize = core::mem::size_of::<u64>();
+    // Both controller replies consist of whole words. On strict-alignment
+    // targets a byte-slice comparison otherwise assembles each expected word
+    // from eight separate loads. Keep the volatile user read in this lease.
+    let actual = mapped.cast::<u64>();
+    let expected = input.as_ptr().cast::<u64>();
+    if actual.is_aligned() && expected.is_aligned() && input.len().is_multiple_of(WORD_BYTES) {
+        // SAFETY: both spans are aligned, initialized and long enough for
+        // exactly these whole words. All bit patterns are valid for u64.
+        // Read every word once. OR differences so equal faults in
+        // different words cannot cancel or terminate readback early.
+        let mut difference = 0u64;
+        for i in 0..input.len() / WORD_BYTES {
+            difference |= unsafe { actual.add(i).read_volatile() ^ expected.add(i).read() };
+        }
+        return difference == 0;
+    }
     let head_len = mapped
         .align_offset(core::mem::align_of::<u64>())
         .min(input.len());
@@ -259,7 +356,7 @@ fn copy_fragments<R>(
 
     let _mask = MaskDaif::all();
     let slot = cpu::registered_slot().ok_or(Error::Unauthorized)?;
-    let path = window_path::for_cpu(slot).ok_or(Error::Unauthorized)?;
+    let expected_root = window_path::root_for_cpu(slot).ok_or(Error::Unauthorized)?;
     let (root0, root1, daif, tcr): (u64, u64, u64, u64);
     // SAFETY: these are read-only observations of the executing CPU.
     unsafe {
@@ -272,7 +369,7 @@ fn copy_fragments<R>(
     }
     let pan = SoftwarePanContext {
         ttbr0_empty_root: root0 == ptr::addr_of!(empty_l1) as u64,
-        ttbr1_asid_zero: root1 == path.root(),
+        ttbr1_asid_zero: root1 == expected_root,
         daif_masked: daif & DAIF_MASK == DAIF_MASK,
         epd0: tcr & TCR_EPD0 != 0,
     };

@@ -31,6 +31,7 @@ def source():
     else:
         # Unused storage in the pre-implementation behavioral RED fixture.
         items += "\nstruct SignalMask { original: u64, interrupted: bool }\n"
+    items += "\n#[path = \"" + str(RUNTIME.with_suffix("") / "signal_restart.rs") + "\"] mod signal_restart;\nuse signal_restart::InterruptedSyscall;\n"
     methods = "\n".join(block(ipc, name) for name in (
         "fn runtime_ipc_stream(", "fn runtime_ipc_target(",
         "pub(super) fn runtime_ipc_call(", "pub(super) fn runtime_poll_ready_for(",
@@ -42,7 +43,7 @@ def source():
         if name in ipc:
             methods += "\n" + block(ipc, name)
     methods += "\n" + "\n".join(block(runtime, name) for name in (
-        "fn runtime_cancel_wait(", "fn runtime_publish_wait(",
+        "fn runtime_cancel_wait(", "fn runtime_publish_wait(", "fn runtime_complete_wait(",
         "pub(super) fn runtime_deliver_signal(", "fn runtime_thread_exit("))
     for name in ("fn epoll_begin(", "fn epoll_park(", "fn epoll_terminal("):
         if name in ipc:

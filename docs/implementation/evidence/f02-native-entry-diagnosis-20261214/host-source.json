@@ -1,0 +1,28 @@
+{
+  "source_checkpoint": "71c5aedb653507a219cce48b9e6c4f6ec016e5ea",
+  "production_unchanged_after_checkpoint": true,
+  "guest_execution": false,
+  "production_acceptance": false,
+  "host_environment": {
+    "rustc": "/workspace/scratch/267b16a8f356/build-env/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0"
+  },
+  "methods": [
+    "test_actual_legacy_entry_registry_busy_is_unentered_and_retryable",
+    "test_negative_control_legacy_registry_refusal_is_not_entry_authority",
+    "test_actual_native_table_owner_and_real_ledger",
+    "test_negative_control_actual_entry_requires_both_owner_hooks",
+    "test_negative_control_cpu0_requires_its_route_and_exact_captured_translation"
+  ],
+  "logs": {
+    "before": "host-extraction-before.log",
+    "after": "host-extraction-after.log"
+  },
+  "files": {
+    "tests/host/test_chromium_page_tables.py": "21f406a8a9af6cc9376506c8173add5b349146f798b24c7d26b06f98e27c84bf",
+    "tests/host/chromium_page_tables_harness.rs.in": "8694192ec55b415f57b4e30a90574efc5766c29ed08c7c02f9722d6b4b9267e8",
+    "kernel/src/arch/aarch64/production/signed_business.rs": "76a6f8bfa4c7bd981559ad79f3369c42ad99d8128a38fbe58bfa3749b652168e",
+    "kernel/src/arch/aarch64/production/signed_business/task_services.rs": "93d3be26670e1f31253fc81d4ac87624a0b547aafe4318c4072e84f78e16fd38"
+  }
+}

@@ -41,7 +41,10 @@ class NativeThreadSignalFixtureTests(unittest.TestCase):
 
     def test_original_case_binds_two_real_handler_returns_and_distinct_masks(self):
         self.assertEqual(self.contract.get("ordinary_signal_deliveries"), 2)
-        self.assertEqual(self.contract.get("signal_return_path"), "REAL_HANDLER_AND_RT_SIGRETURN")
+        self.assertEqual(self.contract.get("signal_return_path"), "KERNEL_RX_VDSO_RT_SIGRETURN")
+        self.assertFalse(self.contract.get("application_restorer_selected"))
+        self.assertTrue(self.contract.get("sa_restart_admitted"))
+        self.assertFalse(self.contract.get("interrupted_restart_guest_covered"))
         self.assertEqual(self.contract.get("signal_masks_after_return"), [1 << 13, 1 << 14])
         self.assertEqual(self.contract.get("signal_stack_modes"), ["regular", "alternate"])
         self.assertTrue(self.contract.get("signal_exact_sp_restored"))
@@ -132,6 +135,12 @@ class NativeThreadSignalFixtureTests(unittest.TestCase):
                               0xd503201f))
             mutations.append((f"round_{number + 1}_sp_failure_edge_falls_through",
                               start_offset + (index + 3) * 4, 0x54000021))
+        action = [i for i in range(len(main)-3) if main[i:i+4] == (0xd2800089,0xf2a20009,0xf9000409,0xf900081f)]
+        self.assertEqual(len(action),1)
+        mutations.extend([
+            ("restore_application_SA_RESTORER",start_offset+(action[0]+1)*4,0xf2a28009),
+            ("omit_null_application_restorer",start_offset+(action[0]+3)*4,0xd503201f),
+        ])
         results = []
         for name, offset, replacement in mutations:
             with self.subTest(mutation=name):

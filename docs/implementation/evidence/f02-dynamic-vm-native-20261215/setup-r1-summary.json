@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "kind": "FIXED_SOURCE_DYNAMIC_EPOLL_INTEGRATION",
+  "status": "FAIL",
+  "guest_execution": false,
+  "production_acceptance": false,
+  "formal_verdict": false,
+  "fresh_sdk_ci": false,
+  "timeout_seconds": 120,
+  "fixture_scope": "Reuse the authenticated original 19f6 same-tree input; re-sign the copied lifecycle and write its receipt without changing the original fixture.",
+  "original_artifact_id": 16797909666,
+  "original_artifact_sha256": "950e38932894ede4815168fd289cead243b36eb1465456bf89e0218bc787eb21",
+  "source_commit": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+  "commands": [],
+  "source_tree": "50949c336e5028a760a904cf381aa6db15aac9bd",
+  "source_manifest_sha256": "4f897f62b1707c8648f253c15f9e4e8efe0424f23b9cd8917c395310e1ac4442",
+  "original_prepare_sha256": "fcf9beceedcfc8d063b0244abd4a5329a85b97054ee9c126158b7844747c94a2",
+  "error": "QEMU binary is not the supplied source build",
+  "sources_unchanged": true
+}

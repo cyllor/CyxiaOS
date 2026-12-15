@@ -23,6 +23,9 @@ def scheduler_source():
     scheduler = scheduler.replace("mod observation;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/observation.rs")
         + '"] mod observation;', 1)
+    scheduler = scheduler.replace("mod telemetry;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/telemetry.rs")
+        + '"] mod telemetry;', 1)
     return "\n".join((
         "extern crate self as cyxia_contracts; extern crate self as cyxia_prototype;",
         '#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',
@@ -62,6 +65,7 @@ def recovery_source():
         *(block(arena, marker) for marker in (
             "pub(super) fn runtime_arena_finish_exit(", "fn runtime_arena_finish_exit_step(",
             "pub(in super::super) fn runtime_arena_shutdown_step(",
+            "fn runtime_reap_orphaned_zombies(", "fn runtime_release_zombies(",
             "pub(in super::super) fn runtime_retire_context(",
             "pub(in super::super) fn runtime_root_retired(")),
     ))
@@ -99,6 +103,9 @@ FAILURE_HARNESS = r'''
 use domains::{Error,ObjectKey,tasks::{Scheduler,ThreadSpec,CpuLayout,RunState,Dispatch}};
 use std::sync::atomic::{AtomicBool,AtomicU64,Ordering};
 static REQUEST:AtomicU64=AtomicU64::new(0);
+static EPOCH:AtomicU64=AtomicU64::new(7);
+fn placement()->CpuLayout{CpuLayout{business_mask:14,healthy_mask:15,generation:7}}
+// ACTUAL_SETTLEMENT_ADAPTER
 static CHILD_EXIT:AtomicU64=AtomicU64::new(0);
 static SCHEDULER_HELD:AtomicBool=AtomicBool::new(false);
 mod task_services{pub mod parallel{
@@ -116,11 +123,13 @@ fn apply_settlement<T>(scheduler:&mut Scheduler,operation:impl FnOnce(&mut Sched
 fn worker_settlement(scheduler:&mut Scheduler,dispatch:Dispatch)->Result<(),Error>{
     let epoch=dispatch.thread.generation;let started=0;let turn=Turn{state:RunState::Runnable,entered:true};
     SCHEDULER_HELD.store(true,Ordering::Release);
-    let (result,cost,finished)=apply_settlement(scheduler,// ACTUAL_SETTLEMENT_CLOSURE
-    );
-    assert_eq!((cost,finished),(2_508_827,3_000_001));
+    let mut request=settlement_adapter::Request::new(dispatch,turn.state,turn.entered);
+    request.origin=settlement_adapter::Origin::Parallel;
+    request.cost_ns=timer::cpu_elapsed_ns(started);
+    let receipt=settlement_adapter::apply(scheduler,request);
+    assert_eq!((receipt.request.cost_ns,receipt.finished_ns),(2_508_827,3_000_001));
     SCHEDULER_HELD.store(false,Ordering::Release);
-    result
+    receipt.result
 }
 fn worker_refusal(dispatch:Dispatch,settled:Result<(),Error>){
     let epoch=dispatch.thread.generation;
@@ -160,7 +169,8 @@ class NativeArenaRecoveryTests(unittest.TestCase):
             path, binary = folder / "recovery.rs", folder / "recovery"
             path.write_text(source)
             built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                "--cfg", 'feature="v0303-group-arena-trial"', str(path), "-o", str(binary)],
+                "--cfg", 'feature="v0303-group-arena-trial"',
+                "--cfg", 'feature="v0303-group-parallel-trial"', str(path), "-o", str(binary)],
                 capture_output=True, text=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             for case in cases or [None]:
@@ -174,26 +184,26 @@ class NativeArenaRecoveryTests(unittest.TestCase):
                     self.assertIn(expected_panic, ran.stderr)
 
     def test_actual_failed_dispatch_routes_to_paid_recovery(self):
-        business = (ROOT / "kernel/src/arch/aarch64/production/signed_business.rs").read_text()
-        parallel = block(business, "if task_services::parallel::owns(dispatch.thread) {")
-        # Select the post-settlement branch, distinct from the check under the
-        # scheduler lock. Rustfmt may wrap the first argument onto a new line.
+        from tests.host.test_signed_worker_dispatch import FINISH, settlement_adapter_source
+        parallel = block(FINISH.read_text(), "if request.origin == settlement::Origin::Parallel {")
         observations = list(re.finditer(r"task_services::parallel::observe\(\s*dispatch\.thread,", parallel))
         self.assertEqual(len(observations), 1, "expected one parallel dispatch observation")
         failure = block(parallel[observations[0].end():], "if settled.is_err() {")
-        before = parallel[:observations[0].start()]
-        settlement = block(before[before.index("let (settled, cost, finished) = settle_scheduler"):], "|scheduler| {")
+        # The moved finalizer returns to its caller; this harness's one-turn
+        # loop models the same handoff with continue, without changing its body.
+        failure = failure.replace("return;", "continue;")
+        adapter = settlement_adapter_source()
         self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
                          .replace("// ACTUAL_FAILED_SETTLEMENT", failure)
-                         .replace("// ACTUAL_SETTLEMENT_CLOSURE", settlement))
-        request = "task_services::parallel::request_retirement(epoch);"
-        self.assertEqual(settlement.count(request), 1)
-        late = settlement.replace(request, "")
-        late_failure = failure.replace("continue;", request + " continue;", 1)
+                         .replace("// ACTUAL_SETTLEMENT_ADAPTER", adapter))
+        request = "task_services::parallel::request_retirement(request.dispatch.core_generation);"
+        self.assertEqual(adapter.count(request), 1)
+        late = adapter.replace(request, "let _ = request.dispatch.core_generation;")
+        late_failure = failure.replace("continue;", "task_services::parallel::request_retirement(epoch); continue;", 1)
         self.assertNotEqual(late_failure, failure)
         self.compile_run(FAILURE_HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
                          .replace("// ACTUAL_FAILED_SETTLEMENT", late_failure)
-                         .replace("// ACTUAL_SETTLEMENT_CLOSURE", late), expected=101,
+                         .replace("// ACTUAL_SETTLEMENT_ADAPTER", late), expected=101,
                          expected_panic="failure must publish before a peer can remove the settled last child")
 
     def test_actual_paid_recovery_and_parent_child_custody(self):

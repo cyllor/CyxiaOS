@@ -57,6 +57,8 @@ on:
       - 'tools/verify_v0303_realtime_default.py'
       - 'tests/host/test_realtime_catalog_inputs.py'
       - 'tests/host/test_realtime_worker_settlement.py'
+      - 'tests/host/test_realtime_publication.py'
+      - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
       - 'crates/kernel-core/src/lib.rs'
@@ -129,6 +131,8 @@ on:
       - 'tools/verify_v0303_realtime_default.py'
       - 'tests/host/test_realtime_catalog_inputs.py'
       - 'tests/host/test_realtime_worker_settlement.py'
+      - 'tests/host/test_realtime_publication.py'
+      - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
       - 'crates/kernel-core/src/lib.rs'
@@ -502,6 +506,8 @@ jobs:
             tests.host.test_chromium_window_maintenance \
             tests.host.test_realtime_catalog_inputs \
             tests.host.test_realtime_worker_settlement \
+            tests.host.test_realtime_publication \
+            tests.host.test_signed_startup_wait \
             tests.host.test_realtime_observation \
             tests.host.test_v0303_realtime_default \
             tests.host.test_signed_worker_dispatch \

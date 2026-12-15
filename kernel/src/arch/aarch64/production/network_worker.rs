@@ -10,7 +10,7 @@ use core::{
 use cyxia_kernel_core::{
     control_plane::{
         Error, Plane,
-        cpu0_v0199::{BUSINESS_MASK, CONTROL_WINDOW_NS as WINDOW_NS},
+        cpu0_v0199::{BUSINESS_MASK, CONTROL_WINDOW_NS as WINDOW_NS, NETWORK_WORKER_THREAD_ID},
         dispatch::Token,
     },
     security::process::authorize_business_core,
@@ -63,7 +63,7 @@ pub(super) fn running_on(slot: usize, epoch: u64) -> bool {
 
 pub(super) fn thread(epoch: u64) -> ObjectKey {
     ObjectKey {
-        id: 0x200,
+        id: NETWORK_WORKER_THREAD_ID,
         generation: epoch,
     }
 }

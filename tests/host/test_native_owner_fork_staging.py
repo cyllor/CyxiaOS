@@ -39,7 +39,9 @@ def source(runtime=None, fork=None):
         "// ACTUAL_CONSTANTS": declaration(business, "IMAGE_BYTES") + "\n"
             + declaration(image, "ROLE_STACK_BYTES") + "\n"
             + "\n".join(declaration(runtime, name) for name in (
-                "MAX_DESCRIPTORS", "MAX_ARGUMENTS", "MAX_ARGUMENT_BYTES", "LAUNCH_COPY_PAGES_PER_TURN")),
+                "MAX_DESCRIPTORS", "MAX_ARGUMENTS", "MAX_ENVIRONMENT", "MAX_EXEC_STRINGS", "MAX_ARGUMENT_BYTES", "LAUNCH_COPY_PAGES_PER_TURN"))
+            + "\nmod cyxia_posix { pub mod executable { "
+            + declaration((ROOT / "crates/posix/src/executable.rs").read_text(), "MAX_ENVIRONMENT") + " }}",
         "// ACTUAL_USER_CONTEXT": block(context, "pub struct Context {", True)
             + "\n" + block(context, "impl Context {"),
         "// ACTUAL_CLONE_CONTEXT": block(runtime, "fn clone_context("),

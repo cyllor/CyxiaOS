@@ -1,0 +1,447 @@
+#![allow(dead_code, unused_imports, unused_variables)]
+// ACTUAL_SCHEDULER
+mod control {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Error { Invalid, Busy, Stale, NotReady }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Plane { Business, Control }
+    #[path = "ACTUAL_PERMIT_PATH"] pub mod dispatch;
+}
+mod native {
+use super::domains::{Error as ScheduleError, ObjectKey, tasks::{Scheduler, ThreadSpec, CpuLayout, RunState, Dispatch}};
+use super::control::{dispatch::{Gate, Token}, Plane};
+use core::ptr::addr_of_mut;
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::cell::Cell;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+thread_local! { static CPU: Cell<usize> = const { Cell::new(0) }; }
+static CPU_NOW: AtomicU64 = AtomicU64::new(0);
+static WALL_NOW: AtomicU64 = AtomicU64::new(1);
+static EPOCH: AtomicU64 = AtomicU64::new(7);
+static CLOSED: AtomicBool = AtomicBool::new(false);
+static SIGNALS: AtomicU64 = AtomicU64::new(0);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] enum SvcError { Unauthorized, Busy, Unknown }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Error { Exhausted, Denied, Clock }
+mod cpu {
+    pub fn registered_slot() -> Option<usize> { Some(super::CPU.get()) }
+    pub fn exception_admission_closed() -> bool { super::CLOSED.load(super::Ordering::Acquire) }
+}
+mod timer {
+    pub fn cpu_ticks() -> u64 { super::CPU_NOW.load(super::Ordering::Acquire) }
+    pub fn cpu_ns(ticks: u64) -> u64 { ticks }
+    pub fn cpu_elapsed_ns(start: u64) -> u64 { cpu_ticks() - start }
+}
+fn now_ns() -> u64 { WALL_NOW.load(Ordering::Acquire) }
+fn signal_scheduler_event() { SIGNALS.fetch_add(1, Ordering::Release); }
+fn fatal(reason: u64) -> ! { assert_eq!(reason, BUSINESS_FAULT); panic!("terminal custody"); }
+// ACTUAL_GATE
+#[path = "ACTUAL_SETTLEMENT_PATH"] mod settlement;
+#[path = "ACTUAL_MAILBOX_PATH"] mod mailbox_under_test;
+
+fn request(dispatch: Dispatch, cost: u64) -> settlement::Request {
+    let started = 0;
+    let next = RunState::Runnable;
+    let entered = true;
+    let failed = false;
+    let wall = 1_000_000;
+    let exit_margin = 100_000;
+    CPU_NOW.store(cost, Ordering::Release);
+    // ACTUAL_STOPPED_REQUEST
+}
+fn layout() -> CpuLayout { CpuLayout { business_mask: 15, healthy_mask: 15, generation: 7 } }
+fn key(id: u64) -> ObjectKey { ObjectKey { id, generation: 7 } }
+fn grant(slot: usize) -> Dispatch {
+    CPU.set(slot);
+    try_scheduler(|scheduler| {
+        let group = key(900 + slot as u64);
+        let task = key(256 + slot as u64);
+        scheduler.register_group(group).unwrap();
+        scheduler.admit(ThreadSpec { key: task, group, cpu: slot as u16,
+            allowed_mask: 1 << slot, minimum_ns: 0, budget_ns: 20_000_000 }, layout(), 1).unwrap();
+        scheduler.dispatch(slot, layout(), 1, 2_000_000).unwrap().unwrap()
+    }).unwrap()
+}
+fn inspect<T>(work: impl FnOnce(&mut Scheduler) -> T) -> T {
+    assert!(try_claim_settlement_scheduler());
+    access_scheduler(work)
+}
+fn recover() -> Option<settlement::Completion> {
+    CPU.set(0);
+    settlement::recover(&mut || Ok(())).unwrap()
+}
+fn suspend(dispatch: Dispatch, cost: u64) {
+    let request = request(dispatch, cost);
+    assert!(try_claim_settlement_scheduler());
+    assert!(settlement::submit(request).is_none());
+    release_scheduler();
+}
+fn receive(slot: usize) -> settlement::Receipt {
+    CPU.set(slot);
+    let receipt = settlement::take(slot).expect("paid completion missing");
+    assert!(settlement::take(slot).is_none(), "a completion was delivered twice");
+    receipt
+}
+
+#[test] fn uncontended_completion_is_once_and_never_creates_pending_custody() {
+    let dispatch = grant(2);
+    WALL_NOW.store(20_001, Ordering::Release);
+    let receipt = settlement::submit(request(dispatch, 20_000)).unwrap();
+    assert_eq!(receipt.request.dispatch, dispatch);
+    assert_eq!(receipt.result, Ok(()));
+    assert_eq!(receipt.request.cost_ns, 20_000);
+    assert!(!settlement::occupied());
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(20_000));
+    assert_eq!(inspect(|s| s.active(2)), None);
+}
+#[test] fn contended_attempt_returns_with_original_dispatch_and_permit_held() {
+    let dispatch = grant(2);
+    let gate = Gate::new();
+    let token = Token { generation: 7, plane: Plane::Business };
+    gate.open(token).unwrap();
+    let permit = gate.try_enter(token).unwrap();
+    suspend(dispatch, 30_000);
+    assert!(gate.view().running);
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+    assert!(try_scheduler(|_| ()).is_none());
+    assert!(settlement::take(2).is_none());
+    WALL_NOW.store(40_001, Ordering::Release);
+    let applied = recover().unwrap();
+    CPU.set(2);
+    assert!(settlement::take(2).is_none());
+    assert!(gate.view().running);
+    assert!(try_scheduler(|_| ()).is_none());
+    settlement::complete(applied);
+    let receipt = receive(2);
+    assert_eq!(receipt.result, Ok(()));
+    assert_eq!(receipt.request.dispatch, dispatch);
+    assert_eq!(receipt.request.cost_ns, 30_000);
+    drop(permit);
+    assert!(!gate.view().running);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(30_000));
+}
+#[test] fn remote_service_and_off_cpu_wait_never_remeasure_the_business_cpu() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    // Different PMU and a later wall clock cannot become business CPU cost.
+    CPU_NOW.store(7_000_000, Ordering::Release);
+    WALL_NOW.store(900_001, Ordering::Release);
+    settlement::complete(recover().unwrap());
+    let receipt = receive(2);
+    assert_eq!(receipt.request.cost_ns, 70_000);
+    assert_eq!(receipt.finished_ns, 900_001);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(70_000));
+}
+#[test] fn stopped_peers_settle_locally_without_reopening_ordinary_admission() {
+    // Four grants already existed when the first CPU lost the gate.
+    let grants = [grant(0), grant(1), grant(2), grant(3)];
+    suspend(grants[3], 40_000);
+    let mut recovered = None;
+    for slot in 0..3 {
+        match slot {
+            0 => assert!(settlement::pending()),
+            1 => recovered = Some(recover().unwrap()),
+            2 => settlement::complete(recovered.take().unwrap()),
+            _ => unreachable!(),
+        }
+        CPU.set(slot);
+        let cost = 10_000 + slot as u64;
+        WALL_NOW.store(80_001 + slot as u64, Ordering::Release);
+        let receipt = settlement::submit(request(grants[slot], cost))
+            .expect("an unrelated retained receipt caused another CPU0 handoff");
+        assert_eq!(receipt.result, Ok(()));
+        assert_eq!(receipt.request.dispatch, grants[slot]);
+        assert_eq!(receipt.finished_ns, 80_001 + slot as u64);
+        assert_eq!(inspect(|s| s.cpu_spent_ns(slot)), Ok(cost));
+        assert_eq!(inspect(|s| s.active(slot)), None);
+        assert!(settlement::take(slot).is_none());
+        assert!(try_scheduler(|_| ()).is_none(), "undelivered peer lost priority");
+        assert_eq!(settlement::pending(), slot == 0);
+    }
+    assert_eq!(receive(3).request.dispatch, grants[3]);
+    assert_eq!(try_scheduler(|s| s.cpu_spent_ns(3)), Some(Ok(40_000)));
+    assert!(!settlement::occupied());
+    assert!(recover().is_none());
+}
+#[test] fn busy_recovery_attempt_returns_without_claiming_or_forgetting() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    assert!(try_claim_settlement_scheduler());
+    assert!(recover().is_none());
+    assert!(settlement::pending());
+    release_scheduler();
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+    settlement::complete(recover().unwrap());
+    assert_eq!(receive(2).request.dispatch, dispatch);
+}
+#[test] fn duplicate_publication_cannot_replace_the_stopped_record() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    let duplicate = request(dispatch, 5);
+    assert!(catch_unwind(|| settlement::submit(duplicate)).is_err());
+    settlement::complete(recover().unwrap());
+    assert_eq!(receive(2).request.cost_ns, 70_000);
+}
+#[test] fn replay_after_delivery_is_stale_and_cannot_double_charge() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    settlement::complete(recover().unwrap());
+    let receipt = receive(2);
+    let replay = settlement::submit(receipt.request).unwrap();
+    assert_eq!(replay.result, Err(ScheduleError::Stale));
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(70_000));
+}
+#[test] fn applied_without_successful_service_settlement_cannot_replay_or_deliver() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    drop(recover().unwrap());
+    assert!(!settlement::pending());
+    assert!(settlement::occupied());
+    assert!(recover().is_none());
+    CPU.set(2);
+    assert!(settlement::take(2).is_none());
+    assert!(try_scheduler(|_| ()).is_none());
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(70_000));
+}
+#[test] fn terminal_publication_keeps_the_active_dispatch_and_mailbox() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    CLOSED.store(true, Ordering::Release);
+    assert!(catch_unwind(|| settlement::take(2)).is_err());
+    assert!(catch_unwind(recover).is_err());
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(dispatch.reserved_ns));
+    assert_eq!(inspect(|s| s.thread_cpu_ns(dispatch.thread)), Ok(0));
+}
+#[test] fn only_original_cpu_publishes_and_only_recovery_cpu_applies() {
+    let dispatch = grant(2);
+    let stopped = request(dispatch, 70_000);
+    CPU.set(1);
+    assert!(catch_unwind(|| settlement::submit(stopped)).is_err());
+    CPU.set(2);
+    suspend(dispatch, 70_000);
+    assert!(matches!(settlement::recover(&mut || Ok(())), Err(SvcError::Unauthorized)));
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+}
+#[test] fn checkpoint_refusal_preserves_the_unclaimed_original_record() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    CPU.set(0);
+    assert!(matches!(settlement::recover(&mut || Err(SvcError::Busy)), Err(SvcError::Busy)));
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+}
+#[test] fn four_execution_slots_including_cpu0_receive_distinct_once_only_receipts() {
+    let grants = [grant(0), grant(1), grant(2), grant(3)];
+    assert!(try_claim_settlement_scheduler());
+    for (slot, dispatch) in grants.into_iter().enumerate() {
+        CPU.set(slot);
+        assert!(settlement::submit(request(dispatch, 1_000 + slot as u64)).is_none());
+    }
+    release_scheduler();
+    for slot in 0..4 {
+        settlement::complete(recover().unwrap());
+        let receipt = receive(slot);
+        assert_eq!(receipt.request.dispatch, grants[slot]);
+        assert_eq!(receipt.request.cost_ns, 1_000 + slot as u64);
+    }
+    assert!(!settlement::occupied());
+}
+#[test] fn real_overrun_is_not_clipped_or_forgiven_by_recovery() {
+    let dispatch = grant(2);
+    suspend(dispatch, dispatch.reserved_ns + 1);
+    WALL_NOW.store(dispatch.stop_at_ns, Ordering::Release);
+    settlement::complete(recover().unwrap());
+    assert_eq!(receive(2).result, Err(ScheduleError::Budget));
+    assert_eq!(inspect(|s| s.quarantine_mask()), 1 << 2);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(dispatch.reserved_ns + 1));
+}
+#[test] fn cross_window_lateness_is_accounted_with_actual_wall_time() {
+    let dispatch = grant(2);
+    suspend(dispatch, 60_000);
+    WALL_NOW.store(super::CPU_ACCOUNTING_WINDOW_NS + 50, Ordering::Release);
+    settlement::complete(recover().unwrap());
+    let receipt = receive(2);
+    assert_eq!(receipt.finished_ns, super::CPU_ACCOUNTING_WINDOW_NS + 50);
+    // GENERAL work has no job deadline. Its full measured cost carries into
+    // the real later window; RT deadline handling is the unchanged adapter.
+    assert_eq!(receipt.result, Ok(()));
+    assert_eq!(inspect(|s| s.quarantine_mask()), 0);
+    assert_eq!(inspect(|s| s.thread_cpu_ns(dispatch.thread)), Ok(60_000));
+    assert!(inspect(|s| s.cpu_spent_ns(2)).unwrap() >= 60_000);
+}
+
+// Ledger effects are explicit seams; the real resident function decides
+// reserve/step/settle/publish order. The Scheduler and mailbox are not mocked.
+#[derive(Clone, Copy)] enum Class { Recovery }
+#[derive(Clone, Copy)] struct Sample { wall: u64, cpu_tick: u64 }
+#[derive(Clone, Copy)] struct Grant { deadline: u64 }
+impl Grant { fn deadline_ns(&self) -> u64 { self.deadline } }
+#[derive(Debug, PartialEq, Eq)] enum Fault { Operation(Error), Settlement }
+impl From<Error> for Fault { fn from(error: Error) -> Self { Self::Operation(error) } }
+struct Ledger { exhausted: bool, issued: u64 }
+impl Ledger {
+    fn reserve_kernel_with_wall(&mut self, cpu: usize, class: Class, amount: u64,
+                                wall: u64, at: u64) -> Result<Grant, Error> {
+        assert_eq!(cpu, 0);
+        assert!(matches!(class, Class::Recovery));
+        assert_eq!((amount, wall), (SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS));
+        if self.exhausted { return Err(Error::Exhausted); }
+        self.issued += 1;
+        Ok(Grant { deadline: at + wall })
+    }
+}
+struct Budget { ledger: Ledger, fail_settle: bool, settlements: u64 }
+impl Budget {
+    fn new() -> Self { Self { ledger: Ledger { exhausted: false, issued: 0 },
+                            fail_settle: false, settlements: 0 } }
+    fn sample_gap(&mut self) -> Result<Sample, Fault> {
+        Ok(Sample { wall: now_ns(), cpu_tick: timer::cpu_ticks() })
+    }
+    fn settle(&mut self, _: Grant, _: Sample, _: u64) -> Result<u64, Fault> {
+        self.settlements += 1;
+        assert!(settlement::take(0).is_none(), "receipt escaped before service accounting");
+        if self.fail_settle { return Err(Fault::Settlement); }
+        Ok(10_000)
+    }
+}
+fn next_boundary(now: u64) -> Result<u64, Error> {
+    Ok((now / super::CPU_ACCOUNTING_WINDOW_NS + 1) * super::CPU_ACCOUNTING_WINDOW_NS)
+}
+mod signed_business {
+    pub(super) use super::{settlement_pending, settlement_recovery_step, settlement_recovery_complete};
+}
+// ACTUAL_PAID_RECOVERY
+#[test] fn resident_reserves_then_accounts_service_before_delivery() {
+    let dispatch = grant(0);
+    suspend(dispatch, 10_000);
+    let mut budget = Budget::new();
+    settle_pending_business(&mut budget).unwrap();
+    assert_eq!((budget.ledger.issued, budget.settlements), (1, 1));
+    assert_eq!(receive(0).request.dispatch, dispatch);
+}
+#[test] fn recovery_exhaustion_does_not_apply_or_release_the_original_permit() {
+    let dispatch = grant(0);
+    suspend(dispatch, 10_000);
+    let mut budget = Budget::new();
+    budget.ledger.exhausted = true;
+    settle_pending_business(&mut budget).unwrap();
+    assert_eq!((budget.ledger.issued, budget.settlements), (0, 0));
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(0)), Some(dispatch));
+}
+#[test] fn failed_service_accounting_retains_applied_custody_and_never_repeats_cost() {
+    let dispatch = grant(0);
+    suspend(dispatch, 10_000);
+    let mut budget = Budget::new();
+    budget.fail_settle = true;
+    assert_eq!(settle_pending_business(&mut budget), Err(Fault::Settlement));
+    assert!(settlement::occupied());
+    assert!(!settlement::pending());
+    assert!(settlement::take(0).is_none());
+    budget.fail_settle = false;
+    settle_pending_business(&mut budget).unwrap();
+    assert_eq!((budget.ledger.issued, budget.settlements), (1, 1));
+    assert_eq!(inspect(|s| s.cpu_spent_ns(0)), Ok(10_000));
+}
+#[test] fn abandoned_claim_is_not_reused_as_a_new_pending_operation() {
+    use mailbox_under_test::{Key, Mailbox};
+    let mailbox = Mailbox::<u64, u64>::new();
+    let key = Key { generation: 7, sequence: 11 };
+    mailbox.publish(key, 99).unwrap();
+    let claim = mailbox.claim().unwrap();
+    assert_eq!(claim.request(), 99);
+    // Moving a claim must not copy the worker's full dispatch.
+    assert_eq!(core::mem::size_of_val(&claim),
+        core::mem::size_of::<mailbox_under_test::Claim<'_, [u64; 128], u64>>());
+    drop(claim);
+    assert!(mailbox.occupied());
+    assert!(!mailbox.pending());
+    assert!(mailbox.claim().is_none());
+    assert!(mailbox.take().is_none());
+    assert!(mailbox.publish(key, 100).is_err());
+}
+#[test] fn metadata_charges_the_complete_preallocated_mailboxes() {
+    type ActualMailbox = mailbox_under_test::Mailbox<settlement::Request, settlement::Receipt>;
+    assert_eq!(settlement::METADATA_BYTES,
+        core::mem::size_of::<[ActualMailbox; 4]>() + core::mem::size_of::<core::sync::atomic::AtomicUsize>());
+    assert!(settlement::METADATA_BYTES > 0);
+}
+#[test] fn concurrent_claimers_apply_one_operation_and_receivers_deliver_once() {
+    use mailbox_under_test::{Key, Mailbox};
+    let mailbox = std::sync::Arc::new(Mailbox::<u64, u64>::new());
+    mailbox.publish(Key { generation: 7, sequence: 11 }, 99).unwrap();
+    let applied = std::sync::Arc::new(AtomicU64::new(0));
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            let mailbox = mailbox.clone();
+            let applied = applied.clone();
+            scope.spawn(move || {
+                if let Some(claim) = mailbox.claim() {
+                    applied.fetch_add(1, Ordering::AcqRel);
+                    let value = claim.request();
+                    claim.applied(value + 1).complete().unwrap();
+                }
+            });
+        }
+    });
+    assert_eq!(applied.load(Ordering::Acquire), 1);
+    let delivered = AtomicU64::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            let mailbox = &mailbox;
+            let delivered = &delivered;
+            scope.spawn(move || {
+                if let Some(value) = mailbox.take() {
+                    assert_eq!(value, 100);
+                    delivered.fetch_add(1, Ordering::AcqRel);
+                }
+            });
+        }
+    });
+    assert_eq!(delivered.load(Ordering::Acquire), 1);
+    assert!(!mailbox.occupied());
+}
+mod owner_wake {
+    use super::*;
+    struct Owner { sleeping_until:Option<u64> }
+    impl Owner { fn key(&self)->ObjectKey { ObjectKey{id:12,generation:7} } }
+    thread_local! { static UNTIL:Cell<Option<u64>>=const { Cell::new(None) }; }
+    fn with_owner<T>(slot:usize,epoch:u64,work:impl FnOnce(&mut Owner)->T)->Option<T> {
+        assert_eq!((slot,epoch),(3,7));
+        let mut owner=Owner{sleeping_until:UNTIL.get()};
+        let value=work(&mut owner);
+        UNTIL.set(owner.sleeping_until);
+        Some(value)
+    }
+    fn layout()->CpuLayout { CpuLayout{business_mask:14,healthy_mask:15,generation:7} }
+    fn try_scheduler<T>(work:impl FnOnce(&mut Scheduler)->T)->Option<T> {
+        // A peer advances the scheduler between the sleep test and acquisition.
+        let next=WALL_NOW.fetch_add(1,Ordering::Relaxed)+1;
+        super::try_scheduler(|s|assert_eq!(s.dispatch(1,layout(),next,1_000).unwrap(),None));
+        super::try_scheduler(work)
+    }
+    // ACTUAL_OWNER_WAKE
+    #[test] fn due_file_owner_wakes_after_peer_advances_time() {
+        let key=Owner{sleeping_until:None}.key();
+        let group=ObjectKey{id:900,generation:7};
+        super::try_scheduler(|s| {
+            s.register_group(group).unwrap();
+            s.admit(ThreadSpec{key,group,cpu:3,allowed_mask:8,minimum_ns:0,budget_ns:12_000_000},layout(),1).unwrap();
+            s.set_runnable(key,false,1).unwrap();
+        }).unwrap();
+        UNTIL.set(Some(10));
+        wake(3,7);
+        assert_eq!((UNTIL.get(),now_ns()),(Some(10),1));
+        WALL_NOW.store(10,Ordering::Relaxed);
+        SCHEDULER_GATE.store(SCHEDULER_HELD,Ordering::Release);
+        wake(3,7);
+        assert_eq!(UNTIL.get(),Some(10));
+        release_scheduler();
+        wake(3,7);
+        assert_eq!(UNTIL.get(),None);
+        let grant=super::try_scheduler(|s|s.dispatch(3,layout(),now_ns(),1_000)).unwrap().unwrap().unwrap();
+        assert_eq!(grant.thread,key);
+    }
+}
+}

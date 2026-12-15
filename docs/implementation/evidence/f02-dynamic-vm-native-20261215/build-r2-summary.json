@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "kind": "FIXED_SOURCE_DYNAMIC_EPOLL_INTEGRATION",
+  "status": "FAIL",
+  "guest_execution": false,
+  "production_acceptance": false,
+  "formal_verdict": false,
+  "fresh_sdk_ci": false,
+  "timeout_seconds": 120,
+  "fixture_scope": "Reuse the authenticated original 19f6 same-tree input; re-sign the copied lifecycle and write its receipt without changing the original fixture.",
+  "original_artifact_id": 16797909666,
+  "original_artifact_sha256": "950e38932894ede4815168fd289cead243b36eb1465456bf89e0218bc787eb21",
+  "source_commit": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+  "commands": [
+    {
+      "label": "unsigned-build",
+      "argv": [
+        "/workspace/scratch/267b16a8f356/build-env/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-dynamic-channel-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0,
+      "elapsed_seconds": 52.90653133392334
+    },
+    {
+      "label": "sign-lifecycle",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/20e588206383/CyxiaOS/tools/v0303_linux_process_fixture.py",
+        "sign-lifecycle",
+        "--fixture",
+        "/workspace/scratch/20e588206383/dynamic-metadata-integration-r2/fixture",
+        "--message",
+        "/workspace/scratch/20e588206383/dynamic-metadata-integration-r2/target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-49bd4a04a11a3a7b/out/startup-catalog/lifecycle-packages-to-sign.bin"
+      ],
+      "timeout_seconds": 60,
+      "status": "COMPLETED",
+      "returncode": 0,
+      "elapsed_seconds": 0.21543550491333008
+    },
+    {
+      "label": "signed-build",
+      "argv": [
+        "/workspace/scratch/267b16a8f356/build-env/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+        "build",
+        "--locked",
+        "--offline",
+        "--release",
+        "-p",
+        "cyxia-kernel",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "--features",
+        "v0303-dynamic-channel-trial",
+        "--message-format=json-render-diagnostics"
+      ],
+      "timeout_seconds": 1200,
+      "status": "COMPLETED",
+      "returncode": 0,
+      "elapsed_seconds": 63.844566345214844
+    },
+    {
+      "label": "integration-host",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.host.test_dynamic_vm_metadata"
+      ],
+      "timeout_seconds": 300,
+      "status": "COMPLETED",
+      "returncode": 0,
+      "elapsed_seconds": 22.688456296920776
+    },
+    {
+      "label": "guest",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/20e588206383/CyxiaOS/tools/native_browser_runtime_fixture.py",
+        "run",
+        "--qemu",
+        "/workspace/scratch/267b16a8f356/build-env/qemu-source/build/qemu-system-aarch64",
+        "--qemu-source",
+        "/workspace/scratch/267b16a8f356/build-env/qemu-source",
+        "--kernel",
+        "/workspace/scratch/20e588206383/dynamic-metadata-integration-r2/signed-kernel.elf",
+        "--fixture",
+        "/workspace/scratch/20e588206383/dynamic-metadata-integration-r2/fixture",
+        "--output",
+        "/workspace/scratch/20e588206383/dynamic-metadata-integration-r2/guest",
+        "--epoll"
+      ],
+      "timeout_seconds": 180,
+      "status": "COMPLETED",
+      "returncode": 1,
+      "elapsed_seconds": 1.1686952114105225
+    }
+  ],
+  "source_tree": "50949c336e5028a760a904cf381aa6db15aac9bd",
+  "source_manifest_sha256": "4f897f62b1707c8648f253c15f9e4e8efe0424f23b9cd8917c395310e1ac4442",
+  "original_prepare_sha256": "fcf9beceedcfc8d063b0244abd4a5329a85b97054ee9c126158b7844747c94a2",
+  "qemu_source": {
+    "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+    "patches": {
+      "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+    },
+    "changed_source_sha256": {
+      "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+      "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+      "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+      "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+      "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+      "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+      "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+    },
+    "binary_sha256": "ae9a0e3dfd8fcb19de0f6c590c4ab35c286a59b4e1637dcb3c88514a54bc2823"
+  },
+  "tools": {
+    "rustc": {
+      "path": "/workspace/scratch/267b16a8f356/build-env/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+      "sha256": "bff349e72704ff70bc08a234a3847338e797065bbedde5e556808bc87b7bf7c6",
+      "version": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2\n"
+    },
+    "cargo": {
+      "path": "/workspace/scratch/267b16a8f356/build-env/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+      "sha256": "841072d1d92f9e841d9ba5b0814182a0adf064acf4527cd120967b7bc49dcb66",
+      "version": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)\n"
+    },
+    "clang": {
+      "path": "/workspace/scratch/267b16a8f356/build-env/clang/bin/clang",
+      "sha256": "39b2e8892e0dccc9618a2d5fc21d912a86917111078fb30cd024098896f670d8",
+      "version": "clang version 24.0.0git (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/scratch/267b16a8f356/build-env/clang/bin\n"
+    },
+    "qemu": {
+      "path": "/workspace/scratch/267b16a8f356/build-env/qemu-source/build/qemu-system-aarch64",
+      "sha256": "ae9a0e3dfd8fcb19de0f6c590c4ab35c286a59b4e1637dcb3c88514a54bc2823",
+      "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+    }
+  },
+  "builds": {
+    "unsigned": {
+      "executable": "/workspace/scratch/20e588206383/dynamic-metadata-integration-r2/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+      "message": "/workspace/scratch/20e588206383/dynamic-metadata-integration-r2/target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-49bd4a04a11a3a7b/out/startup-catalog/lifecycle-packages-to-sign.bin",
+      "package_id": "path+file:///workspace/scratch/20e588206383/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_file_owner_package",
+        "cyxia_file_read_client",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-runtime-trial",
+        "v0303-browser-vm-trial",
+        "v0303-dynamic-channel-trial",
+        "v0303-dynamic-runtime-trial",
+        "v0303-dynamic-thread-trial",
+        "v0303-jit-tombstone-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "elf_sha256": "b90012d6e4396e5c35d792bfafe7350b89b7b51d2555777e5482abfcd63fa11e",
+      "message_sha256": "bfed42a546dc006847e68e32073413aa6ef668c4e0bf479654080410cb904442"
+    },
+    "signed": {
+      "executable": "/workspace/scratch/20e588206383/dynamic-metadata-integration-r2/target/aarch64-unknown-none-softfloat/release/cyxia-kernel",
+      "message": "/workspace/scratch/20e588206383/dynamic-metadata-integration-r2/target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-49bd4a04a11a3a7b/out/startup-catalog/lifecycle-packages-to-sign.bin",
+      "package_id": "path+file:///workspace/scratch/20e588206383/CyxiaOS/kernel#cyxia-kernel@0.1.0",
+      "cfgs": [
+        "cyxia_business_package",
+        "cyxia_business_task_services",
+        "cyxia_control_plane_disabled",
+        "cyxia_file_owner_package",
+        "cyxia_file_read_client",
+        "cyxia_lifecycle_package_signature",
+        "cyxia_signed_resident",
+        "cyxia_startup_catalog"
+      ],
+      "features": [
+        "default",
+        "legacy-desktop",
+        "prototype-memory",
+        "selftest",
+        "smp-selftest",
+        "v0199-local-native",
+        "v020-production",
+        "v0302-candidate",
+        "v0303-browser-capacity-trial",
+        "v0303-browser-runtime-trial",
+        "v0303-browser-vm-trial",
+        "v0303-dynamic-channel-trial",
+        "v0303-dynamic-runtime-trial",
+        "v0303-dynamic-thread-trial",
+        "v0303-jit-tombstone-trial",
+        "v0303-linux-process-trial",
+        "v0303-linux-vm-trial",
+        "v0303-native-owner-trial",
+        "v0303-realtime",
+        "v0303-vm-table-trial"
+      ],
+      "elf_sha256": "d5e4ee6ff52c497fec7b80d236b1df2a915431209ce224af5f22f1ebb50f90c2",
+      "message_sha256": "bfed42a546dc006847e68e32073413aa6ef668c4e0bf479654080410cb904442"
+    }
+  },
+  "kernel_metadata_report": [
+    4853007162367295793,
+    1,
+    509693,
+    524288
+  ],
+  "error": "guest failed; original output retained",
+  "sources_unchanged": true
+}

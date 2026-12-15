@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "ORIGINAL_LOCAL_COMMIT_PROVENANCE",
+  "bundle_path": "docs/implementation/evidence/f02-console-retry-20261215/local-snapshots.bundle",
+  "bytes": 2241220,
+  "sha256": "d8e8fd1b6694923fab28c9afee084e3f22164dd4e3c895e0aba33617a2ffd8f5",
+  "verification_exit": 0,
+  "verification_output": "The bundle contains this ref:\n15a2a12f73b7491779fa2748a53c527ca8e1eeeb refs/heads/work/f02-resume-20261215\nThe bundle requires these 2 refs:\n7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20 \nb65c460219cdc3845d19cc5f3068c8fdc91b52fc \nThe bundle uses this hash algorithm: sha1\n/workspace/scratch/2fac07ba18f8/CyxiaOS/docs/implementation/evidence/f02-console-retry-20261215/local-snapshots.bundle is okay\n",
+  "bundle_refs": "15a2a12f73b7491779fa2748a53c527ca8e1eeeb refs/heads/work/f02-resume-20261215\n",
+  "published_prerequisite": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+  "native_execution_commit": "e973b3122847387f30a870c76ce583596aaf37fd",
+  "original_delivery_snapshot": "15a2a12f73b7491779fa2748a53c527ca8e1eeeb",
+  "publication_rule": "GitHub-created publication commits have their own identity; verify every blob and tree against local objects and record the published commit in the PR. Do not relabel native execution or old test evidence."
+}

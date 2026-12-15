@@ -1,0 +1,10 @@
+tree f6dc400e61d3bb9289779e1693197e997c3dd000
+parent 01b462a03277dc4675cb9489ae7a5d808f40dde3
+author Codex <codex@openai.com> 1797261062 +0800
+committer Codex <codex@openai.com> 1797263612 +0800
+
+fix(native): retain non-arena retirement in bounded recovery steps
+
+F02-03: publish exact stopped-child or group retirement requests outside metadata; process one preallocated cleanup phase per real resident Recovery grant. Preserve original D02 receipts, robust/FD/VM cursors, dispatch/loan stop proofs and final settlement before publication. Legacy fixed-child cleanup scope validates the original binding and explicitly denies EL0 entry. Dynamic pending continuations keep their actor and absolute deadline before teardown.
+
+Validation: 20 targeted host unittest methods pass, including production old-wrapper RED replay, negative controls and static fork/arena regression; AArch64 parallel and dynamic-channel+parallel checks pass. Native guest capture follows on this clean commit.

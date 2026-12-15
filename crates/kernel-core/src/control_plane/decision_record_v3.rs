@@ -18,6 +18,7 @@ fn u32_at(b: &[u8], at: usize) -> Result<u32, Error> {
     let a = b.get(at..at + 4).ok_or(Error::Invalid)?;
     Ok(u32::from_le_bytes([a[0], a[1], a[2], a[3]]))
 }
+#[inline(always)]
 fn u64_at(b: &[u8], at: usize) -> Result<u64, Error> {
     let a = b.get(at..at + 8).ok_or(Error::Invalid)?;
     Ok(u64::from_le_bytes([
@@ -73,10 +74,22 @@ pub struct DecisionRecordV3 {
     pub candidate_set_hash: [u8; 32],
 }
 
+// The copied sidecar may start at any byte in the service frame. Keep
+// wire indices unchanged while allowing aligned loads on strict targets.
+#[repr(align(8))]
+struct DecisionWire([u8; DECISION_BYTES]);
+
 impl DecisionRecordV3 {
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() != DECISION_BYTES
-            || u32_at(bytes, 0)? != DECISION_MAGIC
+        let exact: &[u8; DECISION_BYTES] = bytes.try_into().map_err(|_| Error::Invalid)?;
+        let wire = DecisionWire(*exact);
+        Self::decode_aligned(&wire)
+    }
+
+    #[inline(never)]
+    fn decode_aligned(wire: &DecisionWire) -> Result<Self, Error> {
+        let bytes = &wire.0;
+        if u32_at(bytes, 0)? != DECISION_MAGIC
             || u16_at(bytes, 4)? != DECISION_VERSION
             || usize::from(u16_at(bytes, 6)?) != DECISION_BYTES
             || u16_at(bytes, 106)? != 0
@@ -280,6 +293,28 @@ mod tests {
         b[224] = 3;
         b
     }
+    #[test]
+    fn unaligned_records_preserve_fields_and_outer_error_precedence() {
+        let mut storage = [0xa5; DECISION_BYTES + 8];
+        for offset in 0..8 {
+            let frame = &mut storage[offset..offset + DECISION_BYTES];
+            frame.copy_from_slice(&baseline());
+            let seq = 0x0123_4567_89ab_cdef_u64;
+            frame[24..32].copy_from_slice(&seq.to_le_bytes());
+            let decoded = DecisionRecordV3::decode(frame).unwrap();
+            assert_eq!(decoded.decision_seq, seq);
+            assert_eq!(decoded.rules_hash, frame[160..192]);
+            assert_eq!(decoded.plan_digest, frame[192..224]);
+            assert_eq!(decoded.candidate_set_hash, frame[224..]);
+            frame[94] = 6;
+            frame[99] = 1;
+            assert_eq!(DecisionRecordV3::decode(frame), Err(Error::Denied));
+            frame[106] = 1;
+            assert_eq!(DecisionRecordV3::decode(frame), Err(Error::Invalid));
+        }
+        assert_eq!(DecisionRecordV3::decode(&storage), Err(Error::Invalid));
+    }
+
     #[test]
     fn canonical_rule_only_v3_and_rule_binding_are_read_only() {
         let record = DecisionRecordV3::decode(&baseline()).unwrap();

@@ -2,7 +2,8 @@
 //!
 //! One D02 child reservation is shared by a process or a thread. The physical
 //! thread slot may be reused only after exact native retirement; each lifetime
-//! receives a new boot-local TID and preserves D02's earlier create receipts.
+//! receives a new boot-local TID. Explicitly confirmed thread history is
+//! retired only into the original D02 owner's retained boot-local replay fence.
 //! Every actual
 //! EL0 entry is driven by the existing D01 scheduler; this is not a second
 //! scheduler. Static fork copies private writable backing, never aliases it.
@@ -22,10 +23,17 @@ use cyxia_posix::pipe::Pipes;
 use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
 #[path = "native_runtime/observation.rs"]
 mod observation;
+#[path = "native_runtime/signal_restart.rs"]
+mod signal_restart;
+use signal_restart::InterruptedSyscall;
 
 #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
 #[path = "native_runtime/fork_retirement.rs"]
 mod fork_retirement;
+
+#[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+#[path = "native_runtime/legacy_retirement.rs"]
+mod legacy_retirement;
 
 #[cfg(feature = "v0303-group-arena-trial")]
 #[path="native_runtime/arena.rs"]
@@ -152,7 +160,12 @@ fn continuation_count(index:usize){CONTINUATION_REPORT[index].fetch_add(1,Orderi
 
 pub(super) const MAX_DESCRIPTORS: usize = 16;
 pub(super) const MAX_ARGUMENTS: usize = 64;
+const MAX_ENVIRONMENT: usize = cyxia_posix::executable::MAX_ENVIRONMENT;
+const MAX_EXEC_STRINGS: usize = MAX_ARGUMENTS + MAX_ENVIRONMENT;
 const MAX_ARGUMENT_BYTES: usize = 3072;
+// This static profile accepts one authenticated image. Use the accepted
+// pathname for AT_EXECFN, never the caller's argv[0] or a second user read.
+const SELF_EXEC_PATH: &[u8] = b"/proc/self/exe";
 const MAX_COPY: usize = 256;
 const CLONE_VM: u64 = 0x100;
 const CLONE_FS: u64 = 0x200;
@@ -165,7 +178,11 @@ const CLONE_PARENT_SETTID: u64 = 0x100000;
 const CLONE_CHILD_CLEARTID: u64 = 0x200000;
 const CLONE_CHILD_SETTID: u64 = 0x1000000;
 const THREAD_REQUIRED: u64 = CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD;
-const THREAD_OPTIONAL: u64 = CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID | CLONE_CHILD_SETTID;
+// Legacy clone(220) accepts musl's obsolete CLONE_DETACHED bit for an
+// otherwise supported thread. It confers no authority or detach semantics.
+// Keep the original flags word in the admission digest across retries.
+const THREAD_OPTIONAL: u64 = CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID
+    | CLONE_CHILD_CLEARTID | CLONE_CHILD_SETTID | cyxia_posix::process_identity::CLONE_DETACHED;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum RuntimeError {
@@ -363,6 +380,9 @@ struct Child {
     sandbox: StaticSandbox,
     released: bool,
     reaped: bool,
+    // Confirmed prefix lengths for CLONE_PARENT_SETTID and CLONE_CHILD_SETTID.
+    // Progress is owned by this construction and dies with its request.
+    tid_bytes: [u8; 2],
 }
 
 // Unknown with completed_ns == 0 owns the original Started ticket while the
@@ -404,7 +424,7 @@ const EXEC_SNAPSHOT_BYTES_PER_TURN: usize = 64;
 #[derive(Clone, Copy)]
 enum ExecPhase { Snapshot, Memory, Arguments, Commit, Abort(i64) }
 
-/// Original caller, bounded argv snapshot and cursor remain in protected
+/// Original caller, bounded argv/envp snapshot and cursor remain in protected
 /// custody. The existing scheduler resumes these phases without EL0 entry.
 struct ExecPreparation {
     actor: Identity,
@@ -415,11 +435,14 @@ struct ExecPreparation {
     caller: usize,
     table: usize,
     argv: u64,
+    envp: u64,
+    environment: bool,
     argument: Option<u64>,
     argument_start: usize,
     strings: [u8;MAX_ARGUMENT_BYTES],
-    offsets: [(u16,u16);MAX_ARGUMENTS],
+    offsets: [(u16,u16);MAX_EXEC_STRINGS],
     argc: usize,
+    envc: usize,
     used: usize,
     page: usize,
     sp: u64,
@@ -500,6 +523,7 @@ struct ContextRuntime {
     #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
     wait_sigmask: Option<ipc::SignalMask>,
     wake_result: Option<i64>,
+    interrupted_syscall: Option<InterruptedSyscall>,
     retained: bool,
     exit_pending: bool,
     signals: Signals,
@@ -525,7 +549,7 @@ impl ContextRuntime {
             poll: None,
             #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
             wait_sigmask: None,
-            wake_result: None, retained: false, exit_pending: false,
+            wake_result: None, interrupted_syscall: None, retained: false, exit_pending: false,
             signals: Signals::new(), altstack: AltStack::DISABLED,
             signal_stopped: false, signal_resume: false,
         }
@@ -533,6 +557,8 @@ impl ContextRuntime {
 }
 
 pub(super) struct State {
+    #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+    legacy_retirement: legacy_retirement::Drain,
     #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
     fork_retirement: fork_retirement::Drain,
     processes: [ProcessRuntime; RUNTIME_PROCESS_SLOTS],
@@ -575,6 +601,8 @@ impl State {
     }
     const fn empty() -> Self {
         Self {
+            #[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+            legacy_retirement: legacy_retirement::Drain::new(),
             #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
             fork_retirement: fork_retirement::Drain::new(),
             #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -765,10 +793,7 @@ impl Group {
             || self.runtime.parent_exited || !is_live_epoch(space.actor.generation) || recovery::audit_degraded()
         {return Err(RuntimeError::Rejected(-16));}
         let mut path=[0u8;32];let length=self.runtime_cstring(space,context.regs[0],&mut path)?;
-        if &path[..length]!=b"/proc/self/exe" {return Err(RuntimeError::Rejected(-2));}
-        if context.regs[2]!=0 && self.runtime_read_u64(space,context.regs[2])?!=0 {
-            return Err(RuntimeError::Rejected(-7));
-        }
+        if &path[..length]!=SELF_EXEC_PATH {return Err(RuntimeError::Rejected(-2));}
         let session=self.runtime.next_session;
         let next=session.checked_add(1).ok_or(RuntimeError::Rejected(-12))?;
         let tls=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?
@@ -780,9 +805,9 @@ impl Group {
         self.runtime.exec=Some(ExecPreparation {
             actor:self.runtime_current_actor(),root_asid:space.root()|u64::from(space.asid)<<48,
             old_session:self.runtime_session_id(),session,next_session:next,caller:index,table,
-            argv:context.regs[1],argument:None,argument_start:0,
-            strings:[0;MAX_ARGUMENT_BYTES],offsets:[(0,0);MAX_ARGUMENTS],
-            argc:0,used:0,page:0,sp:0,tls,phase:ExecPhase::Snapshot,
+            argv:context.regs[1],envp:context.regs[2],environment:false,argument:None,argument_start:0,
+            strings:[0;MAX_ARGUMENT_BYTES],offsets:[(0,0);MAX_EXEC_STRINGS],
+            argc:0,envc:0,used:0,page:0,sp:0,tls,phase:ExecPhase::Snapshot,
         });
         // This turn only accepts the stopped caller and descriptor candidate.
         // Snapshot, memory, stack arguments and final commit use later credits.
@@ -790,16 +815,27 @@ impl Group {
     }
 
     fn runtime_exec_snapshot(&mut self,space:Space,preparation:&mut ExecPreparation)->Result<(),RuntimeError>{
-        if preparation.argv==0{preparation.phase=ExecPhase::Memory;return Ok(());}
         // The caller cannot enter and this static slice admits no other live
-        // same-root thread or shared dynamic mapping while argv is captured.
+        // same-root thread or shared dynamic mapping while both vectors are
+        // captured. The original byte budget is shared, not doubled by envp.
         let mut remaining=EXEC_SNAPSHOT_BYTES_PER_TURN;let mut arguments=0;
         while remaining!=0 && arguments<2 {
+            let (vector,count,limit,offset)=if preparation.environment {
+                (preparation.envp,preparation.envc,MAX_ENVIRONMENT,MAX_ARGUMENTS)
+            }else{(preparation.argv,preparation.argc,MAX_ARGUMENTS,0)};
             let start=if let Some(address)=preparation.argument{address}else{
-                let slot=preparation.argv.checked_add((preparation.argc*8) as u64).ok_or(RuntimeError::Rejected(-14))?;
-                let address=self.runtime_read_u64(space,slot)?;
-                if address==0{preparation.phase=ExecPhase::Memory;break;}
-                if preparation.argc==MAX_ARGUMENTS{return Err(RuntimeError::Rejected(-7));}
+                let address=if vector==0{0}else{
+                    let slot=vector.checked_add((count*8) as u64).ok_or(RuntimeError::Rejected(-14))?;
+                    self.runtime_read_u64(space,slot)?
+                };
+                if address==0{
+                    if !preparation.environment{preparation.environment=true;continue;}
+                    // All input faults and stack-fit errors are decided before
+                    // Memory makes the first irreversible old-image change.
+                    self.runtime_argument_geometry(space,preparation.argc,preparation.envc,preparation.used,Some(SELF_EXEC_PATH))?;
+                    preparation.phase=ExecPhase::Memory;break;
+                }
+                if count==limit{return Err(RuntimeError::Rejected(-7));}
                 preparation.argument=Some(address);preparation.argument_start=preparation.used;address
             };
             let address=start.checked_add((preparation.used-preparation.argument_start) as u64).ok_or(RuntimeError::Rejected(-14))?;
@@ -809,8 +845,10 @@ impl Group {
             remaining-=length;
             if let Some(end)=preparation.strings[preparation.used..preparation.used+length].iter().position(|b|*b==0){
                 let bytes=preparation.used-preparation.argument_start+end;
-                preparation.offsets[preparation.argc]=(preparation.argument_start as u16,bytes as u16);
-                preparation.used+=end+1;preparation.argc+=1;preparation.argument=None;arguments+=1;
+                preparation.offsets[offset+count]=(preparation.argument_start as u16,bytes as u16);
+                preparation.used+=end+1;
+                if preparation.environment{preparation.envc+=1;}else{preparation.argc+=1;}
+                preparation.argument=None;arguments+=1;
             }else{preparation.used+=length;}
         }
         Ok(())
@@ -839,11 +877,16 @@ impl Group {
             ExecPhase::Arguments=>{
                 self.runtime_linux().observe_native_runtime(0x112,221);
                 let mut arguments=[&[][..];MAX_ARGUMENTS];
+                let mut environment=[&[][..];MAX_ENVIRONMENT];
                 for (target,(offset,length)) in arguments[..preparation.argc].iter_mut().zip(&preparation.offsets[..preparation.argc]){
                     *target=&preparation.strings[usize::from(*offset)..usize::from(*offset)+usize::from(*length)];
                 }
+                for (target,(offset,length)) in environment[..preparation.envc].iter_mut()
+                    .zip(&preparation.offsets[MAX_ARGUMENTS..MAX_ARGUMENTS+preparation.envc]){
+                    *target=&preparation.strings[usize::from(*offset)..usize::from(*offset)+usize::from(*length)];
+                }
                 let entry=space.layout.image+self.runtime.image.unwrap().entry;
-                if let Ok(sp)=self.runtime_argument_stack(space,entry,&arguments[..preparation.argc]){
+                if let Ok(sp)=self.runtime_environment_stack(space,entry,&arguments[..preparation.argc],&environment[..preparation.envc]){
                     preparation.sp=sp;preparation.phase=ExecPhase::Commit;
                 }
             },
@@ -877,6 +920,7 @@ impl Group {
         self.runtime.processes[table].descriptors=self.runtime.prepared_exec.take();
         self.runtime.contexts[index].clear_tid=0;self.runtime.contexts[index].robust_list=0;
         self.runtime.contexts[index].wait=None;self.runtime.contexts[index].wake_result=None;
+        self.runtime.contexts[index].interrupted_syscall=None;
         self.runtime.processes[table].actions=self.runtime.processes[table].actions.for_exec();
         self.runtime.contexts[index].signals=self.runtime.contexts[index].signals.for_exec();
         self.runtime.contexts[index].altstack=AltStack::DISABLED;
@@ -995,7 +1039,11 @@ impl Group {
         if space.layout.file_owner != child.layout.file_owner { return Err(RuntimeError::Rejected(-13)); }
         // A peer wake retains the original wait until the fixed owner CPU
         // can inspect it; CPU mismatch is not a bad user address.
-        if !owner_context::staging() && cpu::registered_slot() != Some(GROUP_CPU) {
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        let finalizing = parallel::fixed_child_finalizer(child.actor, child.backing, GROUP_CPU, CHILD_ASID);
+        #[cfg(not(feature = "v0303-group-parallel-trial"))]
+        let finalizing = false;
+        if !owner_context::staging() && cpu::registered_slot() != Some(GROUP_CPU) && !finalizing {
             return Err(RuntimeError::Retained);
         }
         // The existing fixed-root check retains its original CPU/epoch,
@@ -1089,11 +1137,41 @@ impl Group {
     }
 
     fn runtime_argument_stack(&mut self, space:Space, entry:u64, arguments: &[&[u8]]) -> Result<u64, RuntimeError> {
-        if arguments.len() > MAX_ARGUMENTS { return Err(RuntimeError::Rejected(-7)); }
+        self.runtime_build_stack(space,entry,arguments,&[],None)
+    }
+
+    fn runtime_argument_geometry(&self,space:Space,argc:usize,envc:usize,used:usize,execfn:Option<&[u8]>)->Result<(u64,u64,usize),RuntimeError>{
+        if argc>MAX_ARGUMENTS || envc>MAX_ENVIRONMENT || used>MAX_ARGUMENT_BYTES {
+            return Err(RuntimeError::Rejected(-7));
+        }
+        // Argv and envp still share the original input quota. The fixed
+        // pathname and its auxv pair must also fit the existing stack and
+        // scratch page. Check both here, before replacing the stopped image.
+        let total=if let Some(path)=execfn{
+            used.checked_add(path.len()).and_then(|n|n.checked_add(1))
+                .filter(|n|*n<=PAGE).ok_or(RuntimeError::Rejected(-7))?
+        }else{used};
+        let strings=space.layout.stack_top.checked_sub(total as u64).ok_or(RuntimeError::Rejected(-7))?;
+        let words=1+argc+1+envc+1+8+if execfn.is_some(){2}else{0};
+        let sp=strings.checked_sub((words*8) as u64).ok_or(RuntimeError::Rejected(-7))? & !15;
+        let reserved=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?.native_tls_reserved_bytes() as u64;
+        let bottom=space.layout.stack_top.checked_sub(ROLE_STACK_BYTES as u64)
+            .and_then(|base|base.checked_add(reserved)).ok_or(RuntimeError::Rejected(-7))?;
+        if sp<bottom || words*8>PAGE{return Err(RuntimeError::Rejected(-7));}
+        Ok((strings,sp,words))
+    }
+
+    fn runtime_environment_stack(&mut self, space:Space, entry:u64, arguments: &[&[u8]],environment:&[&[u8]]) -> Result<u64, RuntimeError> {
+        self.runtime_build_stack(space,entry,arguments,environment,Some(SELF_EXEC_PATH))
+    }
+
+    fn runtime_build_stack(&mut self, space:Space, entry:u64, arguments:&[&[u8]], environment:&[&[u8]],
+        execfn:Option<&[u8]>) -> Result<u64, RuntimeError> {
+        if arguments.len()>MAX_ARGUMENTS || environment.len()>MAX_ENVIRONMENT {return Err(RuntimeError::Rejected(-7));}
         let mut bytes = [0u8; PAGE];
         let mut used = 0usize;
-        let mut offsets = [0usize; MAX_ARGUMENTS];
-        for (index, argument) in arguments.iter().enumerate() {
+        let mut offsets = [0usize; MAX_EXEC_STRINGS];
+        for (index, argument) in arguments.iter().chain(environment.iter()).enumerate() {
             if argument.contains(&0) { return Err(RuntimeError::Rejected(-22)); }
             let next = used.checked_add(argument.len()+1).ok_or(RuntimeError::Rejected(-7))?;
             if next > MAX_ARGUMENT_BYTES { return Err(RuntimeError::Rejected(-7)); }
@@ -1101,20 +1179,29 @@ impl Group {
             bytes[used..used+argument.len()].copy_from_slice(argument);
             used = next;
         }
-        let strings = space.layout.stack_top - used as u64;
+        let (strings,sp,words)=self.runtime_argument_geometry(space,arguments.len(),environment.len(),used,execfn)?;
+        let path_at=strings+used as u64;
+        if let Some(path)=execfn{
+            bytes[used..used+path.len()].copy_from_slice(path);
+            used+=path.len()+1; // NUL supplied by the zero-filled scratch page.
+        }
         if used != 0 { self.runtime_user_write(space, strings, &bytes[..used])?; }
-        let words = 1 + arguments.len() + 1 + 1 + 6;
-        let sp = (strings.checked_sub((words * 8) as u64).ok_or(RuntimeError::Rejected(-7))?) & !15;
-        let reserved=self.runtime.image.ok_or(RuntimeError::Rejected(-8))?.native_tls_reserved_bytes() as u64;
-        if sp<space.layout.stack_top-ROLE_STACK_BYTES as u64+reserved{return Err(RuntimeError::Rejected(-7));}
         bytes[..words*8].fill(0);
         bytes[..8].copy_from_slice(&(arguments.len() as u64).to_le_bytes());
         for (index, offset) in offsets[..arguments.len()].iter().enumerate() {
             bytes[(index+1)*8..(index+2)*8].copy_from_slice(&(strings + *offset as u64).to_le_bytes());
         }
-        let aux = (arguments.len()+3)*8;
-        for (i, word) in [6u64, PAGE as u64, 9, entry, 0, 0].iter().enumerate() {
-            bytes[aux+i*8..aux+(i+1)*8].copy_from_slice(&word.to_le_bytes());
+        for (index,offset) in offsets[arguments.len()..arguments.len()+environment.len()].iter().enumerate(){
+            let word=arguments.len()+2+index;
+            bytes[word*8..(word+1)*8].copy_from_slice(&(strings+*offset as u64).to_le_bytes());
+        }
+        let aux = (arguments.len()+environment.len()+3)*8;
+        // The preflight reserves a fourth pair (AT_EXECFN) only for exec.
+        // Leave the final two zero words as AT_NULL in both layouts.
+        let pairs=[(6u64,PAGE as u64),(9,entry),(33,space.layout.image+IMAGE_BYTES as u64),(31,path_at)];
+        for (slot,(tag,value)) in bytes[aux..(words-2)*8].chunks_exact_mut(16).zip(pairs){
+            slot[..8].copy_from_slice(&tag.to_le_bytes());
+            slot[8..].copy_from_slice(&value.to_le_bytes());
         }
         self.runtime_user_write(space, sp, &bytes[..words*8])?;
         Ok(sp)
@@ -1240,7 +1327,7 @@ impl Group {
         let sandbox=StaticSandbox::install(profile,self.child.actor,self.child.root()|u64::from(self.child.asid)<<48,role,false,false)
             .map_err(|_|RuntimeError::Retained)?;
         self.runtime.child = Some(Child { mode:if fork{Mode::Fork}else{Mode::Exec}, role, registration,
-            request:request_id, digest, sandbox, released:false, reaped:false });
+            request:request_id, digest, sandbox, released:false, reaped:false,tid_bytes:[0;2] });
         self.runtime.processes[1].actions=if fork{self.runtime.processes[0].actions.for_fork()}else{Actions::new()};
         self.runtime.contexts[1].signals=if fork{self.runtime.contexts[0].signals.for_fork()}else{Signals::new()};
         self.runtime.contexts[1].altstack=if fork{self.runtime.contexts[0].altstack}else{AltStack::DISABLED};
@@ -1285,6 +1372,50 @@ impl Group {
         ADMISSION_DIAGNOSTIC[0].store(ADMISSION_DIAGNOSTIC_MAGIC,Ordering::Release);
     }
 
+    /// This kernel clone caller consumes the exact Rejected result while it
+    /// still holds both the Group and the original scheduler/D02 gate. A
+    /// same-root thread never passed Created, so no TID stores, private VM,
+    /// FD table or runnable context can have escaped this attempt. Independent
+    /// launch requests and previously unseen replay keys cannot use this path.
+    fn runtime_acknowledge_rejected_thread(
+        &mut self, request: d02::Request, d02: &mut d02::Owner, scheduler: &Scheduler,
+    ) {
+        let Some(child) = self.runtime.child.as_ref() else { return; };
+        let actor = self.child.actor;
+        let root_asid = self.owner.root() | u64::from(self.owner.asid) << 48;
+        let context = &self.runtime.contexts[1];
+        if child.mode != Mode::Thread || child.released
+            || child.request != request.request_id || child.digest != request.digest
+            || self.pending != Some(request) || self.runtime.admission.is_some()
+            || self.receipt.is_some() || self.runtime.child_retired.is_some()
+            || self.runtime_current_actor() != request.caller || request.caller != self.owner.actor
+            || !actor.valid() || actor == request.caller || actor.generation != request.caller.generation
+            || child.registration.authenticate(actor, root_asid).is_none()
+            || self.runtime.processes[1].descriptors.is_some() || self.runtime.launch.is_some()
+            || self.runtime.exec.is_some() || self.join.is_some() || self.linux.pending()
+            || self.native_owner_pending(actor) || self.native_owner_pending(request.caller)
+            || context.retained || context.exit_pending || context.wait.is_some()
+            || context.pipe_operation.is_some() || context.wake_result.is_some()
+            || context.interrupted_syscall.is_some() || context.robust_list != 0 || context.clear_tid != 0
+            || scheduler.thread_affinity(self.child_key()) != Err(cyxia_prototype::domains::Error::Stale)
+        { return; }
+        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+        if context.ipc_input.is_some() || context.poll.is_some() || context.wait_sigmask.is_some() {
+            return;
+        }
+        // Retire exactly one original row. The kernel allocates clone IDs
+        // monotonically. A missing summary slot or a proof failure leaves the
+        // full rejection in D02, without changing errno or refunding a token.
+        // The staged independent root belongs to the group, not this thread.
+        let _ = d02.retire_acknowledged(request, d02::State::Rejected, now_ns(), |original, state| {
+            if original != request || state != d02::State::Rejected { return Err(Error::Stale); }
+            self.runtime.child.as_mut().ok_or(Error::Stale)?.registration.retire();
+            self.runtime.child = None;
+            self.child_context = user::Context::empty();
+            Ok(())
+        });
+    }
+
     fn runtime_admit(&mut self, request_id: u64, digest: [u8;32]) -> Result<(), RuntimeError> {
         #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
         if parallel::retirement_requested(self.owner.actor.generation) { return Err(RuntimeError::Retained); }
@@ -1322,12 +1453,19 @@ impl Group {
                 },
                 d02::State::Rejected=>{
                     self.runtime_admission_diagnostic(request_id,3,0,0);
+                    self.runtime_acknowledge_rejected_thread(req,d02,scheduler);
                     self.pending=None;return Err(RuntimeError::Rejected(-11));
                 },
                 d02::State::Queued=>{
                     self.pending=Some(req);
                     if self.runtime.admission.is_some(){return Err(RuntimeError::Retained);}
-                    let started=match d02.start_one(now_ns(),scheduler.thread_count(),authorize){
+                    let started=match d02.start_one_with_registry(
+                        now_ns(), scheduler.thread_count(),
+                        |actor| scheduler.thread_affinity(ObjectKey {
+                            id:actor.id, generation:actor.generation,
+                        }).is_ok(),
+                        authorize,
+                    ){
                         Ok(Some(started))=>started,
                         Ok(None)=>{self.runtime_admission_diagnostic(request_id,4,0,0);return Err(RuntimeError::Retained);},
                         Err(error)=>{self.runtime_admission_diagnostic(request_id,4,1,error as u64);return Err(RuntimeError::Retained);},
@@ -1357,7 +1495,7 @@ impl Group {
                 admitted.completed_ns=now_ns();
                 self.runtime.admission=Some(admitted);
             }
-            d02.complete_started(admitted.started,d02::Completion{outcome:admitted.outcome,completed_ns:admitted.completed_ns},now_ns(),|ticket,completion| {
+            let confirmed=d02.complete_started(admitted.started,d02::Completion{outcome:admitted.outcome,completed_ns:admitted.completed_ns},now_ns(),|ticket,completion| {
                 if ticket.request != req {return Err(Error::Stale);}
                 match completion.outcome {
                     d02::Outcome::Created(actor) if actor == self.child.actor && scheduler.thread_affinity(child)==Ok(1<<child_cpu) => Ok(()),
@@ -1367,9 +1505,22 @@ impl Group {
             }).map_err(|error|{
                 self.runtime_admission_diagnostic(request_id,6,1,error as u64);RuntimeError::Retained
             })?;
-            self.pending = None;
+            // D02 can retain a reported scheduler effect as Unknown when the
+            // actor is already fenced. Keep the blocked reservation, ticket
+            // and original completion sample until the owner confirms them.
+            match (confirmed, admitted.outcome) {
+                (d02::State::Created(actor), d02::Outcome::Created(effect))
+                    if actor == effect && actor == self.child.actor => (),
+                (d02::State::Rejected, d02::Outcome::NoEffect) => {
+                    self.runtime.admission=None;
+                    self.runtime_acknowledge_rejected_thread(req,d02,scheduler);
+                    self.pending=None;
+                    return Err(RuntimeError::Rejected(-11));
+                },
+                _ => return Err(RuntimeError::Retained),
+            }
             self.runtime.admission=None;
-            if admitted.outcome!=d02::Outcome::Created(self.child.actor){return Err(RuntimeError::Rejected(-11));}
+            self.pending=None;
             self.receipt = Some(ChildReceipt{request_id,digest,terminal:None});
             Ok(())
         }).unwrap_or_else(|| {
@@ -1416,6 +1567,10 @@ impl Group {
             if !is_live_epoch(self.owner.actor.generation) {return Err(RuntimeError::Retained);}
             scheduler.set_runnable(key,true,now_ns()).map_err(|_|RuntimeError::Retained)?;
             self.runtime.child.as_mut().unwrap().released=true;
+            // The fixed root and a blocked D02 receipt are still private.
+            // Publish either a thread or an independent process while the
+            // scheduler gate still excludes the first dispatch.
+            NATIVE_CHILD_ID.store(key.id,Ordering::Release);
             Ok(())
         }).unwrap_or(Err(RuntimeError::Retained))
     }
@@ -1457,18 +1612,52 @@ impl Group {
             || self.runtime.contexts[1].robust_list!=0 || self.runtime.contexts[1].retained
             || self.runtime.contexts[1].exit_pending || self.child.tables.is_some()
         {return Err(RuntimeError::Rejected(-11));}
-        let next=self.child.actor.id.checked_add(1).filter(|id|*id<CHILD_ID+CHILD_LIFETIMES)
+        // Only the prevalidated serial thread path can use this namespace.
+        // Check both ends before confirming or clearing any old custody.
+        let next=self.child.actor.id.checked_add(1).filter(|id|*id>CHILD_ID && *id<CHILD_ID+THREAD_LIFETIMES)
             .ok_or(RuntimeError::Rejected(-11))?;
         if next>=u64::from(self.grant.group_id)
-            || !self.native_owner_recycle_child(self.child.actor){return Err(RuntimeError::Rejected(-11));}
-        // D02 retains the old request/digest/Created identity. Its occupied bit
-        // was cleared only by actual retirement. No receipt slot is evicted.
+            || !self.native_owner_can_recycle_child(self.child.actor){return Err(RuntimeError::Rejected(-11));}
+        // This next native clone is the protected recipient's confirmation
+        // of the prior kernel-allocated clone result. Every old obligation
+        // above and the exact physical retirement marker must already hold.
+        // No new request ID or child identity has been allocated yet.
+        self.runtime_retire_thread_receipt()?;
+        if !self.native_owner_recycle_child(self.child.actor){fatal(BUSINESS_FAULT);}
         self.runtime.child=None;self.runtime.child_retired=None;self.receipt=None;
         self.child.actor.id=next;
+        self.runtime.contexts[1].interrupted_syscall=None;
         self.runtime.contexts[1].signals=Signals::new();self.runtime.contexts[1].altstack=AltStack::DISABLED;
         self.runtime.contexts[1].signal_stopped=false;self.runtime.contexts[1].signal_resume=false;
         continuation_count(5);
         Ok(())
+    }
+
+    /// Called only from the fully validated same-root thread recycler. The
+    /// original D02 owner keeps the replay frontier and actor-generation
+    /// floor; this method is not a second history store or an EL0 ack API.
+    fn runtime_retire_thread_receipt(&mut self)->Result<(),RuntimeError>{
+        let child=self.runtime.child.as_ref().ok_or(RuntimeError::Retained)?;
+        let receipt=self.receipt.ok_or(RuntimeError::Retained)?;
+        if child.request!=receipt.request_id || child.digest!=receipt.digest{
+            return Err(RuntimeError::Retained);
+        }
+        let actor=self.child.actor;let key=self.child_key();let epoch=self.owner.actor.generation;
+        let request=d02::Request{caller:self.owner.actor,request_id:receipt.request_id,
+            package:Identity{id:self.grant.package_id,generation:epoch},
+            group:Identity{id:u64::from(self.grant.group_id),generation:epoch},digest:receipt.digest};
+        try_scheduler(|scheduler|{
+            // Even an idempotent acknowledgement retry must recheck the real
+            // scheduler before this caller recycles its physical context.
+            if scheduler.thread_affinity(key).is_ok(){return Err(RuntimeError::Retained);}
+            // SAFETY: the existing serialized Group/scheduler gate is the
+            // same sole D02 constructor and retirement owner. Gate failure
+            // leaves the complete old receipt and endpoint replay lane intact.
+            unsafe{&mut *addr_of_mut!(D02)}.retire_acknowledged_thread(request,actor,now_ns(),|original,state|{
+                if original==request && state==d02::State::Created(actor)
+                    && scheduler.thread_affinity(key).is_err(){Ok(())}else{Err(Error::Stale)}
+            }).map_err(|_|RuntimeError::Retained)
+        }).unwrap_or(Err(RuntimeError::Retained))
     }
 
     pub(super) fn runtime_manifest(&self) -> VerifiedNativeOwnerRuntime { self.runtime_profile() }
@@ -1521,9 +1710,21 @@ impl Group {
     fn runtime_futex_key(&mut self, space:Space, address:u64, private:bool)->Result<FutexKey,RuntimeError> {
         if address & 3 != 0 {return Err(RuntimeError::Rejected(-22));}
         let fragment=self.runtime_memory_call(space, |view|
-            space.fragment(view,address,4,true))?;
+            space.fragment(view,address,4,false))?;
         Ok(FutexKey {root:if private{space.root()}else{0}, address:if private{address}else{0},
             physical:fragment.physical,frame:fragment.managed})
+    }
+    fn runtime_futex_probe(&mut self,space:Space,address:u64,private:bool)->Result<(FutexKey,u32),RuntimeError>{
+        if address & 3 != 0{return Err(RuntimeError::Rejected(-22));}
+        self.runtime_memory_call(space,|view|{
+            let fragment=space.fragment(view,address,4,false)?;
+            let key=FutexKey{root:if private{space.root()}else{0},address:if private{address}else{0},
+                physical:fragment.physical,frame:fragment.managed};
+            let value=vm::pinned(fragment,|physical|unsafe{
+                copy_window::load_futex_word(physical,space.actor,space.asid)
+            })?;
+            Ok((key,value))
+        })
     }
     fn runtime_read_u32(&mut self,space:Space,address:u64)->Result<u32,RuntimeError> {
         let mut bytes=[0u8;4];self.runtime_user_read(space,address,&mut bytes)?;Ok(u32::from_le_bytes(bytes))
@@ -1550,7 +1751,17 @@ impl Group {
         if flags & (CLONE_CHILD_SETTID|CLONE_CHILD_CLEARTID)!=0 {self.runtime_validate_write(self.owner,child_tid,4)?;}
         let replay=self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
             && self.receipt.is_none_or(|r|r.terminal.is_none());
-        if !replay && self.runtime.child.is_some(){self.runtime_recycle_thread_slot()?;}
+        if !replay && self.runtime.child.is_some(){
+            let recycled=self.runtime_recycle_thread_slot();
+            if matches!(recycled,Err(RuntimeError::Retained)) {
+                // D02 still holds the previous terminal receipt. There is
+                // no new child request to drive the in-flight clone wake
+                // path yet. Re-enter the original trap on the parent's next
+                // paid turn, before allocating an identity or storing a TID.
+                self.runtime.contexts[0].wake_result=Some(i64::MIN);
+            }
+            recycled?;
+        }
         if !replay && (self.runtime.launch.is_some()||self.runtime.child.is_some()||self.receipt.is_some()||self.pending.is_some()) {
             return Err(RuntimeError::Rejected(-11));
         }
@@ -1571,8 +1782,7 @@ impl Group {
             let sandbox=StaticSandbox::install(self.runtime_profile(),self.child.actor,
                 self.owner.root()|u64::from(self.owner.asid)<<48,self.runtime_profile().role(),true,false)?;
             self.runtime.child=Some(Child {mode:Mode::Thread,role:self.runtime_profile().role(),registration,
-                request,digest,sandbox,released:false,reaped:false});
-            NATIVE_CHILD_ID.store(self.child.actor.id,Ordering::Release);
+                request,digest,sandbox,released:false,reaped:false,tid_bytes:[0;2]});
             self.runtime.contexts[1].signals=self.runtime.contexts[0].signals.for_fork();
             self.runtime.contexts[1].altstack=AltStack::DISABLED;
             count(4,1);
@@ -1594,8 +1804,23 @@ impl Group {
             self.child_context=child_context;
         }
         let tid=(self.child.actor.id as u32).to_le_bytes();
-        if flags & CLONE_PARENT_SETTID!=0 {self.runtime_user_write(self.owner,parent_tid,&tid).map_err(|_|RuntimeError::Retained)?;}
-        if flags & CLONE_CHILD_SETTID!=0 {self.runtime_user_write(self.owner,child_tid,&tid).map_err(|_|RuntimeError::Retained)?;}
+        // A busy second page, second output or release gate must not cause
+        // an already confirmed user write to run again. The original raw
+        // flags and both addresses were checked against the retained digest.
+        let outputs=[(CLONE_PARENT_SETTID,parent_tid),(CLONE_CHILD_SETTID,child_tid)];
+        for (slot,(flag,base)) in outputs.into_iter().enumerate() {
+            if flags & flag==0 {continue;}
+            let mut done=usize::from(self.runtime.child.as_ref().ok_or(RuntimeError::Retained)?.tid_bytes[slot]);
+            if done>tid.len(){return Err(RuntimeError::Retained);}
+            // A four-byte word occupies at most two checked page fragments.
+            while done<tid.len() {
+                let at=base.checked_add(done as u64).ok_or(RuntimeError::Retained)?;
+                let end=tid.len().min(done+PAGE-(at as usize % PAGE));
+                self.runtime_user_write(self.owner,at,&tid[done..end]).map_err(|_|RuntimeError::Retained)?;
+                self.runtime.child.as_mut().ok_or(RuntimeError::Retained)?.tid_bytes[slot]=end as u8;
+                done=end;
+            }
+        }
         if flags & CLONE_CHILD_CLEARTID!=0 {self.runtime.contexts[1].clear_tid=child_tid;}
         self.runtime_release_child(request)?;
         Ok(self.child.actor.id)
@@ -1616,16 +1841,58 @@ impl Group {
         count
     }
 
+    /// The existing Group metadata owner makes this one finite queue commit.
+    /// All keys and optional comparison were checked before the first wake.
+    /// Only PRIVATE keys are admitted: their shared root gives every moved
+    /// waiter the same target virtual address and exact backing incarnation.
+    fn runtime_requeue_futex(&mut self,source:FutexKey,target:FutexKey,target_address:u64,
+        wake_max:u64,requeue_max:u64)->u64{
+        let woken=self.runtime_wake_futex(source,wake_max,u32::MAX);
+        let mut requeued=0;
+        for index in 0..RUNTIME_CONTEXT_SLOTS{
+            if requeued==requeue_max{break;}
+            #[cfg(feature="v0303-group-arena-trial")]
+            if self.runtime_arena()&&self.runtime_checked_context(index).and_then(|r|r.key()).is_none_or(|key|!self.runtime_context_live(key)){continue;}
+            let row=&mut self.runtime.contexts[index];
+            if row.wake_result.is_some(){continue;}
+            let Some(Wait::Futex{key,bitset,deadline,..})=row.wait else{continue;};
+            if key!=source{continue;}
+            row.wait=Some(Wait::Futex{address:target_address,key:target,bitset,deadline});
+            requeued+=1;
+        }
+        woken+requeued
+    }
+
     fn runtime_futex(&mut self,regs:&[u64;31])->Result<Option<i64>,RuntimeError> {
         let address=regs[0];let operation=regs[1];let value=regs[2];let timeout=regs[3];
         if operation & !0x1ff != 0 {return Err(RuntimeError::Rejected(-38));}
         let command=operation & 0x7f;
-        if !matches!(command,0|1|9|10) || operation & 0x100 != 0 {return Err(RuntimeError::Rejected(-38));}
+        if !matches!(command,0|1|3|4|9|10) || operation & 0x100 != 0 {return Err(RuntimeError::Rejected(-38));}
+        let private=operation & 0x80 != 0;
+        let space=self.runtime_current_space();
+        if command==3 || command==4{
+            // Shared requeue needs a per-waiter alias/offset owner protocol;
+            // PI requeue has independent owner-transfer and blocking duties.
+            if !private{return Err(RuntimeError::Rejected(-38));}
+            // Linux's val/val2 syscall words are u32, consumed as signed
+            // nonnegative queue counts. The fourth argument is not a pointer.
+            let wake_max=value as u32 as i32;let requeue_max=timeout as u32 as i32;
+            if wake_max<0 || requeue_max<0{return Err(RuntimeError::Rejected(-22));}
+            let source=self.runtime_futex_key(space,address,true)?;
+            let target=self.runtime_futex_key(space,regs[4],true)?;
+            if command==4{
+                let (observed_key,observed)=self.runtime_futex_probe(space,address,true)?;
+                if observed_key!=source{return Err(RuntimeError::Retained);}
+                if observed!=regs[5] as u32{return Err(RuntimeError::Rejected(-11));}
+            }
+            return Ok(Some(self.runtime_requeue_futex(source,target,regs[4],wake_max as u64,requeue_max as u64)as i64));
+        }
         let bitset=if command==9 || command==10 {u32::try_from(regs[5]).map_err(|_|RuntimeError::Rejected(-22))?}else{u32::MAX};
         if bitset==0 {return Err(RuntimeError::Rejected(-22));}
-        let space=self.runtime_current_space();
-        let key=self.runtime_futex_key(space,address,operation & 0x80 != 0)?;
-        if command==1 || command==10 {return Ok(Some(self.runtime_wake_futex(key,value,bitset) as i64));}
+        if command==1 || command==10 {
+            let key=self.runtime_futex_key(space,address,private)?;
+            return Ok(Some(self.runtime_wake_futex(key,value,bitset) as i64));
+        }
         let expected=u32::try_from(value).map_err(|_|RuntimeError::Rejected(-22))?;
         let deadline=if timeout==0 {None}else{
             let mut bytes=[0u8;16];self.runtime_user_read(space,timeout,&mut bytes)?;
@@ -1635,10 +1902,11 @@ impl Group {
             let duration=(sec as u64).checked_mul(1_000_000_000).and_then(|n|n.checked_add(nanos as u64)).ok_or(RuntimeError::Rejected(-22))?;
             Some(if command==9 {duration}else{now_ns().checked_add(duration).ok_or(RuntimeError::Rejected(-22))?})
         };
-        // All actual contexts share one Group foreground. A wake syscall and
-        // this read/enqueue cannot interleave with another EL0 entry. The key
-        // retains the exact physical FrameMeta generation for address reuse.
-        if self.runtime_read_u32(space,address)?!=expected {return Err(RuntimeError::Rejected(-11));}
+        // EL0 peers can run concurrently. Their aligned word is read once
+        // through a pinned window; the same Group metadata owner serializes
+        // this compare/enqueue with every actual wake/requeue queue commit.
+        let (key,observed)=self.runtime_futex_probe(space,address,private)?;
+        if observed!=expected {return Err(RuntimeError::Rejected(-11));}
         if deadline.is_some_and(|deadline|deadline<=now_ns()) {return Err(RuntimeError::Rejected(-110));}
         self.runtime.contexts[self.runtime.current].wait=Some(Wait::Futex {address,key,bitset,deadline});
         count(7,1);
@@ -1844,10 +2112,31 @@ impl Group {
         Ok(0)
     }
 
+    fn runtime_complete_wait(&mut self,context:&mut user::Context,result:i64) {
+        let row = &mut self.runtime.contexts[self.runtime.current];
+        // Cancellation must have completed under the original owner first.
+        // The handler never acquires or abandons an in-flight I/O obligation.
+        #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+        let adapter_finished = row.ipc_input.is_none() && row.poll.is_none();
+        #[cfg(not(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial")))]
+        let adapter_finished = true;
+        row.interrupted_syscall = if result == -4 && row.wait.is_none()
+            && row.pipe_operation.is_none() && !row.retained && adapter_finished {
+            InterruptedSyscall::after_no_effect_wait(&context.regs, context.pc, context.sp, context.esr)
+        } else { None };
+        context.regs[0] = result as u64;
+        #[cfg(feature="v0303-group-arena-trial")]
+        if context.regs[8]==260&&result>0{self.runtime_commit_arena_wait(context,result);}
+    }
+
     pub(super) fn runtime_deliver_signal(&mut self,context:&mut user::Context)->Option<RunState>{
         let index=self.runtime.current;let table=self.runtime_table();let space=self.runtime_current_space();
         if self.runtime.contexts[index].retained || self.runtime.contexts[index].exit_pending || self.runtime.exec_in_progress==Some(table)
             || index==0 && self.runtime.parent_exited {return Some(RunState::Blocked);}
+        if self.runtime.contexts[index].wait.is_some() || self.runtime.contexts[index].pipe_operation.is_some() {
+            if self.runtime.contexts[index].signals.ready() { self.runtime_cancel_wait(index,-4); }
+            return Some(RunState::Blocked);
+        }
         self.runtime.contexts[index].signal_resume=false;
         if self.runtime.contexts[index].signal_stopped {return Some(RunState::Blocked);}
         for _ in 0..64 {
@@ -1857,7 +2146,16 @@ impl Group {
                 self.runtime_restore_wait_mask(index);
                 self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions)
             } else { delivery };
-            match delivery? {
+            let Some(delivery) = delivery else {
+                // A disposition may become ignored while its original wait
+                // cancellation completes. No caught handler means no EINTR
+                // for an otherwise restartable wait.
+                if let Some(restart) = self.runtime.contexts[index].interrupted_syscall.take() {
+                    restart.apply(&mut context.regs, &mut context.pc, context.sp);
+                }
+                return None;
+            };
+            match delivery {
                 signal::Delivery::Ignore(signal)=>{let _=self.runtime.contexts[index].signals.consume(signal);},
                 signal::Delivery::Stop(signal)=>{
                     let _=self.runtime.contexts[index].signals.consume(signal);self.runtime.contexts[index].signal_stopped=true;
@@ -1868,10 +2166,16 @@ impl Group {
                     return Some(self.runtime_finish_exit(context,now_ns()));
                 },
                 signal::Delivery::Handler{signal,action,info}=>{
-                    let saved=signal::FrameState{regs:context.regs,sp:context.sp,pc:context.pc,pstate:context.status,
+                    let mut saved=signal::FrameState{regs:context.regs,sp:context.sp,pc:context.pc,pstate:context.status,
                         fault_address:context.far,simd:context.simd,fpsr:context.fpsr as u32,fpcr:context.fpcr as u32};
+                    if action.flags & signal::SA_RESTART != 0
+                        && let Some(restart) = self.runtime.contexts[index].interrupted_syscall {
+                        restart.apply(&mut saved.regs, &mut saved.pc, saved.sp);
+                    }
                     let stack=self.runtime.contexts[index].altstack;
                     let result=(||->Result<(),RuntimeError>{
+                        let vdso = if action.flags & signal::SA_RESTORER == 0 { Some(space.sigreturn_vdso()?) } else { None };
+                        let restorer = signal::vdso_trampoline::handler_return_address(&action, cyxia_posix::ImageAbi::Aarch64, vdso.as_ref())?;
                         let address=stack.frame_address(context.sp,action.flags & signal::SA_ONSTACK!=0)?;
                         let mut bytes=[0u8;signal::FRAME_BYTES];
                         #[cfg(not(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial")))]
@@ -1884,8 +2188,9 @@ impl Group {
                         self.runtime.contexts[index].signals.enter(&mut self.runtime.processes[table].actions,signal,address)?;
                         #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
                         self.runtime_signal_mask_delivered(index);
+                        self.runtime.contexts[index].interrupted_syscall=None;
                         context.regs[0]=u64::from(signal);context.regs[1]=address;context.regs[2]=address+signal::UCONTEXT_OFFSET as u64;
-                        context.regs[29]=address+signal::RT_FRAME_BYTES as u64;context.regs[30]=action.restorer;
+                        context.regs[29]=address+signal::RT_FRAME_BYTES as u64;context.regs[30]=restorer;
                         context.sp=address;context.pc=action.handler;Ok(())
                     })();
                     if result.is_ok(){return Some(RunState::Runnable);}
@@ -1903,11 +2208,16 @@ impl Group {
         #[cfg(feature="v0303-group-arena-trial")]
         if self.runtime_arena(){return self.runtime_arena_wait4(regs);}
         wait_diagnostic::begin(self.runtime_current_actor(),self.child.actor,regs);
+        // Linux wait4 takes a signed pid_t and 32-bit options. A write to
+        // W0 leaves -1 zero-extended in X0. Keep pointers, the protected
+        // actor ID and the raw diagnostic registers at full width.
+        let pid=regs[0] as i32;
+        let options=regs[2] as u32;
         let result=(||{
         if self.runtime.current!=0 || self.runtime.child.as_ref().is_none_or(|c|c.mode==Mode::Thread||c.reaped)
-            || (regs[0] as i64 != -1 && regs[0]!=self.child.actor.id)
+            || (pid != -1 && (pid<=0 || pid as u64!=self.child.actor.id))
         {return Err(RuntimeError::Rejected(-10));}
-        if regs[2] & !1 !=0 || regs[3]!=0 {return Err(RuntimeError::Rejected(-38));}
+        if options & !1 !=0 || regs[3]!=0 {return Err(RuntimeError::Rejected(-38));}
         if let Some((code,_))=self.receipt.and_then(|r|r.terminal) {
             if regs[1]!=0 {
                 let copied=self.runtime_user_write(self.owner,regs[1],&((code&255)<<8).to_le_bytes());
@@ -1926,7 +2236,7 @@ impl Group {
             self.runtime.child.as_mut().unwrap().reaped=true;
             return Ok(Some(self.child.actor.id as i64));
         }
-        if regs[2]&1!=0 {return Ok(Some(0));}
+        if options&1!=0 {return Ok(Some(0));}
         if regs[1]!=0 {
             let validated=self.runtime_validate_write(self.owner,regs[1],4);
             wait_diagnostic::probe(1,validated);
@@ -1951,13 +2261,12 @@ impl Group {
                 let old=self.runtime.processes[table].actions.action(signal)?;
                 let action=if regs[1]==0{None}else{
                     let mut bytes=[0u8;32];self.runtime_user_read(space,regs[1],&mut bytes)?;
-                    let action=Action::decode(&bytes)?;
-                    // Restart-block/vDSO support is a different signed closure.
-                    if action.flags & signal::SA_RESTART!=0{return Err(RuntimeError::Rejected(-95));}
-                    Actions::validate_action(signal,action)?;Some(action)
+                    let vdso=space.sigreturn_vdso()?;
+                    let action=Action::decode_with_vdso(&bytes,&vdso)?;
+                    Actions::validate_action_with_vdso(signal,action,&vdso)?;Some((action,vdso))
                 };
                 if regs[2]!=0{self.runtime_user_write(space,regs[2],&old.encode())?;}
-                if let Some(action)=action{self.runtime.processes[table].actions.set_action(signal,action)?;}
+                if let Some((action,vdso))=action{self.runtime.processes[table].actions.set_action_with_vdso(signal,action,&vdso)?;}
                 Ok(0)
             },
             135=>{
@@ -2152,8 +2461,21 @@ impl Group {
             _=>return None,
         };
         match result {
-            Ok(_) if blocked=>Some(RunState::Blocked),
-            Ok(value)=>{context.regs[0]=value as u64;Some(RunState::Runnable)},
+            Ok(_) if blocked=>{
+                // A handler may already be pending when this call enrolls.
+                // Cancel through the same exact wait/pipe owner before any
+                // handler can run; a committed delivery remains in custody.
+                if self.runtime.contexts[index].signals.ready() {
+                    self.runtime_cancel_wait(index,-4);
+                }
+                Some(RunState::Blocked)
+            },
+            Ok(value)=>{
+                context.regs[0]=value as u64;
+                #[cfg(feature="v0303-group-arena-trial")]
+                if nr==260&&value>0{self.runtime_commit_arena_wait(context,value);}
+                Some(RunState::Runnable)
+            },
             Err(RuntimeError::Rejected(-11)) if nr==139=>{
                 // A busy frame copy or alternate-stack validation has not
                 // committed any restored state. Keep the original trap for
@@ -2247,6 +2569,7 @@ impl Group {
         self.runtime.contexts[index].clear_tid=0;
         self.runtime.contexts[index].wait=None;
         self.runtime.contexts[index].wake_result=None;
+        self.runtime.contexts[index].interrupted_syscall=None;
         #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
         { self.runtime.contexts[index].wait_sigmask=None; }
         self.runtime.contexts[index].signals=Signals::new();self.runtime.contexts[index].signal_resume=false;
@@ -2365,10 +2688,19 @@ impl Group {
             // to actual exit custody before a busy pipe window can starve it;
             // thread_exit retains the original lease if release must retry.
             // Catchable handlers keep the committed pipe delivery obligation.
-            if let Some(signal::Delivery::Terminate(signal))=
-                self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions){
-                context.regs[0]=u64::from(128+signal);context.regs[8]=94;context.esr=0x5600_0000;
-                return Some(self.runtime_finish_exit(context,deadline));
+            match self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions) {
+                Some(signal::Delivery::Terminate(signal))=>{
+                    context.regs[0]=u64::from(128+signal);context.regs[8]=94;context.esr=0x5600_0000;
+                    return Some(self.runtime_finish_exit(context,deadline));
+                },
+                Some(signal::Delivery::Handler{..}) if self.runtime.contexts[index].retained=>{
+                    // A busy pre-effect copy can outlive its readiness wait.
+                    // Cancel through the original owner before retrying it.
+                    // Published replies, committed bytes and release results
+                    // are protected by runtime_cancel_wait's phase checks.
+                    self.runtime_cancel_wait(index,-4);
+                },
+                _=>(),
             }
         }
         if self.runtime.contexts[self.runtime.current].pipe_operation.is_some()
@@ -2376,7 +2708,7 @@ impl Group {
             self.runtime.contexts[self.runtime.current].wake_result=None;
             continuation_count(3);
             return Some(match self.runtime_pipe_io(&context.regs,context.regs[8]==64){
-                Ok(Some(result))=>{context.regs[0]=result as u64;RunState::Runnable},
+                Ok(Some(result))=>{self.runtime_complete_wait(context,result);RunState::Runnable},
                 Ok(None)|Err(RuntimeError::Retained)=>RunState::Blocked,
                 Err(RuntimeError::Rejected(error))=>{context.regs[0]=error as u64;RunState::Runnable},
             });
@@ -2402,7 +2734,7 @@ impl Group {
             return self.runtime_syscall(context,space.root()|u64::from(space.asid)<<48,deadline);
         }
         if context.regs[8]==260 { wait_diagnostic::delivered(self.runtime_current_actor(),context.regs[1],result); }
-        context.regs[0]=result as u64;
+        self.runtime_complete_wait(context,result);
         Some(RunState::Runnable)
     }
 

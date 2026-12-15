@@ -1,0 +1,287 @@
+// Only resource-drain adapters and the stopped-memory/scheduler endpoints are
+// host seams. All record, wait, commit and D02 history decisions above are
+// extracted from the current production source.
+use std::cell::Cell;
+thread_local! {
+    static CLOCK:Cell<u64>=const{Cell::new(1)};
+    static SCHEDULER_AVAILABLE:Cell<bool>=const{Cell::new(true)};
+}
+static mut D02:d02::Owner=d02::Owner::empty();
+#[derive(Clone,Copy)] enum Mode{Exec,Fork,Thread}
+struct Birth{mode:Mode,request:u64,digest:[u8;32],role:u8,sandbox:(),released:bool,reaped:bool}
+struct Construction{caller:ContextKey,parent:ProcessKey,request:u64,digest:[u8;32]}
+struct Grant{package_id:u64,group_id:u32}
+struct Endpoint{pending:Option<()>,last_request:[u64;3],last_session:[u64;3],actors:[Option<Identity>;3]}
+impl Group{
+    fn runtime_session_id(&self)->u64{self.session}
+    fn runtime_replay_slot(&self,actor:Identity)->Option<usize>{
+        self.runtime.contexts.iter().position(|row|row.record.actor()==actor&&row.record.key().is_some())
+    }
+}
+
+#[cfg(test)] mod tests{
+    use super::*;
+    const WINDOW:u64=100_000_000;
+    fn identity(slot:usize)->Identity{Identity{id:100+slot as u64,generation:7}}
+    fn with_d02<T>(call:impl FnOnce(&mut d02::Owner)->T)->T{
+        // The test process runs serially; production uses the actual Scheduler gate.
+        unsafe{call(&mut *addr_of_mut!(D02))}
+    }
+    fn tick()->u64{let now=CLOCK.get()+1;CLOCK.set(now);now}
+    fn request(group:&Group,slot:usize)->d02::Request{
+        let process=&group.runtime.processes[slot].record;
+        let caller=group.runtime.processes[process.parent().unwrap().slot()].record.actor();
+        let context=group.runtime.contexts.iter().find(|row|row.record.process()==process.key()).unwrap();
+        let birth=context.birth.as_ref().unwrap();
+        d02::Request{caller,request_id:birth.request,package:Identity{id:17,generation:7},
+            group:Identity{id:900,generation:7},digest:birth.digest}
+    }
+    fn create(owner:&mut d02::Owner,request:d02::Request,actor:Option<Identity>){
+        let now=tick();assert_eq!(owner.submit(request,now,|_|Ok(())),Ok(d02::State::Queued));
+        let started=owner.start_one(now,0,|_|Ok(())).unwrap().unwrap();assert_eq!(started.request,request);
+        let outcome=actor.map_or(d02::Outcome::NoEffect,d02::Outcome::Created);
+        assert_eq!(owner.complete_started(started,d02::Completion{outcome,completed_ns:now},now,|_,_|Ok(())),
+            Ok(actor.map_or(d02::State::Rejected,d02::State::Created)));
+    }
+    fn group(nested:bool)->Group{
+        CLOCK.set(1);SCHEDULER_AVAILABLE.set(true);
+        SCHEDULER.with(|scheduler|*scheduler.borrow_mut()=Scheduler::default());
+        with_d02(|owner|{*owner=d02::Owner::empty();owner.bind(7,7,||Ok(())).unwrap();
+            owner.register_group(Identity{id:900,generation:7},||Ok(())).unwrap();});
+        let mut group=Group{
+            runtime:Runtime{
+                processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),sandbox:Some(()),
+                    linux:None,scheduler_removed:false,d02_exited:false,finalizer:None,descriptors:None}),
+                contexts:std::array::from_fn(|_|ContextRuntime{record:ContextRecord::empty(),saved:None,birth:None,
+                    forced_exit:None,wait:None,exit_pending:false,wake_result:None,signal_resume:false,
+                    signal_stopped:false,signals:Signals,pipe_operation:None,retained:false,
+                    interrupted_syscall:None,clear_tid:0,robust_list:0}),
+                current:0,current_key:None,entering:0,pipes:(),exec:None,constructor:None,
+                prepared_exec:None,exec_in_progress:None,
+            },
+            vm:Pool{spaces:[None;3],stale_lookup:false},owner:Space{actor:identity(0),root:4096},
+            copy:Ok(()),validate:Ok(()),writes:Vec::new(),linux:linux_process::Process{pending:None},
+            grant:Grant{package_id:17,group_id:900},session:1,
+            native_owner:Endpoint{pending:None,last_request:[0;3],last_session:[1;3],actors:[None;3]},
+        };
+        for slot in 0..3{
+            let actor=identity(slot);
+            let parent=if slot==0{None}else{group.runtime.processes[if nested&&slot==2{1}else{0}].record.key()};
+            let process=group.runtime.processes[slot].record.reserve(slot,actor,parent,0).unwrap();
+            let as_key=AddressSpaceKey{slot:slot as u16,generation:1};
+            group.vm.spaces[slot]=Some((as_key,Space{actor,root:(slot as u64+1)*4096}));
+            group.runtime.processes[slot].record.attach_space(process,as_key).unwrap();
+            group.runtime.processes[slot].record.publish(process).unwrap();
+            let key=group.runtime.contexts[slot].record.reserve(slot,actor,process).unwrap();
+            group.runtime.contexts[slot].record.publish(key).unwrap();
+            let mut context=user::Context::empty();context.regs[0]=1000+slot as u64;
+            group.runtime.contexts[slot].saved=Some(context);
+            group.native_owner.actors[slot]=Some(actor);
+            SCHEDULER.with(|scheduler|scheduler.borrow_mut().present.push(ObjectKey{id:actor.id,generation:actor.generation}));
+            if slot!=0{
+                group.runtime.processes[slot].linux=Some(linux_process::Process{pending:None});
+                group.runtime.contexts[slot].birth=Some(Birth{mode:Mode::Exec,request:10+slot as u64,
+                    digest:[slot as u8;32],role:0,sandbox:(),released:true,reaped:false});
+                let req=request(&group,slot);with_d02(|owner|create(owner,req,Some(actor)));
+            }
+        }
+        group.runtime_select_key(group.runtime.contexts[0].record.key().unwrap(),0).unwrap();group
+    }
+    fn terminal(group:&mut Group,slot:usize)->ProcessKey{
+        let actor=group.runtime.processes[slot].record.actor();
+        let record=&mut group.runtime.processes[slot].record;let key=record.key().unwrap();let space=record.space().unwrap();
+        record.close(key,37).unwrap();record.retired(key,space).unwrap();
+        let row=&mut group.runtime.contexts[slot];let context=row.record.key().unwrap();
+        row.record.close(context).unwrap();row.record.retired(context).unwrap();row.saved=None;
+        if let Some(birth)=row.birth.as_mut(){birth.released=false;}
+        group.runtime.processes[slot].scheduler_removed=true;group.runtime.processes[slot].d02_exited=slot!=0;
+        SCHEDULER.with(|scheduler|scheduler.borrow_mut().present.retain(|key|key.id!=actor.id));
+        if slot!=0{with_d02(|owner|owner.exited(actor,tick(),||Ok(())).unwrap());}
+        key
+    }
+    fn parent(group:&Group)->ProcessKey{group.runtime.processes[0].record.key().unwrap()}
+    fn copy_status(group:&mut Group,slot:usize)->i64{
+        group.runtime_wait_status(parent(group),group.runtime.processes[slot].record.key(),0x9000).unwrap().unwrap()
+    }
+    fn consume_reply(group:&mut Group,value:i64){
+        let key=group.runtime.current_key.unwrap();
+        if let Some(reply)=group.runtime.contexts[key.slot()].wake_result.take(){assert_eq!(reply,value);}
+        let mut context=group.runtime_take_context(key).unwrap();context.regs[8]=260;
+        group.runtime_select_key(key,core::ptr::from_ref(&context)as usize).unwrap();
+        group.runtime_complete_wait(&mut context,value);assert_eq!(context.regs[0],value as u64);
+        group.runtime_return_context(key,context).unwrap();group.runtime_select_key(key,0).unwrap();
+    }
+    fn committed()->(Group,ProcessKey,d02::Request){
+        let mut group=group(false);let req=request(&group,1);let key=terminal(&mut group,1);
+        let reply=copy_status(&mut group,1);consume_reply(&mut group,reply);(group,key,req)
+    }
+    fn preserved(group:&mut Group,key:ProcessKey,req:d02::Request){
+        assert_eq!(group.runtime_acknowledge_arena_history(key),Err(RuntimeError::Retained));
+        assert!(group.runtime.contexts[1].birth.is_some());assert!(group.runtime.processes[1].record.matches(key));
+        assert_eq!(group.runtime.processes[0].record.spawn_frontier,0);
+        assert_eq!(with_d02(|owner|owner.query(req.caller,req.request_id)),Ok(d02::State::Created(identity(1))));
+    }
+
+    #[test]
+    fn status_copy_is_not_the_original_parent_reply_commit(){
+        let mut group=group(false);let req=request(&group,1);let child=terminal(&mut group,1);
+        let value=copy_status(&mut group,1);assert_eq!(value,101);
+        assert_eq!(group.runtime.processes[1].record.phase(),Phase::Zombie);
+        assert!(!group.runtime.processes[1].record.wait_committed);
+        assert_eq!(group.runtime.contexts[0].saved.as_ref().unwrap().regs[0],1000);
+        group.runtime_release_zombies();preserved(&mut group,child,req);
+        consume_reply(&mut group,value);assert!(group.runtime.processes[1].record.wait_committed);
+        assert!(group.runtime.contexts[1].birth.is_some());group.runtime_release_zombies();
+        assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);
+        assert_eq!(group.runtime.processes[0].record.spawn_frontier,11);
+        assert_eq!(with_d02(|owner|owner.receipt_capacity().retained),1);
+        assert_eq!(with_d02(|owner|owner.submit(req,tick(),|_|Ok(()))),Err(Error::Stale));
+        println!("PROCESS_RECORD_BYTES={} CONTEXT_KEY_BYTES={} D02_OWNER_BYTES={}",
+            core::mem::size_of::<ProcessRecord>(),core::mem::size_of::<ContextKey>(),core::mem::size_of::<d02::Owner>());
+    }
+
+    #[test]
+    fn wake_publication_and_busy_scheduler_do_not_replace_reply_commit(){
+        let mut group=group(false);let req=request(&group,1);
+        let mut regs=[0;31];regs[0]=101;regs[1]=0x9000;
+        assert_eq!(group.runtime_arena_wait4(&regs),Ok(None));terminal(&mut group,1);
+        SCHEDULER.with(|scheduler|scheduler.borrow_mut().busy=true);group.runtime_arena_wake();
+        assert_eq!(group.runtime.contexts[0].wake_result,Some(101));
+        assert!(!group.runtime.processes[1].record.wait_committed);
+        assert_eq!(with_d02(|owner|owner.query(req.caller,req.request_id)),Ok(d02::State::Created(identity(1))));
+        group.runtime_arena_wake();assert!(group.runtime.contexts[1].birth.is_some());
+        consume_reply(&mut group,101);SCHEDULER_AVAILABLE.set(false);group.runtime_release_zombies();
+        assert!(group.runtime.contexts[1].birth.is_some());assert_eq!(group.runtime.processes[0].record.spawn_frontier,0);
+        SCHEDULER_AVAILABLE.set(true);group.runtime_release_zombies();assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);
+    }
+
+    #[test]
+    fn failed_status_copy_keeps_zombie_and_original_result(){
+        for error in [RuntimeError::Retained,RuntimeError::Rejected(-11),RuntimeError::Rejected(-14)]{
+            let mut group=group(false);let child=terminal(&mut group,1);let req=request(&group,1);group.copy=Err(error);
+            let result=group.runtime_wait_status(parent(&group),Some(child),0x9000);
+            assert_eq!(result,if error==RuntimeError::Rejected(-14){Err(error)}else{Ok(None)});
+            assert_eq!(group.runtime.processes[1].record.terminal(parent(&group)),Some(37));
+            assert!(!group.runtime.processes[1].record.reaped);preserved(&mut group,child,req);
+        }
+    }
+
+    #[test]
+    fn only_the_original_borrowed_context_can_commit_the_wait(){
+        let mut group=group(false);terminal(&mut group,1);copy_status(&mut group,1);
+        let key=group.runtime.current_key.unwrap();let mut context=group.runtime_take_context(key).unwrap();
+        context.regs[0]=101;context.regs[8]=260;group.runtime_select_key(key,core::ptr::from_ref(&context)as usize).unwrap();
+        let mut foreign=user::Context::empty();foreign.regs=context.regs;
+        assert!(!group.runtime_commit_arena_wait(&foreign,101));
+        group.runtime.current_key=Some(ContextKey{generation:key.generation()+1,..key});
+        assert!(!group.runtime_commit_arena_wait(&context,101));group.runtime.current_key=Some(key);
+        group.runtime.contexts[0].wake_result=Some(101);assert!(!group.runtime_commit_arena_wait(&context,101));
+        group.runtime.contexts[0].wake_result=None;group.runtime.contexts[0].retained=true;
+        assert!(!group.runtime_commit_arena_wait(&context,101));group.runtime.contexts[0].retained=false;
+        assert!(!group.runtime.processes[1].record.wait_committed);
+        assert!(group.runtime_commit_arena_wait(&context,101));
+        group.runtime_return_context(key,context).unwrap();
+    }
+
+    #[test]
+    fn unsettled_resources_and_pending_requests_preserve_complete_history(){
+        let changes:[fn(&mut Group);16]=[
+            |g|g.runtime.processes[1].finalizer=Some(()),|g|g.runtime.processes[1].descriptors=Some(()),
+            |g|g.runtime.processes[1].scheduler_removed=false,|g|g.runtime.processes[1].d02_exited=false,
+            |g|g.runtime.contexts[1].saved=Some(user::Context::empty()),|g|g.runtime.contexts[1].record.loaned=true,
+            |g|g.runtime.contexts[1].pipe_operation=Some(PipeOperation{lease:Lease}),|g|g.runtime.contexts[1].wake_result=Some(0),
+            |g|g.runtime.contexts[1].retained=true,|g|g.runtime.contexts[1].exit_pending=true,
+            |g|g.runtime.contexts[1].robust_list=4,|g|g.runtime.contexts[1].clear_tid=8,
+            |g|g.runtime.contexts[1].interrupted_syscall=Some(InterruptedSyscall),
+            |g|g.runtime.processes[1].linux.as_mut().unwrap().pending=Some((77,user::Context::empty())),
+            |g|g.native_owner.pending=Some(()),|g|g.runtime.exec_in_progress=Some(0),
+        ];
+        for change in changes{let(mut group,key,req)=committed();change(&mut group);preserved(&mut group,key,req);}
+        let(mut group,key,req)=committed();group.runtime.constructor=Some(Construction{
+            caller:group.runtime.current_key.unwrap(),parent:parent(&group),request:5,digest:[5;32]});preserved(&mut group,key,req);
+        let(mut group,key,req)=committed();SCHEDULER.with(|scheduler|scheduler.borrow_mut().present.push(ObjectKey{id:101,generation:7}));
+        preserved(&mut group,key,req);
+        let(mut group,key,req)=committed();group.runtime.contexts[1].birth.as_mut().unwrap().digest=[99;32];preserved(&mut group,key,req);
+    }
+
+    #[test]
+    fn supervisor_requires_full_parent_retirement_before_consuming_unreturned_wait(){
+        let mut group=group(false);terminal(&mut group,1);copy_status(&mut group,1);
+        let parent=parent(&group);group.runtime.processes[0].record.close(parent,0).unwrap();
+        group.runtime_reap_orphaned_zombies();assert!(!group.runtime.processes[1].record.wait_committed);
+        terminal(&mut group,0);group.native_owner.pending=Some(());group.runtime_reap_orphaned_zombies();
+        assert!(!group.runtime.processes[1].record.wait_committed);group.native_owner.pending=None;
+        group.runtime.contexts[0].wake_result=Some(101);group.runtime_reap_orphaned_zombies();
+        assert!(!group.runtime.processes[1].record.wait_committed);group.runtime.contexts[0].wake_result=None;
+        group.linux.pending=Some((78,user::Context::empty()));group.runtime_reap_orphaned_zombies();
+        assert!(!group.runtime.processes[1].record.wait_committed);group.linux.pending=None;
+        group.runtime.contexts[0].interrupted_syscall=Some(InterruptedSyscall);group.runtime_reap_orphaned_zombies();
+        assert!(!group.runtime.processes[1].record.wait_committed);group.runtime.contexts[0].interrupted_syscall=None;
+        group.runtime_reap_orphaned_zombies();assert!(group.runtime.processes[1].record.wait_committed);
+        assert_eq!(group.runtime.processes[1].record.wait_recipient,None);group.runtime_release_zombies();
+        assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);
+    }
+
+    #[test]
+    fn summary_exhaustion_preserves_full_row_birth_and_admission_frontier(){
+        let(mut group,key,req)=committed();terminal(&mut group,2);
+        for index in 0..d02::MAX_HISTORY_CALLERS{
+            CLOCK.set(CLOCK.get()+WINDOW);let caller=Identity{id:10_000+index as u64,generation:7};
+            let request=d02::Request{caller,request_id:1,..req};
+            with_d02(|owner|{create(owner,request,None);owner.retire_acknowledged(request,d02::State::Rejected,tick(),|_,_|Ok(())).unwrap();});
+        }
+        assert_eq!(with_d02(|owner|owner.history_capacity().caller_fences),d02::MAX_HISTORY_CALLERS);
+        preserved(&mut group,key,req);group.runtime_release_zombies();
+        assert_eq!(group.runtime.processes[1].record.phase(),Phase::Zombie);
+        assert_eq!(with_d02(|owner|owner.receipt_capacity().retained),2);
+    }
+
+    #[test]
+    fn exec_does_not_reset_exact_caller_frontier_and_constructor_replay_survives(){
+        let(mut group,_,_)=committed();group.runtime_release_zombies();
+        let parent=parent(&group);let caller=group.runtime.current_key.unwrap();let actor=identity(0);
+        group.session+=1;assert!(group.native_owner_reset_session(actor));
+        assert_eq!(group.native_owner.last_request[0],0);assert_eq!(group.runtime.processes[0].record.spawn_frontier,11);
+        for request in [1,11]{assert_eq!(group.runtime_arena_replay_or_admit(caller,parent,actor,request,[1;32]),Err(RuntimeError::Rejected(-116)));}
+        assert_eq!(group.runtime_arena_replay_or_admit(caller,parent,actor,12,[1;32]),Ok(false));
+        assert_eq!(group.runtime_arena_replay_or_admit(caller,parent,Identity{generation:8,..actor},12,[1;32]),Err(RuntimeError::Rejected(-116)));
+        // A retained original constructor is an explicit replay exception;
+        // the new-request frontier must never turn its custody into a retry.
+        group.runtime.constructor=Some(Construction{caller,parent,request:5,digest:[5;32]});
+        assert_eq!(group.runtime_arena_replay_or_admit(caller,parent,actor,5,[5;32]),Ok(true));
+        assert_eq!(group.runtime_arena_replay_or_admit(caller,parent,actor,5,[6;32]),Err(RuntimeError::Rejected(-11)));
+        assert_eq!(group.runtime_arena_replay_or_admit(caller,parent,actor,6,[5;32]),Err(RuntimeError::Rejected(-11)));
+        assert_eq!(group.runtime.constructor.as_ref().unwrap().request,5);
+    }
+
+    #[test]
+    fn descendant_and_per_step_bound_keep_the_original_parent_identity(){
+        let mut group=group(true);terminal(&mut group,1);let value=copy_status(&mut group,1);consume_reply(&mut group,value);
+        group.runtime_release_zombies();assert_eq!(group.runtime.processes[1].record.phase(),Phase::Zombie);
+        terminal(&mut group,2);group.runtime_reap_orphaned_zombies();group.runtime_release_zombies();
+        assert_eq!(group.runtime.processes[2].record.phase(),Phase::Vacant);
+        assert_eq!(group.runtime.processes[1].record.phase(),Phase::Zombie);
+        assert_eq!(with_d02(|owner|owner.receipt_capacity().retained),1);
+        group.runtime_release_zombies();assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);
+        assert_eq!(with_d02(|owner|owner.receipt_capacity().retained),0);
+        assert_eq!(with_d02(|owner|owner.history_capacity().caller_fences),2);
+    }
+
+    #[test]
+    fn unknown_original_row_and_late_ack_retry_never_infer_retirement(){
+        let(mut group,key,req)=committed();
+        with_d02(|owner|{
+            *owner=d02::Owner::empty();owner.bind(7,7,||Ok(())).unwrap();owner.register_group(req.group,||Ok(())).unwrap();
+            owner.submit(req,tick(),|_|Ok(())).unwrap();owner.start_one(tick(),0,|_|Ok(())).unwrap().unwrap();
+        });
+        assert_eq!(group.runtime_acknowledge_arena_history(key),Err(RuntimeError::Retained));
+        assert_eq!(with_d02(|owner|owner.query(req.caller,req.request_id)),Ok(d02::State::Unknown));
+        assert_eq!(group.runtime.processes[0].record.spawn_frontier,0);assert!(group.runtime.contexts[1].birth.is_some());
+        let(mut group,key,_)=committed();group.runtime_acknowledge_arena_history(key).unwrap();
+        SCHEDULER.with(|scheduler|scheduler.borrow_mut().present.push(ObjectKey{id:101,generation:7}));
+        assert_eq!(group.runtime_acknowledge_arena_history(key),Err(RuntimeError::Retained));
+        assert_eq!(with_d02(|owner|owner.receipt_capacity().retained),1);
+        SCHEDULER.with(|scheduler|scheduler.borrow_mut().present.clear());group.runtime_acknowledge_arena_history(key).unwrap();
+        assert_eq!(with_d02(|owner|owner.receipt_capacity().retained),1);
+    }
+}
