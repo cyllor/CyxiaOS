@@ -4851,7 +4851,7 @@
       "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
       "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
       "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
-      "state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
       "design_refs": "F14 F11 F10 F12 F09",
       "group": "控制与诊断",
       "priority_batch": "B",
@@ -4883,7 +4883,10 @@
         "tools/elf64.py",
         "Cargo.toml",
         "rust-toolchain.toml",
-        ".cargo/config.toml"
+        ".cargo/config.toml",
+        "tools/run_qemu.py",
+        "tools/qmp_stdio.py",
+        "tools/transport.py"
       ],
       "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
       "dependencies": [],
@@ -4893,7 +4896,7 @@
       "verification": [
         "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_control_settlement_evidence"
       ],
-      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "activation": "R409 scoped conditional main confirmation: only tools/test_control_settlement_evidence.py, for HOST regression and negative controls of existing settlement evidence and request-identity preservation. Effective only after this exact ledger PR merges via standard PR with applicable pre/post-merge CI successful, unchanged package base/preimages, no competing authority, and rechecked actual handoff visibility. Main owns all product and shared checker changes, including verify_domains.py, signed_budget_trace.rs and PR363. Specialist may prepare isolated local candidate bytes only; no public repository writes, duplicate Actions, private material disclosure, production budget/ABI/format/verdict changes, or final approval. Use an authorized readable private handoff only if actually private and permitted; otherwise preserve locally and hand off permitted public-source reference/bytes through authorized channels. Any dependency drift (including PR363) requires re-review before consumption; further recovery/ON/OFF work remains conditional.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -4916,7 +4919,10 @@
           "tools/elf64.py": "26ec5745b910bf1b50fb668a3168cf96885a89f1",
           "Cargo.toml": "3bef95586d8753d4952f301e914303da340c656f",
           "rust-toolchain.toml": "0033a086b3aa41cd7595065d81465bb2db8ade62",
-          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851"
+          ".cargo/config.toml": "31143f83c710991faff64a020a5eef801ef55851",
+          "tools/run_qemu.py": "ff8bb2d602e5ac28f08ec516c0413a3e8efc3321",
+          "tools/qmp_stdio.py": "a4b1b026f02bc962b14c90905497eeac0fe8029c",
+          "tools/transport.py": "a90c18366d1eee55c8ce14cd2910c4d20457f1d1"
         },
         "private_ref": null
       }
@@ -9536,6 +9542,39 @@
       },
       "activation": "No package state, writable whitelist or authority object changed. New read-only bindings are exact inputs from the completed host workflow, not a proof of full transitive closure. Recheck applicable pre/post-merge CI, exact current preimages and package-specific remaining dependencies before confirmation. Public-source evidence only; no specialist public writes.",
       "merge_rule": "Standard PR only after applicable necessary non-timeout checks pass on actual merge tree. Preserve failures and product-only timeout evidence separately."
+    },
+    "r409_f14_scoped_activation": {
+      "record_kind": "SCOPED_CONDITIONAL_ACTIVATION_PROPOSAL",
+      "package_id": "V303-20261215-F14-01",
+      "source_head": "8e54232bc2599b16a74abcdc23cad0d618a9dbd1",
+      "source_tree": "08d21cb2f95b2ca2306391d5a973f1b555309e16",
+      "source_ledger_blob": "0fc3353e3961040ba405c4d11f2e327e46314ed9",
+      "prior_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+      "prior_activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "dispatch_prs": [
+        364,
+        365,
+        367
+      ],
+      "last_dispatch_post_run": 49620285993,
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "read_only_additions": {
+        "tools/run_qemu.py": "ff8bb2d602e5ac28f08ec516c0413a3e8efc3321",
+        "tools/qmp_stdio.py": "a4b1b026f02bc962b14c90905497eeac0fe8029c",
+        "tools/transport.py": "a90c18366d1eee55c8ce14cd2910c4d20457f1d1"
+      },
+      "existing_host_baseline": {
+        "repository": "cyllor/CyxiaOS-integration-private",
+        "run": 49583675740,
+        "job": 152681669369,
+        "attempt": 1,
+        "checkout": "69810fae33640ec04c6ad1330f00e62e21223606",
+        "result": "PASS",
+        "scope": "5 existing HOST tests; no new product or formal evidence"
+      },
+      "first_slice": "test-only local candidate under existing sole file whitelist; add negative controls for preservation of original incomplete/failed evidence; do not invent new wire fields or assert request identity where absent",
+      "next_slice": "Main-owned request association and capture contract review after actual candidate verification; no further write authorization",
+      "activation_condition": "After this ledger PR and applicable pre/post-merge CI, exact source/preimages and handoff checks. No activation by proposal alone."
     }
   }
 }
