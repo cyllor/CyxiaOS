@@ -31,7 +31,7 @@ class MediaCutTests(unittest.TestCase):
 
 
 class FailedSeedEvidence(unittest.TestCase):
-    def exercise(self, *, stats_unavailable=False, committed=False):
+    def exercise(self, *, stats_unavailable=False, committed=False, exit_unknown=False, summary_failure=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build, output = root / 'build', root / 'evidence'
@@ -55,13 +55,19 @@ class FailedSeedEvidence(unittest.TestCase):
 
             @contextmanager
             def fake_guest(*args, **kwargs):
-                yield console, qmp
+                try:
+                    yield console, qmp
+                finally:
+                    if 'exit_observation' in kwargs and not exit_unknown:
+                        kwargs['exit_observation'].update(status='OBSERVED', returncode=0)
 
             def require(value, message):
                 if not value:
                     raise ValueError(message)
 
             def write_json(path, value):
+                if summary_failure and path.name == 'summary.json':
+                    raise OSError('summary failed')
                 path.write_text(json.dumps(value))
 
             result = Mock(side_effect=original_error) if not committed else Mock(
@@ -84,6 +90,9 @@ class FailedSeedEvidence(unittest.TestCase):
                     media.run(build, output, 'fixture-qemu')
                 self.assertIs(error.exception, original_error)
                 result.assert_called_once_with(console)
+                if summary_failure:
+                    self.assertTrue(any('summary failed' in note for note in error.exception.__notes__))
+                    return
                 summary = json.loads((output / 'summary.json').read_text())
                 self.assertEqual(summary['status'], 'FAIL')
                 self.assertFalse(summary['formal_verdict'])
@@ -97,9 +106,13 @@ class FailedSeedEvidence(unittest.TestCase):
                 else:
                     self.assertEqual(summary['seed_blockstats'][stage],
                                      dict(status='OBSERVED', counters=after))
-                self.assertEqual(summary['seed_image_observed'], dict(
-                    status='OBSERVED', bytes=len(seed_bytes),
-                    sha256=hashlib.sha256(seed_bytes).hexdigest()))
+                if exit_unknown:
+                    self.assertEqual(summary['seed_image_observed']['status'], 'UNKNOWN')
+                    self.assertNotIn('sha256', summary['seed_image_observed'])
+                else:
+                    self.assertEqual(summary['seed_image_observed'], dict(
+                        status='OBSERVED', bytes=len(seed_bytes),
+                        sha256=hashlib.sha256(seed_bytes).hexdigest()))
                 self.assertEqual(media.stats.call_count, 2)
                 self.assertEqual((output / 'committed.raw').read_bytes(), seed_bytes)
 
@@ -111,3 +124,9 @@ class FailedSeedEvidence(unittest.TestCase):
 
     def test_seed_receipt_success_is_not_later_experiment_success(self):
         self.exercise(committed=True)
+
+    def test_seed_wait_unknown_does_not_publish_disk_hash(self):
+        self.exercise(exit_unknown=True)
+
+    def test_summary_write_failure_preserves_original_checkpoint_error(self):
+        self.exercise(summary_failure=True)

@@ -13,7 +13,8 @@ import os_x86
 from storage import create_disk
 from v13_fault_disk import Backend, Server
 from verify_cdcf_pci_recovery import (
-    OLD, NEW, SLOT, SECTOR, guest, require_pinned_qemu_version, show_file, snapshot, stats,
+    OLD, NEW, SLOT, SECTOR, guest, diagnostic_error, finalize_evidence, observe_seed_stats,
+    require_pinned_qemu_version, show_file, snapshot, stats,
 )
 import x86_64 as pc
 
@@ -119,24 +120,6 @@ def cold_read(build, qemu, directory, disk, generation):
     return dict(generation=generation, slot=slot, disk_sha256=before, qmp=usage)
 
 
-def observe_seed_stats(qmp, result, stage):
-    """Retain diagnostic counters; unavailable observation is not completion."""
-    try:
-        observation = dict(status='OBSERVED', counters=stats(qmp))
-    except Exception as error:
-        observation = dict(status='UNKNOWN', error=f'{type(error).__name__}: {error}')
-    result.setdefault('seed_blockstats', {})[stage] = observation
-
-
-def observe_seed_image(path, result):
-    """Bind the observed seed bytes after the guest context has exited."""
-    try:
-        observation = dict(status='OBSERVED', bytes=path.stat().st_size, sha256=pc.sha(path))
-    except Exception as error:
-        observation = dict(status='UNKNOWN', error=f'{type(error).__name__}: {error}')
-    result['seed_image_observed'] = observation
-
-
 def run(build, output, qemu):
     build = Path(build).resolve(strict=True)
     manifest = os_x86.validate_build(build)
@@ -151,21 +134,23 @@ def run(build, output, qemu):
                   build_manifest_sha256=pc.sha(build / 'build-manifest.json'),
                   kernel_sha256=pc.sha(build / 'kernel.elf'), qemu=identity,
                   producer_inputs=os_x86.producer_sources(__file__))
+    primary = None
     try:
         with native_lease(DEFAULT_NATIVE_LOCK):
             idle_native_host()
             seed = create_disk(output / 'committed.raw')
-            with guest(output / 'seed', build, seed, qemu) as (console, qmp):
+            with guest(output / 'seed', build, seed, qemu,
+                       exit_observation=result.setdefault('seed_process_exit', {})) as (console, qmp):
                 console.until(rb'STORAGE_EMPTY BOOTSTRAP')
                 console.command('write /cdcf-state ' + OLD)
-                observe_seed_stats(qmp, result, 'before_checkpoint')
+                observe_seed_stats(qmp, result, 'before_checkpoint', reader=stats)
                 stage = 'after_failure'
                 try:
                     pc.require(os_smoke.storage_checkpoint(console) ==
                                dict(generation=1, flushes=2, reused=False), 'seed not durable')
                     stage = 'after_success'
                 finally:
-                    observe_seed_stats(qmp, result, stage)
+                    observe_seed_stats(qmp, result, stage, reader=stats)
             old = snapshot(seed, 1, 0)
             stable, full, schedule = capture_nbd(build, qemu, output / 'complete', seed)
             new = snapshot(stable, 2, 1, expected=NEW, excluded=OLD)
@@ -205,14 +190,13 @@ def run(build, output, qemu):
                                              torn_sector_sha256=pc.sha_bytes(mixed), cold=cold)
             pc.require(seed.read_bytes() == preimage and stable.read_bytes() == completed, 'reference images changed')
             result.update(status='PASS', seed_disk_sha256=pc.sha(seed), stable_disk_sha256=pc.sha(stable))
-    except Exception as error:
+    except BaseException as error:
+        primary = error
         result['error'] = f'{type(error).__name__}: {error}'
         raise
     finally:
-        observe_seed_image(output / 'committed.raw', result)
-        result['evidence_sha256'] = {str(p.relative_to(output)): pc.sha(p) for p in sorted(output.rglob('*'))
-                                     if p.is_file() and p.name not in ('disk.raw', 'committed.raw')}
-        pc.write_json(output / 'summary.json', result)
+        finalize_evidence(output, result, (p for p in output.rglob('*')
+                                         if p.name not in ('disk.raw', 'committed.raw')), primary)
     return result
 
 
@@ -225,4 +209,4 @@ if __name__ == '__main__':
     try:
         print(run(args.build, args.output, args.qemu)['status'])
     except (ValueError, OSError, RuntimeError, TimeoutError, KeyError) as error:
-        sys.exit(str(error))
+        sys.exit(diagnostic_error(error))
