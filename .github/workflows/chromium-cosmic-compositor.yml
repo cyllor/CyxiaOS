@@ -1,0 +1,176 @@
+name: Build pinned native AArch64 COSMIC compositor
+
+on:
+  push:
+    branches: ['ci/resume-content-shell-3d694279-j10']
+    paths: ['.github/workflows/chromium-cosmic-compositor.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: chromium-cosmic-compositor-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SOURCE_SHA: e408a41f61053db804996c070c41145980d0a15e
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  build-compositor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Prepare clean compiler and locked build tools
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p compositor-evidence
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component llvm-tools-preview --target aarch64-unknown-linux-musl --target aarch64-unknown-none-softfloat
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang make cmake pkg-config ninja-build python3-venv autoconf automake libtool gettext texinfo bison flex
+          python3 -m venv artifacts/sysroot/build-tools
+          artifacts/sysroot/build-tools/bin/python -m pip install --require-hashes --only-binary=:all: -r ports/libc/build-tools.lock
+          rustc -vV > compositor-evidence/compiler.txt
+          clang --version >> compositor-evidence/compiler.txt
+          df -h > compositor-evidence/disk.txt
+      - name: Fetch reviewed compositor and prepare patched tree
+        run: |
+          set -euo pipefail
+          python3 -B tools/cosmic_ports.py fetch --component cosmic-comp 2>&1 | tee compositor-evidence/source-fetch.log
+          python3 - <<'PYTHON'
+          import argparse,json,os,sys
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import build_cosmic_comp_aarch64 as comp
+          work=Path(os.environ['RUNNER_TEMP'])/'cosmic-build'; work.mkdir()
+          stage,identity=comp.source(argparse.Namespace(work=work,upstream=Path('artifacts/cosmic-sources/cosmic-comp-epoch').resolve(),shm=False))
+          assert identity['sha256']==comp.TREES['comp']
+          Path('compositor-evidence/source.json').write_text(json.dumps(identity,indent=2))
+          PYTHON
+          CARGO_HOME="$RUNNER_TEMP/cosmic-cache" cargo +1.95.0 fetch --locked --manifest-path "$RUNNER_TEMP/cosmic-build/comp/Cargo.toml" 2>&1 | tee compositor-evidence/comp-fetch.log
+          CARGO_HOME="$RUNNER_TEMP/cosmic-cache" cargo +1.95.0 fetch --locked --manifest-path ports/cosmic/native-comp-aarch64/Cargo.toml 2>&1 | tee compositor-evidence/client-fetch.log
+      - name: Build pinned AArch64 cross SDK and renderer dependencies
+        run: |
+          set -euo pipefail
+          python3 -B tools/build_sysroot.py build --fetch --jobs 4 2>&1 | tee compositor-evidence/sysroot.log
+          python3 -B tools/build_sysroot.py xorg-bootstrap --fetch --jobs 4 2>&1 | tee compositor-evidence/xorg.log
+          python3 -B tools/build_sysroot.py server-bootstrap --fetch --jobs 4 2>&1 | tee compositor-evidence/graphics-sdk.log
+          SDK="$PWD/artifacts/sysroot/aarch64-musl"
+          python3 -B tools/build_xkbcommon.py build --arch aarch64 --output "$SDK" --fetch --jobs 4 2>&1 | tee compositor-evidence/xkbcommon.log
+          python3 -B tools/build_mesa.py build --arch aarch64 --profile native-surfaceless --sysroot "$SDK" --fetch --jobs 4 --host-python /usr/bin/python3 2>&1 | tee compositor-evidence/mesa.log
+      - name: Compile static native COSMIC and client independently of historical assets
+        run: |
+          set -euo pipefail
+          python3 -u - <<'PYTHON' 2>&1 | tee compositor-evidence/link.log
+          import argparse,json,os,shutil,subprocess,sys
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import build_cosmic_comp_aarch64 as comp
+          tmp=Path(os.environ['RUNNER_TEMP']); sdk=Path('artifacts/sysroot/aarch64-musl').resolve()
+          args=argparse.Namespace(work=tmp/'cosmic-build',upstream=Path('artifacts/cosmic-sources/cosmic-comp-epoch').resolve(),cargo_cache=tmp/'cosmic-cache',sdk=sdk,mesa=sdk/'mesa-native-port',jobs=4,shm=False)
+          stage,identity=comp.source(args); env,libs=comp.environment(args)
+          cargo=subprocess.check_output(['rustup','which','cargo'],text=True).strip()
+          common=['--release','--locked','--offline','--target',comp.TARGET,'--jobs',str(args.jobs)]
+          target=args.work/'comp-target'; client=args.work/'standalone-target'
+          link=[item for lib in libs for item in ('-C',f'link-arg={lib}')]
+          subprocess.run([cargo,'rustc',*common,'--target-dir',target,'-p','cosmic-comp','--bin','cosmic-comp','--no-default-features','--features','backend-cyxia','--','-C','link-arg=-Wl,--start-group',*link,'-C','link-arg=-Wl,--end-group','-C','strip=symbols'],cwd=stage,env=env,check=True)
+          subprocess.run([cargo,'build',*common,'--target-dir',client],cwd=comp.PORT,env=env,check=True)
+          assert comp.base.tree_identity(stage)['sha256']==identity['sha256']
+          assert all(comp.base.digest(p)==row['sha256'] for p,row in libs.items())
+          out=Path('compositor-output'); out.mkdir(); binaries={}
+          for name,source in [('probe',sdk/'probe.elf'),('cosmic-comp',target/comp.TARGET/'release/cosmic-comp'),('wayland-client-probe',client/comp.TARGET/'release/wayland-client-probe')]:
+              dst=out/(name+'.elf'); shutil.copyfile(source,dst); binaries[name]=comp.describe(dst)
+          report={'status':'STATIC_ELF_BUILT_NOT_RUN','source':identity,'executables':binaries,'libraries':{str(p):row for p,row in libs.items()},'rustc':subprocess.check_output([env['RUSTC'],'-Vv'],text=True),'historical_assets_verified':False,'guest_execution':False,'production_acceptance':False}
+          (out/'build-report.json').write_text(json.dumps(report,indent=2)); print(json.dumps(report,indent=2))
+          PYTHON
+      - name: Retain genuine static AArch64 compositor binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cosmic-aarch64-static-elf-${{ github.run_id }}-${{ github.run_attempt }}
+          path: compositor-output/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Reconstruct independent keyboard, font and locale asset candidate
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/reconstructed/rootfs"
+          python3 -B tools/desktop_ports.py --manifest ports/xkb/manifest.json fetch --package xkeyboard-config --online 2>&1 | tee compositor-evidence/xkb-source.log
+          python3 -B tools/install_xkb_data.py --output "$RUNNER_TEMP/xkb-data" 2>&1 | tee compositor-evidence/xkb-assets.log
+          python3 -B tools/build_xkb.py build --fetch --output "$RUNNER_TEMP/xkb-host" --rootfs "$RUNNER_TEMP/xkb-data/rootfs" --jobs 4 2>&1 | tee compositor-evidence/xkm.log
+          python3 -B tools/cosmic_ports.py fetch --component cosmic-notifications 2>&1 | tee compositor-evidence/notification-source.log
+          git init "$RUNNER_TEMP/libcosmic"
+          git -C "$RUNNER_TEMP/libcosmic" remote add origin https://github.com/pop-os/libcosmic.git
+          git -C "$RUNNER_TEMP/libcosmic" fetch --depth=1 origin 5a8bd9482a35ae94c1e54edf77b331c6b970f170
+          git -C "$RUNNER_TEMP/libcosmic" checkout --detach FETCH_HEAD
+          python3 -B tools/install_cosmic_fonts_v1.py --output "$RUNNER_TEMP/cosmic-fonts" --checkout "$RUNNER_TEMP/libcosmic" --notification-lock "$PWD/artifacts/cosmic-sources/cosmic-notifications/Cargo.lock" 2>&1 | tee compositor-evidence/fonts.log
+          python3 - <<'PYTHON'
+          import json,os,shutil,sys
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import build_cosmic_comp_aarch64 as comp
+          import install_cosmic_locale_v1 as locale
+          p=Path(os.environ['RUNNER_TEMP']); seed=p/'reconstructed/rootfs'; sdk=Path('artifacts/sysroot/aarch64-musl')
+          def copy(src,dst):
+              assert src.is_file() and not src.is_symlink(), 'missing regular input: '+str(src)
+              dst.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(src,dst)
+          for source in (p/'xkb-data/rootfs',p/'cosmic-fonts/rootfs'):
+              for path in source.rglob('*'):
+                  if path.is_file(): copy(path,seed/path.relative_to(source))
+          for guest,row in locale.FILES.items():
+              source=sdk/row['source_group']/row['source_relative']; copy(source,seed/guest.lstrip('/'))
+          copy(Path('ports/dbus/session.conf'),seed/'etc/dbus-1/session.conf')
+          copy(Path('ports/cosmic/native-workspace-applets-v1/hicolor-index.theme'),seed/'usr/share/icons/hicolor/index.theme')
+          # Keep the original builder's independent, reviewed asset-tree gate; a
+          # different reconstructed tree is a candidate, not an accepted catalog.
+          evidence=Path('compositor-evidence'); expected=comp.ASSETS
+          try:
+              comp.assets(seed,p/'asset-verified')
+          except ValueError as err:
+              (evidence/'asset-result.json').write_text(json.dumps({'status':'MISMATCH','expected':expected,'actual':comp.base.tree_identity(p/'asset-verified'),'error':str(err),'guest_execution':False},indent=2)); raise
+          (evidence/'asset-result.json').write_text(json.dumps({'status':'PASS','expected':expected,'actual':comp.base.tree_identity(p/'asset-verified'),'guest_execution':False},indent=2))
+          Path('accepted-seed').mkdir(); shutil.copytree(seed,Path('accepted-seed/rootfs'))
+          PYTHON
+      - name: Publish exact rootfs seed only if historical tree matches
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cosmic-aarch64-verified-rootfs-seed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: accepted-seed/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Assemble reusable verified catalog without recompiling ELF
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import json,os,shutil,sys
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import build_cosmic_comp_aarch64 as comp
+          out=Path('cosmic-catalog'); shutil.copytree('compositor-output',out)
+          shutil.copytree(Path(os.environ['RUNNER_TEMP'])/'asset-verified',out/'rootfs')
+          report=json.loads((out/'build-report.json').read_text()); assert comp.base.tree_identity(out/'rootfs')['sha256']==comp.ASSETS
+          report.update(status='CATALOG_BUILT_NOT_RUN',assets=comp.ASSETS,historical_assets_verified=True)
+          (out/'build-report.json').write_text(json.dumps(report,indent=2))
+          PYTHON
+      - name: Publish static compositor and exact accepted catalog
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cosmic-aarch64-verified-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: cosmic-catalog/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain build and asset reconstruction diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cosmic-aarch64-build-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: compositor-evidence/
+          if-no-files-found: error
+          retention-days: 14
