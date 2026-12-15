@@ -168,6 +168,8 @@ impl Timers {
         self.entries[i].as_mut().unwrap().arm = None;
         Ok(())
     }
+    /// Bound backend callback attempts, including backpressure; the returned
+    /// count is successful deliveries only. A failed attempt retains its arm.
     pub fn poll(
         &mut self,
         now: u64,
@@ -176,8 +178,9 @@ impl Timers {
     ) -> Result<usize, Error> {
         self.time(now)?;
         let mut fired = 0;
+        let mut attempted = 0;
         for _ in 0..TIMER_CAPACITY {
-            if fired == budget {
+            if attempted == budget {
                 break;
             }
             let i = self.cursor;
@@ -191,6 +194,7 @@ impl Timers {
             if arm.programmed_ns > now {
                 continue;
             }
+            attempted += 1;
             match backend.fire(entry.key) {
                 Ok(()) => {}
                 Err(Error::Busy | Error::Again) => continue,

@@ -18,7 +18,7 @@ def fixture():
         cpu, local = j//2+1, j%2
         b = 64+j*ROW
         seed = expected_seed(identity, j)
-        w[b:b+12] = [cpu, local, seed, 0x41000000+j*4096, 4, 4, 1, 1, 30, 0, 8, 0]
+        w[b:b+12] = [cpu, local, seed, 0x41000000+j*4096, 4, 4, 1, 1, 15+local, 0, 8, 0]
         for k in range(8):
             e = b+32+k*EVENT
             c = [0]*104
@@ -62,6 +62,82 @@ class Contract(unittest.TestCase):
             x=copy.copy(w); x[64+32+8+offset]^=1
             with self.subTest(offset=offset), self.assertRaises(ValueError):
                 check(struct.pack('<%dQ'%WORDS,*x),c)
+
+    def test_same_cpu_turn_intervals_cannot_overlap_or_reverse(self):
+        w, c = fixture()
+        def verify(words):
+            return check(struct.pack('<%dQ' % WORDS, *words), c)
+        # Turn 1 and turn 2 are stored in different task rows on CPU1.
+        first, second = 64 + 32, 64 + ROW + 32
+        for start, end in [(112, 122), (90, 95)]:
+            x = w.copy()
+            x[second+1:second+3] = [start, end]
+            with self.subTest(start=start, end=end), self.assertRaises(ValueError):
+                verify(x)
+        # Equal adjacent samples are legal; no positive inter-turn gap is required.
+        x = w.copy()
+        x[second+1] = x[first+2]
+        self.assertEqual(verify(x)['status'], 'STRUCTURE_VALID')
+        # Independent CPUs may overlap: never enforce global serialization.
+        self.assertEqual(verify(w)['native_acceptance_status'], 'NOT_RUN')
+
+    def test_shared_physical_counter_initialization_precedes_captures(self):
+        w, c = fixture()
+        earliest = min(w[64+j*ROW+32+k*EVENT+1]
+                       for j in range(6) for k in range(8))
+        latest = max(w[64+j*ROW+32+k*EVENT+2]
+                     for j in range(6) for k in range(8))
+        for initial in (earliest-1, earliest):
+            x = w.copy(); x[7] = initial
+            with self.subTest(initial=initial):
+                self.assertEqual(check(struct.pack('<%dQ'%WORDS,*x),c)['status'],
+                                 'STRUCTURE_VALID')
+        for initial in (earliest+1, latest+1, (1<<64)-1):
+            x = w.copy(); x[7] = initial
+            with self.subTest(initial=initial), self.assertRaisesRegex(
+                    ValueError, 'capture precedes initialization counter'):
+                check(struct.pack('<%dQ'%WORDS,*x),c)
+        # Earliest sample need not be on CPU1; cross-CPU ordering is not
+        # serialized, but every reference capture follows initialization.
+        x = w.copy(); x[7] = earliest
+        e = 64+4*ROW+32
+        x[e+1] = earliest-1
+        with self.assertRaisesRegex(ValueError, 'capture precedes initialization counter'):
+            check(struct.pack('<%dQ'%WORDS,*x),c)
+
+    def test_reference_producer_terminal_and_slot_custody(self):
+        w, c = fixture()
+        def verify(words):
+            return check(struct.pack('<%dQ' % WORDS, *words), c)
+        for cpu in range(3):
+            a = 64 + 2*cpu*ROW
+            b = a + ROW
+            for kind in ('parity', 'gap', 'slot_order', 'uncaptured_final'):
+                x = w.copy()
+                if kind == 'parity':
+                    x[a+8] = 16
+                elif kind == 'gap':
+                    x[b+8] = 256
+                elif kind == 'slot_order':
+                    x[a+32:a+32+EVENT], x[a+32+EVENT:a+32+2*EVENT] = (
+                        x[a+32+EVENT:a+32+2*EVENT], x[a+32:a+32+EVENT])
+                else:
+                    x[a+8], x[b+8] = 17, 18
+                with self.subTest(cpu=cpu, kind=kind), self.assertRaises(ValueError):
+                    verify(x)
+        # One context may complete its captures early and then execute
+        # uncaptured turns while the other finishes. Only the globally
+        # last turn must be captured, and it may belong to either context.
+        for final_local in (0, 1):
+            x = w.copy()
+            a, b = 64, 64+ROW
+            last = (a,b)[final_local]
+            turn = 19+final_local
+            x[a+8], x[b+8] = (turn,turn-1) if final_local==0 else (turn-1,turn)
+            e = last+32+7*EVENT
+            x[e:e+3] = [turn,100+turn*10,105+turn*10]
+            x[e+6] = turn-1
+            self.assertEqual(verify(x)['status'], 'STRUCTURE_VALID')
 
     def test_no_zero_fresh_claim_or_fault_as_svc(self):
         w,c = fixture()
