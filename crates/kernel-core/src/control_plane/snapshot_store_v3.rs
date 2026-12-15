@@ -7,7 +7,9 @@ use super::{
     Error, Identity,
     role_manifest_v0199::{NativeRoleManifest, SnapshotView},
 };
-use cyxia_control_model::native_v0199::{MAX_AGE_NS, SNAPSHOT_BYTES, SnapshotReplyV3};
+use cyxia_control_model::native_v0199::{
+    MAX_AGE_NS, SNAPSHOT_BYTES, SnapshotReplyV3, SnapshotWire,
+};
 pub const TARGETS: usize = 96;
 pub const VIEWS: usize = 96;
 const _: () = assert!(TARGETS <= u8::MAX as usize + 1);
@@ -486,6 +488,38 @@ impl SnapshotStore {
         now_ns: u64,
         verify_view: impl FnOnce(ViewGrant) -> Result<(), Error>,
     ) -> Result<[u8; SNAPSHOT_BYTES], Error> {
+        let mut wire = SnapshotWire::empty();
+        self.read_protected_into(
+            actor,
+            cpu,
+            cap,
+            domain,
+            selector,
+            ledger,
+            cores,
+            now_ns,
+            &mut wire,
+            verify_view,
+        )?;
+        Ok(*wire.bytes())
+    }
+
+    /// As read_protected, with a caller-owned EL1 slot. No user span is
+    /// accessed while the snapshot and its live grants are borrowed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_protected_into(
+        &self,
+        actor: Identity,
+        cpu: usize,
+        cap: u64,
+        domain: u16,
+        selector: u64,
+        ledger: u64,
+        cores: u64,
+        now_ns: u64,
+        wire: &mut SnapshotWire,
+        verify_view: impl FnOnce(ViewGrant) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         if self.boot == 0 {
             return Err(Error::NotReady);
         }
@@ -519,8 +553,12 @@ impl SnapshotStore {
         {
             return Err(Error::Stale);
         }
-        snap.encode_read_view(grant.allowed_fields, (now_ns - snap.sampled_ns) / 1000)
-            .map_err(|_| Error::Invalid)
+        snap.encode_read_view_into(
+            grant.allowed_fields,
+            (now_ns - snap.sampled_ns) / 1000,
+            wire,
+        )
+        .map_err(|_| Error::Invalid)
     }
     pub fn revoke_view(&mut self, holder: Identity, cap: u64) -> Result<(), Error> {
         let mut found = false;

@@ -200,6 +200,8 @@ pub(super) fn submit(request: Request) -> Option<Receipt> {
             request,
         )
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    #[cfg(cyxia_business_realtime)]
+    notify_settlement();
     signal_scheduler_event();
     None
 }

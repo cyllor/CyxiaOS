@@ -203,8 +203,21 @@ mod production {
         assert_eq!(run(100, false), Ok(true));
         host::with(|s| {
             assert_eq!(s.timer_irqs, 1); assert!(!s.armed && s.masked);
-            assert_eq!(s.events, ["arm", "enable", "wfi", "timer_irq", "mask", "disable"]);
+            assert_eq!(s.events, ["arm", "wfi", "enable", "timer_irq", "mask", "disable"]);
         });
+    }
+    #[test]
+    fn runtime_cannot_consume_a_settlement_notification_before_wfi() {
+        for (wake, timers) in [(host::Wake::SgiBeforeWfi, 0), (host::Wake::Sgi, 0),
+                               (host::Wake::TimerAndSgi, 1)] {
+            host::reset(wake);
+            assert_eq!(run(100, false), Ok(true));
+            host::with(|s| {
+                assert_eq!((s.waits, s.sgi_irqs, s.timer_irqs), (1, 1, timers));
+                assert!(s.masked && !s.armed && !s.sgi);
+                if timers == 0 { assert!(s.now < 100); }
+            });
+        }
     }
     #[test]
     fn quiescent_wait_delivers_pending_sgi_even_at_the_timer_boundary() {
@@ -557,7 +570,7 @@ mod native {
             ran = subprocess.run([str(binary), "--test-threads=1"],
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("9 passed; 0 failed", ran.stdout)
+            self.assertIn("10 passed; 0 failed", ran.stdout)
             print(ran.stdout)
 
 

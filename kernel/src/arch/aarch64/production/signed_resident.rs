@@ -432,7 +432,7 @@ struct StoppedDecisionSvc {
     root_asid: u64,
     advice_session: Option<Session>,
     phase: DecisionServicePhase,
-    startup_snapshot: bool,
+    snapshot_read: bool,
     startup_register: bool,
     startup_publisher_sample: bool,
 }
@@ -826,7 +826,7 @@ impl Services {
             CallOwner::Control => {
                 self.admits_control(caller)
                     && signed_control::authorized(
-                        caller.member,
+                        &caller.member,
                         self.grants.control_caps(index),
                         self.selector(index),
                         operation,
@@ -1848,7 +1848,10 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         // Do not spend part of the only window available for the read,
         // EL0 computation and registration ingress on the initial trap.
         // The startup loop checks this before starting the sample clock.
-        Some(svc) if staged && svc.startup_snapshot => DECISION_DOMAIN_LIMIT_NS,
+        Some(svc) if staged && svc.snapshot_read => DECISION_DOMAIN_LIMIT_NS,
+        // A runtime ReadSnapshot also needs an indivisible protected
+        // transfer. Defer a short tail, retaining the normal turn cap.
+        Some(svc) if svc.snapshot_read => CONTROL_DECISION_TURN_NS,
         // A stopped SVC cannot be interrupted halfway through a checked
         // copy or publication. Fund at least a normal service grant.
         Some(_) => DECISION_ROLE_QUANTUM_NS,
@@ -2182,6 +2185,7 @@ fn turn(
     #[cfg(cyxia_business_package)]
     let startup_publisher_phase = task
         .decision_svc
+        .as_ref()
         .filter(|svc| svc.startup_publisher_sample)
         .map(|svc| svc.phase);
     let result = if policy.service_generation(member.role) == Ok(member.actor.generation) {
@@ -2189,7 +2193,7 @@ fn turn(
             member,
             index,
             task,
-            grant,
+            &grant,
             &start,
             &mut charge,
             execution,
@@ -2613,7 +2617,7 @@ fn run_quantum(
     member: NativeRole,
     index: usize,
     task: &mut Task,
-    grant: Turn,
+    grant: &Turn,
     start: &Sample,
     charge: &mut QuantumCharge,
     execution: &Execution,
@@ -2624,14 +2628,15 @@ fn run_quantum(
     // expires. Reserve exit/settlement margin using the native fixture's
     // role limits. Clock, rejection and waiting cannot refill a grant.
     #[cfg(cyxia_business_package)]
-    let staged_decision = grant.accounting_scope().0 == Class::Decision
-        && signed_control::native_active()
-        && signed_business::is_staged_epoch(policy.boot_epoch());
+    let native_decision = grant.accounting_scope().0 == Class::Decision
+        && signed_control::native_active();
+    #[cfg(cyxia_business_package)]
+    let staged_decision = native_decision && signed_business::is_staged_epoch(policy.boot_epoch());
     let (exit_margin_ns, trap_limit) = match grant.accounting_scope().0 {
         #[cfg(cyxia_business_package)]
         Class::Decision if staged_decision => (CONTROL_STARTUP_EXIT_NS, 4),
         #[cfg(cyxia_business_package)]
-        Class::Decision if signed_control::native_active() => (CONTROL_DECISION_EXIT_NS, 4),
+        Class::Decision if native_decision => (CONTROL_DECISION_EXIT_NS, 4),
         Class::Decision => (150_000, 1),
         // This role may copy and authenticate a complete audit RPC on return.
         // Leave the same EL0 time as the ordinary Supervisor turn and
@@ -2679,7 +2684,7 @@ fn run_quantum(
             }
             TaskAction::Resume
                 if staged_decision
-                    && stopped.startup_snapshot
+                    && stopped.snapshot_read
                     && !stopped.startup_register
                     && stopped.phase == DecisionServicePhase::Ingress
                     && member.role == Role::DeterministicController
@@ -2724,7 +2729,13 @@ fn run_quantum(
             break;
         }
         let remaining = cpu_left.min(wall_left).saturating_sub(exit_margin_ns);
-        let ticks = (u128::from(remaining) * u128::from(timer::frequency()) / 1_000_000_000) as u64;
+        // CNTFRQ_EL0 is 32-bit and the turn is bounded. Use the same
+        // floor on the common path, retaining the full-width fallback.
+        let frequency = timer::frequency();
+        let ticks = match remaining.checked_mul(frequency) {
+            Some(product) => product / 1_000_000_000,
+            None => (u128::from(remaining) * u128::from(frequency) / 1_000_000_000) as u64,
+        };
         #[cfg(cyxia_business_package)]
         if charge.returns == 0
             && let Some(selector) = pending_read
@@ -2772,8 +2783,7 @@ fn run_quantum(
             Return::Timer => {
                 #[cfg(cyxia_business_package)]
                 {
-                    charge.continue_decision = grant.accounting_scope().0 == Class::Decision
-                        && signed_control::native_active();
+                    charge.continue_decision = native_decision;
                 }
                 break;
             }
@@ -2788,8 +2798,7 @@ fn run_quantum(
                 let number = task.context.regs[8];
                 #[cfg(cyxia_business_package)]
                 if binding.native_version() == Some(ABI_VERSION)
-                    && grant.accounting_scope().0 == Class::Decision
-                    && signed_control::native_active()
+                    && native_decision
                     && matches!(number, 0x40 | 0x41 | 0x50)
                 {
                     // A real captured SVC is the boundary. No acceptance or
@@ -2839,8 +2848,15 @@ fn run_quantum(
                             None
                         },
                         phase: DecisionServicePhase::Ingress,
-                        startup_snapshot: startup_controller_call
-                            .is_some_and(|call| call.operation == Syscall::ReadSnapshot),
+                        // At runtime this is only a scheduling hint. Startup
+                        // can start a lease, so require the validated call.
+                        // Both paths authenticate again at actual dispatch.
+                        snapshot_read: if staged_decision {
+                            startup_controller_call
+                                .is_some_and(|call| call.operation == Syscall::ReadSnapshot)
+                        } else {
+                            member.role == Role::DeterministicController && number == 0x40
+                        },
                         startup_register: startup_controller_call.is_some_and(|call| {
                             call.operation == Syscall::ServiceCall
                                 && call.args[2] == DECISION_BYTES as u64
@@ -3006,7 +3022,7 @@ fn await_deterministic_control(
                 break;
             }
             if let Some(stopped) = tasks[index].decision_svc
-                && stopped.startup_snapshot
+                && stopped.snapshot_read
                 && stopped.actor == member.actor
                 && policy.service_generation(role) == Ok(member.actor.generation)
                 && signed_control::snapshot_due(now)
@@ -3459,10 +3475,10 @@ fn run_tasks(
             // Recovery credit, never another owner's reservation.
             settle_pending_business(budget)?;
             if signed_business::settlement_poll_needed() {
-                // Empty probes also cost EL1 Coordination. Back off only in a
-                // GENERAL-only catalog, using this window's measured kernel
-                // debit. Preserve the funded cadence for pending receipts
-                // and for every RT contract, including before first release.
+                // RT workers notify CPU0 after every publication. Empty RT
+                // mailboxes need no timer probe. A pending record still gets
+                // the original retry even if its interrupt was coalesced.
+                // GENERAL-only catalogs retain their measured polling policy.
                 let remaining = KERNEL_COORDINATION_LIMIT_NS
                     .saturating_sub(budget.ledger.kernel_coordination_spent());
                 // The full Recovery grant cannot be issued again this window
@@ -3474,10 +3490,12 @@ fn run_tasks(
                         < SETTLEMENT_CPU_NS;
                 let delay = if unfunded {
                     None
-                } else if cfg!(cyxia_business_realtime)
-                    || remaining > KERNEL_COORDINATION_LIMIT_NS / 2
+                } else if signed_business::settlement_pending() {
+                    Some(SETTLEMENT_WALL_NS)
+                } else if cfg!(cyxia_business_realtime) {
+                    None
+                } else if remaining > KERNEL_COORDINATION_LIMIT_NS / 2
                     || budget.ledger.aligned_window() != Some(window)
-                    || signed_business::settlement_pending()
                 {
                     Some(SETTLEMENT_WALL_NS)
                 } else if remaining > KERNEL_COORDINATION_LIMIT_NS / 4 {
@@ -3780,12 +3798,16 @@ fn wait_until(
         #[cfg(cyxia_startup_catalog)]
         probe.phase(4, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
     }
+    // CPU0 is IRQ-masked from the last mailbox check through WFI. An RT
+    // notification racing that check must remain pending until it wakes us.
+    // Keep the live timer asserted for the ordinary runtime IRQ handler.
+    if !quiescent_boot && cfg!(cyxia_business_realtime) {
+        timer::idle();
+    }
     unsafe {
         timer::enable_irqs();
     }
-    if !quiescent_boot {
-        // Published runtime work keeps its existing interrupt-driven wait.
-        // The periodic handler also covers a tick delivered before WFI.
+    if !quiescent_boot && !cfg!(cyxia_business_realtime) {
         timer::idle();
     }
     // Keep the EL1 idle tick out of the next role's quantum. EL0 entry

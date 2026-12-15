@@ -79,7 +79,7 @@ const fn service_rights(role: Role) -> u64 {
 /// Coarse admission before inspecting pointer arguments. The scheduler must
 /// authenticate the original lifecycle binding before supplying a grant.
 pub(super) fn authorized(
-    member: NativeRole,
+    member: &NativeRole,
     capabilities: u64,
     selector: u64,
     operation: Syscall,
@@ -189,7 +189,7 @@ pub(super) fn bind_audit(
     if cpu::slot() != 0
         || member.role != Role::Supervisor
         || !authorized(
-            member,
+            &member,
             capabilities,
             selector,
             Syscall::ServiceCall,
@@ -271,7 +271,7 @@ fn restore_audit(
         recovery::replace_audit_reader(old_member, policy)?;
         return recovery::audit_transport_online(next, false);
     }
-    if !authorized(next, capabilities, selector, Syscall::ServiceCall, selector) {
+    if !authorized(&next, capabilities, selector, Syscall::ServiceCall, selector) {
         return Err(Error::Unauthorized);
     }
     let replacement = Caller {
@@ -367,7 +367,7 @@ pub(super) fn dispatch(
     selector: u64,
     call: ValidatedCall,
 ) -> i64 {
-    if !authenticated_call(caller, capabilities, selector, call) {
+    if !authenticated_call(caller, capabilities, selector, &call) {
         return RpcError::Auth as i64;
     }
     let result = match call.operation {
@@ -389,7 +389,7 @@ fn authenticated_call(
     caller: &SignedCaller,
     capabilities: u64,
     selector: u64,
-    call: ValidatedCall,
+    call: &ValidatedCall,
 ) -> bool {
     #[cfg(cyxia_business_package)]
     if carries_advice(caller.member.role, call.operation, call.args[2])
@@ -399,7 +399,7 @@ fn authenticated_call(
     }
     caller.registered()
         && authorized(
-            caller.member,
+            &caller.member,
             capabilities,
             selector,
             call.operation,
@@ -429,7 +429,7 @@ impl DecisionServiceBinding {
                 caller.member.role,
                 Role::DeterministicController | Role::Publisher
             )
-            || !authenticated_call(caller, capabilities, selector, call)
+            || !authenticated_call(caller, capabilities, selector, &call)
         {
             return Err(RpcError::Auth);
         }
@@ -504,7 +504,7 @@ pub(super) fn advance_decision_service(
             input.binding = None;
         }
         let binding = DecisionServiceBinding::authenticate(caller, capabilities, selector, call)?;
-        if phase != Ingress && input.binding != Some(binding) {
+        if phase != Ingress && input.binding.as_ref() != Some(&binding) {
             return Err(RpcError::Auth);
         }
         let role = caller.member.role;
@@ -532,7 +532,7 @@ pub(super) fn advance_decision_service(
                     return Err(RpcError::Auth);
                 }
                 let output = rpc_output(caller, call.args[4], cap, op)?;
-                native::copy_publisher_reply(caller, call.args, reply, output)?;
+                native::copy_publisher_reply(caller, call.args, reply, &output)?;
                 Ok(None)
             }
             (Copyout, _) => Err(RpcError::Auth),

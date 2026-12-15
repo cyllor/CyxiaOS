@@ -35,7 +35,17 @@ def source_program():
         "pub(super) struct Turn {", "fn root_slot(", "fn stopped(", "pub(super) fn settle_dispatch(", "fn settled(",
         "pub(super) fn terminal(", "pub(super) fn unusable(",
     ))
-    return (HARNESS.replace("// ACTUAL_SCHEDULER", scheduler_source())
+    # Count status observations without substituting the scheduler's answer.
+    sig = "pub fn realtime_status(&self, key: ObjectKey) -> Result<Option<RealtimeStatus>, Error> {"
+    rt_path = ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs"
+    rt = rt_path.read_text()
+    assert rt.count(sig) == 1
+    rt = rt.replace(sig, sig + "crate::QUERIES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);")
+    scheduler = scheduler_source()
+    marker = f'#[path = "{rt_path}"] mod realtime;'
+    assert scheduler.count(marker) == 1
+    scheduler = scheduler.replace(marker, "mod realtime {\n" + rt + "\n}", 1)
+    return (HARNESS.replace("// ACTUAL_SCHEDULER", scheduler)
             .replace("// ACTUAL_CONSTANTS", constants)
             .replace("// ACTUAL_SETTLEMENT_ADAPTER", implementation))
 
@@ -51,6 +61,7 @@ use std::sync::{Mutex,atomic::{AtomicBool,Ordering}};
 const MS:u64=1_000_000;
 const SLOT:usize=2;
 const EPOCH:u64=7;
+static QUERIES:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);
 static LIVE:AtomicBool=AtomicBool::new(true);
 type Event=(&'static str,usize,u64,u64);
 static EVENTS:Mutex<Vec<Event>>=Mutex::new(Vec::new());
@@ -117,6 +128,47 @@ fn stop_reserve_comes_from_the_same_ledger_and_never_extends_the_timer() {
 }
 
 #[test]
+fn plain_turn_prepayment_matches_split_grants_and_cancellations() {
+    fn tail(rt:bool,remaining:u64)->(Scheduler,u64) {
+        let (mut s,d)=setup(rt);
+        s.cancel_unstarted(d,0).unwrap();
+        let spent=(if rt {10*MS} else {30*MS})-remaining;
+        let prev=s.dispatch(SLOT,layout(),0,spent).unwrap().unwrap();
+        s.complete(prev,spent,RunState::Runnable,spent).unwrap();
+        (s,spent)
+    }
+    assert!(native_turn::PLAIN_NATIVE);
+    assert_eq!(native_turn::DISPATCH_NS,NATIVE_TURN_NS);
+    for rt in [false,true] {
+        for left in [1,2*MS-1,2*MS,2*MS+1,4*MS-1,4*MS,4*MS+1,8*MS] {
+            let (mut split,now)=tail(rt,left);
+            let (mut direct,_)=tail(rt,left);
+            let original=split.dispatch_with_window_headroom(SLOT,layout(),now,
+                MAX_SLICE_NS,HEADROOM_NS).unwrap().unwrap();
+            let old=native_turn::reserve_stop(&mut split,original,task());
+            let next=direct.dispatch_with_window_headroom(SLOT,layout(),now,
+                native_turn::DISPATCH_NS,HEADROOM_NS).unwrap().unwrap();
+            assert_eq!(next.reserved_ns,left.min(NATIVE_TURN_NS));
+            if left<NATIVE_TURN_NS {
+                // A short F12 tail may cap the two provisional grants at
+                // different amounts. Neither may enter or retain a debit.
+                assert!(old.reserved_ns<NATIVE_TURN_NS);
+                split.cancel_unstarted(old,now).unwrap();
+                direct.cancel_unstarted(next,now).unwrap();
+                assert_eq!(adapter::unusable(&mut split,old,MS/10,now),
+                           adapter::unusable(&mut direct,next,MS/10,now));
+            } else {
+                assert_eq!(next,old);
+            }
+            assert_eq!(direct.active(SLOT),split.active(SLOT));
+            assert_eq!(direct.cpu_spent_ns(SLOT),split.cpu_spent_ns(SLOT));
+            assert_eq!(direct.thread_cpu_ns(task()),split.thread_cpu_ns(task()));
+            assert_eq!(direct.realtime_status(task()),split.realtime_status(task()));
+        }
+    }
+}
+
+#[test]
 fn delayed_cancellation_is_a_deadline_failure_without_a_budget_tail() {
     let(mut s,d)=setup(true);
     s.cancel_unstarted(d,0).unwrap();
@@ -167,8 +219,10 @@ fn successful_native_sleep_completes_only_the_settled_job() {
 #[test]
 fn arbitrary_io_block_does_not_complete_a_periodic_job() {
     let(mut s,d)=setup(true);
+    QUERIES.store(0,Ordering::Relaxed);
     assert_eq!(adapter::settle_dispatch(&mut s,d,MS/2,MS,
         adapter::Turn{state:RunState::Blocked,entered:true,failed:false,periodic_sleep:None}),Ok(()));
+    assert_eq!(QUERIES.load(Ordering::Relaxed),2,"unchanged status was queried twice after settlement");
     let status=s.realtime_status(task()).unwrap().unwrap();
     assert!(!status.completed);
     assert_eq!(status.consumed_ns,MS/2);

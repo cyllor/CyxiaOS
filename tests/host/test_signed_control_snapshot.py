@@ -80,7 +80,7 @@ use cyxia_prototype::domains::{
 #[derive(Clone, Copy)]
 struct Setup { boot_epoch: u64, controller_epoch: u64, target: Target, catalog_digest: [u8; 32] }
 impl Setup {
-    fn observe(self, now: u64) -> Result<D01Observation, Error> {
+    fn observe(&self, now: u64, previous: Option<&D01Observation>) -> Result<D01Observation, Error> {
         OBSERVATIONS.set(OBSERVATIONS.get() + 1);
         Ok(D01Observation {
             domain: DomainObservation { target: self.target, fields: [None; 4] },
@@ -97,7 +97,7 @@ impl Setup {
                 wait_samples_recorded: Some(0), wait_samples_unavailable: Some(0),
             },
             current_weight: 1, sampled_ns: now, ledger_generation: BOOT, core_generation: BOOT,
-        })
+        }.with_previous(previous))
     }
 }
 
@@ -140,7 +140,7 @@ enum DecisionServicePhase { Ingress, Resolve, Copyout }
 struct StoppedDecisionSvc {
     phase: DecisionServicePhase,
     startup_register: bool,
-    startup_snapshot: bool,
+    snapshot_read: bool,
 }
 struct Task { decision_svc: Option<StoppedDecisionSvc> }
 mod signed_business { pub fn is_staged_epoch(epoch:u64) -> bool {epoch == super::BOOT} }
@@ -181,7 +181,7 @@ mod reentry {
     }
     fn held()->Held {
         Held {decision_svc:Some(StoppedDecisionSvc {
-            phase:DecisionServicePhase::Ingress, startup_register:false, startup_snapshot:true,
+            phase:DecisionServicePhase::Ingress, startup_register:false, snapshot_read:true,
         }),context:Context{regs:REQUEST}}
     }
     fn dispatch(task:&mut Held, staged_decision:bool, role:Role, number:u64, result:i64,
@@ -231,7 +231,7 @@ mod reentry {
             assert_eq!(dispatch(&mut task,true,role,0x40,0,cpu,wall,false).unwrap(),None);
             assert_eq!(task.context.regs,REQUEST);
             let svc=task.decision_svc.unwrap();
-            assert!(svc.startup_snapshot && svc.phase==DecisionServicePhase::Ingress);
+            assert!(svc.snapshot_read && svc.phase==DecisionServicePhase::Ingress);
             assert_eq!(minimum_decision_grant(BOOT,role,&Task{decision_svc:Some(svc)}),
                        DECISION_DOMAIN_LIMIT_NS);
             assert_eq!(dispatch(&mut task,true,role,0x40,0,195919,500000,false).unwrap(),
@@ -270,7 +270,7 @@ mod reentry {
         ] {
             for cpu in [0,400000] {
                 let mut task=held();
-                task.decision_svc.as_mut().unwrap().startup_snapshot=flagged;
+                task.decision_svc.as_mut().unwrap().snapshot_read=flagged;
                 assert_eq!(dispatch(&mut task,staged,role,no,status,cpu,500000,false).unwrap(),None);
                 assert!(task.decision_svc.is_none());
                 assert_eq!(task.context.regs[0],status as u64);
@@ -438,15 +438,19 @@ fn clock_regression_and_expiry_during_digest_never_publish() {
 #[test]
 fn stopped_read_cannot_start_the_sample_clock_on_a_partial_grant() {
     let task = Task { decision_svc:Some(StoppedDecisionSvc {
-        phase: DecisionServicePhase::Ingress, startup_register:false, startup_snapshot:true,
+        phase: DecisionServicePhase::Ingress, startup_register:false, snapshot_read:true,
     }) };
     // The initial trap used 80,912 ns in the failed native trace. Starting
     // a read on the 419,088 ns tail left no room to reach registration.
     let floor = minimum_decision_grant(BOOT,Role::DeterministicController,&task);
     assert!(DECISION_DOMAIN_LIMIT_NS - 80_912 < floor);
     assert_eq!(floor,DECISION_DOMAIN_LIMIT_NS);
-    assert_eq!(minimum_decision_grant(BOOT+1,Role::DeterministicController,&task),
-               DECISION_ROLE_QUANTUM_NS);
+    // A runtime read was admitted on a 279,504 ns tail and ran over.
+    // It must wait for its full ordinary turn, without taking startup credit.
+    let runtime = minimum_decision_grant(BOOT+1,Role::DeterministicController,&task);
+    assert!(runtime > 279_504);
+    assert_eq!(runtime, CONTROL_DECISION_TURN_NS);
+    assert!(runtime < DECISION_DOMAIN_LIMIT_NS);
 }
 
 #[test]
@@ -455,7 +459,7 @@ fn late_registration_cannot_spend_a_partial_window_on_an_unusable_row() {
     assert_eq!(phases(&mut budget,START), [1,2,3]);
     let floor = |epoch,phase| minimum_decision_grant(epoch,Role::DeterministicController,
         &Task {decision_svc:Some(StoppedDecisionSvc {
-            phase, startup_register:true, startup_snapshot:false,
+            phase, startup_register:true, snapshot_read:false,
         })});
     use DecisionServicePhase::{Ingress,Resolve};
     assert_eq!(floor(BOOT,Ingress),CONTROL_STARTUP_REGISTER_INGRESS_NS);

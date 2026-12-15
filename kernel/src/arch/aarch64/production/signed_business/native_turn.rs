@@ -5,7 +5,7 @@ use cyxia_prototype::domains::tasks::Dispatch;
 
 // Service profiles divide the root's budget among separately admitted
 // owners. Their unselected roots keep the original service-specific turns.
-const PLAIN_NATIVE: bool = !cfg!(any(
+pub(super) const PLAIN_NATIVE: bool = !cfg!(any(
     cyxia_business_task_services,
     cyxia_file_owner_package,
     cyxia_resident_net
@@ -21,6 +21,17 @@ pub(super) fn guarded(scheduler: &Scheduler, root: ObjectKey) -> bool {
 // and job limits, and the timer cannot use it as additional work time.
 pub(super) const NATIVE_TURN_NS: u64 = MAX_SLICE_NS * 2;
 const _: () = assert!(NATIVE_TURN_NS <= HEADROOM_NS);
+
+// With just the signed root on each worker and no service/child owners,
+// every selection prepays the same execution + stop amount. Let the
+// scheduler cap it by the job and physical ledgers in one reservation.
+// A short tail still follows the worker's exact unstarted cancellation.
+// Mixed profiles must first identify the actual selected thread.
+pub(super) const DISPATCH_NS: u64 = if PLAIN_NATIVE {
+    NATIVE_TURN_NS
+} else {
+    MAX_SLICE_NS
+};
 
 /// A failed extension cannot authorize a shorter native entry. Preserve
 /// the exact original receipt so the caller can cancel it under this gate.

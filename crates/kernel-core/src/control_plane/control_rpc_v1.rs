@@ -526,6 +526,12 @@ impl RpcTable {
             slots: [const { Slot::empty() }; NORMAL_SLOTS + RECOVERY_SLOTS],
         }
     }
+    fn ordinary_role_slot(role: u16) -> Option<usize> {
+        super::role_manifest_v0199::ROLES
+            .iter()
+            .position(|r| r.id() == role)
+    }
+
     pub fn bind(&mut self, caller: Caller, recovery: bool) -> Result<(), Error> {
         if !caller.valid()
             || (self.boot_epoch != 0 && self.boot_epoch != caller.boot_epoch)
@@ -544,10 +550,7 @@ impl RpcTable {
         } else if caller.role == 12 {
             8..10
         } else {
-            let i = super::role_manifest_v0199::ROLES
-                .iter()
-                .position(|r| r.id() == caller.role)
-                .ok_or(Error::Auth)?;
+            let i = Self::ordinary_role_slot(caller.role).ok_or(Error::Auth)?;
             i..i + 1
         };
         let i = range
@@ -558,20 +561,28 @@ impl RpcTable {
         self.slots[i].caller = Some(caller);
         Ok(())
     }
-    fn slot_index(&self, caller: Caller) -> Result<usize, Error> {
+    fn slot_index(&self, caller: &Caller) -> Result<usize, Error> {
+        // The ordinary role is only a lookup hint. Compare the entire
+        // protected identity, including generations, endpoint and cap.
+        if let Some(i) = Self::ordinary_role_slot(caller.role)
+            && self.slots[i].caller.as_ref() == Some(caller)
+        {
+            return Ok(i);
+        }
+        // Recovery and executor reservations are not ordinary role slots.
         self.slots
             .iter()
-            .position(|s| s.caller == Some(caller))
+            .position(|s| s.caller.as_ref() == Some(caller))
             .ok_or(Error::Auth)
     }
     fn slot(&mut self, caller: Caller) -> Result<&mut Slot, Error> {
-        let i = self.slot_index(caller)?;
+        let i = self.slot_index(&caller)?;
         Ok(&mut self.slots[i])
     }
     /// A report must come from the same live endpoint as the fetch RPC.
     /// Checking the stream does not execute or acknowledge a request.
     pub(super) fn check_live(&self, caller: Caller) -> Result<(), Error> {
-        if self.slots[self.slot_index(caller)?].closed {
+        if self.slots[self.slot_index(&caller)?].closed {
             return Err(Error::Stale);
         }
         Ok(())
@@ -708,7 +719,7 @@ impl RpcTable {
     /// current retired watermark, even if the next request is already live.
     pub(super) fn check_decision_reply(
         &self,
-        caller: Caller,
+        caller: &Caller,
         op: Op,
         seq: u64,
         bytes: &[u8],
@@ -903,6 +914,50 @@ mod tests {
             role: 11,
             endpoint: 2,
             cap: 9,
+        }
+    }
+    #[test]
+    fn publisher_lookup_checks_full_identity_and_supports_recovery() {
+        let mut table = RpcTable::new();
+        let publisher = Caller {
+            role: 8,
+            ..caller()
+        };
+        let recovery = Caller {
+            holder: Identity {
+                id: 21,
+                generation: 8,
+            },
+            endpoint: 3,
+            cap: 10,
+            ..publisher
+        };
+        table.bind(publisher, false).unwrap();
+        table.bind(recovery, true).unwrap();
+        assert_eq!(
+            table.slot_index(&publisher),
+            RpcTable::ordinary_role_slot(8).ok_or(Error::Auth)
+        );
+        assert_eq!(table.slot_index(&recovery), Ok(NORMAL_SLOTS));
+        for stale in [
+            Caller {
+                holder: recovery.holder,
+                ..publisher
+            },
+            Caller {
+                cap: recovery.cap,
+                ..publisher
+            },
+            Caller {
+                endpoint: recovery.endpoint,
+                ..publisher
+            },
+            Caller {
+                boot_epoch: 2,
+                ..publisher
+            },
+        ] {
+            assert_eq!(table.slot_index(&stale), Err(Error::Auth));
         }
     }
     fn req(op: Op, seq: u64, ack: u64) -> ([u8; FRAME_BYTES], usize) {

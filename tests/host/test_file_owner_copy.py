@@ -35,7 +35,7 @@ def program():
     start = copies.index("    let (root0, root1, daif, tcr):")
     stop = copies.index("    if tcr & TCR_A1", start)
     copies = copies[:start] + """
-    let (root0,root1,daif,tcr)=(ptr::addr_of!(empty_l1) as u64, path.root(),
+    let (root0,root1,daif,tcr)=(ptr::addr_of!(empty_l1) as u64, 1,
                                 if BAD_PAN.get() {0} else {DAIF_MASK}, TCR_A1);
     """ + copies[stop:]
     copies = copies.replace("ptr::without_provenance_mut(start as usize)", "host(start, leaf)")
@@ -96,6 +96,7 @@ thread_local! {
     static OPENS:Cell<usize>=const{Cell::new(0)};
     static CALLS:Cell<usize>=const{Cell::new(0)};
     static BAD_PAN:Cell<bool>=const{Cell::new(false)};
+    static EXPECTED_ROOT:Cell<Option<u64>>=const{Cell::new(Some(1))};
     static DENY_REPLY:Cell<bool>=const{Cell::new(false)};
     static SPANS:RefCell<Vec<(u64,usize)>>=const{RefCell::new(Vec::new())};
 }
@@ -123,9 +124,10 @@ impl MaskDaif{fn all()->Self{Self}}
 mod cpu{pub fn registered_slot()->Option<usize>{Some(3)}}
 mod window_path{
     pub const COPY_SLOT:usize=0;
-    pub struct Path;
-    impl Path{pub fn root(&self)->u64{1}}
-    pub fn for_cpu(_:usize)->Option<Path>{Some(Path)}
+    pub fn root_for_cpu(cpu:usize)->Option<u64>{
+        assert_eq!(cpu,3);
+        crate::EXPECTED_ROOT.get()
+    }
 }
 mod window_maintenance{
     use super::*;
@@ -216,6 +218,7 @@ use business::owner::call;
 fn reset(fill:u8){
     PAGE_BYTES.with_borrow_mut(|b|b.fill(fill));
     OPENS.set(0);CALLS.set(0);BAD_PAN.set(false);DENY_REPLY.set(false);
+    EXPECTED_ROOT.set(Some(1));
     FLIP_BYTE.set(None);WRITABLE.with_borrow_mut(Vec::clear);
     SPANS.with_borrow_mut(Vec::clear);assert!(!ACTIVE.get());
 }
@@ -254,6 +257,20 @@ fn shared_copy_rejects_invalid_identity_or_page_without_opening_a_lease() {
         assert_eq!(request,[0;72]);
         assert!(unsafe{machine::copy_window::copy_out_and_check(RAM_BASE+offset,owner,asid,&[0;48])}.is_err());
         assert_eq!(OPENS.get(),0);
+        assert!(PAGE_BYTES.with_borrow(|ram|ram.iter().all(|&b|b==0x5a)));
+    }
+}
+#[test]
+fn pan_preflight_rejects_missing_or_wrong_cpu_root_before_authorizing_bytes() {
+    for expected in [None, Some(2)] {
+        reset(0x5a);
+        EXPECTED_ROOT.set(expected);
+        let mut out=[0;8];
+        assert!(unsafe{machine::copy_window::copy_in(RAM_BASE, OWNER, ASID, &mut out)}.is_err());
+        assert!(unsafe{machine::copy_window::copy_out_and_check(RAM_BASE, OWNER, ASID, &[1;8])}.is_err());
+        assert_eq!(out,[0;8]);
+        assert_eq!(OPENS.get(),0);
+        assert!(SPANS.with_borrow(Vec::is_empty));
         assert!(PAGE_BYTES.with_borrow(|ram|ram.iter().all(|&b|b==0x5a)));
     }
 }

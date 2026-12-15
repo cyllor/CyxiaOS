@@ -244,8 +244,13 @@ unsafe fn matches_reply(mapped: *const u8, input: &[u8]) -> bool {
     if actual.is_aligned() && expected.is_aligned() && input.len().is_multiple_of(WORD_BYTES) {
         // SAFETY: both spans are aligned, initialized and long enough for
         // exactly these whole words. All bit patterns are valid for u64.
-        return (0..input.len() / WORD_BYTES)
-            .all(|i| unsafe { actual.add(i).read_volatile() == expected.add(i).read() });
+        // Read every word once. OR differences so equal faults in
+        // different words cannot cancel or terminate readback early.
+        let mut difference = 0u64;
+        for i in 0..input.len() / WORD_BYTES {
+            difference |= unsafe { actual.add(i).read_volatile() ^ expected.add(i).read() };
+        }
+        return difference == 0;
     }
     let head_len = mapped
         .align_offset(core::mem::align_of::<u64>())
@@ -351,7 +356,7 @@ fn copy_fragments<R>(
 
     let _mask = MaskDaif::all();
     let slot = cpu::registered_slot().ok_or(Error::Unauthorized)?;
-    let path = window_path::for_cpu(slot).ok_or(Error::Unauthorized)?;
+    let expected_root = window_path::root_for_cpu(slot).ok_or(Error::Unauthorized)?;
     let (root0, root1, daif, tcr): (u64, u64, u64, u64);
     // SAFETY: these are read-only observations of the executing CPU.
     unsafe {
@@ -364,7 +369,7 @@ fn copy_fragments<R>(
     }
     let pan = SoftwarePanContext {
         ttbr0_empty_root: root0 == ptr::addr_of!(empty_l1) as u64,
-        ttbr1_asid_zero: root1 == path.root(),
+        ttbr1_asid_zero: root1 == expected_root,
         daif_masked: daif & DAIF_MASK == DAIF_MASK,
         epd0: tcr & TCR_EPD0 != 0,
     };

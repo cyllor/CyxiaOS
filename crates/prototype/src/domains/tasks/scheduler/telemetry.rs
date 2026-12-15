@@ -1,6 +1,6 @@
 //! D01 owner observations, independent of spendable CPU grants. Updates are
 //! constant work at existing state transitions. Capture copies a finite sample
-//! window under the owner gate; percentile sorting happens on that detached
+//! window under the owner gate; percentile selection happens on that detached
 //! copy, after the native adapter has released the scheduler gate.
 use super::*;
 
@@ -87,10 +87,10 @@ impl GroupTelemetry {
 /// Detached capture. Only the producing Scheduler can construct its sample
 /// array. Calling summarize never reacquires or modifies the scheduler owner.
 pub struct GroupSchedulingSnapshot {
-    group: GroupObservation,
-    queued_runnable: u16,
-    active_cpus: u64,
-    telemetry: GroupTelemetry,
+    observation: GroupSchedulingObservation,
+    // Empty or partially missing samples have no percentile. In those cases
+    // the owner never needs to copy its 128-entry wait history.
+    waits: Option<[u64; D01_WAIT_SAMPLE_CAPACITY]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,30 +119,28 @@ pub struct GroupSchedulingObservation {
 
 impl GroupSchedulingSnapshot {
     pub fn summarize(mut self) -> GroupSchedulingObservation {
-        let count = usize::from(self.telemetry.wait_count);
-        let missing = self.telemetry.invalid_waits.count_ones() as u16;
-        let wait_p99_ns = if count == 0 || missing != 0 {
-            None
-        } else {
-            let samples = &mut self.telemetry.waits[..count];
-            samples.sort_unstable();
-            let rank = (usize::from(D01_OBSERVATION_PROFILE.percentile) * count).div_ceil(100);
-            Some(samples[rank - 1])
-        };
-        GroupSchedulingObservation {
-            profile: D01_OBSERVATION_PROFILE,
-            group: self.group,
-            queued_runnable: self.queued_runnable,
-            active_cpus: self.active_cpus,
-            cumulative_actual_ns: self.telemetry.actual_ns,
-            cumulative_wakeups: self.telemetry.wakeups,
-            wait_p99_ns,
-            wait_samples_retained: count as u16,
-            wait_samples_missing: missing,
-            wait_samples_recorded: self.telemetry.wait_recorded,
-            wait_samples_unavailable: self.telemetry.wait_unavailable,
+        if let Some(waits) = self.waits.as_ref() {
+            let count = usize::from(self.observation.wait_samples_retained);
+            self.observation.wait_p99_ns = Some(wait_p99(&waits[..count]));
         }
+        self.observation
     }
+}
+
+// For 1..=128 observations ceil(99*n/100) is the largest through 99
+// samples and the second largest thereafter. Equal waits count separately.
+fn wait_p99(samples: &[u64]) -> u64 {
+    const {
+        assert!(D01_OBSERVATION_PROFILE.percentile == 99);
+        assert!(D01_WAIT_SAMPLE_CAPACITY < 200);
+    }
+    let mut largest = 0;
+    let mut second = 0;
+    for &wait in samples {
+        second = second.max(largest.min(wait));
+        largest = largest.max(wait);
+    }
+    if samples.len() < 100 { largest } else { second }
 }
 
 impl GroupSchedulingObservation {
@@ -205,6 +203,22 @@ impl GroupSchedulingObservation {
 }
 
 impl Scheduler {
+    /// Validate the capture clock and a retained group member before
+    /// projecting the live policy. Neither counters nor grants advance.
+    pub fn observed_member_weight(&self, key: ObjectKey, now: u64) -> Result<u16, Error> {
+        if now < self.last_now {
+            return Err(Error::Stale);
+        }
+        let weight = self.weight(key, now)?;
+        if !self
+            .threads_in(self.occupied)
+            .any(|thread| thread.spec.group == key)
+        {
+            return Err(Error::Stale);
+        }
+        Ok(weight)
+    }
+
     /// Capture a coherent owner snapshot without changing time, reservations,
     /// windows or counters. The caller must release its gate before summarize.
     pub fn group_scheduling_snapshot(
@@ -222,20 +236,52 @@ impl Scheduler {
             active_slots |= 1u64 << active.slot;
             active_cpus |= 1u64 << active.grant.cpu;
         }
-        let queued_runnable = indices(self.occupied & !active_slots)
-            .filter(|&i| {
-                self.threads[i].is_some_and(|thread| {
-                    thread.spec.group == key
-                        && thread.state == RunState::Runnable
-                        && thread.realtime.as_ref().is_none_or(RealtimeState::ready)
-                })
-            })
-            .count() as u16;
-        Ok(GroupSchedulingSnapshot {
-            group: self.group_observation(key, now)?,
+        let policy = self.groups[index].ok_or(Error::Stale)?;
+        let mut group = GroupObservation {
+            group: key,
+            sampled_ns: now,
+            threads: 0,
+            runnable: 0,
+            current_weight: policy.weight_at(now),
+            weight_version: policy.stamp.version,
+        };
+        let mut queued_runnable = 0;
+        for slot in indices(self.occupied) {
+            let Some(thread) = self.threads[slot].as_ref().filter(|t| t.spec.group == key) else {
+                continue;
+            };
+            group.threads += 1;
+            if thread.state == RunState::Runnable {
+                group.runnable += 1;
+                if active_slots & (1u64 << slot) == 0
+                    && thread.realtime.as_ref().is_none_or(RealtimeState::ready)
+                {
+                    queued_runnable += 1;
+                }
+            }
+        }
+        let telemetry = &self.telemetry[index];
+        let missing = telemetry.invalid_waits.count_ones() as u16;
+        let observation = GroupSchedulingObservation {
+            profile: D01_OBSERVATION_PROFILE,
+            group,
             queued_runnable,
             active_cpus,
-            telemetry: self.telemetry[index],
+            cumulative_actual_ns: telemetry.actual_ns,
+            cumulative_wakeups: telemetry.wakeups,
+            wait_p99_ns: None,
+            wait_samples_retained: u16::from(telemetry.wait_count),
+            wait_samples_missing: missing,
+            wait_samples_recorded: telemetry.wait_recorded,
+            wait_samples_unavailable: telemetry.wait_unavailable,
+        };
+        Ok(GroupSchedulingSnapshot {
+            observation,
+            waits: if telemetry.wait_count != 0 && missing == 0 {
+                Some(telemetry.waits)
+            } else {
+                None
+            },
         })
     }
 }
@@ -243,6 +289,21 @@ impl Scheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nearest_rank_matches_sort_for_every_retained_length_and_ties() {
+        for step in [0, 1, 17, 101, u64::MAX] {
+            let waits: [u64; D01_WAIT_SAMPLE_CAPACITY] =
+                core::array::from_fn(|i| (i as u64).wrapping_mul(step) % 103);
+            for count in 1..=waits.len() {
+                let mut sorted = waits;
+                sorted[..count].sort_unstable();
+                let rank = (99 * count).div_ceil(100);
+                assert_eq!(wait_p99(&waits[..count]), sorted[rank - 1]);
+            }
+        }
+        assert_eq!(wait_p99(&[u64::MAX; 128]), u64::MAX);
+    }
 
     #[test]
     fn observation_counter_exhaustion_does_not_wrap_or_rearm() {

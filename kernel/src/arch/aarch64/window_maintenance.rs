@@ -66,6 +66,9 @@ fn validate_descriptor(index: usize, descriptor: u64) -> Result<(), Error> {
     Ok(())
 }
 
+// Keep the returned tuple in the caller's frame. Moving it out of a
+// separate frame would copy all seven page addresses before publication.
+#[inline(always)]
 fn current() -> Result<(usize, Path, Context, CheckedSlots), Error> {
     let cpu = arch::registered_slot().ok_or(Error::Unauthorized)?;
     let path = window_path::for_cpu(cpu).ok_or(Error::Unauthorized)?;
@@ -99,8 +102,11 @@ fn require_slots(slots: CheckedSlots, index: usize, expected: u64) {
     }
 }
 
-fn require_state(cpu: usize, path: Path, context: Context, index: usize, expected: u64) {
-    require_context(cpu, context);
+// All three checks use the same code, with fresh register, alias, page
+// and slot reads on every call. Only the expected path and context are shared.
+#[inline(never)]
+fn require_state(cpu: usize, path: &Path, context: &Context, index: usize, expected: u64) {
+    require_context(cpu, *context);
     // SAFETY: normal context was restored and the callback cannot alter the
     // boot-owned paths. A mismatch is terminal and does not manufacture ACKs.
     let Ok(slots) = (unsafe { path.checked_slots() }) else {
@@ -147,11 +153,11 @@ pub(super) unsafe fn with_slot<R>(
     if previous != 0 {
         arch::fatal();
     }
-    require_state(cpu, path, context, index, descriptor);
+    require_state(cpu, &path, &context, index, descriptor);
     let result = operation();
     // No recoverable branch or `?` is permitted after publication. In
     // particular, callback Err values are retained until after this revoke.
-    require_state(cpu, path, context, index, descriptor);
+    require_state(cpu, &path, &context, index, descriptor);
     let previous = unsafe {
         arch::exchange(
             path.root(),
@@ -165,6 +171,6 @@ pub(super) unsafe fn with_slot<R>(
     if previous != descriptor {
         arch::fatal();
     }
-    require_state(cpu, path, context, index, 0);
+    require_state(cpu, &path, &context, index, 0);
     Ok(result)
 }

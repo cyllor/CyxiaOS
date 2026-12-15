@@ -56,9 +56,12 @@ pub(super) const REALTIME_METADATA_BYTES: usize =
     realtime::TRACE_BYTES + core::mem::size_of::<cyxia_driver_gicv2::CpuTargets>();
 
 // SGI0 belongs to domain wake, 13/14 to VM stop/TLB and 15 to terminal
-// stop. SGI12 is a one-shot release hint, with no receipt or grant.
+// stop. SGI12 announces release to workers. SGI11 wakes the foreground
+// consumer of a newly published stopped dispatch. Neither carries a grant.
 #[cfg(cyxia_business_realtime)]
 pub(in super::super) const REALTIME_WAKE_IRQ: u32 = 12;
+#[cfg(cyxia_business_realtime)]
+pub(in super::super) const SETTLEMENT_WAKE_IRQ: u32 = 11;
 #[cfg(cyxia_business_realtime)]
 static WAKE_TARGETS: cyxia_driver_gicv2::CpuTargets = cyxia_driver_gicv2::CpuTargets::new();
 
@@ -68,9 +71,8 @@ pub(in super::super) fn register_realtime_wake(gic: &cyxia_driver_gicv2::Gic, sl
         fatal(BUSINESS_FAULT);
     }
     let target = gic.local_target_mask().unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    if slot != 0 {
-        gic.enable(REALTIME_WAKE_IRQ).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    }
+    let irq = if slot == 0 { SETTLEMENT_WAKE_IRQ } else { REALTIME_WAKE_IRQ };
+    gic.enable(irq).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     WAKE_TARGETS.register(slot, target).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
 }
 
@@ -92,6 +94,24 @@ pub(in super::super) fn valid_realtime_wake(slot: usize, token: u32) -> bool {
     (1..=BUSINESS_CORES).contains(&slot)
         && on_signed_cpu(slot)
         && WAKE_TARGETS.target(0) == Some(1u8 << ((token >> 10) & 7))
+}
+
+#[cfg(cyxia_business_realtime)]
+pub(in super::super) fn valid_settlement_wake(slot: usize, token: u32) -> bool {
+    let source = 1u8 << ((token >> 10) & 7);
+    slot == 0 && on_signed_cpu(0)
+        && (1..=BUSINESS_CORES).any(|worker| WAKE_TARGETS.target(worker) == Some(source))
+}
+
+// Exactly one notification per transition to PENDING. GIC routing orders
+// the mailbox publication before SGIR. The worker cannot publish again
+// until it has consumed this receipt, so at most three slots can be live.
+#[cfg(cyxia_business_realtime)]
+fn notify_settlement() {
+    let target = WAKE_TARGETS.target(0).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    super::super::gic()
+        .send_sgi(SETTLEMENT_WAKE_IRQ as u8, target)
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
 }
 
 #[cfg(cyxia_business_realtime)]
@@ -1244,7 +1264,9 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
         return Err(Error::NotReady);
     }
     #[cfg(cyxia_business_realtime)]
-    let routes = realtime_routes()?;
+    // Carry just the identities from the immutable seals checked below.
+    // The roster is local to this publication and cannot survive a retry.
+    let mut routes = realtime_routes()?.map(|target| (target, None));
     // This boot owner is the sole writer until EPOCH is released. Recheck
     // every GENERAL and RT reservation before opening ANY gate. The current
     // signed profile binds each root to the worker holding its context.
@@ -1255,6 +1277,10 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
             scheduler
                 .check_initial_placement(task, slot, 1 << slot, placement)
                 .map_err(|_| Error::Denied)?;
+            #[cfg(cyxia_business_realtime)]
+            {
+                routes[slot - 1].1 = Some(task);
+            }
         }
         Ok::<(), Error>(())
     })
@@ -2167,11 +2193,15 @@ pub(crate) fn worker(slot: usize) -> ! {
             #[cfg(any(feature = "v0303-dynamic-runtime-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"))))]
             let mut rejected_dispatch = None;
             let result = (|| {
+                #[cfg(feature = "v0303-realtime")]
+                let maximum_ns = native_turn::DISPATCH_NS;
+                #[cfg(not(feature = "v0303-realtime"))]
+                let maximum_ns = MAX_SLICE_NS;
                 let dispatch = scheduler.dispatch_with_window_headroom(
                     slot,
                     placement,
                     operation_now_ns,
-                    MAX_SLICE_NS,
+                    maximum_ns,
                     HEADROOM_NS,
                 )?;
                 #[cfg(cyxia_business_realtime)]
@@ -2196,7 +2226,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                 #[cfg(feature = "v0303-realtime")]
                 let guarded = native_turn::guarded(scheduler, thread);
                 #[cfg(feature = "v0303-realtime")]
-                let dispatch = if guarded {
+                let dispatch = if guarded && !native_turn::PLAIN_NATIVE {
                     dispatch.map(|grant| native_turn::reserve_stop(scheduler, grant, thread))
                 } else {
                     dispatch

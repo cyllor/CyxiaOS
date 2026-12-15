@@ -78,7 +78,7 @@ pub struct CapRecordV3 {
     pub record_generation: u64,
 }
 impl CapRecordV3 {
-    fn valid(self) -> bool {
+    fn valid(&self) -> bool {
         if self.cap_id == 0
             || !self.holder.valid()
             || self.target.generation == 0
@@ -126,7 +126,7 @@ impl CapRecordV3 {
     /// generation and live native target. Deployment handle resolution is a
     /// separate step performed by the architecture capability table.
     pub fn check_snapshot_view(
-        self,
+        &self,
         holder: Identity,
         target: Identity,
         generation: u64,

@@ -45,7 +45,7 @@ const _: () = {
     assert!(TABLE_SLOT < CHILD_START && CHILD_START.is_multiple_of(2));
     assert!(ROOT_GROUP.is_multiple_of(2) && CHILD_GROUP.is_multiple_of(2));
     assert!((ROOT_INDEX - ROOT_START).is_multiple_of(ROOT_GROUP));
-    assert!((ENTRIES - MAINTENANCE_ROOT_INDEX - 1).is_multiple_of(ROOT_GROUP));
+    assert!(ROOT_INDEX - ROOT_START == ENTRIES - (MAINTENANCE_ROOT_INDEX + 1));
     assert!((ENTRIES - CHILD_START).is_multiple_of(CHILD_GROUP));
     assert!(RAM_BASE.is_multiple_of(PAGE_SIZE));
     assert!(KERNEL_POOL_END.is_multiple_of(PAGE_SIZE));
@@ -108,8 +108,10 @@ impl CheckedSlots {
     }
 }
 
-pub(super) fn for_cpu(slot: usize) -> Option<Path> {
-    let (root, middle, leaf) = match slot {
+// Both PAN preflight and the complete path lookup must use the same
+// boot-owned normal root for this registered CPU.
+fn normal_pages(slot: usize) -> Option<(u64, u64, u64)> {
+    Some(match slot {
         0 => (
             ptr::addr_of!(high_l1) as u64,
             ptr::addr_of!(__copy_window_l2) as u64,
@@ -125,7 +127,17 @@ pub(super) fn for_cpu(slot: usize) -> Option<Path> {
             )
         }
         _ => return None,
-    };
+    })
+}
+
+/// Only an expected TTBR1 value. The maintenance owner independently
+/// obtains and validates the full path before publishing any descriptor.
+pub(super) fn root_for_cpu(slot: usize) -> Option<u64> {
+    normal_pages(slot).map(|(root, _, _)| root)
+}
+
+pub(super) fn for_cpu(slot: usize) -> Option<Path> {
+    let (root, middle, leaf) = normal_pages(slot)?;
     let arrays = [
         (
             ptr::addr_of!(__window_bridge_l1) as u64,
@@ -264,7 +276,7 @@ impl Path {
     /// # Safety
     /// Same as `validate`. The returned observation must be consumed before
     /// the next transition, while the same CPU still owns this path.
-    pub(super) unsafe fn checked_slots(self) -> Result<CheckedSlots, Error> {
+    pub(super) unsafe fn checked_slots(&self) -> Result<CheckedSlots, Error> {
         // SAFETY: the caller upholds the full path validation contract.
         unsafe { self.validate()? };
         Ok(CheckedSlots(ptr::without_provenance(
@@ -339,7 +351,7 @@ impl Path {
         let pair = |page: *const u64, index: usize| unsafe {
             page.wrapping_add(index).cast::<u128>().read_volatile()
         };
-        let root_difference = |index| {
+        let root_difference = move |index| {
             let normal = pair(root, index);
             (normal ^ pair(bridge, index)) | (normal ^ pair(maintenance, index))
         };
@@ -349,13 +361,23 @@ impl Path {
         for index in (TABLE_SLOT + 1..ROOT_START).step_by(2) {
             mismatch |= root_difference(index);
         }
-        for range in [ROOT_START..ROOT_INDEX, MAINTENANCE_ROOT_INDEX + 1..ENTRIES] {
-            for first in range.step_by(ROOT_GROUP) {
+        // Share the unrolled loop across both 252-word spans. Carry
+        // differences forward, never a previous validation result.
+        #[inline(never)]
+        fn scan_roots(
+            first: usize,
+            mut mismatch: u128,
+            difference: impl Fn(usize) -> u128,
+        ) -> u128 {
+            for group in (0..ROOT_INDEX - ROOT_START).step_by(ROOT_GROUP) {
                 for offset in (0..ROOT_GROUP).step_by(2) {
-                    mismatch |= root_difference(first + offset);
+                    mismatch |= difference(first + group + offset);
                 }
             }
+            mismatch
         }
+        mismatch = scan_roots(ROOT_START, mismatch, root_difference);
+        mismatch = scan_roots(MAINTENANCE_ROOT_INDEX + 1, mismatch, root_difference);
         // Each child suffix includes 258/259. After the first three pairs,
         // nine groups of seven cache lines cover the rest through word 511.
         for page in [middle, maintenance_middle, maintenance_leaf, leaf] {

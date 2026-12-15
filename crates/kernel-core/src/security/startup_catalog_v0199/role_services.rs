@@ -22,11 +22,11 @@ impl RoleServices {
         ipc_peers: [0; ROLE_COUNT],
     };
 
-    pub fn control_caps(self, index: usize) -> u64 {
+    pub fn control_caps(&self, index: usize) -> u64 {
         self.control_caps.get(index).copied().unwrap_or(0)
     }
 
-    pub fn uses_objects(self, index: usize) -> bool {
+    pub fn uses_objects(&self, index: usize) -> bool {
         if index >= ROLE_COUNT {
             return false;
         }

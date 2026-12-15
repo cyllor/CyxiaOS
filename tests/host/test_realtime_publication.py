@@ -32,6 +32,8 @@ def program():
         case = "IrqAck::Active { id, token } if id == production::signed_business::REALTIME_WAKE_IRQ"
         start = smp.index(case)
         irq = smp[start:smp.index("#[cfg", start)]
+        start = smp.index(case.replace("REALTIME_WAKE_IRQ", "SETTLEMENT_WAKE_IRQ"))
+        irq += smp[start:smp.index("#[cfg", start)]
     return (HARNESS.replace("// DRIVER", gic).replace("// WAKE", wake)
             .replace("// REGISTER", register).replace("// ACTUAL_IRQ", irq)
             .replace("// ACTIVATE", function(rt, "pub(super) fn activate("))
@@ -75,6 +77,7 @@ static SENT:AtomicU64=AtomicU64::new(0);
 static OPEN:AtomicU64=AtomicU64::new(0);
 static REJECT:AtomicU64=AtomicU64::new(0);
 static PREPARED:AtomicU64=AtomicU64::new(BUSINESS_MASK);
+static BINDINGS_READ:AtomicU64=AtomicU64::new(0);
 static CHECKED:AtomicU64=AtomicU64::new(0);
 static OPEN_ATTEMPTS:AtomicU64=AtomicU64::new(0);
 static ACTIVATIONS:AtomicU64=AtomicU64::new(0);
@@ -89,6 +92,7 @@ mod fixed_tables {
     #[derive(Clone,Copy)] pub struct Root(pub usize);
     impl Root {
         pub fn business_actor(self,slot:usize,epoch:u64)->Option<Identity>{
+            BINDINGS_READ.fetch_add(1,Relaxed);
             (self.0 == slot && epoch == 47 && MISSING.load(Acquire)!=slot as u64)
                 .then_some(Identity{id:900+slot as u64,generation:epoch})
         }
@@ -100,7 +104,8 @@ static CONTROLLER:OnceLock<Gic>=OnceLock::new();
 fn gic()->&'static Gic{CONTROLLER.get().unwrap()}
 fn on_send(){
     assert_eq!((EPOCH.load(Acquire),PUBLISHED.load(Acquire),OPEN.load(Acquire)),(47,47,3));
-    assert_eq!(SLOT.load(Acquire),0);
+    if SENT.load(Acquire) == 0 { assert_eq!(SLOT.load(Acquire),0); }
+    else { assert!((1..=3).contains(&SLOT.load(Acquire))); }
     SENT.fetch_add(1,Relaxed);
 }
 fn fatal(code:u64)->!{ panic!("rejected {code}") }
@@ -155,6 +160,7 @@ mod production {
     // ATTRIBUTION
     pub fn attributed(slot:usize,actor:Identity)->bool{is_root_identity(slot,actor)}
     // WAKE
+    pub fn notify() { notify_settlement() }
     mod realtime{
         use super::*;
         fn admitted(_:usize,_:ObjectKey,_:usize){}
@@ -197,6 +203,7 @@ fn setup(mask:u8)->Vec<Gic>{
 fn wake_only_admitted_hardware_targets_after_publication(){
     let ctls=setup(15);
     assert_eq!(publish(),Ok(14));
+    assert_eq!(BINDINGS_READ.load(Acquire),3,"one immutable seal per checked root");
     assert_eq!(SENT.load(Acquire),1,"RT worker still awaits the 100ms startup timer");
     assert_eq!(cyxia_driver_gicv2::word(gic(),false,0xf00),128<<16|12);
     for ctl in &ctls{
@@ -283,6 +290,28 @@ fn failed_activation_closes_without_wake(){
     assert_eq!((EPOCH.load(Acquire),OPEN.load(Acquire),SENT.load(Acquire)),(0,0,0));
 }
 #[test]
+fn stopped_worker_wakes_only_the_registered_consumer() {
+    let ctls=setup(15);
+    assert_eq!(publish(),Ok(14));
+    assert!(gic().enabled(11));
+    for worker in 1..=3 {
+        let token=TARGETS[worker].trailing_zeros()<<10|11;
+        SLOT.store(worker as u64,Release);
+        production::signed_business::notify();
+        assert_eq!(cyxia_driver_gicv2::word(gic(),false,0xf00),32<<16|11);
+        assert!(std::panic::catch_unwind(||receive(&ctls[worker-1],worker,5,token)).is_err());
+        SLOT.store(0,Release);
+        for kind in [5,9] {
+            receive(gic(),0,kind,token);
+            assert_eq!(cyxia_driver_gicv2::word(gic(),true,0x10),token);
+        }
+    }
+    for bad in [5<<10|11, 3<<10|11, 7<<10|12] {
+        assert!(std::panic::catch_unwind(||receive(gic(),0,5,bad)).is_err());
+    }
+    assert_eq!((SENT.load(Acquire),ACTIVATIONS.load(Acquire)),(4,1));
+}
+#[test]
 fn acknowledgement_preserves_sender_bits_and_cannot_publish(){
     let ctls=setup(15);
     let ctl=&ctls[1];
@@ -323,6 +352,7 @@ class RealtimePublication(unittest.TestCase):
                          "missing_bound_root_cannot_be_reconstructed_from_a_cpu_number",
                          "changed_prepared_set_cannot_publish_even_with_complete_routes",
                          "failed_activation_closes_without_wake",
+                         "stopped_worker_wakes_only_the_registered_consumer",
                          "acknowledgement_preserves_sender_bits_and_cannot_publish"):
                 with self.subTest(case=case):
                     ran = subprocess.run([str(binary), "--exact", case], capture_output=True,
