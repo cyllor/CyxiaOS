@@ -1,0 +1,485 @@
+{
+  "source_checkpoint": "7089bc6302ac7e68fc1521049cd94b3ddb82ce51",
+  "source_bundle": "native-source.bundle",
+  "bundle_prerequisite": "4cbf7c5a946ab036a4cd0b1545e7dace2f9e500d",
+  "source_match": {
+    "prefixes": [
+      "crates/",
+      "kernel/",
+      "tools/",
+      "tests/"
+    ],
+    "files_checked": 2535,
+    "mismatches": []
+  },
+  "kernel": {
+    "bytes": 2814872,
+    "sha256": "858299b084d5cf7d4ba021ca5e5cef769e2f3a62faf963ca3103273487a94390"
+  },
+  "toolchain": {
+    "rustc": {
+      "path": "/workspace/scratch/267b16a8f356/build-env/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+      "sha256": "bff349e72704ff70bc08a234a3847338e797065bbedde5e556808bc87b7bf7c6",
+      "version": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2\n"
+    },
+    "cargo": {
+      "path": "/workspace/scratch/267b16a8f356/build-env/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+      "sha256": "841072d1d92f9e841d9ba5b0814182a0adf064acf4527cd120967b7bc49dcb66",
+      "version": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)\n"
+    },
+    "clang": {
+      "path": "/workspace/scratch/267b16a8f356/build-env/clang/bin/clang",
+      "sha256": "39b2e8892e0dccc9618a2d5fc21d912a86917111078fb30cd024098896f670d8",
+      "version": "clang version 24.0.0git (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /workspace/scratch/267b16a8f356/build-env/clang/bin\n"
+    },
+    "qemu": {
+      "path": "/workspace/scratch/267b16a8f356/build-env/qemu-source/build/qemu-system-aarch64",
+      "sha256": "ae9a0e3dfd8fcb19de0f6c590c4ab35c286a59b4e1637dcb3c88514a54bc2823",
+      "version": "QEMU emulator version 10.2.2 (v10.2.2-dirty)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+    }
+  },
+  "qemu_source": {
+    "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+    "patches": {
+      "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+    },
+    "changed_source_sha256": {
+      "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+      "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+      "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+      "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+      "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+      "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+      "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+    },
+    "binary_sha256": "ae9a0e3dfd8fcb19de0f6c590c4ab35c286a59b4e1637dcb3c88514a54bc2823"
+  },
+  "runs": [
+    {
+      "capture": "trial/guest",
+      "status": "FAIL",
+      "guest_execution": true,
+      "workload_result": "NOT_REACHED",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "resident_overrun_ns": 9573582,
+      "budget_ns": 8000000,
+      "linux_report": {
+        "magic": 0,
+        "version": 0,
+        "state": 0,
+        "task_id": 0,
+        "generation": 0,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "transport": {
+        "frames": 27,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      }
+    },
+    {
+      "capture": "retry1",
+      "status": "FAIL",
+      "guest_execution": true,
+      "workload_result": "NOT_REACHED",
+      "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+      "resident_overrun_ns": 17073175,
+      "budget_ns": 8000000,
+      "linux_report": {
+        "magic": 0,
+        "version": 0,
+        "state": 0,
+        "task_id": 0,
+        "generation": 0,
+        "syscalls": 0,
+        "faults": 0,
+        "pending_resumes": 0,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 0
+      },
+      "transport": {
+        "frames": 29,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      }
+    }
+  ],
+  "capture_members": {
+    "trial/fixture/bootstrap-public.bin": {
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    "trial/fixture/catalog/business-package.elf": {
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    "trial/fixture/catalog/business-package.sig": {
+      "bytes": 64,
+      "sha256": "d1520def6b006b00070666483d609b0d7b181dd4cdff86d532f5017c96123cc4"
+    },
+    "trial/fixture/catalog/business-task-services.bin": {
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    "trial/fixture/catalog/business-task-services.sig": {
+      "bytes": 64,
+      "sha256": "9ab747c6057a760d46a81c67c35924865b5edfde8e935b78beab9c6b79fd1d57"
+    },
+    "trial/fixture/catalog/file-volume.bin": {
+      "bytes": 168,
+      "sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef"
+    },
+    "trial/fixture/catalog/file-volume.sig": {
+      "bytes": 64,
+      "sha256": "28780a2ed97f80f7ddaf80363781c05280d80c9952d83486f28bee9ff4cc3d1d"
+    },
+    "trial/fixture/catalog/key-generation.txt": {
+      "bytes": 2,
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "trial/fixture/catalog/key-manifest.bin": {
+      "bytes": 29,
+      "sha256": "83db79bd60686b557949cc344064cbca116f9ce4820f98377d1e30dae8d128b6"
+    },
+    "trial/fixture/catalog/lifecycle-packages.sig": {
+      "bytes": 64,
+      "sha256": "61919b906c6b1f337d58623b0612163e29e380146f2d08fa20ddbd1da8f0236a"
+    },
+    "trial/fixture/catalog/linux-process-to-sign.bin": {
+      "bytes": 98,
+      "sha256": "87576085efb1ee904ea7fb92218ff1e3c45fec829c6da1a0710a2aa041583b3c"
+    },
+    "trial/fixture/catalog/linux-process.elf": {
+      "bytes": 21800,
+      "sha256": "b478a403933273f8c13d4d3e0747039257ecdd646286c922d46944dbdc03c613"
+    },
+    "trial/fixture/catalog/linux-process.sig": {
+      "bytes": 64,
+      "sha256": "055855bf3b2c1874ec53db2907ecc91ac586f495b0d540dc33a83fe7b4534f34"
+    },
+    "trial/fixture/catalog/native-owner-runtime.bin": {
+      "bytes": 128,
+      "sha256": "571442f0cd0facaeded9d2f8ae45ca31c5cfd02d9feafdfe88114170a62a7509"
+    },
+    "trial/fixture/catalog/native-owner-runtime.sig": {
+      "bytes": 64,
+      "sha256": "8f5badc4441793004128a3cea7fb9f9bfda95e0e09323cc4f2e235ad3946d6dd"
+    },
+    "trial/fixture/catalog/offline-config.bin": {
+      "bytes": 588,
+      "sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5"
+    },
+    "trial/fixture/catalog/offline-ed25519-pubkey.bin": {
+      "bytes": 32,
+      "sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
+    },
+    "trial/fixture/catalog/rule-profile.bin": {
+      "bytes": 80,
+      "sha256": "9536d030c004d89d1e05857bbbdccd69e150c8a208731896586fb095cc04636c"
+    },
+    "trial/fixture/catalog/security-profile.bin": {
+      "bytes": 256,
+      "sha256": "b96246efdfb7c20076b49e8c5c27ba19ba30ffca1ae4285c827cf0ab6df3ddcd"
+    },
+    "trial/fixture/lifecycle.json": {
+      "bytes": 483,
+      "sha256": "bb63ba24dfceb84a66afd19bd5b41408197c1cae79c6fe5eaef5a1230df7f98f"
+    },
+    "trial/fixture/native/business-package-to-sign.bin": {
+      "bytes": 95,
+      "sha256": "7c1e9b9a133d1deea705a293ffeb2fa7887adc40180091411d98781b7c725ce2"
+    },
+    "trial/fixture/native/business-package.elf": {
+      "bytes": 7152,
+      "sha256": "9e8ed8a457cff335e53904278470f3558f2474a115017c26d763b3dc53610b12"
+    },
+    "trial/fixture/native/business-task-services-to-sign.bin": {
+      "bytes": 133,
+      "sha256": "11176d1399f82e696dea96fcf7560b0f6f4de81e747cbbe7f01f453ba919951f"
+    },
+    "trial/fixture/native/business-task-services.bin": {
+      "bytes": 32,
+      "sha256": "ad7f6ff0eeeea2ba30aa8578857bdbc2b9d000f11d9a64ad44ff5a4d4152f3f8"
+    },
+    "trial/fixture/prepare.json": {
+      "bytes": 12922,
+      "sha256": "ad40be4fc5810a20965dccb624c2525fada721a96ba79a220e9de22bf78c1fa9"
+    },
+    "trial/fixture/seed.raw": {
+      "bytes": 536870912,
+      "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876"
+    },
+    "trial/guest/diagnostic.bin": {
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    "trial/guest/disposable.raw": {
+      "bytes": 536870912,
+      "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876"
+    },
+    "trial/guest/failure-block-budget-observation.bin": {
+      "bytes": 256,
+      "sha256": "1133cdab88c49d5a8dfa05be2d2fde8bf22d1ec03b5cc5fa54ec3c47ec565e24"
+    },
+    "trial/guest/failure-cpu0-budget-trace.bin": {
+      "bytes": 266240,
+      "sha256": "802950272792832c448e0d7b01945a83d1248ef417c1e0970a100648d9969026"
+    },
+    "trial/guest/failure-irq-timing.bin": {
+      "bytes": 1536,
+      "sha256": "af2d27cd9bb6db9a8dc86bb871f123bb322b4e0d896581fbedd202052fbe3147"
+    },
+    "trial/guest/failure-startup-wait-trace.bin": {
+      "bytes": 424,
+      "sha256": "76a8d05792eea4b0ff62142b71698c69948f6ae9789dc7c3f5e948b4aa81c99f"
+    },
+    "trial/guest/native-application-cpu-observation.bin": {
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    "trial/guest/native-application-observation.bin": {
+      "bytes": 1280,
+      "sha256": "bfe492baf731a0dbf6e1e050f5bc3fe8c1b049383194dcdf82f023bfa409f462"
+    },
+    "trial/guest/native-runtime-admission-diagnostic.bin": {
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    "trial/guest/native-runtime-wait-diagnostic.bin": {
+      "bytes": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1"
+    },
+    "trial/guest/native-runtime.bin": {
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    "trial/guest/qemu-stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "trial/guest/qmp.jsonl": {
+      "bytes": 32846,
+      "sha256": "1028e1d9188140468cf3ed87fd042d4679825097c052c360410f2434337b96f5"
+    },
+    "trial/guest/report.bin": {
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    "trial/guest/run.json": {
+      "bytes": 20062,
+      "sha256": "3c3324f833752beb39772fe2d3a7c61167356a098e6daa7b44971ccac94ae736"
+    },
+    "trial/guest/serial.bin": {
+      "bytes": 1926,
+      "sha256": "79984966e1a7e23e7b9197aba5995ecdc9ff9391d36948c40de5907cfdff2fb1"
+    },
+    "trial/guest/serial.txt": {
+      "bytes": 1197,
+      "sha256": "37e019fd331eafccc5e2bdcb4ade1826afb7f7b9f39c8bbaaf4a170927c0bc39"
+    },
+    "trial/guest/terminal-cpu-0.bin": {
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "trial/guest/terminal-cpu-1.bin": {
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "trial/guest/terminal-cpu-2.bin": {
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "trial/guest/terminal-cpu-3.bin": {
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "trial/guest/terminal-stop.bin": {
+      "bytes": 4096,
+      "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+    },
+    "trial/guest/unmap-diagnostic.bin": {
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    "trial/guest.jsonl": {
+      "bytes": 20062,
+      "sha256": "3c3324f833752beb39772fe2d3a7c61167356a098e6daa7b44971ccac94ae736"
+    },
+    "trial/guest.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "trial/kernel.elf": {
+      "bytes": 2814872,
+      "sha256": "858299b084d5cf7d4ba021ca5e5cef769e2f3a62faf963ca3103273487a94390"
+    },
+    "trial/lifecycle-message.bin": {
+      "bytes": 593,
+      "sha256": "e65362742bd028844d2dcf353d57a17f978957df6dccf9c0620d413a3f3f1e6e"
+    },
+    "trial/prepare.jsonl": {
+      "bytes": 12922,
+      "sha256": "ad40be4fc5810a20965dccb624c2525fada721a96ba79a220e9de22bf78c1fa9"
+    },
+    "trial/prepare.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "trial/qemu-applied.patch": {
+      "bytes": 8312,
+      "sha256": "0eeb265da2a9d2caba85fa256ad932dcdcf007baaf8326dd4d661a572f4c8ceb"
+    },
+    "trial/qemu-source.json": {
+      "bytes": 1072,
+      "sha256": "079ef7d961851f4e48e6edc2f1bb7b0314c902d23cfb9fbc1937a5de73b746cd"
+    },
+    "trial/sign-lifecycle.jsonl": {
+      "bytes": 483,
+      "sha256": "bb63ba24dfceb84a66afd19bd5b41408197c1cae79c6fe5eaef5a1230df7f98f"
+    },
+    "trial/sign-lifecycle.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "trial/signed-build.jsonl": {
+      "bytes": 34313,
+      "sha256": "310914bfca566f8c8f02493388e047bedb88157ddcd1d34fdb378e16301d1d66"
+    },
+    "trial/signed-build.log": {
+      "bytes": 26194,
+      "sha256": "c34c0f2ed4cf066da28e191b422efc25eb9eef4be405bdbdb71177bf3debaf89"
+    },
+    "trial/source-inputs.json": {
+      "bytes": 417239,
+      "sha256": "a3b8f833b98ea657f87b55699f495123a09ad0aa031c97d1269f6cc0b9bec400"
+    },
+    "trial/summary.json": {
+      "bytes": 16237,
+      "sha256": "2a3213f135db9136496752725e63d1be180a713d14aa5cc8a98a29f227795e75"
+    },
+    "trial/unsigned-build.jsonl": {
+      "bytes": 34311,
+      "sha256": "cf59f17112236e8d7192f9986dda28088e8d21728a8683c586a60bd3630cec66"
+    },
+    "trial/unsigned-build.log": {
+      "bytes": 28176,
+      "sha256": "1dadb0d2009782a3fe37c065e0b0536c34618053b33e0fdc9951def91558d536"
+    },
+    "retry1/diagnostic.bin": {
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    "retry1/disposable.raw": {
+      "bytes": 536870912,
+      "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876"
+    },
+    "retry1/failure-block-budget-observation.bin": {
+      "bytes": 256,
+      "sha256": "4084e59b6c6c508804cd1073ad6f0ff1cd8c500603213f189ccee8ff4b1bb9bd"
+    },
+    "retry1/failure-cpu0-budget-trace.bin": {
+      "bytes": 266240,
+      "sha256": "5b1fad9a36f10a8059f3d838de1286cc11ffef5db778e736bec7027687bbf6e1"
+    },
+    "retry1/failure-irq-timing.bin": {
+      "bytes": 1536,
+      "sha256": "1105e6104d96fec172637a1bca626543208933fd83ca10c968fd14051507c188"
+    },
+    "retry1/failure-startup-wait-trace.bin": {
+      "bytes": 424,
+      "sha256": "fcda1c94b57e48f514c866f9095325e6452a413c532bdec716651e1bf4a915c0"
+    },
+    "retry1/native-application-cpu-observation.bin": {
+      "bytes": 192,
+      "sha256": "5d89f056865052bcb89c910d2d62872e029fb273c3db03f8968a52a41593c1b5"
+    },
+    "retry1/native-application-observation.bin": {
+      "bytes": 1280,
+      "sha256": "bfe492baf731a0dbf6e1e050f5bc3fe8c1b049383194dcdf82f023bfa409f462"
+    },
+    "retry1/native-runtime-admission-diagnostic.bin": {
+      "bytes": 72,
+      "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    },
+    "retry1/native-runtime-wait-diagnostic.bin": {
+      "bytes": 256,
+      "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1"
+    },
+    "retry1/native-runtime.bin": {
+      "bytes": 128,
+      "sha256": "38723a2e5e8a17aa7950dc008209944e898f69a7bd10a23c839d341e935fd5ca"
+    },
+    "retry1/qemu-stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "retry1/qmp.jsonl": {
+      "bytes": 24109,
+      "sha256": "12c15fe9d47cc38d4414a34fcd682f23bf19dfe1a11a1b4a291237ab0ebf46f8"
+    },
+    "retry1/report.bin": {
+      "bytes": 96,
+      "sha256": "2ea9ab9198d1638007400cd2c3bef1cc745b864b76011a0e1bc52180ac6452d4"
+    },
+    "retry1/run.json": {
+      "bytes": 20143,
+      "sha256": "b87ee40f7e3c8fc4df0ca816f0df806f542ef7736d05b1465ae44b6146553bec"
+    },
+    "retry1/serial.bin": {
+      "bytes": 2065,
+      "sha256": "a2d023ca4fa514852f9466bee6596881f35cfc3ca7da49826bbbde07b7b542b6"
+    },
+    "retry1/serial.txt": {
+      "bytes": 1282,
+      "sha256": "526d1c4e135a624da7e6d2d9533d7163c34b16c8f933d15bca8716cc0651a284"
+    },
+    "retry1/terminal-cpu-0.bin": {
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "retry1/terminal-cpu-1.bin": {
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "retry1/terminal-cpu-2.bin": {
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "retry1/terminal-cpu-3.bin": {
+      "bytes": 56,
+      "sha256": "d4817aa5497628e7c77e6b606107042bbba3130888c5f47a375e6179be789fbb"
+    },
+    "retry1/terminal-stop.bin": {
+      "bytes": 4096,
+      "sha256": "9e79a30b461d0d0f5c112628a34ad6897e56ce7188045b5c43f399b7f88836d9"
+    },
+    "retry1/unmap-diagnostic.bin": {
+      "bytes": 320,
+      "sha256": "7b6436b0c98f62380866d9432c2af0ee08ce16a171bda6951aecd95ee1307d61"
+    },
+    "f02-06-native-thread-driver.log": {
+      "bytes": 16237,
+      "sha256": "2a3213f135db9136496752725e63d1be180a713d14aa5cc8a98a29f227795e75"
+    },
+    "f02-06-native-thread-retry1-driver.log": {
+      "bytes": 20143,
+      "sha256": "b87ee40f7e3c8fc4df0ca816f0df806f542ef7736d05b1465ae44b6146553bec"
+    }
+  },
+  "notes": [
+    "Full run and exactly one same-ELF guest retry retained. No budget, admission or judge threshold changed.",
+    "Both guest runs failed before Linux workload observation; vDSO runtime remains NOT_REACHED.",
+    "Final amendment changes only documentation/evidence; implementation and fixture bytes match the clean source checkpoint."
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "kind": "F02_05_PRIVATE_FUTEX_REQUEUE_IMPLEMENTATION",
+  "date": "2026-12-14 Asia/Shanghai",
+  "source_checkpoint": "851cfcf54c11d1b6bc82e9b26ec416e2d4a60fb6",
+  "parent": "96cb23c0785ea2fc5d3959d2e1a0376c8000bf66",
+  "source_tree": "a4e92bb27538b14c0909890996908821cd916178",
+  "source_sha256": {
+    ".github/workflows/native-owner-executors.yml": "05f687c38dbd0ae4694146704a7d9adefc2160a157892c143b7af561093603ba",
+    "kernel/src/arch/aarch64/copy_window.rs": "1b216e728c4dab98d502059a105f6434698b4a39d0a725bcd83f93e008a48b0a",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "7d401cd001eb59313c0d225185f80e817e81092469dd776e327003042c025905",
+    "ports/chromium/profile_binding_candidates.json": "5ef3667ab6a85002a248847b10c51d6e3118b70ab933f7ccfe5d32507f5802a5",
+    "ports/chromium/sandbox_profiles.json": "d7f9b3dd919a318101c0c4a90af580befda52e1cb5e1ecb1930c77e6f7a99c58",
+    "ports/chromium/upstream.lock.json": "a50e27f5dff03d52ae27242a8380aef8e1364642c6c773834493098d4a879283",
+    "tests/host/native_futex_requeue_harness.rs.in": "97453b15408ffba420ea79e5d5e9a3b61929797f3b310b9e65773b5f2ab0c157",
+    "tests/host/native_futex_requeue_signal_harness.rs.in": "caa8e48fbf22b363014cb99d63e3d6702d0d43f8b31e5b0fce551dc6ec760a01",
+    "tests/host/test_native_futex_requeue.py": "9b24b416db9fe2dc6c6a61e707a520b0eb4f2e5f171085b1781a589fc30894e0",
+    "tests/host/test_native_futex_requeue_signal.py": "474e7402a271f0bd0958dcf663974c4c17f8a11211440e5a4c63152100901a3d",
+    "tests/host/test_native_signal_restart.py": "4b462c842b826c788b4651a3a8e958400f7a26940917d1838c20586ea2935943",
+    "tools/fixtures/v0303-native-runtime-thread.S": "4c9ba9013dbe7a33698048bcb245a5ad86b58eb38f39f4c91d418192aae11399",
+    "tools/native_owner_native_ci.py": "1809b0c8eea22bcdc138c719d592ff5dd7239cc02c5fff97bf790727f3f7f613"
+  },
+  "host": {
+    "final_python_methods_passed": 158,
+    "actual_futex_cases_per_configuration": 10,
+    "futex_configurations": [
+      "fixed",
+      "arena"
+    ],
+    "actual_requeue_signal_combinations": 6,
+    "original_restart_cases": 12,
+    "new_mutations_detected": 6,
+    "original_restart_mutations_detected": 3
+  },
+  "build": {
+    "arena_typecheck": "PASS_AFTER_LINEAR_FRAGMENT_FIX",
+    "format": "PASS",
+    "unsigned_native_build": "PASS",
+    "signed_native_build": "PASS"
+  },
+  "guest": {
+    "status": "FAIL",
+    "guest_execution": true,
+    "phase": "before_linux_retirement",
+    "marker": "PANIC_STOP",
+    "cpu": 2,
+    "diagnostic_reason": "0x53420001",
+    "startup": "REACHED_BUSINESS_READY",
+    "actual_futex_requeue": "NOT_ESTABLISHED",
+    "l2_acceptance": "OPEN",
+    "causality": "UNDETERMINED_PENDING_EXACT_ELF_DIAGNOSIS"
+  },
+  "excluded_reproducible_disks": [
+    {
+      "path": "fixture/seed.raw",
+      "size": 536870912,
+      "sha256": "1ceae7fb56fa4b1687152cb86bfd984f8ceaf57924cda22f45f53e9cd6c60876",
+      "reason": "reproducible test disk; exact bytes remain in scratch, preparation manifest retained"
+    },
+    {
+      "path": "guest/disposable.raw",
+      "size": 536870912,
+      "sha256": "2985cb0c580a045f2a6ae95fc1518adf502291b548e993cf0c1d3f25cabf5b12",
+      "reason": "reproducible test disk; exact bytes remain in scratch, preparation manifest retained"
+    }
+  ],
+  "notes": [
+    "First fixture-sequence failure was corrected to the exact new compiled sequence.",
+    "One invocation omitted Cargo from PATH; retained as setup error, not behavioral failure.",
+    "The first arena typecheck detected a consumed non-Copy Fragment; production and host ownership seam were corrected.",
+    "Original RED uses old actual decoder and reports ENOSYS, not a stubbed implementation.",
+    "No budget, timeout, capacity or formal acceptance gate was increased."
+  ],
+  "evidence_sha256": {
+    "f02-05-futex-green-environment.log.gz": "b59033c1392ce807e5481417b01aa72ec3ba642808db922350f08b54647a995b",
+    "f02-05-futex-format-initial.log.gz": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+    "f02-05-futex-green-corrected.log.gz": "395ea2a8f3ec927a36252150ac044a2c7afde1bdc146d7d4fc76e93537060dc1",
+    "f02-05-futex-green-fixture.log.gz": "eced7367dd147f22cf0a06b6a9ec36fb570d8cf1b86024307f272941d5ed8cf6",
+    "host-sources-and-logs.tar.gz": "cb8322dc6a48f1b1eece1417761ef2baa89c4cd82db4a4d762dc6a4171c8794c",
+    "f02-05-futex-harness-initial.log.gz": "d173e8cb1aa5f8901c42727e008e5f1a86e7153f7df34184aab314fa60231b9b",
+    "f02-05-futex-arena-check.log.gz": "bf2147e9694815a1aed6d86c39abc42baac7d8caaaf9be9b5482da46e55e66fd",
+    "f02-05-futex-final-host.log.gz": "c22e1a4aeec47cefefc435856a03e346adb8589bfe8bcf2247260291fa423d44",
+    "native-original.tar.gz": "c016bc545f136eb910e940124bab7e078e9566f958d3440c2344f10c1c713f38",
+    "f02-05-futex-noncopy-integration.log.gz": "97c4f510772e68555b2c64237ea8cd89f021664893b3df4ef6a004e4c4cc5027",
+    "source-checkpoint.bundle": "6801a5d72831e0ff8a271233baeaa4f55c4d7b78d698687fcb467db41b90ee32",
+    "f02-05-futex-red.log.gz": "06192c839a7bcef5123755096f8ee5a32cca9e7def1b82d42100331a455ee793",
+    "f02-05-futex-green.log.gz": "9bce0c0893b1d696ec1c9a9912d44a369ab23304d2c6bcb83e0da4d61719ead2",
+    "f02-05-futex-native-pinned.log.gz": "e9cee0c00800e004e479ee79e5ad7e40e7809f41d9f038b2b03e7effc5ba2ea2",
+    "f02-05-futex-arena-check-corrected.log.gz": "3e6cf7109f89540ecbf589395c085a9998dcc9811083e0c9c3f54d86e5536763"
+  }
+}

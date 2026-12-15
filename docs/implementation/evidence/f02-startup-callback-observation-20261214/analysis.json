@@ -1,0 +1,139 @@
+{
+  "authoritative": false,
+  "production_acceptance": false,
+  "source": "3eac252f70586cb3f67ab43deeae84c520c2d21b",
+  "kind": "STARTUP_COORDINATION_OVERRUN",
+  "last_recovery_cpu_ns": 4522701,
+  "limit_recovery_ns": 8000000,
+  "limit_coordination_ns": 2000000,
+  "entry_phase_recorded": false,
+  "wait": {
+    "version": 2,
+    "count": 55,
+    "ordinal_of_largest": 55,
+    "authoritative": false,
+    "deadline_ns": 5500000000,
+    "cpu_endpoints": [
+      244471053,
+      244481359,
+      246016935,
+      246616537,
+      246628954,
+      246631244,
+      246634140
+    ],
+    "intervals_ns": {
+      "arm_to_sample": 10306,
+      "masked_wfi_to_sample": 1535576,
+      "first_disable_to_sample": 599602,
+      "enable_irq_remask_to_sample": 12417,
+      "second_disable_to_sample": 2290,
+      "settlement_sample": 2896
+    },
+    "total_cpu_ns": 2163087,
+    "irq_counts": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "block": {
+    "authoritative": false,
+    "recorded": true,
+    "static_bytes": 256,
+    "selection": "FIRST_TRANSFER_FLUSH_METER_REFUSAL_OR_LATEST_IO",
+    "scope": "drive_metered transfer/flush work; excludes attach and finish_io recovery",
+    "ordinals_are_request_identities": false,
+    "clock_scope": "per-vCPU callback endpoints, outer operations also bracketed by wall ticks",
+    "magic": 4853007115071467569,
+    "version": 4,
+    "sequence_begin": 355956,
+    "active": 0,
+    "frozen": 1,
+    "operation_kind": 1,
+    "first_sector": 2304,
+    "part_ordinal": 3,
+    "outer_phase": 2,
+    "driver_stage": 36,
+    "checkpoint_ordinal": 20,
+    "poll_checkpoint_ordinal": 0,
+    "previous_return_cpu": 244439376,
+    "callback_entry_cpu": 244444082,
+    "callback_exit_cpu": 247953744,
+    "work_entry_wall_before": 337912449,
+    "work_entry_cpu": 244440776,
+    "work_entry_wall_after": 337912560,
+    "work_exit_wall_before": 337908368,
+    "work_exit_cpu": 244411337,
+    "work_exit_wall_after": 337910639,
+    "error_domain": 1,
+    "raw_error": 6,
+    "wall_frequency": 62500000,
+    "validity_flags": 15,
+    "sequence_end": 355956,
+    "error_domain_name": "SecurityError",
+    "outer_phase_name": "begin_before",
+    "driver_stage_name": "block_begin_status_checked",
+    "clock_uncertain": false,
+    "observation_uncertain": false,
+    "callback_exit_follows_refusal": true,
+    "poll_checkpoint_boundary": null,
+    "drain_checkpoint_boundary": null,
+    "begin_checkpoint_boundary": "status_checked_before_capacity",
+    "intervals": {
+      "work_since_previous_checkpoint": {
+        "observed": true,
+        "clock_uncertain": false,
+        "cpu_ns": 4706,
+        "wall_observed": false
+      },
+      "checkpoint_callback": {
+        "observed": true,
+        "clock_uncertain": false,
+        "cpu_ns": 3509662,
+        "wall_observed": false
+      },
+      "last_outer_operation": {
+        "observed": false
+      }
+    },
+    "recovery_callback": {
+      "authoritative": false,
+      "stage_mask": 13,
+      "values_reuse_existing_budget_samples": true,
+      "original_grant_start_cpu": 239926043,
+      "decision_cpu": 244445008,
+      "decision_wall_ns": null,
+      "settlement_cpu": 244448744,
+      "new_grant_start_cpu": null,
+      "full_refill_attempted": true,
+      "cpu_continuation_allowed": false,
+      "separate_batch": false,
+      "partial_refill_attempted": false,
+      "intervals": {
+        "callback_entry_to_decision": {
+          "observed": true,
+          "clock_uncertain": false,
+          "cpu_ns": 926
+        },
+        "grant_used_at_decision": {
+          "observed": true,
+          "clock_uncertain": false,
+          "cpu_ns": 4518965
+        },
+        "decision_to_settlement": {
+          "observed": true,
+          "clock_uncertain": false,
+          "cpu_ns": 3736
+        },
+        "settlement_to_new_grant": {
+          "observed": false
+        }
+      }
+    }
+  }
+}

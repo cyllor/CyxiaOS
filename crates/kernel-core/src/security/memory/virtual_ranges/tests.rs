@@ -427,7 +427,10 @@ fn scoped_pages_bound_physical_windows_and_do_not_escape_region_namespace() {
     );
 }
 
-#[cfg(feature = "v0303-browser-runtime-trial")]
+#[cfg(any(
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-group-arena-trial"
+))]
 #[test]
 fn compact_keys_refuse_out_of_range_without_aliasing_other_spaces() {
     let mut states = SparsePages::<u64, 3>::new();
@@ -469,4 +472,151 @@ fn browser_image_slots_reject_truncation_before_and_during_insert() {
     assert_eq!(rows.get(0, 0), Some(&7));
     assert_eq!(rows.get(last_slot, last_page), Some(&9));
     assert_eq!(rows.len(), 2);
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+#[test]
+fn arena_compact_keys_check_both_fields_before_effects() {
+    let last_region = if cfg!(feature = "v0303-browser-image-trial") {
+        usize::from(u16::MAX)
+    } else {
+        u32::MAX as usize
+    };
+    let last_page = u64::from(u32::MAX);
+    let mut pages = SparsePages::<u64, 4>::new();
+    pages.insert(0, 0, 7).unwrap();
+    pages
+        .can_insert_range(last_region, last_page..last_page + 1)
+        .unwrap();
+    pages.insert(last_region, last_page, u64::MAX).unwrap();
+    assert_eq!(pages.get(last_region, last_page), Some(&u64::MAX));
+    let before = pages;
+    for (region, page) in [(last_region + 1, 0), (0, last_page + 1)] {
+        assert_eq!(
+            pages.can_insert_range(region, page..page + 1),
+            Err(Error::Capacity)
+        );
+        assert_eq!(pages.insert(region, page, 11), Err(Error::Capacity));
+        assert_eq!(pages.upsert(region, page, 13), Err(Error::Capacity));
+        assert_eq!(pages.get(region, page), None);
+        assert_eq!(pages.get_mut(region, page), None);
+        assert_eq!(pages.remove(region, page), None);
+        assert_eq!(pages, before);
+    }
+    assert!(
+        pages
+            .iter()
+            .map(|(r, p, v)| (r, p, *v))
+            .eq([(0, 0, 7), (last_region, last_page, u64::MAX)])
+    );
+    for (_, _, value) in pages.iter_mut() {
+        *value = value.wrapping_sub(1);
+    }
+    assert_eq!(pages.remove(last_region, last_page), Some(u64::MAX - 1));
+    assert_eq!(pages.get(0, 0), Some(&6));
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+#[test]
+fn arena_scope_encoding_overflow_cannot_alias_a_live_scope() {
+    let last_region = if cfg!(feature = "v0303-browser-image-trial") {
+        usize::from(u16::MAX)
+    } else {
+        u32::MAX as usize
+    };
+    let valid = SparsePageScope::for_slot(last_region / 64, 64).unwrap();
+    let outside = SparsePageScope::for_slot(last_region / 64 + 1, 64).unwrap();
+    let low = SparsePageScope::for_slot(0, 64).unwrap();
+    let mut pages = SparsePages::<u64, 4>::new();
+    pages.scoped(low).insert(0, 0, 17).unwrap();
+    pages.scoped(valid).insert(63, 0, 19).unwrap();
+    let before = pages;
+    for withheld in [0, 1] {
+        let mut view = pages.scoped_reserving(outside, withheld).unwrap();
+        assert_eq!(view.can_insert_range(0, 0..1), Err(Error::Capacity));
+        assert_eq!(view.insert(0, 0, 23), Err(Error::Capacity));
+        assert_eq!(view.upsert(0, 0, 29), Err(Error::Capacity));
+        assert_eq!(view.get(0, 0), None);
+        assert_eq!(view.get_mut(0, 0), None);
+        assert_eq!(view.remove(0, 0), None);
+        assert_eq!(view.iter().count(), 0);
+        assert_eq!(view.slot_window(0, 4).unwrap().count(), 0);
+    }
+    assert_eq!(pages, before);
+    assert!(pages.scope_is_empty(outside));
+    assert!(!pages.scope_is_empty(valid));
+}
+
+#[cfg(feature = "v0303-group-arena-trial")]
+#[test]
+fn arena_all_2048_rows_preserve_three_scopes_and_full_values() {
+    // The deployed three-root Profile keeps all 2,048 shared rows. Values are
+    // opaque to SparsePages; high generation/identity bits must survive each
+    // lookup, replacement, physical-window iteration and removal unchanged.
+    type Value = (u64, u64, u64);
+    let mut pages = SparsePages::<Value, 2048>::new();
+    let scopes = core::array::from_fn::<_, 3, _>(|n| SparsePageScope::for_slot(n, 64).unwrap());
+    let key = |n: usize| (n % 3, (n / 3) % 64, HUGE - 1 - (n / 192) as u64);
+    let value = |n: usize| {
+        (
+            u64::MAX - n as u64,
+            1_u64 << 63 | n as u64,
+            0xfeed_cafe_0000_0000 | n as u64,
+        )
+    };
+    for n in 0..2048 {
+        let (slot, region, page) = key(n);
+        pages
+            .scoped(scopes[slot])
+            .insert(region, page, value(n))
+            .unwrap();
+    }
+    assert_eq!(pages.len(), 2048);
+    assert_eq!(pages.free_capacity(), 0);
+    assert_eq!(
+        pages.scoped(scopes[2]).insert(63, 0, value(2048)),
+        Err(Error::Capacity)
+    );
+    let (slot, region, page) = key(2047);
+    assert_eq!(
+        pages.scoped(scopes[slot]).insert(region, page, value(0)),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        pages.scoped(scopes[slot]).upsert(region, page, value(2047)),
+        Ok(Some(value(2047)))
+    );
+    for n in 0..2048 {
+        let (slot, region, page) = key(n);
+        assert_eq!(
+            pages.scoped(scopes[slot]).get(region, page),
+            Some(&value(n))
+        );
+        let observed = pages.slot_window(n, 1).unwrap().next().unwrap();
+        assert_eq!(
+            (observed.0, observed.1, *observed.2),
+            (slot * 64 + region, page, value(n))
+        );
+    }
+    for n in 0..2048 {
+        let (slot, region, page) = key(n);
+        assert_eq!(
+            pages.scoped(scopes[slot]).remove(region, page),
+            Some(value(n))
+        );
+    }
+    assert_eq!(pages.free_capacity(), 2048);
+    assert!(scopes.into_iter().all(|scope| pages.scope_is_empty(scope)));
+}
+
+#[cfg(not(any(
+    feature = "v0303-browser-runtime-trial",
+    feature = "v0303-group-arena-trial"
+)))]
+#[test]
+fn ordinary_sparse_keys_keep_the_full_uncompressed_domain() {
+    let mut pages = SparsePages::<u64, 2>::new();
+    pages.insert(usize::MAX, u64::MAX, 31).unwrap();
+    assert_eq!(pages.get(usize::MAX, u64::MAX), Some(&31));
+    assert_eq!(pages.remove(usize::MAX, u64::MAX), Some(31));
 }

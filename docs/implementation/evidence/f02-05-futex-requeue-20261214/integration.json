@@ -1,0 +1,31 @@
+{
+  "kind": "F02_05_FUTEX_COMBINED_PUBLISHED_BASE",
+  "parent": "84b29337b4dd4bb91e1a57afbbc5094f13a6c43f",
+  "python_methods_passed": 166,
+  "arena_typecheck": "PASS",
+  "format": "PASS",
+  "ci_module_paths_checked": 82,
+  "fresh_guest_execution": false,
+  "original_guest_checkpoint": "851cfcf54c11d1b6bc82e9b26ec416e2d4a60fb6",
+  "original_guest_result": "FAIL_PANIC_STOP_NOT_FUTEX_ACCEPTANCE",
+  "source_sha256": {
+    ".github/workflows/native-owner-executors.yml": "29d5aa5f0b3b2f67d56eb11f9a7ea2eabf19fa0abb3d12c1ec9447f7e57894e3",
+    "kernel/src/arch/aarch64/copy_window.rs": "1b216e728c4dab98d502059a105f6434698b4a39d0a725bcd83f93e008a48b0a",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "261273b05fb13e9bb4d7b4856ae8dca2e1435a58efcd6cadcc64f093e5af21e3",
+    "ports/chromium/profile_binding_candidates.json": "7813461bb6eeb1c43706fd74010920c376373b18b41c4793844f19503092402f",
+    "ports/chromium/sandbox_profiles.json": "f387bdab58731687b6ed35ca118a832160c1c5cc599ba45fe3494cc6234c4610",
+    "ports/chromium/upstream.lock.json": "5278a3883e86d7d32a7dd3886a39b5769613a82f898d80ea79bfc48c2e783aef",
+    "tests/host/native_futex_requeue_harness.rs.in": "97453b15408ffba420ea79e5d5e9a3b61929797f3b310b9e65773b5f2ab0c157",
+    "tests/host/native_futex_requeue_signal_harness.rs.in": "caa8e48fbf22b363014cb99d63e3d6702d0d43f8b31e5b0fce551dc6ec760a01",
+    "tests/host/test_native_futex_requeue.py": "9b24b416db9fe2dc6c6a61e707a520b0eb4f2e5f171085b1781a589fc30894e0",
+    "tests/host/test_native_futex_requeue_signal.py": "474e7402a271f0bd0958dcf663974c4c17f8a11211440e5a4c63152100901a3d",
+    "tests/host/test_native_signal_restart.py": "4b462c842b826c788b4651a3a8e958400f7a26940917d1838c20586ea2935943",
+    "tools/fixtures/v0303-native-runtime-thread.S": "4c9ba9013dbe7a33698048bcb245a5ad86b58eb38f39f4c91d418192aae11399",
+    "tools/native_owner_native_ci.py": "1809b0c8eea22bcdc138c719d592ff5dd7239cc02c5fff97bf790727f3f7f613"
+  },
+  "evidence_sha256": {
+    "f02-05-futex-publish-host.log.gz": "86b0d1b4edb03dc3c79546cb1ffd31c7030e696bfbdefab363f581b03a5bc139",
+    "f02-05-futex-publish-arena.log.gz": "06f85941edfc3222f89efa8839735ee7b1f727ba2a438236c4639bb73d53156a",
+    "f02-05-futex-publish-format.log.gz": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec"
+  }
+}

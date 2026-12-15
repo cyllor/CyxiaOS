@@ -72,6 +72,11 @@ mod timer {
     pub fn cpu_ns(ticks:u64)->u64 {ticks}
 }
 mod cpu { pub fn slot()->usize {0} }
+mod virtio_platform {
+    pub mod block_budget_observation {
+        pub fn recovery_budget_step(_:u8,_:u64,_:u64) {}
+    }
+}
 struct CountedLedger { inner:Cpu0BudgetLedger, attempts:usize }
 impl core::ops::Deref for CountedLedger {
     type Target=Cpu0BudgetLedger;
@@ -124,6 +129,12 @@ impl Budget {
         if actual>grant.reserved_ns() {return Err(Fault::Budget(actual,grant.reserved_ns()));}
         if receipt.overrun || receipt.crossed_window {return Err(Fault::Deadline);}
         Ok(actual)
+    }
+    fn settle_observing(&mut self,grant:Turn,start:Sample,returned:u64,
+                        observe:impl FnOnce(Sample,()))->Result<u64,Fault> {
+        let result=self.settle(grant,start,returned);
+        observe(clock(),());
+        result
     }
     // BUDGET_METHODS
 }

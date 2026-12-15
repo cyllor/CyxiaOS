@@ -1,0 +1,187 @@
+#![allow(dead_code)]
+extern crate self as cyxia_kernel_core;
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU32,Ordering};
+mod frame_meta_v0199 {
+    #[derive(Clone,Copy,Debug,PartialEq,Eq)]
+    pub struct Handle { pub slot:u32,pub generation:u64 }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum RuntimeError { Rejected(i64),Retained }
+type Error=RuntimeError;
+// Copy-window authorization is a host seam; queue keys retain their exact
+// production root/address/backing/frame-generation representation below.
+type Identity=u64;
+impl RuntimeError { const Invalid:Self=Self::Rejected(-22); }
+thread_local! {
+    static NOW:Cell<u64>=const{Cell::new(50)};
+    static FAULT:Cell<u64>=const{Cell::new(0)};
+    static BUSY:Cell<u64>=const{Cell::new(0)};
+    static READ_ONLY:Cell<bool>=const{Cell::new(false)};
+    static READ_FAIL:Cell<bool>=const{Cell::new(false)};
+    static PINNED:Cell<bool>=const{Cell::new(false)};
+    static WAKE_COUNT:Cell<u64>=const{Cell::new(0)};
+    static WINDOW_COUNT:Cell<u64>=const{Cell::new(0)};
+}
+const BASE:u64=0x1000;
+const TARGET:u64=BASE+4;
+const RUNTIME_CONTEXT_SLOTS:usize=8;
+fn now_ns()->u64{NOW.get()}
+fn count(index:usize,value:u64){if index==8{WAKE_COUNT.set(WAKE_COUNT.get()+value);}}
+#[derive(Clone,Copy)]
+struct Space { root_id:u64,actor:u64,asid:u8,memory:*const AtomicU32,generation:u64 }
+// Match the production ownership token: Fragment is neither Copy nor Clone.
+struct Fragment { physical:u64,managed:Option<frame_meta_v0199::Handle> }
+impl Space {
+    fn root(self)->u64{self.root_id}
+    fn fragment(self,_:Option<()>,address:u64,length:usize,write:bool)->Result<Fragment,Error>{
+        if address==BUSY.get(){return Err(RuntimeError::Retained);}
+        if address==FAULT.get() || address<BASE || address+length as u64>BASE+64 || write&&READ_ONLY.get(){return Err(RuntimeError::Rejected(-14));}
+        Ok(Fragment{physical:self.memory as u64+address-BASE,
+            managed:Some(frame_meta_v0199::Handle{slot:self.root_id as u32,generation:self.generation})})
+    }
+}
+mod vm {
+    use super::*;
+    pub fn pinned<T>(fragment:Fragment,call:impl FnOnce(u64)->Result<T,Error>)->Result<T,Error>{
+        assert!(!PINNED.replace(true));let result=call(fragment.physical);assert!(PINNED.replace(false));result
+    }
+}
+mod copy_window {
+    use super::*;
+    // The one AArch64 LDAR instruction is the explicit host architecture seam;
+    // the production checked wrapper and all queue decisions remain verbatim.
+    unsafe fn load_futex_u32(mapped:*const u32)->u32{
+        unsafe{AtomicU32::from_ptr(mapped.cast_mut()).load(Ordering::Acquire)}
+    }
+    fn copy_fragment<T>(physical:u64,_:u64,_:u8,length:usize,write:bool,call:impl FnOnce(*mut u8)->T)->Result<T,Error>{
+        assert!(PINNED.get());assert_eq!(length,4);assert!(!write);
+        if READ_FAIL.get(){return Err(RuntimeError::Rejected(-14));}
+        WINDOW_COUNT.set(WINDOW_COUNT.get()+1);
+        Ok(call(physical as *mut u8))
+    }
+    // ACTUAL_WORD_PRIMITIVE
+}
+// ACTUAL_KEY
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Wait { Futex{address:u64,key:FutexKey,bitset:u32,deadline:Option<u64>},Pipe }
+#[derive(Clone,Copy)]
+struct Context { wait:Option<Wait>,wake_result:Option<i64>,live:bool,space:Space }
+struct State { contexts:[Context;RUNTIME_CONTEXT_SLOTS],current:usize }
+struct Group { runtime:State }
+struct Record { index:usize,live:bool }
+impl Record {fn key(self)->Option<usize>{self.live.then_some(self.index)}}
+impl Group {
+    fn runtime_current_space(&self)->Space{self.runtime.contexts[self.runtime.current].space}
+    fn runtime_arena(&self)->bool{cfg!(feature="v0303-group-arena-trial")}
+    fn runtime_checked_context(&self,index:usize)->Option<Record>{self.runtime.contexts.get(index).map(|c|Record{index,live:c.live})}
+    fn runtime_context_live(&self,index:usize)->bool{self.runtime.contexts[index].live}
+    fn runtime_memory_call<T>(&mut self,_:Space,call:impl FnOnce(Option<()>)->Result<T,Error>)->Result<T,RuntimeError>{call(None)}
+    fn runtime_user_read(&mut self,space:Space,address:u64,bytes:&mut[u8])->Result<(),RuntimeError>{
+        space.fragment(None,address,bytes.len(),false)?;
+        for (index,chunk) in bytes.chunks_mut(4).enumerate(){
+            let value=unsafe{(*space.memory.add(((address-BASE)/4)as usize+index)).load(Ordering::Acquire)}.to_le_bytes();
+            chunk.copy_from_slice(&value[..chunk.len()]);
+        }Ok(())
+    }
+    fn runtime_read_u32(&mut self,space:Space,address:u64)->Result<u32,RuntimeError>{
+        let mut bytes=[0;4];self.runtime_user_read(space,address,&mut bytes)?;Ok(u32::from_le_bytes(bytes))
+    }
+    // ACTUAL_METHODS
+}
+fn setup()->Group{
+    NOW.set(50);FAULT.set(0);BUSY.set(0);READ_ONLY.set(false);READ_FAIL.set(false);PINNED.set(false);WAKE_COUNT.set(0);WINDOW_COUNT.set(0);
+    let words=Box::leak(Box::new(std::array::from_fn::<_,16,_>(|_|AtomicU32::new(0))));
+    let space=Space{root_id:31,actor:77,asid:9,memory:words.as_ptr(),generation:11};
+    Group{runtime:State{contexts:[Context{wait:None,wake_result:None,live:true,space};RUNTIME_CONTEXT_SLOTS],current:7}}
+}
+fn regs(command:u64,wake:u64,moved:u64,expected:u64)->[u64;31]{
+    let mut r=[0;31];r[0]=BASE;r[1]=command|0x80;r[2]=wake;r[3]=moved;r[4]=TARGET;r[5]=expected;r
+}
+fn enroll(g:&mut Group,index:usize,mask:u32,deadline:Option<u64>){
+    let space=g.runtime.contexts[index].space;let key=g.runtime_futex_key(space,BASE,true).unwrap();
+    g.runtime.contexts[index].wait=Some(Wait::Futex{address:BASE,key,bitset:mask,deadline});
+}
+fn wait(g:&Group,index:usize)->Wait{g.runtime.contexts[index].wait.unwrap()}
+fn wake(g:&mut Group,address:u64,mask:u32)->i64{
+    let mut r=regs(10,8,0,mask as u64);r[0]=address;g.runtime_futex(&r).unwrap().unwrap()
+}
+#[test]
+fn requeue_reports_both_woken_and_moved_waiters(){
+    let mut g=setup();for index in 0..4{enroll(&mut g,index,1,None);}
+    assert_eq!(g.runtime_futex(&regs(3,1,2,0)),Ok(Some(3)));
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(0));
+    for index in 1..3{assert!(matches!(wait(&g,index),Wait::Futex{address:TARGET,..}));assert_eq!(g.runtime.contexts[index].wake_result,None);}
+    assert!(matches!(wait(&g,3),Wait::Futex{address:BASE,..}));assert_eq!(WAKE_COUNT.get(),1);
+    assert_eq!(wake(&mut g,BASE,1),1);assert_eq!(wake(&mut g,TARGET,1),2);assert_eq!(WAKE_COUNT.get(),4);
+}
+#[test]
+fn mismatching_compare_has_no_wake_or_move(){
+    let mut g=setup();enroll(&mut g,0,1,None);enroll(&mut g,1,2,Some(900));let before=[wait(&g,0),wait(&g,1)];
+    assert_eq!(g.runtime_futex(&regs(4,1,1,1)),Err(RuntimeError::Rejected(-11)));
+    assert_eq!([wait(&g,0),wait(&g,1)],before);assert_eq!(WAKE_COUNT.get(),0);
+    assert_eq!(g.runtime_futex(&regs(4,0,2,0)),Ok(Some(2)));
+}
+#[test]
+fn deadline_and_bitset_survive_without_new_enrollment(){
+    let mut g=setup();enroll(&mut g,0,2,Some(80));
+    assert_eq!(g.runtime_futex(&regs(3,0,1,0)),Ok(Some(1)));
+    let Wait::Futex{address,key,bitset,deadline}=wait(&g,0)else{panic!()};
+    assert_eq!((address,bitset,deadline),(TARGET,2,Some(80)));assert_eq!(wake(&mut g,TARGET,1),0);
+    let space=g.runtime.contexts[0].space;NOW.set(79);assert_eq!(g.runtime_futex_wait_result(space,address,key,deadline),None);
+    NOW.set(80);assert_eq!(g.runtime_futex_wait_result(space,address,key,deadline),Some(-110));
+    assert_eq!(wake(&mut g,TARGET,2),1);
+}
+#[test]
+fn every_preflight_failure_retains_original_waiters(){
+    for (fault,busy,read_fail,expected) in [(TARGET,0,false,RuntimeError::Rejected(-14)),(0,TARGET,false,RuntimeError::Retained),(0,0,true,RuntimeError::Rejected(-14))]{
+        let mut g=setup();enroll(&mut g,0,1,None);let before=wait(&g,0);FAULT.set(fault);BUSY.set(busy);READ_FAIL.set(read_fail);
+        assert_eq!(g.runtime_futex(&regs(4,1,1,0)),Err(expected));assert_eq!(wait(&g,0),before);assert_eq!(WAKE_COUNT.get(),0);
+    }
+}
+#[test]
+fn shared_and_priority_inheritance_requeue_remain_explicitly_unsupported(){
+    let mut g=setup();enroll(&mut g,0,1,None);let before=wait(&g,0);
+    for operation in [3,4,11|0x80,12|0x80,4|0x180]{let mut r=regs(4,1,1,0);r[1]=operation;assert_eq!(g.runtime_futex(&r),Err(RuntimeError::Rejected(-38)));}
+    assert_eq!(wait(&g,0),before);
+}
+#[test]
+fn negative_counts_reject_without_effect_and_same_key_is_bounded(){
+    let mut g=setup();enroll(&mut g,0,1,None);
+    for (wake,moved) in [(u32::MAX as u64,0),(0,u32::MAX as u64),(i32::MAX as u64+1,1)]{
+        assert_eq!(g.runtime_futex(&regs(3,wake,moved,0)),Err(RuntimeError::Rejected(-22)));
+    }
+    let mut r=regs(3,0,1,0);r[4]=BASE;assert_eq!(g.runtime_futex(&r),Ok(Some(1)));assert!(matches!(wait(&g,0),Wait::Futex{address:BASE,..}));
+}
+#[test]
+fn another_root_generation_and_committed_reply_are_not_moved(){
+    let mut g=setup();enroll(&mut g,0,1,None);
+    g.runtime.contexts[1].space.root_id=99;enroll(&mut g,1,1,None);
+    g.runtime.contexts[2].space.generation=12;enroll(&mut g,2,1,None);
+    enroll(&mut g,3,1,None);g.runtime.contexts[3].wake_result=Some(-4);
+    assert_eq!(g.runtime_futex(&regs(3,0,8,0)),Ok(Some(1)));
+    for index in 1..4{assert!(matches!(wait(&g,index),Wait::Futex{address:BASE,..}));}
+    assert_eq!(g.runtime.contexts[3].wake_result,Some(-4));
+}
+#[test]
+fn requeued_target_remap_is_detected_with_original_frame_generation(){
+    let mut g=setup();enroll(&mut g,0,1,None);assert_eq!(g.runtime_futex(&regs(3,0,1,0)),Ok(Some(1)));
+    let Wait::Futex{address,key,deadline,..}=wait(&g,0)else{panic!()};let mut changed=g.runtime.contexts[0].space;changed.generation+=1;
+    assert_eq!(g.runtime_futex_wait_result(changed,address,key,deadline),Some(-14));
+}
+#[test]
+fn mapped_compare_and_wait_accept_read_only_futex_words(){
+    let mut g=setup();enroll(&mut g,0,1,None);READ_ONLY.set(true);
+    assert_eq!(g.runtime_futex(&regs(4,0,1,0)),Ok(Some(1)));
+    assert!(WINDOW_COUNT.get()>0,"comparison uses the actual pinned scalar primitive");
+    let before_wait=WINDOW_COUNT.get();
+    let mut r=regs(0,0,0,0);r[2]=0;r[3]=0;assert_eq!(g.runtime_futex(&r),Ok(None));
+    assert_eq!(WINDOW_COUNT.get(),before_wait+1,"WAIT uses the same single scalar primitive");
+    assert!(!PINNED.get());
+}
+#[test]
+fn absent_arena_context_has_no_requeue_authority(){
+    let mut g=setup();enroll(&mut g,0,1,None);g.runtime.contexts[0].live=false;
+    let expected=if cfg!(feature="v0303-group-arena-trial"){0}else{1};
+    assert_eq!(g.runtime_futex(&regs(3,0,1,0)),Ok(Some(expected)));
+}

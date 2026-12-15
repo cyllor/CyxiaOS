@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "kind": "FIXED_SOURCE_DYNAMIC_EPOLL_CAPTURE",
+  "status": "FAIL",
+  "source_commit": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+  "guest_execution": true,
+  "fresh_sdk_ci": false,
+  "production_acceptance": false,
+  "formal_verdict": false,
+  "timeout_seconds": 120,
+  "commands": [
+    {
+      "label": "guest",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "/workspace/scratch/20e588206383/CyxiaOS/tools/native_browser_runtime_fixture.py",
+        "run",
+        "--qemu",
+        "/workspace/scratch/267b16a8f356/build-env/qemu-source/build/qemu-system-aarch64",
+        "--qemu-source",
+        "/workspace/scratch/267b16a8f356/build-env/qemu-source",
+        "--kernel",
+        "/workspace/scratch/20e588206383/dynamic-metadata-capture-r3/signed-kernel.elf",
+        "--fixture",
+        "/workspace/scratch/20e588206383/dynamic-metadata-capture-r3/fixture",
+        "--output",
+        "/workspace/scratch/20e588206383/dynamic-metadata-capture-r3/guest",
+        "--epoll"
+      ],
+      "timeout_seconds": 180,
+      "status": "COMPLETED",
+      "returncode": 1,
+      "elapsed_seconds": 35.91127133369446
+    }
+  ],
+  "scope": "First Guest launch after two preserved pre-Guest setup failures. Reuse the exact successful signed build and restore the original authenticated seed bytes.",
+  "build_summary_sha256": "d1b586a95e9d13e05a32e58ce8a53b0583f984c00cb55a0c3e500a137b3dac5f",
+  "source_tree": "50949c336e5028a760a904cf381aa6db15aac9bd",
+  "source_manifest_sha256": "4f897f62b1707c8648f253c15f9e4e8efe0424f23b9cd8917c395310e1ac4442",
+  "kernel_sha256": "d5e4ee6ff52c497fec7b80d236b1df2a915431209ce224af5f22f1ebb50f90c2",
+  "kernel_metadata_report": [
+    4853007162367295793,
+    1,
+    509693,
+    524288
+  ],
+  "qemu_source": {
+    "upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+    "patches": {
+      "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+      "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa"
+    },
+    "changed_source_sha256": {
+      "accel/tcg/cpu-exec.c": "d49ac54fba75a2ee3fe58792e8bbcd0e4ca8ada5775d5facbccdfcb9bc990b2b",
+      "cpu-common.c": "5a309695dd5c559b93ce7cf13171b3bdfc4b526092b42e49bbbcabeee22fdf13",
+      "include/hw/core/cpu.h": "4696335a01617de2504f2ab09dd10dc8c86ec854fecf244aa24e31469d60ced1",
+      "target/arm/cpregs-pmu.c": "f09a95b22f4b67e0d22bffa2523b3055cabe8d2bf943cfb313e5d4fc16364556",
+      "target/arm/cpregs.h": "a51086547c76fad3a8eb994a0c150fd5f94a9b2ac658d863961400e254bdbae8",
+      "target/arm/helper.c": "5a986c8c37aaa41eb11d66dce3f79dc2423264ac59bc58a1474fd0c6e238ffdb",
+      "target/arm/tcg/op_helper.c": "a10f03c10a05658244cee19ea305aafc3a0ef700d3b27ce26d0785d1967cd8db"
+    },
+    "binary_sha256": "ae9a0e3dfd8fcb19de0f6c590c4ab35c286a59b4e1637dcb3c88514a54bc2823"
+  },
+  "restored_seed": {
+    "original_artifact_id": 16797909666,
+    "archive_sha256": "950e38932894ede4815168fd289cead243b36eb1465456bf89e0218bc787eb21",
+    "disk_receipt": {
+      "path": "epoll/fixture/seed.raw",
+      "bytes": 536870912,
+      "sha256": "4164df46d22ff7f47575999d0cb724266bc2c243b2d2eb1945f251d04c4cd5a9",
+      "gzip_path": "epoll/fixture/seed.raw.gz",
+      "gzip_bytes": 2447602,
+      "gzip_sha256": "bddd99ece05748a320af7548eeb9863c89f5b84bd7828811c9f94e3ab7d63d63"
+    },
+    "verified_genesis": {
+      "candidate": "isolated-browser-libraries-v2",
+      "legacy_continuity": "NOT_RUN",
+      "fs_uuid": "d15669e6dc8c470a9c047b10ebcbd37e",
+      "boot_epoch": 0,
+      "security_state_generation": 1,
+      "root_principal": {
+        "id": 2,
+        "generation": 1
+      },
+      "writes_open": false,
+      "signed_config_sha256": "4f8db5adddc5d66c3b3493fc2dcd73384ad916cac7fbab5089431f99a08396f5",
+      "file_volume_sha256": "87412742b7f4a16c48895fb1b239fae2d27b2e623a2646c29a719844426cd2ef",
+      "public_key_sha256": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+      "guest_execution": false,
+      "production_authority": false,
+      "bundle_sha256": "d72da03f3013294257cfa786e92b5719e250eb17e8032d5ff001500c626ab93b",
+      "file_blocks": 54,
+      "image_bytes": 536870912,
+      "image_sha256": "4164df46d22ff7f47575999d0cb724266bc2c243b2d2eb1945f251d04c4cd5a9",
+      "nonzero_blocks": 85
+    }
+  },
+  "error": "guest failed; original output retained",
+  "guest_status": "FAIL",
+  "guest_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+  "run_sha256": "e04d2baf56e726420f6b6fb2ac56cf5c9c6024b8c86a235482dc4e821ba78562",
+  "sources_unchanged": true
+}

@@ -25,6 +25,11 @@ def source(boot):
     timer = waits.HARNESS[waits.HARNESS.index("static IRQS:"):]
     timer = timer.replace("// ACTUAL_WAIT", wait + "\n" + pause)
     timer = timer.replace("// ACTUAL_CALL", call)
+    timer = timer.replace("// ACTUAL_SECONDARY", waits.secondary_source())
+    # READ pauses run on CPU0. The shared worker cases move to CPU1 only
+    # after the host has explicitly selected its secondary timer model.
+    timer = timer.replace("pub fn slot() -> usize { 1 }",
+                          "pub fn slot() -> usize { host::with(|s| usize::from(s.secondary)) }")
     timer = timer.replace("mod cpu {", """use core::sync::atomic::AtomicU64;
     type SvcError = crate::SecurityError;
     struct Sample { wall:u64 }
@@ -32,7 +37,6 @@ def source(boot):
     // MARGIN
     // WINDOW
     mod cpu {
-        pub fn slot()->usize {0}
     """)
     timer = timer.replace("impl WaitProbe {", """impl WaitProbe {
         pub fn new(_:u64,_:super::Sample,_:u64)->Self {Self}
@@ -240,6 +244,7 @@ class ReadPauseTests(unittest.TestCase):
                     binary = root / "read"
                     cmd = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                            "--cfg", "cyxia_startup_catalog", "--cfg", "cyxia_file_read_client",
+                           "--cfg", "cyxia_business_realtime",
                            "--cfg", 'feature="v0303-dynamic-runtime-trial"',
                            str(program), "-o", str(binary)]
                     built = subprocess.run(cmd, text=True, capture_output=True, timeout=60)

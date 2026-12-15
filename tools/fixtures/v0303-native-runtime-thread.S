@@ -15,6 +15,17 @@
     adrp \reg, \name
     add \reg, \reg, :lo12:\name
 .endm
+.macro check_environment offset, name
+    ldr x9, [sp, #\offset]
+    cbz x9, .Lfailed
+    address x10, \name
+.Lcheck_env_\@:
+    ldrb w11, [x9], #1
+    ldrb w12, [x10], #1
+    cmp w11, w12
+    b.ne .Lfailed
+    cbnz w11, .Lcheck_env_\@
+.endm
 // Ordinary signal delivery only: this legacy profile does not admit
 // epoll/ppoll. The handler and real rt_sigreturn must restore this context.
 .macro signal_round blocked, normal, alternate, number
@@ -148,7 +159,7 @@ _start:
     mov x1, #128
     mov x2, xzr
     mov x3, xzr
-    call 98                 // Child requires WAKE==1: a real kernel waiter.
+    call 98                 // Child must move this real waiter, then wake it.
     cbz x0, .Lawait_child
     cmn x0, #11
     b.eq .Lawait_child
@@ -191,10 +202,9 @@ _start:
     address x9, handler
     str x9, [x0]
     mov x9, #4
-    movk x9, #0x400, lsl #16 // RESTORER | SIGINFO; first use regular stack.
+    movk x9, #0x1000, lsl #16 // SA_RESTART | SIGINFO; no application restorer.
     str x9, [x0, #8]
-    address x9, restorer
-    str x9, [x0, #16]
+    str xzr, [x0, #16]     // The actual kernel RX vDSO must supply x30.
     mov x9, #2048          // SIGUSR2 is blocked only inside the handler.
     str x9, [x0, #24]
     mov x1, x0
@@ -208,7 +218,7 @@ _start:
     signal_round 8704, 8192, 0, 1
     address x1, action
     mov x9, #4
-    movk x9, #0xc00, lsl #16 // Second delivery uses the existing altstack.
+    movk x9, #0x1800, lsl #16 // SA_RESTART | ONSTACK; still no SA_RESTORER.
     str x9, [x1, #8]
     mov x0, #10
     mov x2, xzr
@@ -226,14 +236,37 @@ _start:
     phase 8
     address x0, path
     address x1, argv
-    str x0, [x1]
+    address x9, display_name
+    str x9, [x1]           // argv[0] deliberately differs from the exec path.
     address x9, after
     str x9, [x1, #8]
-    mov x2, xzr
+    address x2, environment
+    address x9, env_first
+    str x9, [x2]
+    address x9, env_second
+    str x9, [x2, #8]
+    address x9, env_empty
+    str x9, [x2, #16]
     call 221
     b .Lfailed             // Successful exec never returns here.
 .Lexeced:
     phase 9
+    // argc=2, argv[2]=NULL, then the exact ordered captured environment.
+    ldr x9, [sp, #24]
+    cbnz x9, .Lfailed
+    check_environment 32, env_first
+    check_environment 40, env_second
+    check_environment 48, env_empty
+    ldr x9, [sp, #56]
+    cbnz x9, .Lfailed
+    check_environment 8, display_name
+    ldr x9, [sp, #112]     // AT_EXECFN after PAGESZ, ENTRY, SYSINFO_EHDR.
+    cmp x9, #31
+    b.ne .Lfailed
+    check_environment 120, path
+    ldp x9, x10, [sp, #128]
+    orr x9, x9, x10
+    cbnz x9, .Lfailed      // AT_NULL terminates the actual auxv.
     mrs x9, tpidr_el0
     cbnz x9, .Lfailed
     address x9, canary
@@ -314,21 +347,33 @@ _start:
     phase 14
 .Lwake_parent:
     add x0, x20, #16
-    mov x1, #129
-    mov x2, #1
+    mov x1, #132            // CMP_REQUEUE | PRIVATE, not a timeout pointer.
+    mov x2, xzr
+    mov x3, #1
+    add x4, x20, #24
+    mov x5, #1              // Source remains zero until actual requeue.
+    call 98
+    cmn x0, #11
+    b.ne .Lfailed           // Mismatch must have no wake or queue effect.
+    add x0, x20, #16
+    mov x5, xzr
     call 98
     cmp x0, #1
-    b.eq .Lwoke_parent
+    b.eq .Lrequeued_parent
     cbnz x0, .Lfailed
     call 124
     b .Lwake_parent
-.Lwoke_parent:
+.Lrequeued_parent:
     mov w9, #1
     str w9, [x20, #16]
     add x0, x20, #16
     mov x1, #129
     mov x2, #1
     call 98
+    expect 0               // The source queue no longer owns this waiter.
+    add x0, x20, #24
+    call 98
+    expect 1               // Requeue itself never fabricated a wake reply.
 .Lawait_parent:
     ldr w9, [x20, #20]
     cbnz w9, .Lthread_done
@@ -425,7 +470,12 @@ alt: .zero 24
 action: .zero 32
 signal_state: .zero 96
 argv: .zero 24
+environment: .zero 32
+env_first: .asciz "CYX_F02=one"
+env_second: .asciz "CYX_F02=two"
+env_empty: .byte 0
 path: .asciz "/proc/self/exe"
+display_name: .asciz "self-display"
 after: .asciz "after"
 .p2align 4
 thread_stack: .zero 8192

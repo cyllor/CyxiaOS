@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "observation_sha256": "eb1fd1da0ae72db025009ea3c1bc01ee8b001ee2ec6b44f1f4937dcd1f99aa56",
+  "records_sha256": "d4a6fdcdda3576b64bd15645f7f5e5f62e8ee2cfd2811864df64f878d355a4fe",
+  "entries": [
+    {
+      "path": "linux-process/trial/guest/report.bin",
+      "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5",
+      "bytes": 96
+    },
+    {
+      "path": "linux-process/trial/guest/serial.txt",
+      "sha256": "25bda2187c3d807fcfb49717b8b4d46d81344bff264b3186673dd0d4467e84ca",
+      "bytes": 2298
+    },
+    {
+      "path": "runtime-thread/trial/guest/report.bin",
+      "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5",
+      "bytes": 96
+    },
+    {
+      "path": "runtime-thread/trial/guest/serial.txt",
+      "sha256": "ac1eb12d2b5cf116a6d04f28cc431b63d99894b9f2a403416fd2ce5c6be1257f",
+      "bytes": 2281
+    }
+  ]
+}

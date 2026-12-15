@@ -11,8 +11,8 @@ mod native {
         const BUSINESS_FAULT: u64 = 9;
         fn fatal(code: u64) -> ! { panic!("invariant {code}") }
         mod user {
-            #[derive(Debug, Eq, PartialEq)] pub struct Context { pub regs: [u64; 31] }
-            impl Context { pub fn empty() -> Self { Self { regs: [0; 31] } } }
+            #[derive(Debug, Eq, PartialEq)] pub struct Context { pub regs: [u64; 31],pub pc:u64,pub sp:u64,pub esr:u64 }
+            impl Context { pub fn empty() -> Self { Self { regs: [0; 31],pc:0x1004,sp:0x8000,esr:0x5600_0000 } } }
         }
         // The pending payload is a host seam. The actual Process::pending and
         // process-selection method execute below; wake cannot consume either
@@ -49,6 +49,10 @@ mod native {
         impl Lease { fn ready(&self,_pipes:&())->Result<bool,PipeError>{Ok(false)} }
         struct PipeOperation { lease:Lease }
         struct Exec { caller:usize }
+        struct InterruptedSyscall;
+        impl InterruptedSyscall {
+            fn after_no_effect_wait(_: &[u64;31],_:u64,_:u64,_:u64)->Option<Self>{panic!("positive arena wait cannot restart")}
+        }
         struct Pool { spaces: [Option<(AddressSpaceKey, Space)>; 3], stale_lookup: bool }
         impl Pool {
             fn space(&self, key: AddressSpaceKey) -> Result<Space, RuntimeError> {
@@ -64,12 +68,13 @@ mod native {
             }
         }
         struct ProcessRuntime { record: ProcessRecord, sandbox: Option<()>, linux: Option<linux_process::Process>,
-            scheduler_removed: bool, d02_exited: bool }
+            scheduler_removed: bool, d02_exited: bool,finalizer:Option<()>,descriptors:Option<()> }
         struct ContextRuntime { record: ContextRecord, saved: Option<user::Context>, birth: Option<()>,
             forced_exit: Option<i32>, wait: Option<Wait>, exit_pending:bool, wake_result:Option<i64>,
-            signal_resume:bool, signal_stopped:bool, signals:Signals, pipe_operation:Option<PipeOperation> }
+            signal_resume:bool, signal_stopped:bool, signals:Signals, pipe_operation:Option<PipeOperation>,
+            retained:bool,interrupted_syscall:Option<InterruptedSyscall>,clear_tid:u64,robust_list:u64 }
         struct Runtime { processes: [ProcessRuntime; 3], contexts: [ContextRuntime; 3],
-            current: usize, current_key: Option<ContextKey>, entering: usize, pipes:(), exec:Option<Exec> }
+            current: usize, current_key: Option<ContextKey>, entering: usize, pipes:(), exec:Option<Exec>,constructor:Option<()> }
         struct Group { runtime: Runtime, vm: Pool, owner: Space, copy: Result<(),RuntimeError>,
             validate: Result<(),RuntimeError>, writes: Vec<(Identity,u64,Vec<u8>)>,linux:linux_process::Process }
         impl Group {
@@ -86,6 +91,11 @@ mod native {
             }
             fn runtime_table(&self)->usize{self.runtime_selected_context().record.process().unwrap().slot()}
             fn native_owner_pending(&self,_actor:Identity)->bool{false}
+            fn native_owner_quiescent(&self)->bool{true}
+            // D02 is an explicit external seam in this identity/loan suite.
+            // test_native_arena_history links the real D02 owner and replaces
+            // this seam with the actual production acknowledgement method.
+            fn runtime_acknowledge_arena_history(&mut self,_:ProcessKey)->Result<(),RuntimeError>{Ok(())}
             fn runtime_futex_key(&mut self,_space:Space,_address:u64,_shared:bool)->Result<FutexKey,RuntimeError>{
                 Err(RuntimeError::Retained)
             }
@@ -114,12 +124,12 @@ mod native {
                 let mut value = Group {
                     runtime: Runtime {
                         processes: std::array::from_fn(|_| ProcessRuntime { record: ProcessRecord::empty(),
-                            sandbox: None, linux: None, scheduler_removed: false, d02_exited: false }),
+                            sandbox: None, linux: None, scheduler_removed: false, d02_exited: false,finalizer:None,descriptors:None }),
                         contexts: std::array::from_fn(|_| ContextRuntime { record: ContextRecord::empty(),
                             saved: None, birth: None, forced_exit: None, wait: None,
                             exit_pending:false,wake_result:None,signal_resume:false,signal_stopped:false,
-                            signals:Signals,pipe_operation:None }),
-                        current: 0, current_key: None, entering: 0,pipes:(),exec:None,
+                            signals:Signals,pipe_operation:None,retained:false,interrupted_syscall:None,clear_tid:0,robust_list:0 }),
+                        current: 0, current_key: None, entering: 0,pipes:(),exec:None,constructor:None,
                     },
                     vm: Pool { spaces: [None;3], stale_lookup: false },
                     owner: Space { actor: identity(0), root: 4096 },
@@ -148,7 +158,20 @@ mod native {
                 let key = record.key().unwrap(); let space = record.space().unwrap();
                 record.close(key,code).unwrap(); record.retired(key,space).unwrap();
                 let record = &mut group.runtime.contexts[slot].record; let key_c = record.key().unwrap();
-                record.close(key_c).unwrap(); record.retired(key_c).unwrap(); key
+                record.close(key_c).unwrap(); record.retired(key_c).unwrap();
+                group.runtime.contexts[slot].saved=None;
+                group.runtime.processes[slot].scheduler_removed=true;
+                group.runtime.processes[slot].d02_exited=slot!=0;key
+            }
+            fn commit_wait(group:&mut Group,value:i64){
+                let key=group.runtime.current_key.unwrap();
+                if group.runtime.contexts[key.slot()].wait.is_some(){assert!(group.runtime_publish_wait(key.slot(),value));}
+                if let Some(reply)=group.runtime.contexts[key.slot()].wake_result.take(){assert_eq!(reply,value);}
+                let mut context=group.runtime_take_context(key).unwrap();context.regs[8]=260;
+                group.runtime_select_key(key,core::ptr::from_ref(&context)as usize).unwrap();
+                group.runtime_complete_wait(&mut context,value);
+                group.runtime_return_context(key,context).unwrap();group.runtime_select_key(key,0).unwrap();
+                group.runtime_release_zombies();
             }
             fn regs(pid: u64, status: u64, options: u64) -> [u64;31] {
                 let mut regs = [0;31]; regs[0] = pid; regs[1] = status; regs[2] = options; regs
@@ -182,6 +205,7 @@ mod native {
                 let mut group=group(); let old=group.runtime.contexts[1].record.key().unwrap();
                 terminal(&mut group,1,0); let parent=group.runtime.processes[0].record.key().unwrap();
                 assert_eq!(group.runtime_wait_status(parent,None,0),Ok(Some(101)));
+                commit_wait(&mut group,101);
                 install(&mut group,1,Identity { id:201,generation:7 },Some(parent));
                 let next=group.runtime.contexts[1].record.key().unwrap(); assert_ne!(next,old);
                 assert_eq!(group.runtime_select_key(old,0),Err(RuntimeError::Rejected(-116)));
@@ -201,6 +225,31 @@ mod native {
                 let mut context=ContextRecord::empty(); let key=context.reserve(1,identity(1),parent).unwrap();
                 assert_eq!(context.lend(key),Err(RuntimeError::Retained)); context.abandon_prepared(key).unwrap();
             }
+            #[test] fn linux_pid_t_any_child_reaps_only_one_matching_zombie() {
+                for selector in [u64::MAX,0xffff_ffff,0xace0_1234_ffff_ffff] {
+                    let mut group=group();terminal(&mut group,2,19);
+                    let query=regs(selector,0x1_0000_8000,1);
+                    assert_eq!(group.runtime_arena_wait4(&query),Ok(Some(102)));
+                    assert_eq!(group.writes,vec![(identity(0),0x1_0000_8000,(19i32<<8).to_le_bytes().to_vec())]);
+                    commit_wait(&mut group,102);
+                    assert_eq!(group.runtime_arena_wait4(&query),Ok(Some(0)));
+                    assert_eq!(group.writes.len(),1);
+                }
+            }
+            #[test] fn linux_int_options_and_positive_pid_keep_exact_child_key() {
+                let mut group=group();let child=group.runtime.processes[1].record.key().unwrap();
+                let mut query=regs(101,0x1_0000_8000,0x1234_5678_0000_0001);
+                assert_eq!(group.runtime_arena_wait4(&query),Ok(Some(0)));
+                query[0]|=0xabc0_0000_0000_0000;
+                query[2]|=2;
+                assert_eq!(group.runtime_arena_wait4(&query),Err(RuntimeError::Rejected(-38)));
+                query[2]=0;query[3]=1<<32;
+                assert_eq!(group.runtime_arena_wait4(&query),Err(RuntimeError::Rejected(-38)));
+                query[3]=0;
+                assert_eq!(group.runtime_arena_wait4(&query),Ok(None));
+                assert!(matches!(group.runtime.contexts[0].wait,
+                    Some(Wait::ArenaChild{target:Some(key),status:0x1_0000_8000,..}) if key==child));
+            }
             #[test] fn busy_copyout_preserves_terminal_and_original_wait() {
                 for error in [RuntimeError::Retained,RuntimeError::Rejected(-11)] {
                     let mut group=group(); let child=terminal(&mut group,1,37);
@@ -211,6 +260,8 @@ mod native {
                     group.copy=Ok(());
                     assert_eq!(group.runtime_wait_status(parent,Some(child),0x9000),Ok(Some(101)));
                     assert_eq!(group.writes.last().unwrap().2,((37i32&255)<<8).to_le_bytes());
+                    assert_eq!(group.runtime.processes[1].record.phase(),Phase::Zombie);
+                    commit_wait(&mut group,101);
                     assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);
                     assert_eq!(group.runtime_wait_target(parent,101),Err(RuntimeError::Rejected(-10)));
                 }
@@ -244,9 +295,10 @@ mod native {
                 group.runtime.processes[2].record.parent=Some(child);
                 terminal(&mut group,1,5); let parent=group.runtime.processes[0].record.key().unwrap();
                 assert_eq!(group.runtime_wait_status(parent,Some(child),0),Ok(Some(101)));
+                commit_wait(&mut group,101);
                 assert_eq!(group.runtime.processes[1].record.phase(),Phase::Zombie);
                 let grandchild=terminal(&mut group,2,6);
-                group.runtime.processes[2].record.reap(grandchild,child).unwrap(); group.runtime_release_zombies();
+                let _=grandchild;group.runtime_reap_orphaned_zombies();group.runtime_release_zombies();group.runtime_release_zombies();
                 assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);
                 assert_eq!(group.runtime.processes[2].record.phase(),Phase::Vacant);
             }

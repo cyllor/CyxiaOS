@@ -11,6 +11,9 @@ use cyxia_kernel_core::v0302::{
 #[path = "../../arch-x86_64/src/dispatch.rs"]
 mod x86_handoff;
 
+#[path = "v0302_cpu/sec_p06.rs"]
+mod sec_p06;
+
 const FIRST: NonZeroU64 = NonZeroU64::MIN;
 const DEFAULT_REQUIREMENTS: Requirements<'static> = Requirements {
     features: 1,

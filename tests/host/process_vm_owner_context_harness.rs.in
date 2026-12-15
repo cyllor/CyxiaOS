@@ -45,6 +45,15 @@ mod native {
         }
         mod parallel {
             use super::*;
+            // This registration test exercises the static fork profile's
+            // original owner-authorized clear before any paid retirement.
+            // The actual retained coordinator is covered separately; this
+            // seam must never supply a successful root retirement proof.
+            type ObjectKey = Identity;
+            fn retirement_requested(_: u64) -> bool { false }
+            fn root_retirement_complete(_: ObjectKey) -> bool {
+                panic!("registration fixture unexpectedly entered paid retirement")
+            }
             // ACTUAL_PARENT_ROOT_CLEANUP
         }
         #[test]

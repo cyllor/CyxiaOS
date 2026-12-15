@@ -74,6 +74,8 @@ FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
 FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
 FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
 FAILURE_WORKER_REGISTERS_MAX_BYTES = 64 * 1024
+CONSOLE_TURN_OBSERVATION_SYMBOL = "V0303_CONSOLE_TURN_OBSERVATION"
+CONSOLE_TURN_OBSERVATION_FILE = "failure-console-turn-observation.bin"
 BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
 BLOCK_BUDGET_OBSERVATION_FILE = "failure-block-budget-observation.bin"
 BLOCK_BUDGET_OBSERVATION_MAGIC = 0x4359584242473031
@@ -187,20 +189,21 @@ def capture_failure_startup_observations(elf, parsed, capture):
     loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
     for name, filename in (("V020_SIGNED_STARTUP_WAIT_TRACE", "failure-startup-wait-trace.bin"),
                            ("V020_IRQ_TIMING", "failure-irq-timing.bin"),
-                           (BLOCK_BUDGET_OBSERVATION_SYMBOL, BLOCK_BUDGET_OBSERVATION_FILE)):
+                           (BLOCK_BUDGET_OBSERVATION_SYMBOL, BLOCK_BUDGET_OBSERVATION_FILE),
+                           (CONSOLE_TURN_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_FILE)):
         try:
             try:
                 location = symbol(elf, name, loads)
             except ValueError as error:
-                if name == BLOCK_BUDGET_OBSERVATION_SYMBOL and str(error) == "missing symbol " + name:
-                    # The observer is absent from default/non-AArch64 builds.
+                if name in (BLOCK_BUDGET_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_SYMBOL) and str(error) == "missing symbol " + name:
+                    # Optional observers are absent outside their enabled compositions.
                     continue
                 raise
             extent = location["size"]
             require(type(extent) is int and 0 < extent <= 4096 and extent % 8 == 0,
                     "unexpected optional startup observation extent")
-            if name == BLOCK_BUDGET_OBSERVATION_SYMBOL:
-                require(extent == 256, "unexpected optional block observation extent")
+            if name in (BLOCK_BUDGET_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_SYMBOL):
+                require(extent == 256, "unexpected optional budget observation extent")
             location = terminal_mapped_range(loads, location, extent, name)
             raw = capture(filename, location)
             observations[name] = {"authoritative": False, "location": location,
@@ -293,14 +296,17 @@ def decode_block_budget_observation(raw):
     if not any(words):
         return result
     row = dict(zip(BLOCK_BUDGET_OBSERVATION_FIELDS, words, strict=True))
-    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] in (1, 2, 3),
+    require(row["magic"] == BLOCK_BUDGET_OBSERVATION_MAGIC and row["version"] in (1, 2, 3, 4),
             "unsupported block budget observation header")
     variable_capacity_checks = row["version"] >= 2
-    cpu_only_callbacks = row["version"] == 3
-    if cpu_only_callbacks:
+    cpu_only_callbacks = row["version"] >= 3
+    if row["version"] == 3:
         require(not any(words[i] for i in (12, 14, 15, 17, 18, 20)),
                 "unexpected inner wall samples in v3 block budget observation")
+    if cpu_only_callbacks:
         result["clock_scope"] = "per-vCPU callback endpoints, outer operations also bracketed by wall ticks"
+    if row["version"] == 4:
+        require(words[20] & ~255 == 0, "unknown Recovery callback observation stage")
     poll_stages = (*range(11, 21), *range(32, 36)) if variable_capacity_checks else tuple(range(11, 21))
     begin_stages = tuple(range(36, 41)) if cpu_only_callbacks else ()
     max_poll_checkpoints = 29 if variable_capacity_checks else 13
@@ -334,6 +340,11 @@ def decode_block_budget_observation(raw):
         require(row["error_domain"] == row["raw_error"] == 0,
                 "unfrozen block observation has an error")
     result.update(row)
+    if row["version"] == 4:
+        # These slots are no longer wall endpoints. Never let their new
+        # meanings manufacture an inner wall interval or an admission proof.
+        for index in (12, 14, 15, 17, 18, 20):
+            result.pop(BLOCK_BUDGET_OBSERVATION_FIELDS[index])
     result["error_domain_name"] = "SecurityError" if row["error_domain"] == 1 else None
     result["outer_phase_name"] = ({0: "io_entry"} | {
         2 * number + after: name + ("_after" if after else "_before")
@@ -394,12 +405,13 @@ def decode_block_budget_observation(raw):
             return {"observed": False}
         a = [row[start + suffix] for suffix in ("_wall_before", "_cpu", "_wall_after")]
         b = [row[end + suffix] for suffix in ("_wall_before", "_cpu", "_wall_after")]
-        uncertain = (bool(flags & 32) or a[0] > a[2] or b[0] > b[2] or b[0] < a[2] or b[1] < a[1]
-                     or row["wall_frequency"] == 0)
+        inner_cpu_only = cpu_only_callbacks and start != "work_entry"
+        uncertain = (bool(flags & 32) or b[1] < a[1] or row["wall_frequency"] == 0
+                     or (not inner_cpu_only and (a[0] > a[2] or b[0] > b[2] or b[0] < a[2])))
         if uncertain:
             result["clock_uncertain"] = True
             return {"observed": True, "clock_uncertain": True}
-        if cpu_only_callbacks and start != "work_entry":
+        if inner_cpu_only:
             return {"observed": True, "clock_uncertain": False,
                     "cpu_ns": b[1] - a[1], "wall_observed": False}
         frequency = row["wall_frequency"]
@@ -416,6 +428,35 @@ def decode_block_budget_observation(raw):
         "checkpoint_callback": interval("callback_entry", "callback_exit", 2 | 4),
         "last_outer_operation": interval("work_entry", "work_exit", 8 | 16),
     }
+    if row["version"] == 4:
+        stages = words[20]
+        budget = {"authoritative": False, "stage_mask": stages,
+                  "values_reuse_existing_budget_samples": True,
+                  "original_grant_start_cpu": words[12] if stages & 1 else None,
+                  "decision_cpu": words[14] if stages & 1 else None,
+                  "decision_wall_ns": words[15] if stages & 2 else None,
+                  "settlement_cpu": words[17] if stages & 4 else None,
+                  "new_grant_start_cpu": words[18] if stages & 16 else None,
+                  "full_refill_attempted": bool(stages & 8),
+                  "cpu_continuation_allowed": bool(stages & 32),
+                  "separate_batch": bool(stages & 64),
+                  "partial_refill_attempted": bool(stages & 128)}
+
+        def cpu_interval(a, b, valid):
+            if not valid:
+                return {"observed": False}
+            if flags & 32 or b < a:
+                result["clock_uncertain"] = True
+                return {"observed": True, "clock_uncertain": True}
+            return {"observed": True, "clock_uncertain": False, "cpu_ns": b - a}
+
+        budget["intervals"] = {
+            "callback_entry_to_decision": cpu_interval(words[16], words[14], stages & 1 and flags & 2),
+            "grant_used_at_decision": cpu_interval(words[12], words[14], stages & 1),
+            "decision_to_settlement": cpu_interval(words[14], words[17], stages & 5 == 5),
+            "settlement_to_new_grant": cpu_interval(words[17], words[18], stages & 20 == 20),
+        }
+        result["recovery_callback"] = budget
     return result
 
 

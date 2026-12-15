@@ -596,6 +596,7 @@ impl NativeControl {
     }
 
     fn prepare_snapshot(&mut self, setup: Setup, o: D01Observation) -> Result<(), Error> {
+        let o = o.with_previous(self.sample.map(|sample| sample.observation));
         let snapshot = self.snapshots.prepare_single_capture(
             o.ledger_generation,
             o.core_generation,

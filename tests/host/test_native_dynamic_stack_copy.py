@@ -14,6 +14,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_chromium_native_vm import ROOT, block
+from tests.host.test_native_wait_signal_mask import library
 
 BUSINESS = ROOT / "kernel/src/arch/aarch64/production/signed_business"
 CORE = ROOT / "crates/kernel-core/src"
@@ -73,13 +74,16 @@ def source(old_route=False):
 
 class NativeDynamicStackCopyTests(unittest.TestCase):
     def test_stage6_actual_route_and_historical_red(self):
+        libraries = library()
+        dependencies = libraries.parent if libraries.parent.name == "deps" else libraries.parent / "deps"
         for old_route in (True, False):
             with self.subTest(old_route=old_route), tempfile.TemporaryDirectory(prefix="cyx-sdk-stack-") as directory:
                 directory = Path(directory)
                 code, binary = directory / "stack.rs", directory / "stack"
                 code.write_text(source(old_route))
                 built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                    "--cfg", 'feature="v0303-native-owner-trial"', str(code), "-o", str(binary)],
+                    "--cfg", 'feature="v0303-native-owner-trial"', str(code), "-o", str(binary),
+                    "--extern", "cyxia_posix=" + str(libraries), "-L", "dependency=" + str(dependencies)],
                     text=True, capture_output=True, timeout=60)
                 self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
                 command = [str(binary), "--test-threads=1", "--nocapture"]

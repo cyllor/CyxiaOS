@@ -163,6 +163,35 @@ fn real_pressure_retains_one_exact_ticket_until_actual_capacity_is_released(){
 
 #[cfg(feature="v0303-group-arena-trial")]
 #[test]
+fn arena_keeps_original_blocked_reservation_on_unconfirmed_d02_effect(){
+    let mut group=setup();let mut txn=transaction(0,288);
+    let req=request(&group,&txn);
+    // Fault injection: native selection still names a retired process.
+    let old=d02::Request{request_id:1,digest:[0x55;32],..req};
+    owner().submit(old,7,|_|Ok(())).unwrap();
+    let started=owner().start_one(7,2,|_|Ok(())).unwrap().unwrap();
+    let effect=d02::Outcome::Created(txn.actor);
+    let state=owner().complete_started(started,d02::Completion{outcome:effect,completed_ns:7},7,|_,_|Ok(())).unwrap();
+    assert_eq!(state,d02::State::Created(txn.actor));
+    owner().exited(txn.actor,7,||Ok(())).unwrap();
+    owner().retire_acknowledged(old,state,7,|_,_|Ok(())).unwrap();
+    let mut retained=None;
+    for now in [8,9,WINDOW_NS+7] {
+        NOW.store(now,Ordering::Relaxed);
+        let result=group.runtime_construction_admit(&mut txn);
+        assert_eq!(owner().query(req.caller,req.request_id),Ok(d02::State::Unknown));
+        assert_eq!(result,Err(RuntimeError::Retained));
+        assert_eq!(txn.pending,Some(req));assert!(txn.receipt.is_none());
+        let ticket=txn.admission.unwrap();
+        assert_eq!(ticket.started.request,req);
+        assert_eq!(ticket.outcome,effect);assert_eq!(ticket.completed_ns,8);
+        assert_eq!(retained.get_or_insert(ticket),&ticket);
+        assert_eq!(scheduler().thread_count(),3);
+        assert_eq!(scheduler().dispatch(3,layout(7),now,2_000_000),Ok(None));
+    }
+}
+#[cfg(feature="v0303-group-arena-trial")]
+#[test]
 fn an_impossible_finite_profile_is_rejected_before_boot_admission(){
     assert_eq!(boot_worker_budget(3,46_000_000,3),Err(Error::Exhausted));
     assert_eq!(boot_worker_budget(3,u64::MAX,3),Err(Error::Exhausted));
@@ -204,7 +233,7 @@ class NativeArenaAdmissionTests(unittest.TestCase):
         source = source.replace("// ACTUAL_BOOT_BUDGET", business[start:end])
         source = source.replace("// ACTUAL_ADMISSION", block(runtime, "struct Admission {", True))
         source = source.replace("// ACTUAL_ARENA_ADMIT", block(arena, "fn runtime_construction_admit("))
-        profiles = (("arena", ("v0303-group-parallel-trial", "v0303-group-arena-trial"), 4),
+        profiles = (("arena", ("v0303-group-parallel-trial", "v0303-group-arena-trial"), 5),
                     ("parallel", ("v0303-group-parallel-trial",), 1), ("legacy", (), 1))
         for name, features, count in profiles:
             with self.subTest(profile=name), tempfile.TemporaryDirectory(prefix="cyx-arena-admission-") as folder:

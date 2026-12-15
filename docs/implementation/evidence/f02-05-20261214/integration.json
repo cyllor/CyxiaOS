@@ -1,0 +1,25 @@
+{
+  "parent_commit": "8f55fcb3ed52ce36cf19cc6e5e8da99fa49f0828",
+  "integration_host_methods": 160,
+  "integration_host_result": "PASS",
+  "initial_integration_result": "ERROR: 15 subtests could not find default /home/agent/.cargo/bin/rustc; no code behavior failure",
+  "corrected_rustc": "1.95.0-x86_64-unknown-linux-gnu",
+  "native_verdict": "NOT_REACHED; original run FAIL preserved in original-evidence.tar.gz",
+  "formal_verdict": false,
+  "source_sha256": {
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs": "cbe130c21560f870ff0f8ec4f167a4bbea9d1462e99ecc7d595db647d68c877a",
+    "tests/host/native_exec_environment_harness.rs.in": "9f3d1e69c861552f96ec997d460e45344d67a752f781ad4efb4621340dc460b5",
+    "tests/host/native_owner_fork_staging_harness.rs.in": "86569e4b6eca75872a9680bc3901cc641437e157962c2d8304c63ba98284ddef",
+    "tests/host/test_native_exec_environment.py": "7284a185d2bffac87dc80f88b3718306da6afc92e0a556f0b4d2116f0c9458db",
+    "tests/host/test_native_owner_fork_staging.py": "43e77caca4ec54b0fa87e61f82690433b6f54213e8ab5d5d59380c586009fe41",
+    "tools/fixtures/v0303-native-runtime-thread.S": "891d8740ad3e5a7ddb45d3c9e6abde86fc1f0d3011b33e788c4f478f4524f919",
+    "tools/native_owner_native_ci.py": "a3216def73960abe0fd40a55317dfa3a7ed1de1c64669f8ad14a8cd8a22f53ef",
+    "ports/chromium/profile_binding_candidates.json": "62f9ee61c0c423542360352ac1a26728fa3a2f0098c80469adeaea514d669eef",
+    "ports/chromium/sandbox_profiles.json": "e3c861a5e5c7828d6b1202df8138a9056c63afe0d2530ca61644b327d9877035",
+    "ports/chromium/upstream.lock.json": "bf69e51dec9fcb8cf1e34446dfe1f0de4dcf4aebb5b227e38dfff07277bf0192"
+  },
+  "logs": {
+    "integration-pinned.log.gz": "289a9fe213a3af6c24cd1ea0aa5595d36be84f8bae6b6912496f8305b5198573",
+    "integration-missing-rustc.log.gz": "e90494adac016aba44fcda87c5cff19d48e43c762297bb8e8fa7817d53344307"
+  }
+}

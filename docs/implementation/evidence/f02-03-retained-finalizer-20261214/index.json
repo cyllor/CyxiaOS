@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "finding": "F02-03",
+  "date": "2026-12-14",
+  "baseline": "4cbf7c5a946ab036a4cd0b1545e7dace2f9e500d",
+  "source_candidates": [
+    {
+      "commit": "e1798aa86ef0f07993e02a9548a141fb3a8996a3",
+      "tree": "709839eecdd2c78fd6cf8aa8ddf6e25ed0f914b7",
+      "patch": "source-e1798aa.patch.xz",
+      "patch_sha256": "7c1952f02183d64f6b4dd02447a96019ecd5d0667256f37c4915fb3d308e8f99",
+      "commit_record": "commit-e1798aa.txt",
+      "commit_record_sha256": "684e6bacdad5f7f6fe5d1b723eda916a2b8bdc27ec0e7d29d04af226a1012735",
+      "patch_encoding": "xz",
+      "patch_uncompressed_sha256": "fbbc3e1f380d6f4c11024fcc79b3b4438756ea2f4eed5ab5eaaec9a9e3e7cd74",
+      "patch_base": "4cbf7c5a946ab036a4cd0b1545e7dace2f9e500d"
+    },
+    {
+      "commit": "918a9fe6cda0250c706d7b11ed8f2da3176be4b5",
+      "tree": "a58e34b4a9a93d15a9423df779120bc89ca7109c",
+      "patch": "source-918a9fe.patch.xz",
+      "patch_sha256": "11e16af7f55fc34d0f721adfc476ca368acb12937ab9dd390826c6272acd3d3e",
+      "commit_record": "commit-918a9fe.txt",
+      "commit_record_sha256": "66cd13eaa4e9eeef25bdf2d5352b9c6f410cd34c1d0f9307a60e254f1e3abb6b",
+      "patch_encoding": "xz",
+      "patch_uncompressed_sha256": "3ec23ef8a4d52f5ab70c386423769d9b3f4e7d8103ad7e4977838f6d22d9bfea",
+      "patch_base": "4cbf7c5a946ab036a4cd0b1545e7dace2f9e500d"
+    },
+    {
+      "commit": "fec6ec5768e94ccb76693de7d3b5d1999d1eb4f8",
+      "tree": "37f2f5907768a836caafb4f08130e6c20554ed16",
+      "patch": "source-fec6ec5.patch.xz",
+      "patch_sha256": "9642dfcfd4b0bbaa7ef2fd554c6b198c3d44ffc8877697c008ee049bf2ef530e",
+      "commit_record": "commit-fec6ec5.txt",
+      "commit_record_sha256": "a05ddd1946acd9366b335ff1a462d7670a85da91afb9b399304d8bbfae22e4e7",
+      "patch_encoding": "xz",
+      "patch_uncompressed_sha256": "46bc4209f36885f7732286add63207fd8e7e12e093ab1c74f3afb0817c4f8fb3",
+      "patch_base": "4cbf7c5a946ab036a4cd0b1545e7dace2f9e500d"
+    },
+    {
+      "commit": "dcf8bef7e586471348d20ee17aa8565c1ba9bc8a",
+      "tree": "f6dc400e61d3bb9289779e1693197e997c3dd000",
+      "patch": "source-integrated-dcf8bef.patch.xz",
+      "patch_base": "01b462a03277dc4675cb9489ae7a5d808f40dde3",
+      "patch_scope": [
+        "kernel",
+        "crates",
+        "tests",
+        "tools"
+      ],
+      "patch_encoding": "xz",
+      "patch_sha256": "d95beab427265dd75afe82f9516b14c4a42284587d6c85380c1ce6bd9ee954bd",
+      "patch_uncompressed_sha256": "877b6efee0af8e3eec64bf9f91bb10a769c064000ae4768840e86869e6ba9a5d",
+      "commit_record": "commit-dcf8bef.txt",
+      "commit_record_sha256": "6b0783eedbd8869a015e03eef627c15aea3420af5ec9633177b66749c6ad6d78",
+      "tested_root_trees": {
+        "kernel": "7eac0a53613790c5349bf955a4dde0475bfcd489",
+        "crates": "d4b2bf1fbae503b2ff2f7d8160d7cb1cd69c6618",
+        "tests": "23da57a73ec325cbd1a3a199a6fa57a7e57a1227",
+        "tools": "8288bdb66a4b2c6fd43c52c849078cc9b4fe5739"
+      }
+    }
+  ],
+  "latest_tested_candidate": "dcf8bef7e586471348d20ee17aa8565c1ba9bc8a",
+  "implementation_complete": true,
+  "full_review_closure": "OPEN",
+  "host": "PASS (39 Python methods including integrated Scheduler apply/finish, original mailbox and frozen storage)",
+  "compile": "PASS (all three production catalogs on integrated dcf8bef)",
+  "runtime_qemu": "FAIL retained: four executed guests; no aggregate finalizer completion proof",
+  "production_acceptance": false,
+  "physical_wcet": "NOT_CLAIMED",
+  "evidence_note": "Original native candidates retain full exact patches; the combined candidate patch covers operational kernel/crates/tests/tools roots and records each full tested root tree. Unsealed prefixes/observers are diagnostic only; no historical native result is relabeled as execution of the integrated commit.",
+  "design_inputs": [
+    {
+      "name": "F02_CPU调度与进程管理.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "bytes": 118887
+    },
+    {
+      "name": "F03_内存管理与地址空间.md",
+      "sha256": "bb375688deaa14d4a3df113ad8242bb4e8e7b3feb8be27333c2a00f2d49bd4b1",
+      "bytes": 43935
+    },
+    {
+      "name": "F04_系统调用与IPC.md",
+      "sha256": "e3c85316842c59bba6166d2be801dff2fc223e073f2799079ce6eef616c6250b",
+      "bytes": 66293
+    },
+    {
+      "name": "F12_并发机制与分片资源账本.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "bytes": 76682
+    },
+    {
+      "name": "04_实施阶段与开放事项.md",
+      "sha256": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f",
+      "bytes": 33200
+    }
+  ],
+  "compile_only_fixture": {
+    "file": "docs/implementation/evidence/v0303-refactoring-r1-gap-closure-20261213/dynamic-epoll-final.tar.xz",
+    "sha256": "eb056ce51682a1b52032ac6f94b808a104b3a4ef9e913a59b43a2a20bef99689",
+    "member": "validation/dynamic-epoll-final/fixture/catalog",
+    "new_runtime_proof": false
+  },
+  "native_archives": [
+    {
+      "file": "native-e1798aa.tar.xz",
+      "bytes": 842400,
+      "sha256": "0ba1ec156b43b904a3636aa7769808930590a783e934f2ea664c4e1893c3de74",
+      "source_candidate": "e1798aa86ef0f07993e02a9548a141fb3a8996a3",
+      "driver_status": "FAIL",
+      "guest_execution": true,
+      "source_inputs_sha256": "ea4578b29b6fb17625a0bc7a3570fd389279fb0411f1fdeb4fc0214f36e82b9c",
+      "kernel_sha256": "78a4de63be92c6d1b637fb5f447b584045150150de6ca1e6303f31d41fc80530",
+      "summary_sha256": "7cdde13bb4f200bbb8486faa64549ee0e20724b034ea00d007949f2a04729e57",
+      "includes": "complete raw driver output, PUBLIC fixture, signed ELF, QMP and failed stopped-guest captures"
+    },
+    {
+      "file": "native-918a9fe.tar.xz",
+      "bytes": 870160,
+      "sha256": "e2e09228141a6a361953ba58964ae8aad142b93c4786a13c3bda0687353a927c",
+      "source_candidate": "918a9fe6cda0250c706d7b11ed8f2da3176be4b5",
+      "driver_status": "FAIL",
+      "guest_execution": true,
+      "source_inputs_sha256": "a765dc171d9c09cef2904d5df40eab384db77ffabf12b87baba138ab90a07b37",
+      "kernel_sha256": "54e8bd96bd82370ac736c2da7270fa304b31d5c67be1113e75550ffa2182ca7e",
+      "summary_sha256": "7fb1d98ac0a7d33d85491a269396b13ee66b7a5a2994e464daa0eb8423a9749e",
+      "includes": "complete raw driver output, PUBLIC fixture, signed ELF, QMP and failed stopped-guest captures"
+    },
+    {
+      "file": "native-fec6ec5-locked.tar.xz",
+      "bytes": 864160,
+      "sha256": "5d3cda257a18be9d6e3f1d22afac677149e1fd1232172ca8e38cfa90658786a8",
+      "source_candidate": "fec6ec5768e94ccb76693de7d3b5d1999d1eb4f8",
+      "driver_status": "FAIL",
+      "guest_execution": true,
+      "source_inputs_sha256": "26da0766de533f091247ab9788c0de75faa8ff3c7f5ead49f3074068bc5e9f68",
+      "kernel_sha256": "e83f01788e0688654db4dda0169e602fe70ce3afd1a062fc55e71660196b5e1a",
+      "summary_sha256": "4727ca5d8f35158af87ac3de1a212928f6ef522111d34e31b69a65b32a96d8d8",
+      "includes": "complete raw driver output, PUBLIC fixture, signed ELF, QMP and failed stopped-guest captures",
+      "repeat_1": "guest-repeat-1: same signed ELF and original PUBLIC seed; new disposable guest; unchanged --timeout 60; FAIL"
+    }
+  ],
+  "raw_logs": {
+    "file": "raw-logs.tar.xz",
+    "bytes": 23328,
+    "sha256": "2942b2a7082ee7d54fda710fef0be2341df5fb7df3e6904c23a88001db2285c8"
+  },
+  "diagnostic_files": [
+    {
+      "file": "918a9fe-failure-analysis.json",
+      "bytes": 13535,
+      "sha256": "22adab87554780cf6c20e05f1badb07d52a421f0597864cd2afc414f4038959e"
+    },
+    {
+      "file": "e1798aa-failure-analysis.json",
+      "bytes": 2953,
+      "sha256": "ded42d1e23a4685af76349da710ebc8af754e06b661647a4455bd17823106e7f"
+    },
+    {
+      "file": "fec6ec5-first-failure-analysis.json",
+      "bytes": 9564,
+      "sha256": "f8a5a5333e0c284cd23540ae4849c09f3f9ef88ecec9f793a84ffda3a37a9c91"
+    },
+    {
+      "file": "fec6ec5-repeat-failure-analysis.json",
+      "bytes": 9639,
+      "sha256": "8230008a94432ace15b32c5146c8bb8e1041a37dedce169ddf21a84174513217"
+    }
+  ],
+  "decoder": {
+    "file": "decode_failure.py",
+    "sha256": "be935964d2e983e11e5afdd35bd9dd4d66d63318588d52e37565d07ec6e03959",
+    "required_cpu_frequency": 1000000000
+  },
+  "commands": {
+    "file": "commands.json",
+    "sha256": "dec9e8aa115364ec42f75dec8fb8f4202fcccbaa3e6523eb8b5106ab79183609"
+  },
+  "compile_inputs": {
+    "file": "compile-inputs.tar.xz",
+    "bytes": 93988,
+    "sha256": "83c978d96a313f83eb65f6761b9cd76cd63b9e434af571d173694368cfc5a5b3"
+  },
+  "integration_base": "01b462a03277dc4675cb9489ae7a5d808f40dde3",
+  "latest_native_candidate": "fec6ec5768e94ccb76693de7d3b5d1999d1eb4f8",
+  "runtime_qemu_current_candidate": "NOT_RUN"
+}

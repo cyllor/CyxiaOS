@@ -335,7 +335,7 @@ impl Vm<'_> {
         }
         self.reserve_completion(self.active_pages(), self.completion_runs())?;
         self.preflight_budget(VmUsage {
-            committed_pages: u64::from(previous.reserved.is_none() && previous.mapping().is_none()),
+            committed_pages: u64::from(!previous.has_reserved() && previous.mapping().is_none()),
             ..VmUsage::ZERO
         })?;
         if self.states.get(slot, offset).is_none() {
@@ -348,11 +348,8 @@ impl Vm<'_> {
             admit_vm(subject, Some(deadline_ns))?;
             let (frame, replacing) = if let Some(mapping) = state.mapping() {
                 (mapping.frame, true)
-            } else if let Some(frame) = state.reserved {
-                (
-                    frame_for(ledger, self.header.pending_frames.handle(frame)?),
-                    false,
-                )
+            } else if let Some(handle) = state.reserved_handle(&self.header.pending_frames)? {
+                (frame_for(ledger, handle), false)
             } else {
                 self.header.pending_frames.check(1)?;
                 let frames = self.tables.prepare_range(
@@ -363,10 +360,9 @@ impl Vm<'_> {
                     1,
                     || admit_vm(subject, Some(deadline_ns)),
                 )?;
-                state.reserved = Some(
-                    self.header
-                        .pending_frames
-                        .hold(frames[0].ok_or(SvcError::Conflict)?),
+                state.hold_reserved(
+                    frames[0].ok_or(SvcError::Conflict)?,
+                    &mut self.header.pending_frames,
                 );
                 // Separate potentially expensive quota/table reservation from
                 // copy/cache publication. The next turn retains this frame.
@@ -435,12 +431,10 @@ impl Vm<'_> {
                     })
                 }
             })?;
-            state.set_mapping(Some(mapping));
-            self.header.pending_frames.clear(&mut state.reserved);
-            state.reserved_committed = false;
+            state.publish_from_pending(mapping, &mut self.header.pending_frames);
             Ok(true)
         });
-        if state.reserved.is_none() && state.mapping().is_none() {
+        if !state.has_reserved() && state.mapping().is_none() {
             self.states.remove(slot, offset);
         }
         let published = managed(result)?;

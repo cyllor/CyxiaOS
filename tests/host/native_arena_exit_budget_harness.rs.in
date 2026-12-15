@@ -119,6 +119,14 @@ mod native {
         }
         fn runtime_clear_selection(&mut self) { self.runtime.current_key = None; }
         fn native_owner_shutdown_complete(&self) -> bool { true }
+        // History is an external seam in this VM/deadline coordinator test;
+        // test_native_arena_history executes its real D02 handshake.
+        fn runtime_reap_orphaned_zombies(&mut self) {}
+        fn runtime_release_zombies(&mut self) {
+            if self.runtime.processes[1].record.phase==Phase::Zombie {
+                self.runtime.processes[1].record.phase=Phase::Vacant;event("history-ack");
+            }
+        }
         fn runtime_retire_context(&mut self, key: Key, _: i32) -> Result<bool, Error> {
             assert_eq!(key, Key(1)); assert!(self.vm.retired);
             assert!(self.runtime.processes[1].linux.as_ref().unwrap().reclaimed);
