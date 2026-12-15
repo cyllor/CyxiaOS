@@ -67,10 +67,27 @@ mod machine {
                 let before = unsafe { address.read_volatile() };
                 s.exchanges.push(super::Exchange {
                     normal, bridge, maintenance, entry_va, expected, next, before,
-                    entering_context: s.context,
+                    entering_context: s.context, alias_checks: s.alias_checks,
                 });
                 assert_eq!(s.context.ttbr1, normal, "closed exchange requires its normal root");
                 if before == expected { unsafe { address.write_volatile(next) }; }
+                if let Some((round, fault)) = s.corrupt_after {
+                    if s.exchanges.len() == round {
+                        match fault {
+                            super::Fault::Word(page, index) => {
+                                let old = super::word(p[page], index);
+                                super::set_word(p[page], index, old ^ (1 << 53));
+                            }
+                            super::Fault::Alias(image) => {
+                                let index = ((p[2] - super::RAM_BASE) / super::PAGE_SIZE) as usize;
+                                let aliases = if image { &mut s.image } else { &mut s.direct };
+                                aliases[index] ^= 1 << 7;
+                            }
+                            super::Fault::Cpu => s.cpu = Some(slot ^ 1),
+                            super::Fault::Mask => s.context.daif &= !(1 << 7),
+                        }
+                    }
+                }
                 before
             })
         }
@@ -84,13 +101,15 @@ mod machine {
     struct Exchange {
         normal: u64, bridge: u64, maintenance: u64, entry_va: u64,
         expected: u64, next: u64, before: u64,
-        entering_context: window_maintenance::Context,
+        entering_context: window_maintenance::Context, alias_checks: usize,
     }
+    #[derive(Clone, Copy, Debug)]
+    enum Fault { Word(usize, usize), Alias(bool), Cpu, Mask }
     #[derive(Debug)]
     struct Fatal;
     struct State {
         cpu: Option<usize>, context: window_maintenance::Context,
-        alias_checks: usize,
+        alias_checks: usize, corrupt_after: Option<(usize, Fault)>,
         direct: Vec<u64>, image: Vec<u64>, exchanges: Vec<Exchange>, fatals: usize,
     }
     thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
@@ -166,7 +185,7 @@ mod machine {
             STATE.with(|slot| {
                 assert!(slot.borrow().is_none());
                 *slot.borrow_mut() = Some(State {
-                    cpu: Some(0),
+                    cpu: Some(0), corrupt_after: None,
                     context: window_maintenance::Context { ttbr0: EMPTY_ROOT, ttbr1: pages(0)[0], daif: DAIF, tcr: TCR },
                     direct: vec![0; aliases], image: vec![0; aliases], exchanges: Vec::new(), fatals: 0, alias_checks: 0,
                 });
@@ -221,8 +240,35 @@ mod machine {
                     "one check before opening and one after the exchange");
             }) };
             assert_eq!(result, Ok(()));
+            let events = exchanges();
+            assert_eq!(events.len(), 2);
+            assert_eq!(events[0].alias_checks - before, 7, "preflight precedes publication");
+            assert_eq!(events[1].alias_checks - before, 3 * 7, "recheck before revocation");
             assert_eq!(state(|s| s.alias_checks) - before, 4 * 7,
                 "repeat validation after the callback and after revocation");
+        }
+        #[test]
+        fn both_exchange_returns_recheck_context_aliases_paths_and_live_slots() {
+            for index in [0, 1] { for round in [1, 2] {
+                for fault in [
+                    Fault::Cpu, Fault::Mask, Fault::Alias(false), Fault::Alias(true),
+                    Fault::Word(0, 258), Fault::Word(3, 257), Fault::Word(4, 259),
+                    Fault::Word(1, 2), Fault::Word(5, 258), Fault::Word(6, 259),
+                    Fault::Word(2, 511), Fault::Word(2, index), Fault::Word(2, index ^ 1),
+                ] {
+                    let _memory = Memory::new();
+                    state(|s| s.corrupt_after = Some((round, fault)));
+                    let mut calls = 0;
+                    expect_fatal(|| unsafe {
+                        let _ = window_maintenance::with_slot(index, descriptor(RAM_BASE, true), || {
+                            calls += 1;
+                        });
+                    });
+                    assert_eq!(calls, round - 1, "slot {index} round {round} {fault:?}");
+                    assert_eq!(exchanges().len(), round, "must not replay or retire after {fault:?}");
+                    assert_eq!(state(|s| s.fatals), 1);
+                }
+            } }
         }
         #[test]
         fn actual_slots_open_and_close_only_the_selected_entry_in_normal_context() {

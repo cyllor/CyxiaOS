@@ -89,6 +89,11 @@ fn put32(b: &mut [u8], at: usize, x: u32) {
 fn put64(b: &mut [u8], at: usize, x: u64) {
     b[at..at + 8].copy_from_slice(&x.to_le_bytes());
 }
+// The wire itself has byte alignment. Keep the encoder's destination
+// word-aligned even when the caller nests the reply in a Result.
+#[repr(align(8))]
+struct SnapshotWire([u8; SNAPSHOT_BYTES]);
+
 impl SnapshotReplyV3 {
     fn valid(&self) -> bool {
         if !(1..=15).contains(&self.domain)
@@ -108,13 +113,38 @@ impl SnapshotReplyV3 {
             .all(|(v, max)| v.is_none_or(|v| v <= max))
     }
     pub fn encode(&self) -> Result<[u8; SNAPSHOT_BYTES], Error> {
+        self.encode_fields(u16::MAX, self.fields[6])
+    }
+
+    /// Project a validated capture directly onto the wire. EL1 supplies the
+    /// live view mask and the age at read time. Owner evidence stays frozen.
+    pub fn encode_read_view(
+        &self,
+        allowed_fields: u16,
+        age_us: u64,
+    ) -> Result<[u8; SNAPSHOT_BYTES], Error> {
+        self.encode_fields(allowed_fields, Some(age_us))
+    }
+
+    fn encode_fields(
+        &self,
+        allowed_fields: u16,
+        age: Option<u64>,
+    ) -> Result<[u8; SNAPSHOT_BYTES], Error> {
         if !self.valid() {
             return Err(Error::Format);
         }
-        let mut b = [0; SNAPSHOT_BYTES];
-        put32(&mut b, 0, MAGIC);
-        put16(&mut b, 4, 3);
-        put16(&mut b, 6, 72);
+        Ok(self.encode_aligned(allowed_fields, age).0)
+    }
+
+    // Keep the aligned return slot separate on strict-alignment AArch64.
+    #[inline(never)]
+    fn encode_aligned(&self, allowed_fields: u16, age: Option<u64>) -> SnapshotWire {
+        let mut wire = SnapshotWire([0; SNAPSHOT_BYTES]);
+        let b = &mut wire.0;
+        put32(b, 0, MAGIC);
+        put16(b, 4, 3);
+        put16(b, 6, 72);
         for (i, v) in [
             self.snapshot_seq,
             self.boot_epoch,
@@ -127,19 +157,20 @@ impl SnapshotReplyV3 {
         .into_iter()
         .enumerate()
         {
-            put64(&mut b, 8 + i * 8, v);
+            put64(b, 8 + i * 8, v);
         }
-        put16(&mut b, 64, self.domain);
-        put16(&mut b, 66, 12);
+        put16(b, 64, self.domain);
+        put16(b, 66, 12);
         for (i, v) in self.fields.iter().enumerate() {
             let at = 72 + i * 16;
-            put16(&mut b, at, (16 + i) as u16);
-            if let Some(v) = v {
-                b[at + 2] = 1;
-                put64(&mut b, at + 8, *v);
-            }
+            let field = if i == 6 { age } else { *v };
+            let value = field.filter(|_| allowed_fields & (1 << i) != 0);
+            // LE field id, one-byte presence flag, five reserved zeroes.
+            let header = (16 + i) as u64 | (u64::from(value.is_some()) << 16);
+            put64(b, at, header);
+            put64(b, at + 8, value.unwrap_or(0));
         }
-        Ok(b)
+        wire
     }
     pub fn decode(b: &[u8]) -> Result<Self, Error> {
         if b.len() != SNAPSHOT_BYTES
@@ -468,6 +499,25 @@ mod tests {
                 Some(1),
             ],
         }
+    }
+    #[test]
+    fn read_view_matches_copy_then_redact_for_every_mask() {
+        let frozen = sample(1);
+        for mask in 0..=0x0fff {
+            let mut projected = frozen;
+            projected.fields[6] = Some(99_999);
+            for (i, field) in projected.fields.iter_mut().enumerate() {
+                if mask & (1 << i) == 0 {
+                    *field = None;
+                }
+            }
+            let bytes = frozen.encode_read_view(mask, 99_999).unwrap();
+            assert_eq!(bytes, projected.encode().unwrap());
+            assert_eq!(SnapshotReplyV3::decode(&bytes), Ok(projected));
+        }
+        let mut invalid = frozen;
+        invalid.fields[7] = Some(0);
+        assert_eq!(invalid.encode_read_view(0x40, 0), Err(Error::Format));
     }
     #[test]
     fn wave10_normalization_matches_wide_reference_and_clipping() {

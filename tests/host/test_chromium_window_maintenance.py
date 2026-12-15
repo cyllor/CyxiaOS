@@ -145,6 +145,7 @@ class ChromiumWindowMaintenanceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for test in (
             "one_full_path_check_per_slot_transition",
+            "both_exchange_returns_recheck_context_aliases_paths_and_live_slots",
             "actual_slots_open_and_close_only_the_selected_entry_in_normal_context",
             "actual_callback_error_is_returned_only_after_the_slot_is_closed",
             "actual_wrong_normal_root_is_rejected_before_exchange",

@@ -492,8 +492,9 @@ impl SnapshotStore {
             .flatten()
             .find(|r| r.active && r.target.domain == domain && r.target.object == grant.target)
             .ok_or(Error::Stale)?;
-        let mut snap = r
+        let snap = r
             .snapshot
+            .as_ref()
             .filter(|snapshot| snapshot.snapshot_seq == self.sequence)
             .ok_or(Error::NotReady)?;
         if snap.ledger_generation != ledger
@@ -503,13 +504,8 @@ impl SnapshotStore {
         {
             return Err(Error::Stale);
         }
-        snap.fields[6] = Some((now_ns - snap.sampled_ns) / 1000);
-        for (i, v) in snap.fields.iter_mut().enumerate() {
-            if grant.allowed_fields & (1 << i) == 0 {
-                *v = None;
-            }
-        }
-        snap.encode().map_err(|_| Error::Invalid)
+        snap.encode_read_view(grant.allowed_fields, (now_ns - snap.sampled_ns) / 1000)
+            .map_err(|_| Error::Invalid)
     }
     pub fn revoke_view(&mut self, holder: Identity, cap: u64) -> Result<(), Error> {
         let mut found = false;

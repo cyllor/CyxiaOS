@@ -37,6 +37,7 @@ const _: () = {
     assert!((MAINTENANCE_ROOT_INDEX + 1).is_multiple_of(2));
     assert!((ROOT_INDEX - TABLE_SLOT - 1).is_multiple_of(4));
     assert!((ENTRIES - MAINTENANCE_ROOT_INDEX - 1).is_multiple_of(4));
+    assert!(ENTRIES.is_multiple_of(8));
     assert!(RAM_BASE.is_multiple_of(PAGE_SIZE));
     assert!(KERNEL_POOL_END.is_multiple_of(PAGE_SIZE));
     assert!(RAM_BASE < KERNEL_POOL_END);
@@ -75,6 +76,27 @@ pub(super) struct Path {
     maintenance: u64,
     maintenance_middle: u64,
     maintenance_leaf: u64,
+}
+
+/// A single observation of the live words after a full path check. This
+/// neither caches their values nor grants access across a transition.
+pub(super) struct CheckedSlots(*const u64);
+
+impl CheckedSlots {
+    /// # Safety
+    /// Consume immediately in the same masked, pinned normal context, with
+    /// no intervening exchange or callback since `Path::checked_slots`.
+    pub(super) unsafe fn matches(self, index: usize, expected: u64) -> bool {
+        if index > TABLE_SLOT {
+            return false;
+        }
+        // SAFETY: COPY_SLOT and TABLE_SLOT are exactly 0 and 1. Both words
+        // are within the just-validated leaf; observe them independently.
+        unsafe {
+            self.0.wrapping_add(index).read_volatile() == expected
+                && self.0.wrapping_add(index ^ 1).read_volatile() == 0
+        }
+    }
 }
 
 pub(super) fn for_cpu(slot: usize) -> Option<Path> {
@@ -229,6 +251,17 @@ impl Path {
     }
 
     /// # Safety
+    /// Same as `validate`. The returned observation must be consumed before
+    /// the next transition, while the same CPU still owns this path.
+    pub(super) unsafe fn checked_slots(self) -> Result<CheckedSlots, Error> {
+        // SAFETY: the caller upholds the full path validation contract.
+        unsafe { self.validate()? };
+        Ok(CheckedSlots(ptr::without_provenance(
+            (super::HIGH + self.leaf) as usize,
+        )))
+    }
+
+    /// # Safety
     /// The caller selected the registered CPU's normal boot root, checked an
     /// empty TTBR0 and kernel ASID/CnP zero, and masked DAIF. The static control
     /// pages and all common RAM/device/KASLR subtrees remain pinned and owned.
@@ -237,7 +270,7 @@ impl Path {
     pub(super) unsafe fn validate(self) -> Result<(), Error> {
         // Geometry is immutable in this invocation. The alias and link
         // checks below operate on the very same validated page addresses.
-        self.validate_pages()?;
+        let leaf = self.entry(COPY_SLOT)?;
         self.validate_aliases(
             self.pages()
                 .map(|physical| unsafe { PageAliases::for_page(physical).read() }),
@@ -245,7 +278,6 @@ impl Path {
         let pointer = |physical| ptr::without_provenance::<u64>((super::HIGH + physical) as usize);
         let root = pointer(self.root);
         let middle = pointer(self.middle);
-        let leaf = pointer(self.leaf);
         let bridge = pointer(self.bridge);
         let maintenance = pointer(self.maintenance);
         let maintenance_middle = pointer(self.maintenance_middle);
@@ -258,9 +290,8 @@ impl Path {
             unsafe { root.wrapping_add(ROOT_INDEX).read_volatile() },
             unsafe { middle.wrapping_add(MIDDLE_INDEX).read_volatile() },
         )?;
-        // Only these four indices can differ from the common layout.
-        // Keep their exact descriptor and live-slot rules out of the hot
-        // loop used by every checked startup copy.
+        // Only the roots have special links at 258/259. The four child
+        // pages have a common all-zero suffix after the two live slots.
         for index in [COPY_SLOT, TABLE_SLOT, ROOT_INDEX, MAINTENANCE_ROOT_INDEX] {
             // SAFETY: all seven complete static pages have exact RO/NX aliases;
             // every index is bounded and all supported mappings were checked.
@@ -271,6 +302,9 @@ impl Path {
                     bridge.wrapping_add(index).read_volatile(),
                     maintenance.wrapping_add(index).read_volatile(),
                 )?;
+                if index > TABLE_SLOT {
+                    continue;
+                }
                 let normal_child = if index == 0 { self.leaf | 3 } else { 0 };
                 let maintenance_child = if index == 0 {
                     self.maintenance_leaf | 3
@@ -281,14 +315,13 @@ impl Path {
                 if middle.wrapping_add(index).read_volatile() != normal_child
                     || maintenance_middle.wrapping_add(index).read_volatile() != maintenance_child
                     || maintenance_leaf.wrapping_add(index).read_volatile() != maintenance_mapping
-                    || (index > TABLE_SLOT && leaf.wrapping_add(index).read_volatile() != 0)
                 {
                     return Err(Error::Unauthorized);
                 }
             }
         }
-        // SAFETY: only the ordinary ranges below call this helper. Both
-        // start on an even descriptor and have complete groups of four.
+        // SAFETY: all ranges below begin and end at even indices, with
+        // complete groups of four root words or eight child words.
         // Every pair is 16-byte aligned, wholly inside a pinned Normal
         // page and comprises two initialized words. The owner excludes
         // writers across the scan. No atomic 128-bit access is required.
@@ -302,20 +335,21 @@ impl Path {
         ] {
             // Compare the three roots at identical offsets. OR every
             // difference independently so two faults cannot cancel.
-            for first in range.clone().step_by(4) {
+            for first in range.step_by(4) {
                 for index in [first, first + 2] {
                     let normal = pair(root, index);
                     mismatch |= normal ^ pair(bridge, index);
                     mismatch |= normal ^ pair(maintenance, index);
                 }
             }
-            // Subordinate entries are all zero here. Scan each page in
-            // order instead of interleaving seven page streams.
-            for page in [middle, maintenance_middle, maintenance_leaf, leaf] {
-                for first in range.clone().step_by(4) {
-                    mismatch |= pair(page, first);
-                    mismatch |= pair(page, first + 2);
-                }
+        }
+        // Include 258/259 on every child page. Peel words 2..8 so the
+        // loop scans a full 64 bytes per iteration through word 511.
+        for page in [middle, maintenance_middle, maintenance_leaf, leaf] {
+            mismatch |= pair(page, 2) | pair(page, 4) | pair(page, 6);
+            for first in (8..ENTRIES).step_by(8) {
+                mismatch |= pair(page, first) | pair(page, first + 2);
+                mismatch |= pair(page, first + 4) | pair(page, first + 6);
             }
         }
         if mismatch != 0 {

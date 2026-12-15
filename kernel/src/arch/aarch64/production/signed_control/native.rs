@@ -824,7 +824,7 @@ pub(super) fn read_snapshot(
     args: [u64; 6],
 ) -> Result<(), RpcError> {
     let bytes = with_control(|state| {
-        let setup = state.setup.ok_or(RpcError::Again)?;
+        let setup = state.setup.as_ref().ok_or(RpcError::Again)?;
         if args[1] != u64::from(setup.target.domain) || args[2] != setup.target.object.id {
             return Err(RpcError::Auth);
         }
@@ -836,14 +836,14 @@ pub(super) fn read_snapshot(
         cap.check_snapshot_view(
             caller.member.actor,
             setup.target.object,
-            setup.boot_epoch(),
+            setup.boot_epoch,
             role,
         )
         .map_err(super::security_error)?;
         let output = VerifiedSpan::verify_signed(caller, args[3], args[4] as usize, true)
             .map_err(|_| RpcError::Fault)?;
-        let sample = state.sample.ok_or(RpcError::Again)?;
-        signed_d01::check_scope(setup.boot_epoch()).map_err(rpc_error)?;
+        let sample = state.sample.as_ref().ok_or(RpcError::Again)?;
+        signed_d01::check_scope(setup.boot_epoch).map_err(rpc_error)?;
         let (ledger, cores) = (
             sample.observation.ledger_generation,
             sample.observation.core_generation,

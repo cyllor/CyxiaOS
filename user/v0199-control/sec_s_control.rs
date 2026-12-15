@@ -141,7 +141,7 @@ fn query(key: &[u8; 24], reply: &mut [u8; 64]) -> i64 {
     )
 }
 
-fn plan(record: &[u8; RECORD_BYTES], sampled: u64, base: u64) -> [u8; PLAN_BYTES] {
+fn plan_template(record: &[u8; RECORD_BYTES], base: u64) -> [u8; PLAN_BYTES] {
     let mut wire = [0; PLAN_BYTES];
     put(&mut wire, 0, 0x4359_4c31u32.to_le_bytes());
     put(&mut wire, 4, 2u16.to_le_bytes());
@@ -155,26 +155,24 @@ fn plan(record: &[u8; RECORD_BYTES], sampled: u64, base: u64) -> [u8; PLAN_BYTES
     put(&mut wire, 72, 1u16.to_le_bytes());
     put(&mut wire, 74, 1u16.to_le_bytes());
     put(&mut wire, 76, 4u32.to_le_bytes());
-    for (to, from) in [
-        (16, 32),
-        (40, 16),
-        (48, 40),
-        (80, 16),
-        (88, 24),
-        (96, 40),
-        (104, 48),
-        (112, 56),
-        (120, 64),
-        (128, 72),
-        (136, 144),
-    ] {
-        put(&mut wire, to, get64(record, from).to_le_bytes());
-    }
-    put(&mut wire, 56, (sampled + 10_000_000_000).to_le_bytes());
-    wire[176..208].copy_from_slice(&record[224..256]);
+    // Controller epoch, target and boot generation are fixed for the round.
+    wire[40..48].copy_from_slice(&record[16..24]);
+    wire[80..88].copy_from_slice(&record[16..24]);
+    wire[104..120].copy_from_slice(&record[48..64]);
     put(&mut wire, 208, SELECTED.to_le_bytes());
     put(&mut wire, 210, WEIGHT.to_le_bytes());
     wire
+}
+
+fn complete_plan(wire: &mut [u8; PLAN_BYTES], record: &[u8; RECORD_BYTES], sampled: u64) {
+    wire[16..24].copy_from_slice(&record[32..40]);
+    wire[48..56].copy_from_slice(&record[40..48]);
+    put(wire, 56, (sampled + 10_000_000_000).to_le_bytes());
+    wire[88..96].copy_from_slice(&record[24..32]);
+    wire[96..104].copy_from_slice(&record[40..48]);
+    wire[120..136].copy_from_slice(&record[64..80]);
+    wire[136..144].copy_from_slice(&record[144..152]);
+    wire[176..208].copy_from_slice(&record[224..256]);
 }
 
 #[cfg(control_role = "2")]
@@ -202,9 +200,9 @@ const fn hex(s: &str) -> [u8; 32] {
 struct Aligned<const N: usize>([u8; N]);
 
 #[cfg(control_role = "2")]
-fn candidate_preimage(base: u64) -> ([u8; 408], usize) {
+fn candidate_preimage(base: u64) -> ([u8; 384], audit_hash::PreparedHash<384>) {
     const CONFIG: [u8; 32] = hex(env!("CYX_CONTROL_CATALOG_DIGEST_HEX"));
-    let mut bytes = [0; 408];
+    let mut bytes = [0; 384];
     bytes[..31].copy_from_slice(b"CYX/REGISTERED-CANDIDATES/v0199");
     bytes[31..63].copy_from_slice(&CONFIG);
     // Fields 5, 6 and 7 are the live weight ordinal, absent usage and
@@ -214,21 +212,33 @@ fn candidate_preimage(base: u64) -> ([u8; 408], usize) {
     bytes[at + 1] = u8::from(base != 0);
     bytes[at + 18] = 1;
     bytes[at + 19] = 1;
-    if base == 0 {
-        put(&mut bytes, 391, 2u16.to_le_bytes());
-        bytes[393..403].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0]);
-        (bytes, 403)
+    // The last block starts at byte 384 with the seven remaining zero
+    // bytes of field 7, followed by the catalog at byte 391.
+    let mut tail = [0; 24];
+    let len = if base == 0 {
+        put(&mut tail, 7, 2u16.to_le_bytes());
+        tail[9..19].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0]);
+        19
     } else {
         // Recovery rounds occur after the one-window weight hold. Weight
         // 4 is now a legal adjacent candidate but outside this signed rule.
-        put(&mut bytes, 391, 3u16.to_le_bytes());
-        bytes[393..].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0, 2, 0, 2, 4, 0]);
-        (bytes, 408)
-    }
+        put(&mut tail, 7, 3u16.to_le_bytes());
+        tail[9..].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0, 2, 0, 2, 4, 0]);
+        24
+    };
+    // Byte 63 is the low byte of the SnapshotReply magic. The actual
+    // response replaces it and the hash checks all 64 bytes before reuse.
+    bytes[63] = 0x4e;
+    let hash = audit_hash::PreparedHash::new(&bytes, &tail[..len]);
+    (bytes, hash)
 }
 
 #[cfg(control_role = "2")]
-fn candidate_digest(snapshot: &[u8; 264], bytes: &mut [u8]) -> [u8; 32] {
+fn candidate_digest(
+    snapshot: &[u8; 264],
+    bytes: &mut [u8; 384],
+    hash: &audit_hash::PreparedHash<384>,
+) -> [u8; 32] {
     // Replace the full row and all four dynamic D01 fields on every
     // retry. Canonicalize the controller-only field in the preimage.
     bytes[63..327].copy_from_slice(snapshot);
@@ -240,7 +250,7 @@ fn candidate_digest(snapshot: &[u8; 264], bytes: &mut [u8]) -> [u8; 32] {
         raw[0] = field[2];
         raw[1..].copy_from_slice(&field[8..]);
     }
-    audit_hash::sha256(bytes)
+    hash.digest(bytes)
 }
 
 #[cfg(control_role = "2")]
@@ -271,9 +281,9 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
     put(record, 108, 3u32.to_le_bytes());
     put(record, 152, 3u32.to_le_bytes());
     put(record, 160, RULE_HASH);
-    let (mut candidates, len) = candidate_preimage(base);
+    let (mut candidates, hash) = candidate_preimage(base);
+    let mut wire = plan_template(record, base);
     let mut output = [0; 8];
-    let mut wire;
     let mut retries = 0;
     let mut retired_seq = 0;
     'attempt: loop {
@@ -315,9 +325,9 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
         put(
             record,
             224,
-            candidate_digest(snapshot, &mut candidates[..len]),
+            candidate_digest(snapshot, &mut candidates, &hash),
         );
-        wire = plan(record, sampled, base);
+        complete_plan(&mut wire, record, sampled);
         put(record, 192, audit_hash::sha256(&wire));
         let result = service(cap, record, &mut output);
         observe(5, result as u64);
@@ -478,7 +488,8 @@ fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
             continue;
         }
         let sampled = expires - WINDOW_NS;
-        let wire = plan(&record, sampled, base);
+        let mut wire = plan_template(&record, base);
+        complete_plan(&mut wire, &record, sampled);
         let mut attempts = 0;
         loop {
             let result = publish(&wire, &record);

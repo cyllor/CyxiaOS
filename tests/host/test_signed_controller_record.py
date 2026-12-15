@@ -25,7 +25,8 @@ def vector(index, base):
     snapshot = bytearray(struct.pack(
         "<IHH7QHHI", 0x4359534E, 3, 72, snapshot_seq, boot, ledger, cores,
         256, boot, sampled, 1, 12, 0))
-    fields = [None] * 6 + [35 + index, None, index, None, 1234, 17]
+    fields = [None] * 6 + [35 + index, None, index, index if index % 2 else None,
+                           1234 + index, 17 + index]
     for field, value in enumerate(fields, 16):
         snapshot.extend(struct.pack("<HB5xQ", field, value is not None, value or 0))
     canonical = snapshot.copy()
@@ -47,7 +48,7 @@ def vector(index, base):
     struct.pack_into("<HH4xHH2xI", record, 94, 1, 1, 1, 65535, 3)
     struct.pack_into("<QIH", record, 144, expires, 3, 1)
     record[160:] = RULE + hashlib.sha256(wire).digest() + candidates
-    return list(snapshot), list(record)
+    return list(snapshot), list(record), list(wire)
 
 
 HOST = r"""
@@ -98,7 +99,13 @@ fn svc(no: u64, args: [u64; 6]) -> i64 {
                 _ => unreachable!(),
             }
         }
-        0x41 => E_AUTH,
+        0x41 => {
+            assert_eq!((args[1], args[3], args[4], args[5]), (212, 1, 0, 0));
+            // The denied submission still carries the final accepted pair.
+            assert_eq!(unsafe { *(args[0] as *const [u8; 212]) }, WIRES[i - 1]);
+            assert_eq!(unsafe { *(args[2] as *const [u8; 256]) }, RECORDS[i - 1]);
+            E_AUTH
+        }
         0x42 => {
             assert_eq!(args[3], 64);
             // query() supplies the initialized 64-byte reply array.
@@ -107,6 +114,43 @@ fn svc(no: u64, args: [u64; 6]) -> i64 {
         }
         2 => { YIELDS.set(YIELDS.get() + 1); 0 },
         _ => panic!("unexpected SVC {no}"),
+    }
+}
+
+#[test]
+fn reused_templates_rebuild_every_wire_byte_after_expiry() {
+    for (base, range) in [(0, 0..20), (1, 20..23)] {
+        let (mut prefix, hash) = candidate_preimage(base);
+        let mut wire = plan_template(&RECORDS[range.start], base);
+        for i in range {
+            let row = &SNAPSHOTS[i];
+            let digest = candidate_digest(row, &mut prefix, &hash);
+            assert_eq!(digest, RECORDS[i][224..]);
+            complete_plan(&mut wire, &RECORDS[i], get64(row, 56));
+            assert_eq!(wire, WIRES[i]);
+            assert_eq!(audit_hash::sha256(&wire), RECORDS[i][192..224]);
+        }
+    }
+}
+
+#[test]
+fn prepared_hash_rechecks_all_first_block_bytes_and_never_mutates_state() {
+    let mut data: [u8; 408] = std::array::from_fn(|i| i as u8);
+    let prefix = |data: &[u8; 408]| -> [u8; 384] { data[..384].try_into().unwrap() };
+    let hash = audit_hash::PreparedHash::new(&prefix(&data), &data[384..]);
+    for i in 0..384 {
+        data[i] ^= 1;
+        assert_eq!(hash.digest(&prefix(&data)), audit_hash::sha256(&data));
+        data[i] ^= 1;
+    }
+    assert_eq!(hash.digest(&prefix(&data)), audit_hash::sha256(&data));
+}
+
+#[test]
+fn scalar_hash_matches_hashlib_at_padding_boundaries() {
+    let bytes: [u8; 408] = std::array::from_fn(|i| i as u8);
+    for (len, expected) in HASHES {
+        assert_eq!(audit_hash::sha256(&bytes[..len]), expected, "len={len}");
     }
 }
 
@@ -144,12 +188,17 @@ fn persistent_expiry_never_widens_the_retry_limit() {
 def host_source():
     src = (ROLE / "sec_s_control.rs").read_text()
     vectors = [vector(i, 0) for i in range(20)] + [vector(i, 1) for i in range(3)]
-    snapshots, records = zip(*vectors)
+    snapshots, records, wires = zip(*vectors)
+    data = bytes(i % 256 for i in range(408))
+    hashes = [(n, list(hashlib.sha256(data[:n]).digest()))
+              for n in (0, 1, 55, 56, 63, 64, 65, 108, 119, 120, 127, 128, 212, 403, 408)]
     return "\n".join([
         "#![allow(dead_code)]",
         f'#[path={json.dumps(str(ROLE / "audit_hash.rs"))}] mod audit_hash;',
         f"const SNAPSHOTS:[[u8;264];{len(vectors)}]={list(snapshots)};",
         f"const RECORDS:[[u8;256];{len(vectors)}]={list(records)};",
+        f"const WIRES:[[u8;212];{len(vectors)}]={list(wires)};",
+        f"const HASHES:[(usize,[u8;32]);{len(hashes)}]={hashes};",
         src[src.index('#[cfg(control_role = "2")]'):src.index("#[used]")],
         src[src.index("fn yield_now()"):src.index('#[cfg(control_role = "8")]\nfn publisher(')],
         HOST,
@@ -224,6 +273,7 @@ fn svc(number:u64, args:[u64;6]) -> i64 {
             let wire = unsafe { &*(args[0] as *const [u8;212]) };
             assert_eq!(unsafe { *(args[2] as *const [u8;256]) }, RECORD);
             if get16(wire,210) != 2 { return E_CONFLICT; }
+            assert_eq!(*wire, WIRE);
             assert_eq!(audit_hash::sha256(wire),RECORD[192..224]);
             0
         }
@@ -260,6 +310,7 @@ class SignedPublisherRecord(unittest.TestCase):
                 "#![allow(dead_code)]",
                 f'#[path={json.dumps(str(ROLE / "audit_hash.rs"))}] mod audit_hash;',
                 f"const RECORD:[u8;256]={vector(0, 0)[1]};",
+                f"const WIRE:[u8;212]={vector(0, 0)[2]};",
                 src[src.index('#[cfg(control_role = "2")]'):src.index("#[used]")],
                 src[src.index("fn yield_now()"):src.index("#[unsafe(no_mangle)]")],
                 PUBLISHER,
