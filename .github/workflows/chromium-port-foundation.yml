@@ -132,6 +132,8 @@ on:
       - 'tools/qmp_host_timing.py'
       - 'tools/test_qmp_stdio.py'
       - 'tools/run_qemu.py'
+      - 'tools/shell.py'
+      - 'tools/test_shell_qmp.py'
       - 'tools/v020_production_qemu.py'
       - 'tools/verify_v020_panic_stop.py'
       - 'tools/verify_smp.py'
@@ -274,6 +276,8 @@ on:
       - 'tools/qmp_host_timing.py'
       - 'tools/test_qmp_stdio.py'
       - 'tools/run_qemu.py'
+      - 'tools/shell.py'
+      - 'tools/test_shell_qmp.py'
       - 'tools/v020_production_qemu.py'
       - 'tools/verify_v020_panic_stop.py'
       - 'tools/verify_smp.py'
@@ -412,6 +416,11 @@ jobs:
             tests.host.test_chromium_wayland_roles tests.host.test_chromium_wayland_streams \
             tests.host.test_chromium_wayland_session tests.host.test_chromium_runtime_package \
             2>&1 | tee artifacts/chromium-ci/chromium-wayland-host.log
+      - name: Check QMP UART backpressure and reply identity on the host
+        run: |
+          set -euo pipefail
+          python3 -B tools/test_shell_qmp.py -v \
+            2>&1 | tee artifacts/chromium-ci/shell-qmp-host.log
       - name: Run Linux process feature security regressions
         run: |
           set -euo pipefail
