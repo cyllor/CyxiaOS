@@ -656,7 +656,27 @@ impl Group {
                 _ => fatal(BUSINESS_FAULT),
             }
             self.last_spawn_id = self.last_spawn_id.max(req.request_id);
-            let started = match d02.start_one(now, scheduler.thread_count(), authorize) {
+            // The scheduler and D02 owner remain protected by this same
+            // closure. Boot identity is checked separately by D02. Existing
+            // scheduler groups can have independent durable role generations;
+            // preserve their exact identities rather than requiring the boot epoch.
+            let groups = (0..cyxia_prototype::domains::tasks::MAX_GROUPS)
+                .filter_map(|i| scheduler.group_at(i));
+            let identity = |key: ObjectKey| Identity {
+                id: key.id,
+                generation: key.generation,
+            };
+            let started = match d02.start_one_reconciled(
+                epoch,
+                now,
+                groups.map(identity),
+                scheduler.thread_inventory().map(|(task, group)| {
+                    // A scheduler slot alone is not native live proof. The
+                    // admission path uses occupancy, not a live metric.
+                    (identity(task), identity(group), false)
+                }),
+                authorize,
+            ) {
                 Ok(Some(ticket)) => ticket,
                 Ok(None) => return Err(Errno::Again),
                 Err(error) => {
@@ -709,9 +729,15 @@ impl Group {
                     let placement = scheduler.thread_affinity(child);
                     let exact = match completion.outcome {
                         d02::Outcome::Created(actor) => {
-                            actor == self.child.actor && placement == Ok(1 << GROUP_CPU)
+                            actor == self.child.actor
+                                && placement == Ok(1 << GROUP_CPU)
+                                && scheduler
+                                    .thread_inventory()
+                                    .any(|entry| entry == (child, group))
                         }
-                        d02::Outcome::NoEffect => placement.is_err(),
+                        d02::Outcome::NoEffect => !scheduler
+                            .thread_inventory()
+                            .any(|(task, _)| task.id == child.id),
                         d02::Outcome::Unknown => false,
                     };
                     if ticket.request != req || !exact {
