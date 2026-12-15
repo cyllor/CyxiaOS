@@ -4120,7 +4120,11 @@
         "tests/host/test_chromium_native_vm.py",
         "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
         "tests/host/test_signed_recovery_admission.py",
-        "kernel/src/arch/aarch64/production/signed_resident.rs"
+        "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+        "tests/host/test_signed_startup_wait.py",
+        "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
+        "crates/kernel-core/src/control_plane/mod.rs"
       ],
       "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
       "dependencies": [],
@@ -4156,7 +4160,11 @@
           "tests/host/test_chromium_native_vm.py": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
           "crates/kernel-core/src/control_plane/role_budget_v0199.rs": "561b92fb35348184908329886f4e3bf9d683440b",
           "tests/host/test_signed_recovery_admission.py": "df9b42512d51c233c12657b77c1a7d48c9ef2067",
-          "kernel/src/arch/aarch64/production/signed_resident.rs": "e9380650e69c0550ab38f9d977e1615abefd1b49"
+          "kernel/src/arch/aarch64/production/signed_resident.rs": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+          "kernel/src/arch/aarch64/production/signed_business/file_owner.rs": "1b6c96e8318b488ec0cfd7c8e57f532e98d32bd8",
+          "tests/host/test_signed_startup_wait.py": "c47743945d0695c0ea20b4a20cc42ce2187abe99",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b"
         },
         "private_ref": null
       }
@@ -4541,7 +4549,11 @@
         "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs",
         "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
         "crates/kernel-core/src/control_plane/dispatch.rs",
-        "tests/host/test_signed_worker_dispatch.py"
+        "tests/host/test_signed_worker_dispatch.py",
+        "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs",
+        "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+        "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs",
+        "tests/host/test_native_arena_exit.py"
       ],
       "shared_interface_version": "Existing interfaces at base_sha only. No ABI, shared registry, build manifest, workflow, verdict, budget or privilege change.",
       "dependencies": [],
@@ -4580,7 +4592,11 @@
           "kernel/src/arch/aarch64/production/signed_business/task_services/linux_process.rs": "b977513bd950d8283ef9c6d19aa21ebf58b850f6",
           "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs": "4dfbee6c9b9f2d45c625ba223911a032a3e2a80d",
           "crates/kernel-core/src/control_plane/dispatch.rs": "5ca963144b41fe741c31685b8532a3d19efb44b3",
-          "tests/host/test_signed_worker_dispatch.py": "09504e0dfeccb2ed422976572db26dced0e3cb7d"
+          "tests/host/test_signed_worker_dispatch.py": "09504e0dfeccb2ed422976572db26dced0e3cb7d",
+          "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs": "2ffe6eabe7eeaed1c3de29e8faf12373a54690ad",
+          "kernel/src/arch/aarch64/production/signed_business/settlement.rs": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+          "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs": "64ac868193d434634a35a87d073c227e3f21c8e7",
+          "tests/host/test_native_arena_exit.py": "b4abaf81e42b698695b99ac0cc23b069382ab3b3"
         },
         "private_ref": null
       }
@@ -9297,6 +9313,74 @@
       "Coordinate the shared signed_business.rs path with CPU, F12 and service recovery. Verify R402 against the real native call chain, including error returns and parallel retirement. Isolated host results alone do not close the product path.",
       "Review #363 on its own tested tree. Reuse the existing IPC signal restart evidence and arrange missing guest or permanent CI coverage only once.",
       "Check incoming handoff against the exact package and current evidence. Record owner, request ID, verified input, remaining condition and next action before carrying it forward. Product time overruns alone do not block development integration. Runner, framework and CI quota failures retain their original treatment."
-    ]
+    ],
+    "r404_review": {
+      "record_kind": "DIRECT_DEPENDENCY_AND_HANDOFF_REVIEW",
+      "source_head": "bff09f140b47177b312f2741c4bdc628ae56724d",
+      "source_tree": "16b36bda6fd3cff7e32db6f68ea91ff23abbe4d6",
+      "source_ledger_blob": "3659d7415e6d2e19f189735edbf34561c1efb3a4",
+      "dispatch_pr": 364,
+      "dispatch_pre_run": 49554132848,
+      "dispatch_post_run": 49556191007,
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "handoff": {
+        "repository": "cyllor/CyxiaOS-integration-private",
+        "visibility": "public",
+        "pr": 6,
+        "merge": "04c751a4947f1742fde175024a4e3a1ef8db9956",
+        "tree": "a6a2489952429963d09d4d48b4d011eb9656c7fe",
+        "candidate_schema": "schema/candidate-v5.json",
+        "request_schema": "schema/validation-request-v4.json",
+        "pre_run": 49569887051,
+        "post_run": 49570114189,
+        "scope": "Public inputs only, structural validation; no specialist public write grant and no private material."
+      },
+      "new_read_only_bindings": {
+        "CPU": {
+          "kernel/src/arch/aarch64/production/signed_business/file_owner.rs": "1b6c96e8318b488ec0cfd7c8e57f532e98d32bd8",
+          "tests/host/test_signed_startup_wait.py": "c47743945d0695c0ea20b4a20cc42ce2187abe99",
+          "crates/kernel-core/src/control_plane/role_manifest_v0199.rs": "eaf16273c0091d5fe66511fdbd0f925a4e9333b4",
+          "crates/kernel-core/src/control_plane/mod.rs": "e45fcc4d84e9c08d2189c2e48bc6b4619a33eb6b"
+        },
+        "SVC": {
+          "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs": "2ffe6eabe7eeaed1c3de29e8faf12373a54690ad",
+          "kernel/src/arch/aarch64/production/signed_business/settlement.rs": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+          "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs": "64ac868193d434634a35a87d073c227e3f21c8e7",
+          "tests/host/test_native_arena_exit.py": "b4abaf81e42b698695b99ac0cc23b069382ab3b3"
+        }
+      },
+      "validation": {
+        "repository": "cyllor/CyxiaOS-integration-private",
+        "run": 49570314895,
+        "attempt": 1,
+        "checkout": "bff09f140b47177b312f2741c4bdc628ae56724d",
+        "tree": "16b36bda6fd3cff7e32db6f68ea91ff23abbe4d6",
+        "requests": [
+          {
+            "id": "R404-F12-OPTIONAL-FREEZE-HOST-01",
+            "job": 152633746333,
+            "artifact": 16894573486,
+            "result": "FAIL",
+            "exit_code": 101,
+            "scope": "20 original tests pass; two new zero-commitment frozen admission assertions fail. Actual native reachability not proven."
+          },
+          {
+            "id": "R404-SVC-ARENA-RECOVERY-HOST-01",
+            "job": 152633747004,
+            "artifact": 16894753683,
+            "result": "PASS",
+            "exit_code": 0,
+            "scope": "4 existing Python wrappers pass including mutation controls; not native retirement proof."
+          }
+        ]
+      },
+      "activation": "Still conditional. CPU and SVC add only the eight confirmed direct read dependencies; remaining transitive closure, package-specific object boundaries and main confirmation are required. F12 next isolated candidate is limited to zero-commitment OPTIONAL frozen admission with original receipts/accounting and existing commitment regression. No change to any file whitelist, shared authority, budget, or package state. No specialist public writes. Main may independently validate complete public inputs.",
+      "next_queue": [
+        "F12 minimal zero-commitment frozen-admission candidate and RED/GREEN, preserving existing commitments; CPU and SVC test-only closure against exact source; independent CHROMIUM/F14/F15 tests where ready.",
+        "HAL, FILE, F13 and PHYS direct non-timeout regressions; retain shared object dependencies.",
+        "NET, IPC and AI shared contract review before any product mutation; MODEL and F15 independent validation may proceed when ready."
+      ],
+      "merge_rule": "Only a target-specific standard PR with all necessary non-timeout tests passed on the exact merge tree; product-only timeout evidence stays separate, no PASS relabeling. No auto merge ahead of the gate."
+    }
   }
 }
