@@ -3,7 +3,7 @@ name: Linux process native trial
 on:
   push:
     # PRs run the merge tree once; the integration branch also runs after merge.
-    branches: ['work/v0303-unified-integration']
+    branches: ['ci/resume-content-shell-3d694279-j10']
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'

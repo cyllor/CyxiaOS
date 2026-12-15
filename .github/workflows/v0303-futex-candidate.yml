@@ -1,10 +1,10 @@
 name: V303 opt-in Futex custody
 on:
   push:
-    branches: ['work/v0303-unified-integration']
+    branches: ['ci/resume-content-shell-3d694279-j10']
     paths: ['crates/posix/src/futex.rs', 'crates/posix/Cargo.toml', 'Cargo.lock', '.github/workflows/v0303-futex-candidate.yml']
   pull_request:
-    branches: ['work/v0303-unified-integration']
+    branches: ['ci/resume-content-shell-3d694279-j10']
     paths: ['crates/posix/src/futex.rs', 'crates/posix/Cargo.toml', 'Cargo.lock', '.github/workflows/v0303-futex-candidate.yml']
 permissions:
   contents: read

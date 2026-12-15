@@ -2,7 +2,7 @@ name: Native owner executors
 
 on:
   push:
-    branches: ['work/v0303-group-*', 'work/v0303-native-owner-*', 'work/v0303-unified-integration']
+    branches: ['work/v0303-group-*', 'work/v0303-native-owner-*', 'ci/resume-content-shell-3d694279-j10']
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -369,13 +369,13 @@ jobs:
           manifest=$(python3 -B tools/native_owner_ci_inputs.py verify)
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
       - name: Save the verified QEMU build from integration
-        if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration' && steps.qemu.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10' && steps.qemu.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/native-owner-inputs/qemu
           key: ${{ steps.qemu.outputs.cache-primary-key }}
       - name: Save verified Clang from integration
-        if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration' && steps.clang.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10' && steps.clang.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/native-owner-inputs/clang.tar.xz
@@ -470,7 +470,7 @@ jobs:
           shutil.copyfile(root / 'cxx-sources/cxx-source-receipt.json', evidence / 'provider-cxx-sources.json')
           PY
       - name: Save only verified sysroot and C++ archives from one provider
-        if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0303-unified-integration' && matrix.case == 'provider' && steps.provider.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10' && matrix.case == 'provider' && steps.provider.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/native-owner-provider/inputs

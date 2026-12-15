@@ -36,7 +36,9 @@ python3 -B tools/verify_v0303_sync.py --run-summary artifacts/v0303-preparation/
 
 ## V0.30.3 开发主线（统一集成）
 
-开发主线分支为 `work/v0303-unified-integration`，在 V0.30.2 线（`work/v0302-unified-cpu-refactor`）之上统一集成三条候选工作流：
+V0.30.3 的 CI/CD 开发分支为 `ci/resume-content-shell-3d694279-j10`，从 GitHub 主线 `work/v0303-unified-integration` 同步代码。推送和指向开发分支的拉取请求按各工作流的路径和来源条件执行检查。Chromium 的 V8 与渲染验证复用已核验的 `content_shell`，全量编译须先取得仓库所有者同意，详见[编译审批规则](ports/chromium/README.md#chromium-开发分支与编译审批)。
+
+V0.30.3 在 V0.30.2 线（`work/v0302-unified-cpu-refactor`）之上统一集成三条候选工作流。
 
 - **应用网络 Slice 1**（`work/v0303-app-net-slice1-01`）：opt-in feature `v0303-app-net`，为 EL0 任务提供 AF_INET/SOCK_STREAM socket 与静态/DHCPv4 地址配置。该配置是候选（G1-pending），不是生产部署；默认构建闭包与原生 SEC-N 认证回声端点不变。[实施计划](docs/superpowers/plans/2026-12-07-v0303-app-net-slice1.md) · [F07 规格](docs/design/v0.30.3/01_功能设计/F07_原生网络与认证隔离.md)；实施台账 `docs/implementation/v0303-app-net-slice1.md` 随集成合入。
 - **Chromium 移植基础**（`work/v0303-chromium-port-foundation`）：固定上游来源与源码准备、V8 沙箱预留补丁、受保护 ABI 分派，以及 VM 页表、窗口维护与 ASID 回收等自测增量；尚未生成完整目标二进制，也未在 CyxiaOS 运行浏览器。实施记录 `docs/implementation/v0303-chromium-port-foundation.md` 与 `ports/chromium/` 随集成合入；[浏览器移植设计](docs/design/v0.30.3/05_浏览器移植/README.md)。

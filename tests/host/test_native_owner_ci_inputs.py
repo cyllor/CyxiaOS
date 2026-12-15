@@ -37,7 +37,7 @@ class NativeOwnerWorkflowTests(unittest.TestCase):
                     self.assertNotIn("github.event_name", step["with"]["key"])
                 if action == "actions/cache/save":
                     self.assertIn("github.event_name == 'push'", step["if"])
-                    self.assertIn("github.ref == 'refs/heads/work/v0303-unified-integration'", step["if"])
+                    self.assertIn("github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10'", step["if"])
                     writes.add(step["with"]["path"].split("/", 1)[1])
         self.assertEqual(writes, expected)
 

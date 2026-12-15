@@ -2,9 +2,9 @@ name: V0.30.2 development checks
 
 on:
   push:
-    branches: ['work/v0302-*', 'work/v0303-unified-integration']
+    branches: ['work/v0302-*', 'ci/resume-content-shell-3d694279-j10']
   pull_request:
-    branches: ['work/v0302-unified-cpu-refactor', 'work/v0303-unified-integration']
+    branches: ['work/v0302-unified-cpu-refactor', 'ci/resume-content-shell-3d694279-j10']
   workflow_dispatch:
 
 permissions:
@@ -439,7 +439,7 @@ jobs:
           assert receipt['native_acceptance_status'] == 'NOT_RUN' and receipt['runtime_truth_attested'] is False
           PY
       - name: Collect paused x86 AP paging structures (development evidence)
-        if: github.base_ref == 'work/v0303-unified-integration' || github.ref == 'refs/heads/work/v0303-unified-integration'
+        if: github.base_ref == 'ci/resume-content-shell-3d694279-j10' || github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10'
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -582,7 +582,7 @@ jobs:
               print(json.dumps(receipt,indent=2))
           PY
       - name: Independently replay x86 active-root capture identity and physical aliases
-        if: github.base_ref == 'work/v0303-unified-integration' || github.ref == 'refs/heads/work/v0303-unified-integration'
+        if: github.base_ref == 'ci/resume-content-shell-3d694279-j10' || github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10'
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

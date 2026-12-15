@@ -529,6 +529,8 @@ jobs:
             tests.host.test_chromium_profile_bindings \
             2>&1 | tee artifacts/chromium-ci/profile-bindings.log
       - name: WP-03 JIT write inventory and source preparation
+        env:
+          CYXIA_JIT_SOURCE_ROOT: artifacts/chromium-ci/fetched/source
         run: |
           set -euo pipefail
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \

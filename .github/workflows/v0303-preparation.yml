@@ -2,6 +2,7 @@ name: V0.30.3 design and skills preparation
 
 on:
   push:
+    branches: ['ci/resume-content-shell-3d694279-j10']
     paths:
       - '.gitattributes'
       - '.gitignore'
@@ -29,6 +30,7 @@ on:
       - 'tests/host/test_v0303_design_snapshots.py'
       - '.github/workflows/v0303-preparation.yml'
   pull_request:
+    branches: ['ci/resume-content-shell-3d694279-j10']
     paths:
       - '.gitattributes'
       - '.gitignore'
