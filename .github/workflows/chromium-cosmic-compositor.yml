@@ -57,10 +57,16 @@ jobs:
           PYTHON
           CARGO_HOME="$RUNNER_TEMP/cosmic-cache" cargo +1.95.0 fetch --locked --manifest-path "$RUNNER_TEMP/cosmic-build/comp/Cargo.toml" 2>&1 | tee compositor-evidence/comp-fetch.log
           CARGO_HOME="$RUNNER_TEMP/cosmic-cache" cargo +1.95.0 fetch --locked --manifest-path ports/cosmic/native-comp-aarch64/Cargo.toml 2>&1 | tee compositor-evidence/client-fetch.log
-      - name: Fetch pinned SDK archives with per-package evidence and verified fallback
+      - name: Restore previously collected pinned archive cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: artifacts/desktop-sources
+          key: cosmic-sdk-archives-v1-${{ env.SOURCE_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: cosmic-sdk-archives-v1-${{ env.SOURCE_SHA }}-
+      - name: Prepare reusable pinned SDK fetch helper
         run: |
           set -euo pipefail
-          python3 -u -B - <<'PYTHON' 2>&1 | tee compositor-evidence/sdk-source-fetch.log
+          cat > "$RUNNER_TEMP/fetch-cosmic-sdk.py" <<'PYTHON'
           import json,sys,tempfile,time
           from pathlib import Path
           from urllib.error import URLError
@@ -71,7 +77,8 @@ jobs:
           import build_sysroot as sdk
           limit=8*1024*1024
           xkb=json.loads(Path('ports/cosmic/xkbcommon-source.json').read_text())
-          packages=[*sdk.load_manifest()['packages'],*sdk.load_manifest(sdk.XORG_MANIFEST,xorg=True)['packages'],*sdk.server_manifest()['packages'],xkb,*xkb['host_tools']]
+          groups={'core':sdk.load_manifest()['packages'],'graphics':[*sdk.load_manifest(sdk.XORG_MANIFEST,xorg=True)['packages'],*sdk.server_manifest()['packages'],xkb,*xkb['host_tools']]}
+          packages=groups[sys.argv[1]]
           evidence=Path('compositor-evidence/sdk-source-results.jsonl')
           def record(**row):
               print(json.dumps(row),flush=True)
@@ -81,6 +88,16 @@ jobs:
               u=urlsplit(pkg['source_url'])
               if u.hostname=='musl.libc.org' and pkg['name']=='musl':
                   yield 'https://sources.buildroot.net/musl/'+u.path.rsplit('/',1)[-1]
+              filename=u.path.rsplit('/',1)[-1]
+              if u.hostname=='zlib.net' and pkg['name']=='zlib':
+                  yield 'https://github.com/madler/zlib/releases/download/v'+pkg['version']+'/'+filename
+                  yield 'https://zlib.net/fossils/'+filename
+                  yield 'https://sources.buildroot.net/libzlib/'+filename
+              if u.hostname=='download.savannah.gnu.org' and pkg['name']=='freetype':
+                  yield 'https://sources.buildroot.net/freetype/'+filename
+              if u.hostname=='ftp.gnu.org' and pkg['name']=='bison':
+                  yield 'https://ftpmirror.gnu.org/bison/'+filename
+                  yield 'https://sources.buildroot.net/bison/'+filename
               if u.hostname=='xorg.freedesktop.org' and u.path.startswith('/archive/individual/'):
                   yield 'https://www.x.org'+u.path
           for pkg in packages:
@@ -88,7 +105,11 @@ jobs:
               assert pin['kind']=='sha256-archive'
               record(package=pkg['name'],stage='begin',url=pin['source_url'],expected_sha256=pin['pin'])
               result=None
+              if ports.destination(ports.DEFAULT_CACHE,pkg).exists():
+                  result=ports.verify(pkg,ports.DEFAULT_CACHE,max_bytes=limit)
+                  record(package=pkg['name'],stage='restored_cache_verified',sha256=result['sha256'])
               for attempt in range(2):
+                  if result is not None: break
                   try:
                       result=ports.fetch(pkg,ports.DEFAULT_CACHE,online=True,max_bytes=limit)
                       break
@@ -102,12 +123,16 @@ jobs:
                           with tempfile.TemporaryDirectory(prefix='cyx-sdk-download-') as tmp:
                               archive=Path(tmp)/'source.archive'
                               with build_opener(ports.HTTPSRedirects()).open(Request(ports.https_url(url),headers={'User-Agent':'CyxiaOS-desktop-ports/1'}),timeout=15) as response:
-                                  origin=ports.https_url(response.geturl(),redirects=True)
+                                  origin=ports.https_url(response.geturl(),redirects=True).split('?',1)[0]
                                   length=response.headers.get('Content-Length')
                                   if length is not None and (not length.isdigit() or int(length)>limit):
                                       raise ports.PortError('invalid or excessive source Content-Length')
                                   ports.copy_verified(response,archive,pin['pin'],limit)
                               result=ports.fetch(pkg,ports.DEFAULT_CACHE,offline_file=archive,max_bytes=limit)
+                              # Retain the actual mirror origin, not a temporary file path.
+                              provenance=Path(result['directory'])/'provenance.json'
+                              data=json.loads(provenance.read_text()); data['retrieved_from']=origin
+                              provenance.write_text(json.dumps(data,indent=2)+'\n')
                               record(package=pkg['name'],stage='mirror_verified',requested_url=url,retrieved_from=origin,sha256=result['sha256'])
                               break
                       except (URLError,TimeoutError) as err:
@@ -117,12 +142,31 @@ jobs:
                   raise SystemExit('SDK source unavailable: '+pkg['name'])
               verified=ports.verify(pkg,ports.DEFAULT_CACHE,max_bytes=limit)
               assert verified['sha256']==pin['pin']
+              # Do not persist temporary signed release-asset query strings.
+              provenance=Path(verified['directory'])/'provenance.json'
+              data=json.loads(provenance.read_text())
+              if '?' in data.get('retrieved_from',''):
+                  data['retrieved_from']=data['retrieved_from'].split('?',1)[0]
+                  provenance.write_text(json.dumps(data,indent=2)+'\n')
+              verified=ports.verify(pkg,ports.DEFAULT_CACHE,max_bytes=limit)
               record(package=pkg['name'],stage='cache_verified',sha256=verified['sha256'],bytes=verified['bytes'],provenance=verified)
           PYTHON
-      - name: Build pinned AArch64 cross SDK and renderer dependencies
+      - name: Fetch and verify core SDK archives
+        run: |
+          set -euo pipefail
+          python3 -u -B "$RUNNER_TEMP/fetch-cosmic-sdk.py" core 2>&1 | tee compositor-evidence/sdk-core-fetch.log
+      - name: Build and inspect AArch64 static core SDK
         run: |
           set -euo pipefail
           python3 -B tools/build_sysroot.py build --jobs 4 2>&1 | tee compositor-evidence/sysroot.log
+          cp artifacts/sysroot/aarch64-musl/{build-report.json,probe-layout.json,probe.elf} compositor-evidence/
+      - name: Fetch and verify remaining graphics SDK archives
+        run: |
+          set -euo pipefail
+          python3 -u -B "$RUNNER_TEMP/fetch-cosmic-sdk.py" graphics 2>&1 | tee compositor-evidence/sdk-graphics-fetch.log
+      - name: Build pinned AArch64 graphics SDK and renderer dependencies
+        run: |
+          set -euo pipefail
           python3 -B tools/build_sysroot.py xorg-bootstrap --jobs 4 2>&1 | tee compositor-evidence/xorg.log
           python3 -B tools/build_sysroot.py server-bootstrap --jobs 4 2>&1 | tee compositor-evidence/graphics-sdk.log
           SDK="$PWD/artifacts/sysroot/aarch64-musl"
@@ -228,6 +272,13 @@ jobs:
           path: cosmic-catalog/
           if-no-files-found: error
           retention-days: 14
+      - name: Save collected source archives for verified reuse
+        if: ${{ always() && hashFiles('artifacts/desktop-sources/*/provenance.json') != '' }}
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: artifacts/desktop-sources
+          key: cosmic-sdk-archives-v1-${{ env.SOURCE_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain build and asset reconstruction diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
