@@ -280,7 +280,7 @@ fn wait_custody_futex_changed_or_denied_key_is_a_real_fault(){
 
 DIAGNOSTIC_TESTS = r'''
 use std::ptr::addr_of_mut;
-mod signal{pub enum Delivery{Terminate(u32)}}
+mod signal{pub enum Delivery{Handler{},Terminate(u32)}}
 fn continuation_count(_:usize){}
 fn poll_later(){panic!("unexpected retirement deferral")}
 struct Control;

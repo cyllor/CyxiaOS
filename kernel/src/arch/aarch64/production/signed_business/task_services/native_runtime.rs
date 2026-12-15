@@ -2682,10 +2682,19 @@ impl Group {
             // to actual exit custody before a busy pipe window can starve it;
             // thread_exit retains the original lease if release must retry.
             // Catchable handlers keep the committed pipe delivery obligation.
-            if let Some(signal::Delivery::Terminate(signal))=
-                self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions){
-                context.regs[0]=u64::from(128+signal);context.regs[8]=94;context.esr=0x5600_0000;
-                return Some(self.runtime_finish_exit(context,deadline));
+            match self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions) {
+                Some(signal::Delivery::Terminate(signal))=>{
+                    context.regs[0]=u64::from(128+signal);context.regs[8]=94;context.esr=0x5600_0000;
+                    return Some(self.runtime_finish_exit(context,deadline));
+                },
+                Some(signal::Delivery::Handler{..}) if self.runtime.contexts[index].retained=>{
+                    // A busy pre-effect copy can outlive its readiness wait.
+                    // Cancel through the original owner before retrying it.
+                    // Published replies, committed bytes and release results
+                    // are protected by runtime_cancel_wait's phase checks.
+                    self.runtime_cancel_wait(index,-4);
+                },
+                _=>(),
             }
         }
         if self.runtime.contexts[self.runtime.current].pipe_operation.is_some()

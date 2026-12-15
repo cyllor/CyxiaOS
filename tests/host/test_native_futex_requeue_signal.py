@@ -33,6 +33,9 @@ def source(mutation=None):
     helpers = original_tests.split("\n#[test]", 1)[0]
     common = restart.replace_once(common, "fn now_ns()->u64{1}",
         "fn now_ns()->u64{CLOCK.get()}")
+    validate = "fn runtime_validate_write(&self,_:Space,address:u64,count:usize)->Result<(),RuntimeError>{"
+    common = restart.replace_once(common, validate,
+        validate + "if address==32 && PIPE_OUTPUT_BUSY.get(){return Err(RuntimeError::Rejected(-11));}")
     common = restart.replace_once(common, block(common, "enum Wait{", True),
         block(runtime, "enum Wait {", True))
     common = restart.replace_once(common,
@@ -102,7 +105,7 @@ class NativeFutexRequeueSignalTests(unittest.TestCase):
     def test_actual_requeue_signal_timeout_and_mapping_lifecycle(self):
         result = execute(self.output / "actual", self.libraries)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("6 passed", result.stdout)
+        self.assertIn("7 passed", result.stdout)
         print(result.stdout)
 
     def test_terminal_deadline_and_mapping_negative_controls(self):

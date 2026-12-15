@@ -65,7 +65,7 @@ mod file{
  pub fn calls()->usize{F.with(|f|f.borrow().calls.len())}
 }
 fn file_errno(error:i64)->i64{error}
-mod signal{pub enum Delivery{Terminate(u8)}}
+mod signal{pub enum Delivery{Handler{},Terminate(u8)}}
 struct Signals;
 impl Signals{fn new()->Self{Self}fn next(&mut self,_:&())->Option<signal::Delivery>{None}}
 struct Lease{held:bool}
@@ -154,6 +154,7 @@ impl Group{
  fn runtime_resume_exec(&mut self,_:&mut user::Context)->Option<RunState>{None}
  fn runtime_current_actor(&self)->Identity{if self.runtime.current==0{self.owner.actor}else{self.child.actor}}
  fn runtime_table(&self)->usize{0}
+ fn runtime_cancel_wait(&mut self,_:usize,_:i64)->bool{panic!("unexpected pipe cancellation")}
  fn runtime_pipe_io(&mut self,_:&[u64;31],_:bool)->Result<Option<i64>,RuntimeError>{panic!("unexpected pipe resume")}
  fn runtime_clone(&mut self,_:&mut user::Context)->Result<u64,RuntimeError>{panic!("unexpected clone")}
  fn runtime_current_space(&self)->Space{self.owner}
