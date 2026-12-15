@@ -13,6 +13,9 @@ mod clock {
 mod ipc;
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/owner.rs"]
 mod owner;
+#[path = "../../kernel/src/arch/aarch64/smp/browser_start/v8_snapshot.rs"]
+mod v8_snapshot;
+use v8_snapshot::Snapshot;
 
 // The live kernel bank models a single CPU0. Serialize every host borrow.
 static CHANNELS: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -757,7 +760,7 @@ fn three_holders_pin_the_same_pair_through_fork_and_reap() {
 // Exercise the exact switch allowlist used by prepare() and fork_renderer().
 #[path = "."]
 mod role_runtime {
-    use super::{Result, owner};
+    use super::{Result, Snapshot, owner};
     #[path = "../../kernel/src/arch/aarch64/smp/browser_start/role_arguments.rs"]
     pub(super) mod checked;
 }
@@ -802,16 +805,32 @@ fn canonical_role_arguments_bind_only_the_signed_image_and_exact_keys() {
         ),
     ] {
         let args = [&[EXE][..], required, &handles].concat();
-        let validate = |args: &[&str]| -> Result<()> {
+        let check = |args: &[&str], snapshot| -> Result<()> {
             let (sender, wire) = request(pid, role, args);
             let plan = sender.exec_plan(ROOT, &wire, 0x601)?;
             let mut checked = [b"".as_slice(); 32];
-            let n = role_runtime::checked::arguments(&plan, &mut checked)?;
+            let n = role_runtime::checked::arguments(&plan, snapshot, &mut checked)?;
             assert_eq!(checked[0], b"/app/out/CyxiaOSArm64/content_shell");
             assert_eq!(n, args.len());
             Ok(())
         };
+        let validate = |args: &[&str]| check(args, Snapshot::Default);
         validate(&args).unwrap();
+        if role == 4 {
+            check(&args, Snapshot::Context).unwrap();
+        } else {
+            let mut context = args.clone();
+            context[4] = if role == 2 {
+                "--shared-files=v8_context_snapshot_data:100"
+            } else {
+                "--shared-files=network_parent_dirs_pipe:100,v8_context_snapshot_data:101"
+            };
+            check(&context, Snapshot::Context).unwrap();
+            assert!(validate(&context).is_err());
+            assert!(check(&args, Snapshot::Context).is_err());
+            context[4] = "--shared-files=v8_context_snapshot_data:101";
+            assert!(check(&context, Snapshot::Context).is_err());
+        }
         let mut sync = args.clone();
         sync.push("--disable-features=ConditionallySkipGpuChannelFlush");
         validate(&sync).unwrap();
@@ -841,6 +860,22 @@ fn canonical_role_arguments_bind_only_the_signed_image_and_exact_keys() {
             assert!(validate(&other).is_err());
         }
     }
+}
+
+#[test]
+fn exactly_one_nonempty_signed_snapshot_determines_the_descriptor() {
+    let blob = b"/app/out/CyxiaOSArm64/snapshot_blob.bin".as_slice();
+    let context = b"/app/out/CyxiaOSArm64/v8_context_snapshot.bin".as_slice();
+    let other = b"/tmp/v8_context_snapshot.bin".as_slice();
+    for (name, expected) in [(blob, Snapshot::Default), (context, Snapshot::Context)] {
+        let selected = Snapshot::select([(other, 3), (name, 42)]).unwrap();
+        assert_eq!(selected, expected);
+        assert_eq!(selected.path(), name);
+        assert!(Snapshot::select([(name, 0)]).is_err());
+        assert!(Snapshot::select([(name, 1), (name, 1)]).is_err());
+    }
+    assert!(Snapshot::select([(blob, 1), (context, 1)]).is_err());
+    assert!(Snapshot::select([(other, 3)]).is_err());
 }
 
 #[test]

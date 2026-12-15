@@ -58,6 +58,8 @@ python3 -B tools/chromium_runtime_package.py --application "$cyx_build/src" \
 
 准备步骤核对整个官方归档的 SHA-256、DEPS 和补丁。编译启用实验 provider `//cyxia:native_owner`，GN 分别检查目标和宿主快照工具的 sysroot，并生成相对构建目录的 `content_shell.runtime_deps`。修复 GN 或 Ninja 报错后可重复上面的 `--resume` 命令，沿用源码和增量对象。续编会核对已登记文件，并用核验后的适配器和补丁摘要刷新 `source-receipt.json`。`build-receipt.json` 记录编译阶段与成功产物摘要，打包生成 `rootfs/` 和 `closure.json`。客体启动结果由独立的 CyxiaOS 运行记录给出。
 
+生成 COSMIC Wayland 离线测试镜像时，`tools/chromium_wayland_image.py` 按本次构建的 `content_shell.runtime_deps` 选择 V8 启动快照。清单含 `v8_context_snapshot.bin` 时只打包这一份，即使同时列出了 `snapshot_blob.bin`。仅声明默认快照的构建继续使用 `snapshot_blob.bin`。所选文件缺失或为空时，打包失败。切换构建后应从同一份构建包重新生成镜像和测试内核绑定，子进程的共享文件参数必须与镜像中的快照一致。
+
 打包器在发布前回读落盘的 ELF 和数据文件。复制运行包后，可以用单独保存的打包回执核对接收端的文件清单、大小和 SHA-256。
 
 ```sh

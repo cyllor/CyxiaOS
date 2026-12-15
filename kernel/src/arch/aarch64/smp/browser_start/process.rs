@@ -1742,7 +1742,7 @@ fn prepare(
         if plan.pid != pid {
             return Err(-13);
         }
-        let count = role_runtime::arguments(plan, &mut arguments)?;
+        let count = role_runtime::arguments(plan, m.snapshot()?, &mut arguments)?;
         &arguments[..count]
     } else {
         argv

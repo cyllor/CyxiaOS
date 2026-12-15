@@ -22,30 +22,42 @@ GUEST = Path("out/CyxiaOSArm64")
 # fonts are used. Exclude inspector sources, test runner, mock Vulkan ICD,
 # Qt shims and trace processor. ELF closure traversal still checks every NEEDED.
 LIBS = ("libEGL.so", "libGLESv2.so", "libvk_swiftshader.so", "libvulkan.so.1")
-ASSETS = ("content_shell.pak", "icudtl.dat", "snapshot_blob.bin", "vk_swiftshader_icd.json",
+BINARIES = ("content_shell", *LIBS)
+ASSETS = ("content_shell.pak", "icudtl.dat", "vk_swiftshader_icd.json",
           "etc/fonts/fonts.conf", "test_fonts/LICENSE", "test_fonts/Arimo-Regular.ttf",
           "test_fonts/Arimo-Bold.ttf", "test_fonts/Tinos-Regular.ttf", "test_fonts/Cousine-Regular.ttf")
-REQUIRED = ("content_shell", *LIBS, *ASSETS)
+PREFIX = "/app/" + str(GUEST) + "/"
+
+
+def required_files(manifest):
+    """Select the target's startup data, even when packaging on a different host."""
+    paths = rp.gn_entries(v5.ENTRY, manifest)
+    # Chromium 158 Linux builds also list the default blob used to generate
+    # the Blink context snapshot. Darwin cross-builds use the default directly.
+    context = "v8_context_snapshot.bin"
+    snapshot = context if PREFIX + context in paths else "snapshot_blob.bin"
+    files = (*BINARIES, *ASSETS, snapshot)
+    for name in files:
+        require(paths.get(PREFIX + name) is False, "Missing from GN runtime: " + name)
+    return files
 
 
 def stage(out, runtime_root, work):
     out = out.resolve(strict=True)
-    manifest = out / "content_shell.runtime_deps"
-    paths = rp.gn_entries(v5.ENTRY, manifest)
-    prefix = "/app/" + str(GUEST) + "/"
+    files = required_files(out / "content_shell.runtime_deps")
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         app = Path(tmp)
-        for relative in REQUIRED:
-            require(paths.get(prefix + relative) is False, "Missing from GN runtime: " + relative)
+        for relative in files:
             origin = out / relative
-            require(origin.resolve(strict=True) == origin and origin.is_file(), "Invalid file: " + relative)
+            require(origin.resolve(strict=True) == origin and origin.is_file() and origin.stat().st_size,
+                    "Invalid file: " + relative)
             target = app / GUEST / relative
             target.parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(origin, target)
             require(sdk.digest(origin) == sdk.digest(target), "Runtime input changed")
         graph = rp.package(app, runtime_root, work / "package", v5.ENTRY,
-                           extra_libraries=[prefix + s for s in LIBS],
-                           assets=[prefix + s for s in ASSETS])
+                           extra_libraries=[PREFIX + s for s in LIBS],
+                           assets=[PREFIX + s for s in files if s not in BINARIES])
     return graph
 
 

@@ -16,187 +16,11 @@ concurrency:
 
 env:
   SOURCE_SHA: e408a41f61053db804996c070c41145980d0a15e
-  BUILD_RUN: '49185589944'
-  BUILD_ARTIFACT: '16812534391'
-  BUILD_ARTIFACT_DIGEST: sha256:5747e8c47beeff83ded4fcc09a60eea2783b59b9bc61db9796b3291c3b12dc03
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
   artifact-and-host-tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    outputs:
-      shell_sha: ${{ steps.verify.outputs.shell_sha }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ env.SOURCE_SHA }}
-          persist-credentials: false
-      - name: Bind exact upstream build artifact and provenance
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          mkdir -p evidence
-          python3 - <<'PY'
-          import json, os, urllib.request
-          from pathlib import Path
-          e = os.environ
-          base = 'https://api.github.com/repos/' + e['GITHUB_REPOSITORY'] + '/actions/'
-          headers = {'Authorization': 'Bearer ' + e['GH_TOKEN'], 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
-          def get(path):
-              with urllib.request.urlopen(urllib.request.Request(base + path, headers=headers), timeout=30) as f:
-                  return json.load(f)
-          run = get('runs/' + e['BUILD_RUN'])
-          artifact = get('artifacts/' + e['BUILD_ARTIFACT'])
-          assert str(run['id']) == e['BUILD_RUN'] and run['head_sha'] == e['SOURCE_SHA']
-          assert run['head_branch'] == 'ci/resume-content-shell-3d694279-j10'
-          assert run['path'] == '.github/workflows/chromium-content-shell.yml'
-          assert run['status'] == 'completed' and run['conclusion'] == 'success'
-          assert str(artifact['id']) == e['BUILD_ARTIFACT'] and not artifact['expired']
-          assert str(artifact['workflow_run']['id']) == e['BUILD_RUN']
-          assert artifact['workflow_run']['head_sha'] == e['SOURCE_SHA']
-          assert artifact['name'] == 'content-shell-wayland-aarch64-' + e['SOURCE_SHA'] + '-4'
-          assert artifact['digest'] == e['BUILD_ARTIFACT_DIGEST']
-          assert 0 < artifact['size_in_bytes'] < 2 * 1024**3
-          Path('evidence/build-provenance.json').write_text(json.dumps({'source':e['SOURCE_SHA'],'run_id':run['id'],'artifact_id':artifact['id'],'digest':artifact['digest'],'bytes':artifact['size_in_bytes']}, indent=2))
-          PY
-      - name: Download completed build without invoking Ninja
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          run-id: ${{ env.BUILD_RUN }}
-          artifact-ids: ${{ env.BUILD_ARTIFACT }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/chromium-built
-          merge-multiple: true
-      - name: Verify package bytes, target identity and closure
-        id: verify
-        env:
-          BUILD_DIR: ${{ runner.temp }}/chromium-built
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import hashlib, json, os, tarfile
-          from pathlib import Path, PurePosixPath
-          from tools.chromium_runtime_package import verify_package, MAX_PACKAGE_FILES, MAX_PACKAGE_BYTES
-          root = Path(os.environ['BUILD_DIR'])
-          def only(name):
-              paths = [p for p in root.rglob(name) if p.is_file() and not p.is_symlink()]
-              assert len(paths) == 1, (name, paths)
-              return paths[0]
-          def identity(p):
-              with p.open('rb') as f:
-                  return {'bytes':p.stat().st_size,'sha256':hashlib.file_digest(f,'sha256').hexdigest()}
-          report = json.loads(only('summary.json').read_text())
-          assert report['source']['commit'] == os.environ['SOURCE_SHA']
-          assert report['target'] == 'content_shell' and report['backend'] == 'wayland'
-          assert report['status'] == 'CONTENT_SHELL_PACKAGED_NOT_RUN'
-          assert report['target_built'] is True and report['runtime_package_verified'] is True
-          assert report['guest_execution'] is False and report['runtime_authorized'] is False
-          archive = only('content-shell-package.tar.gz')
-          assert identity(archive) == report['package_archive'], 'package archive identity mismatch'
-          target = only('content_shell')
-          assert identity(target) == {k:report['binary'][k] for k in ('bytes','sha256')}
-          deps = only('content_shell.runtime_deps')
-          assert identity(deps) == {k:report['runtime_deps'][k] for k in ('bytes','sha256')}
-          destination = root / 'verified-extraction'
-          destination.mkdir()
-          with tarfile.open(archive, 'r:gz') as tar:
-              members = tar.getmembers()
-              assert len(members) <= MAX_PACKAGE_FILES * 3
-              assert sum(m.size for m in members) <= MAX_PACKAGE_BYTES
-              names = set()
-              for m in members:
-                  p = PurePosixPath(m.name)
-                  assert p.parts and p.parts[0] == 'content-shell-package' and '..' not in p.parts and not p.is_absolute()
-                  assert m.name not in names and (m.isfile() or m.isdir() or m.islnk())
-                  names.add(m.name)
-                  if m.islnk():
-                      link = PurePosixPath(m.linkname)
-                      assert link.parts and link.parts[0] == 'content-shell-package' and '..' not in link.parts and not link.is_absolute()
-              tar.extractall(destination, members=members, filter='data')
-          package = destination / 'content-shell-package'
-          closure = report['package_verification']['closure_sha256']
-          verified = verify_package(package, closure)
-          graph = json.loads((package/'closure.json').read_text())
-          shell = '/app/out/CyxiaOSWaylandArm64/content_shell'
-          assert {k:graph['objects'][shell][k] for k in ('bytes','sha256')} == identity(target), 'package and compiled target differ'
-          assert identity(package/'rootfs'/shell.lstrip('/')) == identity(target)
-          Path('evidence/verified-closure.json').write_text(json.dumps(graph, indent=2))
-          Path('evidence/artifact-result.json').write_text(json.dumps({'status':'PASS','verified':verified,'shell_sha256':report['binary']['sha256'],'target':'content_shell','guest_execution':'NOT_RUN','production_acceptance':False}, indent=2))
-          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
-              print('shell_sha=' + report['binary']['sha256'],file=f)
-          PY
-      - name: Run exact-source compatible host contracts
-        run: |
-          set -euo pipefail
-          python3 -B -m unittest -v \
-            tests.host.test_chromium_compile_receipt \
-            tests.host.test_chromium_runtime_package \
-            tests.host.test_chromium_content_shell_host \
-            tests.host.test_chromium_wayland_session 2>&1 | tee evidence/host-tests.log
-      - name: Install exact Rust toolchain for the offline media checker
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.95.0 --profile minimal --no-self-update
-          cargo +1.95.0 build --locked -p cyxia-posix --example check_segmented_runtime --features linux-elf --target-dir "$RUNNER_TEMP/media-checker"
-      - name: Propose a new offline Guest medium from verified build bytes
-        env:
-          BUILD_DIR: ${{ runner.temp }}/chromium-built
-        run: |
-          set -euo pipefail
-          python3 - <<'PYTHON'
-          import json, os, shutil, hashlib, sys
-          from pathlib import Path
-          sys.path.insert(0, str(Path('tools').resolve()))
-          import chromium_wayland_image as media
-          root = Path(os.environ['BUILD_DIR']); tmp = Path(os.environ['RUNNER_TEMP']); package = root/'verified-extraction/content-shell-package/rootfs'
-          def only(name):
-              paths = [p for p in root.rglob(name) if p.is_file() and not p.is_symlink()]
-              # The extracted package contains a second copy of content_shell, but receipts and the GN manifest are retained separately.
-              paths = [p for p in paths if 'verified-extraction' not in p.parts]
-              assert len(paths) == 1, (name,paths)
-              return paths[0]
-          def digest(path):
-              with path.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
-          original = only('build-receipt.json')
-          receipt = json.loads(original.read_text())
-          relocated = tmp/'relocated-wayland/out/CyxiaOSArm64'; relocated.mkdir(parents=True)
-          compiled = package/'app/out/CyxiaOSWaylandArm64'
-          for item in media.REQUIRED:
-              dest=relocated/item; dest.parent.mkdir(parents=True,exist_ok=True)
-              shutil.copyfile(compiled/item,dest)
-          shutil.copyfile(only('content_shell.runtime_deps'),relocated/'content_shell.runtime_deps')
-          # Absolute paths in the original receipt were on the build runner; preserve all digest and configuration fields.
-          receipt['binary']['path'] = str(relocated/'content_shell')
-          receipt['runtime_deps']['path'] = str(relocated/'content_shell.runtime_deps')
-          local_receipt=tmp/'relocated-build-receipt.json'; local_receipt.write_text(json.dumps(receipt))
-          result=media.propose(local_receipt,package,tmp/'guest-media',tmp/'media-checker/debug/examples/check_segmented_runtime')
-          pin=json.loads((tmp/'guest-media/binding.json').read_text())
-          assert pin['shell'] == receipt['binary']['sha256']
-          assert pin['shell'] == json.loads(Path('evidence/artifact-result.json').read_text())['shell_sha256']
-          Path('evidence/media-proposal.json').write_text(json.dumps({'status':'PROPOSED_NOT_RUN','input_receipt_sha256':digest(original),'binding':pin,'media':result,'production_acceptance':False},indent=2))
-          PYTHON
-      - name: Retain proposed test-only signed medium and candidate binding
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: chromium-hosted-guest-media-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/guest-media/browser.v5
-            ${{ runner.temp }}/guest-media/binding.json
-            ${{ runner.temp }}/guest-media/wayland_medium.rs
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 7
-      - name: Publish package and host test evidence (not Guest execution)
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: chromium-cosmic-verified-input-${{ github.run_id }}-${{ github.run_attempt }}
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 14
+    uses: ./.github/workflows/chromium-cosmic-media.yml
 
   prepare-emulator:
     runs-on: ubuntu-24.04
@@ -364,14 +188,16 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
       EXPECTED_SHELL: ${{ needs.artifact-and-host-tests.outputs.shell_sha }}
+      MEDIA_ID: ${{ needs.artifact-and-host-tests.outputs.media_id }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ env.SOURCE_SHA }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: chromium-hosted-guest-media-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.artifact-and-host-tests.outputs.media_id }}
+          merge-multiple: true
           path: ${{ runner.temp }}/guest-media
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -418,7 +244,7 @@ jobs:
           # This is a temporary, test-only kernel binding, not a change to the branch or production policy.
           pin_file=Path('kernel/src/arch/aarch64/smp/browser_start/wayland_medium.rs')
           shutil.copyfile(m/'wayland_medium.rs',pin_file)
-          Path('guest-evidence/inputs.json').write_text(json.dumps({'media':report,'qemu':qemu,'catalog':build,'source_commit':os.environ['SOURCE_SHA'],'test_only_binding':True},indent=2))
+          Path('guest-evidence/inputs.json').write_text(json.dumps({'media':report,'qemu':qemu,'catalog':build,'source_commit':os.environ['GITHUB_SHA'],'media_artifact':os.environ['MEDIA_ID'],'test_only_binding':True},indent=2))
           PYTHON
           git diff --check
           test "$(git diff --name-only HEAD)" = kernel/src/arch/aarch64/smp/browser_start/wayland_medium.rs || test -z "$(git diff --name-only HEAD)"
