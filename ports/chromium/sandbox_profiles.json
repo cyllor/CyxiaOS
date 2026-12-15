@@ -458,8 +458,8 @@
       },
       {
         "path": "crates/prototype/src/domains/tasks/scheduler/telemetry.rs",
-        "sha256": "0df5e5df3e54acbea76ee9c29e573d94ae1a8856d410cc15353ed85a17adc073",
-        "drift_reason": "2026-12-14 F02-04: bounded D01 scheduling telemetry is an explicit native dependency; no runtime gate is promoted."
+        "sha256": "ec7f2ae94564a1a454de11075893fb31d7c2a33b0b50ad0357da6cda8500241d",
+        "drift_reason": "2026-12-14 F02-04: bounded D01 scheduling telemetry is an explicit native dependency; no runtime gate is promoted. 2026-12-15 F02-04: validate raw D01 capacity before rounding the occupied share. Previous digest 0df5e5df3e54acbea76ee9c29e573d94ae1a8856d410cc15353ed85a17adc073."
       },
       {
         "path": "kernel/Cargo.toml",
