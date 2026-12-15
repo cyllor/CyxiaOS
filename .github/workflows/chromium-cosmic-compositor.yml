@@ -5,13 +5,17 @@ on:
     branches: ['ci/resume-content-shell-3d694279-j10']
     paths: ['.github/workflows/chromium-cosmic-compositor.yml']
   workflow_dispatch:
+  workflow_call:
+    outputs:
+      catalog_id:
+        value: ${{ jobs.build-compositor.outputs.catalog_id }}
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: chromium-cosmic-compositor-${{ github.ref }}
+  group: chromium-cosmic-compositor-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -23,6 +27,8 @@ jobs:
   build-compositor:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    outputs:
+      catalog_id: ${{ steps.catalog.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -330,7 +336,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/reconstructed/rootfs"
           python3 -B tools/desktop_ports.py --manifest ports/xkb/manifest.json fetch --package xkeyboard-config --online 2>&1 | tee compositor-evidence/xkb-source.log
           python3 -B tools/install_xkb_data.py --output "$RUNNER_TEMP/xkb-data" 2>&1 | tee compositor-evidence/xkb-assets.log
-          python3 -B tools/build_xkb.py build --fetch --output "$RUNNER_TEMP/xkb-host" --rootfs "$RUNNER_TEMP/xkb-data/rootfs" --jobs 4 2>&1 | tee compositor-evidence/xkm.log
+          # The pinned Wayland catalog uses the XKB source tables without the X11 server's .xkm cache.
           python3 -B tools/cosmic_ports.py fetch --component cosmic-notifications 2>&1 | tee compositor-evidence/notification-source.log
           git init "$RUNNER_TEMP/libcosmic"
           git -C "$RUNNER_TEMP/libcosmic" remote add origin https://github.com/pop-os/libcosmic.git
@@ -343,6 +349,7 @@ jobs:
           sys.path.insert(0,str(Path('tools').resolve()))
           import build_cosmic_comp_aarch64 as comp
           import install_cosmic_locale_v1 as locale
+          import install_cosmic_locale_v2 as historical
           p=Path(os.environ['RUNNER_TEMP']); seed=p/'reconstructed/rootfs'; sdk=Path('artifacts/sysroot/aarch64-musl')
           def copy(src,dst):
               assert src.is_file() and not src.is_symlink(), 'missing regular input: '+str(src)
@@ -350,10 +357,30 @@ jobs:
           for source in (p/'xkb-data/rootfs',p/'cosmic-fonts/rootfs'):
               for path in source.rglob('*'):
                   if path.is_file(): copy(path,seed/path.relative_to(source))
-          for guest,row in locale.FILES.items():
-              source=sdk/row['source_group']/row['source_relative']; copy(source,seed/guest.lstrip('/'))
-          copy(Path('ports/dbus/session.conf'),seed/'etc/dbus-1/session.conf')
-          copy(Path('ports/cosmic/native-workspace-applets-v1/hicolor-index.theme'),seed/'usr/share/icons/hicolor/index.theme')
+          for guest,row in historical.FILES.items():
+              source=sdk/row['source_group']/row['source_relative']
+              dest=seed/guest.lstrip('/')
+              copy(source,dest)
+              # The two pinned libX11 generators differ only in two whitespace-only
+              # lines. Check both endpoints and preserve every nonblank line.
+              if guest.endswith('/Compose') and comp.base.digest(source)==locale.FILES[guest]['sha256']:
+                  raw=source.read_bytes()
+                  hangul=b'# Conjoining Jamo for Korean Hangul\n'
+                  math=b'# Characters from "Mathematical Operators"\n'
+                  assert raw.count(hangul)==raw.count(math)==1
+                  data=raw.replace(hangul,hangul+b' '*76+b'\n').replace(math,b'   \n'+math)
+                  assert [line for line in data.splitlines() if line.strip()]==[line for line in raw.splitlines() if line.strip()]
+                  dest.write_bytes(data)
+              assert dest.stat().st_size==row['bytes'] and comp.base.digest(dest)==row['sha256'], guest
+          workspace=Path('ports/cosmic/native-workspace-applets-v1')
+          copy(workspace/'session-bus.conf',seed/'etc/dbus-1/session.conf')
+          # Apply the notification applet's additions to the original workspace theme.
+          index=seed/'usr/share/icons/hicolor/index.theme'
+          copy(workspace/'hicolor-index.theme',index)
+          theme=index.read_text().replace('Directories=scalable/apps\n','Directories=scalable/apps,scalable/actions,scalable/status\n')
+          for context in ('Actions','Status'):
+              theme+=f'\n[scalable/{context.lower()}]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\nContext={context}\n'
+          index.write_text(theme)
           # Keep the original builder's independent, reviewed asset-tree gate; a
           # different reconstructed tree is a candidate, not an accepted catalog.
           evidence=Path('compositor-evidence'); expected=comp.ASSETS
@@ -386,6 +413,7 @@ jobs:
           (out/'build-report.json').write_text(json.dumps(report,indent=2))
           PYTHON
       - name: Publish static compositor and exact accepted catalog
+        id: catalog
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: cosmic-aarch64-verified-catalog-${{ github.run_id }}-${{ github.run_attempt }}

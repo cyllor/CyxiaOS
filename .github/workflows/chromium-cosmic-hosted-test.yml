@@ -66,12 +66,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  rebuild-catalog:
+    # Rebuild the exact historical tree from source only when no seed is configured.
+    if: ${{ vars.CYXIA_COSMIC_ASSET_RUN == '' && vars.CYXIA_COSMIC_ASSET_ARTIFACT == '' && vars.CYXIA_COSMIC_ASSET_DIGEST == '' }}
+    uses: ./.github/workflows/chromium-cosmic-compositor.yml
+
   build-catalog:
-    # The historical exact assets were kept on MacData, not in this repo.
-    # Supply only the pinned rootfs asset seed, not executable binaries.
-    if: ${{ vars.CYXIA_COSMIC_ASSET_RUN != '' && vars.CYXIA_COSMIC_ASSET_ARTIFACT != '' && vars.CYXIA_COSMIC_ASSET_DIGEST != '' }}
+    # Any supplied value requires the complete, independently verified seed.
+    if: ${{ vars.CYXIA_COSMIC_ASSET_RUN != '' || vars.CYXIA_COSMIC_ASSET_ARTIFACT != '' || vars.CYXIA_COSMIC_ASSET_DIGEST != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    outputs:
+      catalog_id: ${{ steps.catalog.outputs.artifact-id }}
     env:
       ASSET_RUN: ${{ vars.CYXIA_COSMIC_ASSET_RUN }}
       ASSET_ARTIFACT: ${{ vars.CYXIA_COSMIC_ASSET_ARTIFACT }}
@@ -166,6 +172,7 @@ jobs:
             --sdk "$SDK" --mesa "$SDK/mesa-native-port" --rootfs "$RUNNER_TEMP/assets-verified" \
             --catalog "$RUNNER_TEMP/cosmic-catalog" --jobs 4 2>&1 | tee catalog-evidence/compositor.log
       - name: Retain real compositor catalog
+        id: catalog
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: chromium-hosted-catalog-${{ github.run_id }}-${{ github.run_attempt }}
@@ -182,7 +189,12 @@ jobs:
           retention-days: 7
 
   hosted-guest:
-    needs: [artifact-and-host-tests, prepare-emulator, build-catalog]
+    needs: [artifact-and-host-tests, prepare-emulator, build-catalog, rebuild-catalog]
+    if: >-
+      ${{ !cancelled() && needs.artifact-and-host-tests.result == 'success' &&
+          needs.prepare-emulator.result == 'success' &&
+          ((needs.build-catalog.result == 'success' && needs.rebuild-catalog.result == 'skipped') ||
+           (needs.rebuild-catalog.result == 'success' && needs.build-catalog.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -205,7 +217,8 @@ jobs:
           path: ${{ runner.temp }}/qemu-artifact
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: chromium-hosted-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.build-catalog.outputs.catalog_id || needs.rebuild-catalog.outputs.catalog_id }}
+          merge-multiple: true
           path: ${{ runner.temp }}/cosmic-catalog
       - name: Verify candidate media, catalog, and exact Linux emulator
         run: |
@@ -297,13 +310,13 @@ jobs:
 
   hosted-verdict:
     if: ${{ always() }}
-    needs: [artifact-and-host-tests, prepare-emulator, build-catalog, hosted-guest]
+    needs: [artifact-and-host-tests, prepare-emulator, build-catalog, rebuild-catalog, hosted-guest]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       MEDIA: ${{ needs.artifact-and-host-tests.result }}
       QEMU: ${{ needs.prepare-emulator.result }}
-      CATALOG: ${{ needs.build-catalog.result }}
+      CATALOG: ${{ needs.build-catalog.result == 'skipped' && needs.rebuild-catalog.result || needs.build-catalog.result }}
       GUEST: ${{ needs.hosted-guest.result }}
     steps:
       - name: Publish explicit test boundaries
@@ -311,7 +324,7 @@ jobs:
           printf 'Media: %s\nQEMU: %s\nCatalog: %s\nGuest: %s\n' "$MEDIA" "$QEMU" "$CATALOG" "$GUEST" | tee -a "$GITHUB_STEP_SUMMARY"
           echo 'Full chrome and online benchmarks: NOT_RUN' >> "$GITHUB_STEP_SUMMARY"
           if [ "$MEDIA" != success ] || [ "$QEMU" != success ] || [ "$CATALOG" != success ] || [ "$GUEST" != success ]; then
-            echo 'BLOCKED: all four independent stages must pass. Catalog preparation requires the pinned rootfs asset seed (CYXIA_COSMIC_ASSET_RUN, CYXIA_COSMIC_ASSET_ARTIFACT, CYXIA_COSMIC_ASSET_DIGEST).' | tee -a "$GITHUB_STEP_SUMMARY"
+            echo 'BLOCKED: media, QEMU, the exact historical catalog and the guest must all pass.' | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           echo 'PASS: offline content_shell, test-only Guest scope.' >> "$GITHUB_STEP_SUMMARY"
