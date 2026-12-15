@@ -1749,6 +1749,54 @@ impl Scheduler {
             .allowed_mask = mask;
         Ok(())
     }
+    /// Recheck a prepared context before its owner publishes the first
+    /// runnable roster. The caller supplies the protected placement, never
+    /// a task's requested mask. This reads the existing reservation without
+    /// issuing a dispatch, advancing a window or activating an RT contract.
+    pub fn check_initial_placement(
+        &self,
+        key: ObjectKey,
+        cpu: usize,
+        allowed_mask: u64,
+        layout: CpuLayout,
+    ) -> Result<(), Error> {
+        if !layout.permits(cpu) {
+            return Err(Error::Auth);
+        }
+        self.check_recovery_floor(cpu, layout.generation)?;
+        let i = self.thread(key)?;
+        let t = self.threads[i].as_ref().ok_or(Error::Stale)?;
+        let c = &self.cpus[cpu];
+        if usize::from(t.spec.cpu) != cpu
+            || t.spec.allowed_mask != allowed_mask
+            || allowed_mask & (1 << cpu) == 0
+            || c.home_slots & (1 << i) == 0
+        {
+            return Err(Error::Auth);
+        }
+        if c.quarantine_generation != 0 {
+            return Err(Error::NotReady);
+        }
+        if c.credit.is_some()
+            || c.completion.is_some()
+            || self.completion_slots & (1 << i) != 0
+            || self.active_dispatches().any(|a| a.grant.thread == key)
+        {
+            return Err(Error::Busy);
+        }
+        if t.state != RunState::Runnable
+            || t.last_dispatch != 0
+            || t.actual != 0
+            || t.spent != 0
+            || t.carry_spent != 0
+            || t.realtime
+                .as_ref()
+                .is_some_and(|rt| !rt.staged_for(layout.generation))
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
     pub fn thread_affinity(&self, key: ObjectKey) -> Result<u64, Error> {
         Ok(self.threads[self.thread(key)?]
             .ok_or(Error::Stale)?
@@ -2031,13 +2079,25 @@ impl Scheduler {
             return Err(Error::NotReady);
         }
         self.roll(cpu, now)?;
-        if remaining_ns < headroom_ns {
-            return Ok(None);
-        }
+        // Changing a CPU's role does not retire its home threads. Protect
+        // their unspent promises (including refundable remote service) and
+        // the wall time needed for runnable minima. The control owner cannot
+        // refresh or invalidate an RT job using its new layout generation.
+        let (promised, minimum) = self.remaining_promises(cpu, None);
+        let envelope = required_ns.max(headroom_ns);
         let c = self.cpus[cpu];
-        if required_ns > CPU_BUDGET_NS.saturating_sub(c.spent)
+        if required_ns
+            > CPU_BUDGET_NS
+                .saturating_sub(c.spent)
+                .saturating_sub(promised)
             || required_ns > CONTROL_BUDGET_NS.saturating_sub(c.control_spent)
-            || required_ns > remaining_ns
+            || envelope > remaining_ns.saturating_sub(minimum)
+            || envelope > self.realtime_event(cpu).saturating_sub(now)
+            || (self.realtime_live != 0
+                && self.home_threads(cpu).any(|t| {
+                    t.state == RunState::Runnable
+                        && t.realtime.as_ref().is_some_and(RealtimeState::ready)
+                }))
         {
             return Ok(None);
         }
@@ -2154,10 +2214,17 @@ impl Scheduler {
         self.last_now = self.last_now.max(finished);
         self.cpus[cpu].spent = self.cpus[cpu].spent.saturating_add(actual);
         self.cpus[cpu].control_spent = self.cpus[cpu].control_spent.saturating_add(actual);
-        if self.cpus[cpu].spent > CPU_BUDGET_NS
+        let overrun = self.cpus[cpu].spent > CPU_BUDGET_NS
             || self.cpus[cpu].control_spent > CONTROL_BUDGET_NS
-            || finished > end
-        {
+            || finished > end;
+        // Preserve the same conservative occupied-window debit used by
+        // complete_control; this does not authorize any replacement work.
+        let charged_through = finished.saturating_sub(1).max(started);
+        let carry_failed = charged_through >= end
+            && self
+                .carry_control_completion(cpu, actual, charged_through)
+                .is_err();
+        if overrun || carry_failed {
             self.cpus[cpu].quarantine_generation =
                 self.cpus[cpu].quarantine_generation.max(generation);
             self.cpus[cpu].recovery_after = if finished.is_multiple_of(WINDOW_NS) {

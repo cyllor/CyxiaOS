@@ -236,7 +236,8 @@ _start:
     phase 8
     address x0, path
     address x1, argv
-    str x0, [x1]
+    address x9, display_name
+    str x9, [x1]           // argv[0] deliberately differs from the exec path.
     address x9, after
     str x9, [x1, #8]
     address x2, environment
@@ -258,6 +259,14 @@ _start:
     check_environment 48, env_empty
     ldr x9, [sp, #56]
     cbnz x9, .Lfailed
+    check_environment 8, display_name
+    ldr x9, [sp, #112]     // AT_EXECFN after PAGESZ, ENTRY, SYSINFO_EHDR.
+    cmp x9, #31
+    b.ne .Lfailed
+    check_environment 120, path
+    ldp x9, x10, [sp, #128]
+    orr x9, x9, x10
+    cbnz x9, .Lfailed      // AT_NULL terminates the actual auxv.
     mrs x9, tpidr_el0
     cbnz x9, .Lfailed
     address x9, canary
@@ -466,6 +475,7 @@ env_first: .asciz "CYX_F02=one"
 env_second: .asciz "CYX_F02=two"
 env_empty: .byte 0
 path: .asciz "/proc/self/exe"
+display_name: .asciz "self-display"
 after: .asciz "after"
 .p2align 4
 thread_stack: .zero 8192

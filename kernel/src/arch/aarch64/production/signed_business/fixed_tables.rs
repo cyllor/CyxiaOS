@@ -223,6 +223,20 @@ impl Staging {
 }
 
 impl Root {
+    /// Only the ordinary root for this exact backing can supply the worker
+    /// identity. A child or FILE root may share the slot, never the backing.
+    pub(super) fn business_actor(self, slot: usize, epoch: u64) -> Option<Identity> {
+        if !(1..=BUSINESS_CORES).contains(&slot)
+            || self.binding.slot != slot
+            || self.binding.epoch != epoch
+            || self.storage != backing(slot - 1)
+            || !known_backing(self.storage, self.binding)
+        {
+            return None;
+        }
+        Some(self.binding.actor)
+    }
+
     pub(super) fn address(self) -> u64 {
         addresses(self.storage)[ROOT]
     }

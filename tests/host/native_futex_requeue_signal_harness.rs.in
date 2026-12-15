@@ -12,6 +12,7 @@ thread_local! {
     static TARGET_GENERATION:Cell<u64>=const{Cell::new(11)};
     static TARGET_PHYSICAL:Cell<u64>=const{Cell::new(0x10_0204)};
     static TARGET_UNMAPPED:Cell<bool>=const{Cell::new(false)};
+    static PIPE_OUTPUT_BUSY:Cell<bool>=const{Cell::new(false)};
     static TARGET_BUSY:Cell<bool>=const{Cell::new(false)};
     static D01_WAKE_ATTEMPTS:Cell<u64>=const{Cell::new(0)};
 }
@@ -154,4 +155,51 @@ fn requeued_first_terminal_rejects_late_publications(){
     }
     assert_eq!(target_wake(&mut g,&c),0);check_drained(&mut g,&mut c,-4);
     assert!(!g.runtime_publish_wait(0,0));assert_eq!(g.runtime.contexts[0].wake_result,None);clean(&mut g);
+}
+
+#[test]
+fn nested_pipe_revalidation_yields_to_handler_without_replaying_outer_timed_futex(){
+    for flags in [0,signal::SA_RESTART]{
+        let(mut g,mut c)=waiting(flags|signal::SA_NODEFER,128,137);
+        let original=c.clone();
+        requeue(&mut g,&c);send(&mut g,&c);check_drained(&mut g,&mut c,-4);
+        handler(&mut g,&mut c);
+        let outer_sp=c.sp;
+        c.pc=0x2204;c.regs[8]=63;c.regs[..6].copy_from_slice(&[0,32,1,0,0,0]);
+        let inner=c.clone();
+        assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Blocked));
+        g.memory[96]=b'x';
+        assert_eq!(peer_call(&mut g,&c,64,[1,96,1,0,0,0]),1);
+        g.memory[96]=0;
+        g.runtime_wake();
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(i64::MIN));
+        // The readiness reply was consumed. VM validation still owns the
+        // original lease, but the backend has not consumed the byte.
+        PIPE_OUTPUT_BUSY.set(true);
+        assert_eq!(g.runtime_resume_wait(&mut c,100),Some(RunState::Blocked));
+        assert!(g.runtime.contexts[0].retained);
+        assert_eq!(g.objects.snapshot().inflight_references,1);
+        send(&mut g,&c);
+        check_drained(&mut g,&mut c,-4);
+        assert_eq!(g.objects.snapshot().inflight_references,0);
+        assert_eq!(g.memory[32],0);
+        PIPE_OUTPUT_BUSY.set(false);
+        handler(&mut g,&mut c);assert!(c.sp<outer_sp);
+        sigreturn(&mut g,&mut c);
+        assert_eq!(c.sp,outer_sp);
+        if flags==signal::SA_RESTART{
+            assert_eq!(c.pc,inner.pc-4);assert_eq!(c.regs,inner.regs);
+            c.pc=inner.pc; // Model the re-executed SVC.
+            assert_eq!(g.runtime_syscall(&mut c,0x1000,100),Some(RunState::Runnable));
+            assert_eq!(c.regs[0],1);assert_eq!(g.memory[32],b'x');
+        }else{
+            assert_eq!(c.pc,inner.pc);assert_eq!(c.regs[0]as i64,-4);
+            assert_eq!(peer_call(&mut g,&c,63,[0,96,1,0,0,0]),1);
+            assert_eq!(g.memory[96],b'x');
+        }
+        sigreturn(&mut g,&mut c);
+        assert_eq!((c.pc,c.sp,c.regs[0]as i64),(original.pc,original.sp,-4));
+        assert!(g.runtime.contexts[0].interrupted_syscall.is_none());
+        clean(&mut g);
+    }
 }

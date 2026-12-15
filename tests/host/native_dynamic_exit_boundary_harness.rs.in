@@ -3,9 +3,9 @@ use std::{cell::{Cell,RefCell},collections::VecDeque,sync::Mutex};
 use cyxia_posix::{OpenDescriptions,native_process::Descriptors};
 use cyxia_posix::native_process::runtime_file::{FileKey,ReadLease};
 const PAGE:usize=4096; const OBJECTS:usize=3; const FDS:usize=8; const OUTPUT:usize=256;
-const HEAP_BASE:u64=0x2008000000; const BUSINESS_FAULT:u32=1;
+const HEAP_BASE:u64=0x2008000000; const BUSINESS_FAULT:u64=1;
 fn now_ns()->u64{10}
-fn fatal(_:u32)->!{panic!("retirement precondition failed")}
+fn fatal(reason:u64)->!{std::panic::panic_any(reason)}
 fn count(_:usize,_:u64){} fn continuation_count(_:usize){}
 static REPORT:Mutex<[u64;96]>=Mutex::new([0;96]);
 fn observe(index:usize,value:u64){REPORT.lock().unwrap()[index]=value;}
@@ -44,7 +44,7 @@ mod file{
  #[derive(Default)]pub struct Fixture{
   pub calls:Vec<&'static str>,pub drain:VecDeque<Result<bool,i64>>,
   pub release:VecDeque<Result<bool,i64>>,pub close:VecDeque<Result<bool,i64>>,
-  pub custody:[u64;11],
+  pub custody:[u64;16],
  }
  thread_local!{pub static F:RefCell<Fixture>=RefCell::new(Fixture::default());}
  fn check(epoch:u64,actor:Identity,root:u64,asid:u8){
@@ -61,11 +61,11 @@ mod file{
   check(e,a,r,s);F.with(|f|{let mut f=f.borrow_mut();f.calls.push("token");f.close.pop_front().unwrap_or(Ok(true))})
  }
  pub fn execution_continuation_ready(e:u64,a:Identity,r:u64,s:u8)->Result<bool,i64>{check(e,a,r,s);Ok(true)}
- pub fn dynamic_custody_report()->[u64;11]{F.with(|f|f.borrow().custody)}
+ pub fn dynamic_custody_report()->[u64;16]{F.with(|f|f.borrow().custody)}
  pub fn calls()->usize{F.with(|f|f.borrow().calls.len())}
 }
 fn file_errno(error:i64)->i64{error}
-mod signal{pub enum Delivery{Terminate(u8)}}
+mod signal{pub enum Delivery{Handler{},Terminate(u8)}}
 struct Signals;
 impl Signals{fn new()->Self{Self}fn next(&mut self,_:&())->Option<signal::Delivery>{None}}
 struct Lease{held:bool}
@@ -104,7 +104,15 @@ impl VmPool{
   assert_eq!(key,17,"exit must use the original registered root key");f(&mut self.vm)
  }
 }
-struct Linux{exit_calls:usize}
+struct Registration(bool);
+impl Registration{fn authenticate(&self,_:Identity,_:u64)->Option<()>{self.0.then_some(())}}
+struct Linux{
+ exit_calls:usize,vm_reclaimed:bool,pending:Option<()>,registration:Registration,root_asid:u64,report_owner:bool,
+}
+fn write(index:usize,value:u64){assert_eq!(index,2);observe(90,value);}
+impl Linux{
+ // ACTUAL_LINUX_FINISH
+}
 impl Linux{fn resume(&mut self,_:Space,_:&mut user::Context,_:&mut Vm,_:u64)->Option<RunState>{None}}
 struct Group{
  owner:Space,child:Space,dynamic:State,runtime:Runtime,vm:VmPool,linux:Linux,receipt:Option<Receipt>,
@@ -146,6 +154,7 @@ impl Group{
  fn runtime_resume_exec(&mut self,_:&mut user::Context)->Option<RunState>{None}
  fn runtime_current_actor(&self)->Identity{if self.runtime.current==0{self.owner.actor}else{self.child.actor}}
  fn runtime_table(&self)->usize{0}
+ fn runtime_cancel_wait(&mut self,_:usize,_:i64)->bool{panic!("unexpected pipe cancellation")}
  fn runtime_pipe_io(&mut self,_:&[u64;31],_:bool)->Result<Option<i64>,RuntimeError>{panic!("unexpected pipe resume")}
  fn runtime_clone(&mut self,_:&mut user::Context)->Result<u64,RuntimeError>{panic!("unexpected clone")}
  fn runtime_current_space(&self)->Space{self.owner}
@@ -170,6 +179,7 @@ impl Group{
   // The initial protected runtime_syscall has already authenticated this seam.
   self.runtime_finish_exit(c,deadline)
  }
+ fn runtime_drain_creation(&mut self){observe(91,1);}
  // ACTUAL_METHODS
 }
 mod wait_diagnostic{pub fn delivered(_:super::Identity,_:u64,_:i64){}}
@@ -211,7 +221,7 @@ fn setup()->(Group,user::Context){
      ProcessRuntime{actions:(),descriptors}}),exec:None,exec_in_progress:None,
    parent_exited:false,exit_code:0,child:None,terminate_group:false},
   vm:VmPool{vm:Vm{calls:0,work:0,batches:2,retired:false,error:None,usage:(0,0)}},
-  linux:Linux{exit_calls:0},receipt:None,objects,work_result:None,memory:[0;128],write_busy:false,writes:0,thread_calls:Cell::new(0),wake_calls:0};
+  linux:Linux{exit_calls:0,vm_reclaimed:true,pending:None,registration:Registration(false),root_asid:17,report_owner:true},receipt:None,objects,work_result:None,memory:[0;128],write_busy:false,writes:0,thread_calls:Cell::new(0),wake_calls:0};
  g.runtime.contexts[0].clear_tid=64;g.memory[64..68].copy_from_slice(&258u32.to_le_bytes());
  let mut c=user::Context::empty();c.regs[0]=37;c.regs[8]=94;c.regs[1]=0xabcde;
  c.esr=0x5600_0000;c.pc=0x200201b280;c.sp=0x4000;
@@ -435,4 +445,72 @@ fn recovery_finalizer_preserves_existing_exit_code_or_records_forced_failure(){
  let(mut forced,_)=setup();assert_eq!(forced.dynamic_finalizer_step(),Ok(false));
  assert_eq!(forced.dynamic.exit_started,Some(125));assert!(forced.dynamic.failed);
  assert_eq!(forced.vm.vm.calls,0);assert_eq!(file::calls(),0);
+}
+
+
+fn caught_reason(f:impl FnOnce())->u64{
+ let payload=std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).expect_err("retirement gate was bypassed");
+ *payload.downcast::<u64>().expect("expected the original fail-stop code")
+}
+
+#[test]
+fn serial_forced_retirement_retains_boot_and_accepted_read_before_teardown(){
+ for stage in [1,7,8] {
+  let(mut g,c)=setup();g.dynamic.stage=stage;
+  if stage==7 {
+   let table=&mut g.runtime.processes[0].descriptors;
+   let fd=table.open_runtime_file(FileKey{generation:7,object:2},false,64).unwrap();
+   g.dynamic.file_read=Some(table.lease_runtime_read(fd,None).unwrap());
+   g.dynamic.pending=Some(Pending{actor:g.owner.actor,context:c,
+    work:Work::Read{object:2,fd:fd as usize,offset:0,address:64,bytes:1,cursor:0,advance:true}});
+  }
+  let before=g.objects.snapshot();
+  let code=caught_reason(||g.retire());
+  assert_eq!(report(91),0,"serial cleanup started before the dynamic drain");
+  assert_eq!(code>>8,0x534400|u64::from(stage));
+  assert_ne!(code&1,0);
+  assert_eq!(code&0x22,if stage==7{0x22}else{0});
+  assert_eq!(g.dynamic.pending.is_some(),stage==7);assert_eq!(g.dynamic.file_read.is_some(),stage==7);
+  assert_eq!(g.objects.snapshot(),before);assert_eq!(g.vm.vm.calls,0);assert_eq!(file::calls(),0);
+  assert_eq!((report(2),report(90)),(0,0));
+ }
+}
+
+fn drained_group()->Group{
+ let(mut g,mut c)=setup();assert_eq!(first_paid_turn(&mut g,&mut c),RunState::Blocked);
+ for turn in 1..=9{let _=continuation_paid_turn(&mut g,&mut c,turn);}
+ assert_eq!(g.dynamic.stage,9);assert!(g.dynamic.exit_drained);g
+}
+
+#[test]
+fn dynamic_owner_checks_run_before_linux_terminal_store(){
+ let(mut g,_) = setup();g.dynamic.stage=1;
+ let _=caught_reason(||g.finish_linux_retirement());
+ assert_eq!(report(90),0,"Linux reached state 4 while the dynamic owner was live");
+ let mut g=drained_group();
+ for (bit,index) in [1,3,4,6,7,8,9,10].into_iter().enumerate(){
+  file::F.with(|f|f.borrow_mut().custody[index]=1);
+  let code=caught_reason(||g.finish_linux_retirement());
+  assert_eq!((report(2),report(90)),(3,0));
+  assert_eq!(code,0x53460900 | (1<<bit));
+  file::F.with(|f|f.borrow_mut().custody[index]=0);
+ }
+ g.linux.registration=Registration(true);
+ assert_eq!(caught_reason(||g.finish_linux_retirement()),BUSINESS_FAULT);
+ assert_eq!((report(2),report(90)),(3,0),"a Linux refusal published a dynamic terminal");
+ g.linux.registration=Registration(false);
+ g.retire();assert_eq!(report(91),1);
+ assert_eq!((report(2),report(90)),(3,0),"preflight is not terminal publication");
+ g.finish_linux_retirement();assert_eq!((report(2),report(90)),(4,4));
+}
+
+#[test]
+fn stage_nine_without_the_actual_file_drain_is_not_a_terminal_proof(){
+ let mut g=drained_group();
+ g.dynamic.exit_drained=false;
+ assert_eq!(caught_reason(||g.finish_linux_retirement()),0x53440980);
+ assert_eq!((report(2),report(90)),(3,0));
+ g.dynamic.exit_drained=true;g.dynamic.exit_started=None;
+ assert_eq!(caught_reason(||g.finish_linux_retirement()),0x53440980);
+ assert_eq!((report(2),report(90)),(3,0));
 }

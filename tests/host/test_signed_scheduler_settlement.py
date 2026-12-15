@@ -13,6 +13,7 @@ import unittest
 
 from tests.host.test_chromium_native_vm import ROOT, block, declaration
 from tests.host.test_native_arena_recovery import scheduler_source
+from tests.host.test_signed_recovery_admission import source_program as admission_source
 
 BUSINESS = ROOT / "kernel/src/arch/aarch64/production/signed_business.rs"
 SETTLEMENT = BUSINESS.with_suffix("") / "settlement.rs"
@@ -51,19 +52,176 @@ def source_program():
                                                   "pub(super) fn wake(")))
 
 
+def poll_program():
+    # Reuse the real continuous ledger and synthetic wall/CPU clock. Replace
+    # only the aggregate mailbox observation with a single production slot.
+    resident, business = RESIDENT.read_text(), BUSINESS.read_text()
+    ledger = (ROOT / "crates/kernel-core/src/control_plane/role_budget_v0199.rs").read_text()
+    return "\n".join((
+        admission_source().split("#[test]", 1)[0],
+        "impl Cpu0BudgetLedger {" + block(ledger, "pub fn kernel_coordination_spent(") + "}",
+        declaration(resident, "SETTLEMENT_WALL_NS"),
+        declaration(resident, "SETTLEMENT_CPU_NS"),
+        '#[path = "' + str(SETTLEMENT.with_suffix("") / "mailbox.rs") + '"] mod mailbox;',
+        declaration(business, "CLOSED"),
+        declaration(business, "EPOCH", "static"),
+        "mod signed_business { use super::*;",
+        block(business, "pub(super) fn settlement_poll_needed("),
+        block(business, "pub(super) fn settlement_pending("),
+        "}",
+        POLL_CASES.replace("// ACTUAL_POLL", block(resident, "if signed_business::settlement_poll_needed()")),
+    ))
+
+
+POLL_CASES = r'''
+use core::sync::atomic::{AtomicU64, Ordering};
+static SLOT: mailbox::Mailbox<u64, u64> = mailbox::Mailbox::new();
+mod settlement {
+    pub fn occupied() -> bool { super::SLOT.occupied() }
+    pub fn pending() -> bool { super::SLOT.pending() }
+}
+
+fn retry(budget: &Budget, mut wake: u64) -> Result<u64, Error> {
+    let now_ns = || budget.now;
+    let window = now_ns() / WINDOW_NS;
+    // ACTUAL_POLL
+    Ok(wake)
+}
+
+#[test]
+fn empty_general_wakes_back_off_at_measured_kernel_thresholds() {
+    EPOCH.store(7, Ordering::Release);
+    for (spent, delay) in [
+        (999_999, 2_000_000), (1_000_000, 8_000_000), (1_499_999, 8_000_000),
+        (1_500_000, 16_000_000), (1_749_999, 16_000_000),
+        (1_750_000, WINDOW_NS), (2_000_000, WINDOW_NS),
+    ] {
+        let b = Budget::seeded(Class::Coordination, spent, true);
+        // An RT manifest can have an admitted but not yet released contract.
+        let delay = if cfg!(cyxia_business_realtime) { 2_000_000 } else { delay };
+        assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS.min(b.now + delay)));
+        assert_eq!(retry(&b, b.now + 1), Ok(b.now + 1));
+        assert_eq!(b.ledger.kernel_coordination_spent(), spent);
+        assert_eq!(b.ledger.attempts, 0);
+    }
+}
+
+#[test]
+fn late_pending_record_retains_original_retry_and_custody_after_close() {
+    let b = Budget::seeded(Class::Coordination, 1_900_000, true);
+    EPOCH.store(0, Ordering::Release);
+    assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
+    EPOCH.store(7, Ordering::Release);
+    let fallback = retry(&b, WINDOW_NS).unwrap();
+    assert!(fallback > b.now && fallback <= WINDOW_NS);
+    SLOT.publish(mailbox::Key { generation: 7, sequence: 1 }, 42).unwrap();
+    for epoch in [7, CLOSED] {
+        EPOCH.store(epoch, Ordering::Release);
+        assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + 2_000_000));
+        assert_eq!(retry(&b, b.now + 1), Ok(b.now + 1));
+        assert!(SLOT.pending());
+    }
+    let claim = SLOT.claim().unwrap();
+    assert_eq!(claim.request(), 42);
+    claim.applied(84).complete().unwrap();
+    assert_eq!(SLOT.take(), Some(84));
+    assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
+}
+
+#[test]
+fn insufficient_recovery_credit_preserves_pending_work_without_futile_timer_wakes() {
+    EPOCH.store(7, Ordering::Release);
+    SLOT.publish(mailbox::Key { generation: 7, sequence: 2 }, 41).unwrap();
+    for spent in [RECOVERY_NS - SETTLEMENT_CPU_NS + 1, RECOVERY_NS] {
+        let mut b = Budget::seeded(Class::Recovery, spent, true);
+        for epoch in [7, CLOSED] {
+            EPOCH.store(epoch, Ordering::Release);
+            assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
+            assert_eq!(retry(&b, b.now + 5_000_000), Ok(b.now + 5_000_000));
+            assert!(SLOT.pending());
+        }
+        b.idle_until(WINDOW_NS).unwrap();
+        // A stale sample cannot suppress a funded turn in a new window.
+        assert_eq!(retry(&b, 2 * WINDOW_NS), Ok(WINDOW_NS + SETTLEMENT_WALL_NS));
+        assert_eq!(b.ledger.attempts, 0);
+        assert_eq!(b.ledger.lifetime_spent(Class::Recovery), spent);
+    }
+    let b = Budget::seeded(Class::Recovery, RECOVERY_NS - SETTLEMENT_CPU_NS, true);
+    assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + SETTLEMENT_WALL_NS));
+    let claim = SLOT.claim().unwrap();
+    assert_eq!(claim.request(), 41);
+    claim.applied(82).complete().unwrap();
+    assert_eq!(SLOT.take(), Some(82));
+    assert_eq!(SLOT.take(), None);
+}
+
+#[test]
+fn empty_mailbox_with_no_recovery_supply_adds_no_deadline() {
+    EPOCH.store(7, Ordering::Release);
+    let b = Budget::seeded(Class::Recovery, RECOVERY_NS, true);
+    assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
+    assert_eq!(retry(&b, b.now + 1), Ok(b.now + 1));
+    assert!(!SLOT.occupied());
+}
+
+#[test]
+fn previous_window_credit_does_not_throttle_and_real_overruns_remain_fatal() {
+    EPOCH.store(7, Ordering::Release);
+    let mut b = Budget::seeded(Class::Coordination, 1_900_000, true);
+    b.idle_until(WINDOW_NS).unwrap();
+    assert_eq!(b.ledger.aligned_window(), Some(0));
+    assert_eq!(retry(&b, WINDOW_NS * 2), Ok(WINDOW_NS + 2_000_000));
+    b.gap_costs.push_back(2_000_001);
+    assert_eq!(b.sample_gap(), Err(Fault::Coordination(2_000_001)));
+    assert!(b.ledger.ordinary_closed());
+    assert_eq!(b.ledger.lifetime_spent(Class::Coordination), 3_900_001);
+}
+
+#[test]
+#[cfg(not(cyxia_business_realtime))]
+fn repeated_empty_probes_do_not_exhaust_the_window_in_a_metered_counterexample() {
+    EPOCH.store(7, Ordering::Release);
+    let mut b = Budget::seeded(Class::Coordination, 1_000_000, true);
+    // Synthetic entry and return charges, not native timing measurements.
+    for _ in 0..50 {
+        let wake = retry(&b, WINDOW_NS).unwrap();
+        assert!(wake > b.now && wake <= WINDOW_NS);
+        b.gap_costs.extend([50_000, 50_000]);
+        b.idle_until(wake).unwrap();
+        if wake == WINDOW_NS { break; }
+    }
+    assert_eq!(b.waits.last(), Some(&WINDOW_NS));
+    assert_eq!(b.now, WINDOW_NS + 50_000); // paid return sample follows the timer
+    assert!(!b.ledger.ordinary_closed());
+    assert_eq!(b.ledger.lifetime_spent(Class::Coordination),
+               1_000_000 + 100_000 * b.waits.len() as u64);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery), 0);
+}
+'''
+
+
 class SignedSchedulerSettlementTests(unittest.TestCase):
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
+        self.run_cases(source_program(), 15)
+
+    def test_idle_poll_debits_and_signed_realtime_fallback(self):
+        source = poll_program()
+        for flags, minimum in (((), 6), (("--cfg", "cyxia_business_realtime"), 5)):
+            with self.subTest(flags=flags):
+                self.run_cases(source, minimum, flags)
+
+    def run_cases(self, program, minimum, flags=()):
         with tempfile.TemporaryDirectory(prefix="cyx-bounded-settlement-") as temporary:
             folder = Path(temporary)
             source, binary = folder / "settlement.rs", folder / "settlement"
-            source.write_text(source_program())
-            built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+            source.write_text(program)
+            built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", *flags,
                                     str(source), "-o", str(binary)], text=True,
                                    capture_output=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             listing = subprocess.check_output([str(binary), "--list"], text=True)
             cases = [line.removesuffix(": test") for line in listing.splitlines() if line.endswith(": test")]
-            self.assertGreaterEqual(len(cases), 15)
+            self.assertGreaterEqual(len(cases), minimum)
             for case in cases:
                 with self.subTest(case=case):
                     ran = subprocess.run([str(binary), "--exact", case, "--nocapture"],

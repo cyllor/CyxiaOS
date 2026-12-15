@@ -81,6 +81,10 @@ struct CountedLedger {
     inner:Cpu0BudgetLedger, attempts:Vec<(Class,u64,Result<Turn,Error>)>, inject:Option<Error>,
     return_delay:u64,
 }
+impl core::ops::Deref for CountedLedger {
+    type Target=Cpu0BudgetLedger;
+    fn deref(&self)->&Self::Target {&self.inner}
+}
 impl CountedLedger {
     fn reserve_kernel_with_wall(&mut self,cpu:usize,class:Class,amount:u64,wall:u64,now:u64)->Result<Turn,Error> {
         let result=if let Some(error)=self.inject.take() {Err(error)} else {

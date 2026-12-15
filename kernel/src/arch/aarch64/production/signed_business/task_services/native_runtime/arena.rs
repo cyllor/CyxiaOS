@@ -655,7 +655,7 @@ impl Group {
                     self.runtime.processes[txn.process.slot()].linux=Some(linux);
                     self.runtime.processes[txn.process.slot()].sandbox=Some(sandbox);
                     self.runtime.contexts[txn.context.slot()].birth=Some(Child{mode:if txn.fork{Mode::Fork}else{Mode::Exec},role:txn.role,
-                        registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false});
+                        registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false,tid_bytes:[0;2]});
                     Ok(())
                 }).map_err(|_|RuntimeError::Retained)??;
                 // An existing constructor owns every resource on failure,
@@ -750,7 +750,13 @@ impl Group {
                 d02::State::Queued=>{
                     txn.pending=Some(req);
                     if txn.admission.is_some(){return Err(RuntimeError::Retained);}
-                    let started=owner.start_one(now_ns(),scheduler.thread_count(),authorize).map_err(|_|RuntimeError::Retained)?.ok_or(RuntimeError::Retained)?;
+                    let started=owner.start_one_with_registry(
+                        now_ns(), scheduler.thread_count(),
+                        |actor| scheduler.thread_affinity(ObjectKey {
+                            id:actor.id, generation:actor.generation,
+                        }).is_ok(),
+                        authorize,
+                    ).map_err(|_|RuntimeError::Retained)?.ok_or(RuntimeError::Retained)?;
                     if started.request!=req{fatal(BUSINESS_FAULT);}
                     txn.admission=Some(Admission{started,outcome:d02::Outcome::Unknown,completed_ns:0});
                 },
@@ -765,15 +771,25 @@ impl Group {
                 };
                 admission.completed_ns=now_ns();txn.admission=Some(admission);
             }
-            owner.complete_started(admission.started,d02::Completion{outcome:admission.outcome,completed_ns:admission.completed_ns},now_ns(),|ticket,completion|{
+            let confirmed=owner.complete_started(admission.started,d02::Completion{outcome:admission.outcome,completed_ns:admission.completed_ns},now_ns(),|ticket,completion|{
                 if ticket.request!=req{return Err(Error::Stale);}
                 match completion.outcome{
                     d02::Outcome::Created(actor) if actor==txn.actor&&scheduler.thread_affinity(child)==Ok(1<<cpu)=>Ok(()),
                     d02::Outcome::NoEffect if scheduler.thread_affinity(child).is_err()=>Ok(()),_=>Err(Error::Stale),
                 }
             }).map_err(|_|RuntimeError::Retained)?;
+            // Only the D02 owner can confirm the staged scheduler effect.
+            // Unknown retains the exact constructor in Admit, never Ready or Abort.
+            match (confirmed, admission.outcome) {
+                (d02::State::Created(actor), d02::Outcome::Created(effect))
+                    if actor == effect && actor == txn.actor => (),
+                (d02::State::Rejected, d02::Outcome::NoEffect) => {
+                    txn.pending=None;txn.admission=None;
+                    return Err(RuntimeError::Rejected(-11));
+                },
+                _ => return Err(RuntimeError::Retained),
+            }
             txn.pending=None;txn.admission=None;
-            if admission.outcome!=d02::Outcome::Created(txn.actor){return Err(RuntimeError::Rejected(-11));}
             txn.receipt=Some(ChildReceipt{request_id:txn.request,digest:txn.digest,terminal:None});Ok(())
         }).unwrap_or(Err(RuntimeError::Retained))
     }
@@ -973,13 +989,14 @@ impl Group {
 }
 
 impl Group {
-    fn runtime_wait_target(&self,parent:ProcessKey,pid:u64)->Result<Option<ProcessKey>,RuntimeError>{
-        if pid as i64 == -1{
+    fn runtime_wait_target(&self,parent:ProcessKey,pid:i32)->Result<Option<ProcessKey>,RuntimeError>{
+        if pid == -1{
             return self.runtime.processes.iter().any(|p|p.record.parent()==Some(parent)&&p.record.phase()!=Phase::Vacant&&!p.record.reaped)
                 .then_some(None).ok_or(RuntimeError::Rejected(-10));
         }
+        if pid<=0{return Err(RuntimeError::Rejected(-10));}
         self.runtime.processes.iter().find_map(|p|{
-            (p.record.parent()==Some(parent)&&p.record.actor().id==pid&&p.record.phase()!=Phase::Vacant&&!p.record.reaped)
+            (p.record.parent()==Some(parent)&&p.record.actor().id==pid as u64&&p.record.phase()!=Phase::Vacant&&!p.record.reaped)
                 .then(||p.record.key()).flatten()
         }).map(Some).ok_or(RuntimeError::Rejected(-10))
     }
@@ -1025,14 +1042,17 @@ impl Group {
     }
     pub(super) fn runtime_arena_wait4(&mut self,regs:&[u64;31])->Result<Option<i64>,RuntimeError>{
         let parent=self.runtime_selected_context().record.process().ok_or(RuntimeError::Rejected(-116))?;
-        if regs[2]&!1!=0||regs[3]!=0{return Err(RuntimeError::Rejected(-38));}
-        let target=self.runtime_wait_target(parent,regs[0])?;
+        // Only the Linux int arguments use the low register words. Resolve
+        // the selected child to its complete generation-bearing ProcessKey.
+        let options=regs[2] as u32;
+        if options&!1!=0||regs[3]!=0{return Err(RuntimeError::Rejected(-38));}
+        let target=self.runtime_wait_target(parent,regs[0] as i32)?;
         let child=target.and_then(|key|self.runtime.processes.get(key.slot())).map(|p|p.record.actor()).unwrap_or(Identity{id:0,generation:0});
         wait_diagnostic::begin(self.runtime_current_actor(),child,regs);
         let result=(||{
             let terminal=self.runtime.processes.iter().any(|p|p.record.key().is_some_and(|key|target.is_none_or(|target|target==key))&&p.record.terminal(parent).is_some());
             if let Some(value)=self.runtime_wait_status(parent,target,regs[1])?{return Ok(Some(value));}
-            if regs[2]&1!=0&&!terminal{return Ok(Some(0));}
+            if options&1!=0&&!terminal{return Ok(Some(0));}
             if regs[1]!=0{
                 let validated=self.runtime_validate_write(self.runtime_current_space(),regs[1],4);
                 wait_diagnostic::probe(1,validated);

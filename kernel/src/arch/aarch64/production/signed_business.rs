@@ -4,11 +4,13 @@
 //! core. Publication hands each private context to exactly one secondary.
 //! Closing the shared epoch denies new turns without discarding live grants.
 //! Only a separately signed task group may create a child or map owned pages.
-use super::super::{GATES, ONLINE, Page, fatal, signed_exec_trap};
+use super::super::{AFFINITIES, GATES, ONLINE, Page, fatal, signed_exec_trap};
 use super::frames::with_static_table_ledger;
 #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
 use super::role_loader::high_leaf;
 use super::role_loader::{COPY_BUFFER, now_ns, read_clock_v3, sync_code, tlbi};
+#[cfg(cyxia_business_task_services)]
+use super::signed_resident;
 #[cfg(cyxia_resident_net)]
 use super::{net_entropy::Entropy, network_worker};
 use super::{recovery, signed_control, startup_catalog};
@@ -50,7 +52,48 @@ mod native_turn;
 #[path = "signed_business/realtime.rs"]
 mod realtime;
 #[cfg(cyxia_business_realtime)]
-pub(super) const REALTIME_TRACE_BYTES: usize = realtime::TRACE_BYTES;
+pub(super) const REALTIME_METADATA_BYTES: usize =
+    realtime::TRACE_BYTES + core::mem::size_of::<cyxia_driver_gicv2::CpuTargets>();
+
+// SGI0 belongs to domain wake, 13/14 to VM stop/TLB and 15 to terminal
+// stop. SGI12 is a one-shot release hint, with no receipt or grant.
+#[cfg(cyxia_business_realtime)]
+pub(in super::super) const REALTIME_WAKE_IRQ: u32 = 12;
+#[cfg(cyxia_business_realtime)]
+static WAKE_TARGETS: cyxia_driver_gicv2::CpuTargets = cyxia_driver_gicv2::CpuTargets::new();
+
+#[cfg(cyxia_business_realtime)]
+pub(in super::super) fn register_realtime_wake(gic: &cyxia_driver_gicv2::Gic, slot: usize) {
+    if slot > BUSINESS_CORES || cpu::registered_slot() != Some(slot) {
+        fatal(BUSINESS_FAULT);
+    }
+    let target = gic.local_target_mask().unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    if slot != 0 {
+        gic.enable(REALTIME_WAKE_IRQ).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    }
+    WAKE_TARGETS.register(slot, target).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+}
+
+#[cfg(cyxia_business_realtime)]
+fn realtime_routes() -> Result<[u8; BUSINESS_CORES], Error> {
+    if cpu::exception_admission_closed() || WAKE_TARGETS.target(0).is_none() {
+        return Err(Error::NotReady);
+    }
+    let mut routes = [0; BUSINESS_CORES];
+    for (index, target) in routes.iter_mut().enumerate() {
+        *target = WAKE_TARGETS.target(index + 1).ok_or(Error::NotReady)?;
+    }
+    Ok(routes)
+}
+
+#[cfg(cyxia_business_realtime)]
+pub(in super::super) fn valid_realtime_wake(slot: usize, token: u32) -> bool {
+    // GICC_IAR[12:10] identifies the sending interface, not its logical slot.
+    (1..=BUSINESS_CORES).contains(&slot)
+        && on_signed_cpu(slot)
+        && WAKE_TARGETS.target(0) == Some(1u8 << ((token >> 10) & 7))
+}
+
 #[cfg(cyxia_business_realtime)]
 pub(super) fn realtime_trace_pending() -> bool {
     realtime::trace_pending()
@@ -808,6 +851,16 @@ fn scheduler_terminal_check() {
     }
 }
 
+// SMP publishes a unique, boot-first MPIDR table before releasing the workers.
+// Only the dense slot indexes a mask. Compare the full affinity on this CPU.
+fn on_signed_cpu(slot: usize) -> bool {
+    slot < AFFINITIES.len()
+        && REQUIRED_ONLINE & (1u64 << slot) != 0
+        && cpu::registered_slot() == Some(slot)
+        && ONLINE.load(Ordering::Acquire) == REQUIRED_ONLINE
+        && AFFINITIES[slot].load(Ordering::Acquire) == cpu::affinity()
+}
+
 pub(super) fn prepare(
     policy: &ConfirmedBootPolicy<'_>,
     package: &ApprovedPackage,
@@ -815,7 +868,7 @@ pub(super) fn prepare(
     addresses: Layout,
 ) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
-    if cpu::slot() != 0
+    if !on_signed_cpu(0)
         || !(1..=BUSINESS_CORES).contains(&slot)
         || epoch == CLOSED
         || !policy.matches_config_digest(package.config)
@@ -920,7 +973,7 @@ pub(super) fn prepare(
     let (context, tables) = stage_package(storage, package, addresses, args, binding)?;
     #[cfg(cyxia_file_read_client)]
     if slot == file_owner::CPU && !cfg!(feature = "v0303-dynamic-runtime-trial") {
-        let client = thread(slot, epoch);
+        let client = task;
         let root = pa(unsafe { addr_of!((*storage).root).cast() }).0;
         file_owner::client_read::bind_client(
             epoch,
@@ -1030,7 +1083,7 @@ pub(super) fn prepare(
             scheduler.register_group(group)?;
         }
         let spec = ThreadSpec {
-            key: thread(slot, epoch),
+            key: task,
             group,
             cpu: slot as u16,
             allowed_mask: bit,
@@ -1109,12 +1162,52 @@ pub(super) fn prepare_file_owner(
     Ok(())
 }
 
+/// Resolve the immutable actor that actually received this root. A CPU
+/// number alone is never evidence that a task was prepared or published.
+fn prepared_root(slot: usize, epoch: u64) -> Option<(fixed_tables::Root, ObjectKey)> {
+    if !(1..=BUSINESS_CORES).contains(&slot)
+        || PREPARED.load(Ordering::Acquire) & (1 << slot) == 0
+    {
+        return None;
+    }
+    // SAFETY: CPU0 initialized this element before releasing its PREPARED
+    // bit. The token is Copy and never rewritten, including during teardown.
+    // Reading the seal grants no access to a context or to table contents.
+    let root = unsafe {
+        addr_of!(ROOTS)
+            .cast::<Option<fixed_tables::Root>>()
+            .add(slot - 1)
+            .read()
+    }?;
+    let actor = root.business_actor(slot, epoch)?;
+    Some((
+        root,
+        ObjectKey {
+            id: actor.id,
+            generation: actor.generation,
+        },
+    ))
+}
+
+pub(super) fn is_root_identity(slot: usize, actor: Identity) -> bool {
+    // A stopped turn can still be reporting after close. Use the original
+    // publication, while refusing an old generation or a retired writer.
+    let epoch = PUBLISHED.load(Ordering::Acquire);
+    epoch != 0
+        && epoch != CLOSED
+        && actor.generation == epoch
+        && prepared_root(slot, epoch).is_some_and(|(_, key)| {
+            key.id == actor.id
+                && key.generation == actor.generation
+                && RETIRED.load(Ordering::Acquire) & (1 << slot) == 0
+        })
+}
+
 pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
-    if cpu::slot() != 0
+    if !on_signed_cpu(0)
         || epoch == 0
         || epoch == CLOSED
-        || ONLINE.load(Ordering::Acquire) != REQUIRED_ONLINE
         || PREPARED.load(Ordering::Acquire) != BUSINESS_MASK
         || STAGED_EPOCH.load(Ordering::Acquire) != 0
         || EPOCH.load(Ordering::Acquire) != 0
@@ -1140,9 +1233,9 @@ pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Erro
 
 pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     let epoch = policy.boot_epoch();
-    if cpu::slot() != 0
-        || ONLINE.load(Ordering::Acquire) != REQUIRED_ONLINE
-        || !is_staged_epoch(epoch)
+    if !on_signed_cpu(0) || !is_staged_epoch(epoch)
+        || PREPARED.load(Ordering::Acquire) != BUSINESS_MASK
+        || cpu::exception_admission_closed()
     {
         return Err(Error::Denied);
     }
@@ -1150,6 +1243,22 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     {
         return Err(Error::NotReady);
     }
+    #[cfg(cyxia_business_realtime)]
+    let routes = realtime_routes()?;
+    // This boot owner is the sole writer until EPOCH is released. Recheck
+    // every GENERAL and RT reservation before opening ANY gate. The current
+    // signed profile binds each root to the worker holding its context.
+    try_scheduler(|scheduler| {
+        let placement = layout(epoch);
+        for slot in 1..=BUSINESS_CORES {
+            let (_, task) = prepared_root(slot, epoch).ok_or(Error::Denied)?;
+            scheduler
+                .check_initial_placement(task, slot, 1 << slot, placement)
+                .map_err(|_| Error::Denied)?;
+        }
+        Ok::<(), Error>(())
+    })
+    .ok_or(Error::Busy)??;
     let token = Token {
         generation: epoch,
         plane: Plane::Business,
@@ -1173,23 +1282,27 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
         return Err(error);
     }
     #[cfg(cyxia_business_realtime)]
-    {
-        let activated = try_scheduler(|scheduler| realtime::activate(scheduler, epoch, now_ns()))
-            .ok_or(Error::Busy)
-            .and_then(|result| result.map_err(|_| Error::Denied));
-        if let Err(error) = activated {
+    let wake = try_scheduler(|scheduler| realtime::activate(scheduler, epoch, now_ns(), routes))
+        .ok_or(Error::Busy)
+        .and_then(|result| result.map_err(|_| Error::Denied))
+        .inspect_err(|_| {
             #[cfg(cyxia_business_task_services)]
             task_services::fence_vm_admission();
             close_unpublished(gates.len());
-            return Err(error);
-        }
-    }
+        })?;
     // The shared handoff is after all roots, scheduler admissions and target
     // gates have been published. No secondary can observe a partial roster.
     #[cfg(cyxia_resident_net)]
     network_worker::publish(epoch);
-    PUBLISHED.store(epoch, Ordering::Relaxed);
+    PUBLISHED.store(epoch, Ordering::Release);
     EPOCH.store(epoch, Ordering::Release);
+    // The GIC orders SGIR after publication. A secondary that saw zero
+    // keeps IRQs masked through WFI, so a notification issued before WFI
+    // remains pending. The acquire in worker(), never the IRQ, admits work.
+    #[cfg(cyxia_business_realtime)]
+    super::super::gic()
+        .send_sgi(REALTIME_WAKE_IRQ as u8, wake)
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     Ok(BUSINESS_MASK)
 }
 
@@ -1305,14 +1418,23 @@ pub(crate) fn verify_captured_root(slot: usize) {
 }
 
 fn consume_captured_root(active: &AtomicU64, stopped: &AtomicU64) {
-    let expected = active.swap(0, Ordering::AcqRel);
     let captured = user::captured_user_root();
-    if expected == 0 || expected != captured {
+    // The local vector is the only stop publisher. A rejected capture must
+    // neither erase the expected translation nor replace an unconsumed stop.
+    if captured == 0
+        || stopped.load(Ordering::Acquire) != 0
+        || active
+            .compare_exchange(captured, 0, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+    {
         fatal(BUSINESS_FAULT);
     }
-    if stopped.swap(captured, Ordering::AcqRel) != 0 {
-        fatal(BUSINESS_FAULT);
-    }
+    stopped.store(captured, Ordering::Release);
+}
+
+#[cfg(cyxia_business_task_services)]
+pub(super) fn tracked_cpu0_stop_pending() -> bool {
+    TRACKED_STOPPED[0].load(Ordering::Acquire) != 0
 }
 
 #[cfg(cyxia_business_task_services)]
@@ -1340,6 +1462,12 @@ fn entry_mailboxes(slot: usize, tracked: bool) -> (&'static AtomicU64, &'static 
         #[cfg(cyxia_business_task_services)]
         if let (Some(active), Some(stopped)) = (TRACKED_ACTIVE.get(slot), TRACKED_STOPPED.get(slot))
         {
+            // CPU0 has one foreground publisher and its local vector. Both
+            // direct and detached entries must respect the role's whole turn,
+            // including the interval after capture but before consumption.
+            if slot == 0 && signed_resident::role_entry_pending() {
+                fatal(BUSINESS_FAULT);
+            }
             return (active, stopped);
         }
         fatal(BUSINESS_FAULT);
@@ -1359,20 +1487,27 @@ fn park() -> ! {
     }
 }
 
-fn sleep_until(deadline_ns: u64) {
+fn sleep_until(deadline_ns: u64, before_publication: bool) {
     let ticks = (u128::from(deadline_ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000);
     if let Ok(deadline) = u64::try_from(ticks) {
         let armed = &IDLE_ARMED[cpu::slot() - 1];
-        armed.store(true, Ordering::Relaxed);
-        // SAFETY: the work loop owns the private timer and runs no task here.
-        unsafe {
-            timer::arm(deadline);
-            timer::enable_irqs();
+        armed.store(!before_publication, Ordering::Relaxed);
+        // SAFETY: the registered secondary owns this timer with IRQs masked.
+        unsafe { timer::arm(deadline) };
+        if before_publication {
+            // EPOCH is sampled again on return. Until publication no dispatch
+            // depends on a periodic tick. Wake once, deassert this timer PPI,
+            // then admit pending SGIs even on an early or simultaneous wake.
+            timer::idle();
+            unsafe { cpu::disable_timer() };
         }
-        timer::idle();
-        // A periodic EL1 rearm makes the WFI safe even if the first tick
-        // is delivered just before the idle instruction. Mask it before
-        // disabling the timer and before any following EL0 transition.
+        unsafe { timer::enable_irqs() };
+        if !before_publication {
+            // A periodic EL1 rearm covers a runtime tick delivered just
+            // before WFI, including an earlier realtime deadline.
+            timer::idle();
+        }
+        // Restore the mask and disarm before any following EL0 transition.
         unsafe {
             core::arch::asm!(
                 "msr daifset, #2",
@@ -1404,7 +1539,7 @@ fn poll_later() {
             let wake = now.saturating_add(POLL_NS);
             #[cfg(cyxia_business_realtime)]
             let wake = realtime::idle_until(slot, now, wake);
-            sleep_until(wake);
+            sleep_until(wake, false);
         }
         _ => fatal(BUSINESS_FAULT),
     }
@@ -1680,7 +1815,7 @@ fn enter_tracked(
     deadline: u64,
     #[cfg(cyxia_business_task_services)] mut owner: Option<&mut task_services::Group>,
 ) -> Option<Stopped> {
-    if cpu::registered_slot() != Some(slot) {
+    if !on_signed_cpu(slot) {
         entry_fault(1, None);
     }
     if !crate::machine::table_window::closed() {
@@ -1727,10 +1862,10 @@ fn enter_tracked(
     }
     let root = tables.address();
     let asid = tables.asid();
-    context.kind = 0;
-    if stopped.load(Ordering::Acquire) != 0 {
+    if active.load(Ordering::Acquire) != 0 || stopped.load(Ordering::Acquire) != 0 {
         entry_fault(6, None);
     }
+    context.kind = 0;
     #[cfg(cyxia_business_task_services)]
     if let Some(group) = owner.as_mut() {
         match group.observe_owner_enter_diagnosed(tables, context) {
@@ -1739,7 +1874,8 @@ fn enter_tracked(
             Err((phase, error)) => entry_fault(16 + phase, Some(error)),
         }
     }
-    active.store(root | u64::from(asid) << 48, Ordering::Release);
+    let expected = root | u64::from(asid) << 48;
+    active.store(expected, Ordering::Release);
     // SAFETY: its registered foreground alone runs this root and boot-unique
     // ASID. The tracked path records this actual CPU before enabling EL0.
     // Native VM edits occur only in its stopped EL1 turn. The table owner
@@ -1752,16 +1888,15 @@ fn enter_tracked(
         user::enter_owned_until_retired(context, root, asid);
         cpu::disable_timer();
     }
-    let root_asid = stopped.swap(0, Ordering::AcqRel);
-    if active.swap(0, Ordering::AcqRel) != 0 {
+    if active.load(Ordering::Acquire) != 0 {
         entry_fault(7, None);
     }
     if context.kind == 0 {
         entry_fault(8, None);
     }
-    if root_asid != root | u64::from(asid) << 48 {
-        entry_fault(9, None);
-    }
+    let root_asid = stopped
+        .compare_exchange(expected, 0, Ordering::AcqRel, Ordering::Acquire)
+        .unwrap_or_else(|_| entry_fault(9, None));
     #[cfg(cyxia_business_task_services)]
     if let Some(group) = owner {
         group
@@ -1784,7 +1919,7 @@ pub(crate) fn worker(slot: usize) -> ! {
     unsafe { timer::init_cpu_accounting() };
     let epoch = loop {
         match EPOCH.load(Ordering::Acquire) {
-            0 => sleep_until(now_ns().saturating_add(STARTUP_POLL_NS)),
+            0 => sleep_until(now_ns().saturating_add(STARTUP_POLL_NS), true),
             CLOSED => match PUBLISHED.load(Ordering::Acquire) {
                 0 => {
                     #[cfg(cyxia_resident_net)]
@@ -1798,17 +1933,11 @@ pub(crate) fn worker(slot: usize) -> ! {
             epoch => break epoch,
         }
     };
+    let (tables, thread) = prepared_root(slot, epoch).unwrap_or_else(|| fatal(BUSINESS_FAULT));
     let index = slot - 1;
     let storage = backing(index);
     // SAFETY: the epoch publication handed this secondary its private context.
     let context = unsafe { &mut *addr_of_mut!(CONTEXTS).cast::<user::Context>().add(index) };
-    let tables = unsafe {
-        addr_of!(ROOTS)
-            .cast::<Option<fixed_tables::Root>>()
-            .add(index)
-            .read()
-    }
-    .unwrap_or_else(|| fatal(BUSINESS_FAULT));
     #[cfg(cyxia_file_read_client)]
     let root = tables.address();
     #[cfg(cyxia_file_read_client)]
@@ -1817,7 +1946,6 @@ pub(crate) fn worker(slot: usize) -> ! {
         generation: epoch,
         plane: Plane::Business,
     };
-    let thread = thread(slot, epoch);
     #[cfg(cyxia_business_task_services)]
     let mut group = task_services::take(slot, epoch);
     let exit_margin = EXIT_MARGIN_NS;
@@ -1967,7 +2095,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                 #[cfg(cyxia_file_owner_package)]
                 let other_ready = other_ready || file_owner::thread(slot, epoch).is_some();
                 if !other_ready {
-                    sleep_until(wake_ns.min(start_ns.saturating_add(POLL_NS)));
+                    sleep_until(wake_ns.min(start_ns.saturating_add(POLL_NS)), false);
                     continue;
                 }
             } else {

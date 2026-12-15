@@ -218,7 +218,7 @@ def native_d02_layout():
             "pub struct PlanKey {", "pub enum ActionStatus {")),
         *(block(source, signature, True) for signature in (
             "pub struct Request {", "pub enum State {", "struct Row {",
-            "struct CallerHistory {", "struct Group {", "struct Work {", "pub struct Owner {")),
+            "struct CallerHistory {", "struct RetiredTaskFence {", "struct Group {", "struct Work {", "pub struct Owner {")),
         history_charge, "}",
     ))
 

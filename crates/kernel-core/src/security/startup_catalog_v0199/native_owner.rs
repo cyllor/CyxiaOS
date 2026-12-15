@@ -61,8 +61,14 @@ pub struct LifecycleLimits {
     pub retired_task_summaries_per_owner: usize,
 }
 
+/// Fully acknowledged serial same-root threads use the consecutive IDs
+/// below the reserved network worker. Actual grants may end earlier.
+pub const SAME_ROOT_THREAD_LIFETIMES: u64 = 224;
+
+/// Base limits for the independent process and arena paths. Only verified
+/// two-thread profiles select the serial thread horizon below.
 pub const NATIVE_LIFECYCLE_LIMITS: LifecycleLimits = LifecycleLimits {
-    profile_revision: 3,
+    profile_revision: 4,
     child_identities_per_group_boot: 32,
     constructor_receipts_per_owner: crate::control_plane::d02_owner_v0199::MAX_RETAINED_RECEIPTS,
     reuse_retired_identity: false,
@@ -107,6 +113,9 @@ impl VerifiedNativeOwnerRuntime {
         if self.group.is_some() {
             limits.retire_acknowledged_thread_receipt = false;
             limits.retire_acknowledged_arena_receipt = self.processes >= 2 && self.contexts >= 2;
+        }
+        if limits.retire_acknowledged_thread_receipt {
+            limits.child_identities_per_group_boot = SAME_ROOT_THREAD_LIFETIMES;
         }
         limits
     }

@@ -182,7 +182,7 @@ impl Handle {
 /// byte arrays avoids alignment holes. The nonzero table number leaves one
 /// unused representation for Option. All five identity fields round-trip.
 #[cfg(any(
-    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-native-owner-trial",
     feature = "v0303-browser-runtime-trial",
     feature = "v0303-segmented-runtime-trial",
     feature = "v0303-group-arena-trial"
@@ -197,7 +197,7 @@ pub struct StoredHandle {
 }
 
 #[cfg(any(
-    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-native-owner-trial",
     feature = "v0303-browser-runtime-trial",
     feature = "v0303-segmented-runtime-trial",
     feature = "v0303-group-arena-trial"
@@ -216,7 +216,7 @@ impl From<Handle> for StoredHandle {
 }
 
 #[cfg(any(
-    feature = "v0303-dynamic-runtime-trial",
+    feature = "v0303-native-owner-trial",
     feature = "v0303-browser-runtime-trial",
     feature = "v0303-segmented-runtime-trial",
     feature = "v0303-group-arena-trial"
@@ -1720,7 +1720,7 @@ mod tests {
     }
 
     #[cfg(any(
-        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-native-owner-trial",
         feature = "v0303-browser-runtime-trial",
         feature = "v0303-segmented-runtime-trial",
         feature = "v0303-group-arena-trial"

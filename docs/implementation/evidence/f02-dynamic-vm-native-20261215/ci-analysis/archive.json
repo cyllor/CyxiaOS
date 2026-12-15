@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "implementation_commit": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+  "ci_checkout": "2afb872dd71f0da60a74dc8610ec228433010600",
+  "source_tree": "50949c336e5028a760a904cf381aa6db15aac9bd",
+  "scope": "Original CI artifact members, exact ELF symbolization, source binding and existing-method CPU0 ledger replay. No new Guest or CI rerun.",
+  "archive": {
+    "file": "records.zip",
+    "bytes": 1222824,
+    "sha256": "54e0f084e784f6bfc873c769f57c010efcd9d76ffe329cdd473ca45aa3117238"
+  },
+  "members": [
+    {
+      "path": "analyze_coordination_replay.py",
+      "bytes": 10913,
+      "sha256": "c6ad73ab43a29cc486adb5874329a0706ff1a5060da0afeeeba718fefbfcffdc"
+    },
+    {
+      "path": "artifact-member-index.json",
+      "bytes": 15712,
+      "sha256": "56624ee6e8c0b122c1331ed8b09bef85fb1cef9ab7ee3eadcee3f4dfd3d54c9f"
+    },
+    {
+      "path": "budget-trace-range-manifest.json",
+      "bytes": 1112,
+      "sha256": "110c5ca5e2e5f61eec305881e14a8c52cab055489f2266c1f33a0f1c41fb6b47"
+    },
+    {
+      "path": "coordination-replay-all.tsv.gz",
+      "bytes": 51780,
+      "sha256": "093a37c0141d66247d51911dda059dbb16524d5e5c30aba3c94397452a1c725d"
+    },
+    {
+      "path": "coordination-replay-last-window.tsv",
+      "bytes": 17443,
+      "sha256": "068021f177079edddddef6cd2134a523fe75ea697c2c592c18e1ee617a96fcde"
+    },
+    {
+      "path": "coordination-replay-manifest.json",
+      "bytes": 839,
+      "sha256": "bd7f2615c30d10c9fe70ed7972b84046670069f7f83bf9ac3005e76fe61c5988"
+    },
+    {
+      "path": "coordination-replay.json",
+      "bytes": 5043,
+      "sha256": "60e5491150c440ca2500d2475b87df8aa7d311009f0866bb08b79d54c7d18356"
+    },
+    {
+      "path": "coordination-replay.md",
+      "bytes": 2479,
+      "sha256": "8fa9fb3c54aef1f7e4c5fbd17a32f95eda844bd6def9bbb78b708d19adb7b796"
+    },
+    {
+      "path": "dynamic-epoll-summary-from-job-log.json",
+      "bytes": 62469,
+      "sha256": "359e8e5a69340ee15ac4db326a04bc2e42b670cc4e745a91b8d2cd397046543a"
+    },
+    {
+      "path": "fatal-block-incoming.txt",
+      "bytes": 28732,
+      "sha256": "b0e11825fd4df880cab10f160ed27ec44825f3a173fff2e6b179f8a578844657"
+    },
+    {
+      "path": "range-manifest.json",
+      "bytes": 2573,
+      "sha256": "702e001c41e79f7faa07fe34e4cc93bc83036f1ffcb6ffe244abc87a0f2acabd"
+    },
+    {
+      "path": "raw/epoll/guest/failure-cpu0-budget-trace.bin",
+      "bytes": 266240,
+      "sha256": "2fe993aad50a700efb33a5ba539e7d0ac09e235a11b90e63b48093964d507a51"
+    },
+    {
+      "path": "raw/epoll/guest/report-latest.bin",
+      "bytes": 96,
+      "sha256": "79d1323f51f3604da834287f8618e2825f413038fe483d50b5b4326c8b9610fd"
+    },
+    {
+      "path": "raw/epoll/guest/report.bin",
+      "bytes": 96,
+      "sha256": "a3432f9b0417ad6577ff74576d103a0f539dc4aa9999f7a1ced61eaf32cfa3a5"
+    },
+    {
+      "path": "raw/epoll/guest/run.json",
+      "bytes": 60429,
+      "sha256": "fbf270abd9649340255fad8bc2fd4b78fecdd4293ed2aba3601cc05cdda04a1f"
+    },
+    {
+      "path": "raw/epoll/guest/serial.txt",
+      "bytes": 2197,
+      "sha256": "6966fa59ad4a9655eadcbf99c4f496431ef6ff4b7a88d75d4e63544a031eb14e"
+    },
+    {
+      "path": "raw/epoll/guest/terminal-cpu-2.bin",
+      "bytes": 56,
+      "sha256": "812871ed947e1fc565d63bb8c00b2a4743e88bcb15b31ebba4ad1aff88d8d20c"
+    },
+    {
+      "path": "raw/epoll/guest/terminal-stack-cpu-2.bin",
+      "bytes": 128,
+      "sha256": "e9566078119e1a12a75945458011778d6933819a7c40cebe8e7b2d71494508fd"
+    },
+    {
+      "path": "raw/epoll/guest/terminal-stop.bin",
+      "bytes": 4096,
+      "sha256": "e48b194c0b8dd0a23f34500ba62b3ac1815f700621754528eaa38d915aced901"
+    },
+    {
+      "path": "raw/epoll/kernel.elf",
+      "bytes": 3295216,
+      "sha256": "9def3543a8644947fb5834eae9e918bb948a0bbd7eca61dbd87c79522641dd71"
+    },
+    {
+      "path": "raw/epoll/metadata-charge/signed-charge-receipt.json",
+      "bytes": 1082,
+      "sha256": "83733e093860aba331ed370dd1de96718de3e3ca9ac153ef1a01f68ae1f5248c"
+    },
+    {
+      "path": "raw/epoll/metadata-charge/signed-charge-run.log",
+      "bytes": 200,
+      "sha256": "14df08f3c9aae3049f3e24b6b174fab0c7ff706070d1becb21afa989e39e6c24"
+    },
+    {
+      "path": "raw/epoll/signed-metadata-charge.log",
+      "bytes": 265,
+      "sha256": "1f900e570a361b5241054fc2235f0ef975d9bc8ab3c17f89360f0c21b28c2ffb"
+    },
+    {
+      "path": "read_small_members.py",
+      "bytes": 3132,
+      "sha256": "2cb890730048826e8ee6462ae1a6c98562ca677d52f7bac1dfc1327eaa09f5b3"
+    },
+    {
+      "path": "read_symbolization_members.py",
+      "bytes": 3296,
+      "sha256": "311b64c43a11ded78fe3af204e9b0d7cf7a5d9b8653bd49f69ad2f1c8bdf0ce9"
+    },
+    {
+      "path": "retire-disassembly.txt",
+      "bytes": 87910,
+      "sha256": "19628475702d90647f5bf0c91bb4c9122cbccb5ff89a59c98304290c1b74b96e"
+    },
+    {
+      "path": "review-manifest.json",
+      "bytes": 5329,
+      "sha256": "96d8bfddc8f87e9c6c82d5fdce939471a658fabf7894656586aceb7acd1978d1"
+    },
+    {
+      "path": "review.json",
+      "bytes": 15063,
+      "sha256": "305f3cc1c63a5b92b931e647de8256c07747ee04fdaf3ea499bf5f1540631352"
+    },
+    {
+      "path": "review.md",
+      "bytes": 8353,
+      "sha256": "2ad24eed2ad7102f1efd560e40b120fcf22667fa68b0eff822e311f5f18117c9"
+    },
+    {
+      "path": "reviewed-source-binding.json",
+      "bytes": 2136,
+      "sha256": "c8c82b13be43225f695f7f17401d44adc98eb4589179f05f51cd73ba4d9362e7"
+    },
+    {
+      "path": "stop-trampoline-disassembly.txt",
+      "bytes": 1841,
+      "sha256": "de1bf2e5fa4ae46ce2cd5028050b0171b09c6dee372f2ac2d226a2e34ed23d31"
+    },
+    {
+      "path": "symbolization-range-manifest.json",
+      "bytes": 3471,
+      "sha256": "76410c8a4cd69690f05cb8d1901795fe870da9e78640aa9aba83f37be3e21d56"
+    },
+    {
+      "path": "symbolized-disassembly.txt",
+      "bytes": 6268,
+      "sha256": "0fbf6a73a4e7a637c01e59e1294d83637404d7048820abb7ee6d4133a7e092f2"
+    }
+  ],
+  "roundtrip_verified": true
+}

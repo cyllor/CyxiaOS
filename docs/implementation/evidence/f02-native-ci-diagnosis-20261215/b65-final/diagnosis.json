@@ -1,0 +1,1883 @@
+{
+  "schema_version": 1,
+  "kind": "B65_COMPLETED_CI_ACTUAL_FAILURE_STAGE_SUMMARY",
+  "date": "2026-12-15",
+  "timezone": "Asia/Shanghai",
+  "repository": "cyllor/CyxiaOS",
+  "requested_head": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+  "head_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+  "source_binding": {
+    "native_owner_actual_source": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+    "dynamic_rt_linux_actual_merge_source": "c6df644378d20eeb1877020217d73ddce02d186b",
+    "same_source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77"
+  },
+  "scope": {
+    "new_guest_executions": 0,
+    "ci_reruns_triggered": 0,
+    "production_changes": false,
+    "foundation_run_excluded": 49377678050,
+    "existing_ci_diagnostic_is_separate": true,
+    "full_local_archive_downloads": 1,
+    "full_archive_artifact_id": 16801359988,
+    "other_archive_access": "HTTP206 Range reads of small report members only; no full local archives"
+  },
+  "run_statuses": [
+    {
+      "id": 49377677734,
+      "name": "Linux process native trial",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "id": 49377677689,
+      "name": "Native dynamic SDK",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "id": 49377677718,
+      "name": "V0.30.3 default realtime integration and isolated trial",
+      "status": "completed",
+      "conclusion": "failure"
+    },
+    {
+      "id": 49377677875,
+      "name": "Native owner executors",
+      "status": "completed",
+      "conclusion": "failure"
+    }
+  ],
+  "native_owner": {
+    "run_id": 49377677875,
+    "modes": [
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "timeout_seconds": 60,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "before_linux_retirement",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 5131,
+            "b_end_wall_ns": 57226056832,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=551 b=2468861634 c=8000000"
+        ],
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 4,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-runtime-thread/trial/guest/run.json",
+          "bytes": 24688,
+          "sha256": "81ade0be804cabdecb0baa61df1de02c87857f9916fd2ff368c53e7a6fe00b84"
+        },
+        "serial_text": {
+          "file": "raw/owner-runtime-thread/trial/guest/serial.txt",
+          "bytes": 2214,
+          "sha256": "3ac0ebea5312c44413423b2f8916caf98da6c260c9d9c8621007179e89218431"
+        },
+        "mode": "runtime-thread",
+        "run_id": 49377677875,
+        "job_id": 151971449776,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449776",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "d5aa8894a6f3fa1eeac96732a7a01669dcd727a89d13a450798fa19b86a82330",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16804385523,
+          "size_bytes": 42954726,
+          "github_digest": "sha256:cf96accf6ea9036aa49446c09425520747b56a99c3e8f444cd72587248e4b77e",
+          "fetched_bytes": 225254,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-runtime-thread-range-manifest.json",
+        "baseline_19f6_stage": "CAPTURE_TIMEOUT_DURING_MEDIA_RECOVERY",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "19f6 media/startup 60s timeout without BUSINESS_READY; 6d287 and b65 both reach BUSINESS_READY then Coordination fence. This is an observed phase change, not causal attribution to a source fix."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "timeout_seconds": 60,
+        "business_ready_observed": false,
+        "observed_stage": "PRE_BUSINESS_READY_OPERATION_EXHAUSTED",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "before_linux_retirement",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [],
+        "fault_frames": [
+          {
+            "a": 5,
+            "b": 0,
+            "c": 0,
+            "control_plane_error_name": "Exhausted"
+          }
+        ],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=318 b=1419098153 c=8000000"
+        ],
+        "last_report": {
+          "magic": 0,
+          "version": 0,
+          "state": 0,
+          "task_id": 0,
+          "generation": 0,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 0,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-jit-tombstone/trial/guest/run.json",
+          "bytes": 19736,
+          "sha256": "4c667449b546e9e4b156b523591a2e09068362c0ce62461ad192d3d5f2b62022"
+        },
+        "serial_text": {
+          "file": "raw/owner-jit-tombstone/trial/guest/serial.txt",
+          "bytes": 1799,
+          "sha256": "2dfb58fef1033e4fe77d93845855fcc988f5b2cb5acf36156aebd9d5bcabed3b"
+        },
+        "mode": "jit-tombstone",
+        "run_id": 49377677875,
+        "job_id": 151971449664,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449664",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "3ca0dda9de8e7156342b18063aa1a6044f0e5d508a792c1df0ea8b1949207814",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16803880798,
+          "size_bytes": 42925908,
+          "github_digest": "sha256:c4d6dde53015b830af726f0cf090e90e31e487a66abac73f21d1c06b356eb3ae",
+          "fetched_bytes": 196436,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-jit-tombstone-range-manifest.json",
+        "baseline_19f6_stage": "KERNEL_METADATA_ADMISSION_REJECTION",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "Same pre-ready Exhausted family as 19f6. Original19f6 ELF established the metadata excess; this b65 scan did not extract these two ELFs, so the exact b65 failing operation and charge are not independently established.",
+        "baseline_19f6_metadata_charge_bytes": 557082
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "timeout_seconds": 60,
+        "business_ready_observed": false,
+        "observed_stage": "PRE_BUSINESS_READY_OPERATION_EXHAUSTED",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "before_linux_retirement",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [],
+        "fault_frames": [
+          {
+            "a": 5,
+            "b": 0,
+            "c": 0,
+            "control_plane_error_name": "Exhausted"
+          }
+        ],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=519 b=2323787549 c=8000000"
+        ],
+        "last_report": {
+          "magic": 0,
+          "version": 0,
+          "state": 0,
+          "task_id": 0,
+          "generation": 0,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 0,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-runtime-fork-vm/trial/guest/run.json",
+          "bytes": 22533,
+          "sha256": "f37d1b1cbcffc480f80e2dc15b7e570f0b0ae463bb94d215558ac374e33fa8b4"
+        },
+        "serial_text": {
+          "file": "raw/owner-runtime-fork-vm/trial/guest/serial.txt",
+          "bytes": 1799,
+          "sha256": "726d4290df6b5a7e083459b484c5632001880e13aea6827acd7ced9b4a1b78a6"
+        },
+        "mode": "runtime-fork-vm",
+        "run_id": 49377677875,
+        "job_id": 151971449653,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449653",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "e180d470b7f5b560f30c54a544f4d7987257f97d3052fb6996cc44b00151e6ee",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16803491708,
+          "size_bytes": 42994397,
+          "github_digest": "sha256:aaba94cbd5be231c00d2f36ebeaf3c47d7819fae3cceb09a590438599221e977",
+          "fetched_bytes": 264925,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-runtime-fork-vm-range-manifest.json",
+        "baseline_19f6_stage": "KERNEL_METADATA_ADMISSION_REJECTION",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "Same pre-ready Exhausted family as 19f6. Original19f6 ELF established the metadata excess; this b65 scan did not extract these two ELFs, so the exact b65 failing operation and charge are not independently established.",
+        "baseline_19f6_metadata_charge_bytes": 566850
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "native EL0 assertion or conservative close: 125",
+        "timeout_seconds": 60,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_TERMINAL_REPORT_125",
+        "terminal_failure": null,
+        "coordination_frames": [],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=209 b=926622826 c=8000000"
+        ],
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 4,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-jit/trial/guest/run.json",
+          "bytes": 22789,
+          "sha256": "0ac1bb2b79ee2700300a455dafbcb1675f17a216de3d0cf20fc62b46f2e3fe6e"
+        },
+        "serial_text": {
+          "file": "raw/owner-jit/trial/guest/serial.txt",
+          "bytes": 2141,
+          "sha256": "60a6bc994d00623ba243885685f13842365f0291c33431eedf85e1a6ecab6ec7"
+        },
+        "mode": "jit",
+        "run_id": 49377677875,
+        "job_id": 151971449758,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449758",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "7513883c7970b6751f5d8072a05fddf9de6b6cb2ab023dc6cf7e860984f6bc84",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16802404400,
+          "size_bytes": 42907022,
+          "github_digest": "sha256:bb7a77400e34589b94808b46e27118d4aa1b6491ee0f8f48a697f08ae765958e",
+          "fetched_bytes": 177550,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-jit-range-manifest.json",
+        "baseline_19f6_stage": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "19f6 had post-ready Coordination UART fence. b65 has ready and terminal state4/exit125 with no captured Coordination/SECURE_DEGRADED frame; assertion versus conservative close remains unresolved."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during stopped_uart_capture",
+        "timeout_seconds": 60,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "stopped_uart_capture",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 39544,
+            "b_end_wall_ns": 23156563088,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=212 b=938182234 c=8000000"
+        ],
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 4,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-provider/trial/guest/run.json",
+          "bytes": 27092,
+          "sha256": "639e2dfecf9c25ca2fa13cf6de58a70658c640ecc00aafb1ce851b62aa2aa959"
+        },
+        "serial_text": {
+          "file": "raw/owner-provider/trial/guest/serial.txt",
+          "bytes": 2284,
+          "sha256": "7c88f6ed6bbeb6f0b24926e8879bfecf813b649f49184f4aa3f91ac8fe8f5af2"
+        },
+        "mode": "provider",
+        "run_id": 49377677875,
+        "job_id": 151971449778,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449778",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "da0fd38b1ff4bf273e44079579ef301c5279a5ff5f4c81a72199bcc9b196f4c7",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16804825117,
+          "size_bytes": 43747501,
+          "github_digest": "sha256:238fb0f201b4b2738bd4383a60bdbf158fc63cb489bee1fb9e548ba776cf95f3",
+          "fetched_bytes": 231597,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-provider-range-manifest.json",
+        "baseline_19f6_stage": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "Same observed post-BUSINESS_READY Coordination fence family as 19f6. This scan did not replay b65 cumulative budget traces or establish an instruction-level cause."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during stopped_uart_capture",
+        "timeout_seconds": 60,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "stopped_uart_capture",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 40552,
+            "b_end_wall_ns": 40450984624,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=386 b=1723542761 c=8000000"
+        ],
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 4,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 1
+        },
+        "run": {
+          "file": "raw/owner-provider-dynamic/trial/guest/run.json",
+          "bytes": 28622,
+          "sha256": "9c6c3ba5cfc4086812c79afab214903078c7257cb096ddd9bc554a08bf729415"
+        },
+        "serial_text": {
+          "file": "raw/owner-provider-dynamic/trial/guest/serial.txt",
+          "bytes": 2210,
+          "sha256": "e3dc2e3de19edc7b6a2fa37f60332b5d0d2c9fca7b02a9f4e405a764faa49f01"
+        },
+        "mode": "provider-dynamic",
+        "run_id": 49377677875,
+        "job_id": 151971449678,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449678",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "bdb2e3f756853109f05b2b6d36a4a1ae979d4a9d521b4d0c25524e3e72b766a8",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16804320140,
+          "size_bytes": 43771018,
+          "github_digest": "sha256:1db53474ca5bb60d5215dc49f6dddd7a51c9a2aea11dc191952ba61babc75223",
+          "fetched_bytes": 189578,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-provider-dynamic-range-manifest.json",
+        "baseline_19f6_stage": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "Same observed post-BUSINESS_READY Coordination fence family as 19f6. This scan did not replay b65 cumulative budget traces or establish an instruction-level cause."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during stopped_uart_capture",
+        "timeout_seconds": 60,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "stopped_uart_capture",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 48119,
+            "b_end_wall_ns": 53334399328,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=514 b=2302818053 c=8000000"
+        ],
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 4,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-runtime-continuation/trial/guest/run.json",
+          "bytes": 23271,
+          "sha256": "769a0e849aba39eddc1e55d5326b54772153e603d092e0dd958f2961b50fe292"
+        },
+        "serial_text": {
+          "file": "raw/owner-runtime-continuation/trial/guest/serial.txt",
+          "bytes": 2209,
+          "sha256": "3a20312f26a36bbc3b2f67a6b1b58d836d77c657e6f8bd516233f9040d413bf7"
+        },
+        "mode": "runtime-continuation",
+        "run_id": 49377677875,
+        "job_id": 151971449746,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449746",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "c0f228edb9085fe10706d89bd8d40612b3efdad795e4f1a7983da0c6a5173a39",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16803536515,
+          "size_bytes": 42946167,
+          "github_digest": "sha256:7e9babeca39c8cc61baf813d9317040331111246d12b09d4633205ac1d513c60",
+          "fetched_bytes": 216695,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-runtime-continuation-range-manifest.json",
+        "baseline_19f6_stage": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "Same observed post-BUSINESS_READY Coordination fence family as 19f6. This scan did not replay b65 cumulative budget traces or establish an instruction-level cause."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during stopped_uart_capture",
+        "timeout_seconds": 60,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "stopped_uart_capture",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 41471,
+            "b_end_wall_ns": 23359777456,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=214 b=946221401 c=8000000"
+        ],
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 4,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-runtime-fork/trial/guest/run.json",
+          "bytes": 22922,
+          "sha256": "99226123337c78c6f242c3b788451aa01c98cc099ae4f23e5b814ee0a1184048"
+        },
+        "serial_text": {
+          "file": "raw/owner-runtime-fork/trial/guest/serial.txt",
+          "bytes": 2282,
+          "sha256": "79f202311a9717c246abb7cf7d1d7041fa54126229ccf7384fc57397e0c3bc00"
+        },
+        "mode": "runtime-fork",
+        "run_id": 49377677875,
+        "job_id": 151971449936,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449936",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "8a25d1d5e8e1a3820e17015d17c63794bd677035b6b3a18208ddd6d891260f16",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16803087122,
+          "size_bytes": 42909088,
+          "github_digest": "sha256:b41db8824bb824395c7b5fc6b51e671dfb9c6db8017d9538e278f7f2ee406ca9",
+          "fetched_bytes": 179616,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-runtime-fork-range-manifest.json",
+        "baseline_19f6_stage": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "Same observed post-BUSINESS_READY Coordination fence family as 19f6. This scan did not replay b65 cumulative budget traces or establish an instruction-level cause."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "timeout_seconds": 60,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "before_linux_retirement",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 7425,
+            "b_end_wall_ns": 22778230032,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=209 b=924095532 c=8000000"
+        ],
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 1,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-runtime-parallel/trial/guest/run.json",
+          "bytes": 21044,
+          "sha256": "f9524a3b8af7ab9fae1cd6d76af654c607d8949c07bf5c6f7da3cd8a302c1e47"
+        },
+        "serial_text": {
+          "file": "raw/owner-runtime-parallel/trial/guest/serial.txt",
+          "bytes": 2280,
+          "sha256": "f64c8e6bce9970e6f576470649b94bb4de2bd6558b531959bc0e304042a12150"
+        },
+        "mode": "runtime-parallel",
+        "run_id": 49377677875,
+        "job_id": 151971449719,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449719",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "042520b4ca7a16acbb434e68e42e55ee9b594aff44cb1a7e6f021ad6e9126a96",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16803456848,
+          "size_bytes": 42926985,
+          "github_digest": "sha256:191df2a95db7ae997d44c03145866690f35402d6913ea45930e9177fbc58751e",
+          "fetched_bytes": 197513,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-runtime-parallel-range-manifest.json",
+        "baseline_19f6_stage": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "Same observed post-BUSINESS_READY Coordination fence family as 19f6. This scan did not replay b65 cumulative budget traces or establish an instruction-level cause."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "timeout_seconds": 60,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "before_linux_retirement",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 40004,
+            "b_end_wall_ns": 23656474576,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=218 b=965996043 c=8000000"
+        ],
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 1,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-runtime-arena/trial/guest/run.json",
+          "bytes": 20249,
+          "sha256": "e59ea32f1d843f40ca1f3fa860779ae421d224e77da765923740912cc2d24750"
+        },
+        "serial_text": {
+          "file": "raw/owner-runtime-arena/trial/guest/serial.txt",
+          "bytes": 2282,
+          "sha256": "2f9c68d80adb52ff36b183faf0df18040f440708ac347f4962f8310c4f6921c4"
+        },
+        "mode": "runtime-arena",
+        "run_id": 49377677875,
+        "job_id": 151971449644,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449644",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "d98df2b38fd68529bed9cf474be7cec4d2f400c49b3a6d608cd20f48a29aa59b",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16804065327,
+          "size_bytes": 43005890,
+          "github_digest": "sha256:f125a2e916dd852a2400bafb99692afd3034b9dc18925f4c9882fff9f8673b63",
+          "fetched_bytes": 210882,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-runtime-arena-range-manifest.json",
+        "baseline_19f6_stage": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "Same observed post-BUSINESS_READY Coordination fence family as 19f6. This scan did not replay b65 cumulative budget traces or establish an instruction-level cause."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "timeout_seconds": 60,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "before_linux_retirement",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 38065,
+            "b_end_wall_ns": 23464592128,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=216 b=958601965 c=8000000"
+        ],
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 1,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/owner-runtime-epoll/trial/guest/run.json",
+          "bytes": 28519,
+          "sha256": "5add2af4ba59aec28dd6c9d4aa3f1f2441d5a0fb57fc7807ff79ff8d586333f9"
+        },
+        "serial_text": {
+          "file": "raw/owner-runtime-epoll/trial/guest/serial.txt",
+          "bytes": 2280,
+          "sha256": "9b705afb61a59d3dd52a21e0027d3309c3e36837c7104282ac3d05d24f17eb51"
+        },
+        "mode": "runtime-epoll",
+        "run_id": 49377677875,
+        "job_id": 151971449661,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49377677875/job/151971449661",
+        "source_commit": "b65c460219cdc3845d19cc5f3068c8fdc91b52fc",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "source_manifest_sha256": "6e38169fe050c7544d2ee0d74106b65cf49caac1e03e5530e25ba10de87eaab3",
+        "signed_elf_sha256": "7adc5832d12f572bfc3303f971ac7f631e35c7fe21baa2229267e3538b925092",
+        "commands": [
+          {
+            "label": "prepare",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "unsigned-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "sign-lifecycle",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "signed-build",
+            "status": "COMPLETED",
+            "returncode": 0
+          },
+          {
+            "label": "guest",
+            "status": "COMPLETED",
+            "returncode": 1
+          }
+        ],
+        "artifact": {
+          "artifact_id": 16803297045,
+          "size_bytes": 43061458,
+          "github_digest": "sha256:884dec675a800936b93f50e0a4f4d32032b38263493cd2afc49485d952b80960",
+          "fetched_bytes": 200914,
+          "full_archive_sha256_recomputed": false
+        },
+        "range_manifest": "raw/owner-runtime-epoll-range-manifest.json",
+        "baseline_19f6_stage": "COORDINATION_FENCE_AFTER_BUSINESS_READY",
+        "b65_metadata_charge_bytes": null,
+        "comparison": "Same observed post-BUSINESS_READY Coordination fence family as 19f6. This scan did not replay b65 cumulative budget traces or establish an instruction-level cause."
+      }
+    ],
+    "counts": {
+      "modes": 11,
+      "successful_signed_builds": 11,
+      "failed_guest_cases": 11,
+      "post_ready_coordination": 8,
+      "pre_ready_exhausted": 2,
+      "post_ready_terminal125_without_coordination_frame": 1
+    }
+  },
+  "dynamic": {
+    "run_id": 49377677689,
+    "preparation_and_host_jobs": "success",
+    "cases": [
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "timeout_seconds": 120,
+        "business_ready_observed": false,
+        "observed_stage": "PRE_BUSINESS_READY_KERNEL_METADATA_REJECTION",
+        "terminal_failure": {
+          "marker": "SECURE_DEGRADED",
+          "phase": "before_linux_retirement",
+          "validated_uart_frame": true
+        },
+        "coordination_frames": [],
+        "fault_frames": [
+          {
+            "a": 5,
+            "b": 0,
+            "c": 0,
+            "control_plane_error_name": "Exhausted"
+          }
+        ],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=407 b=1799797980 c=8000000"
+        ],
+        "last_report": {
+          "magic": 0,
+          "version": 0,
+          "state": 0,
+          "task_id": 0,
+          "generation": 0,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 0,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/dynamic-epoll-artifact/run.json",
+          "bytes": 31062,
+          "sha256": "fab94cfb3357243e81e440cff4cf82afcb5e75b11ea453dc67bd50386421d0c3"
+        },
+        "serial_text": {
+          "file": "raw/dynamic-epoll-artifact/serial.txt",
+          "bytes": 1845,
+          "sha256": "f264a854a55189089837209c18e9eb1d5cf0109610c367ab967a02f87d3eba5f"
+        },
+        "case": "dynamic-epoll",
+        "run_id": 49377677689,
+        "job_id": 151971025321,
+        "source_commit": "c6df644378d20eeb1877020217d73ddce02d186b",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "artifact_id": 16801359988,
+        "signed_elf_sha256": "1535fa928db1a83da9e4c5a74a1803548c5c65397f6371d7cfca98551f5e3123",
+        "kernel_metadata": {
+          "charge_bytes": 564765,
+          "limit_bytes": 524288,
+          "excess_bytes": 40477,
+          "measurement": "actual original signed ELF read-only report"
+        },
+        "artifact_observation": "raw/dynamic-epoll-artifact/artifact-observation.json",
+        "comparison": "Same actual564765/524288 metadata gate rejection as19f6. 6d287 was cancelled and lacked raw runtime phase; it was not a demonstrated runtime pass."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "protected Linux process did not retire before the capture deadline",
+        "timeout_seconds": 120.0,
+        "business_ready_observed": false,
+        "observed_stage": "PRE_BUSINESS_READY_CAPTURE_TIMEOUT",
+        "terminal_failure": null,
+        "coordination_frames": [],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [],
+        "last_report": {
+          "magic": 0,
+          "version": 0,
+          "state": 0,
+          "task_id": 0,
+          "generation": 0,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 0,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "run": {
+          "file": "raw/dynamic-sdk-artifact/trial/guest/run.json",
+          "bytes": 35465,
+          "sha256": "5842cd5dc9afb6bb311f10798170d45b7ea61b4fa95c7956c7eaa9e35b50d8b9"
+        },
+        "serial_text": {
+          "file": "raw/dynamic-sdk-artifact/trial/guest/serial.txt",
+          "bytes": 916,
+          "sha256": "89d66eb066ade742e4058d0c243af25fb789687a3f2ff4d7c6382c6546b350e8"
+        },
+        "case": "dynamic-sdk",
+        "run_id": 49377677689,
+        "job_id": 151971025278,
+        "source_commit": "c6df644378d20eeb1877020217d73ddce02d186b",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "artifact_id": 16805155257,
+        "signed_elf_sha256": "ae1e235fe4f1863c4401634a736665221a2c906ae8be27e08a2338d2fa426bf3",
+        "comparison": "Standard b65 capture times out120s before BUSINESS_READY after MEDIA_STEP1-4. No application execution or exit defect follows from the generic retirement error. Original19f6 job log reported Exhausted; 6d287 was cancelled.",
+        "existing_ci_extended_diagnostic": {
+          "status": "FAIL",
+          "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+          "timeout_seconds": 360,
+          "business_ready_observed": false,
+          "observed_stage": "PRE_BUSINESS_READY_OPERATION_EXHAUSTED",
+          "terminal_failure": {
+            "marker": "SECURE_DEGRADED",
+            "phase": "before_linux_retirement",
+            "validated_uart_frame": true
+          },
+          "coordination_frames": [],
+          "fault_frames": [
+            {
+              "a": 5,
+              "b": 0,
+              "c": 0,
+              "control_plane_error_name": "Exhausted"
+            }
+          ],
+          "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+          "media_budget_frames": [
+            "V020_SIGNED_MEDIA_BUDGET a=1324 b=5924595900 c=8000000"
+          ],
+          "last_report": {
+            "magic": 0,
+            "version": 0,
+            "state": 0,
+            "task_id": 0,
+            "generation": 0,
+            "syscalls": 0,
+            "faults": 0,
+            "pending_resumes": 0,
+            "exit_code": 0,
+            "vm_live_pages": 0,
+            "reservations": 0,
+            "request_id": 0
+          },
+          "run": {
+            "file": "raw/dynamic-sdk-artifact/extended-diagnostic/run.json",
+            "bytes": 36167,
+            "sha256": "7792b4954d1b5ff0c3604975c5216a8cb5fd23644b8125f435a03797e2831782"
+          },
+          "serial_text": {
+            "file": "raw/dynamic-sdk-artifact/extended-diagnostic/serial.txt",
+            "bytes": 1857,
+            "sha256": "5ff1e7c437472c505c361b19203501cbb118791bbc5b50c47a9243f7cc2c8452"
+          },
+          "schema_version": 1,
+          "kind": "EXTENDED_DIAGNOSTIC_CONTEXT",
+          "source_commit": "c6df644378d20eeb1877020217d73ddce02d186b",
+          "original_ci_status": "FAIL",
+          "original_summary_sha256": "5ba5c0385a360c25e857cd459a9c9616a0cceabd1c1ae63b74e1553efc0b04cc",
+          "original_run_sha256": "5842cd5dc9afb6bb311f10798170d45b7ea61b4fa95c7956c7eaa9e35b50d8b9",
+          "diagnostic_only": true,
+          "qualifies_for_standard_ci": false,
+          "purpose": "Distinguish slow startup from a stalled real ld.so/libc closure",
+          "returncode": 1,
+          "diagnostic_run_sha256": "7792b4954d1b5ff0c3604975c5216a8cb5fd23644b8125f435a03797e2831782",
+          "performed_by": "Existing CI workflow, not this read-only inspection",
+          "interpretation": "Separate360s diagnostic also failed before BUSINESS_READY with operation Exhausted. It never changes the original120s FAIL; exact b65 SDK metadata charge was not extracted."
+        }
+      }
+    ]
+  },
+  "realtime": {
+    "run_id": 49377677718,
+    "strict": "success",
+    "soft": "success",
+    "default": "failure",
+    "default_cases": [
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported failure",
+        "timeout_seconds": 90,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": null,
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 34731,
+            "b_end_wall_ns": 13558516416,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=109 b=476271747 c=8000000"
+        ],
+        "last_report": null,
+        "run": {
+          "file": "raw/rt-default/_temp/rt-default-evidence/periodic-on/capture/run.json",
+          "bytes": 3596,
+          "sha256": "5554a6d514ebddaeb4da8ecd9d47b5a6ca1af3abea1df973d84b27b3bd1fbf4d"
+        },
+        "serial_text": {
+          "file": "raw/rt-default/_temp/rt-default-evidence/periodic-on/capture/serial.txt",
+          "bytes": 2100,
+          "sha256": "0b1416256982d7a25dddd13a635b4e459b9d53466283335550092d02ac8d89e7"
+        },
+        "case": "periodic-on",
+        "run_id": 49377677718,
+        "job_id": 151971692543,
+        "source_commit": "c6df644378d20eeb1877020217d73ddce02d186b",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "artifact_id": 16802952730,
+        "comparison": "Changed from19f6 pre-ready CONTROL_UNREADY/NotReady to post-ready Coordination."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported failure",
+        "timeout_seconds": 90,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": null,
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 19071,
+            "b_end_wall_ns": 13266876000,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=118 b=519431053 c=8000000"
+        ],
+        "last_report": null,
+        "run": {
+          "file": "raw/rt-default/_temp/rt-default-evidence/periodic-off/capture/run.json",
+          "bytes": 3599,
+          "sha256": "6721c92b6b7a171b9092a35e906a157a83366c25d0b53d5d122ef1a5c481e356"
+        },
+        "serial_text": {
+          "file": "raw/rt-default/_temp/rt-default-evidence/periodic-off/capture/serial.txt",
+          "bytes": 2044,
+          "sha256": "0b0195ebebc046ea73f6a9b003264a2d76a8c9faefb0015d9e917d65affb07d3"
+        },
+        "case": "periodic-off",
+        "run_id": 49377677718,
+        "job_id": 151971692543,
+        "source_commit": "c6df644378d20eeb1877020217d73ddce02d186b",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "artifact_id": 16802952730,
+        "comparison": "Same post-ready Coordination failure family as19f6."
+      },
+      {
+        "status": "FAIL",
+        "capture_error": "guest reported failure",
+        "timeout_seconds": 90,
+        "business_ready_observed": true,
+        "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+        "terminal_failure": null,
+        "coordination_frames": [
+          {
+            "a_interval_cpu_ns": 19470,
+            "b_end_wall_ns": 13274816432,
+            "c_crossed_window": 0
+          }
+        ],
+        "fault_frames": [],
+        "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "media_budget_frames": [
+          "V020_SIGNED_MEDIA_BUDGET a=118 b=517783663 c=8000000"
+        ],
+        "last_report": null,
+        "run": {
+          "file": "raw/rt-default/_temp/rt-default-evidence/budget-off/capture/run.json",
+          "bytes": 3593,
+          "sha256": "189f31a9a8d5821c3912c988964c79f85f9cacd5c8d601012894ec4ba2fccca0"
+        },
+        "serial_text": {
+          "file": "raw/rt-default/_temp/rt-default-evidence/budget-off/capture/serial.txt",
+          "bytes": 2043,
+          "sha256": "5b67e1a158c640346ae5685d857dc6e995b3438e49ada8a236b976eef856e19e"
+        },
+        "case": "budget-off",
+        "run_id": 49377677718,
+        "job_id": 151971692543,
+        "source_commit": "c6df644378d20eeb1877020217d73ddce02d186b",
+        "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+        "artifact_id": 16802952730,
+        "comparison": "Same post-ready Coordination failure family as19f6."
+      }
+    ],
+    "aggregate_failure_is_downstream": true
+  },
+  "linux": {
+    "status": "FAIL",
+    "capture_error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+    "timeout_seconds": 60.0,
+    "business_ready_observed": true,
+    "observed_stage": "POST_BUSINESS_READY_COORDINATION_FENCE",
+    "terminal_failure": {
+      "marker": "SECURE_DEGRADED",
+      "phase": "before_linux_retirement",
+      "validated_uart_frame": true
+    },
+    "coordination_frames": [
+      {
+        "a_interval_cpu_ns": 3784,
+        "b_end_wall_ns": 13060021696,
+        "c_crossed_window": 0
+      }
+    ],
+    "fault_frames": [],
+    "last_media_step": "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+    "media_budget_frames": [
+      "V020_SIGNED_MEDIA_BUDGET a=112 b=485466215 c=8000000"
+    ],
+    "last_report": {
+      "magic": 4853007158256747313,
+      "version": 1,
+      "state": 2,
+      "task_id": 258,
+      "generation": 1,
+      "syscalls": 1,
+      "faults": 0,
+      "pending_resumes": 0,
+      "exit_code": 18446744073709551615,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 0
+    },
+    "run": {
+      "file": "raw/linux-process/trial/guest/run.json",
+      "bytes": 12695,
+      "sha256": "79c87173d963429c017e1a113ac025fbab4a8689690085363ffa6e18d49a8672"
+    },
+    "serial_text": {
+      "file": "raw/linux-process/trial/guest/serial.txt",
+      "bytes": 2296,
+      "sha256": "7e961134336a3994bbee72ca97dabf5c326992fcc1d1b0120e899f67b57cb8d3"
+    },
+    "run_id": 49377677734,
+    "job_id": 151967424258,
+    "source_commit": "c6df644378d20eeb1877020217d73ddce02d186b",
+    "source_tree": "f8bd0cf62bf73e7a6c7be593890d2c29466cee77",
+    "artifact_id": 16801494482,
+    "signed_elf_sha256": "ba84fce91c8fb9d9b9c6414d5120dca8ab15cea17be0e5ddfdd3b7e37e642fad",
+    "comparison": "All19f6,6d287,b65 have BUSINESS_READY and Coordination fence. b65 last_report state2/syscalls1 differs from6d287 state4/exit125; this is a capture observation, not proof of exit or entry-guard cause."
+  },
+  "interpretation_limits": [
+    "native_ready=false is a driver capability declaration, not evidence of missing BUSINESS_READY; use actual UART.",
+    "before_linux_retirement and stopped_uart_capture are collector phase labels, not root causes.",
+    "A terminal state4/exit125 does not by itself distinguish an application assertion from conservative containment.",
+    "Only dynamic-epoll charge is newly measured from its original b65 signed ELF; old metadata values are not relabeled current.",
+    "No b65 cumulative Coordination trace replay was performed in this scan.",
+    "Whole-archive GitHub digest is recorded for Range-only retrievals but not claimed independently recomputed; selected members pass ZIP CRC and have SHA256.",
+    "The preexisting360s diagnostic is separately labelled, never substituted for a standard120s result.",
+    "Later metadata-fix source and its local r3 execution are outside this b65 report."
+  ],
+  "range_transfer_bytes": 3106687,
+  "raw_retained_files": [
+    {
+      "file": "raw/dynamic-epoll-artifact/V0303_KERNEL_METADATA_REPORT.bin",
+      "bytes": 32,
+      "sha256": "4bed7e0eccc60e7688abd30d7d4872994a7a11ab57b507be6bfd68ee4305984d"
+    },
+    {
+      "file": "raw/dynamic-epoll-artifact/V0303_VM_CAPACITY_REPORT.bin",
+      "bytes": 104,
+      "sha256": "46473e1b1399cc37caa0cecece4b05eb6af49b9b746d0bb436ffe6544461eb1b"
+    },
+    {
+      "file": "raw/dynamic-epoll-artifact/artifact-observation.json",
+      "bytes": 3010,
+      "sha256": "d48bc6894062da80b9c29bae29ab97b423e6a73143fe44147b820866b8e4b28f"
+    },
+    {
+      "file": "raw/dynamic-epoll-artifact/run.json",
+      "bytes": 31062,
+      "sha256": "fab94cfb3357243e81e440cff4cf82afcb5e75b11ea453dc67bd50386421d0c3"
+    },
+    {
+      "file": "raw/dynamic-epoll-artifact/serial.txt",
+      "bytes": 1845,
+      "sha256": "f264a854a55189089837209c18e9eb1d5cf0109610c367ab967a02f87d3eba5f"
+    },
+    {
+      "file": "raw/dynamic-epoll-artifact/source.txt",
+      "bytes": 82,
+      "sha256": "dd45ed898e2d1e0aeaeaec3bcb0ad3da1a97fba295d31186bc9970198b2cc37b"
+    },
+    {
+      "file": "raw/dynamic-epoll-artifact/summary.json",
+      "bytes": 32784,
+      "sha256": "ed1ecfe4adb3eb2f48e85c17d5ce211a34b8c2c816f55e47a88694987bac366b"
+    },
+    {
+      "file": "raw/dynamic-epoll-log-summary.json",
+      "bytes": 32784,
+      "sha256": "ed1ecfe4adb3eb2f48e85c17d5ce211a34b8c2c816f55e47a88694987bac366b"
+    },
+    {
+      "file": "raw/dynamic-sdk-artifact/extended-diagnostic/run.json",
+      "bytes": 36167,
+      "sha256": "7792b4954d1b5ff0c3604975c5216a8cb5fd23644b8125f435a03797e2831782"
+    },
+    {
+      "file": "raw/dynamic-sdk-artifact/extended-diagnostic/serial.txt",
+      "bytes": 1857,
+      "sha256": "5ff1e7c437472c505c361b19203501cbb118791bbc5b50c47a9243f7cc2c8452"
+    },
+    {
+      "file": "raw/dynamic-sdk-artifact/tools/source.txt",
+      "bytes": 82,
+      "sha256": "dd45ed898e2d1e0aeaeaec3bcb0ad3da1a97fba295d31186bc9970198b2cc37b"
+    },
+    {
+      "file": "raw/dynamic-sdk-artifact/trial/guest/run.json",
+      "bytes": 35465,
+      "sha256": "5842cd5dc9afb6bb311f10798170d45b7ea61b4fa95c7956c7eaa9e35b50d8b9"
+    },
+    {
+      "file": "raw/dynamic-sdk-artifact/trial/guest/serial.txt",
+      "bytes": 916,
+      "sha256": "89d66eb066ade742e4058d0c243af25fb789687a3f2ff4d7c6382c6546b350e8"
+    },
+    {
+      "file": "raw/dynamic-sdk-artifact/trial/summary.json",
+      "bytes": 32672,
+      "sha256": "5ba5c0385a360c25e857cd459a9c9616a0cceabd1c1ae63b74e1553efc0b04cc"
+    },
+    {
+      "file": "raw/dynamic-sdk-artifact-range-manifest.json",
+      "bytes": 2712,
+      "sha256": "a2411230b2886687abcd335c2abf27936bf273cc01052556ced01a5af3a2f137"
+    },
+    {
+      "file": "raw/dynamic-sdk-extended-context.json",
+      "bytes": 637,
+      "sha256": "9d91d8d29d1d2da8ae77481c229697e90cbe49114bf6ba73701d827dbc03caf4"
+    },
+    {
+      "file": "raw/dynamic-sdk-log-summary.json",
+      "bytes": 32672,
+      "sha256": "5ba5c0385a360c25e857cd459a9c9616a0cceabd1c1ae63b74e1553efc0b04cc"
+    },
+    {
+      "file": "raw/linux-process/tools/source.txt",
+      "bytes": 82,
+      "sha256": "dd45ed898e2d1e0aeaeaec3bcb0ad3da1a97fba295d31186bc9970198b2cc37b"
+    },
+    {
+      "file": "raw/linux-process/trial/guest/run.json",
+      "bytes": 12695,
+      "sha256": "79c87173d963429c017e1a113ac025fbab4a8689690085363ffa6e18d49a8672"
+    },
+    {
+      "file": "raw/linux-process/trial/guest/serial.txt",
+      "bytes": 2296,
+      "sha256": "7e961134336a3994bbee72ca97dabf5c326992fcc1d1b0120e899f67b57cb8d3"
+    },
+    {
+      "file": "raw/linux-process/trial/summary.json",
+      "bytes": 8716,
+      "sha256": "1e2d47a2ecc1070160440a911cbb2e7c79173d12248f76a631c6e5f25d5a41e8"
+    },
+    {
+      "file": "raw/linux-process-range-manifest.json",
+      "bytes": 1813,
+      "sha256": "a9e65092a24ee200e2d5eca08912cf36f8f0f7292fd8bea4d0efc682d432a1fc"
+    },
+    {
+      "file": "raw/log-provenance.json",
+      "bytes": 820,
+      "sha256": "1c57b016a763fac794806044893b209aa4edfc7ef754f55fadef1a7723cfa824"
+    },
+    {
+      "file": "raw/owner-jit/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-jit/trial/guest/run.json",
+      "bytes": 22789,
+      "sha256": "0ac1bb2b79ee2700300a455dafbcb1675f17a216de3d0cf20fc62b46f2e3fe6e"
+    },
+    {
+      "file": "raw/owner-jit/trial/guest/serial.txt",
+      "bytes": 2141,
+      "sha256": "60a6bc994d00623ba243885685f13842365f0291c33431eedf85e1a6ecab6ec7"
+    },
+    {
+      "file": "raw/owner-jit/trial/summary.json",
+      "bytes": 19169,
+      "sha256": "43659f22311818f4011fa12278047401fe46984a09c094aea99935280c352197"
+    },
+    {
+      "file": "raw/owner-jit-range-manifest.json",
+      "bytes": 1794,
+      "sha256": "1f6072badd092f25444f0dfc9fd8da668630790be6f95df1d0597184968be722"
+    },
+    {
+      "file": "raw/owner-jit-tombstone/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-jit-tombstone/trial/guest/run.json",
+      "bytes": 19736,
+      "sha256": "4c667449b546e9e4b156b523591a2e09068362c0ce62461ad192d3d5f2b62022"
+    },
+    {
+      "file": "raw/owner-jit-tombstone/trial/guest/serial.txt",
+      "bytes": 1799,
+      "sha256": "2dfb58fef1033e4fe77d93845855fcc988f5b2cb5acf36156aebd9d5bcabed3b"
+    },
+    {
+      "file": "raw/owner-jit-tombstone/trial/summary.json",
+      "bytes": 16162,
+      "sha256": "edcb003af5eb523e3b6ae7a94b0ca3ebccff0cfb2271d585b22bde9d216ee62a"
+    },
+    {
+      "file": "raw/owner-jit-tombstone-range-manifest.json",
+      "bytes": 1844,
+      "sha256": "a5b5b84e9bb35067cba13489e3603283312bf513f2af64ca81a8410d78aab2bc"
+    },
+    {
+      "file": "raw/owner-provider/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-provider/trial/guest/run.json",
+      "bytes": 27092,
+      "sha256": "639e2dfecf9c25ca2fa13cf6de58a70658c640ecc00aafb1ce851b62aa2aa959"
+    },
+    {
+      "file": "raw/owner-provider/trial/guest/serial.txt",
+      "bytes": 2284,
+      "sha256": "7c88f6ed6bbeb6f0b24926e8879bfecf813b649f49184f4aa3f91ac8fe8f5af2"
+    },
+    {
+      "file": "raw/owner-provider/trial/summary.json",
+      "bytes": 19550,
+      "sha256": "d752c768f32eed7d059d4ec136aac9c349f23ecfb912c6528c43d42dded91ba9"
+    },
+    {
+      "file": "raw/owner-provider-dynamic/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-provider-dynamic/trial/guest/run.json",
+      "bytes": 28622,
+      "sha256": "9c6c3ba5cfc4086812c79afab214903078c7257cb096ddd9bc554a08bf729415"
+    },
+    {
+      "file": "raw/owner-provider-dynamic/trial/guest/serial.txt",
+      "bytes": 2210,
+      "sha256": "e3dc2e3de19edc7b6a2fa37f60332b5d0d2c9fca7b02a9f4e405a764faa49f01"
+    },
+    {
+      "file": "raw/owner-provider-dynamic/trial/summary.json",
+      "bytes": 21061,
+      "sha256": "7a897bab045f919ee49c42b83fdf0891be1be5120a787dc6c1414d294f101f53"
+    },
+    {
+      "file": "raw/owner-provider-dynamic-range-manifest.json",
+      "bytes": 1889,
+      "sha256": "549bd0b7f804d541852d85f8714302809a833848388e8cd077aac35acb0af833"
+    },
+    {
+      "file": "raw/owner-provider-range-manifest.json",
+      "bytes": 1885,
+      "sha256": "589c5242d5280fa5fc06576d1317841e27fc912adaea082064af6055a9e578dd"
+    },
+    {
+      "file": "raw/owner-runtime-arena/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-runtime-arena/trial/guest/run.json",
+      "bytes": 20249,
+      "sha256": "e59ea32f1d843f40ca1f3fa860779ae421d224e77da765923740912cc2d24750"
+    },
+    {
+      "file": "raw/owner-runtime-arena/trial/guest/serial.txt",
+      "bytes": 2282,
+      "sha256": "2f9c68d80adb52ff36b183faf0df18040f440708ac347f4962f8310c4f6921c4"
+    },
+    {
+      "file": "raw/owner-runtime-arena/trial/summary.json",
+      "bytes": 16321,
+      "sha256": "2ae0205ca7944b2eb4a1bd1eab2109e860a1d2bf2c32bf5f51039134143614d6"
+    },
+    {
+      "file": "raw/owner-runtime-arena-range-manifest.json",
+      "bytes": 1915,
+      "sha256": "c92c46ba74b218a36eafc72633d7ae9c9be9a64552ddc43b47382216ef95c625"
+    },
+    {
+      "file": "raw/owner-runtime-continuation/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-runtime-continuation/trial/guest/run.json",
+      "bytes": 23271,
+      "sha256": "769a0e849aba39eddc1e55d5326b54772153e603d092e0dd958f2961b50fe292"
+    },
+    {
+      "file": "raw/owner-runtime-continuation/trial/guest/serial.txt",
+      "bytes": 2209,
+      "sha256": "3a20312f26a36bbc3b2f67a6b1b58d836d77c657e6f8bd516233f9040d413bf7"
+    },
+    {
+      "file": "raw/owner-runtime-continuation/trial/summary.json",
+      "bytes": 19187,
+      "sha256": "c0fdbe023a47895f2e87a1543505b19197e0ab977e2186ac72d1409aabd5c6ab"
+    },
+    {
+      "file": "raw/owner-runtime-continuation-range-manifest.json",
+      "bytes": 1957,
+      "sha256": "3beef68ae35edaa9d642b19f5f728966631f37141bd9e38c06e8bcb2e15e4458"
+    },
+    {
+      "file": "raw/owner-runtime-epoll/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-runtime-epoll/trial/guest/run.json",
+      "bytes": 28519,
+      "sha256": "5add2af4ba59aec28dd6c9d4aa3f1f2441d5a0fb57fc7807ff79ff8d586333f9"
+    },
+    {
+      "file": "raw/owner-runtime-epoll/trial/guest/serial.txt",
+      "bytes": 2280,
+      "sha256": "9b705afb61a59d3dd52a21e0027d3309c3e36837c7104282ac3d05d24f17eb51"
+    },
+    {
+      "file": "raw/owner-runtime-epoll/trial/summary.json",
+      "bytes": 16958,
+      "sha256": "5dc1ca47765b81e7056e7b6252c33c741ba861e0a78033a55fbf1ab261e40d47"
+    },
+    {
+      "file": "raw/owner-runtime-epoll-range-manifest.json",
+      "bytes": 1915,
+      "sha256": "ee0c496c657cef5fd87034414a98b7d13b2090a9a966bd0c5e54e561a1c2e70e"
+    },
+    {
+      "file": "raw/owner-runtime-fork/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-runtime-fork/trial/guest/run.json",
+      "bytes": 22922,
+      "sha256": "99226123337c78c6f242c3b788451aa01c98cc099ae4f23e5b814ee0a1184048"
+    },
+    {
+      "file": "raw/owner-runtime-fork/trial/guest/serial.txt",
+      "bytes": 2282,
+      "sha256": "79f202311a9717c246abb7cf7d1d7041fa54126229ccf7384fc57397e0c3bc00"
+    },
+    {
+      "file": "raw/owner-runtime-fork/trial/summary.json",
+      "bytes": 19155,
+      "sha256": "3f342d628a2b0e334e6d8a95951e88d0c6b4dd4177f659122c9718c5623bd0e3"
+    },
+    {
+      "file": "raw/owner-runtime-fork-range-manifest.json",
+      "bytes": 1865,
+      "sha256": "780a3a39a8d11e3f986c036c4fb7069e574722a5e2139ffd55502d5e13df0409"
+    },
+    {
+      "file": "raw/owner-runtime-fork-vm/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-runtime-fork-vm/trial/guest/run.json",
+      "bytes": 22533,
+      "sha256": "f37d1b1cbcffc480f80e2dc15b7e570f0b0ae463bb94d215558ac374e33fa8b4"
+    },
+    {
+      "file": "raw/owner-runtime-fork-vm/trial/guest/serial.txt",
+      "bytes": 1799,
+      "sha256": "726d4290df6b5a7e083459b484c5632001880e13aea6827acd7ced9b4a1b78a6"
+    },
+    {
+      "file": "raw/owner-runtime-fork-vm/trial/summary.json",
+      "bytes": 16611,
+      "sha256": "920a6f9a1b51116a3eea256ff5c4c1154c9624447b947776ef23afefd64d396e"
+    },
+    {
+      "file": "raw/owner-runtime-fork-vm-range-manifest.json",
+      "bytes": 1942,
+      "sha256": "dc87d3b52fdafc31369831ac79a7fbc94d49220643882a5ecb64c3b16f8af9ce"
+    },
+    {
+      "file": "raw/owner-runtime-parallel/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-runtime-parallel/trial/guest/run.json",
+      "bytes": 21044,
+      "sha256": "f9524a3b8af7ab9fae1cd6d76af654c607d8949c07bf5c6f7da3cd8a302c1e47"
+    },
+    {
+      "file": "raw/owner-runtime-parallel/trial/guest/serial.txt",
+      "bytes": 2280,
+      "sha256": "f64c8e6bce9970e6f576470649b94bb4de2bd6558b531959bc0e304042a12150"
+    },
+    {
+      "file": "raw/owner-runtime-parallel/trial/summary.json",
+      "bytes": 16650,
+      "sha256": "bb1634fb6920e6443136610c933467384ca5b47f11fe363b15f590c2d8a80444"
+    },
+    {
+      "file": "raw/owner-runtime-parallel-range-manifest.json",
+      "bytes": 1933,
+      "sha256": "5982122e6561029c179756c509cab2d7a6163f54ca70b91d9f533ce768baa980"
+    },
+    {
+      "file": "raw/owner-runtime-thread/tools/source.txt",
+      "bytes": 82,
+      "sha256": "112e655b79a09071dfda9e1c4c1aba4d69945f3e48ac8964e391ed593b09345c"
+    },
+    {
+      "file": "raw/owner-runtime-thread/trial/guest/run.json",
+      "bytes": 24688,
+      "sha256": "81ade0be804cabdecb0baa61df1de02c87857f9916fd2ff368c53e7a6fe00b84"
+    },
+    {
+      "file": "raw/owner-runtime-thread/trial/guest/serial.txt",
+      "bytes": 2214,
+      "sha256": "3ac0ebea5312c44413423b2f8916caf98da6c260c9d9c8621007179e89218431"
+    },
+    {
+      "file": "raw/owner-runtime-thread/trial/summary.json",
+      "bytes": 19169,
+      "sha256": "ad4fb62aaa84c21e31c15c633dda5eec8b843e830b58fb2c546ea264e44090a8"
+    },
+    {
+      "file": "raw/owner-runtime-thread-range-manifest.json",
+      "bytes": 1893,
+      "sha256": "97f7031c8e1dfd7ebeb4ebf70cbe0212d80f7f6ac954750845243a0abfe6d1fa"
+    },
+    {
+      "file": "raw/rt-default/_temp/rt-default-evidence/budget-off/capture/run.json",
+      "bytes": 3593,
+      "sha256": "189f31a9a8d5821c3912c988964c79f85f9cacd5c8d601012894ec4ba2fccca0"
+    },
+    {
+      "file": "raw/rt-default/_temp/rt-default-evidence/budget-off/capture/serial.txt",
+      "bytes": 2043,
+      "sha256": "5b67e1a158c640346ae5685d857dc6e995b3438e49ada8a236b976eef856e19e"
+    },
+    {
+      "file": "raw/rt-default/_temp/rt-default-evidence/periodic-off/capture/run.json",
+      "bytes": 3599,
+      "sha256": "6721c92b6b7a171b9092a35e906a157a83366c25d0b53d5d122ef1a5c481e356"
+    },
+    {
+      "file": "raw/rt-default/_temp/rt-default-evidence/periodic-off/capture/serial.txt",
+      "bytes": 2044,
+      "sha256": "0b0195ebebc046ea73f6a9b003264a2d76a8c9faefb0015d9e917d65affb07d3"
+    },
+    {
+      "file": "raw/rt-default/_temp/rt-default-evidence/periodic-on/capture/run.json",
+      "bytes": 3596,
+      "sha256": "5554a6d514ebddaeb4da8ecd9d47b5a6ca1af3abea1df973d84b27b3bd1fbf4d"
+    },
+    {
+      "file": "raw/rt-default/_temp/rt-default-evidence/periodic-on/capture/serial.txt",
+      "bytes": 2100,
+      "sha256": "0b1416256982d7a25dddd13a635b4e459b9d53466283335550092d02ac8d89e7"
+    },
+    {
+      "file": "raw/rt-default-range-manifest.json",
+      "bytes": 2971,
+      "sha256": "eebab9e61af49b2ccd10a2d8231e53d55a869186c3c72073d9825722d5b148e5"
+    }
+  ]
+}

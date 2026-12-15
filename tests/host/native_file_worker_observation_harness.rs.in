@@ -213,7 +213,7 @@ static WAKES:AtomicU64=AtomicU64::new(0);
 static SLEPT:AtomicU64=AtomicU64::new(0);
 static OWNER:AtomicU64=AtomicU64::new(0);
 fn now_ns()->u64{100+SAMPLES.fetch_add(1,Ordering::Relaxed)}
-fn sleep_until(until:u64){SLEPT.store(until,Ordering::Relaxed)}
+fn sleep_until(until:u64,before_publication:bool){assert!(!before_publication);SLEPT.store(until,Ordering::Relaxed)}
 fn fatal(_:u64)->!{panic!("unexpected fault")}
 fn poll_later(){panic!("unexpected retry")}
 fn try_scheduler(f:impl FnOnce(&mut Scheduler)->Result<(),Error>)->Option<Result<(),Error>>{

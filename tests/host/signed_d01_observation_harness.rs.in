@@ -26,12 +26,16 @@ mod production {
 
     fn key(id: u64) -> ObjectKey { ObjectKey { id, generation: 7 } }
     fn layout() -> CpuLayout { CpuLayout { business_mask: BUSINESS_MASK, healthy_mask: 15, generation: 7 } }
-    fn reset() {
+    fn reset_group() {
         CLOCK.store(0, Ordering::Release);
         ONLINE.store(15, Ordering::Release);
         let mut owner = signed_business::OWNER.lock().unwrap();
         *owner = Scheduler::new();
         owner.register_group(key(BUSINESS_THREAD_ID_BASE)).unwrap();
+    }
+    fn reset() {
+        reset_group();
+        let mut owner = signed_business::OWNER.lock().unwrap();
         for cpu in 1..=3 {
             owner.admit(ThreadSpec { key:key(100 + cpu), group:key(BUSINESS_THREAD_ID_BASE),
                 cpu:cpu as u16, allowed_mask:1 << cpu, minimum_ns:0, budget_ns:20_000_000 }, layout(), 0).unwrap();
@@ -107,6 +111,81 @@ mod production {
         assert_eq!(observation.scheduling.cumulative_wakeups, Some(8));
         assert_eq!(observation.scheduling.wait_samples_recorded, Some(8));
         assert_eq!(observation.domain.fields[2..], [None, None]);
+    }
+
+    #[test]
+    fn occupancy_validates_raw_time_before_rounding_to_per_mille() {
+        // CPU and wall clocks are independent. A valid prepaid receipt can
+        // make a comparison interval unusable without invalidating the debit.
+        for (last_cpu_ns, expected) in [(9_999, Some(999)), (10_000, Some(1_000)), (10_001, None)] {
+            reset();
+            let before = signed_d01::observe(7, 0).unwrap();
+            {
+                let mut owner = signed_business::OWNER.lock().unwrap();
+                let grants = [1, 2, 3].map(|cpu| owner.dispatch(cpu, layout(), 0, 20_000).unwrap().unwrap());
+                for (grant, actual) in grants.into_iter().zip([10_000, 10_000, last_cpu_ns]) {
+                    owner.complete(grant, actual, RunState::Runnable, 10_000).unwrap();
+                }
+            }
+            CLOCK.store(10_000, Ordering::Release);
+            let after = signed_d01::observe(7, 0).unwrap().with_previous(Some(before));
+            assert_eq!(after.scheduling.cumulative_actual_ns, Some(20_000 + last_cpu_ns));
+            assert_eq!(after.domain.fields, [Some(3), Some(0), expected, Some(0)]);
+        }
+    }
+
+    #[test]
+    fn migration_and_slot_reuse_count_receipts_once_with_or_without_intermediate_reads() {
+        for read_during_turn in [false, true] {
+            reset_group();
+            let group = key(BUSINESS_THREAD_ID_BASE);
+            let spec = ThreadSpec { key: key(201), group, cpu: 1, allowed_mask: BUSINESS_MASK,
+                minimum_ns: 0, budget_ns: 20_000_000 };
+            signed_business::OWNER.lock().unwrap().admit(spec, layout(), 0).unwrap();
+            let first = signed_d01::observe(7, 0).unwrap();
+            let moved = {
+                let mut owner = signed_business::OWNER.lock().unwrap();
+                let grant = owner.dispatch(1, layout(), 10_000, 50_000).unwrap().unwrap();
+                owner.complete(grant, 30_000, RunState::Blocked, 40_000).unwrap();
+                owner.relocate(spec.key, 3, layout(), 50_000).unwrap();
+                owner.set_runnable(spec.key, true, 60_000).unwrap();
+                assert!(owner.dispatch(1, layout(), 70_000, 50_000).unwrap().is_none());
+                owner.dispatch(3, layout(), 80_001, 50_000).unwrap().unwrap()
+            };
+            if read_during_turn {
+                CLOCK.store(90_000, Ordering::Release);
+                let active = signed_d01::observe(7, 0).unwrap().with_previous(Some(first));
+                assert_eq!(active.scheduling.active_cpus, 1 << 3);
+                assert_eq!(active.scheduling.cumulative_actual_ns, Some(30_000));
+                assert_eq!(active.domain.fields, [Some(0), Some(10), None, Some(11_111)]);
+            }
+            {
+                let mut owner = signed_business::OWNER.lock().unwrap();
+                owner.complete(moved, 45_000, RunState::Exited, 125_001).unwrap();
+                owner.remove(spec.key).unwrap();
+                assert_eq!(owner.cpu_spent_ns(1), Ok(30_000));
+                assert_eq!(owner.cpu_spent_ns(3), Ok(75_000));
+            }
+            if read_during_turn {
+                CLOCK.store(130_000, Ordering::Release);
+                assert!(matches!(signed_d01::observe(7, 0), Err(cyxia_kernel_core::control_plane::Error::Stale)));
+            }
+            {
+                let mut owner = signed_business::OWNER.lock().unwrap();
+                owner.admit(ThreadSpec { key: key(202), cpu: 2, ..spec }, layout(), 140_000).unwrap();
+                assert_eq!(owner.complete(moved, 45_000, RunState::Runnable, 150_000),
+                    Err(cyxia_prototype::domains::Error::Stale));
+                assert_eq!(owner.thread_cpu_ns(key(202)), Ok(0));
+            }
+            CLOCK.store(250_000, Ordering::Release);
+            let after = signed_d01::observe(7, 0).unwrap().with_previous(Some(first));
+            // Migration carries the 30 us budget debit, not a second CPU receipt.
+            assert_eq!(after.scheduling.cumulative_actual_ns, Some(75_000));
+            assert_eq!(after.scheduling.cumulative_wakeups, Some(1));
+            assert_eq!(after.scheduling.wait_samples_recorded, Some(2));
+            assert_eq!(after.scheduling.wait_p99_ns, Some(20_001));
+            assert_eq!(after.domain.fields, [Some(1), Some(21), Some(100), Some(4_000)]);
+        }
     }
 
     #[test]

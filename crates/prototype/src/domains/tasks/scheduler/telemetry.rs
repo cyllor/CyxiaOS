@@ -182,17 +182,16 @@ impl GroupSchedulingObservation {
             return fields;
         };
         if capacity_cpus != 0 && self.active_cpus == 0 && previous.active_cpus == 0 {
+            let capacity_ns = u128::from(elapsed) * u128::from(capacity_cpus);
             fields[2] = self
                 .cumulative_actual_ns
                 .zip(previous.cumulative_actual_ns)
                 .and_then(|(after, before)| after.checked_sub(before))
-                .map(|actual| {
-                    u128::from(actual) * 1_000 / (u128::from(elapsed) * u128::from(capacity_cpus))
-                })
-                // A contradictory capacity/time interval is missing data,
-                // not a manufactured full-utilization or saturated result.
-                .filter(|milli| *milli <= 1_000)
-                .map(|milli| milli as u64);
+                .map(u128::from)
+                // Check the measured interval before integer division can
+                // round a small excess down to exactly 1,000 per mille.
+                .filter(|actual| *actual <= capacity_ns)
+                .map(|actual| (actual * 1_000 / capacity_ns) as u64);
         }
         fields[3] = self
             .cumulative_wakeups

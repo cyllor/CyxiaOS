@@ -717,24 +717,41 @@ impl Group {
         self.dynamic_report_balances();
         Ok(true)
     }
-    pub(super) fn dynamic_finish_retirement(&self) {
-        if self.dynamic.stage != 9
-            || self.dynamic.pending.is_some()
-            || self.dynamic.tokens.iter().any(Option::is_some)
-            || self.dynamic.mappings.iter().any(Option::is_some)
-            || self.dynamic.reservations.iter().any(Option::is_some)
-            || self.dynamic.file_read.is_some()
-            || self.runtime.descriptors(0).is_some_and(|table| table.runtime_descriptors() != 0)
-        {
-            fatal(BUSINESS_FAULT);
+
+    /// Read-only preflight for serial teardown and the final publication
+    /// gate. Report the actual internal stage and unmet obligations in the
+    /// terminal reason. A report's pending bit alone can also mean boot work.
+    pub(super) fn dynamic_retirement_snapshot(&self) -> [u64; 16] {
+        let state = &self.dynamic;
+        let stage = u64::from(state.stage) << 8;
+        let outstanding = u64::from(state.stage != 9)
+            | (u64::from(state.pending.is_some()) << 1)
+            | (u64::from(state.tokens.iter().any(Option::is_some)) << 2)
+            | (u64::from(state.mappings.iter().any(Option::is_some)) << 3)
+            | (u64::from(state.reservations.iter().any(Option::is_some)) << 4)
+            | (u64::from(state.file_read.is_some()) << 5)
+            | (u64::from(self.runtime.descriptors(0).is_some_and(|table| table.runtime_descriptors() != 0)) << 6)
+            | (u64::from(state.exit_started.is_none() || !state.exit_drained) << 7);
+        if outstanding != 0 {
+            fatal(0x5344_0000 | stage | outstanding);
         }
         let custody = file::dynamic_custody_report();
-        if [1, 3, 4, 6, 7, 8, 9, 10]
-            .iter()
-            .any(|index| custody[*index] != 0)
-        {
-            fatal(BUSINESS_FAULT);
+        let mut live = 0u64;
+        for (bit, index) in [1, 3, 4, 6, 7, 8, 9, 10].into_iter().enumerate() {
+            live |= u64::from(custody[index] != 0) << bit;
         }
+        if live != 0 {
+            fatal(0x5346_0000 | stage | live);
+        }
+        custody
+    }
+
+    pub(super) fn dynamic_finish_retirement(&self) {
+        // Validate both owners before either terminal store. Linux checks
+        // its own registration, pending call and VM reclamation before
+        // publishing state 4. No fallible dynamic check follows that store.
+        let custody = self.dynamic_retirement_snapshot();
+        self.linux.finish_retirement(self.owner);
         self.dynamic_report_balances();
         observe(16, custody[3] + custody[4]);
         observe(2, if self.dynamic.failed { 255 } else { 4 });

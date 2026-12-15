@@ -36,10 +36,12 @@ INPUTS = (
 
 
 def source_program():
-    signed, turn, resident, _, _, _, security, console, *_ = (
+    signed, turn, resident, budget_source, _, _, security, console, *_ = (
         (ROOT / name).read_text() for name in INPUTS)
     ledger = admission_source().split(
         "#[derive(Clone,Copy,Debug,PartialEq,Eq)] struct Sample", 1)[0]
+    ledger += ("\nimpl Cpu0BudgetLedger {\n"
+               + function(budget_source, "pub fn kernel_coordination_spent(") + "\n}\n")
     constants = "\n".join(re.search(r"const " + name + r":.*?;", signed, re.S)[0]
                           for name in ("CONSOLE_TURN_NS", "CONSOLE_RETRY_NS",
                                        "EVIDENCE_WINDOWS", "SETTLEMENT_CPU_NS",

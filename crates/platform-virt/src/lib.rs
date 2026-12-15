@@ -53,6 +53,48 @@ pub const RAM_MIB: u64 = if cfg!(feature = "prototype-memory") {
 };
 pub const USER_RAM_END: u64 = RAM_BASE + RAM_MIB * 1024 * 1024;
 
+// A first fit is either at the first usable page of a RAM bank or just
+// past a reservation. Otherwise moving it one page earlier within the
+// same bank would still fit. Bound probes between Recovery checkpoints
+// by BootInfo records even when a hole spans most of physical memory.
+fn pool_candidates(info: &cyxia_contracts::BootInfo) -> impl Iterator<Item = u64> + '_ {
+    info.ram[..info.ram_count]
+        .iter()
+        .filter(|ram| ram.kind == cyxia_contracts::RegionKind::Ram)
+        .map(|ram| ram.start.0.max(KERNEL_POOL_END))
+        .chain(
+            info.reserved[..info.reserved_count]
+                .iter()
+                .filter_map(|r| r.end().ok()),
+        )
+        .filter_map(|start| start.checked_next_multiple_of(4096))
+        .filter(|&start| (KERNEL_POOL_END..USER_RAM_END).contains(&start))
+}
+
+#[test]
+fn frame_registration_probes_are_bounded_by_boot_records() {
+    use cyxia_contracts::{BootInfo, MemoryRegion, PhysAddr, RegionKind};
+    const MIB: u64 = 1024 * 1024;
+    let mut info = BootInfo::EMPTY;
+    info.ram_count = 1;
+    info.ram[0] = MemoryRegion {
+        start: PhysAddr(RAM_BASE),
+        len: USER_RAM_END - RAM_BASE,
+        kind: RegionKind::Ram,
+    };
+    let mut expected = KERNEL_POOL_END;
+    for len in [10 * MIB, 8 * MIB, 8 * MIB] {
+        let probes = pool_candidates(&info).count();
+        assert!(
+            probes <= info.ram_count + info.reserved_count,
+            "{probes} candidates"
+        );
+        let pool = reserve_user_pool(&mut info, len).unwrap();
+        assert_eq!(pool.start.0, expected);
+        expected += len;
+    }
+}
+
 /// Reserve pinned backing beyond the entire kernel/DMA arena. Both user heap
 /// and executable pools use this exact allocator, publishing successful ranges
 /// to BootInfo before the next pool is considered. Extra firmware reservations
@@ -68,28 +110,29 @@ pub fn reserve_user_pool(
     if info.reserved_count >= info.reserved.len() {
         return Err(PlatformError::Again);
     }
-    let mut base = KERNEL_POOL_END;
-    while base.checked_add(len).is_some_and(|end| end <= USER_RAM_END) {
-        let range = MemoryRegion {
+    // Firmware records need not be sorted. Validate each candidate against
+    // a single bank and every reservation before publishing the lowest fit.
+    let range = pool_candidates(info)
+        .filter(|&base| base.checked_add(len).is_some_and(|end| end <= USER_RAM_END))
+        .map(|base| MemoryRegion {
             start: PhysAddr(base),
             len,
             kind: RegionKind::Reserved,
-        };
-        if info.ram[..info.ram_count].iter().any(|ram| {
-            ram.kind == RegionKind::Ram
-                && ram.start.0 <= base
-                && ram.end().is_ok_and(|end| base + len <= end)
-        }) && !info.reserved[..info.reserved_count]
-            .iter()
-            .any(|reserved| reserved.overlaps(range))
-        {
-            info.reserved[info.reserved_count] = range;
-            info.reserved_count += 1;
-            return Ok(range);
-        }
-        base += 4096;
-    }
-    Err(PlatformError::Again)
+        })
+        .filter(|range| {
+            info.ram[..info.ram_count].iter().any(|ram| {
+                ram.kind == RegionKind::Ram
+                    && ram.start.0 <= range.start.0
+                    && ram.end().is_ok_and(|end| range.start.0 + len <= end)
+            }) && !info.reserved[..info.reserved_count]
+                .iter()
+                .any(|reserved| reserved.overlaps(*range))
+        })
+        .min_by_key(|range| range.start.0)
+        .ok_or(PlatformError::Again)?;
+    info.reserved[info.reserved_count] = range;
+    info.reserved_count += 1;
+    Ok(range)
 }
 
 /// Logical slot map for the bounded native bootstrap. Slot zero is the boot CPU;

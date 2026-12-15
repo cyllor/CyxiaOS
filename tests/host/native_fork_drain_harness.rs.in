@@ -15,7 +15,7 @@ const BUSINESS_FAULT: u32 = 1;
 static mut SCHEDULER: Scheduler = Scheduler::new();
 static mut D02: d02::Owner = d02::Owner::empty();
 static mut OBJECTS: OpenDescriptions = OpenDescriptions::new();
-static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(288);
+static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(0);
 static CONTINUATION_REPORT: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 static RUNTIME_REPORT: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
 static CLOSED: AtomicBool = AtomicBool::new(false);
@@ -141,6 +141,9 @@ fn count(index: usize, value: u64) { RUNTIME_REPORT[index].fetch_add(value,Order
 fn observe_child_terminal(identity: Identity, code: i32, _: u64) { assert_eq!((identity,code),(actor(288),125)); }
 impl Group {
     fn has_child(&self) -> bool { self.receipt.is_some_and(|receipt|receipt.terminal.is_none()) }
+    fn runtime_acknowledge_rejected_thread(&mut self, _: d02::Request, _: &mut d02::Owner, _: &Scheduler) {
+        panic!("unexpected thread rejection in this fixture");
+    }
     fn child_key(&self) -> ObjectKey { key(self.child.actor.id) }
     fn runtime_child_cpu(&self) -> usize { 3 }
     fn runtime_profile(&self) -> u64 { 1 }
@@ -170,7 +173,7 @@ fn setup(admitted:bool) -> (Group,d02::Request) {
     ACTIVE.set(0); EVENTS.with(|events|events.borrow_mut().clear()); MEMORY.with(|memory|memory.borrow_mut().clear());
     for value in &RUNTIME_REPORT { value.store(0,Ordering::Release); }
     for value in &CONTINUATION_REPORT { value.store(0,Ordering::Release); }
-    NATIVE_CHILD_ID.store(288,Ordering::Release);
+    NATIVE_CHILD_ID.store(0,Ordering::Release);
     scheduler().register_group(key(0x2000)).unwrap(); scheduler().admit(spec(258,2),layout(7),7).unwrap(); scheduler().set_runnable(key(258),false,7).unwrap();
     d02_owner().bind(1,1,||Ok(())).unwrap(); d02_owner().register_group(actor(0x2000),||Ok(())).unwrap();
     let request = d02::Request { caller:actor(258),request_id:9,package:actor(31),group:actor(0x2000),digest:[0x42;32] };
@@ -354,6 +357,7 @@ fn closure_inside_inflight_admission_keeps_real_created_effect_and_blocks_releas
     assert_eq!(d02_owner().query(request.caller,9),Ok(d02::State::Created(actor(288))));
     assert_eq!(scheduler().thread_affinity(key(288)),Ok(8)); assert!(group.receipt.is_some());
     assert_eq!(group.runtime_release_child(9),Err(RuntimeError::Retained));
+    assert_eq!(NATIVE_CHILD_ID.load(Ordering::Acquire),0);
     assert_eq!(scheduler().dispatch(3,layout(7),7,2_000_000),Ok(None));
     finish(&mut group); assert_eq!(scheduler().thread_count(),0); assert_eq!(d02_owner().counts(),(0,0,0));
 }
@@ -361,7 +365,9 @@ fn closure_inside_inflight_admission_keeps_real_created_effect_and_blocks_releas
 #[test]
 fn closure_inside_runnable_publication_retains_released_fact_for_drain() {
     let(mut group,_)=setup(true); CLOCK_CALLS.store(0,Ordering::Release); CLOSE_AT_CLOCK.store(1,Ordering::Release);
+    assert_eq!(NATIVE_CHILD_ID.load(Ordering::Acquire),0);
     assert_eq!(group.runtime_release_child(9),Ok(())); assert!(CLOSED.load(Ordering::Acquire));
+    assert_eq!(NATIVE_CHILD_ID.load(Ordering::Acquire),group.child.actor.id);
     assert!(group.runtime.child.unwrap().released);
     finish(&mut group); assert!(!group.runtime.child.unwrap().released); assert_eq!(scheduler().thread_count(),0);
 }

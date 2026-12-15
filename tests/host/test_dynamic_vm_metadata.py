@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tests.host.test_browser_runtime_vm import process_source
+from tests.host.test_browser_runtime_vm import JIT, large_frame_source, process_source
 from tests.host.test_chromium_native_vm import ROOT, CORE, NATIVE, block, execute, adapt_vm_fixture_source
 from tools import elf64
 
@@ -23,7 +23,23 @@ FEATURES = ("v0303-native-owner-trial", "v0303-jit-tombstone-trial",
             "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial",
             "v0303-browser-runtime-trial")
 
+SDK_FEATURES = ("v0303-native-owner-trial", "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial")
+
 CASES = r'''
+        const SDK: bool = !cfg!(feature = "v0303-browser-runtime-trial");
+
+        fn dynamic_vm() -> Vm<'static> {
+            #[cfg(feature = "v0303-browser-runtime-trial")]
+            { browser_vm(0) }
+
+            #[cfg(not(feature = "v0303-browser-runtime-trial"))]
+            {
+                let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+                v.budget = VmBudget::new(SPACE.actor, v.capacity.vm_limits()).unwrap();
+                v.quota = SPARSE_PAGE_SLOTS;
+                v
+            }
+        }
         fn dynamic_pending(v: &Vm, state: &PageState) -> Option<Handle> {
             state.reserved_handle(&v.header.pending_frames).unwrap()
         }
@@ -73,8 +89,15 @@ CASES = r'''
             }
         }
 
+        fn dynamic_owned_request(id: u64) -> [u64; 6] {
+            let mut args = request(id, MAX_PAGES as u64, 1);
+            // The SDK's legacy aperture starts in an unmappable guard.
+            if SDK { args[0] = BrowserLayout::trial_v1().v8().sandbox.start; }
+            args
+        }
+
         fn dynamic_owned_eight() -> (Vm<'static>, u64, [Handle; MAX_PAGES]) {
-            let mut v = browser_vm(0);
+            let mut v = dynamic_vm();
             v.page_count = MAX_PAGES;
             for i in 0..MAX_PAGES {
                 v.owned[i] = Some(Frame {
@@ -82,7 +105,7 @@ CASES = r'''
                     address: FRAME_BASE + i as u64 * PAGE as u64,
                 });
             }
-            v.reserve(SPACE, 123, request(1, MAX_PAGES as u64, 1)).unwrap();
+            v.reserve(SPACE, 123, dynamic_owned_request(1)).unwrap();
             let cap = last_reply()[0];
             let pending = core::array::from_fn(|i| dynamic_pending(&v, v.states.get(0, i as u64).unwrap()).unwrap());
             let args = mapping(&v, 2);
@@ -102,8 +125,8 @@ CASES = r'''
 
         #[test]
         fn dynamic_metadata_all_pending_responsibilities_fit() {
-            let mut v = browser_vm(0);
-            assert_eq!(SPARSE_PAGE_SLOTS, 2304);
+            let mut v = dynamic_vm();
+            assert_eq!(SPARSE_PAGE_SLOTS, if SDK { 2048 } else { 2304 });
             let count = SPARSE_PAGE_SLOTS as u64;
             let address = complete(v.linux_vm(SPACE, 123, 1,
                 linux_mmap(0, count + 1, Protection::ReadWrite, false)));
@@ -117,7 +140,7 @@ CASES = r'''
                 assert!(state.mapping().is_none() && !state.reserved_committed);
                 handles.push(dynamic_pending(&v, state).expect("lost first-fault responsibility"));
             }
-            assert_eq!(v.states.len(), 2304);
+            assert_eq!(v.states.len(), SPARSE_PAGE_SLOTS);
             assert_eq!(v.states.free_capacity(), 0);
             assert!(!v.fault(SPACE, &current_fault(&v, address + count * PAGE as u64, true)));
             for (i, handle) in handles.iter().copied().enumerate() {
@@ -129,8 +152,7 @@ CASES = r'''
                 core::mem::size_of::<Option<PageEntry<PageState>>>(),
                 core::mem::size_of::<PendingFrames>());
             assert_eq!(core::mem::size_of::<PendingFrames>(), MAX_PAGES * 28);
-            assert!(PAGE_STATE_BYTES <= 2304 * 56,
-                "all 2304 retained responsibilities must fit the reduced metadata envelope");
+            assert_eq!(PAGE_STATE_BYTES, if SDK { 2048 * 64 } else { 2304 * 56 });
         }
 
         #[test]
@@ -188,7 +210,7 @@ CASES = r'''
             v.unmap(SPACE.actor, 999, release).unwrap();
             EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed, reclaimed));
             // A second MapOwned cycle must have all eight second-custody slots.
-            v.reserve(SPACE, 123, request(4, MAX_PAGES as u64, 1)).unwrap();
+            v.reserve(SPACE, 123, dynamic_owned_request(4)).unwrap();
             let again = [last_reply()[0], selector(7, OWNED_PAGE_SLOT), 0, 2, 5, 0];
             v.map(124, again).unwrap();
             assert_eq!(v.states.len(), MAX_PAGES);
@@ -196,8 +218,8 @@ CASES = r'''
 '''
 
 
-def behavior_source():
-    actual = process_source()
+def behavior_source(*, sdk=False):
+    actual = large_frame_source() if sdk else process_source()
     end = actual.rfind("    }\n}")
     return actual[:end] + adapt_vm_fixture_source(CASES) + actual[end:]
 
@@ -223,6 +245,12 @@ class DynamicVmMetadataTests(unittest.TestCase):
     def test_actual_pending_mapping_and_cleanup_behavior(self):
         result = execute(behavior_source(), "dynamic-metadata-behavior", ("dynamic_metadata_", "--nocapture"),
                          FEATURES, (Path(__file__),))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("4 passed", result.stdout)
+
+    def test_sdk_pending_mapping_and_cleanup_behavior(self):
+        result = execute(behavior_source(sdk=True), "sdk-metadata-behavior", ("dynamic_metadata_", "--nocapture"),
+                         SDK_FEATURES, (JIT, Path(__file__)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("4 passed", result.stdout)
 
@@ -316,8 +344,12 @@ class DynamicVmMetadataTests(unittest.TestCase):
                 "run_command": run_command, "run_exit": result.returncode,
             }, indent=2) + "\n")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(vm_report[:7], (0x435958564D434150, 5, 8, 2304, 64, 128, 32))
-            self.assertEqual(vm_report[8], 2304 * 56)
+            case = os.environ.get("CYX_DYNAMIC_METADATA_CASE", "dynamic-epoll")
+            expected = {"dynamic-sdk": (2, 2048, 64), "dynamic-epoll": (5, 2304, 56)}
+            self.assertIn(case, expected)
+            revision, slots, row_size = expected[case]
+            self.assertEqual(vm_report[:7], (0x435958564D434150, revision, 8, slots, 64, 128, 32))
+            self.assertEqual(vm_report[8], slots * row_size)
             self.assertEqual(vm_report[10:], (448 * 1024, 118, 0))
 
 

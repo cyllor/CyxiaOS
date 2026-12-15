@@ -1,0 +1,22 @@
+
+running 18 tests
+test busy_thread_cleanup_does_not_mark_the_boundary_completed ... ok
+test completed_root_phase_does_not_skip_a_different_context ... ok
+test dynamic_owner_checks_run_before_linux_terminal_store ... ok
+test failed_accepted_read_keeps_original_ofd_until_real_terminal_file_drain ... ok
+test first_exit_turn_retains_context_without_vm_or_file_work ... ok
+test fresh_paid_turns_resume_same_exit_without_el0_or_repeated_thread_cleanup ... ok
+test live_thread_prevents_dynamic_vm_and_file_release ... ok
+test pending_vm_or_file_never_publishes_terminal_success ... ok
+test recovery_callback_error_retains_original_custody_and_blocks_terminal ... ok
+test recovery_finalizer_preserves_existing_exit_code_or_records_forced_failure ... ok
+test recovery_never_steals_a_live_peer_or_expired_continuation ... ok
+test recovery_pending_keeps_the_exact_actor_until_real_completion ... ok
+test retained_exit_code_cannot_be_replaced_before_vm_retirement ... ok
+test retirement_report_still_requires_original_state_and_file_custody_gates ... ok
+test root_group_exit_drains_accepted_worker_before_context_and_shared_files_retire ... ok
+test serial_forced_retirement_retains_boot_and_accepted_read_before_teardown ... ok
+test stage_nine_without_the_actual_file_drain_is_not_a_terminal_proof ... ok
+test vm_refusal_and_live_usage_cannot_cross_file_retirement_gate ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

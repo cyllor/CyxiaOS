@@ -93,14 +93,21 @@ pub(in super::super) const GROUP_CPU: usize = 2;
 pub(super) const CHILD_ASID: u8 = 0xB4;
 const OWNER_ASID: u8 = 0xB0 + GROUP_CPU as u8;
 pub(super) const CHILD_ID: u64 = BUSINESS_THREAD_ID_BASE + 0x20;
-// Finite boot-local namespace for successive same-root thread lifetimes.
-// The physical context slot can be reused; no TID is reused within the boot.
+// Arena processes retain their own independently bounded namespace.
+// A thread reuses physical storage only, never a retired boot-local TID.
 #[cfg(feature = "v0303-native-owner-trial")]
+pub(super) const THREAD_LIFETIMES: u64 =
+    cyxia_kernel_core::security::startup_catalog_v0199::native_owner::SAME_ROOT_THREAD_LIFETIMES;
+#[cfg(feature = "v0303-native-owner-trial")]
+const _: () = assert!(
+    CHILD_ID + THREAD_LIFETIMES == cyxia_kernel_core::control_plane::cpu0_v0199::NETWORK_WORKER_THREAD_ID
+);
+#[cfg(feature = "v0303-group-arena-trial")]
 pub(super) const CHILD_LIFETIMES: u64 =
     cyxia_kernel_core::security::startup_catalog_v0199::native_owner::NATIVE_LIFECYCLE_LIMITS
         .child_identities_per_group_boot;
 #[cfg(feature = "v0303-native-owner-trial")]
-static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(CHILD_ID);
+static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(0);
 // These protected slots name the signed owner's SPAWN_GROUP/bit 0 grant,
 // its child's TASK/QUERY+JOIN grant, and its own rights-zero page set.
 const SPAWN_SLOT: u32 = 0x400;
@@ -1169,7 +1176,15 @@ impl Group {
                 _ => fatal(BUSINESS_FAULT),
             }
             self.last_spawn_id = self.last_spawn_id.max(req.request_id);
-            let started = match d02.start_one(now, scheduler.thread_count(), authorize) {
+            let started = match d02.start_one_with_registry(
+                now,
+                scheduler.thread_count(),
+                |actor| scheduler.thread_affinity(ObjectKey {
+                    id: actor.id,
+                    generation: actor.generation,
+                }).is_ok(),
+                authorize,
+            ) {
                 Ok(Some(ticket)) => ticket,
                 Ok(None) => return Err(Errno::Again),
                 Err(error) => {
@@ -1512,6 +1527,7 @@ impl Group {
 
     #[cfg(feature = "v0303-linux-process-trial")]
     pub(super) fn finish_linux_retirement(&self) {
+        #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
         self.linux.finish_retirement(self.owner);
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         self.dynamic_finish_retirement();
@@ -1598,6 +1614,11 @@ impl Group {
     }
 
     pub(super) fn retire(&mut self) {
+        // Serial workers have no paid parallel finalizer. A forced stop
+        // cannot erase an outstanding dynamic continuation, descriptors or
+        // mappings. Preserve them at the existing fail-stop boundary.
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        self.dynamic_retirement_snapshot();
         #[cfg(feature = "v0303-native-owner-trial")]
         self.runtime_drain_creation();
         #[cfg(feature = "v0303-linux-process-trial")]

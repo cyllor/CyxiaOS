@@ -135,6 +135,7 @@ fn snapshot_keeps_both_vectors_and_writer_preserves_order_and_empty_values() {
     for (offset,len) in &p.offsets[..p.argc] { args.push(&p.strings[*offset as usize..(*offset+*len) as usize]); }
     for (offset,len) in &p.offsets[MAX_ARGUMENTS..MAX_ARGUMENTS+p.envc] { env.push(&p.strings[*offset as usize..(*offset+*len) as usize]); }
     g.memory[0x3000..0x3100].fill(b'X');
+    g.memory[0x1000..0x1020].fill(b'X');
     let entry = g.space.layout.image + 0x80;
     let sp = g.runtime_environment_stack(g.space, entry, &args, &env).unwrap();
     assert_eq!(sp & 15, 0); assert_eq!(word(&g, sp), 2);
@@ -146,7 +147,58 @@ fn snapshot_keeps_both_vectors_and_writer_preserves_order_and_empty_values() {
     assert_eq!(word(&g,sp+56),0); assert_eq!(word(&g,sp+64),6); assert_eq!(word(&g,sp+72),PAGE as u64);
     assert_eq!(word(&g,sp+80),9); assert_eq!(word(&g,sp+88),entry); assert_eq!(word(&g,sp+96),33);
     assert_eq!(word(&g,sp+104),g.space.layout.image+IMAGE_BYTES as u64);
-    assert_eq!(word(&g,sp+112),0); assert_eq!(word(&g,sp+120),0);
+    assert_eq!(word(&g,sp+112),31);
+    let execfn=word(&g,sp+120);
+    assert_ne!(execfn,word(&g,sp+8));
+    assert_eq!(cstring(&g,execfn),b"/proc/self/exe");
+    assert_eq!(word(&g,sp+128),0); assert_eq!(word(&g,sp+136),0);
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn matching_argv_zero_cannot_authorize_another_exec_path() {
+    let (mut g,mut context)=setup(&[b"/proc/self/exe"],&[]);
+    g.memory[0x1000..0x1008].copy_from_slice(b"/other/\0");
+    assert_eq!(g.runtime_exec(&mut context),Err(RuntimeError::Rejected(-2)));
+    assert!(g.runtime.exec.is_none() && g.runtime.prepared_exec.is_none());
+    assert!(g.writes.is_empty());
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn execfn_has_its_own_terminated_storage_with_a_full_argument_budget() {
+    let (mut g,_) = setup(&[], &[]);
+    let argument=vec![0xff;MAX_ARGUMENT_BYTES-1];
+    let sp=g.runtime_environment_stack(g.space,0x80080,&[&argument],&[]).unwrap();
+    assert_eq!(word(&g,sp),1);
+    assert_eq!(cstring(&g,word(&g,sp+8)),argument);
+    assert_eq!(word(&g,sp+80),31);
+    let name=word(&g,sp+88);
+    assert_eq!(cstring(&g,name),b"/proc/self/exe");
+    assert_eq!(name+15,g.space.layout.stack_top);
+    assert_eq!(word(&g,sp+96),0);assert_eq!(word(&g,sp+104),0);
+    assert_eq!(g.writes.len(),2);
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn execfn_space_is_checked_before_replacing_any_old_page() {
+    let (mut g,mut context)=setup(&[b"a"],&[]);
+    // A 128-byte tail fits the previous layout, but not AT_EXECFN plus its path.
+    g.runtime.image.as_mut().unwrap().reserved=ROLE_STACK_BYTES-128;
+    assert_eq!(g.runtime_exec(&mut context),Err(RuntimeError::Retained));
+    let mut p=g.runtime.exec.take().unwrap();
+    assert_eq!(capture(&mut g,&mut p),Err(RuntimeError::Rejected(-7)));
+    assert!(matches!(p.phase,ExecPhase::Snapshot));
+    assert_eq!(g.runtime_environment_stack(g.space,0x80080,&[b"a"],&[]),Err(RuntimeError::Rejected(-7)));
+    assert!(g.writes.is_empty());
+}
+#[test]
+#[cfg(feature = "exec_environment")]
+fn unnamed_child_launch_keeps_its_original_auxv_without_a_self_exec_path() {
+    let (mut g,_) = setup(&[], &[]);
+    let sp=g.runtime_argument_stack(g.space,0x80080,&[b"child"]).unwrap();
+    assert_eq!(word(&g,sp),1);assert_eq!(cstring(&g,word(&g,sp+8)),b"child");
+    assert_eq!(word(&g,sp+64),33);
+    assert_eq!(word(&g,sp+80),0);assert_eq!(word(&g,sp+88),0);
+    assert_eq!(g.writes[0],(g.space.layout.stack_top-6,6));
 }
 #[test]
 #[cfg(feature = "exec_environment")]

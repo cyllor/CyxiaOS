@@ -1,0 +1,444 @@
+{
+  "schema_version": 1,
+  "kind": "READ_ONLY_7BB_DYNAMIC_EPOLL_CI_REVIEW",
+  "production_changes": false,
+  "new_guest_runs": 0,
+  "ci_reruns": 0,
+  "formal_verdict": false,
+  "identity": {
+    "repository": "cyllor/CyxiaOS",
+    "workflow": "Native dynamic SDK",
+    "run_id": 49384996488,
+    "job_id": 151996485715,
+    "job_name": "native-cases (dynamic-epoll)",
+    "head_sha": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+    "checkout_merge_sha": "2afb872dd71f0da60a74dc8610ec228433010600",
+    "source_tree": "50949c336e5028a760a904cf381aa6db15aac9bd",
+    "source_manifest_sha256": "4f897f62b1707c8648f253c15f9e4e8efe0424f23b9cd8917c395310e1ac4442",
+    "artifact_id": 16806467362,
+    "artifact_name": "native-dynamic-epoll-2afb872dd71f0da60a74dc8610ec228433010600-1",
+    "artifact_reported_size_bytes": 46209942,
+    "artifact_reported_digest": "sha256:958f1697502608078a087814574ea27108656ec0f1aeefc6f801a58edd759a30",
+    "artifact_full_digest_locally_recomputed": false,
+    "exact_signed_elf_sha256": "9def3543a8644947fb5834eae9e918bb948a0bbd7eca61dbd87c79522641dd71",
+    "exact_signed_elf_bytes": 3295216
+  },
+  "workflow_status": {
+    "run": "failure",
+    "dynamic_epoll_job": "failure",
+    "host_contracts": "success",
+    "fresh_ci_pipeline_executed": true,
+    "sdk_and_runtime_verification": "COMPLETED_EXIT_0",
+    "commands": [
+      {
+        "label": "verify-sdk",
+        "argv": [
+          "/usr/bin/python3",
+          "-B",
+          "/home/runner/work/CyxiaOS/CyxiaOS/tools/chromium_sdk.py",
+          "verify",
+          "--sdk",
+          "/home/runner/work/_temp/native-dynamic-sdk-inputs/sdk"
+        ],
+        "timeout_seconds": 1200,
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "verify-runtime",
+        "argv": [
+          "/usr/bin/python3",
+          "-B",
+          "/home/runner/work/CyxiaOS/CyxiaOS/tools/chromium_debian_runtime.py",
+          "verify",
+          "--runtime",
+          "/home/runner/work/_temp/native-dynamic-sdk-inputs/runtime"
+        ],
+        "timeout_seconds": 1200,
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "prepare",
+        "argv": [
+          "/usr/bin/python3",
+          "-B",
+          "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_browser_runtime_fixture.py",
+          "prepare",
+          "--output",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/fixture",
+          "--clang",
+          "/home/runner/work/_temp/native-dynamic-sdk-inputs/sdk/clang/bin/clang",
+          "--rustc",
+          "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc",
+          "--loader",
+          "/home/runner/work/_temp/native-dynamic-sdk-inputs/runtime/rootfs/lib/ld-linux-aarch64.so.1",
+          "--epoll"
+        ],
+        "timeout_seconds": 1200,
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "unsigned-build",
+        "argv": [
+          "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+          "build",
+          "--locked",
+          "--offline",
+          "--release",
+          "-p",
+          "cyxia-kernel",
+          "--target",
+          "aarch64-unknown-none-softfloat",
+          "--features",
+          "v0303-dynamic-channel-trial",
+          "--message-format=json-render-diagnostics"
+        ],
+        "timeout_seconds": 1200,
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "sign-lifecycle",
+        "argv": [
+          "/usr/bin/python3",
+          "-B",
+          "/home/runner/work/CyxiaOS/CyxiaOS/tools/v0303_linux_process_fixture.py",
+          "sign-lifecycle",
+          "--fixture",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/fixture",
+          "--message",
+          "/home/runner/work/_temp/dynamic-epoll-target/aarch64-unknown-none-softfloat/release/build/cyxia-kernel-49bd4a04a11a3a7b/out/startup-catalog/lifecycle-packages-to-sign.bin"
+        ],
+        "timeout_seconds": 60,
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "signed-build",
+        "argv": [
+          "/home/runner/.rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/cargo",
+          "build",
+          "--locked",
+          "--offline",
+          "--release",
+          "-p",
+          "cyxia-kernel",
+          "--target",
+          "aarch64-unknown-none-softfloat",
+          "--features",
+          "v0303-dynamic-channel-trial",
+          "--message-format=json-render-diagnostics"
+        ],
+        "timeout_seconds": 1200,
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "signed-metadata-charge",
+        "argv": [
+          "/usr/bin/python3",
+          "-B",
+          "-m",
+          "unittest",
+          "-v",
+          "tests.host.test_dynamic_vm_metadata.DynamicVmMetadataTests.test_signed_elf_passes_actual_startup_charge_gate"
+        ],
+        "timeout_seconds": 180,
+        "status": "COMPLETED",
+        "returncode": 0
+      },
+      {
+        "label": "guest",
+        "argv": [
+          "/usr/bin/python3",
+          "-B",
+          "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_browser_runtime_fixture.py",
+          "run",
+          "--qemu",
+          "/home/runner/work/_temp/native-dynamic-sdk-qemu/build/qemu-system-aarch64",
+          "--qemu-source",
+          "/home/runner/work/_temp/native-dynamic-sdk-qemu",
+          "--kernel",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/kernel.elf",
+          "--fixture",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/fixture",
+          "--output",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/guest",
+          "--epoll"
+        ],
+        "timeout_seconds": 180,
+        "status": "COMPLETED",
+        "returncode": 1
+      }
+    ],
+    "guest_status": "FAIL",
+    "guest_timeout_seconds": 120,
+    "guest_execution": true,
+    "terminal_failure": {
+      "marker": "PANIC_STOP",
+      "phase": "before_linux_retirement",
+      "validated_uart_frame": true
+    },
+    "production_acceptance": false,
+    "native_ready": false,
+    "browser_execution": "NOT_RUN"
+  },
+  "signed_metadata_charge": {
+    "status": "PASS_ACTUALLY_EXECUTED_NOT_SKIPPED",
+    "python_tests": 1,
+    "rust_tests_passed": 1,
+    "rust_tests_ignored": 0,
+    "kind": "HOST_ACTUAL_STARTUP_GATE_WITH_COMPLETE_AARCH64_ELF_REPORT",
+    "report": [
+      4853007162367295793,
+      1,
+      509693,
+      524288
+    ],
+    "vm_report": [
+      4853007201155105104,
+      5,
+      8,
+      2304,
+      64,
+      128,
+      32,
+      87200,
+      129024,
+      1728,
+      458752,
+      118,
+      0
+    ],
+    "used_bytes": 509693,
+    "limit_bytes": 524288,
+    "headroom_bytes": 14595,
+    "guest_execution_of_this_host_gate": false,
+    "compile_exit": 0,
+    "run_exit": 0,
+    "evidence": [
+      "raw/epoll/signed-metadata-charge.log",
+      "raw/epoll/metadata-charge/signed-charge-run.log",
+      "raw/epoll/metadata-charge/signed-charge-receipt.json"
+    ]
+  },
+  "native_progress": {
+    "business_ready_uart_observed": true,
+    "control_plane_uart_observed": true,
+    "resident_boot_uart_observed": true,
+    "terminal_uart": "PANIC_STOP g=1 o=2 a=f u=0",
+    "last_linux_report": {
+      "magic": 4853007158256747313,
+      "version": 1,
+      "state": 4,
+      "task_id": 258,
+      "generation": 1,
+      "syscalls": 0,
+      "faults": 0,
+      "pending_resumes": 0,
+      "exit_code": 125,
+      "vm_live_pages": 0,
+      "reservations": 0,
+      "request_id": 0
+    },
+    "last_linux_report_binary_matches_run_json": true,
+    "prior_polled_report_state": 1,
+    "prior_polled_report_exit_code_hex": "0xffffffffffffffff",
+    "dynamic_report": {
+      "authoritative": false,
+      "observation": {
+        "magic": 4853007123946425137,
+        "version": 1,
+        "phase": 1,
+        "first_pc": 0,
+        "loader_entry": 0,
+        "app_entry": 0,
+        "bundle_generation": 1,
+        "verified_mask": 0,
+        "file_read_mask": 0,
+        "mapped_mask": 0,
+        "read_calls": 0,
+        "map_calls": 0,
+        "stdout_len": 0,
+        "stderr_len": 0,
+        "exit_code": 0,
+        "live_fds": 3,
+        "live_leases": 0,
+        "live_vm_pages": 0,
+        "reservations": 0,
+        "pending": 1,
+        "stdout_overflow": 0,
+        "failure_stage": 0,
+        "errno": 0,
+        "last_syscall": 0,
+        "stdout_hex": "",
+        "stderr_hex": "",
+        "last_args": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "last_result": 0
+      }
+    },
+    "retired_mask": 2,
+    "business_execution_not_established": true,
+    "transport": {
+      "frames": 49,
+      "lost": 1,
+      "corrupt": 64,
+      "pending_bytes": 0
+    }
+  },
+  "coordination_accounting": {
+    "source": "coordination-replay.json",
+    "independently_replayed_by": "native_ci_diagnosis using retained Rust and Python replay",
+    "trace_rows": 2305,
+    "sealed": false,
+    "only_overrun_row": 2304,
+    "kernel_before_ns": 1997617,
+    "last_increment_ns": 3617,
+    "kernel_after_ns": 2001234,
+    "limit_ns": 2000000,
+    "excess_ns": 1234,
+    "crossed_window": false,
+    "window": 434,
+    "last_window": {
+      "index": 434,
+      "rows": 117,
+      "scope0_gaps": 100,
+      "scope0_cpu_ns": 1577260,
+      "scope0_max_cpu_ns": 285038,
+      "kernel_paid_coordination_turns": 3,
+      "kernel_paid_coordination_cpu_ns": 423974,
+      "kernel_paid_coordination_actuals_ns": [
+        232595,
+        20438,
+        170941
+      ],
+      "role_paid_coordination_cpu_ns": 153824,
+      "recovery_paid_turns": 13,
+      "recovery_paid_cpu_ns": 955701,
+      "kernel_coordination_before_final_ns": 1997617,
+      "kernel_coordination_after_final_ns": 2001234,
+      "kernel_limit_ns": 2000000,
+      "kernel_excess_ns": 1234
+    },
+    "not_a_claim_of_single_3617ns_limit_violation": true
+  },
+  "ordered_observations": [
+    {
+      "event": "CPU0 coordination fence observation",
+      "native_monotonic_ns": 43464787232
+    },
+    {
+      "event": "CPU3 loop_epoch observed CLOSED",
+      "native_monotonic_ns": 43465301200
+    },
+    {
+      "event": "CPU2 loop_epoch observed CLOSED",
+      "native_monotonic_ns": 43465809328
+    },
+    {
+      "event": "CPU1 loop_epoch observed CLOSED",
+      "native_monotonic_ns": 43465942240
+    },
+    {
+      "event": "Group retirement first observation begins",
+      "native_monotonic_ns": 43466808448
+    },
+    {
+      "event": "Runtime and VM retirement completion observation ends",
+      "native_monotonic_ns": 43473702496
+    },
+    {
+      "event": "CPU2 terminal stop coordinator begins",
+      "native_monotonic_ns": 43474227328
+    },
+    {
+      "event": "Terminal stop masks all acknowledged",
+      "native_monotonic_ns": 43474679920
+    }
+  ],
+  "terminal_symbolization": {
+    "exact_ci_elf_used": true,
+    "has_dwarf_line_tables": false,
+    "cpu2_reason": 1396834305,
+    "cpu2_reason_hex": "0x53420001",
+    "reason_source": "signed_business.rs::BUSINESS_FAULT",
+    "cpu2_kind": 16,
+    "kind_source": "vectors.S::SOFTWARE_STOP_KIND",
+    "cpu2_elr_hex": "0xffffffc0404f6384",
+    "elr_symbol": "signed_business::worker+0x29e0",
+    "elr_instruction": "msr DAIFSet, #2 immediately after WFI",
+    "elr_limitation": "Software-stop trampoline reads existing ELR_EL1; this is not a software fatal-call source location.",
+    "raw_stack_file": "raw/epoll/guest/terminal-stack-cpu-2.bin",
+    "raw_stack_not_complete_backtrace": true,
+    "validated_saved_lr_chain": [
+      {
+        "stack_offset_bytes": 0,
+        "saved_lr": "0xffffffc04052d664",
+        "meaning": "return address after fatal calls stop_failed; also coincidentally the next symbol smp::report"
+      },
+      {
+        "stack_offset_bytes": 16,
+        "saved_lr": "0xffffffc0404f2a70",
+        "meaning": "return address after retire calls fatal at 0xffffffc0404f2a6c"
+      }
+    ],
+    "shared_fatal_block_hex": "0xffffffc0404f2a64",
+    "explicit_incoming_branches": 96,
+    "shared_fatal_not_unique_source_line": true,
+    "source_order": [
+      "Group::finish_linux_retirement calls LinuxProcess::finish_retirement, publishing Linux state=4",
+      "Then it calls dynamic_finish_retirement; failure in its state/resource/custody guards calls BUSINESS_FAULT",
+      "Only successful dynamic_finish_retirement publishes dynamic phase=4 or 255, followed by the worker RETIRED bit"
+    ],
+    "observed_boundary_inference": "Linux state=4 and dynamic phase=1/pending=1, CPU2 RETIRED bit clear, plus the validated shared retire fatal call support failure before successful dynamic retirement verification. Specific failing guard and its actual operand remain UNKNOWN.",
+    "specific_dynamic_guard": "UNKNOWN",
+    "causal_limit": "CPU0 fence precedes workers observing CLOSED and entering retirement; these records do not independently prove why a particular dynamic retirement guard failed.",
+    "owner_token": 259,
+    "owner_cpu": 2,
+    "expected_mask": 15,
+    "confirmed_mask": 15,
+    "unknown_mask": 0,
+    "result": 1
+  },
+  "comparison_with_local_r3": {
+    "same_source_tree_and_manifest": true,
+    "same_signed_elf": false,
+    "local_signed_elf_sha256": "d5e4ee6ff52c497fec7b80d236b1df2a915431209ce224af5f22f1ebb50f90c2",
+    "local_stage": "pre BUSINESS_READY; startup RuntimeJournal zero-block scan; one 2054725ns coordination crossing gap",
+    "ci_stage": "post BUSINESS_READY; accumulated kernel Coordination=2001234ns; later CPU2 PANIC_STOP in retirement",
+    "local_fresh_sdk_ci": false,
+    "ci_full_sdk_runtime_pipeline": true,
+    "do_not_equate_failure_stage_or_specific_trigger": true
+  },
+  "collection": {
+    "method": "GitHub connector logs and artifact metadata; strict HTTP 206 selected ZIP members",
+    "local_range_total_bytes": 1594050,
+    "local_range_cap_bytes": 2097152,
+    "full_archive_saved_locally": false,
+    "connector_remotely_materialized_zip": true,
+    "range_manifests": [
+      "range-manifest.json",
+      "symbolization-range-manifest.json",
+      "budget-trace-range-manifest.json"
+    ],
+    "member_crc_checked": true,
+    "member_sha256_retained": true
+  },
+  "source_binding": "reviewed-source-binding.json",
+  "limitations": [
+    "No new Guest, workflow retry, production edit, build, or threshold change in this review.",
+    "Unsealed CPU0 trace and ancillary observations are diagnostic evidence, not a formal native acceptance verdict.",
+    "Linux state 4 with exit 125 is conservative retirement and does not establish successful EL0 workload execution.",
+    "The exact ELF has symbols but no DWARF source lines. A shared fatal block prevents assigning one Rust guard solely from the saved return address.",
+    "Current evidence does not identify the PMU/timing origin of total CPU0 Coordination consumption or the actual failing dynamic-retirement guard."
+  ]
+}

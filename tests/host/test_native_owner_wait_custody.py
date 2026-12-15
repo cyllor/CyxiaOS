@@ -79,7 +79,14 @@ def diagnostic_source():
     fn runtime_finish_exit(&mut self,_:&mut user::Context,_:u64)->RunState{panic!("unselected exit seam")}
     fn runtime_pipe_io(&mut self,_:&[u64;31],_:bool)->Result<Option<i64>,RuntimeError>{panic!("unselected pipe seam")}
     fn runtime_clone(&mut self,_:&user::Context)->Result<u64,RuntimeError>{panic!("unselected clone seam")}
-    fn runtime_syscall(&mut self,_:&mut user::Context,_:u64,_:u64)->Option<RunState>{panic!("unselected syscall seam")}
+    // The clone handler itself runs in the clone harness. This seam accepts
+    // only the original stopped clone and the fresh continuation deadline.
+    fn runtime_syscall(&mut self,c:&mut user::Context,root:u64,deadline:u64)->Option<RunState>{
+        assert_eq!((c.regs[8],c.regs[0],root,deadline),(220,0x007d_0f00,0,700));
+        assert_eq!(self.runtime.contexts[0].wake_result,None);
+        assert_eq!(self.receipt.unwrap().terminal,Some((0,77)));
+        Some(RunState::Blocked)
+    }
     // VM/D02 physical cleanup is outside this observation test. The actual
     // receipt publication and Scheduler removal execute below these seams.
     fn runtime_retire_child(&mut self){self.runtime.child.as_mut().unwrap().released=false;}
@@ -127,6 +134,33 @@ fn held_wait(g:&Group,index:usize)->Option<[u64;5]>{
     })
 }
 fn completed_child(g:&mut Group,code:i32){g.receipt.as_mut().unwrap().terminal=Some((code,77));}
+
+#[test]
+fn wait_custody_linux_pid_t_selectors_reap_exactly_once(){
+    for selector in [u64::MAX,0xffff_ffff,0xace0_1234_ffff_ffff] {
+        let mut g=wait_group();let mut context=wait_context(&g,0);
+        context.regs[0]=selector;context.regs[1]=0x1_0000_4000;
+        completed_child(&mut g,37);
+        assert_eq!(g.runtime_wait4(&context.regs),Ok(Some(g.child.actor.id as i64)));
+        assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(-10)));
+        assert_eq!(COPIES.with(|v|v.borrow().clone()),vec![(0x1_0000_4000,(37i32<<8).to_le_bytes().to_vec())]);
+    }
+}
+
+#[test]
+fn wait_custody_linux_int_options_never_truncate_pointers_or_owner_ids(){
+    let mut g=wait_group();let mut context=wait_context(&g,0x1234_5678_0000_0001);
+    assert_eq!(g.runtime_wait4(&context.regs),Ok(Some(0)));
+    context.regs[0]|=0xabc0_0000_0000_0000;
+    assert_eq!(g.runtime_wait4(&context.regs),Ok(Some(0)));
+    context.regs[2]|=2;
+    assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(-38)));
+    context.regs[2]=0;context.regs[3]=1<<32;
+    assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(-38)));
+    context.regs[3]=0;g.child.actor.id|=1<<32;
+    assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(-10)));
+    assert_eq!(held_wait(&g,0),None);assert_eq!(COPY_ATTEMPTS.get(),0);
+}
 
 #[test]
 fn wait_custody_blocked_child_copyout_retries_then_reaps_once(){
@@ -246,7 +280,7 @@ fn wait_custody_futex_changed_or_denied_key_is_a_real_fault(){
 
 DIAGNOSTIC_TESTS = r'''
 use std::ptr::addr_of_mut;
-mod signal{pub enum Delivery{Terminate(u32)}}
+mod signal{pub enum Delivery{Handler{},Terminate(u32)}}
 fn continuation_count(_:usize){}
 fn poll_later(){panic!("unexpected retirement deferral")}
 struct Control;
@@ -262,6 +296,25 @@ fn wait_words()->[u64;32]{std::array::from_fn(|i|wait_diagnostic::WORDS[i].load(
 fn observed_group()->Group{
     for word in &wait_diagnostic::WORDS{word.store(0,std::sync::atomic::Ordering::Relaxed);}
     wait_group()
+}
+
+#[test]
+fn wait_observation_clone_retry_with_old_terminal_wakes_only_the_settled_parent(){
+    let mut g=setup();let parent=start(0);
+    let mut context=wait_context(&g,0);context.regs[8]=220;context.regs[0]=0x007d_0f00;
+    let saved=context_words(&context);
+    g.runtime.child.as_mut().unwrap().released=false;
+    completed_child(&mut g,0);
+    with_scheduler(|s|s.remove(g.child_key()).unwrap());
+    g.runtime.contexts[0].wake_result=Some(i64::MIN);
+    g.wake();assert_active(parent);
+    settle(parent,RunState::Blocked);assert!(dispatch(0).is_none());
+    LOCK.set(false);g.wake();assert!(dispatch(0).is_none());
+    LOCK.set(true);g.wake();assert_eq!(dispatch(0).unwrap().thread,parent.thread);
+    assert!(dispatch(1).is_none());
+    assert_eq!(g.runtime_resume_wait(&mut context,700),Some(RunState::Blocked));
+    assert_eq!(context_words(&context),saved);
+    assert_eq!(g.runtime_resume_wait(&mut context,701),None);
 }
 
 #[test]
@@ -362,7 +415,7 @@ class NativeOwnerWaitCustodyTests(unittest.TestCase):
             ran = subprocess.run([str(binary), "wait_custody_", "--test-threads=1"],
                                  text=True, capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("7 passed", ran.stdout)
+            self.assertIn("9 passed", ran.stdout)
 
     def test_actual_terminal_wait_and_resume_observations(self):
         runtime = RUNTIME.read_text()
@@ -383,7 +436,7 @@ class NativeOwnerWaitCustodyTests(unittest.TestCase):
             ran = subprocess.run([str(binary), "wait_observation_", "--test-threads=1", "--nocapture"],
                                  text=True, capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("6 passed", ran.stdout)
+            self.assertIn("7 passed", ran.stdout)
             sys.path.insert(0, str(ROOT / "tools"))
             from native_owner_native_ci import decode_wait_diagnostic
             rows = dict(re.findall(r"WAIT_DIAGNOSTIC_(SUCCESS|FAULT)=(\[[^\n]+\])", ran.stdout))

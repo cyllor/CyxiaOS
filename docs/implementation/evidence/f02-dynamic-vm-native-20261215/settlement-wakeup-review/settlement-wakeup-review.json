@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "kind": "read-only-settlement-notification-review",
+  "source_commit": "df740b640fef34e184c1f2d1827ae240d24a27bb",
+  "source_tree": "e00a5459214d6f63bdf3e808bfc15cdd93b6a38f",
+  "source_files": [
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+      "sha256": "76a6f8bfa4c7bd981559ad79f3369c42ad99d8128a38fbe58bfa3749b652168e",
+      "matches_commit": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+      "sha256": "e8365efa4042fd0219a43ad340bcd78d0eeeadc506c2b78dd3f1015c23924379",
+      "matches_commit": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs",
+      "sha256": "5352743273dc9d98d2c5c7ae6da0830401166d1dd1c2e492e17afc3c96d197eb",
+      "matches_commit": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+      "sha256": "ae430d9d7daaf46b0f17c9b1598720c7a6f0a36f6cbdcec1247b7bd679573f7c",
+      "matches_commit": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/resident.rs",
+      "sha256": "96e18312e7ad38cb3bb28b545b9b4095ad153b1f8e7f91e43290bb383cb4f897",
+      "matches_commit": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/smp.rs",
+      "sha256": "1424f86a2b30fb94e667418b3db0c4c8d06592d1c340e1e6f3c70d00afa5f6a2",
+      "matches_commit": true
+    },
+    {
+      "path": "kernel/src/platform/virt/domain_platform/ipi.rs",
+      "sha256": "e1a0e2f19f352aed89d5e8d9781ff775d3fce3b9cf5e1fb4b1c978b2e1959e3e",
+      "matches_commit": true
+    },
+    {
+      "path": "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
+      "sha256": "2aa8d7773874f2d002689e120d023668bead3a7e220268d74c89b91d54a51d78",
+      "matches_commit": true
+    },
+    {
+      "path": "tests/host/test_signed_scheduler_settlement.py",
+      "sha256": "559795247a91c0d59ad4f3fbb70310181cde341448545a5a5175598bfd1d9310",
+      "matches_commit": true
+    },
+    {
+      "path": "tests/host/native_scheduler_settlement_harness.rs.in",
+      "sha256": "b73ca5839c6dfb9bde333b53000d8b32eac1007d985444320a54b82dfaf5933e",
+      "matches_commit": true
+    }
+  ],
+  "decision": "BLOCKER_FOR_PREDICATE_ONLY_CHANGE",
+  "production_changes": false,
+  "guest_executions": 0,
+  "host_tests_run": 0,
+  "findings": [
+    {
+      "id": "N1",
+      "classification": "proven_source",
+      "claim": "submit publishes PENDING with Release then calls only dsb ishst; sev; release_scheduler and complete use the same hint. There is no worker-to-CPU0 settlement SGI."
+    },
+    {
+      "id": "N2",
+      "classification": "static_counterexample",
+      "claim": "CPU0 observes an empty queue, a worker later publishes PENDING after failing the scheduler gate, and SEV cannot interrupt the current WFI. Pending/occupied-only polling can therefore leave discovery until a later timer."
+    },
+    {
+      "id": "N3",
+      "classification": "source_derived_possible_delay_not_measured",
+      "claim": "Without console/control/file shortening, CPU0 wake is the next 100ms aligned boundary. The 1ms IRQ rearm occurs only after the first timer IRQ; wait_until replaces the compare with the chosen deadline and disables it on return."
+    },
+    {
+      "id": "N4",
+      "classification": "proven_source",
+      "claim": "Workers retain pending_permit and poll take every2ms without resubmitting or notifying CPU0; their own timer does not wake CPU0."
+    },
+    {
+      "id": "N5",
+      "classification": "proven_source",
+      "claim": "APPLIED and COMPLETE remain occupied but are not pending. APPLIED must not be re-applied, and COMPLETE is consumed only by the authenticated producer CPU."
+    },
+    {
+      "id": "N6",
+      "classification": "proven_source",
+      "claim": "Native signed smp IRQ handling lacks a settlement SGI0 branch and falls through to fatal for unsupported active interrupts. The separate domain SGI0 request API restricts callers to CPU0."
+    },
+    {
+      "id": "N7",
+      "classification": "proven_source",
+      "claim": "settlement::apply samples now_ns at actual application and passes it as finished_ns to realtime::settle_dispatch; an added discovery delay is not RT-neutral."
+    },
+    {
+      "id": "N8",
+      "classification": "test_coverage_limit",
+      "claim": "Current host settlement harness replaces signal_scheduler_event with an atomic count and does not exercise CPU0 WFI/SGI timing or the check-to-sleep protocol."
+    }
+  ],
+  "minimal_safe_entry_points": [
+    "Release(PENDING) publication in settlement::submit",
+    "CPU0 idle preparation and final empty check in Budget::idle_until / wait_until",
+    "Native CPU0 notification registration and bounded IRQ receive path"
+  ],
+  "required_invariants": [
+    "No lost wake for publication before, during, or after the final empty check; handle interrupt consumption before WFI explicitly.",
+    "An empty mailbox does not prove an executing worker cannot publish later.",
+    "Notification is only a wake hint; exact generation/sequence, scheduler ownership, permit and accounting authority remain in existing mailbox/ledger.",
+    "Claim and apply once; retain APPLIED after failed service settlement; Release(COMPLETE) only after the same paid Recovery turn settles.",
+    "Keep 100us CPU /2ms wall Recovery grant, existing remaining-credit checks, aligned-window boundary and role/console ordering unchanged.",
+    "Maintain original bounded retry when pending or scheduler Busy; do not claim2ms end-to-end completion because paid service eligibility and CPU0 foreground work still constrain service.",
+    "Route through registered physical CPU0 GIC target, avoid SGI0/13/14/15 ownership collisions, and define fallback before permitting long idle if notification is not available.",
+    "Handle duplicate/coalesced/stale notifications without re-application, extra grant or clearing newer work; include close/epoch and concurrent producers.",
+    "Keep RT finished_ns and policy-clock semantics; prove no longer discovery delay in relevant interleavings and preserve terminal-stop/TLB interrupt handling.",
+    "Charge notification and wake handling to original accounting and measure actual budget effect; no PMU/runner attribution follows from this review."
+  ]
+}
