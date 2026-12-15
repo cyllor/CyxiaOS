@@ -75,12 +75,21 @@ jobs:
           artifact-ids: ${{ env.STATIC_ARTIFACT }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/static-compositor
+          merge-multiple: true
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           run-id: ${{ env.STATIC_RUN }}
           artifact-ids: ${{ env.EVIDENCE_ARTIFACT }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous-evidence
+          merge-multiple: true
+      - name: Check recovered artifact layout before SDK preparation
+        run: |
+          set -euo pipefail
+          for path in "$RUNNER_TEMP/static-compositor/build-report.json" "$RUNNER_TEMP/static-compositor/probe.elf" "$RUNNER_TEMP/static-compositor/cosmic-comp.elf" "$RUNNER_TEMP/static-compositor/wayland-client-probe.elf" "$RUNNER_TEMP/previous-evidence/asset-result.json"; do
+            test -f "$path" && test ! -L "$path" && test -s "$path" || { echo "Missing regular artifact: $path"; exit 1; }
+          done
+          echo "Exact static and prior-evidence extraction layout verified"
       - name: Restore pinned source archives without rebuilding compositor
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
@@ -202,16 +211,27 @@ jobs:
           artifact-ids: ${{ env.MEDIA_ARTIFACT }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/guest-media
+          merge-multiple: true
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           run-id: ${{ env.HOSTED_RUN }}
           artifact-ids: ${{ env.QEMU_ARTIFACT }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/qemu-artifact
+          merge-multiple: true
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: cosmic-diagnostic-catalog-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cosmic-catalog
+          merge-multiple: true
+      - name: Check recovered guest artifact layout before kernel preparation
+        run: |
+          set -euo pipefail
+          for path in "$RUNNER_TEMP/guest-media/browser.v5" "$RUNNER_TEMP/guest-media/binding.json" "$RUNNER_TEMP/guest-media/wayland_medium.rs" "$RUNNER_TEMP/qemu-artifact/qemu-system-aarch64" "$RUNNER_TEMP/qemu-artifact/identity.json" "$RUNNER_TEMP/cosmic-catalog/build-report.json" "$RUNNER_TEMP/cosmic-catalog/cosmic-comp.elf"; do
+            test -f "$path" && test ! -L "$path" && test -s "$path" || { echo "Missing regular artifact: $path"; exit 1; }
+          done
+          test -d "$RUNNER_TEMP/cosmic-catalog/rootfs" && test ! -L "$RUNNER_TEMP/cosmic-catalog/rootfs"
+          echo "Exact guest artifact extraction layout verified"
       - name: Verify candidate media, catalog, and exact Linux emulator
         run: |
           set -euo pipefail
