@@ -400,6 +400,13 @@ impl SnapshotEndpoint {
         let (binding, grant) =
             self.grant
                 .authorize_restore(&policy, boot.current_runtime_mount()?, &request)?;
+        // The role restart blocks acquisition before the writer or restore
+        // closure can run. Preserve the original boot intent for a later turn.
+        // Do not re-arm on an arbitrary Busy/Unknown from inside the writer.
+        if boot.runtime_writer_restart_pending() {
+            self.restore_pending = true;
+            return Err(Error::Busy);
+        }
         let audit_inode = boot.audit_inode();
         let receipt = boot.with_runtime_writer(checkpoint, |writer, mount, _| {
             let mounted = *mount;
