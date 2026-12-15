@@ -86,13 +86,14 @@ jobs:
           def alternatives(pkg):
               # Explicit candidate mirrors; bytes are never accepted by URL alone.
               u=urlsplit(pkg['source_url'])
-              if u.hostname=='musl.libc.org' and pkg['name']=='musl':
-                  yield 'https://sources.buildroot.net/musl/'+u.path.rsplit('/',1)[-1]
               filename=u.path.rsplit('/',1)[-1]
+              if u.hostname=='musl.libc.org' and pkg['name']=='musl':
+                  yield 'https://sources.buildroot.net/musl/'+filename
               if u.hostname=='zlib.net' and pkg['name']=='zlib':
+                  # The pinned manifest records Buildroot as the hash provenance.
+                  yield 'https://sources.buildroot.net/libzlib/'+filename
                   yield 'https://github.com/madler/zlib/releases/download/v'+pkg['version']+'/'+filename
                   yield 'https://zlib.net/fossils/'+filename
-                  yield 'https://sources.buildroot.net/libzlib/'+filename
               if u.hostname=='download.savannah.gnu.org' and pkg['name']=='freetype':
                   yield 'https://sources.buildroot.net/freetype/'+filename
               if u.hostname=='ftp.gnu.org' and pkg['name']=='bison':
@@ -100,46 +101,62 @@ jobs:
                   yield 'https://sources.buildroot.net/bison/'+filename
               if u.hostname=='xorg.freedesktop.org' and u.path.startswith('/archive/individual/'):
                   yield 'https://www.x.org'+u.path
-          for pkg in packages:
+          def collect(pkg,pin,url,stage):
+              # Never publish or extract an unverified download, even on fallback.
+              with tempfile.TemporaryDirectory(prefix='cyx-sdk-download-') as tmp:
+                  archive=Path(tmp)/'source.archive'
+                  with build_opener(ports.HTTPSRedirects()).open(Request(ports.https_url(url),headers={'User-Agent':'CyxiaOS-desktop-ports/1'}),timeout=15) as response:
+                      origin=ports.https_url(response.geturl(),redirects=True).split('?',1)[0]
+                      length=response.headers.get('Content-Length')
+                      if length is not None and (not length.isdigit() or int(length)>limit):
+                          raise ports.PortError('invalid or excessive source Content-Length')
+                      try:
+                          ports.copy_verified(response,archive,pin['pin'],limit)
+                      except ports.PortError as err:
+                          if str(err)!='SHA-256 mismatch; source was not published':
+                              raise
+                          actual,size=ports.hash_file(archive,limit)
+                          record(package=pkg['name'],stage=stage+'_digest_rejected',requested_url=url,retrieved_from=origin,expected_sha256=pin['pin'],actual_sha256=actual,bytes=size,content_type=response.headers.get('Content-Type'))
+                          return None
+                  result=ports.fetch(pkg,ports.DEFAULT_CACHE,offline_file=archive,max_bytes=limit)
+                  # Retain the actual source origin, stripped of transient query credentials.
+                  provenance=Path(result['directory'])/'provenance.json'
+                  data=json.loads(provenance.read_text()); data['retrieved_from']=origin
+                  provenance.write_text(json.dumps(data,indent=2)+'\n')
+                  record(package=pkg['name'],stage=stage+'_verified',requested_url=url,retrieved_from=origin,sha256=result['sha256'])
+                  return result
+          def acquire(pkg):
               pin=ports.identity(pkg)
               assert pin['kind']=='sha256-archive'
               record(package=pkg['name'],stage='begin',url=pin['source_url'],expected_sha256=pin['pin'])
-              result=None
-              if ports.destination(ports.DEFAULT_CACHE,pkg).exists():
+              cached=ports.destination(ports.DEFAULT_CACHE,pkg)
+              if cached.exists() or cached.is_symlink():
+                  # A corrupt or mismatched existing cache is a hard error.
                   result=ports.verify(pkg,ports.DEFAULT_CACHE,max_bytes=limit)
                   record(package=pkg['name'],stage='restored_cache_verified',sha256=result['sha256'])
+                  return result
               for attempt in range(2):
-                  if result is not None: break
                   try:
-                      result=ports.fetch(pkg,ports.DEFAULT_CACHE,online=True,max_bytes=limit)
+                      result=collect(pkg,pin,pin['source_url'],'upstream')
+                      if result is not None:
+                          return result
                       break
                   except (URLError,TimeoutError) as err:
-                      record(package=pkg['name'],stage='upstream_transport_failure',attempt=attempt+1,error=str(err))
+                      record(package=pkg['name'],stage='upstream_transport_failure',attempt=attempt+1,error=type(err).__name__)
                       if attempt==0: time.sleep(3)
-              if result is None:
-                  for url in alternatives(pkg):
-                      record(package=pkg['name'],stage='mirror_candidate',url=url)
-                      try:
-                          with tempfile.TemporaryDirectory(prefix='cyx-sdk-download-') as tmp:
-                              archive=Path(tmp)/'source.archive'
-                              with build_opener(ports.HTTPSRedirects()).open(Request(ports.https_url(url),headers={'User-Agent':'CyxiaOS-desktop-ports/1'}),timeout=15) as response:
-                                  origin=ports.https_url(response.geturl(),redirects=True).split('?',1)[0]
-                                  length=response.headers.get('Content-Length')
-                                  if length is not None and (not length.isdigit() or int(length)>limit):
-                                      raise ports.PortError('invalid or excessive source Content-Length')
-                                  ports.copy_verified(response,archive,pin['pin'],limit)
-                              result=ports.fetch(pkg,ports.DEFAULT_CACHE,offline_file=archive,max_bytes=limit)
-                              # Retain the actual mirror origin, not a temporary file path.
-                              provenance=Path(result['directory'])/'provenance.json'
-                              data=json.loads(provenance.read_text()); data['retrieved_from']=origin
-                              provenance.write_text(json.dumps(data,indent=2)+'\n')
-                              record(package=pkg['name'],stage='mirror_verified',requested_url=url,retrieved_from=origin,sha256=result['sha256'])
-                              break
-                      except (URLError,TimeoutError) as err:
-                          record(package=pkg['name'],stage='mirror_transport_failure',url=url,error=str(err))
-              if result is None:
-                  record(package=pkg['name'],stage='blocked',reason='all configured transports failed')
-                  raise SystemExit('SDK source unavailable: '+pkg['name'])
+              for url in alternatives(pkg):
+                  record(package=pkg['name'],stage='mirror_candidate',url=url)
+                  try:
+                      result=collect(pkg,pin,url,'mirror')
+                      if result is not None:
+                          return result
+                  except (URLError,TimeoutError) as err:
+                      record(package=pkg['name'],stage='mirror_transport_failure',url=url,error=type(err).__name__)
+              record(package=pkg['name'],stage='blocked',reason='all configured sources failed transport or fixed digest verification')
+              raise SystemExit('SDK source unavailable: '+pkg['name'])
+          for pkg in packages:
+              result=acquire(pkg)
+              pin=ports.identity(pkg)
               verified=ports.verify(pkg,ports.DEFAULT_CACHE,max_bytes=limit)
               assert verified['sha256']==pin['pin']
               # Do not persist temporary signed release-asset query strings.
