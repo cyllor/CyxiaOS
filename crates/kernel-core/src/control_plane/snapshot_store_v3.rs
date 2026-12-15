@@ -7,7 +7,9 @@ use super::{
     Error, Identity,
     role_manifest_v0199::{NativeRoleManifest, SnapshotView},
 };
-use cyxia_control_model::native_v0199::{MAX_AGE_NS, SNAPSHOT_BYTES, SnapshotReplyV3};
+use cyxia_control_model::native_v0199::{
+    MAX_AGE_NS, SNAPSHOT_BYTES, SnapshotReplyV3, SnapshotWire,
+};
 pub const TARGETS: usize = 96;
 pub const VIEWS: usize = 96;
 const _: () = assert!(TARGETS <= u8::MAX as usize + 1);
@@ -402,6 +404,20 @@ impl SnapshotStore {
         now_ns: u64,
         verify_owner: impl FnOnce(Target) -> Result<(), Error>,
     ) -> Result<SnapshotReplyV3, Error> {
+        self.frozen_for_owner_ref(target, ledger, cores, now_ns, verify_owner)
+            .copied()
+    }
+
+    /// Borrow the same owner-checked row for a synchronous comparison.
+    /// The store cannot publish or retire a capture while this borrow is live.
+    pub fn frozen_for_owner_ref(
+        &self,
+        target: Target,
+        ledger: u64,
+        cores: u64,
+        now_ns: u64,
+        verify_owner: impl FnOnce(Target) -> Result<(), Error>,
+    ) -> Result<&SnapshotReplyV3, Error> {
         if self.boot == 0 {
             return Err(Error::NotReady);
         }
@@ -413,6 +429,7 @@ impl SnapshotStore {
             .ok_or(Error::Stale)?;
         let snap = r
             .snapshot
+            .as_ref()
             .filter(|snapshot| snapshot.snapshot_seq == self.sequence)
             .ok_or(Error::NotReady)?;
         if snap.ledger_generation != ledger
@@ -471,6 +488,38 @@ impl SnapshotStore {
         now_ns: u64,
         verify_view: impl FnOnce(ViewGrant) -> Result<(), Error>,
     ) -> Result<[u8; SNAPSHOT_BYTES], Error> {
+        let mut wire = SnapshotWire::empty();
+        self.read_protected_into(
+            actor,
+            cpu,
+            cap,
+            domain,
+            selector,
+            ledger,
+            cores,
+            now_ns,
+            &mut wire,
+            verify_view,
+        )?;
+        Ok(*wire.bytes())
+    }
+
+    /// As read_protected, with a caller-owned EL1 slot. No user span is
+    /// accessed while the snapshot and its live grants are borrowed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_protected_into(
+        &self,
+        actor: Identity,
+        cpu: usize,
+        cap: u64,
+        domain: u16,
+        selector: u64,
+        ledger: u64,
+        cores: u64,
+        now_ns: u64,
+        wire: &mut SnapshotWire,
+        verify_view: impl FnOnce(ViewGrant) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         if self.boot == 0 {
             return Err(Error::NotReady);
         }
@@ -492,8 +541,9 @@ impl SnapshotStore {
             .flatten()
             .find(|r| r.active && r.target.domain == domain && r.target.object == grant.target)
             .ok_or(Error::Stale)?;
-        let mut snap = r
+        let snap = r
             .snapshot
+            .as_ref()
             .filter(|snapshot| snapshot.snapshot_seq == self.sequence)
             .ok_or(Error::NotReady)?;
         if snap.ledger_generation != ledger
@@ -503,13 +553,12 @@ impl SnapshotStore {
         {
             return Err(Error::Stale);
         }
-        snap.fields[6] = Some((now_ns - snap.sampled_ns) / 1000);
-        for (i, v) in snap.fields.iter_mut().enumerate() {
-            if grant.allowed_fields & (1 << i) == 0 {
-                *v = None;
-            }
-        }
-        snap.encode().map_err(|_| Error::Invalid)
+        snap.encode_read_view_into(
+            grant.allowed_fields,
+            (now_ns - snap.sampled_ns) / 1000,
+            wire,
+        )
+        .map_err(|_| Error::Invalid)
     }
     pub fn revoke_view(&mut self, holder: Identity, cap: u64) -> Result<(), Error> {
         let mut found = false;
@@ -819,6 +868,25 @@ mod tests {
         assert_eq!(v.snapshot_seq, 1);
         assert_eq!(v.fields[8], Some(17));
         assert_eq!(v.fields[6], None);
+        let borrowed = s
+            .frozen_for_owner_ref(target, 2, 3, 101, |t| {
+                assert_eq!(t, target);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(borrowed, &v);
+        assert!(core::ptr::eq(
+            borrowed,
+            s.targets[0].as_ref().unwrap().snapshot.as_ref().unwrap()
+        ));
+        assert_eq!(
+            s.frozen_for_owner_ref(target, 2, 3, 100 + MAX_AGE_NS, |_| panic!()),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            s.frozen_for_owner_ref(target, 2, 3, 101, |_| Err(Error::Denied)),
+            Err(Error::Denied)
+        );
         let bad = Target {
             owner: Identity {
                 generation: 2,

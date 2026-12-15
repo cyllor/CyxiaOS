@@ -83,7 +83,6 @@ impl<Q: Copy, R: Copy> Mailbox<Q, R> {
         Some(Claim {
             mailbox: self,
             key: value.key,
-            request: value.request,
         })
     }
 
@@ -103,12 +102,17 @@ impl<Q: Copy, R: Copy> Mailbox<Q, R> {
 pub(super) struct Claim<'a, Q: Copy, R: Copy> {
     mailbox: &'a Mailbox<Q, R>,
     key: Key,
-    request: Q,
 }
 
 impl<'a, Q: Copy, R: Copy> Claim<'a, Q, R> {
     pub fn request(&self) -> Q {
-        self.request
+        // SAFETY: the acquired CLAIMED state excludes reuse or delivery.
+        // The borrow ends here, before applied() consumes this token and
+        // exclusively writes the receipt. Keep only the key in the token.
+        unsafe { &*self.mailbox.payload.get() }
+            .as_ref()
+            .unwrap()
+            .request
     }
 
     pub fn applied(self, receipt: R) -> Applied<'a, Q, R> {

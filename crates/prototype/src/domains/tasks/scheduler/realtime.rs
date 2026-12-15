@@ -288,8 +288,11 @@ impl Scheduler {
         {
             return Err(Error::Busy);
         }
-        let mut count = 0;
-        for t in self.threads.iter().flatten() {
+        // Index only the live roster, including slots past removal holes.
+        // Keep a local mask of exactly the phases validated in this pass.
+        let mut staged = 0u64;
+        for i in indices(self.occupied) {
+            let t = self.threads[i].as_ref().ok_or(Error::Stale)?;
             let Some(rt) = &t.realtime else {
                 continue;
             };
@@ -325,25 +328,25 @@ impl Scheduler {
                     cyxia_contracts::realtime::ContractError::Overflow => Error::Overflow,
                     _ => Error::Range,
                 })?;
-            count += 1;
+            staged |= 1 << i;
         }
-        if count == 0 {
+        if staged == 0 {
             return Err(Error::Stale);
         }
         // The owner holds &mut Scheduler throughout both bounded passes;
         // every addition was checked above and this commit cannot fail.
-        for t in self.threads.iter_mut().flatten() {
-            if let Some(rt) = &mut t.realtime
-                && rt.pending_activation
-            {
-                rt.contract.anchor_ns += activation_ns;
-                rt.next_release_ns = rt.contract.anchor_ns;
-                rt.pending_activation = false;
-            }
+        for i in indices(staged) {
+            let rt = self.threads[i]
+                .as_mut()
+                .and_then(|t| t.realtime.as_mut())
+                .expect("validated staged slot");
+            rt.contract.anchor_ns += activation_ns;
+            rt.next_release_ns = rt.contract.anchor_ns;
+            rt.pending_activation = false;
         }
         self.last_now = activation_ns;
         self.realtime_activation_committed = true;
-        Ok(count)
+        Ok(staged.count_ones() as usize)
     }
 
     fn admit_realtime_inner(
@@ -416,6 +419,14 @@ impl Scheduler {
             self.realtime_live += 1;
         }
         Ok(result)
+    }
+
+    /// Classify only the exact live dispatch. This is a read under the
+    /// scheduler gate. Settlement checks the full grant again before debit.
+    pub fn active_is_realtime(&self, dispatch: &Dispatch) -> Result<bool, Error> {
+        let slot = self.active_slot(dispatch)?;
+        let thread = self.threads[slot].as_ref().ok_or(Error::Stale)?;
+        Ok(thread.realtime.is_some())
     }
 
     pub fn realtime_status(&self, key: ObjectKey) -> Result<Option<RealtimeStatus>, Error> {

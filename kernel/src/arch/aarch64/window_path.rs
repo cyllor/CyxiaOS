@@ -19,6 +19,12 @@ const ROOT_INDEX: usize = 258;
 const MAINTENANCE_ROOT_INDEX: usize = 259;
 const MIDDLE_INDEX: usize = 0;
 const ENTRIES: usize = PAGE_SIZE as usize / core::mem::size_of::<u64>();
+// After the short prefixes the common root spans each have 252 words,
+// and each child has 504. Keep whole groups on both sides of the links.
+const ROOT_START: usize = 6;
+const ROOT_GROUP: usize = 12;
+const CHILD_START: usize = 8;
+const CHILD_GROUP: usize = 56;
 const NON_GLOBAL: u64 = 1 << 11;
 #[cfg(any(cyxia_business_package, cyxia_file_owner_package))]
 const MAINTENANCE_WINDOWS: usize = super::SECONDARY_COPY_WINDOWS + 1;
@@ -26,13 +32,24 @@ const MAINTENANCE_WINDOWS: usize = super::SECONDARY_COPY_WINDOWS + 1;
 const MAINTENANCE_WINDOWS: usize = 1;
 const _: () = {
     assert!(PAGE_SIZE == 4096 && ENTRIES == 512);
+    assert!(super::HIGH.is_multiple_of(PAGE_SIZE));
+    assert!(super::HIGH <= u64::MAX - KERNEL_POOL_END);
+    assert!(core::mem::size_of::<u128>() == 2 * core::mem::size_of::<u64>());
+    assert!(core::mem::align_of::<u128>() <= 16);
     assert!(COPY_SLOT == 0 && TABLE_SLOT == 1);
     assert!(TABLE_SLOT < ROOT_INDEX && MAINTENANCE_ROOT_INDEX == ROOT_INDEX + 1);
     assert!(MAINTENANCE_ROOT_INDEX < ENTRIES);
-    assert!((ROOT_INDEX - TABLE_SLOT - 1).is_multiple_of(4));
-    assert!((ENTRIES - MAINTENANCE_ROOT_INDEX - 1).is_multiple_of(4));
+    assert!((TABLE_SLOT + 1).is_multiple_of(2));
+    assert!((MAINTENANCE_ROOT_INDEX + 1).is_multiple_of(2));
+    assert!(TABLE_SLOT < ROOT_START && ROOT_START.is_multiple_of(2));
+    assert!(TABLE_SLOT < CHILD_START && CHILD_START.is_multiple_of(2));
+    assert!(ROOT_GROUP.is_multiple_of(2) && CHILD_GROUP.is_multiple_of(2));
+    assert!((ROOT_INDEX - ROOT_START).is_multiple_of(ROOT_GROUP));
+    assert!(ROOT_INDEX - ROOT_START == ENTRIES - (MAINTENANCE_ROOT_INDEX + 1));
+    assert!((ENTRIES - CHILD_START).is_multiple_of(CHILD_GROUP));
     assert!(RAM_BASE.is_multiple_of(PAGE_SIZE));
     assert!(KERNEL_POOL_END.is_multiple_of(PAGE_SIZE));
+    assert!(RAM_BASE < KERNEL_POOL_END);
     assert!(KERNEL_POOL_END < 1 << 48);
     assert!((MAINTENANCE_VA >> 30) & 511 == MAINTENANCE_ROOT_INDEX as u64);
     assert!((MAINTENANCE_VA >> 21) & 511 == 0);
@@ -70,8 +87,40 @@ pub(super) struct Path {
     maintenance_leaf: u64,
 }
 
-pub(super) fn for_cpu(slot: usize) -> Option<Path> {
-    let (root, middle, leaf) = match slot {
+/// The seven boot addresses and the descriptors they must have for this
+/// lease. Never retain an observed descriptor or an authorization result.
+pub(super) struct CheckedGeometry {
+    path: Path,
+    leaf: *const u64,
+    expected_aliases: [u64; 7],
+    expected_edit_leaf: u64,
+}
+
+/// A single observation of the live words after a full path check. This
+/// neither caches their values nor grants access across a transition.
+pub(super) struct CheckedSlots(*const u64);
+
+impl CheckedSlots {
+    /// # Safety
+    /// Consume immediately in the same masked, pinned normal context, with
+    /// no intervening exchange or callback since `CheckedGeometry::checked_slots`.
+    pub(super) unsafe fn matches(self, index: usize, expected: u64) -> bool {
+        if index > TABLE_SLOT {
+            return false;
+        }
+        // SAFETY: COPY_SLOT and TABLE_SLOT are exactly 0 and 1. Both words
+        // are within the just-validated leaf; observe them independently.
+        unsafe {
+            self.0.wrapping_add(index).read_volatile() == expected
+                && self.0.wrapping_add(index ^ 1).read_volatile() == 0
+        }
+    }
+}
+
+// Both PAN preflight and the complete path lookup must use the same
+// boot-owned normal root for this registered CPU.
+fn normal_pages(slot: usize) -> Option<(u64, u64, u64)> {
+    Some(match slot {
         0 => (
             ptr::addr_of!(high_l1) as u64,
             ptr::addr_of!(__copy_window_l2) as u64,
@@ -87,7 +136,17 @@ pub(super) fn for_cpu(slot: usize) -> Option<Path> {
             )
         }
         _ => return None,
-    };
+    })
+}
+
+/// Only an expected TTBR1 value. The maintenance owner independently
+/// obtains and validates the full path before publishing any descriptor.
+pub(super) fn root_for_cpu(slot: usize) -> Option<u64> {
+    normal_pages(slot).map(|(root, _, _)| root)
+}
+
+pub(super) fn for_cpu(slot: usize) -> Option<Path> {
+    let (root, middle, leaf) = normal_pages(slot)?;
     let arrays = [
         (
             ptr::addr_of!(__window_bridge_l1) as u64,
@@ -149,36 +208,25 @@ impl Path {
 
     fn validate_pages(self) -> Result<(), Error> {
         let pages = self.pages();
-        for (index, page) in pages.into_iter().enumerate() {
-            if !page.is_multiple_of(PAGE_SIZE)
-                || !(RAM_BASE..KERNEL_POOL_END).contains(&page)
-                || page
-                    .checked_add(PAGE_SIZE)
-                    .is_none_or(|end| end > KERNEL_POOL_END)
-                || pages[..index].contains(&page)
-            {
-                return Err(Error::Unauthorized);
+        // Check all seven extents and all 21 pairs before accessing any
+        // alias. Comparing the start to the last valid page avoids adding
+        // PAGE_SIZE to a potentially invalid physical address.
+        let mut invalid = false;
+        for (index, &page) in pages.iter().enumerate() {
+            invalid |= !page.is_multiple_of(PAGE_SIZE);
+            invalid |= !(RAM_BASE..=KERNEL_POOL_END - PAGE_SIZE).contains(&page);
+            for &prior in &pages[..index] {
+                invalid |= prior == page;
             }
         }
-        Ok(())
-    }
-
-    fn validate_aliases(self, aliases: [Option<u64>; 7]) -> Result<(), Error> {
-        self.validate_pages()?;
-        let permissions = PagePermissions::new(false, false).map_err(|_| Error::Invalid)?;
-        for (physical, observed) in self.pages().into_iter().zip(aliases) {
-            let expected =
-                mmu::encode_leaf(PhysAddr(physical), permissions, mmu::MemoryAttr::Normal)
-                    .map_err(|_| Error::Invalid)?;
-            if observed != Some(expected) {
-                return Err(Error::Unauthorized);
-            }
+        if invalid {
+            Err(Error::Unauthorized)
+        } else {
+            Ok(())
         }
-        Ok(())
     }
 
     fn validate_links(self, root_word: u64, middle_word: u64) -> Result<(), Error> {
-        self.validate_pages()?;
         if root_word != (self.middle | 3) || middle_word != (self.leaf | 3) {
             return Err(Error::Unauthorized);
         }
@@ -219,91 +267,164 @@ impl Path {
         ))
     }
 
+    pub(super) fn checked_geometry(self) -> Result<CheckedGeometry, Error> {
+        // entry checks bounds, alignment and all 21 pairs before any
+        // dereference. The immutable addresses cannot change in a lease.
+        let leaf = self.entry(COPY_SLOT)?;
+        let ro = PagePermissions::new(false, false).map_err(|_| Error::Invalid)?;
+        let rw = PagePermissions::new(true, false).map_err(|_| Error::Invalid)?;
+        let descriptor = |physical, permissions| {
+            mmu::encode_leaf(PhysAddr(physical), permissions, mmu::MemoryAttr::Normal)
+                .map_err(|_| Error::Invalid)
+        };
+        let mut expected_aliases = [0; 7];
+        for (expected, physical) in expected_aliases.iter_mut().zip(self.pages()) {
+            *expected = descriptor(physical, ro)?;
+        }
+        Ok(CheckedGeometry {
+            path: self,
+            leaf,
+            expected_aliases,
+            expected_edit_leaf: descriptor(self.leaf, rw)? | NON_GLOBAL,
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) unsafe fn validate(self) -> Result<(), Error> {
+        // Exercise the same geometry and live checks in the host observers.
+        unsafe { self.checked_geometry()?.checked_slots() }.map(drop)
+    }
+}
+
+impl CheckedGeometry {
+    pub(super) fn path(&self) -> Path {
+        self.path
+    }
+
     /// # Safety
     /// The caller selected the registered CPU's normal boot root, checked an
     /// empty TTBR0 and kernel ASID/CnP zero, and masked DAIF. The static control
     /// pages and all common RAM/device/KASLR subtrees remain pinned and owned.
     /// Only this CPU may edit its two normal leaf slots via the maintenance
     /// round trip. No shared ancestor or ordinary alias writer may race here.
-    pub(super) unsafe fn validate(self) -> Result<(), Error> {
-        self.validate_pages()?;
-        self.validate_aliases(
-            self.pages()
-                .map(|physical| unsafe { PageAliases::for_page(physical).read() }),
-        )?;
+    /// Consume the result before any exchange or callback.
+    #[cfg_attr(
+        all(target_arch = "aarch64", not(debug_assertions)),
+        unsafe(link_section = ".text.window_scan")
+    )]
+    #[inline(never)]
+    pub(super) unsafe fn checked_slots(&self) -> Result<CheckedSlots, Error> {
+        let path = self.path;
+        let leaf = self.leaf;
+        let mut aliases_match = true;
+        for (&physical, &expected) in path.pages().iter().zip(&self.expected_aliases) {
+            // SAFETY: all extents were checked before the first load. Read
+            // both live aliases again, including after the callback.
+            let observed = unsafe { PageAliases::for_page(physical).read() };
+            aliases_match &= observed == Some(expected);
+        }
+        if !aliases_match {
+            return Err(Error::Unauthorized);
+        }
         let pointer = |physical| ptr::without_provenance::<u64>((super::HIGH + physical) as usize);
-        let root = pointer(self.root);
-        let middle = pointer(self.middle);
-        let leaf = pointer(self.leaf);
-        let bridge = pointer(self.bridge);
-        let maintenance = pointer(self.maintenance);
-        let maintenance_middle = pointer(self.maintenance_middle);
-        let maintenance_leaf = pointer(self.maintenance_leaf);
-        let permissions = PagePermissions::new(true, false).map_err(|_| Error::Invalid)?;
-        let edit_leaf = mmu::encode_leaf(PhysAddr(self.leaf), permissions, mmu::MemoryAttr::Normal)
-            .map_err(|_| Error::Invalid)?
-            | NON_GLOBAL;
-        self.validate_links(unsafe { root.add(ROOT_INDEX).read_volatile() }, unsafe {
-            middle.add(MIDDLE_INDEX).read_volatile()
-        })?;
-        // Only these four indices can differ from the common layout.
-        // Keep their exact descriptor and live-slot rules out of the hot
-        // loop used by every checked startup copy.
+        let root = pointer(path.root);
+        let middle = pointer(path.middle);
+        let bridge = pointer(path.bridge);
+        let maintenance = pointer(path.maintenance);
+        let maintenance_middle = pointer(path.maintenance_middle);
+        let maintenance_leaf = pointer(path.maintenance_leaf);
+        path.validate_links(
+            unsafe { root.wrapping_add(ROOT_INDEX).read_volatile() },
+            unsafe { middle.wrapping_add(MIDDLE_INDEX).read_volatile() },
+        )?;
+        // Only the roots have special links at 258/259. The four child
+        // pages have a common all-zero suffix after the two live slots.
         for index in [COPY_SLOT, TABLE_SLOT, ROOT_INDEX, MAINTENANCE_ROOT_INDEX] {
             // SAFETY: all seven complete static pages have exact RO/NX aliases;
             // every index is bounded and all supported mappings were checked.
             unsafe {
-                self.validate_root_words(
+                path.validate_root_words(
                     index,
-                    root.add(index).read_volatile(),
-                    bridge.add(index).read_volatile(),
-                    maintenance.add(index).read_volatile(),
+                    root.wrapping_add(index).read_volatile(),
+                    bridge.wrapping_add(index).read_volatile(),
+                    maintenance.wrapping_add(index).read_volatile(),
                 )?;
-                let normal_child = if index == 0 { self.leaf | 3 } else { 0 };
+                if index > TABLE_SLOT {
+                    continue;
+                }
+                let normal_child = if index == 0 { path.leaf | 3 } else { 0 };
                 let maintenance_child = if index == 0 {
-                    self.maintenance_leaf | 3
+                    path.maintenance_leaf | 3
                 } else {
                     0
                 };
-                let maintenance_mapping = if index == 0 { edit_leaf } else { 0 };
-                if middle.add(index).read_volatile() != normal_child
-                    || maintenance_middle.add(index).read_volatile() != maintenance_child
-                    || maintenance_leaf.add(index).read_volatile() != maintenance_mapping
-                    || (index > TABLE_SLOT && leaf.add(index).read_volatile() != 0)
+                let maintenance_mapping = if index == 0 {
+                    self.expected_edit_leaf
+                } else {
+                    0
+                };
+                if middle.wrapping_add(index).read_volatile() != normal_child
+                    || maintenance_middle.wrapping_add(index).read_volatile() != maintenance_child
+                    || maintenance_leaf.wrapping_add(index).read_volatile() != maintenance_mapping
                 {
                     return Err(Error::Unauthorized);
                 }
             }
         }
-        // At every other index all three roots must agree and the four
-        // subordinate words must be zero. OR differences so that errors
-        // cannot cancel each other, retaining every volatile observation.
-        let mut mismatch = 0;
-        for range in [
-            TABLE_SLOT + 1..ROOT_INDEX,
-            MAINTENANCE_ROOT_INDEX + 1..ENTRIES,
-        ] {
-            // Both ranges contain complete groups of four. Amortize the loop
-            // branch while retaining every volatile descriptor read.
-            for first in range.step_by(4) {
-                for offset in 0..4 {
-                    let index = first + offset;
-                    // SAFETY: the same seven pinned pages were checked above.
-                    unsafe {
-                        let normal = root.add(index).read_volatile();
-                        mismatch |= normal ^ bridge.add(index).read_volatile();
-                        mismatch |= normal ^ maintenance.add(index).read_volatile();
-                        mismatch |= middle.add(index).read_volatile();
-                        mismatch |= maintenance_middle.add(index).read_volatile();
-                        mismatch |= maintenance_leaf.add(index).read_volatile();
-                        mismatch |= leaf.add(index).read_volatile();
-                    }
+        // SAFETY: the bounds and group widths above ensure that every
+        // range contains complete pairs without crossing a special link.
+        // Every pair is 16-byte aligned, wholly inside a pinned Normal
+        // page and comprises two initialized words. The owner excludes
+        // writers across the scan. No atomic 128-bit access is required.
+        let pair = |page: *const u64, index: usize| unsafe {
+            page.wrapping_add(index).cast::<u128>().read_volatile()
+        };
+        let root_difference = move |index| {
+            let normal = pair(root, index);
+            (normal ^ pair(bridge, index)) | (normal ^ pair(maintenance, index))
+        };
+        // OR the differences at each position to prevent cancellation.
+        // Peel two pairs so the same fixed group fits both root spans.
+        let mut mismatch = 0u128;
+        for index in (TABLE_SLOT + 1..ROOT_START).step_by(2) {
+            mismatch |= root_difference(index);
+        }
+        // Share the unrolled loop across both 252-word spans. Carry
+        // differences forward, never a previous validation result.
+        #[inline(never)]
+        #[cfg_attr(
+            all(target_arch = "aarch64", not(debug_assertions)),
+            unsafe(link_section = ".text.window_scan")
+        )]
+        fn scan_roots(
+            first: usize,
+            mut mismatch: u128,
+            difference: impl Fn(usize) -> u128,
+        ) -> u128 {
+            for group in (0..ROOT_INDEX - ROOT_START).step_by(ROOT_GROUP) {
+                for offset in (0..ROOT_GROUP).step_by(2) {
+                    mismatch |= difference(first + group + offset);
+                }
+            }
+            mismatch
+        }
+        mismatch = scan_roots(ROOT_START, mismatch, root_difference);
+        mismatch = scan_roots(MAINTENANCE_ROOT_INDEX + 1, mismatch, root_difference);
+        // Each child suffix includes 258/259. After the first three pairs,
+        // nine groups of seven cache lines cover the rest through word 511.
+        for page in [middle, maintenance_middle, maintenance_leaf, leaf] {
+            for index in (TABLE_SLOT + 1..CHILD_START).step_by(2) {
+                mismatch |= pair(page, index);
+            }
+            for first in (CHILD_START..ENTRIES).step_by(CHILD_GROUP) {
+                for offset in (0..CHILD_GROUP).step_by(2) {
+                    mismatch |= pair(page, first + offset);
                 }
             }
         }
         if mismatch != 0 {
             return Err(Error::Unauthorized);
         }
-        Ok(())
+        Ok(CheckedSlots(leaf))
     }
 }

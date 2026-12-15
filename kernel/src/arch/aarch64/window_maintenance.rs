@@ -11,7 +11,7 @@ use cyxia_platform_virt::{RAM_BASE, USER_RAM_END};
 
 use super::{
     window_maintenance_arch as arch,
-    window_path::{self, Path},
+    window_path::{self, CheckedGeometry, CheckedSlots, Path},
 };
 
 const DAIF_MASK: u64 = 0x3c0;
@@ -66,46 +66,60 @@ fn validate_descriptor(index: usize, descriptor: u64) -> Result<(), Error> {
     Ok(())
 }
 
-fn current() -> Result<(usize, Path, Context), Error> {
+// Keep the returned tuple in the caller's frame. Moving it out of a
+// separate frame would copy all seven page addresses before publication.
+#[inline(always)]
+fn current() -> Result<(usize, CheckedGeometry, Context, CheckedSlots), Error> {
     let cpu = arch::registered_slot().ok_or(Error::Unauthorized)?;
     let path = window_path::for_cpu(cpu).ok_or(Error::Unauthorized)?;
     let context = arch::context();
     context.validate(path, arch::empty_root())?;
+    let path = path.checked_geometry()?;
     // SAFETY: exact normal context and CPU registration precede these reads.
-    unsafe { path.validate() }?;
-    Ok((cpu, path, context))
+    let slots = unsafe { path.checked_slots() }?;
+    Ok((cpu, path, context, slots))
 }
 
 /// The caller masks DAIF before observing whether both local windows are closed.
 pub(super) fn closed() -> bool {
-    let Ok((_, path, _)) = current() else {
+    let Ok((_, _, _, slots)) = current() else {
         return false;
     };
-    let (Ok(copy), Ok(table)) = (
-        path.entry(window_path::COPY_SLOT),
-        path.entry(window_path::TABLE_SLOT),
-    ) else {
-        return false;
-    };
-    // SAFETY: current() validated the exact registered path and all aliases.
-    unsafe { copy.read_volatile() == 0 && table.read_volatile() == 0 }
+    // SAFETY: consume the just-checked path before any transition.
+    unsafe { slots.matches(window_path::COPY_SLOT, 0) }
 }
 
-fn require_state(cpu: usize, path: Path, context: Context, index: usize, expected: u64) {
+fn require_context(cpu: usize, context: Context) {
     if arch::registered_slot() != Some(cpu) || arch::context() != context {
         arch::fatal();
     }
+}
+
+fn require_slots(slots: CheckedSlots, index: usize, expected: u64) {
+    // SAFETY: both callers just validated the pinned path under masked
+    // DAIF. Neither crosses an exchange or callback before this read.
+    if !unsafe { slots.matches(index, expected) } {
+        arch::fatal();
+    }
+}
+
+// All three checks use the same code, with fresh register, alias, page
+// and slot reads on every call. Only the expected path and context are shared.
+#[inline(never)]
+fn require_state(
+    cpu: usize,
+    path: &CheckedGeometry,
+    context: &Context,
+    index: usize,
+    expected: u64,
+) {
+    require_context(cpu, *context);
     // SAFETY: normal context was restored and the callback cannot alter the
     // boot-owned paths. A mismatch is terminal and does not manufacture ACKs.
-    if unsafe { path.validate() }.is_err() {
-        arch::fatal();
-    }
-    let (Ok(selected), Ok(other)) = (path.entry(index), path.entry(index ^ 1)) else {
+    let Ok(slots) = (unsafe { path.checked_slots() }) else {
         arch::fatal();
     };
-    if unsafe { selected.read_volatile() != expected || other.read_volatile() != 0 } {
-        arch::fatal();
-    }
+    require_slots(slots, index, expected);
 }
 
 /// Borrow one copy or table slot while its backing authority remains held.
@@ -124,8 +138,13 @@ pub(super) unsafe fn with_slot<R>(
     operation: impl FnOnce() -> R,
 ) -> Result<R, Error> {
     validate_descriptor(index, descriptor)?;
-    let (cpu, path, context) = current()?;
-    require_state(cpu, path, context, index, 0);
+    let (cpu, geometry, context, slots) = current()?;
+    let path = geometry.path();
+    // current() just validated all seven pages with DAIF masked. There
+    // has been no exchange or callback since that scan. Recheck both slot
+    // words and the owner here, then rescan after every transition.
+    require_context(cpu, context);
+    require_slots(slots, index, 0);
     let entry_va = window_path::MAINTENANCE_VA + index as u64 * 8;
     // SAFETY: every root/link/alias and the exact two-slot offset were checked.
     // The backend returns only after bridge invalidation and normal restore.
@@ -142,11 +161,11 @@ pub(super) unsafe fn with_slot<R>(
     if previous != 0 {
         arch::fatal();
     }
-    require_state(cpu, path, context, index, descriptor);
+    require_state(cpu, &geometry, &context, index, descriptor);
     let result = operation();
     // No recoverable branch or `?` is permitted after publication. In
     // particular, callback Err values are retained until after this revoke.
-    require_state(cpu, path, context, index, descriptor);
+    require_state(cpu, &geometry, &context, index, descriptor);
     let previous = unsafe {
         arch::exchange(
             path.root(),
@@ -160,6 +179,6 @@ pub(super) unsafe fn with_slot<R>(
     if previous != descriptor {
         arch::fatal();
     }
-    require_state(cpu, path, context, index, 0);
+    require_state(cpu, &geometry, &context, index, 0);
     Ok(result)
 }

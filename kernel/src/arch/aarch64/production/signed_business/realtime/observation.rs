@@ -1,6 +1,6 @@
 //! Bounded, passive observations for the normal signed RT execution path.
 //!
-//! One non-reentrant CPU producer owns each queue; the boot console owner is
+//! One serialized producer owns each job stream and the boot console owner is
 //! its sole consumer. No allocation, retry loop, resource grant or audit ACK
 //! is performed here. Output admission is the only observation retirement
 //! point. Dropped observations never change scheduler or completion facts.
@@ -54,8 +54,9 @@ impl<const N: usize> Trace<N> {
     }
 
     /// # Safety
-    /// Exactly one CPU context may publish to this queue, with no reentrancy.
-    /// In particular an IRQ must not interrupt a producer and publish again.
+    /// Only one non-reentrant producer may publish at a time. When the
+    /// producer moves between CPUs, the previous push must happen before
+    /// the next via the scheduler gate. IRQs may not publish here.
     pub(super) unsafe fn push(&self, event: Event) {
         let written = self.written.load(Ordering::Relaxed);
         let read = self.read.load(Ordering::Acquire);

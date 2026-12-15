@@ -55,6 +55,12 @@ def source(historical=False):
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     types = (ROOT / "crates/prototype/src/domains/types.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    # Count secondary scheduler reservations in the actual worker closure.
+    signature = ("pub fn resize_dispatch(&mut self, d: Dispatch, reserved_ns: u64) "
+                 "-> Result<Dispatch, Error> {")
+    assert scheduler.count(signature) == 1
+    scheduler = scheduler.replace(
+        signature, signature + "crate::RESIZES.fetch_add(1,core::sync::atomic::Ordering::Relaxed);", 1)
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
@@ -138,6 +144,7 @@ use domains::{Error,ObjectKey,tasks::{CpuLayout,Dispatch,RunState,Scheduler,Thre
 use core::sync::atomic::{AtomicU64,Ordering};
 const GROUP_CPU:usize=2;
 const MAX_SLICE_NS:u64=2_000_000;const HEADROOM_NS:u64=5_000_000;
+static RESIZES:AtomicU64=AtomicU64::new(0);
 static EPOCH:AtomicU64=AtomicU64::new(7);
 static WALL_NS:AtomicU64=AtomicU64::new(1);static NEXT_WALL_NS:AtomicU64=AtomicU64::new(1);
 static CPU_NS:AtomicU64=AtomicU64::new(0);
@@ -182,6 +189,7 @@ fn default_native_root_without_manifest() {
  s.admit(ThreadSpec{key:root,group,cpu:2,allowed_mask:4,minimum_ns:0,budget_ns:6_000_000},placement(),1).unwrap();
  let grant=native_dispatch(&mut s,1,1,100_000).unwrap().unwrap();
  assert_eq!(grant.reserved_ns,4_000_000);
+ assert_eq!(RESIZES.load(Ordering::Relaxed),0,"plain root stop must be prepaid by the initial dispatch");
  assert_eq!(s.realtime_status(root),Ok(None));
  assert_eq!(native_settle(&mut s,grant,3_000_000,3_000_001).0,Ok(()));
  assert_eq!(s.quarantine_mask(),0);

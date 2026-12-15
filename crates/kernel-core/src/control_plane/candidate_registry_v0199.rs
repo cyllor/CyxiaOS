@@ -40,12 +40,28 @@ struct CandidateRows {
     raw_fields: [Option<u64>; 7],
 }
 
+// Derivation already owns the exact protected wire and authenticated
+// catalog. Compress three full SHA-256 blocks there. Keep this chaining
+// state private to the unpublished capture, with no global prefix cache.
+const LABEL: &[u8] = b"CYX/REGISTERED-CANDIDATES/v0199";
+const PREFIX_BYTES: usize = 3 * 64;
+const PREFIX_WIRE: usize = PREFIX_BYTES - LABEL.len() - 32;
+const _: () = assert!(PREFIX_WIRE < SNAPSHOT_BYTES);
+
+fn digest_prefix(wire: &[u8; SNAPSHOT_BYTES], catalog_digest: &[u8; 32]) -> Sha256 {
+    let mut prefix = [0; PREFIX_BYTES];
+    prefix[..LABEL.len()].copy_from_slice(LABEL);
+    prefix[LABEL.len()..LABEL.len() + 32].copy_from_slice(catalog_digest);
+    prefix[LABEL.len() + 32..].copy_from_slice(&wire[..PREFIX_WIRE]);
+    Sha256::new_with_prefix(prefix)
+}
+
 /// Derived owner evidence held together with the exact protected capture.
 /// It has no action view or digest until `finish` completes it.
 pub struct PreparedCandidates {
     snapshot: PreparedSnapshot,
     rows: CandidateRows,
-    catalog_digest: [u8; 32],
+    prefix: Sha256,
     trial: bool,
 }
 
@@ -73,10 +89,11 @@ impl PreparedCandidates {
             verify_catalog,
             hard_legal,
         )?;
+        let prefix = digest_prefix(snapshot.encoded_row(), &catalog_digest);
         Ok(Self {
             snapshot,
             rows,
-            catalog_digest,
+            prefix,
             trial,
         })
     }
@@ -86,7 +103,7 @@ impl PreparedCandidates {
         let frozen = self.rows.freeze(
             *self.snapshot.row(),
             self.snapshot.encoded_row(),
-            self.catalog_digest,
+            self.prefix,
             self.trial,
         );
         (self.snapshot, frozen)
@@ -204,11 +221,16 @@ impl FrozenCandidates {
             verify_catalog,
             hard_legal,
         )?;
-        Ok(rows.freeze(snapshot, wire, catalog_digest, trial))
+        let prefix = digest_prefix(wire, &catalog_digest);
+        Ok(rows.freeze(snapshot, wire, prefix, trial))
     }
 
     pub fn snapshot(&self) -> SnapshotReplyV3 {
         self.snapshot
+    }
+    /// Borrow the full row bound into the candidate digest.
+    pub fn snapshot_ref(&self) -> &SnapshotReplyV3 {
+        &self.snapshot
     }
     pub fn digest(&self) -> [u8; 32] {
         self.digest
@@ -298,10 +320,10 @@ impl CandidateRows {
         self,
         snapshot: SnapshotReplyV3,
         wire: &[u8; SNAPSHOT_BYTES],
-        catalog_digest: [u8; 32],
+        prefix: Sha256,
         trial: bool,
     ) -> FrozenCandidates {
-        let digest = self.candidate_digest(wire, catalog_digest, trial);
+        let digest = self.candidate_digest(wire, prefix, trial);
         FrozenCandidates {
             snapshot,
             rows: self,
@@ -312,23 +334,19 @@ impl CandidateRows {
     fn candidate_digest(
         &self,
         wire: &[u8; SNAPSHOT_BYTES],
-        catalog_digest: [u8; 32],
+        prefix: Sha256,
         trial: bool,
     ) -> [u8; 32] {
-        // This format binds the exact observation, catalog, raw rule fields
-        // and ordered legal action payloads. Hash the same canonical prefix
-        // with one buffer update, including only present payload bytes.
-        const LABEL: &[u8] = b"CYX/REGISTERED-CANDIDATES/v0199";
-        const PREFIX: usize = LABEL.len() + 32 + SNAPSHOT_BYTES + 1 + 7 * 9 + 2;
-        let mut bytes = [0; PREFIX + 32 * (2 + 1 + 6)];
+        // Finish only in the publication grant. No padding or length
+        // marker occurs at the split between the two buffer updates.
+        const FIXED: usize = SNAPSHOT_BYTES - PREFIX_WIRE + 1 + 7 * 9 + 2;
+        let mut bytes = [0; FIXED + 32 * (2 + 1 + 6)];
         let mut end = 0;
         let mut append = |field: &[u8]| {
             bytes[end..end + field.len()].copy_from_slice(field);
             end += field.len();
         };
-        append(LABEL);
-        append(&catalog_digest);
-        append(wire);
+        append(&wire[PREFIX_WIRE..]);
         append(&[u8::from(trial)]);
         for value in self.raw_fields {
             append(&[u8::from(value.is_some())]);
@@ -340,7 +358,7 @@ impl CandidateRows {
             append(&[payload.len]);
             append(payload.as_slice());
         }
-        Sha256::digest(&bytes[..end]).into()
+        prefix.chain_update(&bytes[..end]).finalize().into()
     }
 }
 #[cfg(test)]
@@ -373,6 +391,44 @@ mod tests {
             ],
         }
     }
+    #[test]
+    fn staged_digest_matches_unsplit_encoding_across_the_full_payload_range() {
+        let catalog = core::array::from_fn(|i| (i * 7) as u8);
+        let wire = core::array::from_fn(|i| (i * 13 + 5) as u8);
+        for len in 1..=32 {
+            let rows = CandidateRows {
+                ordinals: core::array::from_fn(|i| 1000 + i as u16),
+                payloads: core::array::from_fn(|i| Payload {
+                    bytes: [i as u8 + 1; 6],
+                    len: (i % 6 + 1) as u8,
+                }),
+                len,
+                raw_fields: [Some(0), None, Some(u64::MAX), Some(4), None, Some(12), None],
+            };
+            for trial in [false, true] {
+                let mut reference = Sha256::new();
+                reference.update(b"CYX/REGISTERED-CANDIDATES/v0199");
+                reference.update(catalog);
+                reference.update(wire);
+                reference.update([trial as u8]);
+                for field in rows.raw_fields {
+                    reference.update([field.is_some() as u8]);
+                    reference.update(field.unwrap_or_default().to_le_bytes());
+                }
+                reference.update((len as u16).to_le_bytes());
+                for i in 0..len {
+                    let payload = rows.payloads[i];
+                    reference.update(rows.ordinals[i].to_le_bytes());
+                    reference.update([payload.len]);
+                    reference.update(&payload.bytes[..usize::from(payload.len)]);
+                }
+                let expected: [u8; 32] = reference.finalize().into();
+                let actual = rows.candidate_digest(&wire, digest_prefix(&wire, &catalog), trial);
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+
     #[test]
     fn stable_actual_payloads_and_raw_rule_fields_bind_scope() {
         let values = ActionV2::values(15).unwrap();
@@ -451,6 +507,15 @@ mod tests {
         let (prepared, completed) = draft.finish();
         assert_eq!(*prepared.row(), s.snapshot());
         assert_eq!(completed.digest(), s.digest());
+        assert!(core::ptr::eq(completed.snapshot_ref(), &completed.snapshot));
+        assert_eq!(completed.snapshot_ref(), prepared.row());
+        let mut changed = *prepared.row();
+        for i in 0..changed.fields.len() {
+            let original = changed.fields[i];
+            changed.fields[i] = if original.is_some() { None } else { Some(0) };
+            assert_ne!(completed.snapshot_ref(), &changed);
+            changed.fields[i] = original;
+        }
         assert_eq!(completed.ordinals(), s.ordinals());
         assert_eq!(completed.rule_fields(), s.rule_fields());
         assert_eq!(

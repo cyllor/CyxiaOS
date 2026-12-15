@@ -26,6 +26,7 @@ mod machine {
             // Linker selection is a seam; production read/write methods below
             // access both distinct descriptor words without replacement.
             pub(crate) fn for_page(physical: u64) -> Self {
+                super::state(|s| s.alias_checks += 1);
                 let (direct, image) = super::alias_pointers(physical);
                 Self { direct, image: Some(image) }
             }
@@ -66,10 +67,27 @@ mod machine {
                 let before = unsafe { address.read_volatile() };
                 s.exchanges.push(super::Exchange {
                     normal, bridge, maintenance, entry_va, expected, next, before,
-                    entering_context: s.context,
+                    entering_context: s.context, alias_checks: s.alias_checks,
                 });
                 assert_eq!(s.context.ttbr1, normal, "closed exchange requires its normal root");
                 if before == expected { unsafe { address.write_volatile(next) }; }
+                if let Some((round, fault)) = s.corrupt_after {
+                    if s.exchanges.len() == round {
+                        match fault {
+                            super::Fault::Word(page, index) => {
+                                let old = super::word(p[page], index);
+                                super::set_word(p[page], index, old ^ (1 << 53));
+                            }
+                            super::Fault::Alias(image) => {
+                                let index = ((p[2] - super::RAM_BASE) / super::PAGE_SIZE) as usize;
+                                let aliases = if image { &mut s.image } else { &mut s.direct };
+                                aliases[index] ^= 1 << 7;
+                            }
+                            super::Fault::Cpu => s.cpu = Some(slot ^ 1),
+                            super::Fault::Mask => s.context.daif &= !(1 << 7),
+                        }
+                    }
+                }
                 before
             })
         }
@@ -83,12 +101,15 @@ mod machine {
     struct Exchange {
         normal: u64, bridge: u64, maintenance: u64, entry_va: u64,
         expected: u64, next: u64, before: u64,
-        entering_context: window_maintenance::Context,
+        entering_context: window_maintenance::Context, alias_checks: usize,
     }
+    #[derive(Clone, Copy, Debug)]
+    enum Fault { Word(usize, usize), Alias(bool), Cpu, Mask }
     #[derive(Debug)]
     struct Fatal;
     struct State {
         cpu: Option<usize>, context: window_maintenance::Context,
+        alias_checks: usize, corrupt_after: Option<(usize, Fault)>,
         direct: Vec<u64>, image: Vec<u64>, exchanges: Vec<Exchange>, fatals: usize,
     }
     thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
@@ -164,9 +185,9 @@ mod machine {
             STATE.with(|slot| {
                 assert!(slot.borrow().is_none());
                 *slot.borrow_mut() = Some(State {
-                    cpu: Some(0),
+                    cpu: Some(0), corrupt_after: None,
                     context: window_maintenance::Context { ttbr0: EMPTY_ROOT, ttbr1: pages(0)[0], daif: DAIF, tcr: TCR },
-                    direct: vec![0; aliases], image: vec![0; aliases], exchanges: Vec::new(), fatals: 0,
+                    direct: vec![0; aliases], image: vec![0; aliases], exchanges: Vec::new(), fatals: 0, alias_checks: 0,
                 });
             });
             for cpu in 0..4 {
@@ -209,6 +230,46 @@ mod machine {
             assert_eq!(exchanges(), before, "rejected operation must not enter the exchange backend");
         }
 
+        #[test]
+        fn one_full_path_check_per_slot_transition() {
+            let _memory = Memory::new();
+            let value = descriptor(RAM_BASE, true);
+            let before = state(|s| s.alias_checks);
+            let result = unsafe { window_maintenance::with_slot(0, value, || {
+                assert_eq!(state(|s| s.alias_checks) - before, 2 * 7,
+                    "one check before opening and one after the exchange");
+            }) };
+            assert_eq!(result, Ok(()));
+            let events = exchanges();
+            assert_eq!(events.len(), 2);
+            assert_eq!(events[0].alias_checks - before, 7, "preflight precedes publication");
+            assert_eq!(events[1].alias_checks - before, 3 * 7, "recheck before revocation");
+            assert_eq!(state(|s| s.alias_checks) - before, 4 * 7,
+                "repeat validation after the callback and after revocation");
+        }
+        #[test]
+        fn both_exchange_returns_recheck_context_aliases_paths_and_live_slots() {
+            for index in [0, 1] { for round in [1, 2] {
+                for fault in [
+                    Fault::Cpu, Fault::Mask, Fault::Alias(false), Fault::Alias(true),
+                    Fault::Word(0, 258), Fault::Word(3, 257), Fault::Word(4, 259),
+                    Fault::Word(1, 2), Fault::Word(5, 258), Fault::Word(6, 259),
+                    Fault::Word(2, 511), Fault::Word(2, index), Fault::Word(2, index ^ 1),
+                ] {
+                    let _memory = Memory::new();
+                    state(|s| s.corrupt_after = Some((round, fault)));
+                    let mut calls = 0;
+                    expect_fatal(|| unsafe {
+                        let _ = window_maintenance::with_slot(index, descriptor(RAM_BASE, true), || {
+                            calls += 1;
+                        });
+                    });
+                    assert_eq!(calls, round - 1, "slot {index} round {round} {fault:?}");
+                    assert_eq!(exchanges().len(), round, "must not replay or retire after {fault:?}");
+                    assert_eq!(state(|s| s.fatals), 1);
+                }
+            } }
+        }
         #[test]
         fn actual_slots_open_and_close_only_the_selected_entry_in_normal_context() {
             let _memory = Memory::new();
@@ -367,6 +428,92 @@ mod machine {
             assert_eq!(path_valid(p), Ok(()));
         }
         #[test]
+        fn dense_common_roots_match_by_position_across_the_two_special_links() {
+            let _memory = Memory::new();
+            let p = pages(0);
+            // Unique common words expose an offset error even if it lands on
+            // another valid, nonzero word. Only the three roots are compared.
+            for index in (0..258).chain(260..512) {
+                let common = (RAM_BASE + (index as u64 + 1) * PAGE_SIZE) | 3;
+                for root in [p[0], p[3], p[4]] { set_word(root, index, common); }
+            }
+            assert_eq!(path_valid(p), Ok(()));
+            // Permuting two entries preserves the set of descriptors and its
+            // XOR. Equivalence must hold at every individual index.
+            for root in [p[0], p[3], p[4]] {
+                for (i, j) in [(1, 2), (5, 6), (17, 18), (257, 260), (271, 272), (510, 511)] {
+                    let (left, right) = (word(root, i), word(root, j));
+                    set_word(root, i, right); set_word(root, j, left);
+                    assert_eq!(path_valid(p), Err(Error::Unauthorized), "root {root:#x}, {i} <-> {j}");
+                    set_word(root, i, left); set_word(root, j, right);
+                }
+            }
+            assert_eq!(path_valid(p), Ok(()));
+            assert!(exchanges().is_empty());
+        }
+        #[test]
+        fn paired_descriptor_boundaries_preserve_both_words_and_reject_matching_faults() {
+            let _memory = Memory::new();
+            for cpu in 0..4 {
+                select_cpu(cpu, false);
+                let p = pages(cpu);
+                // First and last groups on either side of the special roots.
+                for first in [2, 254, 260, 508] {
+                    for index in first..first + 4 {
+                        let saved = word(p[0], index);
+                        let common = (RAM_BASE + (index as u64 + 1) * PAGE_SIZE) | 3;
+                        for root in [p[0], p[3], p[4]] { set_word(root, index, common); }
+                        assert_eq!(path_valid(p), Ok(()));
+                        let mask = 1u64 << 63;
+                        // Equal errors in both comparisons must not cancel.
+                        for root in [p[3], p[4]] { set_word(root, index, common ^ mask); }
+                        assert_eq!(path_valid(p), Err(Error::Unauthorized));
+                        for root in [p[0], p[3], p[4]] { set_word(root, index, saved); }
+                        for child in [p[1], p[2], p[5], p[6]] { set_word(child, index, mask); }
+                        assert_eq!(path_valid(p), Err(Error::Unauthorized));
+                        for child in [p[1], p[2], p[5], p[6]] { set_word(child, index, 0); }
+                    }
+                    // Matching low bits in opposite halves of adjacent pairs.
+                    for index in first..first + 4 { set_word(p[2], index, 1); }
+                    assert_eq!(path_valid(p), Err(Error::Unauthorized));
+                    for index in first..first + 4 { set_word(p[2], index, 0); }
+                    assert_eq!(path_valid(p), Ok(()));
+                }
+            }
+            assert!(exchanges().is_empty());
+        }
+        #[test]
+        fn callback_corruption_stops_before_the_second_exchange() {
+            // The physical addresses remain valid when any of these live
+            // links or ordinary words changes during a callback.
+            for (page, index) in [(0, 258), (1, 0), (2, 1), (3, 257), (4, 259),
+                                  (5, 0), (5, 260), (6, 0), (6, 511)] {
+                let _memory = Memory::new(); let p = pages(0);
+                let value = descriptor(RAM_BASE, true);
+                expect_fatal(|| unsafe { let _ = window_maintenance::with_slot(0, value, || {
+                    set_word(p[page], index, word(p[page], index) ^ 1);
+                }); });
+                assert_eq!(word(p[2], 0), value);
+                assert_eq!(exchanges().len(), 1);
+            }
+        }
+        #[test]
+        fn callback_alias_changes_are_detected_with_unchanged_geometry() {
+            for address in pages(0) {
+                for image in [false, true] {
+                    let _memory = Memory::new();
+                    let value = descriptor(RAM_BASE, true);
+                    expect_fatal(|| unsafe {
+                        let _ = window_maintenance::with_slot(1, value, || {
+                            set_one_alias(address, image, 0);
+                        });
+                    });
+                    assert_eq!(exchanges().len(), 1, "no revoke through an untrusted alias");
+                    assert_eq!(word(pages(0)[2], 1), value);
+                }
+            }
+        }
+        #[test]
         fn actual_bridge_and_maintenance_links_reject_extra_or_foreign_paths() {
             let _memory = Memory::new(); let p = pages(0);
             let cases = [
@@ -390,14 +537,25 @@ mod machine {
         fn actual_maintenance_pages_must_be_distinct_aligned_and_statically_bounded() {
             let _memory = Memory::new(); let original = pages(0);
             for index in 0..7 {
-                for invalid in [RAM_BASE - PAGE_SIZE, KERNEL_POOL_END, original[index] + 1, u64::MAX] {
+                for invalid in [RAM_BASE - PAGE_SIZE, KERNEL_POOL_END, KERNEL_POOL_END - 1,
+                                original[index] + 8, original[index] + 1, u64::MAX - (PAGE_SIZE - 1), u64::MAX] {
                     let mut changed = original; changed[index] = invalid;
                     assert_eq!(path_valid(changed), Err(Error::Unauthorized));
+                    assert_eq!(path_source::observe_path(changed).entry(0), Err(Error::Unauthorized));
                 }
                 for other in 0..7 { if index != other {
                     let mut changed = original; changed[index] = original[other];
                     assert_eq!(path_valid(changed), Err(Error::Unauthorized));
+                    assert_eq!(path_source::observe_path(changed).entry(0), Err(Error::Unauthorized));
                 } }
+            }
+            assert_eq!(state(|s| s.alias_checks), 0, "reject bad geometry before the first alias read");
+            // Inspect the pointer without accessing memory outside the host fixture.
+            for boundary in [RAM_BASE, KERNEL_POOL_END - PAGE_SIZE] {
+                let mut changed = original; changed[2] = boundary;
+                let path = path_source::observe_path(changed);
+                assert_eq!(path.entry(511).unwrap() as u64, HIGH + boundary + PAGE_SIZE - 8);
+                assert_eq!(path.entry(512), Err(Error::Invalid));
             }
         }
     }

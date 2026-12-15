@@ -824,7 +824,8 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertIn("let syscall_abi = verified.syscall_abi();", loader)
         self.assertIn("PIE_SYSCALL_ABI[index].store(syscall_abi, Ordering::Release);", loader)
         self.assertIn("LifecycleBinding::new(member, asid, syscall_abi)?", loader)
-        self.assertIn("binding.authenticate_binding(member, captured_ttbr0, cpu)", loader)
+        self.assertIn("binding.authenticate_binding(*member, captured_ttbr0, cpu)", loader)
+        self.assertIn("registered_role_binding(self.index, &self.member, self.root_asid)", signed)
         self.assertIn("Syscall::Exit | Syscall::Yield | Syscall::Sleep | Syscall::Clock", signed)
         self.assertNotIn("decode_aarch64_authorized_svc_v3(", signed)
         dispatch = binding.split("pub fn dispatch_aarch64(", 1)[1]

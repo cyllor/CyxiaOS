@@ -161,15 +161,22 @@ enum PendingDecisionBytes {
 }
 
 impl PendingDecisionBytes {
-    fn from_slice(records: &[[u8; DECISION_BYTES]]) -> Self {
-        match records {
-            [record] => Self::Single(*record),
-            _ => {
-                let mut batch = [[0; DECISION_BYTES]; MAX_ACTIONS];
-                batch[..records.len()].copy_from_slice(records);
-                Self::Batch(batch)
-            }
+    // Consume the active variant directly. Returning the enum by value
+    // would move a full batch even when the record is a singleton.
+    fn with_records(records: &[[u8; DECISION_BYTES]], freeze: impl FnOnce(Self)) {
+        if let [record] = records {
+            freeze(Self::Single(*record));
+        } else {
+            Self::with_batch(records, freeze);
         }
+    }
+
+    // Keep the 4 KiB batch scratch out of the single-action call chain.
+    #[inline(never)]
+    fn with_batch(records: &[[u8; DECISION_BYTES]], freeze: impl FnOnce(Self)) {
+        let mut batch = [[0; DECISION_BYTES]; MAX_ACTIONS];
+        batch[..records.len()].copy_from_slice(records);
+        freeze(Self::Batch(batch));
     }
 }
 
@@ -426,18 +433,25 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         }
         Ok(())
     }
+    // Keep the pool search separate so the caller constructs the active
+    // variant directly in the slot, without moving a full Pending on stack.
+    #[inline(always)]
     fn insert_frozen(&mut self, pending: Pending) {
+        *self.preflighted_slot() = Some(pending);
+    }
+
+    #[inline(never)]
+    fn preflighted_slot(&mut self) -> &mut Option<Pending> {
         // Checked before any advice ledger mutation. Serialized EL1 owner
         // ensures no competing insertion between preflight and this store.
         if let Some(pool) = self.pool.as_deref_mut() {
-            *pool
-                .slots
+            pool.slots
                 .iter_mut()
                 .find(|p| p.is_none())
-                .expect("preflighted pool slot") = Some(pending);
+                .expect("preflighted pool slot")
         } else {
             assert!(self.pending.is_none());
-            self.pending = Some(pending);
+            &mut self.pending
         }
     }
     fn begin_publish(&mut self, seq: u64) -> Result<(), Error> {
@@ -676,17 +690,19 @@ impl<'pool> RegisteredDecisionGate<'pool> {
         {
             return Err(Error::Stale);
         }
-        self.insert_frozen(Pending {
-            plan_seq: plan.header.plan_seq,
-            plan_digest: validated.plan_digest,
-            count: records.len(),
-            decision_bytes: PendingDecisionBytes::from_slice(records),
-            status: PendingStatus::Frozen,
-            recovered_version: None,
-            expires_ns: validated.expires_ns,
-            assisted: None,
-            claimed: [None; MAX_ACTIONS],
-            trial: None,
+        PendingDecisionBytes::with_records(records, |decision_bytes| {
+            self.insert_frozen(Pending {
+                plan_seq: plan.header.plan_seq,
+                plan_digest: validated.plan_digest,
+                count: records.len(),
+                decision_bytes,
+                status: PendingStatus::Frozen,
+                recovered_version: None,
+                expires_ns: validated.expires_ns,
+                assisted: None,
+                claimed: [None; MAX_ACTIONS],
+                trial: None,
+            });
         });
         self.last_plan_seq = plan.header.plan_seq;
         self.last_decision_seq = validated.last_decision_seq;
@@ -2428,6 +2444,62 @@ mod tests {
             4
         );
     }
+    #[test]
+    fn single_record_reuses_a_retired_full_batch_without_exposing_old_sidecars() {
+        let mut rules = profile_bytes();
+        rules[40..48].copy_from_slice(&u64::MAX.to_le_bytes());
+        let profile = Profile::parse(&rules).unwrap();
+        let mut ctx = trusted(&rules);
+        let template = plan_bytes();
+        let mut plan = [0; 64 + 148 * MAX_ACTIONS];
+        plan[..64].copy_from_slice(&template[..64]);
+        let size = plan.len() as u32;
+        plan[8..12].copy_from_slice(&size.to_le_bytes());
+        plan[12..14].copy_from_slice(&(MAX_ACTIONS as u16).to_le_bytes());
+        for (i, action) in plan[64..].chunks_exact_mut(148).enumerate() {
+            action.copy_from_slice(&template[64..]);
+            action[24..32].copy_from_slice(&(4 + i as u64).to_le_bytes());
+            action[40..48].copy_from_slice(&(17 + i as u64).to_le_bytes());
+        }
+        let mut records = [decision(&plan, &rules); MAX_ACTIONS];
+        let actions: [_; MAX_ACTIONS] = core::array::from_fn(|i| {
+            let [mut action] = frozen(&[2, 4], &[2, 0]);
+            action.target.id += i as u64;
+            records[i][24..32].copy_from_slice(&(4 + i as u64).to_le_bytes());
+            records[i][48..56].copy_from_slice(&action.target.id.to_le_bytes());
+            records[i][92..94].copy_from_slice(&(i as u16).to_le_bytes());
+            action
+        });
+        let mut gate = RegisteredDecisionGate::new(CONTROLLER, PUBLISHER, 1, 2).unwrap();
+        assert_eq!(
+            gate.register_rule_only(CONTROLLER, &plan, &records, &profile, &actions, ctx),
+            Ok(Registration::Frozen)
+        );
+        assert_eq!(gate.lookup(1).unwrap().decisions(), records);
+        assert_eq!(gate.expire_unpublished(CONTROLLER, 200), Ok(true));
+
+        ctx.now_ns = 201;
+        let mut one = template;
+        let seq = 4 + MAX_ACTIONS as u64;
+        one[16..24].copy_from_slice(&2u64.to_le_bytes());
+        one[88..96].copy_from_slice(&seq.to_le_bytes());
+        one[136..144].copy_from_slice(&300u64.to_le_bytes());
+        let mut record = decision(&one, &rules);
+        record[24..32].copy_from_slice(&seq.to_le_bytes());
+        record[32..40].copy_from_slice(&2u64.to_le_bytes());
+        record[144..152].copy_from_slice(&300u64.to_le_bytes());
+        assert_eq!(
+            gate.register_rule_only(CONTROLLER, &one, &[record], &profile, &actions[..1], ctx),
+            Ok(Registration::Frozen)
+        );
+        assert_eq!(gate.lookup(2).unwrap().decisions(), [record]);
+        assert_eq!(gate.read_decision(PUBLISHER, 1, 2, seq), Ok(record));
+        assert_eq!(
+            gate.read_decision(PUBLISHER, 1, 2, seq - 1),
+            Err(Error::Stale)
+        );
+    }
+
     #[test]
     fn authenticated_exact_registration_and_single_shot_native_callback() {
         let bytes = profile_bytes();

@@ -114,6 +114,11 @@ struct Disk<'a> {device:&'a mut ScratchBlock,checkpoint:Option<&'a mut dyn FnMut
 trait EpochBlockIo {
  fn check_zero_blocks(&mut self,first:u32,blocks:usize)->Result<(),SecurityError>;
 }
+impl Board {fn now_ns(&self)->u64 {0}}
+mod production {
+ pub fn pause_scratch_read(_:u64,_:bool,_:&mut (impl FnMut()->Result<(),super::SecurityError>+?Sized))
+     ->Result<(),super::SecurityError> {panic!("short reads must not need a timer")}
+}
 impl Disk<'_> {
  fn read(&mut self,block:u32,out:&mut [u8;BLOCK_BYTES])->Result<(),SecurityError> {
   self.reads+=1;out.fill(0);

@@ -541,7 +541,6 @@ fn read_zero_batch(
     const CHAINS: usize = MAX_ZERO_READ_BLOCKS * CHAINS_PER_BLOCK;
     const _: () = assert!(CHAINS <= cyxia_driver_virtio::queue::MAX_CHAINS);
     let count = blocks * CHAINS_PER_BLOCK;
-    #[cfg(feature = "v0303-dynamic-runtime-trial")]
     let started_ns = Board.now_ns();
     let mut tokens = [None; CHAINS];
     budget_observation::request(KIND_READ, first);
@@ -609,7 +608,6 @@ fn read_zero_batch(
                 // next full poll. Neither hint nor wait certifies a result.
                 checkpoint()?;
                 device.wait_for_read_progress(&Board);
-                #[cfg(feature = "v0303-dynamic-runtime-trial")]
                 if empty_polls >= 8 {
                     checkpoint()?;
                     production::pause_scratch_read(started_ns, true, checkpoint)?;

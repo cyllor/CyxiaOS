@@ -513,6 +513,14 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
         );
         match ack {
             #[cfg(cyxia_business_realtime)]
+            IrqAck::Active { id, token } if id == production::signed_business::SETTLEMENT_WAKE_IRQ => {
+                if !production::signed_business::valid_settlement_wake(slot, token) {
+                    fatal(10 + kind);
+                }
+                // Only the foreground may claim a mailbox with Recovery credit.
+                gic.end(ack);
+            }
+            #[cfg(cyxia_business_realtime)]
             IrqAck::Active { id, token } if id == production::signed_business::REALTIME_WAKE_IRQ => {
                 if !production::signed_business::valid_realtime_wake(slot, token) {
                     fatal(10 + kind);

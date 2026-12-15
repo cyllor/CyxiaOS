@@ -97,8 +97,9 @@ fn empty_general_wakes_back_off_at_measured_kernel_thresholds() {
         (1_750_000, WINDOW_NS), (2_000_000, WINDOW_NS),
     ] {
         let b = Budget::seeded(Class::Coordination, spent, true);
-        // An RT manifest can have an admitted but not yet released contract.
-        let delay = if cfg!(cyxia_business_realtime) { 2_000_000 } else { delay };
+        // In RT builds a worker notifies the resident on publication, even
+        // when the corresponding contract had not been released at this poll.
+        let delay = if cfg!(cyxia_business_realtime) { WINDOW_NS } else { delay };
         assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS.min(b.now + delay)));
         assert_eq!(retry(&b, b.now + 1), Ok(b.now + 1));
         assert_eq!(b.ledger.kernel_coordination_spent(), spent);
@@ -170,7 +171,8 @@ fn previous_window_credit_does_not_throttle_and_real_overruns_remain_fatal() {
     let mut b = Budget::seeded(Class::Coordination, 1_900_000, true);
     b.idle_until(WINDOW_NS).unwrap();
     assert_eq!(b.ledger.aligned_window(), Some(0));
-    assert_eq!(retry(&b, WINDOW_NS * 2), Ok(WINDOW_NS + 2_000_000));
+    let delay = if cfg!(cyxia_business_realtime) { WINDOW_NS } else { 2_000_000 };
+    assert_eq!(retry(&b, WINDOW_NS * 2), Ok(WINDOW_NS + delay));
     b.gap_costs.push_back(2_000_001);
     assert_eq!(b.sample_gap(), Err(Fault::Coordination(2_000_001)));
     assert!(b.ledger.ordinary_closed());
@@ -178,7 +180,6 @@ fn previous_window_credit_does_not_throttle_and_real_overruns_remain_fatal() {
 }
 
 #[test]
-#[cfg(not(cyxia_business_realtime))]
 fn repeated_empty_probes_do_not_exhaust_the_window_in_a_metered_counterexample() {
     EPOCH.store(7, Ordering::Release);
     let mut b = Budget::seeded(Class::Coordination, 1_000_000, true);
@@ -206,7 +207,7 @@ class SignedSchedulerSettlementTests(unittest.TestCase):
 
     def test_idle_poll_debits_and_signed_realtime_fallback(self):
         source = poll_program()
-        for flags, minimum in (((), 6), (("--cfg", "cyxia_business_realtime"), 5)):
+        for flags, minimum in (((), 6), (("--cfg", "cyxia_business_realtime"), 6)):
             with self.subTest(flags=flags):
                 self.run_cases(source, minimum, flags)
 
@@ -243,6 +244,9 @@ class SignedSchedulerSettlementTests(unittest.TestCase):
         self.assertIn("continue;", retained)
         self.assertEqual(worker.count("settlement::submit(request)"), 3)
         self.assertEqual(worker.count("pending_permit = Some(permit)"), 3)
+        submit = block(settlement, "pub(super) fn submit(")
+        self.assertLess(submit.index(".publish("), submit.index("notify_settlement();"))
+        self.assertEqual(submit.count("notify_settlement();"), 1)
         self.assertNotIn("timer::cpu_elapsed_ns", settlement)
         self.assertNotIn("loop {", settlement)
         self.assertIn("const CPUS: usize = 4;", settlement)

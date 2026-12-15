@@ -28,7 +28,7 @@ pub(super) struct D01Observation {
 }
 
 impl D01Observation {
-    pub(super) fn with_previous(mut self, previous: Option<Self>) -> Self {
+    pub(super) fn with_previous(mut self, previous: Option<&Self>) -> Self {
         let previous = previous.filter(|previous| {
             previous.domain.target == self.domain.target
                 && previous.ledger_generation == self.ledger_generation
@@ -36,7 +36,7 @@ impl D01Observation {
                 && previous.capacity_cpu_mask == self.capacity_cpu_mask
         });
         self.domain.fields = self.scheduling.legacy_d01_fields(
-            previous.as_ref().map(|previous| &previous.scheduling),
+            previous.map(|previous| &previous.scheduling),
             self.capacity_cpu_mask.count_ones(),
         );
         self
@@ -106,7 +106,34 @@ pub(super) fn check_scope(epoch: u64) -> Result<(), Error> {
     })
 }
 
-pub(super) fn observe(epoch: u64, _now_ns: u64) -> Result<D01Observation, Error> {
+// Registration and publication compare only the live group identity,
+// generations, membership and weight. Check those under the same gate
+// and clock floor as capture, without copying or summarizing telemetry.
+pub(super) fn recheck(
+    epoch: u64,
+    expected: Target,
+    observation: &D01Observation,
+) -> Result<(), Error> {
+    let weight = inspect(epoch, true, |scheduler, object| {
+        scheduler
+            .observed_member_weight(object, now_ns())
+            .map_err(scheduler_error)
+    })?;
+    if expected != target(epoch)
+        || observation.domain.target != expected
+        || observation.ledger_generation != epoch
+        || observation.core_generation != epoch
+        || observation.current_weight != weight
+    {
+        return Err(Error::Stale);
+    }
+    Ok(())
+}
+
+pub(super) fn observe(
+    epoch: u64,
+    previous: Option<&D01Observation>,
+) -> Result<D01Observation, Error> {
     let captured = inspect(epoch, true, |scheduler, object| {
         scheduler
             .group_scheduling_snapshot(object, now_ns())
@@ -122,7 +149,7 @@ pub(super) fn observe(epoch: u64, _now_ns: u64) -> Result<D01Observation, Error>
     Ok(D01Observation {
         domain: DomainObservation {
             target: target(epoch),
-            fields: scheduling.legacy_d01_fields(None, BUSINESS_MASK.count_ones()),
+            fields: [None; 4],
         },
         current_weight: group.current_weight,
         sampled_ns: group.sampled_ns,
@@ -132,7 +159,8 @@ pub(super) fn observe(epoch: u64, _now_ns: u64) -> Result<D01Observation, Error>
         core_generation: epoch,
         scheduling,
         capacity_cpu_mask: BUSINESS_MASK,
-    })
+    }
+    .with_previous(previous))
 }
 
 fn weight(work: ApplyWorkV1<'_>) -> Result<u16, Error> {

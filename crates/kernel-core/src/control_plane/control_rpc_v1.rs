@@ -484,7 +484,7 @@ impl Slot {
         caller: Caller,
         copied: &CopiedRequest<'_>,
         ack: u64,
-        reply: Frame,
+        reply: &Frame,
     ) -> &Entry {
         let wire = copied.bytes();
         let r = copied.request();
@@ -493,18 +493,21 @@ impl Slot {
             seq: r.seq,
             request_hash: Sha256::digest(wire).into(),
         };
-        let mut request = [0; FRAME_BYTES];
-        request[..wire.len()].copy_from_slice(wire);
         if ack != 0 {
             self.retired = ack;
         }
-        self.entry.insert(Entry {
+        // The exclusive slot cannot be observed until this call returns.
+        // Decode bounded the immutable wire to FRAME_BYTES. Populate its
+        // retained prefix directly and keep the unused tail zero on reuse.
+        let entry = self.entry.insert(Entry {
             ticket,
-            request,
+            request: [0; FRAME_BYTES],
             len: wire.len() as u16,
             op: r.op,
-            reply,
-        })
+            reply: *reply,
+        });
+        entry.request[..wire.len()].copy_from_slice(wire);
+        entry
     }
 }
 /// Ten ordinary reservations and six independent recovery reservations.
@@ -526,6 +529,12 @@ impl RpcTable {
             slots: [const { Slot::empty() }; NORMAL_SLOTS + RECOVERY_SLOTS],
         }
     }
+    fn ordinary_role_slot(role: u16) -> Option<usize> {
+        super::role_manifest_v0199::ROLES
+            .iter()
+            .position(|r| r.id() == role)
+    }
+
     pub fn bind(&mut self, caller: Caller, recovery: bool) -> Result<(), Error> {
         if !caller.valid()
             || (self.boot_epoch != 0 && self.boot_epoch != caller.boot_epoch)
@@ -544,10 +553,7 @@ impl RpcTable {
         } else if caller.role == 12 {
             8..10
         } else {
-            let i = super::role_manifest_v0199::ROLES
-                .iter()
-                .position(|r| r.id() == caller.role)
-                .ok_or(Error::Auth)?;
+            let i = Self::ordinary_role_slot(caller.role).ok_or(Error::Auth)?;
             i..i + 1
         };
         let i = range
@@ -558,20 +564,28 @@ impl RpcTable {
         self.slots[i].caller = Some(caller);
         Ok(())
     }
-    fn slot_index(&self, caller: Caller) -> Result<usize, Error> {
+    fn slot_index(&self, caller: &Caller) -> Result<usize, Error> {
+        // The ordinary role is only a lookup hint. Compare the entire
+        // protected identity, including generations, endpoint and cap.
+        if let Some(i) = Self::ordinary_role_slot(caller.role)
+            && self.slots[i].caller.as_ref() == Some(caller)
+        {
+            return Ok(i);
+        }
+        // Recovery and executor reservations are not ordinary role slots.
         self.slots
             .iter()
-            .position(|s| s.caller == Some(caller))
+            .position(|s| s.caller.as_ref() == Some(caller))
             .ok_or(Error::Auth)
     }
     fn slot(&mut self, caller: Caller) -> Result<&mut Slot, Error> {
-        let i = self.slot_index(caller)?;
+        let i = self.slot_index(&caller)?;
         Ok(&mut self.slots[i])
     }
     /// A report must come from the same live endpoint as the fetch RPC.
     /// Checking the stream does not execute or acknowledge a request.
     pub(super) fn check_live(&self, caller: Caller) -> Result<(), Error> {
-        if self.slots[self.slot_index(caller)?].closed {
+        if self.slots[self.slot_index(&caller)?].closed {
             return Err(Error::Stale);
         }
         Ok(())
@@ -647,7 +661,8 @@ impl RpcTable {
                     0,
                     observed_generation,
                     &[],
-                )?;
+                );
+                let reply = reply.as_ref().map_err(|e| *e)?;
                 Ok(Admission::Execute(
                     slot.retain(caller, &copied, ack, reply).ticket,
                 ))
@@ -697,7 +712,8 @@ impl RpcTable {
                     result,
                     scope.observed_generation,
                     payload,
-                )?;
+                );
+                let reply = reply.as_ref().map_err(|e| *e)?;
                 deliver(&slot.retain(caller, copied, ack, reply).reply)
             }
         }
@@ -708,7 +724,7 @@ impl RpcTable {
     /// current retired watermark, even if the next request is already live.
     pub(super) fn check_decision_reply(
         &self,
-        caller: Caller,
+        caller: &Caller,
         op: Op,
         seq: u64,
         bytes: &[u8],
@@ -905,6 +921,50 @@ mod tests {
             cap: 9,
         }
     }
+    #[test]
+    fn publisher_lookup_checks_full_identity_and_supports_recovery() {
+        let mut table = RpcTable::new();
+        let publisher = Caller {
+            role: 8,
+            ..caller()
+        };
+        let recovery = Caller {
+            holder: Identity {
+                id: 21,
+                generation: 8,
+            },
+            endpoint: 3,
+            cap: 10,
+            ..publisher
+        };
+        table.bind(publisher, false).unwrap();
+        table.bind(recovery, true).unwrap();
+        assert_eq!(
+            table.slot_index(&publisher),
+            RpcTable::ordinary_role_slot(8).ok_or(Error::Auth)
+        );
+        assert_eq!(table.slot_index(&recovery), Ok(NORMAL_SLOTS));
+        for stale in [
+            Caller {
+                holder: recovery.holder,
+                ..publisher
+            },
+            Caller {
+                cap: recovery.cap,
+                ..publisher
+            },
+            Caller {
+                endpoint: recovery.endpoint,
+                ..publisher
+            },
+            Caller {
+                boot_epoch: 2,
+                ..publisher
+            },
+        ] {
+            assert_eq!(table.slot_index(&stale), Err(Error::Auth));
+        }
+    }
     fn req(op: Op, seq: u64, ack: u64) -> ([u8; FRAME_BYTES], usize) {
         let mut b = [0; FRAME_BYTES];
         let n = 48 + op.request_len();
@@ -921,6 +981,47 @@ mod tests {
             put64(&mut b, 48, 7);
         }
         (b, n)
+    }
+
+    #[test]
+    fn retaining_shorter_request_preserves_wire_and_clears_old_tail() {
+        let caller = caller();
+        let mut table = RpcTable::new();
+        table.bind(caller, false).unwrap();
+        let (mut long, n) = req(Op::AuditAck, 1, 0);
+        put64(&mut long, 48, 7);
+        put64(&mut long, 56, 1);
+        long[64..n].fill(0xab);
+        let Admission::Execute(first) = table
+            .admit(caller, &long[..n], FRAME_BYTES, 1, 1000, 7, |_| Ok(()))
+            .unwrap()
+        else {
+            panic!()
+        };
+        table
+            .complete(first, State::Done, 0, 7, &[], || Ok(()))
+            .unwrap();
+        let (short, n) = req(Op::AuditRead, 2, 1);
+        let wire = &short[..n];
+        let Admission::Execute(next) = table
+            .admit(caller, wire, FRAME_BYTES, 2, 1000, 7, |_| Ok(()))
+            .unwrap()
+        else {
+            panic!()
+        };
+        let slot = table.slot(caller).unwrap();
+        let entry = slot.entry.as_ref().unwrap();
+        assert_eq!(slot.retired, 1);
+        assert_eq!(entry.ticket, next);
+        assert_eq!(next.request_hash, <[u8; 32]>::from(Sha256::digest(wire)));
+        assert_eq!(usize::from(entry.len), n);
+        assert_eq!(&entry.request[..n], wire);
+        assert!(entry.request[n..].iter().all(|byte| *byte == 0));
+        let replay = Admission::Replay(entry.reply);
+        assert_eq!(
+            table.admit(caller, wire, FRAME_BYTES, 3, 1000, 7, |_| panic!()),
+            Ok(replay)
+        );
     }
 
     #[test]
