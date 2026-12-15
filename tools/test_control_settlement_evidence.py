@@ -68,4 +68,35 @@ class ControlSettlementEvidenceTests(unittest.TestCase):
         self.assertIsNone(kept['governance_runtime'])
         self.assertEqual(kept['governance_runtime_evidence'],w)
 
+    def two_slots(self):
+        w = self.bank()
+        w[1] = 2
+        w[26:50] = w[2:26]
+        w[27] = 2
+        w[29] = 8
+        return w
+
+    def test_same_sequence_in_two_slots_preserves_distinct_identity(self):
+        rows = verifier.parse_control_settlements(encode(self.two_slots()))
+        self.assertEqual(
+            [(r['cpu'], r['sequence'], r['core_generation']) for r in rows],
+            [(1, 42, 7), (2, 42, 8)])
+        self.assertTrue(all(r['complete'] for r in rows))
+
+    def test_partial_second_slot_cannot_supply_a_complete_identity(self):
+        w = self.two_slots()
+        w[26] = 1
+        rows = verifier.parse_control_settlements(encode(w))
+        self.assertEqual((rows[0]['cpu'], rows[0]['sequence'],
+                          rows[0]['core_generation']), (1, 42, 7))
+        self.assertEqual(rows[1], {'cpu': 2, 'complete': False})
+
+    def test_second_slot_rejects_wrong_identity_or_completed_count(self):
+        for index, value in [(27, 1), (28, 0), (29, 0), (1, 1)]:
+            with self.subTest(index=index):
+                w = self.two_slots()
+                w[index] = value
+                with self.assertRaises(ValueError):
+                    verifier.parse_control_settlements(encode(w))
+
 if __name__=='__main__':unittest.main()
