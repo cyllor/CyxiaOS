@@ -18,6 +18,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 if __package__:
+    from . import design_archive
     from .check_prototype_evidence import exact_keys
     from .verify_v0199_a53_handoff import OPEN_DIRECTORY, _artifact
     from .verify_v0199_verdicts import (
@@ -28,6 +29,7 @@ if __package__:
         ROOT, freeze_digest, registry_owners, verify as verify_g0,
     )
 else:
+    import design_archive
     from check_prototype_evidence import exact_keys
     from verify_v0199_a53_handoff import OPEN_DIRECTORY, _artifact
     from verify_v0199_verdicts import (
@@ -80,7 +82,7 @@ def _source_design(source_root, commit, tree):
         raise ValueError("frozen source commit is unavailable") from error
     require(actual == [commit, tree], "source commit/tree mismatch")
     locked = frozen_source_blob(source_root, commit, G0_LOCK)
-    require(locked == (ROOT / G0_LOCK).read_bytes(), "frozen source G0 lock differs from the verifier's lock")
+    require(locked == design_archive.legacy_file(ROOT, G0_LOCK).read_bytes(), "frozen source G0 lock differs from the verifier's lock")
 
     def read_source(path):
         return locked if path == G0_LOCK else frozen_source_blob(source_root, commit, path)
@@ -112,6 +114,10 @@ def frozen_source_blob(source_root, commit, path):
             stderr=subprocess.DEVNULL, timeout=10,
         )
     except (OSError, subprocess.SubprocessError) as error:
+        if isinstance(error, subprocess.CalledProcessError) and Path(path).is_relative_to("docs/design"):
+            # Never substitute the current checkout for the commit named by the proof.
+            raw = frozen_source_blob(source_root, commit, design_archive.ARCHIVE)
+            return design_archive.read_member(raw, path)
         raise ValueError(f"frozen source file is unavailable: {path}") from error
 
 

@@ -18,7 +18,7 @@
 
 ### 2.1 生产 VA 与 ASLR：保留原 RFA-R01
 
-[Browser §5.3.1](../design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 选择完整预留 256 GiB、4 GiB 对齐及专属区 `[64,320)` GiB，同时要求非单槽的随机化候选。如果该专属区是整个预留的唯一合法选址窗，则合法基址数为 `floor((256−256)/4)+1=1`。这需要在生产 Profile 中明确，不能用“几何放得下”代替随机化约束成立。
+[Browser §5.3.1](../archive/design/README.md#member-fe99270b9669) 选择完整预留 256 GiB、4 GiB 对齐及专属区 `[64,320)` GiB，同时要求非单槽的随机化候选。如果该专属区是整个预留的唯一合法选址窗，则合法基址数为 `floor((256−256)/4)+1=1`。这需要在生产 Profile 中明确，不能用“几何放得下”代替随机化约束成立。
 
 当前 `placement.rs::select_anonymous_region_aslr` 对单槽拒绝；`BrowserTrial256GiBV1` 明示固定 trial，`ProcessLayout::aslr_window` 也区分固定 V8 区与其他区域。因此本项是**待澄清、条件成立时潜在 P2**，不是已证实的安全绕过或全系统 ASLR 关闭。
 
@@ -26,7 +26,7 @@
 
 ### 2.2 正式 Profile 与工程候选值分开
 
-[正式 Browser profile_candidate](../design/v0.30.3/05_浏览器移植/profile_candidate.json) 的 38 个值仍为 null/UNBOUND；[工程候选绑定](../../ports/chromium/profile_binding_candidates.json)则有 9 个 CANDIDATE、29 个 STILL_UNBOUND。两者是不同层次的记录；源码常数与局部试验不会自动冻结正式 Profile。
+[正式 Browser profile_candidate](../archive/design/README.md#member-1169d5ebcf3d) 的 38 个值仍为 null/UNBOUND；[工程候选绑定](../../ports/chromium/profile_binding_candidates.json)则有 9 个 CANDIDATE、29 个 STILL_UNBOUND。两者是不同层次的记录；源码常数与局部试验不会自动冻结正式 Profile。
 
 | 下一类消费者 | 实施前直接绑定的内容 | 关闭条件 |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ WP06 的主体仍待实现：应用进程树、共享 backing 出资归属、出
 
 ## 5. 本轮已处理的复核项
 
-- **当前导航（P3）：**新增[当前重构索引](../design/v0.30.3-refactoring/README.md)，由 `docs/README.md` 直达；明确默认 RT 的真实 owner 是 prototype `Scheduler`，并与 `v0302` 候选模型、原生 Linux/trial 分开。R1 原件及其 SHA256SUMS 未修改。
+- **当前导航（P3）：**新增[当前重构索引](../archive/design/README.md#member-4e7184bf3710)，由 `docs/README.md` 直达；明确默认 RT 的真实 owner 是 prototype `Scheduler`，并与 `v0302` 候选模型、原生 Linux/trial 分开。R1 原件及其 SHA256SUMS 未修改。
 - **RT 专项触发依赖（P3）：**在既有 PR/push paths 中加入 `plan_wire_v2.rs`、`svc_bridge_v3.rs`、`signed_control/native.rs`、`signed_d01.rs`。8 个单文件改动选择检查通过，工作流其余字段及原判据保持原样。
 - **元数据实现缺口：**将 arena pending frame 改为保留完整身份的紧凑表示，2,048 行容量未减少；同一总量函数同时用于编译期和运行时 512 KiB 检查。实际链接报告确认减少 49,152 字节。
 - **测试提取适配：**b763 CI 发现 fault-cost harness 仍按旧 Frame 表示提取，导致 3 个包装测试编译失败；后续测试修复保持原正例及门控负例，编译失败不作为负例通过。结果以对应后续验证记录为准。

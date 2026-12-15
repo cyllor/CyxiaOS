@@ -1,0 +1,2 @@
+b6e60c21e4a07d820829abdb0a98fd5f05956789ff774f2573cba6fdcbb6a5fc  pre-consolidation-v0.30.3.zip
+71297a32c3de3d9d3ac1ec1d0329b5f6d99d7a2351485554cb9406e3919134ff  manifest.json

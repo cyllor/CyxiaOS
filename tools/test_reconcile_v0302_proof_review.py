@@ -3,9 +3,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from tools import design_archive
 from tools import reconcile_v0302_proof_review as r
 
 ROOT = Path(__file__).resolve().parents[1]
+HISTORY = design_archive.archived_root(ROOT)
 
 
 class ProofReview(unittest.TestCase):
@@ -102,7 +104,7 @@ class ProofReview(unittest.TestCase):
         self.assertEqual(record["source_attribution_status"], "REVIEW_REQUIRED")
 
     def test_rewritten_historical_lock_cannot_anchor_a_review(self):
-        lock = ROOT / r.historical.LOCK
+        lock = HISTORY / r.historical.LOCK
         proposed = json.loads(lock.read_bytes())
         proposed["source_commit"] = "1" * 40
         # The previous verifier accepted the internal hash while its source
@@ -122,7 +124,7 @@ class ProofReview(unittest.TestCase):
                 r.review_reference_commits(ROOT, "1" * 40, {})
 
     def test_reference_keeps_the_initial_manifest_anchor(self):
-        package = ROOT / r.custody.DESIGN
+        package = HISTORY / r.custody.DESIGN
         initial_manifest = (package / r.custody.ATTACH
                             / "history/initial-v0302-SHA256SUMS.txt").read_bytes()
         self.assertEqual(r.custody.digest(initial_manifest), r.custody.INITIAL_MANIFEST_SHA256)
@@ -146,7 +148,7 @@ class ProofReview(unittest.TestCase):
                 r.review_reference_commits(ROOT, "1" * 40, {})
 
     def test_revision_git_input_rejects_a_replaced_manifest_or_document(self):
-        package = ROOT / r.custody.DESIGN
+        package = HISTORY / r.custody.DESIGN
         mapping = json.loads((package / r.custody.ATTACH / "文档映射.json").read_bytes())
         incomplete = dict(mapping, documents=mapping["documents"][:-1])
         with self.assertRaisesRegex(ValueError, "revision input module set mismatch"):

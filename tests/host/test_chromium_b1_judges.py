@@ -34,9 +34,10 @@ def bindings_document():
 def temp_root(tmp):
     """Minimal checkout copy for perturbation tests (never touches the repo)."""
     root = Path(tmp) / "root"
-    (root / b1.DESIGN).mkdir(parents=True)
-    for name in (b1.PLAN_NAME, "SHA256SUMS.txt", "profile_candidate.json"):
-        shutil.copyfile(design_dir() / name, root / b1.DESIGN / name)
+    for name in (b1.PLAN_NAME, "SHA256SUMS.txt", b1.PROFILE_NAME):
+        target = design_dir(root) / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(design_dir() / name, target)
     (root / "ports/chromium").mkdir(parents=True)
     shutil.copyfile(ROOT / b1.BINDINGS_REL, root / b1.BINDINGS_REL)
     shutil.copyfile(ROOT / b1.WP03_INVENTORY_REL, root / b1.WP03_INVENTORY_REL)
@@ -76,7 +77,7 @@ class FrozenPlanGovernance(unittest.TestCase):
         def resigned(document):
             payload = json.dumps(document).encode()
             digest = hashlib.sha256(payload).hexdigest()
-            return payload, f"{digest}  verification_plan.json"
+            return payload, f"{digest}  {b1.PLAN_NAME}"
 
         plan = json.loads(raw)
         plan["test_groups"][0]["execution_status"] = "IMPLEMENTED_CANDIDATE"
@@ -204,7 +205,7 @@ class BindingCandidates(unittest.TestCase):
             pending = b1.consume_wp02(root, plan)
             self.assertEqual(pending["state"], "PENDING_PARALLEL_LANE")
             self.assertEqual(pending["expected_keys"], 38)
-            frozen = json.loads((design_dir() / "profile_candidate.json").read_text())
+            frozen = json.loads((design_dir() / b1.PROFILE_NAME).read_text())
             ref = {"path": "ports/chromium/upstream.lock.json",
                    "sha256": hashlib.sha256(b"fixture").hexdigest()}
             document = {"schema_version": 1, "bindings": {

@@ -1,6 +1,6 @@
 # V0.30.3 Chromium 第四批实施：动态表页与受保护写窗口
 
-日期：2026-12-08。实现父提交：`295541208e361bb4e3ac1499c4e37c3670c15c5f`。本批继续执行 [浏览器移植方案](../design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 和 [F03 内存设计](../design/v0.30.3/01_功能设计/F03_内存管理与地址空间.md)，承接 [第三批区间及稀疏状态实现](v0303-chromium-native-vm.md)。
+日期：2026-12-08。实现父提交：`295541208e361bb4e3ac1499c4e37c3670c15c5f`。本批继续执行 [浏览器移植方案](../archive/design/README.md#member-fe99270b9669) 和 [F03 内存设计](../archive/design/README.md#member-ef38b482c495)，承接 [第三批区间及稀疏状态实现](v0303-chromium-native-vm.md)。
 
 **当前匿名子树的两张静态表已替换为 canonical FrameMeta 管理的动态物理页；正常存续时使用 RO/NX 高直映，通过专用临时窗口写入，并在父链接断开、地址空间失效完成后回收。** 真实 VM 的 aperture 仍为 2 MiB，VM grant 仍最多 8 页。按需扩展的多级页表、Linux mmap 后端、完整 Chromium 构建及浏览器运行尚未完成。
 

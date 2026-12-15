@@ -10,11 +10,11 @@
 
 **最后交付源码 `ffb030c…` 没有再次执行原生 guest。** 既有默认 RT 与 native-owner 的失败分别绑定第 9–10 节列出的历史源码；这些未通过门禁继续阻断集成，不把前序运行移标为最后提交的运行结果。
 
-历史 [R1 方案及审计](../design/v0.30.3-refactoring/r1/README.md) 保持原字节和原状态；本文件不修改产品版本、机器 TestRegistry、ABI、权限位或设计包中的历史结果。创建时的 NOT_RUN 登记已由第 8–11 节追加实际结果；源码路径存在、文档映射完整、宿主通过和历史 PR 合入均不等于当前目标配置运行通过。机器映射的 `baseline_commit`、`baseline_chains` 与 `source_manifest` 仍描述原始基线；新增实现、证据和最终源码身份另存于 `implementation_delta`、`current_validation` 与 `final_source_manifest`。
+历史 [R1 方案及审计](../archive/design/README.md#member-b0f57f51d0e7) 保持原字节和原状态；本文件不修改产品版本、机器 TestRegistry、ABI、权限位或设计包中的历史结果。创建时的 NOT_RUN 登记已由第 8–11 节追加实际结果；源码路径存在、文档映射完整、宿主通过和历史 PR 合入均不等于当前目标配置运行通过。机器映射的 `baseline_commit`、`baseline_chains` 与 `source_manifest` 仍描述原始基线；新增实现、证据和最终源码身份另存于 `implementation_delta`、`current_validation` 与 `final_source_manifest`。
 
 ## 1. 当前来源与差异分类
 
-主包修订为 `browser-lac-candidate-integration-r2`，来源见 [包清单](../design/v0.30.3/包清单.json)。R1 的原输入提交为 `76e02d75940bc39ca5b56024e60a49175ac0d088`，审计观察提交为 `6ce8f6a887d710a14c4d4cc026bcc4c6cdd99184`。同步记录在 `3120cdbcfc72e876bbd5f940eb68be5f7cc01c19` 已确认 PR #341、#323 合入；本轮基线又包含方案同步 PR #348。原件中的 OPEN 只描述当时观察，不能用来否定当前已有实现。
+主包修订为 `browser-lac-candidate-integration-r2`，来源见 [包清单](../archive/design/README.md#member-6c99bca9f143)。R1 的原输入提交为 `76e02d75940bc39ca5b56024e60a49175ac0d088`，审计观察提交为 `6ce8f6a887d710a14c4d4cc026bcc4c6cdd99184`。同步记录在 `3120cdbcfc72e876bbd5f940eb68be5f7cc01c19` 已确认 PR #341、#323 合入；本轮基线又包含方案同步 PR #348。原件中的 OPEN 只描述当时观察，不能用来否定当前已有实现。
 
 以下分类用于安排工作，不预报尚未运行的结果：
 

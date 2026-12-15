@@ -587,7 +587,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           export ACTIVE_ROOT_DESIGN_COMMIT="$(python3 -c 'import json; print(json.load(open("docs/implementation/v0301-parallel-work.json"))["design_commit"])')"
-          export ACTIVE_ROOT_DESIGN_MANIFEST="$(git rev-parse 'HEAD:docs/design/v0.30.3/包清单.json')"
+          export ACTIVE_ROOT_DESIGN_MANIFEST="$(python3 -B tools/design_archive.py --read 'docs/design/v0.30.3/包清单.json' | git hash-object --stdin)"
           python3 -B tools/verify_x86_active_root.py artifacts/v0302-registers \
             --commit "$GITHUB_SHA" --tree "$(git rev-parse HEAD^{tree})" \
             --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \

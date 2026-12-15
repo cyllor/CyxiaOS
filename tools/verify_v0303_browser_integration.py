@@ -853,7 +853,7 @@ def main() -> int:
               "browser_runtime_status": "NOT_RUN"}
     code = 1
     try:
-        root = args.root.resolve(strict=True)
+        root = lac.design_archive.archived_root(args.root.resolve(strict=True))
         # Keep the r1 functions and assertions tied to the r1 object. A later
         # revision re-runs them on its pinned reconstruction, then checks its
         # current sources independently; the CLI follows that explicit lineage.

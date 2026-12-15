@@ -9,6 +9,11 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
+if __package__:
+    from . import design_archive
+else:
+    import design_archive
+
 INITIAL_DESIGN_COMMIT = "9fa707058cbd93fa0489e48c983e081271c80da1"
 INITIAL_MANIFEST_SHA256 = "87ba1ade0233a706d846f8130012d8e2ddbda95a90b3fd9d3d8f6f8d99a65c88"
 # Compatibility alias for the historical initial package, never the current revision.
@@ -206,6 +211,7 @@ def initial_document(initial, document):
 
 
 def historical_path(root, document):
+    root = design_archive.archived_root(root)
     path = root / "docs/design/v0.30.1" / document["docx_path"]
     require(path.relative_to(root).as_posix() == document["source_path"],
             f'{document["module"]}: historical source path mismatch')
@@ -410,6 +416,7 @@ def verify_matrix(text, mapping, f15, expected_stable):
 
 
 def review(root):
+    root = design_archive.archived_root(root)
     package = root / DESIGN
     require(not package.is_symlink() and not any(p.is_symlink() for p in package.rglob("*")),
             "symlink in design package")

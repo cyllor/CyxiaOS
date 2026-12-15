@@ -421,8 +421,8 @@ def main() -> int:
     result = {"status": "FAIL", "runtime_validation": "NOT_RUN"}
     try:
         if args.self_test:
-            result["self_test"] = self_test(args.root.resolve())
-        result["integration"] = verify_integration(args.root.resolve())
+            result["self_test"] = self_test(lac.design_archive.archived_root(args.root.resolve()))
+        result["integration"] = verify_integration(lac.design_archive.archived_root(args.root.resolve()))
         result["status"] = "STATIC_CHECKS_PASSED"
     except (CheckError, browser.CheckError, integration.CheckError, lac.CheckError,
             OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:

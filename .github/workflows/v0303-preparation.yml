@@ -10,14 +10,23 @@ on:
       - 'docs/README.md'
       - 'docs/design/README.md'
       - 'docs/implementation/v0303-design-skills-ci-sync.md'
+      - 'docs/implementation/v0303-consolidated-audit-20261214.md'
       - 'docs/implementation/v0303-linux-compatibility-*.md'
       - 'docs/implementation/v0303-browser-port-integration.md'
       - 'docs/implementation/v0303-chromium-window-maintenance.md'
       - 'docs/implementation/evidence/chromium-maintenance-window-r7/**'
       - 'docs/implementation/v0303-browser-integration-*-check.json'
       - 'docs/design/v0.30.3/**'
-      - 'docs/design/v0.30.3-g1-preparation/**'
-      - 'docs/design/v0.30.3-linux-app-compatibility/**'
+      - 'docs/archive/design/**'
+      - 'docs/handoffs/2026-12-14-chromium-production/measurements.json'
+      - 'tools/design_archive.py'
+      - 'tools/test_design_archive.py'
+      - 'tools/verify_v0303_consolidated.py'
+      - 'ports/chromium/profile_binding_candidates.json'
+      - 'ports/chromium/b1_case_bindings.json'
+      - 'docs/implementation/refactoring-r1-map.json'
+      - 'kernel/Cargo.toml'
+      - 'crates/kernel-core/Cargo.toml'
       - 'plugins/cyx/**'
       - 'tools/verify_v0303_sync.py'
       - 'tools/verify_linux_app_compatibility.py'
@@ -27,6 +36,10 @@ on:
       - 'tools/integrate_v0303_browser_design.py'
       - 'tools/verify_v0303_browser_integration.py'
       - 'tools/verify_v0303_candidate_integration.py'
+      - 'tools/chromium_profile_bindings.py'
+      - 'tools/verify_chromium_b1_cases.py'
+      - 'tests/host/test_chromium_b1_judges.py'
+      - 'tests/host/test_chromium_profile_bindings.py'
       - 'tests/host/test_v0303_design_snapshots.py'
       - '.github/workflows/v0303-preparation.yml'
   pull_request:
@@ -38,14 +51,23 @@ on:
       - 'docs/README.md'
       - 'docs/design/README.md'
       - 'docs/implementation/v0303-design-skills-ci-sync.md'
+      - 'docs/implementation/v0303-consolidated-audit-20261214.md'
       - 'docs/implementation/v0303-linux-compatibility-*.md'
       - 'docs/implementation/v0303-browser-port-integration.md'
       - 'docs/implementation/v0303-chromium-window-maintenance.md'
       - 'docs/implementation/evidence/chromium-maintenance-window-r7/**'
       - 'docs/implementation/v0303-browser-integration-*-check.json'
       - 'docs/design/v0.30.3/**'
-      - 'docs/design/v0.30.3-g1-preparation/**'
-      - 'docs/design/v0.30.3-linux-app-compatibility/**'
+      - 'docs/archive/design/**'
+      - 'docs/handoffs/2026-12-14-chromium-production/measurements.json'
+      - 'tools/design_archive.py'
+      - 'tools/test_design_archive.py'
+      - 'tools/verify_v0303_consolidated.py'
+      - 'ports/chromium/profile_binding_candidates.json'
+      - 'ports/chromium/b1_case_bindings.json'
+      - 'docs/implementation/refactoring-r1-map.json'
+      - 'kernel/Cargo.toml'
+      - 'crates/kernel-core/Cargo.toml'
       - 'plugins/cyx/**'
       - 'tools/verify_v0303_sync.py'
       - 'tools/verify_linux_app_compatibility.py'
@@ -55,6 +77,10 @@ on:
       - 'tools/integrate_v0303_browser_design.py'
       - 'tools/verify_v0303_browser_integration.py'
       - 'tools/verify_v0303_candidate_integration.py'
+      - 'tools/chromium_profile_bindings.py'
+      - 'tools/verify_chromium_b1_cases.py'
+      - 'tests/host/test_chromium_b1_judges.py'
+      - 'tests/host/test_chromium_profile_bindings.py'
       - 'tests/host/test_v0303_design_snapshots.py'
       - '.github/workflows/v0303-preparation.yml'
   workflow_dispatch:
@@ -68,7 +94,6 @@ concurrency:
 
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  PREPARATION_ROOT: docs/design/v0.30.3-g1-preparation
   PREPARATION_WORK: artifacts/v0303-preparation/package
   PREPARATION_OUTPUT: results/ci-${{ github.run_id }}-${{ github.run_attempt }}
   ARTIFACT_ROOT: artifacts/v0303-preparation
@@ -98,7 +123,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -B -m unittest -v tests.host.test_v0303_design_snapshots
+          python3 -B -m unittest tools.test_design_archive
+          python3 -B tools/verify_v0303_consolidated.py --self-test \
+            | tee "$ARTIFACT_ROOT/consolidated-check.json"
+          python3 -B -m unittest -v tests.host.test_v0303_design_snapshots \
+            tests.host.test_chromium_b1_judges tests.host.test_chromium_profile_bindings
           python3 -B tools/verify_v0303_sync.py --self-test \
             --output "$ARTIFACT_ROOT/sync-check.json" \
             2>&1 | tee "$ARTIFACT_ROOT/sync-check.log"
@@ -113,7 +142,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # run_all requires results inside its package; keep the canonical input immutable.
+          # Run the original package in a private copy so its inputs remain immutable.
+          python3 -B tools/design_archive.py --extract "$RUNNER_TEMP/v0303-history"
+          export PREPARATION_ROOT="$RUNNER_TEMP/v0303-history/docs/design/v0.30.3-g1-preparation"
           python3 -B -c 'import os, shutil; shutil.copytree(os.environ["PREPARATION_ROOT"], os.environ["PREPARATION_WORK"])'
           python3 -B "$PREPARATION_WORK/tools/run_all.py" \
             --output "$PREPARATION_OUTPUT" \

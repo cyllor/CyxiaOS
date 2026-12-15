@@ -4,10 +4,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from tools import design_archive
 from tools import verify_v0302_test_registry_candidate as registry
 
-
 ROOT = Path(__file__).resolve().parents[1]
+HISTORY = design_archive.archived_root(ROOT)
 
 
 class TestRegistryCheckSummary(unittest.TestCase):
@@ -34,7 +35,7 @@ class TestRegistryCheckSummary(unittest.TestCase):
 class TestRegistryCandidate(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.raw = (ROOT / registry.CANDIDATE).read_bytes()
+        cls.raw = (HISTORY / registry.CANDIDATE).read_bytes()
         cls.document = registry.verify(ROOT, cls.raw)
         cls.rows = {case["id"]: case for case in cls.document["cases"]}
 
@@ -74,7 +75,7 @@ class TestRegistryCandidate(unittest.TestCase):
                 self.assertEqual(row["runtime_status"], "NOT_RUN")
                 self.assertTrue(row["input_profile"])
                 self.assertEqual(row["assertion_sha256"], registry.custody.digest(row["assertion"].encode()))
-                source = ROOT / row["source_path"]
+                source = HISTORY / row["source_path"]
                 self.assertIn(f"| {key} | {row['assertion']} | ", source.read_text(encoding="utf-8"))
                 self.assertNotIn("legacy_v4_test_id", row)
         self.assertEqual(new["CDCF-T16"]["source_module"], "F08")
@@ -84,7 +85,7 @@ class TestRegistryCandidate(unittest.TestCase):
         self.assertIsNone(self.document["r3_judge"]["frozen_judge"])
 
     def test_forged_r3_assertion_source_or_navigation_is_rejected(self):
-        directory = ROOT / "docs/design/v0.30.2-attachment-r3-cdcf"
+        directory = HISTORY / "docs/design/v0.30.2-attachment-r3-cdcf"
         for suffix in ("01_功能设计/F08_设备驱动中断与IO.md", "01_功能设计/F15_验证验收与工程交付.md",
                        "02_复核附件/文档映射.json", "02_复核附件/新增验收矩阵.md", "02_复核附件/SHA256SUMS.txt"):
             path = directory / suffix
@@ -129,7 +130,7 @@ class TestRegistryCandidate(unittest.TestCase):
                           self.document["runtime_status"]), ("REVIEW_PENDING", "NOT_READY", "NOT_RUN"))
 
     def test_unrelated_historical_source_drift_is_rejected(self):
-        path = ROOT / registry.review.historical.BASELINE
+        path = HISTORY / registry.review.historical.BASELINE
         changed = path.read_bytes() + b"\n"
         read_bytes = Path.read_bytes
         with patch.object(Path, "read_bytes", lambda p: changed if p == path else read_bytes(p)):
@@ -203,10 +204,10 @@ class TestRegistryCandidate(unittest.TestCase):
                 registry.new_cases([declaration, title, f"适用证明：{proof}。"], {"V302-CP06"})
 
     def test_current_mandatory_proofs_cannot_be_dropped(self):
-        mapping = registry.strict_json((ROOT / registry.custody.DESIGN / registry.custody.ATTACH
+        mapping = registry.strict_json((HISTORY / registry.custody.DESIGN / registry.custody.ATTACH
                                         / "文档映射.json").read_bytes())
         f15 = next(d for d in mapping["documents"] if d["module"] == "F15")
-        current = (ROOT / registry.custody.DESIGN / f15["docx_path"]).read_bytes()
+        current = (HISTORY / registry.custody.DESIGN / f15["docx_path"]).read_bytes()
         proof_table = registry.review.proof_table
         for test_id, proof in (("M14", "ARCH_A53"), ("P10", "STATIC_EL1")):
             def missing_proof(raw, expected):

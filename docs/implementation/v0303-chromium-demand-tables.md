@@ -1,6 +1,6 @@
 # V0.30.3 Chromium 第五批实施：按需多级页表与组预算
 
-日期：2026-12-08。实现父提交：`5596ff6d552b0f0c6e849f56cb0d0684e38605c9`。本批继续执行 [浏览器移植方案](../design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 和 [F03 内存设计](../design/v0.30.3/01_功能设计/F03_内存管理与地址空间.md)，承接 [第四批动态表页和写窗口](v0303-chromium-table-pages.md)。冻结设计的需求、wire、候选测试和运行门槛保持原义；本文件记录当前实现与证据。
+日期：2026-12-08。实现父提交：`5596ff6d552b0f0c6e849f56cb0d0684e38605c9`。本批继续执行 [浏览器移植方案](../archive/design/README.md#member-fe99270b9669) 和 [F03 内存设计](../archive/design/README.md#member-ef38b482c495)，承接 [第四批动态表页和写窗口](v0303-chromium-table-pages.md)。冻结设计的需求、wire、候选测试和运行门槛保持原义；本文件记录当前实现与证据。
 
 **匿名树改为按需建立 L2/L3 路径，`COMMIT_RESERVE` 将表页与数据页放进同一次 canonical 物理预检，空表在引用和失效职责结束后回收。** 新增 `v0303-vm-table-trial` 内核特性，用 2 GiB 内部区域验证同一 VM 跨表边界；默认区域仍为 2 MiB，VM grant 仍最多 8 页。完整 Chromium/V8 目标构建、Linux mmap 后端和浏览器运行尚未完成。
 

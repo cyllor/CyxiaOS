@@ -1,0 +1,203 @@
+{
+  "kernel/Cargo.toml": {
+    "v0303-browser-x11-selftest": [
+      "graphics",
+      "ported",
+      "prototype-memory",
+      "cyxia-arch-aarch64/software-pan",
+      "cyxia-posix/linux-elf",
+      "cyxia-posix/browser-x11-session",
+      "dep:ed25519-dalek",
+      "dep:sha2"
+    ],
+    "v0303-browser-wayland-selftest": [
+      "graphics",
+      "ported",
+      "prototype-memory",
+      "cyxia-arch-aarch64/software-pan",
+      "cyxia-posix/linux-elf",
+      "cyxia-posix/browser-wayland-session",
+      "cyxia-ai-runtime/browser-wayland-session",
+      "dep:ed25519-dalek",
+      "dep:sha2"
+    ],
+    "v0303-browser-start-selftest": [
+      "smp-selftest",
+      "prototype-memory",
+      "cyxia-arch-aarch64/software-pan",
+      "cyxia-posix/linux-elf",
+      "dep:ed25519-dalek",
+      "dep:sha2"
+    ],
+    "v0303-realtime": [
+      "cyxia-kernel-core/v0303-realtime"
+    ],
+    "v0303-realtime-selftest": [
+      "smp-selftest",
+      "cyxia-kernel-core/v0303-realtime-trial"
+    ],
+    "v0303-realtime-strict-selftest": [
+      "v0303-realtime-selftest"
+    ],
+    "v0303-vm-table-trial": [
+      "v0302-candidate",
+      "prototype-memory"
+    ],
+    "v0303-browser-vm-trial": [
+      "v0303-vm-table-trial"
+    ],
+    "v0303-linux-vm-trial": [
+      "v0303-browser-vm-trial"
+    ],
+    "v0303-linux-process-trial": [
+      "v0303-linux-vm-trial",
+      "v020-production",
+      "cyxia-kernel-core/v0303-linux-process-trial"
+    ],
+    "v0303-native-owner-trial": [
+      "v0303-linux-process-trial",
+      "cyxia-kernel-core/v0303-native-owner-trial",
+      "cyxia-posix/native-owner-trial"
+    ],
+    "v0303-group-parallel-trial": [
+      "v0303-native-owner-trial"
+    ],
+    "v0303-browser-capacity-trial": [
+      "v0303-native-owner-trial",
+      "cyxia-posix/native-owner-metadata-v1"
+    ],
+    "v0303-dynamic-runtime-trial": [
+      "v0303-browser-capacity-trial",
+      "cyxia-kernel-core/v0303-dynamic-runtime-trial",
+      "cyxia-posix/linux-elf"
+    ],
+    "v0303-native-fork-vm-trial": [
+      "v0303-browser-capacity-trial",
+      "v0303-group-parallel-trial"
+    ],
+    "v0303-group-arena-trial": [
+      "v0303-native-fork-vm-trial",
+      "cyxia-kernel-core/v0303-group-arena-trial"
+    ],
+    "v0303-jit-tombstone-trial": [
+      "v0303-browser-capacity-trial"
+    ],
+    "v0303-browser-runtime-trial": [
+      "v0303-dynamic-runtime-trial",
+      "v0303-jit-tombstone-trial",
+      "cyxia-kernel-core/v0303-browser-runtime-trial",
+      "cyxia-posix/native-runtime-files-v1"
+    ],
+    "v0303-segmented-runtime-trial": [
+      "v0303-browser-runtime-trial",
+      "cyxia-kernel-core/v0303-segmented-runtime-trial"
+    ],
+    "v0303-dynamic-thread-trial": [
+      "v0303-browser-runtime-trial",
+      "cyxia-kernel-core/v0303-dynamic-thread-trial"
+    ],
+    "v0303-dynamic-channel-trial": [
+      "v0303-dynamic-thread-trial",
+      "cyxia-kernel-core/v0303-dynamic-channel-trial",
+      "cyxia-posix/native-ipc-trial"
+    ],
+    "v0303-browser-image-trial": [
+      "v0303-segmented-runtime-trial",
+      "cyxia-kernel-core/v0303-browser-image-trial",
+      "cyxia-posix/native-runtime-files-v2"
+    ],
+    "v0303-browser-profile": [
+      "v0303-browser-image-trial"
+    ],
+    "v0303-native-ipc-trial": [
+      "v0303-group-arena-trial",
+      "cyxia-posix/native-ipc-trial"
+    ],
+    "v0303-control-table-trial": [
+      "v0302-candidate"
+    ],
+    "v0303-window-selftest": [
+      "v0302-candidate",
+      "v020-production"
+    ],
+    "v0303-window-selftest-l3-ro": [
+      "v0303-window-selftest"
+    ],
+    "v0303-window-selftest-copy-closed": [
+      "v0303-window-selftest"
+    ],
+    "v0303-window-selftest-table-closed": [
+      "v0303-window-selftest"
+    ],
+    "v0303-window-selftest-maintenance-closed": [
+      "v0303-window-selftest"
+    ],
+    "v0303-window-selftest-bridge-fault": [
+      "v0303-window-selftest"
+    ],
+    "v0303-window-selftest-maintenance-fault": [
+      "v0303-window-selftest"
+    ],
+    "v0303-window-selftest-callback-fault": [
+      "v0303-window-selftest"
+    ],
+    "v0303-asid-retire-selftest": [
+      "v0302-candidate",
+      "v020-production-frame-pool",
+      "prototype-memory"
+    ],
+    "v0303-asid-retire-missing-ack": [
+      "v0303-asid-retire-selftest"
+    ],
+    "v0303-asid-retire-stale-request": [
+      "v0303-asid-retire-selftest"
+    ],
+    "v0303-asid-retire-stale-generation": [
+      "v0303-asid-retire-selftest"
+    ],
+    "v0303-asid-retire-retained-pin": [
+      "v0303-asid-retire-selftest"
+    ],
+    "v0303-app-net": [
+      "v020-production-diagnostic",
+      "prototype-memory",
+      "cyxia-posix/inet-sockets",
+      "cyxia-net-transport/dhcpv4"
+    ],
+    "v0303-app-net-passive-probe": [
+      "v0303-app-net"
+    ]
+  },
+  "crates/kernel-core/Cargo.toml": {
+    "v0303-realtime": [],
+    "v0303-realtime-trial": [
+      "v0303-realtime",
+      "v0302-candidate"
+    ],
+    "v0303-linux-process-trial": [],
+    "v0303-native-owner-trial": [
+      "v0303-linux-process-trial"
+    ],
+    "v0303-dynamic-runtime-trial": [
+      "v0303-native-owner-trial"
+    ],
+    "v0303-browser-runtime-trial": [
+      "v0303-dynamic-runtime-trial"
+    ],
+    "v0303-segmented-runtime-trial": [
+      "v0303-browser-runtime-trial"
+    ],
+    "v0303-dynamic-thread-trial": [
+      "v0303-browser-runtime-trial"
+    ],
+    "v0303-dynamic-channel-trial": [
+      "v0303-dynamic-thread-trial"
+    ],
+    "v0303-browser-image-trial": [
+      "v0303-segmented-runtime-trial"
+    ],
+    "v0303-group-arena-trial": [
+      "v0303-native-owner-trial"
+    ]
+  }
+}

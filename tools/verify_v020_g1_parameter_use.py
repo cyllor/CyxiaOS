@@ -12,11 +12,13 @@ import subprocess
 import tokenize
 
 if __package__:
+    from . import design_archive
     from .verify_v020_g0_freeze import (
         BASELINE, G1_PARAMETER_BINDINGS as REGISTRY, ROOT, registry_owners, require, strict_json,
     )
     from .verify_v0199_verdicts import safe_file, sha_path
 else:
+    import design_archive
     from verify_v020_g0_freeze import (
         BASELINE, G1_PARAMETER_BINDINGS as REGISTRY, ROOT, registry_owners, require, strict_json,
     )
@@ -297,8 +299,8 @@ def source_revision(root):
 def verify(root=ROOT, *, include_candidates=False, frozen_source=False):
     root = root.resolve()
     revision = source_revision(root) if frozen_source else {}
-    baseline = (root / BASELINE).read_bytes()
-    registry_wire = (root / REGISTRY).read_bytes()
+    baseline = design_archive.legacy_file(root, BASELINE).read_bytes()
+    registry_wire = design_archive.legacy_file(root, REGISTRY).read_bytes()
     registered = registry_owners(baseline)
     registry = strict_json(registry_wire)
     require(registry["schema"] == "cyxia-v020-g1-parameter-bindings/v1", "invalid parameter binding schema")

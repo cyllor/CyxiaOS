@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 from check_prototype_evidence import _pairs, read_json, require, safe_path
+import design_archive
 from transport import FrameDecoder
 from verify_v020_fsync_scratch import FINAL, FINAL_LSN, LEGACY_FINAL_LSN, verify_disk
 from verify_v020_production import Production, run, source_manifest
@@ -24,7 +25,7 @@ from v020_production_qemu import SCRATCH_BYTES, create_scratch, qemu_args, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 PMU_PATCH = ROOT / "tools/qemu/cyxia-per-vcpu-pmu.patch"
-BASELINE = ROOT / "docs/design/baselines/v0.19.9-implementation-spec.txt"
+BASELINE = "docs/design/baselines/v0.19.9-implementation-spec.txt"
 FRESH = Modes(authenticated_net=True, fsync_scratch=True)
 REOPEN = replace(FRESH, media_reopen=True)
 STAGES = (("boot-1", "fresh", "committed", FRESH), ("boot-2", "reopen", "reopened", REOPEN))
@@ -152,7 +153,7 @@ def verify_archive(root: Path, commit: str, qemu_sha256: str, patch_sha256: str)
     require(re.fullmatch(r"[0-9a-f]{64}", qemu_sha256) is not None and sha(PMU_PATCH) == patch_sha256,
             "invalid pinned emulator inputs")
     build_path, build = _locked_build(root, commit)
-    baseline = sha(BASELINE)
+    baseline = sha(design_archive.legacy_file(ROOT, BASELINE))
     sources = source_manifest()
     last_disk_sha256 = _blank_sha256()
     result = []

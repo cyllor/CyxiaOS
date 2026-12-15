@@ -1,6 +1,6 @@
 # V0.30.3 Chromium 第三批实施：原生 VM 区间与稀疏页状态
 
-日期：2026-12-08。实现父提交：`22ec64fb7e47daee98d1237b7f470e76a69d2415`。本轮继续执行 [V0.30.3 浏览器移植方案](../design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md) 和 [F03 内存设计](../design/v0.30.3/01_功能设计/F03_内存管理与地址空间.md)，沿用第二批固定的 Chromium/V8 来源及 256 GiB 完整虚拟预留候选。
+日期：2026-12-08。实现父提交：`22ec64fb7e47daee98d1237b7f470e76a69d2415`。本轮继续执行 [V0.30.3 浏览器移植方案](../archive/design/README.md#member-fe99270b9669) 和 [F03 内存设计](../archive/design/README.md#member-ef38b482c495)，沿用第二批固定的 Chromium/V8 来源及 256 GiB 完整虚拟预留候选。
 
 **本轮把有界区间和稀疏 backing 状态接入真实的原生 VM owner，完成后续大地址空间实现所需的元数据拆分。当前硬件仍只支持既有的 2 MiB aperture、最多 8 页 VM grant；完整 V8/Chromium 目标构建和浏览器运行均未执行。** 冻结设计包、Native ABI、旧 bootstrap/wire 和正式验收状态没有因宿主测试而升级。
 
