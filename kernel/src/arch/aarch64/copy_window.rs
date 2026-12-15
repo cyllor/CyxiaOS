@@ -236,6 +236,17 @@ unsafe fn copy_buffer(
 ))]
 unsafe fn matches_reply(mapped: *const u8, input: &[u8]) -> bool {
     const WORD_BYTES: usize = core::mem::size_of::<u64>();
+    // Both controller replies consist of whole words. On strict-alignment
+    // targets a byte-slice comparison otherwise assembles each expected word
+    // from eight separate loads. Keep the volatile user read in this lease.
+    let actual = mapped.cast::<u64>();
+    let expected = input.as_ptr().cast::<u64>();
+    if actual.is_aligned() && expected.is_aligned() && input.len().is_multiple_of(WORD_BYTES) {
+        // SAFETY: both spans are aligned, initialized and long enough for
+        // exactly these whole words. All bit patterns are valid for u64.
+        return (0..input.len() / WORD_BYTES)
+            .all(|i| unsafe { actual.add(i).read_volatile() == expected.add(i).read() });
+    }
     let head_len = mapped
         .align_offset(core::mem::align_of::<u64>())
         .min(input.len());

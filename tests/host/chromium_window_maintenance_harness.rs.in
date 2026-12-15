@@ -428,6 +428,30 @@ mod machine {
             assert_eq!(path_valid(p), Ok(()));
         }
         #[test]
+        fn dense_common_roots_match_by_position_across_the_two_special_links() {
+            let _memory = Memory::new();
+            let p = pages(0);
+            // Unique common words expose an offset error even if it lands on
+            // another valid, nonzero word. Only the three roots are compared.
+            for index in (0..258).chain(260..512) {
+                let common = (RAM_BASE + (index as u64 + 1) * PAGE_SIZE) | 3;
+                for root in [p[0], p[3], p[4]] { set_word(root, index, common); }
+            }
+            assert_eq!(path_valid(p), Ok(()));
+            // Permuting two entries preserves the set of descriptors and its
+            // XOR. Equivalence must hold at every individual index.
+            for root in [p[0], p[3], p[4]] {
+                for (i, j) in [(1, 2), (5, 6), (17, 18), (257, 260), (271, 272), (510, 511)] {
+                    let (left, right) = (word(root, i), word(root, j));
+                    set_word(root, i, right); set_word(root, j, left);
+                    assert_eq!(path_valid(p), Err(Error::Unauthorized), "root {root:#x}, {i} <-> {j}");
+                    set_word(root, i, left); set_word(root, j, right);
+                }
+            }
+            assert_eq!(path_valid(p), Ok(()));
+            assert!(exchanges().is_empty());
+        }
+        #[test]
         fn paired_descriptor_boundaries_preserve_both_words_and_reject_matching_faults() {
             let _memory = Memory::new();
             for cpu in 0..4 {

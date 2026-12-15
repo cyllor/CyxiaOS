@@ -402,6 +402,20 @@ impl SnapshotStore {
         now_ns: u64,
         verify_owner: impl FnOnce(Target) -> Result<(), Error>,
     ) -> Result<SnapshotReplyV3, Error> {
+        self.frozen_for_owner_ref(target, ledger, cores, now_ns, verify_owner)
+            .copied()
+    }
+
+    /// Borrow the same owner-checked row for a synchronous comparison.
+    /// The store cannot publish or retire a capture while this borrow is live.
+    pub fn frozen_for_owner_ref(
+        &self,
+        target: Target,
+        ledger: u64,
+        cores: u64,
+        now_ns: u64,
+        verify_owner: impl FnOnce(Target) -> Result<(), Error>,
+    ) -> Result<&SnapshotReplyV3, Error> {
         if self.boot == 0 {
             return Err(Error::NotReady);
         }
@@ -413,6 +427,7 @@ impl SnapshotStore {
             .ok_or(Error::Stale)?;
         let snap = r
             .snapshot
+            .as_ref()
             .filter(|snapshot| snapshot.snapshot_seq == self.sequence)
             .ok_or(Error::NotReady)?;
         if snap.ledger_generation != ledger
@@ -815,6 +830,25 @@ mod tests {
         assert_eq!(v.snapshot_seq, 1);
         assert_eq!(v.fields[8], Some(17));
         assert_eq!(v.fields[6], None);
+        let borrowed = s
+            .frozen_for_owner_ref(target, 2, 3, 101, |t| {
+                assert_eq!(t, target);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(borrowed, &v);
+        assert!(core::ptr::eq(
+            borrowed,
+            s.targets[0].as_ref().unwrap().snapshot.as_ref().unwrap()
+        ));
+        assert_eq!(
+            s.frozen_for_owner_ref(target, 2, 3, 100 + MAX_AGE_NS, |_| panic!()),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            s.frozen_for_owner_ref(target, 2, 3, 101, |_| Err(Error::Denied)),
+            Err(Error::Denied)
+        );
         let bad = Target {
             owner: Identity {
                 generation: 2,

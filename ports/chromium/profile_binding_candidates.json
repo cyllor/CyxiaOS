@@ -59,7 +59,7 @@
       },
       "derivation": "直接取自 upstream.lock.json chromium 段：固定完整提交+tree+DEPS 摘要，非 main/latest/范围。",
       "evidence_refs": [
-        {"path": "ports/chromium/upstream.lock.json", "sha256": "85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5", "locator": "chromium"},
+        {"path": "ports/chromium/upstream.lock.json", "sha256": "a951f21cc63131b5aa32ae68e468636488564225a0c2dcdbfbd933c9596825d1", "locator": "chromium"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.build.chromium_revision"}
       ],
       "caveats": [
@@ -96,7 +96,7 @@
       },
       "derivation": "从选定 Chromium DEPS 核对的实际 V8 提交（87d7094b）及本地补丁 sha256，取自 upstream.lock.json v8 段。",
       "evidence_refs": [
-        {"path": "ports/chromium/upstream.lock.json", "sha256": "85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5", "locator": "v8"},
+        {"path": "ports/chromium/upstream.lock.json", "sha256": "a951f21cc63131b5aa32ae68e468636488564225a0c2dcdbfbd933c9596825d1", "locator": "v8"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.build.v8_revision"}
       ],
       "caveats": [
@@ -154,8 +154,8 @@
       },
       "derivation": "工具链/sysroot/target/快照工具链与 V8 GN 开关的固定身份取自 upstream.lock.json；完整 GN 参数由 build-plan 产出。",
       "evidence_refs": [
-        {"path": "ports/chromium/upstream.lock.json", "sha256": "85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5", "locator": "tools/sysroots/build_host"},
-        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703", "locator": "profiles gn_args"},
+        {"path": "ports/chromium/upstream.lock.json", "sha256": "a951f21cc63131b5aa32ae68e468636488564225a0c2dcdbfbd933c9596825d1", "locator": "tools/sysroots/build_host"},
+        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "679d3e5ed8c96bfcd2fcb586ea256619e9237f02e15719f0f3824d7530fcc18f", "locator": "profiles gn_args"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.build.toolchain_and_arguments"}
       ],
       "caveats": [
@@ -248,7 +248,7 @@
       "derivation": "browser_layout.rs trial_v1 的 12 区/512 GiB 完整分区 + sandbox_profiles reference_backend 选址窗/页粒度。",
       "evidence_refs": [
         {"path": "crates/kernel-core/src/security/memory/browser_layout.rs", "sha256": "e6390607e04099e7166d7296f84bce23f231bb7af55e20a906b2a29ced772742", "locator": "trial_v1"},
-        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703", "locator": "reference_backend"},
+        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "679d3e5ed8c96bfcd2fcb586ea256619e9237f02e15719f0f3824d7530fcc18f", "locator": "reference_backend"},
         {"path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "sha256": "8893c2d63d74f73b01a7a0a88239459b3944a5e6b37f68ade26817ec4483a38d", "locator": "AnonymousGeometry"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.platform.va_layout"}
       ],
@@ -295,8 +295,8 @@
       "derivation": "browser_layout.rs V8Layout 常量与 sandbox_profiles cyxiaos-arm64-small-va dimensions 逐项一致（sandbox 128 GiB/guard 64 GiB/预留 256 GiB/对齐 4 GiB/cage 4 GiB）。",
       "evidence_refs": [
         {"path": "crates/kernel-core/src/security/memory/browser_layout.rs", "sha256": "e6390607e04099e7166d7296f84bce23f231bb7af55e20a906b2a29ced772742", "locator": "V8Layout"},
-        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703", "locator": "cyxiaos-arm64-small-va"},
-        {"path": "ports/chromium/upstream.lock.json", "sha256": "85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5", "locator": "v8.small_va"},
+        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "679d3e5ed8c96bfcd2fcb586ea256619e9237f02e15719f0f3824d7530fcc18f", "locator": "cyxiaos-arm64-small-va"},
+        {"path": "ports/chromium/upstream.lock.json", "sha256": "a951f21cc63131b5aa32ae68e468636488564225a0c2dcdbfbd933c9596825d1", "locator": "v8.small_va"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.v8.reservation_layout"}
       ],
       "caveats": [
@@ -333,7 +333,7 @@
       "derivation": "task_vm.rs REGION_SLOTS/RECEIPTS/MAX_PAGES 与 grant.vm_pages + sandbox_profiles current_backend + placement BrowserTrial256GiBV1（256 GiB/4096）。 PR298 后经 task_vm.rs CAPACITY_PROFILE 的默认分支追踪到 vm_capacity.rs bounded_trial_v1；本候选继续绑定 revision 1，独立 opt-in revision 2 不被继承。",
       "evidence_refs": [
         {"path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs", "sha256": "0f6a51802da64099721fc3a81a1ae3b64c33222291f615b148ff65a6a0587a44", "locator": "REGION_SLOTS/RECEIPTS/MAX_PAGES/VmLimits"},
-        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703", "locator": "current_backend"},
+        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "679d3e5ed8c96bfcd2fcb586ea256619e9237f02e15719f0f3824d7530fcc18f", "locator": "current_backend"},
         {"path": "crates/kernel-core/src/security/memory/virtual_ranges.rs", "sha256": "7cc640c1bcb00a9766fcf76d7c41b4740da15f48331e3b19e644fe5526339063"},
         {"path": "crates/kernel-core/src/control_plane/pie_image_v0199/placement.rs", "sha256": "8893c2d63d74f73b01a7a0a88239459b3944a5e6b37f68ade26817ec4483a38d"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.budget.virtual_ranges_and_mappings"},
@@ -369,7 +369,7 @@
         {"path": "crates/kernel-core/src/security/startup_catalog_v0199/profile.rs", "sha256": "7f47ec8e90e46b1e59c7452e3cbf2103eda33d07fe6847558504891d6fad5101", "locator": "PAGE_TABLE_PAGES_PER_GROUP"},
         {"path": "crates/kernel-core/src/security/memory/table_budget.rs", "sha256": "546f0ff8cb06ba0f8ebec509cf2399bfb7af999f43c1a8d252e1874af9c6abfa"},
         {"path": "crates/kernel-core/src/security/memory/vm_budget.rs", "sha256": "843d2080f933e8990b0cd4e651d39e7d42aa764633be1331cd57a20f3b49b560"},
-        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703", "locator": "current_backend"},
+        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "679d3e5ed8c96bfcd2fcb586ea256619e9237f02e15719f0f3824d7530fcc18f", "locator": "current_backend"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.budget.physical_commit_and_metadata"},
         {"path": "crates/kernel-core/src/security/memory/vm_capacity.rs", "sha256": "61488ca9a2f0f923ddb460e14b36079747347cd62e0633eccf28c27d449d5125", "locator": "DeploymentProfile::bounded_trial_v1 (default revision 1)"}
       ],
@@ -468,7 +468,7 @@
       "candidate_value": null,
       "blocking_reason": "完整 DEPS 闭包与目标运行时未构建：upstream.lock dependencies.full_deps_sync=NOT_RUN、runtime_closure=UNBOUND；loader/libc/ICU/字体及 ELF/包摘要尚无实际执行闭包可固定（B1 前置）。",
       "evidence_refs": [
-        {"path": "ports/chromium/upstream.lock.json", "sha256": "85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5", "locator": "dependencies"},
+        {"path": "ports/chromium/upstream.lock.json", "sha256": "a951f21cc63131b5aa32ae68e468636488564225a0c2dcdbfbd933c9596825d1", "locator": "dependencies"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.build.runtime_closure"}
       ]
     },
@@ -483,7 +483,7 @@
       "blocking_reason": "HAL/VA 后端 Profile 属设计级决策（§5.3.1 两条合法路径），任何 lane 不得预选；REF-A53-QEMU-4 仅为参考后端证据，AArch64 候选不自动等于 REF-A53；256 GiB 预留与 192 GiB 选址窗/8 页 grant 的容量冲突需新 Profile 决策。",
       "evidence_refs": [
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.platform.hal_profile"},
-        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703", "locator": "reference_backend"},
+        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "679d3e5ed8c96bfcd2fcb586ea256619e9237f02e15719f0f3824d7530fcc18f", "locator": "reference_backend"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md", "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf", "locator": "§5.3.1"},
         {"path": "docs/implementation/v0303-chromium-gap-register.md", "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559", "locator": "§6"}
       ]
@@ -499,8 +499,8 @@
       "blocking_reason": "small-va 为 EXPERIMENTAL_SOURCE_CONFIGURATION，其安全属性（access_masks/pointer_shift/部分预留）未验证；禁止容量不足时静默弱化后继承原结论；选定启用需新 Profile 与对应证据（v8.reservation_layout 候选仅为几何，不构成安全 profile 绑定）。",
       "evidence_refs": [
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.v8.sandbox_security_profile"},
-        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703", "locator": "cyxiaos-arm64-small-va"},
-        {"path": "ports/chromium/upstream.lock.json", "sha256": "85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5", "locator": "v8.small_va"}
+        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "679d3e5ed8c96bfcd2fcb586ea256619e9237f02e15719f0f3824d7530fcc18f", "locator": "cyxiaos-arm64-small-va"},
+        {"path": "ports/chromium/upstream.lock.json", "sha256": "a951f21cc63131b5aa32ae68e468636488564225a0c2dcdbfbd933c9596825d1", "locator": "v8.small_va"}
       ]
     },
     "v8.jit_write_inventory": {
@@ -545,7 +545,7 @@
       "blocking_reason": "所选构建 JS/Wasm 启用范围属 B0 产品决策，尚未记录；BP-T17-06 条件必需性依赖此决定；upstream jit_disabled=false 不等于 Wasm 范围已绑定。",
       "evidence_refs": [
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.features.wasm_scope"},
-        {"path": "ports/chromium/upstream.lock.json", "sha256": "85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5", "locator": "v8"},
+        {"path": "ports/chromium/upstream.lock.json", "sha256": "a951f21cc63131b5aa32ae68e468636488564225a0c2dcdbfbd933c9596825d1", "locator": "v8"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json", "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18", "locator": "cases BP-T17-06"}
       ]
     },
@@ -633,7 +633,7 @@
       "blocking_reason": "Ozone/X11 软件路径仅为 candidate_direction 偏好，非绑定；真实进程拓扑/像素/缓冲/呈现/销毁协议与共享对象所有者未固定（B2 前置，无图形原型产物）。",
       "evidence_refs": [
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.graphics.backend_and_surface"},
-        {"path": "ports/chromium/upstream.lock.json", "sha256": "85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5", "locator": "target.window_backend_candidate"},
+        {"path": "ports/chromium/upstream.lock.json", "sha256": "a951f21cc63131b5aa32ae68e468636488564225a0c2dcdbfbd933c9596825d1", "locator": "target.window_backend_candidate"},
         {"path": "docs/design/v0.30.3/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md", "sha256": "b171dba607d4f3bedfcfee0f9c08a5ba094a5735f6e975d07e4f421e45565ccf", "locator": "§5.4"}
       ]
     },
@@ -747,7 +747,7 @@
       "blocking_reason": "有限进程/线程/标签上限/派生额度/拒绝策略未绑定；现 signed-task CPU2 固定，无可迁进程所有者与浏览器多进程预算产物；数量须与实际对象元数据/恢复供给一致（WP-08/WP-10）。",
       "evidence_refs": [
         {"path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json", "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796", "locator": "bindings.budget.processes_and_threads"},
-        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703", "locator": "reference_backend.notes"},
+        {"path": "ports/chromium/sandbox_profiles.json", "sha256": "679d3e5ed8c96bfcd2fcb586ea256619e9237f02e15719f0f3824d7530fcc18f", "locator": "reference_backend.notes"},
         {"path": "docs/implementation/v0303-chromium-gap-register.md", "sha256": "a750a6fcaf6d6ad538d1130f696141c6b77c791d839aed7864b5a0b807ad7559", "locator": "BR-24/26"}
       ]
     },
@@ -1080,6 +1080,7 @@
     {"date":"2026-12-15","worktree_base_commit":"7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20","reason":"2026-12-15 F02 console retry: defer only a fixed console grant rejected with Exhausted until the next actual accounting window; retain output custody, independent owners, original budgets and runtime wait behavior. Source identity only; no native or browser gate promotion.","changed_sources":{"kernel/src/arch/aarch64/production/signed_resident.rs":{"previous_sha256":"ae430d9d7daaf46b0f17c9b1598720c7a6f0a36f6cbdcec1247b7bd679573f7c","sha256":"ad661228b106fd3f51c51ccc1659c772e5307748650675b91c98351d85c63eda"},"ports/chromium/sandbox_profiles.json":{"previous_sha256":"f8736e9b90a74f019b8daf00158a01daec882b449c51c09dd7c213f4413364f2","sha256":"c6843ea25b940c8c520124e6d0d94bf066c082b35a026c9828704588acbee37c"},"ports/chromium/upstream.lock.json":{"previous_sha256":"c65d8b4b295633de39e2c7140f64969a2c04aa6ee2e826af87feaee8ba985d95","sha256":"e6ee411b1ed51914e665836be594d49d003d4c2739d103b2bcb77c6f1545b0b9"}},"added_source_paths":[]},
     {"date":"2026-12-15","worktree_base_commit":"a8f93b30bf440715c4993abfc106b9ced5f3c1f9","reason":"Integrate the #360 console retry with #359 scheduling changes. Preserve budgets and gate states.","changed_sources":{"kernel/src/arch/aarch64/production/signed_resident.rs":{"previous_sha256":"d43319d28d05777d609577450c83de739bd1a7579dc56d29f729863a211ac5f3","sha256":"d665568986757747c55450ab5bd21e4d30d64d6c6ab2592bcce0f3bbdf58d0ee"},"ports/chromium/sandbox_profiles.json":{"previous_sha256":"fb136c61739337d306ada18f516f71d80a9664729b6cd56c180b70145fe6e949","sha256":"b6193b344c5947f741ea29046c0f2e913d36ce7dbf060dcab30168b29d48d91c"},"ports/chromium/upstream.lock.json":{"previous_sha256":"2c0b2e8a992bdc132b4b23e1161e4f2641bf05fae49da91b85fbc26c2b0a4674","sha256":"7e92cf80c5d92561ea1da654a6d1d1b66d7f4cabb99753d1968099a1ab2b86a5"}},"added_source_paths":[]},
     {"date":"2026-12-15","worktree_base_commit":"c232cf58ca5e49bc6fffbd2d3b2033a675de8a64","reason":"Bound boot reads, share checked copies and stage fresh control snapshots within existing grants.","changed_sources":{"kernel/src/arch/aarch64/window_path.rs":{"previous_sha256":"ca270755296e0f08c89feec6ffc4babbe96a15734c21210d4792398d9dcf60ab","sha256":"d9435cef946cd3def8cc0b83940cd6f3c36c2e1eab4239eef0ae6c041092a88f"},"kernel/src/arch/aarch64/production/signed_control/native.rs":{"previous_sha256":"48f86553de373acc09f8cd202663b7546c9f708f851153e6026e71e4a7bc7a90","sha256":"0119b58c25bc7afd9d81d227bdeac2c67196f009081d89787bbc31983d9a5f48"},"kernel/src/arch/aarch64/production/signed_resident.rs":{"previous_sha256":"d665568986757747c55450ab5bd21e4d30d64d6c6ab2592bcce0f3bbdf58d0ee","sha256":"38f193483f639d26442dc2470a11e4b1b296ace7bbda0d6bd67703c3adfbc304"},"kernel/src/arch/aarch64/scratch_blk.rs":{"previous_sha256":"a46e65584523d2f11577e3501378317429f8bb61115bfa81e12d04f51aae0481","sha256":"d1a80b8274954b2f62cd50599183812802cb01c4741fff0e76b6661a5396e77a"},"kernel/src/arch/aarch64/copy_window.rs":{"previous_sha256":"1b216e728c4dab98d502059a105f6434698b4a39d0a725bcd83f93e008a48b0a","sha256":"65f0bc348ce0b4b3dab405c6487abfcb8ed19990ba588c3e84488cb7988339d1"},"kernel/src/arch/aarch64/window_maintenance.rs":{"previous_sha256":"b72799005dc1ce24e9f3a0e01c51b6df47ab522f76428f5bb1cfdfb9850c4c2e","sha256":"a079e6e3020acc34cd90b7a0a113eebb21394f2541140181d978e59a83e4efb2"},"ports/chromium/sandbox_profiles.json":{"previous_sha256":"b6193b344c5947f741ea29046c0f2e913d36ce7dbf060dcab30168b29d48d91c","sha256":"fc2775c0537aec70233444dc76ef70d5b98cd6de99dd102d2daefcd9c952842b"},"ports/chromium/upstream.lock.json":{"previous_sha256":"7e92cf80c5d92561ea1da654a6d1d1b66d7f4cabb99753d1968099a1ab2b86a5","sha256":"55f0d2c46e27549d8a6dd724fdb051e753f4a623b0f3155d9f7e00acac75dada"}},"added_source_paths":[]},
-    {"date":"2026-12-15","worktree_base_commit":"86f00291c2c43dcde0cdd053e3105f33c362b634","reason":"Reduce signed controller snapshot and copy costs under the existing admission rules.","changed_sources":{"kernel/src/arch/aarch64/window_path.rs":{"previous_sha256":"d9435cef946cd3def8cc0b83940cd6f3c36c2e1eab4239eef0ae6c041092a88f","sha256":"8ab2cc965450ce1243ccf5c1212860e86ab0672d62aa911dbfbb0c5b0176aeab"},"kernel/src/arch/aarch64/production/signed_control/native.rs":{"previous_sha256":"0119b58c25bc7afd9d81d227bdeac2c67196f009081d89787bbc31983d9a5f48","sha256":"0d9f10c086ef75aa0df79c7e46e80106777819c48f22065c212763b2d0900123"},"kernel/src/arch/aarch64/window_maintenance.rs":{"previous_sha256":"a079e6e3020acc34cd90b7a0a113eebb21394f2541140181d978e59a83e4efb2","sha256":"e26369aac8b331de20f6b2a2de3f00a445fcc7ae2dbe49e2d68f89ec35118d87"},"ports/chromium/sandbox_profiles.json":{"previous_sha256":"fc2775c0537aec70233444dc76ef70d5b98cd6de99dd102d2daefcd9c952842b","sha256":"64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703"},"ports/chromium/upstream.lock.json":{"previous_sha256":"55f0d2c46e27549d8a6dd724fdb051e753f4a623b0f3155d9f7e00acac75dada","sha256":"85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5"}},"added_source_paths":[]}
+    {"date":"2026-12-15","worktree_base_commit":"86f00291c2c43dcde0cdd053e3105f33c362b634","reason":"Reduce signed controller snapshot and copy costs under the existing admission rules.","changed_sources":{"kernel/src/arch/aarch64/window_path.rs":{"previous_sha256":"d9435cef946cd3def8cc0b83940cd6f3c36c2e1eab4239eef0ae6c041092a88f","sha256":"8ab2cc965450ce1243ccf5c1212860e86ab0672d62aa911dbfbb0c5b0176aeab"},"kernel/src/arch/aarch64/production/signed_control/native.rs":{"previous_sha256":"0119b58c25bc7afd9d81d227bdeac2c67196f009081d89787bbc31983d9a5f48","sha256":"0d9f10c086ef75aa0df79c7e46e80106777819c48f22065c212763b2d0900123"},"kernel/src/arch/aarch64/window_maintenance.rs":{"previous_sha256":"a079e6e3020acc34cd90b7a0a113eebb21394f2541140181d978e59a83e4efb2","sha256":"e26369aac8b331de20f6b2a2de3f00a445fcc7ae2dbe49e2d68f89ec35118d87"},"ports/chromium/sandbox_profiles.json":{"previous_sha256":"fc2775c0537aec70233444dc76ef70d5b98cd6de99dd102d2daefcd9c952842b","sha256":"64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703"},"ports/chromium/upstream.lock.json":{"previous_sha256":"55f0d2c46e27549d8a6dd724fdb051e753f4a623b0f3155d9f7e00acac75dada","sha256":"85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5"}},"added_source_paths":[]},
+    {"date":"2026-12-15","worktree_base_commit":"86f00291c2c43dcde0cdd053e3105f33c362b634","reason":"Reduce readback and registration work per grant.","changed_sources":{"kernel/src/arch/aarch64/window_path.rs":{"previous_sha256":"8ab2cc965450ce1243ccf5c1212860e86ab0672d62aa911dbfbb0c5b0176aeab","sha256":"d9ac8be7335eebb2ab84efbe09d3a2a0af8ef8b7f15d3ab3df08bf20155d367d"},"kernel/src/arch/aarch64/production/signed_control/native.rs":{"previous_sha256":"0d9f10c086ef75aa0df79c7e46e80106777819c48f22065c212763b2d0900123","sha256":"4a7c80bc735b70d8c72e57ce7836780e45f464ecf074e0cb9843e1610aa53eea"},"kernel/src/arch/aarch64/copy_window.rs":{"previous_sha256":"65f0bc348ce0b4b3dab405c6487abfcb8ed19990ba588c3e84488cb7988339d1","sha256":"da5139367488903d729859de6d287255dcb4446ee90cbcce4a91aa8147ff81bb"},"crates/kernel-core/src/control_plane/plan_wire_v2.rs":{"previous_sha256":"449b96c3a3e6504925bf4857dd01e68c7b92ef84f598025bfbddaeb20f8ee17a","sha256":"9c7762025c0f1a9a4490f46d9ff79bb54dfdb29f868d9f86a822728bb20599a1"},"ports/chromium/sandbox_profiles.json":{"previous_sha256":"64b3cfbcbb5c9b90816d2dced6d289da05685b93341c998f2e5819f75d3d1703","sha256":"679d3e5ed8c96bfcd2fcb586ea256619e9237f02e15719f0f3824d7530fcc18f"},"ports/chromium/upstream.lock.json":{"previous_sha256":"85c40bce401c12bf19a3da425a8791f543070464543b2369db833d4f9751a6c5","sha256":"a951f21cc63131b5aa32ae68e468636488564225a0c2dcdbfbd933c9596825d1"}},"added_source_paths":[]}
   ]
 }

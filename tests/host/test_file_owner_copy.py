@@ -273,6 +273,38 @@ fn publisher_reply_detects_every_single_byte_fault_and_closes_the_window() {
     }
 }
 #[test]
+fn controller_readback_checks_aligned_and_misaligned_replies_to_the_last_byte() {
+    #[repr(align(16))]
+    struct Reply([u8; 280]);
+    let bytes=Reply(std::array::from_fn(|i| (i as u8).wrapping_mul(37)));
+    let controller=Identity { id:2, generation:1 };
+    // SnapshotReply v3, sequence reply, and both sides of a word boundary.
+    for len in [7usize, 8, 9, 263, 264, 265] {
+        for src in 0..8 {
+            let input=&bytes.0[src..src+len];
+            for misalign in 0..8 {
+                let offset=PAGE-len-misalign;
+                let copy=||unsafe{machine::copy_window::copy_out_and_check(
+                    RAM_BASE+offset as u64, controller, ASID, input)};
+                reset(0x5a);
+                assert_eq!(copy(),Ok(true));
+                assert!(!ACTIVE.get());
+                PAGE_BYTES.with_borrow(|ram|{
+                    assert_eq!(&ram[offset..offset+len],input);
+                    assert_eq!(ram[offset-1],0x5a);
+                    assert_eq!(ram[offset+len],0x5a);
+                });
+                for i in 0..len {
+                    FLIP_BYTE.set(Some(i));
+                    assert_eq!(copy(),Ok(false), "src={src} dst={offset} n={len} byte={i}");
+                    assert!(!ACTIVE.get());
+                }
+                assert_eq!(OPENS.get(),len+1);
+            }
+        }
+    }
+}
+#[test]
 fn actual_owner_layout_both_directions_keeps_two_authorizations_and_exact_reply() {
     // Offsets relative to the signed role12 stack pointer, plus unaligned copies.
     for (a,n,b,m,value) in [(0x280,128,0x3b8,48,0x23),(0x5f0,56,0x348,8,0),

@@ -158,6 +158,7 @@ class ChromiumWindowMaintenanceTests(unittest.TestCase):
             "actual_closed_observes_context_paths_and_both_slots_without_repair",
             "actual_all_seven_control_pages_require_both_exact_readonly_aliases",
             "every_single_word_change_outside_the_two_live_slots_is_rejected",
+            "dense_common_roots_match_by_position_across_the_two_special_links",
             "paired_descriptor_boundaries_preserve_both_words_and_reject_matching_faults",
             "callback_corruption_stops_before_the_second_exchange",
             "actual_bridge_and_maintenance_links_reject_extra_or_foreign_paths",

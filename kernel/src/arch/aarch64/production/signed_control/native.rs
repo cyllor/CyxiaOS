@@ -768,11 +768,11 @@ fn copy_out(output: VerifiedSpan<'_>, bytes: &[u8]) -> Result<(), RpcError> {
 }
 
 impl Setup {
-    fn boot_epoch(self) -> u64 {
+    fn boot_epoch(&self) -> u64 {
         self.boot_epoch
     }
 
-    fn observe(self, now: u64) -> Result<D01Observation, Error> {
+    fn observe(&self, now: u64) -> Result<D01Observation, Error> {
         let o = signed_d01::observe(self.boot_epoch(), now)?;
         if o.domain.target != self.target {
             return Err(Error::Stale);
@@ -780,7 +780,7 @@ impl Setup {
         Ok(o)
     }
 
-    fn key(self, record: DecisionRecordV3) -> Result<PlanKey, Error> {
+    fn key(&self, record: &DecisionRecordV3) -> Result<PlanKey, Error> {
         if record.boot_epoch != self.boot_epoch()
             || record.controller_epoch != self.controller_epoch
         {
@@ -795,14 +795,14 @@ impl Setup {
 }
 
 impl Sample {
-    fn matches(self, o: D01Observation) -> bool {
+    fn matches(&self, o: &D01Observation) -> bool {
         self.observation.ledger_generation == o.ledger_generation
             && self.observation.core_generation == o.core_generation
             && self.observation.domain.target == o.domain.target
             && self.observation.current_weight == o.current_weight
     }
 
-    fn context(self, setup: Setup, now: u64) -> TrustedRegistrationScope {
+    fn context(&self, setup: &Setup, now: u64) -> TrustedRegistrationScope {
         TrustedRegistrationScope {
             boot_epoch: setup.boot_epoch(),
             controller_epoch: setup.controller_epoch,
@@ -933,12 +933,12 @@ pub(super) fn register(
     output: VerifiedSpan<'_>,
 ) -> Result<(), RpcError> {
     with_control(|state| {
-        let setup = state.setup.ok_or(RpcError::Again)?;
-        let owners = state.owners.ok_or(RpcError::Again)?;
+        let setup = state.setup.as_ref().ok_or(RpcError::Again)?;
+        let owners = state.owners.as_ref().ok_or(RpcError::Again)?;
         if owners.controller.holder != caller.member.actor || owners.controller.cap != args[0] {
             return Err(RpcError::Auth);
         }
-        let key = setup.key(record).map_err(rpc_error)?;
+        let key = setup.key(&record).map_err(rpc_error)?;
         if (record.domain_id, record.target_id, record.target_generation)
             != (
                 setup.target.domain,
@@ -988,10 +988,7 @@ pub(super) fn register(
         if recovery::audit_degraded() || policy_lock::admission_closed() {
             return Err(RpcError::Again);
         }
-        register_prepared(
-            state, setup, owners, record, key, decision, caller, args, now,
-        )
-        .map_err(rpc_error)
+        register_prepared(state, &record, key, decision, caller, args, now).map_err(rpc_error)
     })?;
     copy_out(output, &record.decision_seq.to_le_bytes())?;
     if signed_business::is_staged_epoch(record.boot_epoch) {
@@ -1000,19 +997,20 @@ pub(super) fn register(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn register_prepared(
     state: &mut NativeControl,
-    setup: Setup,
-    owners: Owners,
-    record: DecisionRecordV3,
+    record: &DecisionRecordV3,
     key: PlanKey,
     decision: &[u8; DECISION_BYTES],
     caller: &SignedCaller,
     args: [u64; 6],
     now: u64,
 ) -> Result<(), Error> {
-    let sample = state.sample.ok_or(Error::NotReady)?;
+    // Borrow the live owner state for this synchronous registration. Only
+    // the retained plan and its exact sidecar outlive the control borrow.
+    let setup = state.setup.as_ref().ok_or(Error::NotReady)?;
+    let owners = state.owners.as_ref().ok_or(Error::NotReady)?;
+    let sample = state.sample.as_ref().ok_or(Error::NotReady)?;
     if sample.seq != record.snapshot_seq
         || sample.base_version != state.desired.version()
         || now.checked_sub(sample.at).ok_or(Error::Clock)? >= MAX_AGE_NS
@@ -1025,11 +1023,11 @@ fn register_prepared(
     if record.decision_expires_ns > expires_ns || record.decision_expires_ns <= now {
         return Err(Error::Expired);
     }
-    if !sample.matches(setup.observe(now)?) {
+    if !sample.matches(&setup.observe(now)?) {
         return Err(Error::Stale);
     }
-    let observation = sample.observation;
-    let snapshot = state.snapshots.frozen_for_owner(
+    let observation = &sample.observation;
+    let snapshot = state.snapshots.frozen_for_owner_ref(
         setup.target,
         observation.ledger_generation,
         observation.core_generation,
@@ -1045,7 +1043,7 @@ fn register_prepared(
     let candidates = state
         .sample_candidates
         .as_ref()
-        .filter(|frozen| frozen.snapshot() == snapshot)
+        .filter(|frozen| frozen.snapshot_ref() == snapshot)
         .ok_or(Error::Stale)?;
     let view = candidates.view();
     // The proposed index only selects bytes from the locally frozen set.
@@ -1096,7 +1094,7 @@ fn register_prepared(
         bytes: encoded.bytes(),
         sidecars: core::slice::from_ref(decision),
         rules: &setup.rules,
-        actions: &[local],
+        actions: core::slice::from_ref(&local),
         context,
     };
     let mut bridge = SvcV3Bridge {
@@ -1236,7 +1234,7 @@ pub(super) fn publish(
     args: [u64; 6],
 ) -> Result<(), RpcError> {
     with_control(|state| {
-        let setup = state.setup.ok_or(RpcError::Again)?;
+        let setup = state.setup.as_ref().ok_or(RpcError::Again)?;
         let owners = state.owners.ok_or(RpcError::Again)?;
         if caller.member.actor != owners.publisher.holder || selector != owners.publisher.cap {
             return Err(RpcError::Auth);
@@ -1258,7 +1256,7 @@ pub(super) fn publish(
                 .map_err(|_| RpcError::Fault)?;
         }
         let record = DecisionRecordV3::decode(&decision).map_err(rpc_error)?;
-        let key = setup.key(record).map_err(rpc_error)?;
+        let key = setup.key(&record).map_err(rpc_error)?;
         if let Some(t) = state
             .terminal
             .iter()
@@ -1295,10 +1293,10 @@ pub(super) fn publish(
         if now >= plan.expires_ns {
             return Err(RpcError::Expired);
         }
-        let sample = state.sample.ok_or(RpcError::Again)?;
+        let sample = state.sample.as_ref().ok_or(RpcError::Again)?;
         if sample.seq != record.snapshot_seq
             || sample.base_version != state.desired.version()
-            || !sample.matches(setup.observe(now).map_err(rpc_error)?)
+            || !sample.matches(&setup.observe(now).map_err(rpc_error)?)
         {
             return Err(RpcError::Stale);
         }
@@ -1306,7 +1304,7 @@ pub(super) fn publish(
         // exact retained plan also binds the candidate digest from its
         // own registration.
         let candidates = state.sample_candidates.as_ref().ok_or(RpcError::Again)?;
-        if candidates.snapshot().snapshot_seq != record.snapshot_seq
+        if candidates.snapshot_ref().snapshot_seq != record.snapshot_seq
             || candidates.digest() != record.candidate_set_hash
         {
             return Err(RpcError::Stale);
@@ -1318,7 +1316,7 @@ pub(super) fn publish(
             bytes: &plan.wire,
             sidecars: core::slice::from_ref(&plan.decision),
             rules: &setup.rules,
-            actions: &[local],
+            actions: core::slice::from_ref(&local),
             context,
         };
         let mut bridge = SvcV3Bridge {

@@ -19,6 +19,12 @@ const ROOT_INDEX: usize = 258;
 const MAINTENANCE_ROOT_INDEX: usize = 259;
 const MIDDLE_INDEX: usize = 0;
 const ENTRIES: usize = PAGE_SIZE as usize / core::mem::size_of::<u64>();
+// After the short prefixes the common root spans each have 252 words,
+// and each child has 504. Keep whole groups on both sides of the links.
+const ROOT_START: usize = 6;
+const ROOT_GROUP: usize = 12;
+const CHILD_START: usize = 8;
+const CHILD_GROUP: usize = 56;
 const NON_GLOBAL: u64 = 1 << 11;
 #[cfg(any(cyxia_business_package, cyxia_file_owner_package))]
 const MAINTENANCE_WINDOWS: usize = super::SECONDARY_COPY_WINDOWS + 1;
@@ -35,9 +41,12 @@ const _: () = {
     assert!(MAINTENANCE_ROOT_INDEX < ENTRIES);
     assert!((TABLE_SLOT + 1).is_multiple_of(2));
     assert!((MAINTENANCE_ROOT_INDEX + 1).is_multiple_of(2));
-    assert!((ROOT_INDEX - TABLE_SLOT - 1).is_multiple_of(4));
-    assert!((ENTRIES - MAINTENANCE_ROOT_INDEX - 1).is_multiple_of(4));
-    assert!(ENTRIES.is_multiple_of(8));
+    assert!(TABLE_SLOT < ROOT_START && ROOT_START.is_multiple_of(2));
+    assert!(TABLE_SLOT < CHILD_START && CHILD_START.is_multiple_of(2));
+    assert!(ROOT_GROUP.is_multiple_of(2) && CHILD_GROUP.is_multiple_of(2));
+    assert!((ROOT_INDEX - ROOT_START).is_multiple_of(ROOT_GROUP));
+    assert!((ENTRIES - MAINTENANCE_ROOT_INDEX - 1).is_multiple_of(ROOT_GROUP));
+    assert!((ENTRIES - CHILD_START).is_multiple_of(CHILD_GROUP));
     assert!(RAM_BASE.is_multiple_of(PAGE_SIZE));
     assert!(KERNEL_POOL_END.is_multiple_of(PAGE_SIZE));
     assert!(RAM_BASE < KERNEL_POOL_END);
@@ -198,7 +207,9 @@ impl Path {
 
     fn validate_aliases(self, aliases: [Option<u64>; 7]) -> Result<(), Error> {
         let permissions = PagePermissions::new(false, false).map_err(|_| Error::Invalid)?;
-        for (physical, observed) in self.pages().into_iter().zip(aliases) {
+        // Borrow both fixed arrays so the alias checks need no owning
+        // iterator state on the EL1 stack.
+        for (&physical, &observed) in self.pages().iter().zip(&aliases) {
             let expected =
                 mmu::encode_leaf(PhysAddr(physical), permissions, mmu::MemoryAttr::Normal)
                     .map_err(|_| Error::Invalid)?;
@@ -320,36 +331,41 @@ impl Path {
                 }
             }
         }
-        // SAFETY: all ranges below begin and end at even indices, with
-        // complete groups of four root words or eight child words.
+        // SAFETY: the bounds and group widths above ensure that every
+        // range contains complete pairs without crossing a special link.
         // Every pair is 16-byte aligned, wholly inside a pinned Normal
         // page and comprises two initialized words. The owner excludes
         // writers across the scan. No atomic 128-bit access is required.
         let pair = |page: *const u64, index: usize| unsafe {
             page.wrapping_add(index).cast::<u128>().read_volatile()
         };
+        let root_difference = |index| {
+            let normal = pair(root, index);
+            (normal ^ pair(bridge, index)) | (normal ^ pair(maintenance, index))
+        };
+        // OR the differences at each position to prevent cancellation.
+        // Peel two pairs so the same fixed group fits both root spans.
         let mut mismatch = 0u128;
-        for range in [
-            TABLE_SLOT + 1..ROOT_INDEX,
-            MAINTENANCE_ROOT_INDEX + 1..ENTRIES,
-        ] {
-            // Compare the three roots at identical offsets. OR every
-            // difference independently so two faults cannot cancel.
-            for first in range.step_by(4) {
-                for index in [first, first + 2] {
-                    let normal = pair(root, index);
-                    mismatch |= normal ^ pair(bridge, index);
-                    mismatch |= normal ^ pair(maintenance, index);
+        for index in (TABLE_SLOT + 1..ROOT_START).step_by(2) {
+            mismatch |= root_difference(index);
+        }
+        for range in [ROOT_START..ROOT_INDEX, MAINTENANCE_ROOT_INDEX + 1..ENTRIES] {
+            for first in range.step_by(ROOT_GROUP) {
+                for offset in (0..ROOT_GROUP).step_by(2) {
+                    mismatch |= root_difference(first + offset);
                 }
             }
         }
-        // Include 258/259 on every child page. Peel words 2..8 so the
-        // loop scans a full 64 bytes per iteration through word 511.
+        // Each child suffix includes 258/259. After the first three pairs,
+        // nine groups of seven cache lines cover the rest through word 511.
         for page in [middle, maintenance_middle, maintenance_leaf, leaf] {
-            mismatch |= pair(page, 2) | pair(page, 4) | pair(page, 6);
-            for first in (8..ENTRIES).step_by(8) {
-                mismatch |= pair(page, first) | pair(page, first + 2);
-                mismatch |= pair(page, first + 4) | pair(page, first + 6);
+            for index in (TABLE_SLOT + 1..CHILD_START).step_by(2) {
+                mismatch |= pair(page, index);
+            }
+            for first in (CHILD_START..ENTRIES).step_by(CHILD_GROUP) {
+                for offset in (0..CHILD_GROUP).step_by(2) {
+                    mismatch |= pair(page, first + offset);
+                }
             }
         }
         if mismatch != 0 {

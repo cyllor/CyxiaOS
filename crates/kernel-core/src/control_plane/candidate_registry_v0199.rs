@@ -210,6 +210,10 @@ impl FrozenCandidates {
     pub fn snapshot(&self) -> SnapshotReplyV3 {
         self.snapshot
     }
+    /// Borrow the full row bound into the candidate digest.
+    pub fn snapshot_ref(&self) -> &SnapshotReplyV3 {
+        &self.snapshot
+    }
     pub fn digest(&self) -> [u8; 32] {
         self.digest
     }
@@ -451,6 +455,15 @@ mod tests {
         let (prepared, completed) = draft.finish();
         assert_eq!(*prepared.row(), s.snapshot());
         assert_eq!(completed.digest(), s.digest());
+        assert!(core::ptr::eq(completed.snapshot_ref(), &completed.snapshot));
+        assert_eq!(completed.snapshot_ref(), prepared.row());
+        let mut changed = *prepared.row();
+        for i in 0..changed.fields.len() {
+            let original = changed.fields[i];
+            changed.fields[i] = if original.is_some() { None } else { Some(0) };
+            assert_ne!(completed.snapshot_ref(), &changed);
+            changed.fields[i] = original;
+        }
         assert_eq!(completed.ordinals(), s.ordinals());
         assert_eq!(completed.rule_fields(), s.rule_fields());
         assert_eq!(
