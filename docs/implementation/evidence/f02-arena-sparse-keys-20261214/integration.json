@@ -1,0 +1,16 @@
+{
+  "scope": "PUBLISHED_BASE_COMBINATION_HOST_ONLY",
+  "parent": "fea8cb95827ec428f072a200035551340842d0fa",
+  "python_methods_passed": 61,
+  "guest_execution": false,
+  "source_sha256": {
+    ".github/workflows/native-owner-executors.yml": "0510f60a60a6590c6f135fec19d0ce9ab0aab383bf258dd419a1763326492ec7",
+    "crates/kernel-core/src/security/memory/virtual_ranges.rs": "7cc640c1bcb00a9766fcf76d7c41b4740da15f48331e3b19e644fe5526339063",
+    "crates/kernel-core/src/security/memory/virtual_ranges/tests.rs": "5b79d1e4b51e41703a2f03fe5145c3c35ba5eb9dfee4248831955c65d737958c",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm.rs": "6afdde6dabe3c8319e7f797ba0026f9f60889468a6b321704be7cd82b3e219ba",
+    "ports/chromium/profile_binding_candidates.json": "a35594aa4db8e35e213f5bc9fa3765702061e09c70cda2166035a0ea699e1907",
+    "ports/chromium/sandbox_profiles.json": "12ca1e522a790c8953efb2abdee9171a6ec117c6e756407e2c90c8ec19017275",
+    "ports/chromium/upstream.lock.json": "33f6e454cf1300456d2f665873b37326e82b78591a07dbacf99d3f79f1affa32",
+    "tests/host/test_native_arena_sparse_layout.py": "7042bb60f3d6c34e24287666e1fcf3c0148b036fbdd2ce1402a435b2192cf0b3"
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "scope": "Lossless packaging of original Coordination replay evidence",
+  "archive": "coordination-window-evidence.zip",
+  "sha256": "8ccd6957ab8d630d3a9e5a5a1e71cf85178887559c2fd42a8cccad703c9e475b",
+  "entries": [
+    {
+      "path": "coordination-window-evidence/jit-budget-trace.bin.gz",
+      "sha256": "c98789b9b36d3fa21cd098903361b0a521680d7a5985d526be62b5075d178338",
+      "bytes": 40854
+    },
+    {
+      "path": "coordination-window-evidence/jit-last-window.tsv",
+      "sha256": "97384cb4740ca3232f63b91481dda93049548ecd4ef9029315def6ecb291b9eb",
+      "bytes": 3662
+    },
+    {
+      "path": "coordination-window-evidence/jit-startup-wait-trace.bin",
+      "sha256": "040ae2220635c77c653e9db5f8b8a23d53038067b79890fff8ab293a02fd112d",
+      "bytes": 424
+    },
+    {
+      "path": "coordination-window-evidence/ledger-replay.rs",
+      "sha256": "07485f3294acee49a2d12a2ffc3ae67964aa77dd9b552ad86bd0bdebc4d26f37",
+      "bytes": 14561
+    },
+    {
+      "path": "coordination-window-evidence/provider-budget-trace.bin.gz",
+      "sha256": "ec5a588e7d61588f0874b21a3b679c16dbbac1d69e7e12e8388d3ae5785c798a",
+      "bytes": 31303
+    },
+    {
+      "path": "coordination-window-evidence/provider-dynamic-budget-trace.bin.gz",
+      "sha256": "f41954831177070463866cb362f28cedf8f0ca7683fa0c1a9c1e1064a1aaf4c6",
+      "bytes": 25734
+    },
+    {
+      "path": "coordination-window-evidence/provider-dynamic-last-window.tsv",
+      "sha256": "977cffc2816458b47919101d957d1937c808118bd86156b228a373f84661473f",
+      "bytes": 6462
+    },
+    {
+      "path": "coordination-window-evidence/provider-dynamic-startup-wait-trace.bin",
+      "sha256": "aac79646c34a3a701eec50dfeb16f2b27d2a5d4e4076dcade44bffcf4702ec52",
+      "bytes": 424
+    },
+    {
+      "path": "coordination-window-evidence/provider-last-window.tsv",
+      "sha256": "6f8d84b362411f8c7ed85aa15d73477a39a3be1368c61ff4dc6483793920f6c1",
+      "bytes": 6359
+    },
+    {
+      "path": "coordination-window-evidence/provider-startup-wait-trace.bin",
+      "sha256": "ad5dcb511f9fc4dbc4c57c7b784145aeea812e690e008e584d30ba9871b8e585",
+      "bytes": 424
+    },
+    {
+      "path": "coordination-window-evidence/runtime-arena-budget-trace.bin.gz",
+      "sha256": "67661a6033eed3c7cce70772de42a76070a15e5a97bc82338d0d31d3ae0725da",
+      "bytes": 18251
+    },
+    {
+      "path": "coordination-window-evidence/runtime-arena-last-window.tsv",
+      "sha256": "d7e6dd101042035ae80c6164c85b13639869ba318f5f8c5564c18f7841a5392f",
+      "bytes": 6694
+    },
+    {
+      "path": "coordination-window-evidence/runtime-arena-startup-wait-trace.bin",
+      "sha256": "6111d588dc6e5eff4901973f5a42b57cbe1cee79fb6d310c93a7ff6c6ec6b306",
+      "bytes": 424
+    },
+    {
+      "path": "coordination-window-evidence/runtime-continuation-budget-trace.bin.gz",
+      "sha256": "5b10cabf1d57139b289edab757fc9b501019adab661ff2a86dd54c3a085d2080",
+      "bytes": 17793
+    },
+    {
+      "path": "coordination-window-evidence/runtime-continuation-last-window.tsv",
+      "sha256": "d005110b49420806749c9f2f967e1f2d965de63ad566504e43eae19b3ca5dbd2",
+      "bytes": 6445
+    },
+    {
+      "path": "coordination-window-evidence/runtime-continuation-startup-wait-trace.bin",
+      "sha256": "aca1e0d4812ac9cdcbc44ad532bb0a52502f1c38354ab1506d14391080394995",
+      "bytes": 424
+    },
+    {
+      "path": "coordination-window-evidence/runtime-epoll-budget-trace.bin.gz",
+      "sha256": "3781efe2487bbe2e517365f7c55e613b292bcd42a56e0ff57e472d3eb1e7c97a",
+      "bytes": 30095
+    },
+    {
+      "path": "coordination-window-evidence/runtime-epoll-last-window.tsv",
+      "sha256": "5598a653d3e8be49ec320294e17b8caf4d73136028043a0424c0a234da4a410a",
+      "bytes": 7334
+    },
+    {
+      "path": "coordination-window-evidence/runtime-epoll-startup-wait-trace.bin",
+      "sha256": "df1980be11ab9a069a188e35c895ec493bb9526e704cda66eaed75870adcb94a",
+      "bytes": 424
+    },
+    {
+      "path": "coordination-window-evidence/runtime-fork-budget-trace.bin.gz",
+      "sha256": "1d6ebd6922653f023a47a02af9cf5931eb407e0b0aa6f804a69603add339a374",
+      "bytes": 41025
+    },
+    {
+      "path": "coordination-window-evidence/runtime-fork-last-window.tsv",
+      "sha256": "ddc45a32544f2139d295df0b9f63b13cc244bba424b86fc961c275f39d95c552",
+      "bytes": 3001
+    },
+    {
+      "path": "coordination-window-evidence/runtime-fork-startup-wait-trace.bin",
+      "sha256": "f5cf0ccc8e9017585446bf6727ddd95202d20027f9be407b8072cc8888d46688",
+      "bytes": 424
+    },
+    {
+      "path": "coordination-window-evidence/runtime-parallel-budget-trace.bin.gz",
+      "sha256": "472721b40959d57cbaba77b8b430560a9f0213a649494bc7ca0395d2e19ab1cf",
+      "bytes": 18333
+    },
+    {
+      "path": "coordination-window-evidence/runtime-parallel-last-window.tsv",
+      "sha256": "a2f6833abd738ca412729ee43ba9dcfd9d3c5f81079fdee0e470cc9b63e96541",
+      "bytes": 9155
+    },
+    {
+      "path": "coordination-window-evidence/runtime-parallel-startup-wait-trace.bin",
+      "sha256": "d8b1782faf2e77409b4821658c08201aad7d57ea3bd29f144cf4ff07ecf59a26",
+      "bytes": 424
+    },
+    {
+      "path": "coordination-window-evidence/source-extracts.json",
+      "sha256": "736066a7c23e7c2f749ea16a442b8068262e8635dc65d8f9272d46b702016f9a",
+      "bytes": 6071
+    }
+  ],
+  "note": "Unpack beside coordination-window-analysis.md to restore every original path. The original extracted Rust source retains all bytes, including its EOF whitespace; no evidence was normalized."
+}

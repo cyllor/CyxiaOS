@@ -108,6 +108,11 @@ fn native_owner_qualifies_the_actual_static_manifest_and_finite_limits() {
         assert_eq!(admitted.max_fds(), 16);
         assert_eq!(admitted.max_ipc(), 8);
         assert_eq!(admitted.max_ipc_endpoints(), 8);
+        let limits = admitted.lifecycle_limits();
+        assert_eq!(limits.child_identities_per_group_boot, 224);
+        assert_eq!(limits.profile_revision, 4);
+        assert!(limits.retire_acknowledged_thread_receipt);
+        assert!(!limits.reuse_retired_identity);
     });
 }
 

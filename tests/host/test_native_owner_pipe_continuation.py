@@ -336,7 +336,11 @@ enum Wait{Pipe}
 // RECORDS
 #[derive(Clone,Copy)]
 struct Space{actor:Identity,asid:u8}
-impl Space{fn root(self)->u64{0x1000}}
+impl Space{fn root(self)->u64{0x1000}
+    fn sigreturn_vdso(self)->Result<signal::vdso_trampoline::SigreturnVdso,RuntimeError>{
+        signal::vdso_image::at(0x10000).map_err(Into::into)
+    }
+}
 #[derive(Clone,Copy,Eq,PartialEq)]
 enum Mode{Thread,Fork}
 struct Child{mode:Mode,released:bool}
@@ -356,11 +360,11 @@ mod parallel{
 }
 struct ProcessRuntime{descriptors:Option<Descriptors<'static>>,actions:Actions}
 struct ContextRuntime{
-    pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,retained:bool,exit_pending:bool,
+    pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,interrupted_syscall:Option<InterruptedSyscall>,retained:bool,exit_pending:bool,
     robust_list:u64,clear_tid:u64,signals:Signals,altstack:AltStack,signal_resume:bool,signal_stopped:bool,
 }
 impl ContextRuntime{
-    const fn empty()->Self{Self{pipe_operation:None,wait:None,wake_result:None,retained:false,exit_pending:false,
+    const fn empty()->Self{Self{pipe_operation:None,wait:None,wake_result:None,interrupted_syscall:None,retained:false,exit_pending:false,
         robust_list:0,clear_tid:0,signals:Signals::new(),altstack:AltStack::DISABLED,signal_resume:false,signal_stopped:false}}
 }
 struct State{
@@ -724,8 +728,9 @@ class NativePipeContinuationTests(unittest.TestCase):
         records = "\n".join(block(text, item, True) for item in
                             ("enum PipePhase {", "struct PipeOperation {"))
         records += "\n" + block(text, "mod wait_diagnostic {")
+        records += "\n#[path = \"" + str(RUNTIME.with_suffix("") / "signal_restart.rs") + "\"] mod signal_restart;\nuse signal_restart::InterruptedSyscall;\n"
         methods = "\n".join(block(text, item) for item in
-                            ("fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait(",
+                            ("fn runtime_pipe_io(", "fn runtime_cancel_wait(", "fn runtime_publish_wait(", "fn runtime_complete_wait(",
                              "pub(super) fn runtime_resume_wait(", "pub(super) fn runtime_deliver_signal(",
                              "fn runtime_finish_exit(", "fn runtime_thread_exit(",
                              "pub(super) fn runtime_queue_child_exit(", "pub(super) fn runtime_syscall(",

@@ -206,6 +206,7 @@ class ChromiumVALayoutTests(unittest.TestCase):
                 "kernel/build/cdcf-policy.json",
                 "kernel/src/arch/aarch64/production/signed_business/task_vm/mapping_storage.rs",
                 "crates/prototype/src/domains/tasks/scheduler/observation.rs",
+                "crates/prototype/src/domains/tasks/scheduler/telemetry.rs",
                 "kernel/src/arch/aarch64/production/signed_business/task_services/application_observation.rs",
                 "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/observation.rs"):
             self.assertIn(source, layout.REFERENCE_SOURCES)

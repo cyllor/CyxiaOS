@@ -110,16 +110,19 @@ pub(super) fn activate(
     scheduler: &mut Scheduler,
     epoch: u64,
     activation_ns: u64,
-) -> Result<(), ScheduleError> {
+    routes: [u8; BUSINESS_CORES],
+) -> Result<u8, ScheduleError> {
     scheduler.activate_staged_realtime(epoch, activation_ns)?;
-    for slot in 1..=BUSINESS_CORES {
-        let task = thread(slot, epoch);
+    let mut wake = 0;
+    for (slot, target) in (1..=BUSINESS_CORES).zip(routes) {
+        let (_, task) = prepared_root(slot, epoch).ok_or(ScheduleError::Stale)?;
         if let Some(status) = scheduler.realtime_status(task)? {
+            wake |= target;
             admitted(slot, task, status.contract);
         }
         update_alarm(scheduler, slot);
     }
-    Ok(())
+    (wake != 0).then_some(wake).ok_or(ScheduleError::Stale)
 }
 
 fn root_slot(key: ObjectKey) -> Option<usize> {

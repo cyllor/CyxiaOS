@@ -51,7 +51,7 @@ fn syscall(g:&mut Group<'_>,context:&mut user::Context,nr:u64,args:&[u64])->Opti
 }
 
 fn install(g:&mut Group<'_>,context:&mut user::Context,onstack:bool) {
-    let flags=signal::SA_RESTORER|signal::SA_SIGINFO|if onstack{signal::SA_ONSTACK}else{0};
+    let flags=signal::SA_RESTART|signal::SA_RESTORER|signal::SA_SIGINFO|if onstack{signal::SA_ONSTACK}else{0};
     let action=Action{handler:0x2000,restorer:0x2400,flags,mask:HANDLER_MASK};
     g.vm.memory.put(256,&action.encode());
     assert_eq!(syscall(g,context,134,&[USR as u64,256,0,8]),Some(RunState::Runnable));
@@ -214,4 +214,28 @@ fn a_pending_sigreturn_never_spends_or_cancels_the_sibling_wait() {
     let sibling=&g.runtime.contexts[1];
     assert_eq!(sibling.signals.mask(),1<<15);assert_eq!(sibling.wake_result,Some(42));
     assert!(matches!(sibling.wait,Some(Wait::Poll)));clean(&mut g,&objects);
+}
+
+#[test]
+fn actual_sigaction_accepts_a_handler_without_an_application_restorer() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=wait(&mut g,22,0);
+    let action=Action{handler:0x2000,restorer:0,flags:signal::SA_SIGINFO,mask:0};
+    memory.put(256,&action.encode());
+    assert_eq!(syscall(&mut g,&mut context,134,&[USR as u64,256,0,8]),Some(RunState::Runnable));
+    assert_eq!(context.regs[0] as i64,0,"mapped AArch64 vDSO supplies the restorer");
+    assert_eq!(g.runtime.processes[0].actions.action(USR).unwrap(),action);
+    clean(&mut g,&objects);
+}
+
+#[test]
+fn actual_sigaction_accepts_sa_restart_with_an_explicit_restorer() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=wait(&mut g,22,0);
+    let action=Action{handler:0x2000,restorer:0x2400,flags:signal::SA_RESTORER|signal::SA_RESTART,mask:0};
+    memory.put(256,&action.encode());
+    assert_eq!(syscall(&mut g,&mut context,134,&[USR as u64,256,0,8]),Some(RunState::Runnable));
+    assert_eq!(context.regs[0] as i64,0,"SA_RESTART eligibility is decided per interrupted syscall");
+    assert_eq!(g.runtime.processes[0].actions.action(USR).unwrap(),action);
+    clean(&mut g,&objects);
 }

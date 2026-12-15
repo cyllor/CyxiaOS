@@ -1,0 +1,164 @@
+{
+  "source_candidate": "dcf8bef7e586471348d20ee17aa8565c1ba9bc8a",
+  "cwd": "/workspace/scratch/267b16a8f356/f02-retirement",
+  "host": {
+    "environment": {
+      "CARGO_HOME": "/workspace/scratch/267b16a8f356/build-env/cargo",
+      "RUSTUP_HOME": "/workspace/scratch/267b16a8f356/build-env/rustup",
+      "RUSTUP_TOOLCHAIN": "1.95.0",
+      "CARGO_TARGET_DIR": "/workspace/scratch/267b16a8f356/f02-retirement-target",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "RUSTC": "/workspace/scratch/267b16a8f356/build-env/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc"
+    },
+    "argv": [
+      "python3",
+      "-B",
+      "-m",
+      "unittest",
+      "tests.host.test_native_legacy_drain",
+      "tests.host.test_native_legacy_recovery",
+      "tests.host.test_native_fork_drain",
+      "tests.host.test_native_fork_recovery",
+      "tests.host.test_native_arena_recovery",
+      "tests.host.test_native_owner_group_custody",
+      "tests.host.test_native_owner_memory_scope",
+      "tests.host.test_native_dynamic_exit_boundary",
+      "tests.host.test_signed_console_turn",
+      "tests.host.test_signed_resident_fence",
+      "tests.host.test_scratch_block_observation.BlockObservationDecodeTests",
+      "tests.host.test_signed_scheduler_settlement",
+      "tests.host.test_process_vm_owner.ProcessVmOwnerTests.test_actual_frozen_startup_storage_contracts"
+    ],
+    "PYTHONPATH": "tools:tests/host:.",
+    "returncode": 0,
+    "python_test_methods": 39,
+    "log": "raw-logs/f02-retirement-dcf8bef-host.log"
+  },
+  "compile": [
+    {
+      "name": "parallel",
+      "command": [
+        "cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "--release",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "-p",
+        "cyxia-kernel",
+        "--features",
+        "v0303-group-parallel-trial"
+      ],
+      "catalog": "/workspace/scratch/267b16a8f356/f02-retirement-fixture/catalog",
+      "returncode": 0,
+      "log": "/workspace/scratch/267b16a8f356/f02-retirement-dcf8bef-parallel-check.log"
+    },
+    {
+      "name": "dynamic-parallel",
+      "command": [
+        "cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "--release",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "-p",
+        "cyxia-kernel",
+        "--features",
+        "v0303-group-parallel-trial,v0303-dynamic-channel-trial"
+      ],
+      "catalog": "/workspace/scratch/267b16a8f356/f02-retirement-dynamic-fixture/catalog",
+      "returncode": 0,
+      "log": "/workspace/scratch/267b16a8f356/f02-retirement-dcf8bef-dynamic-parallel-check.log"
+    },
+    {
+      "name": "dynamic-fork",
+      "command": [
+        "cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "--release",
+        "--target",
+        "aarch64-unknown-none-softfloat",
+        "-p",
+        "cyxia-kernel",
+        "--features",
+        "v0303-native-fork-vm-trial,v0303-dynamic-channel-trial"
+      ],
+      "catalog": "/workspace/scratch/267b16a8f356/f02-retirement-dynamic-fixture/catalog",
+      "returncode": 0,
+      "log": "/workspace/scratch/267b16a8f356/f02-retirement-dcf8bef-dynamic-fork-check.log"
+    }
+  ],
+  "compile_environment": {
+    "CYXIA_STARTUP_CATALOG_DIR": "/workspace/scratch/267b16a8f356/f02-retirement-dynamic-fixture/catalog",
+    "CYXIA_CONTROL_PLANE": "off",
+    "CYXIA_CC": "/workspace/scratch/267b16a8f356/build-env/clang/bin/clang"
+  },
+  "native_driver": "Exact argv, source identities, environment and results are in each archived summary.json and source-inputs.json",
+  "guest_repeat_1": {
+    "kernel": "/workspace/scratch/267b16a8f356/f02-retirement-native-fec6ec5-locked/kernel.elf",
+    "fixture": "/workspace/scratch/267b16a8f356/f02-retirement-native-fec6ec5-locked/fixture",
+    "output": "/workspace/scratch/267b16a8f356/f02-retirement-native-fec6ec5-locked/guest-repeat-1",
+    "timeout_seconds": 60,
+    "returncode": 1
+  },
+  "helper_preflight_errors": [
+    {
+      "log": "f02-retirement-console-check.log",
+      "reason": "mistyped catalog env omitted required _DIR; build correctly refused before production typecheck"
+    },
+    {
+      "log": "f02-retirement-console-host.log",
+      "reason": "test expected four permit callbacks, but OutputQueue probes retained suffix once after short write; corrected assertion to five; other seven tests passed"
+    },
+    {
+      "log": "f02-retirement-native-run3.log",
+      "reason": "short --expected-commit rejected by exact full-SHA gate before guest execution"
+    },
+    {
+      "log": "f02-retirement-integrated-handoff-host.log",
+      "reason": "first merged harness lacked F02-02 occupied/pending seam and helper, plus a removed request left its cfg dangling in a negative control; retained raw failure, corrected harness declarations; actual combined behavior/negative-control rerun and final 39-method run PASS"
+    }
+  ],
+  "historical_host": {
+    "environment": {
+      "CARGO_HOME": "/workspace/scratch/267b16a8f356/build-env/cargo",
+      "RUSTUP_HOME": "/workspace/scratch/267b16a8f356/build-env/rustup",
+      "RUSTUP_TOOLCHAIN": "1.95.0",
+      "CARGO_TARGET_DIR": "/workspace/scratch/267b16a8f356/f02-retirement-target",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "RUSTC": "/workspace/scratch/267b16a8f356/build-env/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc"
+    },
+    "argv": [
+      "python3",
+      "-B",
+      "-m",
+      "unittest",
+      "tests.host.test_native_legacy_drain",
+      "tests.host.test_native_legacy_recovery",
+      "tests.host.test_native_fork_drain",
+      "tests.host.test_native_fork_recovery",
+      "tests.host.test_native_arena_recovery",
+      "tests.host.test_native_owner_group_custody",
+      "tests.host.test_native_owner_memory_scope",
+      "tests.host.test_native_dynamic_exit_boundary",
+      "tests.host.test_signed_console_turn",
+      "tests.host.test_signed_resident_fence",
+      "tests.host.test_scratch_block_observation.BlockObservationDecodeTests",
+      "tests.host.test_signed_scheduler_settlement",
+      "tests.host.test_process_vm_owner.ProcessVmOwnerTests.test_actual_frozen_startup_storage_contracts"
+    ],
+    "PYTHONPATH": "tools:tests/host:.",
+    "returncode": 0,
+    "python_test_methods": 36,
+    "log": "raw-logs/f02-retirement-fec6ec5-host.log",
+    "source_candidate": "fec6ec5768e94ccb76693de7d3b5d1999d1eb4f8"
+  },
+  "integration_base": "01b462a03277dc4675cb9489ae7a5d808f40dde3"
+}

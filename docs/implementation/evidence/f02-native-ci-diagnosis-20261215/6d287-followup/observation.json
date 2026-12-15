@@ -1,0 +1,331 @@
+{
+  "schema_version": 1,
+  "kind": "SEPARATE_READ_ONLY_CI_OBSERVATION",
+  "requested_head": "6d287613342324a192ef80ec62c63546aea90de9",
+  "tree": "f0ebe7a4cffc92e1525f94ff9c324f6f20ad02d5",
+  "does_not_replace_19f6_baseline": true,
+  "cases": [
+    {
+      "mode": "runtime-thread",
+      "source_commit": "6d287613342324a192ef80ec62c63546aea90de9",
+      "source_tree": "f0ebe7a4cffc92e1525f94ff9c324f6f20ad02d5",
+      "signed_elf_sha256": "5abbabf903bd1190c56d6fd0abb758596d2acf5ede178ca623b28826bd9cda56",
+      "artifact": {
+        "id": 16802381598,
+        "mode": "runtime-thread",
+        "name": "native-owner-runtime-thread-6d287613342324a192ef80ec62c63546aea90de9-1",
+        "sha256": "4c7b16300835ef8e77d1be3af34106da62cca78b893f00e7deb036eec629b6ac",
+        "bytes": 42916666
+      },
+      "reports": {
+        "V0303_VM_CAPACITY_REPORT": [
+          4853007201155105104,
+          1,
+          8,
+          8,
+          16,
+          64,
+          16,
+          36352,
+          960,
+          1728,
+          65536,
+          16,
+          0
+        ]
+      },
+      "guest_command": {
+        "label": "guest",
+        "argv": [
+          "/usr/bin/python3",
+          "-B",
+          "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_owner_native_ci.py",
+          "guest",
+          "--case",
+          "runtime-thread",
+          "--qemu",
+          "/home/runner/work/_temp/native-owner-qemu/build/qemu-system-aarch64",
+          "--kernel",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/kernel.elf",
+          "--fixture",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/fixture",
+          "--output",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-owner-native/trial/guest",
+          "--timeout",
+          "60",
+          "--host-qmp-timing"
+        ],
+        "timeout_seconds": 120,
+        "status": "COMPLETED",
+        "returncode": 1
+      },
+      "serial_present": true,
+      "capture_present": true,
+      "business_ready_observed": true,
+      "serial_selected_frames": [
+        "V020_W11_MEDIA_STEP a=1 b=1 c=1",
+        "V020_W11_MEDIA_STEP a=2 b=1 c=9",
+        "V020_W11_MEDIA_STEP a=3 b=1 c=151",
+        "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "V020_SIGNED_MEDIA_BUDGET a=214 b=947915198 c=8000000",
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0",
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=43569 b=23348675888 c=0",
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "capture": {
+        "status": "FAIL",
+        "error": "guest reported SECURE_DEGRADED during before_linux_retirement",
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 4,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "timeout_seconds": 60
+      }
+    },
+    {
+      "mode": "dynamic-epoll",
+      "source_commit": "57fa041dd655eaed63d75f7db01899a84b4f3fa7",
+      "source_tree": "f0ebe7a4cffc92e1525f94ff9c324f6f20ad02d5",
+      "signed_elf_sha256": "8332dce633035b733daef6158bb296821fe13dbdca759bdfb6e757f4823665db",
+      "artifact": {
+        "id": 16803550514,
+        "mode": "dynamic-epoll",
+        "name": "native-dynamic-epoll-57fa041dd655eaed63d75f7db01899a84b4f3fa7-1",
+        "sha256": "3847b7f4147cc478e4baec7caa95cc0494078d3c4a4127b1353e09c1a5a222d9",
+        "bytes": 43996955
+      },
+      "reports": {
+        "V0303_KERNEL_METADATA_REPORT": [
+          4853007162367295793,
+          1,
+          564765,
+          524288
+        ],
+        "V0303_VM_CAPACITY_REPORT": [
+          4853007201155105104,
+          5,
+          8,
+          2304,
+          64,
+          128,
+          32,
+          86976,
+          184320,
+          1728,
+          458752,
+          118,
+          0
+        ]
+      },
+      "guest_command": {
+        "label": "guest",
+        "argv": [
+          "/usr/bin/python3",
+          "-B",
+          "/home/runner/work/CyxiaOS/CyxiaOS/tools/native_browser_runtime_fixture.py",
+          "run",
+          "--qemu",
+          "/home/runner/work/_temp/native-dynamic-sdk-qemu/build/qemu-system-aarch64",
+          "--qemu-source",
+          "/home/runner/work/_temp/native-dynamic-sdk-qemu",
+          "--kernel",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/kernel.elf",
+          "--fixture",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/fixture",
+          "--output",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/native-dynamic-sdk/epoll/guest",
+          "--epoll"
+        ],
+        "timeout_seconds": 180,
+        "status": "STARTED"
+      },
+      "serial_present": false,
+      "capture_present": false,
+      "business_ready_observed": null,
+      "serial_selected_frames": null,
+      "capture": null
+    },
+    {
+      "mode": "linux-process",
+      "source_commit": "57fa041dd655eaed63d75f7db01899a84b4f3fa7",
+      "source_tree": "f0ebe7a4cffc92e1525f94ff9c324f6f20ad02d5",
+      "signed_elf_sha256": "18f8e702502ebe8acb9f174857c45de526b51fdd72376a910bb11003a87160e7",
+      "artifact": {
+        "id": 16803085342,
+        "mode": "linux-process",
+        "name": "linux-process-native-57fa041dd655eaed63d75f7db01899a84b4f3fa7-1",
+        "sha256": "a1488936f44c0cdb033c40f6242c6ce1244e75e5e76edfb2387f37f71fa5a2e1",
+        "bytes": 42713084
+      },
+      "reports": {
+        "V0303_VM_CAPACITY_REPORT": [
+          4853007201155105104,
+          1,
+          8,
+          8,
+          16,
+          64,
+          16,
+          24624,
+          960,
+          1728,
+          65536,
+          16,
+          0
+        ]
+      },
+      "guest_command": {
+        "label": "guest",
+        "argv": [
+          "/usr/bin/python3",
+          "-B",
+          "/home/runner/work/CyxiaOS/CyxiaOS/tools/v0303_linux_process_fixture.py",
+          "run",
+          "--qemu",
+          "/home/runner/work/_temp/linux-process-qemu/build/qemu-system-aarch64",
+          "--kernel",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/linux-process-native/trial/kernel.elf",
+          "--fixture",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/linux-process-native/trial/fixture",
+          "--output",
+          "/home/runner/work/CyxiaOS/CyxiaOS/artifacts/linux-process-native/trial/guest",
+          "--timeout",
+          "60"
+        ],
+        "timeout_seconds": 120,
+        "status": "COMPLETED",
+        "returncode": 1
+      },
+      "serial_present": true,
+      "capture_present": true,
+      "business_ready_observed": true,
+      "serial_selected_frames": [
+        "V020_W11_MEDIA_STEP a=1 b=1 c=1",
+        "V020_W11_MEDIA_STEP a=2 b=1 c=9",
+        "V020_W11_MEDIA_STEP a=3 b=1 c=151",
+        "V020_W11_MEDIA_STEP a=4 b=1 c=1",
+        "V020_SIGNED_MEDIA_BUDGET a=138 b=603878617 c=8000000",
+        "V020_SIGNED_BUSINESS_READY a=1 b=14 c=0",
+        "V020_SIGNED_RESIDENT_COORD_OVERRUN a=5253 b=15755017600 c=0",
+        "V020_STARTUP state=SECURE_DEGRADED reason=signed_roles_fenced command=status"
+      ],
+      "capture": {
+        "status": "FAIL",
+        "error": "guest reported SECURE_DEGRADED during stopped_uart_capture",
+        "last_report": {
+          "magic": 4853007158256747313,
+          "version": 1,
+          "state": 4,
+          "task_id": 258,
+          "generation": 1,
+          "syscalls": 0,
+          "faults": 0,
+          "pending_resumes": 0,
+          "exit_code": 125,
+          "vm_live_pages": 0,
+          "reservations": 0,
+          "request_id": 0
+        },
+        "timeout_seconds": 60.0
+      }
+    }
+  ],
+  "workflow_runs": [
+    {
+      "id": 49376012798,
+      "name": "Linux process native trial",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 156,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012798/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012798/logs",
+      "workflow_id": 447628312
+    },
+    {
+      "id": 49376012747,
+      "name": "V0.30.3 opt-in LAC security host checks",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 77,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012747/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012747/logs",
+      "workflow_id": 451566781
+    },
+    {
+      "id": 49376013286,
+      "name": "Chromium target SDK and runtime closure",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 132,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376013286/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376013286/logs",
+      "workflow_id": 447766093
+    },
+    {
+      "id": 49376012725,
+      "name": "Chromium port foundation",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 293,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012725/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012725/logs",
+      "workflow_id": 444821735
+    },
+    {
+      "id": 49376012700,
+      "name": "Native owner executors",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_number": 162,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012700/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012700/logs",
+      "workflow_id": 447829551
+    },
+    {
+      "id": 49376012719,
+      "name": "V0.30.3 default realtime integration and isolated trial",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_number": 94,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012719/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012719/logs",
+      "workflow_id": 451267064
+    },
+    {
+      "id": 49376012759,
+      "name": "Native dynamic SDK",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_number": 123,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012759/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012759/logs",
+      "workflow_id": 450607204
+    },
+    {
+      "id": 49376012673,
+      "name": "V0.30.2 development checks",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_number": 396,
+      "jobs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012673/jobs",
+      "logs_url": "https://api.github.com/repos/cyllor/CyxiaOS/actions/runs/49376012673/logs",
+      "workflow_id": 440007809
+    }
+  ],
+  "interpretation": [
+    "Canceled workflow status is retained even when a child completed failure earlier.",
+    "dynamic-epoll has no saved run.json or serial capture; its guest command was STARTED at cancellation. Runtime failure stage is unobserved.",
+    "The dynamic-epoll original linked metadata charge remains an independent build fact, not an observed runtime gate failure for this cancelled sample.",
+    "runtime-thread reached BUSINESS_READY, and its capture later recorded state=4/exit=125; this is no longer the earlier media timeout. Record order alone does not put the Linux retirement before the Coordination fence."
+  ]
+}

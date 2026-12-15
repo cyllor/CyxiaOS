@@ -1,0 +1,6 @@
+test_actual_root_proof_wrapper_and_outer_remove (tests.host.test_native_arena_retired.ArenaRetiredTests.test_actual_root_proof_wrapper_and_outer_remove) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.610s
+
+OK

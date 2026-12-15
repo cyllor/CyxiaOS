@@ -1,0 +1,25 @@
+{
+  "parent": "f04ab58f7385e3d100fdd565d2cb8e39ad8a9909",
+  "python_methods_passed": 2,
+  "expected_original_behavior_failures": 2,
+  "production_changed": false,
+  "guest_execution": false,
+  "fixtures": [
+    {
+      "name": "retire_child",
+      "exact_original_block": true,
+      "source_commit": "4cbf7c5a946ab036a4cd0b1545e7dace2f9e500d",
+      "historical_object_unavailable_exit_code": 1,
+      "historical_object_error": "",
+      "fixture_sha256": "3c1715a40e901eccd9338b85757b835015581f47e3cb0444d370bdf224032afc"
+    },
+    {
+      "name": "retirement_complete",
+      "exact_original_block": true,
+      "source_commit": "aab2b912d731d31912cbef6167b1443ad09c1dfe",
+      "historical_object_unavailable_exit_code": 1,
+      "historical_object_error": "",
+      "fixture_sha256": "5267f16684267d16bd7e3dc2d7739845673e8bbe68276cc9642301f38488f24c"
+    }
+  ]
+}

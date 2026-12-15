@@ -38,6 +38,8 @@ mod closing {
         static WAKES:Cell<usize>=const{Cell::new(0)};
         static DRAINS:Cell<usize>=const{Cell::new(0)};
         static POLLS:Cell<usize>=const{Cell::new(0)};
+        static RECOVERED:Cell<bool>=const{Cell::new(false)};
+        static CHILD_EXIT_CAPTURED:Cell<bool>=const{Cell::new(false)};
         static RETURN_ON_POLL:RefCell<Option<(group_custody::Context<'static>,Dispatch)>>=const{RefCell::new(None)};
     }
     #[derive(Clone,Copy,Debug)]
@@ -90,6 +92,7 @@ mod closing {
         assert_eq!(DRAINS.get(),0);assert_eq!(CUSTODY.outstanding(),2);
         assert!(CUSTODY.try_metadata().is_some(),"waiting must leave metadata available to the peer");
         drop(loan);settle(dispatch,RunState::Blocked);POLLS.set(POLLS.get()+1);
+        recovery_completion_seam();
     }
     #[derive(Clone,Copy,Eq,PartialEq)]
     enum Path{FaultContinuation,LinuxContinuation,Syscall,UnhandledFault,ChildExit,ChildWait,Blocked,Runnable}
@@ -156,6 +159,26 @@ mod closing {
         let event=access(|g|if g.path==Path::UnhandledFault{signed_exec_trap::Return::TerminateTask}
             else{signed_exec_trap::Return::Syscall}).unwrap();
         Stopped{event,root_asid:0x4000}
+    }
+    // This suite isolates stop-capture and Context hand-back. The external
+    // Recovery executor is a deterministic seam here; its actual mailbox,
+    // prepaid grant and final debit run in test_native_legacy_recovery.
+    fn recovery_completion_seam(){
+        assert_eq!(CUSTODY.outstanding(),0);
+        finish(|group|group.retire());RECOVERED.set(true);
+    }
+    fn retirement_settled(_:u64)->bool{RECOVERED.get()}
+    mod legacy_retirement{
+        use super::*;
+        pub(super) fn request_owner_retirement(epoch:u64){
+            assert_eq!(epoch,7);CUSTODY.close();
+            if CUSTODY.outstanding()==0{recovery_completion_seam();}
+        }
+        pub(super) fn child_closing(_:ObjectKey)->bool{false}
+        pub(super) fn retire_child(_:ObjectKey,_:i32){
+            assert_eq!(CUSTODY.outstanding()&2,2,"exit handoff keeps the original context loan");
+            CHILD_EXIT_CAPTURED.set(true);
+        }
     }
     // ACTUAL_PARALLEL
     fn install(path:Path){
@@ -262,6 +285,7 @@ mod closing {
     fn child_exit_keeps_the_parent_admission_open(){
         install(Path::ChildExit);let child=start(1);let turn=run(1);
         assert_eq!(turn.state,RunState::Exited);assert!(!CUSTODY.closed());assert_active(child);
+        assert!(CHILD_EXIT_CAPTURED.get());
         settle(child,turn.state);assert_eq!(CUSTODY.outstanding(),0);
         let parent=CUSTODY.try_context(0).unwrap();assert_eq!(CUSTODY.outstanding(),1);drop(parent);
         wake(7);assert_eq!(WAKES.get(),1);

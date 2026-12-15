@@ -1,0 +1,3550 @@
+{
+  "schema_version": 1,
+  "kind": "original-19f6-coordination-window-accounting-analysis",
+  "baseline_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+  "baseline_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+  "workflow_run_id": 49366991981,
+  "scope": "Eight original post-BUSINESS_READY Native owner failures only",
+  "new_guest_executions": 0,
+  "ci_reruns_triggered": 0,
+  "production_source_changes": false,
+  "accounting_limits_ns": {
+    "window_wall": 100000000,
+    "kernel_coordination_cpu": 2000000,
+    "coordination_class_cpu": 8000000,
+    "total_cpu": 70000000
+  },
+  "original_report_hashes_unchanged": {
+    "report.md": "5b377c8b0b1696b5e143e9012ff8b448faaf75c1d75ee42d3075314505972712",
+    "diagnosis.json": "06ced60eb1e05842c8ea2958f82c3b1dba0f3a2b10c35e88b7265cf04bc4900e"
+  },
+  "source_extraction": {
+    "baseline_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+    "baseline_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+    "verbatim_accounting_methods": true,
+    "role_admission_replayed": false,
+    "observed_turn_setup_is_adapter": true,
+    "source_files": [
+      {
+        "path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "sha256": "6fd65a1b443766504171491de7d78d9b800e4f041e9e7e70b1f27bfb395c3b37"
+      },
+      {
+        "path": "crates/kernel-core/src/control_plane/mod.rs",
+        "sha256": "4c67246f94a019fe63a1fc26409568adb4add82c3497d21f6ce04f59d87bbcee"
+      },
+      {
+        "path": "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
+        "sha256": "4bb305f0a1fe31e39ac8a2cacb5f14ca258679892624a16099a1a54a4acd78e8"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+        "sha256": "0aa88d53c83d85a79fb6739f338bc3c44b8ac32f0f63c296c9a1a2429d76b6be"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_budget_trace.rs",
+        "sha256": "e1374dc255825686f4d6114b2421220fb4aa9e38c22d6c30e8960e9acc8b92d8"
+      },
+      {
+        "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+        "sha256": "76a6f8bfa4c7bd981559ad79f3369c42ad99d8128a38fbe58bfa3749b652168e"
+      },
+      {
+        "path": "crates/arch-aarch64/src/timer.rs",
+        "sha256": "a25c5099f2337150e2a65ea099489a5a49eba21204c28a9b13405b2444a3f9ad"
+      },
+      {
+        "path": "crates/contracts/src/resource.rs",
+        "sha256": "31ece4cb03cd9206790b1d5ab4cbf15d02489982896cc50a3826e9380fcbbfd3"
+      }
+    ],
+    "extracts": [
+      {
+        "symbol": "Error",
+        "source_path": "crates/kernel-core/src/control_plane/mod.rs",
+        "first_line": 34,
+        "last_line": 43,
+        "verbatim_sha256": "4714a02887e6087a06b6147fcd063e5b236cf55e48475853f94049e2cbcfd012"
+      },
+      {
+        "symbol": "Identity",
+        "source_path": "crates/kernel-core/src/control_plane/mod.rs",
+        "first_line": 47,
+        "last_line": 50,
+        "verbatim_sha256": "2d2c5faae6781891d2dae0c1a5b92a118d7593f639dcf2f3a143d57e6f80b577"
+      },
+      {
+        "symbol": "Class",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 22,
+        "last_line": 29,
+        "verbatim_sha256": "07deee49b043ded021672ded4fc6eca9f565ae4a949c324a914854ac9a92c2a5"
+      },
+      {
+        "symbol": "Turn",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 85,
+        "last_line": 94,
+        "verbatim_sha256": "2760521982776fd7df04babdbb48391301c2d81bf1070d5ef4d0bd43c7fd31a8"
+      },
+      {
+        "symbol": "Settlement",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 107,
+        "last_line": 111,
+        "verbatim_sha256": "41884ea33ff090de3771c14fd7381787ca386dd7c43df6110b594a8e9982c09d"
+      },
+      {
+        "symbol": "Class::index",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 30,
+        "last_line": 34,
+        "verbatim_sha256": "1f3b4ba847282261c6972bc594f270e5085c520ac6d4efd4d7a2c2e019838499"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 132,
+        "last_line": 148,
+        "verbatim_sha256": "0a7eb242f5c5ff134ca6d029218f8057075e2d85bef149035ef6065e2064d941"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger::new",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 155,
+        "last_line": 173,
+        "verbatim_sha256": "0c1c39eea116b67bde3e4eaa186454d02c39bac868cac8062fb26a1bda716b40"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger::start_continuous",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 178,
+        "last_line": 196,
+        "verbatim_sha256": "f5130a941cff921804d9a21702f79c1d80122c1280dcbc9e216b429ba412d615"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger::bind_continuous_origin",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 221,
+        "last_line": 233,
+        "verbatim_sha256": "60c70e40e9267c43ce2d4ba90fe10bba173823dae1ad0e1c839b12f59b27de53"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger::total_spent",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 266,
+        "last_line": 271,
+        "verbatim_sha256": "a1a6fc039fb57b0c0824f7ab1afbbdaff021c1294a1d282bc23be04531419a20"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger::lifetime_total",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 276,
+        "last_line": 281,
+        "verbatim_sha256": "6d6e3dac505afb70d8ad0776613eff4700b061b2c88a816b3aba6849546e2857"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger::account_coordination_gap",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 296,
+        "last_line": 364,
+        "verbatim_sha256": "1be62a2128b21e08eee8e14dc3dd316d8cf696eb925bdf2aac9e1057e1046c1a"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger::time",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 443,
+        "last_line": 449,
+        "verbatim_sha256": "cc1da587514e297aba9e503e2cd0a2770fa1ef4c5bea7a1fa198b3def1cc74d1"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger::enter_window",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 450,
+        "last_line": 470,
+        "verbatim_sha256": "7e3a3294dabb954df1d099b483595797fcc81592e68b661a5fff87da5f5acae0"
+      },
+      {
+        "symbol": "Cpu0BudgetLedger::settle",
+        "source_path": "crates/kernel-core/src/control_plane/role_budget_v0199.rs",
+        "first_line": 869,
+        "last_line": 961,
+        "verbatim_sha256": "6ff46e10b329159d78c410213f7bc0c1117f5fea8e70108512f6cfd95ed6b69b"
+      }
+    ],
+    "replayer_sha256": "07485f3294acee49a2d12a2ffc3ae67964aa77dd9b552ad86bd0bdebc4d26f37"
+  },
+  "interpretation_limits": [
+    "All traces are unsealed diagnostic prefixes: header magic/version/count remain zero; the zero tail and contiguous nonzero rows permit diagnostic replay but not a formal native verifier PASS.",
+    "Replay starts at the recorded continuous-accounting origin. Activity before that origin, after the last row, or after fault containment is not reconstructed.",
+    "Observed grant accounting is replayed; manifest authentication and reserve admission are not independently recreated.",
+    "CPU deltas use the original timer::cpu_ns identity rule for the locked QEMU backend; this analysis does not independently authenticate or recalibrate PMU hardware/runner behavior.",
+    "A crossing scope0 gap is checked conservatively against both endpoint windows, charged exactly once and in full to the later touched window; no proportional wall-time split is inferred.",
+    "Only latest/max WaitProbe records exist. All scope0 gaps and 1-3 ms wall intervals cannot be relabeled as individual waits or settlement polls.",
+    "The cumulative threshold crossing is the observed accounting failure mechanism. It does not by itself establish why execution costs or polling cadence consumed that budget.",
+    "No budget, acceptance criterion, scheduler behavior, or production code was changed, and no Guest was run."
+  ],
+  "cases": [
+    {
+      "mode": "jit",
+      "provenance": {
+        "mode": "jit",
+        "run_id": 49366991981,
+        "job_id": 151932642907,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642907",
+        "artifact": {
+          "id": 16797759717,
+          "name": "native-owner-jit-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+          "size_bytes": 42951015,
+          "sha256": "0d90fefc8b0184af3fc90aa679b1ad8b159886d54f3dd4db9cd3709a65ac3f6f",
+          "hash_verified_against_github_digest": true,
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16797759717"
+        },
+        "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+        "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+        "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+        "feature": "v0303-native-owner-trial",
+        "signed_cfgs": [
+          "cyxia_business_package",
+          "cyxia_business_task_services",
+          "cyxia_control_plane_disabled",
+          "cyxia_lifecycle_package_signature",
+          "cyxia_signed_resident",
+          "cyxia_startup_catalog"
+        ],
+        "signed_kernel_sha256": "1ad20588f2f617186f72e6955b96e89356c00bca426ad713324e4f38c7c57859",
+        "original_serial_evidence": {
+          "path": "raw/jit/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2218,
+          "sha256": "f24e73c7b5ef3f7cfc121bfeceb06fa6de2a943e1d35130ad2898209eeba4dd0",
+          "kind": "ORIGINAL_BYTES"
+        }
+      },
+      "original_archive_members_byte_identical": [
+        "failure-cpu0-budget-trace.bin",
+        "failure-startup-wait-trace.bin",
+        "serial.txt"
+      ],
+      "trace": {
+        "original_file": "owner-all/jit/trial/guest/failure-cpu0-budget-trace.bin",
+        "bytes": 266240,
+        "sha256": "d185e0a614d75daa5bcfdabdafcce32faf064758ec19f0c689b549639c07053e",
+        "retained_gzip": "coordination-window-evidence/jit-budget-trace.bin.gz",
+        "gzip_sha256": "c98789b9b36d3fa21cd098903361b0a521680d7a5985d526be62b5075d178338",
+        "header_words": [
+          0,
+          0,
+          0,
+          29186512,
+          14958,
+          29148880,
+          1,
+          36,
+          2801,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          31
+        ],
+        "sealed": false,
+        "count_published": false,
+        "inferred_contiguous_nonzero_rows": 2909,
+        "capacity_rows": 4096,
+        "zero_tail_verified": true,
+        "row_holes_observed": false,
+        "origin_wall_ns": 29186512,
+        "origin_cpu_tick": 14958,
+        "last_wall_ns": 57431835840,
+        "last_cpu_tick": 2579402090,
+        "visible_cpu_delta_ns": 2579387132,
+        "monotone_wall_and_cpu_and_valid_sampling_brackets": true,
+        "formal_native_verifier_pass": false
+      },
+      "replay": {
+        "method": "Verbatim 19f6 accounting methods plus reconstructed observed Turn setup",
+        "matches_independent_python_replay_all_rows": true,
+        "first_and_only_visible_overrun_row": 2908,
+        "paid_turn_overrun_rows": [],
+        "paid_turn_crossed_window_rows": [],
+        "visible_lifetime_total_equals_endpoint_delta": true,
+        "role_manifest_authentication_and_reservation_admission_replayed": false
+      },
+      "business_ready_observed": true,
+      "uart_coordination": {
+        "a_last_interval_actual_cpu_ns": 4839,
+        "b_interval_end_wall_ns": 57431835840,
+        "c_crossed_window": 0,
+        "matches_last_trace_row": true
+      },
+      "last_window": {
+        "index": 574,
+        "aligned_start_ns": 57400000000,
+        "aligned_end_ns": 57500000000,
+        "observed_until_ns": 57431835840,
+        "row_count": 41,
+        "groups": {
+          "scope0_gap": {
+            "count": 38,
+            "actual_cpu_ns": 1453139,
+            "max_interval_cpu_ns": 578543,
+            "row_indices": [
+              2868,
+              2869,
+              2871,
+              2873,
+              2875,
+              2876,
+              2877,
+              2878,
+              2879,
+              2880,
+              2881,
+              2882,
+              2883,
+              2884,
+              2885,
+              2886,
+              2887,
+              2888,
+              2889,
+              2890,
+              2891,
+              2892,
+              2893,
+              2894,
+              2895,
+              2896,
+              2897,
+              2898,
+              2899,
+              2900,
+              2901,
+              2902,
+              2903,
+              2904,
+              2905,
+              2906,
+              2907,
+              2908
+            ],
+            "max_interval_row_indices": [
+              2871
+            ]
+          },
+          "paid_kernel_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 548920,
+            "max_interval_cpu_ns": 548920,
+            "row_indices": [
+              2874
+            ],
+            "max_interval_row_indices": [
+              2874
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 1000000,
+                "count": 1,
+                "actual_cpu_ns": 548920
+              }
+            ]
+          },
+          "paid_role_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 273371,
+            "max_interval_cpu_ns": 273371,
+            "row_indices": [
+              2872
+            ],
+            "max_interval_row_indices": [
+              2872
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 500000,
+                "count": 1,
+                "actual_cpu_ns": 273371
+              }
+            ]
+          },
+          "paid_recovery": {
+            "count": 1,
+            "actual_cpu_ns": 548307,
+            "max_interval_cpu_ns": 548307,
+            "row_indices": [
+              2870
+            ],
+            "max_interval_row_indices": [
+              2870
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 8000000,
+                "count": 1,
+                "actual_cpu_ns": 548307
+              }
+            ]
+          }
+        },
+        "carry_in_gap": {
+          "index": 2868,
+          "window": 574,
+          "actual_ns": 78841,
+          "early_kernel_before_ns": 363811,
+          "target_kernel_before_ns": 0,
+          "kernel_after_ns": 78841,
+          "class_coordination_after_ns": 78841,
+          "recovery_after_ns": 0,
+          "total_after_ns": 78841,
+          "overrun": 0,
+          "crossed_window": 1,
+          "ordinary_closed": 0,
+          "early_overrun": 0,
+          "late_overrun": 0,
+          "lifetime_total_ns": 2576642236,
+          "kind": "scope0_gap",
+          "scope": 0,
+          "start_wall_ns": 57301431680,
+          "end_wall_ns": 57400167664,
+          "wall_duration_ns": 98735984,
+          "start_cpu_tick": 2576578353,
+          "end_cpu_tick": 2576657194,
+          "end_bracket_before_ns": 57400162832,
+          "quota_ns": 0,
+          "deadline_wall_ns": 0,
+          "role_slot_plus_one": 0,
+          "actor_id": 0,
+          "actor_generation": 0,
+          "returned": 0
+        },
+        "kernel_coordination_before_final_gap_ns": 1997220,
+        "final_gap_cpu_ns": 4839,
+        "kernel_coordination_after_final_gap_ns": 2002059,
+        "kernel_coordination_excess_ns": 2059,
+        "class_coordination_total_ns": 2275430,
+        "total_all_classes_ns": 2823737,
+        "recovery_cpu_ns": 548307,
+        "table_file": "coordination-window-evidence/jit-last-window.tsv",
+        "table_sha256": "97384cb4740ca3232f63b91481dda93049548ecd4ef9029315def6ecb291b9eb",
+        "descriptive_gap_wall_1_to_3ms": {
+          "count": 11,
+          "actual_cpu_ns": 1061648,
+          "row_indices": [
+            2871,
+            2879,
+            2882,
+            2885,
+            2888,
+            2891,
+            2894,
+            2897,
+            2900,
+            2903,
+            2906
+          ],
+          "interpretation": "Wall-duration bucket only; not an identified WFI or polling count"
+        }
+      },
+      "wait_probe": {
+        "original_sha256": "040ae2220635c77c653e9db5f8b8a23d53038067b79890fff8ab293a02fd112d",
+        "retained_file": "coordination-window-evidence/jit-startup-wait-trace.bin",
+        "version": 2,
+        "sequence": 1170,
+        "total_recorded_waits": 585,
+        "maximum_recorded_at_wait": 561,
+        "latest": {
+          "deadline_wall_ns": 57431738048,
+          "start_wall_ns": 57429743296,
+          "start_cpu_tick": 2579348900,
+          "end_wall_ns": 57431820752,
+          "end_cpu_tick": 2579392341,
+          "fault": false,
+          "cpu_delta_ns": 43441,
+          "deadline_minus_start_ns": 1994752,
+          "elapsed_wall_ns": 2077456,
+          "irqs_start": 25,
+          "irqs_end": 26,
+          "matched_budget_row_indices": [
+            2906
+          ],
+          "raw_words": [
+            57431738048,
+            57429743296,
+            2579348900,
+            25,
+            57429753312,
+            2579358389,
+            25,
+            57431808160,
+            2579386691,
+            26,
+            57431813472,
+            2579389926,
+            26,
+            57431820752,
+            2579392341,
+            26,
+            0,
+            43441,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "matches_final_fault_gap": false
+        },
+        "maximum": {
+          "deadline_wall_ns": 56100000000,
+          "start_wall_ns": 56007052448,
+          "start_cpu_tick": 2557718293,
+          "end_wall_ns": 56100333408,
+          "end_cpu_tick": 2557854396,
+          "fault": false,
+          "cpu_delta_ns": 136103,
+          "deadline_minus_start_ns": 92947552,
+          "elapsed_wall_ns": 93280960,
+          "irqs_start": 0,
+          "irqs_end": 1,
+          "matched_budget_row_indices": [
+            2803
+          ],
+          "raw_words": [
+            56100000000,
+            56007052448,
+            2557718293,
+            0,
+            56007063296,
+            2557728130,
+            0,
+            56100311232,
+            2557844708,
+            1,
+            56100322688,
+            2557850310,
+            1,
+            56100333408,
+            2557854396,
+            1,
+            0,
+            136103,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "per_wait_history_available": false
+      }
+    },
+    {
+      "mode": "provider",
+      "provenance": {
+        "mode": "provider",
+        "run_id": 49366991981,
+        "job_id": 151932642913,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642913",
+        "artifact": {
+          "id": 16798444315,
+          "name": "native-owner-provider-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+          "size_bytes": 43773375,
+          "sha256": "0a852a7892ea06c0183a149572d7a7b6becbdc248df5195ce000016f3737442f",
+          "hash_verified_against_github_digest": true,
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798444315"
+        },
+        "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+        "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+        "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+        "feature": "v0303-native-owner-trial",
+        "signed_cfgs": [
+          "cyxia_business_package",
+          "cyxia_business_task_services",
+          "cyxia_control_plane_disabled",
+          "cyxia_lifecycle_package_signature",
+          "cyxia_signed_resident",
+          "cyxia_startup_catalog"
+        ],
+        "signed_kernel_sha256": "64e75c77daed9f702d4481543e5a0b82a60279bd4dbb5b996d5162b588dbb387",
+        "original_serial_evidence": {
+          "path": "raw/provider/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2207,
+          "sha256": "4f7e28cd74fdd6b9b17d08e20c87322cd86bbbe49dd0daa595601807f8e18d6a",
+          "kind": "ORIGINAL_BYTES"
+        }
+      },
+      "original_archive_members_byte_identical": [
+        "failure-cpu0-budget-trace.bin",
+        "failure-startup-wait-trace.bin",
+        "serial.txt"
+      ],
+      "trace": {
+        "original_file": "owner-all/provider/trial/guest/failure-cpu0-budget-trace.bin",
+        "bytes": 266240,
+        "sha256": "c6e2b191c419ec454915a561be436b7a04154019666b688bbd328d6a4aae79f6",
+        "retained_gzip": "coordination-window-evidence/provider-budget-trace.bin.gz",
+        "gzip_sha256": "ec5a588e7d61588f0874b21a3b679c16dbbac1d69e7e12e8388d3ae5785c798a",
+        "header_words": [
+          0,
+          0,
+          0,
+          18188784,
+          15404,
+          18152720,
+          1,
+          21,
+          2056,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          16
+        ],
+        "sealed": false,
+        "count_published": false,
+        "inferred_contiguous_nonzero_rows": 2195,
+        "capacity_rows": 4096,
+        "zero_tail_verified": true,
+        "row_holes_observed": false,
+        "origin_wall_ns": 18188784,
+        "origin_cpu_tick": 15404,
+        "last_wall_ns": 42545748000,
+        "last_cpu_tick": 1888980840,
+        "visible_cpu_delta_ns": 1888965436,
+        "monotone_wall_and_cpu_and_valid_sampling_brackets": true,
+        "formal_native_verifier_pass": false
+      },
+      "replay": {
+        "method": "Verbatim 19f6 accounting methods plus reconstructed observed Turn setup",
+        "matches_independent_python_replay_all_rows": true,
+        "first_and_only_visible_overrun_row": 2194,
+        "paid_turn_overrun_rows": [],
+        "paid_turn_crossed_window_rows": [],
+        "visible_lifetime_total_equals_endpoint_delta": true,
+        "role_manifest_authentication_and_reservation_admission_replayed": false
+      },
+      "business_ready_observed": true,
+      "uart_coordination": {
+        "a_last_interval_actual_cpu_ns": 34321,
+        "b_interval_end_wall_ns": 42545748000,
+        "c_crossed_window": 0,
+        "matches_last_trace_row": true
+      },
+      "last_window": {
+        "index": 425,
+        "aligned_start_ns": 42500000000,
+        "aligned_end_ns": 42600000000,
+        "observed_until_ns": 42545748000,
+        "row_count": 72,
+        "groups": {
+          "scope0_gap": {
+            "count": 63,
+            "actual_cpu_ns": 1589331,
+            "max_interval_cpu_ns": 462709,
+            "row_indices": [
+              2123,
+              2124,
+              2126,
+              2128,
+              2130,
+              2131,
+              2132,
+              2133,
+              2134,
+              2135,
+              2136,
+              2137,
+              2138,
+              2139,
+              2140,
+              2141,
+              2142,
+              2143,
+              2144,
+              2145,
+              2146,
+              2147,
+              2148,
+              2149,
+              2150,
+              2151,
+              2152,
+              2153,
+              2154,
+              2156,
+              2157,
+              2158,
+              2159,
+              2160,
+              2161,
+              2162,
+              2164,
+              2165,
+              2166,
+              2167,
+              2169,
+              2170,
+              2171,
+              2172,
+              2174,
+              2175,
+              2176,
+              2177,
+              2179,
+              2180,
+              2181,
+              2182,
+              2183,
+              2184,
+              2185,
+              2186,
+              2187,
+              2188,
+              2189,
+              2190,
+              2191,
+              2193,
+              2194
+            ],
+            "max_interval_row_indices": [
+              2126
+            ]
+          },
+          "paid_kernel_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 420132,
+            "max_interval_cpu_ns": 420132,
+            "row_indices": [
+              2129
+            ],
+            "max_interval_row_indices": [
+              2129
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 1000000,
+                "count": 1,
+                "actual_cpu_ns": 420132
+              }
+            ]
+          },
+          "paid_role_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 222541,
+            "max_interval_cpu_ns": 222541,
+            "row_indices": [
+              2127
+            ],
+            "max_interval_row_indices": [
+              2127
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 500000,
+                "count": 1,
+                "actual_cpu_ns": 222541
+              }
+            ]
+          },
+          "paid_recovery": {
+            "count": 7,
+            "actual_cpu_ns": 679485,
+            "max_interval_cpu_ns": 537931,
+            "row_indices": [
+              2125,
+              2155,
+              2163,
+              2168,
+              2173,
+              2178,
+              2192
+            ],
+            "max_interval_row_indices": [
+              2125
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 100000,
+                "count": 6,
+                "actual_cpu_ns": 141554
+              },
+              {
+                "quota_ns": 8000000,
+                "count": 1,
+                "actual_cpu_ns": 537931
+              }
+            ]
+          }
+        },
+        "carry_in_gap": {
+          "index": 2123,
+          "window": 425,
+          "actual_ns": 77203,
+          "early_kernel_before_ns": 281790,
+          "target_kernel_before_ns": 0,
+          "kernel_after_ns": 77203,
+          "class_coordination_after_ns": 77203,
+          "recovery_after_ns": 0,
+          "total_after_ns": 77203,
+          "overrun": 0,
+          "crossed_window": 1,
+          "ordinary_closed": 0,
+          "early_overrun": 0,
+          "late_overrun": 0,
+          "lifetime_total_ns": 1886131150,
+          "kind": "scope0_gap",
+          "scope": 0,
+          "start_wall_ns": 42401102048,
+          "end_wall_ns": 42500195520,
+          "wall_duration_ns": 99093472,
+          "start_cpu_tick": 1886069351,
+          "end_cpu_tick": 1886146554,
+          "end_bracket_before_ns": 42500192224,
+          "quota_ns": 0,
+          "deadline_wall_ns": 0,
+          "role_slot_plus_one": 0,
+          "actor_id": 0,
+          "actor_generation": 0,
+          "returned": 0
+        },
+        "kernel_coordination_before_final_gap_ns": 1975142,
+        "final_gap_cpu_ns": 34321,
+        "kernel_coordination_after_final_gap_ns": 2009463,
+        "kernel_coordination_excess_ns": 9463,
+        "class_coordination_total_ns": 2232004,
+        "total_all_classes_ns": 2911489,
+        "recovery_cpu_ns": 679485,
+        "table_file": "coordination-window-evidence/provider-last-window.tsv",
+        "table_sha256": "6f8d84b362411f8c7ed85aa15d73477a39a3be1368c61ff4dc6483793920f6c1",
+        "descriptive_gap_wall_1_to_3ms": {
+          "count": 17,
+          "actual_cpu_ns": 1093961,
+          "row_indices": [
+            2126,
+            2134,
+            2137,
+            2140,
+            2143,
+            2146,
+            2149,
+            2157,
+            2160,
+            2165,
+            2170,
+            2175,
+            2180,
+            2183,
+            2186,
+            2189,
+            2194
+          ],
+          "interpretation": "Wall-duration bucket only; not an identified WFI or polling count"
+        }
+      },
+      "wait_probe": {
+        "original_sha256": "ad5dcb511f9fc4dbc4c57c7b784145aeea812e690e008e584d30ba9871b8e585",
+        "retained_file": "coordination-window-evidence/provider-startup-wait-trace.bin",
+        "version": 2,
+        "sequence": 886,
+        "total_recorded_waits": 443,
+        "maximum_recorded_at_wait": 345,
+        "latest": {
+          "deadline_wall_ns": 42545673952,
+          "start_wall_ns": 42543679648,
+          "start_cpu_tick": 1888946519,
+          "end_wall_ns": 42545748000,
+          "end_cpu_tick": 1888980840,
+          "fault": true,
+          "cpu_delta_ns": 34321,
+          "deadline_minus_start_ns": 1994304,
+          "elapsed_wall_ns": 2068352,
+          "irqs_start": 32,
+          "irqs_end": 33,
+          "matched_budget_row_indices": [
+            2194
+          ],
+          "raw_words": [
+            42545673952,
+            42543679648,
+            1888946519,
+            32,
+            42543686912,
+            1888953359,
+            32,
+            42545724992,
+            1888975723,
+            33,
+            42545741920,
+            1888978827,
+            33,
+            42545748000,
+            1888980840,
+            33,
+            1,
+            34321,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "matches_final_fault_gap": true
+        },
+        "maximum": {
+          "deadline_wall_ns": 34500000000,
+          "start_wall_ns": 34407141024,
+          "start_cpu_tick": 1564018563,
+          "end_wall_ns": 34500500032,
+          "end_cpu_tick": 1564181466,
+          "fault": false,
+          "cpu_delta_ns": 162903,
+          "deadline_minus_start_ns": 92858976,
+          "elapsed_wall_ns": 93359008,
+          "irqs_start": 0,
+          "irqs_end": 0,
+          "matched_budget_row_indices": [
+            1723
+          ],
+          "raw_words": [
+            34500000000,
+            34407141024,
+            1564018563,
+            0,
+            34407150704,
+            1564027877,
+            0,
+            34500486272,
+            1564174466,
+            0,
+            34500491584,
+            1564177580,
+            0,
+            34500500032,
+            1564181466,
+            0,
+            0,
+            162903,
+            34500463264,
+            1564161756,
+            0,
+            34500478016,
+            1564170420,
+            0
+          ]
+        },
+        "per_wait_history_available": false
+      }
+    },
+    {
+      "mode": "provider-dynamic",
+      "provenance": {
+        "mode": "provider-dynamic",
+        "run_id": 49366991981,
+        "job_id": 151932642993,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642993",
+        "artifact": {
+          "id": 16798632671,
+          "name": "native-owner-provider-dynamic-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+          "size_bytes": 43760386,
+          "sha256": "09f611325b623cd859af3f8b42ebddf31c30b4382b0c6812cf2be637005ddcd4",
+          "hash_verified_against_github_digest": true,
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798632671"
+        },
+        "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+        "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+        "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+        "feature": "v0303-native-owner-trial",
+        "signed_cfgs": [
+          "cyxia_business_package",
+          "cyxia_business_task_services",
+          "cyxia_control_plane_disabled",
+          "cyxia_lifecycle_package_signature",
+          "cyxia_signed_resident",
+          "cyxia_startup_catalog"
+        ],
+        "signed_kernel_sha256": "1b9c237d97d2340c1f655bfdb23f306348a5cb82daccc5957051d75cfa33e40d",
+        "original_serial_evidence": {
+          "path": "raw/provider-dynamic/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2210,
+          "sha256": "29537fb779341d1ba40c382a9acb83b8cfa226daeef49d9efb89039faa3364a3",
+          "kind": "ORIGINAL_BYTES"
+        }
+      },
+      "original_archive_members_byte_identical": [
+        "failure-cpu0-budget-trace.bin",
+        "failure-startup-wait-trace.bin",
+        "serial.txt"
+      ],
+      "trace": {
+        "original_file": "owner-all/provider-dynamic/trial/guest/failure-cpu0-budget-trace.bin",
+        "bytes": 266240,
+        "sha256": "53db7e078215d6fd170c6cf0f8b17ea85614549e3b4a0826b5a2b92a04f0957e",
+        "retained_gzip": "coordination-window-evidence/provider-dynamic-budget-trace.bin.gz",
+        "gzip_sha256": "f41954831177070463866cb362f28cedf8f0ca7683fa0c1a9c1e1064a1aaf4c6",
+        "header_words": [
+          0,
+          0,
+          0,
+          20144000,
+          10768,
+          20109888,
+          1,
+          31,
+          1671,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          26
+        ],
+        "sealed": false,
+        "count_published": false,
+        "inferred_contiguous_nonzero_rows": 1811,
+        "capacity_rows": 4096,
+        "zero_tail_verified": true,
+        "row_holes_observed": false,
+        "origin_wall_ns": 20144000,
+        "origin_cpu_tick": 10768,
+        "last_wall_ns": 34848004976,
+        "last_cpu_tick": 1536389000,
+        "visible_cpu_delta_ns": 1536378232,
+        "monotone_wall_and_cpu_and_valid_sampling_brackets": true,
+        "formal_native_verifier_pass": false
+      },
+      "replay": {
+        "method": "Verbatim 19f6 accounting methods plus reconstructed observed Turn setup",
+        "matches_independent_python_replay_all_rows": true,
+        "first_and_only_visible_overrun_row": 1810,
+        "paid_turn_overrun_rows": [],
+        "paid_turn_crossed_window_rows": [],
+        "visible_lifetime_total_equals_endpoint_delta": true,
+        "role_manifest_authentication_and_reservation_admission_replayed": false
+      },
+      "business_ready_observed": true,
+      "uart_coordination": {
+        "a_last_interval_actual_cpu_ns": 40628,
+        "b_interval_end_wall_ns": 34848004976,
+        "c_crossed_window": 0,
+        "matches_last_trace_row": true
+      },
+      "last_window": {
+        "index": 348,
+        "aligned_start_ns": 34800000000,
+        "aligned_end_ns": 34900000000,
+        "observed_until_ns": 34848004976,
+        "row_count": 73,
+        "groups": {
+          "scope0_gap": {
+            "count": 63,
+            "actual_cpu_ns": 1652720,
+            "max_interval_cpu_ns": 385352,
+            "row_indices": [
+              1738,
+              1739,
+              1741,
+              1743,
+              1745,
+              1746,
+              1747,
+              1749,
+              1750,
+              1751,
+              1752,
+              1753,
+              1754,
+              1755,
+              1756,
+              1757,
+              1758,
+              1759,
+              1760,
+              1761,
+              1762,
+              1763,
+              1764,
+              1765,
+              1766,
+              1767,
+              1768,
+              1769,
+              1770,
+              1771,
+              1772,
+              1773,
+              1774,
+              1775,
+              1776,
+              1778,
+              1779,
+              1780,
+              1781,
+              1782,
+              1783,
+              1784,
+              1786,
+              1787,
+              1788,
+              1789,
+              1791,
+              1792,
+              1793,
+              1794,
+              1796,
+              1797,
+              1798,
+              1799,
+              1801,
+              1802,
+              1803,
+              1804,
+              1806,
+              1807,
+              1808,
+              1809,
+              1810
+            ],
+            "max_interval_row_indices": [
+              1741
+            ]
+          },
+          "paid_kernel_coordination": {
+            "count": 2,
+            "actual_cpu_ns": 352855,
+            "max_interval_cpu_ns": 325169,
+            "row_indices": [
+              1744,
+              1748
+            ],
+            "max_interval_row_indices": [
+              1744
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 1000000,
+                "count": 2,
+                "actual_cpu_ns": 352855
+              }
+            ]
+          },
+          "paid_role_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 218194,
+            "max_interval_cpu_ns": 218194,
+            "row_indices": [
+              1742
+            ],
+            "max_interval_row_indices": [
+              1742
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 500000,
+                "count": 1,
+                "actual_cpu_ns": 218194
+              }
+            ]
+          },
+          "paid_recovery": {
+            "count": 7,
+            "actual_cpu_ns": 816876,
+            "max_interval_cpu_ns": 664772,
+            "row_indices": [
+              1740,
+              1777,
+              1785,
+              1790,
+              1795,
+              1800,
+              1805
+            ],
+            "max_interval_row_indices": [
+              1740
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 100000,
+                "count": 6,
+                "actual_cpu_ns": 152104
+              },
+              {
+                "quota_ns": 8000000,
+                "count": 1,
+                "actual_cpu_ns": 664772
+              }
+            ]
+          }
+        },
+        "carry_in_gap": {
+          "index": 1738,
+          "window": 348,
+          "actual_ns": 84371,
+          "early_kernel_before_ns": 251688,
+          "target_kernel_before_ns": 0,
+          "kernel_after_ns": 84371,
+          "class_coordination_after_ns": 84371,
+          "recovery_after_ns": 0,
+          "total_after_ns": 84371,
+          "overrun": 0,
+          "crossed_window": 1,
+          "ordinary_closed": 0,
+          "early_overrun": 0,
+          "late_overrun": 0,
+          "lifetime_total_ns": 1533421958,
+          "kind": "scope0_gap",
+          "scope": 0,
+          "start_wall_ns": 34701156240,
+          "end_wall_ns": 34800219568,
+          "wall_duration_ns": 99063328,
+          "start_cpu_tick": 1533348355,
+          "end_cpu_tick": 1533432726,
+          "end_bracket_before_ns": 34800217424,
+          "quota_ns": 0,
+          "deadline_wall_ns": 0,
+          "role_slot_plus_one": 0,
+          "actor_id": 0,
+          "actor_generation": 0,
+          "returned": 0
+        },
+        "kernel_coordination_before_final_gap_ns": 1964947,
+        "final_gap_cpu_ns": 40628,
+        "kernel_coordination_after_final_gap_ns": 2005575,
+        "kernel_coordination_excess_ns": 5575,
+        "class_coordination_total_ns": 2223769,
+        "total_all_classes_ns": 3040645,
+        "recovery_cpu_ns": 816876,
+        "table_file": "coordination-window-evidence/provider-dynamic-last-window.tsv",
+        "table_sha256": "977cffc2816458b47919101d957d1937c808118bd86156b228a373f84661473f",
+        "descriptive_gap_wall_1_to_3ms": {
+          "count": 18,
+          "actual_cpu_ns": 1200403,
+          "row_indices": [
+            1741,
+            1746,
+            1750,
+            1753,
+            1756,
+            1759,
+            1762,
+            1768,
+            1771,
+            1774,
+            1779,
+            1782,
+            1787,
+            1792,
+            1797,
+            1802,
+            1807,
+            1810
+          ],
+          "interpretation": "Wall-duration bucket only; not an identified WFI or polling count"
+        }
+      },
+      "wait_probe": {
+        "original_sha256": "aac79646c34a3a701eec50dfeb16f2b27d2a5d4e4076dcade44bffcf4702ec52",
+        "retained_file": "coordination-window-evidence/provider-dynamic-startup-wait-trace.bin",
+        "version": 2,
+        "sequence": 732,
+        "total_recorded_waits": 366,
+        "maximum_recorded_at_wait": 114,
+        "latest": {
+          "deadline_wall_ns": 34847938048,
+          "start_wall_ns": 34845941232,
+          "start_cpu_tick": 1536348372,
+          "end_wall_ns": 34848004976,
+          "end_cpu_tick": 1536389000,
+          "fault": true,
+          "cpu_delta_ns": 40628,
+          "deadline_minus_start_ns": 1996816,
+          "elapsed_wall_ns": 2063744,
+          "irqs_start": 32,
+          "irqs_end": 33,
+          "matched_budget_row_indices": [
+            1810
+          ],
+          "raw_words": [
+            34847938048,
+            34845941232,
+            1536348372,
+            32,
+            34845949968,
+            1536355371,
+            32,
+            34847998128,
+            1536385720,
+            33,
+            34848000944,
+            1536387574,
+            33,
+            34848004976,
+            1536389000,
+            33,
+            1,
+            40628,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "matches_final_fault_gap": true
+        },
+        "maximum": {
+          "deadline_wall_ns": 11400000000,
+          "start_wall_ns": 11306991536,
+          "start_cpu_tick": 506720344,
+          "end_wall_ns": 11401333296,
+          "end_cpu_tick": 507900299,
+          "fault": false,
+          "cpu_delta_ns": 1179955,
+          "deadline_minus_start_ns": 93008464,
+          "elapsed_wall_ns": 94341760,
+          "irqs_start": 0,
+          "irqs_end": 0,
+          "matched_budget_row_indices": [
+            568
+          ],
+          "raw_words": [
+            11400000000,
+            11306991536,
+            506720344,
+            0,
+            11306999104,
+            506727720,
+            0,
+            11401320944,
+            507894106,
+            0,
+            11401327312,
+            507897368,
+            0,
+            11401333296,
+            507900299,
+            0,
+            0,
+            1179955,
+            11400155216,
+            506736888,
+            0,
+            11400166848,
+            506743497,
+            0
+          ]
+        },
+        "per_wait_history_available": false
+      }
+    },
+    {
+      "mode": "runtime-continuation",
+      "provenance": {
+        "mode": "runtime-continuation",
+        "run_id": 49366991981,
+        "job_id": 151932642912,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642912",
+        "artifact": {
+          "id": 16796887868,
+          "name": "native-owner-runtime-continuation-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+          "size_bytes": 42910297,
+          "sha256": "2f600ddeeb263469e188cf777b2487ec02922318de81d154e211ccce46fdf430",
+          "hash_verified_against_github_digest": true,
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16796887868"
+        },
+        "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+        "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+        "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+        "feature": "v0303-native-owner-trial",
+        "signed_cfgs": [
+          "cyxia_business_package",
+          "cyxia_business_task_services",
+          "cyxia_control_plane_disabled",
+          "cyxia_lifecycle_package_signature",
+          "cyxia_signed_resident",
+          "cyxia_startup_catalog"
+        ],
+        "signed_kernel_sha256": "12d96718f3d21b10d05122a61e6a57b2018baf6457307793e0754c97b4710642",
+        "original_serial_evidence": {
+          "path": "raw/runtime-continuation/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2243,
+          "sha256": "5eddc4e50aa7c2b048d2ab8896453538c10045aec7f235c7ef992b365d489da2",
+          "kind": "ORIGINAL_BYTES"
+        }
+      },
+      "original_archive_members_byte_identical": [
+        "failure-cpu0-budget-trace.bin",
+        "failure-startup-wait-trace.bin",
+        "serial.txt"
+      ],
+      "trace": {
+        "original_file": "owner-all/runtime-continuation/trial/guest/failure-cpu0-budget-trace.bin",
+        "bytes": 266240,
+        "sha256": "f22b112ca1dc635e7983b0163b0bd8b591acf183c6961071424297f2efc8eeb6",
+        "retained_gzip": "coordination-window-evidence/runtime-continuation-budget-trace.bin.gz",
+        "gzip_sha256": "5b10cabf1d57139b289edab757fc9b501019adab661ff2a86dd54c3a085d2080",
+        "header_words": [
+          0,
+          0,
+          0,
+          21995792,
+          9583,
+          21970112,
+          1,
+          26,
+          1081,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          21
+        ],
+        "sealed": false,
+        "count_published": false,
+        "inferred_contiguous_nonzero_rows": 1222,
+        "capacity_rows": 4096,
+        "zero_tail_verified": true,
+        "row_holes_observed": false,
+        "origin_wall_ns": 21995792,
+        "origin_cpu_tick": 9583,
+        "last_wall_ns": 23052686512,
+        "last_cpu_tick": 981509231,
+        "visible_cpu_delta_ns": 981499648,
+        "monotone_wall_and_cpu_and_valid_sampling_brackets": true,
+        "formal_native_verifier_pass": false
+      },
+      "replay": {
+        "method": "Verbatim 19f6 accounting methods plus reconstructed observed Turn setup",
+        "matches_independent_python_replay_all_rows": true,
+        "first_and_only_visible_overrun_row": 1221,
+        "paid_turn_overrun_rows": [],
+        "paid_turn_crossed_window_rows": [],
+        "visible_lifetime_total_equals_endpoint_delta": true,
+        "role_manifest_authentication_and_reservation_admission_replayed": false
+      },
+      "business_ready_observed": true,
+      "uart_coordination": {
+        "a_last_interval_actual_cpu_ns": 43896,
+        "b_interval_end_wall_ns": 23052686512,
+        "c_crossed_window": 0,
+        "matches_last_trace_row": true
+      },
+      "last_window": {
+        "index": 230,
+        "aligned_start_ns": 23000000000,
+        "aligned_end_ns": 23100000000,
+        "observed_until_ns": 23052686512,
+        "row_count": 74,
+        "groups": {
+          "scope0_gap": {
+            "count": 69,
+            "actual_cpu_ns": 1587923,
+            "max_interval_cpu_ns": 281030,
+            "row_indices": [
+              1148,
+              1149,
+              1151,
+              1153,
+              1155,
+              1156,
+              1157,
+              1159,
+              1160,
+              1161,
+              1163,
+              1164,
+              1165,
+              1166,
+              1167,
+              1168,
+              1169,
+              1170,
+              1171,
+              1172,
+              1173,
+              1174,
+              1175,
+              1176,
+              1177,
+              1178,
+              1179,
+              1180,
+              1181,
+              1182,
+              1183,
+              1184,
+              1185,
+              1186,
+              1187,
+              1188,
+              1189,
+              1190,
+              1191,
+              1192,
+              1193,
+              1194,
+              1195,
+              1196,
+              1197,
+              1198,
+              1199,
+              1200,
+              1201,
+              1202,
+              1203,
+              1204,
+              1205,
+              1206,
+              1207,
+              1208,
+              1209,
+              1210,
+              1211,
+              1212,
+              1213,
+              1214,
+              1215,
+              1216,
+              1217,
+              1218,
+              1219,
+              1220,
+              1221
+            ],
+            "max_interval_row_indices": [
+              1151
+            ]
+          },
+          "paid_kernel_coordination": {
+            "count": 3,
+            "actual_cpu_ns": 419392,
+            "max_interval_cpu_ns": 224085,
+            "row_indices": [
+              1154,
+              1158,
+              1162
+            ],
+            "max_interval_row_indices": [
+              1154
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 1000000,
+                "count": 3,
+                "actual_cpu_ns": 419392
+              }
+            ]
+          },
+          "paid_role_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 153573,
+            "max_interval_cpu_ns": 153573,
+            "row_indices": [
+              1152
+            ],
+            "max_interval_row_indices": [
+              1152
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 500000,
+                "count": 1,
+                "actual_cpu_ns": 153573
+              }
+            ]
+          },
+          "paid_recovery": {
+            "count": 1,
+            "actual_cpu_ns": 413848,
+            "max_interval_cpu_ns": 413848,
+            "row_indices": [
+              1150
+            ],
+            "max_interval_row_indices": [
+              1150
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 8000000,
+                "count": 1,
+                "actual_cpu_ns": 413848
+              }
+            ]
+          }
+        },
+        "carry_in_gap": {
+          "index": 1148,
+          "window": 230,
+          "actual_ns": 61534,
+          "early_kernel_before_ns": 175930,
+          "target_kernel_before_ns": 0,
+          "kernel_after_ns": 61534,
+          "class_coordination_after_ns": 61534,
+          "recovery_after_ns": 0,
+          "total_after_ns": 61534,
+          "overrun": 0,
+          "crossed_window": 1,
+          "ordinary_closed": 0,
+          "early_overrun": 0,
+          "late_overrun": 0,
+          "lifetime_total_ns": 978986446,
+          "kind": "scope0_gap",
+          "scope": 0,
+          "start_wall_ns": 22900897520,
+          "end_wall_ns": 23000334880,
+          "wall_duration_ns": 99437360,
+          "start_cpu_tick": 978934495,
+          "end_cpu_tick": 978996029,
+          "end_bracket_before_ns": 23000331696,
+          "quota_ns": 0,
+          "deadline_wall_ns": 0,
+          "role_slot_plus_one": 0,
+          "actor_id": 0,
+          "actor_generation": 0,
+          "returned": 0
+        },
+        "kernel_coordination_before_final_gap_ns": 1963419,
+        "final_gap_cpu_ns": 43896,
+        "kernel_coordination_after_final_gap_ns": 2007315,
+        "kernel_coordination_excess_ns": 7315,
+        "class_coordination_total_ns": 2160888,
+        "total_all_classes_ns": 2574736,
+        "recovery_cpu_ns": 413848,
+        "table_file": "coordination-window-evidence/runtime-continuation-last-window.tsv",
+        "table_sha256": "d005110b49420806749c9f2f967e1f2d965de63ad566504e43eae19b3ca5dbd2",
+        "descriptive_gap_wall_1_to_3ms": {
+          "count": 23,
+          "actual_cpu_ns": 1240126,
+          "row_indices": [
+            1151,
+            1156,
+            1160,
+            1164,
+            1167,
+            1170,
+            1173,
+            1176,
+            1179,
+            1182,
+            1185,
+            1188,
+            1191,
+            1194,
+            1197,
+            1200,
+            1203,
+            1206,
+            1209,
+            1212,
+            1215,
+            1218,
+            1221
+          ],
+          "interpretation": "Wall-duration bucket only; not an identified WFI or polling count"
+        }
+      },
+      "wait_probe": {
+        "original_sha256": "aca1e0d4812ac9cdcbc44ad532bb0a52502f1c38354ab1506d14391080394995",
+        "retained_file": "coordination-window-evidence/runtime-continuation-startup-wait-trace.bin",
+        "version": 2,
+        "sequence": 504,
+        "total_recorded_waits": 252,
+        "maximum_recorded_at_wait": 225,
+        "latest": {
+          "deadline_wall_ns": 23052484464,
+          "start_wall_ns": 23050486672,
+          "start_cpu_tick": 981465335,
+          "end_wall_ns": 23052686512,
+          "end_cpu_tick": 981509231,
+          "fault": true,
+          "cpu_delta_ns": 43896,
+          "deadline_minus_start_ns": 1997792,
+          "elapsed_wall_ns": 2199840,
+          "irqs_start": 36,
+          "irqs_end": 37,
+          "matched_budget_row_indices": [
+            1221
+          ],
+          "raw_words": [
+            23052484464,
+            23050486672,
+            981465335,
+            36,
+            23050492224,
+            981470727,
+            36,
+            23052672368,
+            981502236,
+            37,
+            23052674880,
+            981507013,
+            37,
+            23052686512,
+            981509231,
+            37,
+            1,
+            43896,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "matches_final_fault_gap": true
+        },
+        "maximum": {
+          "deadline_wall_ns": 22500000000,
+          "start_wall_ns": 22401040128,
+          "start_cpu_tick": 974161692,
+          "end_wall_ns": 22500391936,
+          "end_cpu_tick": 974244143,
+          "fault": false,
+          "cpu_delta_ns": 82451,
+          "deadline_minus_start_ns": 98959872,
+          "elapsed_wall_ns": 99351808,
+          "irqs_start": 8,
+          "irqs_end": 9,
+          "matched_budget_row_indices": [
+            1123
+          ],
+          "raw_words": [
+            22500000000,
+            22401040128,
+            974161692,
+            8,
+            22401061472,
+            974182589,
+            8,
+            22500356896,
+            974237281,
+            9,
+            22500385120,
+            974240538,
+            9,
+            22500391936,
+            974244143,
+            9,
+            0,
+            82451,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "per_wait_history_available": false
+      }
+    },
+    {
+      "mode": "runtime-fork",
+      "provenance": {
+        "mode": "runtime-fork",
+        "run_id": 49366991981,
+        "job_id": 151932642920,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642920",
+        "artifact": {
+          "id": 16798109140,
+          "name": "native-owner-runtime-fork-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+          "size_bytes": 42952753,
+          "sha256": "889034c8b1a534ace4869cba061fcf3c61acea9f44b5aaa1de34c768ee14ddc0",
+          "hash_verified_against_github_digest": true,
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798109140"
+        },
+        "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+        "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+        "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+        "feature": "v0303-native-owner-trial",
+        "signed_cfgs": [
+          "cyxia_business_package",
+          "cyxia_business_task_services",
+          "cyxia_control_plane_disabled",
+          "cyxia_lifecycle_package_signature",
+          "cyxia_signed_resident",
+          "cyxia_startup_catalog"
+        ],
+        "signed_kernel_sha256": "a62d16a931a101dfbf619f32cdecfe97a4461d96346c741c460358ef7ee8510c",
+        "original_serial_evidence": {
+          "path": "raw/runtime-fork/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2218,
+          "sha256": "24f53e0f46ba1e3c8933c7380d009dbdf371f303f9e7d77c7f10965730a669ef",
+          "kind": "ORIGINAL_BYTES"
+        }
+      },
+      "original_archive_members_byte_identical": [
+        "failure-cpu0-budget-trace.bin",
+        "failure-startup-wait-trace.bin",
+        "serial.txt"
+      ],
+      "trace": {
+        "original_file": "owner-all/runtime-fork/trial/guest/failure-cpu0-budget-trace.bin",
+        "bytes": 266240,
+        "sha256": "4fd24c77beedf56de865d6061541557546e6aa107d2fe4e9cde42f47ff223d4c",
+        "retained_gzip": "coordination-window-evidence/runtime-fork-budget-trace.bin.gz",
+        "gzip_sha256": "1d6ebd6922653f023a47a02af9cf5931eb407e0b0aa6f804a69603add339a374",
+        "header_words": [
+          0,
+          0,
+          0,
+          27586592,
+          15727,
+          27547760,
+          1,
+          36,
+          2826,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          31
+        ],
+        "sealed": false,
+        "count_published": false,
+        "inferred_contiguous_nonzero_rows": 2926,
+        "capacity_rows": 4096,
+        "zero_tail_verified": true,
+        "row_holes_observed": false,
+        "origin_wall_ns": 27586592,
+        "origin_cpu_tick": 15727,
+        "last_wall_ns": 57928152496,
+        "last_cpu_tick": 2602875375,
+        "visible_cpu_delta_ns": 2602859648,
+        "monotone_wall_and_cpu_and_valid_sampling_brackets": true,
+        "formal_native_verifier_pass": false
+      },
+      "replay": {
+        "method": "Verbatim 19f6 accounting methods plus reconstructed observed Turn setup",
+        "matches_independent_python_replay_all_rows": true,
+        "first_and_only_visible_overrun_row": 2925,
+        "paid_turn_overrun_rows": [],
+        "paid_turn_crossed_window_rows": [],
+        "visible_lifetime_total_equals_endpoint_delta": true,
+        "role_manifest_authentication_and_reservation_admission_replayed": false
+      },
+      "business_ready_observed": true,
+      "uart_coordination": {
+        "a_last_interval_actual_cpu_ns": 62768,
+        "b_interval_end_wall_ns": 57928152496,
+        "c_crossed_window": 0,
+        "matches_last_trace_row": true
+      },
+      "last_window": {
+        "index": 579,
+        "aligned_start_ns": 57900000000,
+        "aligned_end_ns": 58000000000,
+        "observed_until_ns": 57928152496,
+        "row_count": 33,
+        "groups": {
+          "scope0_gap": {
+            "count": 30,
+            "actual_cpu_ns": 1465415,
+            "max_interval_cpu_ns": 604223,
+            "row_indices": [
+              2893,
+              2894,
+              2896,
+              2898,
+              2900,
+              2901,
+              2902,
+              2903,
+              2904,
+              2905,
+              2906,
+              2907,
+              2908,
+              2909,
+              2910,
+              2911,
+              2912,
+              2913,
+              2914,
+              2915,
+              2916,
+              2917,
+              2918,
+              2919,
+              2920,
+              2921,
+              2922,
+              2923,
+              2924,
+              2925
+            ],
+            "max_interval_row_indices": [
+              2896
+            ]
+          },
+          "paid_kernel_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 539926,
+            "max_interval_cpu_ns": 539926,
+            "row_indices": [
+              2899
+            ],
+            "max_interval_row_indices": [
+              2899
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 1000000,
+                "count": 1,
+                "actual_cpu_ns": 539926
+              }
+            ]
+          },
+          "paid_role_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 281106,
+            "max_interval_cpu_ns": 281106,
+            "row_indices": [
+              2897
+            ],
+            "max_interval_row_indices": [
+              2897
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 500000,
+                "count": 1,
+                "actual_cpu_ns": 281106
+              }
+            ]
+          },
+          "paid_recovery": {
+            "count": 1,
+            "actual_cpu_ns": 690956,
+            "max_interval_cpu_ns": 690956,
+            "row_indices": [
+              2895
+            ],
+            "max_interval_row_indices": [
+              2895
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 8000000,
+                "count": 1,
+                "actual_cpu_ns": 690956
+              }
+            ]
+          }
+        },
+        "carry_in_gap": {
+          "index": 2893,
+          "window": 579,
+          "actual_ns": 79731,
+          "early_kernel_before_ns": 303892,
+          "target_kernel_before_ns": 0,
+          "kernel_after_ns": 79731,
+          "class_coordination_after_ns": 79731,
+          "recovery_after_ns": 0,
+          "total_after_ns": 79731,
+          "overrun": 0,
+          "crossed_window": 1,
+          "ordinary_closed": 0,
+          "early_overrun": 0,
+          "late_overrun": 0,
+          "lifetime_total_ns": 2599961976,
+          "kind": "scope0_gap",
+          "scope": 0,
+          "start_wall_ns": 57801358304,
+          "end_wall_ns": 57900177712,
+          "wall_duration_ns": 98819408,
+          "start_cpu_tick": 2599897972,
+          "end_cpu_tick": 2599977703,
+          "end_bracket_before_ns": 57900172752,
+          "quota_ns": 0,
+          "deadline_wall_ns": 0,
+          "role_slot_plus_one": 0,
+          "actor_id": 0,
+          "actor_generation": 0,
+          "returned": 0
+        },
+        "kernel_coordination_before_final_gap_ns": 1942573,
+        "final_gap_cpu_ns": 62768,
+        "kernel_coordination_after_final_gap_ns": 2005341,
+        "kernel_coordination_excess_ns": 5341,
+        "class_coordination_total_ns": 2286447,
+        "total_all_classes_ns": 2977403,
+        "recovery_cpu_ns": 690956,
+        "table_file": "coordination-window-evidence/runtime-fork-last-window.tsv",
+        "table_sha256": "ddc45a32544f2139d295df0b9f63b13cc244bba424b86fc961c275f39d95c552",
+        "descriptive_gap_wall_1_to_3ms": {
+          "count": 9,
+          "actual_cpu_ns": 1094247,
+          "row_indices": [
+            2896,
+            2904,
+            2907,
+            2910,
+            2913,
+            2916,
+            2919,
+            2922,
+            2925
+          ],
+          "interpretation": "Wall-duration bucket only; not an identified WFI or polling count"
+        }
+      },
+      "wait_probe": {
+        "original_sha256": "f5cf0ccc8e9017585446bf6727ddd95202d20027f9be407b8072cc8888d46688",
+        "retained_file": "coordination-window-evidence/runtime-fork-startup-wait-trace.bin",
+        "version": 2,
+        "sequence": 1176,
+        "total_recorded_waits": 588,
+        "maximum_recorded_at_wait": 569,
+        "latest": {
+          "deadline_wall_ns": 57928030752,
+          "start_wall_ns": 57926036128,
+          "start_cpu_tick": 2602812607,
+          "end_wall_ns": 57928152496,
+          "end_cpu_tick": 2602875375,
+          "fault": true,
+          "cpu_delta_ns": 62768,
+          "deadline_minus_start_ns": 1994624,
+          "elapsed_wall_ns": 2116368,
+          "irqs_start": 23,
+          "irqs_end": 24,
+          "matched_budget_row_indices": [
+            2925
+          ],
+          "raw_words": [
+            57928030752,
+            57926036128,
+            2602812607,
+            23,
+            57926046768,
+            2602822675,
+            23,
+            57928129632,
+            2602868811,
+            24,
+            57928144864,
+            2602872749,
+            24,
+            57928152496,
+            2602875375,
+            24,
+            1,
+            62768,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "matches_final_fault_gap": true
+        },
+        "maximum": {
+          "deadline_wall_ns": 56900000000,
+          "start_wall_ns": 56801777488,
+          "start_cpu_tick": 2584189978,
+          "end_wall_ns": 56900245200,
+          "end_cpu_tick": 2584294279,
+          "fault": false,
+          "cpu_delta_ns": 104301,
+          "deadline_minus_start_ns": 98222512,
+          "elapsed_wall_ns": 98467712,
+          "irqs_start": 3,
+          "irqs_end": 4,
+          "matched_budget_row_indices": [
+            2843
+          ],
+          "raw_words": [
+            56900000000,
+            56801777488,
+            2584189978,
+            3,
+            56801787392,
+            2584199436,
+            3,
+            56900225264,
+            2584285493,
+            4,
+            56900234048,
+            2584290391,
+            4,
+            56900245200,
+            2584294279,
+            4,
+            0,
+            104301,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "per_wait_history_available": false
+      }
+    },
+    {
+      "mode": "runtime-parallel",
+      "provenance": {
+        "mode": "runtime-parallel",
+        "run_id": 49366991981,
+        "job_id": 151932642892,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642892",
+        "artifact": {
+          "id": 16798128928,
+          "name": "native-owner-runtime-parallel-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+          "size_bytes": 42928771,
+          "sha256": "56d85710beb9a2690eb3532be3c64351a77394af010e8f3bed4490827c82e510",
+          "hash_verified_against_github_digest": true,
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798128928"
+        },
+        "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+        "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+        "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+        "feature": "v0303-group-parallel-trial",
+        "signed_cfgs": [
+          "cyxia_business_package",
+          "cyxia_business_task_services",
+          "cyxia_control_plane_disabled",
+          "cyxia_lifecycle_package_signature",
+          "cyxia_signed_resident",
+          "cyxia_startup_catalog"
+        ],
+        "signed_kernel_sha256": "85e8ea39de87e03c5f0ceb00b89811087d6c31871e3ee718e2569e40f6c8d275",
+        "original_serial_evidence": {
+          "path": "raw/runtime-parallel/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2281,
+          "sha256": "e298a33876d865748833a0ec602b40e07bbceccf6a3eef8fdbb83d7190c23a84",
+          "kind": "ORIGINAL_BYTES"
+        }
+      },
+      "original_archive_members_byte_identical": [
+        "failure-cpu0-budget-trace.bin",
+        "failure-startup-wait-trace.bin",
+        "serial.txt"
+      ],
+      "trace": {
+        "original_file": "owner-all/runtime-parallel/trial/guest/failure-cpu0-budget-trace.bin",
+        "bytes": 266240,
+        "sha256": "cff75405222df4fce975fbbbbd7914aa4e2d2583987ebebde38e6a169304886e",
+        "retained_gzip": "coordination-window-evidence/runtime-parallel-budget-trace.bin.gz",
+        "gzip_sha256": "472721b40959d57cbaba77b8b430560a9f0213a649494bc7ca0395d2e19ab1cf",
+        "header_words": [
+          0,
+          0,
+          0,
+          23256816,
+          11713,
+          23218400,
+          1,
+          21,
+          1096,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          16
+        ],
+        "sealed": false,
+        "count_published": false,
+        "inferred_contiguous_nonzero_rows": 1269,
+        "capacity_rows": 4096,
+        "zero_tail_verified": true,
+        "row_holes_observed": false,
+        "origin_wall_ns": 23256816,
+        "origin_cpu_tick": 11713,
+        "last_wall_ns": 23369027312,
+        "last_cpu_tick": 998869615,
+        "visible_cpu_delta_ns": 998857902,
+        "monotone_wall_and_cpu_and_valid_sampling_brackets": true,
+        "formal_native_verifier_pass": false
+      },
+      "replay": {
+        "method": "Verbatim 19f6 accounting methods plus reconstructed observed Turn setup",
+        "matches_independent_python_replay_all_rows": true,
+        "first_and_only_visible_overrun_row": 1268,
+        "paid_turn_overrun_rows": [],
+        "paid_turn_crossed_window_rows": [],
+        "visible_lifetime_total_equals_endpoint_delta": true,
+        "role_manifest_authentication_and_reservation_admission_replayed": false
+      },
+      "business_ready_observed": true,
+      "uart_coordination": {
+        "a_last_interval_actual_cpu_ns": 23283,
+        "b_interval_end_wall_ns": 23369027312,
+        "c_crossed_window": 0,
+        "matches_last_trace_row": true
+      },
+      "last_window": {
+        "index": 233,
+        "aligned_start_ns": 23300000000,
+        "aligned_end_ns": 23400000000,
+        "observed_until_ns": 23369027312,
+        "row_count": 106,
+        "groups": {
+          "scope0_gap": {
+            "count": 99,
+            "actual_cpu_ns": 1403445,
+            "max_interval_cpu_ns": 290555,
+            "row_indices": [
+              1163,
+              1164,
+              1166,
+              1168,
+              1170,
+              1171,
+              1172,
+              1174,
+              1175,
+              1176,
+              1178,
+              1179,
+              1180,
+              1182,
+              1183,
+              1184,
+              1186,
+              1187,
+              1188,
+              1189,
+              1190,
+              1191,
+              1192,
+              1193,
+              1194,
+              1195,
+              1196,
+              1197,
+              1198,
+              1199,
+              1200,
+              1201,
+              1202,
+              1203,
+              1204,
+              1205,
+              1206,
+              1207,
+              1208,
+              1209,
+              1210,
+              1211,
+              1212,
+              1213,
+              1214,
+              1215,
+              1216,
+              1217,
+              1218,
+              1219,
+              1220,
+              1221,
+              1222,
+              1223,
+              1224,
+              1225,
+              1226,
+              1227,
+              1228,
+              1229,
+              1230,
+              1231,
+              1232,
+              1233,
+              1234,
+              1235,
+              1236,
+              1237,
+              1238,
+              1239,
+              1240,
+              1241,
+              1242,
+              1243,
+              1244,
+              1245,
+              1246,
+              1247,
+              1248,
+              1249,
+              1250,
+              1251,
+              1252,
+              1253,
+              1254,
+              1255,
+              1256,
+              1257,
+              1258,
+              1259,
+              1260,
+              1261,
+              1262,
+              1263,
+              1264,
+              1265,
+              1266,
+              1267,
+              1268
+            ],
+            "max_interval_row_indices": [
+              1166
+            ]
+          },
+          "paid_kernel_coordination": {
+            "count": 5,
+            "actual_cpu_ns": 604431,
+            "max_interval_cpu_ns": 228593,
+            "row_indices": [
+              1169,
+              1173,
+              1177,
+              1181,
+              1185
+            ],
+            "max_interval_row_indices": [
+              1169
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 1000000,
+                "count": 5,
+                "actual_cpu_ns": 604431
+              }
+            ]
+          },
+          "paid_role_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 148387,
+            "max_interval_cpu_ns": 148387,
+            "row_indices": [
+              1167
+            ],
+            "max_interval_row_indices": [
+              1167
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 500000,
+                "count": 1,
+                "actual_cpu_ns": 148387
+              }
+            ]
+          },
+          "paid_recovery": {
+            "count": 1,
+            "actual_cpu_ns": 379419,
+            "max_interval_cpu_ns": 379419,
+            "row_indices": [
+              1165
+            ],
+            "max_interval_row_indices": [
+              1165
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 8000000,
+                "count": 1,
+                "actual_cpu_ns": 379419
+              }
+            ]
+          }
+        },
+        "carry_in_gap": {
+          "index": 1163,
+          "window": 233,
+          "actual_ns": 61502,
+          "early_kernel_before_ns": 181520,
+          "target_kernel_before_ns": 0,
+          "kernel_after_ns": 61502,
+          "class_coordination_after_ns": 61502,
+          "recovery_after_ns": 0,
+          "total_after_ns": 61502,
+          "overrun": 0,
+          "crossed_window": 1,
+          "ordinary_closed": 0,
+          "early_overrun": 0,
+          "late_overrun": 0,
+          "lifetime_total_ns": 996383722,
+          "kind": "scope0_gap",
+          "scope": 0,
+          "start_wall_ns": 23200838496,
+          "end_wall_ns": 23300199760,
+          "wall_duration_ns": 99361264,
+          "start_cpu_tick": 996333933,
+          "end_cpu_tick": 996395435,
+          "end_bracket_before_ns": 23300197984,
+          "quota_ns": 0,
+          "deadline_wall_ns": 0,
+          "role_slot_plus_one": 0,
+          "actor_id": 0,
+          "actor_generation": 0,
+          "returned": 0
+        },
+        "kernel_coordination_before_final_gap_ns": 1984593,
+        "final_gap_cpu_ns": 23283,
+        "kernel_coordination_after_final_gap_ns": 2007876,
+        "kernel_coordination_excess_ns": 7876,
+        "class_coordination_total_ns": 2156263,
+        "total_all_classes_ns": 2535682,
+        "recovery_cpu_ns": 379419,
+        "table_file": "coordination-window-evidence/runtime-parallel-last-window.tsv",
+        "table_sha256": "a2f6833abd738ca412729ee43ba9dcfd9d3c5f81079fdee0e470cc9b63e96541",
+        "descriptive_gap_wall_1_to_3ms": {
+          "count": 32,
+          "actual_cpu_ns": 1049996,
+          "row_indices": [
+            1166,
+            1175,
+            1179,
+            1183,
+            1187,
+            1190,
+            1193,
+            1196,
+            1199,
+            1202,
+            1205,
+            1208,
+            1211,
+            1214,
+            1217,
+            1220,
+            1223,
+            1226,
+            1229,
+            1232,
+            1235,
+            1238,
+            1241,
+            1244,
+            1247,
+            1250,
+            1253,
+            1256,
+            1259,
+            1262,
+            1265,
+            1268
+          ],
+          "interpretation": "Wall-duration bucket only; not an identified WFI or polling count"
+        }
+      },
+      "wait_probe": {
+        "original_sha256": "d8b1782faf2e77409b4821658c08201aad7d57ea3bd29f144cf4ff07ecf59a26",
+        "retained_file": "coordination-window-evidence/runtime-parallel-startup-wait-trace.bin",
+        "version": 2,
+        "sequence": 530,
+        "total_recorded_waits": 265,
+        "maximum_recorded_at_wait": 1,
+        "latest": {
+          "deadline_wall_ns": 23368981872,
+          "start_wall_ns": 23366983840,
+          "start_cpu_tick": 998846332,
+          "end_wall_ns": 23369027312,
+          "end_cpu_tick": 998869615,
+          "fault": true,
+          "cpu_delta_ns": 23283,
+          "deadline_minus_start_ns": 1998032,
+          "elapsed_wall_ns": 2043472,
+          "irqs_start": 46,
+          "irqs_end": 47,
+          "matched_budget_row_indices": [
+            1268
+          ],
+          "raw_words": [
+            23368981872,
+            23366983840,
+            998846332,
+            46,
+            23366987776,
+            998854109,
+            46,
+            23369022800,
+            998867474,
+            47,
+            23369024672,
+            998868723,
+            47,
+            23369027312,
+            998869615,
+            47,
+            1,
+            23283,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "matches_final_fault_gap": true
+        },
+        "maximum": {
+          "deadline_wall_ns": 100000000,
+          "start_wall_ns": 29963504,
+          "start_cpu_tick": 1811716,
+          "end_wall_ns": 100503568,
+          "end_cpu_tick": 1882029,
+          "fault": false,
+          "cpu_delta_ns": 70313,
+          "deadline_minus_start_ns": 70036496,
+          "elapsed_wall_ns": 70540064,
+          "irqs_start": 0,
+          "irqs_end": 0,
+          "matched_budget_row_indices": [
+            3
+          ],
+          "raw_words": [
+            100000000,
+            29963504,
+            1811716,
+            0,
+            30048832,
+            1826511,
+            0,
+            100432464,
+            1875498,
+            0,
+            100472736,
+            1878990,
+            0,
+            100503568,
+            1882029,
+            0,
+            0,
+            70313,
+            100299744,
+            1834289,
+            0,
+            100387280,
+            1870045,
+            0
+          ]
+        },
+        "per_wait_history_available": false
+      }
+    },
+    {
+      "mode": "runtime-arena",
+      "provenance": {
+        "mode": "runtime-arena",
+        "run_id": 49366991981,
+        "job_id": 151932643097,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932643097",
+        "artifact": {
+          "id": 16798434276,
+          "name": "native-owner-runtime-arena-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+          "size_bytes": 43006971,
+          "sha256": "bb37a0e25d23f4335c841a1ef078e5155a09465d2f3784e17edc6b39b89a9d78",
+          "hash_verified_against_github_digest": true,
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798434276"
+        },
+        "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+        "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+        "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+        "feature": "v0303-group-arena-trial",
+        "signed_cfgs": [
+          "cyxia_business_package",
+          "cyxia_business_task_services",
+          "cyxia_control_plane_disabled",
+          "cyxia_lifecycle_package_signature",
+          "cyxia_signed_resident",
+          "cyxia_startup_catalog"
+        ],
+        "signed_kernel_sha256": "fb08f38c05190a585d091701507fc5929842a41de80c2782c41d956e326ee78c",
+        "original_serial_evidence": {
+          "path": "raw/runtime-arena/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2242,
+          "sha256": "7283efacccaf30e66a878a799cf38adcf4043d7ac2378f768a8eb8faba856d4e",
+          "kind": "ORIGINAL_BYTES"
+        }
+      },
+      "original_archive_members_byte_identical": [
+        "failure-cpu0-budget-trace.bin",
+        "failure-startup-wait-trace.bin",
+        "serial.txt"
+      ],
+      "trace": {
+        "original_file": "owner-all/runtime-arena/trial/guest/failure-cpu0-budget-trace.bin",
+        "bytes": 266240,
+        "sha256": "201772872c92d19f92c6cf533552ac668caa1a1d67e1633b66a8993745629578",
+        "retained_gzip": "coordination-window-evidence/runtime-arena-budget-trace.bin.gz",
+        "gzip_sha256": "67661a6033eed3c7cce70772de42a76070a15e5a97bc82338d0d31d3ae0725da",
+        "header_words": [
+          0,
+          0,
+          0,
+          14051536,
+          9065,
+          14025872,
+          1,
+          26,
+          1111,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          21
+        ],
+        "sealed": false,
+        "count_published": false,
+        "inferred_contiguous_nonzero_rows": 1255,
+        "capacity_rows": 4096,
+        "zero_tail_verified": true,
+        "row_holes_observed": false,
+        "origin_wall_ns": 14051536,
+        "origin_cpu_tick": 9065,
+        "last_wall_ns": 23654973024,
+        "last_cpu_tick": 1009025424,
+        "visible_cpu_delta_ns": 1009016359,
+        "monotone_wall_and_cpu_and_valid_sampling_brackets": true,
+        "formal_native_verifier_pass": false
+      },
+      "replay": {
+        "method": "Verbatim 19f6 accounting methods plus reconstructed observed Turn setup",
+        "matches_independent_python_replay_all_rows": true,
+        "first_and_only_visible_overrun_row": 1254,
+        "paid_turn_overrun_rows": [],
+        "paid_turn_crossed_window_rows": [],
+        "visible_lifetime_total_equals_endpoint_delta": true,
+        "role_manifest_authentication_and_reservation_admission_replayed": false
+      },
+      "business_ready_observed": true,
+      "uart_coordination": {
+        "a_last_interval_actual_cpu_ns": 34252,
+        "b_interval_end_wall_ns": 23654973024,
+        "c_crossed_window": 0,
+        "matches_last_trace_row": true
+      },
+      "last_window": {
+        "index": 236,
+        "aligned_start_ns": 23600000000,
+        "aligned_end_ns": 23700000000,
+        "observed_until_ns": 23654973024,
+        "row_count": 77,
+        "groups": {
+          "scope0_gap": {
+            "count": 72,
+            "actual_cpu_ns": 1585197,
+            "max_interval_cpu_ns": 319475,
+            "row_indices": [
+              1178,
+              1179,
+              1181,
+              1183,
+              1185,
+              1186,
+              1187,
+              1189,
+              1190,
+              1191,
+              1193,
+              1194,
+              1195,
+              1196,
+              1197,
+              1198,
+              1199,
+              1200,
+              1201,
+              1202,
+              1203,
+              1204,
+              1205,
+              1206,
+              1207,
+              1208,
+              1209,
+              1210,
+              1211,
+              1212,
+              1213,
+              1214,
+              1215,
+              1216,
+              1217,
+              1218,
+              1219,
+              1220,
+              1221,
+              1222,
+              1223,
+              1224,
+              1225,
+              1226,
+              1227,
+              1228,
+              1229,
+              1230,
+              1231,
+              1232,
+              1233,
+              1234,
+              1235,
+              1236,
+              1237,
+              1238,
+              1239,
+              1240,
+              1241,
+              1242,
+              1243,
+              1244,
+              1245,
+              1246,
+              1247,
+              1248,
+              1249,
+              1250,
+              1251,
+              1252,
+              1253,
+              1254
+            ],
+            "max_interval_row_indices": [
+              1181
+            ]
+          },
+          "paid_kernel_coordination": {
+            "count": 3,
+            "actual_cpu_ns": 420236,
+            "max_interval_cpu_ns": 217191,
+            "row_indices": [
+              1184,
+              1188,
+              1192
+            ],
+            "max_interval_row_indices": [
+              1184
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 1000000,
+                "count": 3,
+                "actual_cpu_ns": 420236
+              }
+            ]
+          },
+          "paid_role_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 159073,
+            "max_interval_cpu_ns": 159073,
+            "row_indices": [
+              1182
+            ],
+            "max_interval_row_indices": [
+              1182
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 500000,
+                "count": 1,
+                "actual_cpu_ns": 159073
+              }
+            ]
+          },
+          "paid_recovery": {
+            "count": 1,
+            "actual_cpu_ns": 21083,
+            "max_interval_cpu_ns": 21083,
+            "row_indices": [
+              1180
+            ],
+            "max_interval_row_indices": [
+              1180
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 8000000,
+                "count": 1,
+                "actual_cpu_ns": 21083
+              }
+            ]
+          }
+        },
+        "carry_in_gap": {
+          "index": 1178,
+          "window": 236,
+          "actual_ns": 67482,
+          "early_kernel_before_ns": 215469,
+          "target_kernel_before_ns": 0,
+          "kernel_after_ns": 67482,
+          "class_coordination_after_ns": 67482,
+          "recovery_after_ns": 0,
+          "total_after_ns": 67482,
+          "overrun": 0,
+          "crossed_window": 1,
+          "ordinary_closed": 0,
+          "early_overrun": 0,
+          "late_overrun": 0,
+          "lifetime_total_ns": 1006898252,
+          "kind": "scope0_gap",
+          "scope": 0,
+          "start_wall_ns": 23501055792,
+          "end_wall_ns": 23600394544,
+          "wall_duration_ns": 99338752,
+          "start_cpu_tick": 1006839835,
+          "end_cpu_tick": 1006907317,
+          "end_bracket_before_ns": 23600392608,
+          "quota_ns": 0,
+          "deadline_wall_ns": 0,
+          "role_slot_plus_one": 0,
+          "actor_id": 0,
+          "actor_generation": 0,
+          "returned": 0
+        },
+        "kernel_coordination_before_final_gap_ns": 1971181,
+        "final_gap_cpu_ns": 34252,
+        "kernel_coordination_after_final_gap_ns": 2005433,
+        "kernel_coordination_excess_ns": 5433,
+        "class_coordination_total_ns": 2164506,
+        "total_all_classes_ns": 2185589,
+        "recovery_cpu_ns": 21083,
+        "table_file": "coordination-window-evidence/runtime-arena-last-window.tsv",
+        "table_sha256": "d7e6dd101042035ae80c6164c85b13639869ba318f5f8c5564c18f7841a5392f",
+        "descriptive_gap_wall_1_to_3ms": {
+          "count": 23,
+          "actual_cpu_ns": 1160235,
+          "row_indices": [
+            1181,
+            1190,
+            1194,
+            1197,
+            1200,
+            1203,
+            1206,
+            1209,
+            1212,
+            1215,
+            1218,
+            1221,
+            1224,
+            1227,
+            1230,
+            1233,
+            1236,
+            1239,
+            1242,
+            1245,
+            1248,
+            1251,
+            1254
+          ],
+          "interpretation": "Wall-duration bucket only; not an identified WFI or polling count"
+        }
+      },
+      "wait_probe": {
+        "original_sha256": "6111d588dc6e5eff4901973f5a42b57cbe1cee79fb6d310c93a7ff6c6ec6b306",
+        "retained_file": "coordination-window-evidence/runtime-arena-startup-wait-trace.bin",
+        "version": 2,
+        "sequence": 518,
+        "total_recorded_waits": 259,
+        "maximum_recorded_at_wait": 231,
+        "latest": {
+          "deadline_wall_ns": 23654652080,
+          "start_wall_ns": 23652654288,
+          "start_cpu_tick": 1008991172,
+          "end_wall_ns": 23654973024,
+          "end_cpu_tick": 1009025424,
+          "fault": true,
+          "cpu_delta_ns": 34252,
+          "deadline_minus_start_ns": 1997792,
+          "elapsed_wall_ns": 2318736,
+          "irqs_start": 37,
+          "irqs_end": 38,
+          "matched_budget_row_indices": [
+            1254
+          ],
+          "raw_words": [
+            23654652080,
+            23652654288,
+            1008991172,
+            37,
+            23652659504,
+            1008996359,
+            37,
+            23654967392,
+            1009022630,
+            38,
+            23654969808,
+            1009024133,
+            38,
+            23654973024,
+            1009025424,
+            38,
+            1,
+            34252,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "matches_final_fault_gap": true
+        },
+        "maximum": {
+          "deadline_wall_ns": 23100000000,
+          "start_wall_ns": 23001395808,
+          "start_cpu_tick": 1001465282,
+          "end_wall_ns": 23100213840,
+          "end_cpu_tick": 1001545106,
+          "fault": false,
+          "cpu_delta_ns": 79824,
+          "deadline_minus_start_ns": 98604192,
+          "elapsed_wall_ns": 98818032,
+          "irqs_start": 8,
+          "irqs_end": 9,
+          "matched_budget_row_indices": [
+            1153
+          ],
+          "raw_words": [
+            23100000000,
+            23001395808,
+            1001465282,
+            8,
+            23001402160,
+            1001471161,
+            8,
+            23100204064,
+            1001540358,
+            9,
+            23100208336,
+            1001542328,
+            9,
+            23100213840,
+            1001545106,
+            9,
+            0,
+            79824,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "per_wait_history_available": false
+      }
+    },
+    {
+      "mode": "runtime-epoll",
+      "provenance": {
+        "mode": "runtime-epoll",
+        "run_id": 49366991981,
+        "job_id": 151932642877,
+        "job_url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/job/151932642877",
+        "artifact": {
+          "id": 16798084473,
+          "name": "native-owner-runtime-epoll-19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a-1",
+          "size_bytes": 43085857,
+          "sha256": "91b8c393d9c2561fad8cc64b87d9c627e9bca1b4b3a920469c2977e0d957c167",
+          "hash_verified_against_github_digest": true,
+          "url": "https://github.com/cyllor/CyxiaOS/actions/runs/49366991981/artifacts/16798084473"
+        },
+        "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+        "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+        "source_manifest_sha256": "8be4a99278712cf745e8a853f50af2d5ece2f6c0c70666063a1a7c019997a468",
+        "feature": "v0303-native-ipc-trial",
+        "signed_cfgs": [
+          "cyxia_business_package",
+          "cyxia_business_task_services",
+          "cyxia_control_plane_disabled",
+          "cyxia_lifecycle_package_signature",
+          "cyxia_signed_resident",
+          "cyxia_startup_catalog"
+        ],
+        "signed_kernel_sha256": "a1c6099ff97cf55285e96ad090271cfd6fa4b5e2b4fc3a1d47e46643c97eff3e",
+        "original_serial_evidence": {
+          "path": "raw/runtime-epoll/serial.txt",
+          "archive_member": "trial/guest/serial.txt",
+          "bytes": 2208,
+          "sha256": "8f0de60099e263cf69db9623f4e91f51c7c52c6550da56d70d7d959350e89f7a",
+          "kind": "ORIGINAL_BYTES"
+        }
+      },
+      "original_archive_members_byte_identical": [
+        "failure-cpu0-budget-trace.bin",
+        "failure-startup-wait-trace.bin",
+        "serial.txt"
+      ],
+      "trace": {
+        "original_file": "owner-all/runtime-epoll/trial/guest/failure-cpu0-budget-trace.bin",
+        "bytes": 266240,
+        "sha256": "c426ad4fcc29abbe339df5fe379e09a24466aca67e395d3b762c26f198217383",
+        "retained_gzip": "coordination-window-evidence/runtime-epoll-budget-trace.bin.gz",
+        "gzip_sha256": "3781efe2487bbe2e517365f7c55e613b292bcd42a56e0ff57e472d3eb1e7c97a",
+        "header_words": [
+          0,
+          0,
+          0,
+          13537056,
+          14560,
+          13503376,
+          1,
+          21,
+          1981,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          16
+        ],
+        "sealed": false,
+        "count_published": false,
+        "inferred_contiguous_nonzero_rows": 2131,
+        "capacity_rows": 4096,
+        "zero_tail_verified": true,
+        "row_holes_observed": false,
+        "origin_wall_ns": 13537056,
+        "origin_cpu_tick": 14560,
+        "last_wall_ns": 41046805456,
+        "last_cpu_tick": 1809096838,
+        "visible_cpu_delta_ns": 1809082278,
+        "monotone_wall_and_cpu_and_valid_sampling_brackets": true,
+        "formal_native_verifier_pass": false
+      },
+      "replay": {
+        "method": "Verbatim 19f6 accounting methods plus reconstructed observed Turn setup",
+        "matches_independent_python_replay_all_rows": true,
+        "first_and_only_visible_overrun_row": 2130,
+        "paid_turn_overrun_rows": [],
+        "paid_turn_crossed_window_rows": [],
+        "visible_lifetime_total_equals_endpoint_delta": true,
+        "role_manifest_authentication_and_reservation_admission_replayed": false
+      },
+      "business_ready_observed": true,
+      "uart_coordination": {
+        "a_last_interval_actual_cpu_ns": 34562,
+        "b_interval_end_wall_ns": 41046805456,
+        "c_crossed_window": 0,
+        "matches_last_trace_row": true
+      },
+      "last_window": {
+        "index": 410,
+        "aligned_start_ns": 41000000000,
+        "aligned_end_ns": 41100000000,
+        "observed_until_ns": 41046805456,
+        "row_count": 83,
+        "groups": {
+          "scope0_gap": {
+            "count": 70,
+            "actual_cpu_ns": 1570694,
+            "max_interval_cpu_ns": 460583,
+            "row_indices": [
+              2048,
+              2049,
+              2051,
+              2053,
+              2055,
+              2056,
+              2057,
+              2058,
+              2059,
+              2060,
+              2061,
+              2063,
+              2064,
+              2065,
+              2066,
+              2068,
+              2069,
+              2070,
+              2071,
+              2072,
+              2073,
+              2074,
+              2075,
+              2076,
+              2077,
+              2078,
+              2079,
+              2080,
+              2081,
+              2082,
+              2083,
+              2085,
+              2086,
+              2087,
+              2088,
+              2090,
+              2091,
+              2092,
+              2093,
+              2094,
+              2095,
+              2096,
+              2098,
+              2099,
+              2100,
+              2101,
+              2103,
+              2104,
+              2105,
+              2106,
+              2107,
+              2108,
+              2109,
+              2110,
+              2111,
+              2112,
+              2114,
+              2115,
+              2116,
+              2117,
+              2119,
+              2120,
+              2121,
+              2122,
+              2124,
+              2125,
+              2126,
+              2127,
+              2129,
+              2130
+            ],
+            "max_interval_row_indices": [
+              2051
+            ]
+          },
+          "paid_kernel_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 446060,
+            "max_interval_cpu_ns": 446060,
+            "row_indices": [
+              2054
+            ],
+            "max_interval_row_indices": [
+              2054
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 1000000,
+                "count": 1,
+                "actual_cpu_ns": 446060
+              }
+            ]
+          },
+          "paid_role_coordination": {
+            "count": 1,
+            "actual_cpu_ns": 215126,
+            "max_interval_cpu_ns": 215126,
+            "row_indices": [
+              2052
+            ],
+            "max_interval_row_indices": [
+              2052
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 500000,
+                "count": 1,
+                "actual_cpu_ns": 215126
+              }
+            ]
+          },
+          "paid_recovery": {
+            "count": 11,
+            "actual_cpu_ns": 147738,
+            "max_interval_cpu_ns": 41482,
+            "row_indices": [
+              2050,
+              2062,
+              2067,
+              2084,
+              2089,
+              2097,
+              2102,
+              2113,
+              2118,
+              2123,
+              2128
+            ],
+            "max_interval_row_indices": [
+              2062
+            ],
+            "quota_groups": [
+              {
+                "quota_ns": 100000,
+                "count": 10,
+                "actual_cpu_ns": 126587
+              },
+              {
+                "quota_ns": 8000000,
+                "count": 1,
+                "actual_cpu_ns": 21151
+              }
+            ]
+          }
+        },
+        "carry_in_gap": {
+          "index": 2048,
+          "window": 410,
+          "actual_ns": 77357,
+          "early_kernel_before_ns": 262310,
+          "target_kernel_before_ns": 0,
+          "kernel_after_ns": 77357,
+          "class_coordination_after_ns": 77357,
+          "recovery_after_ns": 0,
+          "total_after_ns": 77357,
+          "overrun": 0,
+          "crossed_window": 1,
+          "ordinary_closed": 0,
+          "early_overrun": 0,
+          "late_overrun": 0,
+          "lifetime_total_ns": 1806780017,
+          "kind": "scope0_gap",
+          "scope": 0,
+          "start_wall_ns": 40901057664,
+          "end_wall_ns": 41000211968,
+          "wall_duration_ns": 99154304,
+          "start_cpu_tick": 1806717220,
+          "end_cpu_tick": 1806794577,
+          "end_bracket_before_ns": 41000208704,
+          "quota_ns": 0,
+          "deadline_wall_ns": 0,
+          "role_slot_plus_one": 0,
+          "actor_id": 0,
+          "actor_generation": 0,
+          "returned": 0
+        },
+        "kernel_coordination_before_final_gap_ns": 1982192,
+        "final_gap_cpu_ns": 34562,
+        "kernel_coordination_after_final_gap_ns": 2016754,
+        "kernel_coordination_excess_ns": 16754,
+        "class_coordination_total_ns": 2231880,
+        "total_all_classes_ns": 2379618,
+        "recovery_cpu_ns": 147738,
+        "table_file": "coordination-window-evidence/runtime-epoll-last-window.tsv",
+        "table_sha256": "5598a653d3e8be49ec320294e17b8caf4d73136028043a0424c0a234da4a410a",
+        "descriptive_gap_wall_1_to_3ms": {
+          "count": 18,
+          "actual_cpu_ns": 1075298,
+          "row_indices": [
+            2051,
+            2064,
+            2069,
+            2072,
+            2075,
+            2078,
+            2081,
+            2086,
+            2091,
+            2094,
+            2099,
+            2104,
+            2107,
+            2110,
+            2115,
+            2120,
+            2125,
+            2130
+          ],
+          "interpretation": "Wall-duration bucket only; not an identified WFI or polling count"
+        }
+      },
+      "wait_probe": {
+        "original_sha256": "df1980be11ab9a069a188e35c895ec493bb9526e704cda66eaed75870adcb94a",
+        "retained_file": "coordination-window-evidence/runtime-epoll-startup-wait-trace.bin",
+        "version": 2,
+        "sequence": 858,
+        "total_recorded_waits": 429,
+        "maximum_recorded_at_wait": 223,
+        "latest": {
+          "deadline_wall_ns": 41046733312,
+          "start_wall_ns": 41044737296,
+          "start_cpu_tick": 1809062276,
+          "end_wall_ns": 41046805456,
+          "end_cpu_tick": 1809096838,
+          "fault": true,
+          "cpu_delta_ns": 34562,
+          "deadline_minus_start_ns": 1996016,
+          "elapsed_wall_ns": 2068160,
+          "irqs_start": 33,
+          "irqs_end": 34,
+          "matched_budget_row_indices": [
+            2130
+          ],
+          "raw_words": [
+            41046733312,
+            41044737296,
+            1809062276,
+            33,
+            41044742304,
+            1809066763,
+            33,
+            41046794192,
+            1809091621,
+            34,
+            41046799056,
+            1809094655,
+            34,
+            41046805456,
+            1809096838,
+            34,
+            1,
+            34562,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "matches_final_fault_gap": true
+        },
+        "maximum": {
+          "deadline_wall_ns": 22300000000,
+          "start_wall_ns": 22207165120,
+          "start_cpu_tick": 997852170,
+          "end_wall_ns": 22300258800,
+          "end_cpu_tick": 998015273,
+          "fault": false,
+          "cpu_delta_ns": 163103,
+          "deadline_minus_start_ns": 92834880,
+          "elapsed_wall_ns": 93093680,
+          "irqs_start": 0,
+          "irqs_end": 0,
+          "matched_budget_row_indices": [
+            1113
+          ],
+          "raw_words": [
+            22300000000,
+            22207165120,
+            997852170,
+            0,
+            22207174624,
+            997860673,
+            0,
+            22300245744,
+            998008954,
+            0,
+            22300250720,
+            998011898,
+            0,
+            22300258800,
+            998015273,
+            0,
+            0,
+            163103,
+            22300109424,
+            997956526,
+            0,
+            22300240192,
+            998005439,
+            0
+          ]
+        },
+        "per_wait_history_available": false
+      }
+    }
+  ],
+  "retained_files": [
+    {
+      "path": "coordination-window-evidence/jit-budget-trace.bin.gz",
+      "bytes": 40854,
+      "sha256": "c98789b9b36d3fa21cd098903361b0a521680d7a5985d526be62b5075d178338"
+    },
+    {
+      "path": "coordination-window-evidence/jit-last-window.tsv",
+      "bytes": 3662,
+      "sha256": "97384cb4740ca3232f63b91481dda93049548ecd4ef9029315def6ecb291b9eb"
+    },
+    {
+      "path": "coordination-window-evidence/jit-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "040ae2220635c77c653e9db5f8b8a23d53038067b79890fff8ab293a02fd112d"
+    },
+    {
+      "path": "coordination-window-evidence/ledger-replay.rs",
+      "bytes": 14561,
+      "sha256": "07485f3294acee49a2d12a2ffc3ae67964aa77dd9b552ad86bd0bdebc4d26f37"
+    },
+    {
+      "path": "coordination-window-evidence/provider-budget-trace.bin.gz",
+      "bytes": 31303,
+      "sha256": "ec5a588e7d61588f0874b21a3b679c16dbbac1d69e7e12e8388d3ae5785c798a"
+    },
+    {
+      "path": "coordination-window-evidence/provider-dynamic-budget-trace.bin.gz",
+      "bytes": 25734,
+      "sha256": "f41954831177070463866cb362f28cedf8f0ca7683fa0c1a9c1e1064a1aaf4c6"
+    },
+    {
+      "path": "coordination-window-evidence/provider-dynamic-last-window.tsv",
+      "bytes": 6462,
+      "sha256": "977cffc2816458b47919101d957d1937c808118bd86156b228a373f84661473f"
+    },
+    {
+      "path": "coordination-window-evidence/provider-dynamic-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "aac79646c34a3a701eec50dfeb16f2b27d2a5d4e4076dcade44bffcf4702ec52"
+    },
+    {
+      "path": "coordination-window-evidence/provider-last-window.tsv",
+      "bytes": 6359,
+      "sha256": "6f8d84b362411f8c7ed85aa15d73477a39a3be1368c61ff4dc6483793920f6c1"
+    },
+    {
+      "path": "coordination-window-evidence/provider-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "ad5dcb511f9fc4dbc4c57c7b784145aeea812e690e008e584d30ba9871b8e585"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-arena-budget-trace.bin.gz",
+      "bytes": 18251,
+      "sha256": "67661a6033eed3c7cce70772de42a76070a15e5a97bc82338d0d31d3ae0725da"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-arena-last-window.tsv",
+      "bytes": 6694,
+      "sha256": "d7e6dd101042035ae80c6164c85b13639869ba318f5f8c5564c18f7841a5392f"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-arena-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "6111d588dc6e5eff4901973f5a42b57cbe1cee79fb6d310c93a7ff6c6ec6b306"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-continuation-budget-trace.bin.gz",
+      "bytes": 17793,
+      "sha256": "5b10cabf1d57139b289edab757fc9b501019adab661ff2a86dd54c3a085d2080"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-continuation-last-window.tsv",
+      "bytes": 6445,
+      "sha256": "d005110b49420806749c9f2f967e1f2d965de63ad566504e43eae19b3ca5dbd2"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-continuation-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "aca1e0d4812ac9cdcbc44ad532bb0a52502f1c38354ab1506d14391080394995"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-epoll-budget-trace.bin.gz",
+      "bytes": 30095,
+      "sha256": "3781efe2487bbe2e517365f7c55e613b292bcd42a56e0ff57e472d3eb1e7c97a"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-epoll-last-window.tsv",
+      "bytes": 7334,
+      "sha256": "5598a653d3e8be49ec320294e17b8caf4d73136028043a0424c0a234da4a410a"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-epoll-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "df1980be11ab9a069a188e35c895ec493bb9526e704cda66eaed75870adcb94a"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-fork-budget-trace.bin.gz",
+      "bytes": 41025,
+      "sha256": "1d6ebd6922653f023a47a02af9cf5931eb407e0b0aa6f804a69603add339a374"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-fork-last-window.tsv",
+      "bytes": 3001,
+      "sha256": "ddc45a32544f2139d295df0b9f63b13cc244bba424b86fc961c275f39d95c552"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-fork-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "f5cf0ccc8e9017585446bf6727ddd95202d20027f9be407b8072cc8888d46688"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-parallel-budget-trace.bin.gz",
+      "bytes": 18333,
+      "sha256": "472721b40959d57cbaba77b8b430560a9f0213a649494bc7ca0395d2e19ab1cf"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-parallel-last-window.tsv",
+      "bytes": 9155,
+      "sha256": "a2f6833abd738ca412729ee43ba9dcfd9d3c5f81079fdee0e470cc9b63e96541"
+    },
+    {
+      "path": "coordination-window-evidence/runtime-parallel-startup-wait-trace.bin",
+      "bytes": 424,
+      "sha256": "d8b1782faf2e77409b4821658c08201aad7d57ea3bd29f144cf4ff07ecf59a26"
+    },
+    {
+      "path": "coordination-window-evidence/source-extracts.json",
+      "bytes": 6071,
+      "sha256": "736066a7c23e7c2f749ea16a442b8068262e8635dc65d8f9272d46b702016f9a"
+    }
+  ]
+}

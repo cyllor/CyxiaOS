@@ -1,0 +1,39 @@
+{
+  "source_head": "4cee3a9e3b386cd7476d12a80b2c2584341ef952",
+  "source_tree": "7d90e55d713d7046a7eb6750a375b085f626a83d",
+  "kind": "format-only display copy; raw archives remain canonical evidence",
+  "historical_failures_preserved": true,
+  "entries": [
+    {
+      "display_file": "ci-failure-excerpt.log",
+      "display_sha256": "19c087df12db004d36bca6257f7d92294f2bdd2ead441f401caf4aae176b170a",
+      "display_bytes": 2910,
+      "raw_archive": "ci-failure-excerpt.log.raw.gz",
+      "archive_sha256": "d60baccb4abad4e798caf333b13ddefedec4fd7bb1e08860a885b22d32a1edb0",
+      "raw_sha256": "ca6fea60a252b635b3fdf82ebb6e63364364ce081e1a04164842d949f37624d5",
+      "raw_bytes": 2913,
+      "raw_git_blob": "98e15e978736d3df8cd7696ed5cbb449f1c9e546",
+      "normalized_lines": [
+        11,
+        22,
+        25
+      ],
+      "transformation": "strip only trailing ASCII SP/TAB before LF; no other edits"
+    },
+    {
+      "display_file": "without-history-host.log",
+      "display_sha256": "4625584762acdc4d96f402533b5d3547414beefd8f91946efcc19a20fd805f66",
+      "display_bytes": 1547,
+      "raw_archive": "without-history-host.log.raw.gz",
+      "archive_sha256": "694a1e0c874461d4256c11844dad218083a3860a4cd5a937ff6a7465c85b4cb5",
+      "raw_sha256": "ca3da459fc98f0c53d72bcffa215039633149277849f2c8a7e8af07adf4f5d45",
+      "raw_bytes": 1549,
+      "raw_git_blob": "7178fc413dbbc5e3a34da57c81bdc5e9caf4a48c",
+      "normalized_lines": [
+        1,
+        18
+      ],
+      "transformation": "strip only trailing ASCII SP/TAB before LF; no other edits"
+    }
+  ]
+}

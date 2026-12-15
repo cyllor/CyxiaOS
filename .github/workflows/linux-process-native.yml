@@ -15,6 +15,7 @@ on:
       - 'vendor/**'
       - 'ports/chromium/upstream.lock.json'
       - 'tools/linux_process_native_ci.py'
+      - 'tools/native_owner_qemu_deps.sh'
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
       - 'tools/v020_task_vm_fixture.py'
@@ -47,6 +48,7 @@ on:
       - 'vendor/**'
       - 'ports/chromium/upstream.lock.json'
       - 'tools/linux_process_native_ci.py'
+      - 'tools/native_owner_qemu_deps.sh'
       - 'tools/v0303_linux_process_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
       - 'tools/v020_task_vm_fixture.py'
@@ -132,9 +134,7 @@ jobs:
       - name: Build the fixed QEMU with the existing PMU and CNTPCT patches
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            make ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev python3-venv openssl
+          bash tools/native_owner_qemu_deps.sh build
           qemu_source="$RUNNER_TEMP/linux-process-qemu"
           git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$qemu_source"
           test "$(git -C "$qemu_source" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e

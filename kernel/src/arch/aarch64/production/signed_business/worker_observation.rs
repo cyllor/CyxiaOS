@@ -30,6 +30,23 @@ pub(super) enum Origin {
 /// under its existing owner lock, or marked UNOBSERVED without acquiring one.
 /// Error is the raw domains::Error discriminant (0 is Format, not success).
 /// Layout masks are observations; they cannot grant CPU or memory ownership.
+/// Capture only scalar scheduler observations while its existing gate is held.
+/// A deferred worker can publish them later on its own CPU without a new lock.
+pub(super) fn snapshot(scheduler: &Scheduler, slot: usize) -> [u64; 4] {
+    let mut active = 0;
+    for cpu in 0..4 {
+        active |= u64::from(scheduler.active(cpu).is_some()) << cpu;
+    }
+    [
+        active,
+        scheduler.last_now_ns(),
+        scheduler.quarantine_mask(),
+        scheduler
+            .recovery_generation_floor(slot)
+            .unwrap_or(UNOBSERVED),
+    ]
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn record(
     slot: usize,
@@ -43,6 +60,33 @@ pub(super) fn record(
     placement: CpuLayout,
     scheduler: Option<&Scheduler>,
 ) {
+    record_snapshot(
+        slot,
+        origin,
+        error,
+        expected_epoch,
+        observed_epoch,
+        operation_now_ns,
+        thread,
+        dispatch_sequence,
+        placement,
+        scheduler.map(|scheduler| snapshot(scheduler, slot)),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn record_snapshot(
+    slot: usize,
+    origin: Origin,
+    error: Option<Error>,
+    expected_epoch: u64,
+    observed_epoch: u64,
+    operation_now_ns: u64,
+    thread: ObjectKey,
+    dispatch_sequence: u64,
+    placement: CpuLayout,
+    snapshot: Option<[u64; 4]>,
+) {
     if slot != GROUP_CPU
         || cpu::registered_slot() != Some(GROUP_CPU)
         || REPORT[0]
@@ -51,21 +95,7 @@ pub(super) fn record(
     {
         return;
     }
-    let [active, last_now, quarantine, recovery_floor] =
-        scheduler.map_or([UNOBSERVED; 4], |scheduler| {
-            let mut active = 0;
-            for cpu in 0..4 {
-                active |= u64::from(scheduler.active(cpu).is_some()) << cpu;
-            }
-            [
-                active,
-                scheduler.last_now_ns(),
-                scheduler.quarantine_mask(),
-                scheduler
-                    .recovery_generation_floor(slot)
-                    .unwrap_or(UNOBSERVED),
-            ]
-        });
+    let [active, last_now, quarantine, recovery_floor] = snapshot.unwrap_or([UNOBSERVED; 4]);
     // Schema v1: state, magic, version, origin, raw_error, expected_epoch,
     // observed_epoch, operation_now_ns, thread_id, thread_generation, failed_seq,
     // active_mask, scheduler_last_now_ns, quarantine_mask, recovery_floor,

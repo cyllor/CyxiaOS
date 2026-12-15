@@ -1,0 +1,25 @@
+{
+  "source_commit": "e5afe97011aebb825952f2d023cccb3b6c288396",
+  "worktree": "/workspace/scratch/267b16a8f356/f02-observation",
+  "command": "CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR=/workspace/scratch/267b16a8f356/evidence/baseline-rt-off/periodic-off/fixture/catalog cargo check --locked --offline --release --target aarch64-unknown-none-softfloat -p cyxia-kernel",
+  "toolchain": "1.95.0",
+  "exit_code": 0,
+  "result": "PASS",
+  "scope": "AArch64 signed catalog typecheck; no ELF link or native run claimed",
+  "log_sha256": "e1e32e9d0482cf95a772e6d9884b1d6ee88f4c62828b601ca56f8f500261e2cb",
+  "catalog_files_sha256": {
+    "business-package.elf": "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb",
+    "business-package.sig": "5a23991a74792069a055b89348ef2e079f53e8a167a031351035dc11ccc1f245",
+    "business-realtime.bin": "81de10c00350e3c77a6fd03e361c5e7a06acfe0d39f2391f89e981e95871ac27",
+    "business-realtime.sig": "24da99037fdb9acb2f316a58dce705226a4a29018f79f58ed21d3731da9733e0",
+    "file-volume.bin": "86408239bc79719bd2dffe63aa9f0f14bf8a719ddbdde9a3a7275acf270f0cc9",
+    "file-volume.sig": "5612a7b14c236e66574c4bf005d28ba54e9d2815a7de26702dc7d588e11beaca",
+    "key-generation.txt": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+    "key-manifest.bin": "986009bc9a6865b76990e659ea5217a401825c574a2dda42fa9e729f76bee94c",
+    "lifecycle-packages.sig": "7b9d4dd1a2d2a7accce2ab4aeadce50257bed0b4aaedebc2dccd2f4c7cada999",
+    "offline-config.bin": "a4ddd923b70159f5b30258a54260c85ebfb74078f9c86c9c647e65481dea797a",
+    "offline-ed25519-pubkey.bin": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+    "rule-profile.bin": "48b414c01659266aed119ea1a30f7baf9706ee7cb40156e7d84ece27e07c39cf",
+    "security-profile.bin": "a373766ef09b16c6d4da88516e730d5126508d2a004d8a51b1a38fcf8977066f"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "audit_base": "4cbf7c5a946ab036a4cd0b1545e7dace2f9e500d",
+  "result": "PASS",
+  "python_test_methods": 78,
+  "embedded_native_producer_rust_cases": 6,
+  "command": "python3 -B -m unittest tests.host.test_chromium_binding_freshness tests.host.test_chromium_va_layout tests.host.test_chromium_profile_bindings tests.host.test_signed_d01_observation",
+  "log_sha256": "c3d26ae71efccb93f14490670f6b040e3dee664131502590c70a40c0b8d55b3a",
+  "source_sha256": {
+    "crates/prototype/src/domains/tasks/scheduler.rs": "7e21c42d06064eb9b41dffa9ea8fb329ab7d0a1eda1396bd927bca3b4fd6468f",
+    "crates/prototype/src/domains/tasks/scheduler/realtime.rs": "b89cdca529c15491215c4cc625df0f08229b365f4c1b776ceb0f4622a26cd443",
+    "crates/prototype/src/domains/tasks/scheduler/telemetry.rs": "0df5e5df3e54acbea76ee9c29e573d94ae1a8856d410cc15353ed85a17adc073",
+    "kernel/src/arch/aarch64/production/signed_control/native.rs": "48f86553de373acc09f8cd202663b7546c9f708f851153e6026e71e4a7bc7a90",
+    "kernel/src/arch/aarch64/production/signed_d01.rs": "6161fe16a530d6e3d3fd6747eb1feb3589db52b77a20e94a13c25d37ca9218f3"
+  },
+  "native_execution": "NOT_RUN",
+  "formal_verdict": false
+}

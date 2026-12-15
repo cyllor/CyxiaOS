@@ -160,6 +160,93 @@ CASES = r'''
 
 
 class SignedRecoveryAdmissionTests(unittest.TestCase):
+    def test_measured_wait_segments_keep_original_limits_and_exact_total(self):
+        # Compile the native Sample methods and actual ledger, including the
+        # old unsplit fallback, without a scheduler or wall-time interpolator.
+        code = source_program().split("#[derive(Clone,Copy,Debug,PartialEq,Eq)] struct Sample")[0]
+        resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
+        code += "#[derive(Clone,Copy,Debug,PartialEq,Eq)]\n" + function(resident, "pub(super) struct Sample {").replace("pub(super) ", "")
+        code += "\nimpl Sample {\n" + function(resident, "fn cpu_since(")
+        code += function(resident, "pub(super) fn account_gap(").replace("pub(super) ", "")
+        code += function(resident, "fn wait_edge(")
+        code += function(resident, "fn account_idle(")
+        code += r"""
+    fn now()->Result<Self,Error>{Ok(END)}
+}
+mod cpu { pub fn slot()->usize {0} }
+mod timer { pub fn cpu_ns(t:u64)->u64{t} pub fn frequency()->u64{1_000_000_000} }
+fn now_ns()->u64 { WINDOW_NS-1 }
+#[test]
+fn bracket_includes_the_last_clock_quantum(){
+    assert_eq!(Sample::wait_edge(WINDOW_NS-2,17),None);
+    assert_eq!(Sample::wait_edge(WINDOW_NS,17),None);
+}
+const fn s(wall:u64,cpu_tick:u64)->Sample { Sample{wall,cpu_tick,before:wall-16} }
+// Reproduce the measured counter deltas of the periodic-off startup wait.
+// Bracket endpoints below are test inputs, not reconstructed native evidence.
+const START:Sample=s(846_913_648,25_470_452);
+const ARM:Sample=s(847_248_784,25_804_740);
+const WAKE:Sample=s(915_835_696,26_263_931);
+const END:Sample=s(916_962_352,26_740_748);
+const PAIR:[Option<Sample>;2]=[Some(ARM),Some(WAKE)];
+fn run(prior:u64,edges:[Option<Sample>;2])->(Settlement,Vec<Sample>,Cpu0BudgetLedger) {
+    let mut l=Cpu0BudgetLedger::new();
+    l.start_continuous(0,810_000_000,||Ok(())).unwrap();
+    assert!(!l.account_coordination_gap(0,810_000_000,START.wall,prior).unwrap().overrun);
+    let mut cursor=START;
+    let mut rows=Vec::new();
+    let receipt=cursor.account_idle(&mut l,edges,|row|rows.push(row)).unwrap();
+    assert_eq!(cursor,END);
+    assert_eq!(receipt.actual_ns,1_270_296);
+    assert!(receipt.crossed_window);
+    assert_eq!(l.lifetime_spent(Class::Coordination),prior+receipt.actual_ns);
+    assert_eq!(l.ordinary_closed(),receipt.overrun);
+    (receipt,rows,l)
+}
+#[test]
+fn charge_the_measured_tail_only_to_its_real_window(){
+    let (receipt,rows,l)=run(840_338,PAIR);
+    assert!(!receipt.overrun);
+    assert_eq!(rows,[ARM,WAKE,END]);
+    assert_eq!(l.spent(Class::Coordination),END.cpu_tick-ARM.cpu_tick);
+}
+#[test]
+fn an_actual_endpoint_overrun_still_fences_and_charges_the_tail(){
+    let exact=KERNEL_COORDINATION_LIMIT_NS-(WAKE.cpu_tick-START.cpu_tick);
+    assert!(!run(exact,PAIR).0.overrun);
+    assert!(run(exact+1,PAIR).0.overrun);
+    assert!(run(1_900_000,PAIR).0.overrun);
+    let late=s(WAKE.wall,ARM.cpu_tick+1);
+    let arm=s(ARM.wall,START.cpu_tick+1);
+    let (r,_,mut ledger)=run(0,[Some(arm),Some(late)]);
+    assert!(!r.overrun);
+    let left=KERNEL_COORDINATION_LIMIT_NS-ledger.spent(Class::Coordination);
+    assert!(ledger.account_coordination_gap(0,END.wall,END.wall+left+1,left+1).unwrap().overrun);
+}
+#[test]
+fn uncertain_measurements_retain_the_original_whole_gap_bound(){
+    for edges in [[None,None],[Some(ARM),None],[None,Some(WAKE)],
+                  [Some(WAKE),Some(ARM)],
+                  [Some(ARM),Some(Sample{before:899_999_999,..WAKE})],
+                  [Some(ARM),Some(Sample{cpu_tick:ARM.cpu_tick-1,..WAKE})],
+                  [Some(ARM),Some(Sample{cpu_tick:END.cpu_tick+1,..WAKE})]] {
+        let (receipt,rows,_)=run(840_338,edges);
+        assert!(receipt.overrun);
+        assert_eq!(rows,[END]);
+    }
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="cyx-idle-debit-") as temporary:
+            source = Path(temporary) / "idle.rs"
+            source.write_text(code)
+            binary = source.with_suffix("")
+            built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                                    str(source), "-o", str(binary)], text=True, capture_output=True, timeout=60)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            ran = subprocess.run([str(binary)], text=True, capture_output=True, timeout=20)
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+            self.assertIn("4 passed", ran.stdout)
+
     def test_native_control_flow_and_actual_ledger_quotas(self):
         with tempfile.TemporaryDirectory(prefix="cyx-recovery-admit-") as temporary:
             directory = Path(temporary)

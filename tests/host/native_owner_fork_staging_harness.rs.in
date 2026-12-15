@@ -402,9 +402,9 @@ fn exec_preparation(g: &Group) -> ExecPreparation {
     ExecPreparation {
         actor: g.child.actor, root_asid: g.child.root() | u64::from(g.child.asid) << 48,
         old_session: 7, session: 8, next_session: 9, caller: 1, table: 1,
-        argv: 0x1234, argument: None, argument_start: 0,
-        strings: [0; MAX_ARGUMENT_BYTES], offsets: [(0, 0); MAX_ARGUMENTS],
-        argc: 0, used: 0, page: 0, sp: 0, tls: 0x5678, phase: ExecPhase::Memory,
+        argv: 0x1234, envp: 0, environment: false, argument: None, argument_start: 0,
+        strings: [0; MAX_ARGUMENT_BYTES], offsets: [(0, 0); MAX_EXEC_STRINGS],
+        argc: 0, envc: 0, used: 0, page: 0, sp: 0, tls: 0x5678, phase: ExecPhase::Memory,
     }
 }
 #[test]
