@@ -1022,7 +1022,11 @@ def dense_frame_meta(qmp, output, lines, permanent_observed, image, dma_queues):
     dma_rows, queues = queue_dma_rows(qmp, image, raw, dma_queues)
     permanent_rows = 0
     for index, record in enumerate(row.iter_unpack(raw)):
-        owner, flags, owner_generation, _, refs, pins, dma, shares = record
+        owner, flags, owner_generation, frame_generation, refs, pins, dma, shares = record
+        # An exhausted generation cannot be returned to allocatable inventory.
+        # Reject rather than silently reclassifying the captured row as permanent.
+        require(flags not in (0, 8) or frame_generation < (1 << 64) - 1,
+                "dense FrameMeta exhausted FREE row")
         if index in dma_rows:
             require(record == dma_rows[index], "dense FrameMeta DMA queue record differs")
         else:

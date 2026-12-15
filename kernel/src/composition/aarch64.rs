@@ -216,7 +216,7 @@ mod storage_fault_capture;
 #[path = "../runtime/cluster/unified.rs"]
 mod unified;
 #[cfg(feature = "unified-runtime")]
-#[path = "../runtime/cluster/unified_store.rs"]
+#[path = "../runtime/local_store.rs"]
 mod unified_store;
 #[cfg(feature = "unified-runtime")]
 #[path = "../runtime/cluster/unified_task.rs"]

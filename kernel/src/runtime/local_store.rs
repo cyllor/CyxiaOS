@@ -1,7 +1,7 @@
 //! CPU0 journal broker for append-only immutable protocol records. Partial SVC
 //! chunks never mutate disk. Only a complete bounded record reaches commit.
 use cyxia_prototype::local_volume::{Cursor, MAX_EFFECT, Volume, VolumeScratch};
-#[path = "unified_store/identity.rs"]
+#[path = "local_store/identity.rs"]
 mod identity;
 static mut WORK: VolumeScratch = [[0; 4096]; 16];
 static mut VOLUME: Option<Volume> = None;
