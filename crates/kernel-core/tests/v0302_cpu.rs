@@ -8,6 +8,9 @@ use cyxia_kernel_core::v0302::{
     topology::*,
 };
 
+#[path = "../../arch-x86_64/src/dispatch.rs"]
+mod x86_handoff;
+
 const FIRST: NonZeroU64 = NonZeroU64::MIN;
 const DEFAULT_REQUIREMENTS: Requirements<'static> = Requirements {
     features: 1,
@@ -147,16 +150,145 @@ fn topology_epoch_exhaustion_stops_new_dispatch() {
     assert_eq!(cpu_generation.discover(42, 1), Err(Error::Exhausted));
 }
 
-#[test]
-fn migration_revalidates_target_and_never_exposes_two_owners() {
-    let (mut topology, zero, other) = pair();
-    let src = sched::Owner {
+fn owner(cpu: CpuRef) -> sched::Owner {
+    sched::Owner {
         task: TaskId::new(4).unwrap(),
         task_generation: Generation::new(10).unwrap(),
         owner_epoch: FIRST,
-        cpu: zero,
-    };
-    let mut placement = sched::TaskPlacement::new(src, &topology, DEFAULT_REQUIREMENTS).unwrap();
+        cpu,
+    }
+}
+
+#[test]
+fn normal_execution_requires_exact_stop_before_another_cpu_can_claim_it() {
+    let (mut topology, zero, other) = pair();
+    let source = owner(zero);
+    let mut placement = sched::TaskPlacement::new(source, &topology, DEFAULT_REQUIREMENTS).unwrap();
+    let first = placement
+        .start_execution(zero, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
+    assert_eq!(first.owner(), source);
+    assert_eq!(
+        placement.start_execution(other, &topology, DEFAULT_REQUIREMENTS),
+        Err(sched::Error::Busy)
+    );
+    placement
+        .stop_execution(first, |returned| {
+            assert_eq!(returned, first);
+            Ok(())
+        })
+        .unwrap();
+    placement
+        .stop_execution(first, |_| panic!("stop verified twice"))
+        .unwrap();
+
+    let second = placement
+        .start_execution(zero, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
+    assert_ne!(second, first);
+    assert_eq!(second.owner(), first.owner());
+    placement.mark_execution_unknown(second).unwrap();
+    assert_eq!(
+        placement.execution_state(),
+        sched::ExecutionState::Unknown(second)
+    );
+    assert_eq!(
+        placement.stop_execution(first, |_| panic!("obsolete execution reached verifier")),
+        Err(sched::Error::Stale)
+    );
+    assert_eq!(
+        placement.stop_execution(second, |_| Err(sched::Error::Unproven)),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(
+        placement.start_execution(other, &topology, DEFAULT_REQUIREMENTS),
+        Err(sched::Error::Busy)
+    );
+    placement.stop_execution(second, |_| Ok(())).unwrap();
+    topology.begin_drain(zero).unwrap();
+    assert_eq!(
+        placement.start_execution(zero, &topology, DEFAULT_REQUIREMENTS),
+        Err(sched::Error::Ineligible)
+    );
+    let next = placement
+        .start_execution(other, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
+    assert_eq!(next.owner().cpu, other);
+    assert_eq!(next.owner().task_generation, source.task_generation);
+    assert!(next.owner().owner_epoch > source.owner_epoch);
+    assert_eq!(
+        placement.execution_state(),
+        sched::ExecutionState::InFlight(next)
+    );
+}
+
+#[test]
+fn x86_handoff_stop_request_is_not_a_completed_execution() {
+    let (topology, zero, other) = pair();
+    let mut placement =
+        sched::TaskPlacement::new(owner(zero), &topology, DEFAULT_REQUIREMENTS).unwrap();
+    let execution = placement
+        .start_execution(zero, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
+    let handoff = x86_handoff::Handoff::new();
+    // This thread acts as the only producer and defers the worker below.
+    let generation = unsafe { handoff.publish(execution) }.unwrap();
+    assert!(handoff.is_ready());
+    assert!(unsafe { handoff.request_stop(generation) }.unwrap());
+    placement.mark_execution_unknown(execution).unwrap();
+    assert!(!handoff.is_done(generation).unwrap());
+    assert_eq!(
+        placement.stop_execution(execution, |_| {
+            assert!(
+                unsafe { handoff.try_collect(generation) }
+                    .unwrap()
+                    .is_none()
+            );
+            Err(sched::Error::Unproven)
+        }),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(
+        placement.start_execution(other, &topology, DEFAULT_REQUIREMENTS),
+        Err(sched::Error::Busy)
+    );
+
+    // A worker sees the stop request and returns the never-entered payload.
+    assert!(unsafe {
+        handoff.run(|job, cancel| {
+            assert!(cancel.is_requested());
+            *job
+        })
+    });
+    assert!(handoff.is_done(generation).unwrap());
+    placement
+        .stop_execution(execution, |expected| {
+            let (job, exit) = unsafe { handoff.try_collect(generation) }.unwrap().unwrap();
+            assert_eq!((job, exit), (expected, expected));
+            Ok(())
+        })
+        .unwrap();
+    placement
+        .stop_execution(execution, |_| panic!("mailbox was already consumed"))
+        .unwrap();
+    assert_eq!(
+        placement
+            .start_execution(other, &topology, DEFAULT_REQUIREMENTS)
+            .unwrap()
+            .owner()
+            .cpu,
+        other
+    );
+}
+
+#[test]
+fn migration_revalidates_target_after_exact_source_stop() {
+    let (mut topology, zero, other) = pair();
+    let source = owner(zero);
+    let mut placement = sched::TaskPlacement::new(source, &topology, DEFAULT_REQUIREMENTS).unwrap();
+    let running = placement
+        .start_execution(zero, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
     let reserve = sched::TargetReservation {
         cpu: other,
         receipt: FIRST,
@@ -164,56 +296,184 @@ fn migration_revalidates_target_and_never_exposes_two_owners() {
     let moving = placement
         .begin_migration(reserve, &topology, DEFAULT_REQUIREMENTS)
         .unwrap();
-    assert!(!placement.permits_dispatch(src, &topology, DEFAULT_REQUIREMENTS));
-    let stopped = sched::SourceStopped {
-        migration: moving,
-        context_saved: true,
-        execution_retired: true,
-    };
+    assert_eq!(moving.source_execution, Some(running));
+    assert!(!placement.permits_dispatch(source, &topology, DEFAULT_REQUIREMENTS));
     assert_eq!(
-        placement.commit_migration(
-            sched::SourceStopped {
-                execution_retired: false,
-                ..stopped
-            },
-            &topology,
-            DEFAULT_REQUIREMENTS
-        ),
+        placement.commit_migration(moving, &topology, DEFAULT_REQUIREMENTS),
         Err(sched::Error::Unproven)
     );
+    placement.stop_execution(running, |_| Ok(())).unwrap();
     let no_target = Requirements {
         partition: Some(&[zero]),
         ..DEFAULT_REQUIREMENTS
     };
     assert_eq!(
-        placement.commit_migration(stopped, &topology, no_target),
-        Err(sched::Error::Ineligible),
+        placement.commit_migration(moving, &topology, no_target),
+        Err(sched::Error::Ineligible)
     );
-    assert_eq!(placement.owner(), src);
-    assert_eq!(placement.cancel_migration(stopped), Ok(reserve));
-    let moving = placement
+    assert_eq!(placement.owner(), source);
+
+    let mut held = Some(reserve);
+    assert_eq!(
+        placement.cancel_migration(moving, |_| Err(sched::Error::Unproven)),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(held, Some(reserve));
+    let cancelled = placement
+        .cancel_migration(moving, |checked| {
+            assert_eq!(held, Some(checked.target));
+            held.take();
+            Ok(())
+        })
+        .unwrap();
+    assert!(held.is_none());
+    assert_eq!(cancelled.cpu, zero);
+    assert_eq!(
+        placement.cancel_migration(moving, |_| panic!("target refunded twice")),
+        Ok(cancelled)
+    );
+
+    let new_attempt = placement
         .begin_migration(reserve, &topology, DEFAULT_REQUIREMENTS)
         .unwrap();
+    assert_eq!(new_attempt.source_execution, None);
     assert_eq!(
-        placement.commit_migration(stopped, &topology, DEFAULT_REQUIREMENTS),
+        placement.commit_migration(moving, &topology, DEFAULT_REQUIREMENTS),
         Err(sched::Error::Stale)
     );
     topology.begin_drain(zero).unwrap();
     let new_owner = placement
-        .commit_migration(
-            sched::SourceStopped {
-                migration: moving,
-                ..stopped
-            },
-            &topology,
-            DEFAULT_REQUIREMENTS,
-        )
+        .commit_migration(new_attempt, &topology, DEFAULT_REQUIREMENTS)
         .unwrap();
     assert_eq!(new_owner.cpu, other);
-    assert_eq!(new_owner.task_generation, src.task_generation);
-    assert!(new_owner.owner_epoch > src.owner_epoch);
-    assert!(!placement.permits_dispatch(src, &topology, DEFAULT_REQUIREMENTS));
+    assert_eq!(new_owner.task_generation, source.task_generation);
+    assert!(new_owner.owner_epoch > source.owner_epoch);
+    assert!(!placement.permits_dispatch(source, &topology, DEFAULT_REQUIREMENTS));
     assert!(placement.permits_dispatch(new_owner, &topology, DEFAULT_REQUIREMENTS));
+    assert_eq!(
+        placement.commit_migration(new_attempt, &topology, DEFAULT_REQUIREMENTS),
+        Ok(new_owner)
+    );
+}
+
+#[test]
+fn unused_target_can_be_withdrawn_without_reopening_an_unknown_source() {
+    let (topology, zero, other) = pair();
+    let source = owner(zero);
+    let mut placement = sched::TaskPlacement::new(source, &topology, DEFAULT_REQUIREMENTS).unwrap();
+    let running = placement
+        .start_execution(zero, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
+    let target = sched::TargetReservation {
+        cpu: other,
+        receipt: FIRST,
+    };
+    let migration = placement
+        .begin_migration(target, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
+    placement.mark_execution_unknown(running).unwrap();
+    let mut held_at_target = Some(target);
+    assert_eq!(
+        placement.finish_target_withdrawal(migration),
+        Err(sched::Error::Stale)
+    );
+    assert_eq!(
+        placement.withdraw_target(migration, |checked| {
+            assert_eq!(checked, migration);
+            assert_eq!(held_at_target, Some(checked.target));
+            Err(sched::Error::Unproven)
+        }),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(held_at_target, Some(target));
+    let wrong_target = [
+        sched::TargetReservation {
+            cpu: CpuRef::new(other.id(), other.generation().checked_add(1).unwrap()),
+            ..target
+        },
+        sched::TargetReservation {
+            receipt: target.receipt.checked_add(1).unwrap(),
+            ..target
+        },
+    ];
+    for target in wrong_target {
+        let mut mismatched = migration;
+        mismatched.target = target;
+        assert_eq!(
+            placement.withdraw_target(mismatched, |_| panic!("wrong target reached verifier")),
+            Err(sched::Error::Stale)
+        );
+    }
+    placement
+        .withdraw_target(migration, |checked| {
+            assert_eq!(checked.source_execution, Some(running));
+            assert_eq!(held_at_target, Some(checked.target));
+            held_at_target.take();
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(held_at_target, None);
+    assert_eq!(placement.owner(), source);
+    assert_eq!(
+        placement.execution_state(),
+        sched::ExecutionState::Unknown(running)
+    );
+    for cpu in [zero, other] {
+        assert_eq!(
+            placement.start_execution(cpu, &topology, DEFAULT_REQUIREMENTS),
+            Err(sched::Error::Busy)
+        );
+    }
+    assert_eq!(
+        placement.begin_migration(target, &topology, DEFAULT_REQUIREMENTS),
+        Err(sched::Error::Busy)
+    );
+    placement
+        .withdraw_target(migration, |_| panic!("target refunded twice"))
+        .unwrap();
+    assert_eq!(
+        placement.commit_migration(migration, &topology, DEFAULT_REQUIREMENTS),
+        Err(sched::Error::Stale)
+    );
+    assert_eq!(
+        placement.cancel_migration(migration, |_| panic!("source stop still unknown")),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(
+        placement.finish_target_withdrawal(migration),
+        Err(sched::Error::Unproven)
+    );
+    placement.stop_execution(running, |_| Ok(())).unwrap();
+    let returned_source = placement.finish_target_withdrawal(migration).unwrap();
+    assert_eq!(returned_source.cpu, zero);
+    assert!(returned_source.owner_epoch > source.owner_epoch);
+    assert!(placement.permits_dispatch(returned_source, &topology, DEFAULT_REQUIREMENTS));
+    assert!(!placement.permits_dispatch(source, &topology, DEFAULT_REQUIREMENTS));
+
+    let new_attempt = placement
+        .begin_migration(target, &topology, DEFAULT_REQUIREMENTS)
+        .unwrap();
+    assert_eq!(
+        placement.finish_target_withdrawal(migration),
+        Ok(returned_source)
+    );
+    placement
+        .withdraw_target(migration, |_| panic!("prior migration returned again"))
+        .unwrap();
+    assert_eq!(
+        placement.finish_target_withdrawal(new_attempt),
+        Err(sched::Error::Stale)
+    );
+    assert_eq!(
+        placement.withdraw_target(new_attempt, |_| Err(sched::Error::Unproven)),
+        Err(sched::Error::Unproven)
+    );
+    placement
+        .cancel_migration(new_attempt, |checked| {
+            assert_eq!(checked.target, target);
+            Ok(())
+        })
+        .unwrap();
 }
 
 fn instant(ns: u64) -> time::Instant {

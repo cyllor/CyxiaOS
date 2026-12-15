@@ -79,6 +79,12 @@ impl Context {
         }
         Ok(context)
     }
+    /// NotReady can report a return without a captured user context.
+    #[cfg(all(target_arch = "x86_64", feature = "v0302-candidate"))]
+    pub(crate) fn dispatch_exit_unknown(&self) -> bool {
+        self.entry_error == Some(cyxia_arch_x86_64::user::Error::NotReady)
+    }
+
     /// CPU0 only, after every user worker and root has been retired.
     #[cfg(target_arch = "x86_64")]
     pub fn trace_entry_failure(&mut self, pid: u32, tid: u32, errno: Errno) {

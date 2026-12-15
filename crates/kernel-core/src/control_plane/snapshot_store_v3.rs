@@ -456,8 +456,7 @@ impl SnapshotStore {
         )
     }
 
-    /// Read the exact registered view only after the native adapter proves
-    /// that its independently provisioned rights and generation are live.
+    /// Read through the legacy CPU0 control-plane placement contract.
     #[allow(clippy::too_many_arguments)]
     pub fn read_protected(
         &self,
@@ -471,11 +470,37 @@ impl SnapshotStore {
         now_ns: u64,
         verify_view: impl FnOnce(ViewGrant) -> Result<(), Error>,
     ) -> Result<[u8; SNAPSHOT_BYTES], Error> {
+        if self.boot != 0 && cpu != 0 {
+            return Err(Error::Denied);
+        }
+        self.read_registered_view(
+            actor,
+            cap,
+            domain,
+            selector,
+            ledger,
+            cores,
+            now_ns,
+            verify_view,
+        )
+    }
+
+    /// Read a registered holder's view after the native adapter authenticates
+    /// the caller and proves the exact grant is live in its protected registry.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_registered_view(
+        &self,
+        actor: Identity,
+        cap: u64,
+        domain: u16,
+        selector: u64,
+        ledger: u64,
+        cores: u64,
+        now_ns: u64,
+        verify_view: impl FnOnce(ViewGrant) -> Result<(), Error>,
+    ) -> Result<[u8; SNAPSHOT_BYTES], Error> {
         if self.boot == 0 {
             return Err(Error::NotReady);
-        }
-        if cpu != 0 {
-            return Err(Error::Denied);
         }
         let grant = *self
             .grants
@@ -884,6 +909,99 @@ mod tests {
             Err(Error::Stale)
         ));
     }
+    #[test]
+    fn registered_operations_and_security_views_are_bound_to_their_holders() {
+        let roles = manifest();
+        let target = Target {
+            domain: 2,
+            object: Identity {
+                id: 100,
+                generation: 3,
+            },
+            owner: Identity {
+                id: 101,
+                generation: 1,
+            },
+        };
+        let mut store = SnapshotStore::new(7).unwrap();
+        store.register_target(target, |_| Ok(())).unwrap();
+        let operations = ViewGrant {
+            cap: 9,
+            holder: roles.members[0].actor,
+            endpoint: 9,
+            view: SnapshotView::Operations,
+            selector: target.object.id,
+            domain: target.domain,
+            target: target.object,
+            allowed_fields: FIELD_MASK,
+        };
+        let security = ViewGrant {
+            cap: 10,
+            holder: roles.members[1].actor,
+            endpoint: 10,
+            view: SnapshotView::RedactedSecurity,
+            allowed_fields: 1 << 6,
+            ..operations
+        };
+        for grant in [operations, security] {
+            store.register_protected_view(grant, |_| Ok(())).unwrap();
+        }
+        let observation = DomainObservation {
+            target,
+            fields: [Some(5), None, Some(8), None],
+        };
+        store
+            .capture(2, 3, 1000, [None; 8], &[observation], |_| Ok(()))
+            .unwrap();
+        for grant in [operations, security] {
+            let wire = store
+                .read_registered_view(
+                    grant.holder,
+                    grant.cap,
+                    grant.domain,
+                    grant.selector,
+                    2,
+                    3,
+                    2000,
+                    |live| {
+                        assert_eq!(live, grant);
+                        Ok(())
+                    },
+                )
+                .unwrap();
+            let view = SnapshotReplyV3::decode(&wire).unwrap();
+            assert_eq!(view.fields[6], Some(1));
+            assert_eq!(view.fields[8], (grant == operations).then_some(5));
+            assert_eq!(view.fields[10], (grant == operations).then_some(8));
+        }
+        assert_eq!(
+            store.read_registered_view(
+                security.holder,
+                operations.cap,
+                target.domain,
+                target.object.id,
+                2,
+                3,
+                2000,
+                |_| panic!("mismatched holder reached the live verifier"),
+            ),
+            Err(Error::Denied)
+        );
+        assert_eq!(
+            store.read_registered_view(
+                operations.holder,
+                operations.cap,
+                target.domain,
+                target.object.id,
+                2,
+                3,
+                2000,
+                |_| Err(Error::Stale),
+            ),
+            Err(Error::Stale)
+        );
+    }
+
     #[test]
     fn snapshot_scope_redaction_age_and_retirement() {
         let m = manifest();

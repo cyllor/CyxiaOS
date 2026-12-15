@@ -1,7 +1,7 @@
 #![cfg(feature = "v0302-candidate")]
 
 use core::num::NonZeroU64;
-use cyxia_contracts::TimeNs;
+use cyxia_contracts::{Generation, TimeNs};
 use cyxia_kernel_core::{
     control_plane::Identity,
     security::{Error, recovery_proof_v2::CompletionAuthority as Source},
@@ -13,8 +13,8 @@ use cyxia_kernel_core::{
         recovery::{
             Evidence, Fault, Impact, Incident, Obligation, Receipt, Requirement, ScopeStatus,
         },
-        time::{ExecutionSample, ExecutionTime, Instant},
-        topology::CpuRef,
+        time::{ExecutionSample, ExecutionTime, Instant, Timer, TimerClass, TimerKey},
+        topology::{CpuRef, CpuTopology, Qualification, Requirements},
     },
 };
 
@@ -109,13 +109,17 @@ fn authorizing_a_replacement_runtime_preserves_current_consumption() {
         .unwrap();
     let spent = ordinary.reserve(None, CPU0, now(0), 30).unwrap();
     let other = ordinary.reserve(None, SECOND, now(0), 30).unwrap();
-    ordinary.dispatch(spent, now(0), sample(CPU0, 0)).unwrap();
-    ordinary.dispatch(other, now(0), sample(SECOND, 0)).unwrap();
     ordinary
-        .settle(spent, CPU0, interval(CPU0, 0, 30, 30), None)
+        .dispatch(spent, now(0), sample(CPU0, 0), |_, _| Ok(()))
         .unwrap();
     ordinary
-        .settle(other, SECOND, interval(SECOND, 0, 30, 30), None)
+        .dispatch(other, now(0), sample(SECOND, 0), |_, _| Ok(()))
+        .unwrap();
+    ordinary
+        .settle(spent, CPU0, interval(CPU0, 0, 30, 30), None, |_| Ok(()))
+        .unwrap();
+    ordinary
+        .settle(other, SECOND, interval(SECOND, 0, 30, 30), None, |_| Ok(()))
         .unwrap();
 
     let successor = FIRST.checked_add(1).unwrap();
@@ -266,7 +270,9 @@ fn unfinished_turns_hold_checkpoint_custody_until_real_settlement() {
     let (mut ordinary, mut recovery) = ledgers();
     let turn = ordinary.reserve(None, CPU0, now(1), 10).unwrap();
     let prepared = ordinary.reserve(None, SECOND, now(1), 5).unwrap();
-    ordinary.dispatch(turn, now(1), sample(CPU0, 0)).unwrap();
+    ordinary
+        .dispatch(turn, now(1), sample(CPU0, 0), |_, _| Ok(()))
+        .unwrap();
     let successor = FIRST.checked_add(1).unwrap();
     let Err((BudgetError::Busy, mut ordinary)) = ordinary.checkpoint(FIRST, successor, now(2))
     else {
@@ -279,7 +285,7 @@ fn unfinished_turns_hold_checkpoint_custody_until_real_settlement() {
         Err(BudgetError::Busy)
     );
     assert_eq!(
-        ordinary.dispatch(prepared, now(2), sample(SECOND, 0)),
+        ordinary.dispatch(prepared, now(2), sample(SECOND, 0), |_, _| Ok(())),
         Err(BudgetError::Busy)
     );
     assert!(recovery.reserve(None, THIRD, now(2), 1).is_ok());
@@ -292,7 +298,7 @@ fn unfinished_turns_hold_checkpoint_custody_until_real_settlement() {
     assert_eq!(ordinary.account(None).unwrap().held_ns, 10);
     assert_eq!(ordinary.cancel(turn, CPU0), Err(BudgetError::Busy));
     ordinary
-        .settle(turn, CPU0, interval(CPU0, 1, 6, 4), None)
+        .settle(turn, CPU0, interval(CPU0, 1, 6, 4), None, |_| Ok(()))
         .unwrap();
     assert!(ordinary.admissions_closed());
     let checkpoint = ordinary.checkpoint(FIRST, successor, now(6)).ok().unwrap();
@@ -349,21 +355,23 @@ fn one_grant_conserves_time_and_permits_across_cpus() {
         Err(BudgetError::Capacity)
     );
     assert_eq!(
-        ordinary.dispatch(first, now(0), sample(SECOND, 0)),
+        ordinary.dispatch(first, now(0), sample(SECOND, 0), |_, _| Ok(())),
         Err(BudgetError::Unauthorized)
     );
-    ordinary.dispatch(first, now(0), sample(CPU0, 0)).unwrap();
     ordinary
-        .dispatch(second, now(0), sample(SECOND, 0))
+        .dispatch(first, now(0), sample(CPU0, 0), |_, _| Ok(()))
         .unwrap();
     ordinary
-        .settle(first, CPU0, interval(CPU0, 0, 40, 30), None)
+        .dispatch(second, now(0), sample(SECOND, 0), |_, _| Ok(()))
         .unwrap();
     ordinary
-        .settle(second, SECOND, interval(SECOND, 0, 9, 7), None)
+        .settle(first, CPU0, interval(CPU0, 0, 40, 30), None, |_| Ok(()))
+        .unwrap();
+    ordinary
+        .settle(second, SECOND, interval(SECOND, 0, 9, 7), None, |_| Ok(()))
         .unwrap();
     assert_eq!(
-        ordinary.settle(second, SECOND, interval(SECOND, 0, 9, 7), None),
+        ordinary.settle(second, SECOND, interval(SECOND, 0, 9, 7), None, |_| Ok(())),
         Err(BudgetError::Stale)
     );
     let account = ordinary.account(None).unwrap();
@@ -390,6 +398,116 @@ fn one_grant_conserves_time_and_permits_across_cpus() {
 }
 
 #[test]
+fn a_failed_arm_or_uncertain_stop_cannot_release_the_budget() {
+    let (mut ordinary, mut recovery) = ledgers();
+    let turn = ordinary.reserve(None, CPU0, now(1), 30).unwrap();
+    assert_eq!(
+        ordinary.dispatch(turn, now(2), sample(CPU0, 0), |cpu, deadline| {
+            assert_eq!((cpu, deadline), (CPU0, now(31)));
+            Err(BudgetError::Clock)
+        }),
+        Err(BudgetError::Clock)
+    );
+    assert_eq!(ordinary.account(None).unwrap().held_ns, 30);
+    assert_eq!(
+        ordinary.settle(turn, CPU0, interval(CPU0, 2, 3, 1), None, |_| panic!()),
+        Err(BudgetError::Conflict)
+    );
+    let mut topology = CpuTopology::<1>::new(0, FIRST);
+    assert_eq!(topology.discover(0, 0).unwrap(), CPU0);
+    topology
+        .qualify(Qualification {
+            cpu: CPU0,
+            protection_verified: true,
+            clock_verified: true,
+            resources_reserved: true,
+            code_ack: FIRST,
+        })
+        .unwrap();
+    let mut timer = Timer::new(TimerKey {
+        id: FIRST,
+        generation: Generation::new(1).unwrap(),
+    });
+    let mut arm = None;
+    ordinary
+        .dispatch(turn, now(3), sample(CPU0, 0), |cpu, deadline| {
+            assert_eq!((cpu, deadline), (CPU0, now(31)));
+            arm = Some(
+                timer
+                    .arm(
+                        &topology,
+                        Requirements {
+                            features: 0,
+                            code_generation: FIRST,
+                            affinity: None,
+                            partition: None,
+                        },
+                        cpu,
+                        deadline,
+                        TimerClass::HardDeadline,
+                    )
+                    .map_err(|_| BudgetError::Clock)?,
+            );
+            Ok(())
+        })
+        .unwrap();
+    let observed = interval(CPU0, 3, 9, 4);
+    assert_eq!(
+        ordinary.settle(turn, CPU0, observed, None, |stopped| {
+            assert_eq!(stopped, turn);
+            Err(BudgetError::Unknown)
+        }),
+        Err(BudgetError::Unknown)
+    );
+    assert_eq!(ordinary.account(None).unwrap().held_ns, 30);
+    assert_eq!(ordinary.lifetime_ns(), 0);
+    assert!(ordinary.admissions_closed());
+    let child = Shard {
+        id: identity(12),
+        owner_epoch: FIRST,
+    };
+    assert_eq!(
+        ordinary.delegate(child, limits(10, 1)),
+        Err(BudgetError::Busy)
+    );
+    let repair = recovery.reserve(None, SECOND, now(9), 20).unwrap();
+    recovery.cancel(repair, SECOND).unwrap();
+    let settlement = ordinary
+        .settle(turn, CPU0, observed, None, |stopped| {
+            assert_eq!(stopped, turn);
+            timer.cancel(arm.unwrap()).map_err(|_| BudgetError::Clock)?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(settlement.actual_ns, 4);
+    assert_eq!(ordinary.account(None).unwrap().held_ns, 0);
+    assert_eq!(ordinary.account(None).unwrap().available_ns(), 96);
+    assert_eq!(
+        ordinary.settle(turn, CPU0, observed, None, |_| panic!()),
+        Err(BudgetError::Stale)
+    );
+}
+
+#[test]
+fn delegating_execution_permits_preserves_a_feasible_parent_remainder() {
+    let (mut ordinary, recovery) = ledgers();
+    let child = Shard {
+        id: identity(13),
+        owner_epoch: FIRST,
+    };
+    assert_eq!(
+        ordinary.delegate(child, limits(1, 2)),
+        Err(BudgetError::Capacity)
+    );
+    assert_eq!(ordinary.account(None).unwrap().limit, limits(100, 2));
+    assert_eq!(ordinary.account(Some(child)), Err(BudgetError::Stale));
+    ordinary.delegate(child, limits(100, 2)).unwrap();
+    assert_eq!(ordinary.account(None).unwrap().limit, limits(0, 0));
+    assert_eq!(ordinary.account(Some(child)).unwrap().limit, limits(100, 2));
+    assert_eq!(recovery.account(None).unwrap().limit, limits(20, 1));
+}
+
+#[test]
 fn scope_delegation_handoff_keeps_consumption_and_excludes_recovery_reserve() {
     let (mut ordinary, mut recovery) = ledgers();
     let shard = Shard {
@@ -405,14 +523,16 @@ fn scope_delegation_handoff_keeps_consumption_and_excludes_recovery_reserve() {
     assert_eq!(recovery.account(None).unwrap().available_ns(), 20);
 
     let source = ordinary.reserve(Some(shard), CPU0, now(0), 50).unwrap();
-    ordinary.dispatch(source, now(0), sample(CPU0, 0)).unwrap();
+    ordinary
+        .dispatch(source, now(0), sample(CPU0, 0), |_, _| Ok(()))
+        .unwrap();
     let generation = FIRST.checked_add(1).unwrap();
     assert_eq!(
         ordinary.rebind_stopped_shard(shard, generation),
         Err(BudgetError::Busy)
     );
     ordinary
-        .settle(source, CPU0, interval(CPU0, 0, 25, 25), None)
+        .settle(source, CPU0, interval(CPU0, 0, 25, 25), None, |_| Ok(()))
         .unwrap();
     let current = ordinary.rebind_stopped_shard(shard, generation).unwrap();
     assert_eq!(
@@ -448,7 +568,9 @@ fn scope_delegation_handoff_keeps_consumption_and_excludes_recovery_reserve() {
 fn unknown_execution_and_stale_cpu_do_not_return_ordinary_credit() {
     let (mut ordinary, mut recovery) = ledgers();
     let turn = ordinary.reserve(None, CPU0, now(0), 30).unwrap();
-    ordinary.dispatch(turn, now(0), sample(CPU0, 0)).unwrap();
+    ordinary
+        .dispatch(turn, now(0), sample(CPU0, 0), |_, _| Ok(()))
+        .unwrap();
     let new_cpu = CpuRef::new(CPU0.id(), FIRST.checked_add(1).unwrap());
     assert_eq!(
         ordinary.reserve(None, new_cpu, now(1), 3),
@@ -467,7 +589,8 @@ fn unknown_execution_and_stale_cpu_do_not_return_ordinary_credit() {
                 execution: None,
                 ..observed
             },
-            None
+            None,
+            |_| Ok(())
         ),
         Err(BudgetError::Unknown)
     );
@@ -488,21 +611,24 @@ fn unknown_execution_and_stale_cpu_do_not_return_ordinary_credit() {
                 end: wrong_clock,
                 ..observed
             },
-            None
+            None,
+            |_| Ok(())
         ),
         Err(BudgetError::Unknown)
     );
     assert_eq!(
-        ordinary.settle(turn, CPU0, interval(SECOND, 0, 23, 10), None),
+        ordinary.settle(turn, CPU0, interval(SECOND, 0, 23, 10), None, |_| Ok(())),
         Err(BudgetError::Unknown)
     );
     let other_counter_start = counter_interval(sample(CPU0, 1), 0, 23, 10);
     assert_eq!(
-        ordinary.settle(turn, CPU0, other_counter_start, None),
+        ordinary.settle(turn, CPU0, other_counter_start, None, |_| Ok(())),
         Err(BudgetError::Unknown)
     );
     assert!(ordinary.admissions_closed());
-    ordinary.settle(turn, CPU0, observed, None).unwrap();
+    ordinary
+        .settle(turn, CPU0, observed, None, |_| Ok(()))
+        .unwrap();
     assert!(!ordinary.admissions_closed());
     ordinary.roll_window(now(100)).unwrap();
     assert_eq!(ordinary.lifetime_ns(), 10);
@@ -513,9 +639,11 @@ fn a_late_turn_requires_a_window_boundary_sample_and_preserves_debt() {
     let (mut ordinary, _) = ledgers();
     let turn = ordinary.reserve(None, CPU0, now(95), 10).unwrap();
     assert_eq!(turn.deadline(), now(100));
-    ordinary.dispatch(turn, now(95), sample(CPU0, 0)).unwrap();
+    ordinary
+        .dispatch(turn, now(95), sample(CPU0, 0), |_, _| Ok(()))
+        .unwrap();
     assert_eq!(
-        ordinary.settle(turn, CPU0, interval(CPU0, 95, 105, 6), None),
+        ordinary.settle(turn, CPU0, interval(CPU0, 95, 105, 6), None, |_| Ok(())),
         Err(BudgetError::Unknown)
     );
     assert_eq!(ordinary.account(None).unwrap().held_ns, 5);
@@ -525,6 +653,7 @@ fn a_late_turn_requires_a_window_boundary_sample_and_preserves_debt() {
             CPU0,
             interval(CPU0, 95, 100, 5),
             Some(interval(CPU0, 100, 105, 2)),
+            |_| Ok(())
         ),
         Err(BudgetError::Unknown)
     );
@@ -534,6 +663,7 @@ fn a_late_turn_requires_a_window_boundary_sample_and_preserves_debt() {
             CPU0,
             interval(CPU0, 95, 100, 5),
             Some(counter_interval(sample(CPU0, 5), 100, 105, 2)),
+            |_| Ok(()),
         )
         .unwrap();
     assert_eq!(
@@ -570,7 +700,9 @@ fn racing_cpu_receipts_share_one_serialized_grant() {
                 start.wait();
                 let mut ledger = ledger.lock().unwrap();
                 let turn = ledger.reserve(None, cpu, now(0), 60).unwrap();
-                ledger.dispatch(turn, now(0), sample(cpu, 0)).unwrap();
+                ledger
+                    .dispatch(turn, now(0), sample(cpu, 0), |_, _| Ok(()))
+                    .unwrap();
                 (cpu, turn)
             })
         });
@@ -585,7 +717,7 @@ fn racing_cpu_receipts_share_one_serialized_grant() {
                 ledger
                     .lock()
                     .unwrap()
-                    .settle(turn, cpu, sample, None)
+                    .settle(turn, cpu, sample, None, |_| Ok(()))
                     .unwrap();
             });
         }
@@ -601,7 +733,9 @@ fn fractional_ticks_always_consume_credit() {
     let (mut ordinary, _) = ledgers();
     let turn = ordinary.reserve(None, CPU0, now(0), 1).unwrap();
     let first = sample(CPU0, 0);
-    ordinary.dispatch(turn, now(0), first).unwrap();
+    ordinary
+        .dispatch(turn, now(0), first, |_, _| Ok(()))
+        .unwrap();
     let measured = Interval {
         start: now(0),
         end: now(1),
@@ -614,7 +748,9 @@ fn fractional_ticks_always_consume_credit() {
             .unwrap(),
         ),
     };
-    let receipt = ordinary.settle(turn, CPU0, measured, None).unwrap();
+    let receipt = ordinary
+        .settle(turn, CPU0, measured, None, |_| Ok(()))
+        .unwrap();
     assert_eq!(receipt.actual_ns, 1);
     assert_eq!(ordinary.account(None).unwrap().available_ns(), 99);
 }

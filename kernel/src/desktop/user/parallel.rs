@@ -6,6 +6,10 @@
 use super::*;
 use crate::machine::{dispatch, runtime};
 use cyxia_ai_runtime::{UserCandidate, UserDispatch};
+#[cfg(feature = "v0302-candidate")]
+use cyxia_kernel_core::v0302::scheduling::{
+    Error as PlacementError, Execution, ExecutionState, Owner as ExecutionOwner, TaskPlacement,
+};
 
 const FIRST_PHASE_CPU: usize = if cfg!(feature = "v0302-candidate") {
     0
@@ -45,6 +49,17 @@ pub(super) fn status(out: &mut impl Write) {
     let receipts = unsafe { *core::ptr::addr_of!(RECEIPTS) };
     for (index, receipt) in receipts.into_iter().enumerate() {
         let cpu = index + FIRST_PHASE_CPU;
+        #[cfg(feature = "v0302-candidate")]
+        if let Some(target) = dispatch::target_cpu(cpu) {
+            let reference = target.reference();
+            writeln!(
+                out,
+                "USER_CPU_READY slot={cpu} apic_id={} generation={}\r",
+                reference.id(),
+                reference.generation()
+            )
+            .unwrap();
+        }
         let label = if cpu == 0 { "USER_BSP" } else { "USER_AP" };
         writeln!(out, "{label} cpu={} enters={} cancelled={} preemptions={} syscalls={} faults={} last_pid={} last_tid={} entered_ns={} returned_ns={} local_syscalls={} source=HPET_WALL cpu_billing=false\r",
             cpu, receipt.entries, receipt.cancelled, receipt.preemptions,
@@ -79,13 +94,80 @@ struct Slice {
     thread_decision: Option<(u64, DecisionSource)>,
 }
 impl Runner {
+    #[cfg(feature = "v0302-candidate")]
+    fn start_execution(&mut self, target: dispatch::TargetCpu) -> Option<Execution> {
+        let cpu = target.reference();
+        let topology = runtime::user_topology();
+        let requirements = runtime::USER_REQUIREMENTS;
+        if self.thread.placement.is_none() {
+            // PID and secondary TID ranges are disjoint and monotonically
+            // allocated in this boot. Placement stays with the saved thread.
+            let tid = self.thread.tid;
+            let owner = ExecutionOwner {
+                task: cyxia_contracts::TaskId::new(tid).ok()?,
+                task_generation: cyxia_contracts::Generation::new(u64::from(tid)).ok()?,
+                owner_epoch: core::num::NonZeroU64::MIN,
+                cpu,
+            };
+            self.thread.placement = Some(TaskPlacement::new(owner, topology, requirements).ok()?);
+        }
+        self.thread
+            .placement
+            .as_mut()?
+            .start_execution(cpu, topology, requirements)
+            .ok()
+    }
+
+    #[cfg(feature = "v0302-candidate")]
+    fn execution_unknown(&mut self) {
+        let placement = self.thread.placement.as_mut().expect("dispatched thread");
+        match placement.execution_state() {
+            ExecutionState::InFlight(execution) | ExecutionState::Unknown(execution) => {
+                placement
+                    .mark_execution_unknown(execution)
+                    .expect("current execution");
+            }
+            ExecutionState::Stopped => panic!("unresolved dispatch lost its execution"),
+        }
+    }
+
+    #[cfg(feature = "v0302-candidate")]
+    fn stop_execution(
+        &mut self,
+        execution: Execution,
+        verify: impl FnOnce(Execution) -> Result<(), PlacementError>,
+    ) {
+        let result = self
+            .thread
+            .placement
+            .as_mut()
+            .expect("dispatched thread")
+            .stop_execution(execution, verify);
+        if let Err(error) = result {
+            self.execution_unknown();
+            panic!("user execution return unproven: {error:?}; retain backing");
+        }
+    }
+
     fn prepare_job(
         &mut self,
         fs: &mut FileSystem,
         ledger: &mut GrantLedger,
         ipc: &mut LocalIpc,
         competing: usize,
+        target: dispatch::TargetCpu,
     ) -> Option<(dispatch::Job, Slice)> {
+        #[cfg(not(feature = "v0302-candidate"))]
+        let _ = target;
+        #[cfg(feature = "v0302-candidate")]
+        if self
+            .thread
+            .placement
+            .as_ref()
+            .is_some_and(|p| p.execution_state() != ExecutionState::Stopped)
+        {
+            return None;
+        }
         if self.status.state != UserState::Running
             || !self.thread.active
             || self.thread.waiting.is_some()
@@ -127,6 +209,8 @@ impl Runner {
         } else {
             budget_ms
         };
+        #[cfg(feature = "v0302-candidate")]
+        let execution = self.start_execution(target)?;
         ai::record(AiDomain::CpuQuantum, |c| c.proposal(model));
         Some((
             dispatch::Job {
@@ -137,6 +221,8 @@ impl Runner {
                 ),
                 // Set only after all roots have been prepared, before publication.
                 deadline_ns: 0,
+                #[cfg(feature = "v0302-candidate")]
+                execution,
                 #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
                 allow_local_clock: self.linux
                     && !self.thread.retry_syscall
@@ -269,11 +355,12 @@ impl Supervisor {
         let mut jobs: [Option<dispatch::Job>; PHASE_SLOTS] = core::array::from_fn(|_| None);
         let mut slices: [Option<Slice>; PHASE_SLOTS] = core::array::from_fn(|_| None);
         let mut choices = [None; PHASE_SLOTS];
+        let mut targets = [None; PHASE_SLOTS];
         for index in 0..PHASE_SLOTS {
             let cpu = index + FIRST_PHASE_CPU;
-            if online & (1 << cpu) == 0 {
+            let Some(target) = dispatch::target_cpu(cpu) else {
                 continue;
-            }
+            };
             let Some(choice) = super::process_dispatch_policy(&candidates) else {
                 break;
             };
@@ -284,10 +371,12 @@ impl Supervisor {
                 &mut self.ledger,
                 &mut self.ipc,
                 competing,
+                target,
             ) {
                 jobs[index] = Some(job);
                 slices[index] = Some(slice);
                 choices[index] = Some(choice);
+                targets[index] = Some(target);
             } else {
                 ai::record(AiDomain::CpuProcess, |c| c.cancelled());
                 self.report_dispatch(choice.index, out);
@@ -316,7 +405,7 @@ impl Supervisor {
             let Some(job) = jobs[slot].take() else {
                 continue;
             };
-            match dispatch::submit(cpu, job) {
+            match dispatch::submit(targets[slot].expect("prepared CPU target"), job) {
                 Ok(submission) => {
                     *ticket = Some(submission.ticket);
                     // Failed IPI delivery does not return ownership. Drain will
@@ -330,7 +419,10 @@ impl Supervisor {
         if let Some(job) = jobs[0].take() {
             // Peers already own their transferred jobs. The BSP uses the
             // same hardware return path and retains its own private result.
-            completions[0] = Some(dispatch::execute_local(job));
+            match dispatch::execute_local(targets[0].expect("prepared BSP target"), job) {
+                Ok(done) => completions[0] = Some(done),
+                Err((_error, job)) => jobs[0] = Some(job),
+            }
         }
         if tickets.iter().any(Option::is_some) {
             // Session workers keep their already granted, timer-bounded quanta:
@@ -357,10 +449,15 @@ impl Supervisor {
                     break;
                 }
                 let current = now_ns();
-                assert!(
-                    current < drain_deadline,
-                    "AP completion timeout; retain all backing"
-                );
+                if current >= drain_deadline {
+                    #[cfg(feature = "v0302-candidate")]
+                    for ticket in tickets.iter().flatten() {
+                        let choice =
+                            choices[ticket.cpu() - FIRST_PHASE_CPU].expect("AP phase choice");
+                        self.runners[choice.index].execution_unknown();
+                    }
+                    panic!("AP completion timeout; retain all backing");
+                }
                 runtime::idle_until_while(
                     drain_deadline.min(current.saturating_add(1_000_000)),
                     || {
@@ -381,8 +478,18 @@ impl Supervisor {
                 let raw = core::array::from_fn::<_, 3, _>(|i| {
                     peers[i].unwrap_or_else(|| peers[0].unwrap())
                 });
-                let drained = dispatch::drain(&raw[..count], drain_deadline)
-                    .expect("AP drain failed; retain all backing");
+                let drained = match dispatch::drain(&raw[..count], drain_deadline) {
+                    Ok(drained) => drained,
+                    Err(error) => {
+                        #[cfg(feature = "v0302-candidate")]
+                        for ticket in &raw[..count] {
+                            let choice =
+                                choices[ticket.cpu() - FIRST_PHASE_CPU].expect("AP phase choice");
+                            self.runners[choice.index].execution_unknown();
+                        }
+                        panic!("AP drain failed; retain all backing: {error:?}");
+                    }
+                };
                 for (index, done) in drained.completions.into_iter().enumerate() {
                     if done.is_some() {
                         completions[index + 1 - FIRST_PHASE_CPU] = done;
@@ -411,6 +518,8 @@ impl Supervisor {
             };
             let (job, exit, entered, elapsed) = if let Some(done) = completions[index].take() {
                 let runner = &mut self.runners[choice.index];
+                #[cfg(feature = "v0302-candidate")]
+                runner.stop_execution(done.job.execution, |execution| done.verify_stop(execution));
                 receipt(index, runner.status.pid, runner.thread.tid, &done.record);
                 runner.status.syscalls = runner
                     .status
@@ -425,14 +534,14 @@ impl Supervisor {
                         .saturating_sub(done.record.entered_ns),
                 )
             } else {
-                (
-                    jobs[index]
-                        .take()
-                        .expect("rejected publication retains owner"),
-                    Err(Errno::Again),
-                    false,
-                    0,
-                )
+                let job = jobs[index]
+                    .take()
+                    .expect("rejected publication retains owner");
+                #[cfg(feature = "v0302-candidate")]
+                self.runners[choice.index].stop_execution(job.execution, |_| {
+                    job.space.quiescent().map_err(|_| PlacementError::Unproven)
+                });
+                (job, Err(Errno::Again), false, 0)
             };
             self.runners[choice.index].thread.context = job.context;
             self.runners[choice.index].space = job.space;

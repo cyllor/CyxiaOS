@@ -46,6 +46,7 @@ jobs:
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
             tools.test_os_signal_restart tools.test_os_x86 tools.test_verify_v0302_x86 tools.test_verify_v020_resident \
             tools.test_verify_v0302_control_attachment \
+            tools.test_discovery_capture user.test_build_runtime \
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
             tools.test_verify_v0302_design_custody tools.test_reconcile_v0302_proof_review \
@@ -342,6 +343,147 @@ jobs:
           assert receipt['status'] == 'PASS' and receipt['native_execution_verified'] is True
           assert receipt['register_subcase_status'] == 'PASS' and receipt['full_a06_verified'] is False
           assert receipt['native_acceptance_status'] == 'NOT_RUN' and receipt['runtime_truth_attested'] is False
+          PY
+      - name: Run the x86 unified CPU candidate profile (development evidence only)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          qsrc="$RUNNER_TEMP/qemu-source"
+          out=artifacts/v0302-registers/x86-candidate-on
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(sed -n '1p' artifacts/v0302-native/source.txt)" = "$GITHUB_SHA"
+          test "$(sed -n '2p' artifacts/v0302-native/source.txt)" = "$(git rev-parse HEAD^{tree})"
+          git rev-parse HEAD HEAD^{tree} > "$out/source.txt"
+          sha256sum -c artifacts/v0302-registers/qemu-x86.sha256
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-none
+          cargo fetch --locked
+          export CYXIA_PINNED_QEMU_FIRMWARE="$qsrc/pc-bios"
+          CYXIA_CONTROL_PLANE=on python3 -B tools/os_x86.py build --profile dev \
+            --feature v0302-candidate --output "$out/build"
+          python3 -B - "$out" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          prior = json.loads(Path('artifacts/v0302-x86/build-manifest.json').read_text())
+          current = json.loads((out / 'build/build-manifest.json').read_text())
+          for manifest in (prior, current):
+              assert manifest['target'] == 'x86_64-unknown-none'
+              assert manifest['profile'] == 'dev'
+              assert manifest['features'] == ['os-runtime', 'v0302-candidate']
+              assert manifest['control_plane'] == 'on'
+          for field in ('sources', 'source_sha256', 'producer_sources'):
+              assert prior[field] == current[field], f'candidate source mismatch: {field}'
+          comparison = {'prior_artifacts': prior['artifacts'], 'run_artifacts': current['artifacts'],
+                        'same_artifacts': prior['artifacts'] == current['artifacts'],
+                        'formal_verdict': False}
+          (out / 'build-comparison.json').write_text(json.dumps(comparison, indent=2) + '\n')
+          PY
+          set +e
+          timeout --kill-after=10s 180s python3 -B tools/verify_v0302_x86.py \
+            --build "$out/build" --qemu "$qsrc/build/qemu-system-x86_64" \
+            --control-plane on --timeout 25 --output "$out/run" \
+            > "$out/runner.log" 2>&1
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" > "$out/runner-exit-code.txt"
+          cat "$out/runner.log"
+          if [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+          python3 -B - "$out" "$qsrc/build/qemu-system-x86_64" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          manifest = json.loads((out / 'build/build-manifest.json').read_text())
+          summary = json.loads((out / 'run/summary.json').read_text())
+          def digest(path):
+              with Path(path).open('rb') as stream:
+                  return hashlib.file_digest(stream, 'sha256').hexdigest()
+          assert summary['formal_verdict'] is False
+          assert summary['proof_class'] == 'RUNTIME_QEMU'
+          assert summary['control_plane'] == 'on'
+          assert summary['source_sha256'] == manifest['source_sha256']
+          assert summary['boot_sha256'] == manifest['artifacts']['boot.bin']
+          assert summary['qemu_sha256'] == digest(sys.argv[2])
+          assert summary['verifier_sha256'] == digest('tools/verify_v0302_x86.py')
+          runs = summary['runs']
+          assert len(runs) == 5 and all(run['status'] == 'PASS' for run in runs)
+          assert [run['cpus'] for run in runs] == [1, 2, 4, 4, 4]
+          assert runs[3]['durable_file'] == '/posix-result'
+          assert runs[3]['volatile_file_absent'] == '/v0302-volatile'
+          assert runs[4]['corrupt_header_rejected'] is True
+          PY
+      - name: Run the x86 cold OFF candidate profile (development evidence only)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          qsrc="$RUNNER_TEMP/qemu-source"
+          out=artifacts/v0302-registers/x86-candidate-off
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(sed -n '1p' artifacts/v0302-native/source.txt)" = "$GITHUB_SHA"
+          test "$(sed -n '2p' artifacts/v0302-native/source.txt)" = "$(git rev-parse HEAD^{tree})"
+          git rev-parse HEAD HEAD^{tree} > "$out/source.txt"
+          sha256sum -c artifacts/v0302-registers/qemu-x86.sha256
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --target x86_64-unknown-none
+          cargo fetch --locked
+          export CYXIA_PINNED_QEMU_FIRMWARE="$qsrc/pc-bios"
+          CYXIA_CONTROL_PLANE=off python3 -B tools/os_x86.py build --profile dev \
+            --feature v0302-candidate --output "$out/build"
+          python3 -B - "$out" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          manifest = json.loads((Path(sys.argv[1]) / 'build/build-manifest.json').read_text())
+          assert manifest['target'] == 'x86_64-unknown-none'
+          assert manifest['profile'] == 'dev'
+          assert manifest['features'] == ['os-runtime', 'v0302-candidate']
+          assert manifest['control_plane'] == 'off'
+          PY
+          set +e
+          timeout --kill-after=10s 180s python3 -B tools/verify_v0302_x86.py \
+            --build "$out/build" --qemu "$qsrc/build/qemu-system-x86_64" \
+            --control-plane off --timeout 25 --output "$out/run" \
+            > "$out/runner.log" 2>&1
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" > "$out/runner-exit-code.txt"
+          cat "$out/runner.log"
+          if [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+          python3 -B - "$out" "$qsrc/build/qemu-system-x86_64" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+          out = Path(sys.argv[1])
+          manifest = json.loads((out / 'build/build-manifest.json').read_text())
+          summary = json.loads((out / 'run/summary.json').read_text())
+          def digest(path):
+              with Path(path).open('rb') as stream:
+                  return hashlib.file_digest(stream, 'sha256').hexdigest()
+          assert summary['formal_verdict'] is False
+          assert summary['proof_class'] == 'RUNTIME_QEMU'
+          assert summary['control_plane'] == 'off'
+          assert summary['source_sha256'] == manifest['source_sha256']
+          assert summary['boot_sha256'] == manifest['artifacts']['boot.bin']
+          assert summary['qemu_sha256'] == digest(sys.argv[2])
+          assert summary['verifier_sha256'] == digest('tools/verify_v0302_x86.py')
+          runs = summary['runs']
+          assert len(runs) == 5 and all(run['status'] == 'PASS' for run in runs)
+          assert [run['cpus'] for run in runs] == [1, 2, 4, 4, 4]
+          assert all(run['control_plane'] == 'off' and run['control_rpc_attached'] is False for run in runs)
+          assert [run['native_ipc_verified'] for run in runs[:3]] == [False, True, True]
+          assert runs[3]['durable_file'] == '/posix-result'
+          assert runs[3]['volatile_file_absent'] == '/v0302-volatile'
+          assert runs[4]['corrupt_header_rejected'] is True
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
