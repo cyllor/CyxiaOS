@@ -526,6 +526,246 @@ pub(crate) fn check_zero_blocks_metered(
     Ok(nonzero == 0)
 }
 
+/// Read and check a consecutive multi-batch range with a sliding window that
+/// keeps the existing queue full. Descriptor preparation for later blocks
+/// overlaps the host's completion of earlier ones, so the device is never idle
+/// between batches. No DMA geometry grows: at most the existing `MAX_CHAINS`
+/// slots are in flight and the single `TRANSFER_BYTES` completion buffer is
+/// reused. Every byte is still inspected and every matching completion
+/// acknowledged before a zero answer is published; on any refusal the metered
+/// driver fences and retains all outstanding tokens for recovery.
+#[cfg(all(
+    cyxia_startup_catalog,
+    not(feature = "v020-production-g1-shared-io-load")
+))]
+pub(crate) fn check_zero_range_metered(
+    device: &mut ScratchBlock,
+    first: u64,
+    blocks: usize,
+    completed_blocks: &mut u64,
+    checkpoint: &mut dyn FnMut() -> Result<(), SecurityError>,
+) -> Result<bool, SecurityError> {
+    if blocks == 0
+        || !first.is_multiple_of(SECTORS_PER_BLOCK)
+        || device
+            .sectors()
+            .checked_sub(first)
+            .is_none_or(|remaining| remaining < blocks as u64 * SECTORS_PER_BLOCK)
+    {
+        return Err(SecurityError::Invalid);
+    }
+    // Exclusive, read-only boot scan. Quiescence is verified once before any
+    // submission: the window below only ever tracks this scan's own reads, so
+    // it never adopts or reorders work admitted by another operation. Between
+    // waves the queue intentionally holds this scan's in-flight reads, which is
+    // why the per-batch quiescence re-check is not repeated.
+    if !device.is_quiescent() {
+        return Err(SecurityError::Busy);
+    }
+    if device.capacity() == 0 {
+        return Err(SecurityError::Invalid);
+    }
+    let mut nonzero = 0;
+    drive_metered(device, checkpoint, |device, checkpoint| {
+        read_zero_range_pipeline(
+            device,
+            first,
+            blocks,
+            &mut nonzero,
+            completed_blocks,
+            checkpoint,
+        )
+    })?;
+    Ok(nonzero == 0)
+}
+
+#[cfg(all(
+    cyxia_startup_catalog,
+    not(feature = "v020-production-g1-shared-io-load")
+))]
+fn read_zero_range_pipeline(
+    device: &mut ScratchBlock,
+    first: u64,
+    blocks: usize,
+    nonzero: &mut u64,
+    completed_blocks: &mut u64,
+    checkpoint: &mut (impl FnMut() -> Result<(), SecurityError> + ?Sized),
+) -> Result<(), SecurityError> {
+    const CHAINS: usize = cyxia_driver_virtio::queue::MAX_CHAINS;
+    const _: () = assert!(CHAINS <= cyxia_driver_virtio::queue::MAX_CHAINS);
+    // Acked-transfer ring used only to recognize when both halves of a block
+    // have completed. It stores the exact transfer index, so a slot reused by a
+    // later generation can never be mistaken for the adjacent sibling. The ring
+    // is wider than the in-flight window so a sibling's record survives until
+    // its pair is acknowledged.
+    const DONE_RING: usize = 2 * CHAINS;
+    const DONE_MASK: usize = DONE_RING - 1;
+    const _: () = assert!(DONE_RING > CHAINS && DONE_RING.is_power_of_two());
+
+    let total = blocks * CHAINS_PER_BLOCK;
+    let capacity = device.capacity().min(CHAINS);
+    let started_ns = Board.now_ns();
+    budget_observation::request(KIND_READ, first);
+
+    let mut inflight: [Option<(Token, usize)>; CHAINS] = [None; CHAINS];
+    let mut acked: [Option<usize>; DONE_RING] = [None; DONE_RING];
+    let mut next = 0usize;
+    // Loop on the admitted-but-unacknowledged count, not the whole range: once
+    // nonzero content is seen no further reads are admitted, and the scan ends
+    // when the in-flight window drains.
+    let mut inflight_count = 0usize;
+    let mut tail_drained = false;
+
+    // Prime the queue with this scan's first reads.
+    while next < total && next < capacity {
+        checkpoint()?;
+        let sector = first + next as u64 * SECTORS_PER_TRANSFER;
+        budget_observation::before(budget_observation::Work::Begin, next as u64);
+        let begun = device
+            .begin_with_checkpoint(
+                Operation::Read(sector),
+                &EMPTY_INPUT,
+                false,
+                false,
+                &Board,
+                checkpoint,
+            )
+            .map_err(|error| match error {
+                PollError::Driver(error) => driver(sector, KIND_READ, PHASE_BEGIN)(error),
+                PollError::Checkpoint(error) => error,
+            });
+        budget_observation::after(budget_observation::Work::Begin);
+        let token = begun?;
+        inflight[usize::from(token.slot())] = Some((token, next));
+        inflight_count += 1;
+        next += 1;
+    }
+    checkpoint()?;
+    budget_observation::before(budget_observation::Work::Drain, u64::MAX);
+    let drained = device
+        .drain_with_checkpoint(&Board, checkpoint)
+        .map_err(|error| match error {
+            PollError::Driver(error) => driver(first, KIND_READ, PHASE_DRAIN)(error),
+            PollError::Checkpoint(error) => error,
+        });
+    budget_observation::after(budget_observation::Work::Drain);
+    drained?;
+
+    // Reuse the ordinary path's single completion buffer; no new resident DMA
+    // pool or four-block staging array is introduced.
+    #[repr(align(8))]
+    struct CompletionBytes([u8; TRANSFER_BYTES]);
+    const _: () = assert!(TRANSFER_BYTES.is_multiple_of(256));
+    let mut bytes = CompletionBytes([0; TRANSFER_BYTES]);
+    let mut empty_polls = 0u8;
+
+    while inflight_count != 0 {
+        checkpoint()?;
+        budget_observation::before(budget_observation::Work::Poll, u64::MAX);
+        let polled = device
+            .poll_with_checkpoint(&mut bytes.0, &Board, checkpoint)
+            .map_err(|error| match error {
+                #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
+                PollError::Driver(DriverError::Timeout) => {
+                    seal_timed_out_request(device);
+                    driver(first, KIND_READ, PHASE_POLL)(DriverError::Timeout)
+                }
+                PollError::Driver(error) => driver(first, KIND_READ, PHASE_POLL)(error),
+                PollError::Checkpoint(error) => error,
+            });
+        budget_observation::after(budget_observation::Work::Poll);
+        let Some(completion) = polled? else {
+            empty_polls = empty_polls.saturating_add(1);
+            if empty_polls > 1 {
+                checkpoint()?;
+                device.wait_for_read_progress(&Board);
+                if empty_polls >= 8 {
+                    checkpoint()?;
+                    production::pause_scratch_read(started_ns, true, checkpoint)?;
+                }
+            } else {
+                core::hint::spin_loop();
+            }
+            continue;
+        };
+        empty_polls = 0;
+        let slot = usize::from(completion.token.slot());
+        let Some((stored, t)) = inflight[slot] else {
+            return Err(record(0, first, KIND_READ, PHASE_MISMATCH));
+        };
+        let sector = first + t as u64 * SECTORS_PER_TRANSFER;
+        if stored != completion.token || completion.operation != Operation::Read(sector) {
+            return Err(record(0, sector, KIND_READ, PHASE_MISMATCH));
+        }
+        budget_observation::before(budget_observation::Work::Copy, t as u64);
+        observe(KIND_READ, sector, completion.latency_ns);
+        // The driver still owns this completed token until acknowledge. Renew
+        // before each bounded scan slice so a refusal preserves that custody
+        // together with every other submitted token for recovery.
+        for slice in bytes.0.as_chunks::<256>().0 {
+            checkpoint()?;
+            for &word in slice.as_chunks::<8>().0 {
+                *nonzero |= u64::from_ne_bytes(word);
+            }
+        }
+        budget_observation::after(budget_observation::Work::Copy);
+        checkpoint()?;
+        budget_observation::before(budget_observation::Work::Acknowledge, t as u64);
+        let acknowledged = device
+            .acknowledge(completion.token)
+            .map_err(driver(sector, KIND_READ, PHASE_ACK));
+        budget_observation::after(budget_observation::Work::Acknowledge);
+        acknowledged?;
+        inflight[slot] = None;
+        inflight_count -= 1;
+        if acked[(t ^ 1) & DONE_MASK] == Some(t ^ 1) {
+            // Match the per-batch counter only after both halves completed.
+            *completed_blocks += 1;
+        }
+        acked[t & DONE_MASK] = Some(t);
+        // Refill the freed slot with this scan's next read so the host never
+        // idles between batches. Once nonzero content is seen, stop admitting
+        // new reads but still finish and acknowledge everything in flight.
+        if next < total && *nonzero == 0 {
+            checkpoint()?;
+            let sector = first + next as u64 * SECTORS_PER_TRANSFER;
+            budget_observation::before(budget_observation::Work::Begin, next as u64);
+            let begun = device
+                .begin_with_checkpoint(
+                    Operation::Read(sector),
+                    &EMPTY_INPUT,
+                    false,
+                    false,
+                    &Board,
+                    checkpoint,
+                )
+                .map_err(|error| match error {
+                    PollError::Driver(error) => driver(sector, KIND_READ, PHASE_BEGIN)(error),
+                    PollError::Checkpoint(error) => error,
+                });
+            budget_observation::after(budget_observation::Work::Begin);
+            let token = begun?;
+            inflight[usize::from(token.slot())] = Some((token, next));
+            inflight_count += 1;
+            next += 1;
+            if next == total && !tail_drained {
+                checkpoint()?;
+                budget_observation::before(budget_observation::Work::Drain, u64::MAX);
+                let drained = device
+                    .drain_with_checkpoint(&Board, checkpoint)
+                    .map_err(|error| match error {
+                        PollError::Driver(error) => driver(first, KIND_READ, PHASE_DRAIN)(error),
+                        PollError::Checkpoint(error) => error,
+                    });
+                budget_observation::after(budget_observation::Work::Drain);
+                drained?;
+                tail_drained = true;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(all(
     cyxia_startup_catalog,
     not(feature = "v020-production-g1-shared-io-load")

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from tests.host.test_scratch_block_metered import function, item
+from tests.host.test_scratch_zero_batch import unblock_macos_binary
 
 
 ROOT = Path(os.environ.get("CYXIA_TEST_ROOT", Path(__file__).resolve().parents[2]))
@@ -130,8 +131,9 @@ class FileZeroScanTests(unittest.TestCase):
                                     "--test", str(program), "-o", str(binary)],
                                    text=True, capture_output=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            unblock_macos_binary(binary)
             ran = subprocess.run([str(binary), "--test-threads=1", "--nocapture"],
-                                 text=True, capture_output=True, timeout=30)
+                                 text=True, capture_output=True, timeout=120)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
             print(ran.stdout)
 

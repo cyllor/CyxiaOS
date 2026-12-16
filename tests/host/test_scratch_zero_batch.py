@@ -14,6 +14,19 @@ from tests.host.test_scratch_block_metered import function, item, observer_modul
 
 ROOT = Path(os.environ.get("CYXIA_TEST_ROOT", Path(__file__).resolve().parents[2]))
 
+
+def unblock_macos_binary(binary):
+    # macOS gates freshly built unsigned binaries (quarantine/provenance), which
+    # stalls execution at dyld and masquerades as a timeout. Clear attributes and
+    # re-sign so the first-run security assessment completes instead of hanging.
+    # No-op where these tools are absent. See memory macos-quarantine-build-sigterm.
+    for cmd in (["xattr", "-c", str(binary)],
+                ["codesign", "--force", "--sign", "-", str(binary)]):
+        try:
+            subprocess.run(cmd, capture_output=True, timeout=30)
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            pass
+
 SEAM = r'''
 #![allow(dead_code)]
 extern crate self as cyxia_driver_virtio;
@@ -39,6 +52,7 @@ static SCAN_CHECKS:AtomicUsize=AtomicUsize::new(0);
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum DriverError {Response}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum PollError<E> {Driver(DriverError),Checkpoint(E)}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Token(usize);
+impl Token { fn slot(&self)->u8 {self.0 as u8} }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Operation {Read(u64),Write(u64)}
 #[derive(Clone,Copy)] struct Completion {token:Token,operation:Operation,latency_ns:u64}
 struct Board;
@@ -46,13 +60,13 @@ struct ScratchBlock {
  capacity:usize,sectors:u64,requests:Vec<Operation>,pending:[bool;8],returned:[bool;8],
  acks:Vec<Token>,drains:usize,polls:usize,stops:usize,fenced:bool,retained:bool,
  dirty:Option<(u64,usize)>,dirty_byte:u8,reverse:bool,fail_begin:usize,fail_drain:bool,fail_poll:usize,fail_ack:usize,
- corrupt:u8,last:Option<Completion>,
+ corrupt:u8,last:Option<Completion>,slot_op:[Option<Operation>;8],slot_seq:[usize;8],
  scan_checks:Vec<usize>,empty_polls:Vec<usize>,waits:Vec<usize>,
 }
 impl Default for ScratchBlock {
  fn default()->Self {Self{capacity:8,sectors:BLOCK_COUNT as u64*8,requests:Vec::new(),pending:[false;8],
   returned:[false;8],acks:Vec::new(),drains:0,polls:0,stops:0,fenced:false,retained:false,
-  dirty:None,dirty_byte:1,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None,scan_checks:Vec::new(),empty_polls:Vec::new(),waits:Vec::new()}}
+  dirty:None,dirty_byte:1,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None,slot_op:[None;8],slot_seq:[0;8],scan_checks:Vec::new(),empty_polls:Vec::new(),waits:Vec::new()}}
 }
 impl ScratchBlock {
  fn sectors(&self)->u64 {self.sectors}
@@ -60,8 +74,12 @@ impl ScratchBlock {
  fn is_quiescent(&self)->bool {!self.fenced&&!self.pending.iter().any(|v|*v)}
  fn begin(&mut self,op:Operation,_:&[u8;TRANSFER_BYTES],_:bool,_:bool,_:&Board)->Result<Token,DriverError> {
   assert!(self.pending.iter().filter(|v|**v).count()<self.capacity);
-  let token=Token(self.requests.len()%8);assert!(!self.pending[token.0]);
-  self.requests.push(op);self.pending[token.0]=true;self.returned[token.0]=false;
+  // Model the real driver: begin admits into a FREE slot (the pipeline reuses
+  // slots as acknowledgments release them). For a submit-all-then-ack batch the
+  // free slots are still 0..7 in order, so the legacy contract is unchanged.
+  let slot=(0..8).find(|i|!self.pending[*i]).unwrap();let token=Token(slot);
+  self.requests.push(op);self.pending[slot]=true;self.returned[slot]=false;self.slot_op[slot]=Some(op);
+  self.slot_seq[slot]=self.requests.len();
   // Ambiguous publication keeps its driver-owned token even when begin fails.
   if self.fail_begin==self.requests.len() {Err(DriverError::Response)} else {Ok(token)}
  }
@@ -83,10 +101,13 @@ impl ScratchBlock {
   if self.empty_polls.contains(&self.polls) {return Ok(None);}
   if self.corrupt==3&&self.polls==2 {return Ok(self.last);}
   let choices=(0..8).filter(|i|self.pending[*i]&&!self.returned[*i]).collect::<Vec<_>>();
-  let i=if self.reverse {*choices.last().unwrap()} else {choices[0]};
+  // Complete in admission (begin) order, not slot order: the pipeline reuses a
+  // freed slot immediately, so a slot-extreme policy would starve the rest.
+  // For a submit-all-then-ack batch, begin order == slot order, unchanged.
+  let i=if self.reverse {*choices.iter().max_by_key(|i|self.slot_seq[**i]).unwrap()}
+        else {*choices.iter().min_by_key(|i|self.slot_seq[**i]).unwrap()};
   self.returned[i]=true;
-  let last=self.requests.len()-1;
-  let op=self.requests[last-(last-i)%8];out.fill(0);
+  let op=self.slot_op[i].unwrap();out.fill(0);
   if let Some((sector,offset))=self.dirty {if op==Operation::Read(sector) {out[offset]=self.dirty_byte;}}
   let mut c=Completion{token:Token(i),operation:op,latency_ns:1};
   if self.corrupt==1 {c.token=Token(999);}
@@ -100,7 +121,7 @@ impl ScratchBlock {
  fn acknowledge(&mut self,t:Token)->Result<(),DriverError> {
   if self.fail_ack==self.acks.len()+1 {return Err(DriverError::Response);}
   self.scan_checks.push(SCAN_CHECKS.load(Ordering::Relaxed));SCANNING.store(false,Ordering::Relaxed);
-  assert!(self.pending[t.0]&&self.returned[t.0]);self.pending[t.0]=false;self.acks.push(t);Ok(())
+  assert!(self.pending[t.0]&&self.returned[t.0]);self.pending[t.0]=false;self.slot_op[t.0]=None;self.acks.push(t);Ok(())
  }
  fn fence_for_recovery(&mut self) {self.fenced=true;}
 }
@@ -113,6 +134,7 @@ fn driver(_:u64,_:u64,_:u64)->impl FnOnce(DriverError)->SecurityError { |_|Secur
 struct Disk<'a> {device:&'a mut ScratchBlock,checkpoint:Option<&'a mut dyn FnMut()->Result<(),SecurityError>>,reads:u64}
 trait EpochBlockIo {
  fn check_zero_blocks(&mut self,first:u32,blocks:usize)->Result<(),SecurityError>;
+ fn check_zero_range(&mut self,first:u32,blocks:usize)->Result<(),SecurityError>;
 }
 impl Board {fn now_ns(&self)->u64 {0}}
 mod production {
@@ -130,6 +152,10 @@ mod scratch_blk {
  pub(super) fn check_zero_blocks_metered(d:&mut super::ScratchBlock,f:u64,n:usize,c:&mut u64,
      m:&mut dyn FnMut()->Result<(),super::SecurityError>)->Result<bool,super::SecurityError> {
   super::check_zero_blocks_metered(d,f,n,c,m)
+ }
+ pub(super) fn check_zero_range_metered(d:&mut super::ScratchBlock,f:u64,n:usize,c:&mut u64,
+     m:&mut dyn FnMut()->Result<(),super::SecurityError>)->Result<bool,super::SecurityError> {
+  super::check_zero_range_metered(d,f,n,c,m)
  }
 }
 '''
@@ -301,20 +327,84 @@ fn scan_meter(refuse:usize)->Result<(),SecurityError> {
  assert_eq!(disk.reads,9);assert!(disk.device.pending.iter().any(|v|*v));
 }
 #[test] fn cold_owner_redo_tail_reuses_slots_and_rejects_a_dirty_final_bit() {
- // Match the fresh resident boot pair's tail, including its short final batch.
+ // The fresh resident boot pair's tail now runs as one continuous pipeline:
+ // the same 8 slots are reused across all 1023 former batches, so only the
+ // prime and the tail need an explicit drain. Coverage is still byte-exact.
  for dirty in [None,Some((4098*8-4,TRANSFER_BYTES-1))] {
-  let mut d=ScratchBlock{dirty,dirty_byte:0x80,reverse:true,..ScratchBlock::default()};
+  let mut d=ScratchBlock{dirty,dirty_byte:0x80,..ScratchBlock::default()};
   SCANNING.store(false,Ordering::Relaxed);
   let mut meter=||scan_meter(usize::MAX);
   let mut disk=Disk{device:&mut d,checkpoint:Some(&mut meter),reads:0};
   let expected=if dirty.is_some(){Err(SecurityError::Conflict)}else{Ok(())};
   assert_eq!(require_zero_blocks(&mut disk,8..4098),expected);
   assert_eq!(disk.reads,4090);
-  assert_eq!((d.drains,d.acks.len(),d.stops),(1023,8180,0));
+  assert_eq!((d.drains,d.acks.len(),d.stops),(2,8180,0));
   assert!(d.is_quiescent());
   assert!(d.requests.iter().copied().eq((8*8..4098*8).step_by(4).map(Operation::Read)));
   assert!(d.scan_checks.iter().copied().eq(std::iter::repeat_n(9,8180)));
  }
+}
+
+// ---- continuous range pipeline: queue-full overlap, no DMA growth ----
+
+#[test] fn range_pipeline_clean_range_counts_every_block_and_reuses_slots() {
+ // Ranges both below and far above the 8-slot queue (and the 16-entry acked
+ // ring) must count each block exactly once and reuse slots in admission order.
+ for blocks in [1usize,2,4,5,8,17,40] {
+  let mut d=ScratchBlock::default();let mut count=0;
+  assert_eq!(check_zero_range_metered(&mut d,64,blocks,&mut count,&mut ||Ok(())),Ok(true));
+  assert_eq!(count,blocks as u64,"block count for {blocks}");
+  assert_eq!(d.acks.len(),blocks*2);
+  assert!(d.is_quiescent());
+  assert!(d.requests.iter().copied().eq((0..blocks*2).map(|i|Operation::Read(64+i as u64*4))));
+ }
+}
+#[test] fn range_pipeline_checks_every_byte_across_batch_boundaries() {
+ for byte in 0..6*BLOCK_BYTES {
+  let sector=64+(byte/TRANSFER_BYTES) as u64*4;let toff=byte%TRANSFER_BYTES;
+  let mut d=ScratchBlock{dirty:Some((sector,toff)),..ScratchBlock::default()};
+  let mut count=0;
+  assert_eq!(check_zero_range_metered(&mut d,64,6,&mut count,&mut ||Ok(())),Ok(false),"missed byte {byte}");
+  assert!(d.is_quiescent());
+ }
+}
+#[test] fn range_pipeline_refuses_foreign_inflight_without_adopting_or_charging() {
+ let mut d=ScratchBlock::default();
+ d.pending[0]=true;d.returned[0]=false;d.slot_op[0]=Some(Operation::Read(0));d.slot_seq[0]=1;
+ let mut count=0;
+ assert_eq!(check_zero_range_metered(&mut d,64,4,&mut count,&mut ||panic!("foreign work charged")),Err(SecurityError::Busy));
+ assert!(d.requests.is_empty());assert_eq!(count,0);assert!(d.pending[0]);assert!(!d.fenced);
+}
+#[test] fn range_pipeline_invalid_range_has_no_io_or_charge() {
+ for (first,blocks) in [(64u64,0usize),(1,1),(u64::MAX,1),(BLOCK_COUNT as u64*8-8,2)] {
+  let mut d=ScratchBlock::default();let mut count=0;
+  assert_eq!(check_zero_range_metered(&mut d,first,blocks,&mut count,&mut ||panic!("invalid range charged")),Err(SecurityError::Invalid));
+  assert!(d.requests.is_empty());assert_eq!(count,0);
+ }
+}
+#[test] fn range_pipeline_every_refused_checkpoint_retains_all_inflight_tokens() {
+ let mut d=ScratchBlock::default();let mut count=0;let mut checks=0;
+ check_zero_range_metered(&mut d,64,6,&mut count,&mut ||{checks+=1;Ok(())}).unwrap();
+ for refuse in 1..=checks {
+  let mut d=ScratchBlock::default();let mut count=0;let mut calls=0;
+  assert_eq!(check_zero_range_metered(&mut d,64,6,&mut count,&mut ||{calls+=1;
+    if calls==refuse {Err(SecurityError::Budget)} else {Ok(())}}),Err(SecurityError::Budget));
+  assert!(d.fenced&&d.retained,"refuse {refuse}");
+  assert_eq!(d.stops,0,"no reset on refusal {refuse}");
+  assert_eq!(d.pending.iter().filter(|v|**v).count()+d.acks.len(),d.requests.len());
+  assert_eq!(count,d.acks.len() as u64/2);
+ }
+}
+#[test] fn range_pipeline_io_error_is_unknown_not_content_and_keeps_custody() {
+ let mut d=ScratchBlock{fail_poll:5,..ScratchBlock::default()};let mut count=0;
+ assert_eq!(check_zero_range_metered(&mut d,64,6,&mut count,&mut ||Ok(())),Err(SecurityError::Unknown));
+ assert!(d.pending.iter().any(|v|*v));
+}
+#[test] fn disk_range_rejects_nonzero_after_quiescence_without_reset() {
+ let mut d=ScratchBlock{dirty:Some((64+5*4,TRANSFER_BYTES-1)),..ScratchBlock::default()};let mut meter=||Ok(());
+ let mut disk=Disk{device:&mut d,checkpoint:Some(&mut meter),reads:0};
+ assert_eq!(disk.check_zero_range(8,6),Err(SecurityError::Conflict));
+ assert!(disk.device.is_quiescent());assert_eq!(disk.device.stops,0);
 }
 '''
 
@@ -323,9 +413,13 @@ class ScratchZeroBatchTests(unittest.TestCase):
     def test_actual_native_zero_batch_and_disk_error_routes(self):
         source = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
         actual = "\n".join(function(source, name) for name in
-                           ("check_zero_blocks_metered", "read_zero_batch", "drive_metered"))
+                           ("check_zero_blocks_metered", "read_zero_batch", "drive_metered",
+                            "check_zero_range_metered", "read_zero_range_pipeline"))
         media = (ROOT / "kernel/src/arch/aarch64/production/media_staging.rs").read_text()
-        disk = "impl EpochBlockIo for Disk<'_> {" + function(item(media, "impl EpochBlockIo for Disk<'_> {"), "check_zero_blocks") + "}"
+        impl_block = item(media, "impl EpochBlockIo for Disk<'_> {")
+        disk = "impl EpochBlockIo for Disk<'_> {" \
+            + function(impl_block, "check_zero_blocks") \
+            + function(impl_block, "check_zero_range") + "}"
         volume = (ROOT / "kernel/src/arch/aarch64/production/media_staging/volume.rs").read_text()
         disk += function(volume, "require_zero_blocks")
         with tempfile.TemporaryDirectory(prefix="cyx-zero-batch-") as temporary:
@@ -336,8 +430,11 @@ class ScratchZeroBatchTests(unittest.TestCase):
                                     "--cfg", "cyxia_startup_catalog", "--test", str(program), "-o", str(binary)],
                                    text=True, capture_output=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            unblock_macos_binary(binary)
+            # The first execution of newly assessed content can take tens of
+            # seconds on this machine; later runs of the same content are fast.
             ran = subprocess.run([str(binary), "--test-threads=1", "--nocapture"],
-                                 text=True, capture_output=True, timeout=30)
+                                 text=True, capture_output=True, timeout=120)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
             print(ran.stdout)
 

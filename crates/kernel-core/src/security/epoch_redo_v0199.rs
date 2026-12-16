@@ -45,6 +45,23 @@ pub trait EpochBlockIo {
         }
         Ok(())
     }
+    /// Read and check every byte of a consecutive range that may span many
+    /// bounded batches. Success means every requested block was read and was
+    /// entirely zero; no byte may be skipped. The default keeps the existing
+    /// chunked `check_zero_blocks` behavior and error ordering. An overriding
+    /// I/O owner may pipeline the reads across batch boundaries to overlap
+    /// device latency, but must preserve full-byte coverage, bounded per-grant
+    /// CPU, and must finish or retain its original I/O obligations on every
+    /// error (a partially completed range never proves the range zero).
+    fn check_zero_range(&mut self, first: u32, blocks: usize) -> Result<(), Error> {
+        let mut offset = 0;
+        while offset < blocks {
+            let count = (blocks - offset).min(MAX_ZERO_READ_BLOCKS);
+            self.check_zero_blocks(first + offset as u32, count)?;
+            offset += count;
+        }
+        Ok(())
+    }
     fn write(&mut self, block: u32, data: &[u8; BLOCK_BYTES]) -> Result<(), Error>;
     /// Must represent successful completion of the actual device FLUSH,
     /// not only queue admission, a CPU barrier, or a buffered write.
