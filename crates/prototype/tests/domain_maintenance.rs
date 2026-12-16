@@ -546,3 +546,92 @@ fn expiry_stopped_recovery_does_not_erase_charged_window() {
     assert_eq!(status.budget_milli, 400);
     assert_eq!(status.spent_ns, 20_000_000);
 }
+
+fn r404_frozen_zero_commitment() -> (BackgroundBudgets, OptionalStatus, u64) {
+    let mut b = BackgroundBudgets::new();
+    let snapshot = WINDOW_NS / 2;
+    let expiry = snapshot + POLICY_NS;
+    b.register(key(), 400, 0, 0).unwrap();
+    b.install(
+        key(),
+        400,
+        PolicyStamp::new(1, snapshot, snapshot).unwrap(),
+        snapshot,
+    )
+    .unwrap();
+    let d = b.reserve(key(), 20_000_000, expiry - 40_000_000).unwrap();
+    b.complete(d, 20_000_000, expiry - 10_000_000).unwrap();
+    let before = b.current_status(key(), expiry).unwrap();
+    assert!(before.freeze_admission);
+    assert_eq!(before.committed_milli, 0);
+    assert_eq!(before.spent_ns, 20_000_000);
+    assert_eq!(before.reserved_ns, 0);
+    (b, before, expiry)
+}
+
+#[test]
+fn r404_frozen_zero_commitment_rejects_fresh_optional_debit() {
+    let (mut b, before, expiry) = r404_frozen_zero_commitment();
+    let result = b.reserve(key(), 1, expiry);
+    println!(
+        "before={before:?}; reserve={result:?}; after={:?}",
+        b.status(key())
+    );
+    assert!(
+        result.is_err(),
+        "fresh OPTIONAL debit must be denied during frozen admission with zero commitment"
+    );
+}
+
+#[test]
+fn r404_frozen_zero_commitment_preserves_accounting() {
+    let (mut b, before, expiry) = r404_frozen_zero_commitment();
+    let result = b.reserve(key(), 1, expiry);
+    println!(
+        "before={before:?}; reserve={result:?}; after={:?}",
+        b.status(key())
+    );
+    assert_eq!(
+        b.status(key()).unwrap(),
+        before,
+        "denial must preserve spent/reserved/commitment"
+    );
+}
+
+#[test]
+fn r405_unfrozen_zero_commitment_can_reserve_unused_supply() {
+    let mut b = BackgroundBudgets::new();
+    b.register(key(), 100, 0, 0).unwrap();
+    let debit = b.reserve(key(), 1, 0).unwrap();
+    b.complete(debit, 1, 1).unwrap();
+    assert_eq!(b.status(key()).unwrap().spent_ns, 1);
+}
+
+#[test]
+fn r405_frozen_zero_commitment_keeps_old_debit_and_reopens_on_legal_fallback() {
+    let mut b = BackgroundBudgets::new();
+    let snapshot = WINDOW_NS / 2;
+    let expiry = snapshot + POLICY_NS;
+    b.register(key(), 400, 0, 0).unwrap();
+    b.install(
+        key(),
+        400,
+        PolicyStamp::new(1, snapshot, snapshot).unwrap(),
+        snapshot,
+    )
+    .unwrap();
+    let old = b.reserve(key(), 20_000_000, expiry - 40_000_000).unwrap();
+    let before = b.current_status(key(), expiry).unwrap();
+    assert!(before.freeze_admission);
+    assert_eq!(before.reserved_ns, 20_000_000);
+    assert_eq!(b.reserve(key(), 1, expiry), Err(Error::Busy));
+    assert_eq!(b.status(key()).unwrap(), before);
+    b.complete(old, 5_000_000, expiry + 1).unwrap();
+    let after = b.current_status(key(), expiry + 1).unwrap();
+    assert!(!after.freeze_admission);
+    assert_eq!(after.budget_milli, 100);
+    assert_eq!(after.spent_ns, 5_000_000);
+    assert_eq!(after.reserved_ns, 0);
+    assert_eq!(b.complete(old, 0, expiry + 1), Err(Error::Stale));
+    assert!(b.reserve(key(), 1, expiry + 1).is_ok());
+}
