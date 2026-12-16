@@ -1,0 +1,1084 @@
+{
+ "schema_version": 1,
+ "kind": "F02_CROSS_HOST_WAIT_ATTRIBUTION_COMPARISON",
+ "formal_verdict": false,
+ "new_guest_executions": 0,
+ "production_changes": false,
+ "sealed": false,
+ "limits_ns": {
+  "window": 100000000,
+  "kernel_coordination": 2000000,
+  "coordination_class": 8000000,
+  "all_classes_total": 70000000
+ },
+ "r3_local": {
+  "identity": {
+   "source_commit": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+   "source_tree": "50949c336e5028a760a904cf381aa6db15aac9bd",
+   "kernel_sha256": "d5e4ee6ff52c497fec7b80d236b1df2a915431209ce224af5f22f1ebb50f90c2",
+   "source_manifest_sha256": "4f897f62b1707c8648f253c15f9e4e8efe0424f23b9cd8917c395310e1ac4442"
+  },
+  "qemu_binary_sha256": "ae9a0e3dfd8fcb19de0f6c590c4ab35c286a59b4e1637dcb3c88514a54bc2823",
+  "execution_environment_paths": "/opt/codex/runtimes/codex-primary-runtime + /workspace/scratch（宿主OS未记录）",
+  "stage": "pre-BUSINESS_READY",
+  "terminal_marker": "SECURE_DEGRADED",
+  "uart_transport": {
+   "frames": 44,
+   "lost": 0,
+   "corrupt": 0
+  },
+  "replay": {
+   "visible_rows": 1914,
+   "only_overrun_rows": [
+    1913
+   ],
+   "paid_turn_overrun_rows": [],
+   "final_row": {
+    "index": 1913,
+    "window": 331,
+    "actual_ns": 2054725,
+    "early_kernel_before_ns": 315643,
+    "target_kernel_before_ns": 0,
+    "kernel_after_ns": 2054725,
+    "class_coordination_after_ns": 2054725,
+    "recovery_after_ns": 0,
+    "total_after_ns": 2054725,
+    "overrun": 1,
+    "crossed_window": 1,
+    "ordinary_closed": 1,
+    "early_overrun": 1,
+    "late_overrun": 1,
+    "lifetime_total_ns": 1515386583,
+    "start_wall_ns": 33013457952,
+    "end_wall_ns": 33118877232,
+    "start_cpu_tick": 1513340837,
+    "end_cpu_tick": 1515395562,
+    "wall_elapsed_ns": 105419280,
+    "quota_ns": 0,
+    "deadline_ns": 0,
+    "scope": 0,
+    "actor": 0,
+    "actor_generation": 0
+   },
+   "final_gap_wall_cpu_ratio": 51.305785445740916,
+   "lifetime_total_ns": 1515386583
+  },
+  "scope0_stats": {
+   "scope0_count": 1521,
+   "scope0_cpu_total_ns": 32492121,
+   "scope0_wall_total_ns": 30741698752,
+   "max_scope0_cpu_ns": 2054725,
+   "max_scope0_wall_ns": 135275520,
+   "idle_like_wall_ge_1ms_cpu_le_100us": {
+    "count": 333,
+    "wall_total_ns": 28985710496,
+    "cpu_total_ns": 10089070
+   },
+   "wall_1_to_3ms_bucket": {
+    "count": 22,
+    "cpu_total_ns": 3085583,
+    "row_indices": [
+     1,
+     2,
+     21,
+     84,
+     381,
+     414,
+     448,
+     627,
+     784,
+     793,
+     797,
+     934,
+     1494,
+     1626,
+     1671,
+     1689,
+     1707,
+     1716,
+     1823,
+     1836,
+     1840,
+     1864
+    ]
+   }
+  },
+  "wait_probe_latest": {
+   "deadline_ns": 33100000000,
+   "start_wall_ns": 33013457952,
+   "end_wall_ns": 33118877232,
+   "wall_ns": 105419280,
+   "cpu_ns": 2054725,
+   "irqs": 0,
+   "gap_fault": true,
+   "quiescent_samples": true,
+   "segments": [
+    {
+     "from": "start",
+     "to": "timer_armed",
+     "wall_ns": 32848,
+     "cpu_ns": 32770,
+     "irqs": 0
+    },
+    {
+     "from": "timer_armed",
+     "to": "wfi_return",
+     "wall_ns": 103358032,
+     "cpu_ns": 5937,
+     "irqs": 0
+    },
+    {
+     "from": "wfi_return",
+     "to": "timer_deasserted",
+     "wall_ns": 12560,
+     "cpu_ns": 6228,
+     "irqs": 0
+    },
+    {
+     "from": "timer_deasserted",
+     "to": "irq_masked",
+     "wall_ns": 3152,
+     "cpu_ns": 2002540,
+     "irqs": 0
+    },
+    {
+     "from": "irq_masked",
+     "to": "timer_disabled",
+     "wall_ns": 2006912,
+     "cpu_ns": 4047,
+     "irqs": 0
+    },
+    {
+     "from": "timer_disabled",
+     "to": "end",
+     "wall_ns": 5776,
+     "cpu_ns": 3203,
+     "irqs": 0
+    }
+   ]
+  },
+  "wait_phase_table": [
+   {
+    "label": "start",
+    "wall_ns": 33013457952,
+    "cpu_tick": 1513340837,
+    "timer_irqs": 0
+   },
+   {
+    "label": "phase0_timer_armed",
+    "wall_ns": 33013490800,
+    "cpu_tick": 1513373607,
+    "timer_irqs": 0,
+    "delta_wall_from_previous_ns": 32848,
+    "delta_cpu_from_previous_ns": 32770
+   },
+   {
+    "label": "phase3_wfi_returned",
+    "wall_ns": 33116848832,
+    "cpu_tick": 1513379544,
+    "timer_irqs": 0,
+    "delta_wall_from_previous_ns": 103358032,
+    "delta_cpu_from_previous_ns": 5937
+   },
+   {
+    "label": "phase4_timer_deasserted",
+    "wall_ns": 33116861392,
+    "cpu_tick": 1513385772,
+    "timer_irqs": 0,
+    "delta_wall_from_previous_ns": 12560,
+    "delta_cpu_from_previous_ns": 6228
+   },
+   {
+    "label": "phase1_irqs_masked",
+    "wall_ns": 33116864544,
+    "cpu_tick": 1515388312,
+    "timer_irqs": 0,
+    "delta_wall_from_previous_ns": 3152,
+    "delta_cpu_from_previous_ns": 2002540
+   },
+   {
+    "label": "phase2_timer_disabled",
+    "wall_ns": 33118871456,
+    "cpu_tick": 1515392359,
+    "timer_irqs": 0,
+    "delta_wall_from_previous_ns": 2006912,
+    "delta_cpu_from_previous_ns": 4047
+   },
+   {
+    "label": "end",
+    "wall_ns": 33118877232,
+    "cpu_tick": 1515395562,
+    "timer_irqs": 0,
+    "delta_wall_from_previous_ns": 5776,
+    "delta_cpu_from_previous_ns": 3203
+   }
+  ],
+  "tsv_all_rows_equal": true,
+  "tsv_last_windows_equal": true
+ },
+ "ci7bb_linux": {
+  "identity": {
+   "head_commit": "7bb6a02dc3f0a6786dc0f98390f8b216ce1aec20",
+   "actual_source_commit": "2afb872dd71f0da60a74dc8610ec228433010600",
+   "source_tree": "50949c336e5028a760a904cf381aa6db15aac9bd",
+   "source_manifest_sha256": "4f897f62b1707c8648f253c15f9e4e8efe0424f23b9cd8917c395310e1ac4442",
+   "kernel_sha256": "9def3543a8644947fb5834eae9e918bb948a0bbd7eca61dbd87c79522641dd71",
+   "workflow_run_id": 49384996488,
+   "job_id": 151996485715,
+   "artifact_id": 16806467362
+  },
+  "qemu_binary_sha256": "12ff60052393e38c284d5ac2a2972d754232d72117b6e38914c239df5a85e216",
+  "execution_environment_paths": "/home/runner/work/_temp（GitHub Actions Linux runner）",
+  "stage": "post-BUSINESS_READY",
+  "terminal_marker": "PANIC_STOP（CPU0 fence 之后 CPU2 退场路径；具体guard UNKNOWN）",
+  "uart_transport": {
+   "lost": 1,
+   "corrupt": 64,
+   "note": "最终PANIC帧已验证"
+  },
+  "replay": {
+   "visible_rows": 2305,
+   "only_overrun_rows": [
+    2304
+   ],
+   "paid_turn_overrun_rows": [],
+   "final_row": {
+    "index": 2304,
+    "window": 434,
+    "actual_ns": 3617,
+    "early_kernel_before_ns": 1997617,
+    "target_kernel_before_ns": 1997617,
+    "kernel_after_ns": 2001234,
+    "class_coordination_after_ns": 2155058,
+    "recovery_after_ns": 955701,
+    "total_after_ns": 3110759,
+    "overrun": 1,
+    "crossed_window": 0,
+    "ordinary_closed": 1,
+    "early_overrun": 1,
+    "late_overrun": 1,
+    "lifetime_total_ns": 1901193360,
+    "start_wall_ns": 43464782736,
+    "end_wall_ns": 43464787232,
+    "start_cpu_tick": 1901199196,
+    "end_cpu_tick": 1901202813,
+    "wall_elapsed_ns": 4496,
+    "quota_ns": 0,
+    "deadline_ns": 0,
+    "scope": 0,
+    "actor": 0,
+    "actor_generation": 0
+   },
+   "final_gap_wall_cpu_ratio": 1.2430190765828035,
+   "lifetime_total_ns": 1901193360
+  },
+  "scope0_stats": {
+   "scope0_count": 1849,
+   "scope0_cpu_total_ns": 31364102,
+   "scope0_wall_total_ns": 40650071888,
+   "max_scope0_cpu_ns": 324972,
+   "max_scope0_wall_ns": 99204224,
+   "idle_like_wall_ge_1ms_cpu_le_100us": {
+    "count": 461,
+    "wall_total_ns": 40427849024,
+    "cpu_total_ns": 14699857
+   },
+   "wall_1_to_3ms_bucket": {
+    "count": 32,
+    "cpu_total_ns": 1505075,
+    "row_indices": [
+     1,
+     2116,
+     2161,
+     2191,
+     2196,
+     2200,
+     2204,
+     2207,
+     2210,
+     2213,
+     2218,
+     2223,
+     2228,
+     2233,
+     2238,
+     2243,
+     2248,
+     2253,
+     2256,
+     2259,
+     2264,
+     2269,
+     2272,
+     2275,
+     2280,
+     2283,
+     2286,
+     2289,
+     2292,
+     2297,
+     2300,
+     2303
+    ]
+   }
+  },
+  "wait_probe_latest": null,
+  "wait_probe_note": "该 CI artifact 保留件中没有 failure-startup-wait-trace.bin",
+  "tsv_all_rows_equal": true,
+  "tsv_last_window_equal": true
+ },
+ "coord_19f6": {
+  "baseline_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+  "baseline_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+  "workflow_run_id": 49366991981,
+  "modes": {
+   "jit": {
+    "identity": {
+     "job_id": 151932642907,
+     "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+     "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+     "signed_kernel_sha256": "1ad20588f2f617186f72e6955b96e89356c00bca426ad713324e4f38c7c57859"
+    },
+    "artifact_id": 16797759717,
+    "replay": {
+     "visible_rows": 2909,
+     "only_overrun_rows": [
+      2908
+     ],
+     "paid_turn_overrun_rows": [],
+     "final_row": {
+      "index": 2908,
+      "window": 574,
+      "actual_ns": 4839,
+      "early_kernel_before_ns": 1997220,
+      "target_kernel_before_ns": 1997220,
+      "kernel_after_ns": 2002059,
+      "class_coordination_after_ns": 2275430,
+      "recovery_after_ns": 548307,
+      "total_after_ns": 2823737,
+      "overrun": 1,
+      "crossed_window": 0,
+      "ordinary_closed": 1,
+      "early_overrun": 1,
+      "late_overrun": 1,
+      "lifetime_total_ns": 2579387132,
+      "start_wall_ns": 57431828336,
+      "end_wall_ns": 57431835840,
+      "start_cpu_tick": 2579397251,
+      "end_cpu_tick": 2579402090,
+      "wall_elapsed_ns": 7504,
+      "quota_ns": 0,
+      "deadline_ns": 0,
+      "scope": 0,
+      "actor": 0,
+      "actor_generation": 0
+     },
+     "final_gap_wall_cpu_ratio": 1.5507336226493078,
+     "lifetime_total_ns": 2579387132
+    },
+    "scope0_stats_last_window_only": {
+     "scope0_count": 38,
+     "scope0_cpu_total_ns": 1453139,
+     "max_scope0_cpu_ns": 578543
+    },
+    "kernel_excess_ns": 2059,
+    "wait_probe_latest": {
+     "cpu_ns": 43441,
+     "wall_ns": 2077456,
+     "gap_fault": false,
+     "quiescent_samples": false
+    },
+    "tsv_last_window_equal": true
+   },
+   "provider": {
+    "identity": {
+     "job_id": 151932642913,
+     "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+     "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+     "signed_kernel_sha256": "64e75c77daed9f702d4481543e5a0b82a60279bd4dbb5b996d5162b588dbb387"
+    },
+    "artifact_id": 16798444315,
+    "replay": {
+     "visible_rows": 2195,
+     "only_overrun_rows": [
+      2194
+     ],
+     "paid_turn_overrun_rows": [],
+     "final_row": {
+      "index": 2194,
+      "window": 425,
+      "actual_ns": 34321,
+      "early_kernel_before_ns": 1975142,
+      "target_kernel_before_ns": 1975142,
+      "kernel_after_ns": 2009463,
+      "class_coordination_after_ns": 2232004,
+      "recovery_after_ns": 679485,
+      "total_after_ns": 2911489,
+      "overrun": 1,
+      "crossed_window": 0,
+      "ordinary_closed": 1,
+      "early_overrun": 1,
+      "late_overrun": 1,
+      "lifetime_total_ns": 1888965436,
+      "start_wall_ns": 42543679648,
+      "end_wall_ns": 42545748000,
+      "start_cpu_tick": 1888946519,
+      "end_cpu_tick": 1888980840,
+      "wall_elapsed_ns": 2068352,
+      "quota_ns": 0,
+      "deadline_ns": 0,
+      "scope": 0,
+      "actor": 0,
+      "actor_generation": 0
+     },
+     "final_gap_wall_cpu_ratio": 60.26491069607529,
+     "lifetime_total_ns": 1888965436
+    },
+    "scope0_stats_last_window_only": {
+     "scope0_count": 63,
+     "scope0_cpu_total_ns": 1589331,
+     "max_scope0_cpu_ns": 462709
+    },
+    "kernel_excess_ns": 9463,
+    "wait_probe_latest": {
+     "cpu_ns": 34321,
+     "wall_ns": 2068352,
+     "gap_fault": true,
+     "quiescent_samples": false
+    },
+    "tsv_last_window_equal": true
+   },
+   "provider-dynamic": {
+    "identity": {
+     "job_id": 151932642993,
+     "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+     "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+     "signed_kernel_sha256": "1b9c237d97d2340c1f655bfdb23f306348a5cb82daccc5957051d75cfa33e40d"
+    },
+    "artifact_id": 16798632671,
+    "replay": {
+     "visible_rows": 1811,
+     "only_overrun_rows": [
+      1810
+     ],
+     "paid_turn_overrun_rows": [],
+     "final_row": {
+      "index": 1810,
+      "window": 348,
+      "actual_ns": 40628,
+      "early_kernel_before_ns": 1964947,
+      "target_kernel_before_ns": 1964947,
+      "kernel_after_ns": 2005575,
+      "class_coordination_after_ns": 2223769,
+      "recovery_after_ns": 816876,
+      "total_after_ns": 3040645,
+      "overrun": 1,
+      "crossed_window": 0,
+      "ordinary_closed": 1,
+      "early_overrun": 1,
+      "late_overrun": 1,
+      "lifetime_total_ns": 1536378232,
+      "start_wall_ns": 34845941232,
+      "end_wall_ns": 34848004976,
+      "start_cpu_tick": 1536348372,
+      "end_cpu_tick": 1536389000,
+      "wall_elapsed_ns": 2063744,
+      "quota_ns": 0,
+      "deadline_ns": 0,
+      "scope": 0,
+      "actor": 0,
+      "actor_generation": 0
+     },
+     "final_gap_wall_cpu_ratio": 50.796101210987494,
+     "lifetime_total_ns": 1536378232
+    },
+    "scope0_stats_last_window_only": {
+     "scope0_count": 63,
+     "scope0_cpu_total_ns": 1652720,
+     "max_scope0_cpu_ns": 385352
+    },
+    "kernel_excess_ns": 5575,
+    "wait_probe_latest": {
+     "cpu_ns": 40628,
+     "wall_ns": 2063744,
+     "gap_fault": true,
+     "quiescent_samples": false
+    },
+    "tsv_last_window_equal": true
+   },
+   "runtime-continuation": {
+    "identity": {
+     "job_id": 151932642912,
+     "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+     "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+     "signed_kernel_sha256": "12d96718f3d21b10d05122a61e6a57b2018baf6457307793e0754c97b4710642"
+    },
+    "artifact_id": 16796887868,
+    "replay": {
+     "visible_rows": 1222,
+     "only_overrun_rows": [
+      1221
+     ],
+     "paid_turn_overrun_rows": [],
+     "final_row": {
+      "index": 1221,
+      "window": 230,
+      "actual_ns": 43896,
+      "early_kernel_before_ns": 1963419,
+      "target_kernel_before_ns": 1963419,
+      "kernel_after_ns": 2007315,
+      "class_coordination_after_ns": 2160888,
+      "recovery_after_ns": 413848,
+      "total_after_ns": 2574736,
+      "overrun": 1,
+      "crossed_window": 0,
+      "ordinary_closed": 1,
+      "early_overrun": 1,
+      "late_overrun": 1,
+      "lifetime_total_ns": 981499648,
+      "start_wall_ns": 23050486672,
+      "end_wall_ns": 23052686512,
+      "start_cpu_tick": 981465335,
+      "end_cpu_tick": 981509231,
+      "wall_elapsed_ns": 2199840,
+      "quota_ns": 0,
+      "deadline_ns": 0,
+      "scope": 0,
+      "actor": 0,
+      "actor_generation": 0
+     },
+     "final_gap_wall_cpu_ratio": 50.11481683980317,
+     "lifetime_total_ns": 981499648
+    },
+    "scope0_stats_last_window_only": {
+     "scope0_count": 69,
+     "scope0_cpu_total_ns": 1587923,
+     "max_scope0_cpu_ns": 281030
+    },
+    "kernel_excess_ns": 7315,
+    "wait_probe_latest": {
+     "cpu_ns": 43896,
+     "wall_ns": 2199840,
+     "gap_fault": true,
+     "quiescent_samples": false
+    },
+    "tsv_last_window_equal": true
+   },
+   "runtime-fork": {
+    "identity": {
+     "job_id": 151932642920,
+     "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+     "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+     "signed_kernel_sha256": "a62d16a931a101dfbf619f32cdecfe97a4461d96346c741c460358ef7ee8510c"
+    },
+    "artifact_id": 16798109140,
+    "replay": {
+     "visible_rows": 2926,
+     "only_overrun_rows": [
+      2925
+     ],
+     "paid_turn_overrun_rows": [],
+     "final_row": {
+      "index": 2925,
+      "window": 579,
+      "actual_ns": 62768,
+      "early_kernel_before_ns": 1942573,
+      "target_kernel_before_ns": 1942573,
+      "kernel_after_ns": 2005341,
+      "class_coordination_after_ns": 2286447,
+      "recovery_after_ns": 690956,
+      "total_after_ns": 2977403,
+      "overrun": 1,
+      "crossed_window": 0,
+      "ordinary_closed": 1,
+      "early_overrun": 1,
+      "late_overrun": 1,
+      "lifetime_total_ns": 2602859648,
+      "start_wall_ns": 57926036128,
+      "end_wall_ns": 57928152496,
+      "start_cpu_tick": 2602812607,
+      "end_cpu_tick": 2602875375,
+      "wall_elapsed_ns": 2116368,
+      "quota_ns": 0,
+      "deadline_ns": 0,
+      "scope": 0,
+      "actor": 0,
+      "actor_generation": 0
+     },
+     "final_gap_wall_cpu_ratio": 33.717308182513385,
+     "lifetime_total_ns": 2602859648
+    },
+    "scope0_stats_last_window_only": {
+     "scope0_count": 30,
+     "scope0_cpu_total_ns": 1465415,
+     "max_scope0_cpu_ns": 604223
+    },
+    "kernel_excess_ns": 5341,
+    "wait_probe_latest": {
+     "cpu_ns": 62768,
+     "wall_ns": 2116368,
+     "gap_fault": true,
+     "quiescent_samples": false
+    },
+    "tsv_last_window_equal": true
+   },
+   "runtime-parallel": {
+    "identity": {
+     "job_id": 151932642892,
+     "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+     "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+     "signed_kernel_sha256": "85e8ea39de87e03c5f0ceb00b89811087d6c31871e3ee718e2569e40f6c8d275"
+    },
+    "artifact_id": 16798128928,
+    "replay": {
+     "visible_rows": 1269,
+     "only_overrun_rows": [
+      1268
+     ],
+     "paid_turn_overrun_rows": [],
+     "final_row": {
+      "index": 1268,
+      "window": 233,
+      "actual_ns": 23283,
+      "early_kernel_before_ns": 1984593,
+      "target_kernel_before_ns": 1984593,
+      "kernel_after_ns": 2007876,
+      "class_coordination_after_ns": 2156263,
+      "recovery_after_ns": 379419,
+      "total_after_ns": 2535682,
+      "overrun": 1,
+      "crossed_window": 0,
+      "ordinary_closed": 1,
+      "early_overrun": 1,
+      "late_overrun": 1,
+      "lifetime_total_ns": 998857902,
+      "start_wall_ns": 23366983840,
+      "end_wall_ns": 23369027312,
+      "start_cpu_tick": 998846332,
+      "end_cpu_tick": 998869615,
+      "wall_elapsed_ns": 2043472,
+      "quota_ns": 0,
+      "deadline_ns": 0,
+      "scope": 0,
+      "actor": 0,
+      "actor_generation": 0
+     },
+     "final_gap_wall_cpu_ratio": 87.76669673152085,
+     "lifetime_total_ns": 998857902
+    },
+    "scope0_stats_last_window_only": {
+     "scope0_count": 99,
+     "scope0_cpu_total_ns": 1403445,
+     "max_scope0_cpu_ns": 290555
+    },
+    "kernel_excess_ns": 7876,
+    "wait_probe_latest": {
+     "cpu_ns": 23283,
+     "wall_ns": 2043472,
+     "gap_fault": true,
+     "quiescent_samples": false
+    },
+    "tsv_last_window_equal": true
+   },
+   "runtime-arena": {
+    "identity": {
+     "job_id": 151932643097,
+     "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+     "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+     "signed_kernel_sha256": "fb08f38c05190a585d091701507fc5929842a41de80c2782c41d956e326ee78c"
+    },
+    "artifact_id": 16798434276,
+    "replay": {
+     "visible_rows": 1255,
+     "only_overrun_rows": [
+      1254
+     ],
+     "paid_turn_overrun_rows": [],
+     "final_row": {
+      "index": 1254,
+      "window": 236,
+      "actual_ns": 34252,
+      "early_kernel_before_ns": 1971181,
+      "target_kernel_before_ns": 1971181,
+      "kernel_after_ns": 2005433,
+      "class_coordination_after_ns": 2164506,
+      "recovery_after_ns": 21083,
+      "total_after_ns": 2185589,
+      "overrun": 1,
+      "crossed_window": 0,
+      "ordinary_closed": 1,
+      "early_overrun": 1,
+      "late_overrun": 1,
+      "lifetime_total_ns": 1009016359,
+      "start_wall_ns": 23652654288,
+      "end_wall_ns": 23654973024,
+      "start_cpu_tick": 1008991172,
+      "end_cpu_tick": 1009025424,
+      "wall_elapsed_ns": 2318736,
+      "quota_ns": 0,
+      "deadline_ns": 0,
+      "scope": 0,
+      "actor": 0,
+      "actor_generation": 0
+     },
+     "final_gap_wall_cpu_ratio": 67.6963680952937,
+     "lifetime_total_ns": 1009016359
+    },
+    "scope0_stats_last_window_only": {
+     "scope0_count": 72,
+     "scope0_cpu_total_ns": 1585197,
+     "max_scope0_cpu_ns": 319475
+    },
+    "kernel_excess_ns": 5433,
+    "wait_probe_latest": {
+     "cpu_ns": 34252,
+     "wall_ns": 2318736,
+     "gap_fault": true,
+     "quiescent_samples": false
+    },
+    "tsv_last_window_equal": true
+   },
+   "runtime-epoll": {
+    "identity": {
+     "job_id": 151932642877,
+     "source_commit": "19f6e3cf796a0b695b6cd8a70cb3e7263f3f0b6a",
+     "source_tree": "ef119e627c0a26992b960f57162cdf3b680c50e3",
+     "signed_kernel_sha256": "a1c6099ff97cf55285e96ad090271cfd6fa4b5e2b4fc3a1d47e46643c97eff3e"
+    },
+    "artifact_id": 16798084473,
+    "replay": {
+     "visible_rows": 2131,
+     "only_overrun_rows": [
+      2130
+     ],
+     "paid_turn_overrun_rows": [],
+     "final_row": {
+      "index": 2130,
+      "window": 410,
+      "actual_ns": 34562,
+      "early_kernel_before_ns": 1982192,
+      "target_kernel_before_ns": 1982192,
+      "kernel_after_ns": 2016754,
+      "class_coordination_after_ns": 2231880,
+      "recovery_after_ns": 147738,
+      "total_after_ns": 2379618,
+      "overrun": 1,
+      "crossed_window": 0,
+      "ordinary_closed": 1,
+      "early_overrun": 1,
+      "late_overrun": 1,
+      "lifetime_total_ns": 1809082278,
+      "start_wall_ns": 41044737296,
+      "end_wall_ns": 41046805456,
+      "start_cpu_tick": 1809062276,
+      "end_cpu_tick": 1809096838,
+      "wall_elapsed_ns": 2068160,
+      "quota_ns": 0,
+      "deadline_ns": 0,
+      "scope": 0,
+      "actor": 0,
+      "actor_generation": 0
+     },
+     "final_gap_wall_cpu_ratio": 59.839129679995374,
+     "lifetime_total_ns": 1809082278
+    },
+    "scope0_stats_last_window_only": {
+     "scope0_count": 70,
+     "scope0_cpu_total_ns": 1570694,
+     "max_scope0_cpu_ns": 460583
+    },
+    "kernel_excess_ns": 16754,
+    "wait_probe_latest": {
+     "cpu_ns": 34562,
+     "wall_ns": 2068160,
+     "gap_fault": true,
+     "quiescent_samples": false
+    },
+    "tsv_last_window_equal": true
+   }
+  }
+ },
+ "rt_startup_wait_8b56105": {
+  "source_head": "8b56105b59eed540ee8b154d972addceab3c6b96",
+  "source_tree": "5a3314ac8424226a171e7fdc81d30bdddcf55125",
+  "qemu_sha256": "d80cd6a331afeec8e95ebb691d4e655a1700dfa3a378e965697740aa6db17a7f",
+  "cases": {
+   "periodic-on": {
+    "kernel_sha256": "b39e6205836d87b134ddf27ad6a7a6a3a4dbf5df30c5f917bb4c70a0f36c1b7f",
+    "latest_wait_cpu_ns": 2201761,
+    "latest_wait_wall_ns": 118044688,
+    "gap_fault": true,
+    "quiescent": true,
+    "timer_armed_to_wfi_return": {
+     "from": "timer_armed",
+     "to": "wfi_return",
+     "wall_ns": 116065536,
+     "cpu_ns": 1874575,
+     "irqs": 0
+    },
+    "wfi_return_to_timer_deasserted": {
+     "from": "wfi_return",
+     "to": "timer_deasserted",
+     "wall_ns": 1665392,
+     "cpu_ns": 208190,
+     "irqs": 0
+    },
+    "overrun_uart": "V020_SIGNED_RESIDENT_COORD_OVERRUN a=2201761 b=1528509648 c=1"
+   },
+   "periodic-off": {
+    "kernel_sha256": "924367200d7bccdf85f329b8416e0eb226719c8d4f45644ad808e84cf1c3bcda",
+    "latest_wait_cpu_ns": 8228126,
+    "latest_wait_wall_ns": 113650944,
+    "gap_fault": true,
+    "quiescent": true,
+    "timer_armed_to_wfi_return": {
+     "from": "timer_armed",
+     "to": "wfi_return",
+     "wall_ns": 106532944,
+     "cpu_ns": 5198996,
+     "irqs": 0
+    },
+    "wfi_return_to_timer_deasserted": {
+     "from": "wfi_return",
+     "to": "timer_deasserted",
+     "wall_ns": 6684848,
+     "cpu_ns": 2866108,
+     "irqs": 0
+    },
+    "overrun_uart": "V020_SIGNED_RESIDENT_COORD_OVERRUN a=8228126 b=3821678176 c=1"
+   },
+   "budget-off": {
+    "kernel_sha256": "ac186aaf03bf4aff8ace807b5885c2ea481c76f73c3f59265b6919d3d7cdb1de",
+    "latest_wait_cpu_ns": 1007919,
+    "latest_wait_wall_ns": 91655008,
+    "gap_fault": false,
+    "quiescent": true,
+    "timer_armed_to_wfi_return": {
+     "from": "timer_armed",
+     "to": "wfi_return",
+     "wall_ns": 90559840,
+     "cpu_ns": 402488,
+     "irqs": 0
+    },
+    "wfi_return_to_timer_deasserted": {
+     "from": "wfi_return",
+     "to": "timer_deasserted",
+     "wall_ns": 878752,
+     "cpu_ns": 495376,
+     "irqs": 0
+    },
+    "overrun_uart": "V020_SIGNED_RESIDENT_OVERRUN a=0 b=8876640 c=8000000"
+   }
+  }
+ },
+ "cross_host_same_tree": {
+  "same_source_tree": true,
+  "same_input_manifest": true,
+  "different_signed_elf": true,
+  "different_qemu_binary": true,
+  "qemu_same_upstream_and_patches": true,
+  "r3_local": {
+   "stage": "pre-BUSINESS_READY",
+   "terminal": "SECURE_DEGRADED",
+   "final_increment_ns": 2054725,
+   "final_gap_wall_ns": 105419280,
+   "crossed_window": 1,
+   "kernel_excess_early_ns": 370368,
+   "kernel_excess_late_ns": 54725,
+   "single_segment_alone_exceeds_limit": true
+  },
+  "ci_linux": {
+   "stage": "post-BUSINESS_READY",
+   "terminal": "PANIC_STOP（CPU0 fence 之后 CPU2 退场路径；具体guard UNKNOWN）",
+   "final_increment_ns": 3617,
+   "final_gap_wall_ns": 4496,
+   "crossed_window": 0,
+   "kernel_cumulative_excess_ns": 1234,
+   "single_segment_alone_exceeds_limit": false
+  },
+  "conclusion": "同 tree 两次执行失败签名不同：pre-Ready 单段跨窗 2.05ms vs post-Ready 累计超 1,234ns；两者计费均按原规则正确，保留原失败，不可混用。"
+ },
+ "host_jitter_proxies": {
+  "method": "仅用既有 trace 的 scope0 wall/CPU 分歧作描述性代理；无宿主负载遥测，不能把 wall/CPU 分歧区分为宿主去调度与 guest WFI 空闲。",
+  "r3_scope0": {
+   "scope0_count": 1521,
+   "scope0_cpu_total_ns": 32492121,
+   "scope0_wall_total_ns": 30741698752,
+   "max_scope0_cpu_ns": 2054725,
+   "max_scope0_wall_ns": 135275520,
+   "idle_like_wall_ge_1ms_cpu_le_100us": {
+    "count": 333,
+    "wall_total_ns": 28985710496,
+    "cpu_total_ns": 10089070
+   },
+   "wall_1_to_3ms_bucket": {
+    "count": 22,
+    "cpu_total_ns": 3085583,
+    "row_indices": [
+     1,
+     2,
+     21,
+     84,
+     381,
+     414,
+     448,
+     627,
+     784,
+     793,
+     797,
+     934,
+     1494,
+     1626,
+     1671,
+     1689,
+     1707,
+     1716,
+     1823,
+     1836,
+     1840,
+     1864
+    ]
+   }
+  },
+  "ci7bb_scope0": {
+   "scope0_count": 1849,
+   "scope0_cpu_total_ns": 31364102,
+   "scope0_wall_total_ns": 40650071888,
+   "max_scope0_cpu_ns": 324972,
+   "max_scope0_wall_ns": 99204224,
+   "idle_like_wall_ge_1ms_cpu_le_100us": {
+    "count": 461,
+    "wall_total_ns": 40427849024,
+    "cpu_total_ns": 14699857
+   },
+   "wall_1_to_3ms_bucket": {
+    "count": 32,
+    "cpu_total_ns": 1505075,
+    "row_indices": [
+     1,
+     2116,
+     2161,
+     2191,
+     2196,
+     2200,
+     2204,
+     2207,
+     2210,
+     2213,
+     2218,
+     2223,
+     2228,
+     2233,
+     2238,
+     2243,
+     2248,
+     2253,
+     2256,
+     2259,
+     2264,
+     2269,
+     2272,
+     2275,
+     2280,
+     2283,
+     2286,
+     2289,
+     2292,
+     2297,
+     2300,
+     2303
+    ]
+   }
+  },
+  "modes_19f6_last_window": {
+   "jit": {
+    "scope0_count": 38,
+    "scope0_cpu_total_ns": 1453139,
+    "max_scope0_cpu_ns": 578543
+   },
+   "provider": {
+    "scope0_count": 63,
+    "scope0_cpu_total_ns": 1589331,
+    "max_scope0_cpu_ns": 462709
+   },
+   "provider-dynamic": {
+    "scope0_count": 63,
+    "scope0_cpu_total_ns": 1652720,
+    "max_scope0_cpu_ns": 385352
+   },
+   "runtime-continuation": {
+    "scope0_count": 69,
+    "scope0_cpu_total_ns": 1587923,
+    "max_scope0_cpu_ns": 281030
+   },
+   "runtime-fork": {
+    "scope0_count": 30,
+    "scope0_cpu_total_ns": 1465415,
+    "max_scope0_cpu_ns": 604223
+   },
+   "runtime-parallel": {
+    "scope0_count": 99,
+    "scope0_cpu_total_ns": 1403445,
+    "max_scope0_cpu_ns": 290555
+   },
+   "runtime-arena": {
+    "scope0_count": 72,
+    "scope0_cpu_total_ns": 1585197,
+    "max_scope0_cpu_ns": 319475
+   },
+   "runtime-epoll": {
+    "scope0_count": 70,
+    "scope0_cpu_total_ns": 1570694,
+    "max_scope0_cpu_ns": 460583
+   }
+  },
+  "wfi_body_cpu_contrast": [
+   {
+    "capture": "r3 (7bb6a02, QEMU ae9a0e3d…)",
+    "timer_armed_to_wfi_return_cpu_ns": 5937,
+    "timer_armed_to_wfi_return_wall_ns": 103358032
+   },
+   {
+    "capture": "rt-startup-wait periodic-on (8b56105, QEMU d80cd6a3…)",
+    "timer_armed_to_wfi_return_cpu_ns": 1874575,
+    "timer_armed_to_wfi_return_wall_ns": 116065536
+   },
+   {
+    "capture": "rt-startup-wait periodic-off (8b56105, QEMU d80cd6a3…)",
+    "timer_armed_to_wfi_return_cpu_ns": 5198996,
+    "timer_armed_to_wfi_return_wall_ns": 106532944
+   },
+   {
+    "capture": "rt-startup-wait budget-off (8b56105, QEMU d80cd6a3…)",
+    "timer_armed_to_wfi_return_cpu_ns": 402488,
+    "timer_armed_to_wfi_return_wall_ns": 90559840
+   }
+  ],
+  "wfi_contrast_confounders": "源码 tree 不同（7bb6a02 vs 8b56105）、QEMU 二进制构建不同（ae9a0e3d vs d80cd6a3，补丁源相同）、工作负载不同；差异不能归因宿主调度。",
+  "new_guest_runs": 0,
+  "host_load_caveat": "本轮不新跑 Guest：其他 lane 并行构建会污染时序；既有捕获均未记录期间宿主负载，任何新捕获必须同时记录宿主负载并声明并行污染。"
+ },
+ "attribution_boundary": {
+  "phase4_to_phase1": {
+   "delta_cpu_ns": 2002540,
+   "delta_wall_ns": 3152,
+   "sampling": "每相位先取 wall 再取 CPU，两数非同时采样；两个差值不测量同一区间。",
+   "cannot": [
+    "定位具体指令",
+    "断言 PMU 错误",
+    "断言 runner 缺陷",
+    "把 2ms CPU/3μs wall 当作同一时刻的物理矛盾"
+   ],
+   "source_range": "第一次 timer deassert 后的观测、IRQ unmask/mask、下一次时钟采样"
+  },
+  "probe_spec_for_L1": {
+   "paired_sampling": "每个相位点在 IRQ 屏蔽下背靠背读 CNTPCT 与 PMU，成对写入同一记录并带采样顺序标记；禁止分立的 wall/CPU 字段被当作同时刻。",
+   "pc_attribution": "相位入口/出口记录 PC（标签地址或 ELR）；等待退出路径加有界(wall,cpu,pc) 三元组环形采样。",
+   "host_side": "可选 QEMU TCG 插件按 guest PC 统计执行指令数，经 QMP stop 与等待窗口对齐；属宿主诊断工具，不改 guest 生产计费。",
+   "host_load": "捕获期间记录宿主负载/并行构建状态。",
+   "invariants": "不改预算类别、2ms/8ms/70ms 限额与判据；trace 仍为未 sealed 诊断前缀；探针不得把诊断重放当作正式 verifier PASS。"
+  }
+ },
+ "checks_passed": 129958,
+ "checks_failed": 0
+}
