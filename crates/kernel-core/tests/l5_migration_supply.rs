@@ -68,7 +68,10 @@ fn spec(source: sched::Owner, slot: usize, allowed_mask: u64) -> ThreadSpec {
             id: u64::from(source.task.get()),
             generation: source.task_generation.get(),
         },
-        group: ObjectKey { id: 77, generation: 1 },
+        group: ObjectKey {
+            id: 77,
+            generation: 1,
+        },
         cpu: slot as u16,
         allowed_mask,
         minimum_ns: 0,
@@ -91,15 +94,24 @@ fn ordered_migration_reserves_target_fences_source_then_switches_owner_atomicall
     let execution = placement.start_execution(zero, &top, REQ).unwrap();
 
     // 1. Target reservation is recorded before new source dispatch is fenced.
-    let target = sched::TargetReservation { cpu: other, receipt: FIRST };
+    let target = sched::TargetReservation {
+        cpu: other,
+        receipt: FIRST,
+    };
     let migration = placement.begin_migration(target, &top, REQ).unwrap();
     assert_eq!(migration.source_execution, Some(execution));
     assert!(!placement.permits_dispatch(source, &top, REQ));
 
     // 2. Source stop not yet proven: no execution on the target, and the
     //    prototype receipt still fences relocation.
-    assert_eq!(placement.commit_migration(migration, &top, REQ), Err(sched::Error::Unproven));
-    assert_eq!(placement.start_execution(other, &top, REQ), Err(sched::Error::Busy));
+    assert_eq!(
+        placement.commit_migration(migration, &top, REQ),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(
+        placement.start_execution(other, &top, REQ),
+        Err(sched::Error::Busy)
+    );
     assert_eq!(s.relocate(t.key, 1, lay, MS), Err(Error::Busy));
 
     // 3. Source stop proof. Physical stop alone cannot retire the scheduler
@@ -148,12 +160,21 @@ fn unknown_source_stop_withdraws_unused_target_but_retains_source_obligation() {
     let execution = placement.start_execution(zero, &top, REQ).unwrap();
     placement.mark_execution_unknown(execution).unwrap();
 
-    let target = sched::TargetReservation { cpu: other, receipt: FIRST };
+    let target = sched::TargetReservation {
+        cpu: other,
+        receipt: FIRST,
+    };
     let migration = placement.begin_migration(target, &top, REQ).unwrap();
     assert_eq!(migration.source_execution, Some(execution));
     // Unknown source stop: never execute on the target.
-    assert_eq!(placement.commit_migration(migration, &top, REQ), Err(sched::Error::Unproven));
-    assert_eq!(placement.start_execution(other, &top, REQ), Err(sched::Error::Busy));
+    assert_eq!(
+        placement.commit_migration(migration, &top, REQ),
+        Err(sched::Error::Unproven)
+    );
+    assert_eq!(
+        placement.start_execution(other, &top, REQ),
+        Err(sched::Error::Busy)
+    );
 
     // The provably unused target reservation is returned in its own local
     // transaction; the source's unknown obligation is NOT released by this.
@@ -168,11 +189,20 @@ fn unknown_source_stop_withdraws_unused_target_but_retains_source_obligation() {
         .unwrap();
     assert!(held.is_none());
     assert_eq!(placement.owner(), source);
-    assert_eq!(placement.execution_state(), sched::ExecutionState::Unknown(execution));
+    assert_eq!(
+        placement.execution_state(),
+        sched::ExecutionState::Unknown(execution)
+    );
     for cpu in [zero, other] {
-        assert_eq!(placement.start_execution(cpu, &top, REQ), Err(sched::Error::Busy));
+        assert_eq!(
+            placement.start_execution(cpu, &top, REQ),
+            Err(sched::Error::Busy)
+        );
     }
-    assert_eq!(placement.finish_target_withdrawal(migration), Err(sched::Error::Unproven));
+    assert_eq!(
+        placement.finish_target_withdrawal(migration),
+        Err(sched::Error::Unproven)
+    );
     // The prototype accounting receipt is still outstanding: withdrawing the
     // target did not refund or erase the source debt.
     assert_eq!(s.active(0), Some(d));

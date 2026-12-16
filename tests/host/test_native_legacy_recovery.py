@@ -105,6 +105,8 @@ CASES = (
     "publication_debit_failure_preserves_physical_receipt_without_retry",
     "group_publication_ready_state_is_not_a_settled_tombstone",
     "interrupted_publication_is_retained_without_repeating_finish",
+    "interrupted_after_finish_before_publication_is_retained_without_repeating_finish",
+    "interrupted_before_finish_is_retained_without_publication",
     "worker_acknowledgement_requires_original_cpu_epoch_and_physical_receipt",
     "publication_never_waits_with_metadata_held",
     "child_finalizer_releases_metadata_and_keeps_parent_progress",

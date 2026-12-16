@@ -628,7 +628,8 @@ impl Scheduler {
     /// while a paired business credit or completion debt occupies the CPU, so
     /// the two supplies can never coexist on one physical CPU in either order.
     fn cpu_has_admitted_realtime(&self, cpu: usize) -> bool {
-        self.home_threads(cpu).any(|thread| thread.realtime.is_some())
+        self.home_threads(cpu)
+            .any(|thread| thread.realtime.is_some())
     }
     /// Unspent home-CPU promises, including any still-refundable service
     /// grant executing on another CPU. The latter debits the caller's thread
