@@ -508,6 +508,9 @@ if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--content',action='store_true');ap.add_argument('--word',action='store_true');ap.add_argument('--finalize',action='store_true')
     args=ap.parse_args()
+    if (REPO / "docs/design/v0.30.3/manifest.json").exists():
+        raise SystemExit("Historical generator requires a pre-consolidation checkout. "
+                         "Use tools/verify_v0303_consolidated.py --refresh for the live design.")
     if args.content:content()
     if args.word:word()
     if args.finalize:finalize()

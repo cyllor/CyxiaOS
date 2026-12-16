@@ -19,6 +19,7 @@ import zipfile
 
 import verify_linux_app_compatibility as lac
 import verify_v0303_integration as integration
+import verify_v0303_consolidated as consolidated
 
 DESIGN = "docs/design/v0.30.3"
 PREPARATION = "docs/design/v0.30.3-g1-preparation"
@@ -184,7 +185,9 @@ def version_navigation(text: str) -> str:
 def verify_navigation(root: Path) -> dict:
     rows = []
     shared = ("README.md", "docs/README.md", "docs/design/README.md")
-    current = ("docs/implementation/v0303-design-skills-ci-sync.md",
+    current = ("docs/archive/design/README.md",
+               "docs/implementation/v0303-consolidated-audit-20261214.md",
+               "docs/implementation/v0303-design-skills-ci-sync.md",
                "docs/implementation/v0303-linux-compatibility-sync.md",
                "docs/implementation/v0303-linux-compatibility-task-refresh.md",
                "docs/implementation/v0303-linux-compatibility-integration.md",
@@ -336,7 +339,7 @@ def verify_plugins(root: Path) -> dict:
             baseline = contained_file(skill.parent, required)
             baseline_text = baseline.read_text(encoding="utf-8")
             validate_baseline(baseline_text)
-            require(lac.PACKAGE in baseline_text,
+            require(lac.PLUGIN_BINDING["verification_plan"] in baseline_text,
                     "Skill baseline does not bind the integrated LAC design: " + str(skill))
             for relative in re.findall(r"\x60((?:references|scripts|assets)/[^\x60\s]+)\x60", text):
                 contained_file(skill.parent, relative)
@@ -434,11 +437,14 @@ def main() -> int:
     code = 1
     try:
         root = args.root.resolve(strict=True)
+        historical = lac.design_archive.archived_root(root)
         if args.self_test:
             report["self_test"] = self_test()
-            report["integration_self_test"] = integration.self_test(root)
-        report["documents"] = verify_documents(root)
-        report["linux_application_compatibility"] = lac.verify_package(root)
+            report["integration_self_test"] = integration.self_test(historical)
+        report["consolidated"] = consolidated.verify(root)
+        report["archive_root"] = lac.ARCHIVE_ROOT
+        report["documents"] = verify_documents(historical)
+        report["linux_application_compatibility"] = lac.verify_package(historical)
         report["skills"] = verify_plugins(root)
         report["navigation"] = verify_navigation(root)
         if args.run_summary:

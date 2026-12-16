@@ -3,7 +3,7 @@
 **候选实现已完成全分支独立代码评审和 AArch64 stock QEMU 功能验收，固定 12 项全部通过。** G0 为 REVIEW_PENDING，G1 为 NOT_READY，G4 为 NOT_RUN。
 
 - 计划：`docs/superpowers/plans/2026-12-07-v0303-app-net-slice1.md`
-- 规格：`docs/design/v0.30.3/01_功能设计/F07_原生网络与认证隔离.md`（§2.4/§2.4.1/§2.4.2，REF-A53-QEMU-4）；`docs/design/v0.30.3/04_Linux应用兼容/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md` §10.2/§10.3/LA-T14
+- 规格：`docs/design/v0.30.3/分册/F07_原生网络与认证隔离.md`（§2.4/§2.4.1/§2.4.2，REF-A53-QEMU-4）；`docs/design/v0.30.3/01_总体架构设计.md#lac` §10.2/§10.3/LA-T14
 - 分支：`work/v0303-app-net-slice1-01`（自 `f5c88d21`），跟踪 `github/work/v0303-app-net-slice1-01`
 
 ## 1. 交付物与提交

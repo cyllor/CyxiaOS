@@ -511,6 +511,48 @@ impl EpochBlockIo for Disk<'_> {
         }
         Ok(())
     }
+    fn check_zero_range(&mut self, first: u32, blocks: usize) -> Result<(), SecurityError> {
+        if blocks == 0 {
+            return Ok(());
+        }
+        if first
+            .checked_add(blocks as u32)
+            .is_none_or(|end| end > BLOCK_COUNT)
+        {
+            return Err(SecurityError::Invalid);
+        }
+        // The metered scratch owner pipelines the whole range across batch
+        // boundaries, keeping the existing queue full without growing any DMA
+        // geometry. Coverage, bounded per-grant CPU and UNKNOWN custody are
+        // preserved by the metered pipeline itself.
+        #[cfg(all(
+            cyxia_startup_catalog,
+            not(feature = "v020-production-g1-shared-io-load")
+        ))]
+        if let Some(meter) = self.checkpoint.as_deref_mut() {
+            let zero = scratch_blk::check_zero_range_metered(
+                self.device,
+                u64::from(first) * 8,
+                blocks,
+                &mut self.reads,
+                meter,
+            )?;
+            return if zero {
+                Ok(())
+            } else {
+                Err(SecurityError::Conflict)
+            };
+        }
+        // Unmetered and shared-I/O pressure owners keep the bounded chunked
+        // reads (the pressure fixture retains its foreign completions).
+        let mut offset = 0;
+        while offset < blocks {
+            let count = (blocks - offset).min(MAX_ZERO_READ_BLOCKS);
+            self.check_zero_blocks(first + offset as u32, count)?;
+            offset += count;
+        }
+        Ok(())
+    }
     fn write(&mut self, block: u32, data: &[u8; BLOCK_BYTES]) -> Result<(), SecurityError> {
         let mut scratch = [0; BLOCK_BYTES];
         self.sectors(block, Some(data), &mut scratch)?;

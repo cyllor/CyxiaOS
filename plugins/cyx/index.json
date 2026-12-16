@@ -50,14 +50,15 @@
     }
   ],
   "linux_app_compatibility": {
-    "manifest": "docs/design/v0.30.3/04_Linux应用兼容/manifest.json",
+    "manifest": "docs/design/v0.30.3/manifest.json",
     "proposal_revision": "0.3",
     "status": "Proposed",
-    "runtime_validation": "NOT_RUN"
+    "runtime_validation": "NOT_RUN",
+    "verification_plan": "docs/design/v0.30.3/verification/lac/verification_plan.json"
   },
   "design_integration": {
-    "manifest": "docs/design/v0.30.3/包清单.json",
-    "revision": "linux-app-integration-r1",
-    "tracking_record": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入记录.json"
+    "manifest": "docs/design/v0.30.3/manifest.json",
+    "revision": "consolidated-r1",
+    "tracking_record": "docs/design/v0.30.3/verification/sources.json"
   }
 }

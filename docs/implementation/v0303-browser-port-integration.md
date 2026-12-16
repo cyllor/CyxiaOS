@@ -4,7 +4,7 @@
 
 ## 合入结果与范围
 
-基于 `01cc758cb0d9cb3c909de3f3a62a11c9d9b2a567` 的 V0.30.3 主包及 LAC 0.3，新增 [05_浏览器移植](../design/v0.30.3/05_浏览器移植/README.md)，包括完整方案 Markdown/Word、验证计划、候选配置、逐项审计响应与原始 0.1 方案/审计证据。主线为 Chromium SOURCE_PORT、同 ISA Linux/POSIX 用户态能力与 CyxiaOS 原生沙箱，候选首目标 AArch64。
+基于 `01cc758cb0d9cb3c909de3f3a62a11c9d9b2a567` 的 V0.30.3 主包及 LAC 0.3，新增 [05_浏览器移植](../archive/design/README.md#member-27a50ee88cd3)，包括完整方案 Markdown/Word、验证计划、候选配置、逐项审计响应与原始 0.1 方案/审计证据。主线为 Chromium SOURCE_PORT、同 ISA Linux/POSIX 用户态能力与 CyxiaOS 原生沙箱，候选首目标 AArch64。
 
 | 对象 | 本轮变更 |
 | --- | --- |
@@ -30,11 +30,11 @@
 | BA-06 | §7.1/§8.1 及机器可读追踪；IME 四操作和四类资料分别计数 | 实际构建、输入/负载/判定器/阈值和各自原始结果 |
 | BA-07 | §5.1 fork/COW 措辞改为取得匹配版本验证证据后适配 | 实际准入时消费对应前置证据 |
 
-精确条目见 [audit_response.json](../design/v0.30.3/05_浏览器移植/audit_response.json)。设计响应登记为 `STATIC_CLOSURE_CANDIDATE`，独立复审/正式关闭 `PENDING`；五项待验证风险没有因增加文字而关闭。新接口 `Proposed`、实际配置 `UNBOUND`、新增运行 `NOT_RUN`。
+精确条目见 [audit_response.json](../archive/design/README.md#member-9c09d280211a)。设计响应登记为 `STATIC_CLOSURE_CANDIDATE`，独立复审/正式关闭 `PENDING`；五项待验证风险没有因增加文字而关闭。新接口 `Proposed`、实际配置 `UNBOUND`、新增运行 `NOT_RUN`。
 
 ## 来源、历史证据与无循环依赖
 
-浏览器合入前完整快照为 [CyxiaOS-V0.30.3_设计文档包.zip](../design/v0.30.3/03_来源与追溯/浏览器合入前/CyxiaOS-V0.30.3_设计文档包.zip)，内有 177 个文件，ZIP 前缀为 `docs/design/v0.30.3/`，Git archive 提交注释绑定上述来源提交。SHA-256：`6382ad2e336c23b0555774d615669821d7312c0e9fe38f1e092b2f6db3ee09a2`。
+浏览器合入前完整快照为 [CyxiaOS-V0.30.3_设计文档包.zip](../archive/design/README.md#member-4bc0b3a8b7ce)，内有 177 个文件，ZIP 前缀为 `docs/design/v0.30.3/`，Git archive 提交注释绑定上述来源提交。SHA-256：`6382ad2e336c23b0555774d615669821d7312c0e9fe38f1e092b2f6db3ee09a2`。
 
 旧 Linux 兼容合入校验完整运行在这一快照上，继续核验更早 155 文件基线、精确替换/所有者追加、历史证据和旧 Word 身份。当前设计由新浏览器校验器独立核对基线到现文的全量变化、当前全部 Word、合订正文、需求/配置和清单。没有删除旧断言或把旧报告绑定到新文件。`04_Linux应用兼容/`、旧合入记录、原审计与 G1 准备包保持原字节。
 
@@ -64,7 +64,7 @@ python3 -B tools/integrate_v0303_browser_design.py --finalize
 
 ## 本轮验证记录
 
-当前内容保真记录见 [浏览器纳入_MD_Word保真.json](../design/v0.30.3/02_架构审核/交付证据/浏览器纳入_MD_Word保真.json)，渲染范围与逐页结论见 [浏览器纳入_Word渲染核验.json](../design/v0.30.3/02_架构审核/交付证据/浏览器纳入_Word渲染核验.json)。二者绑定当前对象摘要；本文件中的检查范围不继承历史 327 页记录。
+当前内容保真记录见 [浏览器纳入_MD_Word保真.json](../archive/design/README.md#member-2a3533b78cee)，渲染范围与逐页结论见 [浏览器纳入_Word渲染核验.json](../archive/design/README.md#member-27653ae1092b)。二者绑定当前对象摘要；本文件中的检查范围不继承历史 327 页记录。
 
 | 已执行检查 | 实际结果 |
 | --- | --- |

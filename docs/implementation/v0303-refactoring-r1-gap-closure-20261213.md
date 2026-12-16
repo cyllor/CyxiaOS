@@ -1,6 +1,6 @@
 # V0.30.3 R1：动态 FILE、等待、应用资源视图与启动 I/O 补缺
 
-日期：2026-12-13（Asia/Shanghai）。依据不可变 [R1 重构方案](../design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md)，从 `e4606cf9758e390bee75c2a78a3f30e01fba813f` 开始实施。本轮完成下述有限代码切片及其宿主验证，最终代码快照为 `4058232eac5fa1ec9660ffa50003a39c6cf2fde1`。
+日期：2026-12-13（Asia/Shanghai）。依据不可变 [R1 重构方案](../archive/design/README.md#member-ecc840c3742a)，从 `e4606cf9758e390bee75c2a78a3f30e01fba813f` 开始实施。本轮完成下述有限代码切片及其宿主验证，最终代码快照为 `4058232eac5fa1ec9660ffa50003a39c6cf2fde1`。
 
 **目标验收仍为 FAIL。** 两个代码快照各进行了三次独立构建、重新签名和 QEMU 运行，共六次；全部在 Linux 业务执行前进入 `SECURE_DEGRADED`，阶段字段均为 `before_linux_retirement`。最终三项实际签名 ELF 的元数据均低于原上限，但没有形成动态 FILE、worker epoll 或应用资源视图的目标通过证据。11 个工作包的 `whole_work_package_complete` 全部保持 `false`，18 组 RF 场景仍有各自出口，正式浏览器 gate 不变。[固定验证与归档索引](evidence/v0303-refactoring-r1-gap-closure-20261213/validation-report.json)
 

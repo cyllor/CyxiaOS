@@ -63,4 +63,4 @@ F04/F09 的 35 项 Rust 回归通过，包含初审失败的三项。继承约�
 
 V0.30.2 开发工作流已接入继承回归、设计来源检查和固定 stock QEMU 的参考寄存器采集与回放。工作流 YAML 和 Bash 语法已在本地校验，GitHub 运行待触发。 [同步验证清单](../../artifacts/v0302-inheritance-sync-20261205/summary.json)
 
-合入 `attachment-r1` 后，当前 TestRegistry 登记 127 个历史 ID、32 个既有 V0.30.2 ID 和 12 个控制面开关 ID。新版 F15 列出 M14 的 `ARCH_A53` 证明，旧版 F15 的差异及来源义务仍处于复审状态。G0 回归通过现有规范来源与登记表判定器验证这条继承链。 [版本来源复审](../design/v0.30.2-g0-source-review.md) · [当前登记表](../design/v0.30.2-test-registry-candidate.json)
+合入 `attachment-r1` 后，当前 TestRegistry 登记 127 个历史 ID、32 个既有 V0.30.2 ID 和 12 个控制面开关 ID。新版 F15 列出 M14 的 `ARCH_A53` 证明，旧版 F15 的差异及来源义务仍处于复审状态。G0 回归通过现有规范来源与登记表判定器验证这条继承链。 [版本来源复审](../archive/design/README.md#member-f6f785014374) · [当前登记表](../archive/design/README.md#member-fe7d6f91ba9a)

@@ -10,8 +10,10 @@ import re
 import sys
 
 if __package__:
+    from . import design_archive
     from .verify_v0199_verdicts import NAMES, digest, inventory, require, strict_json
 else:
+    import design_archive
     from verify_v0199_verdicts import NAMES, digest, inventory, require, strict_json
 
 
@@ -162,7 +164,7 @@ def verify_scope(read_source):
 
 def verify(root=ROOT, *, read_source=None):
     if read_source is None:
-        read_source = lambda path: (root / path).read_bytes()
+        read_source = lambda path: design_archive.legacy_file(root, path).read_bytes()
     lock = strict_json(read_source(LOCK))
     require(lock["schema"] == "cyxia-v020-g0-baseline-lock/v1", "wrong G0 lock schema")
     source_commit = lock["source_commit"]

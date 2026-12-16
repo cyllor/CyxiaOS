@@ -1,0 +1,105 @@
+   Compiling cyxia-kernel v0.1.0 (/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l9-rt-default/kernel)
+warning: unused variable: `epoch`
+ --> kernel/src/composition/../arch/aarch64/production/signed_business/settlement_finish.rs:7:5
+  |
+7 |     epoch: u64,
+  |     ^^^^^ help: if this is intentional, prefix it with an underscore: `_epoch`
+  |
+  = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `drain_console` is never used
+   --> kernel/src/composition/../arch/aarch64/production/resident.rs:137:15
+    |
+137 | pub(super) fn drain_console(uart: &mut Pl011, pending: &mut OutputQueue<128>) {
+    |               ^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `high_leaf` is never used
+   --> kernel/src/composition/../arch/aarch64/production/role_loader.rs:156:15
+    |
+156 | pub(super) fn high_leaf(pa: u64) -> *mut u64 {
+    |               ^^^^^^^^^
+
+warning: field `root_asid` is never read
+    --> kernel/src/composition/../arch/aarch64/production/signed_business.rs:1795:5
+     |
+1793 | struct Stopped {
+     |        ------- field in this struct
+1794 |     event: signed_exec_trap::Return,
+1795 |     root_asid: u64,
+     |     ^^^^^^^^^
+
+warning: function `enter` is never used
+    --> kernel/src/composition/../arch/aarch64/production/signed_business.rs:1798:4
+     |
+1798 | fn enter(
+     |    ^^^^^
+
+warning: multiple fields are never read
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/settlement.rs:36:9
+   |
+29 | pub(super) struct Request {
+   |                   ------- fields in this struct
+...
+36 |     pub origin: Origin,
+   |         ^^^^^^
+37 |     pub code: i32,
+   |         ^^^^
+38 |     pub continued: bool,
+   |         ^^^^^^^^^
+39 |     pub deadline_ns: u64,
+   |         ^^^^^^^^^^^
+40 |     pub owner_turn: bool,
+   |         ^^^^^^^^^^
+41 |     pub setup_ns: u64,
+   |         ^^^^^^^^
+42 |     pub before_settle_ns: u64,
+   |         ^^^^^^^^^^^^^^^^
+   |
+   = note: `Request` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: field `observed_epoch` is never read
+  --> kernel/src/composition/../arch/aarch64/production/signed_business/settlement.rs:82:9
+   |
+78 | pub(super) struct Receipt {
+   |                   ------- field in this struct
+...
+82 |     pub observed_epoch: u64,
+   |         ^^^^^^^^^^^^^^
+   |
+   = note: `Receipt` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: method `with_entry` is never used
+   --> kernel/src/composition/../arch/aarch64/production/signed_business/fixed_tables.rs:354:19
+    |
+225 | impl Root {
+    | --------- method in this implementation
+...
+354 |     pub(super) fn with_entry<R>(
+    |                   ^^^^^^^^^^
+
+warning: constant `METADATA_BYTES` is never used
+  --> kernel/src/composition/../arch/aarch64/production/signed_resident/console_turn.rs:12:18
+   |
+12 | pub(super) const METADATA_BYTES: usize = 32 * core::mem::size_of::<u64>();
+   |                  ^^^^^^^^^^^^^^
+
+warning: function `mmio_devices` is never used
+   --> kernel/src/composition/../platform/virt/virtio_platform.rs:610:15
+    |
+610 | pub(crate) fn mmio_devices(
+    |               ^^^^^^^^^^^^
+
+warning: function `descriptors` is never used
+  --> kernel/src/arch/aarch64/table_window.rs:41:4
+   |
+41 | fn descriptors(physical: u64, index: usize) -> Result<(u64, u64), Error> {
+   |    ^^^^^^^^^^^
+
+warning: function `with_entry` is never used
+   --> kernel/src/arch/aarch64/table_window.rs:174:22
+    |
+174 | pub(crate) unsafe fn with_entry<R>(
+    |                      ^^^^^^^^^^
+

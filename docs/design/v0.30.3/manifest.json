@@ -1,0 +1,243 @@
+{
+  "version": "V0.30.3",
+  "revision": "consolidated-r1",
+  "status": "Proposed",
+  "entry": "README.md",
+  "formal_gates": {
+    "G0": "REVIEW_PENDING",
+    "G1": "NOT_READY",
+    "G2": "NOT_RUN",
+    "G3": "NOT_RUN",
+    "G4-QEMU": "NOT_RUN",
+    "G5-ARCH": "NOT_RUN"
+  },
+  "formal_MODEL_CHECK": "NOT_RUN",
+  "runtime_tests_executed": false,
+  "files": [
+    {
+      "path": "01_总体架构设计.md",
+      "bytes": 115063,
+      "sha256": "d750435f2a558572036cc415bee6bcaa4a7c5c4f7089a195c051131a8d9abaa6"
+    },
+    {
+      "path": "02_架构决策与接口契约.md",
+      "bytes": 63582,
+      "sha256": "77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489"
+    },
+    {
+      "path": "03_需求与验收追溯矩阵.md",
+      "bytes": 214067,
+      "sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00"
+    },
+    {
+      "path": "04_实施阶段与开放事项.md",
+      "bytes": 33200,
+      "sha256": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f"
+    },
+    {
+      "path": "README.md",
+      "bytes": 5215,
+      "sha256": "08108063b9c725af45d74bc8071560eb2999ed07b56e92855f40b1ca6bd72248"
+    },
+    {
+      "path": "contracts/browser/profile_candidate.json",
+      "bytes": 16646,
+      "sha256": "50872a1435b765c60d4c9baccaf4b5dd0a1a17033b1df37a800451bb4a02b796"
+    },
+    {
+      "path": "contracts/build_features.json",
+      "bytes": 5551,
+      "sha256": "460aead2df47b17c97db6bbcc0225904542c7d429ebca61f8231ba0081df0571"
+    },
+    {
+      "path": "contracts/g1/auxiliary_record_template.json",
+      "bytes": 1585,
+      "sha256": "840ee86095a7f7ba1d093d9118b8a11eac8d7b9ba1309153cf2ae331770dfbd9"
+    },
+    {
+      "path": "contracts/g1/fixtures.json",
+      "bytes": 5790,
+      "sha256": "567faee83c523003981623baf219e514eb9e22737de2d43692f807c610218299"
+    },
+    {
+      "path": "contracts/g1/freeze_register.json",
+      "bytes": 60598,
+      "sha256": "525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd"
+    },
+    {
+      "path": "contracts/g1/profile_candidate.json",
+      "bytes": 3515,
+      "sha256": "1cc46bb464b02ee75f66d0f8d72ccff222bf065c3def0dbc06b4cb4162b7d57b"
+    },
+    {
+      "path": "contracts/g1/records.json",
+      "bytes": 4424,
+      "sha256": "2b888756fe370dad7989d6e9d493fc2382b55daeb5a0a2d310c0a1e472e10121"
+    },
+    {
+      "path": "contracts/lac/runtime_bundle_candidate.json",
+      "bytes": 6588,
+      "sha256": "f57ad5637069bb402b0a54773ff004eb2ca0d3551068c56e2c02a21cdf50a654"
+    },
+    {
+      "path": "verification/browser/audit_response.json",
+      "bytes": 5148,
+      "sha256": "81bfd583493e400e8977ff868a4801eb50fbc8b253cedd154f77a93695c62e90"
+    },
+    {
+      "path": "verification/browser/b1_case_bindings.json",
+      "bytes": 91253,
+      "sha256": "d930aa18e34751460283e19c269afa1a86f04246eb8ee97a49d6a0973e07cd18"
+    },
+    {
+      "path": "verification/browser/profile_binding_candidates.json",
+      "bytes": 261113,
+      "sha256": "2cf9991da8dcce1048d19e6689d98ba0c56a6f2d50023f2b7c895dbde2ab56c8"
+    },
+    {
+      "path": "verification/browser/verification_plan.json",
+      "bytes": 176825,
+      "sha256": "13069c3d7fed6cb9128040d9e915f4138d2bbf628f9d904f111da9553ef3ea18"
+    },
+    {
+      "path": "verification/candidates_8.json",
+      "bytes": 6150,
+      "sha256": "7adc3547bd95f78b80abf831cfc35b330bf23f6be324dca0245da307bf3a679a"
+    },
+    {
+      "path": "verification/inherited_199.json",
+      "bytes": 96142,
+      "sha256": "fbd0011656bde1cc64372bb556c84efd73d7427cddcee4378bfe9fd224343d70"
+    },
+    {
+      "path": "verification/lac/verification_plan.json",
+      "bytes": 49394,
+      "sha256": "f71d7c9a03282a20956241647469c50c759358017817efe9c2794e2fd7f38339"
+    },
+    {
+      "path": "verification/r1/CyxiaOS_V0303_Refactoring_CyxAudit_R1_20261213_Findings.csv",
+      "bytes": 5536,
+      "sha256": "ac5192357c64fa06931491d5763d035d12d2b2f9f949263b5430fe132812f80f"
+    },
+    {
+      "path": "verification/r1/CyxiaOS_V0303_Refactoring_Verification_R1_20261213.csv",
+      "bytes": 9467,
+      "sha256": "c52bf9c53952684d45ad99f359bd4579939989088e8dd26610d4bf4f5acbaf06"
+    },
+    {
+      "path": "verification/r1/CyxiaOS_V0303_Refactoring_Work_Packages_R1_20261213.csv",
+      "bytes": 5056,
+      "sha256": "adaeda2c14a8a6316b87794ffc0c670673b0c3c54eff1d912af436c3ddd86212"
+    },
+    {
+      "path": "verification/r1/refactoring-r1-map.json",
+      "bytes": 308218,
+      "sha256": "44816cc05e5903a0bbed3313c804f5efa21884fcdc33b8eca90ee68316c963ed"
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Evidence_Plan_R1_2.json",
+      "bytes": 411180,
+      "sha256": "7e148a6609ffb6ffa0d7d67479b51a1bbc4646b959fe35c7e5dd69bd609c6467"
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json",
+      "bytes": 84484,
+      "sha256": "ef458db385c5a1a40b1c020de92610215b0fda304d3dafac4bd2cc5a024835da"
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "bytes": 37084,
+      "sha256": "154a6bf86803bb6f43a16c3695874857573c893abc0166e2fb1c249861f7bbaa"
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv",
+      "bytes": 48404,
+      "sha256": "141eb6589aed1199cd73dff067c07e0a12d268dbfc6d622f5f7d186d5e1b1f35"
+    },
+    {
+      "path": "verification/rt/source_evidence.json",
+      "bytes": 7318,
+      "sha256": "e2c2e43d6dcac7cdb355a00542b6fbe8ffbd03fbd6bc506c9755ab7a1698c854"
+    },
+    {
+      "path": "verification/sources.json",
+      "bytes": 14037,
+      "sha256": "86ab34a7bccf9e4b47ed013e08385919ae57802de211d32b41c99da9cd260b96"
+    },
+    {
+      "path": "分册/F01_原生启动与平台HAL.md",
+      "bytes": 56539,
+      "sha256": "ce87de178b509d045ce9f1066456e54d15ae47d2f41a950caa52750d46dc5a19"
+    },
+    {
+      "path": "分册/F02_CPU调度与进程管理.md",
+      "bytes": 118887,
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b"
+    },
+    {
+      "path": "分册/F03_内存管理与地址空间.md",
+      "bytes": 43935,
+      "sha256": "bb375688deaa14d4a3df113ad8242bb4e8e7b3feb8be27333c2a00f2d49bd4b1"
+    },
+    {
+      "path": "分册/F04_系统调用与IPC.md",
+      "bytes": 66293,
+      "sha256": "e3c85316842c59bba6166d2be801dff2fc223e073f2799079ce6eef616c6250b"
+    },
+    {
+      "path": "分册/F05_文件系统与持久事务.md",
+      "bytes": 74988,
+      "sha256": "09baebeb87ba44bbc860b6a7ced109aa26a7b9c1df622776228db6cf2d8dd34f"
+    },
+    {
+      "path": "分册/F06_不可变快照与可信恢复.md",
+      "bytes": 36239,
+      "sha256": "230515757020633550b86b03cdab6b90fde7a4b1088897c076ec3d369ad07e27"
+    },
+    {
+      "path": "分册/F07_原生网络与认证隔离.md",
+      "bytes": 46268,
+      "sha256": "6c323a86e2d919af61cbe3d542bf7f24e82dafb0111734f53c15db51118a0990"
+    },
+    {
+      "path": "分册/F08_设备驱动中断与IO.md",
+      "bytes": 64396,
+      "sha256": "2f4bf6af086fdb4477dafd79da01d810f4431421120cd980054bbf52e29e35f7"
+    },
+    {
+      "path": "分册/F09_时钟与定时器.md",
+      "bytes": 16020,
+      "sha256": "1bda3ed4aaa948932262a5c75c0d056489bcdb2fd42cc20da3638237b1f7a20e"
+    },
+    {
+      "path": "分册/F10_能耗代理与后台预算.md",
+      "bytes": 12123,
+      "sha256": "692c560aaa539e500b87d57e128d7258ab91c2bb0b2f0526e98afd210a6361d3"
+    },
+    {
+      "path": "分册/F11_AI控制平面与策略闭环.md",
+      "bytes": 129063,
+      "sha256": "0a0b976e911929966748543d83637ab168cfcb496e725bac52ead041fc7c70c0"
+    },
+    {
+      "path": "分册/F12_并发机制与分片资源账本.md",
+      "bytes": 76682,
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725"
+    },
+    {
+      "path": "分册/F13_统一安全底座与审计.md",
+      "bytes": 112255,
+      "sha256": "fa086d865bceb030958123669f6347b6fec45c72792ab4ebf20a62b126bb6d8c"
+    },
+    {
+      "path": "分册/F14_诊断故障恢复与安全执行.md",
+      "bytes": 40582,
+      "sha256": "899e4ad33b98d23e1e21423b3d2e11c845097780c173533b51791f3d10b66d50"
+    },
+    {
+      "path": "分册/F15_验证验收与工程交付.md",
+      "bytes": 208874,
+      "sha256": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f"
+    }
+  ]
+}

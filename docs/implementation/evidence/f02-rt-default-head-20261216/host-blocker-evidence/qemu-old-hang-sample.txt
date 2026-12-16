@@ -1,0 +1,32 @@
+Analysis of sampling qemu-system-aarch64.e5be7d6a (pid 49513) every 1 millisecond
+Process:         qemu-system-aarch64.e5be7d6a [49513]
+Path:            /Volumes/VOLUME/*/qemu-system-aarch64.e5be7d6a
+Load Address:    0x100aa0000
+Identifier:      qemu-system-aarch64.e5be7d6a
+Version:         ???
+Code Type:       ARM64
+Parent Process:  bash [49512]
+Target Type:     live task
+
+Date/Time:       2026-12-16 15:10:12.989 +0800
+Launch Time:     2026-12-16 15:05:17.476 +0800
+OS Version:      macOS 26.5.2 (25F84)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         112K
+Physical footprint (peak):  112K
+Idle exit:                  untracked
+----
+
+Call graph:
+    883 Thread_2160952: Main Thread   DispatchQueue_<multiple>
+      883 _dyld_start  (in dyld) + 0  [0x102c349c0]
+
+Total number in stack (recursive counted multiple, when >=5):
+
+Sort by top of stack, same collapsed (when >= 5):
+        _dyld_start  (in dyld)        883
+
+Binary images description not available
+

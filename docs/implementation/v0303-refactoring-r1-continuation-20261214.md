@@ -10,7 +10,7 @@
 
 主实现与实际本地原生运行使用同一个提交 [`2f4f0c0f`](https://github.com/cyllor/CyxiaOS/commit/2f4f0c0f0e0ff85b89f5d3185ad0fafab447ac42)，完整树为 `8443879aef2e54617c9b4b21d65f098e638627a3`。初始核对源为 `34b53a8c`；实施期间并发提交 `44eeacd6` 仅修正 FILE ACK 的 profile/lock 摘要，已原样接续。随后并发提交 [`8418030d`](https://github.com/cyllor/CyxiaOS/commit/8418030d3de7c96d46d469dfeaf58149eb2f40ec) 的13个 CI 并行化相关文件也已保留，并在其上完成41项定向宿主测试。最终交付另包含两个 arena 观察解释文件及文档，其实际摘要写在 [验证记录](evidence/v0303-refactoring-r1-continuation-20261214/validation-report.json)；不把旧运行改写为后续提交的运行。
 
-本轮依据代码目录的 [V0.30.3 R1 方案](../design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md) 和当前 V0.30.3 主包。随项目提供的 V0.30.1 附件没有覆盖当前统一 CPU 设计。原设计快照、11 个工作包、18 个 RF 候选组以及原始验收分母保持各自来源与状态。
+本轮依据代码目录的 [V0.30.3 R1 方案](../archive/design/README.md#member-ecc840c3742a) 和当前 V0.30.3 主包。随项目提供的 V0.30.1 附件没有覆盖当前统一 CPU 设计。原设计快照、11 个工作包、18 个 RF 候选组以及原始验收分母保持各自来源与状态。
 
 发布前又接续了 [`fc1dd4c7`](https://github.com/cyllor/CyxiaOS/commit/fc1dd4c7edc172a20711ce3d23bf9a2d0d8ad38b) 的两文件 x86 shard 修正：只为对应分片创建 payload 目录，原严格 seal 检查未放松。在该源码上新增执行18项定向测试通过；[接续记录与原始测试输出](evidence/v0303-refactoring-r1-continuation-20261214/delivery-integration.json) 单独保存，已冻结的两份 ZIP 保持原字节。
 

@@ -19,6 +19,12 @@ import sys
 import tempfile
 from urllib.parse import unquote, urlsplit
 
+if __package__:
+    from . import design_archive
+else:
+    import design_archive
+
+ARCHIVE_ROOT = design_archive.ARCHIVE.as_posix()
 PACKAGE = "docs/design/v0.30.3/04_Linux应用兼容"
 HISTORICAL_PACKAGE = "docs/design/v0.30.3-linux-app-compatibility"
 HISTORICAL_MANIFEST_SHA256 = "414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc"
@@ -42,12 +48,15 @@ INTEGRATION_SOURCE_HASHES = {
 FORMAL_GATES = {"G0": "REVIEW_PENDING", "G1": "NOT_READY", "G2": "NOT_RUN",
                 "G3": "NOT_RUN", "G4-QEMU": "NOT_RUN", "G5-ARCH": "NOT_RUN",
                 "MODEL_CHECK": "NOT_RUN"}
-PLUGIN_BINDING = {"manifest": PACKAGE + "/manifest.json", "proposal_revision": CURRENT_REVISION,
-                  "status": "Proposed", "runtime_validation": "NOT_RUN"}
+PLUGIN_BINDING = {
+    "manifest": "docs/design/v0.30.3/manifest.json",
+    "verification_plan": "docs/design/v0.30.3/verification/lac/verification_plan.json",
+    "proposal_revision": CURRENT_REVISION, "status": "Proposed", "runtime_validation": "NOT_RUN",
+}
 DESIGN_INTEGRATION_BINDING = {
-    "manifest": "docs/design/v0.30.3/包清单.json",
-    "revision": INTEGRATION_REVISION,
-    "tracking_record": "docs/design/v0.30.3/03_来源与追溯/Linux兼容合入记录.json",
+    "manifest": "docs/design/v0.30.3/manifest.json",
+    "revision": "consolidated-r1",
+    "tracking_record": "docs/design/v0.30.3/verification/sources.json",
 }
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 STAGES = {"L" + str(n) for n in range(7)}
@@ -591,7 +600,8 @@ def main() -> int:
                               "Does not close LAC-AUD-001 or promote any formal gate."]}
     result = 1
     try:
-        root = args.root.resolve(strict=True)
+        root = design_archive.archived_root(args.root.resolve(strict=True))
+        report["archive_root"] = ARCHIVE_ROOT
         report["package"] = verify_package(root)
         if args.self_test:
             report["self_test"] = self_test(root)

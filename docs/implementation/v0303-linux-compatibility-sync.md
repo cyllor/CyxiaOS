@@ -6,8 +6,8 @@
 
 | 入口 | 内容 |
 | --- | --- |
-| [兼容增量](../design/v0.30.3-linux-app-compatibility/README.md) | 主提案修订 0.2、0.1 历史原件与审计、修订说明、manifest、验证计划和散列清单 |
-| [验证计划](../design/v0.30.3-linux-app-compatibility/verification_plan.json) | 10 项需求、19 个 LA-T 验收组、L0–L6、Profile 与 V01–V05 补证场景；当前运行 NOT_RUN |
+| [兼容增量](../archive/design/README.md#member-946933100e89) | 主提案修订 0.2、0.1 历史原件与审计、修订说明、manifest、验证计划和散列清单 |
+| [验证计划](../archive/design/README.md#member-4c6b5c57ea52) | 10 项需求、19 个 LA-T 验收组、L0–L6、Profile 与 V01–V05 补证场景；当前运行 NOT_RUN |
 | [任务刷新口径](v0303-linux-compatibility-task-refresh.md) | 十五项既有持续任务的设计读取、阶段区分、职责关联与状态边界 |
 | [cyx 插件源](../../plugins/cyx/README.md) | 六包 1.2.0，80 个既有 skills；保留身份、展示信息、模板和既有能力 |
 | [准备工作流](../../.github/workflows/v0303-preparation.yml) | 加入兼容包触发和静态检查工件，保留原有准备模型及已有原生工作流 |
@@ -31,8 +31,11 @@ V01 close 错误与 FD 复用、V02 CLONE_FILES/exec、V03 SCM_RIGHTS 引用环�
 ```sh
 python3 -B tools/verify_linux_app_compatibility.py --self-test --output artifacts/v0303-preparation/linux-app-compatibility.json
 python3 -B tools/verify_v0303_sync.py --self-test --output artifacts/v0303-preparation/sync-check.json
-python3 -B docs/design/v0.30.3-g1-preparation/tools/run_all.py --output results/ci-lac-recheck-02
-python3 -B tools/verify_v0303_sync.py --run-summary docs/design/v0.30.3-g1-preparation/results/ci-lac-recheck-02/run_summary.json --output artifacts/v0303-preparation/fresh-result-check.json
+work=$(mktemp -d "${TMPDIR:?}/design.XXXXXXXX")
+python3 -B tools/design_archive.py --extract "$work/history"
+prep="$work/history/docs/design/v0.30.3-g1-preparation"
+python3 -B "$prep/tools/run_all.py" --output results/ci-lac-recheck-02
+python3 -B tools/verify_v0303_sync.py --run-summary "$prep/results/ci-lac-recheck-02/run_summary.json" --output artifacts/v0303-preparation/fresh-result-check.json
 ```
 
 准备包输出目录必须新建或为空；复跑时换用未使用的名称，不能覆盖历史 delivery_run。校验器验证包身份、引用、显式状态、需求／测试映射和阶段依赖等结构条件；它不能证明正文所有语义正确，更不能代替应用、内核、模型独立证明或实体运行。

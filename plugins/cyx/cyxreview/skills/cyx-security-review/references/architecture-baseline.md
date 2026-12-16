@@ -4,7 +4,7 @@
 
 本快照对应 V0.30.3，日期 2026-12-06。用户已明确确认延续 R2/R3 的“统一 CPU 调度、控制面可选接入”；旧记忆与旧 skills 中的控制核固定分配要求已被本次确认取代，无需重复询问。仅对尚未解决的规范冲突登记双方证据与待决策状态。
 
-- 设计依据：仓库 `docs/design/v0.30.3`；契约与验证准备：`docs/design/v0.30.3-g1-preparation`。开展仓库任务时读取对应版本、接口、冻结登记及实际源码；技能快照不能代替版本化规范。
+- 设计依据：仓库 `docs/design/v0.30.3`；契约与验证准备：`docs/design/v0.30.3/contracts/g1`。开展仓库任务时读取对应版本、接口、冻结登记及实际源码；技能快照不能代替版本化规范。
 - 本轮文档状态：上述方向 Accepted；新增契约 Proposed，G0 REVIEW_PENDING、G1 NOT_READY，正式 MODEL_CHECK 与原生运行 NOT_RUN。这是本轮交付快照；后续仅凭对应版本的真实证据与批准记录提升状态，不因刷新 skills 自动提升，也不把本快照永久当作后续结论。
 - 宿主有限抽象模型、静态检查、模拟、正式证明、QEMU 与实体测量分别举证。72 项 OPEN 是九个接口族的冻结核对项；14 个 null/UNBOUND 部署参数须绑定真实配置，不能用模型小常数、零或无限代替。
 
@@ -21,7 +21,7 @@ A01–A06 编号保持稳定，A02 内容按已确认新版更新。仅对实际
 
 ## Linux 应用兼容专章（LAC，Proposed）
 
-- 现行来源为主包 `docs/design/v0.30.3` 的 SAD-00、相关 F01–F15 分册与 `docs/design/v0.30.3/04_Linux应用兼容` 的方案、`manifest.json`、`verification_plan.json`。按同版主包清单与合入记录读取；整合修订 `linux-app-integration-r1`、专章修订 0.3，原独立增量仅作历史追溯。合入主包不改变 Proposed 与新增运行 NOT_RUN，不声明完整 Linux 兼容，也不提升正式工程门。
+- 现行来源为 `docs/design/v0.30.3/README.md` 所列 SAD-00、对应分册、追溯矩阵和 `docs/design/v0.30.3/verification/lac/verification_plan.json`。按 `consolidated-r1` 清单和来源索引核对。LAC 0.3 保持 Proposed，新增运行 NOT_RUN，不声明完整 Linux 兼容或提升正式工程门。
 - 候选路线是同 ISA 用户态 Linux ABI 前端、固定版本运行时和原生资源后端。原生调度器、物理页/文件状态所有者、授权与资源账本保持唯一权威；不增加第二调度器或兼容层私有资源权威。AArch64 与 x86-64 分别绑定 Profile 和证据，不承诺跨 ISA 指令执行或 Linux 内核模块支持；正式成员仍原生运行 CyxiaOS。
 - 先由受保护的进程属性绑定 ABI，再解释调用号。必须覆盖原生 `0x40`、`0x50` 与 Linux 编号冲突，保持原生 19 个调用号、旧 wire 与 reserved 原义；不得靠调用号范围、ELF 标签或用户可写字段临时切换权限/ABI。历史 NativeOs 路径单独登记迁移与回归。
 - 分开记录原始二进制、Linux 重新构建和源码移植。支持结论绑定应用/loader/libc/依赖字节、ABI/Profile、平台和完整工作流；调用数量、启动截图或宿主成功不能代表原始应用通过。候选首个动态目标为 AArch64 固定 glibc CLI，网络、桌面及其他 ISA 独立验收；具体发行版包与摘要仍需冻结。

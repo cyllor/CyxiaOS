@@ -15,7 +15,7 @@ cargo test --locked -p cyxia-kernel-core --test media_staging signed_unified_gen
 生成器创建新文件，验证器只读检查所有块和镜像的固定 SHA-256。Rust 测试独立调用现有签名
 scratch 格式化器，核对全部字节的相同摘要，再检查只读挂载收据、分配布局和签名配置绑定。
 这里的测试主体来自固定签名夹具。生产统一卷以签名清单内的真实根主体为准。非空目录、槽描述页、持久请求和生产配置见 D7。
-[G1 介质冻结件](../../docs/design/v0.20-g1-media-freeze.md)
+[G1 介质冻结件](../../docs/archive/design/README.md#member-f94fe7d9f807)
 
 ## 独立新卷
 

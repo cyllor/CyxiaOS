@@ -1,6 +1,6 @@
 # R3 CDCF 第二轮实现与验证
 
-2026-12-06，`work/v0302-unified-cpu-refactor`。十项工作覆盖从驱动选择到持久恢复的实际调用路径。登记目录由 171 项扩至 199 项。当前 G0 为 `REVIEW_PENDING`，G1 为 `NOT_READY`。本地证据按具体构建、设备和运行条件登记。[R3 驱动要求](../design/v0.30.2-attachment-r3-cdcf/01_功能设计/F08_设备驱动中断与IO.md) · [候选验收目录](../design/v0.30.2-g1-test-registry-candidate.md)
+2026-12-06，`work/v0302-unified-cpu-refactor`。十项工作覆盖从驱动选择到持久恢复的实际调用路径。登记目录由 171 项扩至 199 项。当前 G0 为 `REVIEW_PENDING`，G1 为 `NOT_READY`。本地证据按具体构建、设备和运行条件登记。[R3 驱动要求](../archive/design/README.md#member-69cb8f183182) · [候选验收目录](../archive/design/README.md#member-54b7afc2f3a6)
 
 | 工作项 | 实现与实测 |
 | --- | --- |

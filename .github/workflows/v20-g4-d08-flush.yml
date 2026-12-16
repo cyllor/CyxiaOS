@@ -16,7 +16,8 @@ on:
       - '.cargo/**'
       - 'rust-toolchain*'
       - 'vendor/**'
-      - 'docs/design/baselines/v0.19.9-implementation-spec.txt'
+      - 'docs/archive/design/**'
+      - 'tools/design_archive.py'
       - '.github/workflows/v20-g4-d08-flush.yml'
   pull_request:
     branches: [CyxiaOS-V0.20]
@@ -31,7 +32,8 @@ on:
       - '.cargo/**'
       - 'rust-toolchain*'
       - 'vendor/**'
-      - 'docs/design/baselines/v0.19.9-implementation-spec.txt'
+      - 'docs/archive/design/**'
+      - 'tools/design_archive.py'
       - '.github/workflows/v20-g4-d08-flush.yml'
   workflow_dispatch:
 permissions:
@@ -95,7 +97,7 @@ jobs:
           # This CI-local pre-run hash manifest is not a separately authenticated
           # normative run manifest, so the checker retains formal_status=NOT_RUN.
           git ls-files -z 'tools/*.py' 'tests/fixtures/v020-signed-scratch/**' | xargs -0 sha256sum > "$dir/pre-run.sha256"
-          sha256sum "$binary" "$dir/fresh.elf" "$dir/reopen.elf" Cargo.lock docs/design/baselines/v0.19.9-implementation-spec.txt tools/v0199-required-proof-inventory.json tools/qemu/cyxia-per-vcpu-pmu.patch "$dir/commit.txt" "$dir/tree.txt" "$dir/rustc.txt" "$dir/cargo.txt" "$dir/python.txt" "$dir/qemu-applied.patch" "$dir/qemu-upstream.txt" >> "$dir/pre-run.sha256"
+          sha256sum "$binary" "$dir/fresh.elf" "$dir/reopen.elf" Cargo.lock docs/archive/design/pre-consolidation-v0.30.3.zip tools/v0199-required-proof-inventory.json tools/qemu/cyxia-per-vcpu-pmu.patch "$dir/commit.txt" "$dir/tree.txt" "$dir/rustc.txt" "$dir/cargo.txt" "$dir/python.txt" "$dir/qemu-applied.patch" "$dir/qemu-upstream.txt" >> "$dir/pre-run.sha256"
           sha256sum "$dir/pre-run.sha256" > "$dir/pre-run.digest"
           git diff --exit-code HEAD
           read -r expected ignored < <(sha256sum "$binary")

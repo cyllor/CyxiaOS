@@ -16,7 +16,7 @@
 | `formal_acceptance` | 设计测试登记快照的正式状态 | 同一 checkout 中的候选登记文件，保留其来源与摘要 |
 | `full_on_off_comparison` | 完整控制面接入开关性能对照是否由本报告评估 | 本工具不评估完整配对，记 `NOT_ASSESSED` 并说明范围 |
 
-设备兼容实现之间的 benchmark 可以分别在 ON 和 OFF 配置下通过；这不构成已经证明真实 `ATTACHED`/`DETACHED` 的全系统配对。完整对照继续遵守[既有性能协议](../design/v0.30.2-control-plane-performance.md)。
+设备兼容实现之间的 benchmark 可以分别在 ON 和 OFF 配置下通过；这不构成已经证明真实 `ATTACHED`/`DETACHED` 的全系统配对。完整对照继续遵守[既有性能协议](../archive/design/README.md#member-b38419df971c)。
 
 正式登记中的历史断言、测试 ID、证明类别和 G0/G1 状态保持原意。`verify_v0302_test_registry_candidate --check` 的终端输出改为：
 

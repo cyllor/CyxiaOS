@@ -20,6 +20,11 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if __package__:
+    from . import design_archive
+else:
+    import design_archive
+
 DESIGN = 'docs/design/baselines/v0.19.9-implementation-spec.txt'
 DESIGN_SHA256 = '16a53c5c4f89df55425ce6c3898e00175c05c9c1185e8926a9abd6c737782843'
 HARNESS = 'crates/kernel-core/examples/v0199_h04_model_check.rs'
@@ -218,7 +223,7 @@ def main():
         ],
     }
     try:
-        require(sha((ROOT / DESIGN).read_bytes()) == DESIGN_SHA256, 'baseline content differs')
+        require(sha((design_archive.archived_root(ROOT) / DESIGN).read_bytes()) == DESIGN_SHA256, 'baseline content differs')
         with args.observed.open('rb') as raw_file:
             raw = raw_file.read(MAX_RAW_BYTES + 1)
         require(len(raw) <= MAX_RAW_BYTES, 'raw trace exceeds fixed extent')

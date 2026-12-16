@@ -3247,6 +3247,12 @@ fn run_tasks(
     loop {
         let now = now_ns();
         let window = now / WINDOW_NS;
+        // Arm the settlement wake handshake before any work in this
+        // iteration that could unmask IRQs. The snapshot precedes every
+        // later empty check, so a notification consumed during a role,
+        // console or FILE turn is still detected before the resident sleeps.
+        #[cfg(cyxia_business_package)]
+        signed_business::settlement_wait_arm();
         let roster_reported = ready_record.is_none();
         let dispatch_ready = roster_reported || control_open || !crate::CONTROL_PLANE_ENABLED;
         if dispatch_ready && window >= next_window {
@@ -3578,10 +3584,15 @@ fn run_tasks(
             // Recovery credit, never another owner's reservation.
             settle_pending_business(budget)?;
             if signed_business::settlement_poll_needed() {
-                // RT workers notify CPU0 after every publication. Empty RT
-                // mailboxes need no timer probe. A pending record still gets
-                // the original retry even if its interrupt was coalesced.
-                // GENERAL-only catalogs retain their measured polling policy.
+                // Every producer, RT or GENERAL, notifies CPU0 after each
+                // publication once the wake route is established, and the
+                // masked-WFI handshake in wait_until covers a notification
+                // racing the final empty check. An empty mailbox with an
+                // established route therefore needs no timer probe at all
+                // (settlement_poll_needed is false). A pending record still
+                // gets the original retry even if its interrupt coalesced.
+                // Without an established route the measured GENERAL backoff
+                // below stays in force.
                 let remaining = KERNEL_COORDINATION_LIMIT_NS
                     .saturating_sub(budget.ledger.kernel_coordination_spent());
                 // The full Recovery grant cannot be issued again this window
@@ -3595,8 +3606,6 @@ fn run_tasks(
                     None
                 } else if signed_business::settlement_pending() {
                     Some(SETTLEMENT_WALL_NS)
-                } else if cfg!(cyxia_business_realtime) {
-                    None
                 } else if remaining > KERNEL_COORDINATION_LIMIT_NS / 2
                     || budget.ledger.aligned_window() != Some(window)
                 {
@@ -3858,6 +3867,36 @@ pub(in super::super) fn pause_scratch_read(
     Ok(())
 }
 
+// One bounded attribution sample at the expansion site: the CPU read is
+// bracketed by two wall reads at the same point, and `adr` captures the PC
+// of this phase's code so a later reader can attribute each interval. The
+// sample only observes; its cost stays in the surrounding metered gap.
+#[cfg(cyxia_business_package)]
+macro_rules! wait_attribution_phase {
+    ($attribution:expr, $phase:expr) => {{
+        let wall_before = now_ns();
+        let cpu = timer::cpu_ticks();
+        let wall_after = now_ns();
+        let pc: u64;
+        // SAFETY: reads only the current PC; no memory or flags are touched.
+        unsafe {
+            core::arch::asm!(
+                "adr {pc}, .",
+                pc = out(reg) pc,
+                options(nomem, nostack, preserves_flags),
+            );
+        }
+        $attribution.phase(
+            $phase,
+            wall_before,
+            cpu,
+            wall_after,
+            pc,
+            super::IRQS[0].load(Ordering::Relaxed),
+        );
+    }};
+}
+
 fn wait_until(
     deadline_ns: u64,
     quiescent_boot: bool,
@@ -3869,6 +3908,35 @@ fn wait_until(
     )
     .map_err(|_| Error::Clock)?;
     if timer::ticks() >= deadline {
+        return Ok(false);
+    }
+    // Final settlement handshake check, still under the entry IRQ mask and
+    // before anything is armed. A notification consumed after the loop-arm
+    // snapshot with a record still pending must re-run the bounded policy
+    // instead of sleeping on a stale far deadline. The one-shot armed flag
+    // keeps an unfunded pending record from busy-looping the resident.
+    #[cfg(cyxia_business_package)]
+    let (start_wall, start_cpu) = (now_ns(), timer::cpu_ticks());
+    #[cfg(cyxia_business_package)]
+    let mut attribution = signed_business::WaitAttribution::new(
+        deadline_ns,
+        start_wall,
+        start_cpu,
+        u64::from(quiescent_boot) | (u64::from(!cfg!(cyxia_business_realtime)) << 1),
+        signed_business::settlement_wake_observed(),
+        signed_business::settlement_wake_count(),
+    );
+    #[cfg(cyxia_business_package)]
+    if signed_business::settlement_wait_check(signed_business::settlement_pending()) {
+        let (end_wall, end_cpu) = (now_ns(), timer::cpu_ticks());
+        attribution.finish(
+            end_wall,
+            end_cpu,
+            signed_business::settlement_wake_observed(),
+            signed_business::settlement_wake_count(),
+            true,
+            super::IRQS[0].load(Ordering::Relaxed),
+        );
         return Ok(false);
     }
     // SAFETY: CPU0 owns the timer and enters here with IRQs masked. Before
@@ -3891,6 +3959,8 @@ fn wait_until(
         probe.phase(0, wall, tick, super::IRQS[0].load(Ordering::Relaxed));
         bracket
     };
+    #[cfg(cyxia_business_package)]
+    wait_attribution_phase!(attribution, 0);
     if quiescent_boot {
         timer::idle();
         #[cfg(cyxia_startup_catalog)]
@@ -3899,6 +3969,8 @@ fn wait_until(
             observe(1, wall, tick);
             probe.phase(3, wall, tick, super::IRQS[0].load(Ordering::Relaxed));
         }
+        #[cfg(cyxia_business_package)]
+        wait_attribution_phase!(attribution, 1);
         // Deassert the level-triggered PPI before unmasking. Software
         // pending IRQs (including terminal SGIs) are not cleared by this;
         // the ordinary vector below still services them after an early or
@@ -3906,11 +3978,15 @@ fn wait_until(
         unsafe { cpu::disable_timer() };
         #[cfg(cyxia_startup_catalog)]
         probe.phase(4, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
+        #[cfg(cyxia_business_package)]
+        wait_attribution_phase!(attribution, 2);
     }
-    // CPU0 is IRQ-masked from the last mailbox check through WFI. An RT
-    // notification racing that check must remain pending until it wakes us.
-    // Keep the live timer asserted for the ordinary runtime IRQ handler.
-    if !quiescent_boot && cfg!(cyxia_business_realtime) {
+    // CPU0 is IRQ-masked from the final settlement check through WFI, for
+    // RT and GENERAL producers alike. A notification racing that check must
+    // remain pending until it wakes us; one already consumed was caught by
+    // the handshake above. Keep the live timer asserted for the ordinary
+    // runtime IRQ handler.
+    if !quiescent_boot {
         timer::idle();
         #[cfg(cyxia_startup_catalog)]
         if bracket_wait {
@@ -3918,13 +3994,19 @@ fn wait_until(
             // entire interrupt handler, even if the wake was simultaneous.
             observe(1, now_ns(), timer::cpu_ticks());
         }
+        #[cfg(cyxia_business_package)]
+        wait_attribution_phase!(attribution, 1);
+        #[cfg(cyxia_business_package)]
+        wait_attribution_phase!(attribution, 2);
     }
     unsafe {
         timer::enable_irqs();
     }
-    if !quiescent_boot && !cfg!(cyxia_business_realtime) {
-        timer::idle();
-    }
+    // The handlers have now consumed any pending notification. This sample
+    // brackets the former phase4_timer_deasserted -> phase1_irqs_masked
+    // interval together with phases 2 and 4.
+    #[cfg(cyxia_business_package)]
+    wait_attribution_phase!(attribution, 3);
     // Keep the EL1 idle tick out of the next role's quantum. EL0 entry
     // unmasks IRQs in its saved PSTATE after installing the private root.
     unsafe {
@@ -3936,11 +4018,26 @@ fn wait_until(
     }
     #[cfg(cyxia_startup_catalog)]
     probe.phase(1, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
+    #[cfg(cyxia_business_package)]
+    wait_attribution_phase!(attribution, 4);
     unsafe {
         cpu::disable_timer();
     }
     #[cfg(cyxia_startup_catalog)]
     probe.phase(2, now_ns(), timer::cpu_ticks(), super::IRQS[0].load(Ordering::Relaxed));
+    #[cfg(cyxia_business_package)]
+    {
+        wait_attribution_phase!(attribution, 5);
+        let (end_wall, end_cpu) = (now_ns(), timer::cpu_ticks());
+        attribution.finish(
+            end_wall,
+            end_cpu,
+            signed_business::settlement_wake_observed(),
+            signed_business::settlement_wake_count(),
+            false,
+            super::IRQS[0].load(Ordering::Relaxed),
+        );
+    }
     Ok(true)
 }
 

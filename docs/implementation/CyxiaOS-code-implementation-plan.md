@@ -1,6 +1,6 @@
 # CyxiaOS 全系统代码实施计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. 当前采用本会话内顺序执行；ECC plan 默认不委派规划。本文保留历史阶段路线。该阶段的主平台与执行顺序见 [V0.17 平台设计](../design/archive/CyxiaOS-v0.17-platform-design.md)。早期 ARM 工作见 [M1 实现与验证结果](m1-status.md)。
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. 当前采用本会话内顺序执行；ECC plan 默认不委派规划。本文保留历史阶段路线。该阶段的主平台与执行顺序见 [V0.17 平台设计](../archive/design/README.md#member-394bb5e4fd15)。早期 ARM 工作见 [M1 实现与验证结果](m1-status.md)。
 
 **Goal:** 分阶段实现不基于 Linux、由客体本地 AI 大脑决策与学习的 CyxiaOS，V0.17 以 x86-64 为主平台，复用共享策略并逐项补齐多核、执行计量、设备与 A03 原生闭环。
 
@@ -8,9 +8,9 @@
 
 **Tech Stack:** Rust 1.95.0 `no_std`、x86-64 汇编、`x86_64-unknown-none`、QEMU PC；当前单 BSP / 256 MiB，Linux x86-64 显式 KVM，跨架构宿主 TCG、Python 标准库测试驱动。模型首版为自研整数运行时，无云模型依赖。
 
-**Spec:** [总体设计 v0.17](../design/archive/CyxiaOS-design.md)、[详细设计 v0.17](../design/archive/CyxiaOS-detailed-design.md)、[全系统 AI 决策契约](../design/archive/CyxiaOS-ai-decision-contract.md)、[学习设计](../design/archive/CyxiaOS-learning-prototype-design.md)。
+**Spec:** [总体设计 v0.17](../archive/design/README.md#member-8dc3d29ea29b)、[详细设计 v0.17](../archive/design/README.md#member-be34375f3735)、[全系统 AI 决策契约](../archive/design/README.md#member-dd7ea662746f)、[学习设计](../archive/design/README.md#member-d1c05d529867)。
 
-POSIX 正式规格：[POSIX 兼容需求与架构](../design/archive/CyxiaOS-posix-design.md)，含 PX-R01—12、S1—S6 及 PX-T01—12。POSIX 专项以源码兼容为目标；新增 Linux 应用目标由独立兼容专项承接，认证另行决定。
+POSIX 正式规格：[POSIX 兼容需求与架构](../archive/design/README.md#member-9b34d96ff70c)，含 PX-R01—12、S1—S6 及 PX-T01—12。POSIX 专项以源码兼容为目标；新增 Linux 应用目标由独立兼容专项承接，认证另行决定。
 
 ## Global Constraints
 
@@ -157,7 +157,7 @@ S1 现有 15 接口/单 ELF 切片的证据见 [实现说明](posix-compatibilit
 
 ## 轻量桌面与 Linux 应用实施分支（规划）
 
-采用 [LXDE/X11 桌面设计](../design/archive/CyxiaOS-gui-design.md)与 [Linux 应用兼容设计](../design/archive/CyxiaOS-linux-compatibility-design.md)。本分支替代 LVGL G0—G5 路线，不修改前文历史交付记录。二进制范围在 L0 冻结，当前假设直接运行 ARM64 Linux 用户态程序；未实现或验收。
+采用 [LXDE/X11 桌面设计](../archive/design/README.md#member-f1737f2a1955)与 [Linux 应用兼容设计](../archive/design/README.md#member-d3e38008f4dc)。本分支替代 LVGL G0—G5 路线，不修改前文历史交付记录。二进制范围在 L0 冻结，当前假设直接运行 ARM64 Linux 用户态程序；未实现或验收。
 
 - [ ] D0/L0：冻结桌面/运行库/应用清单、源码与包哈希、许可、ABI、依赖、资源总账和二进制/源码兼容范围。
 - [ ] D1：VirtIO GPU/Input 和独立图形启动配置；串口回归及 DMA 故障恢复。

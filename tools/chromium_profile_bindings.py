@@ -26,11 +26,16 @@ from pathlib import Path
 import re
 import sys
 
+if __package__:
+    from . import design_archive
+else:
+    import design_archive
+
 ROOT = Path(__file__).resolve().parents[1]
-DESIGN_DIR = "docs/design/v0.30.3/05_浏览器移植"
-FROZEN_PROFILE = DESIGN_DIR + "/profile_candidate.json"
-FROZEN_PLAN = DESIGN_DIR + "/verification_plan.json"
-PLAN_MD = DESIGN_DIR + "/CyxiaOS-V0.30.3-Browser-Port-Plan.md"
+DESIGN_DIR = "docs/design/v0.30.3"
+FROZEN_PROFILE = DESIGN_DIR + "/contracts/browser/profile_candidate.json"
+FROZEN_PLAN = DESIGN_DIR + "/verification/browser/verification_plan.json"
+PLAN_MD = DESIGN_DIR + "/05_浏览器移植/CyxiaOS-V0.30.3-Browser-Port-Plan.md"
 DEFAULT_CANDIDATES = "ports/chromium/profile_binding_candidates.json"
 LOCK = "ports/chromium/upstream.lock.json"
 PROFILES = "ports/chromium/sandbox_profiles.json"
@@ -222,7 +227,7 @@ def check_governance(candidates):
     require(semantics.get("rule") == "null≠0≠unlimited", "null_semantics.rule must be null≠0≠unlimited")
 
 
-def check_evidence(root, key, entry):
+def check_evidence(root, key, entry, archive_digests):
     refs = entry.get("evidence_refs")
     require(isinstance(refs, list) and refs, key + ": evidence_refs must be a non-empty list")
     for ref in refs:
@@ -230,11 +235,21 @@ def check_evidence(root, key, entry):
         require(isinstance(path, str) and path, key + ": evidence ref needs a path")
         target = root / path
         require(target.is_file(), key + ": evidence path missing: " + path)
-        require(ref.get("sha256") == sha256_file(target),
+        if path == design_archive.ARCHIVE.as_posix():
+            require(ref.get("archive_member") == PLAN_MD, key + ": wrong archived plan")
+            if PLAN_MD not in archive_digests:
+                raw = design_archive.read_member(target.read_bytes(), PLAN_MD)
+                archive_digests[PLAN_MD] = hashlib.sha256(raw).hexdigest()
+            observed = archive_digests[PLAN_MD]
+        else:
+            require("archive_member" not in ref, key + ": unexpected archive member")
+            observed = sha256_file(target)
+        require(ref.get("sha256") == observed,
                 key + ": stale evidence sha256 for " + path + " (re-bind required)")
 
 
 def check_structure(candidates, frozen, root):
+    archive_digests = {}
     bindings = candidates.get("bindings", {})
     frozen_bindings = frozen.get("bindings", {})
     require(set(bindings) == set(frozen_bindings),
@@ -252,7 +267,7 @@ def check_structure(candidates, frozen, root):
                     key + ": " + field + " must match the frozen profile verbatim")
         require(entry.get("validation_rule") == frozen_item.get("validation_rule"),
                 key + ": validation_rule must match the frozen profile verbatim")
-        check_evidence(root, key, entry)
+        check_evidence(root, key, entry, archive_digests)
         if classification == CANDIDATE:
             require(entry.get("binding_status") == "CANDIDATE_PENDING_G1",
                     key + ": CANDIDATE binding_status must be CANDIDATE_PENDING_G1 (never BOUND)")

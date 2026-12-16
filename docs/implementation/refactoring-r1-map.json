@@ -16,22 +16,23 @@
   "source_policy": "baseline_chains, existing source_paths and source_manifest retain the ed4bbb baseline meanings. implementation_delta and final_source_manifest bind the implemented source separately. Static existence, historical evidence and host results do not certify target execution.",
   "catalogs": {
     "main_package": {
-      "path": "docs/design/v0.30.3/包清单.json",
+      "path": "docs/design/v0.30.3/manifest.json",
       "inherited_design_entries": 199,
-      "new_proposed_candidates": 8
+      "new_proposed_candidates": 8,
+      "source_member": "docs/design/v0.30.3/包清单.json"
     },
     "lac": {
-      "path": "docs/design/v0.30.3/04_Linux应用兼容/verification_plan.json",
+      "path": "docs/design/v0.30.3/verification/lac/verification_plan.json",
       "requirement_count": 10,
       "test_group_count": 19,
       "independent_case_id_schema": "not supplied by this source; do not invent"
     },
     "browser": {
-      "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "requirement_count": 28,
       "test_group_count": 28,
       "independent_case_count": 124,
-      "profile_path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json"
+      "profile_path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json"
     },
     "refactoring": {
       "plan_path": "docs/design/v0.30.3-refactoring/r1/CyxiaOS_V0303_Refactoring_Plan_R1_20261213.md",
@@ -1324,7 +1325,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     },
@@ -1375,7 +1376,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     },
@@ -1420,7 +1421,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     },
@@ -1470,7 +1471,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     },
@@ -1551,7 +1552,7 @@
         "verification.inputs_and_judges",
         "verification.workflows_and_denominator"
       ],
-      "case_source": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "case_source": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "runtime_validation": "NOT_RUN",
       "evidence_refs": []
     }
@@ -6363,7 +6364,7 @@
       "git_blob_sha": "74940fb4db2e8ee5279509385b202dd40b9efeeb"
     },
     {
-      "path": "docs/design/v0.30.3/04_Linux应用兼容/verification_plan.json",
+      "path": "docs/design/v0.30.3/verification/lac/verification_plan.json",
       "source_commit": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
       "git_blob_sha": "9e3f68f98aef59cc50963b620d7dec606735483d"
     },
@@ -6373,12 +6374,12 @@
       "git_blob_sha": "c6e545c1aa4ffefc6c55f304dae912d60a3788b6"
     },
     {
-      "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+      "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
       "source_commit": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
       "git_blob_sha": "80ce805d77b43dbce6e7e4e88bdf3b2c9e98baeb"
     },
     {
-      "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+      "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
       "source_commit": "ed4bbb006c95f94fa69b3582e4372518fbc3383f",
       "git_blob_sha": "550bfdabf8fe7f6143b20586ce8f14e7909312d3"
     },
@@ -6854,7 +6855,7 @@
         "changed_from_baseline": false
       },
       {
-        "path": "docs/design/v0.30.3/04_Linux应用兼容/verification_plan.json",
+        "path": "docs/design/v0.30.3/verification/lac/verification_plan.json",
         "source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
         "git_blob_sha": "9e3f68f98aef59cc50963b620d7dec606735483d",
         "changed_from_baseline": false
@@ -6866,13 +6867,13 @@
         "changed_from_baseline": false
       },
       {
-        "path": "docs/design/v0.30.3/05_浏览器移植/profile_candidate.json",
+        "path": "docs/design/v0.30.3/contracts/browser/profile_candidate.json",
         "source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
         "git_blob_sha": "80ce805d77b43dbce6e7e4e88bdf3b2c9e98baeb",
         "changed_from_baseline": false
       },
       {
-        "path": "docs/design/v0.30.3/05_浏览器移植/verification_plan.json",
+        "path": "docs/design/v0.30.3/verification/browser/verification_plan.json",
         "source_commit": "ffb030ca727fecacfc56f2757f8d65745ebffe07",
         "git_blob_sha": "550bfdabf8fe7f6143b20586ce8f14e7909312d3",
         "changed_from_baseline": false
@@ -7593,7 +7594,7 @@
       "Observation-mode overhead and preregistered workload comparison",
       "CLI/content_shell/full-browser separate runtime closure"
     ],
-    "current_navigation": "docs/design/v0.30.3-refactoring/README.md",
+    "current_navigation": "docs/design/v0.30.3/04_实施阶段与开放事项.md",
     "original_hashed_r1_files_changed": false,
     "platform_gate_read_scope": "docs/implementation/evidence/v0303-refactoring-r1-followup-20261213/integration-gates-review.json"
   },
@@ -9152,5 +9153,441 @@
       "result": "PASS",
       "native_verdict_inherited": false
     }
+  },
+  "design_archive": {
+    "path": "docs/archive/design/pre-consolidation-v0.30.3.zip",
+    "sha256": "b6e60c21e4a07d820829abdb0a98fd5f05956789ff774f2573cba6fdcbb6a5fc",
+    "resolution": "Historical docs/design paths use the original member names inside this archive. Current contracts, verification snapshots and the consolidated manifest remain in the working tree."
+  },
+  "f02_bottleneck_lanes_20261216": {
+    "date": "2026-12-16",
+    "timezone": "Asia/Shanghai",
+    "kind": "lane_traceability_registration_not_runtime_evidence",
+    "registered_by_lane": "L10",
+    "report": "docs/implementation/f02-bottleneck-analysis-20261216.md",
+    "baseline": {
+      "head_commit": "58448207e3a717a8840534f4f48f69b36a0b0118",
+      "head_summary": "Merge github/work/v0303-unified-integration through PR #362",
+      "registration_branch": "work/f02-l10-trace",
+      "integration_target": "work/v0303-unified-integration",
+      "note": "登记时各 lane 分支均自该基线派出；lane 实施进展以各自后续提交与证据为准，本段不预支任何完成结论。"
+    },
+    "solutions": {
+      "S1": "settlement 唤醒事件化握手：Release(PENDING) 发布端 + CPU0 空闲进入端 + 有界 IRQ 收取端；不能只把 settlement_poll_needed 缩成 pending()/occupied()（settlement-wakeup-review.md 四点与不变量）。",
+      "S2": "启动媒体零后缀扫描批量化/重叠，提高原 8ms/100ms Recovery 供给内的有效速率；不提额、不重分类。",
+      "S3": "启动等待 phase4→phase1 归因探针 + 跨宿主对照；非同时采样不能断言 PMU 错误。",
+      "S4-a": "512KiB KernelMetadata 全组合编译期门（现仅 group-arena）。",
+      "S4-b": "稀疏元数据表示扩展到仍超限组合，保留完整身份、独立引用责任与 UNKNOWN/重试保管。",
+      "S5": "F02-01 统一核池/独立完成供给的调度器侧接线（当前新接口无原生调用者）。",
+      "S6": "动态退场 CPU2 PANIC 取证 + 有界修复；guard UNKNOWN 保留。"
+    },
+    "lanes": [
+      {
+        "id": "L1",
+        "branch": "work/f02-l1-settlement-wait",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l1-settlement-wait",
+        "role": "实施中",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [
+          "S1",
+          "S3"
+        ],
+        "work_packages": [
+          "WP01",
+          "WP07"
+        ],
+        "acceptance_ids": {
+          "RF-T": [
+            "RF-T02",
+            "RF-T08",
+            "RF-T15"
+          ],
+          "LA-T": [],
+          "SEC-P": [
+            "SEC-P05",
+            "SEC-P10",
+            "SEC-P11"
+          ],
+          "RT-T": [
+            "RT-T09",
+            "RT-T13",
+            "RT-T26",
+            "RT-T48"
+          ]
+        },
+        "bottleneck_refs": [
+          "P0-A",
+          "P0-C"
+        ],
+        "scope": "S1 settlement 唤醒事件化握手（发布端+CPU0 空闲进入端+有界 IRQ 收取端，四点见 settlement-wakeup-review.md），不得只缩 settlement_poll_needed 谓词；S3 等待内部归因探针设计。新通知开销仍入原 CPU0 计量，custody/一次 apply/独立付费/RT finished time 语义保持。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "F02 §8.1 统一 CPU 调度与时间预算、RT §5/§6；01 总体设计 N1/N2；settlement-wakeup-review 不变量清单"
+      },
+      {
+        "id": "L2",
+        "branch": "work/f02-l2-media-scan",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l2-media-scan",
+        "role": "实施中",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [
+          "S2"
+        ],
+        "work_packages": [
+          "WP08"
+        ],
+        "acceptance_ids": {
+          "RF-T": [
+            "RF-T11",
+            "RF-T14",
+            "RF-T16",
+            "RF-T17"
+          ],
+          "LA-T": [
+            "LA-T18"
+          ],
+          "SEC-P": [],
+          "RT-T": [
+            "RT-T17",
+            "RT-T27",
+            "RT-T43"
+          ]
+        },
+        "bottleneck_refs": [
+          "P0-B"
+        ],
+        "scope": "启动媒体零后缀扫描批量化/重叠：减少逐块逐传输结算往返，在原 8ms/100ms Recovery 供给与原有 quota/deadline 内提高有效供给速率；不提额、不重分类、不改 checkpoint/fault 传播语义。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "F02 时间预算（维护/IRQ/调度/恢复成本分别有账）、F08 设备生命周期、F12 恢复供给"
+      },
+      {
+        "id": "L3",
+        "branch": "work/f02-l3-metadata-gate",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l3-metadata-gate",
+        "role": "实施中",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [
+          "S4-a"
+        ],
+        "work_packages": [
+          "WP00",
+          "WP05",
+          "WP10"
+        ],
+        "acceptance_ids": {
+          "RF-T": [
+            "RF-T16",
+            "RF-T17"
+          ],
+          "LA-T": [
+            "LA-T18"
+          ],
+          "SEC-P": [],
+          "RT-T": []
+        },
+        "bottleneck_refs": [
+          "P1-A"
+        ],
+        "scope": "512KiB KernelMetadata 全组合编译期门：把现仅覆盖 group-arena 的聚合断言扩展到全部签名组合，过大镜像在构建期拒绝，不再允许先构建签名后到启动容量门才 Exhausted。不改 524,288B 上限本身。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "F03 元数据预算、F12 容量准入；f02-native-ci-diagnosis-20261215.md:90 编译门缺口"
+      },
+      {
+        "id": "L4",
+        "branch": "work/f02-l4-metadata-sparse",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l4-metadata-sparse",
+        "role": "实施中",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [
+          "S4-b"
+        ],
+        "work_packages": [
+          "WP05"
+        ],
+        "acceptance_ids": {
+          "RF-T": [
+            "RF-T04",
+            "RF-T10",
+            "RF-T16",
+            "RF-T17"
+          ],
+          "LA-T": [
+            "LA-T06",
+            "LA-T11"
+          ],
+          "SEC-P": [],
+          "RT-T": [
+            "RT-T22"
+          ]
+        },
+        "bottleneck_refs": [
+          "P1-A"
+        ],
+        "scope": "稀疏元数据表示扩展到仍超限组合（jit-tombstone 557,082B、runtime-fork-vm 566,850B）；沿用 dynamic-epoll 已验证的完整身份/独立引用责任/UNKNOWN 与重试保管约束，520-entry 间接 pending 候选在证明非 eager pending≤8 前不实施。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "F03/F12 容量与保管；f02-dynamic-vm-metadata-20261215.md 表示与失败语义",
+        "related_browser_case_groups": [
+          "BP-T17",
+          "BP-T22"
+        ],
+        "related_browser_policy": "BP-T 124 独立 case 分母不变，此处仅关联登记，不相加进 RF/LA/RT 计数。"
+      },
+      {
+        "id": "L5",
+        "branch": "work/f02-l5-cpu-supply",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l5-cpu-supply",
+        "role": "实施中",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [
+          "S5"
+        ],
+        "work_packages": [
+          "WP02",
+          "WP06",
+          "WP07"
+        ],
+        "acceptance_ids": {
+          "RF-T": [
+            "RF-T01",
+            "RF-T02",
+            "RF-T03",
+            "RF-T04",
+            "RF-T05",
+            "RF-T07",
+            "RF-T12",
+            "RF-T16"
+          ],
+          "LA-T": [
+            "LA-T11",
+            "LA-T12",
+            "LA-T13"
+          ],
+          "SEC-P": [
+            "SEC-P03",
+            "SEC-P05",
+            "SEC-P06"
+          ],
+          "RT-T": [
+            "RT-T11",
+            "RT-T17",
+            "RT-T29",
+            "RT-T31"
+          ]
+        },
+        "bottleneck_refs": [
+          "P1-B"
+        ],
+        "scope": "F02-01 调度器侧接线：业务+必要角色+完成供给联合准入（S+P+C≤90ms、control+C≤70ms），resident Budget 执行区间交接，根任务 owner 接实际执行 CPU，有限 worker step/停止证明，原生 1/2/4 CPU 与冷 OFF 验证。新接口当前无原生调用者、GENERAL-only、RT 共存 Unsupported 的现状保持到真实接线证据产生。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "01 总体设计 §5 N1 与统一核池（SAD-00 §4）、F02 §8.1/§8.2、SEC-P06；f02-01-stopped-completion-supply-20261214.md §5"
+      },
+      {
+        "id": "L6",
+        "branch": "work/f02-l6-retirement",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l6-retirement",
+        "role": "实施中",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [
+          "S6"
+        ],
+        "work_packages": [
+          "WP02"
+        ],
+        "acceptance_ids": {
+          "RF-T": [
+            "RF-T04",
+            "RF-T11",
+            "RF-T16"
+          ],
+          "LA-T": [
+            "LA-T03",
+            "LA-T09"
+          ],
+          "SEC-P": [
+            "SEC-P04",
+            "SEC-P05"
+          ],
+          "RT-T": [
+            "RT-T58"
+          ]
+        },
+        "bottleneck_refs": [
+          "P2"
+        ],
+        "scope": "动态退场 CPU2 PANIC 取证与有界修复：CI ELF 符号化、guard 与现场操作数取证；Linux state4/exit125 且 dynamic phase1/pending1、CPU2 RETIRED 未置位的发布顺序缺陷按既有串行退场核验路径收敛；具体 guard UNKNOWN 保留，不以 state4 或全 CPU stop ACK 宣称业务成功。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "F02 §8.2 退出/退休状态机、SEC-P04/05、F12 完成保管；f02-dynamic-retirement-20261215.md",
+        "evidence_dirs_owned": [
+          "docs/implementation/evidence/f02-retirement-*（本 lane 新证据目录，命名以实际落盘为准）"
+        ]
+      },
+      {
+        "id": "L7",
+        "branch": "work/f02-l7-cross-host",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l7-cross-host",
+        "role": "取证",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [
+          "S3"
+        ],
+        "work_packages": [
+          "WP01",
+          "WP10"
+        ],
+        "acceptance_ids": {
+          "RF-T": [
+            "RF-T15"
+          ],
+          "LA-T": [
+            "LA-T18"
+          ],
+          "SEC-P": [],
+          "RT-T": [
+            "RT-T13",
+            "RT-T36"
+          ]
+        },
+        "bottleneck_refs": [
+          "P0-C"
+        ],
+        "scope": "phase4→phase1 归因跨宿主对照：固定同一源 tree/ELF，在 Darwin 本地与 CI Linux 宿主分别采集等待内部逐段归因证据；非同时采样不得断言 PMU 错误，QEMU 结果不外推实体。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "F02 CPU 计账（墙钟/阻塞/steal 分别观测，缺证据标未知）；r3-analysis/report.md:59-67",
+        "evidence_dirs_owned": [
+          "docs/implementation/evidence/f02-cross-host-20261216"
+        ]
+      },
+      {
+        "id": "L8",
+        "branch": "work/f02-l8-env-audit",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l8-env-audit",
+        "role": "取证（环境）",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [],
+        "work_packages": [
+          "WP00"
+        ],
+        "acceptance_ids": {
+          "RF-T": [],
+          "LA-T": [],
+          "SEC-P": [],
+          "RT-T": []
+        },
+        "bottleneck_refs": [
+          "环境"
+        ],
+        "scope": "外置存储/缓存环境审计：MacData 曾 99% 满经 tmp 清理后余量恢复、VirtualHost 95%、缓存卷 du 超时等事实的取证与构建路径约束登记；为各 lane 提供环境输入，不直接消费验收 case。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "AGENTS.md 本机存储约定；04_实施阶段与开放事项.md#verify（MacData 使用 git cyx-run）",
+        "evidence_dirs_owned": [
+          "docs/implementation/f02-env-storage-audit-20261216.md"
+        ]
+      },
+      {
+        "id": "L9",
+        "branch": "work/f02-l9-rt-default",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l9-rt-default",
+        "role": "取证",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [],
+        "work_packages": [
+          "WP01",
+          "WP07"
+        ],
+        "acceptance_ids": {
+          "RF-T": [
+            "RF-T02",
+            "RF-T03",
+            "RF-T15"
+          ],
+          "LA-T": [],
+          "SEC-P": [],
+          "RT-T": [
+            "RT-T04",
+            "RT-T12",
+            "RT-T31"
+          ]
+        },
+        "bottleneck_refs": [
+          "P0-A",
+          "P0-C"
+        ],
+        "scope": "当前 HEAD（PR #362 后）默认 RT 启动等待取证：periodic-on/off/budget-off 冷启动等待与 Coordination 现状复测，区分离线回放与新运行证据；旧 8b56105b 失败保留。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "F02 默认实时支持、RT §5/§6；f02-rt-startup-wait-20261215.md",
+        "evidence_dirs_owned": [
+          "docs/implementation/evidence/f02-rt-default-head-20261216"
+        ]
+      },
+      {
+        "id": "L10",
+        "branch": "work/f02-l10-trace",
+        "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-f02-l10-trace",
+        "role": "追溯登记",
+        "progress": "DISPATCHED_IN_PROGRESS",
+        "solutions": [],
+        "work_packages": [
+          "WP00"
+        ],
+        "acceptance_ids": {
+          "RF-T": [],
+          "LA-T": [],
+          "SEC-P": [],
+          "RT-T": []
+        },
+        "bottleneck_refs": [
+          "P0-A",
+          "P0-B",
+          "P0-C",
+          "P1-A",
+          "P1-B",
+          "P2",
+          "环境"
+        ],
+        "scope": "落盘 F02 瓶颈分析报告并登记 10 lane→工作包→验收 ID 追溯；运行设计静态检查。仅文档，不编辑生产源码，不产生运行证据。",
+        "runtime_evidence_produced_by_this_registration": false,
+        "acceptance_status_policy": "所列 ID 均为既有目录中的消费点登记，状态保持原 NOT_RUN/OPEN；本登记不提升任何验收或工程门。",
+        "design_basis": "03_需求与验收追溯矩阵.md §3、04_实施阶段与开放事项.md#r1/#verify",
+        "deliverables": [
+          "docs/implementation/f02-bottleneck-analysis-20261216.md",
+          "docs/implementation/refactoring-r1-map.json#f02_bottleneck_lanes_20261216"
+        ]
+      }
+    ],
+    "acceptance_denominators": {
+      "policy": "各目录分别记账，不相加不同分母充通过数；本登记不改变任何分母与状态。",
+      "main_package": "199 继承项 + 8 架构候选（目录合计 207，为登记数不是通过数）",
+      "RF-T": 18,
+      "LA-T_groups": 19,
+      "BP-T_independent_cases": 124,
+      "RT-T": 66,
+      "SEC-P": 13
+    },
+    "formal_gates_unchanged": {
+      "G0": "REVIEW_PENDING",
+      "G1": "NOT_READY",
+      "G2": "NOT_RUN",
+      "G3": "NOT_RUN",
+      "G4-QEMU": "NOT_RUN",
+      "G5-ARCH": "NOT_RUN",
+      "formal_MODEL_CHECK": "NOT_RUN"
+    },
+    "gate_policy": "本段仅为 lane→工作包→验收 ID 的追溯登记：不提升任何工程门/验收状态，不以文档登记冒充运行证据，旧失败与 NOT_RUN 全部保留。",
+    "historical_entries_policy": "只增登记：原有全部键值（含 work_packages、slice_mappings、formal_gate_mapping、各历史快照与 source_manifest）逐字节保持；设计目录内冻结快照 verification/r1/refactoring-r1-map.json 不改。",
+    "discipline_redlines": [
+      "不提额：kernel Coordination 2ms 子额、8ms 类别上限、70ms 总上限、8ms/100ms Recovery、512KiB 元数据门均不改。",
+      "不重分类：scope0/paid kernel Coordination/paid Recovery 记账类别保持原规则。",
+      "不降判据：原 capture 期限、判定器与失败判据保持。",
+      "QEMU 不外推：模拟运行不证明实体最坏时序或硬实时资格。",
+      "旧失败保留：19f6/6d287/b65/7bb6a02 各 FAIL、NOT_RUN、OPEN 不因本登记改变。"
+    ]
   }
 }

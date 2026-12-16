@@ -2,7 +2,7 @@
 
 本次检查了 `FramePool`、可选的 `FreeFrameIndex`、`PoolBridge`、桌面堆与两种架构的页框自测。初始基线为 `e40d14d9`，PR 基线为 `3ec0b468`。两者的 Rust 源码相同，旧版 `frames.rs` 的 Git blob 为 `801a9d71c14c5ec17fc32ff3745aa2634e6bc132`。
 
-依据 [V0.30.3 r2](../design/v0.30.3/README_设计文档索引.md) 的 SAD-00 §17、F03 §9.1 和 §9.1B、F12 §3.6、F01 平台接口与 F08 §8.6。按[包清单](../design/v0.30.3/包清单.json)逐项核对了 194 个文件的 SHA-256。清单自身的 SHA-256 为 `3cd24866b49fc03ef1fb58c7e29a83c5e61ee2c362c2ce53c5146933fc36e5d5`。本次结果只适用于上述实现和自测配置，正式验收状态保持不变。
+依据 [V0.30.3 r2](../archive/design/README.md#member-8cf8576d2dc3) 的 SAD-00 §17、F03 §9.1 和 §9.1B、F12 §3.6、F01 平台接口与 F08 §8.6。按[包清单](../archive/design/README.md#member-6c99bca9f143)逐项核对了 194 个文件的 SHA-256。清单自身的 SHA-256 为 `3cd24866b49fc03ef1fb58c7e29a83c5e61ee2c362c2ce53c5146933fc36e5d5`。本次结果只适用于上述实现和自测配置，正式验收状态保持不变。
 
 ## 发现与处理
 

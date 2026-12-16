@@ -128,7 +128,7 @@ class FormalRun(unittest.TestCase):
 
         g0 = run.verify_g0()
         count = g0["registered_parameters"]
-        baseline = (run.ROOT / run.G1_BASELINE).read_bytes()
+        baseline = run.design_archive.legacy_file(run.ROOT, run.G1_BASELINE).read_bytes()
         owners = run.registry_owners(baseline)
         completed_registry = encode({"bindings": {key: {} for key in owners}, "gaps": {}})
         parameters = {"status": "PASS", "baseline_sha256": digest(baseline),

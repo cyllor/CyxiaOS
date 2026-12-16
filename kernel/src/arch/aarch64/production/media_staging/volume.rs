@@ -27,7 +27,7 @@ use core::{mem::MaybeUninit, ops::Range};
 use cyxia_kernel_core::security::boot_epoch_v1::TlsBootPolicy;
 use cyxia_kernel_core::security::{
     Error as SecurityError,
-    epoch_redo_v0199::{EpochBlockIo, MAX_ZERO_READ_BLOCKS},
+    epoch_redo_v0199::EpochBlockIo,
     file_format_v1::{
         self, FormatManifest, FormatWorkspace, SCRATCH_FILE_BLOCK, SCRATCH_FILE_DATA,
         SCRATCH_FILE_GENERATION, SCRATCH_FILE_INODE, SCRATCH_FILE_OWNER_RIGHTS,
@@ -437,13 +437,11 @@ pub(super) fn require_zero_blocks(
     disk: &mut impl EpochBlockIo,
     range: Range<u32>,
 ) -> Result<(), SecurityError> {
-    let mut first = range.start;
-    while first < range.end {
-        let blocks = (range.end - first).min(MAX_ZERO_READ_BLOCKS as u32);
-        disk.check_zero_blocks(first, blocks as usize)?;
-        first += blocks;
-    }
-    Ok(())
+    // The I/O owner decides how to batch the range. The default trait path
+    // keeps the bounded chunked reads; the metered scratch owner pipelines
+    // them to overlap device latency without skipping any byte.
+    let blocks = range.end.saturating_sub(range.start) as usize;
+    disk.check_zero_range(range.start, blocks)
 }
 
 fn read_root(

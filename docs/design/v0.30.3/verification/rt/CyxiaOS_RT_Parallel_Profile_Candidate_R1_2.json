@@ -1,0 +1,1250 @@
+{
+  "document_id": "CYX-RT-PARALLEL-PROFILE-CANDIDATE-R1.2",
+  "revision": "R1.2",
+  "status": "Proposed",
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "baseline_commit": "b45cf85c8d79dab7247d9f9ac6194d29b5344e22",
+  "document_input_commit": "ea23e84021a18737b76373f2b07a4e683d9dab58",
+  "schema_status": "DOCUMENT_CANDIDATE_NOT_RUNTIME_SCHEMA",
+  "machine_encodings_assigned": false,
+  "activation_state": "NOT_ACTIVE",
+  "runtime_enable_requested": false,
+  "runtime_validation": "NOT_RUN",
+  "mode_candidate": "RT_STRICT",
+  "execution_model": "PARALLEL_DAG_V1",
+  "assurance_modes": [
+    "GENERAL",
+    "RT_SOFT",
+    "RT_STRICT"
+  ],
+  "mode_model_rule": "GENERAL remains ordinary workload outside this contract. An explicitly selected RT_SOFT experimental scope or RT_STRICT deployment binds this execution model independently. Missing strict evidence does not silently downgrade an existing contract.",
+  "unbound_value_semantics": "null means UNBOUND, never zero, infinite, disabled, N/A or accepted",
+  "main_design_reference": "CyxiaOS_V0.30.3_Realtime_Design_R1_2_20261212.md",
+  "parallel_contract_reference": "CyxiaOS_RT_Parallel_Contract_R1_2.md",
+  "evidence_plan_reference": "CyxiaOS_RT_Evidence_Plan_R1_2.json",
+  "common_basis_imports": [
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/inherited_constraints",
+      "target_json_pointer": "/inherited_constraints",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/platform",
+      "target_json_pointer": "/platform",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/implementation_limits",
+      "target_json_pointer": "/implementation_limits",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/time_contract",
+      "target_json_pointer": "/time_contract",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/memory_contract",
+      "target_json_pointer": "/memory_contract",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/required_services",
+      "target_json_pointer": "/required_services",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/mixed_load",
+      "target_json_pointer": "/mixed_load",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/failure_contract",
+      "target_json_pointer": "/failure_contract",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/transition_admission",
+      "target_json_pointer": "/transition_admission",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/retirement_capacity_contract",
+      "target_json_pointer": "/retirement_capacity_contract",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    },
+    {
+      "source_file": "CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "source_json_pointer": "/workflow_binding_requirements",
+      "target_json_pointer": "/workflow_binding_requirements",
+      "reuse_kind": "definition_only_then_explicit_parallel_scope_refinement",
+      "binding_rule": "The copied common definition is independently frozen for this PARALLEL profile. Bounds, model assumptions, reservations, identities and evidence must match the full DAG and affected contract set; no SERIAL result is imported."
+    }
+  ],
+  "forbidden_implicit_imports": [
+    "SERIAL_V1 scheduler/placement and section 7.2 recurrence",
+    "SERIAL task WCET or budget copied once per worker",
+    "SERIAL result status, analyzer result or proof identity",
+    "old deployment values without an explicit applicability and identity check"
+  ],
+  "inherited_constraints": {
+    "unified_cpu_scheduler": true,
+    "single_resource_authority": "F12",
+    "cpu_number_grants_authority": false,
+    "dedicated_control_cpu_required": false,
+    "control_plane_optional": true,
+    "model_in_dispatch_path": false
+  },
+  "platform": {
+    "isa": null,
+    "machine": null,
+    "firmware_identity": null,
+    "hal_identity": null,
+    "physical_cpu_topology": null,
+    "clock_source": null,
+    "clock_error_ns": null,
+    "allowed_frequency_power_states": null,
+    "smt_policy": null,
+    "guest_supply_evidence": null,
+    "irq_ipi_arrival_envelope": null,
+    "max_irq_off_ns": null,
+    "max_preempt_disabled_ns": null,
+    "cache_tlb_dma_interference_bounds": null,
+    "hardware_timing_evidence": null
+  },
+  "implementation_limits": {
+    "rt_task_slots": null,
+    "priority_levels": null,
+    "grant_slots": null,
+    "dispatch_slots": null,
+    "timer_slots": null,
+    "max_simultaneous_releases": null,
+    "ipc_slots": null,
+    "completion_slots": null,
+    "recovery_slots": null,
+    "trace_records": null,
+    "admission_analysis_work_limit": null,
+    "parallel_worker_slots": null,
+    "dag_node_slots": null,
+    "dag_edge_slots": null,
+    "ready_event_slots": null,
+    "inflight_dispatch_ticket_slots": null,
+    "lease_settlement_slots": null,
+    "join_completion_slots": null,
+    "max_ready_nodes_per_completion_event": null,
+    "max_parallel_stop_targets": null
+  },
+  "time_contract": {
+    "job_deadline_origin": "nominal periodic release or trusted external input event",
+    "job_deadline_refresh_on_retry_migration": false,
+    "cpu_waiting_time_charged_as_execution": false,
+    "dispatch_lease_separate_from_job_budget": true,
+    "legacy_turn_semantics_preserved": true,
+    "grant_authority": "F12",
+    "budget_replenishment": "once per admissible whole DAG JobKey; no worker-local replenishment, carryover or new-period funding of an unfinished old job",
+    "unknown_measurement_action": "withdraw affected ACTIVE strict eligibility; stop new releases, dispatch and side effects; use independently trusted stop/recovery; retain UNKNOWN without proof",
+    "release_coordinator": "F02 advances JobKey from F09 trusted event; F09 never creates budget",
+    "grant_mutation_authority": "F12 alone creates, reserves, debits, settles and revokes consumable grants",
+    "activation_commit": "F02 consumes the unique F12 parent-grant commit receipt and exposes eligible graph/node records through its single dispatch authority; an unknown partial commit keeps the original identity and reservations.",
+    "completion_deadline_verdict": {
+      "trusted_point_rule": "completion_at <= original absolute_deadline is on time, including equality",
+      "interval_rule": "upper <= deadline: ON_TIME; lower > deadline: MISS; interval overlaps deadline or incompatible clock/generation: UNKNOWN",
+      "states": [
+        "PENDING",
+        "ON_TIME",
+        "MISS",
+        "UNKNOWN"
+      ],
+      "callback_processing_order_may_change_fact": false,
+      "deadline_fence_independent_of_remaining_cpu_budget": true,
+      "new_effect_gate_checks_absolute_deadline": true,
+      "deadline_fence_alone_proves_miss": false,
+      "late_notification_rule": "separate occurrence, receipt and callback time; without trusted physical timestamp or bounded observation do not backdate device completion",
+      "equal_time_release_rule": "resolve protected old completion/slot fact before new release; unknown old state retains its slot and must not shift the existing phase"
+    }
+  },
+  "memory_contract": {
+    "owner": "F03",
+    "prefault_actual_access_permissions": true,
+    "physical_commit_alone_sufficient": false,
+    "no_cow_in_active_working_set": true,
+    "stable_mapping_generation": true,
+    "ordinary_allocation_in_job": false,
+    "dynamic_loading_jit_in_job": false,
+    "unexpected_page_fault": "contract violation; fence new job effects; preserve resource obligations",
+    "parallel_scope": "all nodes, worker stacks, graph/ready/ticket/lease/ack records and result buffers prepared for the admitted graph; publication and mapping-generation contracts cover every consuming CPU"
+  },
+  "required_services": {
+    "candidate": "periodic_polling_tasks",
+    "must_participate_in_admission": true,
+    "ordinary_rt_may_borrow_recovery_reserve": false,
+    "period_budget_deadline_and_priority": null,
+    "arrival_and_fault_envelope": null,
+    "queue_wait_bound": null,
+    "worst_case_poll_phase_included": true,
+    "unused_poll_budget_reactivated_in_same_period": false,
+    "parallel_scope": "graph fan-out, join, all-target stop/ack, ledger settlement and safe recovery are bounded and included in admitted task/service supply"
+  },
+  "mixed_load": {
+    "allowed_workflows": null,
+    "jit_ipi_tlb_admission_envelope": null,
+    "ordinary_tasks_may_consume_rt_reservations": false,
+    "required_jit_ack_may_be_omitted": false,
+    "emergency_revocation_may_be_suppressed": false,
+    "control_plane_modes_to_verify": [
+      "cold_OFF_no_optional_package",
+      "DETACHED",
+      "enabled_saturated"
+    ],
+    "parallel_scope": "SERIAL and PARALLEL jobs, GENERAL work and required services share the same F02/F12 authorities; analysis covers the permitted combined load and all shared domains"
+  },
+  "failure_contract": {
+    "deadline_miss_action": "on deadline without trusted timely completion, fence new effects and initiate bounded stop independently of Q remaining; adjudicate confirmed MISS separately from PENDING/UNKNOWN facts",
+    "budget_exhaustion_action": "no ordinary re-dispatch; bounded stop and original-debt accounting",
+    "timeout_proves_dma_stop": false,
+    "unknown_result_auto_replay": false,
+    "application_safe_output": null,
+    "fault_reaction_deadline_ns": null,
+    "independent_stop_mechanism": null
+  },
+  "transition_admission": {
+    "owner": "F02",
+    "resource_authority": "F12",
+    "first_strict_policy": "COMMON_QUIESCENT_BOUNDARY",
+    "general_carry_in_analyzer_supported_by_this_candidate": false,
+    "applies_to": [
+      "new contract",
+      "exit and reservation reuse",
+      "parameter/service replacement",
+      "migration",
+      "rollback"
+    ],
+    "affected_contract_set": null,
+    "taskset_generation": null,
+    "shared_domain_reservation_snapshot": null,
+    "preserved_proof_dependencies": null,
+    "activation_boundary_contract": null,
+    "first_release_plan": null,
+    "steady_state_proof_ref": null,
+    "transition_proof_ref": null,
+    "shared_domains": [
+      "LLC",
+      "DRAM/NUMA controller",
+      "DMA",
+      "IRQ/IPI/broadcast maintenance",
+      "power/thermal",
+      "clock"
+    ],
+    "shared_proof_rule": "retain an existing proof only under a frozen enforceable reserved interference envelope; otherwise revalidate all affected contracts across CPUs",
+    "commit_rule": "atomically recheck task-set/shared-domain/reservation generations and actual boundary conditions in the same original admission transaction; no ACTIVE on stale proof",
+    "quiescent_rule": "all timing-affected SERIAL CPU jobs and entire PARALLEL DAG jobs complete; no delayed-ready descendant, issued/start-handshake ticket, accepted pending release or unmodeled residual execution; remaining device/retirement obligations retain proved unchanged supply",
+    "existing_release_may_be_paused_to_manufacture_boundary": false,
+    "old_deadline_phase_or_consumed_debt_may_be_reset": false,
+    "first_release_plan_rule": "bind the new first promised release before activation; preserve existing future releases, service phases and budget windows",
+    "absent_safe_boundary_action": "DEFER_OR_REJECT",
+    "future_extension_requirement": "validated carry-in/residual demand and supply/phase analysis until a proved new steady state; not enabled by steady-state PASS alone",
+    "parallel_scope": "the complete affected set includes every DAG node, ready-but-not-running or in-flight ticket, all worker CPU supplies, shared domains and retained obligations; no active graph mutation or partial-node quiescence shortcut"
+  },
+  "retirement_capacity_contract": {
+    "capacity_authority": "F12",
+    "retirement_fact_owners": [
+      "F03",
+      "F04",
+      "F08",
+      "original specialized owner"
+    ],
+    "recovery_coordinator": "F14",
+    "service_horizon_binding": null,
+    "resource_classes": null,
+    "backlog_analysis_evidence": null,
+    "unknown_watermark_stop_plan": null,
+    "resource_record_required_fields": [
+      "resource class and unit",
+      "reserved capacity and initial occupancy",
+      "creation envelope including accepted work and stop latency",
+      "all safe-retirement conditions and responsible fact owner",
+      "bounded residence or validated guaranteed-retirement service, or explicit unbounded retention covered by full finite-horizon reservation",
+      "conservative maximum occupancy over the declared service horizon",
+      "normal and fault assumptions; original key/generation for late results"
+    ],
+    "invariant": "O_x(t0) + cumulative_created_x(t0,t) - cumulative_safely_retired_x(t0,t) <= reserved_N_x for every t in the promised horizon",
+    "unbounded_retention_with_positive_arrivals_and_finite_capacity_supports_indefinite_strict_service": false,
+    "retirement_worker_cpu_budget_alone_proves_external_ack_progress": false,
+    "finite_service_rule": "bind finite job count or horizon and reserve all retained obligations; end of admission horizon does not cancel accepted deadlines or retirement",
+    "unknown_watermark_rule": "reserve capacity for all accepted and stop-latency arrivals; stop new work before exhaustion and record withdrawal; do not count lost promised releases as success",
+    "timeout_ttl_or_generation_change_proves_retirement": false,
+    "within_envelope_inevitable_exhaustion_rule": "reject indefinite strict claim or reduce promised service horizon/fault scope before activation",
+    "parallel_scope": "occupancy includes nodes/edges, worker and dispatch tickets, leases, join/completion and all retained references under the entire graph and admitted service horizon"
+  },
+  "workflow_binding_requirements": {
+    "required_when": "an end-to-end device deadline is claimed",
+    "fields_to_bind": [
+      "workflow identity and revision",
+      "trusted input and release origin",
+      "CPU stage contracts and request/obligation key relations",
+      "physical output endpoint and trusted occurrence-time observation",
+      "deadline, arrival envelope and compatible clock/error/generation",
+      "separate unfinished-workflow counter, first profile limit 1",
+      "retirement-capacity obligations that survive logical completion"
+    ],
+    "cpu_complete_implies_workflow_complete": false,
+    "software_submit_implies_physical_complete": false,
+    "device_wait_may_be_inserted_into_base_cpu_recurrence": false,
+    "parallel_scope": "CPU stage binding identifies whole DAG JobKey and publication/join completion; device waiting and physical endpoint use a separately analyzed workflow contract"
+  },
+  "scheduler": {
+    "owner": "F02",
+    "resource_authority": "F12",
+    "policy_candidate": "bounded_static_DAG_with_fixed_node_mapping_and_matched_node_supply_analysis",
+    "unique_final_dispatch_authority": true,
+    "dag_ready_view_is_second_scheduler_or_owner": false,
+    "max_parallelism_per_job": null,
+    "max_parallelism_constraint": "finite integer M >= 2; M <= admitted eligible CPU capacity and prepared worker/dispatch capacity; no numeric deployment default",
+    "max_unfinished_jobs_per_task": 1,
+    "max_unfinished_workflows_per_bound_periodic_workflow": 1,
+    "one_worker_per_node_at_a_time": true,
+    "parallelism_and_unfinished_job_counts_are_independent": true,
+    "placement_rule": "fixed admitted node-to-CPU mapping for the lifetime of a job; node placement and supply changes require a new matching analysis and admitted transition",
+    "cpu_number_grants_role_or_authority": false,
+    "dedicated_control_cpu_required": false,
+    "dynamic_work_stealing_in_this_candidate": false,
+    "global_greedy_DAG_bound_valid_for_fixed_mapping": false,
+    "serial_base_recurrence_valid_for_parallel_job": false
+  },
+  "task_template": {
+    "task_identity": null,
+    "contract_revision": null,
+    "authorized_scope": null,
+    "release_kind": null,
+    "period_or_min_interval_ns": null,
+    "phase_ns": null,
+    "relative_deadline_ns": null,
+    "max_release_jitter_ns": null,
+    "job_budget_cpu_ns": null,
+    "job_reserved_supply_binding": null,
+    "allowed_cpus": null,
+    "code_closure_identity": null,
+    "memory_preparation_proof": null,
+    "path_eligibility_proof": null,
+    "application_output_policy": null,
+    "input_age_limit_ns": null,
+    "rt_device_contract": null,
+    "workflow_contract_binding": null,
+    "accepted_event_burst": 1,
+    "deadline_constraint": "0 < D <= T; original nominal release or trusted input time remains the deadline origin",
+    "completion_endpoint_binding": {
+      "kind": "CPU_DAG_JOB",
+      "owner": "F02",
+      "event_ref": null,
+      "linearization_point_ref": null,
+      "clock_domain_and_generation_ref": null,
+      "timestamp_uncertainty_rule_ref": null,
+      "unfinished_count_scope": "entire DAG CPU jobs under this task contract; independent from worker count, device workflows and retirement records",
+      "completion_rule": "all required nodes completed with trusted identity; final result publication and join visibility/decision have completed and their bounded cost is included"
+    }
+  },
+  "dag_contract": {
+    "graph_kind": "pre_registered_immutable_finite_static_DAG",
+    "all_nodes_required_in_first_candidate": true,
+    "conditional_or_dynamic_graph_growth_allowed": false,
+    "node_execution": "bounded CPU computation; preemption allowed; no self-suspension, unregistered blocking IPC/device waits, or worker spin-wait for a predecessor",
+    "dependency_rule": "a successor becomes eligible only after every required predecessor has a protected completion record and required result publication is visible",
+    "graph_identity": null,
+    "nodes_edges_and_entry_exit_binding": null,
+    "graph_validity_and_finite_capacity_proof": null,
+    "per_node_wcet_and_execution_bound_binding": null,
+    "per_node_cpu_placement_priority_binding": null,
+    "edge_publication_and_ready_processing_bounds": null,
+    "join_result_publication_and_decision_bounds": null,
+    "total_cpu_work_bound_ns": null,
+    "critical_path_bound_ns": null,
+    "node_cost_accounting_rule": "W, L, edge/ready/publication/join costs and external interference have a single explicit attribution; do not omit or double count costs",
+    "DAG_digest_is_authorization_or_execution_proof": false,
+    "per_node_runtime_budget_partition_binding": null
+  },
+  "analysis_contract": {
+    "analyzer_identity_and_version": null,
+    "matched_model_assumptions_and_mapping_proof": null,
+    "node_or_phase_supply_bounds": null,
+    "predecessor_jitter_ready_phase_and_supply_gap_proof": null,
+    "shared_interference_and_synchronization_bounds": null,
+    "response_time_derivation_and_result": null,
+    "all_deployment_bound_input_evidence": null,
+    "cost_attribution_map": null,
+    "required_inputs": [
+      "W total CPU work",
+      "L critical path",
+      "finite M",
+      "fixed graph and node mapping",
+      "node release/ready jitter and phases",
+      "per-node/per-CPU supply bounds including gaps",
+      "IRQ/IPI, scheduler, ready-edge, join and memory interference bounds",
+      "whole-graph stopping CPU and wall-time bounds",
+      "all affected guaranteed contracts and retained-resource horizon"
+    ],
+    "necessary_conditions_only": [
+      "L <= available deadline after release uncertainty",
+      "W <= M times available deadline in normalized comparable CPU-time units"
+    ],
+    "necessary_conditions_are_sufficient_admission_test": false,
+    "forbidden_shortcuts": [
+      "divide serial C or Q by M",
+      "use total CPU utilisation as a deadline proof",
+      "apply section 7.2 unchanged",
+      "apply global-greedy continuous-supply DAG bound to fixed node mapping",
+      "equate cumulative CPU capacity to supply available at each node ready phase"
+    ],
+    "ideal_DAG_bound_scope": "L + (W-L)/M is only a comparison under its matched ideal identical-core, continuous-supply, non-self-suspending, work-conserving global scheduling assumptions with costs accounted. It does not admit this fixed-mapping candidate.",
+    "unknown_or_mismatched_input_action": "reject strict activation for the affected capability; experimental execution requires its independently bound finite prototype contract",
+    "normal_interference_envelope_rule": "Use the actual enforceable normal node/lease budget and supply pattern plus cumulative tail/stop envelopes. A smaller nominal WCET or W cannot replace a larger legally consumable Q envelope unless the enforced node bounds and their proof justify that tighter interference bound."
+  },
+  "parallel_budget_contract": {
+    "authority": "F12",
+    "parent_budget_ref": "/task_template/job_budget_cpu_ns",
+    "parent_grant_count_per_admissible_job": 1,
+    "lease_identity": "original subject + task/contract generation + JobKey + worker/node + CPU/dispatch generation + lease sequence",
+    "normal_capacity_conservation": "settled_actual_normal_cpu + sum(outstanding_full_normal_lease_ceilings) + free_unallocated_normal_capacity = Q_job",
+    "normal_reservation_bound": "settled_actual_normal_cpu + sum(outstanding_full_normal_lease_ceilings) <= Q_job",
+    "inflight_actual_accounting_rule": "An outstanding full lease ceiling already covers its unreported actual execution. Do not add that actual a second time to the reservation invariant; settlement transfers actual to settled_actual and returns only proved unused capacity atomically.",
+    "atomic_lease_issue_rule": "F12 reserves the full finite lease ceiling before F02 can issue a dispatch ticket; racing workers cannot each consume the same remaining capacity",
+    "copy_parent_Q_to_each_worker_allowed": false,
+    "parallel_cpu_time_rule": "sum actual execution intervals over all workers/CPUs under the same JobKey; simultaneous CPU execution adds consumption, waiting wall time is not CPU execution",
+    "max_normal_lease_cpu_ns": null,
+    "measurement_and_settlement_identity": null,
+    "aggregate_stop_cpu_reserve_ns": null,
+    "whole_graph_stop_wall_bound_ns": null,
+    "bounded_settlement_work_proof": null,
+    "ledger_invariant_and_atomicity_evidence": null,
+    "unacknowledged_lease_return_action": "retain the full outstanding ceiling and original identity; no reuse, duplicate grant or assumed zero consumption",
+    "stop_overrun_rule": "Admission reserves a separately proved whole-graph CPU stop envelope and wall-time stop bound, including concurrent stop, IRQ and settlement costs. All actual overrun is charged to the original subject; it is not erased or reassigned as ordinary recovery.",
+    "stop_bound_may_be_inferred_as_M_times_idle_single_worker_measurement": false,
+    "physical_stop_or_retirement_inferred_from_budget_zero": false,
+    "max_child_lease_issuances_per_job": null,
+    "max_measurement_or_expiry_tail_events_per_job": null,
+    "per_event_tail_cpu_bound_binding": null,
+    "cumulative_tail_cpu_reserve_ns": null,
+    "tail_and_final_stop_disjoint_accounting_binding": null,
+    "tail_event_rule": "A finite parallelism cap M does not bound the number of sequential leases or measurement/expiry tails in one job. Bind the whole-job issuance/event limits and conservative cumulative tail reserve.",
+    "tail_credit_issue_rule": "Before issuing a normal child lease, F12 also reserves its required tail-event capacity/credit under the same job and finite event-count limit. Normal free capacity does not authorize an unreserved tail event.",
+    "normal_consumption_definition": "settled_actual_normal_cpu contains only actual intervals charged within the normal budget. Outstanding full normal lease ceilings cover unreported normal actual; all physical actual is also retained in the total subject accounting.",
+    "physical_total_accounting": "physical_cpu_actual = normal_cpu_actual + cumulative_tail_actual + terminal_stop_actual with disjoint interval/event attribution. IRQ/service costs are attributed once to their declared owners.",
+    "cumulative_interference_envelope": "normal admitted envelope plus the proved cumulative tail envelope over all lease rounds plus terminal-stop envelope, with overlap explicitly excluded; never infer the total from M final workers alone",
+    "terminal_stop_reserve_meaning": "aggregate_stop_cpu_reserve_ns covers terminal graph stop cost not already attributed to a tail event; the overlap classification is bound before activation",
+    "tail_or_stop_reserve_exceeded_action": "record the real untruncated subject consumption and a contract violation/UNKNOWN as applicable; fence new leases/effects and use still-trusted reserved stopping; never truncate counters or claim the normal Q invariant proves total physical consumption <=Q"
+  },
+  "synchronization_contract": {
+    "node_self_suspension_allowed": false,
+    "worker_spin_wait_for_predecessor_allowed": false,
+    "cross_node_user_mutex_or_local_priority_ceiling_API_in_first_candidate": false,
+    "dependency_waiting": "unready node has no running worker and consumes no CPU lease; readiness is a bounded F02 state transition",
+    "kernel_internal_critical_sections": "All internal IRQ-off/preemption-disabled and synchronization paths still require the applicable platform and cost bounds; banning application locks does not remove these costs."
+  },
+  "stop_completion_contract": {
+    "owner": "F02",
+    "capacity_authority": "F12",
+    "recovery_coordinator": "F14",
+    "stop_order": [
+      "close node/worker/ready-event producers and new dispatch eligibility",
+      "fence dispatch issue and admission/dispatch generations",
+      "seal the complete worker/ticket/CPU obligation set",
+      "stop or cancel and acknowledge every sealed obligation",
+      "settle actual consumption and release only resources with their specialized retirement facts"
+    ],
+    "sealed_set_must_include": [
+      "currently running contexts",
+      "issued but not yet RUNNING dispatch tickets",
+      "CPU entry/start handshakes in flight",
+      "ready or blocked descendant records capable of future dispatch",
+      "late completions and prior-epoch records retaining references"
+    ],
+    "instantaneous_running_cpu_mask_is_complete_stop_set": false,
+    "dispatch_fence_and_inflight_ticket_binding": null,
+    "worker_cpu_set_epoch_and_closure_binding": null,
+    "all_obligation_stop_ack_evidence": null,
+    "late_event_original_identity_rule_evidence": null,
+    "bounded_set_sealing_and_ack_work_proof": null,
+    "result_publication_join_visibility_evidence": null,
+    "fault_arrival_and_recovery_supply_binding": null,
+    "missing_stop_ack_action": "UNKNOWN; retain execution/lease/page/device and completion obligations under the original identities; do not announce full stop or recycle their capacity",
+    "node_failure_rule": "fence dependent nodes and new effects; apply the pre-registered whole-job failure policy and bounded stop/recovery, without treating skipped nodes as successful completion",
+    "cpu_job_complete_implies_device_complete_or_retired": false,
+    "business_completion_can_skip_inflight_execution_or_pending_result_publication": false
+  },
+  "prototype_contract": {
+    "stage": "RT-PAR1",
+    "strict_support_claim": false,
+    "experimental_profile_identity": null,
+    "finite_job_count_or_experiment_horizon": null,
+    "independent_stop_watchdog_and_cleanup_binding": null,
+    "preregistered_metrics_thresholds_and_denominator": null,
+    "entry_rule": "Freeze the directly consumed graph, experimental capacity/supply/time assumptions, authority, bounded stop and observation conditions. Generic native timing/preemption/accounting/stop mechanisms used by the slice must have evidence. Future deployment-bound inputs are consumed at their later gates.",
+    "wait_for_all_Linux_browser_or_hardware_projects": false,
+    "threshold_change_rule": "A calibrated or changed configuration produces a new immutable experimental profile and fresh results; do not rewrite prior acceptance thresholds.",
+    "input_and_result_separation_rule": "Freeze finite inputs, analysis/measurement methods, oracle, thresholds and existing trusted safety/containment prerequisites before an experiment. Newly implemented HOST/QEMU/HARDWARE verification results are produced during the selected RT-PAR1/RT-PAR2 experiment and consumed at its corresponding exit; future deployment proofs are consumed at RT-PAR3. Do not require a run to have already produced its own PASS, and do not put a plan into a result-evidence field.",
+    "actual_operation_gate_rule": "This stage distinction does not defer actual authorization, finite capacity reservation, memory/path preparation, producer/dispatch fencing, trustworthy per-operation stop acknowledgements or result-publication gates. Those facts are required at their real use/retirement points even while the validating experiment is still running; missing facts preserve UNKNOWN and resources."
+  },
+  "admission_requirements": [
+    "explicit assurance mode and PARALLEL_DAG_V1 selector; preserve GENERAL behavior and SERIAL limits",
+    "finite immutable acyclic graph, finite nodes/edges/fan-out, trusted code and authorized input closure",
+    "M is a bound integer >=2 within admitted CPU and prepared capacity; independently max_unfinished_jobs=1",
+    "first candidate accepts burst=1, no unfinished old job and 0<D<=T without timeline reset",
+    "each node is bounded non-self-suspending CPU work; dependency readiness does not busy-wait on a core",
+    "all required nodes, edge/result publication and join/decision costs included exactly once",
+    "matching fixed-mapping node/phase supply analyzer with readiness jitter and gaps; SERIAL recurrence and C/M shortcuts rejected",
+    "Q_parent covers the admitted normal CPU envelope; unique parent grant and atomic finite lease partitions conserve capacity",
+    "independent whole-graph stop CPU reserve and wall-time bound include all possible simultaneous/issued contexts",
+    "close producers and dispatch generations before sealing a complete stop obligation set",
+    "all existing SERIAL/PARALLEL/service guarantees preserved across CPU and shared-domain affected sets",
+    "target steady-state and whole-graph common quiescent transition proofs both match actual commit generations",
+    "finite prepared graph/runtime/observation/retirement capacity and validated backlog over the declared horizon",
+    "control-plane cold OFF permits authorized new jobs and old obligation completion without optional AI",
+    "strict evidence matches the graph, mapping, supply, platform, code, timing and all consumed bound identities"
+  ],
+  "unbound_field_applicability": {
+    "rule": "Only a consuming capability requires a bound field. Nonapplicable fields require an explicit N/A decision and reason before freezing; null never means N/A. A binding may explicitly describe an empty affected/retained set with proof; null cannot stand for that proof. The parallel profile must record its own applicability decisions and bindings; a SERIAL N/A or PASS is not imported. All needed prototype inputs bind before the chosen experiment; deployment analytic and hardware bound inputs bind before RT-PAR3.",
+    "conditional_fields": {
+      "/platform/guest_supply_evidence": "when deployed as guest or physical supply depends on a VMM",
+      "/task_template/rt_device_contract": "when the contract claims bounded device work or end-to-end I/O",
+      "/task_template/input_age_limit_ns": "when sampled/external data freshness is part of the contract",
+      "/failure_contract/application_safe_output": "when application or physical outputs require an explicit safe response",
+      "/task_template/workflow_contract_binding": "when claiming an end-to-end device deadline; CPU-only scope must record explicit N/A with reason"
+    }
+  },
+  "results": {
+    "new_runtime_tests_executed": false,
+    "cases_status": "NOT_RUN",
+    "support_claim": "NO_NEW_RUNTIME_SUPPORT_CLAIM",
+    "serial_result_inheritance": false
+  },
+  "unbound_fields": [
+    {
+      "json_pointer": "/platform/isa",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/machine",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/firmware_identity",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/hal_identity",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/physical_cpu_topology",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/clock_source",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/clock_error_ns",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/allowed_frequency_power_states",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/smt_policy",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/guest_supply_evidence",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/irq_ipi_arrival_envelope",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/max_irq_off_ns",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/max_preempt_disabled_ns",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/cache_tlb_dma_interference_bounds",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/platform/hardware_timing_evidence",
+      "owner": "F01/F08/F09/F10",
+      "status": "UNBOUND",
+      "consumer_gate": "Hardware evidence is produced by the selected RT-PAR2 platform experiment and consumed at RT-PAR2_PLATFORM_BOUND_INPUTS and, with matching analytic closure, RT-PAR3_STRICT_SUPPORT. Freeze the measurement method, finite experiment inputs and existing safety prerequisites before that run; leave this result slot UNBOUND until evidence is produced."
+    },
+    {
+      "json_pointer": "/implementation_limits/rt_task_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/priority_levels",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/grant_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/dispatch_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/timer_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/max_simultaneous_releases",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/ipc_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/completion_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/recovery_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/trace_records",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/admission_analysis_work_limit",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/parallel_worker_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/dag_node_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/dag_edge_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/ready_event_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/inflight_dispatch_ticket_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/lease_settlement_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/join_completion_slots",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/max_ready_nodes_per_completion_event",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/implementation_limits/max_parallel_stop_targets",
+      "owner": "F02/F03/F04/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/required_services/period_budget_deadline_and_priority",
+      "owner": "F02/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/required_services/arrival_and_fault_envelope",
+      "owner": "F02/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/required_services/queue_wait_bound",
+      "owner": "F02/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/mixed_load/allowed_workflows",
+      "owner": "F02/F03/F08/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/mixed_load/jit_ipi_tlb_admission_envelope",
+      "owner": "F02/F03/F08/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/failure_contract/application_safe_output",
+      "owner": "F02/F08/F09/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/failure_contract/fault_reaction_deadline_ns",
+      "owner": "F02/F08/F09/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/failure_contract/independent_stop_mechanism",
+      "owner": "F02/F08/F09/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/transition_admission/affected_contract_set",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/transition_admission/taskset_generation",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/transition_admission/shared_domain_reservation_snapshot",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/transition_admission/preserved_proof_dependencies",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "Before the actual action that consumes this prerequisite, establish the applicable memory/path/graph/resource preparation or admission/transition/backlog fact for the chosen finite scope. Existing guarantees and real preparation gates cannot be postponed to a test exit. A bounded experiment may use a separately frozen finite fixture and trusted containment where applicable, but a plan or future implementation PASS does not replace a required pre-action fact; strict deployment reuse additionally requires RT-PAR3 identity matching."
+    },
+    {
+      "json_pointer": "/transition_admission/activation_boundary_contract",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/transition_admission/first_release_plan",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/transition_admission/steady_state_proof_ref",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "Before the actual action that consumes this prerequisite, establish the applicable memory/path/graph/resource preparation or admission/transition/backlog fact for the chosen finite scope. Existing guarantees and real preparation gates cannot be postponed to a test exit. A bounded experiment may use a separately frozen finite fixture and trusted containment where applicable, but a plan or future implementation PASS does not replace a required pre-action fact; strict deployment reuse additionally requires RT-PAR3 identity matching."
+    },
+    {
+      "json_pointer": "/transition_admission/transition_proof_ref",
+      "owner": "F02/F12/F01",
+      "status": "UNBOUND",
+      "consumer_gate": "Before the actual action that consumes this prerequisite, establish the applicable memory/path/graph/resource preparation or admission/transition/backlog fact for the chosen finite scope. Existing guarantees and real preparation gates cannot be postponed to a test exit. A bounded experiment may use a separately frozen finite fixture and trusted containment where applicable, but a plan or future implementation PASS does not replace a required pre-action fact; strict deployment reuse additionally requires RT-PAR3 identity matching."
+    },
+    {
+      "json_pointer": "/retirement_capacity_contract/service_horizon_binding",
+      "owner": "F03/F04/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/retirement_capacity_contract/resource_classes",
+      "owner": "F03/F04/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/retirement_capacity_contract/backlog_analysis_evidence",
+      "owner": "F03/F04/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Before the actual action that consumes this prerequisite, establish the applicable memory/path/graph/resource preparation or admission/transition/backlog fact for the chosen finite scope. Existing guarantees and real preparation gates cannot be postponed to a test exit. A bounded experiment may use a separately frozen finite fixture and trusted containment where applicable, but a plan or future implementation PASS does not replace a required pre-action fact; strict deployment reuse additionally requires RT-PAR3 identity matching."
+    },
+    {
+      "json_pointer": "/retirement_capacity_contract/unknown_watermark_stop_plan",
+      "owner": "F03/F04/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/scheduler/max_parallelism_per_job",
+      "owner": "F02/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/task_identity",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/contract_revision",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/authorized_scope",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/release_kind",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/period_or_min_interval_ns",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/phase_ns",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/relative_deadline_ns",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/max_release_jitter_ns",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/job_budget_cpu_ns",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/job_reserved_supply_binding",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/allowed_cpus",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/code_closure_identity",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/memory_preparation_proof",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Before the actual action that consumes this prerequisite, establish the applicable memory/path/graph/resource preparation or admission/transition/backlog fact for the chosen finite scope. Existing guarantees and real preparation gates cannot be postponed to a test exit. A bounded experiment may use a separately frozen finite fixture and trusted containment where applicable, but a plan or future implementation PASS does not replace a required pre-action fact; strict deployment reuse additionally requires RT-PAR3 identity matching."
+    },
+    {
+      "json_pointer": "/task_template/path_eligibility_proof",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Before the actual action that consumes this prerequisite, establish the applicable memory/path/graph/resource preparation or admission/transition/backlog fact for the chosen finite scope. Existing guarantees and real preparation gates cannot be postponed to a test exit. A bounded experiment may use a separately frozen finite fixture and trusted containment where applicable, but a plan or future implementation PASS does not replace a required pre-action fact; strict deployment reuse additionally requires RT-PAR3 identity matching."
+    },
+    {
+      "json_pointer": "/task_template/application_output_policy",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/input_age_limit_ns",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/rt_device_contract",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/workflow_contract_binding",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/completion_endpoint_binding/event_ref",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/completion_endpoint_binding/linearization_point_ref",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/completion_endpoint_binding/clock_domain_and_generation_ref",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/task_template/completion_endpoint_binding/timestamp_uncertainty_rule_ref",
+      "owner": "F02/F09/F12/F13",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/dag_contract/graph_identity",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/dag_contract/nodes_edges_and_entry_exit_binding",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/dag_contract/graph_validity_and_finite_capacity_proof",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Before the actual action that consumes this prerequisite, establish the applicable memory/path/graph/resource preparation or admission/transition/backlog fact for the chosen finite scope. Existing guarantees and real preparation gates cannot be postponed to a test exit. A bounded experiment may use a separately frozen finite fixture and trusted containment where applicable, but a plan or future implementation PASS does not replace a required pre-action fact; strict deployment reuse additionally requires RT-PAR3 identity matching."
+    },
+    {
+      "json_pointer": "/dag_contract/per_node_wcet_and_execution_bound_binding",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/dag_contract/per_node_cpu_placement_priority_binding",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/dag_contract/edge_publication_and_ready_processing_bounds",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/dag_contract/join_result_publication_and_decision_bounds",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/dag_contract/total_cpu_work_bound_ns",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/dag_contract/critical_path_bound_ns",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/dag_contract/per_node_runtime_budget_partition_binding",
+      "owner": "F02/F03/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/analysis_contract/analyzer_identity_and_version",
+      "owner": "F02/F01/F09/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR3_STRICT_SUPPORT for the deployment binding; RT-PAR0_SLICE_METHOD_INPUT binds only the separately identified model/fixture inputs it consumes"
+    },
+    {
+      "json_pointer": "/analysis_contract/matched_model_assumptions_and_mapping_proof",
+      "owner": "F02/F01/F09/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR3_STRICT_SUPPORT consumes the completed proof/result and input evidence for the exact deployment graph, mapping, supply and assumptions. Model fixtures and finite prototype inputs bind separately before their selected experiment; they cannot fill this deployment-result slot or confer its PASS. Future deployment evidence does not block the bounded experiment that produces it."
+    },
+    {
+      "json_pointer": "/analysis_contract/node_or_phase_supply_bounds",
+      "owner": "F02/F01/F09/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR3_STRICT_SUPPORT for the deployment binding; RT-PAR0_SLICE_METHOD_INPUT binds only the separately identified model/fixture inputs it consumes"
+    },
+    {
+      "json_pointer": "/analysis_contract/predecessor_jitter_ready_phase_and_supply_gap_proof",
+      "owner": "F02/F01/F09/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR3_STRICT_SUPPORT consumes the completed proof/result and input evidence for the exact deployment graph, mapping, supply and assumptions. Model fixtures and finite prototype inputs bind separately before their selected experiment; they cannot fill this deployment-result slot or confer its PASS. Future deployment evidence does not block the bounded experiment that produces it."
+    },
+    {
+      "json_pointer": "/analysis_contract/shared_interference_and_synchronization_bounds",
+      "owner": "F02/F01/F09/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR3_STRICT_SUPPORT for the deployment binding; RT-PAR0_SLICE_METHOD_INPUT binds only the separately identified model/fixture inputs it consumes"
+    },
+    {
+      "json_pointer": "/analysis_contract/response_time_derivation_and_result",
+      "owner": "F02/F01/F09/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR3_STRICT_SUPPORT consumes the completed proof/result and input evidence for the exact deployment graph, mapping, supply and assumptions. Model fixtures and finite prototype inputs bind separately before their selected experiment; they cannot fill this deployment-result slot or confer its PASS. Future deployment evidence does not block the bounded experiment that produces it."
+    },
+    {
+      "json_pointer": "/analysis_contract/all_deployment_bound_input_evidence",
+      "owner": "F02/F01/F09/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR3_STRICT_SUPPORT consumes the completed proof/result and input evidence for the exact deployment graph, mapping, supply and assumptions. Model fixtures and finite prototype inputs bind separately before their selected experiment; they cannot fill this deployment-result slot or confer its PASS. Future deployment evidence does not block the bounded experiment that produces it."
+    },
+    {
+      "json_pointer": "/analysis_contract/cost_attribution_map",
+      "owner": "F02/F01/F09/F12",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR3_STRICT_SUPPORT for the deployment binding; RT-PAR0_SLICE_METHOD_INPUT binds only the separately identified model/fixture inputs it consumes"
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/max_normal_lease_cpu_ns",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/measurement_and_settlement_identity",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/aggregate_stop_cpu_reserve_ns",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/whole_graph_stop_wall_bound_ns",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/bounded_settlement_work_proof",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Before the finite prototype, freeze the bounded step/work plan, graph/runtime capacities, experiment horizon and existing independent containment/stop prerequisites in the experimental input profile. The new implementation evidence that establishes this bound is produced/consumed at the selected RT-PAR1_NATIVE_SEMANTICS or RT-PAR2 exit, with the deployment conservative proof consumed at RT-PAR3_STRICT_SUPPORT. A plan is not a completed proof and must not be inserted into this result field as one; necessary pre-run containment and actual operation gates still apply."
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/ledger_invariant_and_atomicity_evidence",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "New implementation HOST/QEMU result evidence is produced by the selected finite RT-PAR1 execution and consumed at its RT-PAR1_NATIVE_SEMANTICS exit; any separately selected RT-PAR2 platform result is consumed at that corresponding exit. RT-PAR3_STRICT_SUPPORT later consumes matching evidence. Before the producing run, freeze finite inputs, method/oracle and already trusted safety/containment prerequisites separately; this result field remains UNBOUND until its evidence exists and is not a prerequisite for producing itself."
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/max_child_lease_issuances_per_job",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/max_measurement_or_expiry_tail_events_per_job",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/per_event_tail_cpu_bound_binding",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/cumulative_tail_cpu_reserve_ns",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/parallel_budget_contract/tail_and_final_stop_disjoint_accounting_binding",
+      "owner": "F12/F02/F09",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/stop_completion_contract/dispatch_fence_and_inflight_ticket_binding",
+      "owner": "F02/F03/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/stop_completion_contract/worker_cpu_set_epoch_and_closure_binding",
+      "owner": "F02/F03/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/stop_completion_contract/all_obligation_stop_ack_evidence",
+      "owner": "F02/F03/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "New implementation HOST/QEMU result evidence is produced by the selected finite RT-PAR1 execution and consumed at its RT-PAR1_NATIVE_SEMANTICS exit; any separately selected RT-PAR2 platform result is consumed at that corresponding exit. RT-PAR3_STRICT_SUPPORT later consumes matching evidence. Before the producing run, freeze finite inputs, method/oracle and already trusted safety/containment prerequisites separately; this result field remains UNBOUND until its evidence exists and is not a prerequisite for producing itself."
+    },
+    {
+      "json_pointer": "/stop_completion_contract/late_event_original_identity_rule_evidence",
+      "owner": "F02/F03/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "New implementation HOST/QEMU result evidence is produced by the selected finite RT-PAR1 execution and consumed at its RT-PAR1_NATIVE_SEMANTICS exit; any separately selected RT-PAR2 platform result is consumed at that corresponding exit. RT-PAR3_STRICT_SUPPORT later consumes matching evidence. Before the producing run, freeze finite inputs, method/oracle and already trusted safety/containment prerequisites separately; this result field remains UNBOUND until its evidence exists and is not a prerequisite for producing itself."
+    },
+    {
+      "json_pointer": "/stop_completion_contract/bounded_set_sealing_and_ack_work_proof",
+      "owner": "F02/F03/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Before the finite prototype, freeze the bounded step/work plan, graph/runtime capacities, experiment horizon and existing independent containment/stop prerequisites in the experimental input profile. The new implementation evidence that establishes this bound is produced/consumed at the selected RT-PAR1_NATIVE_SEMANTICS or RT-PAR2 exit, with the deployment conservative proof consumed at RT-PAR3_STRICT_SUPPORT. A plan is not a completed proof and must not be inserted into this result field as one; necessary pre-run containment and actual operation gates still apply."
+    },
+    {
+      "json_pointer": "/stop_completion_contract/result_publication_join_visibility_evidence",
+      "owner": "F02/F03/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "New implementation HOST/QEMU result evidence is produced by the selected finite RT-PAR1 execution and consumed at its RT-PAR1_NATIVE_SEMANTICS exit; any separately selected RT-PAR2 platform result is consumed at that corresponding exit. RT-PAR3_STRICT_SUPPORT later consumes matching evidence. Before the producing run, freeze finite inputs, method/oracle and already trusted safety/containment prerequisites separately; this result field remains UNBOUND until its evidence exists and is not a prerequisite for producing itself."
+    },
+    {
+      "json_pointer": "/stop_completion_contract/fault_arrival_and_recovery_supply_binding",
+      "owner": "F02/F03/F08/F12/F14",
+      "status": "UNBOUND",
+      "consumer_gate": "Bind the capability-specific finite experimental value before its RT-PAR1/RT-PAR2 execution; bind matched deployment proof/value before RT-PAR3_STRICT_SUPPORT; explicit N/A only where genuinely not consumed"
+    },
+    {
+      "json_pointer": "/prototype_contract/experimental_profile_identity",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR1_NATIVE_SEMANTICS before the selected finite experiment"
+    },
+    {
+      "json_pointer": "/prototype_contract/finite_job_count_or_experiment_horizon",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR1_NATIVE_SEMANTICS before the selected finite experiment"
+    },
+    {
+      "json_pointer": "/prototype_contract/independent_stop_watchdog_and_cleanup_binding",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR1_NATIVE_SEMANTICS before the selected finite experiment"
+    },
+    {
+      "json_pointer": "/prototype_contract/preregistered_metrics_thresholds_and_denominator",
+      "owner": "F02/F12/F15",
+      "status": "UNBOUND",
+      "consumer_gate": "RT-PAR1_NATIVE_SEMANTICS before the selected finite experiment"
+    }
+  ]
+}

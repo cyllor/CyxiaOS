@@ -399,6 +399,12 @@ impl Scheduler {
         if self.cpus[cpu].quarantine_generation != 0 {
             return Err(Error::NotReady);
         }
+        // Converse of the GENERAL-only supply fence (see
+        // Scheduler::cpu_has_admitted_realtime): an RT contract cannot be
+        // admitted onto a CPU that a paired business credit or its retained
+        // completion debt still occupies. Together the two fences make the
+        // stopped-completion supply and RT admission mutually exclusive on one
+        // physical CPU regardless of which is attempted first.
         if self.cpus[cpu].credit.is_some()
             || self.cpus[cpu].completion.is_some()
             || self

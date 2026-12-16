@@ -84,6 +84,7 @@ on:
       - 'tests/host/*native*managed*root*'
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
+      - 'tests/host/test_metadata_gate.py'
       - '.github/workflows/native-owner-executors.yml'
   pull_request:
     paths:
@@ -167,6 +168,7 @@ on:
       - 'tests/host/*native*managed*root*'
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
+      - 'tests/host/test_metadata_gate.py'
       - '.github/workflows/native-owner-executors.yml'
   workflow_dispatch:
 
@@ -289,6 +291,7 @@ jobs:
               tests.host.test_native_arena_abort tests.host.test_native_arena_boot \
               tests.host.test_native_arena_retired tests.host.test_native_root_metadata \
               tests.host.test_native_owner_build_input tests.host.test_native_owner_arena_fixture \
+              tests.host.test_metadata_gate \
             2>&1 | tee artifacts/native-owner-host/native-methods.log
       - name: Preserve exact formatting changes after compilation
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
@@ -494,6 +497,45 @@ jobs:
             --qemu "$RUNNER_TEMP/native-owner-qemu/build/qemu-system-aarch64" \
             --expected-commit "$EXPECTED_SOURCE" --host-qmp-timing \
             2>&1 | tee artifacts/native-owner-native/tools/driver.log
+      - name: signed-metadata-charge
+        # The compile-time aggregate gate in the kernel build already rejects an
+        # over-limit image during the unsigned build, before it can be signed.
+        # This re-runs the unchanged production admission on the actual charge
+        # read from the produced signed ELF, mirroring the dynamic-epoll step.
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          kernel=artifacts/native-owner-native/trial/kernel.elf
+          if [[ ! -f "$kernel" ]]; then
+            echo "no signed kernel produced (build rejected before signing); skipping charge recheck"
+            exit 0
+          fi
+          # Only combinations that embed V0303_KERNEL_METADATA_REPORT can be
+          # rechecked from the ELF; the rest are covered by the compile-time
+          # aggregate gate during the unsigned build.
+          if ! PYTHONPATH=tools:tests/host:. python3 -B - "$kernel" <<'PY'
+          import sys
+          from pathlib import Path
+          import elf64
+          raw = Path(sys.argv[1]).read_bytes()
+          decoded = elf64.decode(raw)
+          loads = [s for s in decoded["segments"] if s["type"] == 1]
+          try:
+              elf64.symbol(raw, "V0303_KERNEL_METADATA_REPORT", loads)
+          except Exception:
+              sys.exit(1)
+          PY
+          then
+            echo "combination does not export the metadata report; compile-time gate covers it"
+            exit 0
+          fi
+          mkdir -p artifacts/native-owner-native/metadata-charge
+          CYX_METADATA_GATE_ELF="$kernel" \
+          CYX_METADATA_GATE_EVIDENCE_DIR=artifacts/native-owner-native/metadata-charge \
+          RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
+            python3 -B -m unittest -v \
+              tests.host.test_metadata_gate.KernelMetadataGateTests.test_signed_elf_aggregate_passes_frozen_startup_gate \
+            2>&1 | tee artifacts/native-owner-native/metadata-charge/signed-metadata-charge.log
       - name: Retain failed-run disks after the fixture has finished
         if: failure()
         run: |

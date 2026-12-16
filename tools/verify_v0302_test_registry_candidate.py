@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 
+from . import design_archive
 from . import reconcile_v0302_proof_review as review
 from . import verify_v0302_design_custody as custody
 from . import v0302_registry_r3 as r3
@@ -61,7 +62,7 @@ def new_cases(paragraphs, expected):
 
 def build_registry(root):
     verified = custody.review(root)
-    package = root / custody.DESIGN
+    package = design_archive.archived_root(root) / custody.DESIGN
     mapping = strict_json((package / custody.ATTACH / "文档映射.json").read_bytes())
     f15 = next(document for document in mapping["documents"] if document["module"] == "F15")
     f15_bytes = (package / f15["docx_path"]).read_bytes()
@@ -78,7 +79,7 @@ def build_registry(root):
                     "historical inventory differs from the frozen V0.20 or recorded R11 source")
     legacy = review.legacy_proofs(old_inventory)
     observed = review.historical.source_hashes(
-        lambda path: old_inventory if path == inventory_path else (root / path).read_bytes()
+        lambda path: old_inventory if path == inventory_path else design_archive.legacy_file(root, path).read_bytes()
     )
     delta = review.source_differences(lock["sources"], observed)
     if old_inventory_digest == frozen_digest:
@@ -158,7 +159,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     try:
         if args.check:
-            verified = verify(root, (root / CANDIDATE).read_bytes())
+            verified = verify(root, design_archive.legacy_file(root, CANDIDATE).read_bytes())
             print(json.dumps(check_summary(verified)))
         else:
             print(json.dumps(build_registry(root), ensure_ascii=False, indent=2))

@@ -12,15 +12,15 @@
 
 本次仅复核“实现前冻结条件混入实现后的运行证据”这一根因是否已由真实仓库修订 0.2 消除。主要锚点为原历史审计 §3 的四条关闭判据、当前提案 §13.2、§15、§17.3、§19.2，以及 `verification_plan.json`、`REVISION_NOTES.md` 和 `manifest.json`。
 
-来源根目录为[Linux兼容增量](../design/v0.30.3-linux-app-compatibility/README.md)。下表 SHA256 均由本次对实际文件执行只读摘要计算取得，不是仅抄录清单。
+来源根目录为[Linux兼容增量](../archive/design/README.md#member-946933100e89)。下表 SHA256 均由本次对实际文件执行只读摘要计算取得，不是仅抄录清单。
 
 | 证据 ID | 文件／版本 | 实测 SHA256 | 用途 |
 | --- | --- | --- | --- |
-| E01 | [history/cyxaudit-r0.1.md](../design/v0.30.3-linux-app-compatibility/history/cyxaudit-r0.1.md)；原审计报告 1.0，审查对象 0.1 | `e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a` | 原发现、原 P2 状态与四条关闭判据 |
-| E02 | [CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md](../design/v0.30.3-linux-app-compatibility/CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md)；修订 0.2 | `dead27a062f90add8404f22fd240287477f0026c22edeb021fd347d4d35d7abd` | 当前四处修订及运行／批准边界 |
-| E03 | [verification_plan.json](../design/v0.30.3-linux-app-compatibility/verification_plan.json)；`proposal_revision=0.2`、设计级计划 | `a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec` | 阶段、条件、用途、证据类型与测试映射 |
-| E04 | [REVISION_NOTES.md](../design/v0.30.3-linux-app-compatibility/REVISION_NOTES.md)；0.1 → 0.2 | `0a4c7c848ccebc3f19b053da7fcc93b15ad4bdd8728a22c283b96664bdc31c6b` | 修订对照与关闭候选理由 |
-| E05 | [manifest.json](../design/v0.30.3-linux-app-compatibility/manifest.json)；本次复审输入快照 | `414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc` | 当前提案／计划身份、历史对象绑定与状态边界 |
+| E01 | [history/cyxaudit-r0.1.md](../archive/design/README.md#member-38755e4c870d)；原审计报告 1.0，审查对象 0.1 | `e63084069dc4e1d67c239297ad9069f3a7335b1d02433eff34cbf58b6fb7198a` | 原发现、原 P2 状态与四条关闭判据 |
+| E02 | [CyxiaOS-V0.30.3-Linux-App-Compatibility-Proposal.md](../archive/design/README.md#member-24421419c34b)；修订 0.2 | `dead27a062f90add8404f22fd240287477f0026c22edeb021fd347d4d35d7abd` | 当前四处修订及运行／批准边界 |
+| E03 | [verification_plan.json](../archive/design/README.md#member-4c6b5c57ea52)；`proposal_revision=0.2`、设计级计划 | `a2d743be426a6ab97a5205eb30aeccc16d58cfcc106ea24b658e55a4aebb81ec` | 阶段、条件、用途、证据类型与测试映射 |
+| E04 | [REVISION_NOTES.md](../archive/design/README.md#member-ee20d236477f)；0.1 → 0.2 | `0a4c7c848ccebc3f19b053da7fcc93b15ad4bdd8728a22c283b96664bdc31c6b` | 修订对照与关闭候选理由 |
+| E05 | [manifest.json](../archive/design/README.md#member-d245496ea989)；本次复审输入快照 | `414269d79c54acbb24782fd2557f3eb0f71d36c16133d679bbc50c5b8a8c6fdc` | 当前提案／计划身份、历史对象绑定与状态边界 |
 
 E05 中记录的 E01–E04 摘要与本次实测一致；E05 对自身采用排除自引用的规则，其上列摘要是本记录固定的输入快照。后续将本记录纳入目录并更新清单时，清单可以产生新摘要；那不等于本次输入快照失真。影响 E02/E03 的修改应按其实际影响另行复审。
 
