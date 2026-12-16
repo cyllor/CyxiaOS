@@ -7,6 +7,18 @@
 //! available on every vCPU. This module validates protected ownership and
 //! budget attribution but does not itself start/retarget EL0 tasks, GIC IRQs,
 //! timers or page tables. Such native cutover is a separate release gate.
+//!
+//! V0.30.3 boundary (ADR-303-001, Accepted): the unified CPU pool
+//! A=online∩healthy∩admitted makes CPU0 an ordinary eligible business CPU after
+//! boot, superseding the *requirement* of a fixed dedicated control core. This
+//! fixed profile is nevertheless still what the default build ships: the
+//! default signature entry has NOT been rewired to admit CPU0 business, role
+//! migration, or 1/2/4-CPU unified placement. That admission lives in the native
+//! resident loop (L1, `signed_resident.rs`) and is NOT_RUN here. The
+//! stopped-completion supply wired on the scheduler/model side (prototype
+//! `Scheduler::CompletionSupply`) is GENERAL-only and does not by itself grant
+//! CPU0 business admission. Do not read this module's constants as evidence
+//! that the unified default path is already live.
 use super::{
     Error, Plane,
     cores::{Phase, Snapshot},

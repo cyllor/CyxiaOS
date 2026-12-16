@@ -1,8 +1,10 @@
 use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
+mod completion_supply;
 mod observation;
 mod realtime;
 mod telemetry;
+pub use completion_supply::{BusinessReceipt, CompletionReceipt, CompletionSupply};
 pub use observation::GroupResourceObservation;
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
@@ -617,6 +619,17 @@ impl Scheduler {
     fn home_threads(&self, cpu: usize) -> impl Iterator<Item = &Thread> {
         self.threads_in(self.cpus.get(cpu).map_or(0, |c| c.home_slots))
     }
+    /// Fixed GENERAL-only / RT mutual-exclusion boundary (F02-01, ADR-303-001).
+    /// A CPU carrying *any* admitted RT contract is ineligible for the paired
+    /// stopped-completion supply, even if that contract is staged, blocked,
+    /// revoked-but-retained, or otherwise not yet released: the supply's earlier
+    /// physical-stop timestamp must never replace an RT result-publication
+    /// deadline. The converse fence lives in the admission paths, which defer
+    /// while a paired business credit or completion debt occupies the CPU, so
+    /// the two supplies can never coexist on one physical CPU in either order.
+    fn cpu_has_admitted_realtime(&self, cpu: usize) -> bool {
+        self.home_threads(cpu).any(|thread| thread.realtime.is_some())
+    }
     /// Unspent home-CPU promises, including any still-refundable service
     /// grant executing on another CPU. The latter debits the caller's thread
     /// immediately but not the home CPU. Only a settled actual receipt may
@@ -1099,11 +1112,7 @@ impl Scheduler {
         if self.cpus[cpu].credit.is_some() || self.cpus[cpu].completion.is_some() {
             return Err(Error::Busy);
         }
-        if completion_ns != 0
-            && self
-                .home_threads(cpu)
-                .any(|thread| thread.realtime.is_some())
-        {
+        if completion_ns != 0 && self.cpu_has_admitted_realtime(cpu) {
             return Err(Error::Unsupported);
         }
         self.roll(cpu, now)?;
