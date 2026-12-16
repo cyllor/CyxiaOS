@@ -512,12 +512,16 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
             timer_irq,
         );
         match ack {
-            #[cfg(cyxia_business_realtime)]
+            #[cfg(cyxia_business_package)]
             IrqAck::Active { id, token } if id == production::signed_business::SETTLEMENT_WAKE_IRQ => {
                 if !production::signed_business::valid_settlement_wake(slot, token) {
                     fatal(10 + kind);
                 }
-                // Only the foreground may claim a mailbox with Recovery credit.
+                // Bounded receive side: mirror the producer sequence only.
+                // No gate, no apply, no receipt, no budget. Only the
+                // foreground may claim a mailbox with Recovery credit.
+                // Repeated or coalesced notifications stay idempotent.
+                production::signed_business::observe_settlement_wake();
                 gic.end(ack);
             }
             #[cfg(cyxia_business_realtime)]
@@ -793,7 +797,7 @@ fn bring_up_production(info: &BootInfo) {
         AFFINITIES[slot].store(affinity, Ordering::Release);
     }
     crate::machine::panic_stop::register_cpu(gic(), 0, count == 1);
-    #[cfg(cyxia_business_realtime)]
+    #[cfg(cyxia_business_package)]
     production::signed_business::register_realtime_wake(gic(), 0);
     #[cfg(cyxia_business_task_services)]
     production::signed_business::register_vm_tlb_cpu(gic(), 0);
@@ -955,7 +959,7 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     }
     #[cfg(feature = "v020-production")]
     crate::machine::panic_stop::register_cpu(gic(), slot, false);
-    #[cfg(cyxia_business_realtime)]
+    #[cfg(cyxia_business_package)]
     production::signed_business::register_realtime_wake(gic(), slot);
     #[cfg(cyxia_business_task_services)]
     production::signed_business::register_vm_tlb_cpu(gic(), slot);

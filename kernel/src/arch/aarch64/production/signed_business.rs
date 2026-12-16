@@ -51,29 +51,102 @@ mod native_turn;
 #[cfg(cyxia_business_realtime)]
 #[path = "signed_business/realtime.rs"]
 mod realtime;
+// The shared wake route table is charged with the settlement handshake
+// state below, so GENERAL-only builds account for it as well.
 #[cfg(cyxia_business_realtime)]
-pub(super) const REALTIME_METADATA_BYTES: usize =
-    realtime::TRACE_BYTES + core::mem::size_of::<cyxia_driver_gicv2::CpuTargets>();
+pub(super) const REALTIME_METADATA_BYTES: usize = realtime::TRACE_BYTES;
 
 // SGI0 belongs to domain wake, 13/14 to VM stop/TLB and 15 to terminal
-// stop. SGI12 announces release to workers. SGI11 wakes the foreground
-// consumer of a newly published stopped dispatch. Neither carries a grant.
+// stop. SGI12 announces RT release to workers. SGI11 wakes the foreground
+// consumer of a newly published stopped dispatch for EVERY producer, RT or
+// GENERAL. Neither carries a grant.
 #[cfg(cyxia_business_realtime)]
 pub(in super::super) const REALTIME_WAKE_IRQ: u32 = 12;
-#[cfg(cyxia_business_realtime)]
 pub(in super::super) const SETTLEMENT_WAKE_IRQ: u32 = 11;
-#[cfg(cyxia_business_realtime)]
 static WAKE_TARGETS: cyxia_driver_gicv2::CpuTargets = cyxia_driver_gicv2::CpuTargets::new();
+// settlement::METADATA_BYTES charges this route table as one atomic word.
+const _: () = assert!(
+    core::mem::size_of::<cyxia_driver_gicv2::CpuTargets>() == core::mem::size_of::<AtomicU64>()
+);
 
-#[cfg(cyxia_business_realtime)]
+// Reliable-wake handshake state. The producer sequence advances once per
+// Release(PENDING) publication, before SGIR. The bounded CPU0 IRQ path
+// mirrors it into the observed word; the foreground waiter snapshots it.
+// CPU0 is the sole writer of the observed/waiter words. No word here is a
+// grant, a receipt or a billing input.
+static SETTLEMENT_NOTIFY_SEQ: AtomicU64 = AtomicU64::new(0);
+static SETTLEMENT_WAKE_OBSERVED: AtomicU64 = AtomicU64::new(0);
+static SETTLEMENT_WAKE_COUNT: AtomicU64 = AtomicU64::new(0);
+static SETTLEMENT_WAIT_ARMED: AtomicU64 = AtomicU64::new(0);
+static SETTLEMENT_WAIT_SEQ: AtomicU64 = AtomicU64::new(0);
+// settlement::METADATA_BYTES charges exactly these five words.
+const _: () = assert!(
+    core::mem::size_of_val(&SETTLEMENT_NOTIFY_SEQ)
+        + core::mem::size_of_val(&SETTLEMENT_WAKE_OBSERVED)
+        + core::mem::size_of_val(&SETTLEMENT_WAKE_COUNT)
+        + core::mem::size_of_val(&SETTLEMENT_WAIT_ARMED)
+        + core::mem::size_of_val(&SETTLEMENT_WAIT_SEQ)
+        == 5 * core::mem::size_of::<AtomicU64>()
+);
+
 pub(in super::super) fn register_realtime_wake(gic: &cyxia_driver_gicv2::Gic, slot: usize) {
     if slot > BUSINESS_CORES || cpu::registered_slot() != Some(slot) {
         fatal(BUSINESS_FAULT);
     }
     let target = gic.local_target_mask().unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    let irq = if slot == 0 { SETTLEMENT_WAKE_IRQ } else { REALTIME_WAKE_IRQ };
-    gic.enable(irq).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    if slot == 0 {
+        gic.enable(SETTLEMENT_WAKE_IRQ).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    } else {
+        #[cfg(cyxia_business_realtime)]
+        gic.enable(REALTIME_WAKE_IRQ).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    }
     WAKE_TARGETS.register(slot, target).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+}
+
+// The settlement SGI route is mandatory boot state: CPU0 registers before
+// BOOT_READY and every worker registers before ONLINE, so it is established
+// before any producer can publish. A closed exception admission is terminal
+// and admits no new publication either.
+pub(super) fn settlement_wake_established() -> bool {
+    !cpu::exception_admission_closed() && WAKE_TARGETS.target(0).is_some()
+}
+
+// Bounded IRQ receive side: only mirror the producer sequence and count the
+// wake. It takes no scheduler gate, applies nothing, publishes no receipt
+// and grants no budget. Repeated or coalesced IRQs are idempotent: the
+// observed word is monotone and CPU0 is its only writer.
+pub(in super::super) fn observe_settlement_wake() {
+    let seq = SETTLEMENT_NOTIFY_SEQ.load(Ordering::Acquire);
+    SETTLEMENT_WAKE_OBSERVED.store(seq, Ordering::Release);
+    SETTLEMENT_WAKE_COUNT.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn settlement_wake_observed() -> u64 {
+    SETTLEMENT_WAKE_OBSERVED.load(Ordering::Acquire)
+}
+
+pub(super) fn settlement_wake_count() -> u64 {
+    SETTLEMENT_WAKE_COUNT.load(Ordering::Relaxed)
+}
+
+// Foreground waiter arm, once per resident loop iteration before any work
+// that could unmask IRQs. The snapshot precedes the final empty check, so a
+// notification consumed anywhere later in the iteration is still detectable.
+pub(super) fn settlement_wait_arm() {
+    SETTLEMENT_WAIT_SEQ.store(SETTLEMENT_WAKE_OBSERVED.load(Ordering::Acquire), Ordering::Release);
+    SETTLEMENT_WAIT_ARMED.store(1, Ordering::Release);
+}
+
+// Final check under masked IRQs, immediately before arming the sleep. True
+// means a notification was consumed after the arm snapshot and a record is
+// still pending: the caller must not sleep on the stale far deadline and
+// must re-run the bounded policy. One-shot: the flag is consumed here, so an
+// unfunded pending record can never busy-loop the resident.
+pub(super) fn settlement_wait_check(pending: bool) -> bool {
+    if SETTLEMENT_WAIT_ARMED.swap(0, Ordering::AcqRel) == 0 {
+        return false;
+    }
+    pending && SETTLEMENT_WAKE_OBSERVED.load(Ordering::Acquire) != SETTLEMENT_WAIT_SEQ.load(Ordering::Acquire)
 }
 
 #[cfg(cyxia_business_realtime)]
@@ -96,19 +169,20 @@ pub(in super::super) fn valid_realtime_wake(slot: usize, token: u32) -> bool {
         && WAKE_TARGETS.target(0) == Some(1u8 << ((token >> 10) & 7))
 }
 
-#[cfg(cyxia_business_realtime)]
 pub(in super::super) fn valid_settlement_wake(slot: usize, token: u32) -> bool {
     let source = 1u8 << ((token >> 10) & 7);
     slot == 0 && on_signed_cpu(0)
         && (1..=BUSINESS_CORES).any(|worker| WAKE_TARGETS.target(worker) == Some(source))
 }
 
-// Exactly one notification per transition to PENDING. GIC routing orders
-// the mailbox publication before SGIR. The worker cannot publish again
+// Exactly one notification per transition to PENDING, for RT and GENERAL
+// producers alike. The Release publication precedes the sequence bump and
+// GIC routing orders both before SGIR, so the IRQ side can never observe a
+// sequence whose record is not yet visible. The worker cannot publish again
 // until it has consumed this receipt, so at most three slots can be live.
-#[cfg(cyxia_business_realtime)]
 fn notify_settlement() {
     let target = WAKE_TARGETS.target(0).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    SETTLEMENT_NOTIFY_SEQ.fetch_add(1, Ordering::Release);
     super::super::gic()
         .send_sgi(SETTLEMENT_WAKE_IRQ as u8, target)
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -129,7 +203,10 @@ pub(super) fn queue_realtime_trace(
 mod settlement;
 #[path = "signed_business/settlement_finish.rs"]
 mod settlement_finish;
+// Charges the mailboxes, the reliable-wake handshake words above and the
+// bounded wait attribution probe as one preallocated settlement table.
 pub(super) const SETTLEMENT_METADATA_BYTES: usize = settlement::METADATA_BYTES;
+pub(super) use settlement::WaitAttribution;
 pub(super) fn settlement_pending() -> bool {
     settlement::pending()
 }
@@ -143,7 +220,15 @@ pub(super) fn settlement_recovery_complete(completion: settlement::Completion) {
 }
 pub(super) fn settlement_poll_needed() -> bool {
     let epoch = EPOCH.load(Ordering::Acquire);
-    (epoch != 0 && epoch != CLOSED) || settlement::occupied()
+    if !((epoch != 0 && epoch != CLOSED) || settlement::occupied()) {
+        return false;
+    }
+    // A pending record always keeps the original bounded retry. An empty
+    // mailbox may rely on the reliable SGI handshake only while that route
+    // is established; otherwise the measured GENERAL backoff stays in force.
+    // Occupied-but-not-pending custody needs no periodic probe once every
+    // future publication is guaranteed to wake CPU0.
+    settlement::pending() || !settlement_wake_established()
 }
 
 #[path = "signed_business/fixed_tables.rs"]

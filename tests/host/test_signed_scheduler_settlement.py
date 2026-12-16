@@ -68,14 +68,16 @@ def poll_program():
         "mod signed_business { use super::*;",
         block(business, "pub(super) fn settlement_poll_needed("),
         block(business, "pub(super) fn settlement_pending("),
+        "pub fn settlement_wake_established() -> bool { super::WAKE_READY.load(Ordering::Acquire) }",
         "}",
         POLL_CASES.replace("// ACTUAL_POLL", block(resident, "if signed_business::settlement_poll_needed()")),
     ))
 
 
 POLL_CASES = r'''
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 static SLOT: mailbox::Mailbox<u64, u64> = mailbox::Mailbox::new();
+static WAKE_READY: AtomicBool = AtomicBool::new(false);
 mod settlement {
     pub fn occupied() -> bool { super::SLOT.occupied() }
     pub fn pending() -> bool { super::SLOT.pending() }
@@ -89,7 +91,10 @@ fn retry(budget: &Budget, mut wake: u64) -> Result<u64, Error> {
 }
 
 #[test]
-fn empty_general_wakes_back_off_at_measured_kernel_thresholds() {
+fn empty_general_without_a_route_keeps_the_measured_backoff_thresholds() {
+    // Negative control for removing the reliable notification: without an
+    // established wake route the original finite GENERAL retry stays exact.
+    WAKE_READY.store(false, Ordering::Release);
     EPOCH.store(7, Ordering::Release);
     for (spent, delay) in [
         (999_999, 2_000_000), (1_000_000, 8_000_000), (1_499_999, 8_000_000),
@@ -97,9 +102,6 @@ fn empty_general_wakes_back_off_at_measured_kernel_thresholds() {
         (1_750_000, WINDOW_NS), (2_000_000, WINDOW_NS),
     ] {
         let b = Budget::seeded(Class::Coordination, spent, true);
-        // In RT builds a worker notifies the resident on publication, even
-        // when the corresponding contract had not been released at this poll.
-        let delay = if cfg!(cyxia_business_realtime) { WINDOW_NS } else { delay };
         assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS.min(b.now + delay)));
         assert_eq!(retry(&b, b.now + 1), Ok(b.now + 1));
         assert_eq!(b.ledger.kernel_coordination_spent(), spent);
@@ -108,13 +110,27 @@ fn empty_general_wakes_back_off_at_measured_kernel_thresholds() {
 }
 
 #[test]
+fn empty_mailbox_with_an_established_route_needs_no_timer_probe() {
+    WAKE_READY.store(true, Ordering::Release);
+    EPOCH.store(7, Ordering::Release);
+    for spent in [0, 999_999, 1_000_000, 1_750_000, 2_000_000] {
+        let b = Budget::seeded(Class::Coordination, spent, true);
+        assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
+        assert_eq!(retry(&b, b.now + 1), Ok(b.now + 1));
+        assert_eq!(b.ledger.kernel_coordination_spent(), spent);
+        assert_eq!(b.ledger.attempts, 0);
+    }
+}
+
+#[test]
 fn late_pending_record_retains_original_retry_and_custody_after_close() {
+    WAKE_READY.store(true, Ordering::Release);
     let b = Budget::seeded(Class::Coordination, 1_900_000, true);
     EPOCH.store(0, Ordering::Release);
     assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
     EPOCH.store(7, Ordering::Release);
-    let fallback = retry(&b, WINDOW_NS).unwrap();
-    assert!(fallback > b.now && fallback <= WINDOW_NS);
+    // Empty with an established route: the boundary wake needs no probe.
+    assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
     SLOT.publish(mailbox::Key { generation: 7, sequence: 1 }, 42).unwrap();
     for epoch in [7, CLOSED] {
         EPOCH.store(epoch, Ordering::Release);
@@ -131,6 +147,7 @@ fn late_pending_record_retains_original_retry_and_custody_after_close() {
 
 #[test]
 fn insufficient_recovery_credit_preserves_pending_work_without_futile_timer_wakes() {
+    WAKE_READY.store(true, Ordering::Release);
     EPOCH.store(7, Ordering::Release);
     SLOT.publish(mailbox::Key { generation: 7, sequence: 2 }, 41).unwrap();
     for spent in [RECOVERY_NS - SETTLEMENT_CPU_NS + 1, RECOVERY_NS] {
@@ -158,6 +175,7 @@ fn insufficient_recovery_credit_preserves_pending_work_without_futile_timer_wake
 
 #[test]
 fn empty_mailbox_with_no_recovery_supply_adds_no_deadline() {
+    WAKE_READY.store(true, Ordering::Release);
     EPOCH.store(7, Ordering::Release);
     let b = Budget::seeded(Class::Recovery, RECOVERY_NS, true);
     assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
@@ -167,12 +185,12 @@ fn empty_mailbox_with_no_recovery_supply_adds_no_deadline() {
 
 #[test]
 fn previous_window_credit_does_not_throttle_and_real_overruns_remain_fatal() {
+    WAKE_READY.store(true, Ordering::Release);
     EPOCH.store(7, Ordering::Release);
     let mut b = Budget::seeded(Class::Coordination, 1_900_000, true);
     b.idle_until(WINDOW_NS).unwrap();
     assert_eq!(b.ledger.aligned_window(), Some(0));
-    let delay = if cfg!(cyxia_business_realtime) { WINDOW_NS } else { 2_000_000 };
-    assert_eq!(retry(&b, WINDOW_NS * 2), Ok(WINDOW_NS + delay));
+    assert_eq!(retry(&b, WINDOW_NS * 2), Ok(WINDOW_NS * 2));
     b.gap_costs.push_back(2_000_001);
     assert_eq!(b.sample_gap(), Err(Fault::Coordination(2_000_001)));
     assert!(b.ledger.ordinary_closed());
@@ -181,6 +199,7 @@ fn previous_window_credit_does_not_throttle_and_real_overruns_remain_fatal() {
 
 #[test]
 fn repeated_empty_probes_do_not_exhaust_the_window_in_a_metered_counterexample() {
+    WAKE_READY.store(false, Ordering::Release);
     EPOCH.store(7, Ordering::Release);
     let mut b = Budget::seeded(Class::Coordination, 1_000_000, true);
     // Synthetic entry and return charges, not native timing measurements.
@@ -196,6 +215,25 @@ fn repeated_empty_probes_do_not_exhaust_the_window_in_a_metered_counterexample()
     assert!(!b.ledger.ordinary_closed());
     assert_eq!(b.ledger.lifetime_spent(Class::Coordination),
                1_000_000 + 100_000 * b.waits.len() as u64);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery), 0);
+}
+
+#[test]
+fn established_route_adds_no_empty_wakes_to_the_metered_loop() {
+    WAKE_READY.store(true, Ordering::Release);
+    EPOCH.store(7, Ordering::Release);
+    let mut b = Budget::seeded(Class::Coordination, 1_000_000, true);
+    // Only the loop's own entry/return samples are charged. The settlement
+    // policy contributes no additional wake before the window boundary.
+    for _ in 0..50 {
+        let wake = retry(&b, WINDOW_NS).unwrap();
+        assert_eq!(wake, WINDOW_NS);
+        b.gap_costs.extend([50_000, 50_000]);
+        b.idle_until(wake).unwrap();
+        if wake == WINDOW_NS { break; }
+    }
+    assert_eq!(b.waits, vec![WINDOW_NS]);
+    assert_eq!(b.ledger.lifetime_spent(Class::Coordination), 1_100_000);
     assert_eq!(b.ledger.lifetime_spent(Class::Recovery), 0);
 }
 '''
