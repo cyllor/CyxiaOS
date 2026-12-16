@@ -1,0 +1,302 @@
+2026-12-16 14:55:19.172 Df kernel[0:209ae0] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-3/target/release/build/cyxia-kernel-02b71a61f2dd585a/build-script-build' has no CMS blob?
+2026-12-16 14:55:19.172 Df kernel[0:209ae0] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-3/target/release/build/cyxia-kernel-02b71a61f2dd585a/build-script-build': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:55:19.172 Df kernel[0:209ae0] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:55:38.950 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:55:38.950 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:55:43.278 Df syspolicyd[536:208ef2] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:55:45.106 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:55:50.342 Df launchd[1:20a1cd] [system:] failed lookup: name = com.apple.bird.token, requestor = syspolicyd[536], error = 3: No such process
+2026-12-16 14:55:50.539 Df launchd[1:20a1cd] [system:] failed lookup: name = com.apple.bird.token, requestor = syspolicyd[536], error = 3: No such process
+2026-12-16 14:55:50.560 Df launchd[1:20a1cd] [system:] failed lookup: name = com.apple.bird.token, requestor = syspolicyd[536], error = 3: No such process
+2026-12-16 14:55:58.095 Df syspolicyd[536:2079f8] [com.apple.xpc:connection] [0xc3fad0a00] activating connection: mach=true listener=false peer=false name=com.apple.security.syspolicy.exec
+2026-12-16 14:55:58.104 A  syspolicyd[536:2079f8] (Security) SecKeyVerifySignature
+2026-12-16 14:55:58.108 A  syspolicyd[536:2079f8] (Security) SecKeyVerifySignature
+2026-12-16 14:55:58.124 Df syspolicyd[536:2079f8] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:55:58.125 Df syspolicyd[536:2079f8] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:55:58.125 Df launchd[1:20af82] [system:] failed lookup: name = com.apple.bird, requestor = syspolicyd[536], error = 3: No such process
+2026-12-16 14:56:01.031 Df kernel[0:20b07a] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.taskgated | 65285
+2026-12-16 14:56:01.152 A  syspolicyd[536:208ef2] (Security) SecKeyVerifySignature
+2026-12-16 14:56:01.161 A  syspolicyd[536:208ef2] (Security) SecKeyVerifySignature
+2026-12-16 14:56:01.169 A  syspolicyd[536:208ef2] (Security) SecKeyVerifySignature
+2026-12-16 14:56:12.571 A  syspolicyd[536:208ef2] (Security) SecKeyVerifySignature
+2026-12-16 14:56:12.578 A  syspolicyd[536:2079f8] (Security) SecKeyVerifySignature
+2026-12-16 14:56:12.585 A  syspolicyd[536:2079f8] (Security) SecKeyVerifySignature
+2026-12-16 14:57:41.981 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:57:41.981 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:57:45.230 Df syspolicyd[536:2079f8] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:57:47.590 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 14:58:11.634 A  syspolicyd[536:208ef2] (Security) SecKeyVerifySignature
+2026-12-16 14:58:11.642 A  syspolicyd[536:208ef2] (Security) SecKeyVerifySignature
+2026-12-16 14:58:11.651 A  syspolicyd[536:208ef2] (Security) SecKeyVerifySignature
+2026-12-16 14:58:18.962 E  syspolicyd[536:208ef2] [com.apple.libsqlite3:logging-persist] os_unix.c:51044: (2) open(/private/var/db/DetachedSignatures) - No such file or directory
+2026-12-16 14:58:18.965 E  syspolicyd[536:208ef2] [com.apple.libsqlite3:logging-persist] os_unix.c:51044: (2) open(/private/var/db/DetachedSignatures) - No such file or directory
+2026-12-16 14:58:18.966 A  syspolicyd[536:208ef2] (Security) SecKeyVerifySignature
+2026-12-16 14:58:26.065 Df kernel[0:20c4a1] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-mefgabz1/wake' has no CMS blob?
+2026-12-16 14:58:26.065 Df kernel[0:20c4a1] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-mefgabz1/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:58:26.065 Df kernel[0:20c4a1] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:58:36.242 Df kernel[0:20c663] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-eqg08f5i/wake' has no CMS blob?
+2026-12-16 14:58:36.242 Df kernel[0:20c663] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-eqg08f5i/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:58:36.242 Df kernel[0:20c663] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:58:46.471 Df kernel[0:20c7a6] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-mj0bpwcu/wake' has no CMS blob?
+2026-12-16 14:58:46.471 Df kernel[0:20c7a6] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-mj0bpwcu/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:58:46.471 Df kernel[0:20c7a6] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:58:50.081 Df kernel[0:20c7ce] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-6/target/release/build/cyxia-kernel-3f8d55afb4c2f5e2/build-script-build' has no CMS blob?
+2026-12-16 14:58:50.081 Df kernel[0:20c7ce] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-6/target/release/build/cyxia-kernel-3f8d55afb4c2f5e2/build-script-build': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:58:50.081 Df kernel[0:20c7ce] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:58:56.746 Df kernel[0:20c914] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-mqhplohs/wake' has no CMS blob?
+2026-12-16 14:58:56.746 Df kernel[0:20c914] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-mqhplohs/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:58:56.746 Df kernel[0:20c914] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:59:07.003 Df kernel[0:20ca33] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-lnd0nt8v/wake' has no CMS blob?
+2026-12-16 14:59:07.003 Df kernel[0:20ca33] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-lnd0nt8v/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:59:07.003 Df kernel[0:20ca33] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:59:16.755 Df mDNSResponder[517:20c6ed] [com.apple.mdns:dnssd_server] [R25799] getaddrinfo start -- flags: 0xC000D000, ifindex: 0, protocols: 0, hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, options: 0x8 {use-failover}, client pid: 536 (syspolicyd)
+2026-12-16 14:59:16.780 Df mDNSResponder[517:20c6ed] [com.apple.mdns:dnssd_server] [R25799] getaddrinfo stop -- hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, client pid: 536 (syspolicyd)
+2026-12-16 14:59:17.268 Df kernel[0:20cbea] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-hqhhust2/wake' has no CMS blob?
+2026-12-16 14:59:17.268 Df kernel[0:20cbea] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-hqhhust2/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:59:17.268 Df kernel[0:20cbea] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:59:27.432 Df kernel[0:f4b] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-_31o1l73/wake' has no CMS blob?
+2026-12-16 14:59:27.432 Df kernel[0:f4b] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-_31o1l73/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:59:27.432 Df kernel[0:f4b] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:59:37.577 Df kernel[0:20ce1a] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-9xw1vxbt/wake' has no CMS blob?
+2026-12-16 14:59:37.577 Df kernel[0:20ce1a] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-9xw1vxbt/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:59:37.577 Df kernel[0:20ce1a] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:59:47.746 Df kernel[0:20cf8d] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-0e_xt0t1/wake' has no CMS blob?
+2026-12-16 14:59:47.746 Df kernel[0:20cf8d] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-0e_xt0t1/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:59:47.746 Df kernel[0:20cf8d] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 14:59:57.908 Df kernel[0:20d105] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-1gqr894t/wake' has no CMS blob?
+2026-12-16 14:59:57.908 Df kernel[0:20d105] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-1gqr894t/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 14:59:57.908 Df kernel[0:20d105] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:00:01.873 Df mDNSResponder[517:20cb5d] [com.apple.mdns:dnssd_server] [R25826] getaddrinfo start -- flags: 0xC000D000, ifindex: 0, protocols: 0, hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, options: 0x8 {use-failover}, client pid: 536 (syspolicyd)
+2026-12-16 15:00:01.883 Df mDNSResponder[517:20d1c3] [com.apple.mdns:dnssd_server] [R25826] getaddrinfo stop -- hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, client pid: 536 (syspolicyd)
+2026-12-16 15:00:03.317 A  syspolicyd[536:20cb90] (Security) SecKeyVerifySignature
+2026-12-16 15:00:03.325 A  syspolicyd[536:20cb90] (Security) SecKeyVerifySignature
+2026-12-16 15:00:03.333 A  syspolicyd[536:20cb90] (Security) SecKeyVerifySignature
+2026-12-16 15:00:08.059 Df kernel[0:20d29f] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-_ymyfxe6/wake' has no CMS blob?
+2026-12-16 15:00:08.059 Df kernel[0:20d29f] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-_ymyfxe6/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:00:08.059 Df kernel[0:20d29f] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:00:18.220 Df kernel[0:20d3bc] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-zmd042a9/wake' has no CMS blob?
+2026-12-16 15:00:18.220 Df kernel[0:20d3bc] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-zmd042a9/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:00:18.220 Df kernel[0:20d3bc] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:00:21.008 Df kernel[0:20d435] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.geodMachServiceBridge | 65285
+2026-12-16 15:00:21.932 Df kernel[0:20d4af] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.lsof | 65285
+2026-12-16 15:00:24.130 A  syspolicyd[536:20cb90] (Security) SecKeyVerifySignature
+2026-12-16 15:00:24.138 A  syspolicyd[536:20cb90] (Security) SecKeyVerifySignature
+2026-12-16 15:00:24.147 A  syspolicyd[536:20cb90] (Security) SecKeyVerifySignature
+2026-12-16 15:00:24.765 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:00:24.765 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:00:28.396 Df kernel[0:20d5e4] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-fj3cdl9o/wake' has no CMS blob?
+2026-12-16 15:00:28.396 Df kernel[0:20d5e4] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-fj3cdl9o/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:00:28.396 Df kernel[0:20d5e4] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:00:32.816 E  syspolicyd[536:20740c] [com.apple.libsqlite3:logging-persist] os_unix.c:51044: (2) open(/private/var/db/DetachedSignatures) - No such file or directory
+2026-12-16 15:00:32.816 E  syspolicyd[536:20740c] [com.apple.libsqlite3:logging-persist] os_unix.c:51044: (2) open(/private/var/db/DetachedSignatures) - No such file or directory
+2026-12-16 15:00:33.522 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:00:33.522 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:00:33.626 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:00:33.626 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:00:33.626 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:00:33.717 Df kernel[0:20d65a] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.security.codesign | 65285
+2026-12-16 15:00:33.879 A  syspolicyd[536:20d61a] (Security) SecKeyVerifySignature
+2026-12-16 15:00:33.938 A  syspolicyd[536:20d61a] (Security) SecKeyVerifySignature
+2026-12-16 15:00:34.484 Df syspolicyd[536:20c2b2] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:00:34.488 E  syspolicyd[536:20c2b2] [com.apple.libsqlite3:logging-persist] os_unix.c:51044: (2) open(/private/var/db/DetachedSignatures) - No such file or directory
+2026-12-16 15:00:34.489 A  syspolicyd[536:20c2b2] (Security) SecKeyVerifySignature
+2026-12-16 15:00:36.291 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:00:38.669 Df kernel[0:20d715] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-vm1nqb9m/wake' has no CMS blob?
+2026-12-16 15:00:38.669 Df kernel[0:20d715] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-vm1nqb9m/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:00:38.669 Df kernel[0:20d715] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:00:43.953 Df kernel[0:20d7b4] (AppleMobileFileIntegrity) AMFI: '/Users/robin/cyxia-native/qemu-exact-20261106/build/qemu-system-aarch64' is adhoc signed.
+2026-12-16 15:00:43.961 Df kernel[0:20d7b4] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:00:43.961 Df kernel[0:20d7b4] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: qemu-system-aarch64-55554944015714404f30364794dd51d615bad2cd | 65285
+2026-12-16 15:00:48.827 Df kernel[0:20d8a9] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-9lkm7krc/wake' has no CMS blob?
+2026-12-16 15:00:48.827 Df kernel[0:20d8a9] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-settlement-wake-9lkm7krc/wake': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:00:48.827 Df kernel[0:20d8a9] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:01:33.379 Df kernel[0:20deb1] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.ManagedSettingsAgent | 65285
+2026-12-16 15:01:33.879 Df kernel[0:20ded5] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.AssetCacheLocatorService | 65285
+2026-12-16 15:01:37.222 Df kernel[0:20df0c] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-1/wake-debug' has no CMS blob?
+2026-12-16 15:01:37.222 Df kernel[0:20df0c] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-1/wake-debug': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:01:37.222 Df kernel[0:20df0c] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:01:41.279 A  syspolicyd[536:20d654] (Security) SecKeyVerifySignature
+2026-12-16 15:01:41.287 A  syspolicyd[536:20d654] (Security) SecKeyVerifySignature
+2026-12-16 15:01:41.296 A  syspolicyd[536:20d654] (Security) SecKeyVerifySignature
+2026-12-16 15:02:06.285 Df kernel[0:20e326] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-1/hello' has no CMS blob?
+2026-12-16 15:02:06.285 Df kernel[0:20e326] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-1/hello': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:02:06.285 Df kernel[0:20e326] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:06.849 Df kernel[0:20e97f] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/hello-l1' has no CMS blob?
+2026-12-16 15:03:06.849 Df kernel[0:20e97f] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/hello-l1': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:03:06.849 Df kernel[0:20e97f] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:16.414 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:16.415 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:20.985 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.986 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.986 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.986 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.986 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.986 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.986 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.987 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.987 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.987 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:20.987 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:21.405 Df syspolicyd[536:20e5a7] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:21.642 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:21.681 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:21.682 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:21.936 E  syspolicyd[536:20740c] [com.apple.syspolicy:default] Failed checking quarantine (error: No such file or directory) for file: <private>
+2026-12-16 15:03:21.939 Df syspolicyd[536:20e9ea] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:21.940 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/capstone/5.0.7/lib/libcapstone.5.dylib' is adhoc signed.
+2026-12-16 15:03:21.941 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:21.944 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/gnutls/3.8.12/lib/libgnutls.30.dylib' is adhoc signed.
+2026-12-16 15:03:21.945 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:21.947 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/pixman/0.46.4/lib/libpixman-1.0.dylib' is adhoc signed.
+2026-12-16 15:03:21.948 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:21.949 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/libpng/1.6.58/lib/libpng16.16.dylib' is adhoc signed.
+2026-12-16 15:03:21.950 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:21.951 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/jpeg-turbo/3.2.0/lib/libjpeg.8.3.2.dylib' is adhoc signed.
+2026-12-16 15:03:21.952 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:21.955 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/sdl2-compat/2.32.70/lib/libSDL2-2.0.0.dylib' is adhoc signed.
+2026-12-16 15:03:21.955 Df kernel[0:20e905] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:21.958 A  syspolicyd[536:20e9ea] (Security) SecKeyVerifySignature
+2026-12-16 15:03:21.963 Df syspolicyd[536:20e9ea] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:21.967 Df syspolicyd[536:20e9ea] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:21.969 Df syspolicyd[536:20e9ea] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:21.971 Df syspolicyd[536:20e9ea] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:21.973 Df syspolicyd[536:20e9ea] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:22.781 Df syspolicyd[536:20e5a7] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:26.067 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:03:27.956 Df mDNSResponder[517:20ebd7] [com.apple.mdns:dnssd_server] [R25870] getaddrinfo start -- flags: 0xC000D000, ifindex: 0, protocols: 0, hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, options: 0x8 {use-failover}, client pid: 536 (syspolicyd)
+2026-12-16 15:03:27.969 Df mDNSResponder[517:20ebd2] [com.apple.mdns:dnssd_server] [R25870] getaddrinfo stop -- hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, client pid: 536 (syspolicyd)
+2026-12-16 15:03:33.060 Df kernel[0:20ec66] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-4/target/release/build/generic-array-755ad637fe99e729/build-script-build' has no CMS blob?
+2026-12-16 15:03:33.060 Df kernel[0:20ec66] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-4/target/release/build/generic-array-755ad637fe99e729/build-script-build': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:03:33.060 Df kernel[0:20ec66] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:36.467 Df kernel[0:20ec86] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-9/qemu-pre-repair/qemu-system-aarch64.e5be7d6a' is adhoc signed.
+2026-12-16 15:03:36.468 Df kernel[0:20ec86] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:03:36.468 Df kernel[0:20ec86] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: qemu-system-aarch64-55554944d2dfdd0efa7a3b37b99303d19dedbf43 | 65285
+2026-12-16 15:03:56.847 Df kernel[0:20ef0a] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-4/target/release/build/curve25519-dalek-e1535a0f949288a1/build-script-build' has no CMS blob?
+2026-12-16 15:03:56.847 Df kernel[0:20ef0a] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-4/target/release/build/curve25519-dalek-e1535a0f949288a1/build-script-build': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:03:56.847 Df kernel[0:20ef0a] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:04:43.667 A  syspolicyd[536:20e9ea] (Security) SecKeyVerifySignature
+2026-12-16 15:04:43.675 A  syspolicyd[536:20e9ea] (Security) SecKeyVerifySignature
+2026-12-16 15:04:43.683 A  syspolicyd[536:20e9ea] (Security) SecKeyVerifySignature
+2026-12-16 15:04:53.064 Df mDNSResponder[517:20f5bb] [com.apple.mdns:dnssd_server] [R25894] getaddrinfo start -- flags: 0xC000D000, ifindex: 0, protocols: 0, hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, options: 0x8 {use-failover}, client pid: 536 (syspolicyd)
+2026-12-16 15:04:53.066 Df mDNSResponder[517:20ebd9] [com.apple.mdns:dnssd_server] [R25894] getaddrinfo stop -- hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, client pid: 536 (syspolicyd)
+2026-12-16 15:05:00.901 Df kernel[0:20f6ec] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-4/target/release/build/cyxia-kernel-f112ac4bebfd8348/build-script-build' has no CMS blob?
+2026-12-16 15:05:00.901 Df kernel[0:20f6ec] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-4/target/release/build/cyxia-kernel-f112ac4bebfd8348/build-script-build': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:05:00.901 Df kernel[0:20f6ec] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:06:04.069 Df kernel[0:20fe99] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-9/t' has no CMS blob?
+2026-12-16 15:06:04.069 Df kernel[0:20fe99] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-9/t': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:06:04.069 Df kernel[0:20fe99] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:06:17.726 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:17.727 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:21.524 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:39.819 Df kernel[0:20d82f] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-5/target/debug/deps/completion_supply_wiring-3c4766bbbd7cf3ae' has no CMS blob?
+2026-12-16 15:06:39.819 Df kernel[0:20d82f] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-5/target/debug/deps/completion_supply_wiring-3c4766bbbd7cf3ae': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:06:39.819 Df kernel[0:20d82f] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:06:47.647 Df kernel[0:210311] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/hello-l1' is adhoc signed.
+2026-12-16 15:06:47.648 Df kernel[0:210311] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:06:51.768 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:51.768 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:54.913 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:54.916 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:54.917 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:55.048 Df syspolicyd[536:21013f] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:55.450 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:55.460 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:55.461 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:57.674 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:06:57.878 Df kernel[0:21058a] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/lane-6-target/release/build/generic-array-f1e82c2c4a7443ec/build-script-build' has no CMS blob?
+2026-12-16 15:06:57.878 Df kernel[0:21058a] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/lane-6-target/release/build/generic-array-f1e82c2c4a7443ec/build-script-build': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:06:57.878 Df kernel[0:21058a] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:06:58.013 Df kernel[0:2105bc] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/lane-6-target/release/build/curve25519-dalek-068c726fc7f9465a/build-script-build' has no CMS blob?
+2026-12-16 15:06:58.013 Df kernel[0:2105bc] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/lane-6-target/release/build/curve25519-dalek-068c726fc7f9465a/build-script-build': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:06:58.013 Df kernel[0:2105bc] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:06:58.127 Df kernel[0:2105e0] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/lane-6-target/release/build/cyxia-kernel-3f8d55afb4c2f5e2/build-script-build' has no CMS blob?
+2026-12-16 15:06:58.127 Df kernel[0:2105e0] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/lane-6-target/release/build/cyxia-kernel-3f8d55afb4c2f5e2/build-script-build': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:06:58.127 Df kernel[0:2105e0] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:07:51.842 Df kernel[0:210ab9] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-5/target/debug/build/curve25519-dalek-800155712d19ad11/build-script-build' has no CMS blob?
+2026-12-16 15:07:51.842 Df kernel[0:210ab9] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-5/target/debug/build/curve25519-dalek-800155712d19ad11/build-script-build': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:07:51.842 Df kernel[0:210ab9] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:08:16.191 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:08:16.191 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:08:18.083 Df syspolicyd[536:210d7a] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:08:20.016 Df syspolicyd[536:20740c] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:08:23.149 Df mDNSResponder[517:21065a] [com.apple.mdns:dnssd_server] [R25925] getaddrinfo start -- flags: 0xC000D000, ifindex: 0, protocols: 0, hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, options: 0x8 {use-failover}, client pid: 536 (syspolicyd)
+2026-12-16 15:08:23.173 Df mDNSResponder[517:21065a] [com.apple.mdns:dnssd_server] [R25925] getaddrinfo stop -- hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, client pid: 536 (syspolicyd)
+2026-12-16 15:08:38.259 Df mDNSResponder[517:210fd8] [com.apple.mdns:dnssd_server] [R25947] getaddrinfo start -- flags: 0xC000D000, ifindex: 0, protocols: 0, hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, options: 0x8 {use-failover}, client pid: 536 (syspolicyd)
+2026-12-16 15:08:38.261 Df mDNSResponder[517:211005] [com.apple.mdns:dnssd_server] [R25947] getaddrinfo stop -- hostname: <mask.hash: 'rjcBvq55lUD2BcY9y25/GQ=='>, client pid: 536 (syspolicyd)
+2026-12-16 15:09:02.716 Df kernel[0:21131a] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-zero-batch-ea7w1lgd/batch' has no CMS blob?
+2026-12-16 15:09:02.716 Df kernel[0:21131a] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-zero-batch-ea7w1lgd/batch': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:09:02.716 Df kernel[0:21131a] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:09:21.841 Df kernel[0:211601] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.systemextensionsctl | 65285
+2026-12-16 15:09:27.122 Df kernel[0:211713] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.Safari.SearchHelper | 65285
+2026-12-16 15:09:29.423 Df kernel[0:211751] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.accessibility.mediaaccessibilityd | 65285
+2026-12-16 15:09:49.507 Df kernel[0:211a9a] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-zero-manual-q2c1k5y7/batch' has no CMS blob?
+2026-12-16 15:09:49.507 Df kernel[0:211a9a] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cyx-zero-manual-q2c1k5y7/batch': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:09:49.507 Df kernel[0:211a9a] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:09:52.537 Df kernel[0:211b5e] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.spctl | 65285
+2026-12-16 15:09:52.604 Df kernel[0:211b6c] (AppleMobileFileIntegrity) AMFI: [non-fatal] unable to accelerate context: com.apple.defaults | 65285
+2026-12-16 15:10:14.246 A  syspolicyd[536:211a9d] (Security) SecKeyVerifySignature
+2026-12-16 15:10:14.257 A  syspolicyd[536:211a9d] (Security) SecKeyVerifySignature
+2026-12-16 15:10:14.264 A  syspolicyd[536:211a9d] (Security) SecKeyVerifySignature
+2026-12-16 15:10:38.861 Df kernel[0:212236] (AppleMobileFileIntegrity) AMFI: '/Volumes/CyxiaOS-v0303-Cache/lane-9/t' is adhoc signed.
+2026-12-16 15:10:38.862 Df kernel[0:212236] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:11:30.970 Df syspolicyd[536:212339] [com.apple.xpc:connection] [0xc3ef3a100] activating connection: mach=false listener=false peer=true name=com.apple.security.syspolicy.peer[52143].0xc3ef3a100
+2026-12-16 15:11:32.693 Df launchd[1:2122a4] [system:] failed lookup: name = com.apple.bird.token, requestor = syspolicyd[536], error = 3: No such process
+2026-12-16 15:11:56.079 Df kernel[0:212ccb] (AppleMobileFileIntegrity) AMFI: '/private/var/folders/jh/d_c3l0lj0b921xwyhgb548b80000gn/T/cyx-linux-sign-7q31lij1/security-profile' has no CMS blob?
+2026-12-16 15:11:56.079 Df kernel[0:212ccb] (AppleMobileFileIntegrity) AMFI: '/private/var/folders/jh/d_c3l0lj0b921xwyhgb548b80000gn/T/cyx-linux-sign-7q31lij1/security-profile': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:11:56.079 Df kernel[0:212ccb] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:17.315 Df kernel[0:212f69] (AppleMobileFileIntegrity) AMFI: '/private/var/folders/jh/d_c3l0lj0b921xwyhgb548b80000gn/T/l3-prewarm-13r_idwv/security-profile' has no CMS blob?
+2026-12-16 15:12:17.315 Df kernel[0:212f69] (AppleMobileFileIntegrity) AMFI: '/private/var/folders/jh/d_c3l0lj0b921xwyhgb548b80000gn/T/l3-prewarm-13r_idwv/security-profile': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:12:17.315 Df kernel[0:212f69] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:25.717 A  syspolicyd[536:212f6b] (Security) SecKeyVerifySignature
+2026-12-16 15:12:25.768 A  syspolicyd[536:212b05] (Security) SecKeyVerifySignature
+2026-12-16 15:12:33.946 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/glib/2.88.3/lib/libgio-2.0.0.dylib' is adhoc signed.
+2026-12-16 15:12:33.947 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.950 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/glib/2.88.3/lib/libgobject-2.0.0.dylib' is adhoc signed.
+2026-12-16 15:12:33.950 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.952 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/glib/2.88.3/lib/libglib-2.0.0.dylib' is adhoc signed.
+2026-12-16 15:12:33.953 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.955 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/libslirp/4.9.1/lib/libslirp.0.dylib' is adhoc signed.
+2026-12-16 15:12:33.955 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.958 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/glib/2.88.3/lib/libgmodule-2.0.0.dylib' is adhoc signed.
+2026-12-16 15:12:33.958 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.960 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/libusb/1.0.30/lib/libusb-1.0.0.dylib' is adhoc signed.
+2026-12-16 15:12:33.961 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.963 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/libssh/0.12.0_1/lib/libssh.4.11.0.dylib' is adhoc signed.
+2026-12-16 15:12:33.964 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.966 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/gettext/1.0/lib/libintl.8.dylib' is adhoc signed.
+2026-12-16 15:12:33.967 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.969 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/p11-kit/0.26.2/lib/libp11-kit.0.dylib' is adhoc signed.
+2026-12-16 15:12:33.969 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.971 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/libidn2/2.3.8/lib/libidn2.0.dylib' is adhoc signed.
+2026-12-16 15:12:33.972 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.974 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/libunistring/1.4.2/lib/libunistring.5.dylib' is adhoc signed.
+2026-12-16 15:12:33.975 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.977 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/libtasn1/4.21.0/lib/libtasn1.6.dylib' is adhoc signed.
+2026-12-16 15:12:33.977 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.980 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/nettle/3.10.2/lib/libhogweed.6.11.dylib' is adhoc signed.
+2026-12-16 15:12:33.980 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.982 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/nettle/3.10.2/lib/libnettle.8.11.dylib' is adhoc signed.
+2026-12-16 15:12:33.983 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:33.984 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/gmp/6.3.0/lib/libgmp.10.dylib' is adhoc signed.
+2026-12-16 15:12:33.985 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:34.024 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: '/opt/homebrew/Cellar/sdl3/3.4.14/lib/libSDL3.0.dylib' is adhoc signed.
+2026-12-16 15:12:34.025 Df kernel[0:213157] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
+2026-12-16 15:12:34.041 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.048 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.055 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.061 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.074 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.081 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.090 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.095 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.100 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.105 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.109 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.114 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.118 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.123 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:34.126 Df syspolicyd[536:212b05] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:12:58.943 Df syspolicyd[536:21337f] [com.apple.securityd:SecError] Error checking with notarization daemon: 3
+2026-12-16 15:13:18.101 Df kernel[0:2136b0] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/l9-t' has no CMS blob?
+2026-12-16 15:13:18.101 Df kernel[0:2136b0] (AppleMobileFileIntegrity) AMFI: '/Volumes/MacData/CyxiaOS/v0.30.3/tmp/l9-t': Unrecoverable CT signature issue, bailing out.
+2026-12-16 15:13:18.101 Df kernel[0:2136b0] (AppleMobileFileIntegrity) AMFI: code signature validation failed.
