@@ -113,6 +113,12 @@ def execute(mutant=None, selected=()):
         built = subprocess.run(command, text=True, capture_output=True, timeout=60)
         if built.returncode:
             raise AssertionError(built.stdout + built.stderr)
+        # macOS Gatekeeper provenance wedges dyld for freshly linked binaries on
+        # the external volumes; re-sign adhoc so the harness can start. This is a
+        # host-environment adaptation, not a change to production semantics.
+        if sys.platform == "darwin":
+            subprocess.run(["/usr/bin/xattr", "-c", str(binary)], capture_output=True)
+            subprocess.run(["/usr/bin/codesign", "-f", "-s", "-", str(binary)], capture_output=True)
         result = subprocess.run([str(binary), "--test-threads=1", "--nocapture", *selected],
                                 text=True, capture_output=True, timeout=30)
         if evidence := os.environ.get("CYX_DYNAMIC_EXIT_EVIDENCE"):

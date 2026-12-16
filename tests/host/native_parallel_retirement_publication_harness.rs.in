@@ -1,0 +1,122 @@
+#![allow(dead_code,unused_variables,unused_imports)]
+//! Parallel retained-finalizer publication ordering. The actual publication
+//! sequence, the dynamic retirement snapshot and the Linux/native terminal
+//! stores are extracted unchanged from production. VM/FILE/scheduler effects
+//! are host seams; this test does not claim native PMU timing.
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU64,Ordering};
+use cyxia_posix::native_process::runtime_file::ReadLease;
+const PAGE:usize=4096; const OBJECTS:usize=3; const OUTPUT:usize=256;
+const HEAP_BASE:u64=0x2008000000; const BUSINESS_FAULT:u64=1;
+fn fatal(reason:u64)->!{std::panic::panic_any(reason)}
+fn now_ns()->u64{10}
+fn count(_:usize,_:u64){}
+// Native runtime report (report()) and dynamic SDK report (observe()) are
+// distinct production stores; keep them separate so a terminal native state 4
+// cannot be confused with the dynamic phase.
+static NATIVE_REPORT:Mutex<[u64;96]>=Mutex::new([0;96]);
+static DYNAMIC_REPORT:Mutex<[u64;96]>=Mutex::new([0;96]);
+use std::sync::Mutex;
+fn report(index:usize,value:u64){NATIVE_REPORT.lock().unwrap()[index]=value;}
+fn observe(index:usize,value:u64){DYNAMIC_REPORT.lock().unwrap()[index]=value;}
+fn native_report(index:usize)->u64{NATIVE_REPORT.lock().unwrap()[index]}
+fn dynamic_report(index:usize)->u64{DYNAMIC_REPORT.lock().unwrap()[index]}
+static LINUX_STATE:AtomicU64=AtomicU64::new(0);
+fn write(index:usize,value:u64){assert_eq!(index,2);LINUX_STATE.store(value,Ordering::Relaxed);}
+static CHILD_TERMINAL:Mutex<Option<(i32,u64)>>=Mutex::new(None);
+fn observe_child_terminal(_actor:Identity,code:i32,at:u64){*CHILD_TERMINAL.lock().unwrap()=Some((code,at));}
+static APPLICATION_RETIREMENT:AtomicU64=AtomicU64::new(0);
+static CONTINUATION_REPORT:[AtomicU64;7]=[const{AtomicU64::new(0)};7];
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Identity{id:u64,generation:u64}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Space{actor:Identity,root_pa:u64,asid:u8}
+impl Space{fn root(self)->u64{self.root_pa}}
+#[derive(Clone,Copy)]struct Receipt{terminal:Option<(i32,u64)>}
+type VerifiedRuntimeBundle=u64; type Region=u64;
+#[derive(Clone,Copy)]struct ImageReservation(u64);
+struct OwnedPageRead;
+mod paged{
+ pub struct Plan<T>(pub core::marker::PhantomData<T>);
+ pub struct MetadataRead<T>(pub core::marker::PhantomData<T>);
+}
+mod user{#[derive(Clone,Copy)]pub struct Context{pub regs:[u64;31]}}
+mod linux_vm{#[derive(Clone,Copy)]pub enum Call{Mprotect}}
+mod file{
+ use super::*;
+ pub struct ExecutableToken(pub usize); pub struct ExecutionMapping(pub usize);
+ thread_local!{pub static CUSTODY:std::cell::RefCell<[u64;16]>=std::cell::RefCell::new([0;16]);}
+ pub fn dynamic_custody_report()->[u64;16]{CUSTODY.with(|c|*c.borrow())}
+}
+// ACTUAL_PHASE
+// ACTUAL_DRAIN
+// ACTUAL_DYNAMIC_RECORDS
+// ACTUAL_DYNAMIC_STATE
+struct DescTable;
+impl DescTable{fn runtime_descriptors(&self)->usize{0}}
+struct Runtime{legacy_retirement:Drain}
+impl Runtime{fn descriptors(&self,_index:usize)->Option<&DescTable>{None}}
+struct Registration(bool);
+impl Registration{fn authenticate(&self,_:Identity,_:u64)->Option<()>{self.0.then_some(())}}
+struct Linux{vm_reclaimed:bool,pending:Option<()>,registration:Registration,root_asid:u64,report_owner:bool}
+impl Linux{
+ // ACTUAL_LINUX_FINISH
+}
+struct Group{owner:Space,child:Space,dynamic:State,runtime:Runtime,linux:Linux,receipt:Option<Receipt>}
+impl Group{
+ fn runtime_child_retirement_complete(&mut self){}
+ fn runtime_legacy_effects_retired(&self)->bool{true}
+ fn publish_application_retirement(&mut self,stage:u64){APPLICATION_RETIREMENT.store(stage,Ordering::Relaxed);}
+ // ACTUAL_DYNAMIC_METHODS
+ // ACTUAL_FINISH_LINUX
+ // ACTUAL_NATIVE_PUBLISH
+}
+// The exact retained-finalizer publication sequence from the parallel
+// WORKER_RETURNED turn. Order is load-bearing: dynamic responsibility must be
+// verified before any terminal store.
+fn publish_retirement(group:&mut Group){
+ // ACTUAL_PUBLISH_SEQUENCE
+}
+fn setup(stage:u8)->Group{
+ NATIVE_REPORT.lock().unwrap().fill(0);DYNAMIC_REPORT.lock().unwrap().fill(0);
+ LINUX_STATE.store(0,Ordering::Relaxed);*CHILD_TERMINAL.lock().unwrap()=None;APPLICATION_RETIREMENT.store(0,Ordering::Relaxed);
+ file::CUSTODY.with(|c|*c.borrow_mut()=[0;16]);
+ let owner=Space{actor:Identity{id:258,generation:7},root_pa:0x44000000,asid:21};
+ let mut state=State::empty();state.stage=stage;
+ if stage==9{state.exit_started=Some(125);state.exit_drained=true;state.failed=true;}
+ Group{owner,child:Space{actor:Identity{id:259,generation:7},..owner},dynamic:state,
+  runtime:Runtime{legacy_retirement:Drain{phase:Phase::Done,group:true,actor:owner.actor,code:125,
+   child_terminal:true,child_exit_at:42,context:0,fd:0,remaining:0,head:0,node:0,offset:0,pending:0}},
+  linux:Linux{vm_reclaimed:true,pending:None,registration:Registration(false),root_asid:17,report_owner:true},
+  receipt:Some(Receipt{terminal:None})}
+}
+fn terminal_published()->bool{
+ native_report(2)==4||CHILD_TERMINAL.lock().unwrap().is_some()||APPLICATION_RETIREMENT.load(Ordering::Relaxed)!=0||LINUX_STATE.load(Ordering::Relaxed)==4
+}
+#[test]
+fn fulfilled_dynamic_responsibility_publishes_terminal(){
+ let mut g=setup(9);
+ publish_retirement(&mut g);
+ assert_eq!(LINUX_STATE.load(Ordering::Relaxed),4,"Linux state 4 must be published");
+ assert_eq!(dynamic_report(2),255,"forced retirement keeps the failure phase");
+ assert_eq!(native_report(2),4,"native terminal state must be published");
+ assert!(CHILD_TERMINAL.lock().unwrap().is_some(),"original child terminal receipt must be retained");
+ assert_eq!(APPLICATION_RETIREMENT.load(Ordering::Relaxed),2);
+ assert_eq!(g.runtime.legacy_retirement.phase,Phase::Published);
+}
+#[test]
+fn unfulfilled_dynamic_responsibility_must_not_publish_terminal(){
+ // phase 1 / pending style obligation: the snapshot fails before any store.
+ let mut g=setup(1);
+ let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||publish_retirement(&mut g)));
+ assert!(result.is_err(),"unfulfilled dynamic responsibility must fail-stop");
+ assert!(!terminal_published(),"no terminal state may be published before dynamic responsibility is fulfilled");
+ assert_eq!(g.runtime.legacy_retirement.phase,Phase::Done,"drain phase must not advance to Published");
+ assert!(g.receipt.unwrap().terminal.is_none(),"original request key/receipt must be retained");
+}
+#[test]
+fn live_file_custody_blocks_terminal_publication(){
+ let mut g=setup(9);
+ file::CUSTODY.with(|c|c.borrow_mut()[3]=1);
+ let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||publish_retirement(&mut g)));
+ assert!(result.is_err(),"live FILE custody must fail-stop");
+ assert!(!terminal_published(),"FILE custody obligation must block terminal publication");
+}
