@@ -187,6 +187,12 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_control_settlement_evidence \
             2>&1 | tee artifacts/v0302-host/control-settlement-evidence.log
+          cargo test --locked --offline -p cyxia-prototype --test native_control_settlement \
+            -- --nocapture --test-threads=1 \
+            2>&1 | tee artifacts/v0302-host/control-settlement-producer.log
+          PYTHONPATH=tools:tests/host:. python3 -B tools/test_control_settlement_evidence.py \
+            --producer-log artifacts/v0302-host/control-settlement-producer.log \
+            2>&1 | tee artifacts/v0302-host/control-settlement-cross-language.log
       - name: Verify staged control snapshot and decision records (host evidence only)
         timeout-minutes: 10
         run: |
