@@ -68,7 +68,8 @@ fn reserve(s: &mut Scheduler, now: u64) -> Result<Option<CompletionSupply>, Erro
 #[test]
 fn staged_rt_contract_blocks_general_completion_supply() {
     let mut s = scheduler();
-    s.stage_realtime(rt_spec(), contract(), layout(), 1).unwrap();
+    s.stage_realtime(rt_spec(), contract(), layout(), 1)
+        .unwrap();
     assert_eq!(reserve(&mut s, 1), Err(Error::Unsupported));
     assert_eq!(s.active(0), None);
     assert_eq!(s.cpu_spent_ns(0), Ok(0));
@@ -78,12 +79,14 @@ fn staged_rt_contract_blocks_general_completion_supply() {
 #[test]
 fn active_rt_contract_blocks_supply_and_keeps_its_own_deadline_path() {
     let mut s = scheduler();
-    s.admit_realtime(rt_spec(), contract(), layout(), 1).unwrap();
+    s.admit_realtime(rt_spec(), contract(), layout(), 1)
+        .unwrap();
     assert_eq!(reserve(&mut s, 1), Err(Error::Unsupported));
     // The original RT entry still dispatches and settles on its own deadline.
     let d = s.dispatch(0, layout(), 1, JOB_NS).unwrap().unwrap();
     assert_eq!(d.reason, DispatchReason::Realtime);
-    s.complete(d, 1_000_000, RunState::Blocked, 20_000_001).unwrap();
+    s.complete(d, 1_000_000, RunState::Blocked, 20_000_001)
+        .unwrap();
     let status = s.realtime_status(key(257)).unwrap().unwrap();
     assert_eq!(status.consumed_ns, 1_000_000);
     assert!(!status.revoked);
@@ -92,9 +95,11 @@ fn active_rt_contract_blocks_supply_and_keeps_its_own_deadline_path() {
 #[test]
 fn blocked_sleeping_rt_thread_still_blocks_supply() {
     let mut s = scheduler();
-    s.admit_realtime(rt_spec(), contract(), layout(), 1).unwrap();
+    s.admit_realtime(rt_spec(), contract(), layout(), 1)
+        .unwrap();
     let d = s.dispatch(0, layout(), 1, JOB_NS).unwrap().unwrap();
-    s.complete(d, 1_000_000, RunState::Blocked, 20_000_001).unwrap();
+    s.complete(d, 1_000_000, RunState::Blocked, 20_000_001)
+        .unwrap();
     // Dormant but not removed: the admitted contract still occupies the CPU.
     assert_eq!(reserve(&mut s, 20_000_002), Err(Error::Unsupported));
 }
@@ -102,7 +107,8 @@ fn blocked_sleeping_rt_thread_still_blocks_supply() {
 #[test]
 fn revoked_but_retained_rt_contract_still_blocks_supply() {
     let mut s = scheduler();
-    s.admit_realtime(rt_spec(), contract(), layout(), 1).unwrap();
+    s.admit_realtime(rt_spec(), contract(), layout(), 1)
+        .unwrap();
     s.revoke_realtime(key(257)).unwrap();
     assert!(s.realtime_status(key(257)).unwrap().unwrap().revoked);
     // Revocation closes future selection but does not release the CPU identity.
@@ -145,7 +151,8 @@ fn pending_completion_supply_blocks_rt_admission_in_the_reverse_order() {
             },
         )
         .unwrap();
-    s.admit_realtime(rt_spec(), contract(), layout(), 33).unwrap();
+    s.admit_realtime(rt_spec(), contract(), layout(), 33)
+        .unwrap();
     // And now the GENERAL-only supply is refused again (RT present).
     assert_eq!(reserve(&mut s, 34), Err(Error::Unsupported));
 }
@@ -153,9 +160,11 @@ fn pending_completion_supply_blocks_rt_admission_in_the_reverse_order() {
 #[test]
 fn supply_returns_once_the_rt_identity_is_settled_and_removed() {
     let mut s = scheduler();
-    s.admit_realtime(rt_spec(), contract(), layout(), 1).unwrap();
+    s.admit_realtime(rt_spec(), contract(), layout(), 1)
+        .unwrap();
     let d = s.dispatch(0, layout(), 1, JOB_NS).unwrap().unwrap();
-    s.complete(d, 1_000_000, RunState::Exited, 20_000_001).unwrap();
+    s.complete(d, 1_000_000, RunState::Exited, 20_000_001)
+        .unwrap();
     s.remove(key(257)).unwrap();
     // The CPU is GENERAL-only again; the boundary tracks the live contract, not
     // a permanent CPU role (ADR-303-001: CPU number is not an authorization).

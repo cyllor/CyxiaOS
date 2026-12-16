@@ -139,12 +139,7 @@ impl CompletionSupply {
         turn: CompletionTurn,
         receipt: CompletionReceipt,
     ) -> Result<(), Error> {
-        scheduler.complete_completion(
-            execution_cpu,
-            turn,
-            receipt.actual_ns,
-            receipt.finished_ns,
-        )
+        scheduler.complete_completion(execution_cpu, turn, receipt.actual_ns, receipt.finished_ns)
     }
 
     /// The wired settle path: charge the original business interval first, then
