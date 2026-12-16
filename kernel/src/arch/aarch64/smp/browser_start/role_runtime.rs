@@ -165,7 +165,7 @@ impl Process<'_> {
             return Err(-13);
         }
         let mut checked = [b"".as_slice(); cyxia_posix::executable::MAX_ARGUMENTS];
-        arguments(plan, &mut checked)?;
+        arguments(plan, self.m.snapshot()?, &mut checked)?;
         let (entropy, _) = entropy(plan.pid)?;
         let nonce = unsafe { ptr::read_volatile((HIGH + ENTROPY + entropy + 16) as *const u64) };
         let owner = self.p.owner.exec_registration(plan, vm.root(), nonce)?;

@@ -21,18 +21,25 @@ const TOTAL: usize = ((shm::START - PRIVATE) / PAGE) as usize;
 const LIMITS: [usize; ROOTS] = [TOTAL / 2; ROOTS];
 // Disjoint physical reservations in ACTORS order. Nothing in the socket or
 // page-fault path may borrow another role's pages or compositor storage.
+// Leave the renderer the remainder after 22/12/15/15 MiB for the browser,
+// zygote, GPU and network. The context snapshot build needs more private
+// pages during the first interactive paint than the default snapshot build.
 #[cfg(feature = "v0303-browser-wayland-selftest")]
-const LIMITS: [usize; ROOTS] = [7168, 3456, 4096, 3072, TOTAL - 17792];
-const FRAMES: usize = LIMITS[0];
-const _: () = {
+const LIMITS: [usize; ROOTS] = [5632, 3072, 3840, 3840, TOTAL - 16384];
+const FRAMES: usize = {
     let mut i = 0;
     let mut reserved = 0;
+    let mut largest = 0;
     while i < ROOTS {
-        assert!(LIMITS[i] > 0 && LIMITS[i] <= FRAMES && LIMITS[i] <= u16::MAX as usize);
+        assert!(LIMITS[i] > 0 && LIMITS[i] <= u16::MAX as usize);
+        if LIMITS[i] > largest {
+            largest = LIMITS[i];
+        }
         reserved += LIMITS[i];
         i += 1;
     }
     assert!(reserved <= TOTAL);
+    largest
 };
 pub(super) const LOW: u64 = 338 << 30;
 pub(super) const HIGH_MAP: u64 = 344 << 30;

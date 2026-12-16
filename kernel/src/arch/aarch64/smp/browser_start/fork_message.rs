@@ -9,7 +9,6 @@ use cyxia_posix::unix::Handle;
 // This marker is internal to the temporary Zygote table. close(2) clears
 // it, so reopening the same signed path cannot substitute a new description.
 const RECEIVED_SNAPSHOT: u64 = u64::MAX;
-const SNAPSHOT: &[u8] = b"/app/out/CyxiaOSArm64/snapshot_blob.bin";
 
 fn mojo_slot(pid: u64) -> usize {
     if matches!(pid, owner::CHILD | owner::RENDERER) {
@@ -44,10 +43,10 @@ fn inspect_files(media: &Media, data: &Data, fds: [u64; 4]) -> Result<u64> {
         let slot = snapshot as usize;
         let f = data.fd.get(slot).copied().flatten().ok_or(-9i64)?;
         if data.owner.pid == owner::CHILD && data.descriptions[slot] != RECEIVED_SNAPSHOT
-            || f.index >= FILES
+            || !(super::ELFS..FILES).contains(&f.index)
             || f.flags & 3 != 0
             || data.display[slot]
-            || media.name(f.index) != SNAPSHOT
+            || media.name(f.index) != media.snapshot()?.path()
             || media.size(f.index) == 0
         {
             return Err(-13);

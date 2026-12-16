@@ -36,6 +36,49 @@ def nic_args(net):
     raise ValueError(f'unsupported --net mode {net!r}')
 
 
+class GuestChannel:
+    """Keep QEMU's serial writer moving while the host waits for a QMP reply."""
+    MAX_PENDING = 1 << 20
+
+    def __init__(self, control, uart):
+        self.control = control
+        self.uart = uart
+        self.pending = bytearray()
+
+    def settimeout(self, seconds):
+        self.control.settimeout(seconds)
+
+    def sendall(self, data):
+        self.control.sendall(data)
+
+    def recv(self, size):
+        # Qmp sets a bounded timeout for every receive. UART activity must
+        # never reset that deadline or starve a ready control response.
+        end = time.monotonic() + self.control.gettimeout()
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise TimeoutError('QMP response timeout')
+            ready = select.select([self.control, self.uart], [], [], left)[0]
+            if self.control in ready:
+                return self.control.recv(size)
+            if self.uart in ready:
+                chunk = self.uart.recv(65536)
+                if not chunk:
+                    raise RuntimeError('UART disconnected')
+                if len(self.pending) + len(chunk) > self.MAX_PENDING:
+                    raise RuntimeError('UART backlog exceeded during QMP request')
+                self.pending.extend(chunk)
+
+    def read_uart(self):
+        # One decoder still sees every byte in order, including split frames.
+        if self.pending:
+            data = bytes(self.pending)
+            self.pending.clear()
+            return data
+        return self.uart.recv(65536)
+
+
 class Guest:
     def __init__(self, elf, output, graphics=False, display="none", rng=False, disk=None, disk_readonly=False,
                  net='none'):
@@ -113,7 +156,8 @@ class Guest:
                     if self.proc.poll() is not None or time.monotonic() >= deadline:
                         raise RuntimeError('QMP failed to start')
                     time.sleep(.01)
-            self.qmp = Qmp(self.sock)
+            self.channel = GuestChannel(self.sock, self.uart)
+            self.qmp = Qmp(self.channel)
             if 'QMP' not in self.qmp.receive(deadline):
                 raise RuntimeError('Missing QMP greeting')
             self.qmp.execute('qmp_capabilities')
@@ -130,7 +174,7 @@ class Guest:
 
     def poll(self):
         try:
-            raw = self.uart.recv(65536)
+            raw = self.channel.read_uart()
             if not raw:
                 raise RuntimeError('UART disconnected')
         except BlockingIOError:
