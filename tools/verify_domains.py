@@ -240,7 +240,10 @@ def parse_control_settlements(data):
              "flags", "error")
     rows = []
     maximum = (1 << 64) - 1
-    for cpu, offset in ((1, 2), (2, 26)):
+    # Match the current Evidence::settled writer: CPU0 and the retained
+    # legacy CPU2 diagnostic slot. Historical CPU1 captures must be decoded
+    # with their matching source revision, not silently relabelled.
+    for cpu, offset in ((0, 2), (2, 26)):
         row = w[offset:offset+24]
         require(row[0] in (0, 1, 2), "invalid physical control settlement state")
         if row[0] == 0:
