@@ -23,6 +23,11 @@ mod process;
 mod scratch;
 #[path = "browser_start/shm.rs"]
 mod shm;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[path = "browser_start/v8_snapshot.rs"]
+mod v8_snapshot;
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+use v8_snapshot::Snapshot;
 #[path = "browser_start/vm.rs"]
 mod vm;
 

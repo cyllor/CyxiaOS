@@ -94,6 +94,10 @@ impl Media {
     pub(super) fn size(&self, i: usize) -> u64 {
         word(self.row(i), 8)
     }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    pub(super) fn snapshot(&self) -> Result<Snapshot> {
+        Snapshot::select((ELFS..FILES).map(|i| (self.name(i), self.size(i))))
+    }
     pub(super) fn read(&mut self, i: usize, off: u64, len: usize) -> Result<&'static [u8]> {
         if i >= FILES || off.checked_add(len as u64).is_none_or(|n| n > self.size(i)) {
             return Err(-5);
