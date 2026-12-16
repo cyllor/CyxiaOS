@@ -4684,7 +4684,7 @@
       "verification": [
         "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_native_signal_restart && cargo test --locked --offline -p cyxia-kernel-core --features v0301-candidate --test v0301_ipc_notify"
       ],
-      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only. R418: main-owned R402 HOST CI wiring integrated via PR372, not production signal or D05 completion. Applicable post-merge checks and shared contract remain pending; no new write grant.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -4851,7 +4851,7 @@
       "base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
       "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
       "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
-      "state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+      "state": "INTEGRATED_CANDIDATE_ONLY",
       "design_refs": "F14 F11 F10 F12 F09",
       "group": "控制与诊断",
       "priority_batch": "B",
@@ -4896,7 +4896,7 @@
       "verification": [
         "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_control_settlement_evidence"
       ],
-      "activation": "R409 scoped conditional main confirmation: only tools/test_control_settlement_evidence.py, for HOST regression and negative controls of existing settlement evidence and request-identity preservation. Effective only after this exact ledger PR merges via standard PR with applicable pre/post-merge CI successful, unchanged package base/preimages, no competing authority, and rechecked actual handoff visibility. Main owns all product and shared checker changes, including verify_domains.py, signed_budget_trace.rs and PR363. Specialist may prepare isolated local candidate bytes only; no public repository writes, duplicate Actions, private material disclosure, production budget/ABI/format/verdict changes, or final approval. Use an authorized readable private handoff only if actually private and permitted; otherwise preserve locally and hand off permitted public-source reference/bytes through authorized channels. Any dependency drift (including PR363) requires re-review before consumption; further recovery/ON/OFF work remains conditional.",
+      "activation": "R418: first limited HOST candidate integrated through PR370. Closed for repeat edits against the original preimage; all further work requires a separately verified successor binding. Preserve existing unresolved native and performance obligations.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -4967,7 +4967,7 @@
       "verification": [
         "PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_chromium_wayland_session tests.host.test_chromium_runtime_package"
       ],
-      "activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+      "activation": "R418: main-owned isolated browser slice integrated via PR369; no specialist write grant. Original preimages remain historical. Rebind the performance and further testing successor before candidate edits; prior failures and formal obligations retained.",
       "delivery": {
         "state": "NOT_RUN",
         "observed_base_blobs": {
@@ -9575,6 +9575,148 @@
       "first_slice": "test-only local candidate under existing sole file whitelist; add negative controls for preservation of original incomplete/failed evidence; do not invent new wire fields or assert request identity where absent",
       "next_slice": "Main-owned request association and capture contract review after actual candidate verification; no further write authorization",
       "activation_condition": "After this ledger PR and applicable pre/post-merge CI, exact source/preimages and handoff checks. No activation by proposal alone."
+    },
+    "r418_integration_readback": {
+      "record_kind": "PARTIAL_INTEGRATION_READBACK_AND_SUCCESSOR_HOLD",
+      "source_head": "a61cde52187406f5fb3e351a48dec9561e833f43",
+      "source_tree": "cfdef2f4e0e07f812df0e901951fc1595e698499",
+      "source_ledger_blob": "5e5983ce379152d3ed6cd5b8329d0f964355ba9c",
+      "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+      "integrated_slices": [
+        {
+          "package_id": "V303-20261215-F14-01",
+          "previous_state": "ASSIGNED_PRIVATE_CANDIDATE_ONLY_AFTER_LEDGER_MERGE",
+          "previous_activation": "R409 scoped conditional main confirmation: only tools/test_control_settlement_evidence.py, for HOST regression and negative controls of existing settlement evidence and request-identity preservation. Effective only after this exact ledger PR merges via standard PR with applicable pre/post-merge CI successful, unchanged package base/preimages, no competing authority, and rechecked actual handoff visibility. Main owns all product and shared checker changes, including verify_domains.py, signed_budget_trace.rs and PR363. Specialist may prepare isolated local candidate bytes only; no public repository writes, duplicate Actions, private material disclosure, production budget/ABI/format/verdict changes, or final approval. Use an authorized readable private handoff only if actually private and permitted; otherwise preserve locally and hand off permitted public-source reference/bytes through authorized channels. Any dependency drift (including PR363) requires re-review before consumption; further recovery/ON/OFF work remains conditional.",
+          "pr": 370,
+          "merge": "86f3c1e053cee43b0d414edc374fdc64bd1f3221",
+          "tree": "21809875b70d515f3dcc2f87b42f0a221ca71ccc",
+          "changed_preimages": {
+            "tools/test_control_settlement_evidence.py": {
+              "before": "04a833c091e52776c44487c100b55f4c1ddd76f1",
+              "after": "7a83206f4fb81cdc386df1866256b3d64805da85"
+            }
+          },
+          "pre_merge_runs": [
+            49668178500,
+            49668178439
+          ],
+          "post_merge_runs": [
+            {
+              "run": 49678775371,
+              "result": "SUCCESS"
+            },
+            {
+              "run": 49678775415,
+              "result": "FAIL"
+            }
+          ],
+          "scope": "Existing settlement evidence HOST regression (8 tests) and permanent CI. Original base/preimages retained. No repeat edit, no native recovery or formal acceptance.",
+          "open": [
+            "PR371 producer/consumer CPU identity remains main-owned; current merge tree needs review.",
+            "Independent recovery accounting, stop confirmation, original receipt custody and paired ON/OFF cost."
+          ]
+        },
+        {
+          "package_id": "V303-20261215-CHROMIUM-01",
+          "previous_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+          "previous_activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+          "pr": 369,
+          "merge": "7387999dfd11746f79d6c91b53297d56a650c480",
+          "tree": "b7e2168613aa91939b5b30c331362bcf0d7e54f0",
+          "changed_preimages": {
+            "tools/chromium_wayland_image.py": {
+              "before": "6a1fc99e962085875ac4f1fd0c7dbe18fd98a115",
+              "after": "ec55fee696575b4bdbaf2417f165d63830202470"
+            },
+            "tests/host/test_chromium_wayland_session.py": {
+              "before": "bb2a752a7a4174e119326bfdbd92cba4e858dbee",
+              "after": "a72f3e6f07f86b2d34fd9822f46afa7c3a3d7143"
+            }
+          },
+          "guest": {
+            "run": 49701399279,
+            "attempt": 1,
+            "job": 153099364629,
+            "artifact": 16954414143,
+            "result": "PASS",
+            "scope": "3 isolated offline content_shell sessions, 30 functional assertions. Controlled shutdown does not prove autonomous application exit. No production acceptance."
+          },
+          "post_merge_runs": [
+            {
+              "run": 49706931448,
+              "result": "SUCCESS"
+            },
+            {
+              "run": 49706932803,
+              "result": "SUCCESS"
+            },
+            {
+              "run": 49706931481,
+              "result": "SUCCESS"
+            },
+            {
+              "run": 49706931376,
+              "result": "SUCCESS"
+            },
+            {
+              "run": 49706931365,
+              "result": "FAIL"
+            },
+            {
+              "run": 49706931389,
+              "result": "FAIL"
+            }
+          ],
+          "scope": "Main-owned isolated browser integration only. Prior failed profiles preserved; no new specialist write authority.",
+          "open": [
+            "Paired cold-start/first-frame/input/render/resource measurement with observation costs separated",
+            "Autonomous exit; full browser, network and actual hardware; new compatible successor preimages."
+          ]
+        },
+        {
+          "package_id": "V303-20261215-IPC-01",
+          "previous_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+          "previous_activation": "Proposal only. Apply V303-20261215 rules. Main must verify the merged ledger, applicable CI, design, preimages, handoff, object ownership and dependency closure, then confirm this specific package. Until then read-only, existing verification and evidence preservation only.",
+          "pr": 372,
+          "merge": "a61cde52187406f5fb3e351a48dec9561e833f43",
+          "tree": "cfdef2f4e0e07f812df0e901951fc1595e698499",
+          "host": {
+            "run": 49714846793,
+            "attempt": 1,
+            "job": 153143952987,
+            "artifact": 16962225545,
+            "sha256": "c642ddf8e007f986c0a6d6e8c5fdb6f70e861c2288d527bb5c0c06a4425c6a79",
+            "actual_checkout": "877de31368d0e999f16a4f467d10b05534840955",
+            "result": "PASS",
+            "scope": "12 restart assertions, three mutation controls each exit 101, 15 IPC regression assertions, both wrapper commands exit 0. HOST only."
+          },
+          "pre_merge_development": 49714846809,
+          "post_merge_runs": [
+            {
+              "run": 49802064415,
+              "result": "IN_PROGRESS"
+            },
+            {
+              "run": 49802064248,
+              "result": "IN_PROGRESS"
+            }
+          ],
+          "preserved_failures": [
+            153146079048,
+            153146079096
+          ],
+          "scope": "Main-owned CI wiring only; no production code or D05 effect contract change.",
+          "open": [
+            "Real Guest restart/retirement, D05 effect and original Ticket custody; pending post-merge checks."
+          ]
+        }
+      ],
+      "next_queue": [
+        "Resolve exact producer/consumer and source identities for PR371 and PR363; do not inherit old test trees.",
+        "Rebind F12 nonzero commitment and F14 recovery tests separately; main coordinates shared settlement/stop authority. Preserve dispatch 58548 and 60428, OPEN 676, 1099, 1711 and 2849.",
+        "NET exact TxReceipt/ConnId retirement contract before mutation; independent PHYS partial-release failure, HAL boot map, FILE recovery and Chromium performance evidence when direct dependencies are ready."
+      ],
+      "activation": "No new activation. Preserve package IDs, original base, read-only and writable boundaries; any successor needs its own exact preimages, dependency closure and explicit main confirmation after applicable PR CI. No public specialist writes or private disclosure."
     }
   }
 }
