@@ -3,9 +3,61 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools import chromium_wayland_session_check as s
 from tools import chromium_wayland_image as w
+
+
+class WaylandMedia(unittest.TestCase):
+    def stage(self, directory, snapshots, skip_write=None):
+        out = Path(directory)
+        names = ("content_shell", *w.LIBS, "content_shell.pak", "icudtl.dat",
+                 "vk_swiftshader_icd.json", "etc/fonts/fonts.conf", "test_fonts/LICENSE",
+                 "test_fonts/Arimo-Regular.ttf", "test_fonts/Arimo-Bold.ttf",
+                 "test_fonts/Tinos-Regular.ttf", "test_fonts/Cousine-Regular.ttf", *snapshots)
+        (out / "content_shell.runtime_deps").write_text("\n".join(names))
+        for name in names:
+            if name != skip_write:
+                (out / name).parent.mkdir(parents=True, exist_ok=True)
+                (out / name).write_bytes(name.encode())
+
+        def capture(app, runtime, output, entry, *, extra_libraries, assets):
+            for name in assets:
+                src = Path(name).relative_to("/app")
+                self.assertEqual((app / src).read_bytes(), (out / src.relative_to(w.GUEST)).read_bytes())
+            return [s for s in assets if s.endswith(".bin")]
+
+        with patch.object(w.rp, "package", side_effect=capture):
+            return w.stage(out, out, out)
+
+    def test_linux_uses_context_even_when_gn_also_lists_the_default_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.stage(tmp, ["snapshot_blob.bin", "v8_context_snapshot.bin"]),
+                             ["/app/out/CyxiaOSArm64/v8_context_snapshot.bin"])
+
+    def test_mac_cross_build_keeps_default_even_with_a_stale_context_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "v8_context_snapshot.bin").write_bytes(b"stale")
+            self.assertEqual(self.stage(tmp, ["snapshot_blob.bin"]),
+                             ["/app/out/CyxiaOSArm64/snapshot_blob.bin"])
+
+    def test_missing_context_cannot_fall_back_to_the_default_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises((ValueError, FileNotFoundError)):
+            self.stage(tmp, ["snapshot_blob.bin", "v8_context_snapshot.bin"], "v8_context_snapshot.bin")
+
+    def test_no_snapshot_in_gn_cannot_use_files_left_in_the_build_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "snapshot_blob.bin").write_bytes(b"stale")
+            with self.assertRaisesRegex(ValueError, "Missing from GN runtime: snapshot_blob"):
+                self.stage(tmp, [])
+
+    def test_empty_snapshot_is_rejected_before_packaging(self):
+        for selected in ("snapshot_blob.bin", "v8_context_snapshot.bin"):
+            with self.subTest(selected=selected), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / selected).touch()
+                with self.assertRaisesRegex(ValueError, "Invalid file: " + selected):
+                    self.stage(tmp, [selected], skip_write=selected)
 
 
 class SessionProof(unittest.TestCase):

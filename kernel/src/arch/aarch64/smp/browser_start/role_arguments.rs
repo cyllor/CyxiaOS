@@ -1,5 +1,5 @@
 //! Canonical switches checked in addition to the parent identity and OFDs.
-use super::{Result, owner};
+use super::{Result, Snapshot, owner};
 fn decimal(b: &[u8]) -> bool {
     !b.is_empty()
         && b.len() <= 20
@@ -19,14 +19,13 @@ fn inherited(value: &[u8], key: &[u8], size: &[u8]) -> bool {
         && words.next() == Some(size)
         && words.next().is_none()
 }
-fn allowed(role: u64, key: &[u8], val: Option<&[u8]>) -> bool {
+fn allowed(role: u64, snapshot: Snapshot, key: &[u8], val: Option<&[u8]>) -> bool {
     match (key, val) {
         (b"type", Some(b"gpu-process")) => role == 4,
         (b"type", Some(b"utility")) => role == 3,
         (b"utility-sub-type", Some(b"network.mojom.NetworkService"))
         | (b"service-sandbox-type", Some(b"network")) => role == 3,
-        (b"shared-files", Some(b"v8_snapshot_data:100")) => role == 2,
-        (b"shared-files", Some(b"network_parent_dirs_pipe:100,v8_snapshot_data:101")) => role == 3,
+        (b"shared-files", Some(files)) => snapshot.shared_files(role) == Some(files),
         (b"ozone-platform", Some(b"wayland")) => true,
         (b"shared-files", None) => role == 4,
         (b"lang", Some(b"en-US")) | (b"variations-seed-version", None) => true,
@@ -63,6 +62,7 @@ fn allowed(role: u64, key: &[u8], val: Option<&[u8]>) -> bool {
 }
 pub(in super::super) fn arguments<'a>(
     plan: &owner::ExecPlan<'a>,
+    snapshot: Snapshot,
     out: &mut [&'a [u8]],
 ) -> Result<usize> {
     let mut parts = plan
@@ -82,7 +82,7 @@ pub(in super::super) fn arguments<'a>(
         let raw = arg.strip_prefix(b"--").ok_or(-13i64)?;
         let mut fields = raw.splitn(2, |&b| b == b'=');
         let key = fields.next().ok_or(-13i64)?;
-        if !allowed(plan.role, key, fields.next())
+        if !allowed(plan.role, snapshot, key, fields.next())
             || out[1..used]
                 .iter()
                 .any(|other| other[2..].split(|&b| b == b'=').next() == Some(key))
