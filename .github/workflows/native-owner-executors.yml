@@ -47,6 +47,8 @@ on:
       - 'tests/host/*native*owner*'
       - 'tests/host/test_native_wait_resolution.py'
       - 'tests/host/test_native_wait_signal_mask.py'
+      - 'tests/host/test_native_signal_restart.py'
+      - 'tests/host/native_signal_restart_harness.rs.in'
       - 'tests/host/test_native_epoll_close.py'
       - 'tests/host/native_epoll_close_harness.rs.in'
       - 'tests/host/test_native_wait_sigreturn.py'
@@ -130,6 +132,8 @@ on:
       - 'tests/host/*native*owner*'
       - 'tests/host/test_native_wait_resolution.py'
       - 'tests/host/test_native_wait_signal_mask.py'
+      - 'tests/host/test_native_signal_restart.py'
+      - 'tests/host/native_signal_restart_harness.rs.in'
       - 'tests/host/test_native_epoll_close.py'
       - 'tests/host/native_epoll_close_harness.rs.in'
       - 'tests/host/test_native_wait_sigreturn.py'
@@ -290,6 +294,27 @@ jobs:
               tests.host.test_native_arena_retired tests.host.test_native_root_metadata \
               tests.host.test_native_owner_build_input tests.host.test_native_owner_arena_fixture \
             2>&1 | tee artifacts/native-owner-host/native-methods.log
+      - name: Execute R402 signal restart and IPC custody host regressions
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/native-owner-host
+          git rev-parse HEAD HEAD^{tree} > artifacts/native-owner-host/signal-restart-source.txt
+          restart_status=0
+          RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. \
+            CYXIA_SIGNAL_RESTART_EVIDENCE="$PWD/artifacts/native-owner-host/signal-restart" \
+            python3 -B -m unittest -v tests.host.test_native_signal_restart \
+            2>&1 | tee artifacts/native-owner-host/signal-restart.log || restart_status=$?
+          ipc_status=0
+          cargo +1.95.0 test --locked --offline -p cyxia-kernel-core \
+            --features v0301-candidate --test v0301_ipc_notify \
+            2>&1 | tee artifacts/native-owner-host/ipc-notify.log || ipc_status=$?
+          printf 'signal_restart_exit=%s ipc_notify_exit=%s\n' "$restart_status" "$ipc_status" \
+            | tee artifacts/native-owner-host/signal-restart-status.txt
+          test "$restart_status" = 0
+          test "$ipc_status" = 0
+          grep -Eq '^Ran 2 tests in ' artifacts/native-owner-host/signal-restart.log
+          grep -Eq '^test result: ok\. 15 passed; 0 failed; 0 ignored;' artifacts/native-owner-host/ipc-notify.log
       - name: Preserve exact formatting changes after compilation
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |
