@@ -1,0 +1,172 @@
+name: R414 PR369 exact offline Wayland Guest revalidation
+
+on:
+  push:
+    branches: ['validation/r414-pr369-wayland-guest']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PR_TEST_SHA: 06d39177207c3be326f2f1c8dbc9242127ec0160
+  PR_TEST_TREE: e2858838ba3f84d546f7f38d2cfa8ac7636181f6
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  hosted-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
+      EXPECTED_SHELL: 7fcb9a5fd40fc5c98388870405370f90d1ea4a45e0dbf020e7eaeb67dfd937bd
+      MEDIA_ID: '16941041113'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.PR_TEST_SHA }}
+          persist-credentials: false
+      - name: Verify exact PR tree and immutable successful producer receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PR_TEST_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$PR_TEST_TREE"
+          mkdir -p guest-evidence
+          python3 - <<'PY'
+          import json, os, urllib.request
+          from pathlib import Path
+          pins=json.loads('[{"run":49668357747,"id":16941041113,"digest":"sha256:d643dd9ff2b180bb1735c2fe26db9769a6fdebab736dc49bd1663cfd7dcc7fd0","bytes":611087426,"head":"9363fbe43defa0183e04c7c93298403710a7a70a"},{"run":49544328083,"id":16882233492,"digest":"sha256:99bfd98facfbac390194524b5bea5577d8c1af500b466346e3f2e8d5b84c44f5","bytes":38493398,"head":"057e12967c62d02d6c553558d961500496030abc"},{"run":49544328083,"id":16882774350,"digest":"sha256:c6f293862d0ad95c9af53f9fe8a4c028fdfb10aa3d30e5e1b8f4bed86e7b541d","bytes":11619133,"head":"057e12967c62d02d6c553558d961500496030abc"}]')
+          headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'}
+          base='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'
+          def get(path):
+              with urllib.request.urlopen(urllib.request.Request(base+path,headers=headers),timeout=30) as f:return json.load(f)
+          for p in pins:
+              a=get('artifacts/'+str(p['id'])); r=get('runs/'+str(p['run']))
+              assert a['id']==p['id'] and a['workflow_run']['id']==p['run'] and not a['expired']
+              assert a['digest']==p['digest'] and a['size_in_bytes']==p['bytes'] and a['workflow_run']['head_sha']==p['head']
+              assert r['status']=='completed' and r['conclusion']=='success' and r['head_sha']==p['head'] and r['run_attempt']==1
+          Path('guest-evidence/producer-pins.json').write_text(json.dumps(pins,indent=2))
+          PY
+          # R414: the exact updated PR includes the required QMP regression.
+          test "$(git hash-object tools/shell.py)" = b53725c73cbc125d86c9ec34f4cb923bacc686d1
+          test "$(git hash-object tools/test_shell_qmp.py)" = 294c4c2741cf154a1249be86bdb9476efcdb9201
+          python3 -B tools/test_shell_qmp.py -v 2>&1 | tee guest-evidence/qmp-host.log
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          run-id: '49668357747'
+          artifact-ids: '16941041113'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/guest-media
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          run-id: '49544328083'
+          artifact-ids: '16882233492'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/qemu-artifact
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          run-id: '49544328083'
+          artifact-ids: '16882774350'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/cosmic-catalog
+          merge-multiple: true
+      - name: Verify candidate media, catalog, and exact Linux emulator
+        run: |
+          set -euo pipefail
+          mkdir -p guest-evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libglib2.0-0t64 libpixman-1-0 libfdt1
+          rustup toolchain install 1.95.0 --profile minimal --no-self-update --component llvm-tools-preview --target aarch64-unknown-none-softfloat
+          git clone --depth=1 --branch v10.2.2 --single-branch https://github.com/qemu/qemu.git "$RUNNER_TEMP/qemu"
+          for patch in cyxia-per-vcpu-pmu.patch cyxia-mttcg-cntpct.patch; do
+            git -C "$RUNNER_TEMP/qemu" apply --check "$GITHUB_WORKSPACE/tools/qemu/$patch"
+            git -C "$RUNNER_TEMP/qemu" apply "$GITHUB_WORKSPACE/tools/qemu/$patch"
+          done
+          test "$(git -C "$RUNNER_TEMP/qemu" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          mkdir -p "$RUNNER_TEMP/qemu/build"
+          install -m 0755 "$RUNNER_TEMP/qemu-artifact/qemu-system-aarch64" "$RUNNER_TEMP/qemu/build/qemu-system-aarch64"
+          python3 - <<'PYTHON'
+          import json, os, sys, shutil
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import chromium_wayland_image as media
+          import linux_process_native_ci as ci
+          import build_cosmic_comp_aarch64 as comp
+          p=Path(os.environ['RUNNER_TEMP']); m=p/'guest-media'; c=p/'cosmic-catalog'; q=p/'qemu'
+          pin=media.v5.Binding(**json.loads((m/'binding.json').read_text()))
+          assert pin.shell==os.environ['EXPECTED_SHELL']
+          report=media.v5.verify(m/'browser.v5',pin)
+          assert (m/'wayland_medium.rs').read_text()==media.rust_pin(pin,report)
+          qemu=ci.qemu_identity(q,q/'build/qemu-system-aarch64')
+          assert qemu==json.loads((p/'qemu-artifact/identity.json').read_text())
+          build=json.loads((c/'build-report.json').read_text())
+          assert build['source']['sha256']==comp.TREES['comp'] and build['assets']==comp.ASSETS
+          assert comp.base.tree_identity(c/'rootfs')['sha256']==comp.ASSETS
+          for name,row in build['executables'].items():
+              assert name in ('probe','cosmic-comp','wayland-client-probe') and comp.describe(c/(name+'.elf'))==row
+          assert set(build['executables'])=={'probe','cosmic-comp','wayland-client-probe'}
+          # This is a temporary, test-only kernel binding, not a change to the branch or production policy.
+          pin_file=Path('kernel/src/arch/aarch64/smp/browser_start/wayland_medium.rs')
+          shutil.copyfile(m/'wayland_medium.rs',pin_file)
+          Path('guest-evidence/inputs.json').write_text(json.dumps({'media':report,'qemu':qemu,'catalog':build,'source_commit':os.environ['PR_TEST_SHA'],'source_tree':os.environ['PR_TEST_TREE'],'validation_workflow_commit':os.environ['GITHUB_SHA'],'media_artifact':os.environ['MEDIA_ID'],'test_only_binding':True},indent=2))
+          PYTHON
+          git diff --check
+          test "$(git diff --name-only HEAD)" = kernel/src/arch/aarch64/smp/browser_start/wayland_medium.rs || test -z "$(git diff --name-only HEAD)"
+      - name: Record isolated test binding overlay tree
+        run: |
+          set -euo pipefail
+          git add kernel/src/arch/aarch64/smp/browser_start/wayland_medium.rs
+          git write-tree | tee guest-evidence/overlay-tree.txt
+          git diff --cached --name-only HEAD | tee guest-evidence/overlay-paths.txt
+          git rev-parse HEAD | tee guest-evidence/checkout.txt
+          git hash-object kernel/src/arch/aarch64/smp/browser_start/wayland_medium.rs | tee guest-evidence/overlay-blob.txt
+      - name: Build isolated AArch64 test kernel against the generated binding
+        run: |
+          set -euo pipefail
+          export CYXIA_SYSROOT="$RUNNER_TEMP/cosmic-catalog" CYXIA_CONTROL_PLANE=off CYXIA_CC="$(command -v clang)"
+          cargo +1.95.0 build --release --locked --no-default-features \
+            --features v0303-browser-wayland-selftest -p cyxia-kernel --jobs 4 \
+            --target aarch64-unknown-none-softfloat --target-dir "$RUNNER_TEMP/guest-kernel" 2>&1 | tee guest-evidence/kernel-build.log
+      - name: Execute three isolated native Wayland sessions
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/qemu/build:$PATH"
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu/pc-bios"
+          python3 - <<'PYTHON'
+          import json, os, sys, time
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import chromium_wayland_session as session
+          from linux_process_native_ci import qemu_identity
+          p=Path(os.environ['RUNNER_TEMP']); q=p/'qemu'; m=p/'guest-media'; c=p/'cosmic-catalog'; e=Path('guest-evidence').resolve()
+          # The original Mac digest remains untouched in repository source. Bind the Linux
+          # binary to the exact reviewed source/patches and this workflow's build receipt.
+          identity=qemu_identity(q,q/'build/qemu-system-aarch64')
+          assert identity==json.loads((p/'qemu-artifact/identity.json').read_text())
+          session.QEMU=identity['binary_sha256']
+          rows=[]
+          for i in range(1,4):
+              capture=e/('cold-'+str(i)); t=time.monotonic()
+              try:
+                  rc=session.run(q,p/'guest-kernel/aarch64-unknown-none-softfloat/release/cyxia-kernel',m/'browser.v5',m/'binding.json',c/'cosmic-comp.elf',capture)
+              except Exception as ex:
+                  rc=1; (e/('cold-'+str(i)+'-error.txt')).write_text(str(ex))
+              result=json.loads((capture/'result.json').read_text()) if (capture/'result.json').is_file() else {}
+              checks=result.get('checks',{})
+              passed=rc==0 and result.get('status')=='PASS' and result.get('target')=='content_shell' and len(checks)==10 and all(checks.values())
+              rows.append({'attempt':i,'passed':passed,'returncode':rc,'host_elapsed_seconds':round(time.monotonic()-t,3),'checks':checks})
+              (e/'cold-start-summary.json').write_text(json.dumps({'observations':rows,'target':'content_shell','production_acceptance':False,'full_chrome':'NOT_RUN','web_benchmarks':'NOT_RUN'},indent=2))
+          raise SystemExit(0 if all(x['passed'] for x in rows) else 1)
+          PYTHON
+      - name: Publish actual guest evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: chromium-hosted-guest-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: guest-evidence/
+          if-no-files-found: error
+          retention-days: 14
