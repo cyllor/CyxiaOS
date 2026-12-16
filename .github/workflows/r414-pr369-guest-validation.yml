@@ -9,8 +9,8 @@ permissions:
   actions: read
 
 env:
-  PR_TEST_SHA: 9278f9bcb96e0687b4788e620965bd6a656be366
-  PR_TEST_TREE: abdfb58e686d3a33cf93ae777e5303251d004b4e
+  PR_TEST_SHA: 98f683ce6e247446a829cf5e3b33c7446463c761
+  PR_TEST_TREE: b7e2168613aa91939b5b30c331362bcf0d7e54f0
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
@@ -49,6 +49,8 @@ jobs:
               assert r['status']=='completed' and r['conclusion']=='success' and r['head_sha']==p['head'] and r['run_attempt']==1
           Path('guest-evidence/producer-pins.json').write_text(json.dumps(pins,indent=2))
           PY
+          # Bind the historical selftest-only private partition; preserve the original trial failure.
+          test "$(git hash-object kernel/src/arch/aarch64/smp/browser_start/vm.rs)" = 62c6401f23d3b7dc6f0118d001aa2e577bdd85b1
           # Bind the signed-media snapshot consumer and matching role fixture.
           test "$(git hash-object kernel/src/arch/aarch64/smp/browser_start/v8_snapshot.rs)" = 699af737b0484138c4da1c1016d33c3be7df6303
           test "$(git hash-object tests/host/chromium_wayland_roles.rs)" = 45b99a974f5cca52308956181be2989b79189f17
