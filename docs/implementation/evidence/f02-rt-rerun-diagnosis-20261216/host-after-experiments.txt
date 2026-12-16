@@ -1,0 +1,8 @@
+2026-12-16 18:32:21
+18:32  up 1 day,  7:12, 3 users, load averages: 3.18 2.64 2.54
+ %CPU COMM
+ 39.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 18.1 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper
+ 15.9 /Applications/Microsoft Edge.app/Contents/Frameworks/Microsoft Edge Framework.framework/Versions/158.0.4370.61/Helpers/Microsoft Edge Helper (Aperitif).app/Contents/MacOS/Microsoft Edge Helper (Aperitif)
+  9.7 /usr/sbin/coreaudiod
+  7.1 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)
