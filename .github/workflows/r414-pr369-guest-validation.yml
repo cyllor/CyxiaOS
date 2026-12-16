@@ -1,4 +1,4 @@
-name: R414 PR369 exact offline Wayland Guest revalidation
+name: PR369 exact offline Wayland Guest revalidation
 
 on:
   push:
@@ -9,8 +9,8 @@ permissions:
   actions: read
 
 env:
-  PR_TEST_SHA: 06d39177207c3be326f2f1c8dbc9242127ec0160
-  PR_TEST_TREE: e2858838ba3f84d546f7f38d2cfa8ac7636181f6
+  PR_TEST_SHA: 9278f9bcb96e0687b4788e620965bd6a656be366
+  PR_TEST_TREE: abdfb58e686d3a33cf93ae777e5303251d004b4e
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
@@ -49,7 +49,10 @@ jobs:
               assert r['status']=='completed' and r['conclusion']=='success' and r['head_sha']==p['head'] and r['run_attempt']==1
           Path('guest-evidence/producer-pins.json').write_text(json.dumps(pins,indent=2))
           PY
-          # R414: the exact updated PR includes the required QMP regression.
+          # Bind the signed-media snapshot consumer and matching role fixture.
+          test "$(git hash-object kernel/src/arch/aarch64/smp/browser_start/v8_snapshot.rs)" = 699af737b0484138c4da1c1016d33c3be7df6303
+          test "$(git hash-object tests/host/chromium_wayland_roles.rs)" = 45b99a974f5cca52308956181be2989b79189f17
+          # The exact updated PR includes the required QMP regression.
           test "$(git hash-object tools/shell.py)" = b53725c73cbc125d86c9ec34f4cb923bacc686d1
           test "$(git hash-object tools/test_shell_qmp.py)" = 294c4c2741cf154a1249be86bdb9476efcdb9201
           python3 -B tools/test_shell_qmp.py -v 2>&1 | tee guest-evidence/qmp-host.log
