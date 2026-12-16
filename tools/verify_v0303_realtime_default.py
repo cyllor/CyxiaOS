@@ -191,6 +191,16 @@ def periodic_capture_ready(events):
                 >= PERIODIC_PROGRESS_SAMPLES))
 
 
+def periodic_stopped_boundary(qmp, events, deadline):
+    """Recheck the complete-frame stopped observation, without renewing time."""
+    if time.monotonic() >= deadline:
+        raise TimeoutError("periodic stopped boundary exceeded the capture deadline")
+    if periodic_capture_ready(events):
+        return True
+    qmp.execute("cont")
+    return False
+
+
 def check(events, case, control_plane="off"):
     """Replay actual obligations and cumulative CPU without a guest verdict."""
     require(case in CASES, "unknown fixed workload")
@@ -921,6 +931,11 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 serial_read()
                 if candidate():
                     freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+                    # The complete-frame stop may expose another periodic release.
+                    # Retain the full trace, resume the same VM within the original
+                    # deadline, and only query the final topology at a ready boundary.
+                    if case == "periodic" and not periodic_stopped_boundary(qmp, events, deadline):
+                        continue
                     # Read after the final stop to keep the guest observation window unchanged.
                     qmp.execute("query-status")
                     qmp.execute("query-cpus-fast")
