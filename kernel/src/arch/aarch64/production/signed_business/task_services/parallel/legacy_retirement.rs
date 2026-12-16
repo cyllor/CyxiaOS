@@ -203,8 +203,14 @@ pub(in super::super::super) fn recover_retirement(
                 .map_err(|_| SvcError::Stale)?;
             // PUBLISHING cannot be retried. A failed/faulted finish or debit
             // retains this phase without issuing a completed tombstone.
-            group.runtime_legacy_publish_retirement();
+            // Verify the stopped dynamic owner and the Linux registration/VM
+            // obligations before any terminal store. The retained finalizer
+            // must not publish the child terminal, native state 4 or the
+            // application retirement observation while a dynamic
+            // responsibility is still unfulfilled; fail-stop keeps the
+            // original request keys and the independent Recovery supply.
             group.finish_linux_retirement();
+            group.runtime_legacy_publish_retirement();
             return Ok(true);
         }
         let child = child_state == REQUESTED;
