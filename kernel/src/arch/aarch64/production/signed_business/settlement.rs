@@ -86,8 +86,141 @@ pub(super) struct Receipt {
 
 static MAILBOXES: [Mailbox<Request, Receipt>; CPUS] = [const { Mailbox::new() }; CPUS];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+// One preallocated charge covers the mailboxes, the five reliable-wake
+// handshake words owned by signed_business (producer sequence, observed
+// sequence, wake count, waiter armed flag, waiter snapshot), the single-word
+// wake route table and the bounded wait attribution probe below. The literal
+// counts are tied to the actual statics by the const assertions that follow.
 pub(super) const METADATA_BYTES: usize =
-    core::mem::size_of_val(&MAILBOXES) + core::mem::size_of_val(&NEXT);
+    core::mem::size_of_val(&MAILBOXES) + core::mem::size_of_val(&NEXT)
+        + 6 * core::mem::size_of::<core::sync::atomic::AtomicU64>()
+        + 92 * core::mem::size_of::<core::sync::atomic::AtomicU64>();
+
+// Bounded CPU0 wait attribution evidence. CPU0 is the sole writer and EL0
+// has no mapping to this kernel-owned table. It participates in no accounting
+// or admission: its own execution cost lands in the original metered scope-0
+// gap that surrounds the wait. The native verifier captures the no_mangle
+// symbol after stopping a failed guest, exactly like the startup wait trace.
+//
+// Layout (u64 words, little endian):
+//   [0] magic "CYXWATT1"  [1] version 1  [2] sequence (even when stable)
+//   [3] count of finished waits  [4] count at the maximum record  [5..8] zero
+//   [8..50] latest record  [50..92] maximum record (by actual CPU)
+// Each 42-word record:
+//   [0] deadline_ns  [1] start wall  [2] start CPU tick  [3] flags
+//       (bit0 quiescent boot, bit1 GENERAL-only build)
+//   [4..34] six ordered phase samples, five words each:
+//       wall_before, CPU tick, wall_after, sampling PC, IRQS[0] count.
+//       The CPU read is bracketed by two wall reads at the same point, so a
+//       pair is attributable to one instant within the printed wall bracket.
+//       Phase order: 0 timer armed, 1 WFI returned, 2 timer deasserted
+//       (quiescent) or pre-unmask (runtime), 3 IRQs unmasked and handlers
+//       consumed, 4 IRQs masked again, 5 timer disabled. Phases 2..4 bracket
+//       the former phase4_timer_deasserted -> phase1_irqs_masked interval.
+//   [34..42] end wall, end CPU tick, actual CPU, observed wake sequence
+//       before/after the wait, settlement IRQ count delta, aborted flag,
+//       final IRQS[0] count.
+pub(super) const WAIT_PROBE_PHASES: usize = 6;
+const WAIT_PROBE_RECORD_WORDS: usize = 4 + WAIT_PROBE_PHASES * 5 + 8;
+pub(super) const WAIT_PROBE_WORDS: usize = 8 + 2 * WAIT_PROBE_RECORD_WORDS;
+const WAIT_PROBE_MAGIC: u64 = 0x4359_5857_4154_5431;
+
+#[unsafe(no_mangle)]
+pub(super) static V0303_SETTLEMENT_WAIT_ATTRIBUTION: [AtomicU64; WAIT_PROBE_WORDS] =
+    [const { AtomicU64::new(0) }; WAIT_PROBE_WORDS];
+
+const _: () = assert!(WAIT_PROBE_WORDS == 92);
+const _: () = assert!(
+    METADATA_BYTES
+        == core::mem::size_of_val(&MAILBOXES)
+            + core::mem::size_of_val(&NEXT)
+            + core::mem::size_of_val(&V0303_SETTLEMENT_WAIT_ATTRIBUTION)
+            + 6 * core::mem::size_of::<AtomicU64>()
+);
+
+/// Stack recorder for one wait. Phases store paired wall/CPU brackets with
+/// the sampling PC; finish publishes latest and maximum records only.
+pub(in super::super) struct WaitAttribution {
+    words: [u64; WAIT_PROBE_RECORD_WORDS],
+    seq_before: u64,
+    wake_before: u64,
+}
+
+impl WaitAttribution {
+    pub(in super::super) fn new(
+        deadline_ns: u64,
+        start_wall: u64,
+        start_cpu: u64,
+        flags: u64,
+        seq_before: u64,
+        wake_before: u64,
+    ) -> Self {
+        let mut words = [0; WAIT_PROBE_RECORD_WORDS];
+        words[..4].copy_from_slice(&[deadline_ns, start_wall, start_cpu, flags]);
+        Self { words, seq_before, wake_before }
+    }
+
+    pub(in super::super) fn phase(
+        &mut self,
+        phase: usize,
+        wall_before: u64,
+        cpu: u64,
+        wall_after: u64,
+        pc: u64,
+        irqs: u64,
+    ) {
+        if phase >= WAIT_PROBE_PHASES {
+            return;
+        }
+        let at = 4 + phase * 5;
+        self.words[at..at + 5].copy_from_slice(&[wall_before, cpu, wall_after, pc, irqs]);
+    }
+
+    pub(in super::super) fn finish(
+        mut self,
+        end_wall: u64,
+        end_cpu: u64,
+        seq_after: u64,
+        wake_after: u64,
+        aborted: bool,
+        irqs_end: u64,
+    ) {
+        let actual = end_cpu.checked_sub(self.words[2]).unwrap_or(u64::MAX);
+        let at = 4 + WAIT_PROBE_PHASES * 5;
+        self.words[at..at + 8].copy_from_slice(&[
+            end_wall,
+            end_cpu,
+            actual,
+            self.seq_before,
+            seq_after,
+            wake_after.checked_sub(self.wake_before).unwrap_or(0),
+            u64::from(aborted),
+            irqs_end,
+        ]);
+        let trace = &V0303_SETTLEMENT_WAIT_ATTRIBUTION;
+        let sequence = trace[2].load(Ordering::Relaxed);
+        trace[2].store(sequence + 1, Ordering::Release);
+        let count = trace[3].load(Ordering::Relaxed) + 1;
+        let latest = 8;
+        let maximum = 8 + WAIT_PROBE_RECORD_WORDS;
+        for (cell, value) in trace[latest..latest + WAIT_PROBE_RECORD_WORDS]
+            .iter()
+            .zip(self.words)
+        {
+            cell.store(value, Ordering::Relaxed);
+        }
+        if count == 1 || actual > trace[maximum + at + 2].load(Ordering::Relaxed) {
+            for (cell, value) in trace[maximum..].iter().zip(self.words) {
+                cell.store(value, Ordering::Relaxed);
+            }
+            trace[4].store(count, Ordering::Relaxed);
+        }
+        trace[0].store(WAIT_PROBE_MAGIC, Ordering::Relaxed);
+        trace[1].store(1, Ordering::Relaxed);
+        trace[3].store(count, Ordering::Relaxed);
+        trace[2].store(sequence + 2, Ordering::Release);
+    }
+}
 
 /// A linear, already-applied completion. Failure to settle its service grant
 /// retains APPLIED custody; neither another recovery turn nor the worker can
@@ -205,7 +338,8 @@ pub(super) fn submit(request: Request) -> Option<Receipt> {
             request,
         )
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    #[cfg(cyxia_business_realtime)]
+    // Every producer, RT or GENERAL, owes CPU0 the same reliable wake after
+    // the Release publication. The worker's own receipt polling is unchanged.
     notify_settlement();
     signal_scheduler_event();
     None

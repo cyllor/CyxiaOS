@@ -20,6 +20,7 @@ static WALL_NOW: AtomicU64 = AtomicU64::new(1);
 static EPOCH: AtomicU64 = AtomicU64::new(7);
 static CLOSED: AtomicBool = AtomicBool::new(false);
 static SIGNALS: AtomicU64 = AtomicU64::new(0);
+static NOTIFICATIONS: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum SvcError { Unauthorized, Busy, Unknown }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Error { Exhausted, Denied, Clock }
 mod cpu {
@@ -33,6 +34,9 @@ mod timer {
 }
 fn now_ns() -> u64 { WALL_NOW.load(Ordering::Acquire) }
 fn signal_scheduler_event() { SIGNALS.fetch_add(1, Ordering::Release); }
+// Host seam for the reliable wake: the real producer sequence/SGI ordering
+// is exercised by the handshake suite; here we only count the owed wake.
+fn notify_settlement() { NOTIFICATIONS.fetch_add(1, Ordering::Release); }
 fn fatal(reason: u64) -> ! { assert_eq!(reason, BUSINESS_FAULT); panic!("terminal custody"); }
 // ACTUAL_GATE
 #[path = "ACTUAL_SETTLEMENT_PATH"] mod settlement;
@@ -85,6 +89,7 @@ fn receive(slot: usize) -> settlement::Receipt {
 #[test] fn uncontended_completion_is_once_and_never_creates_pending_custody() {
     let dispatch = grant(2);
     WALL_NOW.store(20_001, Ordering::Release);
+    let before = NOTIFICATIONS.load(Ordering::Acquire);
     let receipt = settlement::submit(request(dispatch, 20_000)).unwrap();
     assert_eq!(receipt.request.dispatch, dispatch);
     assert_eq!(receipt.result, Ok(()));
@@ -92,6 +97,8 @@ fn receive(slot: usize) -> settlement::Receipt {
     assert!(!settlement::occupied());
     assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(20_000));
     assert_eq!(inspect(|s| s.active(2)), None);
+    assert_eq!(NOTIFICATIONS.load(Ordering::Acquire), before,
+        "an applied inline completion owes no publication wake");
 }
 #[test] fn contended_attempt_returns_with_original_dispatch_and_permit_held() {
     let dispatch = grant(2);
@@ -99,7 +106,10 @@ fn receive(slot: usize) -> settlement::Receipt {
     let token = Token { generation: 7, plane: Plane::Business };
     gate.open(token).unwrap();
     let permit = gate.try_enter(token).unwrap();
+    let before = NOTIFICATIONS.load(Ordering::Acquire);
     suspend(dispatch, 30_000);
+    assert_eq!(NOTIFICATIONS.load(Ordering::Acquire), before + 1,
+        "every retained publication owes CPU0 exactly one reliable wake");
     assert!(gate.view().running);
     assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
     assert!(try_scheduler(|_| ()).is_none());
@@ -364,8 +374,53 @@ mod signed_business {
 #[test] fn metadata_charges_the_complete_preallocated_mailboxes() {
     type ActualMailbox = mailbox_under_test::Mailbox<settlement::Request, settlement::Receipt>;
     assert_eq!(settlement::METADATA_BYTES,
-        core::mem::size_of::<[ActualMailbox; 4]>() + core::mem::size_of::<core::sync::atomic::AtomicUsize>());
+        core::mem::size_of::<[ActualMailbox; 4]>() + core::mem::size_of::<core::sync::atomic::AtomicUsize>()
+        + 6 * core::mem::size_of::<AtomicU64>() + 92 * core::mem::size_of::<AtomicU64>());
+    assert_eq!(core::mem::size_of_val(&settlement::V0303_SETTLEMENT_WAIT_ATTRIBUTION),
+        92 * core::mem::size_of::<AtomicU64>());
     assert!(settlement::METADATA_BYTES > 0);
+}
+#[test] fn wait_attribution_keeps_bounded_latest_and_max_paired_records() {
+    let trace = &settlement::V0303_SETTLEMENT_WAIT_ATTRIBUTION;
+    let base = trace[3].load(Ordering::Acquire);
+    // A short wait, then a longer one: latest follows the last wait while
+    // max retains the largest actual CPU span. Each phase stores the wall
+    // bracket around one CPU read plus the sampling PC.
+    let mut short = settlement::WaitAttribution::new(1_000, 10, 100, 0, 3, 7);
+    short.phase(0, 10, 100, 12, 0x1000, 0);
+    short.phase(3, 900, 150, 902, 0x1040, 1);
+    short.finish(950, 160, 4, 8, false, 1);
+    let mut long = settlement::WaitAttribution::new(5_000, 1_000, 200, 1, 4, 8);
+    long.phase(0, 1_000, 200, 1_002, 0x2000, 1);
+    long.phase(2, 4_800, 2_400, 4_802, 0x2020, 2);
+    long.phase(3, 4_810, 2_450, 4_812, 0x2030, 3);
+    long.finish(4_900, 2_500, 6, 10, false, 3);
+    assert_eq!(trace[0].load(Ordering::Acquire), 0x4359_5857_4154_5431);
+    assert_eq!(trace[1].load(Ordering::Acquire), 1);
+    assert_eq!(trace[3].load(Ordering::Acquire), base + 2);
+    assert_eq!(trace[2].load(Ordering::Acquire) % 2, 0);
+    let latest = 8;
+    let maximum = 8 + 42;
+    assert_eq!(trace[latest].load(Ordering::Acquire), 5_000);
+    assert_eq!(trace[latest + 34 + 2].load(Ordering::Acquire), 2_300);
+    assert_eq!(trace[latest + 34 + 3].load(Ordering::Acquire), 4);
+    assert_eq!(trace[latest + 34 + 4].load(Ordering::Acquire), 6);
+    assert_eq!(trace[latest + 34 + 5].load(Ordering::Acquire), 2);
+    assert_eq!(trace[maximum].load(Ordering::Acquire), 5_000);
+    assert_eq!(trace[maximum + 34 + 2].load(Ordering::Acquire), 2_300);
+    assert_eq!(trace[4].load(Ordering::Acquire), base + 2);
+    // The phase-2 bracket pairs one CPU read with its wall interval and PC.
+    assert_eq!(trace[latest + 4 + 2 * 5].load(Ordering::Acquire), 4_800);
+    assert_eq!(trace[latest + 4 + 2 * 5 + 1].load(Ordering::Acquire), 2_400);
+    assert_eq!(trace[latest + 4 + 2 * 5 + 2].load(Ordering::Acquire), 4_802);
+    assert_eq!(trace[latest + 4 + 2 * 5 + 3].load(Ordering::Acquire), 0x2020);
+    // An aborted handshake wait is recorded without phases and never
+    // displaces a real maximum.
+    let mut aborted = settlement::WaitAttribution::new(9_000, 6_000, 3_000, 0, 6, 10);
+    aborted.finish(6_010, 3_010, 7, 11, true, 4);
+    assert_eq!(trace[latest + 34 + 6].load(Ordering::Acquire), 1);
+    assert_eq!(trace[maximum].load(Ordering::Acquire), 5_000);
+    assert_eq!(trace[3].load(Ordering::Acquire), base + 3);
 }
 #[test] fn concurrent_claimers_apply_one_operation_and_receivers_deliver_once() {
     use mailbox_under_test::{Key, Mailbox};
