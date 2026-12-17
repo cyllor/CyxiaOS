@@ -394,7 +394,6 @@ pub(super) fn recover(
     }
     // Slot selection and gate acquisition are charged to this same turn.
     // Check again before taking custody: apply cannot be partially retried.
-    #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
     if let Err(error) = checkpoint() {
         release_scheduler();
         return Err(error);

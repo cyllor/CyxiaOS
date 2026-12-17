@@ -284,7 +284,6 @@ fn admission_race_probe() -> bool {
     assert!(settlement::pending());
     assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
 }
-#[cfg(feature = "v0303-dynamic-runtime-trial")]
 #[test] fn late_gate_releases_scheduler_and_preserves_pending_receipt() {
     let dispatch=grant(2);
     suspend(dispatch, 70_000);
@@ -294,12 +293,32 @@ fn admission_race_probe() -> bool {
         checks+=1;
         if checks==1 { Ok(()) } else { Err(SvcError::Busy) }
     });
-    assert!(matches!(result, Err(SvcError::Busy)));
+    assert!(matches!(result, Err(SvcError::Busy)), "late checkpoint must refuse before claim");
     assert_eq!(checks,2);
     assert!(settlement::pending());
     assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
     settlement::complete(recover().unwrap());
     assert_eq!(receive(2).request.dispatch, dispatch);
+    assert_eq!(inspect(|s| s.thread_cpu_ns(dispatch.thread)), Ok(70_000));
+}
+#[test] fn late_unknown_preserves_the_original_record_without_application() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    CPU.set(0);
+    let mut checks = 0;
+    let result = settlement::recover(&mut || {
+        checks += 1;
+        if checks == 1 { Ok(()) } else { Err(SvcError::Unknown) }
+    });
+    assert!(matches!(result, Err(SvcError::Unknown)));
+    assert_eq!(checks, 2);
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+    assert_eq!(inspect(|s| s.thread_cpu_ns(dispatch.thread)), Ok(0));
+    settlement::complete(recover().unwrap());
+    let receipt = receive(2);
+    assert_eq!(receipt.request.dispatch, dispatch);
+    assert_eq!(receipt.result, Ok(()));
     assert_eq!(inspect(|s| s.thread_cpu_ns(dispatch.thread)), Ok(70_000));
 }
 #[test] fn four_execution_slots_including_cpu0_receive_distinct_once_only_receipts() {
