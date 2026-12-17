@@ -182,6 +182,14 @@ jobs:
           python3 -B tools/check_kernel_layout.py > artifacts/v0302-host/kernel-layout.json
           python3 -B tools/verify_v0302_design_custody.py > artifacts/v0302-host/design-custody.json
           python3 -B -m tools.reconcile_v0302_proof_review > artifacts/v0302-host/proof-review.json
+      - name: Verify stopped scheduler custody and ordinary admission (host evidence only)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_signed_scheduler_settlement \
+            2>&1 | tee artifacts/v0302-host/signed-scheduler-settlement.log
+          grep -Eq '^Ran 4 tests in ' artifacts/v0302-host/signed-scheduler-settlement.log
       - name: Verify staged control snapshot and decision records (host evidence only)
         timeout-minutes: 10
         run: |
