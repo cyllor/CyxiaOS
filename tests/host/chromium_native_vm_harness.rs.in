@@ -2425,6 +2425,22 @@ mod production {
             LEDGER.with(|l| { let l = l.borrow(); assert!(l.pins.is_empty() && l.retained.is_empty() && l.shares.is_empty()); });
         }
 
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        #[test]
+        fn dynamic_exit_defers_ack_and_release_after_breaking_a_leaf() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            finish_anonymous_fault(&mut v, address, true);
+            let before = exit_step_snapshot(&v);
+            assert_eq!(v.try_retire_step(), Err(Errno::Again));
+            assert!(v.retiring && v.retirement_invalidated && !v.retired);
+            assert!(v.retirement_key.is_some());
+            assert_eq!(exit_step_snapshot(&v), before, "do not reclaim in the validation turn");
+            assert!(v.states.get(0, 0).unwrap().retirement_pin);
+            assert_eq!(v.retirement_batch[0], Some((0, 0)));
+            finish_paid_exit(&mut v);
+        }
+
         #[test]
         fn paid_exit_yields_between_private_data_owned_frames_and_tables() {
             let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);

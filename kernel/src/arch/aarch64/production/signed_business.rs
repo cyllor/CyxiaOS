@@ -2329,11 +2329,15 @@ pub(crate) fn worker(slot: usize) -> ! {
                     if guarded && grant.thread == thread {
                         return grant.reserved_ns < native_turn::NATIVE_TURN_NS;
                     }
-                    // For the browser image, defer a full leaf scan or BBM
-                    // preparation rather than entering on a residual slice.
+                    // The dynamic root also validates complete leaf tables
+                    // during exit. A residual grant can clear the generic
+                    // exit margin without funding a full preparation turn.
                     #[cfg(all(
                         cyxia_business_task_services,
-                        feature = "v0303-browser-image-trial"
+                        any(
+                            feature = "v0303-browser-image-trial",
+                            all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime))
+                        )
                     ))]
                     if slot == GROUP_CPU && grant.thread == thread {
                         return grant.reserved_ns < MAX_SLICE_NS;
