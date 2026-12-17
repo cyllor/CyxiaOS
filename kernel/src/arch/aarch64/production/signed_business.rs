@@ -911,15 +911,30 @@ fn thread(cpu: usize, epoch: u64) -> ObjectKey {
 }
 
 fn try_claim_settlement_scheduler() -> bool {
-    SCHEDULER_GATE
-        .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
-        .is_ok()
+    // Bit zero owns the scheduler; the other used bits reserve admission
+    // for retained settlement slots. Existing stopped work can still apply
+    // its own receipt. One attempt only, including when a reservation changes.
+    let state = SCHEDULER_GATE.load(Ordering::Relaxed);
+    state & SCHEDULER_HELD == 0
+        && SCHEDULER_GATE
+            .compare_exchange(
+                state,
+                state | SCHEDULER_HELD,
+                Ordering::Acquire,
+                Ordering::Relaxed,
+            )
+            .is_ok()
 }
 
 fn try_claim_scheduler() -> bool {
-    // Stopped records, including applied but not delivered receipts, retain
-    // priority. The Recovery consumer uses its own one-attempt entry below.
-    !settlement::occupied() && try_claim_settlement_scheduler()
+    // The ordinary CAS is also the admission linearization point. A stopped
+    // peer reserves its bit before publishing its mailbox, so a stale empty
+    // scan cannot admit work after that reservation. Already admitted access
+    // is not revoked by this gate.
+    !settlement::occupied()
+        && SCHEDULER_GATE
+            .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
 }
 
 pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
@@ -938,7 +953,7 @@ fn access_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
 }
 
 fn release_scheduler() {
-    SCHEDULER_GATE.store(0, Ordering::Release);
+    SCHEDULER_GATE.fetch_and(!SCHEDULER_HELD, Ordering::Release);
     if settlement::pending() {
         signal_scheduler_event();
     }
