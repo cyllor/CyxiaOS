@@ -192,3 +192,69 @@ fn runtime_batch_shared_last_mapping_revokes_before_releasing_object_backing() {
     assert!(space.root().unwrap().translate(BASE).is_none());
     shared.tables[0].synchronize(&mut space, BASE, false).unwrap();
 }
+
+#[test]
+fn runtime_batch_shared_failed_prefix_retains_custody_then_rejects_retired_access() {
+    let _lock = runtime::TEST.lock().unwrap(); runtime::reset();
+    let (_memory, mut space) = owner();
+    let mut shared = SharedMappings { maps: Maps::new(), tables: (0..PAGES / 512).map(|_| PageTable::empty()).collect() };
+    let mapping = shared.maps.prepare(1, 0, 8192, 3, true).unwrap();
+    shared.maps.insert(mapping).unwrap();
+    shared.tables[0].set(0, PA, 3).unwrap();
+    shared.tables[0].set(1, PA + 4096, 3).unwrap();
+    shared.tables[0].synchronize(&mut space, BASE, true).unwrap();
+    crate::shared_memory::DROPS.store(0, Ordering::Relaxed);
+
+    // A resident root cannot be revoked. The fixture propagates the real error
+    // as a panic, just as the existing heap revoke tests do.
+    space.root().unwrap().enter_cpu(2).unwrap();
+    let rejected = catch_unwind(AssertUnwindSafe(|| {
+        shared.unmap_with_revoke(BASE, 2, |address, pages| space.revoke_range(address, pages).unwrap()).unwrap();
+    }));
+    space.root().unwrap().leave_cpu(2);
+    assert!(rejected.is_err());
+    assert_eq!(shared.maps.whole(BASE, 2), Ok(mapping));
+    assert_eq!(crate::shared_memory::DROPS.load(Ordering::Relaxed), 0);
+    assert_eq!(runtime::count(PA), 1 | 1 << 20);
+    assert_eq!(runtime::count(PA + 4096), 1 | 1 << 20);
+
+    // Inject a failing second alias update; the first leaf may already be
+    // revoked, but neither the original metadata nor backing release is retired.
+    let epoch = space.root().unwrap().epoch();
+    runtime::set_count(PA + 4096, 0);
+    runtime::take_epoch_publications();
+    let failed = catch_unwind(AssertUnwindSafe(|| {
+        shared.unmap_with_revoke(BASE, 2, |address, pages| space.revoke_range(address, pages).unwrap()).unwrap();
+    }));
+    runtime::set_count(PA + 4096, 1 | 1 << 20);
+    assert!(failed.is_err());
+    assert!(space.root().unwrap().translate(BASE).is_none());
+    assert_eq!(space.root().unwrap().translate(BASE + 4096).unwrap().physical, PA + 4096);
+    assert_eq!(space.root().unwrap().epoch(), epoch + 1);
+    assert_eq!(runtime::take_epoch_publications(), 1);
+    assert_eq!(shared.maps.whole(BASE, 2), Ok(mapping));
+    assert_eq!(crate::shared_memory::DROPS.load(Ordering::Relaxed), 0);
+    assert_eq!(runtime::count(PA), 0);
+    assert!(!runtime::gate());
+
+    // A valid retry must finish the remaining leaf before the sole drop.
+    // Once the original mapping is removed, local metadata must reject both
+    // access modes and permission restoration, including after staging sync.
+    shared.unmap_with_revoke(BASE, 2, |address, pages| space.revoke_range(address, pages).unwrap()).unwrap();
+    assert_eq!(crate::shared_memory::DROPS.load(Ordering::Relaxed), 1);
+    assert!(shared.maps.iter().next().is_none());
+    for address in [BASE, BASE + 4096] {
+        assert_eq!(shared.maps.access(address, 1, false), Err(Errno::Fault));
+        assert_eq!(shared.maps.access(address, 1, true), Err(Errno::Fault));
+    }
+    for protection in [1, 3] {
+        assert_eq!(shared.maps.protect(BASE, 8192, protection), Err(Errno::Inval));
+    }
+    shared.tables[0].synchronize(&mut space, BASE, false).unwrap();
+    for (address, physical) in [(BASE, PA), (BASE + 4096, PA + 4096)] {
+        assert!(space.root().unwrap().translate(address).is_none());
+        assert_eq!(runtime::count(physical), 0);
+    }
+    assert_eq!(shared.unmap_with_revoke(BASE, 2, |_, _| panic!("retired mapping reached revoke")), Err(Errno::Inval));
+    assert_eq!(crate::shared_memory::DROPS.load(Ordering::Relaxed), 1);
+}
