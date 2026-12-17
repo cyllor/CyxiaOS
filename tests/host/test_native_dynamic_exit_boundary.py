@@ -73,6 +73,11 @@ def source(mutant=None):
         if methods.count(old) != 1:
             raise AssertionError("retained dynamic exit branch not found exactly once")
         methods = methods.replace(old, old.replace("RunState::Blocked", "RunState::Exited"), 1)
+    elif mutant == "skip_serial_retirement_gate":
+        old = "        self.dynamic_retirement_snapshot();\n"
+        if methods.count(old) != 1:
+            raise AssertionError("serial retirement gate not found exactly once")
+        methods = methods.replace(old, "", 1)
     elif mutant == "replace_code":
         old = "self.dynamic.stage != 8 || original != code"
         if methods.count(old) != 1:
@@ -168,6 +173,13 @@ class NativeDynamicExitBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
         self.assertIn("retained exit code must reject replacement", result.stderr)
         print("exit-code guard removal RED: a replacement code reached VM retirement")
+
+    def test_serial_stage8_guard_bypass_is_rejected(self):
+        result = execute("skip_serial_retirement_gate",
+                         ("--exact", "serial_stage8_refusal_preserves_original_zero_exit_and_all_custody"))
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("retirement gate was bypassed", result.stderr)
+        print("serial stage-8 custody guard removal RED: retirement gate was bypassed")
 
 
 if __name__ == "__main__":
