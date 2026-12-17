@@ -1,4 +1,4 @@
-name: V0.30.2 development checks
+name: V0.30.3 development checks
 
 on:
   push:
@@ -182,6 +182,17 @@ jobs:
           python3 -B tools/check_kernel_layout.py > artifacts/v0302-host/kernel-layout.json
           python3 -B tools/verify_v0302_design_custody.py > artifacts/v0302-host/design-custody.json
           python3 -B -m tools.reconcile_v0302_proof_review > artifacts/v0302-host/proof-review.json
+      - name: Verify control settlement receipt identity (host evidence only)
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_control_settlement_evidence \
+            2>&1 | tee artifacts/v0302-host/control-settlement-evidence.log
+          cargo test --locked --offline -p cyxia-prototype --test native_control_settlement \
+            -- --nocapture --test-threads=1 \
+            2>&1 | tee artifacts/v0302-host/control-settlement-producer.log
+          PYTHONPATH=tools:tests/host:. python3 -B tools/test_control_settlement_evidence.py \
+            --producer-log artifacts/v0302-host/control-settlement-producer.log \
+            2>&1 | tee artifacts/v0302-host/control-settlement-cross-language.log
       - name: Verify staged control snapshot and decision records (host evidence only)
         timeout-minutes: 10
         run: |

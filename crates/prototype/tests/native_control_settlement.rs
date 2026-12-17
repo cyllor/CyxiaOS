@@ -64,6 +64,8 @@ fn every_control_cpu_retains_the_exact_consumed_budget_failure() {
         let duplicate = scheduler.complete_control(credit, actual, finish);
         log.settled(credit, actual, finish, duplicate, false);
         assert_eq!(log.snapshot(), words);
+        // Export the actual writer output for the separate host parser check.
+        println!("CONTROL_SETTLEMENT_WORDS={words:?}");
     }
     assert_eq!(log.snapshot()[1], 1);
     assert_eq!(core::mem::size_of::<Evidence>(), 512);

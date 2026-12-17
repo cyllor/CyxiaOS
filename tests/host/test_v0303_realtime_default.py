@@ -638,6 +638,45 @@ class RealtimeDefaultTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(stalled, "periodic")
 
+    def test_periodic_stopped_boundary_rechecks_new_release(self):
+        from unittest.mock import Mock
+        from tools.verify_v0303_realtime_default import periodic_capture_ready, periodic_stopped_boundary
+        events = rows()
+        self.assertTrue(periodic_capture_ready(events))
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        events.append(("RT_RELEASE", 2, release, release + DEADLINE_NS))
+        events.append(("RT_SETTLE", 2, 1_000_000, 1_000_000))
+        # The historical capture stopped at a stale three-completion hint.
+        # A newly visible fourth release must not be truncated or counted complete.
+        with self.assertRaisesRegex(ValueError, "insufficient complete periodic jobs"):
+            check(events, "periodic")
+        qmp = Mock()
+        with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=1):
+            self.assertFalse(periodic_stopped_boundary(qmp, events, 2))
+            qmp.execute.assert_called_once_with("cont")
+            events.append(("RT_COMPLETE", 2, release + 2_000_000, release + PERIOD_NS))
+            self.assertTrue(periodic_stopped_boundary(qmp, events, 2))
+            qmp.execute.assert_called_once_with("cont")
+        self.assertEqual(check(events, "periodic")["completed_jobs"], 4)
+
+    def test_periodic_stopped_boundary_never_renews_deadline_or_hides_stop(self):
+        from unittest.mock import Mock
+        from tools.verify_v0303_realtime_default import periodic_stopped_boundary
+        events = rows()
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        events.append(("RT_RELEASE", 2, release, release + DEADLINE_NS))
+        qmp = Mock()
+        with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=2):
+            with self.assertRaises(TimeoutError):
+                periodic_stopped_boundary(qmp, events, 2)
+        qmp.execute.assert_not_called()
+        events.append(("RT_STOP", 2, 1, 0))
+        with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=1):
+            self.assertTrue(periodic_stopped_boundary(qmp, events, 2))
+        qmp.execute.assert_not_called()
+        with self.assertRaises(ValueError):
+            check(events, "periodic")
+
     def test_default_on_requires_real_attachment_and_a_decision(self):
         enabled = rows()
         enabled[1] = ("CYXIA_CONTROL_PLANE", 1, 1, 13)

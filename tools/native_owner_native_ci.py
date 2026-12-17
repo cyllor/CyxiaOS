@@ -60,6 +60,26 @@ JIT_FIELDS = ("magic", "version", "begin_completed", "end_completed", "registere
               "last_publication_ack_mask", "content_generation", "pending_request",
               "last_completed_request", "retained_retire_request", "live_explicit_refs",
               "vm_physically_retired")
+# Diagnostic labels for the frozen control_rpc_v1::Error discriminants.
+# These are native RPC values, not Linux errno and not verdicts.
+NATIVE_RPC_ERRNO_NAMES = {
+    -1: "Auth",
+    -2: "Format",
+    -3: "Schema",
+    -4: "Stale",
+    -5: "Conflict",
+    -6: "Timeout",
+    -7: "Expired",
+    -8: "Capacity",
+    -9: "Budget",
+    -10: "Busy",
+    -11: "Unsupported",
+    -12: "Fault",
+    -13: "Again",
+    -14: "NoMemory",
+    -15: "NoSpace",
+    -16: "Io",
+}
 JIT_DIAGNOSTIC_MAGIC = 0x4359584A44473131
 JIT_DIAGNOSTIC_FIELDS = ("magic", "request_id", "session_id", "wire_command", "stage",
                          "native_errno", "started_ns", "finished_ns", "deadline_ns")
@@ -276,6 +296,7 @@ def decode_jit_diagnostic(raw):
     if row["native_errno"] >= 1 << 63:
         row["native_errno"] -= 1 << 64
     result.update(row)
+    result["native_errno_name"] = NATIVE_RPC_ERRNO_NAMES.get(row["native_errno"], "UNKNOWN")
     result["elapsed_ns"] = row["finished_ns"] - row["started_ns"]
     result["counter_regressed"] = row["finished_ns"] < row["started_ns"]
     result["stage_name"] = {
