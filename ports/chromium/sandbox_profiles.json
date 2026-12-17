@@ -531,8 +531,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
-        "sha256": "60a4f7fa82c434937c62aeb3abbf249a02a0bed9d6a8d56d88ce447f137587ba",
-        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest cf2f8460e02b55e1c0390d60ddc9d16a00e0ef8965bfd6126479401fb83d451e. 2026-12-12 CyxDiag. Bound active dispatch scans by the greatest CPU index ever used, including delegated work. Share the settlement gate acquisition and timestamp FILE wake transitions under the gate. In the dynamic trial keep IRQs masked and request a private timer wake after 64 contended WFE retries. No changes to profile values, scheduling budgets, or Chromium gate states. Previous digest 29dfaf0f10128e271336ba5d2fb34808a013ee118e52a0b9d8296b2387c038c7. 2026-12-12 Rebind the optional V2 multi-library, VM and JIT trial, metered FILE service, paged ELF and isolated group IPC. Preserve existing profile values and browser admission gates. Previous digest 7e6f1907b2c5a1e3ad3f21ad747e41367c34488e6c12245a632f4e5c7d36022f."
+        "sha256": "23059a2e046e5a7afe652b050cec091b72c0691ae51ce1e7fc78150526b9a002",
+        "drift_reason": "Integration of PR #283 with V0.30.3 e4b3e6fe on 2026-12-10: preserve the default-disabled protected Linux process trial and current mainline mechanisms; rebind the merged implementation bytes without changing capacity or runtime acceptance. Previous digest cf2f8460e02b55e1c0390d60ddc9d16a00e0ef8965bfd6126479401fb83d451e. 2026-12-12 CyxDiag. Bound active dispatch scans by the greatest CPU index ever used, including delegated work. Share the settlement gate acquisition and timestamp FILE wake transitions under the gate. In the dynamic trial keep IRQs masked and request a private timer wake after 64 contended WFE retries. No changes to profile values, scheduling budgets, or Chromium gate states. Previous digest 29dfaf0f10128e271336ba5d2fb34808a013ee118e52a0b9d8296b2387c038c7. 2026-12-12 Rebind the optional V2 multi-library, VM and JIT trial, metered FILE service, paged ELF and isolated group IPC. Preserve existing profile values and browser admission gates. Previous digest 7e6f1907b2c5a1e3ad3f21ad747e41367c34488e6c12245a632f4e5c7d36022f. 2026-12-17: Cap both dynamic FILE entries with one earlier stop timer. Preserve original grants."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/file_owner/client_read.rs",
@@ -576,8 +576,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
-        "sha256": "60f6302983c7566549372f5c084fc43077d9661c5e42331263b9945963d3b514",
-        "drift_reason": "2026-12-14 F02-02 bounded paid settlement. Explicit native dependency; no acceptance gate promoted. 2026-12-14 F02-03 retained non-arena finalizers, settlement error handoff and bounded console turn. Previous digest 56ed0aded7308fcb41b9fb53427cb836906517c0c91b05576c76b441184cf1c2. No acceptance gate promoted. 2026-12-15 RT settlement notification and dispatch accounting. Previous digest e8365efa4042fd0219a43ad340bcd78d0eeeadc506c2b78dd3f1015c23924379. 2026-12-15 Avoid deferred settlement chains and meter boundary waits. Previous digest 8c5a15f6fd84fa53e58df681cb79b6236e33aabe833674243a8d0f9c61b4569a. 2026-12-16 F02 lane integration rebind (SG-1): F02 L1 settlement-wait lane d9a40861 extends the reliable settlement notification handshake to GENERAL producers with paired in-wait sampling attribution. Previous digest b539ce6e6098a6b5e8df26c1934556f7056419867a49afb9d16fb28c64fd8c10. No acceptance gate promoted."
+        "sha256": "5c9162e0fed30134f0c65e471b20b68cb7ba7c6cba71b9b1d58b7f6f13f11cec",
+        "drift_reason": "2026-12-14 F02-02 bounded paid settlement. Explicit native dependency; no acceptance gate promoted. 2026-12-14 F02-03 retained non-arena finalizers, settlement error handoff and bounded console turn. Previous digest 56ed0aded7308fcb41b9fb53427cb836906517c0c91b05576c76b441184cf1c2. No acceptance gate promoted. 2026-12-15 RT settlement notification and dispatch accounting. Previous digest e8365efa4042fd0219a43ad340bcd78d0eeeadc506c2b78dd3f1015c23924379. 2026-12-15 Avoid deferred settlement chains and meter boundary waits. Previous digest 8c5a15f6fd84fa53e58df681cb79b6236e33aabe833674243a8d0f9c61b4569a. 2026-12-16 F02 lane integration rebind (SG-1): F02 L1 settlement-wait lane d9a40861 extends the reliable settlement notification handshake to GENERAL producers with paired in-wait sampling attribution. Previous digest b539ce6e6098a6b5e8df26c1934556f7056419867a49afb9d16fb28c64fd8c10. No acceptance gate promoted. 2026-12-17: Recheck the same dynamic Recovery grant before claiming a settlement mailbox."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs",
@@ -796,8 +796,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_resident/console_turn.rs",
-        "sha256": "68a8bb5c4a9490557806f474b3578102429240311819e5dfc4c4497dbc3ad4f3",
-        "drift_reason": "2026-12-14 F02-03 retained non-arena finalizers, settlement error handoff and bounded console turn. Explicit native dependency; no acceptance gate promoted."
+        "sha256": "5fd5739f3dda5243687a848682a7445d7a28a2ac0bfe8e5cc354115b431b61d0",
+        "drift_reason": "2026-12-14 F02-03 retained non-arena finalizers, settlement error handoff and bounded console turn. Explicit native dependency; no acceptance gate promoted. 2026-12-17: Leave half the original dynamic console grant for in-flight work and settlement."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs",

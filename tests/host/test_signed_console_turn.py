@@ -67,13 +67,15 @@ class SignedConsoleTurnTests(unittest.TestCase):
     def setUpClass(cls):
         cls.libraries = build_dependencies()
 
-    def execute(self, historical=False, selected=()):
+    def execute(self, historical=False, selected=(), dynamic=False):
         with tempfile.TemporaryDirectory(prefix='cyx-console-turn-') as temporary:
             directory = Path(temporary)
             code, binary = directory / 'console.rs', directory / 'console'
             code.write_text(source(historical))
             command = [os.environ.get('RUSTC', 'rustc'), '--edition=2024', '--test', str(code),
                        '--cfg', 'feature="v0303-group-parallel-trial"', '-o', str(binary)]
+            if dynamic:
+                command.extend(['--cfg', 'feature="v0303-dynamic-runtime-trial"'])
             for name, library in self.libraries.items():
                 command += ['--extern', name + '=' + str(library), '-L', 'dependency=' + str(library.parent)]
             built = subprocess.run(command, text=True, capture_output=True, timeout=60)
@@ -84,8 +86,9 @@ class SignedConsoleTurnTests(unittest.TestCase):
             return result
 
     def test_actual_partial_console_and_original_budget(self):
-        result = self.execute()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for dynamic in (False, True):
+            result = self.execute(dynamic=dynamic)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_historical_drain_does_not_observe_remaining_turn(self):
         result = self.execute(historical=True, selected=(

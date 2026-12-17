@@ -313,6 +313,7 @@ fn only_fresh_general_dispatches_wait_for_refill() {
 
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
         self.run_cases(source_program(), 15)
+        self.run_cases(source_program(), 16, ("--cfg", 'feature="v0303-dynamic-runtime-trial"'))
 
     def test_idle_poll_debits_and_signed_realtime_fallback(self):
         source = poll_program()
