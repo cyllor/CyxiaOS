@@ -521,6 +521,12 @@ fn serial_stage8_refusal_preserves_original_zero_exit_and_all_custody() {
     let (mut g, mut c) = setup();
     c.regs[0] = 0;
     assert_eq!(first_paid_turn(&mut g, &mut c), RunState::Blocked);
+    // The first retained exit has not closed stdio. Exercise the actual
+    // continuation once: close runtime descriptors, then hit the VM's
+    // bounded Again seam before FILE custody can be released.
+    assert_eq!(g.runtime.descriptors(0).unwrap().runtime_descriptors(), 3);
+    assert_eq!(continuation_paid_turn(&mut g, &mut c, 1), RunState::Blocked);
+    assert_eq!(g.vm.vm.calls, 1);
     assert_eq!(g.dynamic.exit_started, Some(0));
     assert_eq!(g.dynamic.stage, 8);
     assert!(!g.dynamic.exit_drained);
@@ -541,7 +547,7 @@ fn serial_stage8_refusal_preserves_original_zero_exit_and_all_custody() {
         assert_eq!(g.owner, owner);
         assert_eq!(c.regs, regs);
         assert_eq!(g.objects.snapshot(), before);
-        assert_eq!(g.vm.vm.calls, 0);
+        assert_eq!(g.vm.vm.calls, 1);
         assert_eq!(file::calls(), 0);
         assert_eq!(g.linux.exit_calls, 0);
         assert_eq!((report(2), report(14), report(90), report(91)), (3, 0, 0, 0));
