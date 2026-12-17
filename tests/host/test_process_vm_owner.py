@@ -461,12 +461,23 @@ class ProcessVmOwnerTests(unittest.TestCase):
             item(task_services, "pub(super) fn fence_vm_admission("),
             item(task_services, "fn revalidate_vm_make("),
         ))
+        vm = (native.parent.parent / "task_vm.rs").read_text()
+        vm_entry = "\n".join(item(vm, signature) for signature in (
+            "fn subject(&self)", "fn live(&self)",
+            "pub(super) fn observe_enter(", "pub(super) fn observe_stopped(",
+        ))
         source = template.replace("// ACTUAL_TYPES", types).replace(
             "// ACTUAL_NATIVE_ADMISSION", admission).replace(
             "// ACTUAL_PARENT_ROOT_CLEANUP", cleanup)
         rustc = os.environ.get("RUSTC", str(Path.home() / ".cargo/bin/rustc"))
-        for sharded, omit_cleanup_owner, omit_staging_gate in ((False, False, False), (True, False, False), (False, True, False), (False, False, True)):
-            with self.subTest(sharded=sharded, omit_cleanup_owner=omit_cleanup_owner, omit_staging_gate=omit_staging_gate), tempfile.TemporaryDirectory(prefix="cyx-vm-context-") as directory:
+        variants = (
+            (False, False, False, False), (True, False, False, False),
+            (False, True, False, False), (False, False, True, False),
+            (False, False, False, True),
+        )
+        for sharded, omit_cleanup_owner, omit_staging_gate, old_closed_entry in variants:
+            with self.subTest(sharded=sharded, omit_cleanup_owner=omit_cleanup_owner,
+                              omit_staging_gate=omit_staging_gate, old_closed_entry=old_closed_entry), tempfile.TemporaryDirectory(prefix="cyx-vm-context-") as directory:
                 path = Path(directory)
                 selected = source
                 owner = native
@@ -481,6 +492,13 @@ class ProcessVmOwnerTests(unittest.TestCase):
                     self.assertNotEqual(changed, owner_source)
                     owner = path / "owner_context.rs"
                     owner.write_text(changed)
+                entry = vm_entry
+                if old_closed_entry:
+                    old = item(entry, "if !self.live() {")
+                    changed = entry.replace(old, "if !self.live() { return Err(SvcError::Unauthorized); }", 1)
+                    self.assertNotEqual(changed, entry)
+                    entry = changed
+                selected = selected.replace("// ACTUAL_VM_ENTRY", entry)
                 selected = selected.replace("// ACTUAL_NATIVE_OWNER", owner_host_module(owner))
                 (path / "context.rs").write_text(selected)
                 command = [rustc, "--edition=2024", "--test", str(path / "context.rs"), "-o", str(path / "context")]
@@ -492,10 +510,13 @@ class ProcessVmOwnerTests(unittest.TestCase):
                 self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
                 run = subprocess.run([str(path / "context"), "--test-threads=1"],
                                      capture_output=True, text=True, timeout=30)
-                negative = omit_cleanup_owner or omit_staging_gate
+                negative = omit_cleanup_owner or omit_staging_gate or old_closed_entry
                 self.assertEqual(run.returncode, 101 if negative else 0, run.stdout + run.stderr)
                 self.assertIn("::actual_registration_activates_cpu0_and_migrates_without_cpu_authority ... " +
                               ("FAILED" if negative else "ok"), run.stdout)
+                if old_closed_entry:
+                    self.assertIn("exact closed owner must refuse entry without fatal authorization error", run.stderr)
+                    print("old closed VM entry RED: exact closed owner returned Unauthorized")
 
     def test_actual_owner_execution_and_bbm_records(self):
         identity = (CORE / "control_plane/mod.rs").read_text()
