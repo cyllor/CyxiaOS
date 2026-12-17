@@ -7,6 +7,7 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import struct
 import sys
 import tempfile
@@ -567,6 +568,36 @@ class NativeJitDiagnosticTests(unittest.TestCase):
         self.assertEqual(result["stage"], 8)
         self.assertEqual(result["elapsed_ns"], 10)
         self.assertFalse(result["counter_regressed"])
+
+    def test_native_rpc_labels_match_actual_rust_discriminants(self):
+        source = (ROOT / "crates/kernel-core/src/control_plane/control_rpc_v1.rs").read_text()
+        enum = re.search(r"pub enum Error\s*\{([^}]+)\}", source)
+        self.assertIsNotNone(enum)
+        entries = re.findall(r"^\s*(\w+)\s*=\s*(-\d+),\s*$", enum.group(1), re.M)
+        self.assertTrue(entries)
+        self.assertEqual(ci.NATIVE_RPC_ERRNO_NAMES,
+                         {int(value): name for name, value in entries})
+        for name, value in entries:
+            with self.subTest(name=name):
+                result = ci.decode_jit_diagnostic(self.diagnostic(
+                    stage=4, native_errno=int(value)))
+                self.assertEqual(result["native_errno"], int(value))
+                self.assertEqual(result["native_errno_name"], name)
+                self.assertFalse(result["authoritative"])
+
+    def test_metadata_again_is_not_auth_or_a_timeout_verdict(self):
+        for code, name in ((-13, "Again"), (-1, "Auth"), (-6, "Timeout"),
+                           (-999, "UNKNOWN")):
+            with self.subTest(code=code):
+                result = ci.decode_jit_diagnostic(self.diagnostic(
+                    stage=4, native_errno=code, finished_ns=150))
+                self.assertEqual(result["stage_name"], "metadata_gate")
+                self.assertEqual(result["native_errno_name"], name)
+                self.assertEqual(result["native_errno"], code)
+                self.assertEqual(result["elapsed_ns"], 60)
+                self.assertFalse(result["authoritative"])
+                self.assertNotIn("status", result)
+        self.assertNotIn("native_errno_name", ci.decode_jit_diagnostic(bytes(72)))
 
     def test_stop_stage_diagnostic_is_observation_only(self):
         result = ci.decode_jit_diagnostic(self.diagnostic(stage=23))
