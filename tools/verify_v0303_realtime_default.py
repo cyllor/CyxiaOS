@@ -793,6 +793,91 @@ def capture_scratch_error(qmp, raw, loads, output, result):
         result["errors"][name] = str(error)
 
 
+
+# Failure-only snapshots of the fixed three-root RT reference profile.
+# These are not a coherent scheduler transaction or CPU-stop proof.
+BUSINESS_STATE_WIDTHS = {"TURNS": 24, "ACTIVE": 24, "STOPPED_ROOTS": 24,
+                         "SCHEDULER_GATE": 1, "EPOCH": 8, "PUBLISHED": 8, "RETIRED": 8}
+
+
+def stopped_business_locations(raw, loads):
+    """Resolve only named, exact-size objects in unique writable LOADs."""
+    parsed = decode_elf(raw)
+    off, size, count = parsed["section_offset"], parsed["section_size"], parsed["section_count"]
+    require(size == 64 and 0 < count <= 1024 and off >= 64
+            and off + size * count <= len(raw), "bad business symbol sections")
+    sections = [struct.unpack_from("<IIQQQQIIQQ", raw, off + size * i) for i in range(count)]
+    prefix = b"_ZN12cyxia_kernel3smp10production15signed_business"
+    patterns = {label: re.compile(re.escape(prefix + str(len(label)).encode() + label.encode())
+                                 + rb"17h[0-9a-f]{16}E(?:\.[0-9]+)?")
+                for label in BUSINESS_STATE_WIDTHS if label != "RETIRED"}
+    names = {label: [] for label in BUSINESS_STATE_WIDTHS}
+    for section in sections:
+        if section[1] != 2:
+            continue
+        require(section[6] < count and section[9] == 24 and section[5] % 24 == 0
+                and section[4] + section[5] <= len(raw), "bad business symbol table")
+        strings = sections[section[6]]
+        require(strings[1] == 3 and strings[4] + strings[5] <= len(raw), "bad business symbol strings")
+        table = raw[strings[4]:strings[4] + strings[5]]
+        for pos in range(section[4], section[4] + section[5], 24):
+            index, info, _, shndx, _, width = struct.unpack_from("<IBBHQQ", raw, pos)
+            require(index < len(table), "bad business symbol offset")
+            end = table.find(b"\0", index)
+            require(end >= 0, "unterminated business symbol")
+            name = table[index:end]
+            label = ("RETIRED" if name == b"V020_SIGNED_BUSINESS_RETIRED"
+                     else next((k for k, pattern in patterns.items() if pattern.fullmatch(name)), None))
+            if label is not None:
+                require(info & 15 == 1 and 0 < shndx < count and width == BUSINESS_STATE_WIDTHS[label],
+                        "invalid business state object " + label)
+                names[label].append(name.decode("ascii"))
+    locations = {}
+    for label, width in BUSINESS_STATE_WIDTHS.items():
+        require(len(names[label]) == 1, "missing or ambiguous business state object " + label)
+        location = symbol(raw, names[label][0], loads)
+        va, pa = location["va"], location["pa"]
+        alignment = 1 if width == 1 else 8
+        require(location["size"] == width and va % alignment == pa % alignment == 0
+                and sum(1 for seg in loads if seg["flags"] & 2 and seg["va"] <= va
+                        and va + width <= seg["va"] + seg["mem"]
+                        and va - seg["va"] + seg["pa"] == pa) == 1,
+                "business state object not in unique writable LOAD " + label)
+        require(all(pa + width <= other["pa"] or other["pa"] + other["size"] <= pa
+                    for other in locations.values()), "overlapping business state objects")
+        locations[label] = dict(location, symbol=names[label][0])
+    return locations
+
+
+def capture_stopped_business(qmp, raw, loads, output, result):
+    """Keep optional diagnostic bytes under the existing stopped allowance."""
+    group = "signed-business-state"
+    try:
+        require(qmp.deadline is not None and math.isfinite(qmp.deadline)
+                and time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+        status = qmp.execute("query-status")
+        require(status.get("running") is False and status.get("status") == "paused",
+                "business state capture requires paused VM")
+        locations = stopped_business_locations(raw, loads)
+    except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+        result["errors"][group] = str(error)
+        return
+    for label, location in locations.items():
+        name = group + "-" + label.lower()
+        try:
+            require(time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+            path = output / (name + ".bin")
+            qmp.execute("pmemsave", {"val": location["pa"], "size": location["size"], "filename": str(path)})
+            data = path.read_bytes()
+            result["reports"][name] = {"file": path.name, "location": location,
+                "bytes": len(data), "sha256": sha256(data).hexdigest(),
+                "complete": len(data) == location["size"], "authoritative": False}
+            require(len(data) == location["size"], "partial stopped business observation")
+        except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+            result["errors"][name] = str(error)
+
+
+
 def capture_failure_observations(qmp, kernel, output):
     """Existing observations, inside the failed VM's shared stop allowance.
 
@@ -843,6 +928,8 @@ def capture_failure_observations(qmp, kernel, output):
                             "size": 64} for role in (2, 8)}
     except (OSError, ValueError, RuntimeError, TimeoutError) as error:
         result["errors"][name] = str(error)
+        if stopped.get("status") == "paused":
+            capture_stopped_business(qmp, raw, loads, output, result)
         return result
     for role, location in locations.items():
         name = f"V020_SIGNED_ROLE_PROBE_{role}"
@@ -859,6 +946,8 @@ def capture_failure_observations(qmp, kernel, output):
             require(len(data) == location["size"], "partial stopped role observation")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["errors"][name] = str(error)
+    if stopped.get("status") == "paused":
+        capture_stopped_business(qmp, raw, loads, output, result)
     return result
 
 
