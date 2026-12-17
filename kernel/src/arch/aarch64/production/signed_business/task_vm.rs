@@ -3082,6 +3082,13 @@ impl Vm<'_> {
                 self.header.retirement_invalidated = true;
                 Ok(())
             }))?;
+            // Validation walks every retained L3 before the descriptor
+            // break. Keep this exact fence, batch and pins across the paid
+            // yield. Resume at target ACKs before releasing any frame.
+            #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+            if bounded {
+                return Err(Errno::Again);
+            }
         }
         self.acknowledge_targets(key, &[None; MAX_PAGES])?;
         if self.header.execution.pending_mask() != 0 {

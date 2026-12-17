@@ -373,6 +373,13 @@ pub(super) fn recover(
     if !try_claim_settlement_scheduler() {
         return Ok(None);
     }
+    // Slot selection and gate acquisition are charged to this same turn.
+    // Check again before taking custody: apply cannot be partially retried.
+    #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+    if let Err(error) = checkpoint() {
+        release_scheduler();
+        return Err(error);
+    }
     let Some(claim) = MAILBOXES[slot].claim() else {
         release_scheduler();
         return Ok(None);

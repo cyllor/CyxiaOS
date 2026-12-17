@@ -176,6 +176,8 @@ fn invoke(operation:impl FnOnce())->Handoff{
  #[cfg(feature="v0303-dynamic-runtime-trial")]{
   assert_eq!(fence_observation::METADATA_BYTES,80);assert_eq!(fence_observation::METADATA_BYTES,fence_observation::actual_static_bytes());
   expected+=signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES+signed_business::FILE_WORKER_OBSERVATION_BYTES+fence_observation::METADATA_BYTES;
+  #[cfg(not(cyxia_business_realtime))]
+  { expected+=core::mem::size_of::<AtomicU64>(); } // dynamic dispatch resume deadline
  }
  assert_eq!(kernel_metadata_charge(),expected);
 }
