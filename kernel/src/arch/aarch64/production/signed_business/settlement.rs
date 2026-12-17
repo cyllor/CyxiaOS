@@ -15,6 +15,13 @@ use mailbox::{Applied, Key, Mailbox};
 // Execution slots in the admitted AArch64 profile, including bootstrap CPU0.
 // This is not BUSINESS_CORES (the number of signed root images).
 const CPUS: usize = 4;
+// The existing profile's slots fit above the scheduler's held bit. These
+// bits are admission barriers, not receipts, CPU ownership or resource grants.
+const _: () = assert!(CPUS < u8::BITS as usize);
+
+fn admission_bit(slot: usize) -> u8 {
+    SCHEDULER_HELD << (slot + 1)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Origin {
@@ -329,6 +336,13 @@ pub(super) fn submit(request: Request) -> Option<Receipt> {
     if try_claim_settlement_scheduler() {
         return Some(access_scheduler(|scheduler| apply(scheduler, request)));
     }
+    // Reserve before mailbox publication, in the same atomic word used
+    // by ordinary admission. Failure keeps the barrier closed; only taking
+    // the paid receipt on the original CPU releases this slot's bit.
+    let bit = admission_bit(slot);
+    if SCHEDULER_GATE.fetch_or(bit, Ordering::AcqRel) & bit != 0 {
+        fatal(BUSINESS_FAULT);
+    }
     mailbox
         .publish(
             Key {
@@ -350,7 +364,12 @@ pub(super) fn take(slot: usize) -> Option<Receipt> {
     if cpu::registered_slot() != Some(slot) {
         fatal(BUSINESS_FAULT);
     }
-    MAILBOXES.get(slot).and_then(Mailbox::take)
+    let receipt = MAILBOXES.get(slot).and_then(Mailbox::take)?;
+    let bit = admission_bit(slot);
+    if SCHEDULER_GATE.fetch_and(!bit, Ordering::AcqRel) & bit == 0 {
+        fatal(BUSINESS_FAULT);
+    }
+    Some(receipt)
 }
 
 pub(super) fn recover(

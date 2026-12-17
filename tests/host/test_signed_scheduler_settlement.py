@@ -21,7 +21,7 @@ RESIDENT = BUSINESS.parent / "signed_resident.rs"
 TEMPLATE = Path(__file__).with_name("native_scheduler_settlement_harness.rs.in")
 
 
-def source_program():
+def source_program(*, admission_negative=False):
     business = BUSINESS.read_text()
     gate = "\n".join((
         *(declaration(business, name) for name in ("BUSINESS_FAULT", "SCHEDULER_HELD")),
@@ -34,6 +34,19 @@ def source_program():
             "pub(super) fn settlement_pending(", "pub(super) fn settlement_recovery_step(",
             "pub(super) fn settlement_recovery_complete(")),
     ))
+    # Only the host harness pauses ordinary admission between its empty scan
+    # and its CAS. Exercise the extracted production function, not a rewrite.
+    if admission_negative:
+        gate = gate.replace(
+            block(gate, "fn try_claim_scheduler("),
+            "fn try_claim_scheduler() -> bool { "
+            "!settlement::occupied() && try_claim_settlement_scheduler() }",
+            1,
+        )
+    marker = "!settlement::occupied()"
+    if gate.count(marker) != 1:
+        raise AssertionError("ordinary admission seam drifted")
+    gate = gate.replace(marker, marker + " && admission_race_probe()", 1)
     begin = business.index("        let mut request = settlement::Request::new(dispatch, next, entered);")
     end = business.index("if let Some(receipt) = settlement::submit(request)", begin)
     stopped = business[begin:end] + "\nrequest\n"
@@ -314,6 +327,23 @@ fn only_fresh_general_dispatches_wait_for_refill() {
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
         self.run_cases(source_program(), 15)
         self.run_cases(source_program(), 16, ("--cfg", 'feature="v0303-dynamic-runtime-trial"'))
+
+    def test_ordinary_admission_mutation_is_rejected(self):
+        program = source_program(admission_negative=True)
+        with tempfile.TemporaryDirectory(prefix="cyx-admission-negative-") as temporary:
+            folder = Path(temporary)
+            source, binary = folder / "settlement.rs", folder / "settlement"
+            source.write_text(program)
+            built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                                    str(source), "-o", str(binary)], text=True,
+                                   capture_output=True, timeout=60)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            case = "native::mailbox_publication_between_scan_and_cas_blocks_ordinary_admission"
+            ran = subprocess.run([str(binary), "--exact", case, "--nocapture"],
+                                 text=True, capture_output=True, timeout=10)
+            self.assertEqual(ran.returncode, 101, ran.stdout + ran.stderr)
+            self.assertIn("mailbox publication must block new ordinary admission",
+                          ran.stdout + ran.stderr)
 
     def test_idle_poll_debits_and_signed_realtime_fallback(self):
         source = poll_program()

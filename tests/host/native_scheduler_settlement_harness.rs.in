@@ -15,6 +15,7 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 thread_local! { static CPU: Cell<usize> = const { Cell::new(0) }; }
+thread_local! { static ADMISSION_RACE: Cell<Option<Dispatch>> = const { Cell::new(None) }; }
 static CPU_NOW: AtomicU64 = AtomicU64::new(0);
 static WALL_NOW: AtomicU64 = AtomicU64::new(1);
 static EPOCH: AtomicU64 = AtomicU64::new(7);
@@ -94,6 +95,38 @@ fn receive(slot: usize) -> settlement::Receipt {
     let receipt = settlement::take(slot).expect("paid completion missing");
     assert!(settlement::take(slot).is_none(), "a completion was delivered twice");
     receipt
+}
+
+// Schedule a stopped peer's publication after the real ordinary empty scan
+// but before its CAS. No timing or probabilistic thread scheduling is needed.
+fn admission_race_probe() -> bool {
+    if let Some(dispatch) = ADMISSION_RACE.take() {
+        let previous = CPU.get();
+        CPU.set(usize::from(dispatch.cpu));
+        suspend(dispatch, 30_000);
+        CPU.set(previous);
+    }
+    true
+}
+
+#[test] fn mailbox_publication_between_scan_and_cas_blocks_ordinary_admission() {
+    let dispatch = grant(2);
+    CPU.set(1);
+    ADMISSION_RACE.set(Some(dispatch));
+    assert!(try_scheduler(|_| ()).is_none(),
+        "mailbox publication must block new ordinary admission");
+    assert!(settlement::pending());
+    WALL_NOW.store(40_001, Ordering::Release);
+    let applied = recover().unwrap();
+    assert!(try_scheduler(|_| ()).is_none(), "applied custody still blocks admission");
+    settlement::complete(applied);
+    assert!(try_scheduler(|_| ()).is_none(), "unclaimed receipt still blocks admission");
+    let receipt = receive(2);
+    assert_eq!(receipt.request.dispatch, dispatch);
+    assert_eq!(receipt.result, Ok(()));
+    assert_eq!(receipt.request.cost_ns, 30_000);
+    assert!(!settlement::occupied());
+    assert_eq!(try_scheduler(|s| s.cpu_spent_ns(2)), Some(Ok(30_000)));
 }
 
 #[test] fn uncontended_completion_is_once_and_never_creates_pending_custody() {
