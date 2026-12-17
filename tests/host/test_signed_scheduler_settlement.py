@@ -91,6 +91,16 @@ fn retry(budget: &Budget, mut wake: u64) -> Result<u64, Error> {
 }
 
 #[test]
+fn epoll_wait_still_fences_if_the_original_overrun_is_replayed() {
+    // GitHub 49963795942, artifact 17075357015, rows 4079/4080.
+    let mut b = Budget::seeded(Class::Coordination, 1_958_864, true);
+    b.gap_costs.extend([0, 44_111]);
+    assert_eq!(b.idle_until(WINDOW_NS + 104_064), Err(Fault::Coordination(44_111)));
+    assert!(b.ledger.ordinary_closed());
+    assert_eq!(b.ledger.lifetime_spent(Class::Coordination), 2_002_975);
+}
+
+#[test]
 fn empty_general_without_a_route_keeps_the_measured_backoff_thresholds() {
     // Negative control for removing the reliable notification: without an
     // established wake route the original finite GENERAL retry stays exact.
@@ -240,6 +250,47 @@ fn established_route_adds_no_empty_wakes_to_the_metered_loop() {
 
 
 class SignedSchedulerSettlementTests(unittest.TestCase):
+    def test_dynamic_dispatch_preserves_wait_headroom_without_delaying_receipts(self):
+        resident = RESIDENT.read_text()
+        worker = block(BUSINESS.read_text(), "pub(crate) fn worker(")
+        self.assertLess(worker.index("if pending_permit.is_some()"), worker.index("dynamic_dispatch_deferred("))
+        self.assertLess(worker.index("dynamic_dispatch_deferred("), worker.index("let dispatched = try_scheduler"))
+        loop = block(resident, "fn run_tasks(")
+        self.assertLess(loop.index("pace_dynamic_dispatch("), loop.index("settle_pending_business("))
+        program = "\n".join((
+            poll_program(),
+            declaration(resident, "DYNAMIC_DISPATCH_RESUME_NS", "static"),
+            block(resident, "fn pace_dynamic_dispatch("),
+            block(resident, "pub(super) fn dynamic_dispatch_deferred(").replace("pub(super) ", ""),
+            r'''
+#[test]
+fn only_fresh_general_dispatches_wait_for_refill() {
+    WAKE_READY.store(true, Ordering::Release);
+    EPOCH.store(7, Ordering::Release);
+    let mut b = Budget::seeded(Class::Coordination, 1_499_999, true);
+    pace_dynamic_dispatch(&b.ledger, b.now).unwrap();
+    assert!(!dynamic_dispatch_deferred(b.now));
+    b.gap_costs.push_back(1);
+    b.sample_gap().unwrap();
+    pace_dynamic_dispatch(&b.ledger, b.now).unwrap();
+    assert!(dynamic_dispatch_deferred(b.now));
+    assert!(dynamic_dispatch_deferred(WINDOW_NS - 1));
+    SLOT.publish(mailbox::Key { generation: 7, sequence: 1 }, 42).unwrap();
+    assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + SETTLEMENT_WALL_NS));
+    let claim = SLOT.claim().unwrap();
+    assert_eq!(claim.request(), 42);
+    claim.applied(84).complete().unwrap();
+    assert_eq!(SLOT.take(), Some(84));
+    assert_eq!(SLOT.take(), None);
+    // The previous window's ledger cannot close the new one.
+    pace_dynamic_dispatch(&b.ledger, WINDOW_NS).unwrap();
+    assert!(!dynamic_dispatch_deferred(WINDOW_NS));
+    assert_eq!(b.ledger.kernel_coordination_spent(), 1_500_000);
+    assert!(!b.ledger.ordinary_closed());
+}
+'''))
+        self.run_cases(program, 8)
+
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
         self.run_cases(source_program(), 15)
 

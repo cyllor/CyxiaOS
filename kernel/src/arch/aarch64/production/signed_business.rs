@@ -2270,6 +2270,14 @@ pub(crate) fn worker(slot: usize) -> ! {
                 &mut group,
             );
         }
+        // Receipt delivery, epoch retirement and owner wakes above remain
+        // live. Never hold a permit or the scheduler gate across this wait.
+        #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+        if super::signed_resident::dynamic_dispatch_deferred(now_ns()) {
+            drop(permit);
+            poll_later();
+            continue;
+        }
         let placement = layout(epoch);
         let started = timer::cpu_ticks();
         let dispatched = try_scheduler(|scheduler| {
