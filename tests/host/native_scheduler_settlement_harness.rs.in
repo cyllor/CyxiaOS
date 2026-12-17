@@ -38,6 +38,14 @@ fn signal_scheduler_event() { SIGNALS.fetch_add(1, Ordering::Release); }
 // is exercised by the handshake suite; here we only count the owed wake.
 fn notify_settlement() { NOTIFICATIONS.fetch_add(1, Ordering::Release); }
 fn fatal(reason: u64) -> ! { assert_eq!(reason, BUSINESS_FAULT); panic!("terminal custody"); }
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+mod file_worker_observation {
+    #[derive(Clone, Copy)] pub enum TurnPath { NotEntered }
+}
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+mod worker_observation {
+    pub fn snapshot(_: &super::Scheduler, _: usize) -> [u64;4] { [0;4] }
+}
 // ACTUAL_GATE
 #[path = "ACTUAL_SETTLEMENT_PATH"] mod settlement;
 #[path = "ACTUAL_MAILBOX_PATH"] mod mailbox_under_test;
@@ -49,10 +57,12 @@ fn request(dispatch: Dispatch, cost: u64) -> settlement::Request {
     let failed = false;
     let wall = 1_000_000;
     let exit_margin = 100_000;
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    let (placement, turn_path) = (layout(7), file_worker_observation::TurnPath::NotEntered);
     CPU_NOW.store(cost, Ordering::Release);
     // ACTUAL_STOPPED_REQUEST
 }
-fn layout() -> CpuLayout { CpuLayout { business_mask: 15, healthy_mask: 15, generation: 7 } }
+fn layout(generation: u64) -> CpuLayout { CpuLayout { business_mask: 15, healthy_mask: 15, generation } }
 fn key(id: u64) -> ObjectKey { ObjectKey { id, generation: 7 } }
 fn grant(slot: usize) -> Dispatch {
     CPU.set(slot);
@@ -61,8 +71,8 @@ fn grant(slot: usize) -> Dispatch {
         let task = key(256 + slot as u64);
         scheduler.register_group(group).unwrap();
         scheduler.admit(ThreadSpec { key: task, group, cpu: slot as u16,
-            allowed_mask: 1 << slot, minimum_ns: 0, budget_ns: 20_000_000 }, layout(), 1).unwrap();
-        scheduler.dispatch(slot, layout(), 1, 2_000_000).unwrap().unwrap()
+            allowed_mask: 1 << slot, minimum_ns: 0, budget_ns: 20_000_000 }, layout(7), 1).unwrap();
+        scheduler.dispatch(slot, layout(7), 1, 2_000_000).unwrap().unwrap()
     }).unwrap()
 }
 fn inspect<T>(work: impl FnOnce(&mut Scheduler) -> T) -> T {
@@ -240,6 +250,24 @@ fn receive(slot: usize) -> settlement::Receipt {
     assert!(matches!(settlement::recover(&mut || Err(SvcError::Busy)), Err(SvcError::Busy)));
     assert!(settlement::pending());
     assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+}
+#[cfg(feature = "v0303-dynamic-runtime-trial")]
+#[test] fn late_gate_releases_scheduler_and_preserves_pending_receipt() {
+    let dispatch=grant(2);
+    suspend(dispatch, 70_000);
+    CPU.set(0);
+    let mut checks=0;
+    let result=settlement::recover(&mut || {
+        checks+=1;
+        if checks==1 { Ok(()) } else { Err(SvcError::Busy) }
+    });
+    assert!(matches!(result, Err(SvcError::Busy)));
+    assert_eq!(checks,2);
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+    settlement::complete(recover().unwrap());
+    assert_eq!(receive(2).request.dispatch, dispatch);
+    assert_eq!(inspect(|s| s.thread_cpu_ns(dispatch.thread)), Ok(70_000));
 }
 #[test] fn four_execution_slots_including_cpu0_receive_distinct_once_only_receipts() {
     let grants = [grant(0), grant(1), grant(2), grant(3)];

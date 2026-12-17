@@ -515,6 +515,15 @@ pub(super) fn drive(
 ) -> (RunState, bool) {
     let mut fault = None;
     let mut entered = false;
+    // Timer assertion can precede the actual EL0 stop substantially. Keep
+    // the original grant and earlier caller deadline. One absolute timer
+    // covers both entries, including a resumed ACK on this dispatch.
+    #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+    let deadline = {
+        let stop_ns = (super::MAX_SLICE_NS - EXIT_MARGIN_NS) / 2;
+        let ticks = (stop_ns * super::timer::frequency()).div_ceil(1_000_000_000);
+        deadline.min(super::timer::ticks().saturating_add(ticks))
+    };
     let state = with_owner(slot, epoch, |owner| {
         if !owner.tables.bound_to(backing(), owner.actor, CPU, ASID) {
             super::fatal(super::BUSINESS_FAULT);

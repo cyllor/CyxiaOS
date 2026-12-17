@@ -84,9 +84,14 @@ impl ConsoleTurn {
         let wall = now_ns();
         self.point(wall, tick, next);
         self.words[22] = self.words[22].saturating_add(1);
-        // Reserve a quarter of the SAME grant for one in-flight primitive,
-        // queue accounting and settlement. This is headroom, not WCET proof.
-        let margin = self.words[17] / 4;
+        // Cover the final indivisible UART operation, queue accounting and
+        // settlement inside this same grant. The dynamic workload keeps a
+        // larger stop margin. Neither margin is a worst-case time bound.
+        let margin = if cfg!(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime))) {
+            self.words[17] / 2
+        } else {
+            self.words[17] / 4
+        };
         let allowed = tick
             .checked_sub(self.words[10])
             .map(timer::cpu_ns)

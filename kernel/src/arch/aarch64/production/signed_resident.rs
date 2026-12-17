@@ -106,6 +106,8 @@ const fn kernel_metadata_charge() -> usize {
     #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial"))]
     let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES
         + signed_business::FILE_WORKER_OBSERVATION_BYTES;
+    #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+    let bytes = bytes + core::mem::size_of::<AtomicU64>(); // DYNAMIC_DISPATCH_RESUME_NS
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     let bytes = bytes + fence_observation::METADATA_BYTES;
     #[cfg(cyxia_business_package)]
@@ -2503,6 +2505,30 @@ fn recover_role_step(
     }
 }
 
+// Each stopped worker can generate another SGI as soon as its receipt is
+// delivered. Back off new GENERAL dispatches before releasing that custody.
+// The last quarter of EL1 coordination is headroom for in-flight stops,
+// timer/IRQ handling and the boundary wait, not a new grant or a WCET bound.
+#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+static DYNAMIC_DISPATCH_RESUME_NS: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+fn pace_dynamic_dispatch(ledger: &Cpu0BudgetLedger, now: u64) -> Result<(), Error> {
+    if ledger.aligned_window() == Some(now / WINDOW_NS)
+        && ledger.kernel_coordination_spent() >= KERNEL_COORDINATION_LIMIT_NS * 3 / 4
+    {
+        // One writer. Expiry is absolute: neither a late poll nor a stale
+        // debit can move the pause into a fresh accounting window.
+        DYNAMIC_DISPATCH_RESUME_NS.store(next_boundary(now)?, Ordering::Release);
+    }
+    Ok(())
+}
+
+#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+pub(super) fn dynamic_dispatch_deferred(now: u64) -> bool {
+    now < DYNAMIC_DISPATCH_RESUME_NS.load(Ordering::Acquire)
+}
+
 // One stopped dispatch per turn, using the same finite Recovery class as the
 // other owners. These admission limits are not a measured WCET claim. Actual
 // CPU use and late wall completion still pass the ordinary ledger settlement.
@@ -3579,6 +3605,8 @@ fn run_tasks(
         }
         #[cfg(cyxia_business_package)]
         {
+            #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+            pace_dynamic_dispatch(&budget.ledger, now)?;
             // The ordinary recovery election, roles and console above get
             // their first opportunity. Completion uses only actual remaining
             // Recovery credit, never another owner's reservation.
