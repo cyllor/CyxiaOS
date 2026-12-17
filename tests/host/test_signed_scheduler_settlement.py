@@ -253,6 +253,7 @@ class SignedSchedulerSettlementTests(unittest.TestCase):
     def test_dynamic_dispatch_preserves_wait_headroom_without_delaying_receipts(self):
         resident = RESIDENT.read_text()
         worker = block(BUSINESS.read_text(), "pub(crate) fn worker(")
+        guard = block(worker, "if super::signed_resident::dynamic_dispatch_deferred(")
         self.assertLess(worker.index("if pending_permit.is_some()"), worker.index("dynamic_dispatch_deferred("))
         self.assertLess(worker.index("dynamic_dispatch_deferred("), worker.index("let dispatched = try_scheduler"))
         loop = block(resident, "fn run_tasks(")
@@ -263,18 +264,37 @@ class SignedSchedulerSettlementTests(unittest.TestCase):
             block(resident, "fn pace_dynamic_dispatch("),
             block(resident, "pub(super) fn dynamic_dispatch_deferred(").replace("pub(super) ", ""),
             r'''
+// Exercise the actual worker branch. A mutable borrow stands in for the
+// dispatch permit so sleeping with the permit held fails immediately.
+fn reaches_scheduler(now: u64) -> bool {
+    let gate = std::cell::RefCell::new(());
+    let now_ns = || now;
+    let mut waits = 0;
+    let mut poll_later = || {
+        assert!(gate.try_borrow_mut().is_ok());
+        waits += 1;
+    };
+    for _ in 0..1 {
+        let permit = gate.borrow_mut();
+        // ACTUAL_DISPATCH_GUARD
+        return true;
+    }
+    assert_eq!(waits, 1);
+    false
+}
+
 #[test]
 fn only_fresh_general_dispatches_wait_for_refill() {
     WAKE_READY.store(true, Ordering::Release);
     EPOCH.store(7, Ordering::Release);
     let mut b = Budget::seeded(Class::Coordination, 1_499_999, true);
     pace_dynamic_dispatch(&b.ledger, b.now).unwrap();
-    assert!(!dynamic_dispatch_deferred(b.now));
+    assert!(reaches_scheduler(b.now));
     b.gap_costs.push_back(1);
     b.sample_gap().unwrap();
     pace_dynamic_dispatch(&b.ledger, b.now).unwrap();
-    assert!(dynamic_dispatch_deferred(b.now));
-    assert!(dynamic_dispatch_deferred(WINDOW_NS - 1));
+    assert!(!reaches_scheduler(b.now));
+    assert!(!reaches_scheduler(WINDOW_NS - 1));
     SLOT.publish(mailbox::Key { generation: 7, sequence: 1 }, 42).unwrap();
     assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + SETTLEMENT_WALL_NS));
     let claim = SLOT.claim().unwrap();
@@ -284,11 +304,11 @@ fn only_fresh_general_dispatches_wait_for_refill() {
     assert_eq!(SLOT.take(), None);
     // The previous window's ledger cannot close the new one.
     pace_dynamic_dispatch(&b.ledger, WINDOW_NS).unwrap();
-    assert!(!dynamic_dispatch_deferred(WINDOW_NS));
+    assert!(reaches_scheduler(WINDOW_NS));
     assert_eq!(b.ledger.kernel_coordination_spent(), 1_500_000);
     assert!(!b.ledger.ordinary_closed());
 }
-'''))
+'''.replace("// ACTUAL_DISPATCH_GUARD", guard.replace("super::signed_resident::", ""))))
         self.run_cases(program, 8)
 
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
