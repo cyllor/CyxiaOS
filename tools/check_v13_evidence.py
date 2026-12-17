@@ -23,6 +23,8 @@ import json
 from pathlib import Path
 import sys
 
+import design_archive
+
 from check_prototype_evidence import artifact, exact_keys, read_json, require, safe_path, sha256
 from verify_v13_a02 import verify_native_receipt
 from verify_v15_a01 import (VERSION as A01_NATIVE_VERSION,
@@ -198,7 +200,13 @@ def validate(document, root=None, *, qemu_source=None, a09_build=None, a10_build
     exact_keys(spec, {'path', 'version', 'sha256'})
     require(spec['version'] == '1.3' and spec['sha256'] == SPEC_SHA256,
             'Wrong specification identity')
-    require(sha256(safe_path(root, spec['path'])) == SPEC_SHA256,
+    # Consolidated checkouts keep this immutable historical specification in
+    # the authenticated design archive. Raw historical fixtures keep the old path.
+    spec_root = root
+    if (spec['path'] == 'docs/design/archive/CyxiaOS_Minimal_Prototype_Design_Final.docx'
+            and (root / design_archive.ARCHIVE).is_file()):
+        spec_root = design_archive.archived_root(root)
+    require(sha256(safe_path(spec_root, spec['path'])) == SPEC_SHA256,
             'Changed specification bytes')
     deviations = document['deviations']
     require(type(deviations) is list and len(deviations) == 1, 'Missing/changed approved Rust deviation')
