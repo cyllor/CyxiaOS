@@ -56,6 +56,7 @@ jobs:
             tests.host.test_native_build_parallel_ci tests.host.test_native_dynamic_parallel_ci \
             tests.host.test_realtime_parallel_ci \
             tools.test_os_signal_restart tools.test_os_x86 tools.test_verify_v0302_x86 tools.test_verify_v020_resident \
+            tools.test_capture_x86_multiboot \
             tools.test_verify_v0302_control_attachment \
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
@@ -674,6 +675,18 @@ jobs:
           require(physical_summary([(0,4096,False,True,False),(0,4096,False,True,False)])["physical_wx_units"] == 0, "read-only alias")
           require(physical_summary([(0,1<<30,True,False,False),(4096,4096,False,True,False)])["physical_wx_units"] == 1, "mixed leaf sizes")
           PY
+      - name: Capture early Multiboot input for R409 (separate diagnostic boot)
+        if: github.base_ref == 'ci/resume-content-shell-3d694279-j10' || github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c artifacts/v0302-registers/qemu-x86.sha256
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          python3 -B tools/capture_x86_multiboot.py \
+            --build artifacts/v0302-registers/cdcf/x86-off/build \
+            --qemu "$RUNNER_TEMP/qemu-source/build/qemu-system-x86_64" \
+            --output artifacts/v0302-registers/r409-early-multiboot
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && steps.artifact-identity.outcome == 'success'
         with:
