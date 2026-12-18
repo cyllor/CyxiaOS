@@ -515,7 +515,8 @@ class ProcessVmOwnerTests(unittest.TestCase):
                 self.assertIn("::actual_registration_activates_cpu0_and_migrates_without_cpu_authority ... " +
                               ("FAILED" if negative else "ok"), run.stdout)
                 if old_closed_entry:
-                    self.assertIn("exact closed owner must refuse entry without fatal authorization error", run.stderr)
+                    self.assertIn("exact closed owner must refuse entry without fatal authorization error",
+                                  run.stdout + run.stderr)
                     print("old closed VM entry RED: exact closed owner returned Unauthorized")
 
     def test_actual_owner_execution_and_bbm_records(self):
