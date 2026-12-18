@@ -537,14 +537,14 @@ fn runtime_batch_zero_new_physical_boundaries_preserve_the_original_core_contrac
     // Physical zero remains valid for this core, independently of any
     // higher-level range policy. The last RAM page has real phase/count storage.
     for physical in [0, runtime::RAM - 4096] {
-        let saved_phase = runtime::current_phase(physical);
+        let saved_phase = runtime::stored_phase(physical);
         runtime::phase(physical, Phase::Transition);
         runtime::set_count(physical, 1 | (1 << 40));
         let owner = runtime::begin();
         assert_eq!(owner, 1);
         assert!(runtime::change(owner, physical, 5, 0));
         assert_eq!(runtime::count(physical), 0);
-        assert_eq!(runtime::current_phase(physical), Phase::Transition);
+        assert_eq!(runtime::stored_phase(physical), Phase::Transition);
         assert!(runtime::end(owner));
         // reset() models the first 8192 pages; restore the tail explicitly.
         runtime::phase(physical, saved_phase);
@@ -771,9 +771,21 @@ fn runtime_batch_staging_layout_and_sparse_word_boundaries_keep_all_translations
     assert_eq!(core::mem::size_of::<crate::staging::PageTable>(), 8192);
     assert_eq!(core::mem::align_of::<crate::staging::PageTable>(), 4096);
     let mut table = crate::staging::PageTable::empty();
+    // Staging accepts aligned zero metadata, but R409 forbids new zero-page admission.
+    let first_physical = if crate::DIRECT_MAP_COVERAGE_ENABLED {
+        table.set(0, 0, 1).unwrap();
+        let (_memory, space) = new_space(8);
+        let mut owner = crate::staging::ProcessSpace::test_owner(Some(space));
+        let before = runtime::count(0);
+        assert_eq!(table.publish(&mut owner, VA), Err(crate::Errno::Io));
+        assert!(owner.current.as_ref().unwrap().translate(VA).is_none());
+        assert_eq!(runtime::count(0), before);
+        drop(owner);
+        PA - 4096
+    } else { 0 };
     // Reverse insertion must not change publish order or join across holes.
     let expected = [
-        (0, 0, 1), (63, PA, 5), (64, PA + 4096, 5),
+        (0, first_physical, 1), (63, PA, 5), (64, PA + 4096, 5),
         (127, PA + 8192, 3), (128, PA + 12288, 1), (511, PA + 16384, 5),
     ];
     for &(index, physical, protection) in expected.iter().rev() {
@@ -896,7 +908,23 @@ fn runtime_batch_staging_packed_high_physical_bits_are_never_truncated_into_ram(
     drop(owner);
     assert_eq!(runtime::count(PA), 0);
     table.set(64, PA + 4096, 1).unwrap();
-    assert_staging_snapshot(&table, &[(63, PA, 3), (64, PA + 4096, 1), (65, 0, 1)], &[]);
+    let last_physical = if crate::DIRECT_MAP_COVERAGE_ENABLED {
+        // Keep the original zero staging input and verify the exact accepted prefix.
+        let (_memory, space) = new_space(8);
+        let mut owner = crate::staging::ProcessSpace::test_owner(Some(space));
+        assert_eq!(table.publish(&mut owner, VA), Err(crate::Errno::Io));
+        let space = owner.current.as_ref().unwrap();
+        assert_eq!(space.epoch(), 3);
+        assert_eq!(space.translate(VA + 63 * 4096).unwrap().physical, PA);
+        assert_eq!(space.translate(VA + 64 * 4096).unwrap().physical, PA + 4096);
+        assert!(space.translate(VA + 65 * 4096).is_none());
+        drop(owner);
+        assert_eq!(runtime::count(PA), 0);
+        assert_eq!(runtime::count(PA + 4096), 0);
+        table.set(65, PA + 8192, 1).unwrap();
+        PA + 8192
+    } else { 0 };
+    assert_staging_snapshot(&table, &[(63, PA, 3), (64, PA + 4096, 1), (65, last_physical, 1)], &[]);
 }
 
 #[test]

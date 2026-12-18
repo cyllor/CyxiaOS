@@ -1,5 +1,12 @@
 //! Formal-kernel high mapping. Lower-half process tables never inherit boot RAM.
 use crate::space::{Error, KERNEL_BASE, KernelMappings, RUNTIME_RAM_BYTES};
+use core::sync::atomic::{AtomicBool, Ordering};
+use cyxia_contracts::MemoryRegion;
+
+#[path = "direct_map.rs"]
+mod direct_map;
+use direct_map::Coverage;
+
 const P: u64 = 1;
 const W: u64 = 2;
 const NX: u64 = 1 << 63;
@@ -16,11 +23,15 @@ static mut MMIO_PD: Table = Table([0; 512]);
 static mut LOW_PDPT: Table = Table([0; 512]);
 static mut LOW_PD: Table = Table([0; 512]);
 static mut LOW_PT: Table = Table([0; 512]);
+// Written once by the BSP before the formal root is published to APs.
+static mut COVERAGE: Option<Coverage> = None;
+static COVERAGE_READY: AtomicBool = AtomicBool::new(false);
 pub struct KernelLayout<'a> {
     pub text: (u64, u64),
     pub rodata: (u64, u64),
     pub guards: &'a [(u64, u64)],
     pub ram_bytes: u64,
+    pub ram_regions: &'a [MemoryRegion],
 }
 fn physical(pointer: *const Table) -> u64 {
     (pointer as u64)
@@ -43,6 +54,17 @@ pub unsafe fn install(layout: KernelLayout<'_>) -> Result<u64, Error> {
             return Err(Error::Address);
         }
     }
+    if COVERAGE_READY.load(Ordering::Acquire) {
+        return Err(Error::Active);
+    }
+    let coverage = Coverage::from_boot_regions(layout.ram_regions, layout.guards, layout.ram_bytes)
+        .ok_or(Error::Address)?;
+    if !coverage.contains(layout.text.0, layout.text.1 - layout.text.0)
+        || !coverage.contains(layout.rodata.0, layout.rodata.1 - layout.rodata.0)
+        || !coverage.contains(crate::ap_boot::TRAMPOLINE_PHYSICAL, 8192)
+    {
+        return Err(Error::Address);
+    }
     let root = core::ptr::addr_of_mut!(ROOT);
     let pdpt = core::ptr::addr_of_mut!(RAM_PDPT);
     let directories = core::ptr::addr_of_mut!(RAM_PD).cast::<Table>();
@@ -61,13 +83,7 @@ pub unsafe fn install(layout: KernelLayout<'_>) -> Result<u64, Error> {
             (*directories.add(i / 512)).0[i % 512] = physical(leaves.add(i)) | P | W;
             for j in 0..512 {
                 let address = (i * 512 + j) as u64 * 4096;
-                let flags = if address == 0
-                    || address >= layout.ram_bytes
-                    || layout
-                        .guards
-                        .iter()
-                        .any(|&(a, b)| (a..b).contains(&address))
-                {
+                let flags = if !coverage.contains(address, 4096) {
                     0
                 } else if address == crate::ap_boot::TRAMPOLINE_PHYSICAL {
                     // The low AP startup mapping is RX after the boot copy.
@@ -98,9 +114,21 @@ pub unsafe fn install(layout: KernelLayout<'_>) -> Result<u64, Error> {
         (*low_pt).0[7] = 0x7000 | P;
         (*low_pt).0[8] = 0x8000 | P | W | NX;
         let root_pa = physical(root);
+        core::ptr::addr_of_mut!(COVERAGE).write(Some(coverage));
         core::arch::asm!("mov cr3,{}",in(reg)root_pa,options(nostack));
+        COVERAGE_READY.store(true, Ordering::Release);
         Ok(root_pa)
     }
+}
+/// True only for an entire byte range in the installed ordinary RAM aliases.
+/// The immutable snapshot does not grant frame ownership or device access.
+pub fn contains_direct_range(physical: u64, length: u64) -> bool {
+    if !COVERAGE_READY.load(Ordering::Acquire) {
+        return false;
+    }
+    // The BSP wrote this once before release publication; it is never mutated.
+    unsafe { (&*core::ptr::addr_of!(COVERAGE)).as_ref() }
+        .is_some_and(|coverage| coverage.contains(physical, length))
 }
 pub fn mappings(ram_bytes: u64) -> Result<KernelMappings, Error> {
     let mut upper = [0; 256];
