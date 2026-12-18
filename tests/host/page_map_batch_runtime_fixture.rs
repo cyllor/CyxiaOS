@@ -103,6 +103,8 @@ pub fn operations() -> (u64, u64) {
     (PTE_CALLS.load(Ordering::Acquire), FENCE_CALLS.load(Ordering::Acquire))
 }
 pub fn current_phase(physical: u64) -> Phase { code_phase(physical).unwrap() }
+// Observe retained phase storage even when new admission rejects the address.
+pub fn stored_phase(physical: u64) -> Phase { CODE_PHASES.get((physical / 4096) as usize).unwrap() }
 pub fn writable_views(physical: u64) -> (bool, bool, bool) {
     let page = (physical / 4096) as usize;
     (PTE_WRITABLE[page].load(Ordering::Acquire),
@@ -123,6 +125,7 @@ fn pa(_: u64) -> u64 { 0x00100000 }
 mod arch {
     pub use crate::space;
     pub mod kernel_space {
+@DIRECT_MAP_COVERAGE@
         pub unsafe fn set_direct_permissions(physical: u64, writable: bool) -> Result<(), crate::space::Error> {
             super::super::write_direct_pte(physical, writable)
         }

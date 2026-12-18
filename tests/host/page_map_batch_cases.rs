@@ -537,14 +537,14 @@ fn runtime_batch_zero_new_physical_boundaries_preserve_the_original_core_contrac
     // Physical zero remains valid for this core, independently of any
     // higher-level range policy. The last RAM page has real phase/count storage.
     for physical in [0, runtime::RAM - 4096] {
-        let saved_phase = runtime::current_phase(physical);
+        let saved_phase = runtime::stored_phase(physical);
         runtime::phase(physical, Phase::Transition);
         runtime::set_count(physical, 1 | (1 << 40));
         let owner = runtime::begin();
         assert_eq!(owner, 1);
         assert!(runtime::change(owner, physical, 5, 0));
         assert_eq!(runtime::count(physical), 0);
-        assert_eq!(runtime::current_phase(physical), Phase::Transition);
+        assert_eq!(runtime::stored_phase(physical), Phase::Transition);
         assert!(runtime::end(owner));
         // reset() models the first 8192 pages; restore the tail explicitly.
         runtime::phase(physical, saved_phase);
