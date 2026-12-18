@@ -306,6 +306,9 @@ mod production_process_arch {
 '''
     if "contains_direct_range" in runtime:
         files["transactions.rs"] += '\n#[path = "direct-map.rs"]\nmod direct_map;\n'
+    files["transactions.rs"] += "\nconst DIRECT_MAP_COVERAGE_ENABLED: bool = " + (
+        "true" if "contains_direct_range" in runtime else "false"
+    ) + ";\n"
     files["cases.rs"] = (HERE / "page_map_batch_cases.rs").read_text()
     if "contains_direct_range" in runtime:
         files["cases.rs"] += """
