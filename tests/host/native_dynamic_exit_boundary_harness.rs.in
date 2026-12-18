@@ -514,3 +514,42 @@ fn stage_nine_without_the_actual_file_drain_is_not_a_terminal_proof(){
  assert_eq!(caught_reason(||g.finish_linux_retirement()),0x53440980);
  assert_eq!((report(2),report(90)),(3,0));
 }
+
+#[test]
+fn serial_stage8_refusal_preserves_original_zero_exit_and_all_custody() {
+    // Reconstruct the stage-8 obligation shape, not the native CPU timing.
+    let (mut g, mut c) = setup();
+    c.regs[0] = 0;
+    assert_eq!(first_paid_turn(&mut g, &mut c), RunState::Blocked);
+    // The first retained exit has not closed stdio. Exercise the actual
+    // continuation once: close runtime descriptors, then hit the VM's
+    // bounded Again seam before FILE custody can be released.
+    assert_eq!(g.runtime.descriptors(0).unwrap().runtime_descriptors(), 3);
+    assert_eq!(continuation_paid_turn(&mut g, &mut c, 1), RunState::Blocked);
+    assert_eq!(g.vm.vm.calls, 1);
+    assert_eq!(g.dynamic.exit_started, Some(0));
+    assert_eq!(g.dynamic.stage, 8);
+    assert!(!g.dynamic.exit_drained);
+    assert!(g.dynamic.pending.is_none());
+    assert!(g.dynamic.file_read.is_none());
+    assert_eq!(g.runtime.descriptors(0).unwrap().runtime_descriptors(), 0);
+    let owner = g.owner;
+    let regs = c.regs;
+    let before = g.objects.snapshot();
+    for _ in 0..2 {
+        assert_eq!(caught_reason(|| g.retire()), 0x5344089d);
+        assert_eq!(g.dynamic.exit_started, Some(0));
+        assert_eq!(g.dynamic.stage, 8);
+        assert!(!g.dynamic.exit_drained);
+        assert_eq!(g.dynamic.tokens.iter().flatten().count(), 3);
+        assert_eq!(g.dynamic.mappings.iter().flatten().count(), 3);
+        assert_eq!(g.dynamic.reservations.iter().flatten().count(), 3);
+        assert_eq!(g.owner, owner);
+        assert_eq!(c.regs, regs);
+        assert_eq!(g.objects.snapshot(), before);
+        assert_eq!(g.vm.vm.calls, 1);
+        assert_eq!(file::calls(), 0);
+        assert_eq!(g.linux.exit_calls, 0);
+        assert_eq!((report(2), report(14), report(90), report(91)), (3, 0, 0, 0));
+    }
+}

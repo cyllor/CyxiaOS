@@ -497,6 +497,95 @@ class RealtimeDefaultTests(unittest.TestCase):
                     self.assertEqual(report["complete"], not partial)
                     self.assertEqual(name in result["errors"], partial)
 
+
+    def test_stopped_business_elf_resolves_only_fixed_objects(self):
+        from tools.elf64 import decode as decode_elf
+        from tools.verify_v0303_realtime_default import BUSINESS_STATE_WIDTHS, stopped_business_locations
+
+        def fixture(fault=None):
+            raw = bytearray(8192)
+            va, pa = 0x40000000, 0x100000
+            struct.pack_into("<16sHHIQQQIHHHHHH", raw, 0,
+                             b"\x7fELF\x02\x01\x01" + bytes(9), 2, 183, 1, va,
+                             64, 256, 0, 64, 56, 1, 64, 4, 0)
+            struct.pack_into("<IIQQQQQQ", raw, 64, 1, 4 if fault == "readonly" else 6,
+                             0, va, pa, len(raw), 16384, 4096)
+            strings, entries = bytearray(b"\0"), [bytes(24)]
+            for i, (label, width) in enumerate(BUSINESS_STATE_WIDTHS.items()):
+                name = ("V020_SIGNED_BUSINESS_RETIRED" if label == "RETIRED" else
+                        f"_ZN12cyxia_kernel3smp10production15signed_business{len(label)}{label}17h0123456789abcdefE.0")
+                if fault == "missing" and i == 1:
+                    name += "invalid"
+                offset = len(strings)
+                strings.extend(name.encode() + b"\0")
+                address = va + 8192 + 32 * i
+                if i == 1 and fault == "overlap":
+                    address -= 32
+                if i == 1 and fault == "unmapped":
+                    address += 16384
+                if i == 1 and fault == "unaligned":
+                    address += 1
+                entries.append(struct.pack("<IBBHQQ", offset, 2 if fault == "function" and i == 1 else 1,
+                                           0, 3, address, width + (1 if fault == "width" and i == 1 else 0)))
+            if fault == "duplicate":
+                entries.append(entries[1])
+            symtab = b"".join(entries)
+            raw[512:512 + len(strings)] = strings
+            raw[2048:2048 + len(symtab)] = symtab
+            struct.pack_into("<IIQQQQIIQQ", raw, 320, 0, 3, 0, 0, 512, len(strings), 0, 0, 1, 0)
+            struct.pack_into("<IIQQQQIIQQ", raw, 384, 0, 2, 0, 0, 2048, len(symtab), 1, 0, 8, 24)
+            struct.pack_into("<IIQQQQIIQQ", raw, 448, 0, 8, 3, va + 8192, 8192, 256, 0, 0, 8, 0)
+            return bytes(raw)
+
+        raw = fixture()
+        locations = stopped_business_locations(raw, decode_elf(raw)["segments"])
+        self.assertEqual({k: v["size"] for k, v in locations.items()}, BUSINESS_STATE_WIDTHS)
+        self.assertEqual(sum(v["size"] for v in locations.values()), 97)
+        for fault in ("missing", "duplicate", "readonly", "overlap", "unmapped", "unaligned", "width", "function"):
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                raw = fixture(fault)
+                stopped_business_locations(raw, decode_elf(raw)["segments"])
+
+    def test_stopped_business_capture_is_optional_bounded_and_preserves_partial(self):
+        from tools.verify_v0303_realtime_default import capture_stopped_business
+
+        class FakeQmp:
+            def __init__(self, fault):
+                self.deadline = time.monotonic() + 5
+                self.fault, self.commands = fault, []
+
+            def execute(self, command, args=None):
+                self.commands.append(command)
+                if command == "query-status":
+                    return {"running": self.fault == "running", "status": "paused"}
+                if self.fault == "timeout":
+                    raise TimeoutError("original allowance exhausted")
+                Path(args["filename"]).write_bytes(bytes(7 if self.fault == "partial" else args["size"]))
+
+        for fault in (None, "partial", "timeout", "missing", "running", "expired"):
+            with self.subTest(fault=fault), TemporaryDirectory() as temporary:
+                qmp = FakeQmp(fault)
+                if fault == "expired":
+                    qmp.deadline = time.monotonic() - 1
+                original = qmp.deadline
+                result = {"authoritative": False, "reports": {}, "errors": {}}
+                with patch("tools.verify_v0303_realtime_default.stopped_business_locations",
+                           return_value={"TURNS": {"pa": 4096, "size": 24}},
+                           side_effect=ValueError("missing") if fault == "missing" else None):
+                    capture_stopped_business(qmp, b"", [], Path(temporary), result)
+                self.assertEqual(qmp.deadline, original)
+                self.assertFalse(result["authoritative"])
+                self.assertNotIn("status", result)
+                self.assertEqual(qmp.commands.count("pmemsave"), 0 if fault in ("missing", "running", "expired") else 1)
+                if fault in (None, "partial"):
+                    report = result["reports"]["signed-business-state-turns"]
+                    self.assertEqual(report["complete"], fault is None)
+                    self.assertFalse(report["authoritative"])
+                else:
+                    self.assertFalse(result["reports"])
+                self.assertEqual(bool(result["errors"]), fault is not None)
+
+
     def test_native_emulator_uses_production_qualification_without_selftest_fallback(self):
         from tools import linux_process_native_ci as production
         source, binary = Path("/registered/source"), Path("/registered/source/build/qemu-system-aarch64")

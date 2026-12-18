@@ -325,8 +325,34 @@ fn only_fresh_general_dispatches_wait_for_refill() {
         self.run_cases(program, 8)
 
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
-        self.run_cases(source_program(), 15)
-        self.run_cases(source_program(), 16, ("--cfg", 'feature="v0303-dynamic-runtime-trial"'))
+        self.run_cases(source_program(), 17)
+        self.run_cases(source_program(), 17, ("--cfg", 'feature="v0303-dynamic-runtime-trial"'))
+        # Negative control: restore the previous dynamic-only recheck in a
+        # temporary copy; the same real adapter case must reject it on GENERAL.
+        with tempfile.TemporaryDirectory(prefix="cyx-recovery-recheck-negative-") as temporary:
+            folder = Path(temporary)
+            original = SETTLEMENT.read_text()
+            marker = "    if let Err(error) = checkpoint() {"
+            self.assertEqual(original.count(marker), 1)
+            mutated = original.replace(marker,
+                '    #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]\n' + marker, 1)
+            mutated = mutated.replace(
+                '#[path = "settlement/mailbox.rs"]',
+                '#[path = "' + str(SETTLEMENT.with_suffix("") / "mailbox.rs") + '"]', 1)
+            adapter = folder / "adapter.rs"
+            adapter.write_text(mutated)
+            source, binary = folder / "settlement.rs", folder / "settlement"
+            source.write_text(source_program().replace(str(SETTLEMENT), str(adapter), 1))
+            built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                                    str(source), "-o", str(binary)], text=True,
+                                   capture_output=True, timeout=60)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            ran = subprocess.run([str(binary), "--exact",
+                                  "native::late_gate_releases_scheduler_and_preserves_pending_receipt", "--nocapture"],
+                                 text=True, capture_output=True, timeout=10)
+            self.assertEqual(ran.returncode, 101, ran.stdout + ran.stderr)
+            self.assertIn("late checkpoint must refuse before claim", ran.stdout + ran.stderr)
+            print("negative control: previous dynamic-only recheck rejected")
 
     def test_ordinary_admission_mutation_is_rejected(self):
         program = source_program(admission_negative=True)
