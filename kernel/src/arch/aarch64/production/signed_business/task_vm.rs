@@ -1311,7 +1311,28 @@ impl Vm<'_> {
     }
 
     pub(super) fn observe_enter(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
-        if self.header.retiring || self.header.retired || !self.live() {
+        if self.header.retiring || self.header.retired {
+            return Err(SvcError::Unauthorized);
+        }
+        if !self.live() {
+            // A paid turn can reach this check after the global close. Its
+            // exact owner still holds cleanup custody, but may not enter EL0.
+            // Classify only that closed epoch as an ordinary refused entry;
+            // never turn an unrelated owner/CPU/generation denial into Busy.
+            if generation != 0
+                && generation != CLOSED
+                && EPOCH.load(Ordering::Acquire) == CLOSED
+                && PUBLISHED.load(Ordering::Acquire) == generation
+                && owner_context::authorize(self.subject()).is_ok_and(
+                    |(binding, current, current_generation)| {
+                        binding == self.header.owner_binding
+                            && current == cpu
+                            && current_generation == generation
+                    },
+                )
+            {
+                return Err(SvcError::Busy);
+            }
             return Err(SvcError::Unauthorized);
         }
         if self.header.pending_unmap.is_some() || self.header.pending_protect.is_some() {

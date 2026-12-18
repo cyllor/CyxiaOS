@@ -34,6 +34,30 @@ mod native {
         use super::*;
         // ACTUAL_NATIVE_OWNER
         // ACTUAL_NATIVE_ADMISSION
+        // Real VM entry/stop methods, with only the unrelated storage fields
+        // represented by a small fixture. ExecutionSet and owner registration
+        // are real production code; this is not an EL0 or TLB proof.
+        use crate::security::memory::process_owner::{ExecutionSet, OwnerBinding};
+        struct VmEntryHeader {
+            owner_binding: OwnerBinding,
+            retiring: bool,
+            retired: bool,
+            pending_unmap: Option<()>,
+            pending_protect: Option<()>,
+            pending_vm_stop: Option<()>,
+            execution: ExecutionSet<4>,
+        }
+        struct VmEntryFixture { header: VmEntryHeader }
+        impl VmEntryFixture {
+            fn new(owner_binding: OwnerBinding) -> Self {
+                Self { header: VmEntryHeader {
+                    owner_binding, retiring: false, retired: false,
+                    pending_unmap: None, pending_protect: None, pending_vm_stop: None,
+                    execution: ExecutionSet::new(owner_binding).unwrap(),
+                } }
+            }
+            // ACTUAL_VM_ENTRY
+        }
         mod fixed_tables {
             #[derive(Clone, Copy)]
             pub struct Root(pub super::Identity);
@@ -143,6 +167,10 @@ mod native {
             drop(first_guard);
             let second_guard = activate(second_token).unwrap();
             assert_eq!(current().unwrap().0.subject(), second.actor);
+            let second_binding = authorize(second.actor).unwrap().0;
+            let mut vm = VmEntryFixture::new(second_binding);
+            assert_eq!(vm.observe_enter(0, 17), Ok(()));
+            assert_eq!(vm.header.execution.running_mask(), 1);
             assert_eq!(revalidate_vm_make(second.actor), Ok(()));
             fence_vm_admission();
             assert!(is_live_epoch(17), "VM gate is fenced before global epoch closes");
@@ -150,6 +178,33 @@ mod native {
             assert_eq!(revalidate_vm_make(second.actor), Err(SvcError::Unauthorized));
             EPOCH.store(CLOSED, Ordering::Release);
             assert!(authorize(second.actor).is_ok(), "closed admission retains cleanup custody");
+            assert_eq!(vm.observe_enter(0, 17), Err(SvcError::Busy),
+                       "exact closed owner must refuse entry without fatal authorization error");
+            assert_eq!(vm.header.execution.running_mask(), 1,
+                       "refused entry must retain an existing running obligation");
+            assert_eq!(vm.observe_stopped(0, 17), Ok(()));
+            assert_eq!(vm.header.execution.running_mask(), 0);
+            assert_eq!(vm.header.execution.seen_mask(), 1,
+                       "stopping must retain prior translation obligations");
+            let mut fresh = VmEntryFixture::new(second_binding);
+            assert_eq!(fresh.observe_enter(0, 17), Err(SvcError::Busy));
+            assert_eq!(fresh.header.execution.seen_mask(), 0);
+            assert_eq!(fresh.header.execution.running_mask(), 0);
+            assert_eq!(fresh.header.execution.generations(), [0; 4]);
+            assert_eq!(fresh.observe_enter(1, 17), Err(SvcError::Unauthorized));
+            assert_eq!(fresh.observe_enter(0, 18), Err(SvcError::Unauthorized));
+            assert_eq!(fresh.observe_enter(0, 0), Err(SvcError::Unauthorized));
+            assert_eq!(fresh.observe_enter(0, CLOSED), Err(SvcError::Unauthorized));
+            assert_eq!(VmEntryFixture::new(owner).observe_enter(0, 17), Err(SvcError::Unauthorized));
+            let wrong = OwnerBinding::new(second.actor, second_binding.frames(), 0xc000,
+                second_binding.asid(), second_binding.asid_generation()).unwrap();
+            assert_eq!(VmEntryFixture::new(wrong).observe_enter(0, 17), Err(SvcError::Unauthorized));
+            fresh.header.retiring = true;
+            assert_eq!(fresh.observe_enter(0, 17), Err(SvcError::Unauthorized));
+            fresh.header.retiring = false;
+            fresh.header.retired = true;
+            assert_eq!(fresh.observe_enter(0, 17), Err(SvcError::Unauthorized));
+            assert_eq!(fresh.header.execution.seen_mask(), 0);
             assert!(ledger_context());
             assert_eq!(with_metadata(second.actor, 5, || Ok(())), Err(Errno::Auth));
             drop(second_guard);
