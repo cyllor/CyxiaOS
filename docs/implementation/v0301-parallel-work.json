@@ -9718,5 +9718,453 @@
       ],
       "activation": "No new activation. Preserve package IDs, original base, read-only and writable boundaries; any successor needs its own exact preimages, dependency closure and explicit main confirmation after applicable PR CI. No public specialist writes or private disclosure."
     }
+  },
+  "r419_new_l1_dispatch_readback": {
+    "record_kind": "readback_only_no_activation",
+    "date": "2026-12-19",
+    "l1_branch": "ci/resume-content-shell-3d694279-j10",
+    "l1_head": "33f54bdc2c633b091fd107a5a82ea4e930455445",
+    "l1_tree": "95557694f9618caca743273ca7050535b0ab3997",
+    "source_ledger_blob": "670e590c8f3352340e248993d123e871a33a710a",
+    "design_commit": "e77c66a89b3458200d61a239f1790cddc3d193d8",
+    "design_source_set_sha256": "3235af6b3353ed97b069a379d5457236247e6964cbc3697367a5a889b3cd72c1",
+    "historical_l1": "work/v0303-unified-integration",
+    "l2": "CyxiaOS-V0.30",
+    "scope": "Readback of 14 package preimages and existing public evidence only. Preserve every original package, activation, dependency, historical binding and failure. No new production or specialist write grant, no acceptance.",
+    "pr376": {
+      "merge": "c61bfcffb37f5eba7eaff3e2c3b08a4406697ccf",
+      "tree": "a6f7062f07917ff42d8289a1b55975dc0664fab4",
+      "ancestor_of_readback": true
+    },
+    "pr371": {
+      "state": "OPEN_DRAFT_HISTORICAL_BASE",
+      "observation": "Three source/test blobs equal current L1; cross-language producer-log step present in current workflow; do not duplicate migration."
+    },
+    "pr363": {
+      "state": "OPEN_DRAFT_HISTORICAL_BASE",
+      "observation": "Both changed file blobs equal current L1; native periodic obligations still separate."
+    },
+    "public_ci": {
+      "development": {
+        "run": 50297769889,
+        "attempt": 1,
+        "host": 155143773507,
+        "native_builds": 155144356807,
+        "reference_registers": 155144470796,
+        "conclusion": "success"
+      },
+      "dynamic": {
+        "run": 50297769878,
+        "conclusion": "failure",
+        "sdk_job": 155143942028,
+        "epoll_job": 155143942084,
+        "classification": "SDK capture deadline observed; product-only attribution not established; epoll job success."
+      },
+      "linux_process": {
+        "run": 50297769869,
+        "job": 155143772554,
+        "conclusion": "failure",
+        "classification": "Guest failure; exact cause pending raw artifact."
+      },
+      "native_owner": {
+        "run": 50297769930,
+        "conclusion": "failure",
+        "classification": "10 SECURE_DEGRADED cases, one capture deadline case; preserve original verdicts and investigate independently."
+      }
+    },
+    "packages": [
+      {
+        "package_id": "V303-20261215-CPU-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 25,
+        "matching_preimages": 15,
+        "changed_preimages": [
+          {
+            "path": "tests/host/test_signed_scheduler_settlement.py",
+            "expected": "ac7436e0bf1577a5a240cda9dd1224e4dae38ea4",
+            "observed": "4b9e7b3f02f1779a8aa289ed07ea89f7782f17ff"
+          },
+          {
+            "path": "tests/host/native_scheduler_settlement_harness.rs.in",
+            "expected": "f9b11b01db99e77defba36dfdb900834a2524482",
+            "observed": "9b38f60d520f14786126b0cc74ac78a5cc40c839"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+            "expected": "4bd03e09cbb47abd7143518a953f270fb7d8afb0",
+            "observed": "50a836d73d129382f94ef58e9272a6c0d2f41a27"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+            "expected": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+            "observed": "3041d2507d214440f4114e0668a66f163d69da21"
+          },
+          {
+            "path": "crates/prototype/src/domains/tasks/scheduler.rs",
+            "expected": "0068c27b4602657896afbbfe2b000932ba963c66",
+            "observed": "39794e7071949d3d689179d5582e44c4a4a458bc"
+          },
+          {
+            "path": "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
+            "expected": "3390da0cc94040e3e6cc8cddc9aef436de75ffaa",
+            "observed": "cb553e9b38d1020629739dc881f1894b99e56ec5"
+          },
+          {
+            "path": "tests/host/test_native_arena_recovery.py",
+            "expected": "3fcddf5ca5f391526b61aa8b35f3069253aa1a82",
+            "observed": "b159ba32cee3946631bdb5a49327ae07922df580"
+          },
+          {
+            "path": "tests/host/test_chromium_native_vm.py",
+            "expected": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
+            "observed": "09aa7a13881e92bbac82969717444a506dc5317c"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+            "expected": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+            "observed": "972c47e84c3efd67435ea65699d63f9af62aad67"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/file_owner.rs",
+            "expected": "1b6c96e8318b488ec0cfd7c8e57f532e98d32bd8",
+            "observed": "d58c78318a8544e5dd6e72c768220f741fe29bd2"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-F12-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 10,
+        "matching_preimages": 6,
+        "changed_preimages": [
+          {
+            "path": "crates/prototype/tests/domain_maintenance.rs",
+            "expected": "f4bbe499dadf9fd3fcabcc88146dcf00047e6b81",
+            "observed": "05c888672c5dc69eaa1b95c873a2e438d4d4b3bb"
+          },
+          {
+            "path": "crates/prototype/src/domains/maintenance.rs",
+            "expected": "40b3612e29b8944ce26c2fbca3cf7a248817bbab",
+            "observed": "06d882ffd38cd807a731eeca43cf0295ad8d8fd4"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+            "expected": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+            "observed": "3041d2507d214440f4114e0668a66f163d69da21"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+            "expected": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+            "observed": "972c47e84c3efd67435ea65699d63f9af62aad67"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-F13-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 14,
+        "matching_preimages": 12,
+        "changed_preimages": [
+          {
+            "path": "tests/host/page_mapping_revoke_cases.rs",
+            "expected": "0bf9e9d0fdb116eadcdf3c52fb733da7b31bba5b",
+            "observed": "d35d83688fba0acfa0f0cbb034a24736eaba5032"
+          },
+          {
+            "path": "tests/host/test_page_map_batch.py",
+            "expected": "9fe0b3d709c41b9eaf8564a7adb61222de4d7bbf",
+            "observed": "37df09f620c07d249934da80a0f9fb75bd3cae1a"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-PHYS-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 20,
+        "matching_preimages": 17,
+        "changed_preimages": [
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+            "expected": "79158957da391971405e1b74a5148c08a5691b14",
+            "observed": "60baa9bcee08b0af9d84246ca17a364008175cdb"
+          },
+          {
+            "path": "tests/host/test_chromium_native_vm.py",
+            "expected": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
+            "observed": "09aa7a13881e92bbac82969717444a506dc5317c"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+            "expected": "4bd03e09cbb47abd7143518a953f270fb7d8afb0",
+            "observed": "50a836d73d129382f94ef58e9272a6c0d2f41a27"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-HAL-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 9,
+        "matching_preimages": 7,
+        "changed_preimages": [
+          {
+            "path": "crates/arch-x86_64/src/kernel_space.rs",
+            "expected": "d2f9a1880598d4f5ac3030d4ec3055d45ed457af",
+            "observed": "0c3437692032f2ec9cacc2c74bc0ca33c7c6fab6"
+          },
+          {
+            "path": "kernel/src/arch/x86_64/runtime.rs",
+            "expected": "01d29ec528777b004473218e883af2cb7ec17239",
+            "observed": "9d5e14a32f00b10891f680a0fb5c9ac2c50d9e2a"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-FILE-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 21,
+        "matching_preimages": 18,
+        "changed_preimages": [
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+            "expected": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+            "observed": "972c47e84c3efd67435ea65699d63f9af62aad67"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/scratch_blk.rs",
+            "expected": "41dfd08e374d31706ed1b7a5b0c47d9a474f33a4",
+            "observed": "2e172b48d73b17c686dc7c4bfc08f4c840b603f0"
+          },
+          {
+            "path": "crates/kernel-core/src/security/epoch_redo_v0199.rs",
+            "expected": "5eabf1856f165e932cc28cb691a83f16dc41379d",
+            "observed": "c846d64777a629f7d2f2871874c6c8344ce65ee2"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-SVC-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 28,
+        "matching_preimages": 20,
+        "changed_preimages": [
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business.rs",
+            "expected": "4bd03e09cbb47abd7143518a953f270fb7d8afb0",
+            "observed": "50a836d73d129382f94ef58e9272a6c0d2f41a27"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+            "expected": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+            "observed": "972c47e84c3efd67435ea65699d63f9af62aad67"
+          },
+          {
+            "path": "crates/prototype/src/domains/tasks/scheduler.rs",
+            "expected": "0068c27b4602657896afbbfe2b000932ba963c66",
+            "observed": "39794e7071949d3d689179d5582e44c4a4a458bc"
+          },
+          {
+            "path": "crates/prototype/src/domains/tasks/scheduler/realtime.rs",
+            "expected": "3390da0cc94040e3e6cc8cddc9aef436de75ffaa",
+            "observed": "cb553e9b38d1020629739dc881f1894b99e56ec5"
+          },
+          {
+            "path": "tests/host/test_native_arena_recovery.py",
+            "expected": "3fcddf5ca5f391526b61aa8b35f3069253aa1a82",
+            "observed": "b159ba32cee3946631bdb5a49327ae07922df580"
+          },
+          {
+            "path": "tests/host/test_chromium_native_vm.py",
+            "expected": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
+            "observed": "09aa7a13881e92bbac82969717444a506dc5317c"
+          },
+          {
+            "path": "tests/host/test_signed_worker_dispatch.py",
+            "expected": "09504e0dfeccb2ed422976572db26dced0e3cb7d",
+            "observed": "3ac63318feb3d175538887cdb536336dec21fbd5"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+            "expected": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+            "observed": "3041d2507d214440f4114e0668a66f163d69da21"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-IPC-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 15,
+        "matching_preimages": 14,
+        "changed_preimages": [
+          {
+            "path": "tests/host/test_chromium_native_vm.py",
+            "expected": "2647662bb4866cc06b96cc86ca6bb697e0aafb25",
+            "observed": "09aa7a13881e92bbac82969717444a506dc5317c"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-NET-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 10,
+        "matching_preimages": 10,
+        "changed_preimages": [],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_PENDING_DEPENDENCIES_AND_EXPLICIT_ACTIVATION"
+      },
+      {
+        "package_id": "V303-20261215-AI-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 9,
+        "matching_preimages": 8,
+        "changed_preimages": [
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+            "expected": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+            "observed": "972c47e84c3efd67435ea65699d63f9af62aad67"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-F14-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "INTEGRATED_CANDIDATE_ONLY",
+        "observed_preimages": 21,
+        "matching_preimages": 15,
+        "changed_preimages": [
+          {
+            "path": "tools/test_control_settlement_evidence.py",
+            "expected": "04a833c091e52776c44487c100b55f4c1ddd76f1",
+            "observed": "3d56af3184116d77f65d082c74a3a918df733d9f"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
+            "expected": "e9380650e69c0550ab38f9d977e1615abefd1b49",
+            "observed": "972c47e84c3efd67435ea65699d63f9af62aad67"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
+            "expected": "aed4c2bb5696840e10ce66332f3e18da6212748e",
+            "observed": "3041d2507d214440f4114e0668a66f163d69da21"
+          },
+          {
+            "path": "tools/summarize_control_plane_runtime.py",
+            "expected": "1e739950b940b4662795bcf56964327d0cb998a9",
+            "observed": "cdb10d091f73ff5a12eaa54bbd009e1396ebd23c"
+          },
+          {
+            "path": "tools/verify_v0303_realtime_default.py",
+            "expected": "a9a90f3e6338fa7efa0b749e85a21c8e49eff543",
+            "observed": "4b640e1763c5da2cfb101ac5059ef31a8071add2"
+          },
+          {
+            "path": "tools/verify_domains.py",
+            "expected": "f2754afe934c122de2de552f7aaea738f2e631a1",
+            "observed": "93f7351c436982067e38b879bfb1cbb694406232"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "SUCCESSOR_BINDING_REQUIRED"
+      },
+      {
+        "package_id": "V303-20261215-CHROMIUM-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 8,
+        "matching_preimages": 6,
+        "changed_preimages": [
+          {
+            "path": "tests/host/test_chromium_wayland_session.py",
+            "expected": "bb2a752a7a4174e119326bfdbd92cba4e858dbee",
+            "observed": "a72f3e6f07f86b2d34fd9822f46afa7c3a3d7143"
+          },
+          {
+            "path": "tools/chromium_wayland_image.py",
+            "expected": "6a1fc99e962085875ac4f1fd0c7dbe18fd98a115",
+            "observed": "ec55fee696575b4bdbaf2417f165d63830202470"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-MODEL-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 9,
+        "matching_preimages": 8,
+        "changed_preimages": [
+          {
+            "path": "tools/check_v0199_h04_model.py",
+            "expected": "a786990fab606641581c4f0c8d01b95b48d1d925",
+            "observed": "4d97920d39c19602756714d20734dfa636fc5177"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      },
+      {
+        "package_id": "V303-20261215-F15-01",
+        "original_base_sha": "08d316fe4f97582c154111b6b0e3a326ebe9c364",
+        "original_base_tree": "dcff63a26f620c6cc25598c7d242b65374c817b8",
+        "original_state": "PROPOSED_PENDING_MAIN_ACTIVATION",
+        "observed_preimages": 6,
+        "matching_preimages": 4,
+        "changed_preimages": [
+          {
+            "path": "tools/summarize_control_plane_runtime.py",
+            "expected": "1e739950b940b4662795bcf56964327d0cb998a9",
+            "observed": "cdb10d091f73ff5a12eaa54bbd009e1396ebd23c"
+          },
+          {
+            "path": "tools/verify_v0303_realtime_default.py",
+            "expected": "a9a90f3e6338fa7efa0b749e85a21c8e49eff543",
+            "observed": "4b640e1763c5da2cfb101ac5059ef31a8071add2"
+          }
+        ],
+        "unexpected_new_paths": [],
+        "disposition": "HOLD_REVIEW_CHANGED_PREIMAGES"
+      }
+    ]
   }
 }
