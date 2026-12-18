@@ -101,23 +101,13 @@ pub fn kernel_phys(address: usize, length: usize) -> Result<u64, Error> {
     let physical = (address as u64)
         .checked_sub(KERNEL_BASE)
         .ok_or(Error::Address)?;
-    if length == 0
-        || physical == 0
-        || physical
-            .checked_add(length as u64)
-            .is_none_or(|end| end > RAM)
-    {
+    if !arch::kernel_space::contains_direct_range(physical, length as u64) {
         return Err(Error::Address);
     }
     Ok(physical)
 }
 pub fn kernel_va(physical: u64, length: usize) -> Result<usize, Error> {
-    if length == 0
-        || physical == 0
-        || physical
-            .checked_add(length as u64)
-            .is_none_or(|end| end > RAM)
-    {
+    if !arch::kernel_space::contains_direct_range(physical, length as u64) {
         return Err(Error::Address);
     }
     Ok((KERNEL_BASE + physical) as usize)
@@ -548,6 +538,7 @@ extern "C" fn x86_runtime_boot_entry(magic: u32, info_pa: u32) -> ! {
             ),
             guards: &guards,
             ram_bytes: RAM,
+            ram_regions: info.ram_regions(),
         })
     }
     .expect("high kernel tables");
@@ -731,7 +722,7 @@ pub fn synchronize_tlb() -> Result<(), Error> {
     Ok(())
 }
 fn code_phase(physical: u64) -> Option<Phase> {
-    if physical >= RAM || physical % 4096 != 0 {
+    if physical % 4096 != 0 || !arch::kernel_space::contains_direct_range(physical, 4096) {
         return None;
     }
     CODE_PHASES.get((physical / 4096) as usize)
@@ -883,7 +874,9 @@ impl Backend for CodePermissions {
 /// device/reference that could mutate these frames. A timeout keeps them pinned.
 pub unsafe fn seal_user_code(physical: u64, length: usize) -> Result<(), Error> {
     let pages = Pages::new(physical, length, RAM)?;
-    if physical < pa(core::ptr::addr_of!(__rodata_end) as u64) {
+    if physical < pa(core::ptr::addr_of!(__rodata_end) as u64)
+        || !arch::kernel_space::contains_direct_range(physical, length as u64)
+    {
         return Err(Error::Address);
     }
     let _guard = alias_guard()?;
@@ -895,6 +888,9 @@ pub unsafe fn seal_user_code(physical: u64, length: usize) -> Result<(), Error> 
 /// A partial transition must be repaired or quarantined, never skipped as RW.
 pub unsafe fn unseal_user_code(physical: u64, length: usize) -> Result<(), Error> {
     let pages = Pages::new(physical, length, RAM)?;
+    if !arch::kernel_space::contains_direct_range(physical, length as u64) {
+        return Err(Error::Address);
+    }
     let _guard = alias_guard()?;
     code_permissions::unseal(pages, &mut CodePermissions)
 }
