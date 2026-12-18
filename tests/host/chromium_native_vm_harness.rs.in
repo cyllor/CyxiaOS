@@ -277,8 +277,13 @@ mod production {
             pub far: u64,
         }
     }
+    // This fixture supplies a live published epoch only. Closed-epoch custody
+    // is tested separately against the actual owner registration methods.
+    const CLOSED: u64 = u64::MAX;
+    static EPOCH: AtomicU64 = AtomicU64::new(SPACE.actor.generation);
+    static PUBLISHED: AtomicU64 = AtomicU64::new(SPACE.actor.generation);
     fn is_live_epoch(epoch: u64) -> bool {
-        epoch == SPACE.actor.generation
+        epoch != 0 && epoch != CLOSED && EPOCH.load(Ordering::Acquire) == epoch
     }
     const BUSINESS_FAULT: u64 = 1;
     const FRAME_BASE: u64 = 0x4000_0000;
