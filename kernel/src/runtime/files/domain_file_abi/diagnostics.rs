@@ -26,8 +26,20 @@ impl Capture {
         }
     }
 
-    fn error(&mut self) {
+    /// Every writer update is one seqlock transaction. Its first fetch_add is
+    /// odd and its last fetch_add is even; seeing odd on entry means a second
+    /// writer was re-entered inside another writer's update.
+    fn begin_update(&mut self) {
+        debug_assert_eq!(
+            self.publication.load(Ordering::Acquire) & 1,
+            0,
+            "FILE_SERVICE_EVIDENCE writer re-entered an active seqlock update"
+        );
         self.publication.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn error(&mut self) {
+        self.begin_update();
         self.words[4] = self.words[4].saturating_add(1);
         self.publication.fetch_add(1, Ordering::Release);
     }
@@ -40,7 +52,7 @@ impl Capture {
         status: u64,
         error: u64,
     ) {
-        self.publication.fetch_add(1, Ordering::AcqRel);
+        self.begin_update();
         let count = self.words[40].saturating_add(1);
         self.words[40..46].copy_from_slice(&[count, now, owner, generation, status, error]);
         self.publication.fetch_add(1, Ordering::Release);
@@ -55,7 +67,7 @@ impl Capture {
             self.error();
             return None;
         }
-        self.publication.fetch_add(1, Ordering::AcqRel);
+        self.begin_update();
         if self.words[11] == 2 {
             self.words.copy_within(8..24, 24);
         }
@@ -75,7 +87,7 @@ impl Capture {
             self.error();
             return false;
         }
-        self.publication.fetch_add(1, Ordering::AcqRel);
+        self.begin_update();
         self.words[10] = now;
         self.words[12..24].copy_from_slice(fields);
         self.words[11] = 2;

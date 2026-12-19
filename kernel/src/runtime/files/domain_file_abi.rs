@@ -67,8 +67,10 @@ static mut HANDLES: [Option<Open>; 128] = [None; 128];
 static mut GENERATION: u64 = 0;
 static mut DATA: [u8; MAX_IO] = [0; MAX_IO];
 static mut PENDING: Option<Delivery> = None;
-// Only the actual CPU0 file owner writes this bank, under the same BUSY guard
-// as dispatch. EL0 never maps it; it retains no user file/path payload.
+// Only the actual CPU0 file owner writes this bank. `dispatch` holds BUSY
+// across every begin..finish, and `record_credit_attempt` takes the same BUSY
+// guard for its pre-ABI observation, so the two writers cannot overlap. EL0
+// never maps it; it retains no user file/path payload.
 #[used]
 #[unsafe(no_mangle)]
 static mut FILE_SERVICE_EVIDENCE: diagnostics::Capture = diagnostics::Capture::new();
@@ -101,17 +103,18 @@ fn diagnostic_finish(sequence: Option<u64>, owner: ObjectKey, output: &Frame) {
     }
 }
 pub(crate) fn record_credit_attempt(owner: ObjectKey, result: Result<bool, Error>) {
-    if cyxia_arch_aarch64::cpu::slot() != 0 {
+    let Ok(_guard) = acquire() else {
         return;
-    }
+    };
     let (status, error) = match result {
         Ok(false) => (1, 0),
         Err(error) => (2, error as u64 + 1),
         Ok(true) => (3, 0),
     };
-    // CPU0 is the sole writer. No Capture reference is held across a file
-    // operation or its progress callbacks; this pre-ABI admission observation
-    // cannot acquire a credit, touch a user frame, or authorize an effect.
+    // CPU0 is the sole writer. The BUSY guard excludes dispatch's begin..finish;
+    // no Capture reference is held across a file operation or its progress
+    // callbacks; this pre-ABI admission observation cannot acquire a credit,
+    // touch a user frame, or authorize an effect.
     unsafe {
         (&mut *core::ptr::addr_of_mut!(FILE_SERVICE_EVIDENCE)).credit_attempt(
             cyxia_arch_aarch64::timer::ticks(),
