@@ -457,6 +457,14 @@ pub mod svc {
         pub actor: Identity,
         pub cpu: usize,
         pub abi: u16,
+        /// Default-off candidate evidence: epoch presented by the capability
+        /// grant. Only compiled/used with `unified-cpu-pool`.
+        #[cfg(feature = "unified-cpu-pool")]
+        pub authority_epoch: u64,
+        /// Default-off candidate placement verdict supplied by the separate
+        /// G1 eligibility layer; `cpu` is not role authority.
+        #[cfg(feature = "unified-cpu-pool")]
+        pub placement: crate::control_plane::role_authority_candidate::Placement,
     }
     fn authorize<const M: usize>(
         caps: &StaticControlCaps<M>,
@@ -466,21 +474,42 @@ pub mod svc {
         ep: Endpoint,
         verify_live: impl FnOnce(&CapRecordV3) -> Result<(), crate::security::Error>,
     ) -> Result<(), Error> {
-        caps.lookup_current(
+        let target = Identity {
+            id: ep.id,
+            generation: ep.generation,
+        };
+        #[cfg(feature = "unified-cpu-pool")]
+        let checked = {
+            // A placement verdict is for the CPU this caller actually runs
+            // on; the numeric id itself is never authority.
+            if caller.placement.cpu != caller.cpu as u64 {
+                Err(crate::security::Error::Unauthorized)
+            } else {
+                caps.lookup_current_authorized(
+                    caller.policy,
+                    caller.manifest,
+                    caller.actor,
+                    caller.placement,
+                    caller.authority_epoch,
+                    cap,
+                    label,
+                    target,
+                    verify_live,
+                )
+            }
+        };
+        #[cfg(not(feature = "unified-cpu-pool"))]
+        let checked = caps.lookup_current(
             caller.policy,
             caller.manifest,
             caller.actor,
             caller.cpu,
             cap,
             label,
-            Identity {
-                id: ep.id,
-                generation: ep.generation,
-            },
+            target,
             verify_live,
-        )
-        .map(|_| ())
-        .map_err(|e| match e {
+        );
+        checked.map(|_| ()).map_err(|e| match e {
             crate::security::Error::Stale => Error::Stale,
             _ => Error::Auth,
         })

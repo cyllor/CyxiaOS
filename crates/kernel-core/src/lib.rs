@@ -15,3 +15,6 @@ pub mod v0301_candidate;
 
 #[cfg(any(feature = "v0302-candidate", feature = "v0303-realtime"))]
 pub mod v0302;
+
+#[cfg(feature = "unified-cpu-pool")]
+pub mod unified_cpu_pool;

@@ -226,10 +226,16 @@ impl Root {
     /// Only the ordinary root for this exact backing can supply the worker
     /// identity. A child or FILE root may share the slot, never the backing.
     pub(super) fn business_actor(self, slot: usize, epoch: u64) -> Option<Identity> {
-        if !(1..=BUSINESS_CORES).contains(&slot)
-            || self.binding.slot != slot
+        if !(1..=BUSINESS_CORES).contains(&slot) {
+            return None;
+        }
+        #[cfg(feature = "unified-cpu-pool")]
+        let record = unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        #[cfg(not(feature = "unified-cpu-pool"))]
+        let record = slot - 1;
+        if self.binding.slot != slot
             || self.binding.epoch != epoch
-            || self.storage != backing(slot - 1)
+            || self.storage != backing(record)
             || !known_backing(self.storage, self.binding)
         {
             return None;
