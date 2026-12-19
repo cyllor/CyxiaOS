@@ -1536,12 +1536,32 @@ fn check_boot_scoped_ipc(
     regs[..6].copy_from_slice(&[handle, 0x1000, 1, 1, 0, 1]);
     regs[8] = 0x30;
     let valid = manifest.validated().unwrap();
+    // Candidate authority epoch is an explicit independent observation, not
+    // the confirmed boot epoch (which is 1 in this fresh fixture).
+    #[cfg(feature = "unified-cpu-pool")]
+    const CANDIDATE_AUTHORITY_EPOCH: u64 = 77;
     let caller = svc::Caller {
         policy,
         manifest: &valid,
         actor: sender,
         cpu: 0,
         abi: 3,
+        #[cfg(feature = "unified-cpu-pool")]
+        authority_epoch: cyxia_kernel_core::security::unified_cap_publish::AuthorityEpoch::new(
+            CANDIDATE_AUTHORITY_EPOCH,
+        ),
+        #[cfg(feature = "unified-cpu-pool")]
+        current_authority_epoch:
+            cyxia_kernel_core::security::unified_cap_publish::CurrentAuthorityEpoch::Observed(
+                cyxia_kernel_core::security::unified_cap_publish::AuthorityEpoch::new(
+                    CANDIDATE_AUTHORITY_EPOCH,
+                ),
+            ),
+        #[cfg(feature = "unified-cpu-pool")]
+        placement: cyxia_kernel_core::control_plane::role_authority_candidate::Placement {
+            cpu: 0,
+            eligible: true,
+        },
     };
     assert_eq!(
         svc::send(
@@ -1586,6 +1606,171 @@ fn check_boot_scoped_ipc(
         Err(IpcError::Auth)
     );
     assert_eq!(queue.pending(), 1);
+
+    #[cfg(feature = "unified-cpu-pool")]
+    {
+        use cyxia_kernel_core::control_plane::role_authority_candidate::Placement;
+        use cyxia_kernel_core::security::unified_cap_publish::{
+            AuthorityEpoch, CurrentAuthorityEpoch,
+        };
+        let observed = |epoch: u64| CurrentAuthorityEpoch::Observed(AuthorityEpoch::new(epoch));
+        let check = |cpu, eligible, grant_epoch, current_epoch| {
+            caps.lookup_current_authorized(
+                policy,
+                &valid,
+                sender,
+                Placement { cpu, eligible },
+                AuthorityEpoch::new(grant_epoch),
+                current_epoch,
+                handle,
+                label,
+                target,
+                |_| Ok(()),
+            )
+        };
+        // The candidate boundary does not authorize by CPU position: an
+        // eligible nonzero CPU succeeds and an ineligible CPU0 fails.
+        assert!(
+            check(
+                1,
+                true,
+                CANDIDATE_AUTHORITY_EPOCH,
+                observed(CANDIDATE_AUTHORITY_EPOCH)
+            )
+            .is_ok()
+        );
+        assert!(
+            check(
+                3,
+                true,
+                CANDIDATE_AUTHORITY_EPOCH,
+                observed(CANDIDATE_AUTHORITY_EPOCH)
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            check(
+                0,
+                false,
+                CANDIDATE_AUTHORITY_EPOCH,
+                observed(CANDIDATE_AUTHORITY_EPOCH)
+            ),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            check(
+                1,
+                false,
+                CANDIDATE_AUTHORITY_EPOCH,
+                observed(CANDIDATE_AUTHORITY_EPOCH)
+            ),
+            Err(Error::Unauthorized)
+        );
+        // F11 has not frozen an independent current authority epoch source.
+        // Without one the candidate boundary fails closed even when the grant
+        // epoch is boot_epoch (REV-07).
+        assert_eq!(
+            check(
+                1,
+                true,
+                policy.boot_epoch(),
+                CurrentAuthorityEpoch::Unavailable
+            ),
+            Err(Error::Unknown)
+        );
+        // The legacy wide feature-on entry point has no independent epoch
+        // observation input, so it must refuse every use, including CPU0.
+        for cpu in [0usize, 1] {
+            assert_eq!(
+                caps.lookup_current(policy, &valid, sender, cpu, handle, label, target, |_| Ok(
+                    ()
+                ),),
+                Err(Error::Unknown)
+            );
+        }
+        // A stale authority epoch, capability record generation and wrong
+        // holder generation fail. The current observation is distinct from
+        // boot, and changing only that side is Stale.
+        assert_eq!(
+            check(
+                1,
+                true,
+                CANDIDATE_AUTHORITY_EPOCH,
+                observed(CANDIDATE_AUTHORITY_EPOCH + 1)
+            ),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            check(
+                1,
+                true,
+                CANDIDATE_AUTHORITY_EPOCH + 1,
+                observed(CANDIDATE_AUTHORITY_EPOCH)
+            ),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            caps.lookup_current_authorized(
+                policy,
+                &valid,
+                sender,
+                Placement {
+                    cpu: 1,
+                    eligible: true
+                },
+                AuthorityEpoch::new(CANDIDATE_AUTHORITY_EPOCH),
+                observed(CANDIDATE_AUTHORITY_EPOCH),
+                handle ^ (1_u64 << 32),
+                label,
+                target,
+                |_| Ok(()),
+            ),
+            Err(Error::Stale)
+        );
+        let wrong_holder = Identity {
+            generation: sender.generation + 1,
+            ..sender
+        };
+        assert_eq!(
+            caps.lookup_current_authorized(
+                policy,
+                &valid,
+                wrong_holder,
+                Placement {
+                    cpu: 1,
+                    eligible: true
+                },
+                AuthorityEpoch::new(CANDIDATE_AUTHORITY_EPOCH),
+                observed(CANDIDATE_AUTHORITY_EPOCH),
+                handle,
+                label,
+                target,
+                |_| Ok(()),
+            ),
+            Err(Error::Stale)
+        );
+        // Fencing the holder generation blocks the same eligible placement.
+        let mut table = caps;
+        table.fence_holder(sender).unwrap();
+        assert_eq!(
+            table.lookup_current_authorized(
+                policy,
+                &valid,
+                sender,
+                Placement {
+                    cpu: 1,
+                    eligible: true
+                },
+                AuthorityEpoch::new(CANDIDATE_AUTHORITY_EPOCH),
+                observed(CANDIDATE_AUTHORITY_EPOCH),
+                handle,
+                label,
+                target,
+                |_| Ok(()),
+            ),
+            Err(Error::Stale)
+        );
+    }
 }
 
 #[test]
