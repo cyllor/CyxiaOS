@@ -100,5 +100,16 @@
     "window_206_in_window_gap_ns": 1847991,
     "window_206_including_crossing_gap_ns": 1909249,
     "note": "window 206 had no console turn yet still approached the 2,000,000 ns envelope; the fixed CONSOLE_GAP_HEADROOM_NS is only 1,500,000 ns. Using window 206 in-window gap total as adaptive headroom leaves 43,380 ns at the window-207 console admission, below MIN_CONSOLE_TURN_NS=125,000, so the console turn defers and gap-only spend stays at 1,680,970 ns."
+  },
+  "adaptive": {
+    "prior_gap_high_water_ns": 1847991,
+    "quota_before_defer_ns": 43380,
+    "min_console_turn_ns": 125000,
+    "console_turn_deferred": true,
+    "gap_only_spent_ns": 1680970,
+    "overrun": false,
+    "fixed_headroom_only_quota_ns": 391371,
+    "fixed_headroom_only_overrun": true,
+    "note": "Production L06 f59bb5a9: console_turn_quota(ledger, now, gap_high_water_ns) uses max(CONSOLE_GAP_HEADROOM_NS, gap_high_water_ns) as the headroom. With the captured window-206 high-water 1,847,991 ns, a 108,629 ns spend leaves 43,380 ns, below MIN_CONSOLE_TURN_NS=125,000, so the console turn defers and gap-only spend 1,680,970 ns fits the unchanged 2,000,000 ns limit. Passing high_water=0 replays the legacy fixed 3/4 headroom rule and overruns."
   }
 }

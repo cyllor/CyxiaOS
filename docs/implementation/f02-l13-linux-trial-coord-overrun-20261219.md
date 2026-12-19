@@ -4,7 +4,7 @@
 >
 > 复现资产：新增 [tests/host/f02_linux_trial_coord_window207.json](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/tests/host/f02_linux_trial_coord_window207.json>)（captured 57 个事件）和 [tests/host/test_f02_linux_trial_coord_overrun.py](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/tests/host/test_f02_linux_trial_coord_overrun.py>)（在真实 `Cpu0BudgetLedger` + 真实 `console_turn_quota` 上确定性回放）。
 >
-> 修复建议（给 L06，未改产品源码）：`console_turn_quota` 的固定 1.5 ms gap headroom 应按**同 run 已观测窗口 gap 高水位**动态计算（并同步修正 L06 replay harness 把 console debit 截断到 `quota - quota/4` 的乐观模型）。精确位置与语义见 §6。
+> 后续状态（2026-12-19，L06 `f59bb5a9` + `e1df0987` 已合入 umbrella `074e2f88`）：L06 已采纳本报告 §6 的建议——`console_turn_quota(ledger, now, gap_high_water_ns)` 用 `max(CONSOLE_GAP_HEADROOM_NS, gap_high_water_ns)` 作 headroom（`Budget.note_gap` 记录已完成窗口 gap 高水位），并加 GENERAL-dispatch pacing gate（非 RT 2/3 阈值）与 settlement backoff；replay harness 已改为 `min(captured actual, quota)`。L13 已把本测试适配 3 参 API：**legacy 固定 1.5 ms headroom 规则仍复现 2,004,121 ns overrun（明确标为负基线）**；当前 adaptive 规则用 captured window-206 高水位 1,847,991 → quota 43,380 < 125,000 → console defer → gap-only 1,680,970 不越线。**原生重跑仍待 CI**；L13 仍未改产品源码。采纳对照见 §6.5，follow-up 见 §12。
 
 ## 1. 症状 / 影响 / 范围
 
@@ -36,24 +36,29 @@
 
 > 证据落盘：本报告所有解码读的提取目录在 `/Volumes/MacData/CyxiaOS/v0.30.3/tmp/l13-run50432094166/art`（同一 artifact 的另一份 lead 提取在 `/tmp/pr387_head2_linux_art`）；成功 run 的 job log 在 `/Volumes/MacData/CyxiaOS/v0.30.3/tmp/l13-run50432094166/prev.clean.log`。
 
+> 行号说明：§3/§4 的源码行号锚点对应诊断时 head（`141aa336`/`fcbf724f`）；umbrella `074e2f88`（含 L06 `f59bb5a9`）上部分锚点已平移：`sample_gap` → [signed_resident.rs:1340-1371](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L1340-L1371>)、`settle_observing` → 1374、`SETTLEMENT_CPU_NS` → 2674、`settle_pending_business` → 2678、`console_turn_quota` → 3370-3394、调用点 → 3688-3691。`KERNEL_COORDINATION_LIMIT_NS`/`CLASS_LIMITS`/`account_coordination_gap`/`settle` 行号未变。
+
 ## 2. 复现
 
 ### 2.1 最小、确定性复现（host，无需 QEMU）
 
 ```bash
 cd /Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219
-git cyx-run python3 -B -m unittest tests.host.test_f02_linux_trial_coord_overrun -v
-# Ran 3 tests ... OK   (2026-12-19 本机执行；含 4 个生成 Rust 测试的 --test 运行)
-git cyx-run python3 -B -m unittest tests.host.test_signed_console_retry -v
-# Ran 1 test ... OK    (既有 L06 harness 未受影响)
+# L13 follow-up 之后（umbrella 074e2f88 含 L06 f59bb5a9/e1df0987），按 lead 指定四模块一起跑：
+git cyx-run env PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
+  tests.host.test_f02_linux_trial_coord_overrun \
+  tests.host.test_f02_coordination_pacing \
+  tests.host.test_f02_rt_media_topup_recovery \
+  tests.host.test_f02_rt_evidence_drain
+# Ran 14 tests ... OK   (2026-12-19 11:29 CST)
 ```
 
-复现方法：把 run 50432094166 artifact 的 `trial/guest/failure-cpu0-budget-trace.bin` 中 **window 207 的 56 个 gap + 1 个 console 事件**按原顺序抽出为 fixture；用 `tests/host/test_signed_console_retry.py` 的 `source_program()` 从**当前产品源码**抽真实 `Cpu0BudgetLedger` / `console_turn_quota`，编译成 Rust `--test` 后在真实账本上逐事件回放。测试断言：
+复现方法：把 run 50432094166 artifact 的 `trial/guest/failure-cpu0-budget-trace.bin` 中 **window 207 的 56 个 gap + 1 个 console 事件**按原顺序抽出为 fixture；用 `tests/host/test_signed_console_retry.py` 的 `source_program()` 从**当前产品源码**抽真实 `Cpu0BudgetLedger` / `console_turn_quota`（L06 f59bb5a9 之后是 3 参 `(ledger, now, gap_high_water_ns)`）与共享的 `replay_window(events, guarded, high_water)`，编译成 Rust `--test` 后在真实账本上逐事件回放。测试断言：
 
-1. window 207 在 captured console actual=323,151 下 `kernel_coordination_spent=2,004,121` 且 overrun（复现）；
-2. 当前 L06 harness 的 `actual.min(quota - quota / 4)` 模型得到 1,974,499、**不报** overrun（解释为什么既有测试没抓到）；
-3. window 207 的 gap 合计 1,680,970 > `CONSOLE_GAP_HEADROOM_NS` 1,500,000，且 console actual 323,151 超过 checkpoint 上界 293,529；
-4. 用 window 206 实测 gap 高水位 1,847,991 作 headroom 时，window 207 console 被 defer（quota 43,380 < MIN 125,000），gap-only=1,680,970 不越线。
+1. **LEGACY / 负基线**：`replay_window(events, true, 0)`（L06 第一次修复的固定 3/4 headroom 规则，无自适应高水位）在 captured console actual=323,151 下 `kernel_coordination_spent=2,004,121` 且 overrun；`guarded=false`（更早的固定 1 ms console 规则）同样 2,004,121。保留为历史/反例基线，不再要求当前产品复现。
+2. **CURRENT ADAPTIVE 生产行为**：`replay_window(events, true, 1_847_991)` → 在 108,629 的 spend 下 quota=43,380 < `MIN_CONSOLE_TURN_NS=125,000` → console defer（grants=0）→ gap-only 1,680,970，**不越线**。
+3. 直接 3 参 `console_turn_quota` 边界：spent=108,629 时 high_water=0 / 1,500,000 → `Some(391,371)`；high_water=1,847,991 / 1,900,000 → `None`；fresh window 下 high_water=1,847,991 → `Some(152,009)`、1,875,000 → `Some(125,000)`、1,875,001 → `None`。
+4. 算术守卫：window 207 gap 合计 1,680,970 > `CONSOLE_GAP_HEADROOM_NS` 1,500,000；console actual 323,151 > checkpoint 上界 293,529 且 ≤ quota 391,371（故 replay 必须用 captured actual / `min(actual, quota)`；历史上 `actual.min(quota - quota/4)` 的乐观模型只得 1,974,499、会**掩盖** legacy overrun，现已修）。
 
 ### 2.2 记录不能替代的部分
 
@@ -169,14 +174,17 @@ window 206 与 207 的 gap 行数：206 = 35；207 = 56（其中 1 个是从 win
 | 角色/Recovery grant 把 kc 打满 | role grant actor 11（Supervisor, class Coordination, quota 500,000）与 17 个 Recovery grant 按 `settle` 都不增加 `kernel_coordination_spent`（只有 class Coordination + role_index None 才加，[:913-916](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/crates/kernel-core/src/control_plane/role_budget_v0199.rs#L913-L916>)） | **反驳**（kc 仅由 gap 108,629 + console 323,151 + 之后 gap 1,572,341 构成） |
 | 60 s 之前 media zero-scan 过慢（旧 fork-vm 类） | media 阶段在 trace 前 1894 行已完成，`BUSINESS_READY` 之后还有约 2 s 的 role/console；故障 20.78 s | **反驳** |
 
-## 6. 建议修复（给 L06；L13 未改产品）
+## 6. 修复建议（L06 已采纳：f59bb5a9 / e1df0987；L13 未改产品）
 
-优先级从高到低。**不**建议只调大 `CONSOLE_GAP_HEADROOM_NS` 常量到 ≥1.9 ms：那会让 `quota = 2ms − spent − headroom` 在 spent≥0 时恒 < `MIN_CONSOLE_TURN_NS=125,000`，等于永久 defer console。
+> 状态：2026-12-19 11:01 CST L06 提交 `f59bb5a9` "pace settlement bursts and bound console headroom adaptively"，11:24 CST 提交 `e1df0987`，均已合入 umbrella（当前 `074e2f88`）。它采纳了 §6.1 的自适应 gap 高水位与 §6.2 的 harness 修正，并从源头加了 GENERAL-dispatch pacing gate（非 RT 2/3 阈值）与 settlement 轮询 backoff。**6.1–6.4 保留为当时的建议原文**；实现映射与新行号见 §6.5。
+>
+> 优先级从高到低。**不**建议只调大 `CONSOLE_GAP_HEADROOM_NS` 常量到 ≥1.9 ms：那会让 `quota = 2ms − spent − headroom` 在 spent≥0 时恒 < `MIN_CONSOLE_TURN_NS=125,000`，等于永久 defer console。
+
 
 ### 6.1 主建议：把 gap headroom 改成“同 run 已观测 gap 高水位”，并把 console 最坏 debit 视为 quota 上界
 
 1. 在 `Budget`/`Continuous` 上加一个已关闭窗口的 gap 高水位（例如 `gap_high_water_ns`，在窗口切换时用上一窗 `kernel_coordination_spent` 只含 gap 的值更新；或直接从 `continuous.trace` 的 gap 行累计）。注意 crossing gap 会被 `account_coordination_gap` 的 early check 记到旧窗，故高水位取“带 crossing 的旧窗 kc 最大值”更保守（本 run window 206：1,909,249）；取 in-window 1,847,991 也足够 defer。
-2. `console_turn_quota`（[signed_resident.rs:3321-3336](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L3321-L3336>)）签名加 `gap_headroom: u64`，用 `let headroom = CONSOLE_GAP_HEADROOM_NS.max(gap_high_water_ns); let quota = CONSOLE_TURN_NS.min(available.saturating_sub(headroom));`，`quota < MIN_CONSOLE_TURN_NS` 仍走现有 `None → console_retry_after = next_boundary` defer 路径。
+2. `console_turn_quota`（[signed_resident.rs:3370-3394](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L3370-L3394>)；诊断时 head 为 3321-3336）签名加 `gap_headroom: u64`，用 `let headroom = CONSOLE_GAP_HEADROOM_NS.max(gap_high_water_ns); let quota = CONSOLE_TURN_NS.min(available.saturating_sub(headroom));`，`quota < MIN_CONSOLE_TURN_NS` 仍走现有 `None → console_retry_after = next_boundary` defer 路径。
 3. 更保守的准入判定：把 console 的**最坏 debit 视为 quota**（不是 `quota − quota/4`）：要求 `spent + quota + headroom ≤ KERNEL_COORDINATION_LIMIT_NS`。用本 run：spent=108,629，headroom=1,847,991 → `quota = 43,380 < 125,000` → **defer**；gap-only 1,680,970 ≤ 2,000,000，不越线。若 window 206 的 1,909,249 为高水位，同样 defer。
 4. 风险评估：defer console 只会让 boot/roster/console 输出晚几窗（`console_retry_after` 已有的路径，pending 保留）；但 **defer 后是否仍能在 60 s 内完成 workload 需要原生重跑验证**（本报告未验证）。若发现长期 starvation，可对 `quota` 加下限/上限折中，或从源头降低 gap 需求。
 
@@ -194,19 +202,31 @@ window 206 与 207 的 gap 行数：206 = 35；207 = 56（其中 1 个是从 win
 
 - 不要调大 `KERNEL_COORDINATION_LIMIT_NS` 2 ms 或 `CLASS_LIMITS`；不要重标/压制 `SECURE_DEGRADED`/`COORD_OVERRUN`（L06 原有约束）；不要只把 `timeout_seconds` 加大；不要在 `settle` 里把 console EL1 grant 从 `kernel_coordination_spent` 排除（那会放宽 2 ms 安全包络语义）。
 
-## 7. 验证计划
+### 6.5 采纳对照（L06 f59bb5a9，umbrella 074e2f88 上的实际实现）
 
-| 层 | 命令 / 动作 | 通过判据 |
+| 本报告建议 | L06 实际实现 | 位置（umbrella 074e2f88） |
 |---|---|---|
-| host 确定性回放（已执行） | `git cyx-run python3 -B -m unittest tests.host.test_f02_linux_trial_coord_overrun -v` | 3 tests OK；4 个 Rust 断言全 ok（2,004,121 overrun；1,974,499 假通过；gap 1,680,970>1.5 ms；adaptive defer → 1,680,970 无 overrun） |
-| host 既有 L06（已执行） | `git cyx-run python3 -B -m unittest tests.host.test_signed_console_retry -v` | 1 test OK（未破坏既有 harness） |
-| L06 修复后的 host 回归 | 同上 + 把 harness `used` 改为 `min(actual,quota)` 后重跑 6 个旧 FAIL 窗口与新 window207 | 旧 6 个 `!overrun`；window207 `overrun`；adaptive headroom 下 window207 无 console 通过 |
-| 原生重跑 | 新 head 的 PR 387 `Linux process native trial`（GitHub Actions，QEMU 10.2.2 构建） | 至少 2 次连续 PASS；serial 无 `COORD_OVERRUN`；`check_run` 的 `report==verified`、`qemu_exit==0`、workload contract 全满足；同时观察 window 206 类 1.9 ms gap 窗是否有 console 准入 |
-| 反例回归 | 固定一份“gap=1.9 ms + console 0.3 ms”虚拟窗口（或本 fixture 加 window206 部分） | 新规则下必须 defer 或拒绝 console；旧固定 1.5 ms 规则必须复现 overrun（防回归） |
+| 记录已完成窗口 gap 高水位 | `Budget` 新增 `gap_window`、`gap_window_ns`、`gap_high_water_ns`；`Budget.note_gap(actual_ns, wall_ns)` 在窗口切换时 `gap_high_water_ns = max(…, gap_window_ns)`，由 `sample_gap` / `account_idle` 每条 gap 调用 | [signed_resident.rs:1193-1201](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L1193-L1201>)、[:1340-1371](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L1340-L1371>)、[:1424-1450](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L1424-L1450>) |
+| `console_turn_quota` 加第 3 参并按高水位留头 | `fn console_turn_quota(ledger, now, gap_high_water_ns)`；`let headroom = CONSOLE_GAP_HEADROOM_NS.max(gap_high_water_ns);`；`quota < MIN_CONSOLE_TURN_NS` → None（既有 defer 路径） | [signed_resident.rs:3370-3394](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L3370-L3394>) |
+| 调用点传 `budget.gap_high_water_ns` | `let gap_high_water = budget.gap_high_water_ns; console_turn_quota(&budget.ledger, start.wall, gap_high_water).unwrap_or(0)` | [signed_resident.rs:3687-3691](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L3687-L3691>) |
+| 从源头降低 gap 需求（本报告 6.3 的“更大改动”） | GENERAL-dispatch pacing gate 扩到所有非 RT startup-catalog business profile（2/3 阈值，dynamic 保持 3/4）＋ pending settlement 重试改用既有 remaining backoff 档位 | `pace_dynamic_dispatch` [:2644-2672](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L2644-L2672>)；`settle_pending_business` [:2674-2714](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/kernel/src/arch/aarch64/production/signed_resident.rs#L2674-L2714>) |
+| harness 用 `min(actual, quota)` 替代 `quota − quota/4` | `replay_window(events, guarded, high_water)` 第 3 参 + `let used = actual.min(quota);`；新增 `LINUX_PROCESS_207` / `RUNTIME_FORK_256` fixtures；新增 `tests/host/test_f02_coordination_pacing.py` | [signed_console_retry_harness.rs.in:236-300](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/tests/host/signed_console_retry_harness.rs.in#L236-L300>) |
+| L13 自己的 57 事件全量 window207 回放 | 本 lane follow-up 适配 3 参 API：legacy `high_water=0` 负基线复现 2,004,121；adaptive `high_water=1,847,991` → defer → 1,680,970 | [test_f02_linux_trial_coord_overrun.py](</Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219/tests/host/test_f02_linux_trial_coord_overrun.py>)（§12） |
+
+未变的约束（L06 commit message 与源码核对）：`KERNEL_COORDINATION_LIMIT_NS=2,000,000`、`CLASS_LIMITS`、`RECOVERY_NS=8,000,000`、`CONSOLE_TURN_NS=1,000,000`、`CONSOLE_GAP_HEADROOM_NS=1,500,000`、`MIN_CONSOLE_TURN_NS=125,000`、overrun/deadline faults、SECURE_DEGRADED 与 60 s deadline 均未改；e1df0987 处理 RT 的 partial media top-up 与 sparse-console evidence drain，不改变 L13 的 Linux-process（非 RT）账本结论。
+
+## 7. 验证计划（含 L13 follow-up 已执行结果）
+
+| 层 | 命令 / 动作 | 通过判据 / 结果 |
+|---|---|---|
+| host 确定性回放 + L06 新 host（**已执行**） | `git cyx-run env PYTHONPATH=tools:tests/host:. python3 -B -m unittest tests.host.test_f02_linux_trial_coord_overrun tests.host.test_f02_coordination_pacing tests.host.test_f02_rt_media_topup_recovery tests.host.test_f02_rt_evidence_drain` | **Ran 14 tests OK**（2026-12-19 11:29 CST）。L13 module 3 tests；生成 Rust 4 tests：legacy fixed-rule 2,004,121 overrun（负基线）、adaptive hw=1,847,991 → defer → 1,680,970 无 overrun、3 参 quota 边界、checkpoint/tail 算术 |
+| host 既有 L06 harness（**已执行**） | 含在上一行四模块；另 `test_signed_console_retry` 1 test | 14 tests OK；L06 harness 现用 `min(actual, quota)`；旧 6 个 FAIL 窗口 `!overrun`；`RUNTIME_FORK_256` captured debit 重放仍 overrun，证明 replay 诚实且需要 pacing |
+| 原生重跑（**未做**） | 新 head（含 f59bb5a9 / e1df0987）的 PR 387 `Linux process native trial`（GitHub Actions，QEMU 10.2.2） | 至少 2 次连续 PASS；serial 无 `COORD_OVERRUN`；`check_run` 的 `report==verified`、`qemu_exit==0`、workload contract 全满足；同时观察 window 206 类 1.9 ms gap 窗是否有 console 准入 / pacing |
+| 反例回归（已由 L13 module 断言） | window207 fixture：legacy `high_water=0` 必须 overrun；adaptive `high_water=1,847,991` 必须 defer 且 `<2ms` | 防退回固定 headroom 或乐观截断；已通过 |
 
 ## 8. 未验证边界与残余
 
-- **未做原生重跑**：不能证明 adaptive headroom 后 workload 仍在 60 s 内完成（defer 可能拖慢 console 输出/退休）。需要新 head 的原生 CI 重跑。
+- **未做原生重跑**：L06 已在 f59bb5a9/e1df0987 实现自适应 headroom + GENERAL pacing + settlement backoff，host 层 14 tests OK；但尚无新 head 的原生 CI 结果，不能证明 workload 仍在 60 s 内完成（defer 可能拖慢 console 输出/退休），也不能判定 window 207/206 类窗口在原生下一定 PASS。
 - **成功 run 的逐窗对照缺失**：成功路径不保存 CPU0 budget trace（`run.json` 无 `failure_budget_trace`，无 `cpu0-budget-trace.bin`），只能比较 ELF/source-inputs/媒体批次/诊断 finished_ns；无法直接对照成功窗口 gap 峰值。失败 run 的 2× 变慢（media batch 2.26×、finished_ns 10.43→20.78 s）与 QEMU binary 差异（同源不同 binary）只能作为相关性，**不能**区分是 CPU 调度抖动、runner I/O 变慢还是 QEMU 重建造成。
 - trace 为 unsealed 失败诊断（`authoritative=false`），本报告不把它当成功 verifier；`failure_budget_trace` 的 header `count=0`，行数由连续非零行推断（2083），但 row0/row2082 与 serial 的独立锚点吻合。
 - 未验证 `account_idle`/crossing 精确分割在本窗的其它路径（本窗无 crossing 除窗口首 gap；回放按 `account_coordination_gap` 标量路径处理）。
@@ -251,13 +271,46 @@ print(len(ev), ev)
 EOF
 # → 57 个事件，合计 1,680,970 gap + (-323,151) console。
 
-# 确定性回放（L13 新增）
+# 确定性回放（L13 新增；L06 f59bb5a9 后为 3 参 adaptive API）
 cd /Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-linux-trial-20261219
-git cyx-run python3 -B -m unittest tests.host.test_f02_linux_trial_coord_overrun -v
+git cyx-run env PYTHONPATH=tools:tests/host:. python3 -B -m unittest tests.host.test_f02_linux_trial_coord_overrun -v
+# 四模块一起（lead 指定；2026-12-19 11:29 CST：Ran 14 tests OK）
+git cyx-run env PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
+  tests.host.test_f02_linux_trial_coord_overrun tests.host.test_f02_coordination_pacing \
+  tests.host.test_f02_rt_media_topup_recovery tests.host.test_f02_rt_evidence_drain
 ```
 
-## 11. 附：本 lane 改动（未提交则保持工作树）
+## 11. 附：本 lane 改动
 
 - 新增 `docs/implementation/f02-l13-linux-trial-coord-overrun-20261219.md`（本报告）。
 - 新增 `tests/host/test_f02_linux_trial_coord_overrun.py` 与 `tests/host/f02_linux_trial_coord_window207.json`。
-- **未修改** `kernel/`、`crates/`、`tools/` 任何产品源码。
+- 初始提交 `6ac12d1a`（本 lane 分支），umbrella 上对应 `6d0dff42`。
+- **follow-up（本落盘 commit，§12）**：`test_f02_linux_trial_coord_overrun.py`（3 参 adaptive API、legacy 负基线 + adaptive defer 断言）、fixture `adaptive` 块、本报告状态/§6.5 采纳对照/§7 结果/§12。
+- **未修改** `kernel/`、`crates/`、`tools/` 任何产品源码（L06 的 f59bb5a9/e1df0987 是其自有工作树提交，经 umbrella 集成）。
+
+## 12. 2026-12-19 L13 follow-up：适配 L06 自适应 API（f59bb5a9）
+
+背景：L06 的 `f59bb5a9` 把 `console_turn_quota` 改为 **3 参** `(ledger, now, gap_high_water_ns)`，并把共享 harness 的 `replay_window` 改为 `(events, guarded, high_water)`、`used = actual.min(quota)`。L13 原测试的 `replay_linux_captured_actual` 仍发 2 参调用，导致 umbrella 上编译 `E0061`。
+
+本次修改（仅测试/fixture/报告，无产品源码）：
+
+1. `tests/host/test_f02_linux_trial_coord_overrun.py`
+   - 删除旧的本地 `replay_linux_captured_actual` / `replay_linux_adaptive_headroom` 2 参模型；改用共享的 `replay_window(events, guarded, high_water)`。
+   - **LEGACY / 负基线**：`legacy_fixed_headroom_rule_overruns_captured_window207` — `replay_window(events, true, 0)`（首次 L06 固定 3/4 headroom）与 `guarded=false`（旧固定 1 ms console）都得到 2,004,121 ns / overrun / 1 grant；保留为历史反例，不再要求当前产品复现。
+   - **CURRENT ADAPTIVE**：`adaptive_high_water_defers_console_and_fits_captured_window207` — `high_water=1,847,991` → grants=0（43,380 < 125,000）→ 1,680,970 ns → 不越线；并断言 `high_water=0` 会回到 legacy overrun，证明 defer 由实测高水位引起。
+   - `console_turn_quota_third_argument_uses_gap_high_water_and_floor` — 直接断言 3 参边界：spent=108,629 时 hw=0/1.5M → `Some(391,371)`，hw=1,847,991/1.9M → `None`；fresh ledger hw=1,847,991 → `Some(152,009)`，hw=1,875,000 → `Some(125,000)`，1,875,001 → `None`。
+   - `captured_window207_gap_demand_exceeds_fixed_reserve_and_checkpoint_bound` — 算术守卫（1,680,970 > 1.5M；323,151 > 293,529 且 ≤ 391,371）。
+   - `test_inputs_still_match_the_source_used_by_the_replay` 改为断言自适应接线：3 参签名、`CONSOLE_GAP_HEADROOM_NS.max(gap_high_water_ns)`、`budget.gap_high_water_ns` 调用点、`note_gap` / high-water 更新、`gap_high_water_ns: 0` 初始化；并确认旧 2 参签名已不存在；同时断言 harness `replay_window(..., high_water: u64)`、3 参调用与 `let used = actual.min(quota)`。
+2. `tests/host/f02_linux_trial_coord_window207.json`：新增 `adaptive` 块（高水位 1,847,991、quota 43,380、MIN 125,000、deferred=true、gap-only 1,680,970、overrun=false；以及 fixed-rule quota 391,371 / overrun=true）。
+3. 本报告：顶部状态、§2.1、§6 状态与 §6.5 采纳对照、§7 结果、§8、§10 命令、§11、§12。
+
+执行结果（2026-12-19 11:29 CST，umbrella `074e2f88` 树，本 lane 分支）：
+
+```
+git cyx-run env PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
+  tests.host.test_f02_linux_trial_coord_overrun tests.host.test_f02_coordination_pacing \
+  tests.host.test_f02_rt_media_topup_recovery tests.host.test_f02_rt_evidence_drain
+Ran 14 tests in 1.435s — OK
+```
+
+残余：仍无新 head 的原生 CI 重跑结果（§8）；QEMU 重建差异/慢 runner 的因果仍未隔离。
