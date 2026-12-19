@@ -26,13 +26,13 @@
     },
     {
       "path": "03_需求与验收追溯矩阵.md",
-      "bytes": 215788,
-      "sha256": "8f8ba6bd01900100e8231dcfb9e4e33d9554432d4f74bb1b465a7faf2a12a56f"
+      "bytes": 216787,
+      "sha256": "1e7bf0c5c3427e1a06ea4e8f307c11932a7a1494457a3132c03dbd89b143c7e2"
     },
     {
       "path": "04_实施阶段与开放事项.md",
-      "bytes": 37856,
-      "sha256": "05a919463ba5a0ec509490b5ebd637cbca419d7c8021c302a12438d2b981ac65"
+      "bytes": 38964,
+      "sha256": "6738c840dbb338d8315b0a32cb6085a600197546e7ca6b15d68f91fc81ec3d9f"
     },
     {
       "path": "README.md",
@@ -171,8 +171,8 @@
     },
     {
       "path": "分册/F02_CPU调度与进程管理.md",
-      "bytes": 120195,
-      "sha256": "91de31575ba4d43381f936005d53ee6877fb11ba4eb8ab033b44d34d8c29837f"
+      "bytes": 121177,
+      "sha256": "98a4a2aa43d1170c9b0b016b4e38e6e7bc7421bb252e1d590f34b45c0b48ac08"
     },
     {
       "path": "分册/F03_内存管理与地址空间.md",

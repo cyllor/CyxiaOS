@@ -6,14 +6,22 @@
 `RT_TRACE_LOST` 不再在读取时中止 capture，并在有界、可重同步的条件下依据保留的
 完整调度链判定 PASS。
 
+**Follow-up 提交**：`2399fbbf0e7944858086092549ef3d52d823d38b`（本树
+`work-v0303-f02-ow09-design-loss-followup` 起点）与
+`3a8c9c4ef8f3968fa8e8de3b623fe2d50facf8ee`（源分支
+`work-v0303-f02-ow07-bounded-loss`，父 `2d861292`）；二者为同一修订。OW09 已将
+最终语义同步到设计册/验收文本（见 §4 与
+[owner 决策记录](f02-owner-decisions-20261219.md) §7.4–§7.5）。
+
 **owner 后续修订（本文件已按最终口径更新）**：第一版实现把每条 loss 当作
 “重置 RT 作业并丢弃此前 completed”，native run `50485240118`（候选
 `805d0210`）的 `periodic-on` 因 7 个 `RT_COMPLETE` 与 30 条 `RT_TRACE_LOST`
 （累计 `b` 7→540）交错而超时（`TIMEOUT_INCONCLUSIVE`）。owner 确认 loss marker
 **不得重置 completed 或当前链**：完整 RELEASE/SETTLE/COMPLETE 链应跨 loss 校验，
 只有链确实出现 gap/mismatch 才从下一个有效 `RT_RELEASE` 重同步，并保留已经完成
-的有效作业。本文件与代码/测试均为修订后的最终语义；设计册/验收文本由 lead
-同步（当前设计文本仍为第一版“最后 loss 后 ≥3”的旧口径，需按本修订更新）。
+的有效作业。本文件与代码/测试均为修订后的最终语义；设计册/验收文本已由 OW09
+同步到 F02:149、03 后续修订注、04 O4 行与 `f02-owner-decisions-20261219.md` §7.4；第一版口径与原设计文本
+保留为历史，不篡改、不改判。
 
 本工作只改 verifier 与 host 回归/夹具/报告；不改 guest、`RECORDS=192`、
 `TIMEOUT_SECONDS=90`、O1/O2/O5/O6、设计册或 manifest。正式门状态不变。
@@ -155,16 +163,18 @@ completed=3。
   `/Volumes/MacData/CyxiaOS/v0.30.3/tmp/ow8_rt_art`）；本次只改 verifier/tests，
   未改 guest/超时，新 head 需重新 native 运行确认 `periodic-on` PASS。未跑
   native/QEMU/Actions/cargo test。
-- **设计文本仍需 lead 同步**：805d0210 的 F02/03/04/owner record 仍写“最后一次
-  loss 后 ≥3 个完整闭合、此前 completed 不计入、bound 192”的第一版口径；本次
-  按 follow-up 改为“loss 不重置 completed/链，仅 gap/mismatch 后重同步并保留
-  已完成作业，bound 4096”。manifest/SHA256SUMS 未由本 lane 修改。
+- **设计文本已由 OW09 同步**：`2399fbbf` / `3a8c9c4e` 的最终语义已同步到
+  F02:149、03 后续修订注、04 O4 行与 `f02-owner-decisions-20261219.md` §7.4；
+  OW08 第一版文本（“最后一次 loss 后 ≥3、此前 completed 不计入、bound 192”）
+  与 805d0210 的设计文本保留为历史，不篡改。manifest/SHA256SUMS 由 OW09 经
+  `verify_v0303_consolidated.py --refresh` 更新（本 OW07 lane 未修改）。
 - 只有 loss 后的链校验失败才重同步；`loss_seen` 为 sticky，因此出现 loss 后
   后续 mismatch 均可被放弃并重同步（只保留通过严格校验的 completed）。这是
   “after loss”口径的取舍，已写入报告；没有 loss 时所有原严格错误不变。
 - `RECORDS=192` 仍是环容量，不因 bound=4096 改变；`TRACE_LOSS_BOUND`
   是累计丢失 push 上限（artifact 540 的 7.6×），不是对 90s 内丢失量的严格
   解析上界；超过 4096 仍 fail-closed。
-- 未运行：QEMU/native RT trial、GitHub Actions 重跑、cargo 全量测试、设计
-  consolidated/self-test 检查（非本 lane 文件）。本报告不宣称任何 native/门
+- 未运行：QEMU/native RT trial、GitHub Actions 重跑、cargo 全量测试。设计
+  consolidated/self-test 与 `design_archive.py --check` 由 OW09 在同步后执行
+  （见 `f02-owner-decisions-20261219.md` §7.5）。本报告不宣称任何 native/门
   状态通过。
