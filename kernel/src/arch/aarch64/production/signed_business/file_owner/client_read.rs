@@ -1759,14 +1759,11 @@ impl ReadState {
         if let Some(queued) = self.fetching {
             if queued == source {
                 let result = durable::receive_fetch().ok_or(EAGAIN)?;
-                #[cfg(feature = "v0303-dynamic-runtime-trial")]
-                if matches!(result, Err(SecurityError::Unknown)) && self.immutable_execution_view()
-                {
-                    // The CPU0 I/O owner still owes recovery for an unknown
-                    // result. Keep this fetch and its execution pin retained;
-                    // cancellation must not mistake it for completed work.
-                    return Err(EAGAIN);
-                }
+                // A pure read has no effect to reconcile. Consume its
+                // terminal even when it is UNKNOWN, clear the pending token
+                // and let the caller retry the same source. Retaining the
+                // token after receive_fetch consumed DONE left it pending
+                // against an idle mailbox (EAGAIN forever).
                 self.fetching = None;
                 return result.map_err(errno);
             }
@@ -1983,8 +1980,28 @@ impl ReadState {
             count: 1 + u8::from(second.is_some()) + u8::from(third.is_some()),
         };
         if self.fetching != Some(source) {
-            if self.fetching.is_some() {
-                return Err(EAGAIN);
+            if let Some(pending) = self.fetching {
+                // A prefetched read-only run can stop matching the source
+                // this exact cursor needs (for example after a retry or a
+                // changed slot choice). Pure reads have no effect to
+                // reconcile: consume the terminal without publishing any
+                // cache bytes, then issue the cursor's own source below.
+                // Leaving `fetching` set here returned EAGAIN forever.
+                let drained = match pending {
+                    Fetch::ExecutionPages { .. } => {
+                        durable::receive_execution_pages(
+                            self.view.committed,
+                            pending,
+                            |_, _, _| {},
+                        )
+                        .map(|result| result.map(|()| ()))
+                    }
+                    _ => durable::receive_fetch().map(|result| result.map(|_| ())),
+                };
+                match drained {
+                    None => return Err(EAGAIN),
+                    Some(_) => self.fetching = None,
+                }
             }
             durable::send(durable::Command::Fetch {
                 version: self.view.committed,
@@ -1995,7 +2012,7 @@ impl ReadState {
             self.fetching = Some(source);
             return Err(EAGAIN);
         }
-        let result =
+        let Some(result) =
             durable::receive_execution_pages(self.view.committed, source, |bytes, extra, spare| {
                 self.view.cache[slot].bytes.copy_from_slice(bytes);
                 if let (Some(other), Some(extra)) = (second, extra) {
@@ -2015,7 +2032,16 @@ impl ReadState {
                     self.view.cache[other].dirty = false;
                 }
             })
-            .ok_or(EAGAIN)?;
+        else {
+            // No terminal was ready. If the owner is not even queued, this
+            // token is orphaned: its terminal cannot be delivered again.
+            // Reads are pure, so clear it and let the next turn reissue the
+            // same source from the unchanged cursor.
+            if durable::available() {
+                self.fetching = None;
+            }
+            return Err(EAGAIN);
+        };
         self.fetching = None;
         result.map_err(errno)?;
         Ok(())

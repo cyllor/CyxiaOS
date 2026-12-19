@@ -537,4 +537,61 @@ fn overlap_needs_live_immutable_contiguous_range_and_a_real_job() {
  }
  assert_eq!(durable::sent().len(),16);assert!(durable::sent().iter().all(|f|matches!(f,Fetch::Range{len:256,..})));
 }
+#[test] fn mismatched_prefetch_terminal_is_drained_and_cursor_source_reissued() {
+ let (mut state,binding,verifier,data)=fixture(BLOCK,3*BLOCK);
+ let stale=Fetch::ExecutionPages{first:2,count:2};
+ let original=state.view.cache;
+ durable::send(durable::Command::Fetch{version:state.view.committed,source:stale,bytes:[0;BLOCK]}).unwrap();
+ state.fetching=Some(stale);
+ durable::complete(None);
+ assert_eq!(durable::pages(),vec![2,3]);
+ let mut id=None;
+ // Old behavior: fetching != source returns EAGAIN forever and never
+ // consumes the DONE terminal; the cursor never reaches its own source.
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(EAGAIN));
+ let correct=Fetch::ExecutionPages{first:1,count:3};
+ assert_eq!(state.fetching,Some(correct),"stale prefetch token must be drained and replaced");
+ assert!(!durable::available());
+ assert_eq!(state.view.cache,original,"stale bytes must not be published");
+ assert_eq!(state.owner_counts,[0;4]);
+ assert_eq!(durable::sent(),vec![stale,correct]);
+ assert_eq!(state.execution.cursor(&verifier,binding).unwrap().offset,BLOCK as u64);
+ assert_eq!(read(&mut state,binding,BLOCK,256),data[BLOCK..BLOCK+256]);
+ assert_eq!(state.owner_counts,[1;4]);
+ assert!(state.execution.cancel(&verifier,binding,false).is_ok());
+}
+#[test] fn orphaned_prefetch_token_with_idle_mailbox_is_cleared_and_reissued() {
+ let (mut state,binding,verifier,data)=fixture(BLOCK,3*BLOCK);
+ let original=state.view.cache;
+ state.fetching=Some(Fetch::ExecutionPages{first:1,count:3});
+ let mut id=None;
+ // The recorded token has no queued command, no terminal and no owner to
+ // deliver one: it can never succeed while retained.
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(EAGAIN));
+ assert!(state.fetching.is_none()&&durable::available());
+ assert_eq!(state.view.cache,original);
+ assert!(durable::sent().is_empty());
+ assert_eq!(read(&mut state,binding,BLOCK,256),data[BLOCK..BLOCK+256]);
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:3}]);
+ assert_eq!(state.owner_counts,[1;4]);
+ assert!(state.execution.cancel(&verifier,binding,false).is_ok());
+}
+#[test] fn execution_range_fetch_unknown_is_consumed_and_retried() {
+ let (mut state,_,_,data)=fixture(BLOCK,256);
+ assert_eq!(state.fetch(Fetch::Page(1)),Err(EAGAIN));
+ assert_eq!(state.fetching,Some(Fetch::Page(1)));
+ assert_eq!(durable::sent(),vec![Fetch::Page(1)]);
+ durable::complete(Some(SecurityError::Unknown));
+ // Old behavior: receive_fetch consumed DONE but returned EAGAIN before
+ // clearing fetching; every later fetch of the same page returned EAGAIN.
+ assert_eq!(state.fetch(Fetch::Page(1)),Err(EAGAIN));
+ assert!(state.fetching.is_none()&&durable::available());
+ assert_eq!(durable::sent(),vec![Fetch::Page(1)]);
+ assert_eq!(state.fetch(Fetch::Page(1)),Err(EAGAIN));
+ assert_eq!(state.fetching,Some(Fetch::Page(1)));
+ assert_eq!(durable::sent(),vec![Fetch::Page(1);2]);
+ durable::complete(None);
+ assert_eq!(&state.fetch(Fetch::Page(1)).unwrap()[..],&data[BLOCK..2*BLOCK]);
+ assert!(state.fetching.is_none()&&durable::available());
+}
 }}
