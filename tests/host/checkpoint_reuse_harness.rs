@@ -421,3 +421,100 @@ fn recovery_reuses_only_the_payload_that_passed_validation() {
     assert_eq!(storage::checkpoint_complete(2), Err(Errno::Inval));
     expect_reuse(&mut shell, &disk, 1);
 }
+
+fn storage_status(shell: &mut Shell) -> String {
+    let mut out = String::new();
+    for &byte in b"storage status\r" {
+        shell.input(byte, &mut out).unwrap();
+    }
+    for _ in 0..4 {
+        storage::poll(shell, &mut out);
+        if let Some(line) = out
+            .lines()
+            .rev()
+            .find(|line| line.contains("STORAGE_STATUS "))
+        {
+            let at = line.find("STORAGE_STATUS ").expect("storage status marker");
+            return line[at..].to_string();
+        }
+    }
+    panic!("checkpoint counter harness did not observe STORAGE_STATUS: {out:?}");
+}
+
+fn storage_ai_status() -> String {
+    let mut out = String::new();
+    storage::ai_status(&mut out);
+    out.lines()
+        .find(|line| line.starts_with("AI_DOMAIN "))
+        .expect("checkpoint counter harness did not observe AI_DOMAIN")
+        .to_string()
+}
+
+fn emit_counter_sample(label: &str, polls: u64, shell: &mut Shell, disk: &RefCell<Disk>) {
+    let (writes, flushes) = {
+        let disk = disk.borrow();
+        (disk.writes, disk.flushes)
+    };
+    println!(
+        "ARCHOPT_T10_SAMPLE label={label} polls={polls} disk_writes={writes} disk_flushes={flushes}"
+    );
+    println!("ARCHOPT_T10_STATUS {}", storage_status(shell));
+    println!("ARCHOPT_T10_AI {}", storage_ai_status());
+}
+
+fn advance_checkpoint(shell: &mut Shell, generation: u64) -> u64 {
+    let mut polls = 0u64;
+    loop {
+        match storage::checkpoint_complete(generation) {
+            Err(Errno::Again) => {
+                storage::poll(shell, &mut String::new());
+                polls = polls.checked_add(1).expect("foreground poll count");
+                assert!(polls < 100_000, "checkpoint poll budget exceeded");
+            }
+            result => {
+                assert_eq!(result, Ok(generation));
+                return polls;
+            }
+        }
+    }
+}
+
+/// Emit existing storage counters for success, unchanged and rejected checkpoint
+/// attempts. This is a host-fixture counter exercise, not native timing evidence.
+#[test]
+fn archopt_t10_checkpoint_counter_report() {
+    let disk = blank_disk();
+    let mut shell = boot(&disk);
+    emit_counter_sample("boot", 0, &mut shell, &disk);
+
+    let path = Path::resolve(Path::ROOT, "/archopt-t10").unwrap();
+    shell
+        .fs_mut()
+        .write(path, b"checkpoint counter measurement v1", false)
+        .unwrap();
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Ok(1));
+    let fresh_polls = advance_checkpoint(&mut shell, 1);
+    emit_counter_sample("fresh", fresh_polls, &mut shell, &disk);
+
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Ok(1));
+    assert_eq!(storage::checkpoint_complete(1), Ok(1));
+    emit_counter_sample("unchanged", 0, &mut shell, &disk);
+
+    shell
+        .fs_mut()
+        .write(path, b"checkpoint counter measurement v2", false)
+        .unwrap();
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Ok(2));
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Err(Errno::Busy));
+    let mut rejection = String::new();
+    for &byte in b"storage checkpoint\r" {
+        shell.input(byte, &mut rejection).unwrap();
+    }
+    storage::poll(&mut shell, &mut rejection);
+    assert!(
+        rejection.contains("STORAGE_CHECKPOINT_REJECT Commit"),
+        "counter harness did not observe a rejected checkpoint: {rejection:?}"
+    );
+    let busy_polls = 1 + advance_checkpoint(&mut shell, 2);
+    emit_counter_sample("busy_rejected", busy_polls, &mut shell, &disk);
+}
