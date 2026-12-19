@@ -2681,8 +2681,18 @@ pub(super) fn dynamic_dispatch_deferred(now: u64) -> bool {
 // One stopped dispatch per turn, using the same finite Recovery class as the
 // other owners. These admission limits are not a measured WCET claim. Actual
 // CPU use and late wall completion still pass the ordinary ledger settlement.
+//
+// The old 100_000 ns grant was below the measured recovery service cost: the
+// runtime-arena trial reported V020_SIGNED_RESIDENT_OVERRUN a=0 b=119381
+// c=100000 (cc8 attempt 1) and a=0 b=111724 c=100000 (e8 attempt 1). Raise
+// the admission grant to 250_000 ns, 2.09x the observed 119_381 ns maximum,
+// which is still 3.125% of the 8 ms/100 ms Recovery class and schedules no
+// extra work in the turn. The half-grant checkpoint stays above the measured
+// maximum (125_000 ns > 119_381 ns); the grant count and receipt ordering are
+// unchanged, and actual > grant / late completion still fault through the
+// ordinary ledger settlement below.
 #[cfg(cyxia_business_package)]
-const SETTLEMENT_CPU_NS: u64 = 100_000;
+const SETTLEMENT_CPU_NS: u64 = 250_000;
 #[cfg(cyxia_business_package)]
 const SETTLEMENT_WALL_NS: u64 = 2_000_000;
 #[cfg(cyxia_business_package)]
