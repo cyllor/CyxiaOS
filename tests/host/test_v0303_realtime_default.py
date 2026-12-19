@@ -11,7 +11,7 @@ from unittest.mock import patch
 import zlib
 
 from tools.verify_v0303_realtime_default import (
-    ANCHOR_PRIORITY, BUDGET_NS, DEADLINE_NS, EXIT_MARGIN_NS, PERIOD_NS,
+    ANCHOR_PRIORITY, BUDGET_NS, DEADLINE_NS, EXIT_MARGIN_NS, NATIVE_TURN_NS, PERIOD_NS,
     PROBE_MAGIC, ROOT, TARGET, attest_production_qemu, capture_failure_observations,
     check, checked_build, decode, replay, verify_probe,
 )
@@ -564,7 +564,12 @@ class RealtimeDefaultTests(unittest.TestCase):
                     good[:10] + [good[10]] + good[10:],
                     good + [("RT_TRACE_LOST", 2, 1, 0)],
                     good + [("RT_PROFILE", 1, 2, 3)],
-                    good + [("RT_RELEASE", 2, 2_500_000_000, 2_900_000_000)]):
+                    good + [("RT_RELEASE", 2, 2_500_000_000, 2_900_000_000),
+                            ("RT_RELEASE", 2, 3_000_000_000, 3_400_000_000)],
+                    good + [("RT_SETTLE", 2, 1_000_000, 1_000_000)],
+                    good + [("RT_RELEASE", 2, 2_500_000_000, 2_900_000_000),
+                            ("RT_SETTLE", 2, 1_000_000, 1_000_000),
+                            ("RT_SETTLE", 2, 30_000_000, 31_000_000)]):
             with self.subTest(bad=bad[-1]):
                 with self.assertRaises(ValueError):
                     check(bad, "periodic")
@@ -615,10 +620,13 @@ class RealtimeDefaultTests(unittest.TestCase):
             check(stopped_general, "budget")
 
     def test_per_cpu_trace_interleaving_does_not_change_job_order(self):
+        # Progress is published by CPU0's console path and can interleave with
+        # the single per-slot RT FIFO.  RT_ANCHOR still precedes the jobs it
+        # activates, so post-anchor progress evidence stays intact.
         interleaved = rows()
-        limit, anchor = interleaved.pop(4), interleaved.pop(4)
-        interleaved.insert(8, limit)
-        interleaved.insert(10, anchor)
+        first = interleaved.pop(6)
+        interleaved.insert(10, first)
+        interleaved.insert(5, interleaved.pop(4))
         self.assertEqual(check(interleaved, "periodic")["completed_jobs"], 3)
 
     def test_initial_zero_progress_is_not_execution_evidence(self):
@@ -641,52 +649,137 @@ class RealtimeDefaultTests(unittest.TestCase):
             check(two, "periodic")
         self.assertTrue(periodic_capture_ready(complete))
         release = 1_000_000_000 + 3 * PERIOD_NS
-        self.assertFalse(periodic_capture_ready(complete + [
+        # A next release starts the in-flight job; it neither invalidates the
+        # ready boundary nor counts as a completed job.
+        self.assertTrue(periodic_capture_ready(complete + [
             ("RT_RELEASE", 2, release, release + DEADLINE_NS)]))
+        self.assertEqual(check(complete + [
+            ("RT_RELEASE", 2, release, release + DEADLINE_NS)], "periodic")["completed_jobs"], 3)
         stalled = [(name, 1, b, c) if name == "V020_SIGNED_BUSINESS_PROGRESS"
                    else (name, a, b, c) for name, a, b, c in complete]
         self.assertTrue(periodic_capture_ready(stalled))
         with self.assertRaises(ValueError):
             check(stalled, "periodic")
+        # Progress observed before RT_ANCHOR cannot stand in for post-anchor
+        # coexistence samples.
+        stale = two[:3] + [("V020_SIGNED_BUSINESS_PROGRESS", 7, 7, 7)] + two[3:]
+        self.assertFalse(periodic_capture_ready(stale))
+        with self.assertRaisesRegex(ValueError, "ordinary and periodic native tasks did not coexist"):
+            check(stale, "periodic")
 
-    def test_periodic_stopped_boundary_rechecks_new_release(self):
-        from unittest.mock import Mock
-        from tools.verify_v0303_realtime_default import periodic_capture_ready, periodic_stopped_boundary
-        events = rows()
-        self.assertTrue(periodic_capture_ready(events))
+    def test_periodic_stopped_view_allows_only_valid_in_flight_job(self):
+        complete = rows()
         release = 1_000_000_000 + 3 * PERIOD_NS
-        events.append(("RT_RELEASE", 2, release, release + DEADLINE_NS))
-        events.append(("RT_SETTLE", 2, 1_000_000, 1_000_000))
-        # The historical capture stopped at a stale three-completion hint.
-        # A newly visible fourth release must not be truncated or counted complete.
-        with self.assertRaisesRegex(ValueError, "insufficient complete periodic jobs"):
-            check(events, "periodic")
-        qmp = Mock()
+        started = complete + [("RT_RELEASE", 2, release, release + DEADLINE_NS)]
+        verdict = check(started, "periodic")
+        self.assertEqual(verdict["completed_jobs"], 3)
+        self.assertEqual([job["next_release_ns"] for job in verdict["jobs"]],
+                         [1_500_000_000, 2_000_000_000, release])
+        # All observed in-flight records are validated, never counted complete.
+        settled = started + [("RT_SETTLE", 2, 2_000_000, 2_000_000),
+                             ("RT_SETTLE", 2, 1_000_000, 3_000_000)]
+        self.assertEqual(check(settled, "periodic")["completed_jobs"], 3)
+        exact = started + [("RT_SETTLE", 2, NATIVE_TURN_NS, (index + 1) * NATIVE_TURN_NS)
+                           for index in range(7)] + [
+            ("RT_SETTLE", 2, BUDGET_NS - 7 * NATIVE_TURN_NS, BUDGET_NS)]
+        self.assertEqual(check(exact, "periodic")["completed_jobs"], 3)
+        for bad in (settled + [("RT_RELEASE", 2, release + PERIOD_NS,
+                                release + PERIOD_NS + DEADLINE_NS)],
+                    started + [("RT_SETTLE", 2, 31_000_000, 31_000_000)],
+                    started + [("RT_SETTLE", 2, 1_000_000, 1_000_000),
+                               ("RT_SETTLE", 2, 30_000_000, 31_000_000)],
+                    complete + [("RT_SETTLE", 2, 1_000_000, 1_000_000)],
+                    complete + [("RT_STOP", 2, 1, 0)],
+                    complete + [("RT_TAIL", 2, 1_000_000, 1_100_000_000)]):
+            with self.subTest(bad=bad[-1]), self.assertRaises(ValueError):
+                check(bad, "periodic")
+
+    def test_stop_periodic_observation_keeps_complete_frames_and_drops_only_partial(self):
+        from tools.transport import FrameDecoder
+        from tools.verify_v0303_realtime_default import stop_periodic_observation
+        complete = rows()
+        next_frame = frame(len(complete) + 1,
+                           b"RT_RELEASE a=2 b=2500000000 c=2900000000\n")
+        raw = bytearray(uart(complete) + next_frame[:17])
+        decoder = FrameDecoder()
+        decoder.feed(bytes(raw))
+        self.assertEqual(decoder.buffer, next_frame[:17])
+        executed, snapshots = [], []
+
+        class Qmp:
+            def execute(self, name):
+                executed.append(name)
+
         with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=1):
-            self.assertFalse(periodic_stopped_boundary(qmp, events, 2))
-            qmp.execute.assert_called_once_with("cont")
-            events.append(("RT_COMPLETE", 2, release + 2_000_000, release + PERIOD_NS))
-            self.assertTrue(periodic_stopped_boundary(qmp, events, 2))
-            qmp.execute.assert_called_once_with("cont")
-        self.assertEqual(check(events, "periodic")["completed_jobs"], 4)
+            partial = stop_periodic_observation(Qmp(), lambda: None, decoder, raw,
+                                                lambda: snapshots.append(1), 2)
+        self.assertEqual(executed, ["stop"])
+        self.assertEqual(snapshots, [1])
+        self.assertEqual(partial, 17)
+        self.assertEqual((decoder.buffer, decoder.loss, decoder.corrupt), (b"", 0, 0))
+        self.assertEqual(decode(bytes(raw)), complete)
 
-    def test_periodic_stopped_boundary_never_renews_deadline_or_hides_stop(self):
+    def test_stop_periodic_observation_never_drops_complete_terminal_evidence(self):
+        from tools.transport import FrameDecoder
+        from tools.verify_v0303_realtime_default import stop_periodic_observation
+        complete = rows()
+        for tail, message in (
+                (("RT_TRACE_LOST", 2, 1, 0), "bounded real-time trace overflow"),
+                (("RT_STOP", 2, 1, 0), "stop without matching job debit"),
+                (("RT_TAIL", 2, 1_000_000, 1_100_000_000),
+                 "cancelled grant does not match the unspent native job tail")):
+            raw = bytearray(uart(complete + [tail]))
+            decoder = FrameDecoder()
+            decoder.feed(bytes(raw))
+            self.assertEqual(decoder.buffer, b"")
+
+            class Qmp:
+                def execute(self, name):
+                    pass
+
+            with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=1):
+                partial = stop_periodic_observation(Qmp(), lambda: None, decoder, raw,
+                                                    lambda: None, 2)
+            self.assertEqual(partial, 0)
+            self.assertEqual(bytes(raw), uart(complete + [tail]))
+            if tail[0] == "RT_TRACE_LOST":
+                with self.assertRaisesRegex(ValueError, message):
+                    decode(bytes(raw))
+            else:
+                with self.assertRaisesRegex(ValueError, message):
+                    check(decode(bytes(raw)), "periodic")
+
+    def test_stop_periodic_observation_never_renews_deadline(self):
         from unittest.mock import Mock
-        from tools.verify_v0303_realtime_default import periodic_stopped_boundary
-        events = rows()
-        release = 1_000_000_000 + 3 * PERIOD_NS
-        events.append(("RT_RELEASE", 2, release, release + DEADLINE_NS))
+        from tools.transport import FrameDecoder
+        from tools.verify_v0303_realtime_default import stop_periodic_observation
         qmp = Mock()
+        raw = bytearray(uart(rows()))
+        decoder = FrameDecoder()
         with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=2):
             with self.assertRaises(TimeoutError):
-                periodic_stopped_boundary(qmp, events, 2)
+                stop_periodic_observation(qmp, lambda: None, decoder, raw, lambda: None, 2)
         qmp.execute.assert_not_called()
-        events.append(("RT_STOP", 2, 1, 0))
-        with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=1):
-            self.assertTrue(periodic_stopped_boundary(qmp, events, 2))
-        qmp.execute.assert_not_called()
-        with self.assertRaises(ValueError):
-            check(events, "periodic")
+        self.assertEqual(bytes(raw), uart(rows()))
+
+    def test_replay_accepts_stopped_periodic_view_without_counting_in_flight_job(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            complete = rows()
+            release = 1_000_000_000 + 3 * PERIOD_NS
+            events = complete + [("RT_RELEASE", 2, release, release + DEADLINE_NS),
+                                 ("RT_SETTLE", 2, 1_000_000, 1_000_000)]
+            (root / "serial.bin").write_bytes(uart(events))
+            terms = 1_000_000
+            for slot in range(1, 4):
+                (root / f"probe-{slot}.bin").write_bytes(struct.pack(
+                    "<8Q", PROBE_MAGIC, 3, terms * (terms + 1) // 2, 1, terms, terms, 0, 0))
+            replayed = replay(root, "periodic")
+            self.assertEqual(replayed["verdict"]["completed_jobs"], 3)
+            # A complete loss frame is never trimmed by the stopped view.
+            (root / "serial.bin").write_bytes(uart(events + [("RT_TRACE_LOST", 2, 1, 0)]))
+            with self.assertRaises(ValueError):
+                replay(root, "periodic")
 
     def test_default_on_requires_real_attachment_and_a_decision(self):
         enabled = rows()

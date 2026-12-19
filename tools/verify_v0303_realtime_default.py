@@ -183,23 +183,48 @@ def reference_topology(transcript, events):
 
 
 def periodic_capture_ready(events):
-    """Choose the observation boundary independently of counter values."""
-    completed = sum(row[0] == "RT_COMPLETE" for row in events)
-    return (any(row[0] == "RT_STOP" for row in events)
-            or (completed >= MINIMUM_JOBS
-                and completed == sum(row[0] == "RT_RELEASE" for row in events)
-                and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS" for row in events)
-                >= PERIODIC_PROGRESS_SAMPLES))
+    """Choose the stopped observation boundary from completed jobs and progress.
+
+    Readiness is monotone: once at least MINIMUM_JOBS jobs completed and enough
+    post-anchor ordinary progress was observed, a following RT_RELEASE starts
+    the next in-flight job and cannot invalidate the selected boundary.  That
+    job is validated by check() and never counted complete; requiring
+    completed == releases was an instantaneous condition a slow capture could
+    not hit.  Terminal evidence still selects the boundary immediately so
+    check() reports the failure.
+    """
+    if any(row[0] in ("RT_STOP", "RT_TAIL") for row in events):
+        return True
+    anchor = next((index for index, row in enumerate(events)
+                   if row[0] == "RT_ANCHOR"), None)
+    if anchor is None:
+        return False
+    after = events[anchor + 1:]
+    return (sum(row[0] == "RT_COMPLETE" for row in after) >= MINIMUM_JOBS
+            and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS" for row in after)
+            >= PERIODIC_PROGRESS_SAMPLES)
 
 
-def periodic_stopped_boundary(qmp, events, deadline):
-    """Recheck the complete-frame stopped observation, without renewing time."""
+def stop_periodic_observation(qmp, serial_read, decoder, raw_serial, snapshot, deadline):
+    """Stop once at the ready periodic boundary; keep complete-frame evidence.
+
+    Unlike a complete-frame stop loop, this never resumes the VM.  A QMP stop
+    can interrupt CPU0 while the next UART frame is still being written; that
+    trailing incomplete frame is outside the stopped observation window and
+    only those partial bytes are dropped.  Every complete frame is retained:
+    an in-flight next job is validated by check() (and never counted as a
+    completed job), while RT_STOP/RT_TAIL and RT_TRACE_LOST still fail.
+    """
     if time.monotonic() >= deadline:
         raise TimeoutError("periodic stopped boundary exceeded the capture deadline")
-    if periodic_capture_ready(events):
-        return True
-    qmp.execute("cont")
-    return False
+    qmp.execute("stop")
+    snapshot()
+    serial_read()
+    partial = len(decoder.buffer)
+    if partial:
+        del raw_serial[-partial:]
+        decoder.buffer = b""
+    return partial
 
 
 def check(events, case, control_plane="off"):
@@ -237,6 +262,8 @@ def check(events, case, control_plane="off"):
     slot, anchor, priority = one("RT_ANCHOR")
     require(slot == 2 and anchor > 0 and priority == ANCHOR_PRIORITY,
             "invalid immutable activation anchor")
+    anchor_position = next(index for index, row in enumerate(events)
+                           if row[0] == "RT_ANCHOR")
     current = None
     expected_release = anchor
     completed, cpu, response = [], [], []
@@ -287,8 +314,10 @@ def check(events, case, control_plane="off"):
             stopped, stop_position = c, position
         else:
             raise ValueError("unexpected real-time record")
+    # Only observations after RT_ANCHOR are coexistence evidence: boot-time
+    # progress before the immutable activation anchor must not count.
     progress = [(index, row[1:]) for index, row in enumerate(events)
-                if row[0] == "V020_SIGNED_BUSINESS_PROGRESS"]
+                if index > anchor_position and row[0] == "V020_SIGNED_BUSINESS_PROGRESS"]
     samples = PERIODIC_PROGRESS_SAMPLES if case == "periodic" else 2
     require(len(progress) >= samples and all(value > 0 for value in progress[-1][1]),
             "ordinary and periodic native tasks did not coexist")
@@ -298,7 +327,11 @@ def check(events, case, control_plane="off"):
     require(progress[-1][1][0] > progress[0][1][0] and progress[-1][1][2] > progress[0][1][2],
             "GENERAL tasks did not continue executing")
     if case == "periodic":
-        require(stopped is None and current is None and len(completed) >= MINIMUM_JOBS,
+        # The stopped observation may end inside the next periodic job: its
+        # RELEASE/SETTLE records were validated above (no overlap, within the
+        # job budget), it is not counted complete, and RT_STOP/RT_TAIL still
+        # fail in the loop.  The completed-job minimum is unchanged.
+        require(stopped is None and len(completed) >= MINIMUM_JOBS,
                 "insufficient complete periodic jobs")
     else:
         require(stopped is not None, "budget overrun did not close the RT owner")
@@ -951,12 +984,15 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             while time.monotonic() < deadline:
                 serial_read()
                 if candidate():
-                    freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
-                    # The complete-frame stop may expose another periodic release.
-                    # Retain the full trace, resume the same VM within the original
-                    # deadline, and only query the final topology at a ready boundary.
-                    if case == "periodic" and not periodic_stopped_boundary(qmp, events, deadline):
-                        continue
+                    if case == "periodic":
+                        # One stop selects the periodic boundary.  Never resume
+                        # to chase a following release or an incomplete frame:
+                        # the stopped view ends at the last complete UART frame
+                        # and any in-flight next job is left to check().
+                        result["periodic_partial_frame_bytes"] = stop_periodic_observation(
+                            qmp, serial_read, decoder, raw_serial, snapshot, deadline)
+                    else:
+                        freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
                     # Read after the final stop to keep the guest observation window unchanged.
                     qmp.execute("query-status")
                     qmp.execute("query-cpus-fast")
