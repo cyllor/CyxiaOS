@@ -42,6 +42,11 @@ EXIT_MARGIN_NS = 100_000
 NATIVE_TURN_NS = 4_000_000  # 2 ms work limit plus a separately prepaid stop slice
 ANCHOR_PRIORITY = 10
 MINIMUM_JOBS = 3
+# The bounded RT trace ring holds RECORDS=192 entries
+# (signed_business/realtime.rs).  A reported loss is tolerated only inside this
+# owner-approved bound for the periodic workload, and only when a fresh chain
+# of MINIMUM_JOBS fully observed closed jobs follows the last loss.
+TRACE_LOSS_BOUND = 192
 # The normal worker report covers four 100 ms windows. Two consecutive
 # samples can fall within one 500 ms Sleep. Three span a full period.
 PERIODIC_PROGRESS_SAMPLES = 3
@@ -107,7 +112,14 @@ class GuestContractFailure(ValueError):
 
 
 class TraceLossFailure(GuestContractFailure):
-    """RT_TRACE_LOST evidence loss; remains a strict fail-closed ValueError."""
+    """RT_TRACE_LOST evidence loss; remains a strict fail-closed ValueError.
+
+    Out-of-bound, saturated or non-periodic loss records keep the original
+    ``bounded real-time trace overflow`` error text.  A bounded periodic loss
+    that leaves too few fully observed post-loss jobs is also a trace-loss
+    failure: the missing evidence, not a proved guest contract violation, is
+    what prevents the verdict.
+    """
 
 
 class EvidenceFailure(ValueError):
@@ -183,8 +195,6 @@ def payload_row(payload):
         guest_require(not name.startswith("RT_") or name in RT_LABELS,
                       "unexpected RT profile or selftest marker")
         if name in RT_LABELS | BOOT_LABELS:
-            if name == "RT_TRACE_LOST":
-                raise TraceLossFailure("bounded real-time trace overflow")
             return (name, *values)
     else:
         prefix = payload.split(b" ", 1)[0].strip()
@@ -280,14 +290,20 @@ def reference_topology(transcript, events):
 def periodic_capture_ready(events):
     """Choose when the stopped periodic observation may begin.
 
-    Readiness is monotone: once at least MINIMUM_JOBS jobs completed and enough
-    post-anchor ordinary progress was observed, a following RT_RELEASE starts
-    the next in-flight job and cannot invalidate readiness.  Requiring
-    completed == releases here was an instantaneous condition a slow capture
-    could not hit.  Readiness alone is not a passing boundary: the bounded
-    stop helper below resumes until the trace is back on a completed job
-    boundary, because check() rejects an open trailing job.  Terminal evidence
-    still selects the boundary immediately so check() reports the failure.
+    Readiness is monotone between losses: once at least MINIMUM_JOBS jobs
+    completed and enough post-anchor ordinary progress was observed, a
+    following RT_RELEASE starts the next in-flight job and cannot invalidate
+    readiness.  Requiring completed == releases here was an instantaneous
+    condition a slow capture could not hit.  Readiness alone is not a passing
+    boundary: the bounded stop helper below resumes until the trace is back on
+    a completed job boundary, because check() rejects an open trailing job.
+    Terminal evidence still selects the boundary immediately so check()
+    reports the failure.
+
+    A bounded RT_TRACE_LOST is not terminal.  After the last loss only
+    RT_COMPLETE records strictly after it count toward the minimum: earlier
+    completions cannot stand in for the required fully observed post-loss
+    chain.  Ordinary progress remains the post-anchor coexistence evidence.
     """
     if any(row[0] in ("RT_STOP", "RT_TAIL") for row in events):
         return True
@@ -295,9 +311,21 @@ def periodic_capture_ready(events):
                    if row[0] == "RT_ANCHOR"), None)
     if anchor is None:
         return False
-    after = events[anchor + 1:]
-    return (sum(row[0] == "RT_COMPLETE" for row in after) >= MINIMUM_JOBS
-            and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS" for row in after)
+    last_loss = max((index for index, row in enumerate(events)
+                     if row[0] == "RT_TRACE_LOST"), default=None)
+    if last_loss is None:
+        start = anchor
+    else:
+        # Only completions of the chain that starts at the next RT_RELEASE
+        # after the last loss count; a remnant COMPLETE of the lost job is not
+        # a post-loss closed job.
+        start = next((index for index in range(last_loss + 1, len(events))
+                      if events[index][0] == "RT_RELEASE"), None)
+        if start is None:
+            return False
+    return (sum(row[0] == "RT_COMPLETE" for row in events[start + 1:]) >= MINIMUM_JOBS
+            and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS"
+                    for row in events[anchor + 1:])
             >= PERIODIC_PROGRESS_SAMPLES)
 
 
@@ -307,14 +335,23 @@ def periodic_job_boundary(events):
     RT_RELEASE opens a job and only RT_COMPLETE closes it.  Terminal RT_STOP,
     RT_TAIL or explicit failure evidence ends the boundary search so check()
     can report the failure instead of waiting for a completion that cannot
-    arrive.  No job record at all is also a closed (empty) current job.
+    arrive.  A bounded RT_TRACE_LOST is not terminal: after the last loss the
+    boundary is closed only by a fresh chain that starts at the next
+    RT_RELEASE and ends at RT_COMPLETE.  No job record at all is also a closed
+    (empty) current job when no loss was observed.
     """
-    terminal = {"RT_STOP", "RT_TAIL", "RT_TRACE_LOST"} | set(FAILURE_ROWS)
+    terminal = {"RT_STOP", "RT_TAIL"} | set(FAILURE_ROWS)
     if any(row[0] in terminal for row in events):
         return True
-    seen = [row[0] for row in events
+    last_loss = max((index for index, row in enumerate(events)
+                     if row[0] == "RT_TRACE_LOST"), default=None)
+    seen = [(index, row[0]) for index, row in enumerate(events)
             if row[0] in ("RT_RELEASE", "RT_SETTLE", "RT_COMPLETE")]
-    return not seen or seen[-1] == "RT_COMPLETE"
+    if last_loss is not None:
+        after = [label for index, label in seen if index > last_loss]
+        return bool(after) and after[-1] == "RT_COMPLETE" and "RT_RELEASE" in after
+    labels = [label for _, label in seen]
+    return not labels or labels[-1] == "RT_COMPLETE"
 
 
 def stop_periodic_observation(qmp, serial_read, decoder, events, snapshot, deadline):
@@ -327,6 +364,10 @@ def stop_periodic_observation(qmp, serial_read, decoder, events, snapshot, deadl
     observed trace has no open job.  Already observed serial bytes are never
     deleted or rewritten: if the deadline expires with a partial frame or an
     open job, the capture fails closed instead of trimming the evidence.
+
+    A bounded RT_TRACE_LOST is not a terminal boundary: after the last loss
+    the loop keeps resuming until a complete chain from the next RT_RELEASE
+    to RT_COMPLETE is observed, or the original deadline fails it closed.
     """
     previous = qmp.deadline
     end = deadline if previous is None else min(deadline, previous)
@@ -339,7 +380,11 @@ def stop_periodic_observation(qmp, serial_read, decoder, events, snapshot, deadl
             serial_read()
             evidence_require(not decoder.loss and not decoder.corrupt,
                              "native UART evidence is incomplete or corrupt")
-            if not decoder.buffer and periodic_job_boundary(events):
+            # Readiness and the closed boundary must both hold: a new loss
+            # during the stop/resume loop resets the post-loss completed count,
+            # so a single closed job after it is not enough to stop.
+            if (not decoder.buffer and periodic_job_boundary(events)
+                    and periodic_capture_ready(events)):
                 if time.monotonic() >= end:
                     break
                 return resumes
@@ -356,7 +401,15 @@ def stop_periodic_observation(qmp, serial_read, decoder, events, snapshot, deadl
 
 
 def check(events, case, control_plane="off"):
-    """Replay actual obligations and cumulative CPU without a guest verdict."""
+    """Replay actual obligations and cumulative CPU without a guest verdict.
+
+    RT_TRACE_LOST is retained as an explicit observation.  For the periodic
+    workload a bounded loss (1 <= lost <= TRACE_LOSS_BOUND, unsaturated and
+    nondecreasing) is tolerated only when the trace resynchronises at the next
+    RT_RELEASE after the last loss and then supplies at least MINIMUM_JOBS
+    fully observed closed jobs.  Jobs completed before the last loss do not
+    count toward that minimum.  Any other loss is a TraceLossFailure.
+    """
     require(case in CASES, "unknown fixed workload")
     require(control_plane in ("on", "off"), "unknown control-plane contract")
     require(all(isinstance(row, tuple) and len(row) == 4 and isinstance(row[0], str)
@@ -364,9 +417,23 @@ def check(events, case, control_plane="off"):
                 for row in events), "invalid event schema")
     require(all(not row[0].startswith("RT_") or row[0] in RT_LABELS for row in events),
             "unexpected RT profile or selftest marker")
-    require(not any(row[0] == "RT_TRACE_LOST" for row in events), "bounded real-time trace overflow")
     for label, message in FAILURE_ROWS.items():
         require(not any(row[0] == label for row in events), message)
+
+    loss_positions = [index for index, row in enumerate(events) if row[0] == "RT_TRACE_LOST"]
+    if loss_positions and case != "periodic":
+        raise TraceLossFailure("bounded real-time trace overflow")
+    lost_total = 0
+    for position in loss_positions:
+        _, owner, lost, saturated = events[position]
+        if (owner != 2 or not 1 <= lost <= TRACE_LOSS_BOUND
+                or saturated != 0 or lost < lost_total):
+            raise TraceLossFailure("bounded real-time trace overflow")
+        lost_total = lost
+    trace_loss = {"observed": bool(loss_positions), "lost": lost_total,
+                  "bound": TRACE_LOSS_BOUND, "reports": len(loss_positions),
+                  "last_loss_position": loss_positions[-1] if loss_positions else None,
+                  "resync_release_ns": None, "tolerated": False}
 
     def one(label):
         matches = [row[1:] for row in events if row[0] == label]
@@ -396,6 +463,8 @@ def check(events, case, control_plane="off"):
                            if row[0] == "RT_ANCHOR")
     current = None
     expected_release = anchor
+    last_release = None
+    awaiting_resync = False
     completed, cpu, response = [], [], []
     stopped = None
     tail = None
@@ -407,10 +476,33 @@ def check(events, case, control_plane="off"):
             continue
         require(a == 2 and stopped is None, "wrong RT owner or execution after stop")
         require(tail is None or label == "RT_STOP", "execution after final cancelled turn")
+        if label == "RT_TRACE_LOST":
+            # A bounded loss resets the RT job state.  Nothing observed before
+            # the next RT_RELEASE after the last loss is scheduling evidence,
+            # and earlier completed jobs cannot fill the post-loss minimum.
+            current = None
+            expected_release = None
+            awaiting_resync = True
+            completed.clear()
+            cpu.clear()
+            response.clear()
+            continue
+        if awaiting_resync and label in ("RT_SETTLE", "RT_COMPLETE"):
+            # Remnants of the job whose trace was lost: only the next release
+            # restarts the fully observed chain.
+            continue
         if label == "RT_RELEASE":
+            if awaiting_resync:
+                require(b >= anchor and (b - anchor) % PERIOD_NS == 0
+                        and (last_release is None or b > last_release),
+                        "trace loss did not resynchronise at a later periodic obligation")
+                trace_loss["resync_release_ns"] = b
+                expected_release = b
+                awaiting_resync = False
             require(current is None and b == expected_release and c == b + DEADLINE_NS,
                     "missed, overlapping or rephased periodic obligation")
             current = {"release": b, "deadline": c, "cpu": 0, "slices": 0}
+            last_release = b
         elif label == "RT_SETTLE":
             require(current is not None and 0 < b <= NATIVE_TURN_NS and c == current["cpu"] + b
                     and c <= BUDGET_NS, "actual CPU does not reconcile with job budget")
@@ -460,10 +552,21 @@ def check(events, case, control_plane="off"):
         # A passing periodic observation must end at a completed job boundary:
         # a trailing RELEASE/SETTLE without RT_COMPLETE is an in-flight job,
         # not a complete observation.  The completed-job minimum is unchanged.
-        require(current is None,
-                "periodic trace does not end at a completed job boundary")
-        require(stopped is None and len(completed) >= MINIMUM_JOBS,
-                "insufficient complete periodic jobs")
+        if loss_positions:
+            # A bounded loss cannot stand in for the three required closed
+            # jobs: the whole minimum must come from the resynchronised chain.
+            if current is not None:
+                raise TraceLossFailure(
+                    "bounded real-time trace overflow: periodic trace does not end at a completed job boundary")
+            if stopped is not None or len(completed) < MINIMUM_JOBS:
+                raise TraceLossFailure(
+                    "bounded real-time trace overflow: insufficient complete periodic jobs after the last loss")
+            trace_loss["tolerated"] = True
+        else:
+            require(current is None,
+                    "periodic trace does not end at a completed job boundary")
+            require(stopped is None and len(completed) >= MINIMUM_JOBS,
+                    "insufficient complete periodic jobs")
     else:
         require(stopped is not None, "budget overrun did not close the RT owner")
         after = [row for index, row in progress if index > stop_position]
@@ -475,6 +578,7 @@ def check(events, case, control_plane="off"):
             "cpu_ns": cpu, "response_ns": response, "anchor_ns": anchor,
             "stopped_cpu_ns": stopped, "stop_reason": stop_reason, "cancelled_tail_ns": tail,
             "ordinary_progress": [list(row) for _, row in progress],
+            "trace_loss": trace_loss,
             "hardware_qualification": False, "formal_verdict": False}
 
 
@@ -1241,6 +1345,7 @@ def execution_plan(cases):
             "native_turn_ns": NATIVE_TURN_NS,
             "minimum_periodic_progress_samples": PERIODIC_PROGRESS_SAMPLES,
             "minimum_completed_jobs": MINIMUM_JOBS, "phase_ns": 0, "priority": ANCHOR_PRIORITY,
+            "trace_loss_bound": TRACE_LOSS_BOUND,
             "selector": 2, "terms": TERMS, "hardware_qualification": False, "formal_verdict": False}
 
 

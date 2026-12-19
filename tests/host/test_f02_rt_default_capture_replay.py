@@ -17,8 +17,9 @@ import zlib
 
 from tools.transport import FrameDecoder
 from tools.verify_v0303_realtime_default import (
-    BUDGET_NS, NATIVE_TURN_NS, PROBE_MAGIC, ROW, TERMS, check, decode, replay,
-    verify_probe,
+    BUDGET_NS, NATIVE_TURN_NS, PROBE_MAGIC, TERMS,
+    TRACE_LOSS, TRACE_LOSS_BOUND, TraceLossFailure, check, classify_failure,
+    decode, replay, verify_probe,
 )
 
 
@@ -55,22 +56,6 @@ def frame_bounds(raw):
         ends.append(position + size)
         position += size
     return ends
-
-
-def raw_event_rows(raw):
-    """ROW payloads of a transport-clean capture, bypassing payload_row's
-    RT_TRACE_LOST rejection so ``check`` can be shown to fail closed itself."""
-    decoder = FrameDecoder()
-    payloads = decoder.feed(raw)
-    if decoder.loss or decoder.corrupt or decoder.buffer or not decoder.frames:
-        raise AssertionError("fixture transport is not clean")
-    rows = []
-    for payload in payloads:
-        match = ROW.fullmatch(payload)
-        if match is not None:
-            rows.append((match.group(1).decode("ascii"),
-                         *(int(match.group(index)) for index in range(2, 5))))
-    return rows
 
 
 def first_passing_prefix(raw, control_plane):
@@ -214,7 +199,10 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
         # observed bytes remain in the stream, so a partial frame is rejected
         # as incomplete evidence and the completed marker fails explicitly.
         markers = (
-            (b"RT_TRACE_LOST a=2 b=1 c=0\n", "bounded real-time trace overflow"),
+            # A bounded loss appended after the three closed jobs resets the
+            # completed-job count: no post-loss closure remains, but decode no
+            # longer aborts at read time and the loss stays fail-closed.
+            (b"RT_TRACE_LOST a=2 b=1 c=0\n", "insufficient complete periodic jobs"),
             (b"RT_STOP a=2 b=1 c=0\n", "stop without matching job debit"),
             (b"RT_TAIL a=2 b=1000000 c=1100000000\n",
              "cancelled grant does not match the unspent native job tail"),
@@ -263,19 +251,65 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
                     (decoder.frames, decoder.loss, decoder.corrupt, len(decoder.buffer)),
                     (frames, 0, 0, 0))
                 self.assertEqual(payloads[index], payload)
-                with self.assertRaisesRegex(ValueError, "bounded real-time trace overflow"):
-                    decode(raw)
-                events = raw_event_rows(raw)
+                # Decode retains the bounded loss instead of aborting at read time.
+                events = decode(raw)
                 self.assertIn(loss, events)
-                with self.assertRaisesRegex(ValueError, "bounded real-time trace overflow"):
+                # Both frozen captures end at or just after the loss: no closed
+                # job follows it, so the bounded loss is not tolerated.
+                with self.assertRaisesRegex(
+                        TraceLossFailure, "insufficient complete periodic jobs") as caught:
                     check(events, "periodic", control_plane)
-                # A loss marker cannot be hidden by moving it in the record order.
-                rest = [row for row in events if row != loss]
-                for position in (0, len(rest) // 2, len(rest)):
-                    with self.subTest(position=position), self.assertRaisesRegex(
-                            ValueError, "bounded real-time trace overflow"):
-                        check(rest[:position] + [loss] + rest[position:],
-                              "periodic", control_plane)
+                self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
+
+    def test_bounded_loss_moved_before_closed_jobs_needs_three_after_the_loss(self):
+        # Rebuild a closed observation from the frozen att4 bytes: drop the
+        # trailing in-flight release, then move the real bounded loss record.
+        raw = fixture("a4-att4-periodic-off-serial.bin")
+        events = decode(raw)
+        loss = ("RT_TRACE_LOST", 2, 3, 0)
+        open_release = ("RT_RELEASE", 2, 27701886688, 28101886688)
+        closed = [row for row in events if row not in (loss, open_release)]
+        self.assertEqual(sum(row[0] == "RT_COMPLETE" for row in closed), 3)
+        anchor = next(index for index, row in enumerate(closed)
+                      if row[0] == "RT_ANCHOR")
+        verdict = check(closed[:anchor + 1] + [loss] + closed[anchor + 1:],
+                        "periodic", "off")
+        self.assertEqual(verdict["status"], "PASS")
+        self.assertEqual(verdict["completed_jobs"], 3)
+        self.assertEqual(verdict["trace_loss"], {
+            "observed": True, "lost": 3, "bound": TRACE_LOSS_BOUND, "reports": 1,
+            "last_loss_position": anchor + 1, "resync_release_ns": 26201886688,
+            "tolerated": True})
+        self.assertEqual([job["release"] for job in verdict["jobs"]],
+                         [26201886688, 26701886688, 27201886688])
+        # After the first completion only two post-loss closed jobs remain.
+        first_complete = next(index for index, row in enumerate(closed)
+                              if row[0] == "RT_COMPLETE")
+        with self.assertRaisesRegex(
+                TraceLossFailure, "insufficient complete periodic jobs"):
+            check(closed[:first_complete + 1] + [loss] + closed[first_complete + 1:],
+                  "periodic", "off")
+        with self.assertRaisesRegex(
+                TraceLossFailure, "insufficient complete periodic jobs"):
+            check(closed + [loss], "periodic", "off")
+        # The att2 fixture has ten closed jobs before its loss: moving the
+        # bounded loss before them yields a ten-job post-loss chain, and all
+        # pre-loss completions are discarded from the count.
+        raw = fixture("a4-att2-periodic-on-serial.bin")
+        events = decode(raw)
+        last_complete = max(index for index, row in enumerate(events)
+                            if row[0] == "RT_COMPLETE")
+        closed = events[:last_complete + 1] + [
+            row for row in events[last_complete + 1:] if not row[0].startswith("RT_")]
+        loss = ("RT_TRACE_LOST", 2, 2, 0)
+        anchor = next(index for index, row in enumerate(closed)
+                      if row[0] == "RT_ANCHOR")
+        verdict = check(closed[:anchor + 1] + [loss] + closed[anchor + 1:],
+                        "periodic", "on")
+        self.assertEqual(verdict["completed_jobs"], 10)
+        self.assertEqual(verdict["trace_loss"]["lost"], 2)
+        self.assertEqual(verdict["trace_loss"]["last_loss_position"], anchor + 1)
+        self.assertEqual(verdict["trace_loss"]["resync_release_ns"], 14405544000)
 
     def test_mid_frame_cuts_are_never_accepted_as_prefixes(self):
         for name, control_plane, boundary in (
