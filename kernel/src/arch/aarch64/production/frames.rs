@@ -37,6 +37,7 @@ use super::super::{
     secondary_stack_base,
 };
 use super::{BACKING, Backing, COPY_BUFFER, CopyBuffer, ROLE_COUNT, TABLES, Tables};
+use super::role_loader::now_ns;
 #[cfg(feature = "v020-production-diagnostic")]
 use super::{EXEC_TARGET, ExecTarget, PLAN_POOL, PLAN_POOL_BYTES, evidence};
 use core::ptr::{addr_of, addr_of_mut};
@@ -108,6 +109,49 @@ const FATAL_FRAME_META: u64 = 0x5731_1290;
 static mut ROWS_BACKING: [FrameMeta; ROWS] = [FrameMeta::ZERO; ROWS];
 static mut NATIVE_LEDGER: MaybeUninit<Ledger<'static>> = MaybeUninit::uninit();
 static LEDGER_HELD: AtomicBool = AtomicBool::new(false);
+// Diagnostic-only native ledger-gate observations. Boot-lifetime counters,
+// not admission inputs, ownership evidence or a claim about native timing.
+// The existing try-CAS/release path is unchanged; only relaxed single-word
+// updates are added. Hold time uses the existing generic wall clock and is
+// sampled after acquisition and just before release (the probe's own read is
+// inside the interval and includes descheduling).
+//
+// Layout (u64 words, little endian):
+//   [0] magic "CYXLEDG1"  [1] version 1
+//   [2] gate entries  [3] unauthorized precheck rejects
+//   [4] gate Busy  [5] acquired
+//   [6] hold total ns  [7] hold max ns
+const LEDGER_GATE_PROBE_WORDS: usize = 8;
+const LEDGER_GATE_PROBE_MAGIC: u64 = 0x4359_584c_4544_4731;
+const LEDGER_GATE_PROBE_VERSION: u64 = 1;
+const LEDGER_GATE_PROBE_ATTEMPTS: usize = 2;
+const LEDGER_GATE_PROBE_UNAUTHORIZED: usize = 3;
+const LEDGER_GATE_PROBE_GATE_BUSY: usize = 4;
+const LEDGER_GATE_PROBE_ACQUIRED: usize = 5;
+const LEDGER_GATE_PROBE_HOLD_TOTAL_NS: usize = 6;
+const LEDGER_GATE_PROBE_HOLD_MAX_NS: usize = 7;
+
+const fn ledger_gate_probe_words() -> [AtomicU64; LEDGER_GATE_PROBE_WORDS] {
+    let mut words = [const { AtomicU64::new(0) }; LEDGER_GATE_PROBE_WORDS];
+    words[0] = AtomicU64::new(LEDGER_GATE_PROBE_MAGIC);
+    words[1] = AtomicU64::new(LEDGER_GATE_PROBE_VERSION);
+    words
+}
+
+#[unsafe(no_mangle)]
+static V0303_LEDGER_GATE_PROBE: [AtomicU64; LEDGER_GATE_PROBE_WORDS] =
+    ledger_gate_probe_words();
+const _: () = assert!(
+    core::mem::size_of_val(&V0303_LEDGER_GATE_PROBE)
+        == LEDGER_GATE_PROBE_WORDS * core::mem::size_of::<AtomicU64>()
+);
+const _: () = assert!(LEDGER_GATE_PROBE_HOLD_MAX_NS + 1 == LEDGER_GATE_PROBE_WORDS);
+
+#[inline]
+fn ledger_gate_probe_add(index: usize) {
+    V0303_LEDGER_GATE_PROBE[index].fetch_add(1, Ordering::Relaxed);
+}
+
 static REGISTERED: AtomicBool = AtomicBool::new(false);
 static REGISTERED_PAGES: AtomicU64 = AtomicU64::new(0);
 static PERMANENT_ROWS: AtomicU64 = AtomicU64::new(0);
@@ -262,7 +306,9 @@ fn install_ledger(ledger: Ledger<'static>) {
     unsafe { addr_of_mut!(NATIVE_LEDGER).write(MaybeUninit::new(ledger)) };
 }
 
-struct NativeLedgerGuard;
+struct NativeLedgerGuard {
+    started_ns: u64,
+}
 
 impl Deref for NativeLedgerGuard {
     type Target = Ledger<'static>;
@@ -282,20 +328,31 @@ impl DerefMut for NativeLedgerGuard {
 
 impl Drop for NativeLedgerGuard {
     fn drop(&mut self) {
+        let elapsed_ns = now_ns().saturating_sub(self.started_ns);
         LEDGER_HELD.store(false, Ordering::Release);
+        V0303_LEDGER_GATE_PROBE[LEDGER_GATE_PROBE_HOLD_TOTAL_NS]
+            .fetch_add(elapsed_ns, Ordering::Relaxed);
+        V0303_LEDGER_GATE_PROBE[LEDGER_GATE_PROBE_HOLD_MAX_NS]
+            .fetch_max(elapsed_ns, Ordering::Relaxed);
     }
 }
 
 fn acquire_ledger(slot: usize) -> Result<NativeLedgerGuard, LedgerError> {
+    ledger_gate_probe_add(LEDGER_GATE_PROBE_ATTEMPTS);
     if cyxia_arch_aarch64::cpu::registered_slot() != Some(slot)
         || REGISTERED_PAGES.load(Ordering::Acquire) == 0
     {
+        ledger_gate_probe_add(LEDGER_GATE_PROBE_UNAUTHORIZED);
         return Err(LedgerError::Unauthorized);
     }
     LEDGER_HELD
         .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-        .map_err(|_| LedgerError::Busy)?;
-    Ok(NativeLedgerGuard)
+        .map_err(|_| {
+            ledger_gate_probe_add(LEDGER_GATE_PROBE_GATE_BUSY);
+            LedgerError::Busy
+        })?;
+    ledger_gate_probe_add(LEDGER_GATE_PROBE_ACQUIRED);
+    Ok(NativeLedgerGuard { started_ns: now_ns() })
 }
 
 fn native_ledger() -> Result<NativeLedgerGuard, LedgerError> {

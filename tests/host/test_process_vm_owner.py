@@ -306,10 +306,10 @@ def native_startup_charge_check():
             let d02_bytes = core::mem::size_of::<d02::Owner>();
             assert_eq!(d02::HISTORY_METADATA_BYTES, 3456);
             assert_eq!(d02_bytes, 24608, "complete original owner plus history arrays");
-            assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES - d02_bytes, 3494);
+            assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES - d02_bytes, 3662);
             assert_eq!(metadata_bytes - vm::METADATA_BYTES
                 - core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
-                - SETTLEMENT_METADATA_BYTES - d02_bytes, 13_862);
+                - SETTLEMENT_METADATA_BYTES - d02_bytes, 14_030);
             assert!(SETTLEMENT_METADATA_BYTES > 0, "actual retained settlement storage is always charged");
             assert!(vm::METADATA_BYTES > 0, "actual preallocated VM storage is always charged");
             println!("actual Vm bytes={} owner bytes={} settlement bytes={} kernel metadata bytes={}",

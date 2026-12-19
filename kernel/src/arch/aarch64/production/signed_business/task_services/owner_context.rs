@@ -38,7 +38,9 @@ pub(in super::super) const METADATA_BYTES: usize =
         + core::mem::size_of::<[AtomicU64; OWNER_SLOTS]>()
         + core::mem::size_of::<[AtomicBool; cpu::MAX_CPUS]>()
         + core::mem::size_of::<AtomicU64>()
-        + 2 * core::mem::size_of::<AtomicBool>() + RUNTIME_METADATA_BYTES;
+        + 2 * core::mem::size_of::<AtomicBool>()
+        + core::mem::size_of_val(&V0303_PAGE_GATE_PROBE)
+        + RUNTIME_METADATA_BYTES;
 #[cfg(feature = "v0303-group-arena-trial")]
 const RUNTIME_METADATA_BYTES: usize = super::runtime_registry::METADATA_BYTES;
 #[cfg(not(feature = "v0303-group-arena-trial"))]
@@ -89,6 +91,70 @@ static OWNER_CONTEXT_CPUS: [AtomicU64; OWNER_SLOTS] = [const { AtomicU64::new(0)
 static SCOPED_OWNER: [AtomicBool; cpu::MAX_CPUS] = [const { AtomicBool::new(false) }; cpu::MAX_CPUS];
 static METADATA_HELD: AtomicBool = AtomicBool::new(false);
 static TRANSITIONS_HELD: AtomicBool = AtomicBool::new(false);
+
+// Diagnostic-only page metadata/transition gate observations. These are
+// boot-lifetime counters, not admission inputs, authority or completion
+// proof. They never participate in a gate decision. Each gate keeps its
+// existing try-CAS and release path; only single-word relaxed updates are
+// added. Hold time is the generic wall clock already used by the metadata
+// deadline (it includes descheduling), sampled after acquisition and just
+// before release. The probe's own sampling cost is inside that interval.
+//
+// Layout (u64 words, little endian):
+//   [0] magic "CYXGATE1"  [1] version 1
+//   [2] transitions attempts  [3] transitions unauthorized
+//   [4] transitions gate Busy  [5] transitions acquired
+//   [6] transitions returned Ok  [7] transitions returned Err
+//   [8] transitions hold total ns  [9] transitions hold max ns
+//   [10] metadata attempts  [11] metadata Auth rejects
+//   [12] metadata gate Busy  [13] metadata acquired
+//   [14] metadata Again after gate: epoch/deadline recheck
+//   [15] metadata Again: ticket reserve rejected
+//   [16] metadata Again: ticket not head or deadline
+//   [17] metadata returned Ok  [18] metadata returned Err
+//   [19] metadata hold total ns  [20] metadata hold max ns
+pub(super) const PAGE_GATE_PROBE_WORDS: usize = 21;
+const PAGE_GATE_PROBE_MAGIC: u64 = 0x4359_5847_4154_4531;
+const PAGE_GATE_PROBE_VERSION: u64 = 1;
+
+pub(super) const PAGE_GATE_PROBE_TRANSITIONS_ATTEMPTS: usize = 2;
+pub(super) const PAGE_GATE_PROBE_TRANSITIONS_UNAUTHORIZED: usize = 3;
+pub(super) const PAGE_GATE_PROBE_TRANSITIONS_GATE_BUSY: usize = 4;
+pub(super) const PAGE_GATE_PROBE_TRANSITIONS_ACQUIRED: usize = 5;
+pub(super) const PAGE_GATE_PROBE_TRANSITIONS_RETURNED_OK: usize = 6;
+pub(super) const PAGE_GATE_PROBE_TRANSITIONS_RETURNED_ERR: usize = 7;
+pub(super) const PAGE_GATE_PROBE_TRANSITIONS_HOLD_TOTAL_NS: usize = 8;
+pub(super) const PAGE_GATE_PROBE_TRANSITIONS_HOLD_MAX_NS: usize = 9;
+
+pub(super) const PAGE_GATE_PROBE_METADATA_ATTEMPTS: usize = 10;
+pub(super) const PAGE_GATE_PROBE_METADATA_AUTH_REJECTED: usize = 11;
+pub(super) const PAGE_GATE_PROBE_METADATA_GATE_BUSY: usize = 12;
+pub(super) const PAGE_GATE_PROBE_METADATA_ACQUIRED: usize = 13;
+pub(super) const PAGE_GATE_PROBE_METADATA_AGAIN_RECHECK: usize = 14;
+pub(super) const PAGE_GATE_PROBE_METADATA_AGAIN_RESERVE: usize = 15;
+pub(super) const PAGE_GATE_PROBE_METADATA_AGAIN_NOT_HEAD: usize = 16;
+pub(super) const PAGE_GATE_PROBE_METADATA_RETURNED_OK: usize = 17;
+pub(super) const PAGE_GATE_PROBE_METADATA_RETURNED_ERR: usize = 18;
+pub(super) const PAGE_GATE_PROBE_METADATA_HOLD_TOTAL_NS: usize = 19;
+pub(super) const PAGE_GATE_PROBE_METADATA_HOLD_MAX_NS: usize = 20;
+
+const fn page_gate_probe_words() -> [AtomicU64; PAGE_GATE_PROBE_WORDS] {
+    let mut words = [const { AtomicU64::new(0) }; PAGE_GATE_PROBE_WORDS];
+    words[0] = AtomicU64::new(PAGE_GATE_PROBE_MAGIC);
+    words[1] = AtomicU64::new(PAGE_GATE_PROBE_VERSION);
+    words
+}
+
+#[unsafe(no_mangle)]
+pub(super) static V0303_PAGE_GATE_PROBE: [AtomicU64; PAGE_GATE_PROBE_WORDS] =
+    page_gate_probe_words();
+const _: () = assert!(
+    core::mem::size_of_val(&V0303_PAGE_GATE_PROBE)
+        == PAGE_GATE_PROBE_WORDS * core::mem::size_of::<AtomicU64>()
+);
+const _: () = assert!(
+    PAGE_GATE_PROBE_METADATA_HOLD_MAX_NS + 1 == PAGE_GATE_PROBE_WORDS
+);
 
 #[unsafe(no_mangle)]
 #[cfg_attr(target_os = "none", unsafe(link_section = ".bss.sec_n"))]
@@ -475,26 +541,81 @@ pub(in super::super) fn ledger_context() -> bool {
     staging() || current().is_ok()
 }
 
-struct Held<'a>(&'a AtomicBool);
+#[derive(Clone, Copy)]
+struct GateProbe {
+    acquired: usize,
+    busy: usize,
+    hold_total: usize,
+    hold_max: usize,
+}
+
+const TRANSITIONS_GATE_PROBE: GateProbe = GateProbe {
+    acquired: PAGE_GATE_PROBE_TRANSITIONS_ACQUIRED,
+    busy: PAGE_GATE_PROBE_TRANSITIONS_GATE_BUSY,
+    hold_total: PAGE_GATE_PROBE_TRANSITIONS_HOLD_TOTAL_NS,
+    hold_max: PAGE_GATE_PROBE_TRANSITIONS_HOLD_MAX_NS,
+};
+const METADATA_GATE_PROBE: GateProbe = GateProbe {
+    acquired: PAGE_GATE_PROBE_METADATA_ACQUIRED,
+    busy: PAGE_GATE_PROBE_METADATA_GATE_BUSY,
+    hold_total: PAGE_GATE_PROBE_METADATA_HOLD_TOTAL_NS,
+    hold_max: PAGE_GATE_PROBE_METADATA_HOLD_MAX_NS,
+};
+
+#[inline]
+fn page_gate_probe_add(index: usize) {
+    V0303_PAGE_GATE_PROBE[index].fetch_add(1, Ordering::Relaxed);
+}
+
+#[inline]
+fn page_gate_probe_hold(probe: GateProbe, elapsed_ns: u64) {
+    V0303_PAGE_GATE_PROBE[probe.hold_total].fetch_add(elapsed_ns, Ordering::Relaxed);
+    V0303_PAGE_GATE_PROBE[probe.hold_max].fetch_max(elapsed_ns, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+pub(super) fn page_gate_probe_word(index: usize) -> u64 {
+    V0303_PAGE_GATE_PROBE[index].load(Ordering::Relaxed)
+}
+
+struct Held<'a> {
+    gate: &'a AtomicBool,
+    started_ns: u64,
+    probe: GateProbe,
+}
 impl Drop for Held<'_> {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        let elapsed_ns = now_ns().saturating_sub(self.started_ns);
+        self.gate.store(false, Ordering::Release);
+        page_gate_probe_hold(self.probe, elapsed_ns);
     }
 }
-fn acquire(gate: &AtomicBool) -> Result<Held<'_>, SvcError> {
+fn acquire(gate: &AtomicBool, probe: GateProbe) -> Result<Held<'_>, SvcError> {
     gate.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-        .map_err(|_| SvcError::Busy)?;
-    Ok(Held(gate))
+        .map_err(|_| {
+            page_gate_probe_add(probe.busy);
+            SvcError::Busy
+        })?;
+    page_gate_probe_add(probe.acquired);
+    Ok(Held { gate, started_ns: now_ns(), probe })
 }
 
 pub(in super::super) fn with_transitions<T>(
     access: impl FnOnce() -> Result<T, SvcError>,
 ) -> Result<T, SvcError> {
+    page_gate_probe_add(PAGE_GATE_PROBE_TRANSITIONS_ATTEMPTS);
     if !ledger_context() {
+        page_gate_probe_add(PAGE_GATE_PROBE_TRANSITIONS_UNAUTHORIZED);
         return Err(SvcError::Unauthorized);
     }
-    let _held = acquire(&TRANSITIONS_HELD)?;
-    access()
+    let _held = acquire(&TRANSITIONS_HELD, TRANSITIONS_GATE_PROBE)?;
+    let result = access();
+    if result.is_ok() {
+        page_gate_probe_add(PAGE_GATE_PROBE_TRANSITIONS_RETURNED_OK);
+    } else {
+        page_gate_probe_add(PAGE_GATE_PROBE_TRANSITIONS_RETURNED_ERR);
+    }
+    result
 }
 
 /// A nonblocking global physical gate protects the actual shared ticket page.
@@ -505,19 +626,28 @@ pub(in super::super) fn with_metadata<T>(
     deadline_ns: u64,
     access: impl FnOnce() -> Result<T, Errno>,
 ) -> Result<T, Errno> {
-    let (_, cpu, epoch) = authorize(holder).map_err(|_| Errno::Auth)?;
+    page_gate_probe_add(PAGE_GATE_PROBE_METADATA_ATTEMPTS);
+    let (_, cpu, epoch) = authorize(holder).map_err(|_| {
+        page_gate_probe_add(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED);
+        Errno::Auth
+    })?;
     if !is_live_epoch(epoch) {
+        page_gate_probe_add(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED);
         return Err(Errno::Auth);
     }
-    let _held = acquire(&METADATA_HELD).map_err(|_| Errno::Again)?;
+    let _held = acquire(&METADATA_HELD, METADATA_GATE_PROBE).map_err(|_| Errno::Again)?;
     if !is_live_epoch(epoch) || now_ns() >= deadline_ns {
+        page_gate_probe_add(PAGE_GATE_PROBE_METADATA_AGAIN_RECHECK);
         return Err(Errno::Again);
     }
     let now = now_ns();
     let context = ACTIVE_OWNERS[cpu]
         .load(Ordering::Acquire)
         .checked_sub(1)
-        .ok_or(Errno::Auth)? as usize;
+        .ok_or_else(|| {
+            page_gate_probe_add(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED);
+            Errno::Auth
+        })? as usize;
     // SAFETY: the physical try-lock, not CPU affinity, owns the shared page.
     let queue = unsafe { &mut *addr_of_mut!(V020_TASK_VM_LOCK_TICKETS) };
     #[cfg(not(feature = "v0301-sharded-tickets"))]
@@ -527,8 +657,12 @@ pub(in super::super) fn with_metadata<T>(
     };
     #[cfg(feature = "v0301-sharded-tickets")]
     let ticket = queue.reserve(context, holder, QueueKey::Root, deadline_ns, now);
-    let ticket = ticket.map_err(|_| Errno::Again)?;
+    let ticket = ticket.map_err(|_| {
+        page_gate_probe_add(PAGE_GATE_PROBE_METADATA_AGAIN_RESERVE);
+        Errno::Again
+    })?;
     if queue.is_head(ticket, now) != Ok(true) || now_ns() >= deadline_ns {
+        page_gate_probe_add(PAGE_GATE_PROBE_METADATA_AGAIN_NOT_HEAD);
         queue
             .retire(ticket)
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -538,5 +672,10 @@ pub(in super::super) fn with_metadata<T>(
     queue
         .retire(ticket)
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    if result.is_ok() {
+        page_gate_probe_add(PAGE_GATE_PROBE_METADATA_RETURNED_OK);
+    } else {
+        page_gate_probe_add(PAGE_GATE_PROBE_METADATA_RETURNED_ERR);
+    }
     result
 }

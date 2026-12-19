@@ -121,14 +121,67 @@ mod native {
             assert_eq!(authorize(first.actor).unwrap().0, owner,
                        "error return restores the original native owner");
             assert_eq!(authorize(second.actor), Err(SvcError::Unauthorized));
+            let probe = |index: usize| page_gate_probe_word(index);
+            let meta_attempts = probe(PAGE_GATE_PROBE_METADATA_ATTEMPTS);
+            let meta_busy = probe(PAGE_GATE_PROBE_METADATA_GATE_BUSY);
+            let meta_acquired = probe(PAGE_GATE_PROBE_METADATA_ACQUIRED);
+            let meta_ok = probe(PAGE_GATE_PROBE_METADATA_RETURNED_OK);
+            let meta_err = probe(PAGE_GATE_PROBE_METADATA_RETURNED_ERR);
             assert_eq!(with_metadata(first.actor, 5, || {
                 assert_eq!(with_metadata(first.actor, 5, || Ok(())), Err(Errno::Again));
                 Ok(23)
             }), Ok(23));
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_ATTEMPTS) - meta_attempts, 2);
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_GATE_BUSY) - meta_busy, 1);
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_ACQUIRED) - meta_acquired, 1);
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_RETURNED_OK) - meta_ok, 1);
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_RETURNED_ERR) - meta_err, 0);
+            let meta_err = probe(PAGE_GATE_PROBE_METADATA_RETURNED_ERR);
+            let meta_auth = probe(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED);
             assert_eq!(with_metadata(first.actor, 5, || Err::<(), _>(Errno::Fault)), Err(Errno::Fault));
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_RETURNED_ERR) - meta_err, 1);
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED) - meta_auth, 0);
+            let meta_ok = probe(PAGE_GATE_PROBE_METADATA_RETURNED_OK);
             assert_eq!(with_metadata(first.actor, 5, || Ok(())), Ok(()));
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_RETURNED_OK) - meta_ok, 1);
+            let meta_recheck = probe(PAGE_GATE_PROBE_METADATA_AGAIN_RECHECK);
+            let meta_hold_total = probe(PAGE_GATE_PROBE_METADATA_HOLD_TOTAL_NS);
+            let meta_hold_max = probe(PAGE_GATE_PROBE_METADATA_HOLD_MAX_NS);
+            assert_eq!(with_metadata(first.actor, 1, || Ok(())), Err(Errno::Again));
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_AGAIN_RECHECK) - meta_recheck, 1);
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_HOLD_TOTAL_NS) - meta_hold_total, 0);
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_HOLD_MAX_NS) - meta_hold_max, 0);
+            let clock = CLOCK.load(Ordering::Relaxed);
+            let meta_hold_total = probe(PAGE_GATE_PROBE_METADATA_HOLD_TOTAL_NS);
+            assert_eq!(with_metadata(first.actor, 5, || {
+                CLOCK.store(clock + 7, Ordering::Relaxed);
+                Ok(())
+            }), Ok(()));
+            CLOCK.store(clock, Ordering::Relaxed);
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_HOLD_TOTAL_NS) - meta_hold_total, 7);
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_HOLD_MAX_NS), 7);
+            let tr_attempts = probe(PAGE_GATE_PROBE_TRANSITIONS_ATTEMPTS);
+            let tr_busy = probe(PAGE_GATE_PROBE_TRANSITIONS_GATE_BUSY);
+            let tr_acquired = probe(PAGE_GATE_PROBE_TRANSITIONS_ACQUIRED);
+            let tr_err = probe(PAGE_GATE_PROBE_TRANSITIONS_RETURNED_ERR);
             assert_eq!(with_transitions(|| with_transitions(|| Ok(()))), Err(SvcError::Busy));
+            assert_eq!(probe(PAGE_GATE_PROBE_TRANSITIONS_ATTEMPTS) - tr_attempts, 2);
+            assert_eq!(probe(PAGE_GATE_PROBE_TRANSITIONS_GATE_BUSY) - tr_busy, 1);
+            assert_eq!(probe(PAGE_GATE_PROBE_TRANSITIONS_ACQUIRED) - tr_acquired, 1);
+            assert_eq!(probe(PAGE_GATE_PROBE_TRANSITIONS_RETURNED_ERR) - tr_err, 1);
+            let tr_ok = probe(PAGE_GATE_PROBE_TRANSITIONS_RETURNED_OK);
             assert_eq!(with_transitions(|| Ok(())), Ok(()));
+            assert_eq!(probe(PAGE_GATE_PROBE_TRANSITIONS_RETURNED_OK) - tr_ok, 1);
+            let clock = CLOCK.load(Ordering::Relaxed);
+            let tr_hold_total = probe(PAGE_GATE_PROBE_TRANSITIONS_HOLD_TOTAL_NS);
+            let tr_hold_max = probe(PAGE_GATE_PROBE_TRANSITIONS_HOLD_MAX_NS);
+            assert_eq!(with_transitions(|| {
+                CLOCK.store(clock + 11, Ordering::Relaxed);
+                Ok(())
+            }), Ok(()));
+            CLOCK.store(clock, Ordering::Relaxed);
+            assert_eq!(probe(PAGE_GATE_PROBE_TRANSITIONS_HOLD_TOTAL_NS) - tr_hold_total, 11);
+            assert_eq!(probe(PAGE_GATE_PROBE_TRANSITIONS_HOLD_MAX_NS) - tr_hold_max, 11);
             cpu::SLOT.store(3, Ordering::Relaxed);
             assert_eq!(current(), Err(SvcError::Unauthorized));
             let peer = activate(first_token).expect("same address space needs independent CPU-local custody");
@@ -151,7 +204,9 @@ mod native {
             EPOCH.store(CLOSED, Ordering::Release);
             assert!(authorize(second.actor).is_ok(), "closed admission retains cleanup custody");
             assert!(ledger_context());
+            let meta_auth = probe(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED);
             assert_eq!(with_metadata(second.actor, 5, || Ok(())), Err(Errno::Auth));
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED) - meta_auth, 1);
             drop(second_guard);
             assert_eq!(current(), Err(SvcError::Unauthorized));
             assert_eq!(with_registration(first_token, || ()), Err(SvcError::Unauthorized),
@@ -166,7 +221,9 @@ mod native {
             assert!(activate(first_token).is_err(), "platform reserve CPU slots exceed this VM profile's four targets");
             cpu::SLOT.store(2, Ordering::Relaxed);
             assert!(!ledger_context(), "CPU2 is not implicit owner authority");
+            let meta_auth = probe(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED);
             assert_eq!(with_metadata(first.actor, 5, || Ok(())), Err(Errno::Auth));
+            assert_eq!(probe(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED) - meta_auth, 1);
             parallel::clear_parent_root(first.actor, fixed_tables::Root(first.actor));
             assert_eq!(current(), Err(SvcError::Unauthorized),
                        "parent root cleanup releases its short foreground before scheduler removal");
