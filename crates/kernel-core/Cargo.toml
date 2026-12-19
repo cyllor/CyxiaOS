@@ -5,6 +5,9 @@ edition.workspace = true
 
 [features]
 default = ["v0303-realtime"]
+# Default-off A09 candidate group: pure eligibility, authority, wake-route and
+# budget models. No production caller; the default fixed CPU path is intact.
+unified-cpu-pool = ["v0303-realtime"]
 snapshot-history-candidate = []
 v0301-candidate = []
 v0302-candidate = []

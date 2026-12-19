@@ -2,10 +2,17 @@ use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
 mod completion_supply;
 mod observation;
+#[cfg(feature = "unified-cpu-pool")]
+mod owner_stop;
 mod realtime;
 mod telemetry;
 pub use completion_supply::{BusinessReceipt, CompletionReceipt, CompletionSupply};
 pub use observation::GroupResourceObservation;
+#[cfg(feature = "unified-cpu-pool")]
+pub use owner_stop::{
+    OwnedDispatch, OwnerWiringError, SettledDispatch, SettledMigration, StopReceipt,
+    StoppedDispatch,
+};
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
 use telemetry::GroupTelemetry;
