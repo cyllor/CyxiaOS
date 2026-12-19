@@ -1,0 +1,625 @@
+{
+  "candidate_id": "cyxia.v0303.g1-if-01.semantic-encoding",
+  "candidate_version": "0.1.0",
+  "status": "PROPOSED_NOT_FROZEN",
+  "preparation_only": true,
+  "not_an_approval": true,
+  "date": "2026-12-19",
+  "base_commit": "fb6e0482db6916b4b799490afd7df9b0ede4b096",
+  "design_binding": {
+    "version": "V0.30.3",
+    "revision": "consolidated-r1",
+    "status": "Proposed",
+    "formal_gates": {
+      "G0": "REVIEW_PENDING",
+      "G1": "NOT_READY",
+      "G2": "NOT_RUN",
+      "G3": "NOT_RUN",
+      "G4-QEMU": "NOT_RUN",
+      "G5-ARCH": "NOT_RUN"
+    },
+    "formal_MODEL_CHECK": "NOT_RUN",
+    "source_sha256": {
+      "docs/design/v0.30.3/01_总体架构设计.md": "d750435f2a558572036cc415bee6bcaa4a7c5c4f7089a195c051131a8d9abaa6",
+      "docs/design/v0.30.3/02_架构决策与接口契约.md": "77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489",
+      "docs/design/v0.30.3/03_需求与验收追溯矩阵.md": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "docs/design/v0.30.3/04_实施阶段与开放事项.md": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f",
+      "docs/design/v0.30.3/分册/F01_原生启动与平台HAL.md": "ce87de178b509d045ce9f1066456e54d15ae47d2f41a950caa52750d46dc5a19",
+      "docs/design/v0.30.3/分册/F02_CPU调度与进程管理.md": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "docs/design/v0.30.3/分册/F12_并发机制与分片资源账本.md": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "docs/design/v0.30.3/分册/F15_验证验收与工程交付.md": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f",
+      "docs/design/v0.30.3/contracts/g1/freeze_register.json": "525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd",
+      "docs/design/v0.30.3/manifest.json": "612c8bef07d3b5bb7f99aaea1697bf048959d220d6933c9f102ccd10dd1137bc"
+    }
+  },
+  "scope": {
+    "family": "G1-IF-01",
+    "targeted_gap_kinds": [
+      "semantic_fields",
+      "encoding_and_compatibility"
+    ],
+    "targeted_gap_status_unchanged": {
+      "semantic_fields": "OPEN",
+      "encoding_and_compatibility": "OPEN"
+    },
+    "family_gap_count": 8,
+    "family_open_gap_count": 8,
+    "g1_status_unchanged": "NOT_READY",
+    "owner_signoff_required": [
+      "F01",
+      "F02"
+    ],
+    "consumer_acceptance_required": [
+      "F02",
+      "F08",
+      "F09",
+      "F12"
+    ]
+  },
+  "wire_conventions": {
+    "integer_encoding": "little-endian for every multi-byte integer field in format version 1",
+    "big_endian_support": "not defined by this candidate; a big-endian backend requires an owner-frozen version and may not reuse these bytes",
+    "base_alignment_bytes": 8,
+    "explicit_offsets": true,
+    "implicit_padding": false,
+    "reserved_bytes_must_be_zero": true,
+    "arithmetic": "checked u64 for derived lengths and increments; overflow rejects publication rather than wrapping",
+    "canonical_sets": "entries sorted strictly ascending by cpu_id, with duplicate cpu_id rejected; re-encoding an accepted value is byte-identical",
+    "version_policy": "unknown format_version, header_bytes, record_bytes, entry_bytes or total_bytes rejects the object; no trailing bytes; a new field or meaning requires a new format_version",
+    "unknown_enum_policy": "values declared as UNKNOWN (zero) are legal and produce conservative UNKNOWN eligibility; undeclared/reserved enum values reject the object",
+    "length_policy": "all counts derive from count fields and fixed element widths; count above the declared maximum or arithmetic overflow rejects the object"
+  },
+  "tristate_u8": {
+    "false": 0,
+    "true": 1,
+    "unknown": 2,
+    "reserved_reject": 3,
+    "and": "FALSE dominates; otherwise UNKNOWN dominates; TRUE only when every input is TRUE",
+    "or": "TRUE dominates; otherwise UNKNOWN dominates; FALSE only when every input is FALSE",
+    "not": "TRUE <-> FALSE; UNKNOWN remains UNKNOWN",
+    "dispatch_rule": "dispatch only when every required predicate is TRUE; FALSE is a proven denial; UNKNOWN is conservative no-dispatch and must not be coerced to TRUE or FALSE",
+    "empty_set_rule": "an explicitly present empty affinity or partition set yields NO_CANDIDATE for that task; an absent optional constraint means no additional restriction; empty is never an implicit wildcard"
+  },
+  "limits": {
+    "cpu_id_bytes": 8,
+    "cpu_generation_bytes": 8,
+    "epoch_bytes": 8,
+    "max_cpu_instances_per_snapshot": 64,
+    "max_cpu_id_set_entries": 64,
+    "max_cpu_setref_entries": 64,
+    "max_feature_words": 4,
+    "feature_bits": 256,
+    "max_cpu_id_set_bytes": 528,
+    "max_cpu_setref_bytes": 1040,
+    "max_snapshot_bytes": 6192,
+    "deployment_binding": "format caps are not capacity grants; a concrete deployment must bind a finite N with DeploymentProfile.N <= ImplementationLimits.max_cpu_instances <= 64; missing, null, zero or unbounded values refuse admission",
+    "overflow_rule": "a generation or version counter at its maximum may not wrap; publication of the next value stops and admission closes for that affected object"
+  },
+  "records": {
+    "CpuRefV1": {
+      "record_bytes": 16,
+      "alignment_bytes": 8,
+      "fields": [
+        {
+          "offset": 0,
+          "bytes": 8,
+          "name": "cpu_id",
+          "type": "u64_le",
+          "constraints": "opaque platform identifier; all u64 values are representable including 0 and sparse values; never an array index, bit position, role, capability or authorization"
+        },
+        {
+          "offset": 8,
+          "bytes": 8,
+          "name": "cpu_generation",
+          "type": "u64_le",
+          "constraints": "nonzero; identifies one CPU instance lifetime; mismatch with a current instance does not match the old reference"
+        }
+      ]
+    },
+    "CpuIdSetV1": {
+      "header_bytes": 16,
+      "alignment_bytes": 8,
+      "entry_type": "u64_le",
+      "entry_bytes": 8,
+      "max_entries": 64,
+      "max_bytes": 528,
+      "fields": [
+        {
+          "offset": 0,
+          "bytes": 2,
+          "name": "format_version",
+          "type": "u16_le",
+          "value": 1
+        },
+        {
+          "offset": 2,
+          "bytes": 2,
+          "name": "header_bytes",
+          "type": "u16_le",
+          "value": 16
+        },
+        {
+          "offset": 4,
+          "bytes": 4,
+          "name": "count",
+          "type": "u32_le",
+          "range": "0..=64"
+        },
+        {
+          "offset": 8,
+          "bytes": 4,
+          "name": "total_bytes",
+          "type": "u32_le",
+          "formula": "16 + 8 * count"
+        },
+        {
+          "offset": 12,
+          "bytes": 4,
+          "name": "flags",
+          "type": "u32_le",
+          "value": 0
+        }
+      ],
+      "tail": "count * u64_le cpu_id entries at offset 16, strictly ascending and unique",
+      "use_rule": "ID-only enumeration for non-authoritative observation; an eligibility membership set must use CpuSetRefV1 so a generation is bound"
+    },
+    "CpuSetRefV1": {
+      "header_bytes": 16,
+      "alignment_bytes": 8,
+      "entry_type": "CpuRefV1",
+      "entry_bytes": 16,
+      "max_entries": 64,
+      "max_bytes": 1040,
+      "fields": [
+        {
+          "offset": 0,
+          "bytes": 2,
+          "name": "format_version",
+          "type": "u16_le",
+          "value": 1
+        },
+        {
+          "offset": 2,
+          "bytes": 2,
+          "name": "header_bytes",
+          "type": "u16_le",
+          "value": 16
+        },
+        {
+          "offset": 4,
+          "bytes": 4,
+          "name": "count",
+          "type": "u32_le",
+          "range": "0..=64"
+        },
+        {
+          "offset": 8,
+          "bytes": 4,
+          "name": "total_bytes",
+          "type": "u32_le",
+          "formula": "16 + 16 * count"
+        },
+        {
+          "offset": 12,
+          "bytes": 4,
+          "name": "flags",
+          "type": "u32_le",
+          "value": 0
+        }
+      ],
+      "tail": "count * CpuRefV1 at offset 16, strictly ascending by cpu_id and unique by cpu_id",
+      "validation": "every cpu_generation must be nonzero; duplicate cpu_id is rejected even if the generations differ",
+      "use_rule": "candidate representation for exact CPU-instance task-scoped affinity and partition-allowed constraints; membership requires both cpu_id and cpu_generation equality"
+    },
+    "CpuCapabilityRecordV1": {
+      "record_bytes": 64,
+      "alignment_bytes": 8,
+      "fields": [
+        {
+          "offset": 0,
+          "bytes": 2,
+          "name": "format_version",
+          "type": "u16_le",
+          "value": 1
+        },
+        {
+          "offset": 2,
+          "bytes": 2,
+          "name": "record_bytes",
+          "type": "u16_le",
+          "value": 64
+        },
+        {
+          "offset": 4,
+          "bytes": 2,
+          "name": "isa_family",
+          "type": "u16_le",
+          "values": "0=UNKNOWN, 1=AARCH64, 2=X86_64; other reserved/reject; numeric assignment is a candidate value needing F01 sign-off"
+        },
+        {
+          "offset": 6,
+          "bytes": 1,
+          "name": "endianness",
+          "type": "u8",
+          "values": "0=UNKNOWN, 1=LITTLE, 2=BIG; other reserved/reject; v1 wire encoding itself is always little-endian"
+        },
+        {
+          "offset": 7,
+          "bytes": 1,
+          "name": "page_shift",
+          "type": "u8",
+          "values": "0=UNKNOWN, 12..=16 candidate values; other reserved/reject; numeric range needs F01/F03 confirmation"
+        },
+        {
+          "offset": 8,
+          "bytes": 2,
+          "name": "abi_id",
+          "type": "u16_le",
+          "values": "0=UNKNOWN; nonzero only when defined by an F01-owned versioned ABI catalogue, which is not frozen by this candidate"
+        },
+        {
+          "offset": 10,
+          "bytes": 2,
+          "name": "feature_word_count",
+          "type": "u16_le",
+          "value": 4
+        },
+        {
+          "offset": 12,
+          "bytes": 4,
+          "name": "flags",
+          "type": "u32_le",
+          "value": 0
+        },
+        {
+          "offset": 16,
+          "bytes": 32,
+          "name": "feature_words",
+          "type": "[u64_le; 4]",
+          "constraints": "256 candidate bits; the per-ISA bit catalogue is F01-owned and not frozen by this candidate"
+        },
+        {
+          "offset": 48,
+          "bytes": 16,
+          "name": "reserved",
+          "type": "[u8; 16]",
+          "value": "all zero"
+        }
+      ]
+    },
+    "CpuQualificationEntryV1": {
+      "record_bytes": 96,
+      "alignment_bytes": 8,
+      "fields": [
+        {
+          "offset": 0,
+          "bytes": 16,
+          "name": "cpu_ref",
+          "type": "CpuRefV1"
+        },
+        {
+          "offset": 16,
+          "bytes": 1,
+          "name": "online",
+          "type": "tristate_u8"
+        },
+        {
+          "offset": 17,
+          "bytes": 1,
+          "name": "healthy",
+          "type": "tristate_u8"
+        },
+        {
+          "offset": 18,
+          "bytes": 1,
+          "name": "admitted",
+          "type": "tristate_u8"
+        },
+        {
+          "offset": 19,
+          "bytes": 1,
+          "name": "code_ack_observed",
+          "type": "tristate_u8"
+        },
+        {
+          "offset": 20,
+          "bytes": 1,
+          "name": "protection_verified",
+          "type": "tristate_u8"
+        },
+        {
+          "offset": 21,
+          "bytes": 1,
+          "name": "clock_verified",
+          "type": "tristate_u8"
+        },
+        {
+          "offset": 22,
+          "bytes": 1,
+          "name": "resources_reserved",
+          "type": "tristate_u8"
+        },
+        {
+          "offset": 23,
+          "bytes": 1,
+          "name": "flags",
+          "type": "u8",
+          "value": 0
+        },
+        {
+          "offset": 24,
+          "bytes": 8,
+          "name": "acked_code_generation",
+          "type": "u64_le",
+          "constraints": "must be nonzero when code_ack_observed is TRUE; otherwise 0 is allowed"
+        },
+        {
+          "offset": 32,
+          "bytes": 64,
+          "name": "capability",
+          "type": "CpuCapabilityRecordV1"
+        }
+      ]
+    },
+    "CpuQualificationSnapshotV1": {
+      "header_bytes": 48,
+      "alignment_bytes": 8,
+      "entry_type": "CpuQualificationEntryV1",
+      "entry_bytes": 96,
+      "max_entries": 64,
+      "max_bytes": 6192,
+      "fields": [
+        {
+          "offset": 0,
+          "bytes": 2,
+          "name": "format_version",
+          "type": "u16_le",
+          "value": 1
+        },
+        {
+          "offset": 2,
+          "bytes": 2,
+          "name": "header_bytes",
+          "type": "u16_le",
+          "value": 48
+        },
+        {
+          "offset": 4,
+          "bytes": 4,
+          "name": "total_bytes",
+          "type": "u32_le",
+          "formula": "48 + 96 * count"
+        },
+        {
+          "offset": 8,
+          "bytes": 2,
+          "name": "entry_bytes",
+          "type": "u16_le",
+          "value": 96
+        },
+        {
+          "offset": 10,
+          "bytes": 2,
+          "name": "count",
+          "type": "u16_le",
+          "range": "0..=64"
+        },
+        {
+          "offset": 12,
+          "bytes": 4,
+          "name": "flags",
+          "type": "u32_le",
+          "value": 0
+        },
+        {
+          "offset": 16,
+          "bytes": 8,
+          "name": "boot_epoch",
+          "type": "u64_le",
+          "constraints": "nonzero for a dispatch-usable snapshot"
+        },
+        {
+          "offset": 24,
+          "bytes": 8,
+          "name": "topology_epoch",
+          "type": "u64_le",
+          "constraints": "nonzero; identifies the topology/qualification view"
+        },
+        {
+          "offset": 32,
+          "bytes": 8,
+          "name": "config_epoch",
+          "type": "u64_le",
+          "constraints": "nonzero; identifies the published configuration version used for the admitted field"
+        },
+        {
+          "offset": 40,
+          "bytes": 8,
+          "name": "snapshot_seq",
+          "type": "u64_le",
+          "constraints": "nonzero; per-boot monotonic published-snapshot identifier; not an authority epoch"
+        }
+      ],
+      "tail": "count * CpuQualificationEntryV1 at offset 48, strictly ascending by cpu_id and unique by cpu_id",
+      "validation": "entry count above 64, duplicate cpu_id (even with a different generation), wrong sizes or nonzero reserved values reject the object",
+      "use_rule": "coherent captured view for selection and review only; it is not a dispatch token and not proof of physical stop"
+    }
+  },
+  "semantics": {
+    "cpu_instance_identity": "A CPU instance is the pair CpuRefV1 = (cpu_id, cpu_generation). cpu_id locates a platform CPU; cpu_generation distinguishes successive instances at that location.",
+    "cpu_generation_rules": [
+      "zero is invalid; never a valid instance",
+      "strictly advances for a newly published instance of the same cpu_id; no reuse for a replacement instance",
+      "must not be reset by reboot or by topology/config/owner/authority epoch changes",
+      "allocation and exhaustion use checked monotonic protected state; at u64 maximum the next instance may not be published and admission closes for that CPU",
+      "does not by itself prove physical stop, does not replace boot/topology/config/owner/authority epochs, and does not grant role, capability or authorization",
+      "the exact lifecycle event set that allocates a new generation is the separate lifecycle_and_linearization gap; this document only makes generation representable and non-reused"
+    ],
+    "epochs": {
+      "boot_epoch": {
+        "meaning": "persistent per-boot identifier from F01; binds a snapshot to this boot",
+        "not_substitute_for": "authorization, owner generation or physical stop proof"
+      },
+      "topology_epoch": {
+        "meaning": "candidate version of the published topology and platform-qualification view",
+        "advance_candidates": "a published change to membership, online/healthy/admitted state, exposed ISA/capability set, code-generation ACK state, or partition visibility that can change an eligibility decision",
+        "not_substitute_for": "config publication, authority/owner generation, or proof that a CPU is physically stopped",
+        "signoff": "F01/F02 must freeze the exact advance matrix and linearization point; not frozen here"
+      },
+      "config_epoch": {
+        "meaning": "candidate version of the published configuration content used by the admitted field; effective state is reported separately",
+        "content_digest": "01_总体架构设计.md L335 binds effective configuration to config_epoch plus its canonical content digest; this candidate does not define that digest's wire field or algorithm and requires the config transaction owner and F01/F02 to bind it alongside config_epoch",
+        "not_substitute_for": "completed APPLY, actual effective capability, drain completion, ownership or physical stop proof",
+        "signoff": "config publication/effective semantics need F01/F02 sign-off with their owners; a nonzero epoch alone is never evidence of effective admission"
+      },
+      "snapshot_seq": {
+        "meaning": "candidate per-boot monotonic identifier of a published qualification snapshot, used for identity/freshness checks and review",
+        "not_substitute_for": "any epoch or authority",
+        "signoff": "F01/F02 must decide whether this field stays in the frozen object or is replaced by an existing registered identifier"
+      }
+    },
+    "qualification_fields": [
+      {
+        "name": "online",
+        "scope": "cpu_instance",
+        "wire": "entry.online",
+        "true_meaning": "the CPU instance is online in the authoritative local platform view",
+        "false_meaning": "proven not online",
+        "unknown_meaning": "online state lacks current authoritative evidence"
+      },
+      {
+        "name": "healthy",
+        "scope": "cpu_instance",
+        "wire": "entry.healthy",
+        "true_meaning": "the CPU instance is healthy in the authoritative local platform view",
+        "false_meaning": "proven unhealthy",
+        "unknown_meaning": "health evidence is missing, stale or contradictory; no dispatch"
+      },
+      {
+        "name": "admitted",
+        "scope": "cpu_instance",
+        "wire": "entry.admitted",
+        "true_meaning": "effective local configuration and admission evidence admit this instance; it does not create physical capacity",
+        "false_meaning": "effective configuration/evidence excludes the instance",
+        "unknown_meaning": "effective admission or APPLY evidence is missing; COMMITTED or a config_epoch alone is not TRUE"
+      },
+      {
+        "name": "code_ack_current",
+        "scope": "computed_for_required_code_generation",
+        "wire": "computed from entry.code_ack_observed and entry.acked_code_generation",
+        "true_meaning": "code_ack_observed is TRUE and acked_code_generation equals the required code generation",
+        "false_meaning": "observed FALSE, or observed TRUE but the acknowledged generation differs",
+        "unknown_meaning": "code_ack_observed is UNKNOWN or the requirement is not bound"
+      },
+      {
+        "name": "protection_verified",
+        "scope": "cpu_instance",
+        "wire": "entry.protection_verified",
+        "true_meaning": "the candidate backend's protection/privilege checks were evidenced",
+        "false_meaning": "proven missing or failed",
+        "unknown_meaning": "evidence not current"
+      },
+      {
+        "name": "clock_verified",
+        "scope": "cpu_instance",
+        "wire": "entry.clock_verified",
+        "true_meaning": "the required clock/timebase checks were evidenced for this instance",
+        "false_meaning": "proven missing or failed",
+        "unknown_meaning": "evidence not current"
+      },
+      {
+        "name": "resources_reserved",
+        "scope": "cpu_instance",
+        "wire": "entry.resources_reserved",
+        "true_meaning": "required per-CPU metadata/stack/completion/recovery reservation evidence exists",
+        "false_meaning": "proven absent",
+        "unknown_meaning": "reservation evidence not current"
+      },
+      {
+        "name": "affinity",
+        "scope": "task_relative",
+        "true_meaning": "no affinity constraint is present, or an exact CpuRef match is present in a present nonempty affinity CpuSetRefV1",
+        "false_meaning": "a present affinity set lacks this exact CpuRef (same cpu_id with another generation does not match)",
+        "unknown_meaning": "affinity membership/evidence cannot be established; an explicitly present empty set yields NO_CANDIDATE, not TRUE",
+        "constraint_encoding_candidate": "optional CpuSetRefV1; absence means no additional restriction; empty means no CPU"
+      },
+      {
+        "name": "isa_compatible",
+        "scope": "task_relative",
+        "true_meaning": "capability is fully known for the compared fields and matches required isa_family, endianness, page_shift when required, abi_id, and every required feature bit",
+        "false_meaning": "a known family/ABI/page-shift mismatch or a known absent required feature",
+        "unknown_meaning": "any compared capability or requirement field is UNKNOWN/incomplete; a missing requirement record is never treated as TRUE",
+        "requirement_fields_candidate": "isa_family, endianness, page_shift, abi_id, four feature words, and required code generation; F02 owns the task requirement record shape, F01 owns the ISA/ABI/feature catalogue"
+      },
+      {
+        "name": "partition_allowed",
+        "scope": "task_relative",
+        "true_meaning": "no partition constraint is present, or the exact CpuRef is in a present nonempty allowed partition CpuSetRefV1",
+        "false_meaning": "a present allowed partition set lacks this exact CpuRef",
+        "unknown_meaning": "partition membership/evidence cannot be established; an explicitly present empty set yields NO_CANDIDATE, not TRUE",
+        "constraint_encoding_candidate": "optional CpuSetRefV1; this is a candidate representation of the allowed set, not a frozen partition/domain catalogue; no control/business core category is implied"
+      }
+    ],
+    "result_rule": "ALLOW only when every required predicate is TRUE. A candidate with a FALSE predicate is DENY_PROVEN. If no candidate FALSE is established but any predicate or evidence is UNKNOWN/stale, the result is UNKNOWN and no new dispatch occurs. If no candidate survives set membership at all, the result is NO_CANDIDATE and no dispatch occurs. UNKNOWN and NO_CANDIDATE are not converted to TRUE; none of the result codes authorizes anything beyond the existing F02 scheduling authority.",
+    "revalidation_at_final_dispatch": [
+      "A QualificationSnapshot is a captured selection input, never a dispatch token or capability grant.",
+      "F02's existing final dispatch point must revalidate before publishing a new running owner; no cached ALLOW may be consumed after dispatch conditions changed.",
+      "Compare current boot_epoch, topology_epoch and config_epoch with the snapshot. Any mismatch is stale: discard the cached decision, re-read/recompute within the existing bounded path, and do not dispatch from the old snapshot.",
+      "Compare snapshot_seq with the current published snapshot; if changed, refresh and recompute before dispatch.",
+      "Require exact CpuRef match with the current authoritative instance: cpu_id and cpu_generation both equal; a new generation at the same cpu_id never inherits the old eligibility decision.",
+      "Recheck every required predicate on the current state: online, healthy, admitted, code_ack_current, protection_verified, clock_verified, resources_reserved, affinity, isa_compatible and partition_allowed.",
+      "Recheck that admitted reflects effective local configuration/APPLY evidence, not merely a committed config_epoch or the presence of a config record.",
+      "On any FALSE -> no dispatch (proven denial). On any UNKNOWN/stale/missing evidence -> no dispatch (defer/requery within the existing bounded policy); never coerce to TRUE. Changing CPU ID, role, config or topology does not grant authority and does not weaken the check.",
+      "The exact revalidation gate, lock order, linearization point and handling of concurrent transitions belong to F02 and the separate authority/lifecycle gaps; this document does not change default scheduling semantics or wire them."
+    ]
+  },
+  "examples": {
+    "status": "CANDIDATE_LAYOUT_FIXTURES_NOT_OWNER_GOLDEN_VECTORS",
+    "note": "All values are byte-layout fixtures only. isa_family=1, abi_id=1 and feature bit 0 are placeholder numeric values, not a frozen ISA/ABI/feature catalogue.",
+    "cpu_ref_sample_hex": "2a000000000000000100000000000000",
+    "cpu_id_set_sample_hex": "0100100002000000200000000000000007000000000000002a00000000000000",
+    "cpu_setref_sample_hex": "010010000100000020000000000000002a000000000000000100000000000000",
+    "qualification_snapshot_sample_hex": "0100300090000000600001000000000001000000000000000200000000000000030000000000000001000000000000002a00000000000000010000000000000001010101010101000900000000000000010040000100010c0100040000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "empty_snapshot_sample_hex": "010030003000000060000000000000000100000000000000020000000000000003000000000000000100000000000000",
+    "positive_requirement_tuple": {
+      "affinity": "absent",
+      "partition_allowed": "absent",
+      "isa_family": 1,
+      "endianness": 1,
+      "page_shift": 12,
+      "abi_id": 1,
+      "required_feature_words": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "required_code_generation": 9
+    },
+    "positive_expected_result": "ALLOW",
+    "empty_snapshot_expected_result": "NO_CANDIDATE"
+  },
+  "owner_signoff_required": {
+    "F01": [
+      "cpu_id source/opaque identity mapping and width",
+      "cpu_generation allocation, persistence across reboot, lifecycle triggers and exhaustion behavior",
+      "topology_epoch and config_epoch advance/publication semantics and their separation",
+      "capability record fields: isa_family, endianness, page_shift, abi_id, feature-word catalogue and their per-backend values",
+      "little-endian layout and per-backend applicability (AArch64/x86-64 separate; no inherited PASS)",
+      "unknown-evidence mapping for platform-owned fields"
+    ],
+    "F02": [
+      "qualification predicate set and task-relative affinity/ISA/partition requirements",
+      "tri-state decision and conservative no-dispatch rule",
+      "final-dispatch revalidation dependency list and linearization point",
+      "task requirement record shape and consumption of CpuSetRefV1",
+      "snapshot_seq necessity and all limits consumed by the scheduler",
+      "implementation wiring and any scheduling behavior change is out of scope and needs separate acceptance"
+    ],
+    "joint_F01_F02": [
+      "accept this candidate as the exact, versioned specification object",
+      "freeze all limits after ImplementationLimits/DeploymentProfile binding",
+      "nominate independent reviewer, record applicability decision, and create an approval record bound to this candidate digest and source design hashes"
+    ]
+  }
+}
