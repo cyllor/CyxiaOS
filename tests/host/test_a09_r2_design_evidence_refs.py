@@ -2,17 +2,14 @@
 
 ``docs/design/v0.30.3/SHA256SUMS.txt`` only proves the frozen design file
 bytes match their manifest.  The design also claims which worktree source
-bytes its bindings were derived from through ``evidence_refs``.  After the
-ports digests were rebound during integration those internal references were
-not: 16 ports references in
-``verification/browser/profile_binding_candidates.json`` still carry the old
-sha256 values.
+bytes its bindings were derived from through ``evidence_refs``.  The
+2026-12-19 rebind updates those 16 ports references and restores the 10
+archive references to the digest of their ``archive_member`` content.
 
 This module is deliberately in its own EVIDENCE command group rather than the
-default or feature group.  It must stay red until the design package owner
-rebinds the frozen snapshot through the authorized design process.  This lane
-does not edit ``docs/design`` and does not claim the design is digest-clean.
-The ports-side live digest chain is checked separately as a positive control.
+default or feature group.  Archive references use member digests exactly as
+``tools/chromium_profile_bindings.py`` does; the whole-archive digest is only
+for archive identity checks in ``tools/design_archive.py``.
 """
 
 from __future__ import annotations

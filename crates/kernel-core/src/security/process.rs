@@ -1151,7 +1151,7 @@ mod unified_business_admission_tests {
     use crate::security::unified_cpu::{
         CpuAdmissionState, CpuAffinity, CpuEligibilityDenial, CpuEligibilityRequest,
         CpuHealthState, CpuId, CpuIsaCapability, CpuOnlineState, IsaFeatures, PartitionAccess,
-        PartitionId, UnifiedCpuRecord, UNIFIED_CPU_PROFILE_VERSION,
+        PartitionId, UNIFIED_CPU_PROFILE_VERSION, UnifiedCpuRecord,
     };
     use crate::security::unified_cpu_observation::{
         EligibilityObservation, ObservationDenial, ObservationEpochField, ObservationEpochs,
