@@ -335,6 +335,22 @@ pub struct GroupObservation {
 }
 const _: () = assert!(MAX_THREADS <= u64::BITS as usize);
 
+/// Two open-addressing slots per possible thread. This is a derived index,
+/// maintained only under the scheduler's exclusive owner; the thread table
+/// remains authoritative and every hit is checked against its full key.
+const THREAD_INDEX_SLOTS: usize = MAX_THREADS * 2;
+const THREAD_INDEX_EMPTY: u8 = u8::MAX;
+
+fn thread_index_hash(key: ObjectKey) -> usize {
+    let mut mixed = key.id ^ key.generation.rotate_left(32);
+    mixed ^= mixed >> 30;
+    mixed = mixed.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    mixed ^= mixed >> 27;
+    mixed = mixed.wrapping_mul(0x94d0_49bb_1331_11eb);
+    mixed ^= mixed >> 31;
+    (mixed as usize) & (THREAD_INDEX_SLOTS - 1)
+}
+
 /// Visit set bits in the same order as a forward table scan.
 fn indices(mut mask: u64) -> impl Iterator<Item = usize> {
     core::iter::from_fn(move || {
@@ -365,6 +381,10 @@ pub struct Scheduler {
     // includes outstanding business grants on brokers outside later layouts.
     occupied: u64,
     dispatch_cpus: u64,
+    // Fixed-size open-addressing index for the thread table. Entries are
+    // hints only: thread() always checks the full key and incarnation and
+    // returns Stale on a miss.
+    thread_index: [u8; THREAD_INDEX_SLOTS],
     // Includes paired threads whose business result is already settled but
     // whose completion work still owns the slot and its original identity.
     completion_slots: u64,
@@ -408,6 +428,7 @@ impl Scheduler {
             telemetry: [GroupTelemetry::EMPTY; MAX_GROUPS],
             occupied: 0,
             dispatch_cpus: 0,
+            thread_index: [THREAD_INDEX_EMPTY; THREAD_INDEX_SLOTS],
             completion_slots: 0,
             carry_slots: 0,
             threads: [None; MAX_THREADS],
@@ -444,6 +465,7 @@ impl Scheduler {
             telemetry: self.telemetry,
             occupied: self.occupied,
             dispatch_cpus: self.dispatch_cpus,
+            thread_index: self.thread_index,
             completion_slots: self.completion_slots,
             carry_slots: self.carry_slots,
             threads: self.threads,
@@ -693,9 +715,40 @@ impl Scheduler {
             .ok_or(Error::Stale)
     }
     fn thread(&self, key: ObjectKey) -> Result<usize, Error> {
-        indices(self.occupied)
-            .find(|&i| self.threads[i].is_some_and(|t| t.spec.key == key))
-            .ok_or(Error::Stale)
+        let mut at = thread_index_hash(key);
+        for _ in 0..THREAD_INDEX_SLOTS {
+            let slot = self.thread_index[at];
+            if slot == THREAD_INDEX_EMPTY {
+                return Err(Error::Stale);
+            }
+            let slot = usize::from(slot);
+            if self.threads[slot].is_some_and(|t| t.spec.key == key) {
+                return Ok(slot);
+            }
+            at = (at + 1) & (THREAD_INDEX_SLOTS - 1);
+        }
+        Err(Error::Stale)
+    }
+    fn thread_index_insert(&mut self, key: ObjectKey, slot: usize) {
+        let mut at = thread_index_hash(key);
+        loop {
+            if self.thread_index[at] == THREAD_INDEX_EMPTY {
+                self.thread_index[at] = slot as u8;
+                return;
+            }
+            at = (at + 1) & (THREAD_INDEX_SLOTS - 1);
+        }
+    }
+    fn rebuild_thread_index(&mut self) {
+        self.thread_index = [THREAD_INDEX_EMPTY; THREAD_INDEX_SLOTS];
+        let mut bits = self.occupied;
+        while bits != 0 {
+            let slot = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            if let Some(thread) = self.threads[slot] {
+                self.thread_index_insert(thread.spec.key, slot);
+            }
+        }
     }
     fn threads_in(&self, mask: u64) -> impl Iterator<Item = &Thread> {
         indices(mask).filter_map(|i| self.threads[i].as_ref())
@@ -1060,6 +1113,7 @@ impl Scheduler {
         if i >= MAX_THREADS {
             return Ok(Admission::Deferred(Error::Capacity));
         }
+        let admitted_key = spec.key;
         self.threads[i] = Some(Thread {
             spec,
             group,
@@ -1074,6 +1128,7 @@ impl Scheduler {
         });
         self.occupied |= 1 << i;
         self.cpus[cpu].home_slots |= 1 << i;
+        self.thread_index_insert(admitted_key, i);
         Ok(Admission::Reserved(ThreadReservation {
             key: spec.key,
             cpu: spec.cpu,
@@ -1119,6 +1174,7 @@ impl Scheduler {
         self.cpus[usize::from(t.spec.cpu)].home_slots &= !(1 << i);
         self.occupied &= !(1 << i);
         self.carry_slots &= !(1 << i);
+        self.rebuild_thread_index();
         if t.realtime.is_some() {
             self.realtime_live -= 1;
         }
@@ -2401,6 +2457,18 @@ mod tests {
             }
         }
         assert_eq!(s.dispatch_cpus, active);
+        let mut indexed = 0usize;
+        for index in s.thread_index.iter() {
+            if *index == THREAD_INDEX_EMPTY {
+                continue;
+            }
+            indexed += 1;
+            let i = usize::from(*index);
+            assert!(occupied & (1 << i) != 0);
+            let t = s.threads[i].unwrap();
+            assert_eq!(s.thread(t.spec.key).unwrap(), i);
+        }
+        assert_eq!(indexed, occupied.count_ones() as usize);
     }
 
     #[test]

@@ -166,12 +166,8 @@ impl<const C: usize> FileSystem<C> {
         d: &mut D,
         s: &mut Scratch,
     ) -> Result<u32, Error> {
-        if let Some(page) = self
-            .cache
-            .iter()
-            .find(|p| p.valid && p.inode == id && p.logical == logical)
-        {
-            return Ok(page.physical);
+        if let Some(at) = self.cache_position(|p| p.inode == id && p.logical == logical) {
+            return Ok(self.cache[at].physical);
         }
         let inode = self.inodes[id];
         if let Ok(home) = physical(&inode, logical) {
