@@ -61,6 +61,11 @@ def source(historical=False):
     assert scheduler.count(signature) == 1
     scheduler = scheduler.replace(
         signature, signature + "crate::RESIZES.fetch_add(1,core::sync::atomic::Ordering::Relaxed);", 1)
+    # Optional validated scheduler profile; historical trees do not have it.
+    profile = ROOT / "crates/prototype/src/domains/tasks/scheduler/profile.rs"
+    if profile.is_file():
+        scheduler = scheduler.replace("mod profile;", '#[path = "'
+            + str(profile) + '"] mod profile;', 1)
     scheduler = scheduler.replace("mod completion_supply;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs")
         + '"] mod completion_supply;', 1)
