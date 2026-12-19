@@ -1604,12 +1604,11 @@ impl<'a> RecoveryBatches<'a> {
             // A same-window media top-up carries a smaller reservation than
             // the full Recovery turn. Keep half of that reservation as its
             // own operation/settlement tail; a full turn keeps the configured
-            // media margin unchanged. Dynamic FILE profiles retain their
-            // original scheduling and margins.
-            let media_partial = cfg!(all(
-                cyxia_startup_catalog,
-                not(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))
-            )) && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;
+            // media margin unchanged. This applies to every startup media
+            // operation, including the dynamic trial's boot media; dynamic
+            // FILE profiles keep the default STARTUP margin and their
+            // original try_reserve_runtime_recovery floor below.
+            let media_partial = self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;
             let margin_ns = if media_partial {
                 self.operation_margin_ns.min(grant.reserved_ns() / 2)
             } else {
@@ -1627,14 +1626,15 @@ impl<'a> RecoveryBatches<'a> {
                 }
             }
             self.settle_batch()?;
-            // Non-dynamic startup media profiles use the same measured
-            // remainder/top-up path for CPU-limited splits as the dynamic
-            // FILE path uses for wall-limited ones. The ledger still enforces
-            // every Recovery and coordination admission check.
-            #[cfg(all(
-                cyxia_startup_catalog,
-                not(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))
-            ))]
+            // Startup media operations (boot media in both builds, plus
+            // non-control snapshot I/O) use this measured remainder/top-up
+            // path for CPU- or wall-limited splits. The operation margin is
+            // the selector: dynamic FILE keeps its STARTUP margin and the
+            // original dynamic try_reserve_runtime_recovery path below.
+            // The ledger still enforces every Recovery and coordination
+            // admission check and the 2ms top-up floor never borrows from
+            // the next aligned window.
+            #[cfg(cyxia_startup_catalog)]
             if !separate
                 && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS
                 && wall_margin_ns > self.operation_margin_ns

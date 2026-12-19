@@ -298,16 +298,18 @@ CASES = r'''
     assert_eq!(work.finish(),Ok((2,1_400_000)));
     assert_eq!(b.waits,vec![WINDOW_NS]);
 }
-#[test] fn low_credit_media_split_waits_for_a_new_full_turn() {
+#[test] fn low_credit_media_split_reclaims_almost_four_ms_in_same_window() {
     let mut b=Budget::seeded(0);
     let mut work=RecoveryBatches::new(&mut b);
     work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
     work.checkpoint_io().unwrap();
     advance(25_000_000,4_000_001);work.checkpoint_io().unwrap();
-    assert_eq!(work.active.unwrap().0.wall,WINDOW_NS);
-    assert_eq!(work.active.unwrap().1.reserved_ns(),RECOVERY_NS);
+    // The 3_999_999ns remainder is above the media top-up floor even though
+    // it is below the dynamic FILE 4ms floor; the same window keeps it.
+    assert_eq!(work.active.unwrap().0.wall,25_000_001);
+    assert_eq!(work.active.unwrap().1.reserved_ns(),3_999_999);
     advance(100_000,100_000);assert_eq!(work.finish(),Ok((2,4_100_001)));
-    assert_eq!(b.waits,vec![WINDOW_NS]);
+    assert!(b.waits.is_empty());
     assert_eq!(b.ledger.lifetime_spent(Class::Recovery),4_100_001);
 }
 #[test] fn an_uninterruptible_poll_beyond_the_wall_grant_still_seals_custody() {
@@ -387,7 +389,7 @@ CASES = r'''
     assert_eq!(b.waits,vec![50_000_000]);
     assert_eq!(b.ledger.attempts,2);
 }
-#[test] fn read_hint_does_not_add_a_short_wait_before_a_required_full_refill() {
+#[test] fn read_hint_at_media_threshold_keeps_the_partial_topup_without_a_wait() {
     let mut b=Budget::seeded(0);
     let mut work=RecoveryBatches::new(&mut b);
     work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
@@ -395,11 +397,13 @@ CASES = r'''
     advance(4_500_000,4_500_000); // exactly the media checkpoint threshold
     assert_eq!(request_scratch_idle(now_ns()+250_000,&mut||work.checkpoint_io()),Ok(true));
     let (start,grant)=work.active.unwrap();
-    assert_eq!(start.wall,WINDOW_NS);
-    assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+    // Dynamic boot media now tops up the 3.5ms remainder at the same CPU
+    // threshold. The read hint must not add a short wait or full refill.
+    assert_eq!(start.wall,4_500_001);
+    assert_eq!(grant.reserved_ns(),3_500_000);
     advance(100_000,100_000);
     assert_eq!(work.finish(),Ok((2,4_600_000)));
-    assert_eq!(b.waits,vec![WINDOW_NS]);
+    assert!(b.waits.is_empty());
     assert_eq!(b.ledger.lifetime_spent(Class::Recovery),4_600_000);
 }
 #[test] fn actual_settlement_can_exhaust_the_hint_floor_or_fault_before_wait() {
@@ -633,6 +637,94 @@ fn production_extra_iteration(
         assert_eq!(FILE_TURNS.with(|v|v.get()),0);
         assert_eq!(b.ledger.attempts,0);
     }
+}
+#[test] fn dynamic_media_reuses_remaining_credit_at_half_wall_before_a_fresh_turn() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    let mut device=ScratchBlock::default();
+    let status=drive_metered(&mut device,&mut||work.checkpoint_io(),|_,check|{
+        check()?;
+        advance(MAX_WALL_NS/2-1,3_743_919);check()?;
+        assert_eq!(now_ns(),MAX_WALL_NS/2);
+        advance(1,1);check()?;
+        assert_eq!(now_ns(),MAX_WALL_NS/2+1);
+        advance(41_579_008,167_122);check()
+    });
+    assert_eq!(status,Ok(()));
+    assert_eq!(work.finish(),Ok((3,3_911_042)));
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),3_911_042);
+    assert_eq!(b.settled.len(),3);
+    assert_eq!(b.settled[0].0.reserved_ns(),RECOVERY_NS);
+    assert_eq!(b.settled[0].2,3_743_920);
+    assert_eq!(b.settled[1].0.reserved_ns(),4_256_080);
+    assert_eq!(b.settled[1].1.wall,MAX_WALL_NS/2+1);
+    assert_eq!(b.settled[1].2,167_122);
+    assert_eq!(b.settled[2].0.reserved_ns(),RECOVERY_NS);
+    assert_eq!(b.settled[2].1.wall,WINDOW_NS);
+    assert!(b.settled.iter().all(|(g,s,_)|g.deadline_ns()==s.wall+MAX_WALL_NS));
+    assert!(!device.fenced && !device.retained);
+}
+#[test] fn dynamic_media_cpu_limited_split_reclaims_remaining_credit_in_same_window() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    advance(4_500_000,4_500_000);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,4_500_001);
+    assert_eq!(grant.reserved_ns(),3_500_000,"only the measured remainder is reclaimed");
+    advance(1_750_000,1_750_000);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,WINDOW_NS);
+    assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+    assert_eq!(work.finish(),Ok((3,6_250_000)));
+    assert_eq!(b.ledger.attempts,3);
+    assert_eq!(b.settled.len(),3);
+    assert_eq!(b.settled[0].2,4_500_000);
+    assert_eq!(b.settled[1].2,1_750_000);
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),6_250_000);
+    assert!(b.settled.iter().all(|(g,s,_)|g.deadline_ns()==s.wall+MAX_WALL_NS));
+}
+#[test] fn dynamic_media_topup_floor_is_two_ms_and_never_borrows() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    advance(6_000_000,6_000_000);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,6_000_001);
+    assert_eq!(grant.reserved_ns(),2_000_000);
+    advance(1_000_000,1_000_000);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,WINDOW_NS);
+    assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+    assert_eq!(work.finish(),Ok((3,7_000_000)));
+    assert_eq!(b.ledger.attempts,3);
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+}
+#[test] fn dynamic_file_margin_keeps_the_four_ms_topup_floor() {
+    // Dynamic FILE keeps the default STARTUP margin and its original
+    // try_reserve_runtime_recovery floor; only operation_margin_ns == MEDIA
+    // (boot media and non-control snapshot I/O) selects the 2ms media top-up.
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    assert_eq!(work.operation_margin_ns,STARTUP_OPERATION_MARGIN_NS);
+    work.checkpoint_io().unwrap();
+    advance(25_000_000,4_000_001);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,WINDOW_NS,"3.5ms remainder is below the 4ms dynamic FILE floor");
+    assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+    assert_eq!(work.finish(),Ok((2,4_000_001)));
+    assert_eq!(b.ledger.attempts,2);
+    assert_eq!(b.waits,vec![WINDOW_NS]);
 }
 '''
 
