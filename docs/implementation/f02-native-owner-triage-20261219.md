@@ -504,3 +504,77 @@ digest 相同。）证据对：
 - 未执行 `f59bb5a9` 上的 QEMU rerun；§6.2 的“阈值后剩余 gap”是乐观上界模型，
   不是修复已通过的证据；余量只有 14k–81k ns，必须实测。
 - 未新增 host 测试（§8.6 为可选建议）。
+
+## 11. Follow-up（2026-12-19）：非 IPC parallel settlement 误差的可观测性
+
+按 lead follow-up 授权，只增加有界观测，不改调度/停止/预算/`FAILED_SETTLEMENT`→125
+语义；本 follow-up 由 `work/v0303-f02-native-triage-20261219` 上的独立 commit 交付。
+
+### 11.1 实现
+
+- 新增
+  [`kernel/src/arch/aarch64/production/signed_business/task_services/parallel/settlement_failure.rs`](/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-native-triage-20261219/kernel/src/arch/aarch64/production/signed_business/task_services/parallel/settlement_failure.rs)：
+  静态、`#[used]`/export 的 `V0303_NATIVE_PARALLEL_SETTLEMENT_DIAGNOSTIC`（16 × u64 = 128 B）。
+  state 0=空、1=未完成写、2=发布；首个失败 claim 成功者永久拥有样本（与既有
+  child-failure/fork-observation 的首样本模式一致）。字段（word）：
+  `state, magic=0x4359585053455431, version=1, cpu, thread_id, thread_generation,
+  sequence, window, reserved_ns, actual_ns, error(＝cyxia_prototype::domains::Error
+  的原始判别值), settled(2=rejected), reserved_0..3`。写路径只有原子 store/CAS，
+  无分配、格式化、锁、调度器查询、重试或等待；`METADATA_BYTES=128` 并计入
+  `parallel::METADATA_BYTES` → `NATIVE_OWNER_METADATA_BYTES` →
+  `OWNER_CONTEXT_METADATA_BYTES` → `kernel_metadata_charge`。
+- 只在 `v0303-group-parallel-trial` 且 `not(v0303-group-arena-trial)` 编译
+  （即 `runtime-parallel` 与 `runtime-fork-vm` 两个非 IPC 组合）；`runtime-epoll`
+  保留原有 `ipc_first_stop`，`runtime-arena`/`runtime-epoll` 不增加字节。
+- [`settlement.rs`](/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-native-triage-20261219/kernel/src/arch/aarch64/production/signed_business/settlement.rs)
+  `apply` 的 `Origin::Parallel && result.is_err()` 分支：在 `request_failed_dispatch`
+  /`request_retirement` 之前（以及 IPC 的 `ipc::settlement_failed` 之前）调用
+  `record_settlement_failure(request.dispatch, error, request.cost_ns)`。
+  `result` 仍按原值返回；`quarantine`、`request_failed_dispatch` 路由与 125 路径
+  完全不变。
+- [`tools/native_owner_native_ci.py`](/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-native-triage-20261219/tools/native_owner_native_ci.py)
+  新增 `PARALLEL_SETTLEMENT_FIELDS`、`TASKS_ERROR_NAMES`、
+  `decode_parallel_settlement_diagnostic`；`runtime-parallel` 与 `runtime-fork-vm`
+  的 `extra_reports` 增加 optional `parallel-settlement-diagnostic`
+  （`V0303_NATIVE_PARALLEL_SETTLEMENT_DIAGNOSTIC`, 128），`observations` 输出
+  `parallel_settlement_failure`。缺失/撕裂记录只记 `decode_error`，不改变任何
+  protected verdict。
+- 回归测试：`tests/host/test_native_owner_parallel_ci.py` 新增 7 个方法
+  （decoder、workload wiring、真实 `settlement::apply` + 真实 `Scheduler.settle_dispatch`
+  的 host harness，含“移除 record 后同一 Budget error/路由/成功不变”与“改 raw error
+  不影响返回 error”的反事实对照）；`tests/host/native_legacy_recovery_harness.rs.in`
+  只补一个 no-op `record_settlement_failure` 让既有 group-parallel harness 继续编译
+  （其断言未变）。
+
+### 11.2 本机执行（工作树 `.../work-v0303-f02-native-triage-20261219`）
+
+| 命令 | 退出码 | 结果摘要 |
+| --- | ---: | --- |
+| `git cyx-run python3 -B -m unittest -v tests.host.test_native_owner_parallel_ci` | 0 | **Ran 11 tests OK**（4 旧 + 7 新） |
+| `git cyx-run python3 -B -m unittest -v tests.host.test_native_legacy_recovery` | 0 | **Ran 5 tests OK**（负向对照按预期以 101 panic） |
+| `git cyx-run python3 -B -m unittest -v tests.host.test_native_owner_native_ci tests.host.test_native_fork_observation tests.host.test_native_owner_arena_fixture tests.host.test_native_owner_ipc_fixture tests.host.test_native_owner_ci_inputs` | 0 | 与前次 combined 同批通过；`test_native_owner_epoll_fixture` 的两个 setUpClass 因本机无 clang/ld.lld 而未能构建（环境前置，非本改动） |
+| 24 模块 group-parallel 相关 host batch | 1 | Ran 186 tests；4 fail + 1 error 均为环境前置缺失（`unique current POSIX artifact identity missing`、`missing exact current library cyxia_driver_pl011`），未进入被测代码；其余 180 通过、1 skip |
+| `CYXIA_STARTUP_CATALOG_DIR=<runtime-parallel fixture catalog> git cyx-run cargo check --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v0303-group-parallel-trial --target-dir .../l17-target` | 0 | Finished；新增 record 路径在该 feature 下编译通过 |
+| 同上，`--features v0303-native-fork-vm-trial` + fork-vm fixture catalog | 0 | Finished；含 `kernel_metadata_charge` 的 const assert 通过（+128 B 后仍 ≤ 524,288） |
+| `git cyx-run cargo fmt --all -- --check`；`git diff --check` | 0 | clean |
+| `git cyx-run python3 -B -m unittest -v tests.host.test_chromium_binding_freshness` | 1 | **预存在**：`e44c89f2` 已使 `file_owner/client_read.rs` 的绑定 SHA 漂移；本 follow-up 又使 `ports/chromium/sandbox_profiles.json` 中 `settlement.rs` 的 SHA 过期（旧 `be497cac…` → 当前 `ef154a87…`）。此测试不在 native-owner host-contracts 命令内，但 Chromium port foundation 会受影响；**未在本次授权范围内改 profile bindings**，需由 rebind owner 处理；新增 `parallel/settlement_failure.rs` 目前不在 `REFERENCE_SOURCES`。 |
+
+元数据预算：旧 run artifact ELF 的 `V0303_KERNEL_METADATA_REPORT` 实测
+`runtime-fork-vm=502,210`，`runtime-parallel` serial 的
+`V0303_KERNEL_METADATA_CHARGE a=341,082`；+128 B 后分别 502,338 / 341,210，
+均 < 524,288；fork-vm 组合的 const assert 已被 cargo check 实际编译通过。
+
+### 11.3 残余与 L05 epoll 补充
+
+- 记录是 **首个** 非 IPC parallel settlement failure 的单样本；不是完整事件序列，
+  也不证明后续重试成功；它不改变任何 verdict。
+- 未在本机重跑 QEMU，也未生成新的 native artifact；`cargo check` 是编译级证据，
+  host harness 是 host 级证据；最终仍需 native rerun。
+- L05 的独立后续分析（`work/v0303-f02-forkvm-retire-20261219` 的
+  `docs/implementation/f02-runtime-epoll-dispatch-overrun-20261219.md`，commit
+  `2798fc4b`）补充了 §4.4/§6.3 的触发点：失败 turn 是 **browser 首次 page-fault /
+  forced-stop turn**，不是 timer expiry（`faults=1, syscalls=1, last_esr=0x92000005,
+  last_far=0x2000000000`；`actual−(reserved−margin)=623,172 > 500,000`，超 123,172）。
+  这支持“2 ms dispatch 超支与 CPU0 COORD_OVERRUN 是两条预算线”的判断，并给出
+  候选方向（2.75 ms 的显式 stop/fault 预留或把 `resume_parallel_fault` 拆成两个
+  paid turns）；本 follow-up 未改 stop/budget 语义。

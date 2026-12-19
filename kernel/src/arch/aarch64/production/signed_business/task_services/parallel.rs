@@ -6,6 +6,12 @@ use super::*;
 #[path = "parallel/child_failure.rs"]
 mod child_failure;
 
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+#[path = "parallel/settlement_failure.rs"]
+mod settlement_failure;
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+pub(in super::super) use settlement_failure::record_settlement_failure;
+
 #[cfg(feature = "v0303-group-arena-trial")]
 #[path = "parallel/arena.rs"]
 mod arena;
@@ -51,7 +57,12 @@ pub(in super::super) const METADATA_BYTES: usize = core::mem::size_of::<Custody>
     + ARENA_METADATA_BYTES
     + FORK_RETIREMENT_BYTES
     + LEGACY_RETIREMENT_BYTES
+    + SETTLEMENT_FAILURE_BYTES
     + core::mem::size_of::<[Option<u64>; CONTEXT_SLOTS]>();
+#[cfg(not(feature = "v0303-group-arena-trial"))]
+const SETTLEMENT_FAILURE_BYTES: usize = settlement_failure::METADATA_BYTES;
+#[cfg(feature = "v0303-group-arena-trial")]
+const SETTLEMENT_FAILURE_BYTES: usize = 0;
 #[cfg(feature = "v0303-group-arena-trial")]
 const ARENA_METADATA_BYTES: usize = arena::METADATA_BYTES;
 #[cfg(not(feature = "v0303-group-arena-trial"))]
