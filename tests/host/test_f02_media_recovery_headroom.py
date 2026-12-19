@@ -152,9 +152,11 @@ class ForkVmMediaRecoveryReplay(unittest.TestCase):
         flat = re.sub(r"\s+", " ", source)
         # Boot media is selected by the operation margin, not by the absence
         # of the dynamic runtime/file-client feature.
-        self.assertIn("let media_partial = self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;", flat)
         self.assertIn(
-            "#[cfg(cyxia_startup_catalog)] if !separate "
+            "let media_partial = cfg!(not(cyxia_business_realtime)) "
+            "&& self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;", flat)
+        self.assertIn(
+            "#[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))] if !separate "
             "&& self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS "
             "&& wall_margin_ns > self.operation_margin_ns", flat)
         self.assertIn("try_reserve_media_recovery(start.wall / WINDOW_NS)?", flat)
