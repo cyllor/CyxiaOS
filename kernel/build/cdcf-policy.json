@@ -7,7 +7,7 @@
     "cyxia-driver-virtio": {
       "path": "crates/driver-virtio",
       "license": "NOASSERTION",
-      "inputs_sha256": "f11a7add53cafe2356ca2489ea3464ef202b35f18fd4377c4fe9866c62e972b5"
+      "inputs_sha256": "785fdc1330cd2b9ddb694ac57f2a0db9c188adf2750153578e144f21d2781ce1"
     },
     "cyxia-contracts": {
       "path": "crates/contracts",

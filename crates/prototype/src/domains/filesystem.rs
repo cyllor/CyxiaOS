@@ -931,10 +931,31 @@ impl<const C: usize> FileSystem<C> {
         }
         Ok(None)
     }
+    /// Search only through the resident prefix maintained by `page`/eviction.
+    /// `resident` is the exact count of `valid` cells, so stopping after that
+    /// many valid cells never hides a later hit and avoids scanning the empty
+    /// tail of the fixed 4096-slot cache on misses.
+    fn cache_position(&self, mut matches: impl FnMut(&Cache) -> bool) -> Option<usize> {
+        let mut remaining = self.resident;
+        if remaining == 0 {
+            return None;
+        }
+        for (at, page) in self.cache.iter().enumerate() {
+            if !page.valid {
+                continue;
+            }
+            remaining -= 1;
+            if matches(page) {
+                return Some(at);
+            }
+            if remaining == 0 {
+                break;
+            }
+        }
+        None
+    }
     fn cached(&self, id: usize, logical: u32, physical: u32) -> Option<usize> {
-        self.cache.iter().position(|p| {
-            p.valid && p.inode == id && p.logical == logical && p.physical == physical
-        })
+        self.cache_position(|p| p.inode == id && p.logical == logical && p.physical == physical)
     }
     /// Inspect a stopped caller's actual read without loading pages or changing
     /// cache recency. Pure cache hits, EOF, and cache admission blocked by dirty
@@ -1026,17 +1047,31 @@ impl<const C: usize> FileSystem<C> {
         }
         let mut available = self.resident < self.cache_budget;
         let mut present = 0u128;
+        let complete = (1u128 << count) - 1;
+        let mut remaining = self.resident;
         for page in &self.cache {
-            let inside = page.valid && page.inode == id && (first..end).contains(&page.logical);
+            if !page.valid {
+                continue;
+            }
+            remaining -= 1;
+            let inside = page.inode == id && (first..end).contains(&page.logical);
             if inside {
                 present |= 1u128 << (page.logical - first);
             }
             // Writes pin their existing destination pages before admitting a
             // miss, so those pages cannot serve as the eviction backing.
-            let evictable = page.valid && !page.dirty && !page.pinned && (!write || !inside);
+            let evictable = !page.dirty && !page.pinned && (!write || !inside);
             available |= evictable;
+            // Once all demanded pages are plainly present and admission has a
+            // safe backing, no later slot can change the boolean answer.
+            if available && present == complete {
+                return Ok(false);
+            }
+            if remaining == 0 {
+                break;
+            }
         }
-        Ok(available && present != (1u128 << count) - 1)
+        Ok(available && present != complete)
     }
     #[allow(clippy::too_many_arguments)]
     fn page<D: BlockDevice>(

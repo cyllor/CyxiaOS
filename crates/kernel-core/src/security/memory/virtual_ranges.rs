@@ -557,17 +557,16 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
         if SparseRegionKey::try_from(region).is_err() || u32::try_from(range.end - 1).is_err() {
             return Err(Error::Capacity);
         }
-        let existing = self
-            .entries
-            .iter()
-            .flatten()
-            .filter(|entry| {
-                let (slot, page) = entry.key();
-                slot == region && range.contains(&page)
-            })
-            .count();
+        let (mut used, mut existing) = (0usize, 0usize);
+        for entry in self.entries.iter().flatten() {
+            used += 1;
+            let (slot, page) = entry.key();
+            if slot == region && range.contains(&page) {
+                existing += 1;
+            }
+        }
         let existing = u64::try_from(existing).map_err(|_| Error::Capacity)?;
-        let available = u64::try_from(self.free_capacity()).map_err(|_| Error::Capacity)?;
+        let available = u64::try_from(N - used).map_err(|_| Error::Capacity)?;
         let required = (range.end - range.start)
             .checked_sub(existing)
             .ok_or(Error::Invalid)?;
@@ -579,14 +578,15 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
 
     /// Insert a new key; never silently discard a previous backing value.
     pub fn insert(&mut self, region: usize, page: u64, value: T) -> Result<(), Error> {
-        if self.get(region, page).is_some() {
-            return Err(Error::Conflict);
+        let mut empty = None;
+        for (index, entry) in self.entries.iter().enumerate() {
+            match entry {
+                Some(entry) if entry.key() == (region, page) => return Err(Error::Conflict),
+                None if empty.is_none() => empty = Some(index),
+                _ => {}
+            }
         }
-        let slot = self
-            .entries
-            .iter_mut()
-            .find(|entry| entry.is_none())
-            .ok_or(Error::Capacity)?;
+        let slot = empty.ok_or(Error::Capacity)?;
         #[cfg(any(
             feature = "v0303-browser-runtime-trial",
             feature = "v0303-group-arena-trial"
@@ -595,7 +595,7 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
             SparseRegionKey::try_from(region).map_err(|_| Error::Capacity)?,
             u32::try_from(page).map_err(|_| Error::Capacity)?,
         );
-        *slot = Some(PageEntry {
+        self.entries[slot] = Some(PageEntry {
             region,
             page,
             value,
@@ -605,10 +605,30 @@ impl<T: Copy, const N: usize> SparsePages<T, N> {
 
     /// Explicit replacement returns the old value to its native owner.
     pub fn upsert(&mut self, region: usize, page: u64, value: T) -> Result<Option<T>, Error> {
-        if let Some(current) = self.get_mut(region, page) {
-            return Ok(Some(core::mem::replace(current, value)));
+        let mut empty = None;
+        for (index, entry) in self.entries.iter_mut().enumerate() {
+            match entry {
+                Some(entry) if entry.key() == (region, page) => {
+                    return Ok(Some(core::mem::replace(&mut entry.value, value)));
+                }
+                None if empty.is_none() => empty = Some(index),
+                _ => {}
+            }
         }
-        self.insert(region, page, value)?;
+        let slot = empty.ok_or(Error::Capacity)?;
+        #[cfg(any(
+            feature = "v0303-browser-runtime-trial",
+            feature = "v0303-group-arena-trial"
+        ))]
+        let (region, page) = (
+            SparseRegionKey::try_from(region).map_err(|_| Error::Capacity)?,
+            u32::try_from(page).map_err(|_| Error::Capacity)?,
+        );
+        self.entries[slot] = Some(PageEntry {
+            region,
+            page,
+            value,
+        });
         Ok(None)
     }
 

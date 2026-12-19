@@ -597,10 +597,20 @@ impl Journal {
             return Err(Error::Invalid);
         }
         let result = (|| {
-            if let Some(entry) = self.entries[..self.used]
-                .iter()
-                .find(|entry| entry.home == home)
-            {
+            // Every index row is a REDO home: commit_ordered validates
+            // is_redo_home before publish and mount validates each pending
+            // REDO record before inserting it. A business home can therefore
+            // never match this index; skip the bounded metadata scan on
+            // those reads. Keep the index check for every redo-addressable
+            // home so the lookup and corruption semantics are unchanged.
+            let redo = if storage::is_redo_home(home) {
+                self.entries[..self.used]
+                    .iter()
+                    .find(|entry| entry.home == home)
+            } else {
+                None
+            };
+            if let Some(entry) = redo {
                 let length = read_record(device, entry.record, scratch)?;
                 match Record::decode(&scratch[..length]) {
                     Ok(Record {
@@ -642,10 +652,17 @@ impl Journal {
         if !(BITMAP_START..TOTAL_BLOCKS).contains(&home) {
             return Err(Error::Invalid);
         }
-        let result = if let Some(entry) = self.entries[..self.used]
-            .iter()
-            .find(|entry| entry.home == home)
-        {
+        // See read_block_scratch: index rows are REDO homes only. A business
+        // home has no redo image by construction, so the bounded scan would
+        // miss on every call and can be skipped without changing lookup order.
+        let redo = if storage::is_redo_home(home) {
+            self.entries[..self.used]
+                .iter()
+                .find(|entry| entry.home == home)
+        } else {
+            None
+        };
+        let result = if let Some(entry) = redo {
             read_image(device, *entry, self.superblock.log_epoch, output, scratch)
         } else {
             device.read_block(home, output).map_err(Error::Io)
