@@ -337,47 +337,78 @@ pub(super) fn trace_pending() -> bool {
     TRACES.iter().any(Trace::pending)
 }
 
-/// One fixed-size record per call. Failed enqueue leaves the record intact;
-/// the main resident loop accounts construction and output to Coordination.
-/// Only the existing trusted boot console consumes these raw records. There
-/// is no application/AI read, subscription, clear or audit-ACK interface.
+/// Drain fixed-size records into the existing CPU0 console queue.
+///
+/// A turn admits one complete record, then keeps packing records while the
+/// fixed 128-byte queue has room for the whole next frame. The caller keeps
+/// the same accounted console grant and checkpoints, so batching never grants
+/// extra budget or capacity. A record that does not fit stays at the head of
+/// its ring (the read watermark only advances after whole-frame admission) and
+/// is retried by the next eligible turn; no observation is dropped or forged.
 pub(super) fn queue_trace(pending: &mut OutputQueue<128>) -> Result<(), Error> {
     if cpu::slot() != 0 {
         return Err(Error::Denied);
     }
-    if pending.pending() != 0 {
-        return Ok(());
+    enum Admission {
+        // The next frame does not fit in the remaining fixed queue bytes.
+        Full,
+        // Transport encoding or frame admission failed for another reason.
+        Refused,
     }
-    let first = NEXT_QUEUE.load(Ordering::Relaxed) % CPUS;
-    for step in 0..CPUS {
-        let slot = (first + step) % CPUS;
-        // SAFETY: the boot resident loop is the sole non-reentrant consumer.
-        // enqueue_resident_frame admits a complete frame or leaves the queue
-        // unchanged. A rejected frame therefore cannot retire an observation.
-        let delivered = unsafe {
-            TRACES[slot].try_deliver(slot, |event| {
-                let label = match event.kind {
-                    1 => "RT_ADMIT",
-                    2 => "RT_LIMIT",
-                    3 => "RT_ANCHOR",
-                    4 => "RT_RELEASE",
-                    5 => "RT_SETTLE",
-                    6 => "RT_COMPLETE",
-                    7 => "RT_STOP",
-                    8 => "RT_TRACE_LOST",
-                    9 => "RT_TAIL",
-                    _ => return Err(Error::Invalid),
-                };
-                let mut text = [0; 112];
-                let payload =
-                    super::super::report_payload(&mut text, label, event.a, event.b, event.c);
-                crate::machine::enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)
-            })?
-        };
-        if delivered {
-            NEXT_QUEUE.store((slot + 1) % CPUS, Ordering::Relaxed);
+    loop {
+        let first = NEXT_QUEUE.load(Ordering::Relaxed) % CPUS;
+        let mut admitted = false;
+        for step in 0..CPUS {
+            let slot = (first + step) % CPUS;
+            // SAFETY: the boot resident loop is the sole non-reentrant
+            // consumer. try_deliver commits its read watermark only after the
+            // sink admitted the complete frame, so an error leaves both the
+            // record and the observed loss watermark untouched.
+            let delivered = unsafe {
+                TRACES[slot].try_deliver(slot, |event| {
+                    let label = match event.kind {
+                        1 => "RT_ADMIT",
+                        2 => "RT_LIMIT",
+                        3 => "RT_ANCHOR",
+                        4 => "RT_RELEASE",
+                        5 => "RT_SETTLE",
+                        6 => "RT_COMPLETE",
+                        7 => "RT_STOP",
+                        8 => "RT_TRACE_LOST",
+                        9 => "RT_TAIL",
+                        _ => return Err(Admission::Refused),
+                    };
+                    let mut text = [0; 112];
+                    let payload = super::super::report_payload(
+                        &mut text,
+                        label,
+                        event.a,
+                        event.b,
+                        event.c,
+                    );
+                    // A wire frame is a 24-byte header, the payload and a
+                    // four-byte CRC. Stop packing before the fixed queue would
+                    // overflow; the unadmitted record is retried later.
+                    if pending.pending() + 28 + payload.len() > 128 {
+                        return Err(Admission::Full);
+                    }
+                    crate::machine::enqueue_resident_frame(pending, payload)
+                        .map_err(|_| Admission::Refused)
+                })
+            };
+            match delivered {
+                Ok(true) => {
+                    NEXT_QUEUE.store((slot + 1) % CPUS, Ordering::Relaxed);
+                    admitted = true;
+                    break;
+                }
+                Ok(false) => {}
+                Err(Admission::Full) => {}
+                Err(Admission::Refused) => return Err(Error::Denied),
+            }
+        }
+        if !admitted {
             return Ok(());
         }
     }
-    Ok(())
 }
