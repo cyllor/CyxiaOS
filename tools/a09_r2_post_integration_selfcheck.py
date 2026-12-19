@@ -12,12 +12,13 @@ different host-test commands:
   explicit ``--features unified-cpu-pool``.
 * EVIDENCE: traverse the formal design snapshot's internal
   ``evidence_refs`` and compare every recorded sha256 with the worktree
-  bytes.  The design owner must rebind the frozen snapshot when a referenced
-  source changes; this lane does not edit ``docs/design``.  Until that
-  rebind happens this group is expected to report the stale references and
-  exit non-zero.  A green ``SHA256SUMS.txt`` check only proves the frozen
-  design files match their manifest, not that their internal references
-  still point at the current port bytes.
+  bytes (archive references use their ``archive_member`` content digest).
+  The design owner must rebind the frozen snapshot when a referenced source
+  changes; this lane does not edit ``docs/design``.  After the 2026-12-19
+  design evidence rebind this group is expected to pass.  A green
+  ``SHA256SUMS.txt`` check alone still only proves the frozen design files
+  match their manifest, not that their internal references point at the
+  current port bytes.
 
 The REVIEW blocker negative cases (REV-01..05: epoch max, stale source
 generation, busy target, NotEntered contradiction, owner identity collision)
@@ -280,7 +281,7 @@ def main(argv=None) -> int:
     print()
     _print_group(
         "EVIDENCE (formal design snapshot internal evidence_refs)",
-        "owner-rebind blocker: non-zero until docs/design references are rebound; "
+        "post-rebind: expected zero after the 2026-12-19 design evidence refresh; "
         "not a G1 pass",
         EVIDENCE_COMMANDS,
     )

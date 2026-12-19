@@ -36,6 +36,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from tools import design_archive
+
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "docs/design/v0.30.3"
@@ -104,7 +106,24 @@ def design_evidence_ref_mismatches(design_dir: Path, root: Path):
                         if not target.is_file():
                             mismatches.append(f"{where}: {relative}: MISSING")
                             continue
-                        actual = sha256_file(target)
+                        if relative == design_archive.ARCHIVE.as_posix():
+                            member = ref.get("archive_member")
+                            if not isinstance(member, str) or not member:
+                                mismatches.append(
+                                    f"{where}: {relative}: missing archive_member"
+                                )
+                                continue
+                            try:
+                                actual = hashlib.sha256(
+                                    design_archive.read_member(
+                                        target.read_bytes(), member
+                                    )
+                                ).hexdigest()
+                            except (ValueError, OSError) as error:
+                                mismatches.append(f"{where}: {relative}: {error}")
+                                continue
+                        else:
+                            actual = sha256_file(target)
                         if actual != ref["sha256"]:
                             mismatches.append(
                                 f"{where}: {relative}: expected "
@@ -392,6 +411,46 @@ class A09R2PostIntegrationCandidate(unittest.TestCase):
             self.assertEqual(len(mismatches), 2)
             self.assertTrue(any("expected " + ("0" * 64) in item for item in mismatches))
             self.assertTrue(any("MISSING" in item for item in mismatches))
+
+    def test_design_evidence_ref_digest_check_uses_archive_member_digest(self):
+        from tools.chromium_profile_bindings import PLAN_MD
+
+        archive = ROOT / design_archive.ARCHIVE
+        member_digest = hashlib.sha256(
+            design_archive.read_member(archive.read_bytes(), PLAN_MD)
+        ).hexdigest()
+        archive_digest = sha256_file(archive)
+        self.assertNotEqual(member_digest, archive_digest)
+
+        with tempfile.TemporaryDirectory() as directory:
+            design = Path(directory)
+            definition = {
+                "bindings": {
+                    "example": {
+                        "evidence_refs": [
+                            {
+                                "path": design_archive.ARCHIVE.as_posix(),
+                                "sha256": member_digest,
+                                "archive_member": PLAN_MD,
+                            }
+                        ]
+                    }
+                }
+            }
+            (design / "verification.json").write_text(
+                json.dumps(definition), encoding="utf-8"
+            )
+            self.assertEqual(design_evidence_ref_mismatches(design, ROOT), [])
+
+            definition["bindings"]["example"]["evidence_refs"][0][
+                "sha256"
+            ] = archive_digest
+            (design / "verification.json").write_text(
+                json.dumps(definition), encoding="utf-8"
+            )
+            mismatches = design_evidence_ref_mismatches(design, ROOT)
+            self.assertEqual(len(mismatches), 1)
+            self.assertIn("expected " + archive_digest, mismatches[0])
 
     def test_feature_target_preflight_accepts_complete_set_and_fails_on_missing_target(self):
         spec = importlib.util.spec_from_file_location(
