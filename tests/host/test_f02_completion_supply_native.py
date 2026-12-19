@@ -233,8 +233,30 @@ fn short_window_tail_never_starts_a_paired_grant() {
 
 
 class CompletionSupplyNativeTests(unittest.TestCase):
-    def run_harness(self):
+    def scheduler_source(self):
+        """Stage the shared scheduler source plus the L01 profile module.
+
+        The shared helper in ``test_native_arena_recovery`` predates L01's
+        validated ``scheduler/profile.rs``; its module declaration otherwise
+        stays unresolved in this synthetic crate because only the scheduler
+        file is staged at the temporary harness root.  When the profile
+        module is present, bind its real source path into the ``mod profile;``
+        declaration; on a tree without L01's module the declaration is absent
+        and this is a no-op.
+        """
         source = scheduler_source()
+        profile = ROOT / "crates/prototype/src/domains/tasks/scheduler/profile.rs"
+        if profile.is_file() and "mod profile;" in source and 'profile.rs"] mod profile;' not in source:
+            self.assertEqual(source.count("mod profile;"), 1)
+            source = source.replace(
+                "mod profile;",
+                '#[path = "' + str(profile) + '"] mod profile;',
+                1,
+            )
+        return source
+
+    def run_harness(self):
+        source = self.scheduler_source()
         source += HARNESS.replace("ACTUAL_COMPLETION_SUPPLY", str(SUPPLY))
         with tempfile.TemporaryDirectory(prefix="cyx-completion-native-") as folder:
             path, binary = Path(folder) / "completion.rs", Path(folder) / "completion"
