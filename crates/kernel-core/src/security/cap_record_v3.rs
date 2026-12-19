@@ -122,6 +122,13 @@ impl CapRecordV3 {
         self.rights & !mask == 0
     }
 
+    /// Read-only validity predicate for a record already decoded from a
+    /// protected source. Does not authenticate the holder or authorize use.
+    #[inline]
+    pub fn is_valid(&self) -> bool {
+        self.valid()
+    }
+
     /// Match a protected snapshot record to the exact authenticated caller,
     /// generation and live native target. Deployment handle resolution is a
     /// separate step performed by the architecture capability table.

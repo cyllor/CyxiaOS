@@ -6,6 +6,8 @@
 //! actual task IDs and privileged capability table. No role number in a wire
 //! message confers authority. Unverified roles fail closed; no fallback to
 //! hosted agents or CPU1 controllers.
+#[cfg(feature = "unified-cpu-pool")]
+use super::role_authority_candidate::{RoleAuthorityGrant, RoleAuthoritySnapshot};
 use super::{Error, Identity};
 use crate::security::syscall_binding::AbiBinding;
 #[cfg(feature = "v0302-candidate")]
@@ -307,6 +309,19 @@ impl ValidatedRoleManifest<'_> {
     pub fn can_act(&self, role: Role, actor: Identity, cap: u64, cpu: usize) -> Result<(), Error> {
         self.0.can_act_validated(role, actor, cap, cpu)
     }
+    /// Default-off `unified-cpu-pool` candidate branch: role authority is
+    /// decided by the holder identity+generation, capability/object
+    /// generations, capability state and `authority_epoch`; placement is a
+    /// separate execution condition. The legacy CPU0 `can_act` above is
+    /// unchanged.
+    #[cfg(feature = "unified-cpu-pool")]
+    pub fn authorize_role(
+        &self,
+        grant: RoleAuthorityGrant,
+        snapshot: RoleAuthoritySnapshot,
+    ) -> Result<Role, Error> {
+        super::role_authority_candidate::authorize_role(self, grant, snapshot)
+    }
     pub fn check_snapshot_view(
         &self,
         actor: Identity,
@@ -513,6 +528,18 @@ impl NativeRoleManifest {
     /// business core or grant publishers to either advisory brain.
     pub fn can_act(&self, role: Role, actor: Identity, cap: u64, cpu: usize) -> Result<(), Error> {
         self.validated()?.can_act(role, actor, cap, cpu)
+    }
+
+    /// Default-off `unified-cpu-pool` candidate branch. The manifest must
+    /// still pass the full existing `validated()` inventory checks; no default
+    /// path calls this method.
+    #[cfg(feature = "unified-cpu-pool")]
+    pub fn authorize_role(
+        &self,
+        grant: RoleAuthorityGrant,
+        snapshot: RoleAuthoritySnapshot,
+    ) -> Result<Role, Error> {
+        self.validated()?.authorize_role(grant, snapshot)
     }
 
     fn can_act_validated(

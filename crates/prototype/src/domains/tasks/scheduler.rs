@@ -4,6 +4,8 @@ mod completion_supply;
 mod observation;
 mod realtime;
 mod telemetry;
+#[cfg(feature = "unified-cpu-pool")]
+mod unified_completion_supply;
 pub use completion_supply::{BusinessReceipt, CompletionReceipt, CompletionSupply};
 pub use observation::GroupResourceObservation;
 use realtime::RealtimeState;
@@ -12,6 +14,10 @@ use telemetry::GroupTelemetry;
 pub use telemetry::{
     D01_OBSERVATION_PROFILE, D01_WAIT_SAMPLE_CAPACITY, D01ObservationProfile,
     GroupSchedulingObservation, GroupSchedulingSnapshot,
+};
+#[cfg(feature = "unified-cpu-pool")]
+pub use unified_completion_supply::{
+    UnifiedCompletionBinding, UnifiedCompletionError, UnifiedCompletionSupply,
 };
 
 /// Per-business-core reserve for IRQ / unattributed kernel work / necessary

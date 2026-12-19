@@ -17,6 +17,9 @@ from tests.host.test_chromium_native_vm import ROOT, block, declaration
 def scheduler_source():
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    scheduler = scheduler.replace("mod completion_supply;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs")
+        + '"] mod completion_supply;', 1)
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)

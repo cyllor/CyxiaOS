@@ -139,6 +139,11 @@ v0303-native-ipc-trial = ["v0303-group-arena-trial", "cyxia-posix/native-ipc-tri
 # (kernel_address/role_loader/task_vm call sites, outside WP-05); the mechanisms
 # are unwired compile-proven candidates until those call sites are migrated.
 v0303-control-table-trial = ["v0302-candidate"]
+# A09-impl-06 candidate only: an admitted, own-paid mailbox recovery entry.
+# W09 also exposes the pure unified-CPU eligibility model here so the native
+# completion-supply candidate can refer to it; the default build and the
+# fixed CPU path are unchanged.
+unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]
 # Isolated EL1 window protocol fixture. Each negative image terminates; it
 # never installs a recoverable fault handler or authorizes a business package.
 v0303-window-selftest = ["v0302-candidate", "v020-production"]
