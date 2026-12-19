@@ -106,7 +106,7 @@ const fn kernel_metadata_charge() -> usize {
     #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial"))]
     let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES
         + signed_business::FILE_WORKER_OBSERVATION_BYTES;
-    #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+    #[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
     let bytes = bytes + core::mem::size_of::<AtomicU64>(); // DYNAMIC_DISPATCH_RESUME_NS
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     let bytes = bytes + fence_observation::METADATA_BYTES;
@@ -1191,6 +1191,13 @@ struct Budget {
     // CPU0 owns all early media work; no EL0 or network worker is admitted.
     // Cleared at the media handoff before loading any lifecycle role.
     quiescent_boot: bool,
+    // Completed-window EL1 gap high-water, observed by CPU0. This is only a
+    // console-admission headroom estimate; it is never a grant, a debit or
+    // an alternative budget source. A sudden first burst is handled by the
+    // fixed reserve and the GENERAL-dispatch pacing gate.
+    gap_window: u64,
+    gap_window_ns: u64,
+    gap_high_water_ns: u64,
 }
 
 impl Budget {
@@ -1331,19 +1338,33 @@ impl Budget {
     }
 
     fn sample_gap(&mut self) -> Result<Sample, Fault> {
-        let Some(continuous) = self.continuous.as_mut() else {
-            return Ok(Sample::now()?);
+        let (receipt, end) = {
+            let Some(continuous) = self.continuous.as_mut() else {
+                return Ok(Sample::now()?);
+            };
+            let receipt = continuous.cursor.account_gap(&mut self.ledger)?;
+            continuous.trace.record(continuous.cursor, None, 0);
+            (receipt, continuous.cursor)
         };
-        let receipt = continuous.cursor.account_gap(&mut self.ledger)?;
-        continuous.trace.record(continuous.cursor, None, 0);
+        self.note_gap(receipt.actual_ns, end.wall);
         if receipt.overrun {
             return Err(Fault::Coordination {
                 used: receipt.actual_ns,
-                ended: continuous.cursor.wall,
+                ended: end.wall,
                 crossed: receipt.crossed_window,
             });
         }
-        Ok(continuous.cursor)
+        Ok(end)
+    }
+
+    fn note_gap(&mut self, actual_ns: u64, wall_ns: u64) {
+        let window = wall_ns / WINDOW_NS;
+        if window != self.gap_window {
+            self.gap_high_water_ns = self.gap_high_water_ns.max(self.gap_window_ns);
+            self.gap_window = window;
+            self.gap_window_ns = 0;
+        }
+        self.gap_window_ns = self.gap_window_ns.saturating_add(actual_ns);
     }
 
     fn settle(&mut self, grant: Turn, start: Sample, returned: u64) -> Result<u64, Fault> {
@@ -1400,12 +1421,15 @@ impl Budget {
             #[cfg(not(cyxia_startup_catalog))]
             let observed = self.sample_gap();
             #[cfg(cyxia_startup_catalog)]
+            let mut idle_gap = None;
+            #[cfg(cyxia_startup_catalog)]
             let observed = if let Some(c) = self.continuous.as_mut()
                 && (self.quiescent_boot || edges.iter().all(Option::is_some))
             {
                 let receipt = c.cursor.account_idle(&mut self.ledger, edges, |row| {
                     c.trace.record(row, None, 0);
                 })?;
+                idle_gap = Some((receipt.actual_ns, c.cursor.wall));
                 if receipt.overrun {
                     Err(Fault::Coordination {
                         used: receipt.actual_ns,
@@ -1418,6 +1442,10 @@ impl Budget {
             } else {
                 self.sample_gap()
             };
+            #[cfg(cyxia_startup_catalog)]
+            if let Some((actual_ns, wall)) = idle_gap {
+                self.note_gap(actual_ns, wall);
+            }
             #[cfg(cyxia_startup_catalog)]
             if let Some(continuous) = self.continuous.as_ref() {
                 probe.finish(continuous.cursor, super::IRQS[0].load(Ordering::Relaxed), observed.is_err());
@@ -2598,13 +2626,28 @@ fn recover_role_step(
 // delivered. Back off new GENERAL dispatches before releasing that custody.
 // The last quarter of EL1 coordination is headroom for in-flight stops,
 // timer/IRQ handling and the boundary wait, not a new grant or a WCET bound.
-#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+// This was introduced for the dynamic runtime; every non-RT business profile
+// can exhaust the same envelope when many short dispatches publish
+// settlements faster than CPU0 can drain them, so the startup-catalog
+// profiles share the same measured gate. The historical symbol names are
+// retained for existing evidence and harnesses.
+#[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
 static DYNAMIC_DISPATCH_RESUME_NS: AtomicU64 = AtomicU64::new(0);
 
-#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+#[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
 fn pace_dynamic_dispatch(ledger: &Cpu0BudgetLedger, now: u64) -> Result<(), Error> {
+    // The dynamic runtime keeps its original last-quarter gate. Other
+    // startup-catalog profiles stop new GENERAL dispatches at two thirds:
+    // their short native workload turns can leave more than a quarter of the
+    // envelope to in-flight stops, already-published mailboxes and the
+    // continuous settlement gaps observed in the PR387 failure windows.
+    let threshold = if cfg!(feature = "v0303-dynamic-runtime-trial") {
+        KERNEL_COORDINATION_LIMIT_NS * 3 / 4
+    } else {
+        KERNEL_COORDINATION_LIMIT_NS * 2 / 3
+    };
     if ledger.aligned_window() == Some(now / WINDOW_NS)
-        && ledger.kernel_coordination_spent() >= KERNEL_COORDINATION_LIMIT_NS * 3 / 4
+        && ledger.kernel_coordination_spent() >= threshold
     {
         // One writer. Expiry is absolute: neither a late poll nor a stale
         // debit can move the pause into a fresh accounting window.
@@ -2613,7 +2656,7 @@ fn pace_dynamic_dispatch(ledger: &Cpu0BudgetLedger, now: u64) -> Result<(), Erro
     Ok(())
 }
 
-#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+#[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
 pub(super) fn dynamic_dispatch_deferred(now: u64) -> bool {
     now < DYNAMIC_DISPATCH_RESUME_NS.load(Ordering::Acquire)
 }
@@ -3318,20 +3361,27 @@ impl RecoverySchedule {
 }
 
 #[cfg(cyxia_business_package)]
-fn console_turn_quota(ledger: &Cpu0BudgetLedger, now: u64) -> Option<u64> {
+fn console_turn_quota(
+    ledger: &Cpu0BudgetLedger,
+    now: u64,
+    gap_high_water_ns: u64,
+) -> Option<u64> {
     // `reserve_kernel_with_wall` enters the window containing `now`; only a
     // ledger already in that window carries a debit into it. A sample that
     // ended exactly on the boundary still belongs to the previous window.
     // Never let a console turn claim the headroom the continuous gaps below
-    // the ledger limit still need; a turn too small to make progress is
-    // deferred to the next aligned window instead.
+    // the ledger limit still need. The fixed reserve covers a first burst;
+    // after any completed window observed more continuous gap demand, that
+    // measured high-water becomes the headroom instead. A turn too small to
+    // make progress is deferred to the next aligned window.
     let spent = if ledger.aligned_window() == Some(now / WINDOW_NS) {
         ledger.kernel_coordination_spent()
     } else {
         0
     };
     let available = KERNEL_COORDINATION_LIMIT_NS.saturating_sub(spent);
-    let quota = CONSOLE_TURN_NS.min(available.saturating_sub(CONSOLE_GAP_HEADROOM_NS));
+    let headroom = CONSOLE_GAP_HEADROOM_NS.max(gap_high_water_ns);
+    let quota = CONSOLE_TURN_NS.min(available.saturating_sub(headroom));
     (quota >= MIN_CONSOLE_TURN_NS).then_some(quota)
 }
 
@@ -3629,7 +3679,10 @@ fn run_tasks(
             // the boundary is still charged to its old window, while the
             // reservation below enters the new one.
             #[cfg(cyxia_business_package)]
-            let console_quota = console_turn_quota(&budget.ledger, start.wall).unwrap_or(0);
+            let console_quota = {
+                let gap_high_water = budget.gap_high_water_ns;
+                console_turn_quota(&budget.ledger, start.wall, gap_high_water).unwrap_or(0)
+            };
             #[cfg(not(cyxia_business_package))]
             let console_quota = CONSOLE_TURN_NS;
             match budget.ledger.reserve_kernel_with_wall(
@@ -3719,7 +3772,7 @@ fn run_tasks(
         }
         #[cfg(cyxia_business_package)]
         {
-            #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+            #[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
             pace_dynamic_dispatch(&budget.ledger, now)?;
             // The ordinary recovery election, roles and console above get
             // their first opportunity. Completion uses only actual remaining
@@ -3732,9 +3785,14 @@ fn run_tasks(
                 // racing the final empty check. An empty mailbox with an
                 // established route therefore needs no timer probe at all
                 // (settlement_poll_needed is false). A pending record still
-                // gets the original retry even if its interrupt coalesced.
-                // Without an established route the measured GENERAL backoff
-                // below stays in force.
+                // gets a bounded retry even if its interrupt coalesced, but
+                // that retry shares the measured backoff below: once the
+                // window's coordination balance falls, a full-rate timer
+                // probe can itself consume the gap envelope before CPU0 can
+                // settle the mailbox. A deferred pending record keeps its
+                // mailbox custody and is handled with fresh credit in the
+                // next aligned window; the SGI handshake still catches a
+                // racing publication while this loop sleeps.
                 let remaining = KERNEL_COORDINATION_LIMIT_NS
                     .saturating_sub(budget.ledger.kernel_coordination_spent());
                 // The full Recovery grant cannot be issued again this window
@@ -3746,8 +3804,6 @@ fn run_tasks(
                         < SETTLEMENT_CPU_NS;
                 let delay = if unfunded {
                     None
-                } else if signed_business::settlement_pending() {
-                    Some(SETTLEMENT_WALL_NS)
                 } else if remaining > KERNEL_COORDINATION_LIMIT_NS / 2
                     || budget.ledger.aligned_window() != Some(window)
                 {
@@ -4286,6 +4342,9 @@ pub(super) fn run(info: &BootInfo) -> ! {
         ledger: Cpu0BudgetLedger::new(),
         continuous: None,
         quiescent_boot: cfg!(cyxia_startup_catalog),
+        gap_window: 0,
+        gap_window_ns: 0,
+        gap_high_water_ns: 0,
     };
     #[cfg(feature = "v020-el1-kaslr")]
     if !crate::machine::kernel_address::relocation_active() {

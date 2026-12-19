@@ -2301,7 +2301,11 @@ pub(crate) fn worker(slot: usize) -> ! {
         }
         // Receipt delivery, epoch retirement and owner wakes above remain
         // live. Never hold a permit or the scheduler gate across this wait.
-        #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+        // Every startup-catalog non-RT business profile shares the measured
+        // GENERAL-dispatch pacing gate: a burst of short dispatches can
+        // otherwise publish settlements faster than CPU0 can drain them
+        // inside the unchanged 2 ms EL1 coordination envelope.
+        #[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
         if super::signed_resident::dynamic_dispatch_deferred(now_ns()) {
             drop(permit);
             poll_later();

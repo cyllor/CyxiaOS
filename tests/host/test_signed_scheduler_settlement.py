@@ -146,7 +146,7 @@ fn empty_mailbox_with_an_established_route_needs_no_timer_probe() {
 }
 
 #[test]
-fn late_pending_record_retains_original_retry_and_custody_after_close() {
+fn late_pending_record_retains_custody_and_backs_off_when_coordination_is_low() {
     WAKE_READY.store(true, Ordering::Release);
     let b = Budget::seeded(Class::Coordination, 1_900_000, true);
     EPOCH.store(0, Ordering::Release);
@@ -157,7 +157,9 @@ fn late_pending_record_retains_original_retry_and_custody_after_close() {
     SLOT.publish(mailbox::Key { generation: 7, sequence: 1 }, 42).unwrap();
     for epoch in [7, CLOSED] {
         EPOCH.store(epoch, Ordering::Release);
-        assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + 2_000_000));
+        // Only 100us of coordination remains: hold the pending record for the
+        // next aligned window instead of spending a full-rate timer retry.
+        assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
         assert_eq!(retry(&b, b.now + 1), Ok(b.now + 1));
         assert!(SLOT.pending());
     }
@@ -166,6 +168,23 @@ fn late_pending_record_retains_original_retry_and_custody_after_close() {
     claim.applied(84).complete().unwrap();
     assert_eq!(SLOT.take(), Some(84));
     assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS));
+}
+
+#[test]
+fn pending_retry_follows_the_measured_coordination_backoff() {
+    WAKE_READY.store(true, Ordering::Release);
+    EPOCH.store(7, Ordering::Release);
+    SLOT.publish(mailbox::Key { generation: 7, sequence: 3 }, 43).unwrap();
+    for (spent, delay) in [
+        (999_999, 2_000_000), (1_000_000, 8_000_000), (1_499_999, 8_000_000),
+        (1_500_000, 16_000_000), (1_749_999, 16_000_000), (1_750_000, WINDOW_NS),
+    ] {
+        let b = Budget::seeded(Class::Coordination, spent, true);
+        assert_eq!(retry(&b, WINDOW_NS), Ok(WINDOW_NS.min(b.now + delay)));
+        assert_eq!(retry(&b, b.now + 1), Ok(b.now + 1));
+        assert!(SLOT.pending());
+        assert_eq!(b.ledger.kernel_coordination_spent(), spent);
+    }
 }
 
 #[test]
@@ -300,7 +319,8 @@ fn reaches_scheduler(now: u64) -> bool {
 fn only_fresh_general_dispatches_wait_for_refill() {
     WAKE_READY.store(true, Ordering::Release);
     EPOCH.store(7, Ordering::Release);
-    let mut b = Budget::seeded(Class::Coordination, 1_499_999, true);
+    let limit = KERNEL_COORDINATION_LIMIT_NS * 2 / 3;
+    let mut b = Budget::seeded(Class::Coordination, limit - 1, true);
     pace_dynamic_dispatch(&b.ledger, b.now).unwrap();
     assert!(reaches_scheduler(b.now));
     b.gap_costs.push_back(1);
@@ -309,7 +329,7 @@ fn only_fresh_general_dispatches_wait_for_refill() {
     assert!(!reaches_scheduler(b.now));
     assert!(!reaches_scheduler(WINDOW_NS - 1));
     SLOT.publish(mailbox::Key { generation: 7, sequence: 1 }, 42).unwrap();
-    assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + SETTLEMENT_WALL_NS));
+    assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + 4 * SETTLEMENT_WALL_NS));
     let claim = SLOT.claim().unwrap();
     assert_eq!(claim.request(), 42);
     claim.applied(84).complete().unwrap();
@@ -318,7 +338,7 @@ fn only_fresh_general_dispatches_wait_for_refill() {
     // The previous window's ledger cannot close the new one.
     pace_dynamic_dispatch(&b.ledger, WINDOW_NS).unwrap();
     assert!(reaches_scheduler(WINDOW_NS));
-    assert_eq!(b.ledger.kernel_coordination_spent(), 1_500_000);
+    assert_eq!(b.ledger.kernel_coordination_spent(), limit);
     assert!(!b.ledger.ordinary_closed());
 }
 '''.replace("// ACTUAL_DISPATCH_GUARD", guard.replace("super::signed_resident::", ""))))
