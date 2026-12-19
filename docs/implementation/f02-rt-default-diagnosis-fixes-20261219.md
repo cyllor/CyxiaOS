@@ -30,6 +30,8 @@
 
 **三个不可混淆的结论：**
 
+> **2026-12-19 集成后状态修正（DF10/DF11）**：B3（DF03 `aafcfba7`）与 B4（DF04 `902c845c`）曾实现并推送至 head `9268d3ab`，但该 head 的 GitHub Actions 出现新的回归：`rt-default periodic-on` 的 `V020_SIGNED_RESIDENT_OVERRUN a=0 b=153014 c=147594`、Native owner `runtime-epoll` 的 `V020_SIGNED_RESIDENT_OVERRUN a=0 b=138497 c=130110`，以及 `dynamic-epoll` 的 dispatch `actual_ns=2864757 > reserved_ns=2750000`。这些失败指向在已预付 console turn 内追加排水/延后报告工作量而没有同步预留账，不能作为安全修复合入。因此已由 `09dd93fc`、`7735cab7` 回退 DF03/DF04 产品修改；**B3/B4 重新记为 OPEN，待重新设计（不得通过放宽预算或阈值解决）**。仍保留：DF01 verifier slot 作用域、DF02+DF11 capture 严格边界（raw 字节不裁剪、current is None）、DF06 构建身份/速度证据、DF05/DF07/DF09 证据与 owner 决策材料、DF08 冻结回放回归。本文件 §3 的 B3/B4 “bug fix” 仅记录当时的实现方案，不代表最终集成状态。
+
 1. `budget-off` att4 的 `overrun workload unexpectedly completed` 是 **B1 的 verifier 假阳性**，不是内核 RT 违约：`check()` PASS、slot2（RT）`completed=0`，只有 GENERAL slot1/3 合法完成被误判（诊断 §3.5.3）。
 2. `periodic-off` 的 `RT_TRACE_LOST` 是 guest 环**真的溢出**；verifier 从严拒绝符合合同（`F02:149`、`03:1646`）。`check()` 在首次完成边界的前缀上可 PASS，说明它不是“RT 调度义务已违约”的证据，而是停点/排水问题放大（诊断 §3.4）。
 3. 即使修完 B1–B4，也不等于正式门通过：`RF-T02`/`RT-T36/37/38` 仍 `NOT_RUN`（`03:234,1646-1648`），attempt 5 的单次 PASS 只是 `a4f7d2b3` 上的一次 QEMU 集成观察，不是 RT-P2 统计闭合或 RT-P3 硬实时资格（`F02:176`、`02:510-516`）。
