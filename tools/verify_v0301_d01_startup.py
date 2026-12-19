@@ -15,9 +15,10 @@ from build_v020_role_recovery_fixture import TEST_TRUST_ANCHOR
 from check_elf import symbol
 from run_qemu import Qmp
 from transport import FrameDecoder
-from v0199_budget_trace import (DECISION_DOMAIN_QUOTA, NATIVE_DECISION_TURN, SIGNED_EARLY_CAPACITY,
-                               SIGNED_EARLY_TRACE_BYTES, SIGNED_FRAME_SPAN, SIGNED_HEADER,
-                               SIGNED_MAGIC, SIGNED_ROW)
+from v0199_budget_trace import (DECISION_DOMAIN_QUOTA, NATIVE_DECISION_TURN,
+                               SIGNED_EARLY_CAPACITY, SIGNED_EARLY_TRACE_BYTES, SIGNED_FRAME_SPAN,
+                               SIGNED_HEADER, SIGNED_MAGIC, SIGNED_ROW,
+                               STARTUP_DECISION_DOMAIN_QUOTA)
 from v020_production_modes import rows
 from v020_production_qemu import connect_qmp, sha, shutdown
 from v020_task_vm_fixture import toolchain_bin
@@ -99,6 +100,13 @@ def budget_prefix(raw, generations, ordinary_start=None):
         actual = tick - counter
         ordinary = (0 < quota <= NATIVE_DECISION_TURN if ordinary_start is None
                     else 0 < ordinary_start <= wall)
+        # Old traces without the ordinary-start boundary keep the legacy
+        # 500us shared Decision cap. Once the boundary is known, pre-boundary
+        # staged cold-start grants may use the approved 1.5ms headroom, while
+        # post-start grants still share the steady 500us domain credit.
+        decision_limit = (STARTUP_DECISION_DOMAIN_QUOTA
+                          if ordinary_start is not None and not ordinary
+                          else DECISION_DOMAIN_QUOTA)
         if actor not in decisions and (scope & 255) == 3:
             decision_violations.append(dict(row=complete, actor=actor, scope=scope,
                                             reason="Decision credit outside protected roles"))
@@ -111,7 +119,7 @@ def budget_prefix(raw, generations, ordinary_start=None):
             returns = scope >> 32
             if not ((scope & 255) == 3 and ((scope >> 16) & 0xffff) == 1
                     and generations.get(actor) == generation
-                    and 0 < quota <= DECISION_DOMAIN_QUOTA - spent
+                    and 0 < quota <= decision_limit - spent
                     and actual <= quota <= (window + 1) * WINDOW_NS - wall
                     and wall < end <= deadline <= min((window + 1) * WINDOW_NS, wall + 50_000_000)
                     and (end - 1) // WINDOW_NS == window
@@ -170,7 +178,9 @@ def read_publisher_phases(raw, trace, complete, ordinary_start):
             if entry == (start, end, grant, actual, generation):
                 require(not ordinary_start or end <= ordinary_start,
                         f"startup Publisher {name} settlement crosses ordinary-start boundary")
-                require(0 < actual <= grant <= DECISION_DOMAIN_QUOTA - spent.get(window, 0)
+                # Every matched phase precedes ordinary_start and therefore
+                # shares the approved 1.5ms staged-startup domain credit.
+                require(0 < actual <= grant <= STARTUP_DECISION_DOMAIN_QUOTA - spent.get(window, 0)
                         and start < end <= deadline and (end - 1) // WINDOW_NS == window,
                         f"startup Publisher {name} exceeded its grant or deadline")
                 matched.append(dict(phase=name, ledger_row=index, generation=generation,

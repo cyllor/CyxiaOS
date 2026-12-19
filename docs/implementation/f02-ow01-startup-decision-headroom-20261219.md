@@ -56,7 +56,7 @@
 `settle_measured` 用生效 limit 判断 overrun；旧 a4 三笔超支在稳态下仍为 overrun；
 常量与 `minimum_decision_grant` / `turn` / RAII guard 源码 pin。
 
-## 必须同步的设计、验证器与绑定（本 lane 按范围未改）
+## 后续同步：验证器已由 OW01b 更新；设计与绑定仍未改
 
 - **设计 F02** `docs/design/v0.30.3/分册/F02_CPU调度与进程管理.md:154`：当前只写
   “等原有 Decision 额度完整可用”，应补充“启动期 staged cold-start 1.5 ms/100 ms、稳态 500 µs、
@@ -71,11 +71,14 @@
   保持原证据分类；新额度需新的 QEMU 身份证据，不能继承旧 a4 结论或宣称硬件 WCET。
 - **旧决策记录** `docs/implementation/f02-startup-decision-budget-20261219.md:186-200`：
   该文档仍把启动 headroom 列为待 owner 决策选项，应补充 owner 已批准 1.5 ms 的记录/指向本文。
-- **验证器**：`tools/v0199_budget_trace.py:38,215,253` 仍把 `DECISION_DOMAIN_QUOTA` 固定为
-  500_000；`tools/verify_v0301_d01_startup.py:114,173` 及 `tests/host/test_f02_startup_decision_budget.py`
-  的旧 fixture 以 500 µs 回放 a4 旧失败（旧失败保留）。若用新 kernel 重跑 D01/启动证据，
-  verifier 必须区分 startup 1.5 ms 行与稳态 500 µs 行，不能静默放宽或改判旧失败；
-  这是后续 owner/verifier lane 的同步项。
+- **验证器（OW01b 已更新）**：`tools/v0199_budget_trace.py` 新增
+  `STARTUP_DECISION_DOMAIN_QUOTA = 1_500_000`，并在 `native_d01` + `ordinary_start`
+  可用时区分 pre-boundary 启动行（≤1.5 ms、共享启动域额度）与 post-start 稳态行
+  （保持原 500 µs/400 µs 检查）；无 boundary 的旧 trace 保留原 500 µs 默认/精确公式。
+  `tools/verify_v0301_d01_startup.py` 的 `budget_prefix` 与 `read_publisher_phases`
+  同样区分 startup/steady；旧 a4 fixture 仍按 500 µs 回放旧失败（旧失败保留）。
+  新增测试覆盖 startup 600 µs/1.5 ms 接受、1.5 ms+1 拒绝、稳态 >500 µs 拒绝、
+  同窗口冷启动额度计入稳态与 legacy 无 boundary 行为。
 - **SG-1 Chromium 来源绑定**：`kernel/src/arch/aarch64/production/signed_resident.rs` 的
   sha256 由 `e6b97518…` 变为 `409c4564…`，仅此 1 个 `REFERENCE_SOURCES` 漂移；
   需在集成树按 SG-1 流程重绑 `ports/chromium/sandbox_profiles.json` 的
