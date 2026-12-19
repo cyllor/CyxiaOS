@@ -26,7 +26,8 @@ pub use telemetry::{
 };
 #[cfg(feature = "unified-cpu-pool")]
 pub use unified_completion_supply::{
-    UnifiedCompletionBinding, UnifiedCompletionError, UnifiedCompletionSupply,
+    PlacementDenial, ProtectedCompletionAdmission, UnifiedCompletionBinding,
+    UnifiedCompletionError, UnifiedCompletionSupply,
 };
 
 /// Per-business-core reserve for IRQ / unattributed kernel work / necessary

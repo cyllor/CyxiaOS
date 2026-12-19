@@ -19,10 +19,25 @@
 //!   `confirm_dispatch_stopped` callback, then settles the original business
 //!   receipt before the separately measured completion receipt.
 //! * No CPU-id authority. `CpuId` is an opaque locator and CPU 0 is an
-//!   ordinary eligible CPU. The caller must supply the exact
-//!   slot <-> opaque-CPU-id <-> CPU-generation binding from its protected
-//!   topology adapter; this candidate does not infer it from `CpuLayout`, a
-//!   CPU number, a mask bit or a scheduler slot.
+//!   ordinary eligible CPU.
+//! * No caller-fabricated admission evidence. A new paired grant is admitted
+//!   only through [`ProtectedCompletionAdmission`], whose fields are private
+//!   and whose constructor is crate-private (the same protected-token model as
+//!   the kernel-core `ProtectedEligibilitySnapshot`). The public
+//!   `EligibilityObservation` remains a host/model value and cannot be passed
+//!   to `reserve`.
+//!
+//! # Same-source placement
+//!
+//! The protected admission token carries both the eligibility observation and
+//! the protected topology's `slot <-> CpuId <-> cpu_generation` bindings. The
+//! caller names only the opaque `CpuId`; the scheduler slot and CPU generation
+//! are resolved from that one token. A CPU with no entry, an ambiguous token
+//! (duplicate slot or locator) or an entry whose generation does not match the
+//! observation is refused before the scheduler is touched. There is currently
+//! no production protected topology producer (`ObservationGap`), so this
+//! token has no external constructor and cannot be minted by a task, wire
+//! record or AI decision.
 //!
 //! The eligibility check is the admission gate for a **new** paired grant.
 //! Once the paired grant was admitted, a later observation change does not
@@ -42,9 +57,10 @@ use super::{
     Error as SchedulerError, ExecutionStop, Scheduler,
 };
 
-/// Exact placement binding between one scheduler slot and one opaque unified
-/// CPU instance. The caller gets this from its protected topology adapter;
-/// neither a dense mask nor a scheduler slot can be converted into it here.
+/// Exact placement entry between one scheduler slot and one opaque unified
+/// CPU instance. It is inert data: it grants no eligibility and is only
+/// consumed after being captured into a crate-private
+/// [`ProtectedCompletionAdmission`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnifiedCompletionBinding {
     slot: usize,
@@ -53,9 +69,11 @@ pub struct UnifiedCompletionBinding {
 }
 
 impl UnifiedCompletionBinding {
-    /// Adopt a caller-supplied slot <-> CPU instance mapping. Construction is
-    /// evidence of placement only and grants no eligibility.
-    pub const fn new(slot: usize, cpu: CpuId, cpu_generation: u64) -> Self {
+    /// Candidate value constructor. Consuming a binding still requires the
+    /// crate-private protected admission token; this type alone authorizes
+    /// nothing.
+    #[allow(dead_code)] // Minted by the protected adapter once integrated.
+    pub(crate) const fn new(slot: usize, cpu: CpuId, cpu_generation: u64) -> Self {
         Self {
             slot,
             cpu,
@@ -79,6 +97,74 @@ impl UnifiedCompletionBinding {
     }
 }
 
+/// Why a protected placement token could not name one scheduler slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlacementDenial {
+    /// The protected topology token has no binding for the requested CPU.
+    NotBound,
+    /// Two entries claim the same slot or locator; the token is ambiguous.
+    Ambiguous,
+    /// A binding carries CPU generation zero.
+    InvalidGeneration,
+    /// The scheduler's dense CPU index does not fit its `u16` locator.
+    SlotOutOfRange,
+}
+
+/// A captured, protected admission token for one completion dispatch.
+///
+/// Both the eligibility view and the `slot <-> CpuId <-> cpu_generation`
+/// bindings come from the same captured token. Host code, a task, a wire
+/// record or an AI decision cannot construct it from a public
+/// `EligibilityObservation`; only the crate-internal protected adapter can.
+/// This models the protected boundary; a real protected topology source is
+/// still an open `ObservationGap` and no production constructor exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProtectedCompletionAdmission<'a> {
+    observation: EligibilityObservation<'a>,
+    bindings: &'a [UnifiedCompletionBinding],
+}
+
+impl<'a> ProtectedCompletionAdmission<'a> {
+    /// Only the protected topology adapter may mint this token, after it
+    /// captured both the observation records and the slot bindings from
+    /// protected state.
+    #[allow(dead_code)] // Constructed by the protected adapter once integrated.
+    pub(crate) const fn from_protected_adapter(
+        observation: EligibilityObservation<'a>,
+        bindings: &'a [UnifiedCompletionBinding],
+    ) -> Self {
+        Self {
+            observation,
+            bindings,
+        }
+    }
+
+    /// Resolve the exact CPU instance from the protected binding table. Every
+    /// entry is validated, not only the selected one, so a malformed or
+    /// ambiguous token fails closed before any authorization or debit.
+    fn binding_for(&self, cpu: CpuId) -> Result<UnifiedCompletionBinding, PlacementDenial> {
+        let mut selected = None;
+        for (index, binding) in self.bindings.iter().enumerate() {
+            if binding.cpu_generation == 0 {
+                return Err(PlacementDenial::InvalidGeneration);
+            }
+            if binding.slot > usize::from(u16::MAX) {
+                return Err(PlacementDenial::SlotOutOfRange);
+            }
+            if self.bindings[..index]
+                .iter()
+                .any(|prior| prior.cpu == binding.cpu || prior.slot == binding.slot)
+            {
+                return Err(PlacementDenial::Ambiguous);
+            }
+            if binding.cpu == cpu {
+                selected = Some(*binding);
+            }
+        }
+        selected.ok_or(PlacementDenial::NotBound)
+    }
+}
+
 /// Why the unified eligibility-constrained completion admission was refused.
 ///
 /// A scheduler refusal after the eligibility gate reports the scheduler's own
@@ -88,6 +174,8 @@ impl UnifiedCompletionBinding {
 pub enum UnifiedCompletionError {
     /// The current observation refused this CPU before any scheduler debit.
     Eligibility(ObservationDenial),
+    /// The protected placement token does not name one valid scheduler slot.
+    Placement(PlacementDenial),
     /// The existing scheduler path refused the paired grant.
     Scheduler(SchedulerError),
 }
@@ -100,18 +188,18 @@ impl From<SchedulerError> for UnifiedCompletionError {
 
 impl UnifiedCompletionError {
     /// The eligibility denial when the adapter refused before touching the
-    /// scheduler; `None` for a scheduler-side refusal.
+    /// scheduler; `None` for a placement or scheduler-side refusal.
     pub const fn eligibility_denial(self) -> Option<ObservationDenial> {
         match self {
             Self::Eligibility(denial) => Some(denial),
-            Self::Scheduler(_) => None,
+            Self::Placement(_) | Self::Scheduler(_) => None,
         }
     }
 }
 
 /// A paired business + prepaid completion grant whose original dispatch was
-/// admitted through the current unified eligibility observation for this exact
-/// CPU instance.
+/// admitted through the protected unified admission token for this exact CPU
+/// instance.
 ///
 /// The wrapper adds no accounting of its own: every dispatch, stop
 /// confirmation, completion start and receipt settlement call is forwarded to
@@ -126,20 +214,29 @@ pub struct UnifiedCompletionSupply {
 }
 
 impl UnifiedCompletionSupply {
-    /// Authorize the exact CPU instance against the current observation and
+    /// Authorize the exact CPU instance from the protected admission token and
     /// only then ask the real scheduler for the paired grant.
+    ///
+    /// `current_profile_generation` is an explicit *current* input; it is
+    /// never back-filled from the captured observation, so an old observation
+    /// with a stale profile generation is refused by the model's
+    /// `StaleProfileGeneration` gate. `cpu` is the opaque locator requested by
+    /// the caller; the scheduler slot and CPU generation come from the
+    /// protected token's binding table, not from separate caller arguments.
     ///
     /// `Ok(None)` is the scheduler's ordinary capacity/RT fallback with no
     /// debit or reservation left behind; the caller may use the legacy path
-    /// then. `Err(UnifiedCompletionError::Eligibility(_))` guarantees the
-    /// scheduler was not touched. No numeric profile value is implicit here:
+    /// then. `Err(UnifiedCompletionError::Eligibility(_))` and
+    /// `Err(UnifiedCompletionError::Placement(_))` guarantee the scheduler
+    /// was not touched. No numeric profile value is implicit here:
     /// `maximum_ns`, `headroom_ns` and `completion_ns` come from the caller's
     /// deployment contract and are measured against the one scheduler ledger.
     #[allow(clippy::too_many_arguments)]
     pub fn reserve(
         scheduler: &mut Scheduler,
-        binding: UnifiedCompletionBinding,
-        observation: &EligibilityObservation<'_>,
+        admission: &ProtectedCompletionAdmission<'_>,
+        cpu: CpuId,
+        current_profile_generation: u64,
         current: ObservationEpochs,
         required_features: IsaFeatures,
         affinity: CpuAffinity<'_>,
@@ -150,22 +247,26 @@ impl UnifiedCompletionSupply {
         headroom_ns: u64,
         completion_ns: u64,
     ) -> Result<Option<Self>, UnifiedCompletionError> {
+        let binding = admission
+            .binding_for(cpu)
+            .map_err(UnifiedCompletionError::Placement)?;
         let request = CpuEligibilityRequest {
             cpu: binding.cpu,
-            profile_generation: observation.profile_generation(),
+            profile_generation: current_profile_generation,
             cpu_generation: binding.cpu_generation,
             required_features,
             affinity,
             partitions,
         };
-        let eligible = observation
+        let eligible = admission
+            .observation
             .authorize(current, request)
             .map_err(UnifiedCompletionError::Eligibility)?;
         // `authorize` echoes the exact record it accepted. Keep the binding
         // invariant explicit instead of trusting a caller-side mapping.
         if eligible.cpu() != binding.cpu
             || eligible.cpu_generation() != binding.cpu_generation
-            || eligible.profile_generation() != observation.profile_generation()
+            || eligible.profile_generation() != current_profile_generation
         {
             return Err(UnifiedCompletionError::Eligibility(
                 ObservationDenial::NotDeclared,
@@ -180,11 +281,21 @@ impl UnifiedCompletionSupply {
             headroom_ns,
             completion_ns,
         )? {
-            Some(supply) => Ok(Some(Self {
-                supply,
-                binding,
-                eligible,
-            })),
+            Some(supply) => {
+                // The scheduler sets `Dispatch::cpu` from the bound slot's
+                // admitted `ThreadSpec::cpu` and `Dispatch::core_generation`
+                // from the layout. Both were checked above; keep the identity
+                // explicit so a scheduler side drift cannot publish a grant
+                // whose accounting slot differs from the protected binding.
+                let dispatch = supply.dispatch();
+                debug_assert_eq!(usize::from(dispatch.cpu), binding.slot);
+                debug_assert_eq!(dispatch.core_generation, layout.generation);
+                Ok(Some(Self {
+                    supply,
+                    binding,
+                    eligible,
+                }))
+            }
             None => Ok(None),
         }
     }
@@ -249,3 +360,6 @@ impl UnifiedCompletionSupply {
         self.eligible
     }
 }
+
+#[cfg(test)]
+mod tests;

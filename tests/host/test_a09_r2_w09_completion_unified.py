@@ -31,7 +31,10 @@ BUILD = ROOT / "kernel/build.rs"
 KERNEL_CARGO = ROOT / "kernel/Cargo.toml"
 PROTOTYPE_CARGO = ROOT / "crates/prototype/Cargo.toml"
 ADAPTER = ROOT / "crates/prototype/src/domains/tasks/scheduler/unified_completion_supply.rs"
-PROTOTYPE_TEST = ROOT / "crates/prototype/tests/unified_completion_supply.rs"
+PROTOTYPE_TEST = (
+    ROOT
+    / "crates/prototype/src/domains/tasks/scheduler/unified_completion_supply/tests.rs"
+)
 
 
 def feature_scheduler_source():
@@ -78,7 +81,7 @@ fn candidate() -> Scheduler {
             cpu,
             allowed_mask: 0b1110,
             minimum_ns: 0,
-            budget_ns: CPU_BUDGET_NS - RESERVE,
+            budget_ns: completion_supply::admission_budget_ns(CPU_BUDGET_NS),
         }, layout(), 1).unwrap();
     }
     s
@@ -89,7 +92,17 @@ fn candidate() -> Scheduler {
 /// original dispatch path must run (with no completion reservation/debit).
 #[test]
 fn unified_feature_refuses_the_unpaired_native_candidate_and_falls_back_exactly() {
+    // With the unified-pool gate on, no paired completion path can run, so
+    // admission must not carve the 1 ms completion reserve out of the root
+    // promise: the fallback keeps the full 90 ms budget.
+    assert_eq!(completion_supply::admission_reserve_ns(), 0);
+    assert_eq!(
+        completion_supply::admission_budget_ns(CPU_BUDGET_NS),
+        CPU_BUDGET_NS,
+    );
     let mut s = candidate();
+    assert_eq!(s.committed_ns(CPU), CPU_BUDGET_NS);
+    assert_eq!(s.admission_observation(CPU).0, CPU_BUDGET_NS);
     let mut paired: Option<CompletionReservation> = None;
     let d = completion_supply::dispatch(
         &mut s, CPU, layout(), 1, NATIVE, HEADROOM, &mut paired,
@@ -100,6 +113,7 @@ fn unified_feature_refuses_the_unpaired_native_candidate_and_falls_back_exactly(
     // Exactly the original legacy debit: neither business+reserve nor a
     // second ledger was created.
     assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE));
+    assert_eq!(s.active(CPU), Some(d));
     // The unpaired grant is still cancellable by the original path.
     s.cancel_unstarted(d, 2).unwrap();
     assert_eq!(s.active(CPU), None);
@@ -162,6 +176,27 @@ class CompletionUnifiedBoundaryTests(unittest.TestCase):
         self.assertIn("begin_completion(", adapter)
         self.assertIn("complete_completion", SUPPLY.read_text())
         self.assertIn("UnifiedCompletionSupply::reserve(", prototype_test)
+        # The new admission entry takes a crate-private protected token (not a
+        # public, forgeable EligibilityObservation) and an explicit current
+        # profile generation; the scheduler slot is resolved from the token.
+        self.assertIn("ProtectedCompletionAdmission", adapter)
+        self.assertIn("pub(crate) const fn from_protected_adapter(", adapter)
+        self.assertNotIn("pub const fn from_protected_adapter(", adapter)
+        self.assertNotIn("pub fn from_protected_adapter(", adapter)
+        self.assertNotIn("pub observation:", adapter)
+        self.assertNotIn("pub bindings:", adapter)
+        self.assertIn("admission: &ProtectedCompletionAdmission<'_>", adapter)
+        self.assertNotIn("observation: &EligibilityObservation<'_>", adapter)
+        self.assertIn("current_profile_generation: u64", adapter)
+        self.assertIn("profile_generation: current_profile_generation,", adapter)
+        self.assertIn("pub(crate) const fn new(slot: usize, cpu: CpuId, cpu_generation: u64)", adapter)
+        self.assertIn("PlacementDenial", adapter)
+        self.assertIn("StaleProfileGeneration", prototype_test)
+        self.assertIn("PlacementDenial::NotBound", prototype_test)
+        # The admission budget is tied to the gate, not a sub-1ms hole.
+        self.assertIn("pub(super) const fn admission_budget_ns", module)
+        self.assertIn("pub(super) const fn admission_reserve_ns", module)
+        self.assertIn("admission_budget_ns(budget_ns)", BUSINESS.read_text())
 
         # The kernel feature exposes the eligibility model but is not a default.
         self.assertIn('unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]', kernel_cargo)

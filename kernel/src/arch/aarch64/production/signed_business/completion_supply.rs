@@ -69,7 +69,33 @@ compile_error!(
 /// budget is reduced by exactly this amount at admission so the existing
 /// `spent + promised + completion <= CPU_BUDGET_NS` check can admit a paired
 /// grant. This is a candidate allocation, not an approved deployment profile.
+#[cfg_attr(feature = "unified-cpu-pool", allow(dead_code))]
 pub(super) const RESERVE_NS: u64 = 1_000_000;
+
+/// Reserve actually carved out of the root promise at admission.
+///
+/// With the `unified-cpu-pool` feature on, the native candidate has no
+/// protected eligibility observation source, so [`unified_qualification_allows`]
+/// is always `false` and the paired path cannot run. In that build the legacy
+/// fallback must keep the original 90 ms promise: deducting 1 ms without ever
+/// creating the paired completion reserve would silently shrink the fallback.
+/// With the feature off (and the completion gate on) the original candidate
+/// still takes exactly [`RESERVE_NS`] out of the root promise.
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) const fn admission_reserve_ns() -> u64 {
+    0
+}
+
+#[cfg(not(feature = "unified-cpu-pool"))]
+pub(super) const fn admission_reserve_ns() -> u64 {
+    RESERVE_NS
+}
+
+/// Root budget handed to the scheduler after the admission reserve that can
+/// actually be paired in this build.
+pub(super) const fn admission_budget_ns(budget_ns: u64) -> u64 {
+    budget_ns.saturating_sub(admission_reserve_ns())
+}
 
 /// A09/W09 fail-closed interlock with the `unified-cpu-pool` candidate.
 ///
@@ -105,18 +131,19 @@ fn can_prepay(
     // root thread on `slot`: the whole business slice + completion reserve
     // must fit in the remaining aligned window, the physical ledger and the
     // remaining admitted promise.
+    let reserve_ns = admission_reserve_ns();
     maximum_ns != 0
-        && headroom_ns >= maximum_ns.saturating_add(RESERVE_NS)
-        && WINDOW_NS - now % WINDOW_NS >= maximum_ns.saturating_add(RESERVE_NS)
+        && headroom_ns >= maximum_ns.saturating_add(reserve_ns)
+        && WINDOW_NS - now % WINDOW_NS >= maximum_ns.saturating_add(reserve_ns)
         && scheduler.thread_count() == BUSINESS_CORES
-        && scheduler.committed_ns(slot) == CPU_BUDGET_NS.saturating_sub(RESERVE_NS)
+        && scheduler.committed_ns(slot) == CPU_BUDGET_NS.saturating_sub(reserve_ns)
         && scheduler.cpu_spent_ns(slot).is_ok_and(|spent| {
             CPU_BUDGET_NS
                 .saturating_sub(spent)
-                .saturating_sub(RESERVE_NS)
+                .saturating_sub(reserve_ns)
                 >= maximum_ns
         })
-        && scheduler.admission_observation(slot).0 >= maximum_ns.saturating_add(RESERVE_NS)
+        && scheduler.admission_observation(slot).0 >= maximum_ns.saturating_add(reserve_ns)
 }
 
 /// Native dispatch adapter: try the paired completion reserve when the
@@ -146,7 +173,7 @@ pub(super) fn dispatch(
             now,
             maximum_ns,
             headroom_ns,
-            RESERVE_NS,
+            admission_reserve_ns(),
         ) {
             Ok(Some(paired)) => {
                 let dispatch = paired.dispatch();

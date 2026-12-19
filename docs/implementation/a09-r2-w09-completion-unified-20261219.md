@@ -31,12 +31,17 @@
 仅在 prototype 的非默认 `unified-cpu-pool` feature 下编译（该 feature 新增
 可选的 `cyxia-kernel-core` 依赖，并启用其 `unified-cpu-pool` 模型）。
 
-- `UnifiedCompletionBinding { slot, CpuId, cpu_generation }` 由调用者的受保护
-  拓扑适配层提供；不从 `CpuLayout`、CPU 编号或栈位推断映射，CPU0 无特殊规则。
-- `UnifiedCompletionSupply::reserve(...)` 先用当前 `EligibilityObservation` /
+- 新配对派发只接收 crate-private 构造的 `ProtectedCompletionAdmission`：
+  它同时携带资格观察和受保护拓扑的 `slot <-> CpuId <-> cpu_generation`
+  绑定表。公开的 `EligibilityObservation` 只留在 host/model 侧，不能传给
+  `reserve`；公开的 `UnifiedCompletionBinding` 只是惰性数据。
+- `UnifiedCompletionSupply::reserve(...)` 以调用者明确给出的
+  `current_profile_generation`（不从 observation 自身回填）和
   `ObservationEpochs` 对**精确 CPU 实例**调用真实的
-  `EligibilityObservation::authorize`；`Err(Eligibility(_))` 时尚未触碰
-  Scheduler。通过后才调用真实 `CompletionSupply::reserve`（最终是
+  `EligibilityObservation::authorize`；slot 与 CPU generation 只从受保护
+  绑定表解析，缺失、重复或 generation 不匹配都在扣账前拒绝。
+  `Err(Eligibility(_))` / `Err(Placement(_))` 时尚未触碰 Scheduler。通过后
+  才调用真实 `CompletionSupply::reserve`（最终是
   `Scheduler::dispatch_with_completion_reserve`），保持一个 Scheduler 物理
   账本、无第二配额、不内建 89 ms / 1 ms 常量；全部 `maximum_ns`、
   `headroom_ns`、`completion_ns` 由调用者提供。
@@ -54,11 +59,32 @@
 `unified_qualification_allows` 固定为 `false`：native worker 目前没有 A09-02
 列出的受保护资格观察来源，因此当两个开关同时打开时旧的无资格配对路径不得
 运行，`dispatch` 走原样的 `dispatch_with_window_headroom` fallback（无配对
-预留、无额外扣账、仍可 `cancel_unstarted`）。feature 关闭时该函数恒为
-`true`，原有 `CYXIA_COMPLETION_SUPPLY` 候选逐字保持。
+预留、无额外扣账、仍可 `cancel_unstarted`）。此时 admission 也不再把 1 ms
+completion reserve 从 root promise 中扣掉：`admission_budget_ns` 保持完整
+90 ms，避免“无 completion reserve 却少 1 ms”的静默缩水。feature 关闭时该
+函数恒为 `true`，原有 `CYXIA_COMPLETION_SUPPLY` 候选逐字保持。
 `kernel/Cargo.toml` 的 `unified-cpu-pool` feature 同时启用
 `cyxia-kernel-core/unified-cpu-pool` 以暴露资格模型；`kernel` 默认 feature 集
 未改。
+
+### 4. 2026-12-19 审核修复（REV-16/17/18/19/23）
+
+- REV-16：`signed_business.rs` 的 admission 预算扣减改由
+  `completion_supply::admission_budget_ns` 计算；双 feature 时
+  `admission_reserve_ns() == 0`，fallback 保留完整 90 ms。
+- REV-17/19：`reserve` 改收 crate-private `ProtectedCompletionAdmission`
+  （内含保护性绑定表），不再接收公开 `EligibilityObservation`；slot 由
+  `CpuId` 在该 token 内解析，缺失/重复/generation 不符在扣账前拒绝。
+- REV-18：`reserve` 增加显式 `current_profile_generation` 入参并从 observation
+  自填逻辑删除；旧 observation 的 gen 9 对 current gen 10 返回
+  `StaleProfileGeneration`。
+- REV-23：native harness 第二次 window dispatch 前显式 `paired = None`，
+  并断言新 reservation 与上一窗口不同、`cpu_spent_ns` 只记新窗口的
+  `NATIVE + RESERVE`。
+- 新增正/负向 Rust 单测位于
+  `crates/prototype/src/domains/tasks/scheduler/unified_completion_supply/tests.rs`
+  （10 项）；`crates/prototype/tests/unified_completion_supply.rs` 保留公开
+  API 形状契约测试（2 项）。
 
 ### 3. 未改
 

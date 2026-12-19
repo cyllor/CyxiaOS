@@ -1247,8 +1247,11 @@ pub(super) fn prepare(
     // prepaid post-stop interval out of this root's promise so the existing
     // `spent + promised + completion <= CPU_BUDGET_NS` admission can hold.
     // Default builds compile this out and keep the original 90 ms promise.
+    // The deduction is tied to the builds where the paired path can actually
+    // run: when `unified-cpu-pool` forces the fail-closed legacy fallback,
+    // no completion reserve is created and the full 90 ms promise stays.
     #[cfg(cyxia_completion_supply)]
-    let budget_ns = budget_ns.saturating_sub(completion_supply::RESERVE_NS);
+    let budget_ns = completion_supply::admission_budget_ns(budget_ns);
     #[cfg(cyxia_resident_net)]
     let budget_ns = if slot == network_worker::CPU && network_worker::staged(epoch) {
         budget_ns - network_worker::BUDGET_NS

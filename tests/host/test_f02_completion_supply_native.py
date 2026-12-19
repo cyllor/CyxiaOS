@@ -77,7 +77,12 @@ fn cpu(cell: &Cell<u64>, step: u64) -> u64 {
 
 #[test]
 fn candidate_profile_prepays_and_settles_business_then_measured_completion() {
-    let mut s = candidate(CPU_BUDGET_NS - RESERVE);
+    assert_eq!(completion_supply::admission_reserve_ns(), RESERVE);
+    assert_eq!(
+        completion_supply::admission_budget_ns(CPU_BUDGET_NS),
+        CPU_BUDGET_NS - RESERVE,
+    );
+    let mut s = candidate(completion_supply::admission_budget_ns(CPU_BUDGET_NS));
     assert_eq!(s.committed_ns(CPU), CPU_BUDGET_NS - RESERVE);
     assert_eq!(s.thread_count(), BUSINESS_CORES);
     let mut paired: Option<CompletionReservation> = None;
@@ -107,10 +112,19 @@ fn candidate_profile_prepays_and_settles_business_then_measured_completion() {
     assert_eq!(s.cpu_spent_ns(CPU), Ok(1_500_000 + 1_000));
     // Both debts are settled; a later window can dispatch again.
     let later = WINDOW_NS + 1;
+    // `paired` is a Copy `Option`; clear it explicitly so the later-window
+    // assertion cannot pass on the previous window's stale reservation.
+    paired = None;
     assert!(completion_supply::dispatch(
         &mut s, CPU, layout(), later, NATIVE, HEADROOM, &mut paired,
     ).unwrap().is_some());
-    assert!(paired.is_some());
+    let later_reservation = paired.expect(
+        "the later window must acquire a fresh paired completion reservation",
+    );
+    assert_ne!(later_reservation, reservation);
+    // The new window resets the physical ledger and then debits exactly the
+    // fresh business slice plus its prepaid completion allowance.
+    assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + RESERVE));
 }
 
 #[test]
@@ -301,8 +315,10 @@ class CompletionSupplyNativeTests(unittest.TestCase):
         self.assertIn("completion_supply::dispatch(", business)
         self.assertIn("completion_supply::settle(", business)
         self.assertIn(
-            "let budget_ns = budget_ns.saturating_sub(completion_supply::RESERVE_NS);",
+            "let budget_ns = completion_supply::admission_budget_ns(budget_ns);",
             business)
+        self.assertIn("pub(super) const fn admission_budget_ns", module)
+        self.assertIn("pub(super) const fn admission_reserve_ns", module)
         self.assertIn("dispatch_with_window_headroom(", business)
         self.assertIn("#[cfg(not(cyxia_completion_supply))]", business)
         # The four scheduler primitives are actually invoked from the candidate
