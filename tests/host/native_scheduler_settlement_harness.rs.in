@@ -499,4 +499,146 @@ mod owner_wake {
         assert_eq!(grant.thread,key);
     }
 }
+
+// A09-impl-06 candidate model. Compiled only with the default-off
+// `unified-cpu-pool` feature; the CPU stub above stands in for the frozen
+// eligibility predicate, which this lane does not define.
+#[cfg(feature = "unified-cpu-pool")]
+fn admitted_supply(slot: usize, paid: u64) -> settlement::ServiceSupply {
+    settlement::ServiceSupply::new(slot, settlement::ServiceClass::Recovery, paid)
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+fn recover_admitted(slot: usize, admitted: bool, paid: u64)
+    -> Result<Option<settlement::Completion>, SvcError> {
+    CPU.set(slot);
+    let mut predicate = |cpu: usize| admitted && cpu == slot;
+    settlement::recover_admitted(&mut predicate, admitted_supply(slot, paid), &mut || Ok(()))
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_peer_consumes_mailbox_once_with_original_dispatch() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    let applied = recover_admitted(1, true, 100_000).unwrap().unwrap();
+    assert!(!settlement::pending());
+    assert!(settlement::occupied());
+    // Delivery stays bound to the original execution CPU.
+    CPU.set(1);
+    assert!(catch_unwind(|| settlement::take(2)).is_err());
+    settlement::complete(applied);
+    let receipt = receive(2);
+    assert_eq!(receipt.request.dispatch, dispatch);
+    assert_eq!(receipt.request.cost_ns, 70_000);
+    assert_eq!(receipt.result, Ok(()));
+    assert!(!settlement::occupied());
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(70_000));
+    assert_eq!(inspect(|s| s.active(2)), None);
+    assert!(recover_admitted(1, true, 100_000).unwrap().is_none());
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_rejects_unpaid_ineligible_or_foreign_supply_before_claim() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    assert!(matches!(
+        recover_admitted(1, false, 100_000),
+        Err(SvcError::Unauthorized)
+    ));
+    CPU.set(1);
+    let mut yes = |_: usize| true;
+    assert!(matches!(
+        settlement::recover_admitted(&mut yes, admitted_supply(1, 0), &mut || Ok(())),
+        Err(SvcError::Unauthorized)
+    ));
+    CPU.set(1);
+    assert!(matches!(
+        settlement::recover_admitted(&mut yes, admitted_supply(2, 100_000), &mut || Ok(())),
+        Err(SvcError::Unauthorized)
+    ));
+    CPU.set(2);
+    assert!(matches!(
+        settlement::recover_admitted(&mut yes, admitted_supply(1, 100_000), &mut || Ok(())),
+        Err(SvcError::Unauthorized)
+    ));
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+    // The checkpoint remains the liveness gate after admission: Busy leaves
+    // PENDING untouched and claims nothing.
+    CPU.set(1);
+    assert!(matches!(
+        settlement::recover_admitted(&mut yes, admitted_supply(1, 100_000), &mut || Err(SvcError::Busy)),
+        Err(SvcError::Busy)
+    ));
+    assert!(settlement::pending());
+    settlement::complete(recover_admitted(1, true, 100_000).unwrap().unwrap());
+    assert_eq!(receive(2).request.dispatch, dispatch);
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_cpu0_mailbox_has_no_slot_underflow() {
+    let dispatch = grant(0);
+    suspend(dispatch, 40_000);
+    settlement::complete(recover_admitted(1, true, 100_000).unwrap().unwrap());
+    let receipt = receive(0);
+    assert_eq!(receipt.request.dispatch, dispatch);
+    assert_eq!(receipt.request.cost_ns, 40_000);
+    assert!(!settlement::occupied());
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_cpu0_can_consume_with_its_own_paid_supply() {
+    let dispatch = grant(0);
+    suspend(dispatch, 50_000);
+    settlement::complete(recover_admitted(0, true, 100_000).unwrap().unwrap());
+    let receipt = receive(0);
+    assert_eq!(receipt.request.dispatch, dispatch);
+    assert_eq!(receipt.request.cost_ns, 50_000);
+    assert!(!settlement::occupied());
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_applied_custody_cannot_be_reclaimed_or_delivered_early() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    drop(recover_admitted(3, true, 100_000).unwrap().unwrap());
+    assert!(settlement::occupied());
+    assert!(!settlement::pending());
+    assert!(recover_admitted(3, true, 100_000).unwrap().is_none());
+    assert!(recover_admitted(1, true, 100_000).unwrap().is_none());
+    CPU.set(2);
+    assert!(settlement::take(2).is_none());
+    assert_eq!(inspect(|s| s.active(2)), None);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(70_000));
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_concurrent_consumers_apply_once_and_deliver_once() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    let applied = core::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for slot in [1usize, 3] {
+            let applied = &applied;
+            scope.spawn(move || {
+                CPU.set(slot);
+                let mut admitted = |cpu: usize| cpu == slot;
+                let supply = settlement::ServiceSupply::new(
+                    slot, settlement::ServiceClass::Completion, 100_000);
+                if let Some(completion) =
+                    settlement::recover_admitted(&mut admitted, supply, &mut || Ok(())).unwrap()
+                {
+                    applied.fetch_add(1, Ordering::AcqRel);
+                    settlement::complete(completion);
+                }
+            });
+        }
+    });
+    assert_eq!(applied.load(Ordering::Acquire), 1);
+    let receipt = receive(2);
+    assert_eq!(receipt.request.dispatch, dispatch);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(70_000));
+    assert!(!settlement::occupied());
+    assert!(recover_admitted(1, true, 100_000).unwrap().is_none());
+}
 }

@@ -243,6 +243,42 @@ class SignedSchedulerSettlementTests(unittest.TestCase):
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
         self.run_cases(source_program(), 15)
 
+    def test_unified_cpu_pool_candidate_admitted_recovery_model(self):
+        self.run_cases(source_program(), 28,
+                       ("--cfg", 'feature="unified-cpu-pool"'))
+
+    def test_unified_cpu_pool_candidate_is_default_off_and_keeps_cpu0_only_recover(self):
+        cargo = (ROOT / "kernel/Cargo.toml").read_text()
+        self.assertIn("\nunified-cpu-pool = [\"cyxia-kernel-core/unified-cpu-pool\"]\n", cargo)
+        default = next(line for line in cargo.splitlines() if line.startswith("default ="))
+        self.assertNotIn("unified-cpu-pool", default)
+        settlement = SETTLEMENT.read_text()
+        recover = block(settlement, "pub(super) fn recover(")
+        self.assertIn("cpu::registered_slot() != Some(0)", recover)
+        self.assertIn("Err(SvcError::Unauthorized)", recover)
+        self.assertIn('#[cfg(feature = "unified-cpu-pool")]\npub(super) fn recover_admitted(',
+                      settlement)
+        admitted = block(settlement, "pub(super) fn recover_admitted(")
+        for guard in ("supply.cpu != executing", "supply.paid_ns == 0",
+                      "!admitted(executing)", "executing >= CPUS"):
+            self.assertIn(guard, admitted)
+        current = block(settlement, "fn recover_current(")
+        for identity in ("request.dispatch.cpu", "request.dispatch.core_generation",
+                         "request.dispatch.sequence", "claim.key()"):
+            self.assertIn(identity, current)
+        # submit/take keep their original-CPU binding; only the recovery
+        # consumer is admitted under the default-off candidate feature.
+        for signature in ("pub(super) fn submit(", "pub(super) fn take("):
+            self.assertIn("cpu::registered_slot() != Some(slot)",
+                          block(settlement, signature))
+        finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
+        self.assertIn("let Some(index) = slot.checked_sub(1) else {", finish)
+        self.assertIn("let index = slot - 1;", finish)
+        # The candidate has no production caller: the default worker and
+        # resident loops are untouched until the same-batch cutover.
+        self.assertNotIn("recover_admitted", BUSINESS.read_text())
+        self.assertNotIn("recover_admitted", RESIDENT.read_text())
+
     def test_idle_poll_debits_and_signed_realtime_fallback(self):
         source = poll_program()
         for flags, minimum in (((), 6), (("--cfg", "cyxia_business_realtime"), 6)):

@@ -181,7 +181,16 @@ pub(in super::super) fn valid_settlement_wake(slot: usize, token: u32) -> bool {
 // sequence whose record is not yet visible. The worker cannot publish again
 // until it has consumed this receipt, so at most three slots can be live.
 fn notify_settlement() {
+    // W08 default-off candidate: when the protected eligibility-input seam is
+    // populated, plan the same single target through WakeRouteTable. With no
+    // protected input the candidate helper returns None and the original line
+    // below runs unchanged. The sequence advance and SGIR stay in this one
+    // function, so the wake remains only a hint.
+    #[cfg(feature = "unified-cpu-pool")]
+    let candidate_target = wake_route_candidate::settlement_wake_target();
     let target = WAKE_TARGETS.target(0).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    #[cfg(feature = "unified-cpu-pool")]
+    let target = candidate_target.unwrap_or(target);
     SETTLEMENT_NOTIFY_SEQ.fetch_add(1, Ordering::Release);
     super::super::gic()
         .send_sgi(SETTLEMENT_WAKE_IRQ as u8, target)
@@ -203,6 +212,17 @@ pub(super) fn queue_realtime_trace(
 mod settlement;
 #[path = "signed_business/settlement_finish.rs"]
 mod settlement_finish;
+// F02-01/G3: default-off GENERAL-only native caller for the paired completion
+// reserve (whole module is compiled only with the build gate below).
+#[cfg(cyxia_completion_supply)]
+#[path = "signed_business/completion_supply.rs"]
+mod completion_supply;
+// W08 default-off candidate: protected eligibility route-adapter seam for the
+// settlement wake hint. The legacy WAKE_TARGETS route and SGI numbers are not
+// changed; the candidate branch runs only when the seam has an input.
+#[cfg(feature = "unified-cpu-pool")]
+#[path = "signed_business/wake_route_candidate.rs"]
+mod wake_route_candidate;
 // Charges the mailboxes, the reliable-wake handshake words above and the
 // bounded wait attribution probe as one preallocated settlement table.
 pub(super) const SETTLEMENT_METADATA_BYTES: usize = settlement::METADATA_BYTES;
@@ -1133,6 +1153,12 @@ pub(super) fn prepare(
         group
     };
     let budget_ns = CPU_BUDGET_NS;
+    // Candidate GENERAL-only completion reserve: take the independently
+    // prepaid post-stop interval out of this root's promise so the existing
+    // `spent + promised + completion <= CPU_BUDGET_NS` admission can hold.
+    // Default builds compile this out and keep the original 90 ms promise.
+    #[cfg(cyxia_completion_supply)]
+    let budget_ns = budget_ns.saturating_sub(completion_supply::RESERVE_NS);
     #[cfg(cyxia_resident_net)]
     let budget_ns = if slot == network_worker::CPU && network_worker::staged(epoch) {
         budget_ns - network_worker::BUDGET_NS
@@ -2272,6 +2298,10 @@ pub(crate) fn worker(slot: usize) -> ! {
         }
         let placement = layout(epoch);
         let started = timer::cpu_ticks();
+        #[cfg(cyxia_completion_supply)]
+        let mut paired_completion: Option<
+            cyxia_prototype::domains::tasks::CompletionReservation,
+        > = None;
         let dispatched = try_scheduler(|scheduler| {
             let mut operation_now_ns = now_ns();
             let mut rejected_sequence = 0;
@@ -2282,6 +2312,17 @@ pub(crate) fn worker(slot: usize) -> ! {
                 let maximum_ns = native_turn::DISPATCH_NS;
                 #[cfg(not(feature = "v0303-realtime"))]
                 let maximum_ns = MAX_SLICE_NS;
+                #[cfg(cyxia_completion_supply)]
+                let dispatch = completion_supply::dispatch(
+                    scheduler,
+                    slot,
+                    placement,
+                    operation_now_ns,
+                    maximum_ns,
+                    HEADROOM_NS,
+                    &mut paired_completion,
+                )?;
+                #[cfg(not(cyxia_completion_supply))]
                 let dispatch = scheduler.dispatch_with_window_headroom(
                     slot,
                     placement,
@@ -2707,6 +2748,61 @@ pub(crate) fn worker(slot: usize) -> ! {
                 }
             }
         };
+        // GENERAL-only completion reserve native caller (default-off build
+        // gate). The trusted worker owns the exact stopped dispatch and the
+        // architectural entry fact; retry only the settlement scheduler gate,
+        // never the already-stopped body. This mirrors the non-paired
+        // post-settlement decisions below and keeps the original mailbox path
+        // untouched for default builds and for every fallback/RT dispatch.
+        #[cfg(cyxia_completion_supply)]
+        if let Some(reservation) = paired_completion.take() {
+            let cost_ns = timer::cpu_elapsed_ns(started);
+            let stopped_ns = now_ns();
+            // Same terminal admission fence the mailbox submit path applies
+            // before any settlement bookkeeping.
+            scheduler_terminal_check();
+            let stop = if entered {
+                cyxia_prototype::domains::tasks::ExecutionStop::Returned
+            } else {
+                cyxia_prototype::domains::tasks::ExecutionStop::NotEntered
+            };
+            let settled = loop {
+                if try_claim_settlement_scheduler() {
+                    break access_scheduler(|scheduler| {
+                        completion_supply::settle(
+                            scheduler,
+                            dispatch,
+                            reservation,
+                            stop,
+                            next,
+                            entered,
+                            failed,
+                            cost_ns,
+                            stopped_ns,
+                            layout(epoch),
+                            now_ns,
+                            timer::cpu_ticks,
+                        )
+                    });
+                }
+                poll_later();
+            };
+            if settled.is_err() {
+                retire(slot, thread, storage, context);
+            }
+            if entered && !failed && dispatch.thread == thread {
+                let _ = TURNS[index].fetch_update(
+                    Ordering::Release,
+                    Ordering::Relaxed,
+                    |turns| turns.checked_add(1),
+                );
+            }
+            if next == RunState::Exited {
+                retire(slot, thread, storage, context);
+            }
+            drop(permit);
+            continue;
+        }
         #[cfg(feature = "v0303-linux-process-trial")]
         let linux_before_settle_ns = timer::cpu_elapsed_ns(started);
         let mut request = settlement::Request::new(dispatch, next, entered);
