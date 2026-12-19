@@ -354,3 +354,18 @@ image 8048B、loader 201344B、libc 1716616B；`MAX_READ=256`（`tools/native_dy
 - **未验证**：`force_reserve` 在 `try_reserve_media_recovery` 注入 dynamic boot 后的
   Coordination/console 交互、是否触发 COORD_OVERRUN；B 改 fixture 后所有 file-owner host
   测试与签名输入回执是否同步。
+
+## 8. 后续实施记录：owner 批准候选 B（2026-12-19）
+
+- 用户明确授权按本报告建议实施候选 B。`tools/native_dynamic_sdk_fixture.py` 的
+  `OWNER_BUDGET_NS` 从 `12_000_000` 调整为 `30_000_000`：仍在原生
+  `file_owner::qualify` 的 `[MAX_SLICE_NS, CPU_BUDGET_NS - MAX_SLICE_NS]`
+  （2 ms..88 ms）界内，同窗 peer 保留 60 ms；不改 read 大小/数量、deadline、
+  断言或生产 file-owner 常量。该变更只改变签名 fixture grant 的冷宿主 pacing，
+  需要重新签名生成的 fixture 并由新的 Native dynamic SDK 运行确认。
+- `tests/host/test_native_dynamic_sdk_fixture.py` 新增常量与边界守卫。
+  `test_native_dynamic_sdk_fixture`、`test_f02_dynamic_sdk_pacing`、
+  `test_native_dynamic_sdk_ci` 共 31 tests OK（skipped=1）。
+- 候选 A 已在集成树实现（dynamic-trial boot media 同窗口 Recovery 余额复用）。
+  A+B 的约 105.9 s 是模型估计，不是 native PASS；必须由新提交的 GitHub Actions
+  标准 120 s 运行实测，若仍超时保留失败并继续定位，不放宽 120 s 门。
