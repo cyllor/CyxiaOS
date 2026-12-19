@@ -18,6 +18,8 @@ pub const KERNEL_COORDINATION_LIMIT_NS: u64 = 2_000_000;
 pub const CLASS_LIMITS: [u64; 6] = [
     30_000_000, 8_000_000, 7_500_000, 8_000_000, 8_000_000, 8_500_000,
 ];
+#[cfg(feature = "unified-cpu-pool")]
+pub mod domain_candidate;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Class {
     Operations,
