@@ -316,3 +316,7 @@ python3 -B tools/verify_v0303_realtime_default.py run \
 - **B1–B4 的修复尚未落盘**：本工作树仍为 `a4f7d2b3`；本文的验证判据是待执行清单，不是结果。DF03/DF04 对 kernel 的改动、SG-1 重绑、原生 RT 三 case rerun、连续 3 次 PASS 建议均未执行。
 - **正式门仍 NOT_RUN**：设计 manifest 仍 `Proposed`，`G0=REVIEW_PENDING`、`G1=NOT_READY`、`G2/G3/G4-QEMU/G5-ARCH=NOT_RUN`，`formal_MODEL_CHECK=NOT_RUN`，`runtime_tests_executed=false`；`RF-T02` 与 `RT-T36/37/38` 仍 `NOT_RUN`。本文不改变这些状态。
 - **DF09 自身验证**：仅写本文件；未运行任何测试/构建（`git diff --check` 与范围核对见提交说明）。所有 `file:line` 以 `a4f7d2b3` 为准；集成后需按符号重锚。
+
+## Addendum（2026-12-19，OW04）
+
+Owner 已批准并实施 O1–O4：O1 启动期 Decision headroom 1.5 ms（仅 staged cold-start 的 `await_deterministic_control`，稳态 500 µs；`a5edcac8`）；O2 `RECORDS` 128→192（`eb7d1a16`，含 metadata 账与 native-fork-vm+RT 合成混合 2,862 B 超界残余）；O3 保持 90 s / `runs_per_case=1` 并新增非 PASS `failure_class`，O4 保持 `RT_TRACE_LOST` 严格 FAIL（`741e5c9d`）。设计同步见 F02:149/154、F11:154、F13:557、03 RT-T36/T37 注、04 与[owner 决策记录](f02-owner-decisions-20261219.md)。本文的原始诊断、历史失败、红线与未验证项保留为裁决前记录，不重写为 PASS；未跑 native 复跑，正式门状态不变。

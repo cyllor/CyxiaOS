@@ -274,3 +274,7 @@ git cyx-run env PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
   tests.host.test_rt_default_media_topup_replay tests.host.test_signed_recovery_admission
 # 13 tests OK
 ```
+
+## Addendum（2026-12-19，OW04）
+
+Owner 已批准并实施 O1：仅 staged cold-start 的 `await_deterministic_control` 启动期将 Decision 域上限设为 1.5 ms/100 ms，稳态仍 500 µs，退出该范围恢复；任何测得超支仍完整保留。实现提交 `a5edcac85f53878a02782f9c8890acf70da62616`；设计同步见 F02:154、F11:154、F13:557、03 RT-T36/T37 注、04 与[owner 决策记录](f02-owner-decisions-20261219.md)。本文 §5 的 owner 选项、a4 旧观测与 500 µs 失败结论保留为历史，不重判、不改写；未跑 native 复跑，正式门状态不变。
