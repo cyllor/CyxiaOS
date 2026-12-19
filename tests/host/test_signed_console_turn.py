@@ -55,6 +55,13 @@ def build_dependencies():
                 deps = path.parent if path.parent.name == 'deps' else path.parent / 'deps'
                 exact = [p for p in deps.glob('lib' + name + '-*.rlib') if p.samefile(path)]
                 if len(exact) != 1:
+                    # Cargo may copy rather than hardlink the uplifted rlib
+                    # (external volumes), so samefile cannot bind it. Match the
+                    # exact bytes of the just-built artifact instead.
+                    raw = path.read_bytes()
+                    exact = [p for p in deps.glob('lib' + name + '-*.rlib')
+                             if p.read_bytes() == raw]
+                if len(exact) != 1:
                     raise AssertionError('missing exact current library ' + name)
                 libraries[name] = exact[0]
     if len(libraries) != 3:

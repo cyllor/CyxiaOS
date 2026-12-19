@@ -138,6 +138,22 @@ pub(super) fn drain_console(uart: &mut Pl011, pending: &mut OutputQueue<128>) {
     drain_console_before(uart, pending, &mut |_| true);
 }
 
+/// Admit one deferred diagnostic report at an empty frame boundary. The
+/// console owner calls this only when `pending.pending() == 0`, so the whole
+/// frame is queued behind the prior frame instead of inside its suffix.
+pub(super) fn admit_deferred_report(pending: &mut OutputQueue<128>) -> bool {
+    let mut payload = [0; 128];
+    let Some(len) = super::take_deferred_report(&mut payload) else {
+        return false;
+    };
+    if enqueue_resident_frame(pending, &payload[..len]).is_err() {
+        // The bounded transport cannot carry this payload. Keep the loss
+        // visible instead of panicking or writing a partial frame.
+        super::note_deferred_report_loss();
+    }
+    true
+}
+
 pub(super) fn drain_console_before(
     uart: &mut Pl011,
     pending: &mut OutputQueue<128>,
@@ -159,9 +175,26 @@ pub(super) fn drain_console_before(
     }
     // OutputQueue advances only by the driver's successful byte count. A
     // denied checkpoint retains the exact suffix, including wrapped queues.
-    pending
-        .drain(&mut Bounded { uart, permitted }, TX_BYTES_PER_TURN)
-        .expect("bounded PL011 transmit");
+    let mut budget = TX_BYTES_PER_TURN;
+    loop {
+        let written = pending
+            .drain(&mut Bounded { uart, permitted }, budget)
+            .expect("bounded PL011 transmit");
+        budget -= written;
+        if pending.pending() != 0 {
+            break;
+        }
+        // At a frame boundary admit reports deferred behind an in-flight
+        // frame. Encoding is checked against the same original turn first;
+        // transmitted bytes stay within the unchanged per-turn budget.
+        if !super::deferred_reports_pending() || !permitted(ConsoleStep::Encode) {
+            break;
+        }
+        if !admit_deferred_report(pending) || budget == 0 {
+            break;
+        }
+    }
+    super::note_console_pending(pending.pending());
 }
 
 // CPU0 owns UART RX/TX after startup. The timer IRQ only rearms the timer
@@ -176,6 +209,19 @@ pub(super) fn poll_console(
 }
 
 pub(super) fn poll_console_before(
+    uart: &mut Pl011,
+    pending: &mut OutputQueue<128>,
+    command: &mut usize,
+    interrupts: u64,
+    permitted: &mut impl FnMut(ConsoleStep) -> bool,
+) {
+    poll_console_inner(uart, pending, command, interrupts, permitted);
+    // A status response may have just been queued; publish the exact retained
+    // frame suffix so the next direct diagnostic defers behind it.
+    super::note_console_pending(pending.pending());
+}
+
+fn poll_console_inner(
     uart: &mut Pl011,
     pending: &mut OutputQueue<128>,
     command: &mut usize,
@@ -331,7 +377,9 @@ pub(super) fn serve_with_queue(
         if !accounting_fault && interrupts.wrapping_sub(last_interrupt) >= interval {
             last_interrupt = interrupts;
             let result = budget.diagnostic_turn(|| {
-                if pending.pending() == 0 {
+                // Reports deferred behind an in-flight frame keep their
+                // sequence and wire position before the terminal witness.
+                if pending.pending() == 0 && !admit_deferred_report(&mut pending) {
                     if let Some((label, [a, b, c])) = fault.take() {
                         let mut text = [0; 96];
                         let payload = report_payload(&mut text, label, a, b, c);
