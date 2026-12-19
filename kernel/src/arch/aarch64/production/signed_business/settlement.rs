@@ -320,6 +320,17 @@ fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
     if request.origin == Origin::Parallel && result.is_err() {
         // As before, close the shared group's custody before releasing the
         // scheduler. This handoff is scalar atomic publication, not a drain.
+        // Non-IPC trials have no first-stop record, so retain the rejected
+        // dispatch and scheduler error before that custody transition. The
+        // sample is fixed-size atomics only and returns the original error.
+        #[cfg(not(feature = "v0303-group-arena-trial"))]
+        if let Err(error) = result {
+            task_services::parallel::record_settlement_failure(
+                request.dispatch,
+                error,
+                request.cost_ns,
+            );
+        }
         #[cfg(feature = "v0303-native-ipc-trial")]
         if let Err(error) = result {
             task_services::native_runtime::ipc::settlement_failed(

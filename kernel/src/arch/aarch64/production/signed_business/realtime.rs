@@ -23,7 +23,7 @@ const SIGNATURE: &[u8; 64] = include_bytes!(concat!(
     "/startup-catalog/business-realtime.sig"
 ));
 const CPUS: usize = BUSINESS_CORES + 1;
-const RECORDS: usize = 128;
+const RECORDS: usize = 192;
 
 #[path = "realtime/observation.rs"]
 mod observation;

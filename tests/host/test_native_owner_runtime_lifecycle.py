@@ -86,6 +86,11 @@ def wake_source():
     native_owner = (RUNTIME.parent / "native_owner.rs").read_text()
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    # Optional validated scheduler profile; historical trees do not have it.
+    profile = ROOT / "crates/prototype/src/domains/tasks/scheduler/profile.rs"
+    if profile.is_file():
+        scheduler = scheduler.replace("mod profile;", '#[path = "'
+            + str(profile) + '"] mod profile;', 1)
     scheduler = scheduler.replace("mod completion_supply;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs")
         + '"] mod completion_supply;', 1)

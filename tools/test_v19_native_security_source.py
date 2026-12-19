@@ -392,10 +392,71 @@ class NativeSecurityWiring(unittest.TestCase):
     def test_v020_wave_structural_pins_irq_maintenance_reserve(self):
         # Wave 1: each 100 ms business window hard-commits at most 90 ms; the
         # explicit 10 ms IRQ/maintenance reserve is compile-time accounted.
+        # F02 G2: SchedulingProfile::LEGACY and scheduler/profile.rs now own
+        # that legacy relationship. The public scheduler constants must stay
+        # derived from the checked profile instead of duplicating literals.
         scheduler = source(ROOT / "crates/prototype/src/domains/tasks/scheduler.rs")
-        self.assertIn("pub const IRQ_MAINTENANCE_RESERVE_NS: u64 = WINDOW_NS / 10;", scheduler)
-        self.assertIn("pub const CPU_BUDGET_NS: u64 = WINDOW_NS - IRQ_MAINTENANCE_RESERVE_NS;", scheduler)
-        self.assertIn("const _: () = assert!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS == WINDOW_NS);", scheduler)
+        profile = source(ROOT / "crates/prototype/src/domains/tasks/scheduler/profile.rs")
+        resource = source(ROOT / "crates/contracts/src/resource.rs")
+        types = source(ROOT / "crates/prototype/src/domains/types.rs")
+        self.assertIn("pub const CPU_ACCOUNTING_WINDOW_NS: u64 = 100_000_000;", resource)
+        self.assertIn("pub use cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS as WINDOW_NS;", types)
+        # Legacy 1:10 reserve and 7:10 control ratios stay in profile.rs, and
+        # the 100 ms window / budget pair are the literal profile default.
+        self.assertIn("const LEGACY_IRQ_MAINTENANCE_RESERVE_NS: u64 = WINDOW_NS / 10;", profile)
+        self.assertIn("const LEGACY_CONTROL_BUDGET_NS: u64 = WINDOW_NS * 7 / 10;", profile)
+        self.assertIn(
+            "    pub const LEGACY: Self = Self {\n"
+            "        irq_maintenance_reserve_ns: LEGACY_IRQ_MAINTENANCE_RESERVE_NS,\n"
+            "        control_budget_ns: LEGACY_CONTROL_BUDGET_NS,\n"
+            "    };",
+            profile,
+        )
+        self.assertIn(
+            "    pub const LEGACY: Self = Self {\n"
+            "        window_ns: WINDOW_NS,\n"
+            "        budget: BudgetProfile::LEGACY,\n"
+            "    };",
+            profile,
+        )
+        self.assertIn(
+            "    pub const fn business_budget_ns(self) -> u64 {\n"
+            "        self.window_ns - self.budget.irq_maintenance_reserve_ns\n"
+            "    }",
+            profile,
+        )
+        self.assertIn(
+            "    pub const fn fair_wait_ns(self) -> u64 {\n        self.window_ns\n    }",
+            profile,
+        )
+        # Public scheduler constants must remain profile-derived.
+        self.assertIn(
+            "pub const IRQ_MAINTENANCE_RESERVE_NS: u64 = SchedulingProfile::LEGACY.irq_maintenance_reserve_ns();",
+            scheduler,
+        )
+        self.assertIn(
+            "pub const CPU_BUDGET_NS: u64 = SchedulingProfile::LEGACY.business_budget_ns();",
+            scheduler,
+        )
+        self.assertIn(
+            "pub const CONTROL_BUDGET_NS: u64 = SchedulingProfile::LEGACY.control_budget_ns();",
+            scheduler,
+        )
+        self.assertIn(
+            "pub const FAIR_WAIT_NS: u64 = SchedulingProfile::LEGACY.fair_wait_ns();",
+            scheduler,
+        )
+        self.assertIn(
+            "const _: () = assert!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS == WINDOW_NS);",
+            scheduler,
+        )
+        # The executable legacy checks continue to pin the concrete values:
+        # 100 ms window, 90 ms business ceiling, 10 ms reserve.
+        self.assertIn("assert_eq!(WINDOW_NS, 100_000_000);", scheduler)
+        self.assertIn("assert_eq!(CPU_BUDGET_NS, 90_000_000);", scheduler)
+        self.assertIn("assert_eq!(IRQ_MAINTENANCE_RESERVE_NS, 10_000_000);", scheduler)
+        self.assertIn("assert_eq!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS, WINDOW_NS);", scheduler)
+        self.assertIn("assert_eq!(CPU_BUDGET_NS, WINDOW_NS * 9 / 10);", scheduler)
 
     def test_v020_wave6_structural_pins_policy_lock_budget_baseline(self):
         # Wave 6: the G1 lock-chain scaffold keeps the frozen baseline budget
@@ -920,13 +981,26 @@ class NativeSecurityWiring(unittest.TestCase):
         )
         self.assertIn("CONTROL_STARTUP_REGISTER_INGRESS_NS: u64 = 200_000", signed)
         minimum = signed.split("fn minimum_decision_grant(", 1)[1].split("fn startup_work", 1)[0]
-        self.assertIn("Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS",
+        self.assertIn("decision_limit_ns: u64", minimum)
+        self.assertNotIn("DECISION_DOMAIN_LIMIT_NS", minimum)
+        self.assertIn("Some(_) if staged && role == Role::Publisher => decision_limit_ns",
                       minimum)
         self.assertNotIn("startup_publisher_sample", minimum)
-        self.assertIn("minimum_decision_grant(policy.boot_epoch(), member.role, task)", signed)
-        self.assertIn("minimum_decision_grant(policy.boot_epoch(), role, &tasks[index])", signed)
+        self.assertIn(
+            "minimum_decision_grant(policy.boot_epoch(), member.role, task, decision_limit_ns)",
+            signed,
+        )
+        self.assertIn(
+            "minimum_decision_grant(\n"
+            "                    policy.boot_epoch(),\n"
+            "                    role,\n"
+            "                    &tasks[index],\n"
+            "                    budget.ledger.decision_limit_ns(),\n"
+            "                )",
+            signed,
+        )
         for phase, floor in (("Ingress", "CONTROL_STARTUP_REGISTER_INGRESS_NS"),
-                             ("Resolve", "DECISION_DOMAIN_LIMIT_NS")):
+                             ("Resolve", "decision_limit_ns")):
             self.assertRegex(
                 minimum,
                 r"if staged && svc.startup_register && svc.phase == DecisionServicePhase::"

@@ -124,6 +124,10 @@ CASES = (
     "wrong_generation_cpu_registration_and_deadline_keep_request",
     "original_request_cannot_be_replaced_by_another_code",
     "ordinary_exhaustion_does_not_create_unpaid_cleanup",
+    "natural_cpu3_retirement_keeps_accepted_exit_zero",
+    "failed_dispatch_still_latches_conservative_exit_125",
+    "failed_dispatch_before_exit_zero_keeps_conservative_exit_125",
+    "failed_child_dispatch_before_exit_zero_keeps_conservative_exit_125",
 )
 
 

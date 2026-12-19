@@ -28,6 +28,14 @@ def library():
                 # Link the exact hashed artifact returned by this compilation.
                 deps = artifact.parent if artifact.parent.name == "deps" else artifact.parent / "deps"
                 bound = [p for p in deps.glob("libcyxia_posix-*.rlib") if p.samefile(artifact)]
+                if not bound:
+                    # Cargo uplift hardlinks on Linux, but copies the top-level
+                    # rlib on macOS. Bind the exact hashed sibling of the rmeta
+                    # reported for this same compilation instead of trusting
+                    # the shared top-level alias.
+                    metadata = [Path(p) for p in row["filenames"] if p.endswith(".rmeta")]
+                    bound = [deps / (meta.stem + ".rlib") for meta in metadata]
+                    bound = [p for p in bound if p.is_file()]
                 if len(bound) != 1:
                     raise AssertionError("unique current POSIX artifact identity missing")
                 return bound[0]

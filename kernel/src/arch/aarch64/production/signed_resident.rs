@@ -47,9 +47,7 @@ use cyxia_kernel_core::control_plane::security_finding::{
     FINDING_REVIEW_POOL_BYTES, FindingCustody,
 };
 #[cfg(cyxia_business_package)]
-use cyxia_kernel_core::control_plane::{
-    decision_record_v3::DECISION_BYTES, role_budget_v0199::DECISION_DOMAIN_LIMIT_NS,
-};
+use cyxia_kernel_core::control_plane::decision_record_v3::DECISION_BYTES;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::security::syscall_v3::{ABI_VERSION, ValidatedCall};
 #[cfg(cyxia_startup_catalog)]
@@ -106,7 +104,7 @@ const fn kernel_metadata_charge() -> usize {
     #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial"))]
     let bytes = bytes + signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES
         + signed_business::FILE_WORKER_OBSERVATION_BYTES;
-    #[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+    #[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
     let bytes = bytes + core::mem::size_of::<AtomicU64>(); // DYNAMIC_DISPATCH_RESUME_NS
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     let bytes = bytes + fence_observation::METADATA_BYTES;
@@ -158,6 +156,13 @@ const YIELD: u16 = 1 << 1;
 const SLEEP: u16 = 1 << 2;
 const DENIED: u16 = 1 << 3;
 const EVIDENCE_WINDOWS: u64 = 4;
+// One bounded recovery/RT-trace drain turn may be earned per evidence frame
+// (progress, CPU, business). A slow console cadence has no natural Roles
+// drain below proof_window, so up to this many drain turns can follow the
+// evidence cycle before progress must run again. A fast cadence clears the
+// credit on its natural drain turn, preserving the prior evidence schedule.
+#[cfg(cyxia_business_realtime)]
+const DRAIN_CREDIT_MAX: u8 = 3;
 const RECOVERY_NS: u64 = CLASS_LIMITS[Class::Recovery as usize];
 const LOAD_EVIDENCE: bool = crate::CONTROL_PLANE_ENABLED
     && cfg!(all(
@@ -166,6 +171,17 @@ const LOAD_EVIDENCE: bool = crate::CONTROL_PLANE_ENABLED
     ));
 const CONSOLE_TURN_NS: u64 = 1_000_000;
 const CONSOLE_RETRY_NS: u64 = 1_000_000;
+// Continuous EL1 gaps (timer/PMU sampling, settlement retry polling and the
+// boundary wait) are charged to the same 2 ms kernel coordination envelope as
+// paid console turns. Keep three quarters of a window for those unavoidable
+// gaps; a console grant may only claim the remaining fourth. A full 1 ms
+// grant admitted against an almost-spent window leaves the next gap no room
+// and reports V020_SIGNED_RESIDENT_COORD_OVERRUN even though the same gaps
+// fit the envelope on their own.
+#[cfg(cyxia_business_package)]
+const CONSOLE_GAP_HEADROOM_NS: u64 = KERNEL_COORDINATION_LIMIT_NS * 3 / 4;
+#[cfg(cyxia_business_package)]
+const MIN_CONSOLE_TURN_NS: u64 = CONSOLE_TURN_NS / 8;
 const MAX_WALL_NS: u64 = 50_000_000;
 #[cfg(cyxia_startup_catalog)]
 const SIGNED_AUDIT_TURN_NS: u64 = 1_000_000;
@@ -194,6 +210,13 @@ const CONTROL_STARTUP_NS: u64 = 2_000_000_000;
 const STARTUP_OPERATION_MARGIN_NS: u64 = 2_000_000;
 #[cfg(cyxia_startup_catalog)]
 const MEDIA_OPERATION_MARGIN_NS: u64 = 3_500_000;
+// A media turn that stops on its CPU checkpoint may leave part of the 8 ms
+// Recovery class limit unspent in the current window. Reclaim only that
+// measured remainder, and only when it can still fund a meaningful operation
+// after its own tail margin. The full grant and the operation margin for a
+// fresh turn are unchanged.
+#[cfg(cyxia_startup_catalog)]
+const MIN_MEDIA_TOPUP_NS: u64 = STARTUP_OPERATION_MARGIN_NS;
 #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
 const FILE_RECOVERY_RETRY_NS: u64 = 2_000_000;
 #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
@@ -1173,6 +1196,13 @@ struct Budget {
     // CPU0 owns all early media work; no EL0 or network worker is admitted.
     // Cleared at the media handoff before loading any lifecycle role.
     quiescent_boot: bool,
+    // Completed-window EL1 gap high-water, observed by CPU0. This is only a
+    // console-admission headroom estimate; it is never a grant, a debit or
+    // an alternative budget source. A sudden first burst is handled by the
+    // fixed reserve and the GENERAL-dispatch pacing gate.
+    gap_window: u64,
+    gap_window_ns: u64,
+    gap_high_water_ns: u64,
 }
 
 impl Budget {
@@ -1280,20 +1310,66 @@ impl Budget {
         }
     }
 
+    /// Reclaim only the unspent Recovery credit of the current aligned
+    /// window after a CPU-limited startup media checkpoint. The original full
+    /// 8 ms grant and the 2 ms coordination limit are unchanged; the ordinary
+    /// reserve_recovery path still owns the next-window refill.
+    #[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))]
+    fn try_reserve_media_recovery(
+        &mut self,
+        expected_window: u64,
+    ) -> Result<Option<(Sample, Turn)>, Fault> {
+        let start = self.sample_gap()?;
+        if start.wall / WINDOW_NS != expected_window
+            || next_boundary(start.wall)? - start.wall < MAX_WALL_NS
+        {
+            return Ok(None);
+        }
+        let remaining = RECOVERY_NS.saturating_sub(self.ledger.spent(Class::Recovery));
+        if remaining < MIN_MEDIA_TOPUP_NS {
+            return Ok(None);
+        }
+        match self.ledger.reserve_kernel_with_wall(
+            cpu::slot(),
+            Class::Recovery,
+            remaining,
+            MAX_WALL_NS,
+            start.wall,
+        ) {
+            Ok(grant) => Ok(Some((start, grant))),
+            Err(Error::Exhausted) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn sample_gap(&mut self) -> Result<Sample, Fault> {
-        let Some(continuous) = self.continuous.as_mut() else {
-            return Ok(Sample::now()?);
+        let (receipt, end) = {
+            let Some(continuous) = self.continuous.as_mut() else {
+                return Ok(Sample::now()?);
+            };
+            let receipt = continuous.cursor.account_gap(&mut self.ledger)?;
+            continuous.trace.record(continuous.cursor, None, 0);
+            (receipt, continuous.cursor)
         };
-        let receipt = continuous.cursor.account_gap(&mut self.ledger)?;
-        continuous.trace.record(continuous.cursor, None, 0);
+        self.note_gap(receipt.actual_ns, end.wall);
         if receipt.overrun {
             return Err(Fault::Coordination {
                 used: receipt.actual_ns,
-                ended: continuous.cursor.wall,
+                ended: end.wall,
                 crossed: receipt.crossed_window,
             });
         }
-        Ok(continuous.cursor)
+        Ok(end)
+    }
+
+    fn note_gap(&mut self, actual_ns: u64, wall_ns: u64) {
+        let window = wall_ns / WINDOW_NS;
+        if window != self.gap_window {
+            self.gap_high_water_ns = self.gap_high_water_ns.max(self.gap_window_ns);
+            self.gap_window = window;
+            self.gap_window_ns = 0;
+        }
+        self.gap_window_ns = self.gap_window_ns.saturating_add(actual_ns);
     }
 
     fn settle(&mut self, grant: Turn, start: Sample, returned: u64) -> Result<u64, Fault> {
@@ -1350,12 +1426,15 @@ impl Budget {
             #[cfg(not(cyxia_startup_catalog))]
             let observed = self.sample_gap();
             #[cfg(cyxia_startup_catalog)]
+            let mut idle_gap = None;
+            #[cfg(cyxia_startup_catalog)]
             let observed = if let Some(c) = self.continuous.as_mut()
                 && (self.quiescent_boot || edges.iter().all(Option::is_some))
             {
                 let receipt = c.cursor.account_idle(&mut self.ledger, edges, |row| {
                     c.trace.record(row, None, 0);
                 })?;
+                idle_gap = Some((receipt.actual_ns, c.cursor.wall));
                 if receipt.overrun {
                     Err(Fault::Coordination {
                         used: receipt.actual_ns,
@@ -1368,6 +1447,10 @@ impl Budget {
             } else {
                 self.sample_gap()
             };
+            #[cfg(cyxia_startup_catalog)]
+            if let Some((actual_ns, wall)) = idle_gap {
+                self.note_gap(actual_ns, wall);
+            }
             #[cfg(cyxia_startup_catalog)]
             if let Some(continuous) = self.continuous.as_ref() {
                 probe.finish(continuous.cursor, super::IRQS[0].load(Ordering::Relaxed), observed.is_err());
@@ -1523,8 +1606,26 @@ impl<'a> RecoveryBatches<'a> {
             {
                 return self.idle_for_read(start.wall / WINDOW_NS, deadline);
             }
-            let can_continue =
-                !separate && elapsed < grant.reserved_ns() - self.operation_margin_ns;
+            // A same-window media top-up carries a smaller reservation than
+            // the full Recovery turn. Keep half of that reservation as its
+            // own operation/settlement tail; a full turn keeps the configured
+            // media margin unchanged. This applies to non-realtime startup
+            // media operations, including the dynamic trial's boot media;
+            // dynamic FILE profiles keep the default STARTUP margin and their
+            // original try_reserve_runtime_recovery floor below.
+            // Realtime keeps full 8ms turns: its periodic-on trace showed a
+            // checkpoint just below the partial top-up threshold continuing
+            // into the next ~1.8ms interval and exceeding the whole 3,495,664
+            // ns reservation by 48,697ns. The prior passing RT baseline used
+            // only full turns, which absorb the 3.54ms actual.
+            let media_partial = cfg!(not(cyxia_business_realtime))
+                && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;
+            let margin_ns = if media_partial {
+                self.operation_margin_ns.min(grant.reserved_ns() / 2)
+            } else {
+                self.operation_margin_ns
+            };
+            let can_continue = !separate && elapsed < grant.reserved_ns() - margin_ns;
             if can_continue {
                 crate::virtio_platform::block_budget_observation::recovery_budget_step(6, 0, 0);
                 let observed_wall = now_ns();
@@ -1536,6 +1637,31 @@ impl<'a> RecoveryBatches<'a> {
                 }
             }
             self.settle_batch()?;
+            // Non-realtime startup media operations (boot media in both
+            // builds, plus non-control snapshot I/O) use this measured
+            // remainder/top-up path for CPU- or wall-limited splits. The
+            // operation margin is the selector: dynamic FILE keeps its
+            // STARTUP margin and the original dynamic
+            // try_reserve_runtime_recovery path below. The ledger still
+            // enforces every Recovery and coordination admission check and
+            // the 2ms top-up floor never borrows from the next aligned window.
+            #[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))]
+            if !separate
+                && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS
+                && wall_margin_ns > self.operation_margin_ns
+            {
+                crate::virtio_platform::block_budget_observation::recovery_budget_step(8, 0, 0);
+                if let Some(active) = self
+                    .budget
+                    .try_reserve_media_recovery(start.wall / WINDOW_NS)?
+                {
+                    crate::virtio_platform::block_budget_observation::recovery_budget_step(
+                        5, active.0.cpu_tick, 0,
+                    );
+                    self.active = Some(active);
+                    return Ok(());
+                }
+            }
             // A wall-only split must not discard the rest of this window's
             // CPU supply. Re-admit through the ledger after actual debit.
             // CPU exhaustion and signature separation still get full turns.
@@ -1569,8 +1695,10 @@ impl<'a> RecoveryBatches<'a> {
 
     /// Require half of the wall grant at boot media checkpoints, including
     /// the ordinary signed build. Never carry a paid turn into a voluntary
-    /// wait for a stalled zero scan. Only the dynamic FILE path can refill
-    /// in the same window. The driver's original request deadline stands.
+    /// wait for a stalled zero scan. A checkpoint split may reclaim only the
+    /// measured remainder of this window's Recovery credit; the dynamic FILE
+    /// path retains its own wall-split top-up. The driver's original request
+    /// deadline stands.
     fn checkpoint_io(&mut self) -> Result<(), SvcError> {
         let pause = (scratch_idle_deadline().load(Ordering::Relaxed) != 0)
             .then(|| scratch_idle_deadline().swap(0, Ordering::Relaxed));
@@ -1848,19 +1976,24 @@ fn publisher_rpc_continues(tasks: &[Task; ROLE_COUNT], resume: &[bool; ROLE_COUN
 }
 
 #[cfg(cyxia_business_package)]
-fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
+fn minimum_decision_grant(
+    boot_epoch: u64,
+    role: Role,
+    task: &Task,
+    decision_limit_ns: u64,
+) -> u64 {
     let staged = signed_business::is_staged_epoch(boot_epoch);
     match task.decision_svc {
         // The cold Publisher handshake copies a request after its entry
         // trap. A partial window can be too short for that indivisible
         // phase. Wait for a fresh grant within the same Decision quota.
-        Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS,
+        Some(_) if staged && role == Role::Publisher => decision_limit_ns,
         // Once the sample window has closed even the next full Resolve
         // grant cannot meet this row's original deadline. Do not risk
         // the indivisible input copy on a short tail. A full turn still
         // authenticates the request and returns the normal service result.
         Some(svc) if staged && svc.startup_register && signed_control::snapshot_due(now_ns()) => {
-            DECISION_DOMAIN_LIMIT_NS
+            decision_limit_ns
         }
         // Use the first window's remaining credit for the bounded input
         // copy. Its resolve can then use a fresh domain window while the
@@ -1873,7 +2006,7 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         Some(svc)
             if staged && svc.startup_register && svc.phase == DecisionServicePhase::Resolve =>
         {
-            DECISION_DOMAIN_LIMIT_NS
+            decision_limit_ns
         }
         Some(svc) if staged && svc.phase != DecisionServicePhase::Ingress => {
             CONTROL_STARTUP_ENTRY_CREDIT_NS
@@ -1881,7 +2014,7 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         // Do not spend part of the only window available for the read,
         // EL0 computation and registration ingress on the initial trap.
         // The startup loop checks this before starting the sample clock.
-        Some(svc) if staged && svc.snapshot_read => DECISION_DOMAIN_LIMIT_NS,
+        Some(svc) if staged && svc.snapshot_read => decision_limit_ns,
         // A runtime ReadSnapshot also needs an indivisible protected
         // transfer. Defer a short tail, retaining the normal turn cap.
         Some(svc) if svc.snapshot_read => CONTROL_DECISION_TURN_NS,
@@ -1889,7 +2022,7 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         // fresh shared window before sampling, still capping the actual
         // grant at CONTROL_DECISION_TURN_NS. Never re-time a captured RPC.
         Some(_) if role == Role::Publisher && task.context.regs[8] == 4 => {
-            DECISION_DOMAIN_LIMIT_NS
+            decision_limit_ns
         }
         // The Publisher's protected request copy also needs an entire
         // ordinary turn. Resolve and SubmitPlan can still use short tails.
@@ -2192,8 +2325,10 @@ fn turn(
     };
     #[cfg(cyxia_business_package)]
     let (quota, fresh_domain) = if class == Class::Decision && signed_control::native_active() {
+        let decision_limit_ns = budget.ledger.decision_limit_ns();
         let credit = budget.ledger.decision_credit(domain, start.wall)?;
-        if credit < minimum_decision_grant(policy.boot_epoch(), member.role, task) {
+        if credit < minimum_decision_grant(policy.boot_epoch(), member.role, task, decision_limit_ns)
+        {
             return Ok(false);
         }
         let turn_limit = if signed_business::is_staged_epoch(policy.boot_epoch()) {
@@ -2203,7 +2338,7 @@ fn turn(
         } else {
             CONTROL_DECISION_TURN_NS.min(credit)
         };
-        (turn_limit, credit == DECISION_DOMAIN_LIMIT_NS)
+        (turn_limit, credit == decision_limit_ns)
     } else {
         (quota, false)
     };
@@ -2509,13 +2644,28 @@ fn recover_role_step(
 // delivered. Back off new GENERAL dispatches before releasing that custody.
 // The last quarter of EL1 coordination is headroom for in-flight stops,
 // timer/IRQ handling and the boundary wait, not a new grant or a WCET bound.
-#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+// This was introduced for the dynamic runtime; every non-RT business profile
+// can exhaust the same envelope when many short dispatches publish
+// settlements faster than CPU0 can drain them, so the startup-catalog
+// profiles share the same measured gate. The historical symbol names are
+// retained for existing evidence and harnesses.
+#[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
 static DYNAMIC_DISPATCH_RESUME_NS: AtomicU64 = AtomicU64::new(0);
 
-#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+#[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
 fn pace_dynamic_dispatch(ledger: &Cpu0BudgetLedger, now: u64) -> Result<(), Error> {
+    // The dynamic runtime keeps its original last-quarter gate. Other
+    // startup-catalog profiles stop new GENERAL dispatches at two thirds:
+    // their short native workload turns can leave more than a quarter of the
+    // envelope to in-flight stops, already-published mailboxes and the
+    // continuous settlement gaps observed in the PR387 failure windows.
+    let threshold = if cfg!(feature = "v0303-dynamic-runtime-trial") {
+        KERNEL_COORDINATION_LIMIT_NS * 3 / 4
+    } else {
+        KERNEL_COORDINATION_LIMIT_NS * 2 / 3
+    };
     if ledger.aligned_window() == Some(now / WINDOW_NS)
-        && ledger.kernel_coordination_spent() >= KERNEL_COORDINATION_LIMIT_NS * 3 / 4
+        && ledger.kernel_coordination_spent() >= threshold
     {
         // One writer. Expiry is absolute: neither a late poll nor a stale
         // debit can move the pause into a fresh accounting window.
@@ -2524,7 +2674,7 @@ fn pace_dynamic_dispatch(ledger: &Cpu0BudgetLedger, now: u64) -> Result<(), Erro
     Ok(())
 }
 
-#[cfg(all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+#[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
 pub(super) fn dynamic_dispatch_deferred(now: u64) -> bool {
     now < DYNAMIC_DISPATCH_RESUME_NS.load(Ordering::Acquire)
 }
@@ -2532,8 +2682,18 @@ pub(super) fn dynamic_dispatch_deferred(now: u64) -> bool {
 // One stopped dispatch per turn, using the same finite Recovery class as the
 // other owners. These admission limits are not a measured WCET claim. Actual
 // CPU use and late wall completion still pass the ordinary ledger settlement.
+//
+// The old 100_000 ns grant was below the measured recovery service cost: the
+// runtime-arena trial reported V020_SIGNED_RESIDENT_OVERRUN a=0 b=119381
+// c=100000 (cc8 attempt 1) and a=0 b=111724 c=100000 (e8 attempt 1). Raise
+// the admission grant to 250_000 ns, 2.09x the observed 119_381 ns maximum,
+// which is still 3.125% of the 8 ms/100 ms Recovery class and schedules no
+// extra work in the turn. The half-grant checkpoint stays above the measured
+// maximum (125_000 ns > 119_381 ns); the grant count and receipt ordering are
+// unchanged, and actual > grant / late completion still fault through the
+// ordinary ledger settlement below.
 #[cfg(cyxia_business_package)]
-const SETTLEMENT_CPU_NS: u64 = 100_000;
+const SETTLEMENT_CPU_NS: u64 = 250_000;
 #[cfg(cyxia_business_package)]
 const SETTLEMENT_WALL_NS: u64 = 2_000_000;
 /// A09 W06 candidate admission predicate for the settlement caller. There is
@@ -3108,6 +3268,50 @@ fn refresh_control_snapshot_if_due(budget: &mut Budget, window: u64) -> Result<(
 }
 
 #[cfg(cyxia_business_package)]
+/// Scoped owner-approved startup-only Decision headroom. The guard enables
+/// the higher Decision-domain limit only for the staged cold-start control
+/// await and restores the prior ledger state when the scope ends, including
+/// every early return and error path. No other class, role or window limit
+/// changes.
+struct StartupDecisionHeadroom<'a> {
+    budget: &'a mut Budget,
+    previous: bool,
+}
+
+#[cfg(cyxia_business_package)]
+impl<'a> StartupDecisionHeadroom<'a> {
+    fn enter(budget: &'a mut Budget, active: bool) -> Self {
+        let previous = budget.ledger.startup_decision_headroom();
+        budget.ledger.set_startup_decision_headroom(active);
+        Self { budget, previous }
+    }
+}
+
+#[cfg(cyxia_business_package)]
+impl core::ops::Deref for StartupDecisionHeadroom<'_> {
+    type Target = Budget;
+    fn deref(&self) -> &Budget {
+        self.budget
+    }
+}
+
+#[cfg(cyxia_business_package)]
+impl core::ops::DerefMut for StartupDecisionHeadroom<'_> {
+    fn deref_mut(&mut self) -> &mut Budget {
+        self.budget
+    }
+}
+
+#[cfg(cyxia_business_package)]
+impl Drop for StartupDecisionHeadroom<'_> {
+    fn drop(&mut self) {
+        self.budget
+            .ledger
+            .set_startup_decision_headroom(self.previous);
+    }
+}
+
+#[cfg(cyxia_business_package)]
 fn await_deterministic_control(
     policy: &ConfirmedBootPolicy<'_>,
     manifest: &ValidatedLifecycleManifest<'_>,
@@ -3116,6 +3320,12 @@ fn await_deterministic_control(
     execution: &Execution,
     services: &mut Services,
 ) -> Result<(u64, u64), Fault> {
+    // Only the staged cold-start control await gets the approved Decision
+    // headroom. The guard restores the prior limit on every return path.
+    let mut budget = StartupDecisionHeadroom::enter(
+        budget,
+        signed_business::is_staged_epoch(policy.boot_epoch()),
+    );
     let deadline = now_ns()
         .checked_add(CONTROL_STARTUP_NS)
         .ok_or(Error::Clock)?;
@@ -3128,7 +3338,7 @@ fn await_deterministic_control(
             return Ok(ready);
         }
         if recovery::has_pending_persistence() {
-            persist_recovery(budget, 0, true)?;
+            persist_recovery(&mut budget, 0, true)?;
         }
         let role = if signed_control::startup_actor_ready(Role::Publisher) {
             Role::DeterministicController
@@ -3144,7 +3354,7 @@ fn await_deterministic_control(
                 manifest,
                 (index, 1, window),
                 &mut tasks[index],
-                budget,
+                &mut budget,
                 execution,
                 services,
             )?;
@@ -3159,7 +3369,13 @@ fn await_deterministic_control(
                 break;
             }
             let credit = budget.ledger.decision_credit(1, now)?;
-            if credit < minimum_decision_grant(policy.boot_epoch(), role, &tasks[index])
+            if credit
+                < minimum_decision_grant(
+                    policy.boot_epoch(),
+                    role,
+                    &tasks[index],
+                    budget.ledger.decision_limit_ns(),
+                )
                 || now < tasks[index].wake_ns
             {
                 break;
@@ -3182,7 +3398,7 @@ fn await_deterministic_control(
                 if next_boundary(now)? - now < CONTROL_SNAPSHOT_PHASES * CONTROL_TURN_NS + credit {
                     break;
                 }
-                refresh_control_snapshot_if_due(budget, window)?;
+                refresh_control_snapshot_if_due(&mut budget, window)?;
                 let now = now_ns();
                 if now >= deadline || now / WINDOW_NS != window || signed_control::snapshot_due(now)
                 {
@@ -3194,7 +3410,7 @@ fn await_deterministic_control(
                 manifest,
                 (index, 1, window),
                 &mut tasks[index],
-                budget,
+                &mut budget,
                 execution,
                 services,
             )?;
@@ -3277,6 +3493,31 @@ impl RecoverySchedule {
     }
 }
 
+#[cfg(cyxia_business_package)]
+fn console_turn_quota(
+    ledger: &Cpu0BudgetLedger,
+    now: u64,
+    gap_high_water_ns: u64,
+) -> Option<u64> {
+    // `reserve_kernel_with_wall` enters the window containing `now`; only a
+    // ledger already in that window carries a debit into it. A sample that
+    // ended exactly on the boundary still belongs to the previous window.
+    // Never let a console turn claim the headroom the continuous gaps below
+    // the ledger limit still need. The fixed reserve covers a first burst;
+    // after any completed window observed more continuous gap demand, that
+    // measured high-water becomes the headroom instead. A turn too small to
+    // make progress is deferred to the next aligned window.
+    let spent = if ledger.aligned_window() == Some(now / WINDOW_NS) {
+        ledger.kernel_coordination_spent()
+    } else {
+        0
+    };
+    let available = KERNEL_COORDINATION_LIMIT_NS.saturating_sub(spent);
+    let headroom = CONSOLE_GAP_HEADROOM_NS.max(gap_high_water_ns);
+    let quota = CONSOLE_TURN_NS.min(available.saturating_sub(headroom));
+    (quota >= MIN_CONSOLE_TURN_NS).then_some(quota)
+}
+
 fn run_tasks(
     info: &BootInfo,
     boot: &mut media_staging::SignedResidentBoot,
@@ -3295,6 +3536,8 @@ fn run_tasks(
     let mut proof_window = next_window + EVIDENCE_WINDOWS;
     let mut console_window = next_window;
     let mut console_retry_after = 0;
+    #[cfg(cyxia_business_realtime)]
+    let mut drain_fairness = DrainFairness::new();
     #[cfg(cyxia_business_package)]
     let mut control_poll_ns = 0;
     #[cfg(cyxia_business_package)]
@@ -3567,10 +3810,20 @@ fn run_tasks(
             && now_ns() >= console_retry_after
         {
             let start = budget.sample_gap()?;
+            // The sample's debit is already in the ledger; a sample ending on
+            // the boundary is still charged to its old window, while the
+            // reservation below enters the new one.
+            #[cfg(cyxia_business_package)]
+            let console_quota = {
+                let gap_high_water = budget.gap_high_water_ns;
+                console_turn_quota(&budget.ledger, start.wall, gap_high_water).unwrap_or(0)
+            };
+            #[cfg(not(cyxia_business_package))]
+            let console_quota = CONSOLE_TURN_NS;
             match budget.ledger.reserve_kernel_with_wall(
                 0,
                 Class::Coordination,
-                CONSOLE_TURN_NS,
+                console_quota,
                 MAX_WALL_NS,
                 start.wall,
             ) {
@@ -3587,14 +3840,26 @@ fn run_tasks(
                     } else if let Some(index) = ready_record {
                         queue_ready(boot_epoch, &boot_actors, index, pending)
                     } else {
-                        queue_activity(
+                        #[cfg(cyxia_business_realtime)]
+                        let result = queue_activity(
+                            tasks,
+                            window,
+                            &mut proof_window,
+                            &mut next_evidence,
+                            &mut drain_fairness,
+                            budget,
+                            pending,
+                        );
+                        #[cfg(not(cyxia_business_realtime))]
+                        let result = queue_activity(
                             tasks,
                             window,
                             &mut proof_window,
                             &mut next_evidence,
                             budget,
                             pending,
-                        )
+                        );
+                        result
                     };
                     console_turn.encoded(pending.pending());
                     if encode && result.is_ok() {
@@ -3654,7 +3919,7 @@ fn run_tasks(
         }
         #[cfg(cyxia_business_package)]
         {
-            #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+            #[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
             pace_dynamic_dispatch(&budget.ledger, now)?;
             // The ordinary recovery election, roles and console above get
             // their first opportunity. Completion uses only actual remaining
@@ -3667,9 +3932,14 @@ fn run_tasks(
                 // racing the final empty check. An empty mailbox with an
                 // established route therefore needs no timer probe at all
                 // (settlement_poll_needed is false). A pending record still
-                // gets the original retry even if its interrupt coalesced.
-                // Without an established route the measured GENERAL backoff
-                // below stays in force.
+                // gets a bounded retry even if its interrupt coalesced, but
+                // that retry shares the measured backoff below: once the
+                // window's coordination balance falls, a full-rate timer
+                // probe can itself consume the gap envelope before CPU0 can
+                // settle the mailbox. A deferred pending record keeps its
+                // mailbox custody and is handled with fresh credit in the
+                // next aligned window; the SGI handshake still catches a
+                // racing publication while this loop sleeps.
                 let remaining = KERNEL_COORDINATION_LIMIT_NS
                     .saturating_sub(budget.ledger.kernel_coordination_spent());
                 // The full Recovery grant cannot be issued again this window
@@ -3681,8 +3951,6 @@ fn run_tasks(
                         < SETTLEMENT_CPU_NS;
                 let delay = if unfunded {
                     None
-                } else if signed_business::settlement_pending() {
-                    Some(SETTLEMENT_WALL_NS)
                 } else if remaining > KERNEL_COORDINATION_LIMIT_NS / 2
                     || budget.ledger.aligned_window() != Some(window)
                 {
@@ -3792,11 +4060,108 @@ fn queue_ready(
     enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)
 }
 
+/// Bounded runtime fairness between periodic evidence and the recovery/RT
+/// trace drain arms. Each queued progress, CPU or business evidence frame
+/// replenishes one drain slot, up to `DRAIN_CREDIT_MAX`. On a fast console
+/// cadence the natural Roles drain below `proof_window` clears the slot
+/// (whether or not it queued a frame), so the evidence schedule is unchanged.
+/// On a slow cadence (window leaps of `EVIDENCE_WINDOWS` or more, where the
+/// refreshed `proof_window` expires before every Roles turn) there is no
+/// natural drain: the earned slots let up to three due Roles turns each
+/// queue one recovery/trace frame before the following due Roles turn has no
+/// credit and queues progress again. Queued drain work therefore cannot
+/// starve progress/CPU/business and vice versa, without adding work to a
+/// grant: each console turn still queues at most one frame.
+#[cfg(cyxia_business_realtime)]
+struct DrainFairness {
+    credit: u8,
+    prefer_trace: bool,
+}
+
+#[cfg(cyxia_business_realtime)]
+impl DrainFairness {
+    const fn new() -> Self {
+        Self {
+            credit: 0,
+            prefer_trace: false,
+        }
+    }
+
+    /// Replenish one bounded drain slot after an evidence frame.
+    fn grant(&mut self) {
+        self.credit = self.credit.saturating_add(1).min(DRAIN_CREDIT_MAX);
+    }
+
+    /// Spend one fair-drain slot from a due Roles turn.
+    fn consume(&mut self) {
+        self.credit = self.credit.saturating_sub(1);
+    }
+
+    /// A natural Roles drain below `proof_window` already ran on time; clear
+    /// any accumulated credit so a fast cadence keeps its prior schedule.
+    fn clear(&mut self) {
+        self.credit = 0;
+    }
+
+    /// Recovery reports keep the first drain slot (`CONTROL_FENCED` /
+    /// `ROLE_STOP` stay visible first); while both recovery reports and
+    /// realtime trace remain pending they alternate, so a continuous
+    /// recovery transaction cannot hide `RT_ADMIT..RT_COMPLETE` and vice
+    /// versa. Returns whether this drain turn should queue trace.
+    fn prefer_trace_next(&mut self, recovery_pending: bool, trace_pending: bool) -> bool {
+        let trace = if recovery_pending && trace_pending {
+            self.prefer_trace
+        } else {
+            trace_pending
+        };
+        if recovery_pending && trace_pending {
+            self.prefer_trace = !trace;
+        } else if trace {
+            self.prefer_trace = false;
+        } else if recovery_pending {
+            self.prefer_trace = true;
+        }
+        trace
+    }
+}
+
+/// Queue at most one recovery report or realtime trace record for a drain
+/// turn on the existing CPU-accounted console path. This helper never loops:
+/// the caller passes one console turn and receives at most one queued frame.
+#[cfg(cyxia_business_realtime)]
+fn queue_drain_frame(
+    fairness: &mut DrainFairness,
+    pending: &mut OutputQueue<128>,
+) -> Result<bool, Error> {
+    #[cfg(cyxia_startup_catalog)]
+    let recovery_pending =
+        with_recovery_reports(|reports| reports.len != 0 || reports.dropped != 0);
+    #[cfg(not(cyxia_startup_catalog))]
+    let recovery_pending = false;
+    #[cfg(cyxia_business_realtime)]
+    let trace_pending = signed_business::realtime_trace_pending();
+    #[cfg(not(cyxia_business_realtime))]
+    let trace_pending = false;
+    if !recovery_pending && !trace_pending {
+        return Ok(false);
+    }
+    if fairness.prefer_trace_next(recovery_pending, trace_pending) {
+        #[cfg(cyxia_business_realtime)]
+        signed_business::queue_realtime_trace(pending)?;
+    } else if recovery_pending {
+        #[cfg(cyxia_startup_catalog)]
+        queue_recovery_report(pending)?;
+    }
+    Ok(pending.pending() != 0)
+}
+
 fn queue_activity(
     tasks: &mut [Task; ROLE_COUNT],
     window: u64,
     proof_window: &mut u64,
     next: &mut EvidenceFrame,
+    #[cfg(cyxia_business_realtime)]
+    fairness: &mut DrainFairness,
     budget: &mut Budget,
     pending: &mut OutputQueue<128>,
 ) -> Result<(), Error> {
@@ -3805,12 +4170,35 @@ fn queue_activity(
     }
     match *next {
         EvidenceFrame::Roles if window >= *proof_window => {
+            // The progress arm is due. A slow console cadence (a turn can
+            // leap EVIDENCE_WINDOWS windows or more) otherwise reaches this
+            // arm on every Roles turn after Budget/Business refreshed the
+            // proof horizon, so the fallback arm below never runs (the
+            // progress@W, CPU@W+4, business@W+8, Roles@W+12 fixed point).
+            // Spend at most one runtime drain credit here instead; once the
+            // earned slots are used, a due Roles turn has no credit and still
+            // queues progress. No extra work is added to the granted turn.
+            // Non-realtime builds compile exactly the original progress arm.
+            #[cfg(cyxia_business_realtime)]
+            if fairness.credit != 0 && queue_drain_frame(fairness, pending)? {
+                fairness.consume();
+                return Ok(());
+            }
             queue_progress(tasks, window, pending)?;
             *proof_window = window + EVIDENCE_WINDOWS;
             *next = EvidenceFrame::Budget;
+            #[cfg(cyxia_business_realtime)]
+            fairness.grant();
         }
         EvidenceFrame::Budget => {
             budget.queue_evidence(pending)?;
+            // A sparse console cadence (the quota headroom admits roughly
+            // one turn per window) must not expire proof_window before the
+            // following Business/Roles frames can run. Refresh the proof
+            // horizon as each evidence frame advances so the Roles drain arm
+            // below gets its bounded turn for recovery/realtime trace output
+            // instead of being skipped forever by the progress arm.
+            *proof_window = (*proof_window).max(window + EVIDENCE_WINDOWS);
             #[cfg(cyxia_business_package)]
             {
                 *next = EvidenceFrame::Business;
@@ -3819,6 +4207,8 @@ fn queue_activity(
             {
                 *next = EvidenceFrame::Roles;
             }
+            #[cfg(cyxia_business_realtime)]
+            fairness.grant();
         }
         #[cfg(cyxia_business_package)]
         EvidenceFrame::Business => {
@@ -3827,19 +4217,27 @@ fn queue_activity(
             let payload =
                 report_payload(&mut text, "V020_SIGNED_BUSINESS_PROGRESS", one, two, three);
             enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)?;
+            *proof_window = (*proof_window).max(window + EVIDENCE_WINDOWS);
             *next = EvidenceFrame::Roles;
+            #[cfg(cyxia_business_realtime)]
+            fairness.grant();
         }
         EvidenceFrame::Roles => {
-            // Reserve the periodic progress and accounting sequence even
-            // while a recovery transaction emits an event every window.
-            #[cfg(cyxia_startup_catalog)]
-            queue_recovery_report(pending)?;
-            // Trace output shares the existing bounded, CPU-accounted
-            // console path. Task CPUs never write the framed UART directly.
             #[cfg(cyxia_business_realtime)]
-            if pending.pending() == 0 {
-                signed_business::queue_realtime_trace(pending)?;
+            {
+                // Natural drain slot below proof_window: drain one recovery
+                // report / realtime trace frame (alternating while both are
+                // pending) and clear the credit granted by the preceding
+                // evidence frames, so a fast cadence keeps its evidence
+                // schedule: the following due Roles turn queues progress.
+                queue_drain_frame(fairness, pending)?;
+                fairness.clear();
             }
+            // Original non-realtime fallback: recovery report first, then
+            // realtime trace only when none was queued (trace is compiled out
+            // without realtime).
+            #[cfg(all(not(cyxia_business_realtime), cyxia_startup_catalog))]
+            queue_recovery_report(pending)?;
         }
     }
     Ok(())
@@ -4221,6 +4619,9 @@ pub(super) fn run(info: &BootInfo) -> ! {
         ledger: Cpu0BudgetLedger::new(),
         continuous: None,
         quiescent_boot: cfg!(cyxia_startup_catalog),
+        gap_window: 0,
+        gap_window_ns: 0,
+        gap_high_water_ns: 0,
     };
     #[cfg(feature = "v020-el1-kaslr")]
     if !crate::machine::kernel_address::relocation_active() {

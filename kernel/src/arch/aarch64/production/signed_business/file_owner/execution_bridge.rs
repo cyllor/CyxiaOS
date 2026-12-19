@@ -617,8 +617,9 @@ pub(super) fn drive(state: &mut ReadState) {
     // while this phase is live, including during a pending durable fetch.
     let mail = unsafe { (*addr_of_mut!(MAILBOX)).assume_init_mut() };
     let result = if let Some(error) = mail.failure {
-        // A failed continuation never makes its pending I/O disappear. An
-        // ordinary terminal can still be retired; UNKNOWN retains the mailbox.
+        // A failed continuation never makes its pending I/O disappear. Any
+        // terminal can be retired only after retained state is cancelled;
+        // cleanup consumes the terminal before that decision.
         let cleanup = live_binding(state, mail.caller).and_then(|binding| {
             if let Some(id) = mail.read_id {
                 let job = state
@@ -721,8 +722,8 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
             let verifier = mail.verifier.as_ref().ok_or(E_CONFLICT)?;
             if CANCEL.load(Ordering::Acquire) && mail.read_id.is_none() {
                 if state.fetching.is_some() {
-                    // Unknown retains the grant, staging and verifier. A
-                    // terminal fetch is discarded without publishing bytes.
+                    // A terminal fetch (including UNKNOWN) is consumed and
+                    // discarded without publishing bytes.
                     let _terminal = durable::receive_fetch().ok_or(EAGAIN)?;
                     state.fetching = None;
                 }

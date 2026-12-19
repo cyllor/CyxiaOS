@@ -10,6 +10,8 @@ use super::super::{
     signed_business,
     signed_d01::{self, D01Observation},
 };
+#[cfg(cyxia_business_task_services)]
+use super::super::signed_d02;
 use super::{
     Caller, CopiedRequest, HEADER_BYTES, MAX_WAIT_NS, NativeRole, Op, PublisherReply, Role,
     RpcError, SNAPSHOT, SignedCaller, State, Syscall, VerifiedSpan, authorized, now_ns, recovery,
@@ -74,6 +76,10 @@ struct Setup {
     boot_epoch: u64,
     controller_epoch: u64,
     target: Target,
+    /// Signed D02 task-group target registered in the desired bank, if the
+    /// task-services grant and its D02 owner are present for this boot.
+    #[allow(dead_code)] // consumed when domain-2 plan routing lands
+    d02: Option<Identity>,
     rules: Profile<'static>,
     catalog_digest: [u8; 32],
 }
@@ -344,6 +350,8 @@ pub(crate) fn install_native(
                 target,
             )?;
         }
+        #[allow(unused_mut)] // mutated only with the task-services grant
+        let mut d02 = None;
         if let Some(owners) = owners {
             policy_lock::prepare()?;
             state.gate.bind_terminal_owner(
@@ -360,6 +368,29 @@ pub(crate) fn install_native(
                 || Ok(()),
             )?;
             state.desired.register_target(binding(target), |_| Ok(()))?;
+            // The signed D02 group exists before `install_control` runs. Only
+            // this pre-open window has a safe CPU0 borrow of the sole D02
+            // owner; a later APPLY still needs the serial owner channel noted
+            // in `signed_d02`. Registering the exact desired target is the
+            // smallest protected D02 target/domain step that is safe today.
+            #[cfg(cyxia_business_task_services)]
+            {
+                let d02_group = signed_business::d02_target(boot_epoch)?;
+                let version =
+                    signed_business::with_d02(boot_epoch, |owner| owner.version(d02_group))?;
+                if version != 0 {
+                    return Err(Error::Stale);
+                }
+                let d02_binding = signed_d02::target_binding(boot_epoch, d02_group);
+                state.desired.register_target(d02_binding, |actual| {
+                    if actual == d02_binding {
+                        Ok(())
+                    } else {
+                        Err(Error::Denied)
+                    }
+                })?;
+                d02 = Some(d02_group);
+            }
             with_rpc(|table| table.bind(owners.publisher, false)).map_err(|_| Error::Denied)?;
             state.owners = Some(owners);
         }
@@ -367,6 +398,7 @@ pub(crate) fn install_native(
             boot_epoch,
             controller_epoch,
             target,
+            d02,
             rules,
             catalog_digest,
         });

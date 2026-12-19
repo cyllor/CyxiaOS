@@ -83,7 +83,7 @@
       },
       {
         "path": "docs/design/v0.30.3/分册/F02_CPU调度与进程管理.md",
-        "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+        "sha256": "98a4a2aa43d1170c9b0b016b4e38e6e7bc7421bb252e1d590f34b45c0b48ac08",
         "anchors": [
           "定义 A=online∩healthy∩admitted 的可调度 CPU 集合，CPU ID 是不透明定位标识，不要求连续或从 0 开始。每个任务的 Eligible(t)=A∩affinity(t)∩feature_compatible(t)∩partition_allowed(t)。",
           "执行资格由HardwareCapabilities、代码代际ACK、健康状态和通用安全亲和约束决定；可选affinity不赋予权限，也不产生C/B类型。",
@@ -113,7 +113,7 @@
     ],
     "design_manifest": {
       "path": "docs/design/v0.30.3/manifest.json",
-      "sha256": "ab5d325ae2bde9455736229556d7ed90ac8db28e584950c3c29906f489bf837b",
+      "sha256": "5f739a2aa743968a03760702cb04d781e2745968c09b13554a840e1f3c4d7a62",
       "expected": {
         "version": "V0.30.3",
         "revision": "consolidated-r1",

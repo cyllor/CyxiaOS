@@ -171,13 +171,13 @@ fn invoke(operation:impl FnOnce())->Handoff{
 #[test]fn metadata_charges_all_and_only_enabled_observer_storage(){
  let mut expected=core::mem::size_of::<DenialCounters>()+IRQ_TIMING_BYTES+budget_trace::WAIT_TRACE_BYTES
   +core::mem::size_of::<AtomicU64>() // CPU0 scratch read pause in every startup catalog
-  +core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()+signed_business::SETTLEMENT_METADATA_BYTES
-  +core::mem::size_of::<[DecisionTotals;2]>()+core::mem::size_of::<[[u64;5];3]>()+core::mem::size_of::<AtomicU64>();
+ +core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()+signed_business::SETTLEMENT_METADATA_BYTES
+ +core::mem::size_of::<[DecisionTotals;2]>()+core::mem::size_of::<[[u64;5];3]>()+core::mem::size_of::<AtomicU64>();
+ #[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))]
+ { expected+=core::mem::size_of::<AtomicU64>(); } // GENERAL dispatch resume deadline
  #[cfg(feature="v0303-dynamic-runtime-trial")]{
   assert_eq!(fence_observation::METADATA_BYTES,80);assert_eq!(fence_observation::METADATA_BYTES,fence_observation::actual_static_bytes());
   expected+=signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES+signed_business::FILE_WORKER_OBSERVATION_BYTES+fence_observation::METADATA_BYTES;
-  #[cfg(not(cyxia_business_realtime))]
-  { expected+=core::mem::size_of::<AtomicU64>(); } // dynamic dispatch resume deadline
  }
  assert_eq!(kernel_metadata_charge(),expected);
 }

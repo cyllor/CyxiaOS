@@ -65,7 +65,13 @@ OUTPUT_NAMES = ("dynamic-sdk-manifest.bin", "dynamic-sdk-manifest.sig", "sdk-run
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tools/fixtures/v0303-linux-process.S"
 OWNER_SOURCE = ROOT / "tools/fixtures/native_dynamic_file_owner.rs"
-OWNER_BUDGET_NS = 12_000_000
+# Owner-approved pacing candidate B (F02-L14, 2026-12-19): the former 12 ms
+# file-owner grant saturated at 17-21 reads/window on the slow CI runner.  A
+# 30 ms owner grant leaves 60 ms of the 90 ms business window for the peer and
+# is within file_owner::qualify's [MAX_SLICE_NS, CPU_BUDGET_NS-MAX_SLICE_NS]
+# bound.  This changes fixture pacing only; workload, read size, deadlines and
+# acceptance assertions are unchanged.
+OWNER_BUDGET_NS = 30_000_000
 FILE_PRINCIPAL_SLOT = 1
 FILE_INODE = 1
 FILE_GENERATION = 1

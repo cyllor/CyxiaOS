@@ -204,16 +204,20 @@ def native_d02_layout():
     """
     from tests.host.test_chromium_native_vm import block, declaration
     source = (CORE / "control_plane/d02_owner_v0199.rs").read_text()
+    profile = (CORE / "control_plane/d02_profile.rs").read_text()
     report = (CORE / "control_plane/apply_report_v1.rs").read_text()
-    history_start = source.index("pub const HISTORY_METADATA_BYTES:")
+    history_start = source.index("pub const CALLER_HISTORY_ROW_BYTES:")
     # Array type syntax contains inner semicolons; retain the whole actual
     # declaration through the following item instead of truncating that type.
     history_charge = source[history_start:source.index("\n#[derive", history_start)]
     return "\n".join((
         "mod d02 { use crate::control_plane::Identity;",
         *(declaration(source, name) for name in (
-            "MAX_THREADS", "GROUPS", "MAX_RETAINED_RECEIPTS", "RECEIPTS",
+            "WINDOW_NS", "MAX_THREADS", "MAX_PENDING", "MAX_GROUPS",
+            "MAX_GROUP_THREADS", "MAX_RETAINED_RECEIPTS", "RECEIPTS",
             "MAX_HISTORY_CALLERS", "MAX_RETIRED_TASK_IDENTITIES")),
+        block(profile, "pub struct D02Limits {", True),
+        declaration(profile, "D02Profile", "struct"),
         *(block(report, signature, True) for signature in (
             "pub struct PlanKey {", "pub enum ActionStatus {")),
         *(block(source, signature, True) for signature in (
@@ -304,8 +308,12 @@ def native_startup_charge_check():
                                (Row::KernelMetadata, actual_metadata)])
             };
             let d02_bytes = core::mem::size_of::<d02::Owner>();
+            let d02_profile_bytes = core::mem::size_of::<d02::D02Profile>();
             assert_eq!(d02::HISTORY_METADATA_BYTES, 3456);
-            assert_eq!(d02_bytes, 24608, "complete original owner plus history arrays");
+            assert_eq!(core::mem::size_of::<d02::D02Limits>(), d02_profile_bytes);
+            assert_eq!(d02_profile_bytes, 72, "validated D02Limits/D02Profile payload");
+            assert_eq!(d02_bytes, 24608 + d02_profile_bytes,
+                       "complete original owner plus history arrays plus validated D02Profile");
             assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES - d02_bytes, 3662);
             assert_eq!(metadata_bytes - vm::METADATA_BYTES
                 - core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
