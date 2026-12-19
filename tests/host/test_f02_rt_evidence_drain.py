@@ -17,7 +17,10 @@ a bounded runtime fair-drain credit: progress, CPU and business evidence each
 replenish one recovery/RT-trace drain slot (at most three pending), and due
 Roles turns spend them one frame at a time before progress must run again.
 A fast-cadence natural Roles drain clears the credit so its evidence schedule
-is unchanged.
+is unchanged. The entire fairness state and every arm change are gated by
+`#[cfg(cyxia_business_realtime)]`: non-realtime builds (`cyxia_business_package`
+without realtime, e.g. runtime-parallel) compile the original due-progress,
+Budget/Business refresh and recovery-only natural fallback arms unchanged.
 Recovery reports keep the first drain slot (`CONTROL_FENCED` / `ROLE_STOP`
 stay visible first); recovery and realtime trace alternate while both remain
 pending, so neither source can hide the other. Each console turn still queues
@@ -63,6 +66,56 @@ def harness_source():
         re.search(r"const DRAIN_CREDIT_MAX: u8 = \d+;", source)[0],
     ))
     return HARNESS.read_text().replace("// ACTUAL_PRODUCTION", production)
+
+
+def strip_realtime_gated(activity):
+    """Return the non-realtime compiled view of extracted queue_activity.
+
+    Removes each item guarded by #[cfg(cyxia_business_realtime)] (parameter,
+    if statement, block or statement). The consumer is only compiled without
+    cyxia_business_realtime; this is a source-level cross-check next to the
+    real non-realtime Rust harness compile.
+    """
+    lines = activity.splitlines(keepends=True)
+    out = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if line.strip() != "#[cfg(cyxia_business_realtime)]":
+            out.append(line)
+            index += 1
+            continue
+        index += 1
+        while index < len(lines) and (
+            not lines[index].strip() or lines[index].lstrip().startswith("//")
+        ):
+            index += 1
+        if index >= len(lines):
+            break
+        first = lines[index].strip()
+        if first.endswith(","):
+            # cfg-gated function parameter.
+            index += 1
+            continue
+        if "{" in first or first.startswith("if "):
+            depth = 0
+            started = False
+            while index < len(lines):
+                body = lines[index]
+                depth += body.count("{") - body.count("}")
+                if "{" in body:
+                    started = True
+                index += 1
+                if started and depth == 0:
+                    break
+            continue
+        # Simple statement: consume through its semicolon.
+        while index < len(lines):
+            if ";" in lines[index]:
+                index += 1
+                break
+            index += 1
+    return "".join(out)
 
 
 class RtEvidenceDrainReplay(unittest.TestCase):
@@ -191,14 +244,59 @@ class RtEvidenceDrainReplay(unittest.TestCase):
             for loop in ("loop {", "while ", "for "):
                 self.assertNotIn(loop, code)
         self.assertNotIn("console_turn", activity)
-        self.assertEqual(source.count("queue_activity("), 2,
-                         "queue_activity must keep its single console call site")
+        self.assertEqual(source.count("queue_activity("), 3,
+                         "one definition plus the cfg-split RT/non-RT call site")
+
+    def test_fairness_is_gated_to_realtime_and_non_realtime_arms_are_original(self):
+        source = resident_source()
+        activity = function(source, "fn queue_activity(")
+        flat = re.sub(r"\s+", " ", source)
+        flat_activity = re.sub(r"\s+", " ", activity)
+        for item in (
+            "#[cfg(cyxia_business_realtime)] const DRAIN_CREDIT_MAX: u8 = 3;",
+            "#[cfg(cyxia_business_realtime)] struct DrainFairness {",
+            "#[cfg(cyxia_business_realtime)] impl DrainFairness {",
+            "#[cfg(cyxia_business_realtime)] fn queue_drain_frame(",
+            "#[cfg(cyxia_business_realtime)] let mut drain_fairness = DrainFairness::new();",
+        ):
+            self.assertIn(item, flat)
+        self.assertIn(
+            "#[cfg(cyxia_business_realtime)] fairness: &mut DrainFairness,",
+            flat_activity,
+        )
+        self.assertIn(
+            "#[cfg(cyxia_business_realtime)] let result = queue_activity(",
+            flat,
+        )
+        self.assertIn(
+            "#[cfg(not(cyxia_business_realtime))] let result = queue_activity(",
+            flat,
+        )
+        # The non-realtime compiled view has no fairness state or drain helper:
+        # due Roles still runs progress, Budget/Business still refresh proof,
+        # and the natural Roles fallback is the original recovery-only call.
+        stripped = strip_realtime_gated(activity)
+        self.assertNotIn("fairness", stripped)
+        self.assertNotIn("queue_drain_frame", stripped)
+        self.assertNotIn("prefer_trace", stripped)
+        self.assertNotIn("DRAIN_CREDIT_MAX", stripped)
+        self.assertIn("queue_progress(tasks, window, pending)?;", stripped)
+        self.assertIn("*proof_window = window + EVIDENCE_WINDOWS;", stripped)
+        self.assertIn("*next = EvidenceFrame::Budget;", stripped)
+        self.assertIn("budget.queue_evidence(pending)?;", stripped)
+        self.assertIn("signed_business::progress()", stripped)
+        self.assertIn("queue_recovery_report(pending)?;", stripped)
+        self.assertIn(
+            "#[cfg(all(not(cyxia_business_realtime), cyxia_startup_catalog))]",
+            stripped,
+        )
+        self.assertNotIn("pending.pending() == 0", stripped)
 
 
 class EvidenceFairnessHarness(unittest.TestCase):
     """Compile and run the extracted production queue_activity state machine."""
 
-    def test_slow_and_fast_cadence_fairness(self):
+    def run_harness(self, realtime):
         with tempfile.TemporaryDirectory(prefix="cyx-evidence-fairness-") as temporary:
             directory = Path(temporary)
             source, binary = directory / "evidence_fairness.rs", directory / "evidence_fairness"
@@ -207,16 +305,26 @@ class EvidenceFairnessHarness(unittest.TestCase):
                 os.environ.get("RUSTC", "rustc"), "--edition=2024", "-O", "--test",
                 "--cfg", "cyxia_business_package",
                 "--cfg", "cyxia_startup_catalog",
-                "--cfg", "cyxia_business_realtime",
-                str(source), "-o", str(binary),
             ]
+            if realtime:
+                command.append("--cfg")
+                command.append("cyxia_business_realtime")
+            command.extend([str(source), "-o", str(binary)])
             built = subprocess.run(command, text=True, capture_output=True, timeout=120)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             ran = subprocess.run([str(binary), "--nocapture", "--test-threads=1"],
                                  text=True, capture_output=True, timeout=30)
             print(ran.stdout + ran.stderr, flush=True)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("5 passed; 0 failed", ran.stdout)
+            return ran.stdout
+
+    def test_slow_and_fast_cadence_fairness_realtime(self):
+        output = self.run_harness(realtime=True)
+        self.assertIn("5 passed; 0 failed", output)
+
+    def test_non_realtime_cfg_keeps_original_schedule(self):
+        output = self.run_harness(realtime=False)
+        self.assertIn("2 passed; 0 failed", output)
 
 
 if __name__ == "__main__":

@@ -177,12 +177,23 @@ impl Replay {
         let mut pending = OutputQueue::new();
         let mut tasks = [Task { activity: 0 }];
         let mut budget = Budget;
+        #[cfg(cyxia_business_realtime)]
         queue_activity(
             &mut tasks,
             window,
             &mut self.proof_window,
             &mut self.next,
             &mut self.fairness,
+            &mut budget,
+            &mut pending,
+        )
+        .expect("queue_activity");
+        #[cfg(not(cyxia_business_realtime))]
+        queue_activity(
+            &mut tasks,
+            window,
+            &mut self.proof_window,
+            &mut self.next,
             &mut budget,
             &mut pending,
         )
@@ -259,6 +270,7 @@ fn labels(set: &[&'static str], count: usize) -> Vec<&'static str> {
     (0..count).map(|index| set[index % set.len()]).collect()
 }
 
+#[cfg(cyxia_business_realtime)]
 #[test]
 fn slow_cadence_drains_recovery_and_trace_without_starving_evidence() {
     for spacing in [4u64, 5, 8, 13] {
@@ -344,6 +356,7 @@ fn slow_cadence_drains_recovery_and_trace_without_starving_evidence() {
     }
 }
 
+#[cfg(cyxia_business_realtime)]
 #[test]
 fn slow_cadence_keeps_both_sources_visible_under_a_backlog() {
     // A recovery backlog must not hide RT trace.
@@ -373,6 +386,7 @@ fn slow_cadence_keeps_both_sources_visible_under_a_backlog() {
     assert!(fenced[0] <= 10, "CONTROL_FENCED starved behind trace");
 }
 
+#[cfg(cyxia_business_realtime)]
 #[test]
 fn fresh_slow_cadence_still_reaches_progress_and_a_drain_turn() {
     let recovery = labels(&RECOVERY_SET, 3);
@@ -401,6 +415,7 @@ fn fresh_slow_cadence_still_reaches_progress_and_a_drain_turn() {
     assert!(turns.iter().all(|frames| frames.len() <= 1));
 }
 
+#[cfg(cyxia_business_realtime)]
 #[test]
 fn slow_cadence_without_drain_work_never_blocks_progress() {
     reset(&[], &[]);
@@ -418,6 +433,7 @@ fn slow_cadence_without_drain_work_never_blocks_progress() {
     );
 }
 
+#[cfg(cyxia_business_realtime)]
 #[test]
 fn fast_cadence_keeps_the_previous_evidence_schedule() {
     // The schedule below is the pre-OW05 cadence: spacing 2/3 reached the
@@ -448,5 +464,100 @@ fn fast_cadence_keeps_the_previous_evidence_schedule() {
         }
         assert_observed_in_order(&turns, &recovery);
         assert_observed_in_order(&turns, &trace);
+    }
+}
+
+#[cfg(not(cyxia_business_realtime))]
+#[test]
+fn non_realtime_slow_cadence_keeps_the_original_progress_fixed_point() {
+    // Without cyxia_business_realtime, OW05 must not grant any drain credit:
+    // the original queue_activity wins every due Roles turn. Recovery/trace
+    // work therefore stays queued and progress/CPU/business run every third
+    // turn at a window leap of EVIDENCE_WINDOWS or more, as before OW05.
+    for spacing in [4u64, 5, 8, 13] {
+        let recovery = labels(&RECOVERY_SET, 8);
+        let trace = labels(&TRACE_SET, 4);
+        reset(&recovery, &trace);
+        let mut replay = Replay::after_progress(1_000);
+        let turns: Vec<Vec<String>> = (0..30).map(|_| replay.turn(spacing)).collect();
+        assert!(turns.iter().all(|frames| frames.len() == 1));
+        assert_eq!(
+            positions(&turns, "V020_SIGNED_RESIDENT_PROGRESS"),
+            (0..10).map(|cycle| 3 * cycle + 2).collect::<Vec<_>>(),
+            "spacing {spacing}: non-RT progress moved"
+        );
+        assert_eq!(
+            positions(&turns, "V020_SIGNED_RESIDENT_CPU"),
+            (0..10).map(|cycle| 3 * cycle).collect::<Vec<_>>(),
+            "spacing {spacing}: non-RT CPU moved"
+        );
+        assert_eq!(
+            positions(&turns, "V020_SIGNED_BUSINESS_PROGRESS"),
+            (0..10).map(|cycle| 3 * cycle + 1).collect::<Vec<_>>(),
+            "spacing {spacing}: non-RT business moved"
+        );
+        for label in RECOVERY_SET.iter().chain(TRACE_SET.iter()) {
+            assert!(
+                positions(&turns, label).is_empty(),
+                "spacing {spacing}: non-RT build drained {label}; fairness is not gated"
+            );
+        }
+
+        // The same original arm applies from a fresh slow start.
+        let mut replay = Replay::fresh(1_000);
+        let turns: Vec<Vec<String>> = (0..12).map(|_| replay.turn(spacing)).collect();
+        assert_eq!(
+            positions(&turns, "V020_SIGNED_RESIDENT_PROGRESS"),
+            vec![0, 3, 6, 9]
+        );
+        assert_eq!(positions(&turns, "V020_SIGNED_RESIDENT_CPU"), vec![1, 4, 7, 10]);
+        assert_eq!(
+            positions(&turns, "V020_SIGNED_BUSINESS_PROGRESS"),
+            vec![2, 5, 8, 11]
+        );
+        for label in RECOVERY_SET.iter().chain(TRACE_SET.iter()) {
+            assert!(positions(&turns, label).is_empty());
+        }
+    }
+}
+
+#[cfg(not(cyxia_business_realtime))]
+#[test]
+fn non_realtime_natural_drain_keeps_the_original_recovery_only_schedule() {
+    // Fast cadence: natural Roles turns below proof_window still drain only
+    // recovery reports through the original cfg(cyxia_startup_catalog) arm.
+    // Realtime trace is not queued at all without cyxia_business_realtime.
+    let expected = [(1u64, 5usize, 6usize), (2, 3, 4), (3, 3, 4)];
+    for (spacing, first_progress, period) in expected {
+        let recovery = labels(&RECOVERY_SET, 6);
+        let trace = labels(&TRACE_SET, 4);
+        reset(&recovery, &trace);
+        let mut replay = Replay::after_progress(1_000);
+        let turns: Vec<Vec<String>> = (0..30).map(|_| replay.turn(spacing)).collect();
+        assert!(turns.iter().all(|frames| frames.len() <= 1));
+        let progress = positions(&turns, "V020_SIGNED_RESIDENT_PROGRESS");
+        assert_eq!(
+            progress.first().copied(),
+            Some(first_progress),
+            "spacing {spacing}: non-RT first progress moved"
+        );
+        for pair in progress.windows(2) {
+            assert_eq!(
+                pair[1] - pair[0],
+                period,
+                "spacing {spacing}: non-RT evidence period changed"
+            );
+        }
+        assert_observed_in_order(&turns, &recovery);
+        for label in TRACE_SET {
+            assert!(
+                positions(&turns, label).is_empty(),
+                "spacing {spacing}: non-RT build queued {label}"
+            );
+        }
+        assert!(
+            turns.iter().any(|frames| frames.is_empty()),
+            "spacing {spacing}: original natural drain should eventually have no frame"
+        );
     }
 }

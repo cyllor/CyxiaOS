@@ -161,6 +161,7 @@ const EVIDENCE_WINDOWS: u64 = 4;
 // drain below proof_window, so up to this many drain turns can follow the
 // evidence cycle before progress must run again. A fast cadence clears the
 // credit on its natural drain turn, preserving the prior evidence schedule.
+#[cfg(cyxia_business_realtime)]
 const DRAIN_CREDIT_MAX: u8 = 3;
 const RECOVERY_NS: u64 = CLASS_LIMITS[Class::Recovery as usize];
 const LOAD_EVIDENCE: bool = crate::CONTROL_PLANE_ENABLED
@@ -3486,6 +3487,7 @@ fn run_tasks(
     let mut proof_window = next_window + EVIDENCE_WINDOWS;
     let mut console_window = next_window;
     let mut console_retry_after = 0;
+    #[cfg(cyxia_business_realtime)]
     let mut drain_fairness = DrainFairness::new();
     #[cfg(cyxia_business_package)]
     let mut control_poll_ns = 0;
@@ -3789,7 +3791,8 @@ fn run_tasks(
                     } else if let Some(index) = ready_record {
                         queue_ready(boot_epoch, &boot_actors, index, pending)
                     } else {
-                        queue_activity(
+                        #[cfg(cyxia_business_realtime)]
+                        let result = queue_activity(
                             tasks,
                             window,
                             &mut proof_window,
@@ -3797,7 +3800,17 @@ fn run_tasks(
                             &mut drain_fairness,
                             budget,
                             pending,
-                        )
+                        );
+                        #[cfg(not(cyxia_business_realtime))]
+                        let result = queue_activity(
+                            tasks,
+                            window,
+                            &mut proof_window,
+                            &mut next_evidence,
+                            budget,
+                            pending,
+                        );
+                        result
                     };
                     console_turn.encoded(pending.pending());
                     if encode && result.is_ok() {
@@ -4010,11 +4023,13 @@ fn queue_ready(
 /// credit and queues progress again. Queued drain work therefore cannot
 /// starve progress/CPU/business and vice versa, without adding work to a
 /// grant: each console turn still queues at most one frame.
+#[cfg(cyxia_business_realtime)]
 struct DrainFairness {
     credit: u8,
     prefer_trace: bool,
 }
 
+#[cfg(cyxia_business_realtime)]
 impl DrainFairness {
     const fn new() -> Self {
         Self {
@@ -4064,6 +4079,7 @@ impl DrainFairness {
 /// Queue at most one recovery report or realtime trace record for a drain
 /// turn on the existing CPU-accounted console path. This helper never loops:
 /// the caller passes one console turn and receives at most one queued frame.
+#[cfg(cyxia_business_realtime)]
 fn queue_drain_frame(
     fairness: &mut DrainFairness,
     pending: &mut OutputQueue<128>,
@@ -4095,6 +4111,7 @@ fn queue_activity(
     window: u64,
     proof_window: &mut u64,
     next: &mut EvidenceFrame,
+    #[cfg(cyxia_business_realtime)]
     fairness: &mut DrainFairness,
     budget: &mut Budget,
     pending: &mut OutputQueue<128>,
@@ -4112,14 +4129,17 @@ fn queue_activity(
             // Spend at most one runtime drain credit here instead; once the
             // earned slots are used, a due Roles turn has no credit and still
             // queues progress. No extra work is added to the granted turn.
+            // Non-realtime builds compile exactly the original progress arm.
+            #[cfg(cyxia_business_realtime)]
             if fairness.credit != 0 && queue_drain_frame(fairness, pending)? {
                 fairness.consume();
-            } else {
-                queue_progress(tasks, window, pending)?;
-                *proof_window = window + EVIDENCE_WINDOWS;
-                *next = EvidenceFrame::Budget;
-                fairness.grant();
+                return Ok(());
             }
+            queue_progress(tasks, window, pending)?;
+            *proof_window = window + EVIDENCE_WINDOWS;
+            *next = EvidenceFrame::Budget;
+            #[cfg(cyxia_business_realtime)]
+            fairness.grant();
         }
         EvidenceFrame::Budget => {
             budget.queue_evidence(pending)?;
@@ -4138,6 +4158,7 @@ fn queue_activity(
             {
                 *next = EvidenceFrame::Roles;
             }
+            #[cfg(cyxia_business_realtime)]
             fairness.grant();
         }
         #[cfg(cyxia_business_package)]
@@ -4149,16 +4170,25 @@ fn queue_activity(
             enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)?;
             *proof_window = (*proof_window).max(window + EVIDENCE_WINDOWS);
             *next = EvidenceFrame::Roles;
+            #[cfg(cyxia_business_realtime)]
             fairness.grant();
         }
         EvidenceFrame::Roles => {
-            // Natural drain slot below proof_window: drain one recovery
-            // report / realtime trace frame (alternating while both are
-            // pending) and clear the credit granted by the preceding evidence
-            // frames, so a fast cadence keeps its evidence schedule: the
-            // following due Roles turn queues progress.
-            queue_drain_frame(fairness, pending)?;
-            fairness.clear();
+            #[cfg(cyxia_business_realtime)]
+            {
+                // Natural drain slot below proof_window: drain one recovery
+                // report / realtime trace frame (alternating while both are
+                // pending) and clear the credit granted by the preceding
+                // evidence frames, so a fast cadence keeps its evidence
+                // schedule: the following due Roles turn queues progress.
+                queue_drain_frame(fairness, pending)?;
+                fairness.clear();
+            }
+            // Original non-realtime fallback: recovery report first, then
+            // realtime trace only when none was queued (trace is compiled out
+            // without realtime).
+            #[cfg(all(not(cyxia_business_realtime), cyxia_startup_catalog))]
+            queue_recovery_report(pending)?;
         }
     }
     Ok(())
