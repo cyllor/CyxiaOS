@@ -1,0 +1,66 @@
+{
+ "diagnosis": "f02-rt-rerun-diagnosis-20261216",
+ "source_head": "243fe78e4d8a2259897e7c1fcb0cb48e253d9f4b",
+ "branch": "work/v0303-unified-integration",
+ "judge_sha256": "c2b36db7debdeb6fb676ec09057a8defdfae6781da5fb824db4565a86176bae2",
+ "qemu_binaries": {
+  "current_attested": {
+   "path": "/Users/robin/cyxia-native/qemu-exact-20261106/build/qemu-system-aarch64",
+   "sha256": "a06346b96784fcb8989dd71f772d0a3d4b4cd5bbe162c923adb5de5d66058eb1"
+  },
+  "pre_repair_original": {
+   "path": "/Volumes/CyxiaOS-v0303-Cache/lane-9/qemu-pre-repair/qemu-system-aarch64.e5be7d6a",
+   "sha256": "e5be7d6a2383d7ba75553e22579f1717675ed37f82be259ac8a42235bf0877b7"
+  },
+  "ci_final5_original": {
+   "path": "/Volumes/CyxiaOS-v0303-Cache/target/qemu-f8ed8165-18ae-ci-apple-arm64/qemu-system-aarch64",
+   "sha256": "2b2212ff132655c3de5a0b893e2782b4d885021d9948b1c7dd75356d29d603bc"
+  },
+  "ci_executed_resigned_copy": {
+   "path": "/Volumes/CyxiaOS-v0303-Cache/rt-diag-20261216/qemu-2b2212ff",
+   "sha256": "1766d97d9b344e3890fef627a1bd92f4e1bc747c1b8e663c7d0e347da4acfabb",
+   "note": "xattr -c + codesign -f -s - of ci_final5_original; code unchanged"
+  },
+  "pre_repair_executed_resigned_copy": {
+   "path": "/Volumes/CyxiaOS-v0303-Cache/rt-diag-20261216/qemu-e5be7d6a",
+   "sha256": "e2b1aba2aa9a17cb616541391f44154efdb05e727705258d07d698fa4a75e894"
+  }
+ },
+ "kernel_sha256_periodic_on": "43111684b1ed399d8abb5c3991a422c2765712da6372ea576512d7c58b994154",
+ "captures": {
+  "original_rerun": {
+   "path": "/Volumes/CyxiaOS-v0303-Cache/rt-rerun-20261216",
+   "result_sha256": "6230342ebc7573a154e1d3eda080e58d198a408c9e61db339cd968229716a9ab",
+   "periodic_on_run_sha256": "4bd138fb16504b7fb6e3acea48bb870a0e54bd12d5f6afa9fb8532764eb43d4f",
+   "periodic_off_run_sha256": "4371fdda94fbbe0e7a962903725b909df09fecfde7249705a43f11a7ed497cd9",
+   "budget_off_run_sha256": "b0aa9755724f21b80fca2277857bbda24bb183e8b54d2e4597275cb768ebe436"
+  },
+  "diag_rerun_periodic_on": {
+   "path": "/Volumes/CyxiaOS-v0303-Cache/rt-diag-20261216/rerun-periodic-on",
+   "run_sha256": "6a92bbdca6d67e305fb64f45a87b1aec2771c075c8bc1a895b30763300f5dace",
+   "note": "canonical verifier run, new OUT, attested QEMU, no parallel lane builds"
+  },
+  "cross_binary_capture": {
+   "path": "/Volumes/CyxiaOS-v0303-Cache/rt-diag-20261216/cross-binary-2b2212ff",
+   "run_sha256": "f7c31428f0bbe0de065d1f6dba18804dbd00736d06dae91cac9b9ced3c232fbc",
+   "note": "diagnostic capture() only; attestation bypassed by design (CI binary copy)"
+  }
+ },
+ "evidence_files": {
+  "cross_binary_capture.py": "e41c4f5fb07c80853fe6291782305e5e1eb8c287746c7aeb8f8c9396a9d1793f",
+  "decision-turn-excerpts.json": "84346d71988505655927234d8f2117a6df52ee0729a3dc90c3e75baa6b66cdf0",
+  "decode_budget_trace.py": "93eea60a4f00203ca48a1f1a4d5f0716e8d8a1d77f041e59752b5922bb8a8b92",
+  "host-after-experiments.txt": "d91cc9cdff69b335e530c0d12c125ad8c894c0d36ea62e84dc4712da30025677",
+  "host-before-crossbinary.txt": "3f5b986d2e5037aaeb6729556662a6a02cc71272a59fc8e45bf9c8df51097fd0",
+  "host-before-rerun.txt": "94937d4dab9b37bd66a5e6a0149ce4dbfb2b7b1f3067883387e001571eba9375",
+  "report.md": "59b4e3ffd88e38b0742bedaffed6e664f95508449714e7cd6cc8a6260a7c6f02",
+  "sample-multi-excerpt.txt": "f3b44f01fab3484f16c8a77007b5e0aef335046cfdbd70a19f8dddf35d13c441",
+  "topo-probe-results.json": "123f251f214813b6ffdc2fbeaae6154e1fb4c639ea8bed209be7476aed9e0939",
+  "topo_probe.py": "ca1cb8d799a4a392afc29919810e2126d6e69fd519c13a9c584599f8dff7f988"
+ },
+ "qemu_source_tree": {
+  "path": "/Users/robin/cyxia-native/qemu-exact-20261106",
+  "head": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+  "pmu_part_pre_post_repair_identical": true
+ }
+}

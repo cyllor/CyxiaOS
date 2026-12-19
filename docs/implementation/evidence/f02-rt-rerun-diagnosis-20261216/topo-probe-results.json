@@ -1,0 +1,226 @@
+{
+ "upstream-homebrew-10.2.2/thread=multi": {
+  "greeting": {
+   "qemu": {
+    "micro": 2,
+    "minor": 2,
+    "major": 10
+   },
+   "package": ""
+  },
+  "status": {
+   "status": "paused",
+   "running": false
+  },
+  "cpu_indices": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "thread_ids": [
+   20588,
+   20588,
+   20588,
+   20588
+  ],
+  "distinct_threads": 1,
+  "exit": 0
+ },
+ "upstream-homebrew-10.2.2/thread=single": {
+  "greeting": {
+   "qemu": {
+    "micro": 2,
+    "minor": 2,
+    "major": 10
+   },
+   "package": ""
+  },
+  "status": {
+   "status": "paused",
+   "running": false
+  },
+  "cpu_indices": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "thread_ids": [
+   20589,
+   20589,
+   20589,
+   20589
+  ],
+  "distinct_threads": 1,
+  "exit": 0
+ },
+ "current-a06346b9/thread=multi": {
+  "greeting": {
+   "qemu": {
+    "micro": 2,
+    "minor": 2,
+    "major": 10
+   },
+   "package": "v10.2.2-dirty"
+  },
+  "status": {
+   "status": "paused",
+   "running": false
+  },
+  "cpu_indices": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "thread_ids": [
+   20590,
+   20590,
+   20590,
+   20590
+  ],
+  "distinct_threads": 1,
+  "exit": 0
+ },
+ "current-a06346b9/thread=single": {
+  "greeting": {
+   "qemu": {
+    "micro": 2,
+    "minor": 2,
+    "major": 10
+   },
+   "package": "v10.2.2-dirty"
+  },
+  "status": {
+   "status": "paused",
+   "running": false
+  },
+  "cpu_indices": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "thread_ids": [
+   20591,
+   20591,
+   20591,
+   20591
+  ],
+  "distinct_threads": 1,
+  "exit": 0
+ },
+ "pre-repair-e5be7d6a-resigned/thread=multi": {
+  "greeting": {
+   "qemu": {
+    "micro": 2,
+    "minor": 2,
+    "major": 10
+   },
+   "package": "v10.2.2-dirty"
+  },
+  "status": {
+   "status": "paused",
+   "running": false
+  },
+  "cpu_indices": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "thread_ids": [
+   20592,
+   20592,
+   20592,
+   20592
+  ],
+  "distinct_threads": 1,
+  "exit": 0
+ },
+ "pre-repair-e5be7d6a-resigned/thread=single": {
+  "greeting": {
+   "qemu": {
+    "micro": 2,
+    "minor": 2,
+    "major": 10
+   },
+   "package": "v10.2.2-dirty"
+  },
+  "status": {
+   "status": "paused",
+   "running": false
+  },
+  "cpu_indices": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "thread_ids": [
+   20593,
+   20593,
+   20593,
+   20593
+  ],
+  "distinct_threads": 1,
+  "exit": 0
+ },
+ "ci-2b2212ff-resigned/thread=multi": {
+  "greeting": {
+   "qemu": {
+    "micro": 2,
+    "minor": 2,
+    "major": 10
+   },
+   "package": "v10.2.2-dirty"
+  },
+  "status": {
+   "status": "paused",
+   "running": false
+  },
+  "cpu_indices": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "thread_ids": [
+   20594,
+   20594,
+   20594,
+   20594
+  ],
+  "distinct_threads": 1,
+  "exit": 0
+ },
+ "ci-2b2212ff-resigned/thread=single": {
+  "greeting": {
+   "qemu": {
+    "micro": 2,
+    "minor": 2,
+    "major": 10
+   },
+   "package": "v10.2.2-dirty"
+  },
+  "status": {
+   "status": "paused",
+   "running": false
+  },
+  "cpu_indices": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "thread_ids": [
+   20596,
+   20596,
+   20596,
+   20596
+  ],
+  "distinct_threads": 1,
+  "exit": 0
+ }
+}

@@ -1,0 +1,11 @@
+2026-12-16 18:26:39
+18:26  up 1 day,  7:06, 3 users, load averages: 2.14 2.49 2.49
+ %CPU COMM
+ 43.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 17.3 /Applications/Microsoft Edge.app/Contents/Frameworks/Microsoft Edge Framework.framework/Versions/158.0.4370.61/Helpers/Microsoft Edge Helper (Aperitif).app/Contents/MacOS/Microsoft Edge Helper (Aperitif)
+ 13.1 /Applications/WeChat.app/Contents/MacOS/WeChat
+ 12.1 /Applications/wpsoffice.app/Contents/MacOS/wpsoffice
+ 10.2 /usr/sbin/coreaudiod
+  6.7 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  4.3 /Applications/Claude.app/Contents/MacOS/Claude
+System-wide memory free percentage: 42%

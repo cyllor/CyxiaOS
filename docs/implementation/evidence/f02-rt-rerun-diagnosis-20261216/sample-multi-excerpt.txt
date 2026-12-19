@@ -1,0 +1,14 @@
+    117 Thread_2522116   DispatchQueue_1: com.apple.main-thread  (serial)
+    117 Thread_2522117
+    117 Thread_2522119
+    117 Thread_2522120
+    117 Thread_2522121
+    +       114 mttcg_cpu_thread_fn  (in qemu-system-aarch64) + 224  [0x1003f5930]  tcg-accel-ops-mttcg.c:88
+    +       3 mttcg_cpu_thread_fn  (in qemu-system-aarch64) + 248  [0x1003f5948]  tcg-accel-ops-mttcg.c:93
+    117 Thread_2522122
+    +       117 mttcg_cpu_thread_fn  (in qemu-system-aarch64) + 224  [0x1003f5930]  tcg-accel-ops-mttcg.c:88
+    117 Thread_2522123
+    +       117 mttcg_cpu_thread_fn  (in qemu-system-aarch64) + 224  [0x1003f5930]  tcg-accel-ops-mttcg.c:88
+    117 Thread_2522124
+    +       117 mttcg_cpu_thread_fn  (in qemu-system-aarch64) + 224  [0x1003f5930]  tcg-accel-ops-mttcg.c:88
+    117 Thread_2522127
