@@ -7,7 +7,8 @@
 一次 loss 之后完整观测到的作业判定 PASS。
 
 本报告只覆盖 verifier 与 host 回归；不改 guest、`RECORDS=192`、`TIMEOUT_SECONDS=90`、
-O1/O2/O5/O6、设计册或 manifest。设计与验收文本的同步由 lead 处理；正式门状态不变。
+O1/O2/O5/O6、设计册或 manifest。设计与验收文本已由同日 OW08 同步到 F02/03/04 与
+`f02-owner-decisions-20261219.md` §7（见该文件 §7.2）；正式门状态不变。
 
 ## 1. 授权的语义（实现口径）
 
@@ -123,7 +124,10 @@ QEMU / native。未运行项见 §5。
   的直接结果。
 - **post-loss 最小链仅对 periodic 生效**；budget case 任何 loss 仍旧严格失败。
   没有修改 `RECORDS`、`TIMEOUT_SECONDS`、预算阈值、trace 事件/帧格式或 guest。
-- **未改设计册/manifest**（lead 负责同步 F02/03/owner record）；正式门仍为
-  `Proposed` / `G0 REVIEW_PENDING` / `G1 NOT_READY` / 正式门 `NOT_RUN`。
-- **未运行**：QEMU/native RT trial、GitHub Actions 重跑、cargo 全量测试、设计
-  consolidated/self-test 检查（非本 lane 文件）。本报告不宣称任何 native/门状态通过。
+- **设计同步（OW08）**：F02 `:149`、03 RT-T36 后续修订注、04 “后续 owner 修订（OW05–OW07）”
+  与 owner 记录 §7 已同步本有界 trace-loss 语义，并保留旧 e8 严格裁决为历史；见
+  `f02-owner-decisions-20261219.md` §7.2。设计册/manifest 的变动仅在 OW08 提交，本 lane
+  未改；正式门仍为 `Proposed` / `G0 REVIEW_PENDING` / `G1 NOT_READY` / 正式门 `NOT_RUN`。
+- **未运行**：QEMU/native RT trial、GitHub Actions 重跑、cargo 全量测试。设计
+  consolidated/self-test 与 design_archive 检查由同日 OW08 执行（见
+  `f02-owner-decisions-20261219.md` §7.3）。本报告不宣称任何 native/门状态通过。
