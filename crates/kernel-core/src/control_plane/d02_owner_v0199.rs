@@ -61,6 +61,66 @@ pub struct ReceiptHistoryCapacity {
     pub retired_task_fences: usize,
     pub available_retired_task_fences: usize,
 }
+/// Generation binding for one read-only D02 group observation. `boot` and
+/// `executor` must name the live owner incarnation, and `group` must be the
+/// exact registered `(id, generation)` task-group identity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GroupKey {
+    pub boot: u64,
+    pub executor: u64,
+    pub group: Identity,
+}
+/// Typed, read-only current-window candidate inputs for one registered D02
+/// task group. Every field is derived from the live owner state at the
+/// sampled instant; none is a granted credit. Reading never advances time,
+/// clears receipts or spends tokens, and token observations alone never
+/// authorize a creation: `accept`/`start_one` remain the sole admission
+/// authorities.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GroupObservation {
+    /// Exact owner/group generation this observation was read under.
+    pub key: GroupKey,
+    /// Effective creation-token limit for the current window: the accepted
+    /// policy limit while `now < policy_until_ns`, otherwise the profile
+    /// default. It is never a fixed literal.
+    pub limit: u16,
+    /// `D02Limits::default_group_tokens`, restored after policy expiry.
+    pub default_limit: u16,
+    /// Creation tokens actually consumed in the current window.
+    pub used: u16,
+    /// `limit.saturating_sub(used)`: observable remaining token capacity.
+    pub available: u16,
+    /// Current token-window index (`now / window_ns`).
+    pub window_index: u64,
+    /// Configured token-window length from the active profile.
+    pub window_ns: u64,
+    /// Nanoseconds until the current token window rolls over.
+    pub window_remaining_ns: u64,
+    /// Effective policy version for the current window; `0` when no accepted
+    /// policy is live and the profile default is in effect.
+    pub policy_version: u64,
+    /// Raw accepted-policy expiry (`0` when never accepted; a past value means
+    /// the accepted policy expired and the profile default is back in effect).
+    pub policy_until_ns: u64,
+    /// True iff the owner/group generations match and no `State::Unknown`
+    /// receipt in this group leaves occupancy or token use unresolved.
+    pub healthy: bool,
+    /// Occupied threads in this group: live `Created` plus `Unknown`.
+    pub occupied: usize,
+    /// `Created` receipts still occupied (live business threads) in this group.
+    pub live: usize,
+    /// Queued receipts in this group that have not started.
+    pub queued: usize,
+    /// `State::Unknown` receipts in this group.
+    pub unknown: usize,
+    /// Whether an accepted policy effect is still held for terminal custody;
+    /// every admission change is refused while this is true.
+    pub policy_pending: bool,
+    /// Whether a *changed* token limit is currently refused by the change
+    /// cooldown or rolling change limit. Preserving the current limit remains
+    /// admissible because a same-value renewal is not a change.
+    pub change_blocked: bool,
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Request {
     pub caller: Identity,
@@ -619,6 +679,71 @@ impl Owner {
             None
         };
         Ok([None, live, None, Some(pending as u64)])
+    }
+    /// Read-only, generation-bound current-window candidate inputs for one
+    /// registered group. `boot`/`executor` and `group` must match the live
+    /// owner incarnation and exact registered group generation; an old
+    /// generation or unknown group is `Stale`. The fixed scan does not
+    /// advance time, clear receipts or spend tokens.
+    pub fn observe_group(&self, key: GroupKey, now: u64) -> Result<GroupObservation, Error> {
+        if self.boot == 0 || self.executor == 0 {
+            return Err(Error::NotReady);
+        }
+        if key.boot == 0 || key.executor == 0 || !key.group.valid() {
+            return Err(Error::Denied);
+        }
+        if key.boot != self.boot || key.executor != self.executor {
+            return Err(Error::Stale);
+        }
+        self.ready(now)?;
+        let i = self.group(key.group)?;
+        let limits = self.limits();
+        let window_ns = limits.window_ns;
+        let window_index = now / window_ns;
+        let g = self.groups[i].unwrap();
+        let default_limit = limits.default_group_tokens;
+        let limit = Self::limit(g, now, default_limit);
+        let used = if g.window == window_index { g.used } else { 0 };
+        let policy_version = if now < g.until { g.version } else { 0 };
+        let change_blocked = g.last_change != 0 && now - g.last_change < window_ns
+            || g.changes[..g.change_count]
+                .iter()
+                .filter(|&&t| now - t < CHANGE_WINDOW_NS)
+                .count()
+                >= MAX_POLICY_CHANGES;
+        let (mut occupied, mut live, mut queued, mut unknown) = (0, 0, 0, 0);
+        for row in self.rows[..limits.max_retained_receipts]
+            .iter()
+            .flatten()
+            .filter(|r| r.req.group == key.group)
+        {
+            occupied += usize::from(row.occupied);
+            match row.state {
+                State::Queued => queued += 1,
+                State::Unknown => unknown += 1,
+                State::Created(_) if row.occupied => live += 1,
+                _ => {}
+            }
+        }
+        Ok(GroupObservation {
+            key,
+            limit,
+            default_limit,
+            used,
+            available: limit.saturating_sub(used),
+            window_index,
+            window_ns,
+            window_remaining_ns: window_ns - now % window_ns,
+            policy_version,
+            policy_until_ns: g.until,
+            healthy: unknown == 0,
+            occupied,
+            live,
+            queued,
+            unknown,
+            policy_pending: g.work.is_some(),
+            change_blocked,
+        })
     }
     pub fn legal(&self, group: Identity, limit: u16, now: u64) -> bool {
         if self.ready(now).is_err() || !ActionV2::SpawnTokens(limit).valid() {
