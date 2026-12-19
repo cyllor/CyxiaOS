@@ -239,12 +239,13 @@ jobs:
           git -C "$q" apply --check "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
           git -C "$q" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
           git -C "$q" diff --check
-          (
-            cd "$q"
-            ./configure --target-list=aarch64-softmmu --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror \
-              2>&1 | tee "$dist/qemu-configure.log"
-            ninja -C build qemu-system-aarch64 2>&1 | tee "$dist/qemu-build.log"
-          )
+          # QEMU_BUILD_ENV (PYTHONHASHSEED=0, LC_ALL=C, TZ=UTC) is applied to
+          # configure and ninja inside the helper: meson's decodetree custom
+          # target inherits it, so decode-*.c.inc layout and the binary SHA no
+          # longer depend on Python hash randomisation.  Phase wall times and
+          # the exact environment go to artifacts/realtime-inputs/tools/.
+          python3 -B tools/realtime_ci_inputs.py build --variant pmu --source "$q" --dist "$dist" \
+            --evidence artifacts/realtime-inputs/tools
           python3 -B tools/realtime_ci_inputs.py package --variant pmu --source "$q" --dist "$dist" \
             --evidence artifacts/realtime-inputs/tools
           manifest=$(python3 -B tools/realtime_ci_inputs.py verify --variant pmu --source "$q" --dist "$dist" \
@@ -261,7 +262,8 @@ jobs:
           git -C "$q" apply --check "$GITHUB_WORKSPACE/tools/qemu/cyxia-mttcg-cntpct.patch"
           git -C "$q" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-mttcg-cntpct.patch"
           git -C "$q" diff --check
-          ninja -C "$q/build" qemu-system-aarch64 2>&1 | tee "$dist/qemu-build.log"
+          python3 -B tools/realtime_ci_inputs.py build --variant production --source "$q" --dist "$dist" \
+            --evidence artifacts/realtime-inputs/tools
           python3 -B tools/realtime_ci_inputs.py package --variant production --source "$q" --dist "$dist" \
             --evidence artifacts/realtime-inputs/tools
           manifest=$(python3 -B tools/realtime_ci_inputs.py verify --variant production --source "$q" --dist "$dist" \
@@ -501,6 +503,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/realtime-default-host
+          host_phase_started=$(date +%s)
           cargo test --locked --offline -p cyxia-kernel-core -p cyxia-prototype -p cyxia-contracts \
             2>&1 | tee artifacts/realtime-default-host/rust.log
           RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
@@ -516,12 +519,24 @@ jobs:
             tests.host.test_native_arena_recovery \
             tests.host.test_signed_startup_packages \
             2>&1 | tee artifacts/realtime-default-host/host.log
+          host_phase_finished=$(date +%s)
+          printf '%s\n%s\n' "$host_phase_started" "$host_phase_finished" \
+            > artifacts/realtime-default-host/host-phase.unix
           python3 -B tools/verify_v0303_realtime_default.py run \
             --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
             --qemu-source "$RUNNER_TEMP/rt-qemu" \
             --output "$RUNNER_TEMP/rt-default-evidence" \
             > artifacts/realtime-default-host/native-run.json
           sha256sum -c artifacts/realtime-default-host/qemu.sha256
+      - name: Record the host-phase runner-speed proxy (diagnostic evidence only)
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python3 -B tools/realtime_ci_inputs.py host-phase \
+            --host-log artifacts/realtime-default-host/host.log \
+            --output artifacts/realtime-default-host/runner-speed.json \
+            --phase-file artifacts/realtime-default-host/host-phase.unix
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
