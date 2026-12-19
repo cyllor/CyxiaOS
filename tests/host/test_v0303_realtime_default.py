@@ -13,7 +13,7 @@ import zlib
 from tools.verify_v0303_realtime_default import (
     ANCHOR_PRIORITY, BUDGET_NS, DEADLINE_NS, EXIT_MARGIN_NS, PERIOD_NS,
     PROBE_MAGIC, ROOT, TARGET, attest_production_qemu, capture_failure_observations,
-    check, checked_build, decode, verify_probe,
+    check, checked_build, decode, replay, verify_probe,
 )
 
 
@@ -66,6 +66,17 @@ def reference_qmp():
         records += [{"direction": "send", "message": {"execute": name, "id": seq}},
                     {"direction": "receive", "message": {"return": value, "id": seq}}]
     return records
+
+
+# D4 a4 attempt4 budget-off probe-1/2/3.bin as
+# (completed, total, wake, terms, progress). Start at a4f7d2b3.
+D4_BUDGET_TERMS = 1 << 32
+D4_BUDGET_SUM = 9_223_372_039_002_259_456
+D4_BUDGET_PROBES = {
+    "1": (2, D4_BUDGET_SUM, 50_549_769_504, D4_BUDGET_TERMS, 68_891_462),
+    "2": (0, 0, 0, D4_BUDGET_TERMS, 10_836_612),
+    "3": (2, D4_BUDGET_SUM, 50_535_987_168, D4_BUDGET_TERMS, 74_340_505),
+}
 
 
 class StartupWaitDiagnostics(unittest.TestCase):
@@ -693,16 +704,81 @@ class RealtimeDefaultTests(unittest.TestCase):
         terms = 1_000_000
         raw = struct.pack("<8Q", PROBE_MAGIC, 3, terms * (terms + 1) // 2,
                           2_500_000_000, terms, terms, 0, 0)
-        self.assertEqual(verify_probe(raw, "periodic", 3)["completed"], 3)
+        self.assertEqual(verify_probe(raw, "periodic", 3, slot="2")["completed"], 3)
         for index in (0, 2, 4, 6):
             altered = bytearray(raw)
             altered[index * 8] ^= 1
             with self.assertRaises(ValueError):
-                verify_probe(altered, "periodic", 3)
+                verify_probe(altered, "periodic", 3, slot="2")
         with self.assertRaises(ValueError):
-            verify_probe(raw, "budget", 0)
+            verify_probe(raw, "budget", 0, slot="2")
         with self.assertRaises(ValueError):
-            verify_probe(raw, "periodic", 4)
+            verify_probe(raw, "periodic", 4, slot="2")
+
+    def test_probe_scope_allows_general_completion_on_budget_off(self):
+        terms = D4_BUDGET_TERMS
+        self.assertEqual(D4_BUDGET_SUM, terms * (terms + 1) // 2)
+        raw = {slot: struct.pack("<8Q", PROBE_MAGIC, *values, 0, 0)
+               for slot, values in D4_BUDGET_PROBES.items()}
+        rt = verify_probe(raw["2"], "budget", 0, slot="2")
+        self.assertEqual((rt["completed"], rt["sum"], rt["sleep_until_ns"], rt["last_iteration"]),
+                         (0, 0, 0, 10_836_612))
+        for slot in ("1", "3"):
+            completed, total, wake, _, progress = D4_BUDGET_PROBES[slot]
+            general = verify_probe(raw[slot], "budget", 1, slot=slot)
+            self.assertEqual((general["completed"], general["sum"], general["sleep_until_ns"],
+                              general["terms"], general["last_iteration"]),
+                             (completed, total, wake, terms, progress))
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "serial.bin").write_bytes(uart(rows("budget")))
+            for slot, value in raw.items():
+                (root / f"probe-{slot}.bin").write_bytes(value)
+            replayed = replay(root, "budget", "off")
+            self.assertEqual(replayed["verdict"]["status"], "PASS")
+            self.assertEqual([replayed["probes"][slot]["completed"] for slot in ("1", "2", "3")],
+                             [2, 0, 2])
+            # The GENERAL probe fix does not turn a lost RT trace into a PASS.
+            (root / "serial.bin").write_bytes(uart(
+                rows("budget") + [("RT_TRACE_LOST", 2, 1, 0)]))
+            with self.assertRaises(ValueError):
+                replay(root, "budget", "off")
+
+    def test_probe_slot_scope_rejects_zero_and_malformed_structures(self):
+        fields = ("magic", "completed", "total", "wake", "terms", "progress",
+                  "reserved0", "reserved1")
+        general, rt = D4_BUDGET_PROBES["1"], D4_BUDGET_PROBES["2"]
+
+        def probe(values):
+            return struct.pack("<8Q", PROBE_MAGIC, *values, 0, 0)
+
+        def alter(values, **changes):
+            words = dict(zip(fields, (PROBE_MAGIC, *values, 0, 0)))
+            words.update(changes)
+            return struct.pack("<8Q", *(words[field] for field in fields))
+
+        self.assertEqual(probe(general), alter(general))
+        self.assertEqual(probe(rt), alter(rt))
+        self.assertEqual(verify_probe(probe(general), "budget", 1, slot="1")["completed"], 2)
+        self.assertEqual(verify_probe(probe(rt), "budget", 0, slot="2")["completed"], 0)
+        for bad in (b"\0" * 64, alter(general, magic=0), alter(general, magic=PROBE_MAGIC ^ 1),
+                    alter(general, terms=1_000_000), alter(general, reserved0=1),
+                    alter(general, reserved1=1), alter(general, progress=0),
+                    alter(general, progress=1), alter(general, progress=D4_BUDGET_TERMS + 2),
+                    alter(general, completed=0), alter(general, completed=0, total=0),
+                    alter(general, total=0), alter(general, total=D4_BUDGET_TERMS),
+                    alter(general, total=D4_BUDGET_SUM + 1), alter(general, wake=0),
+                    alter(general, completed=2, wake=0)):
+            with self.subTest(scope="general", bad=bad.hex()), self.assertRaises(ValueError):
+                verify_probe(bad, "budget", 1, slot="1")
+        for bad in (alter(rt, magic=0), alter(rt, terms=1_000_000), alter(rt, progress=0),
+                    alter(rt, progress=D4_BUDGET_TERMS), alter(rt, progress=D4_BUDGET_TERMS + 2),
+                    alter(rt, completed=1), alter(rt, completed=1, total=D4_BUDGET_SUM, wake=1),
+                    alter(rt, total=D4_BUDGET_SUM), alter(rt, wake=1)):
+            with self.subTest(scope="rt", bad=bad.hex()), self.assertRaises(ValueError):
+                verify_probe(bad, "budget", 0, slot="2")
+        with self.assertRaises(ValueError):
+            verify_probe(probe(general), "budget", 1, slot="4")
 
     def test_build_profile_rejects_selftest_and_unsigned_production(self):
         with TemporaryDirectory() as temporary:

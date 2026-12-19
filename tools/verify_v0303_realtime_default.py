@@ -49,6 +49,7 @@ TIMEOUT_SECONDS = 90
 PROBE_MAGIC = 0x4359585254443031
 PROBE_BYTES = 64
 BACKING_BYTES = 29 * 4096
+RT_PROBE_SLOT = "2"
 TERMS = {"periodic": 1_000_000, "budget": 1 << 32}
 CASES = tuple(TERMS)
 RUN_CASES = {"periodic-on": ("periodic", "on"), "periodic-off": ("periodic", "off"),
@@ -313,18 +314,38 @@ def check(events, case, control_plane="off"):
             "hardware_qualification": False, "formal_verdict": False}
 
 
-def verify_probe(raw, case, minimum_completed):
-    require(case in CASES and len(raw) == PROBE_BYTES, "incomplete native computation probe")
+def verify_probe(raw, case, minimum_completed, slot=RT_PROBE_SLOT):
+    """Check one slot under its own RT (slot 2) or GENERAL (slot 1/3) scope.
+
+    Only selector/slot 2 is the signed RT owner. Slots 1 and 3 execute the
+    same ELF as GENERAL tasks, so they may legitimately complete whole inner
+    sums; the budget non-completion rule applies to slot 2 only.
+    """
+    if type(slot) is int:
+        slot = str(slot)
+    require(case in CASES and slot in ("1", "2", "3"), "unknown probe slot or workload")
+    require(len(raw) == PROBE_BYTES, "incomplete native computation probe")
     magic, completed, total, wake, terms, progress, reserved0, reserved1 = struct.unpack("<8Q", raw)
     require(magic == PROBE_MAGIC and terms == TERMS[case] and not reserved0 and not reserved1,
             "native computation identity differs")
     require(1 < progress <= terms + 1, "EL0 computation did not execute")
-    if case == "periodic":
-        require(completed >= minimum_completed > 0 and total == terms * (terms + 1) // 2
-                and wake > 0, "EL0 arithmetic or explicit sleep result differs")
-    else:
+    arithmetic = terms * (terms + 1) // 2
+    if slot == RT_PROBE_SLOT and case == "budget":
         require(completed == total == wake == 0 and progress < terms,
                 "overrun workload unexpectedly completed")
+    elif case == "periodic":
+        require(completed >= minimum_completed > 0 and total == arithmetic and wake > 0,
+                "EL0 arithmetic or explicit sleep result differs")
+    else:
+        # The EL0 probe keeps one inner sum T(T+1)/2, not completed times that
+        # sum: total is zero until the first completion and stays that single
+        # sum afterwards. wake is written only after a sleep returns, so a
+        # second completion (or later) cannot have a zero wake value.
+        require(total == (arithmetic if completed else 0),
+                "GENERAL EL0 arithmetic structure differs")
+        require(completed != 0 or wake == 0, "GENERAL sleep result before first completion")
+        require(completed < 2 or wake > 0,
+                "GENERAL sleep result is inconsistent with completed jobs")
     return {"completed": completed, "sum": total, "sleep_until_ns": wake,
             "terms": terms, "last_iteration": progress}
 
@@ -942,9 +963,9 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     observed = decode(bytes(raw_serial))
                     result["topology"] = reference_topology(qmp.transcript, observed)
                     verdict = check(observed, case, control_plane)
-                    probe_results = {slot: verify_probe(value, case,
-                        verdict["completed_jobs"] if slot == "2" else 1)
-                        for slot, value in probes.items()}
+                    probe_results = {slot: verify_probe(
+                        value, case, verdict["completed_jobs"] if slot == RT_PROBE_SLOT else 1,
+                        slot=slot) for slot, value in probes.items()}
                     result.update(status="PASS", verdict=verdict, probes=probe_results)
                     break
                 require(proc.poll() is None, "QEMU exited before the registered outcome")
@@ -994,8 +1015,9 @@ def replay(directory, case, control_plane="off"):
     events = decode(serial)
     verdict = check(events, case, control_plane)
     raw = {str(i): (directory / f"probe-{i}.bin").read_bytes() for i in (1, 2, 3)}
-    probes = {slot: verify_probe(data, case, verdict["completed_jobs"] if slot == "2" else 1)
-              for slot, data in raw.items()}
+    probes = {slot: verify_probe(
+        data, case, verdict["completed_jobs"] if slot == RT_PROBE_SLOT else 1, slot=slot)
+        for slot, data in raw.items()}
     result = {"verdict": verdict, "probes": probes, "evidence": "RAW_UART_AND_EL0_READBACK",
               "guest_execution": "REQUIRES_MATCHING_CAPTURE_PROVENANCE"}
     # Legacy UART and probe fixtures remain replayable without acquiring a
