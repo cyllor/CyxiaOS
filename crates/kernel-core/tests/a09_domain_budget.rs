@@ -261,6 +261,63 @@ fn parent_permits_and_per_cpu_turns_enforce_max_parallelism() {
 }
 
 #[test]
+fn root_permit_exhaustion_denies_a_new_turn_on_a_free_cpu_without_state_change() {
+    let cpus = [cpu(10), cpu(20), cpu(30), cpu(40)];
+    let mut ledger = budget(1_000, limit(1_000, 3));
+    for current in cpus {
+        ledger.register_cpu(current, 1_000, 0).unwrap();
+    }
+    // All three root permits are delegated once; the parent direct account
+    // has no hidden spare permit.
+    ledger.delegate_subject(S1, limit(600, 2)).unwrap();
+    ledger.delegate_subject(S2, limit(400, 1)).unwrap();
+    assert_eq!(ledger.direct_account().limit, limit(0, 0));
+
+    let first = ledger.reserve(S1, cpus[0], at(0), 100).unwrap();
+    let second = ledger.reserve(S1, cpus[1], at(0), 100).unwrap();
+    let third = ledger.reserve(S2, cpus[2], at(0), 100).unwrap();
+    assert_eq!(ledger.outstanding_turns(), 3);
+    // CPU 40 is idle and has its full supply. The old test attempted a
+    // reservation on a busy CPU, so per-CPU Busy masked the root permit
+    // limit; this request must instead be denied by the root/subject permit
+    // accounting with no account or lifetime state changed.
+    let before = (
+        ledger.direct_account(),
+        ledger.subject_account(S1).unwrap(),
+        ledger.subject_account(S2).unwrap(),
+        ledger.cpu_account(cpus[3]).unwrap(),
+        ledger.lifetime_actual_ns(),
+        ledger.lifetime_charged_ns(),
+        ledger.debt_ns(),
+    );
+    assert_eq!(
+        ledger.reserve(S1, cpus[3], at(0), 100),
+        Err(Error::Capacity)
+    );
+    assert_eq!(ledger.outstanding_turns(), 3);
+    assert_eq!(ledger.direct_account(), before.0);
+    assert_eq!(ledger.subject_account(S1).unwrap(), before.1);
+    assert_eq!(ledger.subject_account(S2).unwrap(), before.2);
+    assert_eq!(ledger.cpu_account(cpus[3]).unwrap(), before.3);
+    assert_eq!(ledger.lifetime_actual_ns(), before.4);
+    assert_eq!(ledger.lifetime_charged_ns(), before.5);
+    assert_eq!(ledger.debt_ns(), before.6);
+    assert_eq!(ledger.cpu_account(cpus[3]).unwrap().held_ns, 0);
+    assert!(ledger.audit().is_ok());
+
+    // Releasing one root permit lets exactly one new turn on the free CPU.
+    ledger.cancel(first, cpus[0]).unwrap();
+    let replacement = ledger.reserve(S1, cpus[3], at(0), 100).unwrap();
+    assert_eq!(replacement.cpu(), cpus[3]);
+    assert_eq!(ledger.outstanding_turns(), 3);
+    assert!(ledger.audit().is_ok());
+    ledger.cancel(second, cpus[1]).unwrap();
+    ledger.cancel(third, cpus[2]).unwrap();
+    ledger.cancel(replacement, cpus[3]).unwrap();
+    assert!(ledger.audit().is_ok());
+}
+
+#[test]
 fn zero_quota_is_not_unlimited_and_never_admits() {
     let mut zero = budget(1_000, limit(0, 0));
     assert!(zero.audit().is_ok());

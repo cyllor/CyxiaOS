@@ -20,7 +20,7 @@ pub(super) fn finish(
     // index is not part of this lane. Fail closed instead of wrapping slot 0.
     // The default build keeps the original expression unchanged.
     #[cfg(feature = "unified-cpu-pool")]
-    let Some(index) = slot.checked_sub(1) else {
+    let Some(index) = settlement::settlement_record_index(slot) else {
         fatal(BUSINESS_FAULT)
     };
     #[cfg(not(feature = "unified-cpu-pool"))]

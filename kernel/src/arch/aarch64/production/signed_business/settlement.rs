@@ -95,6 +95,36 @@ pub(super) struct Receipt {
 
 static MAILBOXES: [Mailbox<Request, Receipt>; CPUS] = [const { Mailbox::new() }; CPUS];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+/// Candidate record-index mapping for `settlement_finish`: CPU slot 0 owns
+/// the bootstrap mailbox but has no per-CPU settlement/worker record row.
+/// Returning `None` lets that slot fail closed instead of wrapping the index.
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) const fn settlement_record_index(slot: usize) -> Option<usize> {
+    slot.checked_sub(1)
+}
+
+/// Host-harness publication seam for the mailbox identity/key mismatch
+/// guards. The real producer always derives `Key` from the same dispatch;
+/// this constructor lets the bounded harness exercise the fail-closed branch.
+#[cfg(all(test, feature = "unified-cpu-pool"))]
+#[allow(dead_code)]
+pub(super) fn publish_mismatch_for_test(
+    slot: usize,
+    request: Request,
+    key_generation: u64,
+    key_sequence: u64,
+) -> bool {
+    slot < CPUS
+        && MAILBOXES[slot]
+            .publish(
+                Key {
+                    generation: key_generation,
+                    sequence: key_sequence,
+                },
+                request,
+            )
+            .is_ok()
+}
 // One preallocated charge covers the mailboxes, the five reliable-wake
 // handshake words owned by signed_business (producer sequence, observed
 // sequence, wake count, waiter armed flag, waiter snapshot), the single-word

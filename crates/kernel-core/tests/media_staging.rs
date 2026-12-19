@@ -1749,6 +1749,131 @@ fn check_boot_scoped_ipc(
             ),
             Err(Error::Stale)
         );
+        // The feature branch of the existing lookup_current must keep the
+        // legacy CPU0 placement gate on a real policy/table: CPU0 still
+        // authorizes, CPU1 is not widened, and stale holder/capability
+        // generations fail before verify_live.
+        assert_eq!(
+            caps.lookup_current(policy, &valid, sender, 0, handle, label, target, |r| {
+                assert_eq!(*r, record);
+                Ok(())
+            }),
+            Ok(record)
+        );
+        assert_eq!(
+            caps.lookup_current(
+                policy,
+                &valid,
+                sender,
+                1,
+                handle,
+                label,
+                target,
+                |_| panic!("feature lookup_current widened authority to CPU1"),
+            ),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            caps.lookup_current(
+                policy,
+                &valid,
+                wrong_holder,
+                0,
+                handle,
+                label,
+                target,
+                |_| panic!("stale holder reached lookup_current live check"),
+            ),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            caps.lookup_current(
+                policy,
+                &valid,
+                sender,
+                0,
+                handle ^ (1_u64 << 32),
+                label,
+                target,
+                |_| panic!("stale capability reached lookup_current live check"),
+            ),
+            Err(Error::Stale)
+        );
+
+        // svc::send and svc::receive share authorize(). A placement for a
+        // different CPU, or an ineligible placement for the calling CPU, is
+        // denied before live verification, payload checks or credit changes.
+        let mismatch = svc::Caller {
+            placement: Placement {
+                cpu: 1,
+                eligible: true,
+            },
+            ..caller
+        };
+        let mut send_regs = [0u64; 31];
+        send_regs[..6].copy_from_slice(&[handle, 0x1000, 1, 3, 0, 1]);
+        send_regs[8] = 0x30;
+        assert_eq!(
+            svc::send(
+                &mut queue,
+                &caps,
+                mismatch,
+                0x5600_0000,
+                &send_regs,
+                label,
+                b"mismatch",
+                |_| panic!("CPU placement mismatch reached verify_live"),
+                0,
+                |_| panic!("CPU placement mismatch reached payload admission"),
+            ),
+            Err(IpcError::Auth)
+        );
+        assert_eq!(queue.pending(), 1);
+        let ineligible = svc::Caller {
+            placement: Placement {
+                cpu: 0,
+                eligible: false,
+            },
+            ..caller
+        };
+        assert_eq!(
+            svc::send(
+                &mut queue,
+                &caps,
+                ineligible,
+                0x5600_0000,
+                &send_regs,
+                label,
+                b"ineligible",
+                |_| panic!("ineligible placement reached verify_live"),
+                0,
+                |_| panic!("ineligible placement reached payload admission"),
+            ),
+            Err(IpcError::Auth)
+        );
+        assert_eq!(queue.pending(), 1);
+
+        let mut recv_regs = [0u64; 31];
+        recv_regs[..6].copy_from_slice(&[handle, 0x1000, 552, 10, 0, 1]);
+        recv_regs[8] = 0x31;
+        for denied in [mismatch, ineligible] {
+            assert_eq!(
+                svc::receive(
+                    &mut queue,
+                    &caps,
+                    denied,
+                    0x5600_0000,
+                    &recv_regs,
+                    label,
+                    0,
+                    |_| panic!("placement denial reached receive verify_live"),
+                    |_, _| panic!("placement denial reached output preflight"),
+                    || panic!("placement denial reserved receive credit"),
+                ),
+                Err(IpcError::Auth)
+            );
+            assert_eq!(queue.pending(), 1);
+        }
         // Fencing the holder generation blocks the same eligible placement.
         let mut table = caps;
         table.fence_holder(sender).unwrap();

@@ -8,13 +8,14 @@
 //! no production caller. These are host-model candidate methods; they do not
 //! capture a native stop proof or establish G1-IF-01.
 //!
-//! The handoff consumes the legacy ledger and requires it to be pristine: a
-//! ledger which already has window, reservation, active-turn or lifetime
-//! state cannot start this candidate without silently losing that history.
-//! Every failure returns the unchanged legacy ledger with the error, so a
-//! used turn can still settle/cancel on its original authority. The target
-//! ledger is issued by the shared boot-scoped `GrantRegistry`, which refuses
-//! a repeated grant key; the legacy ledger is not `Clone`.
+//! The handoff consumes the legacy ledger only on success and requires it to
+//! be pristine: a ledger which already has window, reservation, active-turn
+//! or lifetime state cannot start this candidate without silently losing that
+//! history. Every failure returns the unchanged legacy ledger with the error,
+//! so a used turn can still settle/cancel on its original authority and no
+//! consumption is discarded. The target ledger is issued by the shared
+//! boot-scoped `GrantRegistry`, which refuses a repeated grant key; the legacy
+//! ledger is not `Clone`.
 //! After the handoff the one `DomainBudget` is the only accounting ledger for
 //! the candidate round. Admission keeps the real manifest holder/role/class
 //! checks, but all numeric limits (cadence, parent limit, per-CPU supply and
@@ -112,7 +113,9 @@ impl Cpu0BudgetLedger {
     /// ledger is refused because `DomainBudget` has no class/window baseline
     /// to migrate; silently dropping that consumption would release credit.
     /// The legacy ledger is returned on every error (including a duplicate or
-    /// invalid grant profile refused by the registry) and is unchanged.
+    /// invalid grant profile refused by the registry) and is unchanged; its
+    /// window, active turn, spent counters and lifetime totals remain
+    /// available for settlement or a later valid handoff.
     pub fn into_domain_ledger<
         const CPUS: usize,
         const SUBJECTS: usize,

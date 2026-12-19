@@ -408,7 +408,7 @@ fn only_fresh_general_dispatches_wait_for_refill() {
                           ran.stdout + ran.stderr)
 
     def test_unified_cpu_pool_candidate_admitted_recovery_model(self):
-        self.run_cases(source_program(), 29,
+        self.run_cases(source_program(), 32,
                        ("--cfg", 'feature="unified-cpu-pool"'))
 
     def test_service_supply_requires_real_paid_ledger_turn(self):
@@ -454,7 +454,13 @@ fn only_fresh_general_dispatches_wait_for_refill() {
             self.assertIn("cpu::registered_slot() != Some(slot)",
                           block(settlement, signature))
         finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
-        self.assertIn("let Some(index) = slot.checked_sub(1) else {", finish)
+        self.assertIn(
+            '#[cfg(feature = "unified-cpu-pool")]\n'
+            '    let Some(index) = settlement::settlement_record_index(slot) else {',
+            finish)
+        index_fn = block(settlement, "pub(super) const fn settlement_record_index(")
+        self.assertIn("slot: usize) -> Option<usize>", index_fn)
+        self.assertIn("slot.checked_sub(1)", index_fn)
         self.assertIn("let index = slot - 1;", finish)
         # W06: the default path has no candidate call. The feature-gated seam
         # sits at the existing settlement boundary, and the wrapper derives

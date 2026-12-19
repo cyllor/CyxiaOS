@@ -397,8 +397,11 @@ fn manifest_checks_and_pristine_handoff_keep_the_legacy_path_unless_selected() {
         Err((ModelError::Busy, legacy)) => legacy,
         _ => panic!("a used legacy ledger must fail with Busy and return custody"),
     };
+    assert_eq!(legacy.aligned_window(), Some(0));
     assert_eq!(legacy.spent(Class::Operations), 50_000);
     assert_eq!(legacy.lifetime_spent(Class::Operations), 50_000);
+    assert_eq!(legacy.total_spent(), Ok(50_000));
+    assert_eq!(legacy.lifetime_total(), Ok(50_000));
 
     let cpu_a = cpu(1);
     let cpu_b = cpu(2);
@@ -505,6 +508,93 @@ fn manifest_checks_and_pristine_handoff_keep_the_legacy_path_unless_selected() {
     ledger.cancel_role(first, cpu_a).unwrap();
     assert_eq!(ledger.parent().subject_account(actor).unwrap().held_ns, 0);
     assert!(ledger.audit().is_ok());
+}
+
+#[test]
+fn used_ledger_handoff_failure_returns_custody_and_original_turn_settles() {
+    let manifest = manifest();
+    let validated = manifest.validated().unwrap();
+    let index = operations_index(&manifest);
+    let actor = manifest.members[index].actor;
+    let mut legacy = Cpu0BudgetLedger::new();
+    let turn = legacy
+        .reserve_indexed_role_with_wall(
+            &validated,
+            index,
+            actor,
+            0,
+            Class::Operations,
+            1,
+            100_000,
+            1_000_000,
+            0,
+        )
+        .unwrap();
+    // The active reservation already owns a used ledger even though no time
+    // has been charged yet.
+    assert_eq!(legacy.aligned_window(), Some(0));
+    assert_eq!(legacy.total_spent(), Ok(0));
+    assert_eq!(legacy.lifetime_total(), Ok(0));
+
+    let mut registry = GrantRegistry::<4>::new(EPOCH);
+    let (error, mut legacy) = match legacy.into_domain_ledger::<4, 3, 4, 4>(
+        profile(1_000_000, limit(500_000, 1)),
+        at(0),
+        &mut registry,
+    ) {
+        Err((error, legacy)) => (error, legacy),
+        Ok(_) => panic!("a ledger with an active turn must not hand over"),
+    };
+    assert_eq!(error, ModelError::Busy);
+    // The refusal returns exactly the same accounting state, including the
+    // active reservation, rather than a fresh ledger with released credit.
+    assert_eq!(legacy.aligned_window(), Some(0));
+    assert_eq!(legacy.total_spent(), Ok(0));
+    assert_eq!(legacy.lifetime_total(), Ok(0));
+    assert_eq!(legacy.spent(Class::Operations), 0);
+    assert_eq!(legacy.lifetime_spent(Class::Operations), 0);
+    assert!(!legacy.ordinary_closed());
+    assert_eq!(
+        legacy.reserve_kernel(0, Class::Recovery, 10, 60_000),
+        Err(ControlError::Busy)
+    );
+
+    // The original handle remains the unique active turn and settles once.
+    let settled = legacy.settle(0, turn, 50_000, 50_000).unwrap();
+    assert_eq!(settled.actual_ns, 50_000);
+    assert_eq!(legacy.total_spent(), Ok(50_000));
+    assert_eq!(legacy.lifetime_total(), Ok(50_000));
+    assert_eq!(legacy.spent(Class::Operations), 50_000);
+    assert_eq!(legacy.lifetime_spent(Class::Operations), 50_000);
+    assert_eq!(
+        legacy.settle(0, turn, 50_000, 50_000),
+        Err(ControlError::Stale)
+    );
+
+    // The other refusal path (invalid DomainProfile) also returns the exact
+    // pristine ledger instead of dropping it; it can still make a later valid
+    // handoff with no state loss.
+    let pristine = Cpu0BudgetLedger::new();
+    let mut registry = GrantRegistry::<4>::new(EPOCH);
+    let (error, pristine) = match pristine.into_domain_ledger::<4, 3, 4, 4>(
+        profile(1_000, limit(2_000, 1)),
+        at(0),
+        &mut registry,
+    ) {
+        Err((error, ledger)) => (error, ledger),
+        Ok(_) => panic!("a profile exceeding its period must not hand over"),
+    };
+    assert_eq!(error, ModelError::Invalid);
+    assert_eq!(pristine.aligned_window(), None);
+    assert_eq!(pristine.total_spent(), Ok(0));
+    assert_eq!(pristine.lifetime_total(), Ok(0));
+    assert!(!pristine.ordinary_closed());
+    let domain = pristine
+        .into_domain_ledger::<4, 3, 4, 4>(profile(1_000, limit(500, 1)), at(0), &mut registry)
+        .map_err(|(error, _)| error)
+        .unwrap();
+    assert_eq!(domain.parent().total_limit(), limit(500, 1));
+    assert!(domain.audit().is_ok());
 }
 
 #[test]
