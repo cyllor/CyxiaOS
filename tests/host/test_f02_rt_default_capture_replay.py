@@ -30,6 +30,12 @@ def fixture(name):
     return (FIXTURES / name).read_bytes()
 
 
+def frame(sequence, payload):
+    header = struct.pack("<4sBBHQQ", b"CYX1", 1, 0, len(payload), 1, sequence)
+    value = header + payload
+    return value + struct.pack("<I", zlib.crc32(value))
+
+
 def frame_bounds(raw):
     """End offsets of the complete v1 UART frames; reject torn or changed frames."""
     ends, position = [], 0
@@ -171,39 +177,75 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
         next_events = decode(raw[:frame_bounds(raw)[count]])
         self.assertEqual(next_events[-1], ("RT_RELEASE", 2, 27701886688, 28101886688))
 
-    def test_stopped_view_may_end_inside_the_next_valid_inflight_job(self):
-        # A capture stopped once at the ready boundary may end inside the next
-        # periodic job.  Its trailing RELEASE/SETTLE records are validated but
-        # never counted complete; the next RT_COMPLETE is what raises the count.
-        cases = (
-            ("a4-att2-periodic-on-serial.bin", "on", 7307, 7378,
-             ("RT_RELEASE", 2, 15905544000, 16305544000), 7741, 8172),
-            ("a4-att4-periodic-off-serial.bin", "off", 7578, 7649,
-             ("RT_RELEASE", 2, 27701886688, 28101886688), None, None),
+    def test_next_inflight_job_is_rejected_until_its_rt_complete(self):
+        # A strict periodic observation must end on a completed job boundary:
+        # a trailing RT_RELEASE or RT_SETTLE is an open in-flight job and is
+        # never accepted as a PASS.  Only the matching RT_COMPLETE closes it
+        # and makes the next prefix valid with a real four-job count.
+        raw = fixture("a4-att2-periodic-on-serial.bin")
+        count, end, first = first_passing_prefix(raw, "on")
+        self.assertEqual((count, end, first["completed_jobs"]), (103, 7307, 3))
+        release_end, settle_end, complete_end = 7378, 7741, 8172
+        started = decode(raw[:release_end])
+        self.assertEqual(started[-1], ("RT_RELEASE", 2, 15905544000, 16305544000))
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(started, "periodic", "on")
+        settled = decode(raw[:settle_end])
+        self.assertEqual(settled[-1][0], "RT_SETTLE")
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(settled, "periodic", "on")
+        closed = decode(raw[:complete_end])
+        self.assertEqual(closed[-1], ("RT_COMPLETE", 2, 15921086752, 16405544000))
+        verdict = check(closed, "periodic", "on")
+        self.assertEqual(verdict["completed_jobs"], 4)
+        self.assertIn(15905544000, [job["release"] for job in verdict["jobs"]])
+        # periodic-off: the next release opens a job that never completes in
+        # this frozen capture (the following frame is a real RT_TRACE_LOST).
+        raw = fixture("a4-att4-periodic-off-serial.bin")
+        count, end, _ = first_passing_prefix(raw, "off")
+        self.assertEqual((count, end), (105, 7578))
+        started = decode(raw[:7649])
+        self.assertEqual(started[-1], ("RT_RELEASE", 2, 27701886688, 28101886688))
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(started, "periodic", "off")
+
+    def test_passing_prefix_with_partial_or_complete_terminal_marker_fails(self):
+        # A partial terminal marker must never be trimmed into a PASS: the
+        # observed bytes remain in the stream, so a partial frame is rejected
+        # as incomplete evidence and the completed marker fails explicitly.
+        markers = (
+            (b"RT_TRACE_LOST a=2 b=1 c=0\n", "bounded real-time trace overflow"),
+            (b"RT_STOP a=2 b=1 c=0\n", "stop without matching job debit"),
+            (b"RT_TAIL a=2 b=1000000 c=1100000000\n",
+             "cancelled grant does not match the unspent native job tail"),
+            (b"V020_SIGNED_RESIDENT_OVERRUN a=2 b=1 c=0\n",
+             "signed resident budget overrun"),
+            (b"V020_SIGNED_REPORT_LOSS a=1 b=0 c=0\n", "signed deferred report loss"),
+            (b"V020_STARTUP state=SECURE_DEGRADED reason=roles_fenced command=status\n",
+             "guest reported failure"),
         )
-        for name, control_plane, prefix_end, release_end, release_event, settle_end, complete_end in cases:
+        for name, control_plane in (
+                ("a4-att2-periodic-on-serial.bin", "on"),
+                ("a4-att4-periodic-off-serial.bin", "off")):
             raw = fixture(name)
-            with self.subTest(capture=name):
-                count, end, first = first_passing_prefix(raw, control_plane)
-                self.assertEqual((end, first["completed_jobs"]), (prefix_end, 3))
-                started = decode(raw[:release_end])
-                self.assertEqual(started[-1], release_event)
-                verdict = check(started, "periodic", control_plane)
-                self.assertEqual(verdict["completed_jobs"], 3)
-                self.assertNotIn(release_event[2],
-                                 [job["release"] for job in verdict["jobs"]])
-                if settle_end is not None:
-                    settled = decode(raw[:settle_end])
-                    self.assertEqual(settled[-1][0], "RT_SETTLE")
-                    verdict = check(settled, "periodic", control_plane)
-                    self.assertEqual(verdict["completed_jobs"], 3)
-                    self.assertEqual(len(verdict["jobs"]), 3)
-                    self.assertNotIn(release_event[2],
-                                     [job["release"] for job in verdict["jobs"]])
-                if complete_end is not None:
-                    self.assertEqual(
-                        check(decode(raw[:complete_end]), "periodic", control_plane)
-                        ["completed_jobs"], 4)
+            count, end, _ = first_passing_prefix(raw, control_plane)
+            prefix = raw[:end]
+            for payload, message in markers:
+                marker = frame(count + 1, payload)
+                for cut in (2, 17, len(marker) - 2):
+                    with self.subTest(capture=name, marker=payload[:28], cut=cut), \
+                            self.assertRaisesRegex(
+                                ValueError,
+                                "native UART evidence is incomplete or corrupt"):
+                        decode(prefix + marker[:cut])
+                with self.subTest(capture=name, marker=payload[:28]):
+                    try:
+                        events = decode(prefix + marker)
+                    except ValueError as error:
+                        self.assertRegex(str(error), message)
+                    else:
+                        with self.assertRaisesRegex(ValueError, message):
+                            check(events, "periodic", control_plane)
 
     def test_full_captures_with_trace_loss_stay_fail(self):
         cases = (
@@ -257,6 +299,12 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
             next_release = decode(raw[:frame_bounds(raw)[count]])[-1]
             self.assertEqual(next_release[0], "RT_RELEASE")
             mutations = (
+                # A next release alone opens an in-flight job: not a PASS.
+                ("open-release", [next_release],
+                 "does not end at a completed job boundary"),
+                ("open-settle", [next_release,
+                                 ("RT_SETTLE", 2, 1_000_000, 1_000_000)],
+                 "does not end at a completed job boundary"),
                 ("RT_STOP", [("RT_STOP", 2, 1, BUDGET_NS - 100_000)],
                  "stop without matching job debit"),
                 ("RT_TAIL", [("RT_TAIL", 2, 3_000_000, 0)],

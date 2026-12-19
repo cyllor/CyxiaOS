@@ -65,6 +65,20 @@ RT_LABELS = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR", "RT_RELEASE", "RT_SETTLE",
              "RT_COMPLETE", "RT_STOP", "RT_TAIL", "RT_TRACE_LOST"}
 BOOT_LABELS = {"SMP_BOOT_OK", "CYXIA_CONTROL_PLANE", "V020_SIGNED_BUSINESS_READY",
                "V020_SIGNED_BUSINESS_PROGRESS", "V020_SIGNED_CONTROL_READY"}
+# Terminal failure rows are never evidence of a passing observation: they must
+# fail closed even though they are neither RT_ profile rows nor boot markers.
+FAILURE_ROWS = {
+    "V020_SIGNED_REPORT_LOSS": "signed deferred report loss",
+    "V020_SIGNED_RECOVERY_REPORT_LOSS": "signed recovery report loss",
+    "V020_SIGNED_RESIDENT_OVERRUN": "signed resident budget overrun",
+    "V020_SIGNED_RESIDENT_FAULT": "signed resident fault",
+    "V020_SIGNED_RESIDENT_DEADLINE": "signed resident deadline overrun",
+    "V020_SIGNED_RESIDENT_COORD_OVERRUN": "signed resident coordination overrun",
+    "V020_SIGNED_RESIDENT_ROLE_FAULT": "signed resident role fault",
+    "V020_SIGNED_RESIDENT_EXIT": "signed resident exit",
+    "SMP_ERROR": "secondary CPU failure",
+    "SMP_ERROR_FAR": "secondary CPU failure",
+}
 ROW = re.compile(rb"([A-Z][A-Z0-9_]*) a=(0|[1-9][0-9]*) b=(0|[1-9][0-9]*) c=(0|[1-9][0-9]*)\n?")
 
 
@@ -86,6 +100,8 @@ def payload_row(payload):
     match = ROW.fullmatch(payload)
     if match:
         name = match[1].decode("ascii")
+        if name in FAILURE_ROWS:
+            raise ValueError(FAILURE_ROWS[name])
         values = tuple(int(match[index]) for index in range(2, 5))
         require(all(value < 1 << 64 for value in values), "UART integer overflow")
         require(not name.startswith("RT_") or name in RT_LABELS,
@@ -96,7 +112,8 @@ def payload_row(payload):
     else:
         prefix = payload.split(b" ", 1)[0].strip()
         require(not prefix.startswith(b"RT_") and prefix not in
-                {label.encode("ascii") for label in BOOT_LABELS}, "malformed required UART marker")
+                {label.encode("ascii") for label in BOOT_LABELS | set(FAILURE_ROWS)},
+                "malformed required UART marker")
     return None
 
 
@@ -183,15 +200,16 @@ def reference_topology(transcript, events):
 
 
 def periodic_capture_ready(events):
-    """Choose the stopped observation boundary from completed jobs and progress.
+    """Choose when the stopped periodic observation may begin.
 
     Readiness is monotone: once at least MINIMUM_JOBS jobs completed and enough
     post-anchor ordinary progress was observed, a following RT_RELEASE starts
-    the next in-flight job and cannot invalidate the selected boundary.  That
-    job is validated by check() and never counted complete; requiring
-    completed == releases was an instantaneous condition a slow capture could
-    not hit.  Terminal evidence still selects the boundary immediately so
-    check() reports the failure.
+    the next in-flight job and cannot invalidate readiness.  Requiring
+    completed == releases here was an instantaneous condition a slow capture
+    could not hit.  Readiness alone is not a passing boundary: the bounded
+    stop helper below resumes until the trace is back on a completed job
+    boundary, because check() rejects an open trailing job.  Terminal evidence
+    still selects the boundary immediately so check() reports the failure.
     """
     if any(row[0] in ("RT_STOP", "RT_TAIL") for row in events):
         return True
@@ -205,26 +223,58 @@ def periodic_capture_ready(events):
             >= PERIODIC_PROGRESS_SAMPLES)
 
 
-def stop_periodic_observation(qmp, serial_read, decoder, raw_serial, snapshot, deadline):
-    """Stop once at the ready periodic boundary; keep complete-frame evidence.
+def periodic_job_boundary(events):
+    """Whether the observed periodic RT trace has no open job.
 
-    Unlike a complete-frame stop loop, this never resumes the VM.  A QMP stop
-    can interrupt CPU0 while the next UART frame is still being written; that
-    trailing incomplete frame is outside the stopped observation window and
-    only those partial bytes are dropped.  Every complete frame is retained:
-    an in-flight next job is validated by check() (and never counted as a
-    completed job), while RT_STOP/RT_TAIL and RT_TRACE_LOST still fail.
+    RT_RELEASE opens a job and only RT_COMPLETE closes it.  Terminal RT_STOP,
+    RT_TAIL or explicit failure evidence ends the boundary search so check()
+    can report the failure instead of waiting for a completion that cannot
+    arrive.  No job record at all is also a closed (empty) current job.
     """
-    if time.monotonic() >= deadline:
-        raise TimeoutError("periodic stopped boundary exceeded the capture deadline")
-    qmp.execute("stop")
-    snapshot()
-    serial_read()
-    partial = len(decoder.buffer)
-    if partial:
-        del raw_serial[-partial:]
-        decoder.buffer = b""
-    return partial
+    terminal = {"RT_STOP", "RT_TAIL", "RT_TRACE_LOST"} | set(FAILURE_ROWS)
+    if any(row[0] in terminal for row in events):
+        return True
+    seen = [row[0] for row in events
+            if row[0] in ("RT_RELEASE", "RT_SETTLE", "RT_COMPLETE")]
+    return not seen or seen[-1] == "RT_COMPLETE"
+
+
+def stop_periodic_observation(qmp, serial_read, decoder, events, snapshot, deadline):
+    """Stop at a complete UART frame and a closed periodic job boundary.
+
+    Readiness is monotone, but a passing periodic observation must end on a
+    completed job boundary.  A QMP stop can interrupt CPU0 mid-frame or while
+    the next periodic job is in flight.  Resume only the same VM, within the
+    original deadline, until the decoder is at a frame boundary and the
+    observed trace has no open job.  Already observed serial bytes are never
+    deleted or rewritten: if the deadline expires with a partial frame or an
+    open job, the capture fails closed instead of trimming the evidence.
+    """
+    previous = qmp.deadline
+    end = deadline if previous is None else min(deadline, previous)
+    qmp.deadline = end
+    resumes = 0
+    try:
+        while time.monotonic() < end:
+            qmp.execute("stop")
+            snapshot()
+            serial_read()
+            require(not decoder.loss and not decoder.corrupt,
+                    "native UART evidence is incomplete or corrupt")
+            if not decoder.buffer and periodic_job_boundary(events):
+                if time.monotonic() >= end:
+                    break
+                return resumes
+            qmp.execute("cont")
+            resumes += 1
+            remaining = end - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(0.05, remaining))
+        raise TimeoutError(
+            "periodic observation did not reach a complete job boundary before the capture deadline")
+    finally:
+        # Cleanup can still quit a timed-out VM; it never changes the verdict.
+        qmp.deadline = previous
 
 
 def check(events, case, control_plane="off"):
@@ -237,6 +287,8 @@ def check(events, case, control_plane="off"):
     require(all(not row[0].startswith("RT_") or row[0] in RT_LABELS for row in events),
             "unexpected RT profile or selftest marker")
     require(not any(row[0] == "RT_TRACE_LOST" for row in events), "bounded real-time trace overflow")
+    for label, message in FAILURE_ROWS.items():
+        require(not any(row[0] == label for row in events), message)
 
     def one(label):
         matches = [row[1:] for row in events if row[0] == label]
@@ -327,10 +379,11 @@ def check(events, case, control_plane="off"):
     require(progress[-1][1][0] > progress[0][1][0] and progress[-1][1][2] > progress[0][1][2],
             "GENERAL tasks did not continue executing")
     if case == "periodic":
-        # The stopped observation may end inside the next periodic job: its
-        # RELEASE/SETTLE records were validated above (no overlap, within the
-        # job budget), it is not counted complete, and RT_STOP/RT_TAIL still
-        # fail in the loop.  The completed-job minimum is unchanged.
+        # A passing periodic observation must end at a completed job boundary:
+        # a trailing RELEASE/SETTLE without RT_COMPLETE is an in-flight job,
+        # not a complete observation.  The completed-job minimum is unchanged.
+        require(current is None,
+                "periodic trace does not end at a completed job boundary")
         require(stopped is None and len(completed) >= MINIMUM_JOBS,
                 "insufficient complete periodic jobs")
     else:
@@ -985,12 +1038,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 serial_read()
                 if candidate():
                     if case == "periodic":
-                        # One stop selects the periodic boundary.  Never resume
-                        # to chase a following release or an incomplete frame:
-                        # the stopped view ends at the last complete UART frame
-                        # and any in-flight next job is left to check().
-                        result["periodic_partial_frame_bytes"] = stop_periodic_observation(
-                            qmp, serial_read, decoder, raw_serial, snapshot, deadline)
+                        # Stop only at a complete UART frame and a closed
+                        # periodic job boundary.  Readiness is monotone; a stop
+                        # that lands mid-frame or inside the next job resumes
+                        # the same VM within the deadline.  Observed bytes are
+                        # never trimmed, and an open job cannot become a PASS.
+                        result["periodic_boundary_resumes"] = stop_periodic_observation(
+                            qmp, serial_read, decoder, events, snapshot, deadline)
                     else:
                         freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
                     # Read after the final stop to keep the guest observation window unchanged.

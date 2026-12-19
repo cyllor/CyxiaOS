@@ -35,12 +35,14 @@ those paths are provenance only and are not used by the tests.
 first passing frame-boundary prefix is 7307 bytes (103 frames, three completed
 jobs), and each later passing prefix adds one completed job (frames 115/127/
 139/151/163/175/187). `a4-att4-periodic-off-serial.bin` is the a4 attempt-4
-periodic-off capture: only its 105-frame / 7578-byte prefix passes. Under the
-stopped-view contract a capture may end inside the next valid in-flight job:
-the att2 prefix extended through frame 109 (7741 bytes, next `RT_RELEASE` plus
-its real in-flight `RT_SETTLE`s) and the att4 prefix extended by the next
-`RT_RELEASE` (frame 106, 7649 bytes) both replay PASS with `completed_jobs=3`;
-the in-flight job is validated but never counted complete.
+periodic-off capture: only its 105-frame / 7578-byte prefix passes. Passing
+prefixes end on a completed job boundary (`RT_COMPLETE`, no open job). A
+trailing `RT_RELEASE` or `RT_SETTLE` is an in-flight job and stays FAIL: the
+att2 prefix extended through frame 109 (7741 bytes, next `RT_RELEASE` plus its
+real in-flight `RT_SETTLE`s) and the att4 prefix extended by the next
+`RT_RELEASE` (frame 106, 7649 bytes) are rejected with an open-job error until
+the next `RT_COMPLETE` closes the job (att2 frame 115 / 8172 bytes, then
+`completed_jobs=4`); the att4 capture never closes that job.
 
 `a4-att1-budget-off-serial.bin` contains the diagnosed UART interleaving. From
 offset 6617 the seq 91 frame (`V020_SIGNED_RESIDENT_CPU`, declared payload 62

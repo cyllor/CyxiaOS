@@ -51,9 +51,70 @@ def rows(case="periodic"):
     return result
 
 
-def uart(events):
+def uart(events, start=1):
     return b"".join(frame(i, f"{name} a={a} b={b} c={c}\n".encode())
-                    for i, (name, a, b, c) in enumerate(events, 1))
+                    for i, (name, a, b, c) in enumerate(events, start))
+
+
+def stop_periodic(*chunks, deadline=1.0, previous_deadline=None):
+    """Drive stop_periodic_observation with real framing over scripted chunks.
+
+    ``serial_read`` mirrors capture(): it appends every observed byte, decodes
+    frames and rejects failure rows through payload_row.  No byte is ever
+    removed from the captured stream by the harness or the verifier.
+    """
+    from tools.transport import FrameDecoder
+    from tools.verify_v0303_realtime_default import payload_row, stop_periodic_observation
+    now, commands, snapshots = [0.0], [], []
+    raw, events = bytearray(), []
+    decoder = FrameDecoder()
+    chunks = iter(chunks)
+
+    class Qmp:
+        running = False
+
+        def __init__(self):
+            self.deadline = previous_deadline
+
+        def execute(self, command):
+            commands.append((command, self.deadline))
+            self.running = command == "cont"
+
+    qmp = Qmp()
+
+    def serial_read():
+        if qmp.running:
+            raise AssertionError("UART must be drained while all CPUs are stopped")
+        chunk = next(chunks, b"")
+        raw.extend(chunk)
+        for payload in decoder.feed(chunk):
+            row = payload_row(payload)
+            if row is not None:
+                events.append(row)
+        if decoder.loss or decoder.corrupt:
+            raise ValueError("corrupt UART trace")
+
+    def snapshot():
+        if qmp.running:
+            raise AssertionError("snapshot must be taken while all CPUs are stopped")
+        snapshots.append(qmp.running)
+        return b""
+
+    def sleep(seconds):
+        assert seconds > 0
+        now[0] += seconds
+
+    error = None
+    with patch("tools.verify_v0303_realtime_default.time.monotonic", side_effect=lambda: now[0]), \
+         patch("tools.verify_v0303_realtime_default.time.sleep", side_effect=sleep):
+        try:
+            resumes = stop_periodic_observation(qmp, serial_read, decoder, events,
+                                                snapshot, deadline)
+        except (ValueError, TimeoutError) as caught:
+            error, resumes = caught, None
+    return {"resumes": resumes, "error": error, "commands": commands, "snapshots": snapshots,
+            "raw": bytes(raw), "events": events, "decoder": decoder, "qmp": qmp,
+            "now": now[0]}
 
 
 def reference_qmp():
@@ -649,12 +710,13 @@ class RealtimeDefaultTests(unittest.TestCase):
             check(two, "periodic")
         self.assertTrue(periodic_capture_ready(complete))
         release = 1_000_000_000 + 3 * PERIOD_NS
-        # A next release starts the in-flight job; it neither invalidates the
-        # ready boundary nor counts as a completed job.
-        self.assertTrue(periodic_capture_ready(complete + [
-            ("RT_RELEASE", 2, release, release + DEADLINE_NS)]))
-        self.assertEqual(check(complete + [
-            ("RT_RELEASE", 2, release, release + DEADLINE_NS)], "periodic")["completed_jobs"], 3)
+        # Readiness is monotone, so a following release still triggers the
+        # bounded stop attempt; it is not itself a passing boundary because
+        # the next job is still open until RT_COMPLETE closes it.
+        ready = complete + [("RT_RELEASE", 2, release, release + DEADLINE_NS)]
+        self.assertTrue(periodic_capture_ready(ready))
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(ready, "periodic")
         stalled = [(name, 1, b, c) if name == "V020_SIGNED_BUSINESS_PROGRESS"
                    else (name, a, b, c) for name, a, b, c in complete]
         self.assertTrue(periodic_capture_ready(stalled))
@@ -667,24 +729,31 @@ class RealtimeDefaultTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ordinary and periodic native tasks did not coexist"):
             check(stale, "periodic")
 
-    def test_periodic_stopped_view_allows_only_valid_in_flight_job(self):
+    def test_periodic_open_job_tail_is_not_a_pass(self):
         complete = rows()
         release = 1_000_000_000 + 3 * PERIOD_NS
         started = complete + [("RT_RELEASE", 2, release, release + DEADLINE_NS)]
-        verdict = check(started, "periodic")
-        self.assertEqual(verdict["completed_jobs"], 3)
-        self.assertEqual([job["next_release_ns"] for job in verdict["jobs"]],
-                         [1_500_000_000, 2_000_000_000, release])
-        # All observed in-flight records are validated, never counted complete.
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(started, "periodic")
+        # Release-only and release+settle tails are both an open in-flight job;
+        # validating their records does not make the trace a complete one.
         settled = started + [("RT_SETTLE", 2, 2_000_000, 2_000_000),
                              ("RT_SETTLE", 2, 1_000_000, 3_000_000)]
-        self.assertEqual(check(settled, "periodic")["completed_jobs"], 3)
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(settled, "periodic")
         exact = started + [("RT_SETTLE", 2, NATIVE_TURN_NS, (index + 1) * NATIVE_TURN_NS)
                            for index in range(7)] + [
             ("RT_SETTLE", 2, BUDGET_NS - 7 * NATIVE_TURN_NS, BUDGET_NS)]
-        self.assertEqual(check(exact, "periodic")["completed_jobs"], 3)
-        for bad in (settled + [("RT_RELEASE", 2, release + PERIOD_NS,
-                                release + PERIOD_NS + DEADLINE_NS)],
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(exact, "periodic")
+        # The same observed job is accepted only once RT_COMPLETE closes it.
+        closed = settled + [("RT_COMPLETE", 2, release + 4_000_000, release + PERIOD_NS)]
+        verdict = check(closed, "periodic")
+        self.assertEqual(verdict["completed_jobs"], 4)
+        self.assertEqual([job["next_release_ns"] for job in verdict["jobs"]],
+                         [1_500_000_000, 2_000_000_000, release, 3_000_000_000])
+        for bad in (closed + [("RT_RELEASE", 2, release + PERIOD_NS,
+                               release + PERIOD_NS + DEADLINE_NS)],
                     started + [("RT_SETTLE", 2, 31_000_000, 31_000_000)],
                     started + [("RT_SETTLE", 2, 1_000_000, 1_000_000),
                                ("RT_SETTLE", 2, 30_000_000, 31_000_000)],
@@ -694,75 +763,141 @@ class RealtimeDefaultTests(unittest.TestCase):
             with self.subTest(bad=bad[-1]), self.assertRaises(ValueError):
                 check(bad, "periodic")
 
-    def test_stop_periodic_observation_keeps_complete_frames_and_drops_only_partial(self):
-        from tools.transport import FrameDecoder
-        from tools.verify_v0303_realtime_default import stop_periodic_observation
+    def test_stop_periodic_observation_resumes_to_a_complete_job_boundary(self):
+        from tools.verify_v0303_realtime_default import periodic_job_boundary
         complete = rows()
-        next_frame = frame(len(complete) + 1,
-                           b"RT_RELEASE a=2 b=2500000000 c=2900000000\n")
-        raw = bytearray(uart(complete) + next_frame[:17])
-        decoder = FrameDecoder()
-        decoder.feed(bytes(raw))
-        self.assertEqual(decoder.buffer, next_frame[:17])
-        executed, snapshots = [], []
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        tail = [("RT_RELEASE", 2, release, release + DEADLINE_NS),
+                ("RT_SETTLE", 2, 2_000_000, 2_000_000),
+                ("RT_SETTLE", 2, 1_000_000, 3_000_000),
+                ("RT_COMPLETE", 2, release + 4_000_000, release + PERIOD_NS)]
+        self.assertTrue(periodic_job_boundary(complete))
+        self.assertFalse(periodic_job_boundary(complete + tail[:1]))
+        self.assertFalse(periodic_job_boundary(complete + tail[:3]))
+        self.assertTrue(periodic_job_boundary(complete + tail))
+        tail_uart = uart(tail, len(complete) + 1)
+        cases = [(uart(complete) + tail_uart[:cut], tail_uart[cut:], uart(complete) + tail_uart)
+                 for cut in (2, 17, len(tail_uart) - 2)]
+        # No partial frame at all: the observed job is simply still open and
+        # the stop loop must resume until its RT_COMPLETE is read.
+        open_only = uart(complete) + uart(tail[:1], len(complete) + 1)
+        rest = uart(tail[1:], len(complete) + 2)
+        cases.append((open_only, rest, open_only + rest))
+        for first, second, observed in cases:
+            with self.subTest(first=len(first), second=len(second)):
+                result = stop_periodic(first, second)
+                self.assertIsNone(result["error"])
+                self.assertEqual(result["resumes"], 1)
+                self.assertEqual(result["commands"],
+                                 [("stop", 1.0), ("cont", 1.0), ("stop", 1.0)])
+                self.assertEqual(result["snapshots"], [False, False])
+                self.assertEqual(result["raw"], observed)
+                self.assertEqual(result["decoder"].frames, len(complete) + len(tail))
+                self.assertEqual((result["decoder"].buffer, result["decoder"].loss,
+                                  result["decoder"].corrupt), (b"", 0, 0))
+                self.assertEqual(check(result["events"], "periodic")["completed_jobs"], 4)
+                self.assertIsNone(result["qmp"].deadline)
 
-        class Qmp:
-            def execute(self, name):
-                executed.append(name)
-
-        with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=1):
-            partial = stop_periodic_observation(Qmp(), lambda: None, decoder, raw,
-                                                lambda: snapshots.append(1), 2)
-        self.assertEqual(executed, ["stop"])
-        self.assertEqual(snapshots, [1])
-        self.assertEqual(partial, 17)
-        self.assertEqual((decoder.buffer, decoder.loss, decoder.corrupt), (b"", 0, 0))
-        self.assertEqual(decode(bytes(raw)), complete)
-
-    def test_stop_periodic_observation_never_drops_complete_terminal_evidence(self):
-        from tools.transport import FrameDecoder
-        from tools.verify_v0303_realtime_default import stop_periodic_observation
+    def test_stop_periodic_observation_never_trims_partial_terminal_markers(self):
         complete = rows()
-        for tail, message in (
-                (("RT_TRACE_LOST", 2, 1, 0), "bounded real-time trace overflow"),
-                (("RT_STOP", 2, 1, 0), "stop without matching job debit"),
-                (("RT_TAIL", 2, 1_000_000, 1_100_000_000),
-                 "cancelled grant does not match the unspent native job tail")):
-            raw = bytearray(uart(complete + [tail]))
-            decoder = FrameDecoder()
-            decoder.feed(bytes(raw))
-            self.assertEqual(decoder.buffer, b"")
+        base = uart(complete)
+        markers = (
+            (b"RT_TRACE_LOST a=2 b=1 c=0\n", "bounded real-time trace overflow"),
+            (b"RT_STOP a=2 b=1 c=0\n", "stop without matching job debit"),
+            (b"RT_TAIL a=2 b=1000000 c=1100000000\n",
+             "cancelled grant does not match the unspent native job tail"),
+            (b"V020_SIGNED_RESIDENT_OVERRUN a=2 b=1 c=0\n",
+             "signed resident budget overrun"),
+            (b"V020_SIGNED_REPORT_LOSS a=1 b=0 c=0\n", "signed deferred report loss"),
+            (b"V020_STARTUP state=SECURE_DEGRADED reason=missing_startup_authority "
+             b"command=status\n", "guest reported failure"),
+        )
+        for payload, message in markers:
+            marker = frame(len(complete) + 1, payload)
+            for cut in (2, 17, len(marker) - 2):
+                with self.subTest(marker=payload[:30], cut=cut):
+                    first = base + marker[:cut]
+                    result = stop_periodic(first, marker[cut:])
+                    # The partial bytes are still in the raw evidence and the
+                    # resumed same-VM stop completed the frame; nothing was
+                    # deleted or rewritten to turn the failure into a PASS.
+                    self.assertEqual(result["raw"], base + marker)
+                    self.assertEqual(result["decoder"].frames, len(complete) + 1)
+                    self.assertEqual((result["decoder"].buffer, result["decoder"].loss,
+                                      result["decoder"].corrupt), (b"", 0, 0))
+                    self.assertEqual(result["commands"],
+                                     [("stop", 1.0), ("cont", 1.0), ("stop", 1.0)])
+                    if result["error"] is not None:
+                        self.assertEqual(result["resumes"], None)
+                        self.assertIsInstance(result["error"], ValueError)
+                        self.assertRegex(str(result["error"]), message)
+                    else:
+                        self.assertEqual(result["resumes"], 1)
+                    try:
+                        events = decode(result["raw"])
+                    except ValueError as error:
+                        self.assertRegex(str(error), message)
+                    else:
+                        with self.assertRaisesRegex(ValueError, message):
+                            check(events, "periodic")
 
-            class Qmp:
-                def execute(self, name):
-                    pass
+    def test_stop_periodic_observation_fails_closed_at_the_deadline(self):
+        complete = rows()
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        release_frame = frame(len(complete) + 1,
+                              f"RT_RELEASE a=2 b={release} c={release + DEADLINE_NS}\n".encode())
+        observed = uart(complete) + release_frame
+        result = stop_periodic(observed, deadline=0.12, previous_deadline=2.0)
+        self.assertIsInstance(result["error"], TimeoutError)
+        self.assertRegex(str(result["error"]), "complete job boundary")
+        self.assertIsNone(result["resumes"])
+        self.assertEqual(result["raw"], observed)
+        self.assertEqual(result["decoder"].buffer, b"")
+        self.assertEqual(result["events"][-1][0], "RT_RELEASE")
+        self.assertEqual({limit for _, limit in result["commands"]}, {0.12})
+        self.assertEqual(result["qmp"].deadline, 2.0)
+        self.assertEqual(result["now"], 0.12)
+        # An already expired allowance never runs a command or renews itself.
+        expired = stop_periodic(deadline=0.0)
+        self.assertIsInstance(expired["error"], TimeoutError)
+        self.assertEqual(expired["commands"], [])
+        # A shorter existing QMP deadline bounds the stop loop too.
+        bounded = stop_periodic(observed, deadline=1.0, previous_deadline=0.06)
+        self.assertIsInstance(bounded["error"], TimeoutError)
+        self.assertEqual({limit for _, limit in bounded["commands"]}, {0.06})
+        self.assertEqual(bounded["qmp"].deadline, 0.06)
 
-            with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=1):
-                partial = stop_periodic_observation(Qmp(), lambda: None, decoder, raw,
-                                                    lambda: None, 2)
-            self.assertEqual(partial, 0)
-            self.assertEqual(bytes(raw), uart(complete + [tail]))
-            if tail[0] == "RT_TRACE_LOST":
+    def test_signed_report_loss_and_resident_failure_rows_fail_closed(self):
+        complete = rows()
+        failures = (
+            (("V020_SIGNED_REPORT_LOSS", 1, 0, 0), "signed deferred report loss"),
+            (("V020_SIGNED_RECOVERY_REPORT_LOSS", 1, 0, 0), "signed recovery report loss"),
+            (("V020_SIGNED_RESIDENT_OVERRUN", 2, 1, 0), "signed resident budget overrun"),
+            (("V020_SIGNED_RESIDENT_FAULT", 9, 0, 0), "signed resident fault"),
+            (("V020_SIGNED_RESIDENT_DEADLINE", 2, 1, 0), "signed resident deadline overrun"),
+            (("V020_SIGNED_RESIDENT_COORD_OVERRUN", 1, 2, 0),
+             "signed resident coordination overrun"),
+            (("V020_SIGNED_RESIDENT_ROLE_FAULT", 2, 1, 0), "signed resident role fault"),
+            (("V020_SIGNED_RESIDENT_EXIT", 2, 1, 0), "signed resident exit"),
+            (("SMP_ERROR", 1, 2, 3), "secondary CPU failure"),
+            (("SMP_ERROR_FAR", 1, 2, 3), "secondary CPU failure"),
+        )
+        for row, message in failures:
+            with self.subTest(row=row[0]):
                 with self.assertRaisesRegex(ValueError, message):
-                    decode(bytes(raw))
-            else:
+                    check(complete + [row], "periodic")
                 with self.assertRaisesRegex(ValueError, message):
-                    check(decode(bytes(raw)), "periodic")
+                    decode(uart(complete + [row]))
+        # A malformed failure row is still a required marker, not ignorable text.
+        malformed = frame(len(complete) + 1, b"V020_SIGNED_REPORT_LOSS broken\n")
+        with self.assertRaisesRegex(ValueError, "malformed required UART marker"):
+            decode(uart(complete) + malformed)
+        degraded = frame(len(complete) + 1,
+                         b"V020_STARTUP state=SECURE_DEGRADED reason=roles_fenced command=status\n")
+        with self.assertRaisesRegex(ValueError, "guest reported failure"):
+            decode(uart(complete) + degraded)
 
-    def test_stop_periodic_observation_never_renews_deadline(self):
-        from unittest.mock import Mock
-        from tools.transport import FrameDecoder
-        from tools.verify_v0303_realtime_default import stop_periodic_observation
-        qmp = Mock()
-        raw = bytearray(uart(rows()))
-        decoder = FrameDecoder()
-        with patch("tools.verify_v0303_realtime_default.time.monotonic", return_value=2):
-            with self.assertRaises(TimeoutError):
-                stop_periodic_observation(qmp, lambda: None, decoder, raw, lambda: None, 2)
-        qmp.execute.assert_not_called()
-        self.assertEqual(bytes(raw), uart(rows()))
-
-    def test_replay_accepts_stopped_periodic_view_without_counting_in_flight_job(self):
+    def test_replay_rejects_in_flight_periodic_tail(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
             complete = rows()
@@ -771,14 +906,26 @@ class RealtimeDefaultTests(unittest.TestCase):
                                  ("RT_SETTLE", 2, 1_000_000, 1_000_000)]
             (root / "serial.bin").write_bytes(uart(events))
             terms = 1_000_000
-            for slot in range(1, 4):
-                (root / f"probe-{slot}.bin").write_bytes(struct.pack(
-                    "<8Q", PROBE_MAGIC, 3, terms * (terms + 1) // 2, 1, terms, terms, 0, 0))
+
+            def probes(completed):
+                for slot in range(1, 4):
+                    (root / f"probe-{slot}.bin").write_bytes(struct.pack(
+                        "<8Q", PROBE_MAGIC, completed, terms * (terms + 1) // 2,
+                        1, terms, terms, 0, 0))
+
+            probes(3)
+            with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+                replay(root, "periodic")
+            # Only RT_COMPLETE closes the next job; then the replay passes with
+            # the real four-job count, not three.
+            closed = events + [("RT_COMPLETE", 2, release + 4_000_000, release + PERIOD_NS)]
+            (root / "serial.bin").write_bytes(uart(closed))
+            probes(4)
             replayed = replay(root, "periodic")
-            self.assertEqual(replayed["verdict"]["completed_jobs"], 3)
+            self.assertEqual(replayed["verdict"]["completed_jobs"], 4)
             # A complete loss frame is never trimmed by the stopped view.
-            (root / "serial.bin").write_bytes(uart(events + [("RT_TRACE_LOST", 2, 1, 0)]))
-            with self.assertRaises(ValueError):
+            (root / "serial.bin").write_bytes(uart(closed + [("RT_TRACE_LOST", 2, 1, 0)]))
+            with self.assertRaisesRegex(ValueError, "bounded real-time trace overflow"):
                 replay(root, "periodic")
 
     def test_default_on_requires_real_attachment_and_a_decision(self):

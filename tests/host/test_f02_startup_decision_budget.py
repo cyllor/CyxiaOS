@@ -383,7 +383,7 @@ fn captured_startup_decision_overruns_close_the_real_ledger() {
                     assert!(ledger.ordinary_closed());
                     assert_eq!(
                         ledger.reserve(
-                            None, None, Class::Decision, 1, 1, MAX_WALL_NS, row[1], false), 
+                            None, None, Class::Decision, 1, 1, MAX_WALL_NS, row[1], false),
                         Err(Error::Denied)
                     );
                     decision = Some(used);
