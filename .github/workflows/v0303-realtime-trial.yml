@@ -233,7 +233,8 @@ jobs:
           q="$RUNNER_TEMP/rt-qemu-build"
           dist="$RUNNER_TEMP/rt-qemu-inputs/pmu"
           mkdir -p "$dist"
-          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$q"
+          # Bounded, audited clone retries; each attempt is kept in artifacts/realtime-inputs/tools/qemu-fetch.log.
+          python3 -B tools/realtime_ci_inputs.py fetch --source "$q" --evidence artifacts/realtime-inputs/tools
           test "$(git -C "$q" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
           git -C "$q" apply --check "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
           git -C "$q" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
