@@ -323,6 +323,45 @@ const EXIT_MARGIN_NS: u64 = 100_000;
 // checked copies, synchronous page-table changes and dispatch settlement.
 #[cfg(cyxia_business_task_services)]
 const TASK_SERVICE_EXIT_MARGIN_NS: u64 = 500_000;
+// The group-arena first page-fault / forced-stop turn performs its EL1 stop
+// fence, leaf installation and exit bookkeeping inside the same dispatch as
+// the faulting EL0. Reserve a bounded, explicit stop headroom above the
+// unchanged EL0 slice. The scheduler's `actual_ns > reserved_ns` check is not
+// relaxed; the EL0 wall deadline still comes from MAX_SLICE_NS (see
+// task_service_el0_basis), so this reserve can only absorb EL1 stop/mutation
+// work and never extends the EL0 slice itself.
+// Resident-net builds keep the original reservation because their network
+// worker branch keys on `grant.reserved_ns == MAX_SLICE_NS`.
+#[cfg(all(
+    feature = "v0303-group-arena-trial",
+    not(cyxia_business_realtime),
+    not(cyxia_resident_net)
+))]
+const GROUP_ARENA_STOP_RESERVE_NS: u64 = 750_000;
+/// EL0 deadline basis for a task-service turn. The arena build adds
+/// GROUP_ARENA_STOP_RESERVE_NS to the reservation; the timed envelope must
+/// stay at the original MAX_SLICE_NS basis, capped by the actual grant so a
+/// residual reservation can never extend the slice.
+#[cfg(all(
+    feature = "v0303-group-arena-trial",
+    not(cyxia_business_realtime),
+    not(cyxia_resident_net)
+))]
+const fn task_service_el0_basis(reserved_ns: u64) -> u64 {
+    if reserved_ns < MAX_SLICE_NS {
+        reserved_ns
+    } else {
+        MAX_SLICE_NS
+    }
+}
+#[cfg(not(all(
+    feature = "v0303-group-arena-trial",
+    not(cyxia_business_realtime),
+    not(cyxia_resident_net)
+)))]
+const fn task_service_el0_basis(reserved_ns: u64) -> u64 {
+    reserved_ns
+}
 const HEADROOM_NS: u64 = 5_000_000;
 const POLL_NS: u64 = 2_000_000;
 const STARTUP_POLL_NS: u64 = 100_000_000;
@@ -2327,6 +2366,18 @@ pub(crate) fn worker(slot: usize) -> ! {
                 let maximum_ns = native_turn::DISPATCH_NS;
                 #[cfg(not(feature = "v0303-realtime"))]
                 let maximum_ns = MAX_SLICE_NS;
+                // The group-arena first page-fault / forced-stop turn performs
+                // its EL1 stop fence and leaf installation inside the same
+                // dispatch as the faulting EL0. Reserve explicit bounded stop
+                // headroom; task_service_el0_basis keeps the EL0 deadline on
+                // the unchanged MAX_SLICE_NS basis and the scheduler's
+                // actual <= reserved check is not relaxed.
+                #[cfg(all(
+                    feature = "v0303-group-arena-trial",
+                    not(cyxia_business_realtime),
+                    not(cyxia_resident_net)
+                ))]
+                let maximum_ns = maximum_ns + GROUP_ARENA_STOP_RESERVE_NS;
                 #[cfg(cyxia_completion_supply)]
                 let dispatch = completion_supply::dispatch(
                     scheduler,
@@ -2510,8 +2561,7 @@ pub(crate) fn worker(slot: usize) -> ! {
         #[cfg(feature = "v0303-group-parallel-trial")]
         if task_services::parallel::owns(dispatch.thread) {
             let margin = TASK_SERVICE_EXIT_MARGIN_NS;
-            let remaining = dispatch
-                .reserved_ns
+            let remaining = task_service_el0_basis(dispatch.reserved_ns)
                 .saturating_sub(margin)
                 .saturating_sub(timer::cpu_elapsed_ns(started));
             let now = now_ns();
@@ -2591,8 +2641,7 @@ pub(crate) fn worker(slot: usize) -> ! {
         } else {
             exit_margin
         };
-        let remaining = dispatch
-            .reserved_ns
+        let remaining = task_service_el0_basis(dispatch.reserved_ns)
             .saturating_sub(exit_margin)
             .saturating_sub(timer::cpu_elapsed_ns(started));
         let now = now_ns();

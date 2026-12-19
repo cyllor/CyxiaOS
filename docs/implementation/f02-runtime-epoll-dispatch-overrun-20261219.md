@@ -8,6 +8,19 @@
 上均为空）。本 lane worktree 的 `a58d48a1` 无 #387 的 L06 变更，相关函数行号略有偏移，
 但同一预算公式与常量值一致。
 
+> **后记（2026-12-19，本分支 `work/v0303-f02-epoll-reserve-20261219`）**：按 §6 A
+> 已落地最小修复：`GROUP_ARENA_STOP_RESERVE_NS = 750_000`，group-arena（非
+> `cyxia_business_realtime`、非 `cyxia_resident_net`）的 dispatch `maximum_ns`
+> 在原值上叠加该 reserve（hard cap 2.75 ms）；EL0 deadline 仍由
+> `task_service_el0_basis(reserved)=min(reserved, MAX_SLICE_NS)` 推出
+> `MAX_SLICE_NS − TASK_SERVICE_EXIT_MARGIN_NS`。注意 runtime-epoll 的 cargo
+> 构建带默认 feature `v0303-realtime`，原 `maximum_ns` 来自
+> `native_turn::DISPATCH_NS`（task services 时 = `MAX_SLICE_NS` = 2 ms），
+> reserve 是在其选择之后叠加。`MAX_SLICE_NS`、timeout 与
+> `settle_dispatch` 的 `actual_ns > reserved_ns` 判定均未改。实现与确定性 host
+> 回归见 `tests/host/test_f02_epoll_dispatch_reserve.py`；下方行号是修复前
+> 基线（插入约 40 行后相应后移）。
+
 ## 0. 结论（TL;DR）
 
 1. 这次 2 ms 超支**不是 EL0 跑满 2 ms slice、也不是定时器到期后才停**。失败 turn 是 browser
