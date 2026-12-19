@@ -122,6 +122,13 @@ impl CapRecordV3 {
         self.rights & !mask == 0
     }
 
+    /// Read-only validity predicate for a record already decoded from a
+    /// protected source. Does not authenticate the holder or authorize use.
+    #[inline]
+    pub fn is_valid(&self) -> bool {
+        self.valid()
+    }
+
     /// Match a protected snapshot record to the exact authenticated caller,
     /// generation and live native target. Deployment handle resolution is a
     /// separate step performed by the architecture capability table.
@@ -424,16 +431,15 @@ impl<const N: usize> StaticControlCaps<N> {
     /// object generation at every use. Source-role wire fields confer nothing.
     // Stable wide cap-lookup API; regrouping arguments would change the public contract.
     #[allow(clippy::too_many_arguments)]
-    fn lookup(
+    fn lookup_record(
         &self,
         holder: Identity,
-        cpu: usize,
         handle: u64,
         label: Label,
         target: Identity,
-        verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
+        require_live: bool,
     ) -> Result<CapRecordV3, Error> {
-        if cpu != rm::CONTROL_CPU || !holder.valid() {
+        if !holder.valid() {
             return Err(Error::Unauthorized);
         }
         let entry = self
@@ -447,7 +453,7 @@ impl<const N: usize> StaticControlCaps<N> {
         }
         if holder != r.holder
             || handle >> 32 != r.record_generation
-            || r.state != 1
+            || (require_live && r.state != 1)
             || target != r.target
         {
             return Err(Error::Stale);
@@ -455,6 +461,24 @@ impl<const N: usize> StaticControlCaps<N> {
         if entry.label != label {
             return Err(Error::Unauthorized);
         }
+        Ok(r)
+    }
+    /// Legacy CPU0-only capability lookup. The default build keeps this exact
+    /// check; the candidate path below is feature-gated and never called here.
+    #[allow(clippy::too_many_arguments)]
+    fn lookup(
+        &self,
+        holder: Identity,
+        cpu: usize,
+        handle: u64,
+        label: Label,
+        target: Identity,
+        verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
+    ) -> Result<CapRecordV3, Error> {
+        if cpu != rm::CONTROL_CPU {
+            return Err(Error::Unauthorized);
+        }
+        let r = self.lookup_record(holder, handle, label, target, true)?;
         verify_live(&r)?;
         Ok(r)
     }
@@ -484,6 +508,52 @@ impl<const N: usize> StaticControlCaps<N> {
                 .map_err(|_| Error::Unauthorized)?;
             verify_live(r)
         })
+    }
+    /// Default-off `unified-cpu-pool` candidate lookup used by the IPC SVC
+    /// adapter under that feature only. It keeps the legacy durable policy,
+    /// handle/record-generation, exact-target and verify-live checks, but
+    /// replaces the CPU0 role authority gate with `authorize_cap_use` plus
+    /// its independent placement verdict. The legacy `lookup_current` is
+    /// unchanged and remains the default path.
+    #[cfg(feature = "unified-cpu-pool")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn lookup_current_authorized(
+        &self,
+        policy: &ConfirmedBootPolicy<'_>,
+        manifest: &ValidatedRoleManifest<'_>,
+        holder: Identity,
+        placement: crate::control_plane::role_authority_candidate::Placement,
+        authority_epoch: u64,
+        handle: u64,
+        label: Label,
+        target: Identity,
+        verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
+    ) -> Result<CapRecordV3, Error> {
+        self.check_policy(policy)?;
+        let record = self.lookup_record(holder, handle, label, target, false)?;
+        let (role, _, _, _) = label.requirement(record.source_role)?;
+        if policy.service_generation(role)? != holder.generation {
+            return Err(Error::Stale);
+        }
+        let holder_fence = self
+            .fenced
+            .iter()
+            .flatten()
+            .find(|fence| fence.id == holder.id)
+            .copied();
+        authorize_cap_use(
+            manifest,
+            label,
+            &record,
+            holder,
+            authority_epoch,
+            policy.boot_epoch(),
+            policy.boot_epoch(),
+            holder_fence,
+            placement,
+        )?;
+        verify_live(&record)?;
+        Ok(record)
     }
     /// Fence the authenticated manifest holder even before its first root
     /// issuance. No authority derives from an untrusted numeric role ID.
@@ -562,6 +632,84 @@ impl<const N: usize> StaticControlCaps<N> {
         Ok(())
     }
 }
+
+/// Default-off `unified-cpu-pool` candidate boundary: decide a live
+/// capability use from the protected record, the validated manifest and
+/// explicit candidate authority/placement facts. CPU id is not consulted;
+/// `placement` is the separate G1 eligibility verdict.
+///
+/// `authority_epoch` is the epoch presented by the capability grant and
+/// `current_authority_epoch` the current scope epoch. Until F11 freezes an
+/// independent source, the caller binding this slice uses the confirmed
+/// boot epoch for the latter. These are candidate inputs, not frozen
+/// fields; the default lookup above remains the only default path.
+#[cfg(feature = "unified-cpu-pool")]
+#[allow(clippy::too_many_arguments)]
+pub fn authorize_cap_use(
+    manifest: &ValidatedRoleManifest<'_>,
+    label: Label,
+    record: &CapRecordV3,
+    holder: Identity,
+    authority_epoch: u64,
+    current_authority_epoch: u64,
+    boot_epoch: u64,
+    holder_fence: Option<Identity>,
+    placement: crate::control_plane::role_authority_candidate::Placement,
+) -> Result<Role, Error> {
+    use crate::control_plane::role_authority_candidate::{
+        CapabilityState, RoleAuthorityGrant, RoleAuthoritySnapshot,
+    };
+    if holder != record.holder {
+        return Err(Error::Stale);
+    }
+    let (role, right, _, _) = label.requirement(record.source_role)?;
+    let endpoint_id = manifest
+        .manifest()
+        .members
+        .iter()
+        .find(|member| member.role == role)
+        .ok_or(Error::Unauthorized)?
+        .endpoint_id;
+    let capability = Identity {
+        id: record.cap_id,
+        generation: record.record_generation,
+    };
+    let object = record.target;
+    let capability_state = match record.state {
+        1 => CapabilityState::Live,
+        2 => CapabilityState::Fenced,
+        3 => CapabilityState::Retired,
+        _ => return Err(Error::Stale),
+    };
+    let grant = RoleAuthorityGrant {
+        role,
+        holder,
+        endpoint_id,
+        capability,
+        object,
+        right,
+        authority_epoch,
+        boot_epoch,
+    };
+    let snapshot = RoleAuthoritySnapshot {
+        authority_epoch: current_authority_epoch,
+        boot_epoch,
+        capability,
+        object,
+        capability_state,
+        holder_fence,
+    };
+    match manifest.authorize_role(grant, snapshot) {
+        Ok(role) => {
+            crate::control_plane::role_authority_candidate::placement_permits(placement)
+                .map_err(|_| Error::Unauthorized)?;
+            Ok(role)
+        }
+        Err(crate::control_plane::Error::Stale) => Err(Error::Stale),
+        Err(_) => Err(Error::Unauthorized),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
