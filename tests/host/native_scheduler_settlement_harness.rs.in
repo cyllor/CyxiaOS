@@ -1,4 +1,41 @@
 #![allow(dead_code, unused_imports, unused_variables)]
+extern crate self as cyxia_kernel_core;
+// Host stand-in for the parts of the role budget ledger that the settlement
+// proof consumes. This is a model seam, not ledger evidence: the real
+// Cpu0BudgetLedger/Turn definitions are exercised separately by the
+// `ledger_source()` proof test in test_signed_scheduler_settlement.py.
+pub mod control_plane {
+    pub mod role_budget_v0199 {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Class { Recovery, Coordination }
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct Turn {
+            class: Class,
+            reserved_ns: u64,
+            deadline_ns: u64,
+            role: Option<usize>,
+            domain: u16,
+        }
+        impl Turn {
+            pub const fn issued(class: Class, reserved_ns: u64, deadline_ns: u64) -> Self {
+                Self { class, reserved_ns, deadline_ns, role: None, domain: 0 }
+            }
+            pub const fn with_role(mut self, role: usize) -> Self {
+                self.role = Some(role);
+                self
+            }
+            pub const fn with_domain(mut self, domain: u16) -> Self {
+                self.domain = domain;
+                self
+            }
+            pub const fn deadline_ns(self) -> u64 { self.deadline_ns }
+            pub const fn reserved_ns(self) -> u64 { self.reserved_ns }
+            pub fn accounting_scope(self) -> (Class, Option<(usize, u8)>, u16) {
+                (self.class, self.role.map(|index| (index, 0)), self.domain)
+            }
+        }
+    }
+}
 // ACTUAL_SCHEDULER
 mod control {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,6 +47,7 @@ mod control {
 mod native {
 use super::domains::{Error as ScheduleError, ObjectKey, tasks::{Scheduler, ThreadSpec, CpuLayout, RunState, Dispatch}};
 use super::control::{dispatch::{Gate, Token}, Plane};
+use super::control_plane::role_budget_v0199::{Class, Turn};
 use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::cell::Cell;
@@ -344,26 +382,20 @@ fn admission_race_probe() -> bool {
 
 // Ledger effects are explicit seams; the real resident function decides
 // reserve/step/settle/publish order. The Scheduler and mailbox are not mocked.
-#[derive(Clone, Copy)] enum Class { Recovery }
 #[derive(Clone, Copy)] struct Sample { wall: u64, cpu_tick: u64 }
-#[derive(Clone, Copy)] struct Grant { deadline: u64 }
-impl Grant {
-    fn deadline_ns(&self) -> u64 { self.deadline }
-    fn reserved_ns(&self) -> u64 { SETTLEMENT_CPU_NS }
-}
 #[derive(Debug, PartialEq, Eq)] enum Fault { Operation(Error), Settlement }
 impl From<Error> for Fault { fn from(error: Error) -> Self { Self::Operation(error) } }
 struct Ledger { exhausted: bool, issued: u64, last_cpu: usize }
 impl Ledger {
     fn reserve_kernel_with_wall(&mut self, cpu: usize, class: Class, amount: u64,
-                                wall: u64, at: u64) -> Result<Grant, Error> {
+                                wall: u64, at: u64) -> Result<Turn, Error> {
         assert!(cpu < 4, "reservation must name one real CPU slot");
         assert!(matches!(class, Class::Recovery));
         assert_eq!((amount, wall), (SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS));
         if self.exhausted { return Err(Error::Exhausted); }
         self.issued += 1;
         self.last_cpu = cpu;
-        Ok(Grant { deadline: at + wall })
+        Ok(Turn::issued(class, amount, at + wall))
     }
 }
 struct Budget { ledger: Ledger, fail_settle: bool, settlements: u64 }
@@ -373,7 +405,7 @@ impl Budget {
     fn sample_gap(&mut self) -> Result<Sample, Fault> {
         Ok(Sample { wall: now_ns(), cpu_tick: timer::cpu_ticks() })
     }
-    fn settle(&mut self, _: Grant, _: Sample, _: u64) -> Result<u64, Fault> {
+    fn settle(&mut self, _: Turn, _: Sample, _: u64) -> Result<u64, Fault> {
         self.settlements += 1;
         // The probe is bound to CPU0's own mailbox. A candidate caller can
         // run on another actual CPU (with that CPU's fake paid ledger in this
@@ -586,8 +618,13 @@ mod owner_wake {
 // `unified-cpu-pool` feature; the CPU stub above stands in for the frozen
 // eligibility predicate, which this lane does not define.
 #[cfg(feature = "unified-cpu-pool")]
-fn admitted_supply(slot: usize, paid: u64) -> settlement::ServiceSupply {
-    settlement::ServiceSupply::new(slot, settlement::ServiceClass::Recovery, paid)
+fn recovery_turn(paid: u64) -> Turn {
+    Turn::issued(Class::Recovery, paid, now_ns() + SETTLEMENT_WALL_NS)
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+fn admitted_supply(paid: u64) -> Option<settlement::ServiceSupply> {
+    settlement::ServiceSupply::from_grant(recovery_turn(paid))
 }
 
 #[cfg(feature = "unified-cpu-pool")]
@@ -595,7 +632,64 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
     -> Result<Option<settlement::Completion>, SvcError> {
     CPU.set(slot);
     let mut predicate = |cpu: usize| admitted && cpu == slot;
-    settlement::recover_admitted(&mut predicate, admitted_supply(slot, paid), &mut || Ok(()))
+    let supply = admitted_supply(paid).ok_or(SvcError::Unauthorized)?;
+    settlement::recover_admitted(&mut predicate, supply, &mut || Ok(()))
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_service_supply_requires_real_paid_recovery_turn() {
+    let dispatch = grant(2);
+    suspend(dispatch, 70_000);
+    CPU.set(1);
+    let mut yes = |_: usize| true;
+    // Positive control: a 100us Recovery turn yields a supply carrying the
+    // exact turn identity, class, quota and deadline.
+    let turn = recovery_turn(100_000);
+    let supply = settlement::ServiceSupply::from_grant(turn).expect("paid Recovery turn");
+    assert_eq!(supply.turn(), turn);
+    assert_eq!(supply.class(), settlement::ServiceClass::Recovery);
+    assert_eq!(supply.cpu(), 1);
+    assert_eq!(supply.reserved_ns(), 100_000);
+    assert_eq!(supply.deadline_ns(), turn.deadline_ns());
+    // Zero and token-sized turns never become supplies; 1ns is not credit.
+    assert!(admitted_supply(0).is_none());
+    assert!(admitted_supply(1).is_none());
+    assert!(admitted_supply(99_999).is_none());
+    // Wrong class is refused instead of being swallowed by an empty match.
+    assert!(settlement::ServiceSupply::from_grant(
+        Turn::issued(Class::Coordination, 100_000, now_ns() + SETTLEMENT_WALL_NS)).is_none());
+    // Forged shape: a role/domain-scoped turn is not a kernel Recovery turn.
+    assert!(settlement::ServiceSupply::from_grant(
+        recovery_turn(100_000).with_role(0)).is_none());
+    assert!(settlement::ServiceSupply::from_grant(
+        recovery_turn(100_000).with_domain(1)).is_none());
+    // A turn whose deadline is already reached is refused before any claim.
+    let expired = settlement::ServiceSupply::from_grant(
+        Turn::issued(Class::Recovery, 100_000, now_ns())).unwrap();
+    assert!(matches!(
+        settlement::recover_admitted(&mut yes, expired, &mut || Ok(())),
+        Err(SvcError::Unauthorized)
+    ));
+    // Foreign CPU proof: built for CPU2 while the executing CPU is CPU1.
+    CPU.set(2);
+    let foreign = admitted_supply(100_000).expect("CPU2 paid turn");
+    CPU.set(1);
+    assert!(matches!(
+        settlement::recover_admitted(&mut yes, foreign, &mut || Ok(())),
+        Err(SvcError::Unauthorized)
+    ));
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+    // The exact same paid proof is accepted by its own CPU; the liveness
+    // checkpoint still runs before a mailbox claim.
+    let accepted = admitted_supply(100_000).expect("CPU1 paid turn");
+    assert!(matches!(
+        settlement::recover_admitted(&mut yes, accepted, &mut || Err(SvcError::Busy)),
+        Err(SvcError::Busy)
+    ));
+    assert!(settlement::pending());
+    settlement::complete(recover_admitted(1, true, 100_000).unwrap().unwrap());
+    assert_eq!(receive(2).request.dispatch, dispatch);
 }
 
 #[cfg(feature = "unified-cpu-pool")]
@@ -620,7 +714,7 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
 }
 
 #[cfg(feature = "unified-cpu-pool")]
-#[test] fn unified_candidate_rejects_unpaid_ineligible_or_foreign_supply_before_claim() {
+#[test] fn unified_candidate_rejects_ineligible_supply_before_claim() {
     let dispatch = grant(2);
     suspend(dispatch, 70_000);
     assert!(matches!(
@@ -629,27 +723,13 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
     ));
     CPU.set(1);
     let mut yes = |_: usize| true;
-    assert!(matches!(
-        settlement::recover_admitted(&mut yes, admitted_supply(1, 0), &mut || Ok(())),
-        Err(SvcError::Unauthorized)
-    ));
-    CPU.set(1);
-    assert!(matches!(
-        settlement::recover_admitted(&mut yes, admitted_supply(2, 100_000), &mut || Ok(())),
-        Err(SvcError::Unauthorized)
-    ));
-    CPU.set(2);
-    assert!(matches!(
-        settlement::recover_admitted(&mut yes, admitted_supply(1, 100_000), &mut || Ok(())),
-        Err(SvcError::Unauthorized)
-    ));
     assert!(settlement::pending());
     assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
     // The checkpoint remains the liveness gate after admission: Busy leaves
     // PENDING untouched and claims nothing.
-    CPU.set(1);
     assert!(matches!(
-        settlement::recover_admitted(&mut yes, admitted_supply(1, 100_000), &mut || Err(SvcError::Busy)),
+        settlement::recover_admitted(
+            &mut yes, admitted_supply(100_000).unwrap(), &mut || Err(SvcError::Busy)),
         Err(SvcError::Busy)
     ));
     assert!(settlement::pending());
@@ -705,8 +785,9 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
             scope.spawn(move || {
                 CPU.set(slot);
                 let mut admitted = |cpu: usize| cpu == slot;
-                let supply = settlement::ServiceSupply::new(
-                    slot, settlement::ServiceClass::Completion, 100_000);
+                let supply = settlement::ServiceSupply::from_grant(
+                    Turn::issued(Class::Recovery, 100_000, now_ns() + SETTLEMENT_WALL_NS),
+                ).unwrap();
                 if let Some(completion) =
                     settlement::recover_admitted(&mut admitted, supply, &mut || Ok(())).unwrap()
                 {

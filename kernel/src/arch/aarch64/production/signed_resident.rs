@@ -2575,8 +2575,6 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
         Err(Error::Exhausted) => return Ok(()),
         Err(error) => return Err(error.into()),
     };
-    #[cfg(feature = "unified-cpu-pool")]
-    let paid_ns = grant.reserved_ns();
     let mut checkpoint = || {
         let used = timer::cpu_ticks()
             .checked_sub(start.cpu_tick)
@@ -2596,16 +2594,12 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
         signed_business::settlement_recovery_step(&mut checkpoint)
     } else {
         // A09 W06 candidate seam: only a non-CPU0 executing CPU that obtained
-        // its own paid turn reaches the admitted entry. The admission
-        // predicate defaults to deny every slot until G1-IF-01 supplies a
-        // real, per-attempt eligibility observation.
+        // its own paid Turn reaches the admitted entry; the supply derives
+        // its class, quota and deadline from that Turn rather than a caller
+        // number. The admission predicate defaults to deny every slot until
+        // G1-IF-01 supplies a real, per-attempt eligibility observation.
         let mut admitted = settlement_candidate_admitted;
-        signed_business::settlement_recovery_admitted(
-            &mut admitted,
-            signed_business::ServiceClass::Recovery,
-            paid_ns,
-            &mut checkpoint,
-        )
+        signed_business::settlement_recovery_admitted(&mut admitted, grant, &mut checkpoint)
     };
     // An applied dispatch remains in retained custody if this real service
     // grant cannot settle. Do not publish a receipt or retry the application.

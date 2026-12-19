@@ -243,28 +243,25 @@ pub(super) fn settlement_recovery_step(
 /// A09 W06 candidate: production seam for an admitted, own-paid recovery.
 /// The executing CPU is read here from `cpu::registered_slot()`, never from
 /// a mailbox record or a caller argument, so one CPU cannot claim another
-/// CPU's supply. `paid_ns` is the amount of the already-reserved turn that
-/// this CPU's ledger charged before the call; settlement still never
-/// replaces the ledger's payment authority. `admitted` is re-evaluated on
-/// every attempt and the sole production caller supplies a default-deny
-/// predicate until a frozen G1-IF-01 eligibility observation exists.
+/// CPU's supply. The argument is the actual ledger `Turn` returned by this
+/// CPU's paid Recovery reservation: `ServiceSupply::from_grant` derives the
+/// class, quota, deadline and CPU binding from it, and rejects an underfunded
+/// or non-Recovery turn. Settlement still never replaces the ledger's payment
+/// authority. `admitted` is re-evaluated on every attempt and the sole
+/// production caller supplies a default-deny predicate until a frozen
+/// G1-IF-01 eligibility observation exists.
 /// Compiled only for `unified-cpu-pool`; the default CPU0
 /// `settlement_recovery_step` above is unchanged.
 #[cfg(feature = "unified-cpu-pool")]
 pub(super) fn settlement_recovery_admitted(
     admitted: &mut dyn FnMut(usize) -> bool,
-    class: settlement::ServiceClass,
-    paid_ns: u64,
+    grant: cyxia_kernel_core::control_plane::role_budget_v0199::Turn,
     checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
 ) -> Result<Option<settlement::Completion>, SvcError> {
-    let Some(executing) = cpu::registered_slot() else {
+    let Some(supply) = settlement::ServiceSupply::from_grant(grant) else {
         return Err(SvcError::Unauthorized);
     };
-    settlement::recover_admitted(
-        admitted,
-        settlement::ServiceSupply::new(executing, class, paid_ns),
-        checkpoint,
-    )
+    settlement::recover_admitted(admitted, supply, checkpoint)
 }
 pub(super) fn settlement_recovery_complete(completion: settlement::Completion) {
     settlement::complete(completion);
