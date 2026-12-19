@@ -51,6 +51,9 @@ mod native_turn;
 #[cfg(cyxia_business_realtime)]
 #[path = "signed_business/realtime.rs"]
 mod realtime;
+#[cfg(feature = "scheduler-gate-probe")]
+#[path = "signed_business/scheduler_gate_probe.rs"]
+mod scheduler_gate_probe;
 // The shared wake route table is charged with the settlement handshake
 // state below, so GENERAL-only builds account for it as well.
 #[cfg(cyxia_business_realtime)]
@@ -911,9 +914,14 @@ fn thread(cpu: usize, epoch: u64) -> ObjectKey {
 }
 
 fn try_claim_settlement_scheduler() -> bool {
-    SCHEDULER_GATE
+    #[cfg(feature = "scheduler-gate-probe")]
+    let attempt_ns = now_ns();
+    let claimed = SCHEDULER_GATE
         .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
-        .is_ok()
+        .is_ok();
+    #[cfg(feature = "scheduler-gate-probe")]
+    scheduler_gate_probe::attempt(cpu::registered_slot(), attempt_ns, claimed);
+    claimed
 }
 
 fn try_claim_scheduler() -> bool {
@@ -939,6 +947,8 @@ fn access_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
 
 fn release_scheduler() {
     SCHEDULER_GATE.store(0, Ordering::Release);
+    #[cfg(feature = "scheduler-gate-probe")]
+    scheduler_gate_probe::release(cpu::registered_slot(), now_ns());
     if settlement::pending() {
         signal_scheduler_event();
     }
@@ -1640,6 +1650,8 @@ pub(crate) fn idle_timer_period(slot: usize) -> Option<u64> {
 }
 
 fn poll_later() {
+    #[cfg(feature = "scheduler-gate-probe")]
+    scheduler_gate_probe::poll_later(cpu::registered_slot());
     match cpu::registered_slot() {
         // Bootstrap or a registered CPU0 owner has no secondary idle mailbox;
         // its resident timer belongs to another service. Retry the bounded
