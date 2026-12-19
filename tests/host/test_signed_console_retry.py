@@ -45,8 +45,9 @@ def source_program():
     constants = "\n".join(re.search(r"const " + name + r":.*?;", signed, re.S)[0]
                           for name in ("CONSOLE_TURN_NS", "CONSOLE_RETRY_NS",
                                        "CONSOLE_GAP_HEADROOM_NS", "MIN_CONSOLE_TURN_NS",
-                                       "EVIDENCE_WINDOWS", "SETTLEMENT_CPU_NS",
-                                       "SETTLEMENT_WALL_NS", "CONTROL_POLL_NS"))
+                                       "EVIDENCE_WINDOWS", "DRAIN_CREDIT_MAX",
+                                       "SETTLEMENT_CPU_NS", "SETTLEMENT_WALL_NS",
+                                       "CONTROL_POLL_NS"))
     run = function(signed, "fn run_tasks(")
     begin = run.index("let mut console_window = next_window;")
     end = run.index("#[cfg(cyxia_business_package)]", begin)
@@ -56,7 +57,10 @@ def source_program():
     iteration = run[begin:end]
     native = "\n".join(function(signed, signature) for signature in (
         "fn next_boundary(", "fn queue_ready(", "fn queue_activity(",
-        "fn settle_pending_business(", "fn console_turn_quota("))
+        "fn queue_drain_frame(", "fn settle_pending_business(",
+        "fn console_turn_quota("))
+    native += "\n" + function(signed, "struct DrainFairness {")
+    native += "\n" + function(signed, "impl DrainFairness {")
     native += "\n#[derive(Clone,Copy,Debug,PartialEq,Eq)]\n" + function(signed, "enum EvidenceFrame {")
     native += "\n" + function(console, "pub struct OutputQueue<")
     native += "\n" + function(console, "impl<const N: usize> OutputQueue<N>")

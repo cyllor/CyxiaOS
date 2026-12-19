@@ -156,6 +156,12 @@ const YIELD: u16 = 1 << 1;
 const SLEEP: u16 = 1 << 2;
 const DENIED: u16 = 1 << 3;
 const EVIDENCE_WINDOWS: u64 = 4;
+// One bounded recovery/RT-trace drain turn may be earned per evidence frame
+// (progress, CPU, business). A slow console cadence has no natural Roles
+// drain below proof_window, so up to this many drain turns can follow the
+// evidence cycle before progress must run again. A fast cadence clears the
+// credit on its natural drain turn, preserving the prior evidence schedule.
+const DRAIN_CREDIT_MAX: u8 = 3;
 const RECOVERY_NS: u64 = CLASS_LIMITS[Class::Recovery as usize];
 const LOAD_EVIDENCE: bool = crate::CONTROL_PLANE_ENABLED
     && cfg!(all(
@@ -3470,6 +3476,7 @@ fn run_tasks(
     let mut proof_window = next_window + EVIDENCE_WINDOWS;
     let mut console_window = next_window;
     let mut console_retry_after = 0;
+    let mut drain_fairness = DrainFairness::new();
     #[cfg(cyxia_business_package)]
     let mut control_poll_ns = 0;
     #[cfg(cyxia_business_package)]
@@ -3777,6 +3784,7 @@ fn run_tasks(
                             window,
                             &mut proof_window,
                             &mut next_evidence,
+                            &mut drain_fairness,
                             budget,
                             pending,
                         )
@@ -3980,11 +3988,104 @@ fn queue_ready(
     enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)
 }
 
+/// Bounded runtime fairness between periodic evidence and the recovery/RT
+/// trace drain arms. Each queued progress, CPU or business evidence frame
+/// replenishes one drain slot, up to `DRAIN_CREDIT_MAX`. On a fast console
+/// cadence the natural Roles drain below `proof_window` clears the slot
+/// (whether or not it queued a frame), so the evidence schedule is unchanged.
+/// On a slow cadence (window leaps of `EVIDENCE_WINDOWS` or more, where the
+/// refreshed `proof_window` expires before every Roles turn) there is no
+/// natural drain: the earned slots let up to three due Roles turns each
+/// queue one recovery/trace frame before the following due Roles turn has no
+/// credit and queues progress again. Queued drain work therefore cannot
+/// starve progress/CPU/business and vice versa, without adding work to a
+/// grant: each console turn still queues at most one frame.
+struct DrainFairness {
+    credit: u8,
+    prefer_trace: bool,
+}
+
+impl DrainFairness {
+    const fn new() -> Self {
+        Self {
+            credit: 0,
+            prefer_trace: false,
+        }
+    }
+
+    /// Replenish one bounded drain slot after an evidence frame.
+    fn grant(&mut self) {
+        self.credit = self.credit.saturating_add(1).min(DRAIN_CREDIT_MAX);
+    }
+
+    /// Spend one fair-drain slot from a due Roles turn.
+    fn consume(&mut self) {
+        self.credit = self.credit.saturating_sub(1);
+    }
+
+    /// A natural Roles drain below `proof_window` already ran on time; clear
+    /// any accumulated credit so a fast cadence keeps its prior schedule.
+    fn clear(&mut self) {
+        self.credit = 0;
+    }
+
+    /// Recovery reports keep the first drain slot (`CONTROL_FENCED` /
+    /// `ROLE_STOP` stay visible first); while both recovery reports and
+    /// realtime trace remain pending they alternate, so a continuous
+    /// recovery transaction cannot hide `RT_ADMIT..RT_COMPLETE` and vice
+    /// versa. Returns whether this drain turn should queue trace.
+    fn prefer_trace_next(&mut self, recovery_pending: bool, trace_pending: bool) -> bool {
+        let trace = if recovery_pending && trace_pending {
+            self.prefer_trace
+        } else {
+            trace_pending
+        };
+        if recovery_pending && trace_pending {
+            self.prefer_trace = !trace;
+        } else if trace {
+            self.prefer_trace = false;
+        } else if recovery_pending {
+            self.prefer_trace = true;
+        }
+        trace
+    }
+}
+
+/// Queue at most one recovery report or realtime trace record for a drain
+/// turn on the existing CPU-accounted console path. This helper never loops:
+/// the caller passes one console turn and receives at most one queued frame.
+fn queue_drain_frame(
+    fairness: &mut DrainFairness,
+    pending: &mut OutputQueue<128>,
+) -> Result<bool, Error> {
+    #[cfg(cyxia_startup_catalog)]
+    let recovery_pending =
+        with_recovery_reports(|reports| reports.len != 0 || reports.dropped != 0);
+    #[cfg(not(cyxia_startup_catalog))]
+    let recovery_pending = false;
+    #[cfg(cyxia_business_realtime)]
+    let trace_pending = signed_business::realtime_trace_pending();
+    #[cfg(not(cyxia_business_realtime))]
+    let trace_pending = false;
+    if !recovery_pending && !trace_pending {
+        return Ok(false);
+    }
+    if fairness.prefer_trace_next(recovery_pending, trace_pending) {
+        #[cfg(cyxia_business_realtime)]
+        signed_business::queue_realtime_trace(pending)?;
+    } else if recovery_pending {
+        #[cfg(cyxia_startup_catalog)]
+        queue_recovery_report(pending)?;
+    }
+    Ok(pending.pending() != 0)
+}
+
 fn queue_activity(
     tasks: &mut [Task; ROLE_COUNT],
     window: u64,
     proof_window: &mut u64,
     next: &mut EvidenceFrame,
+    fairness: &mut DrainFairness,
     budget: &mut Budget,
     pending: &mut OutputQueue<128>,
 ) -> Result<(), Error> {
@@ -3993,9 +4094,22 @@ fn queue_activity(
     }
     match *next {
         EvidenceFrame::Roles if window >= *proof_window => {
-            queue_progress(tasks, window, pending)?;
-            *proof_window = window + EVIDENCE_WINDOWS;
-            *next = EvidenceFrame::Budget;
+            // The progress arm is due. A slow console cadence (a turn can
+            // leap EVIDENCE_WINDOWS windows or more) otherwise reaches this
+            // arm on every Roles turn after Budget/Business refreshed the
+            // proof horizon, so the fallback arm below never runs (the
+            // progress@W, CPU@W+4, business@W+8, Roles@W+12 fixed point).
+            // Spend at most one runtime drain credit here instead; once the
+            // earned slots are used, a due Roles turn has no credit and still
+            // queues progress. No extra work is added to the granted turn.
+            if fairness.credit != 0 && queue_drain_frame(fairness, pending)? {
+                fairness.consume();
+            } else {
+                queue_progress(tasks, window, pending)?;
+                *proof_window = window + EVIDENCE_WINDOWS;
+                *next = EvidenceFrame::Budget;
+                fairness.grant();
+            }
         }
         EvidenceFrame::Budget => {
             budget.queue_evidence(pending)?;
@@ -4014,6 +4128,7 @@ fn queue_activity(
             {
                 *next = EvidenceFrame::Roles;
             }
+            fairness.grant();
         }
         #[cfg(cyxia_business_package)]
         EvidenceFrame::Business => {
@@ -4024,18 +4139,16 @@ fn queue_activity(
             enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)?;
             *proof_window = (*proof_window).max(window + EVIDENCE_WINDOWS);
             *next = EvidenceFrame::Roles;
+            fairness.grant();
         }
         EvidenceFrame::Roles => {
-            // Reserve the periodic progress and accounting sequence even
-            // while a recovery transaction emits an event every window.
-            #[cfg(cyxia_startup_catalog)]
-            queue_recovery_report(pending)?;
-            // Trace output shares the existing bounded, CPU-accounted
-            // console path. Task CPUs never write the framed UART directly.
-            #[cfg(cyxia_business_realtime)]
-            if pending.pending() == 0 {
-                signed_business::queue_realtime_trace(pending)?;
-            }
+            // Natural drain slot below proof_window: drain one recovery
+            // report / realtime trace frame (alternating while both are
+            // pending) and clear the credit granted by the preceding evidence
+            // frames, so a fast cadence keeps its evidence schedule: the
+            // following due Roles turn queues progress.
+            queue_drain_frame(fairness, pending)?;
+            fairness.clear();
         }
     }
     Ok(())
