@@ -260,6 +260,12 @@ class A09R2PostIntegrationCandidate(unittest.TestCase):
             for target in targets:
                 self.assertIn(target, feature_command)
 
+        # REVIEW blocker negative gates are listed separately (post-fix);
+        # they remain RED until F01 merges and are not part of these groups.
+        self.assertTrue(module.POST_FIX_COMMANDS)
+        post_fix = " ".join(" ".join(c) for c in module.POST_FIX_COMMANDS)
+        self.assertIn("a09_post_fix_blocker_selfcheck.py", post_fix)
+
         # The feature has a non-default, opt-in manifest entry in all three
         # crates; the prototype dependency is optional and transitively turns
         # on kernel-core's candidate feature.

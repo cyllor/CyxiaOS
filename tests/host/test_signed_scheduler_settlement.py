@@ -324,6 +324,104 @@ fn established_route_adds_no_empty_wakes_to_the_metered_loop() {
 '''
 
 
+TEST_PUBLISH_HELPER = r'''
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) fn test_publish_with_key(
+    slot: usize,
+    generation: u64,
+    sequence: u64,
+    request: Request,
+) -> bool {
+    MAILBOXES.get(slot).is_some_and(|mailbox| {
+        mailbox
+            .publish(mailbox::Key { generation, sequence }, request)
+            .is_ok()
+    })
+}
+'''
+
+# Injected into the derived host program only (never into the kernel source).
+MISMATCH_CASES = r'''
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_rejects_substituted_claim_key_without_accounting() {
+    let dispatch = grant(2);
+    let request = request(dispatch, 70_000);
+    assert!(settlement::test_publish_with_key(
+        2,
+        dispatch.core_generation,
+        dispatch.sequence.wrapping_add(1),
+        request,
+    ));
+    assert!(settlement::pending());
+    let active_before = inspect(|s| s.active(2));
+    let spent_before = inspect(|s| s.cpu_spent_ns(2));
+    assert!(matches!(
+        recover_admitted(1, true, 100_000),
+        Err(SvcError::Unauthorized)
+    ));
+    // CLAIMED custody is retained: the record cannot be replayed or delivered
+    // and the substituted key never reaches apply/settle.
+    assert!(settlement::occupied());
+    assert!(!settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), active_before);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
+    // The scheduler gate was released on the fail-closed branch.
+    assert!(try_claim_settlement_scheduler());
+    release_scheduler();
+    assert!(recover_admitted(1, true, 100_000).unwrap().is_none());
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_rejects_substituted_generation_without_accounting() {
+    let dispatch = grant(2);
+    let request = request(dispatch, 70_000);
+    assert!(settlement::test_publish_with_key(
+        2,
+        dispatch.core_generation.wrapping_add(1),
+        dispatch.sequence,
+        request,
+    ));
+    let active_before = inspect(|s| s.active(2));
+    let spent_before = inspect(|s| s.cpu_spent_ns(2));
+    assert!(matches!(
+        recover_admitted(1, true, 100_000),
+        Err(SvcError::Unauthorized)
+    ));
+    assert!(settlement::occupied());
+    assert!(!settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), active_before);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
+    assert!(try_claim_settlement_scheduler());
+    release_scheduler();
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_rejects_a_record_misrouted_to_another_mailbox() {
+    let dispatch = grant(1);
+    let request = request(dispatch, 70_000);
+    // The request names CPU/slot 1, but the pending record is in mailbox 2.
+    assert!(settlement::test_publish_with_key(
+        2,
+        dispatch.core_generation,
+        dispatch.sequence,
+        request,
+    ));
+    let active_before = inspect(|s| s.active(1));
+    let spent_before = inspect(|s| s.cpu_spent_ns(1));
+    assert!(matches!(
+        recover_admitted(1, true, 100_000),
+        Err(SvcError::Unauthorized)
+    ));
+    assert!(settlement::occupied());
+    assert!(!settlement::pending());
+    assert_eq!(inspect(|s| s.active(1)), active_before);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(1)), spent_before);
+    assert!(try_claim_settlement_scheduler());
+    release_scheduler();
+}
+'''
+
+
 class SignedSchedulerSettlementTests(unittest.TestCase):
     def test_dynamic_dispatch_preserves_wait_headroom_without_delaying_receipts(self):
         resident = RESIDENT.read_text()
@@ -414,6 +512,29 @@ fn only_fresh_general_dispatches_wait_for_refill() {
     def test_service_supply_requires_real_paid_ledger_turn(self):
         self.run_cases(supply_program(), 1,
                        ("--cfg", 'feature="unified-cpu-pool"'))
+
+    def test_unified_cpu_pool_candidate_claim_key_mismatch_is_rejected(self):
+        base = source_program()
+        injected = base[: base.rfind("}")] + MISMATCH_CASES + "\n}\n"
+        settlement = SETTLEMENT.read_text(encoding="utf-8")
+        mailbox = SETTLEMENT.with_suffix("") / "mailbox.rs"
+        settlement = settlement.replace(
+            '#[path = "settlement/mailbox.rs"]',
+            f'#[path = "{mailbox}"]',
+        )
+        self.assertNotIn('#[path = "settlement/mailbox.rs"]', settlement)
+        with tempfile.TemporaryDirectory(
+            prefix="cyx-settlement-mismatch-"
+        ) as directory:
+            copy = Path(directory) / "settlement.rs"
+            # The production file and kernel build are untouched: the
+            # cfg(test)-style publish seam exists only in this derived copy.
+            copy.write_text(settlement + TEST_PUBLISH_HELPER, encoding="utf-8")
+            program = injected.replace(str(SETTLEMENT), str(copy))
+            self.assertIn(str(copy), program)
+            self.run_cases(
+                program, 31, ("--cfg", 'feature="unified-cpu-pool"')
+            )
 
     def test_unified_cpu_pool_candidate_is_default_off_and_keeps_cpu0_only_recover(self):
         cargo = (ROOT / "kernel/Cargo.toml").read_text()
@@ -538,6 +659,50 @@ fn only_fresh_general_dispatches_wait_for_refill() {
                                          text=True, capture_output=True, timeout=10)
                     self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
                     print(ran.stdout, end="")
+
+    def test_settlement_finish_slot_guard_fails_closed_for_slot_zero(self):
+        finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
+        start = finish.index(
+            '    #[cfg(feature = "unified-cpu-pool")]\n'
+            "    let Some(index) = settlement::settlement_record_index(slot) else {"
+        )
+        end_marker = (
+            '    #[cfg(not(feature = "unified-cpu-pool"))]\n'
+            "    let index = slot - 1;"
+        )
+        end = finish.index(end_marker) + len(end_marker)
+        guard = finish[start:end].replace(
+            "settlement::settlement_record_index(",
+            "settlement_record_index(",
+        )
+        program = "\n".join((
+            "#![allow(dead_code, unused_variables)]",
+            "const BUSINESS_FAULT: u64 = 7;",
+            'fn fatal(reason: u64) -> ! { panic!("fatal {reason}") }',
+            "fn settlement_record_index(slot: usize) -> Option<usize> {",
+            "    slot.checked_sub(1)",
+            "}",
+            "fn slot_index(slot: usize) -> usize {",
+            guard,
+            "    index",
+            "}",
+            r'''
+#[test]
+fn slot_zero_fails_closed_while_legacy_slots_keep_their_record() {
+    assert_eq!(slot_index(1), 0);
+    assert_eq!(slot_index(2), 1);
+    assert_eq!(slot_index(3), 2);
+    // Run with overflow checks off (below) so a bare `slot - 1` would wrap
+    // to usize::MAX instead of panicking like the checked candidate guard.
+    assert!(std::panic::catch_unwind(|| slot_index(0)).is_err());
+}
+''',
+        ))
+        self.run_cases(
+            program,
+            1,
+            ("-C", "overflow-checks=off", "--cfg", 'feature="unified-cpu-pool"'),
+        )
 
     def test_worker_yields_without_a_masked_wait_and_keeps_its_permit(self):
         business = BUSINESS.read_text()

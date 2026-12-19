@@ -19,6 +19,13 @@ different host-test commands:
   design files match their manifest, not that their internal references
   still point at the current port bytes.
 
+The REVIEW blocker negative cases (REV-01..05: epoch max, stale source
+generation, busy target, NotEntered contradiction, owner identity collision)
+are listed in a separate POST-FIX group that delegates to
+``tools/a09_post_fix_blocker_selfcheck.py``.  That group is expected RED until
+the F01 owner_stop fix is merged, so it is deliberately not part of the green
+default/feature groups above.
+
 A green default command proves the old fixed path still compiles and refuses
 CPU0; it must not be asked to run the feature-only candidate tests.  A green
 feature command runs candidate model tests; it is not native/QEMU acceptance
@@ -31,6 +38,7 @@ Usage from the worktree root:
     git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run feature
     git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run evidence
     git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run all
+    git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run post-fix
 
 Without ``--run`` this is read-only and only prints the separated commands.
 """
@@ -159,6 +167,21 @@ FEATURE_COMMANDS = (
     ),
 )
 
+# Runs the separate five-case REVIEW blocker carrier.  It is expected to fail
+# (RED) on this worktree until F01's owner_stop fix is merged: this script is
+# the self-check *listing* of those gates, not a claim that they are green.
+POST_FIX_COMMANDS = (
+    (
+        "git",
+        "cyx-run",
+        "python3",
+        "-B",
+        "tools/a09_post_fix_blocker_selfcheck.py",
+        "--run",
+        "all",
+    ),
+)
+
 EVIDENCE_COMMANDS = (
     (
         "git",
@@ -227,7 +250,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--run",
-        choices=("default", "feature", "evidence", "all"),
+        choices=("default", "feature", "evidence", "post-fix", "all"),
         help="execute one separated host-test command group (default: only print)",
     )
     args = parser.parse_args(argv)
@@ -261,6 +284,12 @@ def main(argv=None) -> int:
         "not a G1 pass",
         EVIDENCE_COMMANDS,
     )
+    print()
+    _print_group(
+        "POST-FIX (REVIEW blocker negative cases; depends on F01 owner_stop fix)",
+        "expected RED until F01 merges; default source pins and feature behavior separated",
+        POST_FIX_COMMANDS,
+    )
 
     if args.run is None:
         return 0
@@ -277,6 +306,11 @@ def main(argv=None) -> int:
     if args.run in ("evidence", "all"):
         print("\n== EVIDENCE group ==", flush=True)
         code = _run_group(EVIDENCE_COMMANDS)
+        if code != 0:
+            return code
+    if args.run == "post-fix":
+        print("\n== POST-FIX group ==", flush=True)
+        code = _run_group(POST_FIX_COMMANDS)
         if code != 0:
             return code
     return 0
