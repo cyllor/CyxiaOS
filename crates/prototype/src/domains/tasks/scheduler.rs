@@ -2,16 +2,31 @@ use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
 mod completion_supply;
 mod observation;
+#[cfg(feature = "unified-cpu-pool")]
+mod owner_stop;
+#[cfg(feature = "unified-cpu-pool")]
+use owner_stop::OwnerState;
 mod realtime;
 mod telemetry;
+#[cfg(feature = "unified-cpu-pool")]
+mod unified_completion_supply;
 pub use completion_supply::{BusinessReceipt, CompletionReceipt, CompletionSupply};
 pub use observation::GroupResourceObservation;
+#[cfg(feature = "unified-cpu-pool")]
+pub use owner_stop::{
+    OwnedDispatch, OwnerWiringError, SettledDispatch, SettledMigration, StopReceipt,
+    StoppedDispatch,
+};
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
 use telemetry::GroupTelemetry;
 pub use telemetry::{
     D01_OBSERVATION_PROFILE, D01_WAIT_SAMPLE_CAPACITY, D01ObservationProfile,
     GroupSchedulingObservation, GroupSchedulingSnapshot,
+};
+#[cfg(feature = "unified-cpu-pool")]
+pub use unified_completion_supply::{
+    UnifiedCompletionBinding, UnifiedCompletionError, UnifiedCompletionSupply,
 };
 
 /// Per-business-core reserve for IRQ / unattributed kernel work / necessary
@@ -33,10 +48,21 @@ pub const FAIR_WAIT_NS: u64 = WINDOW_NS;
 /// history for each of the sixteen registered group incarnations. Paired
 /// completion custody adds one fixed record per CPU and one thread-slot index;
 /// it does not increase either physical or control CPU-time capacity.
+#[cfg(not(feature = "unified-cpu-pool"))]
 pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
     + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
     + core::mem::size_of::<Option<CompletionDebt>>() * 64
     + core::mem::size_of::<u64>();
+/// The default-off owner candidate stores one stopped/in-flight owner custody
+/// per admitted thread slot so its sequence and epoch survive across dispatch.
+/// That storage is compiled and charged only with the explicit feature; the
+/// default scheduler layout and its limit above stay byte-for-byte unchanged.
+#[cfg(feature = "unified-cpu-pool")]
+pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
+    + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
+    + core::mem::size_of::<Option<CompletionDebt>>() * 64
+    + core::mem::size_of::<u64>()
+    + core::mem::size_of::<Option<OwnerState>>() * MAX_THREADS;
 // CPU execution and shared monotonic time are independent native clocks. Only
 // the wall-clock order is comparable here; the separately prepaid CPU
 // reservation below remains the hard execution limit for `actual_ns`.
@@ -342,6 +368,8 @@ pub struct Scheduler {
     sequence: u64,
     last_now: u64,
     stats: SchedulerStats,
+    #[cfg(feature = "unified-cpu-pool")]
+    owners: [Option<OwnerState>; MAX_THREADS],
 }
 const _: () = assert!(core::mem::size_of::<Scheduler>() <= SCHEDULER_METADATA_LIMIT_BYTES);
 impl Default for Scheduler {
@@ -376,6 +404,34 @@ impl Scheduler {
                 quarantine_mask: 0,
                 maximum_wait_ns: 0,
             },
+            #[cfg(feature = "unified-cpu-pool")]
+            owners: [const { None }; MAX_THREADS],
+        }
+    }
+    /// Candidate-only accounting snapshot used to preflight an owner-bound
+    /// transition without touching this scheduler. The copied owner custody
+    /// table is deliberately empty: the preflight runs only the ordinary
+    /// settle/relocate accounting transitions, which never inspect owners.
+    #[cfg(feature = "unified-cpu-pool")]
+    fn accounting_snapshot(&self) -> Self {
+        Self {
+            groups: self.groups,
+            group_keys: self.group_keys,
+            group_count: self.group_count,
+            telemetry: self.telemetry,
+            occupied: self.occupied,
+            dispatch_cpus: self.dispatch_cpus,
+            completion_slots: self.completion_slots,
+            carry_slots: self.carry_slots,
+            threads: self.threads,
+            realtime_bindings: self.realtime_bindings,
+            realtime_live: self.realtime_live,
+            realtime_activation_committed: self.realtime_activation_committed,
+            cpus: self.cpus,
+            sequence: self.sequence,
+            last_now: self.last_now,
+            stats: self.stats,
+            owners: [const { None }; MAX_THREADS],
         }
     }
     fn active_dispatches(&self) -> impl Iterator<Item = &ActiveDispatch> {
