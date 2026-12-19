@@ -16,6 +16,14 @@ pub(super) fn finish(
     let settled = receipt.result;
     let cost = request.cost_ns;
     let finished = receipt.finished_ns;
+    // Candidate guard: CPU0 now has a mailbox, but its CPU-object settlement
+    // index is not part of this lane. Fail closed instead of wrapping slot 0.
+    // The default build keeps the original expression unchanged.
+    #[cfg(feature = "unified-cpu-pool")]
+    let Some(index) = slot.checked_sub(1) else {
+        fatal(BUSINESS_FAULT)
+    };
+    #[cfg(not(feature = "unified-cpu-pool"))]
     let index = slot - 1;
     #[cfg(feature = "v0303-group-parallel-trial")]
     if request.origin == settlement::Origin::Parallel {
