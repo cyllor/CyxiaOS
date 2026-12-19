@@ -64,6 +64,9 @@ on:
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
       - 'tests/host/test_f02_rt_default_capture_replay.py'
+      - 'tests/host/test_f02_rt_evidence_drain.py'
+      - 'tests/host/test_f02_coordination_pacing.py'
+      - 'tests/host/test_f02_rt_media_topup_recovery.py'
       - 'tests/host/test_f02_rt_trace_drain_fairness.py'
       - 'tests/host/test_f02_startup_decision_budget.py'
       - 'tests/host/test_signed_uart_atomic.py'
@@ -152,6 +155,9 @@ on:
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
       - 'tests/host/test_f02_rt_default_capture_replay.py'
+      - 'tests/host/test_f02_rt_evidence_drain.py'
+      - 'tests/host/test_f02_coordination_pacing.py'
+      - 'tests/host/test_f02_rt_media_topup_recovery.py'
       - 'tests/host/test_f02_rt_trace_drain_fairness.py'
       - 'tests/host/test_f02_startup_decision_budget.py'
       - 'tests/host/test_signed_uart_atomic.py'
@@ -543,6 +549,9 @@ jobs:
             tests.host.test_realtime_observation \
             tests.host.test_v0303_realtime_default \
             tests.host.test_f02_rt_default_capture_replay \
+            tests.host.test_f02_rt_evidence_drain \
+            tests.host.test_f02_coordination_pacing \
+            tests.host.test_f02_rt_media_topup_recovery \
             tests.host.test_f02_rt_trace_drain_fairness \
             tests.host.test_f02_startup_decision_budget \
             tests.host.test_signed_uart_atomic \
