@@ -186,6 +186,143 @@ fn production_iterations(budget:&mut Budget,state:&mut State,steps:&[Step])->Res
     state.console_window=console_window;state.written=uart.written;Ok(())
 }
 
+// Captured CPU0 window events from the failing artifacts. Positive entries are
+// continuous EL1 coordination gaps; negative entries are the measured actual
+// debit of one Class::Coordination console turn that the old fixed 1 ms rule
+// admitted. They are replay evidence, never a workload verdict substitute:
+// - FAIL_RUNTIME_FORK: run 50297769930 runtime-fork, window 402 plus the
+//   boundary-crossing gap ending at 40.30010672s (serial a=65075).
+// - FAIL_RUNTIME_PARALLEL: same run parallel, window 390 plus boundary gap.
+// - FAIL_RUNTIME_ARENA: same run arena, window 539.
+// - FAIL_JIT: same run jit, window 265 (six console grants in one window).
+// - FAIL_LINUX_PROCESS: run 50297769869, window 280 plus boundary gap.
+// - FAIL_EARLY_LINUX: run 49827157430, window 222 (pre-dates the attribution
+//   probes, same accounting failure).
+// PASS_JIT_264 is a real window in the same trace that stayed under the old
+// rule; PASS_FORK_401 is a real no-console window. Both remain passing.
+const FAIL_RUNTIME_FORK: &[i64] = &[684697, -405394, 967308];
+const FAIL_RUNTIME_PARALLEL: &[i64] = &[620457, -388855, 1032500];
+const FAIL_RUNTIME_ARENA: &[i64] = &[136068, -89584, 135421, -694182, 948233];
+const FAIL_JIT: &[i64] = &[101511, -55536, 52174, -168909, 45293, -10644, 51095,
+    -233031, 43770, -10597, 43589, -171503, 1029181];
+const FAIL_LINUX_PROCESS: &[i64] = &[818796, -527177, 720468];
+const FAIL_EARLY_LINUX: &[i64] = &[617475, -399527, 1030202];
+const PASS_JIT_264: &[i64] = &[438321, -208488, 95542, -19969, 52989, -159577, 732319];
+const PASS_FORK_401: &[i64] = &[273423];
+const FAIL_WINDOWS: &[(&str, &[i64])] = &[
+    ("runtime-fork", FAIL_RUNTIME_FORK),
+    ("runtime-parallel", FAIL_RUNTIME_PARALLEL),
+    ("runtime-arena", FAIL_RUNTIME_ARENA),
+    ("jit", FAIL_JIT),
+    ("linux-process", FAIL_LINUX_PROCESS),
+    ("early-linux", FAIL_EARLY_LINUX),
+];
+
+// Replay one 100 ms window on the real ledger. `guarded` selects the new
+// console quota; the old path always requests the original full 1 ms turn.
+// Returns (kernel_coordination_spent, overrun_seen, console_grants).
+fn replay_window(events: &[i64], guarded: bool) -> (u64, bool, usize) {
+    let base = 2 * WINDOW_NS;
+    let mut ledger = Cpu0BudgetLedger::new();
+    ledger.start_continuous(0, base, || Ok(())).unwrap();
+    let (mut wall, mut spent, mut overrun, mut deferred, mut grants) =
+        (base, 0u64, false, false, 0usize);
+    for &event in events {
+        if event > 0 {
+            let delta = event as u64;
+            let receipt = ledger
+                .account_coordination_gap(0, wall, wall + delta, delta)
+                .unwrap();
+            wall += delta;
+            spent += delta;
+            overrun |= receipt.overrun || spent > KERNEL_COORDINATION_LIMIT_NS;
+        } else {
+            let actual = (-event) as u64;
+            if !guarded {
+                let grant = ledger
+                    .reserve_kernel_with_wall(0, Class::Coordination, CONSOLE_TURN_NS,
+                                              MAX_WALL_NS, wall)
+                    .unwrap();
+                let receipt = ledger.settle(0, grant, actual, wall + actual).unwrap();
+                wall += actual;
+                spent += actual;
+                grants += 1;
+                overrun |= receipt.overrun || spent > KERNEL_COORDINATION_LIMIT_NS;
+            } else if !deferred {
+                match console_turn_quota(&ledger, wall) {
+                    Some(quota) => {
+                        let grant = ledger
+                            .reserve_kernel_with_wall(0, Class::Coordination, quota,
+                                                      MAX_WALL_NS, wall)
+                            .unwrap();
+                        // ConsoleTurn::permitted stops at quota - quota/4.
+                        let used = actual.min(quota - quota / 4);
+                        let receipt = ledger.settle(0, grant, used, wall + used).unwrap();
+                        wall += used;
+                        spent += used;
+                        grants += 1;
+                        overrun |= receipt.overrun || spent > KERNEL_COORDINATION_LIMIT_NS;
+                    }
+                    None => deferred = true,
+                }
+            }
+        }
+    }
+    (spent, overrun, grants)
+}
+
+#[test] fn captured_failing_windows_overrun_old_rule_and_fit_with_console_headroom() {
+    for &(name, events) in FAIL_WINDOWS {
+        let (old_spent, old_overrun, old_grants) = replay_window(events, false);
+        let expected_old: i64 = events.iter().map(|value| value.abs()).sum();
+        assert_eq!(old_spent, expected_old as u64, "{name}: old debit mismatch");
+        assert!(old_overrun && old_spent > KERNEL_COORDINATION_LIMIT_NS,
+                "{name}: captured window must reproduce the old overrun, spent {old_spent}");
+        assert!(old_grants > 0, "{name}: no old console grants replayed");
+        let (new_spent, new_overrun, new_grants) = replay_window(events, true);
+        assert!(!new_overrun && new_spent <= KERNEL_COORDINATION_LIMIT_NS,
+                "{name}: headroom rule still overruns, spent {new_spent}");
+        assert!(new_grants <= old_grants,
+                "{name}: headroom rule admitted more console turns than the captured run");
+        assert!(new_spent < old_spent,
+                "{name}: headroom rule did not defer enough console debit");
+    }
+}
+
+#[test] fn passing_control_windows_stay_within_the_unchanged_limit() {
+    for (name, events) in [("jit-264", PASS_JIT_264), ("fork-401", PASS_FORK_401)] {
+        let (old_spent, old_overrun, _) = replay_window(events, false);
+        let (new_spent, new_overrun, _) = replay_window(events, true);
+        assert!(!old_overrun && old_spent <= KERNEL_COORDINATION_LIMIT_NS,
+                "{name}: old rule did not pass the captured control");
+        assert!(!new_overrun && new_spent <= KERNEL_COORDINATION_LIMIT_NS,
+                "{name}: headroom rule broke a passing control, spent {new_spent}");
+    }
+    // A quiet window still admits a bounded console turn under the new rule.
+    let quiet = [50_000, -40_000, 100_000];
+    let (spent, overrun, grants) = replay_window(&quiet, true);
+    assert!(!overrun && grants == 1 && spent == 190_000);
+}
+
+#[test] fn console_headroom_quota_boundaries_follow_the_unchanged_two_ms_limit() {
+    let quota_at = |spent: u64| {
+        let base = 2 * WINDOW_NS;
+        let mut ledger = Cpu0BudgetLedger::new();
+        ledger.start_continuous(0, base, || Ok(())).unwrap();
+        if spent != 0 {
+            ledger.account_coordination_gap(0, base, base + spent, spent).unwrap();
+        }
+        console_turn_quota(&ledger, base + spent)
+    };
+    // Three quarters of the 2 ms envelope stays reserved for continuous gaps.
+    assert_eq!(quota_at(0), Some(CONSOLE_TURN_NS / 2));
+    assert_eq!(quota_at(100_000), Some(400_000));
+    assert_eq!(quota_at(375_000), Some(MIN_CONSOLE_TURN_NS));
+    assert_eq!(quota_at(375_001), None);
+    assert_eq!(quota_at(1_200_000), None);
+    assert_eq!(CONSOLE_GAP_HEADROOM_NS, KERNEL_COORDINATION_LIMIT_NS * 3 / 4);
+}
+
 #[test] fn exhausted_console_is_attempted_once_while_other_owners_keep_running() {
     let mut b=Budget::new(1_200_000);b.idle_cpu=100;
     OWNERS.with(|o|{let mut o=o.borrow_mut();o.control=true;o.settlement=true;});
@@ -207,7 +344,7 @@ fn production_iterations(budget:&mut Budget,state:&mut State,steps:&[Step])->Res
     production_iterations(&mut b,&mut state,&[Step::at(2_000_000),Step::at(4_000_000),Step::at(WINDOW_NS)]).unwrap();
     let attempts=b.ledger.console_attempts();assert_eq!(attempts.len(),2);
     assert_eq!(attempts[0].1,Err(Error::Exhausted));assert_eq!(attempts[1].0,WINDOW_NS);
-    assert_eq!(attempts[1].1.unwrap().reserved_ns(),CONSOLE_TURN_NS);
+    assert_eq!(attempts[1].1.unwrap().reserved_ns(),CONSOLE_TURN_NS/2);
     assert_eq!(state.written,b"owed-suffix");assert_eq!(state.ready,Some(4));assert_eq!(state.pending.pending(),0);
     assert_eq!(state.evidence,EvidenceFrame::Budget);assert_eq!(state.command,4);
     assert_eq!(b.ledger.inner.lifetime_spent(Class::Coordination),1_201_100);
@@ -230,7 +367,7 @@ fn production_iterations(budget:&mut Budget,state:&mut State,steps:&[Step])->Res
 }
 #[test] fn insufficient_wall_margin_refuses_until_next_aligned_window() {
     let mut b=Budget::new(0);let mut state=State::pending();
-    production_iterations(&mut b,&mut state,&[Step::at(WINDOW_NS-900_000),Step::at(WINDOW_NS-500_000),Step::at(WINDOW_NS)]).unwrap();
+    production_iterations(&mut b,&mut state,&[Step::at(WINDOW_NS-400_000),Step::at(WINDOW_NS)]).unwrap();
     let attempts=b.ledger.console_attempts();assert_eq!(attempts.len(),2);assert_eq!(attempts[0].1,Err(Error::Exhausted));
     assert_eq!(attempts[1].0,WINDOW_NS);assert!(attempts[1].1.is_ok());
 }
@@ -241,11 +378,11 @@ fn production_iterations(budget:&mut Budget,state:&mut State,steps:&[Step])->Res
     assert_eq!(attempts[0].0,WINDOW_NS-1);assert_eq!(attempts[0].1,Err(Error::Exhausted));
     assert_eq!(attempts[1].0,WINDOW_NS);assert!(attempts[1].1.is_ok());
 }
-#[test] fn successful_partial_turn_keeps_original_retry_and_full_admission() {
+#[test] fn successful_partial_turn_keeps_original_retry_and_headroom_admission() {
     let mut b=Budget::new(0);let mut state=State::pending();
     production_iterations(&mut b,&mut state,&[Step::at(1),Step::at(CONSOLE_RETRY_NS+1)]).unwrap();
     let attempts=b.ledger.console_attempts();assert_eq!(attempts.len(),2);
-    for (_,result) in attempts {assert_eq!(result.unwrap().reserved_ns(),1_000_000);}
+    for (_,result) in attempts {assert!(result.unwrap().reserved_ns()<=CONSOLE_TURN_NS/2);}
     assert_eq!(b.waits,vec![CONSOLE_RETRY_NS+1,2*CONSOLE_RETRY_NS+1]);
     assert_eq!(state.suffix(),b"owed-suffix");assert_eq!(state.ready,Some(3));
 }

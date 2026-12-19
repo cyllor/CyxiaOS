@@ -166,6 +166,17 @@ const LOAD_EVIDENCE: bool = crate::CONTROL_PLANE_ENABLED
     ));
 const CONSOLE_TURN_NS: u64 = 1_000_000;
 const CONSOLE_RETRY_NS: u64 = 1_000_000;
+// Continuous EL1 gaps (timer/PMU sampling, settlement retry polling and the
+// boundary wait) are charged to the same 2 ms kernel coordination envelope as
+// paid console turns. Keep three quarters of a window for those unavoidable
+// gaps; a console grant may only claim the remaining fourth. A full 1 ms
+// grant admitted against an almost-spent window leaves the next gap no room
+// and reports V020_SIGNED_RESIDENT_COORD_OVERRUN even though the same gaps
+// fit the envelope on their own.
+#[cfg(cyxia_business_package)]
+const CONSOLE_GAP_HEADROOM_NS: u64 = KERNEL_COORDINATION_LIMIT_NS * 3 / 4;
+#[cfg(cyxia_business_package)]
+const MIN_CONSOLE_TURN_NS: u64 = CONSOLE_TURN_NS / 8;
 const MAX_WALL_NS: u64 = 50_000_000;
 #[cfg(cyxia_startup_catalog)]
 const SIGNED_AUDIT_TURN_NS: u64 = 1_000_000;
@@ -3228,6 +3239,24 @@ impl RecoverySchedule {
     }
 }
 
+#[cfg(cyxia_business_package)]
+fn console_turn_quota(ledger: &Cpu0BudgetLedger, now: u64) -> Option<u64> {
+    // `reserve_kernel_with_wall` enters the window containing `now`; only a
+    // ledger already in that window carries a debit into it. A sample that
+    // ended exactly on the boundary still belongs to the previous window.
+    // Never let a console turn claim the headroom the continuous gaps below
+    // the ledger limit still need; a turn too small to make progress is
+    // deferred to the next aligned window instead.
+    let spent = if ledger.aligned_window() == Some(now / WINDOW_NS) {
+        ledger.kernel_coordination_spent()
+    } else {
+        0
+    };
+    let available = KERNEL_COORDINATION_LIMIT_NS.saturating_sub(spent);
+    let quota = CONSOLE_TURN_NS.min(available.saturating_sub(CONSOLE_GAP_HEADROOM_NS));
+    (quota >= MIN_CONSOLE_TURN_NS).then_some(quota)
+}
+
 fn run_tasks(
     info: &BootInfo,
     boot: &mut media_staging::SignedResidentBoot,
@@ -3518,10 +3547,17 @@ fn run_tasks(
             && now_ns() >= console_retry_after
         {
             let start = budget.sample_gap()?;
+            // The sample's debit is already in the ledger; a sample ending on
+            // the boundary is still charged to its old window, while the
+            // reservation below enters the new one.
+            #[cfg(cyxia_business_package)]
+            let console_quota = console_turn_quota(&budget.ledger, start.wall).unwrap_or(0);
+            #[cfg(not(cyxia_business_package))]
+            let console_quota = CONSOLE_TURN_NS;
             match budget.ledger.reserve_kernel_with_wall(
                 0,
                 Class::Coordination,
-                CONSOLE_TURN_NS,
+                console_quota,
                 MAX_WALL_NS,
                 start.wall,
             ) {

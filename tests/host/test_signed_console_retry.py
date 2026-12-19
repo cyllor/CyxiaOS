@@ -44,6 +44,7 @@ def source_program():
                + function(budget_source, "pub fn kernel_coordination_spent(") + "\n}\n")
     constants = "\n".join(re.search(r"const " + name + r":.*?;", signed, re.S)[0]
                           for name in ("CONSOLE_TURN_NS", "CONSOLE_RETRY_NS",
+                                       "CONSOLE_GAP_HEADROOM_NS", "MIN_CONSOLE_TURN_NS",
                                        "EVIDENCE_WINDOWS", "SETTLEMENT_CPU_NS",
                                        "SETTLEMENT_WALL_NS", "CONTROL_POLL_NS"))
     run = function(signed, "fn run_tasks(")
@@ -55,7 +56,7 @@ def source_program():
     iteration = run[begin:end]
     native = "\n".join(function(signed, signature) for signature in (
         "fn next_boundary(", "fn queue_ready(", "fn queue_activity(",
-        "fn settle_pending_business("))
+        "fn settle_pending_business(", "fn console_turn_quota("))
     native += "\n#[derive(Clone,Copy,Debug,PartialEq,Eq)]\n" + function(signed, "enum EvidenceFrame {")
     native += "\n" + function(console, "pub struct OutputQueue<")
     native += "\n" + function(console, "impl<const N: usize> OutputQueue<N>")
