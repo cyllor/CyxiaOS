@@ -46,6 +46,26 @@ MINIMUM_JOBS = 3
 # samples can fall within one 500 ms Sleep. Three span a full period.
 PERIODIC_PROGRESS_SAMPLES = 3
 TIMEOUT_SECONDS = 90
+# Structured non-PASS failure labels. They are diagnostic only: the verdict
+# stays FAIL with the original error text, timeout, failed evidence and one
+# cold boot per case. None of these labels is a PASS, retry, or relaxed gate.
+TIMEOUT_INCONCLUSIVE = "TIMEOUT_INCONCLUSIVE"
+TRACE_LOSS = "TRACE_LOSS"
+GUEST_CONTRACT = "GUEST_CONTRACT"
+EVIDENCE_INCONCLUSIVE = "EVIDENCE_INCONCLUSIVE"
+HOST_OR_VERIFIER_FAILURE = "HOST_OR_VERIFIER_FAILURE"
+MULTIPLE_NON_PASS_CAUSES = "MULTIPLE_NON_PASS_CAUSES"
+FAILURE_CLASSES = frozenset({TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT,
+                             EVIDENCE_INCONCLUSIVE, HOST_OR_VERIFIER_FAILURE,
+                             MULTIPLE_NON_PASS_CAUSES})
+# Entry to the existing workflow host-phase telemetry. The proxy is recorded
+# separately by tools/realtime_ci_inputs.py host-phase and is never an RT
+# verdict input, threshold, or retry signal.
+HOST_TELEMETRY = {
+    "runner_speed_proxy": "artifacts/realtime-default-host/runner-speed.json",
+    "producer": "tools/realtime_ci_inputs.py host-phase",
+    "purpose": "host-phase runner-speed proxy for diagnosis only; never an RT verdict input",
+}
 PROBE_MAGIC = 0x4359585254443031
 PROBE_BYTES = 64
 BACKING_BYTES = 29 * 4096
@@ -82,6 +102,62 @@ FAILURE_ROWS = {
 ROW = re.compile(rb"([A-Z][A-Z0-9_]*) a=(0|[1-9][0-9]*) b=(0|[1-9][0-9]*) c=(0|[1-9][0-9]*)\n?")
 
 
+class GuestContractFailure(ValueError):
+    """Explicit guest failure or probe/contract check failure (a ValueError)."""
+
+
+class TraceLossFailure(GuestContractFailure):
+    """RT_TRACE_LOST evidence loss; remains a strict fail-closed ValueError."""
+
+
+class EvidenceFailure(ValueError):
+    """UART/QMP evidence is incomplete, corrupt or unusable (a ValueError)."""
+
+
+def guest_require(condition, message):
+    if not condition:
+        raise GuestContractFailure(message)
+
+
+def evidence_require(condition, message):
+    if not condition:
+        raise EvidenceFailure(message)
+
+
+def classify_failure(error, *, default=EVIDENCE_INCONCLUSIVE):
+    """Explain an existing non-PASS error; never change the verdict or error text."""
+    message = str(error)
+    if isinstance(error, TraceLossFailure) or "bounded real-time trace overflow" in message:
+        return TRACE_LOSS
+    if isinstance(error, TimeoutError):
+        return TIMEOUT_INCONCLUSIVE
+    if isinstance(error, GuestContractFailure):
+        return GUEST_CONTRACT
+    if isinstance(error, EvidenceFailure):
+        return EVIDENCE_INCONCLUSIVE
+    if isinstance(error, (OSError, subprocess.SubprocessError)):
+        return HOST_OR_VERIFIER_FAILURE
+    return default
+
+
+def summarize_failure_classes(classes):
+    """Keep one class only when every failed case has the same cause."""
+    unique = {value for value in classes if value}
+    if len(unique) == 1 and unique <= FAILURE_CLASSES:
+        return unique.pop()
+    return MULTIPLE_NON_PASS_CAUSES
+
+
+def judge_guest_contract(function, *args, **kwargs):
+    """Run a pure guest-contract judge, tagging its ValueError as a guest failure."""
+    try:
+        return function(*args, **kwargs)
+    except TraceLossFailure:
+        raise
+    except ValueError as error:
+        raise GuestContractFailure(str(error)) from error
+
+
 def digest(path):
     value = sha256()
     with Path(path).open("rb") as stream:
@@ -95,25 +171,26 @@ def write_json(path, value):
 
 
 def payload_row(payload):
-    require(not any(marker in payload for marker in (b"PANIC_STOP", b"SECURE_DEGRADED", b"FAIL")),
-            "guest reported failure")
+    guest_require(not any(marker in payload for marker in (b"PANIC_STOP", b"SECURE_DEGRADED", b"FAIL")),
+                  "guest reported failure")
     match = ROW.fullmatch(payload)
     if match:
         name = match[1].decode("ascii")
         if name in FAILURE_ROWS:
-            raise ValueError(FAILURE_ROWS[name])
+            raise GuestContractFailure(FAILURE_ROWS[name])
         values = tuple(int(match[index]) for index in range(2, 5))
-        require(all(value < 1 << 64 for value in values), "UART integer overflow")
-        require(not name.startswith("RT_") or name in RT_LABELS,
-                "unexpected RT profile or selftest marker")
+        guest_require(all(value < 1 << 64 for value in values), "UART integer overflow")
+        guest_require(not name.startswith("RT_") or name in RT_LABELS,
+                      "unexpected RT profile or selftest marker")
         if name in RT_LABELS | BOOT_LABELS:
-            require(name != "RT_TRACE_LOST", "bounded real-time trace overflow")
+            if name == "RT_TRACE_LOST":
+                raise TraceLossFailure("bounded real-time trace overflow")
             return (name, *values)
     else:
         prefix = payload.split(b" ", 1)[0].strip()
-        require(not prefix.startswith(b"RT_") and prefix not in
-                {label.encode("ascii") for label in BOOT_LABELS | set(FAILURE_ROWS)},
-                "malformed required UART marker")
+        guest_require(not prefix.startswith(b"RT_") and prefix not in
+                      {label.encode("ascii") for label in BOOT_LABELS | set(FAILURE_ROWS)},
+                      "malformed required UART marker")
     return None
 
 
@@ -124,8 +201,9 @@ def decode(raw):
         row = payload_row(payload)
         if row is not None:
             result.append(row)
-    require(decoder.frames > 0 and not decoder.loss and not decoder.corrupt and not decoder.buffer,
-            "native UART evidence is incomplete or corrupt")
+    evidence_require(decoder.frames > 0 and not decoder.loss and not decoder.corrupt
+                     and not decoder.buffer,
+                     "native UART evidence is incomplete or corrupt")
     return result
 
 
@@ -190,8 +268,8 @@ def reference_topology(transcript, events):
     boot = [r[1:] for r in events if r[0] == "SMP_BOOT_OK"]
     roster = [r[1:] for r in events if r[0] == "V020_SIGNED_BUSINESS_READY"]
     epochs = [r[3] for r in events if r[0] == "CYXIA_CONTROL_PLANE"]
-    require(boot == [(len(indices), online, 0)] and len(epochs) == 1 and epochs[0] > 0
-            and roster == [(epochs[0], 14, 0)], "guest boot or roster differs from reference")
+    guest_require(boot == [(len(indices), online, 0)] and len(epochs) == 1 and epochs[0] > 0
+                  and roster == [(epochs[0], 14, 0)], "guest boot or roster differs from reference")
     # QMP indices describe provisioned vCPUs. The roster describes admission.
     # Neither is evidence that a specific thread executed on a specific CPU.
     return {"profile": "REF-A53-QEMU-4", "vcpu_indices": sorted(indices), "online_mask": online,
@@ -259,8 +337,8 @@ def stop_periodic_observation(qmp, serial_read, decoder, events, snapshot, deadl
             qmp.execute("stop")
             snapshot()
             serial_read()
-            require(not decoder.loss and not decoder.corrupt,
-                    "native UART evidence is incomplete or corrupt")
+            evidence_require(not decoder.loss and not decoder.corrupt,
+                             "native UART evidence is incomplete or corrupt")
             if not decoder.buffer and periodic_job_boundary(events):
                 if time.monotonic() >= end:
                     break
@@ -991,7 +1069,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
               "control_plane_contract": control_plane,
               "command": command, "timeout_seconds": TIMEOUT_SECONDS,
               "kernel_sha256": digest(kernel), "qemu_sha256": digest(qemu_binary),
-              "probe_locations": locations, "hardware_qualification": False, "formal_verdict": False}
+              "probe_locations": locations, "hardware_qualification": False, "formal_verdict": False,
+              "host_telemetry": dict(HOST_TELEMETRY)}
     raw_serial, serial, events, probes = bytearray(), bytearray(), [], {}
     decoder = FrameDecoder()
     proc = transport = qmp = None
@@ -1000,13 +1079,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         chunk = base64.b64decode(qmp.execute("ringbuf-read", {
             "device": "cyxlog", "size": 1048576, "format": "base64"}), validate=True)
         raw_serial.extend(chunk)
-        require(len(raw_serial) <= 8 * 1024 * 1024, "UART capture limit")
+        evidence_require(len(raw_serial) <= 8 * 1024 * 1024, "UART capture limit")
         for payload in decoder.feed(chunk):
             serial.extend(payload + b"\n")
             row = payload_row(payload)
             if row is not None:
                 events.append(row)
-        require(not decoder.loss and not decoder.corrupt, "corrupt UART trace")
+        evidence_require(not decoder.loss and not decoder.corrupt, "corrupt UART trace")
 
     def snapshot():
         for slot, location in locations.items():
@@ -1052,9 +1131,10 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     qmp.execute("query-cpus-fast")
                     observed = decode(bytes(raw_serial))
                     result["topology"] = reference_topology(qmp.transcript, observed)
-                    verdict = check(observed, case, control_plane)
-                    probe_results = {slot: verify_probe(
-                        value, case, verdict["completed_jobs"] if slot == RT_PROBE_SLOT else 1,
+                    verdict = judge_guest_contract(check, observed, case, control_plane)
+                    probe_results = {slot: judge_guest_contract(
+                        verify_probe, value, case,
+                        verdict["completed_jobs"] if slot == RT_PROBE_SLOT else 1,
                         slot=slot) for slot, value in probes.items()}
                     result.update(status="PASS", verdict=verdict, probes=probe_results)
                     break
@@ -1064,6 +1144,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 raise TimeoutError("fixed native run did not reach the registered outcome")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["error"] = str(error)
+            result["failure_class"] = classify_failure(error)
             if qmp:
                 try:
                     # A failed trial stays failed; one finite stopped capture
@@ -1093,7 +1174,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     result["serial_sha256"] = sha256(raw_serial).hexdigest()
     result["probe_sha256"] = {slot: sha256(value).hexdigest() for slot, value in probes.items()}
     if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
-        result.update(status="FAIL", error="QEMU shutdown or final UART extent differs")
+        result.update(status="FAIL", error="QEMU shutdown or final UART extent differs",
+                      failure_class=EVIDENCE_INCONCLUSIVE)
     annotate_startup_wait(output, result)
     write_json(output / "run.json", result)
     return result
@@ -1148,6 +1230,38 @@ def attest_production_qemu(binary, source):
             "qemu_pmu_patch_attested": True, "qemu_cntpct_patch_attested": True}
 
 
+def execution_plan(cases):
+    """Pre-register the fixed plan: one cold boot per case, no retry or threshold option."""
+    return {"kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION", "cases": list(cases), "runs_per_case": 1,
+            "qemu_profile": "PRODUCTION_PMU_CNTPCT",
+            "profiles": {label: {"workload": RUN_CASES[label][0], "control_plane": RUN_CASES[label][1]}
+                         for label in cases},
+            "timeout_seconds": TIMEOUT_SECONDS, "period_ns": PERIOD_NS,
+            "deadline_ns": DEADLINE_NS, "budget_ns": BUDGET_NS, "exit_margin_ns": EXIT_MARGIN_NS,
+            "native_turn_ns": NATIVE_TURN_NS,
+            "minimum_periodic_progress_samples": PERIODIC_PROGRESS_SAMPLES,
+            "minimum_completed_jobs": MINIMUM_JOBS, "phase_ns": 0, "priority": ANCHOR_PRIORITY,
+            "selector": 2, "terms": TERMS, "hardware_qualification": False, "formal_verdict": False}
+
+
+def case_failure_class(run):
+    """Return a recorded non-PASS class, or classify the error of an older record."""
+    value = run.get("failure_class")
+    if isinstance(value, str) and value in FAILURE_CLASSES:
+        return value
+    return classify_failure(ValueError(str(run.get("error", ""))))
+
+
+def run_failure_class(result, error):
+    """Preserve per-case causes at the top level; otherwise classify the run error."""
+    failed = [case_failure_class(case["run"]) for case in result.get("cases", {}).values()
+              if isinstance(case, dict) and isinstance(case.get("run"), dict)
+              and case["run"].get("status") != "PASS"]
+    if failed:
+        return summarize_failure_classes(failed)
+    return classify_failure(error, default=HOST_OR_VERIFIER_FAILURE)
+
+
 def run(args):
     output = args.output.absolute()
     require(not output.is_relative_to(ROOT), "evidence must be outside the source checkout")
@@ -1161,20 +1275,12 @@ def run(args):
                 "source_sha256": inputs}
     # Written before preparing, building, or starting any guest. There is
     # exactly one boot per registered case, no retry or threshold option.
-    plan = {"kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION", "cases": list(cases), "runs_per_case": 1,
-            "qemu_profile": "PRODUCTION_PMU_CNTPCT",
-            "profiles": {label: {"workload": RUN_CASES[label][0], "control_plane": RUN_CASES[label][1]}
-                         for label in cases},
-            "timeout_seconds": TIMEOUT_SECONDS, "period_ns": PERIOD_NS,
-            "deadline_ns": DEADLINE_NS, "budget_ns": BUDGET_NS, "exit_margin_ns": EXIT_MARGIN_NS,
-            "native_turn_ns": NATIVE_TURN_NS,
-            "minimum_periodic_progress_samples": PERIODIC_PROGRESS_SAMPLES,
-            "minimum_completed_jobs": MINIMUM_JOBS, "phase_ns": 0, "priority": ANCHOR_PRIORITY,
-            "selector": 2, "terms": TERMS, "hardware_qualification": False, "formal_verdict": False}
+    plan = execution_plan(cases)
     write_json(output / "plan.json", plan)
     write_json(output / "source.json", identity)
     result = {"status": "FAIL", "plan": plan, "cases": {}, "guest_execution": False,
-              "judge_sha256": digest(Path(__file__)), "source": identity}
+              "judge_sha256": digest(Path(__file__)), "source": identity,
+              "host_telemetry": dict(HOST_TELEMETRY)}
     try:
         attestation = attest_production_qemu(qemu, source)
         require(attestation.get("qemu_pmu_patch_attested") is True, "per-vCPU actual CPU source is not attested")
@@ -1211,6 +1317,7 @@ def run(args):
         result["status"] = "PASS"
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
+        result["failure_class"] = run_failure_class(result, error)
     write_json(output / "result.json", result)
     return result
 

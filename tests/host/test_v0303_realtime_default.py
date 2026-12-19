@@ -1,4 +1,5 @@
 """Adversarial replay tests; synthetic records are never native evidence."""
+import base64
 import copy
 from hashlib import sha256
 import json
@@ -6,14 +7,19 @@ from pathlib import Path
 import struct
 import time
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zlib
 
 from tools.verify_v0303_realtime_default import (
     ANCHOR_PRIORITY, BUDGET_NS, DEADLINE_NS, EXIT_MARGIN_NS, NATIVE_TURN_NS, PERIOD_NS,
-    PROBE_MAGIC, ROOT, TARGET, attest_production_qemu, capture_failure_observations,
-    check, checked_build, decode, replay, verify_probe,
+    PROBE_MAGIC, ROOT, TARGET, EVIDENCE_INCONCLUSIVE, FAILURE_CLASSES, GUEST_CONTRACT,
+    HOST_OR_VERIFIER_FAILURE, HOST_TELEMETRY, MULTIPLE_NON_PASS_CAUSES, RT_LABELS, RUN_CASES,
+    TIMEOUT_INCONCLUSIVE, TIMEOUT_SECONDS, TRACE_LOSS, EvidenceFailure, GuestContractFailure,
+    TraceLossFailure, attest_production_qemu, capture_failure_observations, check, checked_build,
+    classify_failure, decode, execution_plan, judge_guest_contract, payload_row, replay,
+    summarize_failure_classes, verify_probe,
 )
 
 
@@ -1068,6 +1074,318 @@ class RealtimeDefaultTests(unittest.TestCase):
             write(enabled)
             self.assertEqual(checked_build(path, base, signed=True, control_plane="on")["executable"],
                              str(executable))
+
+
+class NonPassFailurePolicyTests(unittest.TestCase):
+    """O3/O4: structured non-PASS classes without changing PASS or the plan."""
+
+    def test_plan_still_pins_90s_and_one_run_per_case(self):
+        self.assertEqual(TIMEOUT_SECONDS, 90)
+        plan = execution_plan(tuple(RUN_CASES))
+        self.assertEqual(plan["runs_per_case"], 1)
+        self.assertEqual(plan["timeout_seconds"], 90)
+        self.assertEqual(plan["cases"], list(RUN_CASES))
+        self.assertEqual(plan["profiles"], {
+            "periodic-on": {"workload": "periodic", "control_plane": "on"},
+            "periodic-off": {"workload": "periodic", "control_plane": "off"},
+            "budget-off": {"workload": "budget", "control_plane": "off"}})
+        self.assertNotIn("host_telemetry", plan)
+        self.assertNotIn("failure_class", plan)
+
+    def test_classifier_distinguishes_timeout_guest_evidence_trace_and_host(self):
+        timeout = TimeoutError("fixed native run did not reach the registered outcome")
+        guest = GuestContractFailure("guest reported failure")
+        trace = TraceLossFailure("bounded real-time trace overflow")
+        evidence = EvidenceFailure("corrupt UART trace")
+        host = OSError("Popen failed")
+        for error, expected in ((timeout, TIMEOUT_INCONCLUSIVE), (guest, GUEST_CONTRACT),
+                                (trace, TRACE_LOSS), (evidence, EVIDENCE_INCONCLUSIVE),
+                                (host, HOST_OR_VERIFIER_FAILURE)):
+            with self.subTest(expected=expected):
+                message = str(error)
+                self.assertEqual(classify_failure(error), expected)
+                self.assertIn(expected, FAILURE_CLASSES)
+                self.assertEqual(str(error), message)
+        # Exception compatibility: the new classes are still ValueError.
+        self.assertIsInstance(trace, ValueError)
+        self.assertIsInstance(guest, ValueError)
+        self.assertIsInstance(evidence, ValueError)
+        # A trace-loss gate error stays TRACE_LOSS even without the marker class.
+        self.assertEqual(classify_failure(ValueError("bounded real-time trace overflow")), TRACE_LOSS)
+        self.assertEqual(classify_failure(ValueError("unexpected raw error")), EVIDENCE_INCONCLUSIVE)
+        self.assertEqual(classify_failure(ValueError("source changed"),
+                                         default=HOST_OR_VERIFIER_FAILURE),
+                         HOST_OR_VERIFIER_FAILURE)
+        self.assertEqual(summarize_failure_classes([TIMEOUT_INCONCLUSIVE] * 3), TIMEOUT_INCONCLUSIVE)
+        self.assertEqual(summarize_failure_classes([TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT]),
+                         MULTIPLE_NON_PASS_CAUSES)
+
+    def test_rt_trace_lost_stays_fail_closed_and_classified_as_trace_loss(self):
+        self.assertIn("RT_TRACE_LOST", RT_LABELS)
+        with self.assertRaisesRegex(ValueError, "bounded real-time trace overflow") as caught:
+            payload_row(b"RT_TRACE_LOST a=2 b=1 c=0\n")
+        self.assertIsInstance(caught.exception, TraceLossFailure)
+        self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
+        with self.assertRaisesRegex(ValueError, "bounded real-time trace overflow"):
+            decode(uart(rows() + [("RT_TRACE_LOST", 2, 1, 0)]))
+        loss = rows() + [("RT_TRACE_LOST", 2, 1, 0)]
+        with self.assertRaisesRegex(ValueError, "bounded real-time trace overflow") as caught:
+            check(loss, "periodic")
+        self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
+        # Passing verdicts never acquire a failure class.
+        self.assertNotIn("failure_class", check(rows(), "periodic"))
+        self.assertNotIn("failure_class", check(rows("budget"), "budget"))
+
+    def test_contract_judge_errors_are_tagged_as_guest_contract(self):
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        started = rows() + [("RT_RELEASE", 2, release, release + DEADLINE_NS)]
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary") as caught:
+            judge_guest_contract(check, started, "periodic")
+        self.assertIsInstance(caught.exception, GuestContractFailure)
+        self.assertEqual(classify_failure(caught.exception), GUEST_CONTRACT)
+
+    def test_host_telemetry_entry_is_the_existing_runner_speed_proxy(self):
+        self.assertEqual(HOST_TELEMETRY["runner_speed_proxy"],
+                         "artifacts/realtime-default-host/runner-speed.json")
+        self.assertEqual(HOST_TELEMETRY["producer"], "tools/realtime_ci_inputs.py host-phase")
+        self.assertIn("never an RT verdict input", HOST_TELEMETRY["purpose"])
+        workflow = (ROOT / ".github/workflows/v0303-realtime-trial.yml").read_text(encoding="utf-8")
+        self.assertIn(HOST_TELEMETRY["runner_speed_proxy"], workflow)
+        self.assertIn("realtime_ci_inputs.py host-phase", workflow)
+
+
+class CaptureFailureClassificationTests(unittest.TestCase):
+    """Drive capture() with scripted QMP/ringbuf failures; no QEMU is started."""
+
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.kernel = self.root / "kernel.elf"
+        self.kernel.write_bytes(b"kernel")
+        self.qemu = self.root / "qemu-system-aarch64"
+        self.qemu.write_bytes(b"qemu")
+        self.source = self.root / "qemu-source"
+        (self.source / "pc-bios").mkdir(parents=True)
+        self.fixture = self.root / "fixture"
+        self.fixture.mkdir()
+
+    def capture(self, payload=b"", *, early_exit=False):
+        from tools import verify_v0303_realtime_default as verifier
+        clock = [0.0]
+
+        class Qmp:
+            def __init__(self, transport, deadline=None):
+                self.transcript = []
+                self.deadline = deadline
+                self.reads = 0
+
+            def receive(self, deadline):
+                return "QMP greeting"
+
+            def execute(self, command, args=None):
+                if command == "ringbuf-read":
+                    self.reads += 1
+                    return base64.b64encode(payload if self.reads == 1 else b"").decode("ascii")
+                return {}
+
+        class Proc:
+            returncode = 0
+
+            def poll(self):
+                return 1 if early_exit else None
+
+        class Transport:
+            def close(self):
+                pass
+
+        def sleep(seconds):
+            clock[0] += max(seconds, 1000.0)
+
+        with patch.object(verifier, "probe_locations", return_value={}), \
+                patch("v020_g1_genesis.verify_image"), \
+                patch("verify_v13_storage_faults.copy_sparse"), \
+                patch("v020_production_qemu.qemu_args",
+                      return_value=["qemu-system-aarch64", "-m", "128M"]), \
+                patch("v020_production_qemu.shutdown"), \
+                patch("verify_smp.boot_ram_mib", return_value=256), \
+                patch("qmp_stdio.PipeTransport", return_value=Transport()), \
+                patch("run_qemu.Qmp",
+                      side_effect=lambda transport, deadline=None: Qmp(transport, deadline)), \
+                patch.object(verifier, "capture_failure_observations",
+                             return_value={"authoritative": False, "reports": {}, "errors": {}}), \
+                patch.object(verifier.subprocess, "Popen", return_value=Proc()), \
+                patch("tools.verify_v0303_realtime_default.time.monotonic",
+                      side_effect=lambda: clock[0]), \
+                patch("tools.verify_v0303_realtime_default.time.sleep", side_effect=sleep):
+            return verifier.capture(self.qemu, self.source, self.kernel, self.fixture,
+                                    self.root / "capture", "periodic", "on")
+
+    def test_timeout_capture_is_fail_with_timeout_inconclusive_class(self):
+        result = self.capture()
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], TIMEOUT_INCONCLUSIVE)
+        self.assertEqual(result["error"],
+                         "fixed native run did not reach the registered outcome")
+        self.assertEqual(result["timeout_seconds"], 90)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        self.assertIn("failure_observations", result)
+        self.assertTrue(result["guest_execution"])
+        self.assertNotIn("verdict", result)
+        self.assertNotIn("probes", result)
+
+    def test_trace_loss_capture_is_fail_with_trace_loss_class(self):
+        result = self.capture(uart([("RT_TRACE_LOST", 2, 1, 0)]))
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], TRACE_LOSS)
+        self.assertEqual(result["error"], "bounded real-time trace overflow")
+        self.assertEqual(result["timeout_seconds"], 90)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        self.assertIn("failure_observations", result)
+        self.assertNotIn("verdict", result)
+
+    def test_guest_contract_capture_is_fail_with_guest_contract_class(self):
+        result = self.capture(uart([("V020_SIGNED_RESIDENT_OVERRUN", 2, 1, 0)]))
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], GUEST_CONTRACT)
+        self.assertEqual(result["error"], "signed resident budget overrun")
+        self.assertEqual(result["timeout_seconds"], 90)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        self.assertNotIn("verdict", result)
+
+    def test_corrupt_uart_is_evidence_not_guest_contract(self):
+        corrupt = bytearray(uart([("SMP_BOOT_OK", 4, 15, 0)]))
+        corrupt[-1] ^= 0x01
+        result = self.capture(bytes(corrupt))
+        self.assertEqual((result["status"], result["failure_class"]),
+                         ("FAIL", EVIDENCE_INCONCLUSIVE))
+        self.assertEqual(result["error"], "corrupt UART trace")
+
+    def test_early_qemu_exit_is_evidence_not_guest_contract(self):
+        result = self.capture(early_exit=True)
+        self.assertEqual((result["status"], result["failure_class"]),
+                         ("FAIL", EVIDENCE_INCONCLUSIVE))
+        self.assertEqual(result["error"], "QEMU exited before the registered outcome")
+
+
+class RunFailurePolicyTests(unittest.TestCase):
+    """run() keeps the frozen plan and exposes failure_class at the top level."""
+
+    @staticmethod
+    def passed(case):
+        return {"status": "PASS", "guest_execution": True,
+                "topology": {"profile": "REF-A53-QEMU-4", "case": case},
+                "qmp_sha256": "qmp-" + case, "verdict": {"status": "PASS", "case": case},
+                "probes": {"1": {"completed": 2, "last_iteration": 3}}}
+
+    @staticmethod
+    def failed(failure_class, error, timeout_seconds=90):
+        return {"status": "FAIL", "guest_execution": True, "failure_class": failure_class,
+                "error": error, "timeout_seconds": timeout_seconds}
+
+    def run_with(self, captures, *, capture_error=None, attest_error=None):
+        from tools import verify_v0303_realtime_default as verifier
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        output = root / "out"
+        args = SimpleNamespace(output=output, qemu=root / "qemu",
+                               qemu_source=root / "qemu-source", cargo=root / "cargo",
+                               rustc=root / "rustc", case="all")
+        results = iter(captures)
+        captured = {}
+
+        def fake_capture(qemu, source, kernel, fixture, out, case, control_plane):
+            if capture_error is not None:
+                raise capture_error
+            value = next(results)
+            captured[out.parent.name] = value
+            return value
+
+        def fake_replay(directory, case, control_plane):
+            value = captured[directory.parent.name]
+            return {"topology": value["topology"], "qmp_sha256": value["qmp_sha256"],
+                    "verdict": value["verdict"], "probes": value["probes"]}
+
+        def fake_attest(binary, source):
+            if attest_error is not None:
+                raise attest_error
+            return {"qemu_pmu_patch_attested": True, "upstream": "qemu", "patches": []}
+
+        with patch.object(verifier, "source_inputs", return_value={"tools/x": "abc"}), \
+                patch.object(verifier.subprocess, "check_output",
+                             side_effect=["deadbeef\n", ""]), \
+                patch.object(verifier, "attest_production_qemu", side_effect=fake_attest), \
+                patch.object(verifier, "prepare",
+                             return_value={"catalog_sha256": {}, "control_roles": None}), \
+                patch.object(verifier, "build",
+                             return_value=(root / "kernel", {"executable": "x"})), \
+                patch.object(verifier, "capture", side_effect=fake_capture), \
+                patch.object(verifier, "replay", side_effect=fake_replay):
+            result = verifier.run(args)
+        return result, output
+
+    def test_pass_path_keeps_pass_and_writes_the_frozen_plan(self):
+        result, output = self.run_with([self.passed("periodic"), self.passed("periodic"),
+                                        self.passed("budget")])
+        plan = json.loads((output / "plan.json").read_text(encoding="utf-8"))
+        self.assertEqual(plan, execution_plan(tuple(RUN_CASES)))
+        self.assertEqual((plan["runs_per_case"], plan["timeout_seconds"]), (1, 90))
+        self.assertEqual(result["status"], "PASS")
+        self.assertNotIn("failure_class", result)
+        self.assertNotIn("error", result)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        self.assertEqual([case["run"]["status"] for case in result["cases"].values()],
+                         ["PASS", "PASS", "PASS"])
+        self.assertNotIn("failure_class", plan)
+        self.assertNotIn("host_telemetry", plan)
+        self.assertEqual(json.loads((output / "result.json").read_text(encoding="utf-8")), result)
+
+    def test_timeout_result_stays_fail_and_keeps_original_error_and_timeout(self):
+        timeout = self.failed(TIMEOUT_INCONCLUSIVE,
+                              "fixed native run did not reach the registered outcome")
+        result, output = self.run_with([timeout, dict(timeout), dict(timeout)])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], TIMEOUT_INCONCLUSIVE)
+        self.assertEqual(result["error"], "a preregistered native case failed")
+        self.assertEqual(result["plan"]["runs_per_case"], 1)
+        self.assertEqual(result["plan"]["timeout_seconds"], TIMEOUT_SECONDS)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        for case in result["cases"].values():
+            self.assertEqual(case["run"]["status"], "FAIL")
+            self.assertEqual(case["run"]["failure_class"], TIMEOUT_INCONCLUSIVE)
+            self.assertEqual(case["run"]["error"], timeout["error"])
+            self.assertEqual(case["run"]["timeout_seconds"], 90)
+        saved = json.loads((output / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual((saved["status"], saved["failure_class"]), ("FAIL", TIMEOUT_INCONCLUSIVE))
+
+    def test_mixed_case_causes_keep_per_case_classes(self):
+        captures = [
+            self.failed(TIMEOUT_INCONCLUSIVE,
+                        "fixed native run did not reach the registered outcome"),
+            self.failed(TRACE_LOSS, "bounded real-time trace overflow"),
+            self.failed(GUEST_CONTRACT, "signed resident budget overrun"),
+        ]
+        result, _ = self.run_with(captures)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], MULTIPLE_NON_PASS_CAUSES)
+        self.assertEqual([case["run"]["failure_class"] for case in result["cases"].values()],
+                         [TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT])
+        self.assertEqual(result["error"], "a preregistered native case failed")
+
+    def test_host_or_verifier_error_is_not_reported_as_guest_contract(self):
+        for options, message in (
+                ({"capture_error": OSError("Popen failed")}, "Popen failed"),
+                ({"attest_error": ValueError("normal production QEMU source qualification differs")},
+                 "normal production QEMU source qualification differs")):
+            with self.subTest(message=message):
+                result, output = self.run_with([], **options)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertEqual(result["failure_class"], HOST_OR_VERIFIER_FAILURE)
+                self.assertEqual(result["error"], message)
+                self.assertEqual(result["cases"], {})
+                self.assertEqual(result["plan"]["runs_per_case"], 1)
+                self.assertTrue((output / "result.json").is_file())
 
 
 if __name__ == "__main__":
