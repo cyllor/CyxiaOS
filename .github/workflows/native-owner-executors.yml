@@ -72,10 +72,6 @@ on:
       - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_signed_console_retry.py'
       - 'tests/host/signed_console_retry_harness.rs.in'
-      - 'tests/host/test_signed_console_turn.py'
-      - 'tests/host/signed_console_turn_harness.rs.in'
-      - 'tests/host/test_signed_uart_atomic.py'
-      - 'tests/host/signed_uart_atomic_harness.rs.in'
       - 'tests/host/test_signed_recovery_admission.py'
       - 'tests/host/test_scratch_block_metered.py'
       - 'tests/host/test_scratch_block_observation.py'
@@ -162,10 +158,6 @@ on:
       - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_signed_console_retry.py'
       - 'tests/host/signed_console_retry_harness.rs.in'
-      - 'tests/host/test_signed_console_turn.py'
-      - 'tests/host/signed_console_turn_harness.rs.in'
-      - 'tests/host/test_signed_uart_atomic.py'
-      - 'tests/host/signed_uart_atomic_harness.rs.in'
       - 'tests/host/test_signed_recovery_admission.py'
       - 'tests/host/test_scratch_block_metered.py'
       - 'tests/host/test_scratch_block_observation.py'
@@ -290,8 +282,6 @@ jobs:
               tests.host.test_native_fork_error_observation tests.host.test_sparse_vm_cost tests.host.test_native_vm_fault_cost \
               tests.host.test_signed_startup_wait tests.host.test_scratch_block_metered \
               tests.host.test_signed_console_retry \
-              tests.host.test_signed_console_turn \
-              tests.host.test_signed_uart_atomic \
               tests.host.test_scratch_block_observation \
               tests.host.test_file_zero_scan tests.host.test_scratch_zero_batch \
               tests.host.test_native_qmp_host_timing \

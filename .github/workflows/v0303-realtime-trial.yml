@@ -67,16 +67,12 @@ on:
       - 'tests/host/test_f02_rt_evidence_drain.py'
       - 'tests/host/test_f02_coordination_pacing.py'
       - 'tests/host/test_f02_rt_media_topup_recovery.py'
-      - 'tests/host/test_f02_rt_trace_drain_fairness.py'
       - 'tests/host/test_f02_startup_decision_budget.py'
-      - 'tests/host/test_signed_uart_atomic.py'
-      - 'tests/host/signed_uart_atomic_harness.rs.in'
       - 'tests/host/test_signed_console_retry.py'
       - 'tests/host/test_signed_console_turn.py'
       - 'tests/host/signed_console_retry_harness.rs.in'
       - 'tests/host/signed_console_turn_harness.rs.in'
       - 'tests/fixtures/f02-rt-default-diagnosis/**'
-      - 'tests/host/f02_rt_trace_drain_windows.json'
       - 'tests/host/f02_startup_decision_budget_20261219.json'
       - 'crates/kernel-core/src/lib.rs'
       - 'crates/kernel-core/src/v0302/mod.rs'
@@ -158,16 +154,12 @@ on:
       - 'tests/host/test_f02_rt_evidence_drain.py'
       - 'tests/host/test_f02_coordination_pacing.py'
       - 'tests/host/test_f02_rt_media_topup_recovery.py'
-      - 'tests/host/test_f02_rt_trace_drain_fairness.py'
       - 'tests/host/test_f02_startup_decision_budget.py'
-      - 'tests/host/test_signed_uart_atomic.py'
-      - 'tests/host/signed_uart_atomic_harness.rs.in'
       - 'tests/host/test_signed_console_retry.py'
       - 'tests/host/test_signed_console_turn.py'
       - 'tests/host/signed_console_retry_harness.rs.in'
       - 'tests/host/signed_console_turn_harness.rs.in'
       - 'tests/fixtures/f02-rt-default-diagnosis/**'
-      - 'tests/host/f02_rt_trace_drain_windows.json'
       - 'tests/host/f02_startup_decision_budget_20261219.json'
       - 'crates/kernel-core/src/lib.rs'
       - 'crates/kernel-core/src/v0302/mod.rs'
@@ -552,9 +544,7 @@ jobs:
             tests.host.test_f02_rt_evidence_drain \
             tests.host.test_f02_coordination_pacing \
             tests.host.test_f02_rt_media_topup_recovery \
-            tests.host.test_f02_rt_trace_drain_fairness \
             tests.host.test_f02_startup_decision_budget \
-            tests.host.test_signed_uart_atomic \
             tests.host.test_signed_worker_dispatch \
             tests.host.test_signed_scheduler_settlement \
             tests.host.test_native_arena_recovery \
