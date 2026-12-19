@@ -739,15 +739,42 @@ impl Scheduler {
             at = (at + 1) & (THREAD_INDEX_SLOTS - 1);
         }
     }
-    fn rebuild_thread_index(&mut self) {
-        self.thread_index = [THREAD_INDEX_EMPTY; THREAD_INDEX_SLOTS];
-        let mut bits = self.occupied;
-        while bits != 0 {
-            let slot = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            if let Some(thread) = self.threads[slot] {
-                self.thread_index_insert(thread.spec.key, slot);
+    /// Remove one live slot from the open-addressing cluster. Entries in the
+    /// following cluster are shifted only when their probe path would
+    /// otherwise cross the new hole, so lookup and insert work stay bounded
+    /// by the load factor instead of rebuilding the whole index on every
+    /// task exit.
+    fn thread_index_remove(&mut self, slot: usize) {
+        let Some(thread) = self.threads[slot] else {
+            return;
+        };
+        let mask = THREAD_INDEX_SLOTS - 1;
+        let mut hole = thread_index_hash(thread.spec.key);
+        loop {
+            if self.thread_index[hole] == slot as u8 {
+                break;
             }
+            if self.thread_index[hole] == THREAD_INDEX_EMPTY {
+                return;
+            }
+            hole = (hole + 1) & mask;
+        }
+        let mut probe = (hole + 1) & mask;
+        loop {
+            let entry = self.thread_index[probe];
+            if entry == THREAD_INDEX_EMPTY {
+                self.thread_index[hole] = THREAD_INDEX_EMPTY;
+                return;
+            }
+            let other = usize::from(entry);
+            if let Some(other_thread) = self.threads[other] {
+                let home = thread_index_hash(other_thread.spec.key);
+                if (hole.wrapping_sub(home) & mask) < (probe.wrapping_sub(home) & mask) {
+                    self.thread_index[hole] = entry;
+                    hole = probe;
+                }
+            }
+            probe = (probe + 1) & mask;
         }
     }
     fn threads_in(&self, mask: u64) -> impl Iterator<Item = &Thread> {
@@ -1170,11 +1197,11 @@ impl Scheduler {
             return Err(Error::Busy);
         }
         // CPU/group spending survives slot reuse. Exit never creates free credit.
+        self.thread_index_remove(i);
         let t = self.threads[i].take().ok_or(Error::Stale)?;
         self.cpus[usize::from(t.spec.cpu)].home_slots &= !(1 << i);
         self.occupied &= !(1 << i);
         self.carry_slots &= !(1 << i);
-        self.rebuild_thread_index();
         if t.realtime.is_some() {
             self.realtime_live -= 1;
         }
