@@ -41,7 +41,9 @@ pub(super) fn request_owner_retirement(epoch: u64) {
 
 pub(in super::super::super) fn request_retirement(epoch: u64) {
     if !authentic(epoch) { fatal(BUSINESS_FAULT); }
-    super::super::linux_process::retain_arena_exit_error(125);
+    // Natural retirement uses this entry too (the CPU3 worker tail after the
+    // root already accepted exit(0)); only request_failed_dispatch() latches
+    // the conservative 125 over that accepted exit code.
     request_owner_retirement(epoch);
 }
 
@@ -63,6 +65,10 @@ pub(in super::super::super) fn request_failed_dispatch(key: ObjectKey) {
         // WRITING is retained, never replaced by an inferred failed result.
         // Recovery will wait until its original publisher completes the tuple.
     }
+    // Only a rejected original Dispatch becomes the executor-level 125
+    // conservative close; a natural CPU3 retirement tail must preserve the
+    // root's accepted exit code.
+    super::super::linux_process::retain_arena_exit_error(125);
     request_retirement(key.generation);
 }
 

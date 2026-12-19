@@ -622,5 +622,43 @@ fn child_request(code:i32){CPU.set(3);task_services::parallel::retire_child(key(
     assert_eq!(paid_turn(&mut budget),Ok(()));assert_eq!(calls(),0);assert_eq!(budget.settlements,0);
     assert!(arena_recovery_pending());budget.ledger.exhausted=false;paid_turn(&mut budget).unwrap();assert_eq!(calls(),1);
 }
+#[test]fn natural_cpu3_retirement_keeps_accepted_exit_zero(){
+    setup();
+    task_services::linux_process::normal_zero();
+    assert_eq!(task_services::linux_process::outcome(),0);
+    // CPU2 parallel::retire -> request_owner_retirement, then the CPU3 worker
+    // tail calls what worker retire(slot=GROUP_CPU+1) requests.
+    task_services::parallel::owner_request();
+    assert!(task_services::parallel::retirement_requested(epoch()));
+    request();
+    assert_eq!(task_services::linux_process::outcome(),0,
+        "natural legacy retirement must not latch 125 over accepted exit(0)");
+}
+#[test]fn failed_dispatch_still_latches_conservative_exit_125(){
+    setup();
+    task_services::linux_process::normal_zero();
+    task_services::parallel::request_failed_dispatch(key(258));
+    assert!(task_services::parallel::retirement_requested(epoch()));
+    assert_eq!(task_services::linux_process::outcome(),125,
+        "a rejected original dispatch still publishes conservative 125");
+}
+#[test]fn failed_dispatch_before_exit_zero_keeps_conservative_exit_125(){
+    setup();
+    assert_eq!(task_services::linux_process::outcome(),u64::MAX);
+    task_services::parallel::request_failed_dispatch(key(258));
+    assert_eq!(task_services::linux_process::outcome(),125);
+    // A later normal-close zero must not overwrite the accepted failure.
+    task_services::linux_process::normal_zero();
+    assert_eq!(task_services::linux_process::outcome(),125,
+        "a real failed dispatch published before exit(0) must stay 125");
+}
+#[test]fn failed_child_dispatch_before_exit_zero_keeps_conservative_exit_125(){
+    setup();
+    assert_eq!(task_services::linux_process::outcome(),u64::MAX);
+    task_services::parallel::request_failed_dispatch(key(288));
+    assert_eq!(task_services::linux_process::outcome(),125);
+    task_services::linux_process::normal_zero();
+    assert_eq!(task_services::linux_process::outcome(),125);
+}
 }
 }

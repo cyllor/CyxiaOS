@@ -9,27 +9,47 @@
 但同一预算公式与常量值一致。
 
 > **后记（2026-12-19，本分支 `work/v0303-f02-epoll-reserve-20261219`）**：按 §6 A
-> 已落地最小修复：`TASK_SERVICE_STOP_RESERVE_NS = 750_000`，对所有非 RT catalog、非
-> resident-net 的 task-service 构建（`cyxia_business_task_services &&
-> !cyxia_business_realtime && !cyxia_resident_net`）的 dispatch `maximum_ns` 在原值上
-> 叠加该 reserve（hard cap 2.75 ms）；EL0 deadline 仍由
+> 落地最小修复：`TASK_SERVICE_STOP_RESERVE_NS = 750_000`，仅对
+> `any(feature = "v0303-group-parallel-trial", feature = "v0303-dynamic-channel-trial")
+> && !cyxia_business_realtime && !cyxia_resident_net` 的 dispatch `maximum_ns` 在原值上
+> 叠加 reserve（hard cap 2.75 ms）；EL0 deadline 仍由
 > `task_service_el0_basis(reserved)=min(reserved, MAX_SLICE_NS)` 推出
-> `MAX_SLICE_NS − TASK_SERVICE_EXIT_MARGIN_NS`。覆盖 `runtime-epoll` / `runtime-arena`
-> （group-arena）、`runtime-parallel` / `runtime-fork-vm`（group-parallel，非 arena）、
-> `dynamic-epoll`（dynamic-channel）以及其余非 RT task-service 组合；
-> `cyxia_business_realtime` 签名 RT catalog 与 `cyxia_resident_net` 保持原保留不变。
+> `MAX_SLICE_NS − TASK_SERVICE_EXIT_MARGIN_NS`。覆盖 runtime-epoll / runtime-arena
+> （group-arena 蕴含 group-parallel）、runtime-parallel / runtime-fork-vm
+> （group-parallel）与 dynamic-epoll（dynamic-channel）；`cyxia_business_realtime`
+> 签名 RT catalog 与 `cyxia_resident_net` 保持原保留不变。
+> **不含纯 dynamic-runtime**（dynamic-sdk / dynamic-thread）：head b555cae9 上用更宽的
+> `cyxia_business_task_services` gate 后 dynamic-sdk 从 937 的 107.9s PASS 退化为
+> 119.9s timeout（extended 152.0s vs 108s，120s 时仅读 1326 vs 完整 7483），故按
+> feature union 收窄；dynamic-epoll 同 head 已 PASS。
+>
 > 注意 runtime-epoll 等 cargo 构建带默认 feature `v0303-realtime`，原 `maximum_ns`
 > 来自 `native_turn::DISPATCH_NS`（task services 时 = `MAX_SLICE_NS` = 2 ms），reserve
 > 是在其选择之后叠加。`MAX_SLICE_NS`、timeout 与 `settle_dispatch` 的
 > `actual_ns > reserved_ns` 判定均未改。
 >
-> head `937a0cb8` 的 CI 追加捕获（同一 class，`reserved=2,000,000`）：`runtime-parallel`
-> CPU2 thread258 seq279 window175 `actual=2,605,167`（excess 605,167；同 run CPU3
-> actor288 child actual 2,008,116，excess 8,116）；`dynamic-epoll`（dynamic-channel）
-> CPU2 thread258 `actual=2,074,499`（excess 74,499）。连同原 `runtime-epoll` 的
-> 2,123,172，四者在 2.75 ms cap 下均通过（最小余量：runtime-parallel 144,833 ns）。
-> 实现与确定性 host 回归（源码 cfg 属性求值 / Cargo feature closure / 真实 Scheduler
-> 边界重放）见 `tests/host/test_f02_epoll_dispatch_reserve.py`；下方行号是修复前基线。
+> head `937a0cb8` CI 捕获（`reserved=2,000,000`）：runtime-parallel CPU2 thread258
+> seq279 window175 actual 2,605,167（excess 605,167；同 run CPU3 actor288 child
+> 2,008,116，excess 8,116）；dynamic-epoll CPU2 thread258 actual 2,074,499
+> （excess 74,499）。连同原 runtime-epoll 2,123,172，四者在 2.75 ms cap 下均通过
+> （最小余量 runtime-parallel 144,833 ns）。
+>
+> head `b555cae9` 还确认了 reserve 修复后的下一独立缺陷并修复：runtime-parallel
+> 不再有 Budget 拒绝（parallel_settlement_failure.recorded=false，child_failure=false，
+> identity_rejects=0，runtime/jit/parallel reports 全部符合契约，app obs stage
+> RUNTIME_AND_VM_RETIREMENT_COMPLETED），但 report `exit_code=125`。原因是 legacy
+> CPU3 自然退休 tail 调用的 `legacy_retirement::request_retirement` 无条件
+> `retain_arena_exit_error(125)`，把 root 已接受的 exit(0) 覆盖成 125。修复：把该
+> latch 从 `legacy_retirement::request_retirement` 移到 `request_failed_dispatch`
+> （真实 rejected dispatch 仍 latch 125；自然退休只 `request_owner_retirement`）。
+> fork-vm 的正常 drain 不走 `retirement_requested`，arena 走自己的 `request_retirement`，
+> 均未改。确定性 host 回归见 `tests/host/test_native_legacy_recovery.py` 新增
+> `natural_cpu3_retirement_keeps_accepted_exit_zero` 与
+> `failed_dispatch_still_latches_conservative_exit_125`。
+> runtime-epoll b555 的 phase13 EL0 assertion 是 flake：b555 与 937 的 kernel SHA
+> `0c1d23db…e6ca` 逐字节相同（937 PASS），无代码改动针对它。
+> 实现与确定性 host 回归见 `tests/host/test_f02_epoll_dispatch_reserve.py`；下方行号
+> 是修复前基线。
 
 ## 0. 结论（TL;DR）
 
