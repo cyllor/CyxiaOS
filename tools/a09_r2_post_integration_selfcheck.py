@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""A09 round-2 post-integration candidate self-check command manifest.
+
+The default build and the default-off ``unified-cpu-pool`` candidate need
+two *different* host-test commands:
+
+* DEFAULT: the Python acceptance/tripwire/static checks plus the legacy
+  kernel-core CPU0-rejection test and the always-compiled contracts slot test.
+  No ``unified-cpu-pool`` feature is enabled anywhere in this group.
+* FEATURE: the eight feature-gated kernel-core candidate test binaries run
+  with an explicit ``--features unified-cpu-pool``.
+
+A green default command proves the old fixed path still compiles and refuses
+CPU0; it must not be asked to run the feature-only candidate tests.  A green
+feature command runs candidate model tests; it is not native/QEMU acceptance
+and must not promote G1 or the formal gates.
+
+Usage from the worktree root:
+
+    git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py
+    git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run default
+    git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run feature
+    git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run all
+
+Without ``--run`` this is read-only and only prints the separated commands.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+PYTHON_HOST_TESTS = (
+    "tests.host.test_a09_impl_10_unified_acceptance_harness",
+    "tests.host.test_a09_impl_10_default_boundary_tripwire",
+    "tests.host.test_a09_r2_post_integration_candidate",
+    "tests.host.test_chromium_binding_freshness",
+)
+
+CANDIDATE_TEST_TARGETS = (
+    "a09_domain_budget",
+    "role_authority_candidate",
+    "unified_cpu_pool",
+    "v0303_unified_cpu_cap_publish",
+    "v0303_unified_cpu_eligibility",
+    "v0303_unified_cpu_legacy_contrast",
+    "v0303_unified_cpu_observation",
+    "v0303_unified_cpu_wake_route",
+)
+
+# These commands do not pass the candidate feature.  The default kernel-core
+# test is the existing fixed-CPU0 business rejection test; cpu_slots is in the
+# always-compiled contracts crate.
+DEFAULT_COMMANDS = (
+    (
+        "git",
+        "cyx-run",
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        *PYTHON_HOST_TESTS,
+        "-v",
+    ),
+    (
+        "git",
+        "cyx-run",
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-contracts",
+        "--test",
+        "cpu_slots",
+    ),
+    (
+        "git",
+        "cyx-run",
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-kernel-core",
+        "--lib",
+        "security::process::tests::v020_sec_p06_protected_cpu0_misclassification_fails_closed",
+    ),
+)
+
+# Every rust test binary here starts with
+# ``#![cfg(feature = "unified-cpu-pool")]``.
+FEATURE_COMMANDS = (
+    (
+        "git",
+        "cyx-run",
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-kernel-core",
+        "--features",
+        "unified-cpu-pool",
+        *(
+            item
+            for target in CANDIDATE_TEST_TARGETS
+            for item in ("--test", target)
+        ),
+    ),
+)
+
+
+def _print_group(title: str, note: str, commands) -> None:
+    print(title)
+    print(f"  ({note})")
+    for command in commands:
+        print("  " + shlex.join(command))
+
+
+def _run_group(commands) -> int:
+    for command in commands:
+        print("$ " + shlex.join(command), flush=True)
+        completed = subprocess.run(command, cwd=ROOT)
+        print(f"exit {completed.returncode}", flush=True)
+        if completed.returncode != 0:
+            return completed.returncode
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--run",
+        choices=("default", "feature", "all"),
+        help="execute one separated host-test command group (default: only print)",
+    )
+    args = parser.parse_args(argv)
+
+    _print_group(
+        "DEFAULT (no unified-cpu-pool feature)",
+        "fixed default path + static acceptance/tripwire + always-compiled contracts",
+        DEFAULT_COMMANDS,
+    )
+    print()
+    _print_group(
+        "FEATURE (explicit --features unified-cpu-pool)",
+        "candidate host models only; NOT native/QEMU acceptance and NOT a G1 pass",
+        FEATURE_COMMANDS,
+    )
+
+    if args.run is None:
+        return 0
+    if args.run in ("default", "all"):
+        print("\n== DEFAULT group ==", flush=True)
+        code = _run_group(DEFAULT_COMMANDS)
+        if code != 0:
+            return code
+    if args.run in ("feature", "all"):
+        print("\n== FEATURE group ==", flush=True)
+        code = _run_group(FEATURE_COMMANDS)
+        if code != 0:
+            return code
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
