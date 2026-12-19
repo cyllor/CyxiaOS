@@ -2510,6 +2510,15 @@ fn recover_role_step(
 const SETTLEMENT_CPU_NS: u64 = 100_000;
 #[cfg(cyxia_business_package)]
 const SETTLEMENT_WALL_NS: u64 = 2_000_000;
+/// A09 W06 candidate admission predicate for the settlement caller. There is
+/// no frozen G1-IF-01 eligibility observation or admission source in this
+/// tree, so every slot is refused. It is called again on each attempt and is
+/// never a cached allow. The default CPU0 recovery does not use this
+/// predicate.
+#[cfg(feature = "unified-cpu-pool")]
+fn settlement_candidate_admitted(_slot: usize) -> bool {
+    false
+}
 #[cfg(cyxia_business_package)]
 fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
     if !signed_business::settlement_pending() {
@@ -2519,8 +2528,22 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
     if next_boundary(start.wall)? - start.wall < SETTLEMENT_WALL_NS {
         return Ok(());
     }
+    #[cfg(feature = "unified-cpu-pool")]
+    let charging_cpu = match cpu::registered_slot() {
+        Some(slot) => slot,
+        None => return Err(Error::Denied.into()),
+    };
+    #[cfg(not(feature = "unified-cpu-pool"))]
     let grant = match budget.ledger.reserve_kernel_with_wall(
         0, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,
+    ) {
+        Ok(grant) => grant,
+        Err(Error::Exhausted) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    #[cfg(feature = "unified-cpu-pool")]
+    let grant = match budget.ledger.reserve_kernel_with_wall(
+        charging_cpu, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,
     ) {
         Ok(grant) => grant,
         Err(Error::Exhausted) => return Ok(()),
@@ -2536,7 +2559,22 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
         }
         Ok(())
     };
+    #[cfg(not(feature = "unified-cpu-pool"))]
     let result = signed_business::settlement_recovery_step(&mut checkpoint);
+    #[cfg(feature = "unified-cpu-pool")]
+    let result = if charging_cpu == 0 {
+        // The frozen default: CPU0 alone keeps the original recovery entry
+        // with its own already-paid Recovery turn.
+        signed_business::settlement_recovery_step(&mut checkpoint)
+    } else {
+        // A09 W06 candidate seam: only a non-CPU0 executing CPU that obtained
+        // its own paid Turn reaches the admitted entry; the supply derives
+        // its class, quota and deadline from that Turn rather than a caller
+        // number. The admission predicate defaults to deny every slot until
+        // G1-IF-01 supplies a real, per-attempt eligibility observation.
+        let mut admitted = settlement_candidate_admitted;
+        signed_business::settlement_recovery_admitted(&mut admitted, grant, &mut checkpoint)
+    };
     // An applied dispatch remains in retained custody if this real service
     // grant cannot settle. Do not publish a receipt or retry the application.
     budget.settle(grant, start, 0)?;

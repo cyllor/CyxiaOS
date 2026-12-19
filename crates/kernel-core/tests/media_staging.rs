@@ -1542,6 +1542,13 @@ fn check_boot_scoped_ipc(
         actor: sender,
         cpu: 0,
         abi: 3,
+        #[cfg(feature = "unified-cpu-pool")]
+        authority_epoch: policy.boot_epoch(),
+        #[cfg(feature = "unified-cpu-pool")]
+        placement: cyxia_kernel_core::control_plane::role_authority_candidate::Placement {
+            cpu: 0,
+            eligible: true,
+        },
     };
     assert_eq!(
         svc::send(
@@ -1586,6 +1593,97 @@ fn check_boot_scoped_ipc(
         Err(IpcError::Auth)
     );
     assert_eq!(queue.pending(), 1);
+
+    #[cfg(feature = "unified-cpu-pool")]
+    {
+        use cyxia_kernel_core::control_plane::role_authority_candidate::Placement;
+        let check = |cpu, eligible, epoch| {
+            caps.lookup_current_authorized(
+                policy,
+                &valid,
+                sender,
+                Placement { cpu, eligible },
+                epoch,
+                handle,
+                label,
+                target,
+                |_| Ok(()),
+            )
+        };
+        // The candidate boundary does not authorize by CPU position: an
+        // eligible nonzero CPU succeeds and an ineligible CPU0 fails.
+        assert!(check(1, true, policy.boot_epoch()).is_ok());
+        assert!(check(3, true, policy.boot_epoch()).is_ok());
+        assert_eq!(
+            check(0, false, policy.boot_epoch()),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            check(1, false, policy.boot_epoch()),
+            Err(Error::Unauthorized)
+        );
+        // A stale authority epoch, capability record generation and wrong
+        // holder generation fail.
+        assert_eq!(check(1, true, policy.boot_epoch() + 1), Err(Error::Stale));
+        assert_eq!(
+            caps.lookup_current_authorized(
+                policy,
+                &valid,
+                sender,
+                Placement {
+                    cpu: 1,
+                    eligible: true
+                },
+                policy.boot_epoch(),
+                handle ^ (1_u64 << 32),
+                label,
+                target,
+                |_| Ok(()),
+            ),
+            Err(Error::Stale)
+        );
+        let wrong_holder = Identity {
+            generation: sender.generation + 1,
+            ..sender
+        };
+        assert_eq!(
+            caps.lookup_current_authorized(
+                policy,
+                &valid,
+                wrong_holder,
+                Placement {
+                    cpu: 1,
+                    eligible: true
+                },
+                policy.boot_epoch(),
+                handle,
+                label,
+                target,
+                |_| Ok(()),
+            ),
+            Err(Error::Stale)
+        );
+        // Fencing the holder generation blocks the same eligible placement.
+        let mut table = caps;
+        table.fence_holder(sender).unwrap();
+        assert_eq!(
+            table.lookup_current_authorized(
+                policy,
+                &valid,
+                sender,
+                Placement {
+                    cpu: 1,
+                    eligible: true
+                },
+                policy.boot_epoch(),
+                handle,
+                label,
+                target,
+                |_| Ok(()),
+            ),
+            Err(Error::Stale)
+        );
+    }
 }
 
 #[test]

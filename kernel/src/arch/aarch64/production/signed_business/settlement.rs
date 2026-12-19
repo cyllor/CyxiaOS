@@ -6,6 +6,8 @@
 //! work and settles that grant before publishing the result to the worker.
 use super::*;
 use core::sync::atomic::AtomicUsize;
+#[cfg(feature = "unified-cpu-pool")]
+use cyxia_kernel_core::control_plane::role_budget_v0199::{Class, Turn};
 use cyxia_prototype::domains::{Error as ScheduleError, tasks::Dispatch};
 
 #[path = "settlement/mailbox.rs"]
@@ -353,6 +355,128 @@ pub(super) fn take(slot: usize) -> Option<Receipt> {
     MAILBOXES.get(slot).and_then(Mailbox::take)
 }
 
+/// A09 candidate-only supply class for an admitted recovery attempt. The
+/// class is derived from the paid ledger turn, never from a caller-supplied
+/// label. `Cpu0BudgetLedger` has no Completion class (the paired completion
+/// reserve belongs to the scheduler's separate physical ledger), so only a
+/// real Recovery turn can produce a supply and the admitted entry stays
+/// fail-closed for Completion.
+#[cfg(feature = "unified-cpu-pool")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) enum ServiceClass {
+    Recovery,
+}
+
+/// Minimum quota one paid Recovery service turn must carry. This equals the
+/// resident's existing `SETTLEMENT_CPU_NS` reservation (100 us); a token-sized
+/// or otherwise underfunded turn must never authorize mailbox recovery.
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) const MIN_RECOVERY_RESERVED_NS: u64 = 100_000;
+
+#[cfg(feature = "unified-cpu-pool")]
+impl ServiceClass {
+    /// Only the ledger's Recovery class maps to a service turn. Every other
+    /// class (including Coordination) is refused instead of being accepted
+    /// through an empty match.
+    fn from_ledger(class: Class) -> Option<Self> {
+        match class {
+            Class::Recovery => Some(Self::Recovery),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn minimum_reserved_ns(self) -> u64 {
+        match self {
+            Self::Recovery => MIN_RECOVERY_RESERVED_NS,
+        }
+    }
+}
+
+/// A09 candidate-only claim of a paid service turn. It is constructible only
+/// from an opaque ledger `Turn` (issued by `reserve_kernel_with_wall`) and the
+/// current registered execution CPU. The class, quota and deadline are copied
+/// from that turn, so a caller cannot invent a paid amount, relabel a grant as
+/// Completion, or move the supply to another CPU. `recover_admitted` rejects
+/// an expired, wrong-class, under-quota or foreign supply before touching a
+/// mailbox; `checkpoint` remains the liveness gate. Not Copy: one paid attempt
+/// consumes the supply token.
+#[cfg(feature = "unified-cpu-pool")]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ServiceSupply {
+    cpu: usize,
+    class: ServiceClass,
+    turn: Turn,
+    reserved_ns: u64,
+    deadline_ns: u64,
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+impl ServiceSupply {
+    /// Build a supply proof from the ledger turn that actually paid for this
+    /// service attempt. The CPU is read from the registered execution slot,
+    /// never from a mailbox record or a caller argument.
+    pub(super) fn from_grant(turn: Turn) -> Option<Self> {
+        let cpu = cpu::registered_slot()?;
+        if cpu >= CPUS {
+            return None;
+        }
+        let (ledger_class, role, domain) = turn.accounting_scope();
+        if role.is_some() || domain != 0 {
+            return None;
+        }
+        let class = ServiceClass::from_ledger(ledger_class)?;
+        let reserved_ns = turn.reserved_ns();
+        let deadline_ns = turn.deadline_ns();
+        if reserved_ns < class.minimum_reserved_ns() || deadline_ns == 0 {
+            return None;
+        }
+        Some(Self {
+            cpu,
+            class,
+            turn,
+            reserved_ns,
+            deadline_ns,
+        })
+    }
+
+    pub(super) fn class(&self) -> ServiceClass {
+        self.class
+    }
+
+    pub(super) fn cpu(&self) -> usize {
+        self.cpu
+    }
+
+    pub(super) fn reserved_ns(&self) -> u64 {
+        self.reserved_ns
+    }
+
+    pub(super) fn deadline_ns(&self) -> u64 {
+        self.deadline_ns
+    }
+
+    pub(super) fn turn(&self) -> Turn {
+        self.turn
+    }
+
+    /// Re-check the carried proof against the current execution CPU and wall
+    /// clock. The fields are immutable after construction, but the binding is
+    /// still revalidated on every admission attempt rather than cached.
+    pub(super) fn is_current(&self, executing: usize, now: u64) -> bool {
+        let (ledger_class, role, domain) = self.turn.accounting_scope();
+        executing < CPUS
+            && self.cpu == executing
+            && self.class == ServiceClass::Recovery
+            && ledger_class == Class::Recovery
+            && role.is_none()
+            && domain == 0
+            && self.turn.reserved_ns() == self.reserved_ns
+            && self.turn.deadline_ns() == self.deadline_ns
+            && self.reserved_ns >= self.class.minimum_reserved_ns()
+            && now < self.deadline_ns
+    }
+}
+
 pub(super) fn recover(
     checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
 ) -> Result<Option<Completion>, SvcError> {
@@ -361,6 +485,32 @@ pub(super) fn recover(
     if cpu::registered_slot() != Some(0) {
         return Err(SvcError::Unauthorized);
     }
+    recover_current(checkpoint)
+}
+
+/// A09 candidate: a CPU admitted by the frozen eligibility predicate may
+/// consume a mailbox with its own already-paid Recovery turn.
+/// `admitted` is re-evaluated on every attempt (never a cached allow) and is
+/// supplied by the eventual G1 eligibility owner; this module defines no
+/// eligibility encoding. `submit`/`take` remain bound to the original CPU.
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) fn recover_admitted(
+    admitted: &mut dyn FnMut(usize) -> bool,
+    supply: ServiceSupply,
+    checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<Option<Completion>, SvcError> {
+    let Some(executing) = cpu::registered_slot() else {
+        return Err(SvcError::Unauthorized);
+    };
+    if !supply.is_current(executing, now_ns()) || !admitted(executing) {
+        return Err(SvcError::Unauthorized);
+    }
+    recover_current(checkpoint)
+}
+
+fn recover_current(
+    checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<Option<Completion>, SvcError> {
     scheduler_terminal_check();
     checkpoint()?;
     let first = NEXT.load(Ordering::Relaxed) % CPUS;
@@ -377,6 +527,21 @@ pub(super) fn recover(
         release_scheduler();
         return Ok(None);
     };
+    #[cfg(feature = "unified-cpu-pool")]
+    {
+        let request = claim.request();
+        let key = claim.key();
+        if usize::from(request.dispatch.cpu) != slot
+            || request.dispatch.core_generation != key.generation
+            || request.dispatch.sequence != key.sequence
+        {
+            // A misrouted or substituted record is not this mailbox's
+            // original dispatch. Retain CLAIMED custody (single consumer, no
+            // replay), release the gate and fail closed.
+            release_scheduler();
+            return Err(SvcError::Unauthorized);
+        }
+    }
     let receipt = access_scheduler(|scheduler| apply(scheduler, claim.request()));
     NEXT.store((slot + 1) % CPUS, Ordering::Relaxed);
     Ok(Some(Completion(claim.applied(receipt))))

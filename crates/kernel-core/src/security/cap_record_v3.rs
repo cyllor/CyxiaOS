@@ -3,6 +3,11 @@
 //! issuance requires a confirmed durable boot, actual role registry and
 //! the independently signed startup catalog. This module covers static
 //! control roots, not general business object creation/derived-cap graph.
+#[cfg(feature = "unified-cpu-pool")]
+use super::unified_cap_publish::{
+    AuthorityEpoch, CpuEligibility, CpuPlacement, RevocationState, UseObservation,
+    decide_capability_use, decide_placement,
+};
 use super::{Error, durable_role_epoch_v0199::ConfirmedBootPolicy};
 use crate::control_plane::{
     Identity,
@@ -120,6 +125,13 @@ impl CapRecordV3 {
             _ => return false,
         };
         self.rights & !mask == 0
+    }
+
+    /// Read-only validity predicate for a record already decoded from a
+    /// protected source. Does not authenticate the holder or authorize use.
+    #[inline]
+    pub fn is_valid(&self) -> bool {
+        self.valid()
     }
 
     /// Match a protected snapshot record to the exact authenticated caller,
@@ -331,6 +343,36 @@ struct Entry {
     label: Label,
     record: CapRecordV3,
 }
+/// Default-off candidate authority facts for one static capability lookup.
+///
+/// These are candidate inputs supplied by a protected adapter, not frozen G1
+/// wire fields. The grant/current authority epochs were not part of
+/// `CapRecordV3`; the caller supplies both and any mismatch fails closed.
+/// `placement` is the only place a CPU locator is consulted; the CPU id never
+/// participates in authority.
+#[cfg(feature = "unified-cpu-pool")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UnifiedLookupContext {
+    pub grant_authority_epoch: AuthorityEpoch,
+    pub current_authority_epoch: AuthorityEpoch,
+    pub current_revocation: RevocationState,
+    pub placement: CpuPlacement,
+}
+/// Placement used by the candidate branch of the existing `lookup_current`
+/// call site while no protected eligibility source is wired there yet. It
+/// keeps the legacy CPU0 placement rule so enabling the feature does not
+/// widen the default authorization set.
+#[cfg(feature = "unified-cpu-pool")]
+fn unified_legacy_placement(cpu: usize) -> CpuPlacement {
+    CpuPlacement {
+        cpu: u32::try_from(cpu).unwrap_or(u32::MAX),
+        eligibility: if cpu == rm::CONTROL_CPU {
+            CpuEligibility::Eligible
+        } else {
+            CpuEligibility::Ineligible
+        },
+    }
+}
 /// Preallocated table. Retired records are tombstones until boot ends;
 /// no slot reuse or old-generation handle resurrection.
 pub struct StaticControlCaps<const N: usize> {
@@ -424,16 +466,15 @@ impl<const N: usize> StaticControlCaps<N> {
     /// object generation at every use. Source-role wire fields confer nothing.
     // Stable wide cap-lookup API; regrouping arguments would change the public contract.
     #[allow(clippy::too_many_arguments)]
-    fn lookup(
+    fn lookup_record(
         &self,
         holder: Identity,
-        cpu: usize,
         handle: u64,
         label: Label,
         target: Identity,
-        verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
+        require_live: bool,
     ) -> Result<CapRecordV3, Error> {
-        if cpu != rm::CONTROL_CPU || !holder.valid() {
+        if !holder.valid() {
             return Err(Error::Unauthorized);
         }
         let entry = self
@@ -447,7 +488,7 @@ impl<const N: usize> StaticControlCaps<N> {
         }
         if holder != r.holder
             || handle >> 32 != r.record_generation
-            || r.state != 1
+            || (require_live && r.state != 1)
             || target != r.target
         {
             return Err(Error::Stale);
@@ -455,6 +496,25 @@ impl<const N: usize> StaticControlCaps<N> {
         if entry.label != label {
             return Err(Error::Unauthorized);
         }
+        Ok(r)
+    }
+    /// Legacy CPU0-only capability lookup. The default build keeps this exact
+    /// check; the candidate path below is feature-gated and never called here.
+    #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(feature = "unified-cpu-pool", allow(dead_code))]
+    fn lookup(
+        &self,
+        holder: Identity,
+        cpu: usize,
+        handle: u64,
+        label: Label,
+        target: Identity,
+        verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
+    ) -> Result<CapRecordV3, Error> {
+        if cpu != rm::CONTROL_CPU || !holder.valid() {
+            return Err(Error::Unauthorized);
+        }
+        let r = self.lookup_record(holder, handle, label, target, true)?;
         verify_live(&r)?;
         Ok(r)
     }
@@ -473,17 +533,170 @@ impl<const N: usize> StaticControlCaps<N> {
         target: Identity,
         verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
     ) -> Result<CapRecordV3, Error> {
+        #[cfg(feature = "unified-cpu-pool")]
+        {
+            let current_revocation = match self
+                .rows
+                .get(handle as u32 as usize)
+                .and_then(Option::as_ref)
+            {
+                Some(entry) if entry.record.state == 1 => RevocationState::Live,
+                Some(_) => RevocationState::Revoked,
+                None => RevocationState::Unknown,
+            };
+            let context = UnifiedLookupContext {
+                grant_authority_epoch: AuthorityEpoch::new(self.boot),
+                current_authority_epoch: AuthorityEpoch::new(policy.boot_epoch()),
+                current_revocation,
+                placement: unified_legacy_placement(cpu),
+            };
+            self.lookup_current_unified(
+                policy,
+                manifest,
+                holder,
+                handle,
+                label,
+                target,
+                context,
+                verify_live,
+            )
+        }
+        #[cfg(not(feature = "unified-cpu-pool"))]
+        {
+            self.check_policy(policy)?;
+            self.lookup(holder, cpu, handle, label, target, |r| {
+                let (role, authority, _, _) = label.requirement(r.source_role)?;
+                if policy.service_generation(role)? != holder.generation {
+                    return Err(Error::Stale);
+                }
+                manifest
+                    .can_act(role, holder, authority, cpu)
+                    .map_err(|_| Error::Unauthorized)?;
+                verify_live(r)
+            })
+        }
+    }
+    /// Default-off candidate lookup path: the authority decision comes from
+    /// `unified_cap_publish` (holder identity/generation, capability and
+    /// object generations, authority epoch and revocation) and the CPU is
+    /// only an input to the separate placement predicate.
+    ///
+    /// The epoch and revocation facts come from the caller because no frozen
+    /// G1 field or linearized cross-CPU revocation source exists yet. The
+    /// existing `lookup_current` passes the confirmed boot epoch and the
+    /// record-state revocation check through this path, with the legacy CPU0
+    /// predicate retained as its placement input.
+    #[cfg(feature = "unified-cpu-pool")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn lookup_current_unified(
+        &self,
+        policy: &ConfirmedBootPolicy<'_>,
+        manifest: &ValidatedRoleManifest<'_>,
+        holder: Identity,
+        handle: u64,
+        label: Label,
+        target: Identity,
+        context: UnifiedLookupContext,
+        verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
+    ) -> Result<CapRecordV3, Error> {
         self.check_policy(policy)?;
-        self.lookup(holder, cpu, handle, label, target, |r| {
+        self.lookup_unified(holder, handle, label, target, context, |r| {
             let (role, authority, _, _) = label.requirement(r.source_role)?;
             if policy.service_generation(role)? != holder.generation {
                 return Err(Error::Stale);
             }
             manifest
-                .can_act(role, holder, authority, cpu)
+                .can_act_authority(role, holder, authority)
                 .map_err(|_| Error::Unauthorized)?;
             verify_live(r)
         })
+    }
+    /// Default-off `unified-cpu-pool` candidate lookup used by the IPC SVC
+    /// adapter under that feature only. It keeps the legacy durable policy,
+    /// handle/record-generation, exact-target and verify-live checks, but
+    /// replaces the CPU0 role authority gate with `authorize_cap_use` plus
+    /// its independent placement verdict. The legacy `lookup_current` is
+    /// unchanged and remains the default path.
+    #[cfg(feature = "unified-cpu-pool")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn lookup_current_authorized(
+        &self,
+        policy: &ConfirmedBootPolicy<'_>,
+        manifest: &ValidatedRoleManifest<'_>,
+        holder: Identity,
+        placement: crate::control_plane::role_authority_candidate::Placement,
+        authority_epoch: u64,
+        handle: u64,
+        label: Label,
+        target: Identity,
+        verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
+    ) -> Result<CapRecordV3, Error> {
+        self.check_policy(policy)?;
+        let record = self.lookup_record(holder, handle, label, target, false)?;
+        let (role, _, _, _) = label.requirement(record.source_role)?;
+        if policy.service_generation(role)? != holder.generation {
+            return Err(Error::Stale);
+        }
+        let holder_fence = self
+            .fenced
+            .iter()
+            .flatten()
+            .find(|fence| fence.id == holder.id)
+            .copied();
+        authorize_cap_use(
+            manifest,
+            label,
+            &record,
+            holder,
+            authority_epoch,
+            policy.boot_epoch(),
+            policy.boot_epoch(),
+            holder_fence,
+            placement,
+        )?;
+        verify_live(&record)?;
+        Ok(record)
+    }
+    #[cfg(feature = "unified-cpu-pool")]
+    #[allow(clippy::too_many_arguments)]
+    fn lookup_unified(
+        &self,
+        holder: Identity,
+        handle: u64,
+        label: Label,
+        target: Identity,
+        context: UnifiedLookupContext,
+        verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
+    ) -> Result<CapRecordV3, Error> {
+        if !holder.valid() {
+            return Err(Error::Unauthorized);
+        }
+        let entry = self
+            .rows
+            .get(handle as u32 as usize)
+            .and_then(Option::as_ref)
+            .ok_or(Error::Unauthorized)?;
+        let r = entry.record;
+        if entry.label != label {
+            return Err(Error::Unauthorized);
+        }
+        // The candidate predication compares object generations only; the
+        // legacy exact target identity check is still required here.
+        if target.id != r.target.id {
+            return Err(Error::Stale);
+        }
+        let observation = UseObservation {
+            holder,
+            cap_generation: handle >> 32,
+            object_generation: target.generation,
+            current_authority_epoch: context.current_authority_epoch,
+            current_revocation: context.current_revocation,
+        };
+        let authorized = decide_capability_use(&r, context.grant_authority_epoch, observation)
+            .map_err(|denial| denial.as_error())?;
+        decide_placement(authorized, context.placement).map_err(|_| Error::Unauthorized)?;
+        verify_live(&r)?;
+        Ok(r)
     }
     /// Fence the authenticated manifest holder even before its first root
     /// issuance. No authority derives from an untrusted numeric role ID.
@@ -562,6 +775,84 @@ impl<const N: usize> StaticControlCaps<N> {
         Ok(())
     }
 }
+
+/// Default-off `unified-cpu-pool` candidate boundary: decide a live
+/// capability use from the protected record, the validated manifest and
+/// explicit candidate authority/placement facts. CPU id is not consulted;
+/// `placement` is the separate G1 eligibility verdict.
+///
+/// `authority_epoch` is the epoch presented by the capability grant and
+/// `current_authority_epoch` the current scope epoch. Until F11 freezes an
+/// independent source, the caller binding this slice uses the confirmed
+/// boot epoch for the latter. These are candidate inputs, not frozen
+/// fields; the default lookup above remains the only default path.
+#[cfg(feature = "unified-cpu-pool")]
+#[allow(clippy::too_many_arguments)]
+pub fn authorize_cap_use(
+    manifest: &ValidatedRoleManifest<'_>,
+    label: Label,
+    record: &CapRecordV3,
+    holder: Identity,
+    authority_epoch: u64,
+    current_authority_epoch: u64,
+    boot_epoch: u64,
+    holder_fence: Option<Identity>,
+    placement: crate::control_plane::role_authority_candidate::Placement,
+) -> Result<Role, Error> {
+    use crate::control_plane::role_authority_candidate::{
+        CapabilityState, RoleAuthorityGrant, RoleAuthoritySnapshot,
+    };
+    if holder != record.holder {
+        return Err(Error::Stale);
+    }
+    let (role, right, _, _) = label.requirement(record.source_role)?;
+    let endpoint_id = manifest
+        .manifest()
+        .members
+        .iter()
+        .find(|member| member.role == role)
+        .ok_or(Error::Unauthorized)?
+        .endpoint_id;
+    let capability = Identity {
+        id: record.cap_id,
+        generation: record.record_generation,
+    };
+    let object = record.target;
+    let capability_state = match record.state {
+        1 => CapabilityState::Live,
+        2 => CapabilityState::Fenced,
+        3 => CapabilityState::Retired,
+        _ => return Err(Error::Stale),
+    };
+    let grant = RoleAuthorityGrant {
+        role,
+        holder,
+        endpoint_id,
+        capability,
+        object,
+        right,
+        authority_epoch,
+        boot_epoch,
+    };
+    let snapshot = RoleAuthoritySnapshot {
+        authority_epoch: current_authority_epoch,
+        boot_epoch,
+        capability,
+        object,
+        capability_state,
+        holder_fence,
+    };
+    match manifest.authorize_role(grant, snapshot) {
+        Ok(role) => {
+            crate::control_plane::role_authority_candidate::placement_permits(placement)
+                .map_err(|_| Error::Unauthorized)?;
+            Ok(role)
+        }
+        Err(crate::control_plane::Error::Stale) => Err(Error::Stale),
+        Err(_) => Err(Error::Unauthorized),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -846,6 +1137,212 @@ mod tests {
                 |_| Ok(())
             ),
             Ok(replacement)
+        );
+    }
+    #[cfg(feature = "unified-cpu-pool")]
+    #[test]
+    fn unified_lookup_current_placement_keeps_legacy_cpu0_gate() {
+        let zero = unified_legacy_placement(0);
+        assert_eq!(zero.cpu, 0);
+        assert_eq!(zero.eligibility, CpuEligibility::Eligible);
+        for cpu in [1usize, 2, 3, usize::MAX] {
+            let placement = unified_legacy_placement(cpu);
+            assert_eq!(placement.eligibility, CpuEligibility::Ineligible);
+        }
+    }
+    #[cfg(feature = "unified-cpu-pool")]
+    fn unified_context(
+        cpu: u32,
+        eligibility: CpuEligibility,
+        grant_epoch: u64,
+        current_epoch: u64,
+        current_revocation: RevocationState,
+    ) -> UnifiedLookupContext {
+        UnifiedLookupContext {
+            grant_authority_epoch: AuthorityEpoch::new(grant_epoch),
+            current_authority_epoch: AuthorityEpoch::new(current_epoch),
+            current_revocation,
+            placement: CpuPlacement { cpu, eligibility },
+        }
+    }
+    #[cfg(feature = "unified-cpu-pool")]
+    fn unified_table(r: CapRecordV3, m: &NativeRoleManifest) -> (StaticControlCaps<2>, u64) {
+        let mut table = StaticControlCaps::<2> {
+            boot: 1,
+            config_digest: [0; 32],
+            rows: [None; 2],
+            fenced: [None; rm::ROLE_COUNT],
+        };
+        let h = table
+            .issue_checked(m, Label::Publish, r, |_, _| Ok(()))
+            .unwrap();
+        (table, h)
+    }
+    #[cfg(feature = "unified-cpu-pool")]
+    #[test]
+    fn unified_lookup_decides_authority_without_cpu_and_places_separately() {
+        let m = manifest();
+        let r = publisher();
+        let (table, h) = unified_table(r, &m);
+        for cpu in [0u32, 1, 3, 7, u32::MAX] {
+            let eligible =
+                unified_context(cpu, CpuEligibility::Eligible, 1, 1, RevocationState::Live);
+            assert_eq!(
+                table.lookup_unified(r.holder, h, Label::Publish, r.target, eligible, |_| Ok(())),
+                Ok(r)
+            );
+            let ineligible =
+                unified_context(cpu, CpuEligibility::Ineligible, 1, 1, RevocationState::Live);
+            assert_eq!(
+                table.lookup_unified(
+                    r.holder,
+                    h,
+                    Label::Publish,
+                    r.target,
+                    ineligible,
+                    |_| panic!()
+                ),
+                Err(Error::Unauthorized)
+            );
+            let unknown =
+                unified_context(cpu, CpuEligibility::Unknown, 1, 1, RevocationState::Live);
+            assert_eq!(
+                table.lookup_unified(r.holder, h, Label::Publish, r.target, unknown, |_| panic!()),
+                Err(Error::Unauthorized)
+            );
+        }
+    }
+    #[cfg(feature = "unified-cpu-pool")]
+    #[test]
+    fn unified_lookup_rechecks_holder_object_epoch_and_revocation() {
+        let m = manifest();
+        let r = publisher();
+        let (mut table, h) = unified_table(r, &m);
+        let live = unified_context(1, CpuEligibility::Eligible, 1, 1, RevocationState::Live);
+        assert_eq!(
+            table.lookup_unified(r.holder, h, Label::Publish, r.target, live, |_| Ok(())),
+            Ok(r)
+        );
+
+        let wrong_holder = Identity { id: 7, ..r.holder };
+        assert_eq!(
+            table.lookup_unified(
+                wrong_holder,
+                h,
+                Label::Publish,
+                r.target,
+                live,
+                |_| panic!()
+            ),
+            Err(Error::Unauthorized)
+        );
+        let stale_holder = Identity {
+            generation: r.holder.generation + 1,
+            ..r.holder
+        };
+        assert_eq!(
+            table.lookup_unified(
+                stale_holder,
+                h,
+                Label::Publish,
+                r.target,
+                live,
+                |_| panic!()
+            ),
+            Err(Error::Stale)
+        );
+        let stale_cap = (h & 0xffff_ffff) | (2u64 << 32);
+        assert_eq!(
+            table.lookup_unified(
+                r.holder,
+                stale_cap,
+                Label::Publish,
+                r.target,
+                live,
+                |_| panic!()
+            ),
+            Err(Error::Stale)
+        );
+        let stale_object = Identity {
+            generation: r.target.generation + 1,
+            ..r.target
+        };
+        assert_eq!(
+            table.lookup_unified(
+                r.holder,
+                h,
+                Label::Publish,
+                stale_object,
+                live,
+                |_| panic!()
+            ),
+            Err(Error::Stale)
+        );
+        let other_object_id = Identity {
+            id: r.target.id + 1,
+            ..r.target
+        };
+        assert_eq!(
+            table.lookup_unified(
+                r.holder,
+                h,
+                Label::Publish,
+                other_object_id,
+                live,
+                |_| panic!()
+            ),
+            Err(Error::Stale)
+        );
+        let stale_epoch = unified_context(1, CpuEligibility::Eligible, 1, 2, RevocationState::Live);
+        assert_eq!(
+            table.lookup_unified(
+                r.holder,
+                h,
+                Label::Publish,
+                r.target,
+                stale_epoch,
+                |_| panic!()
+            ),
+            Err(Error::Stale)
+        );
+        let invalid_epoch =
+            unified_context(1, CpuEligibility::Eligible, 0, 1, RevocationState::Live);
+        assert_eq!(
+            table.lookup_unified(
+                r.holder,
+                h,
+                Label::Publish,
+                r.target,
+                invalid_epoch,
+                |_| panic!()
+            ),
+            Err(Error::Invalid)
+        );
+        let revoked = unified_context(1, CpuEligibility::Eligible, 1, 1, RevocationState::Revoked);
+        assert_eq!(
+            table.lookup_unified(r.holder, h, Label::Publish, r.target, revoked, |_| panic!()),
+            Err(Error::Stale)
+        );
+        let unknown = unified_context(1, CpuEligibility::Eligible, 1, 1, RevocationState::Unknown);
+        assert_eq!(
+            table.lookup_unified(r.holder, h, Label::Publish, r.target, unknown, |_| panic!()),
+            Err(Error::Unknown)
+        );
+        assert_eq!(
+            table.lookup_unified(
+                r.holder,
+                h,
+                Label::DecisionRegister,
+                r.target,
+                live,
+                |_| panic!()
+            ),
+            Err(Error::Unauthorized)
+        );
+        table.fence_holder(r.holder).unwrap();
+        assert_eq!(
+            table.lookup_unified(r.holder, h, Label::Publish, r.target, live, |_| panic!()),
+            Err(Error::Stale)
         );
     }
 }
