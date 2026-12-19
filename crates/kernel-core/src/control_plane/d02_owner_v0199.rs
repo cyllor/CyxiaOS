@@ -9,14 +9,26 @@ use super::{
     apply_report_v1::{ActionStatus, ApplyReportV1, MAX_APPLY_REPORT_BYTES, PlanKey},
     apply_work_v1::ApplyWorkV1,
 };
+pub use super::d02_profile::{D02Limits, D02Profile};
+/// Legacy reference cap installed by `Owner::empty()`. A validated profile
+/// may raise the owner-wide thread cap to the full receipt-row storage.
 pub const MAX_THREADS: usize = 64;
+/// Legacy reference cap installed by `Owner::empty()`. Pending requests share
+/// the receipt-row storage and may be configured above the legacy reference.
 pub const MAX_PENDING: usize = 64;
-const WINDOW: u64 = 100_000_000;
+/// Legacy creation-token refill window and policy-change cooldown.
+pub const WINDOW_NS: u64 = 100_000_000;
+/// Rolling policy-change accounting window. Independent of the token window.
+const CHANGE_WINDOW_NS: u64 = 1_000_000_000;
+const MAX_POLICY_CHANGES: usize = 4;
 // This owner admits ordinary business creation, not independent recovery.
 // Local bounds are necessary, not a proof of the global registry or of
 // threads created outside this owner. Those remain native loader obligations.
-const GROUPS: usize = 16;
-const MAX_GROUP_THREADS: usize = 8;
+/// Fixed group-storage ceiling and legacy default.
+pub const MAX_GROUPS: usize = 16;
+/// Legacy reference per-group cap; a profile may raise it up to its owner-wide
+/// thread cap, bounded by receipt-row storage.
+pub const MAX_GROUP_THREADS: usize = 8;
 /// Full constructor receipts retained by this owner. Without the explicit
 /// recipient-confirmation protocol this remains a cumulative service limit.
 /// Exiting a task never authorizes automatic eviction of its receipt.
@@ -24,7 +36,7 @@ pub const MAX_RETAINED_RECEIPTS: usize = 128;
 const RECEIPTS: usize = MAX_RETAINED_RECEIPTS;
 /// Fixed metadata for explicitly confirmed history. These are storage bounds,
 /// not new constructor/actor credits. A full summary preserves the old row.
-pub const MAX_HISTORY_CALLERS: usize = GROUPS;
+pub const MAX_HISTORY_CALLERS: usize = MAX_GROUPS;
 /// Number of physical summary slots. An acknowledged serial stream can
 /// encode adjacent actor IDs with exactly the same floor in one slot.
 pub const MAX_RETIRED_TASK_IDENTITIES: usize = MAX_THREADS;
@@ -121,9 +133,16 @@ impl RetiredTaskFence {
 }
 /// New fixed storage charged to the existing kernel metadata owner. Neither
 /// array allocates, evicts entries, nor creates an independent resource pool.
+pub const CALLER_HISTORY_ROW_BYTES: usize = core::mem::size_of::<Option<CallerHistory>>();
+pub const RETIRED_TASK_FENCE_ROW_BYTES: usize = core::mem::size_of::<Option<RetiredTaskFence>>();
 pub const HISTORY_METADATA_BYTES: usize =
     core::mem::size_of::<[Option<CallerHistory>; MAX_HISTORY_CALLERS]>()
         + core::mem::size_of::<[Option<RetiredTaskFence>; MAX_RETIRED_TASK_IDENTITIES]>();
+const _: () = assert!(
+    HISTORY_METADATA_BYTES
+        == MAX_HISTORY_CALLERS * CALLER_HISTORY_ROW_BYTES
+            + MAX_RETIRED_TASK_IDENTITIES * RETIRED_TASK_FENCE_ROW_BYTES
+);
 #[derive(Clone, Copy)]
 struct Group {
     id: Identity,
@@ -152,23 +171,46 @@ pub struct Owner {
     executor: u64,
     last: u64,
     seq: u64,
-    groups: [Option<Group>; GROUPS],
+    profile: D02Profile,
+    groups: [Option<Group>; MAX_GROUPS],
     rows: [Option<Row>; RECEIPTS],
     history: [Option<CallerHistory>; MAX_HISTORY_CALLERS],
     retired_tasks: [Option<RetiredTaskFence>; MAX_RETIRED_TASK_IDENTITIES],
 }
 impl Owner {
     pub const fn empty() -> Self {
+        Self::with_profile(D02Profile::LEGACY)
+    }
+    /// Install an already validated creation-admission profile. The legacy
+    /// fixed storage arrays are sized to the compile-time ceilings, so a
+    /// smaller profile only activates a prefix of those arrays.
+    pub const fn with_profile(profile: D02Profile) -> Self {
         Self {
             boot: 0,
             executor: 0,
             last: 0,
             seq: 0,
-            groups: [None; GROUPS],
+            profile,
+            groups: [None; MAX_GROUPS],
             rows: [None; RECEIPTS],
             history: [None; MAX_HISTORY_CALLERS],
             retired_tasks: [None; MAX_RETIRED_TASK_IDENTITIES],
         }
+    }
+    /// Validate and install a custom profile. `Owner::empty()` remains the
+    /// legacy configuration.
+    pub fn with_limits(limits: D02Limits) -> Result<Self, Error> {
+        Ok(Self::with_profile(D02Profile::new(limits)?))
+    }
+    pub const fn profile(&self) -> D02Profile {
+        self.profile
+    }
+    pub const fn limits(&self) -> D02Limits {
+        self.profile.limits()
+    }
+    /// Summary metadata bytes of the configured history capacity.
+    pub const fn history_metadata_bytes(&self) -> usize {
+        self.profile.history_metadata_bytes()
     }
     pub fn bind(
         &mut self,
@@ -199,12 +241,14 @@ impl Owner {
     fn group(&self, id: Identity) -> Result<usize, Error> {
         self.groups
             .iter()
+            .take(self.limits().max_groups)
             .position(|g| g.is_some_and(|g| g.id == id))
             .ok_or(Error::Stale)
     }
     fn row(&self, caller: Identity, id: u64) -> Result<usize, Error> {
         self.rows
             .iter()
+            .take(self.limits().max_retained_receipts)
             .position(|r| r.is_some_and(|r| r.req.caller == caller && r.req.request_id == id))
             .ok_or(Error::Stale)
     }
@@ -216,11 +260,19 @@ impl Owner {
         if self.boot == 0 || !id.valid() {
             return Err(Error::Denied);
         }
-        if self.groups.iter().flatten().any(|g| g.id.id == id.id) {
+        let max_groups = self.limits().max_groups;
+        if self.groups[..max_groups]
+            .iter()
+            .flatten()
+            .any(|g| g.id.id == id.id)
+        {
             return Err(Error::Busy);
         }
+        let default_group_tokens = self.limits().default_group_tokens;
         let slot = self
             .groups
+            .get_mut(..max_groups)
+            .ok_or(Error::Invalid)?
             .iter_mut()
             .find(|g| g.is_none())
             .ok_or(Error::Exhausted)?;
@@ -228,7 +280,7 @@ impl Owner {
         *slot = Some(Group {
             id,
             version: 0,
-            limit: 2,
+            limit: default_group_tokens,
             until: 0,
             window: u64::MAX,
             used: 0,
@@ -262,25 +314,29 @@ impl Owner {
                 Err(Error::Denied)
             };
         }
-        if self.history.iter().flatten().any(|h| {
-            h.request.caller.id == req.caller.id
-                && (h.request.caller != req.caller || req.request_id <= h.closed_through)
-        }) {
+        let limits = self.limits();
+        if self.history[..limits.max_history_callers]
+            .iter()
+            .flatten()
+            .any(|h| {
+                h.request.caller.id == req.caller.id
+                    && (h.request.caller != req.caller || req.request_id <= h.closed_through)
+            })
+        {
             return Err(Error::Stale);
         }
         self.group(req.group)?;
-        if self
-            .rows
+        if self.rows[..limits.max_retained_receipts]
             .iter()
             .flatten()
             .filter(|r| r.state == State::Queued)
             .count()
-            >= MAX_PENDING
+            >= limits.max_pending
         {
             return Err(Error::Busy);
         }
         let i = self
-            .rows
+            .rows[..limits.max_retained_receipts]
             .iter()
             .position(Option::is_none)
             .ok_or(Error::Exhausted)?;
@@ -301,7 +357,10 @@ impl Owner {
     /// slots are distinct. No guessed request-rate or blocked ratio.
     pub fn counts(&self) -> (usize, usize, usize) {
         let (mut pending, mut live, mut unknown) = (0, 0, 0);
-        for row in self.rows.iter().flatten() {
+        for row in self.rows[..self.limits().max_retained_receipts]
+            .iter()
+            .flatten()
+        {
             match row.state {
                 State::Queued => pending += 1,
                 State::Created(_) if row.occupied => live += 1,
@@ -314,8 +373,9 @@ impl Owner {
     /// A caller must hold the same protected owner gate as for submit/exit.
     /// The fixed scan does not advance time, clear receipts, or spend tokens.
     pub fn receipt_capacity(&self) -> ReceiptCapacity {
+        let limits = self.limits();
         let mut capacity = ReceiptCapacity::default();
-        for row in self.rows.iter().flatten() {
+        for row in self.rows[..limits.max_retained_receipts].iter().flatten() {
             capacity.retained += 1;
             match row.state {
                 State::Queued => capacity.queued += 1,
@@ -325,19 +385,28 @@ impl Owner {
                 State::Rejected => capacity.rejected += 1,
             }
         }
-        capacity.available = MAX_RETAINED_RECEIPTS - capacity.retained;
+        capacity.available = limits.max_retained_receipts - capacity.retained;
         capacity
     }
     /// Fixed-size summary occupancy, read under the same protected owner gate.
     /// Summary capacity is independent of full rows and of live resources.
     pub fn history_capacity(&self) -> ReceiptHistoryCapacity {
-        let caller_fences = self.history.iter().flatten().count();
-        let retired_task_fences = self.retired_tasks.iter().flatten().count();
+        let limits = self.limits();
+        let caller_fences = self.history[..limits.max_history_callers]
+            .iter()
+            .flatten()
+            .count();
+        let retired_task_fences = self.retired_tasks
+            [..limits.max_retired_task_identities]
+            .iter()
+            .flatten()
+            .count();
         ReceiptHistoryCapacity {
             caller_fences,
-            available_caller_fences: MAX_HISTORY_CALLERS - caller_fences,
+            available_caller_fences: limits.max_history_callers - caller_fences,
             retired_task_fences,
-            available_retired_task_fences: MAX_RETIRED_TASK_IDENTITIES - retired_task_fences,
+            available_retired_task_fences: limits.max_retired_task_identities
+                - retired_task_fences,
         }
     }
     /// Retire one exact, acknowledged terminal receipt.
@@ -354,7 +423,7 @@ impl Owner {
     /// frontier never asserts those older obligations have completed. A late
     /// old actor effect remains Unknown. No token or sequence is refunded.
     /// Caller-incarnation rebinding is deliberately unsupported. At most one
-    /// row is removed; all searches have fixed bounds of 128, 64 and 16.
+    /// row is removed; all searches are bounded by the active profile.
     pub fn retire_acknowledged(
         &mut self,
         request: Request,
@@ -409,7 +478,10 @@ impl Owner {
         };
         let mut free = None;
         let mut advance = None;
-        for (i, slot) in self.retired_tasks.iter().enumerate() {
+        for (i, slot) in self.retired_tasks[..self.limits().max_retired_task_identities]
+            .iter()
+            .enumerate()
+        {
             let Some(old) = *slot else {
                 free = Some((i, single));
                 continue;
@@ -444,8 +516,8 @@ impl Owner {
         verify_recipient_and_resources: impl FnOnce(Request, State) -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.ready(now)?;
-        let history = self
-            .history
+        let limits = self.limits();
+        let history = self.history[..limits.max_history_callers]
             .iter()
             .position(|h| h.is_some_and(|h| h.request.caller.id == request.caller.id));
         if let Some(index) = history {
@@ -473,7 +545,11 @@ impl Owner {
             return Err(Error::Stale);
         }
         let history = history
-            .or_else(|| self.history.iter().position(Option::is_none))
+            .or_else(|| {
+                self.history[..limits.max_history_callers]
+                    .iter()
+                    .position(Option::is_none)
+            })
             .ok_or(Error::Exhausted)?;
         let fence = if let State::Created(task) = row.state {
             self.plan_task_fence(task, serial)?
@@ -521,8 +597,12 @@ impl Owner {
         self.last = now;
         Ok(())
     }
-    fn limit(g: Group, now: u64) -> u16 {
-        if now < g.until { g.limit } else { 2 }
+    fn limit(g: Group, now: u64, default_group_tokens: u16) -> u16 {
+        if now < g.until {
+            g.limit
+        } else {
+            default_group_tokens
+        }
     }
     pub fn version(&self, group: Identity) -> Result<u64, Error> {
         Ok(self.groups[self.group(group)?].unwrap().version)
@@ -554,14 +634,15 @@ impl Owner {
         if g.work.is_some() {
             return false;
         }
-        let changed = Self::limit(g, now) != limit;
+        let limits = self.limits();
+        let changed = Self::limit(g, now, limits.default_group_tokens) != limit;
         !changed
-            || !(g.last_change != 0 && now - g.last_change < WINDOW
+            || !(g.last_change != 0 && now - g.last_change < limits.window_ns
                 || g.changes[..g.change_count]
                     .iter()
-                    .filter(|&&t| now - t < 1_000_000_000)
+                    .filter(|&&t| now - t < CHANGE_WINDOW_NS)
                     .count()
-                    >= 4)
+                    >= MAX_POLICY_CHANGES)
     }
     pub fn accept(
         &mut self,
@@ -593,16 +674,17 @@ impl Owner {
         if !self.legal(w.target, limit, now) {
             return Err(Error::Busy);
         }
+        let default_group_tokens = self.limits().default_group_tokens;
         let g = self.groups[i].as_mut().unwrap();
-        let changed = Self::limit(*g, now) != limit;
+        let changed = Self::limit(*g, now, default_group_tokens) != limit;
         verify_live()?;
         if changed {
-            if g.change_count < 4 {
+            if g.change_count < MAX_POLICY_CHANGES {
                 g.changes[g.change_count] = now;
                 g.change_count += 1;
             } else {
                 g.changes.rotate_left(1);
-                g.changes[3] = now;
+                g.changes[MAX_POLICY_CHANGES - 1] = now;
             }
             g.last_change = now;
         }
@@ -651,37 +733,52 @@ impl Owner {
         self.ready(now)?;
         // Derive occupancy from the existing receipts (including UNKNOWN),
         // not a second counter that can be released ahead of completion proof.
+        let limits = self.limits();
+        let max_threads = limits.max_threads;
+        let max_group_threads = limits.max_group_threads;
+        let window_ns = limits.window_ns;
+        let default_group_tokens = limits.default_group_tokens;
         let mut occupied = 0;
-        let mut group_occupied = [0usize; GROUPS];
-        for row in self.rows.iter().flatten().filter(|r| r.occupied) {
+        let mut group_occupied = [0usize; MAX_GROUPS];
+        for row in self.rows[..limits.max_retained_receipts]
+            .iter()
+            .flatten()
+            .filter(|r| r.occupied)
+        {
             occupied += 1;
             group_occupied[self.group(row.req.group)?] += 1;
         }
         let mut upper = registered.checked_add(occupied).ok_or(Error::Exhausted)?;
-        if registered >= MAX_THREADS || occupied >= MAX_THREADS {
+        if registered >= max_threads || occupied >= max_threads {
             return Ok(None);
         }
-        if upper >= MAX_THREADS {
+        if upper >= max_threads {
             // Only a potential capacity refusal needs identity lookups.
             // finish() excludes two occupied Created rows for one task.
             // Stop as soon as the upper bound proves a free slot.
-            for row in self.rows.iter().flatten().filter(|r| r.occupied) {
+            for row in self.rows[..limits.max_retained_receipts]
+                .iter()
+                .flatten()
+                .filter(|r| r.occupied)
+            {
                 if let State::Created(actor) = row.state
                     && contains(actor)
                 {
                     upper -= 1;
-                    if upper < MAX_THREADS {
+                    if upper < max_threads {
                         break;
                     }
                 }
             }
-            if upper >= MAX_THREADS {
+            if upper >= max_threads {
                 return Ok(None);
             }
         }
         let mut best = None;
         for (i, r) in self
             .rows
+            .get(..limits.max_retained_receipts)
+            .ok_or(Error::Invalid)?
             .iter()
             .enumerate()
             .filter_map(|(i, r)| r.as_ref().map(|r| (i, r)))
@@ -690,12 +787,16 @@ impl Owner {
                 continue;
             }
             let gi = self.group(r.req.group)?;
-            if group_occupied[gi] >= MAX_GROUP_THREADS {
+            if group_occupied[gi] >= max_group_threads {
                 continue;
             }
             let g = self.groups[gi].unwrap();
-            let used = if g.window == now / WINDOW { g.used } else { 0 };
-            if used >= Self::limit(g, now) {
+            let used = if g.window == now / window_ns {
+                g.used
+            } else {
+                0
+            };
+            if used >= Self::limit(g, now, default_group_tokens) {
                 continue;
             }
             if best.is_none_or(|old: usize| self.rows[old].unwrap().sequence > r.sequence) {
@@ -713,8 +814,9 @@ impl Owner {
             return Err(e);
         }
         let g = self.groups[gi].as_mut().unwrap();
-        if g.window != now / WINDOW {
-            g.window = now / WINDOW;
+        let window = now / window_ns;
+        if g.window != window {
+            g.window = window;
             g.used = 0;
         }
         g.used += 1; // a real construction attempt, never refund on uncertainty
@@ -799,10 +901,11 @@ impl Owner {
         )?))
     }
     fn finish(&mut self, i: usize, outcome: Outcome) -> Result<State, Error> {
+        let limits = self.limits();
         let state=match outcome{
             Outcome::Created(task) if task.valid()
-                &&!self.retired_tasks.iter().flatten().any(|old|old.blocks(task))
-                &&!self.rows.iter().enumerate().any(|(j,r)|j!=i&&r.is_some_and(|r|
+                &&!self.retired_tasks[..limits.max_retired_task_identities].iter().flatten().any(|old|old.blocks(task))
+                &&!self.rows[..limits.max_retained_receipts].iter().enumerate().any(|(j,r)|j!=i&&r.is_some_and(|r|
                 matches!(r.state,State::Created(old) if old.id==task.id&&(r.occupied||old.generation>=task.generation))))=>State::Created(task),
             Outcome::NoEffect=>State::Rejected,
             _=>State::Unknown,
@@ -862,8 +965,11 @@ impl Owner {
         verify_stopped: impl FnOnce() -> Result<(), Error>,
     ) -> Result<(), Error> {
         self.ready(now)?;
+        let max_receipts = self.limits().max_retained_receipts;
         let r = self
             .rows
+            .get_mut(..max_receipts)
+            .ok_or(Error::Invalid)?
             .iter_mut()
             .flatten()
             .find(|r| r.occupied && r.state == State::Created(task))
@@ -884,8 +990,11 @@ impl Owner {
     ) -> Result<(), Error> {
         self.ready(now)?;
         let i = self.group(group)?;
+        let max_receipts = self.limits().max_retained_receipts;
         if self
             .rows
+            .get(..max_receipts)
+            .ok_or(Error::Invalid)?
             .iter()
             .flatten()
             .any(|r| r.req.group == group && r.state == State::Unknown)
