@@ -9,17 +9,27 @@
 但同一预算公式与常量值一致。
 
 > **后记（2026-12-19，本分支 `work/v0303-f02-epoll-reserve-20261219`）**：按 §6 A
-> 已落地最小修复：`GROUP_ARENA_STOP_RESERVE_NS = 750_000`，group-arena（非
-> `cyxia_business_realtime`、非 `cyxia_resident_net`）的 dispatch `maximum_ns`
-> 在原值上叠加该 reserve（hard cap 2.75 ms）；EL0 deadline 仍由
+> 已落地最小修复：`TASK_SERVICE_STOP_RESERVE_NS = 750_000`，对所有非 RT catalog、非
+> resident-net 的 task-service 构建（`cyxia_business_task_services &&
+> !cyxia_business_realtime && !cyxia_resident_net`）的 dispatch `maximum_ns` 在原值上
+> 叠加该 reserve（hard cap 2.75 ms）；EL0 deadline 仍由
 > `task_service_el0_basis(reserved)=min(reserved, MAX_SLICE_NS)` 推出
-> `MAX_SLICE_NS − TASK_SERVICE_EXIT_MARGIN_NS`。注意 runtime-epoll 的 cargo
-> 构建带默认 feature `v0303-realtime`，原 `maximum_ns` 来自
-> `native_turn::DISPATCH_NS`（task services 时 = `MAX_SLICE_NS` = 2 ms），
-> reserve 是在其选择之后叠加。`MAX_SLICE_NS`、timeout 与
-> `settle_dispatch` 的 `actual_ns > reserved_ns` 判定均未改。实现与确定性 host
-> 回归见 `tests/host/test_f02_epoll_dispatch_reserve.py`；下方行号是修复前
-> 基线（插入约 40 行后相应后移）。
+> `MAX_SLICE_NS − TASK_SERVICE_EXIT_MARGIN_NS`。覆盖 `runtime-epoll` / `runtime-arena`
+> （group-arena）、`runtime-parallel` / `runtime-fork-vm`（group-parallel，非 arena）、
+> `dynamic-epoll`（dynamic-channel）以及其余非 RT task-service 组合；
+> `cyxia_business_realtime` 签名 RT catalog 与 `cyxia_resident_net` 保持原保留不变。
+> 注意 runtime-epoll 等 cargo 构建带默认 feature `v0303-realtime`，原 `maximum_ns`
+> 来自 `native_turn::DISPATCH_NS`（task services 时 = `MAX_SLICE_NS` = 2 ms），reserve
+> 是在其选择之后叠加。`MAX_SLICE_NS`、timeout 与 `settle_dispatch` 的
+> `actual_ns > reserved_ns` 判定均未改。
+>
+> head `937a0cb8` 的 CI 追加捕获（同一 class，`reserved=2,000,000`）：`runtime-parallel`
+> CPU2 thread258 seq279 window175 `actual=2,605,167`（excess 605,167；同 run CPU3
+> actor288 child actual 2,008,116，excess 8,116）；`dynamic-epoll`（dynamic-channel）
+> CPU2 thread258 `actual=2,074,499`（excess 74,499）。连同原 `runtime-epoll` 的
+> 2,123,172，四者在 2.75 ms cap 下均通过（最小余量：runtime-parallel 144,833 ns）。
+> 实现与确定性 host 回归（源码 cfg 属性求值 / Cargo feature closure / 真实 Scheduler
+> 边界重放）见 `tests/host/test_f02_epoll_dispatch_reserve.py`；下方行号是修复前基线。
 
 ## 0. 结论（TL;DR）
 

@@ -152,6 +152,7 @@ use domains::{Error,ObjectKey,tasks::{CpuLayout,Dispatch,RunState,Scheduler,Thre
 use core::sync::atomic::{AtomicU64,Ordering};
 const GROUP_CPU:usize=2;
 const MAX_SLICE_NS:u64=2_000_000;const HEADROOM_NS:u64=5_000_000;
+const TASK_SERVICE_STOP_RESERVE_NS:u64=750_000;
 static RESIZES:AtomicU64=AtomicU64::new(0);
 static EPOCH:AtomicU64=AtomicU64::new(7);
 static WALL_NS:AtomicU64=AtomicU64::new(1);static NEXT_WALL_NS:AtomicU64=AtomicU64::new(1);
@@ -285,7 +286,10 @@ mod file_worker_observation {
    s.cancel_unstarted(grant,MAX_SLICE_NS+103).unwrap();
   }
   let next=native_dispatch(&mut s,CPU_ACCOUNTING_WINDOW_NS+1,CPU_ACCOUNTING_WINDOW_NS+2,500_000).unwrap().unwrap();
-  assert_eq!((next.thread,next.reserved_ns),(thread,MAX_SLICE_NS));
+  // With the task-service stop reserve the 2.75 ms maximum exceeds this
+  // thread's 2,702,948 ns budget, so the next window grants the budget.
+  let expected_reserved=if cfg!(cyxia_business_task_services){MAX_SLICE_NS+702_948}else{MAX_SLICE_NS};
+  assert_eq!((next.thread,next.reserved_ns),(thread,expected_reserved));
   assert_eq!(s.stats().overruns,0);
  }
 }

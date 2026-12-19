@@ -1,33 +1,40 @@
-"""Deterministic host regression for the runtime-epoll first-stop reserve.
+"""Deterministic host regression for the task-service first-stop reserve.
 
-Captured evidence: run 50432094071, job ``runtime-epoll`` (artifact
-17287176193), ``native_observations.ipc_first_stop`` window 419 / CPU2 /
-actor 258, origin=1 (FAILED_SETTLEMENT): ``reserved_ns=2,000,000``,
-``actual_ns=2,123,172``, ``deadline_ns=41,981,756,232``,
-``finished_ns=41,996,259,936``.  The failed turn is the browser
-``shared_map`` first-page-fault / forced-stop turn; its EL1 stop fence,
-leaf installation and exit bookkeeping are charged to the same dispatch as
-the faulting EL0.
+Captured evidence (all before this fix; ``reserved_ns`` = 2,000,000):
 
-The fix grants the group-arena turn an explicit bounded stop reserve
-(``GROUP_ARENA_STOP_RESERVE_NS = 750,000``) above the unchanged
+* ``runtime-epoll``, run 50432094071 (artifact 17287176193), ``ipc_first_stop``
+  window 419 / CPU2 / actor 258: actual ``2,123,172`` (over 123,172),
+  deadline 41,981,756,232, finished 41,996,259,936.
+* ``runtime-parallel``, CI on head 937a0cb8, non-IPC parallel settlement
+  diagnostic: CPU2 thread 258 sequence 279 window 175 actual ``2,605,167``
+  (over 605,167); CPU3 actor 288 child actual ``2,008,116`` (over 8,116).
+* ``dynamic-epoll`` (feature ``v0303-dynamic-channel-trial``), CI on head
+  937a0cb8, worker observation origin=settlement_failed raw_error=Budget
+  sequence 63787 CPU2 thread 258: actual ``2,074,499`` (over 74,499).
+
+The first page-fault / forced-stop turn performs its EL1 stop fence, leaf
+installation and exit bookkeeping inside the same dispatch as the faulting
+EL0. The fix grants every non-RT, non-resident-net startup business
+task-service build an explicit bounded stop reserve
+(``TASK_SERVICE_STOP_RESERVE_NS = 750,000``) above the unchanged
 ``MAX_SLICE_NS`` while the wall deadline still uses the original
 ``MAX_SLICE_NS - TASK_SERVICE_EXIT_MARGIN_NS`` basis.  The Scheduler's
 ``actual_ns > reserved_ns`` check is untouched; the real ``Scheduler``
-source is compiled and the captured actual is replayed against both the old
-and the new reservation.
+source is compiled and every captured actual is replayed against both the
+old and the new reservation.
 
 These are deterministic host seams (synthetic clocks), not a native QEMU
-result and not a claim that a single captured turn bounds every future
+result and not a claim that the captured turns bound every future
 fault/stop turn.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
-import os
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -48,12 +55,100 @@ CAPTURED = {
     "finished_ns": 41_996_259_936,
 }
 
+# Captured task-service dispatch actuals, all against reserved_ns = 2,000,000:
+# (case, actual_ns, excess over 2 ms, expected spare under the 2.75 ms cap).
+CAPTURED_ACTUALS = (
+    ("runtime-epoll/cpu2/actor258", 2_123_172, 123_172, 626_828),
+    ("runtime-parallel/cpu2/thread258", 2_605_167, 605_167, 144_833),
+    ("runtime-parallel/cpu3/actor288-child", 2_008_116, 8_116, 741_884),
+    ("dynamic-epoll/cpu2/thread258", 2_074_499, 74_499, 675_501),
+)
+
 
 def u64_constant(source: str, name: str) -> int:
     match = re.search(r"const " + re.escape(name) + r":\s*u64\s*=\s*([0-9_]+);", source)
     if match is None:
         raise AssertionError("missing production constant " + name)
     return int(match.group(1).replace("_", ""))
+
+
+# --- A tiny cfg evaluator: read the real attribute text instead of restating it.
+CFG_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z0-9_]*|[(),=]')
+
+
+def last_cfg_expression(source: str, index: int) -> str:
+    prefix = source[:index]
+    start = prefix.rfind("#[cfg(")
+    if start < 0:
+        raise AssertionError("no #[cfg(...)] before offset %d" % index)
+    i = start + len("#[cfg(")
+    depth = 1
+    while depth:
+        if source[i] == "(":
+            depth += 1
+        elif source[i] == ")":
+            depth -= 1
+        i += 1
+    return source[start + len("#[cfg("):i - 1]
+
+
+def eval_cfg(expression: str, flags: set[str]) -> bool:
+    tokens = CFG_TOKEN.findall(expression)
+    pos = [0]
+
+    def take() -> str:
+        token = tokens[pos[0]]
+        pos[0] += 1
+        return token
+
+    def value() -> bool:
+        token = take()
+        if token in ("all", "any", "not"):
+            if take() != "(":
+                raise AssertionError("cfg: expected '(' after " + token)
+            values = []
+            if tokens[pos[0]] != ")":
+                values.append(value())
+                while tokens[pos[0]] == ",":
+                    take()
+                    values.append(value())
+            if take() != ")":
+                raise AssertionError("cfg: missing ')'")
+            if token == "all":
+                return all(values)
+            if token == "any":
+                return any(values)
+            if len(values) != 1:
+                raise AssertionError("cfg: not() needs one operand")
+            return not values[0]
+        if token == "feature":
+            if take() != "=":
+                raise AssertionError("cfg: expected '=' after feature")
+            quoted = take()
+            if not (quoted.startswith('"') and quoted.endswith('"')):
+                raise AssertionError("cfg: expected string feature name")
+            return ("feature:" + quoted[1:-1]) in flags
+        if token in ("true", "false"):
+            return token == "true"
+        return token in flags
+
+    result = value()
+    if pos[0] != len(tokens):
+        raise AssertionError("cfg: trailing tokens " + repr(tokens[pos[0]:]))
+    return result
+
+
+def kernel_feature_closure(roots, features):
+    seen, stack = set(), list(roots)
+    while stack:
+        name = stack.pop()
+        if name in seen or name not in features:
+            continue
+        seen.add(name)
+        for entry in features[name]:
+            if entry in features:
+                stack.append(entry)
+    return seen
 
 
 HARNESS = r'''
@@ -139,17 +234,20 @@ fn unchanged_boundary_is_exact_at_reserved() {
 '''
 
 
-class EpollDispatchReserveTests(unittest.TestCase):
+class TaskServiceDispatchReserveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.business = BUSINESS.read_text()
         cls.flat = re.sub(r"\s+", " ", cls.business)
         cls.max_slice = u64_constant(cls.business, "MAX_SLICE_NS")
         cls.margin = u64_constant(cls.business, "TASK_SERVICE_EXIT_MARGIN_NS")
-        cls.reserve = u64_constant(cls.business, "GROUP_ARENA_STOP_RESERVE_NS")
+        cls.reserve = u64_constant(cls.business, "TASK_SERVICE_STOP_RESERVE_NS")
         cls.scheduler = SCHEDULER.read_text()
+        cls.features = tomllib.loads((ROOT / "kernel/Cargo.toml").read_text())["features"]
+        cls.declared_default = kernel_feature_closure(["default"], cls.features)
 
-    def test_captured_turn_replays_the_old_two_ms_budget_fault(self):
+    # --- Captured arithmetic -------------------------------------------------
+    def test_captured_epoll_turn_replays_the_old_two_ms_budget_fault(self):
         reserved = CAPTURED["reserved_ns"]
         actual = CAPTURED["actual_ns"]
         self.assertEqual(reserved, 2_000_000)
@@ -167,14 +265,22 @@ class EpollDispatchReserveTests(unittest.TestCase):
         self.assertEqual(actual - (self.max_slice - self.margin), 623_172)
         self.assertEqual((self.max_slice - self.margin) + self.margin, reserved)
 
-    def test_stop_reserve_covers_the_captured_turn_without_moving_el0_deadline(self):
+    def test_stop_reserve_covers_all_captured_turns_without_moving_el0_deadline(self):
         self.assertEqual(self.reserve, 750_000)
         reserved = self.max_slice + self.reserve
         self.assertEqual(reserved, 2_750_000)
-        actual = CAPTURED["actual_ns"]
-        self.assertLessEqual(actual, reserved)
-        self.assertEqual(reserved - actual, 626_828)
-        self.assertGreaterEqual(self.reserve, CAPTURED["actual_ns"] - CAPTURED["reserved_ns"])
+        for name, actual, excess, spare in CAPTURED_ACTUALS:
+            with self.subTest(case=name):
+                self.assertEqual(actual - CAPTURED["reserved_ns"], excess)
+                self.assertEqual(reserved - actual, spare)
+                self.assertLessEqual(actual, reserved)
+                self.assertGreater(spare, 0)
+                self.assertLessEqual(excess, self.reserve)
+        # runtime-parallel's captured turn is the tightest: 2,605,167 fits
+        # under 2.75 ms with 144,833 ns spare; 2,074,499 and 2,008,116 fit.
+        self.assertEqual(reserved - 2_605_167, 144_833)
+        self.assertEqual(reserved - 2_074_499, 675_501)
+        self.assertEqual(reserved - 2_008_116, 741_884)
         # The EL0 envelope stays at the old MAX_SLICE_NS - margin basis; the
         # extra reserve is never part of the timed slice.
         el0_basis = min(reserved, self.max_slice)
@@ -184,16 +290,22 @@ class EpollDispatchReserveTests(unittest.TestCase):
         # actual reservation, never extended by the old envelope.
         self.assertEqual(min(1_900_000, self.max_slice), 1_900_000)
 
-    def test_production_source_grants_the_reserve_only_to_group_arena(self):
+    # --- Source/config shape -------------------------------------------------
+    def test_production_source_grants_the_reserve_to_all_non_rt_task_services(self):
         flat = self.flat
-        token = "let maximum_ns = maximum_ns + GROUP_ARENA_STOP_RESERVE_NS;"
+        token = "let maximum_ns = maximum_ns + TASK_SERVICE_STOP_RESERVE_NS;"
         self.assertEqual(flat.count(token), 1)
         before = flat[: flat.index(token)]
         cfg = before[before.rfind("#[cfg("):]
-        self.assertIn('feature = "v0303-group-arena-trial"', cfg)
-        # The default `v0303-realtime` feature is on in the runtime-epoll
-        # build; only a signed RT catalog sets cyxia_business_realtime and
-        # must keep the original reservation.
+        # Broad task-service gate, not an arena-only gate: group-parallel
+        # (runtime-parallel, runtime-fork-vm) and dynamic-channel
+        # (dynamic-epoll) builds have cyxia_business_task_services set.
+        self.assertIn("cyxia_business_task_services", cfg)
+        self.assertNotIn("group-arena", cfg)
+        # A signed RT catalog (cyxia_business_realtime) and resident-net
+        # (network worker resize keys on reserved == MAX_SLICE_NS) keep the
+        # original reservation. The default `v0303-realtime` feature alone
+        # must not trigger the exclusion.
         self.assertIn("not(cyxia_business_realtime)", cfg)
         self.assertIn("not(cyxia_resident_net)", cfg)
         # Both original grant bases remain: DISPATCH_NS under the default
@@ -208,6 +320,77 @@ class EpollDispatchReserveTests(unittest.TestCase):
         self.assertIn("const MAX_SLICE_NS: u64 = 2_000_000;", self.business)
         self.assertIn("const TASK_SERVICE_EXIT_MARGIN_NS: u64 = 500_000;", self.business)
 
+    def test_real_cfg_attribute_selects_group_parallel_and_dynamic_channel(self):
+        # Read the actual cfg attributes from the production source.
+        const_at = self.business.index("const TASK_SERVICE_STOP_RESERVE_NS")
+        positive_helper = self.business.index("const fn task_service_el0_basis")
+        fallback_helper = self.business.index("const fn task_service_el0_basis", positive_helper + 1)
+        shadow_at = self.business.index(
+            "let maximum_ns = maximum_ns + TASK_SERVICE_STOP_RESERVE_NS;")
+        expressions = {
+            "const": last_cfg_expression(self.business, const_at),
+            "helper": last_cfg_expression(self.business, positive_helper),
+            "fallback": last_cfg_expression(self.business, fallback_helper),
+            "dispatch": last_cfg_expression(self.business, shadow_at),
+        }
+        for name, expression in expressions.items():
+            self.assertNotIn("group-arena", expression, name)
+
+        # Feature closures of the CI workload features (kernel/Cargo.toml).
+        cases = {
+            "runtime-epoll": "v0303-native-ipc-trial",
+            "runtime-arena": "v0303-group-arena-trial",
+            "runtime-parallel": "v0303-group-parallel-trial",
+            "runtime-fork-vm": "v0303-native-fork-vm-trial",
+            "dynamic-epoll": "v0303-dynamic-channel-trial",
+            "dynamic-sdk": "v0303-dynamic-runtime-trial",
+            "native-owner": "v0303-native-owner-trial",
+        }
+        closures = {}
+        for name, feature in cases.items():
+            self.assertIn(feature, self.features)
+            closures[name] = (
+                self.declared_default | kernel_feature_closure([feature], self.features))
+        # The default feature v0303-realtime is on for all of these builds
+        # (only the signed RT catalog sets cyxia_business_realtime).
+        for name, closure in closures.items():
+            self.assertIn("v0303-realtime", closure, name)
+        # runtime-parallel and dynamic-epoll are real non-arena gates.
+        self.assertNotIn("v0303-group-arena-trial", closures["runtime-parallel"])
+        self.assertNotIn("v0303-group-arena-trial", closures["dynamic-epoll"])
+        self.assertNotIn("v0303-group-parallel-trial", closures["dynamic-epoll"])
+        self.assertIn("v0303-dynamic-runtime-trial", closures["dynamic-epoll"])
+        self.assertIn("v0303-group-parallel-trial", closures["runtime-fork-vm"])
+
+        def flags(closure, **extra):
+            return {("feature:" + feature) for feature in closure} | {
+                "cyxia_business_task_services"} | {
+                key for key, value in extra.items() if value}
+
+        positive = {label: expression for label, expression in expressions.items()
+                    if label != "fallback"}
+        fallback = expressions["fallback"]
+
+        def check(flags_for_case, expected):
+            for label, expression in positive.items():
+                self.assertEqual(eval_cfg(expression, flags_for_case), expected, label)
+            # The fallback helper is the exact complement: it returns the
+            # original reservation (= raises no extra headroom) iff the
+            # positive reserve gate is false.
+            self.assertEqual(eval_cfg(fallback, flags_for_case), not expected)
+
+        for name, closure in closures.items():
+            with self.subTest(case=name):
+                check(flags(closure), True)
+        # Signed RT catalog keeps the original reservation for every case.
+        for name, closure in closures.items():
+            with self.subTest(case=name, rt_catalog=True):
+                check(flags(closure, cyxia_business_realtime=True), False)
+        # Resident-net keeps the original reservation too.
+        check(flags(closures["runtime-parallel"], cyxia_resident_net=True), False)
+        # No task services: no reserve.
+        check({"feature:v0303-group-parallel-trial", "feature:v0303-realtime"}, False)
+
     def test_scheduler_budget_check_is_not_relaxed(self):
         flat = re.sub(r"\s+", " ", self.scheduler)
         self.assertIn("let overrun = actual_ns > d.reserved_ns;", flat)
@@ -218,7 +401,7 @@ class EpollDispatchReserveTests(unittest.TestCase):
 
     def test_real_scheduler_replays_old_fault_and_new_reserve(self):
         source = scheduler_source() + HARNESS
-        with tempfile.TemporaryDirectory(prefix="cyx-epoll-dispatch-reserve-") as folder:
+        with tempfile.TemporaryDirectory(prefix="cyx-task-service-dispatch-reserve-") as folder:
             path, binary = Path(folder) / "reserve.rs", Path(folder) / "reserve"
             path.write_text(source)
             built = subprocess.run(
