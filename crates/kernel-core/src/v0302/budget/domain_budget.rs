@@ -25,18 +25,96 @@
 //!
 //! `audit()` checks these conservation properties for the in-memory state.
 //! It is not the independent oracle required by G1-IF-01.
+//!
+//! The only public constructor is [`GrantRegistry::register_domain`], which
+//! records the grant key in the boot-scoped grant registry and rejects a
+//! repeated key. Each issued ledger also receives a process-unique
+//! [`LedgerId`]; every `Turn` carries it, so a handle from another ledger
+//! instance is stale even when the grant key, window and sequence match.
+//! `DomainBudget` is not `Clone`, and the legacy `Cpu0BudgetLedger` is no
+//! longer `Clone`, so there is no second consumable copy of the same credit.
+//!
+//! ```compile_fail,E0277
+//! fn requires_clone<T: Clone>() {}
+//! requires_clone::<cyxia_kernel_core::v0302::budget::domain_budget::DomainBudget<1, 1, 1>>();
+//! ```
+//!
+//! ```compile_fail,E0277
+//! fn requires_clone<T: Clone>() {}
+//! requires_clone::<
+//!     cyxia_kernel_core::control_plane::role_budget_v0199::domain_candidate::DomainBudgetLedger<
+//!         1,
+//!         1,
+//!         1,
+//!     >,
+//! >();
+//! ```
 
-use super::{Account, Cadence, Error, GrantKey, Interval, Limit};
+use super::{Account, Cadence, Error, GrantKey, GrantRegistry, Interval, Limit};
 use crate::control_plane::{Identity, role_budget_v0199::MeasuredSegment};
 use crate::v0302::time::{ExecutionSample, ExecutionTime, Instant};
 use crate::v0302::topology::CpuRef;
 use core::num::NonZeroU64;
 use core::ops::Range;
+use core::sync::atomic::{AtomicU64, Ordering};
 use cyxia_contracts::TimeNs;
+
+/// Process-unique identity of one issued ledger instance. A `Turn` carries
+/// this in addition to the grant key, so an equal-looking handle minted by
+/// another ledger instance is stale instead of debiting the wrong ledger.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LedgerId(NonZeroU64);
+
+impl LedgerId {
+    pub const fn get(self) -> u64 {
+        self.0.get()
+    }
+}
+
+static NEXT_LEDGER_ID: AtomicU64 = AtomicU64::new(1);
+
+fn next_ledger_id() -> LedgerId {
+    let mut current = NEXT_LEDGER_ID.load(Ordering::Relaxed);
+    loop {
+        let next = current.wrapping_add(1);
+        let candidate = if next == 0 { 1 } else { next };
+        match NEXT_LEDGER_ID.compare_exchange_weak(
+            current,
+            candidate,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return LedgerId(NonZeroU64::new(candidate).unwrap_or(NonZeroU64::MIN)),
+            Err(actual) => current = actual,
+        }
+    }
+}
+
+impl<const N: usize> GrantRegistry<N> {
+    /// Issue the one default-off candidate `DomainBudget` for a grant. This is
+    /// the only public constructor: the grant key is recorded in the same
+    /// boot-scoped registry as `BudgetLedger`, so a repeated grant identity is
+    /// refused with `Conflict` (same complete key) or `Stale` (same grant id
+    /// under different epochs). A failed construction leaves the slot unused.
+    pub fn register_domain<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>(
+        &mut self,
+        key: GrantKey,
+        cadence: Cadence,
+        total: Limit,
+        owner_epoch: NonZeroU64,
+        now: Instant,
+    ) -> Result<DomainBudget<CPUS, SUBJECTS, TURNS>, Error> {
+        let slot = self.vacant(key)?;
+        let ledger = DomainBudget::new(key, cadence, total, owner_epoch, now)?;
+        *slot = Some(key);
+        Ok(ledger)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Turn {
     key: GrantKey,
+    ledger: LedgerId,
     subject: Identity,
     cpu: CpuRef,
     timebase: NonZeroU64,
@@ -48,6 +126,10 @@ pub struct Turn {
 }
 
 impl Turn {
+    pub const fn ledger_id(self) -> LedgerId {
+        self.ledger
+    }
+
     pub const fn subject(self) -> Identity {
         self.subject
     }
@@ -163,8 +245,37 @@ pub struct DomainHandoff {
 }
 
 /// A09-05 / S2c candidate root. See the module documents for invariants.
+///
+/// There is no public constructor. Only
+/// [`GrantRegistry::register_domain`] may issue an instance, and it refuses a
+/// second ledger for the same grant identity.
+///
+/// ```compile_fail,E0624
+/// use core::num::NonZeroU64;
+/// use cyxia_kernel_core::control_plane::Identity;
+/// use cyxia_kernel_core::v0302::{
+///     budget::{Cadence, GrantKey, Limit},
+///     time::Instant,
+/// };
+/// let epoch = NonZeroU64::MIN;
+/// let key = GrantKey {
+///     boot_epoch: epoch,
+///     grant: Identity { id: 1, generation: 1 },
+///     config_epoch: epoch,
+///     authority_epoch: epoch,
+/// };
+/// let cadence = Cadence {
+///     timebase: epoch,
+///     anchor_ns: 0,
+///     period_ns: NonZeroU64::new(1_000).unwrap(),
+/// };
+/// let limit = Limit { cpu_ns: 100, parallel: 1 };
+/// let now: Instant = todo!();
+/// let _ = DomainBudget::<1, 1, 1>::new(key, cadence, limit, epoch, now);
+/// ```
 pub struct DomainBudget<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize> {
     key: GrantKey,
+    ledger: LedgerId,
     cadence: Cadence,
     total: Limit,
     owner_epoch: NonZeroU64,
@@ -185,7 +296,9 @@ pub struct DomainBudget<const CPUS: usize, const SUBJECTS: usize, const TURNS: u
 impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
     DomainBudget<CPUS, SUBJECTS, TURNS>
 {
-    pub fn new(
+    /// Private to this module: `GrantRegistry::register_domain` is the only
+    /// public issuer and checks grant-key uniqueness before calling this.
+    fn new(
         key: GrantKey,
         cadence: Cadence,
         total: Limit,
@@ -202,6 +315,7 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
         let window = window_bounds(cadence, now_ns)?;
         Ok(Self {
             key,
+            ledger: next_ledger_id(),
             cadence,
             total,
             owner_epoch,
@@ -227,6 +341,10 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
 
     pub const fn key(&self) -> GrantKey {
         self.key
+    }
+
+    pub const fn ledger_id(&self) -> LedgerId {
+        self.ledger
     }
 
     pub const fn cadence(&self) -> Cadence {
@@ -449,6 +567,7 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
         let sequence = self.sequence.checked_add(1).ok_or(Error::Exhausted)?;
         let turn = Turn {
             key: self.key,
+            ledger: self.ledger,
             subject,
             cpu,
             timebase: self.cadence.timebase,
@@ -1000,6 +1119,7 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
             let turn = entry.turn;
             if entry.turn.slot != slot
                 || entry.turn.key != self.key
+                || entry.turn.ledger != self.ledger
                 || entry.turn.window != self.window.start
                 || entry.turn.timebase != self.cadence.timebase
                 || turn.reserved_ns == 0

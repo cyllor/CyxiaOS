@@ -22,7 +22,7 @@ use cyxia_kernel_core::{
         },
     },
     v0302::{
-        budget::{Cadence, Error as ModelError, GrantKey, Interval, Limit},
+        budget::{Cadence, Error as ModelError, GrantKey, GrantRegistry, Interval, Limit},
         time::{ExecutionSample, ExecutionTime, Instant},
         topology::CpuRef,
     },
@@ -113,6 +113,18 @@ fn interval(cpu: CpuRef, start_ns: u64, end_ns: u64, actual_ns: u64) -> Interval
     }
 }
 
+fn fresh_ledger<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>(
+    legacy: Cpu0BudgetLedger,
+    profile: DomainProfile,
+    now: Instant,
+) -> DomainBudgetLedger<CPUS, SUBJECTS, TURNS> {
+    let mut registry = GrantRegistry::<4>::new(EPOCH);
+    match legacy.into_domain_ledger::<CPUS, SUBJECTS, TURNS, 4>(profile, now, &mut registry) {
+        Ok(ledger) => ledger,
+        Err((error, _)) => panic!("pristine handoff failed: {error:?}"),
+    }
+}
+
 fn operations_index(manifest: &NativeRoleManifest) -> usize {
     manifest
         .members
@@ -129,9 +141,11 @@ fn candidate_handoff_uses_one_parent_domain_ledger_across_cpus() {
     let actor = manifest.members[index].actor;
     let cpu_a = cpu(1);
     let cpu_b = cpu(2);
-    let mut ledger: DomainBudgetLedger<4, 3, 4> = Cpu0BudgetLedger::new()
-        .into_domain_ledger(profile(10_000_000, limit(8_000_000, 4)), at(0))
-        .unwrap();
+    let mut ledger: DomainBudgetLedger<4, 3, 4> = fresh_ledger(
+        Cpu0BudgetLedger::new(),
+        profile(10_000_000, limit(8_000_000, 4)),
+        at(0),
+    );
     ledger.register_cpu(cpu_a, 3_000_000, 500_000).unwrap();
     ledger.register_cpu(cpu_b, 2_500_000, 250_000).unwrap();
     ledger.delegate_subject(actor, limit(4_000_000, 2)).unwrap();
@@ -236,9 +250,11 @@ fn actual_cpu_binding_and_overrun_debt_close_cross_cpu_admission() {
     let actor = manifest.members[index].actor;
     let cpu_a = cpu(1);
     let cpu_b = cpu(2);
-    let mut ledger: DomainBudgetLedger<2, 1, 2> = Cpu0BudgetLedger::new()
-        .into_domain_ledger(profile(1_000_000, limit(300_000, 1)), at(0))
-        .unwrap();
+    let mut ledger: DomainBudgetLedger<2, 1, 2> = fresh_ledger(
+        Cpu0BudgetLedger::new(),
+        profile(1_000_000, limit(300_000, 1)),
+        at(0),
+    );
     ledger.register_cpu(cpu_a, 300_000, 0).unwrap();
     ledger.register_cpu(cpu_b, 300_000, 0).unwrap();
     ledger.delegate_subject(actor, limit(300_000, 1)).unwrap();
@@ -371,16 +387,26 @@ fn manifest_checks_and_pristine_handoff_keep_the_legacy_path_unless_selected() {
         .unwrap();
     legacy.settle(0, legacy_turn, 50_000, 50_000).unwrap();
     // A used legacy ledger cannot silently hand over to a fresh parent ledger.
-    assert!(matches!(
-        legacy.into_domain_ledger::<4, 3, 4>(profile(1_000_000, limit(500_000, 1)), at(0)),
-        Err(ModelError::Busy)
-    ));
+    // The refused handoff returns custody unchanged.
+    let mut registry = GrantRegistry::<4>::new(EPOCH);
+    let legacy = match legacy.into_domain_ledger::<4, 3, 4, 4>(
+        profile(1_000_000, limit(500_000, 1)),
+        at(0),
+        &mut registry,
+    ) {
+        Err((ModelError::Busy, legacy)) => legacy,
+        _ => panic!("a used legacy ledger must fail with Busy and return custody"),
+    };
+    assert_eq!(legacy.spent(Class::Operations), 50_000);
+    assert_eq!(legacy.lifetime_spent(Class::Operations), 50_000);
 
     let cpu_a = cpu(1);
     let cpu_b = cpu(2);
-    let mut ledger: DomainBudgetLedger<4, 3, 4> = Cpu0BudgetLedger::new()
-        .into_domain_ledger(profile(1_000_000, limit(500_000, 1)), at(0))
-        .unwrap();
+    let mut ledger: DomainBudgetLedger<4, 3, 4> = fresh_ledger(
+        Cpu0BudgetLedger::new(),
+        profile(1_000_000, limit(500_000, 1)),
+        at(0),
+    );
     ledger.register_cpu(cpu_a, 500_000, 0).unwrap();
     ledger.register_cpu(cpu_b, 500_000, 0).unwrap();
     ledger.delegate_subject(actor, limit(500_000, 1)).unwrap();
@@ -491,9 +517,8 @@ fn candidate_limits_follow_the_caller_profile_not_legacy_per_core_constants() {
     let cpu_b = cpu(20);
     let period = 250_000_000u64;
     let total = limit(300_000_000, 3);
-    let mut ledger: DomainBudgetLedger<4, 5, 4> = Cpu0BudgetLedger::new()
-        .into_domain_ledger(profile(period, total), at(0))
-        .unwrap();
+    let mut ledger: DomainBudgetLedger<4, 5, 4> =
+        fresh_ledger(Cpu0BudgetLedger::new(), profile(period, total), at(0));
     assert_eq!(ledger.parent().cadence().period_ns.get(), period);
     assert_eq!(ledger.parent().total_limit(), total);
     ledger.register_cpu(cpu_a, 111_000_000, 7_000_000).unwrap();
@@ -547,4 +572,103 @@ fn candidate_limits_follow_the_caller_profile_not_legacy_per_core_constants() {
     ledger.cancel_role(admitted, cpu_a).unwrap();
     assert_eq!(ledger.parent().outstanding_turns(), 0);
     assert!(ledger.audit().is_ok());
+}
+
+#[test]
+fn used_legacy_handoff_failure_returns_the_ledger_and_its_turn_settleable() {
+    let mut legacy = Cpu0BudgetLedger::new();
+    let turn = legacy
+        .reserve_kernel(0, Class::Coordination, 100_000, 0)
+        .unwrap();
+    let before = (
+        legacy.aligned_window(),
+        legacy.spent(Class::Coordination),
+        legacy.lifetime_spent(Class::Coordination),
+        legacy.kernel_coordination_spent(),
+        legacy.total_spent().unwrap(),
+    );
+    assert_eq!(before, (Some(0), 0, 0, 0, 0));
+    let mut registry = GrantRegistry::<4>::new(EPOCH);
+    let mut returned = match legacy.into_domain_ledger::<4, 3, 4, 4>(
+        profile(1_000_000, limit(500_000, 1)),
+        at(0),
+        &mut registry,
+    ) {
+        Err((ModelError::Busy, ledger)) => ledger,
+        _ => panic!("a used legacy ledger must fail with Busy and return custody"),
+    };
+    assert_eq!(
+        (
+            returned.aligned_window(),
+            returned.spent(Class::Coordination),
+            returned.lifetime_spent(Class::Coordination),
+            returned.kernel_coordination_spent(),
+            returned.total_spent().unwrap(),
+        ),
+        before
+    );
+    // The exactly returned ledger still owns the in-flight turn. Settling it
+    // on CPU0 succeeds once and charges the measured time instead of losing it.
+    let settled = returned.settle(0, turn, 40_000, 100_000).unwrap();
+    assert_eq!(settled.actual_ns, 40_000);
+    assert!(!settled.overrun);
+    assert_eq!(returned.spent(Class::Coordination), 40_000);
+    assert_eq!(returned.lifetime_spent(Class::Coordination), 40_000);
+    assert_eq!(returned.total_spent().unwrap(), 40_000);
+}
+
+#[test]
+fn invalid_profile_handoff_failure_returns_the_pristine_ledger_for_retry() {
+    let legacy = Cpu0BudgetLedger::new();
+    let mut registry = GrantRegistry::<4>::new(EPOCH);
+    let mut invalid = profile(1_000_000, limit(500_000, 1));
+    invalid.total = limit(0, 1);
+    let returned = match legacy.into_domain_ledger::<4, 3, 4, 4>(invalid, at(0), &mut registry) {
+        Err((ModelError::Invalid, ledger)) => ledger,
+        _ => panic!("an invalid domain profile must fail and return the ledger"),
+    };
+    // The failed issue did not burn the registry slot: retrying the same key
+    // with valid parameters succeeds and the ledger was pristine throughout.
+    let ledger: DomainBudgetLedger<4, 3, 4> = match returned.into_domain_ledger(
+        profile(1_000_000, limit(500_000, 1)),
+        at(0),
+        &mut registry,
+    ) {
+        Ok(ledger) => ledger,
+        Err((error, _)) => panic!("retry after Invalid must succeed: {error:?}"),
+    };
+    assert!(ledger.audit().is_ok());
+}
+
+#[test]
+fn duplicate_grant_handoff_returns_the_pristine_ledger_and_refuses_conflict() {
+    let mut registry = GrantRegistry::<4>::new(EPOCH);
+    let first: DomainBudgetLedger<2, 1, 2> = match Cpu0BudgetLedger::new().into_domain_ledger(
+        profile(1_000_000, limit(200_000, 1)),
+        at(0),
+        &mut registry,
+    ) {
+        Ok(ledger) => ledger,
+        Err((error, _)) => panic!("first grant must issue: {error:?}"),
+    };
+    assert!(first.audit().is_ok());
+    let returned = match Cpu0BudgetLedger::new().into_domain_ledger::<2, 1, 2, 4>(
+        profile(1_000_000, limit(200_000, 1)),
+        at(0),
+        &mut registry,
+    ) {
+        Err((ModelError::Conflict, legacy)) => legacy,
+        _ => panic!("a duplicate grant key must fail with Conflict and return custody"),
+    };
+    let mut fresh = profile(1_000_000, limit(200_000, 1));
+    fresh.key.grant = identity(2);
+    let retried: DomainBudgetLedger<2, 1, 2> =
+        match returned.into_domain_ledger(fresh, at(0), &mut registry) {
+            Ok(ledger) => ledger,
+            Err((error, _)) => {
+                panic!("returned pristine ledger must issue for a fresh grant: {error:?}")
+            }
+        };
+    assert_eq!(retried.parent().key(), fresh.key);
+    assert!(retried.audit().is_ok());
 }

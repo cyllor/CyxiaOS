@@ -12,7 +12,7 @@ use cyxia_kernel_core::{
     control_plane::Identity,
     v0302::{
         budget::{
-            Cadence, Error, GrantKey, Interval, Limit,
+            Cadence, Error, GrantKey, GrantRegistry, Interval, Limit,
             domain_budget::{DomainBudget, Settlement, Turn},
         },
         time::{ExecutionSample, ExecutionTime, Instant},
@@ -86,7 +86,23 @@ fn next_epoch() -> NonZeroU64 {
 type Budget = DomainBudget<4, 3, 4>;
 
 fn budget(period_ns: u64, total: Limit) -> Budget {
-    DomainBudget::new(grant_key(), cadence(period_ns), total, EPOCH, at(0)).unwrap()
+    issue(period_ns, total)
+}
+
+fn issue<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>(
+    period_ns: u64,
+    total: Limit,
+) -> DomainBudget<CPUS, SUBJECTS, TURNS> {
+    let mut grants = GrantRegistry::<4>::new(EPOCH);
+    grants
+        .register_domain::<CPUS, SUBJECTS, TURNS>(
+            grant_key(),
+            cadence(period_ns),
+            total,
+            EPOCH,
+            at(0),
+        )
+        .unwrap()
 }
 
 fn run_turn<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>(
@@ -258,8 +274,9 @@ fn zero_quota_is_not_unlimited_and_never_admits() {
     assert!(zero.audit().is_ok());
 
     // A non-zero parallel count with zero CPU time is not a valid limit.
+    let mut grants = GrantRegistry::<4>::new(EPOCH);
     assert!(matches!(
-        DomainBudget::<4, 3, 4>::new(grant_key(), cadence(1_000), limit(0, 1), EPOCH, at(0)),
+        grants.register_domain::<4, 3, 4>(grant_key(), cadence(1_000), limit(0, 1), EPOCH, at(0)),
         Err(Error::Invalid)
     ));
 
@@ -282,8 +299,7 @@ fn zero_quota_is_not_unlimited_and_never_admits() {
 #[test]
 fn failed_evidence_keeps_hold_and_successful_settlement_charges_once() {
     let current = cpu(1);
-    let mut ledger: DomainBudget<2, 1, 2> =
-        DomainBudget::new(grant_key(), cadence(1_000), limit(500, 1), EPOCH, at(0)).unwrap();
+    let mut ledger: DomainBudget<2, 1, 2> = issue(1_000, limit(500, 1));
     ledger.register_cpu(current, 500, 100).unwrap();
     ledger.delegate_subject(S1, limit(500, 1)).unwrap();
     let turn = run_turn(&mut ledger, S1, current, 0, 100);
@@ -359,8 +375,7 @@ fn failed_evidence_keeps_hold_and_successful_settlement_charges_once() {
 #[test]
 fn unaccounted_overrun_becomes_debt_and_blocks_admission_across_window() {
     let current = cpu(1);
-    let mut ledger: DomainBudget<2, 1, 2> =
-        DomainBudget::new(grant_key(), cadence(1_000), limit(200, 1), EPOCH, at(0)).unwrap();
+    let mut ledger: DomainBudget<2, 1, 2> = issue(1_000, limit(200, 1));
     ledger.register_cpu(current, 200, 0).unwrap();
     ledger.delegate_subject(S1, limit(200, 1)).unwrap();
     let turn = run_turn(&mut ledger, S1, current, 0, 50);
@@ -507,8 +522,7 @@ fn reservation_migration_moves_hold_and_preserves_cross_cpu_consumption() {
 #[test]
 fn checkpoint_resume_retains_consumption_and_charges_exactly_once() {
     let current = cpu(1);
-    let mut ledger: DomainBudget<2, 1, 2> =
-        DomainBudget::new(grant_key(), cadence(1_000), limit(300, 1), EPOCH, at(0)).unwrap();
+    let mut ledger: DomainBudget<2, 1, 2> = issue(1_000, limit(300, 1));
     ledger.register_cpu(current, 300, 0).unwrap();
     ledger.delegate_subject(S1, limit(300, 1)).unwrap();
     let previous = run_turn(&mut ledger, S1, current, 0, 100);
@@ -599,8 +613,7 @@ fn checkpoint_resume_retains_consumption_and_charges_exactly_once() {
 #[test]
 fn checkpoint_preserves_debt_and_refuses_an_outstanding_turn() {
     let current = cpu(1);
-    let mut ledger: DomainBudget<2, 1, 2> =
-        DomainBudget::new(grant_key(), cadence(1_000), limit(200, 1), EPOCH, at(0)).unwrap();
+    let mut ledger: DomainBudget<2, 1, 2> = issue(1_000, limit(200, 1));
     ledger.register_cpu(current, 200, 0).unwrap();
     ledger.delegate_subject(S1, limit(200, 1)).unwrap();
     let turn = run_turn(&mut ledger, S1, current, 0, 50);
@@ -641,8 +654,7 @@ fn checkpoint_preserves_debt_and_refuses_an_outstanding_turn() {
 
     // With a live turn checkpoint returns custody and Busy, keeps the hold
     // and prior consumption, and leaves a quiescing (no-new-admission) state.
-    let mut live: DomainBudget<2, 1, 2> =
-        DomainBudget::new(grant_key(), cadence(1_000), limit(300, 1), EPOCH, at(0)).unwrap();
+    let mut live: DomainBudget<2, 1, 2> = issue(1_000, limit(300, 1));
     live.register_cpu(current, 300, 0).unwrap();
     live.delegate_subject(S1, limit(300, 1)).unwrap();
     let prior = run_turn(&mut live, S1, current, 0, 100);
@@ -665,8 +677,7 @@ fn checkpoint_preserves_debt_and_refuses_an_outstanding_turn() {
 #[test]
 fn boundary_tail_is_attributed_once_to_the_actual_cpu() {
     let current = cpu(1);
-    let mut ledger: DomainBudget<2, 1, 2> =
-        DomainBudget::new(grant_key(), cadence(100), limit(100, 1), EPOCH, at(0)).unwrap();
+    let mut ledger: DomainBudget<2, 1, 2> = issue(100, limit(100, 1));
     ledger.register_cpu(current, 100, 0).unwrap();
     ledger.delegate_subject(S1, limit(100, 1)).unwrap();
     let turn = run_turn(&mut ledger, S1, current, 0, 100);
@@ -701,4 +712,125 @@ fn boundary_tail_is_attributed_once_to_the_actual_cpu() {
     assert_eq!(ledger.debt_ns(), 50);
     assert!(ledger.admissions_closed());
     assert!(ledger.audit().is_ok());
+}
+
+#[test]
+fn duplicate_grant_key_is_refused_by_the_shared_registry() {
+    let mut grants = GrantRegistry::<4>::new(EPOCH);
+    let first = grants
+        .register_domain::<2, 1, 2>(grant_key(), cadence(1_000), limit(200, 1), EPOCH, at(0))
+        .unwrap();
+    // The same complete GrantKey cannot issue a shadow DomainBudget.
+    assert!(matches!(
+        grants
+            .register_domain::<2, 1, 2>(grant_key(), cadence(1_000), limit(200, 1), EPOCH, at(0),),
+        Err(Error::Conflict)
+    ));
+    // Same grant id with a different epoch is a stale generation, not a new grant.
+    let mut stale = grant_key();
+    stale.config_epoch = next_epoch();
+    assert!(matches!(
+        grants.register_domain::<2, 1, 2>(stale, cadence(1_000), limit(200, 1), EPOCH, at(0),),
+        Err(Error::Stale)
+    ));
+    // A different boot identity is refused for a fresh grant id as well.
+    let mut wrong_boot = grant_key();
+    wrong_boot.grant = identity(2);
+    wrong_boot.boot_epoch = next_epoch();
+    assert!(matches!(
+        grants.register_domain::<2, 1, 2>(wrong_boot, cadence(1_000), limit(200, 1), EPOCH, at(0),),
+        Err(Error::Stale)
+    ));
+    // The refused attempts did not consume the registry slot: a fresh grant
+    // still issues, and the first ledger is untouched.
+    let mut fresh = grant_key();
+    fresh.grant = identity(2);
+    let second = grants
+        .register_domain::<2, 1, 2>(fresh, cadence(1_000), limit(200, 1), EPOCH, at(0))
+        .unwrap();
+    assert_eq!(first.key(), grant_key());
+    assert_eq!(second.key(), fresh);
+    assert!(first.audit().is_ok());
+    assert!(second.audit().is_ok());
+    assert_eq!(first.lifetime_actual_ns(), 0);
+}
+
+#[test]
+fn a_turn_is_bound_to_its_ledger_instance_not_just_the_grant_key() {
+    let current = cpu(1);
+    let mut grants_a = GrantRegistry::<4>::new(EPOCH);
+    let mut grants_b = GrantRegistry::<4>::new(EPOCH);
+    let mut ledger_a: DomainBudget<2, 1, 2> = grants_a
+        .register_domain(grant_key(), cadence(1_000), limit(200, 1), EPOCH, at(0))
+        .unwrap();
+    let mut ledger_b: DomainBudget<2, 1, 2> = grants_b
+        .register_domain(grant_key(), cadence(1_000), limit(200, 1), EPOCH, at(0))
+        .unwrap();
+    for ledger in [&mut ledger_a, &mut ledger_b] {
+        ledger.register_cpu(current, 200, 0).unwrap();
+        ledger.delegate_subject(S1, limit(200, 1)).unwrap();
+    }
+    let turn_a = ledger_a.reserve(S1, current, at(0), 100).unwrap();
+    let turn_b = ledger_b.reserve(S1, current, at(0), 100).unwrap();
+    // Every pre-fix Turn field is identical here: grant key, subject, CPU,
+    // timebase, slot, sequence, window, reservation and deadline. Only the
+    // ledger instance id differentiates the two handles.
+    assert_eq!(turn_a.sequence(), turn_b.sequence());
+    assert_eq!(turn_a.deadline(), turn_b.deadline());
+    assert_eq!(turn_a.reserved_ns(), turn_b.reserved_ns());
+    assert_ne!(turn_a.ledger_id(), turn_b.ledger_id());
+    assert_eq!(turn_a.ledger_id(), ledger_a.ledger_id());
+
+    assert_eq!(
+        ledger_b.dispatch(turn_a, at(0), sample(current, 0), |_, _| panic!(
+            "a cross-ledger turn must not arm a stop"
+        )),
+        Err(Error::Stale)
+    );
+    assert_eq!(ledger_b.outstanding_turns(), 1);
+    assert!(ledger_b.audit().is_ok());
+    ledger_a
+        .dispatch(turn_a, at(0), sample(current, 0), |_, _| Ok(()))
+        .unwrap();
+    ledger_b
+        .dispatch(turn_b, at(0), sample(current, 0), |_, _| Ok(()))
+        .unwrap();
+
+    let before_b = (
+        ledger_b.subject_account(S1).unwrap(),
+        ledger_b.cpu_account(current).unwrap(),
+        ledger_b.lifetime_actual_ns(),
+    );
+    assert_eq!(
+        ledger_b.settle(
+            turn_a,
+            current,
+            interval(current, 0, 50, 40),
+            None,
+            |_| panic!("a cross-ledger turn must not reach the stop proof"),
+        ),
+        Err(Error::Stale)
+    );
+    assert_eq!(ledger_b.subject_account(S1).unwrap(), before_b.0);
+    assert_eq!(ledger_b.cpu_account(current).unwrap(), before_b.1);
+    assert_eq!(ledger_b.lifetime_actual_ns(), before_b.2);
+    assert_eq!(ledger_b.outstanding_turns(), 1);
+
+    // Each ledger's own turn still settles exactly once on its own instance.
+    let settled_a = ledger_a
+        .settle(turn_a, current, interval(current, 0, 50, 40), None, |_| {
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(settled_a.actual_ns, 40);
+    let settled_b = ledger_b
+        .settle(turn_b, current, interval(current, 0, 50, 40), None, |_| {
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(settled_b.actual_ns, 40);
+    assert_eq!(ledger_a.lifetime_actual_ns(), 40);
+    assert_eq!(ledger_b.lifetime_actual_ns(), 40);
+    assert!(ledger_a.audit().is_ok());
+    assert!(ledger_b.audit().is_ok());
 }

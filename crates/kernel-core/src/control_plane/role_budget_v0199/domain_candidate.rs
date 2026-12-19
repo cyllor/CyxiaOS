@@ -11,6 +11,10 @@
 //! The handoff consumes the legacy ledger and requires it to be pristine: a
 //! ledger which already has window, reservation, active-turn or lifetime
 //! state cannot start this candidate without silently losing that history.
+//! Every failure returns the unchanged legacy ledger with the error, so a
+//! used turn can still settle/cancel on its original authority. The target
+//! ledger is issued by the shared boot-scoped `GrantRegistry`, which refuses
+//! a repeated grant key; the legacy ledger is not `Clone`.
 //! After the handoff the one `DomainBudget` is the only accounting ledger for
 //! the candidate round. Admission keeps the real manifest holder/role/class
 //! checks, but all numeric limits (cadence, parent limit, per-CPU supply and
@@ -25,7 +29,7 @@
 use super::{Class, Cpu0BudgetLedger, Identity, Role, ValidatedRoleManifest};
 use crate::v0302::{
     budget::{
-        Cadence, Error as ModelError, GrantKey, Interval, Limit,
+        Cadence, Error as ModelError, GrantKey, GrantRegistry, Interval, Limit,
         domain_budget::{DomainBudget, Settlement, Turn as DomainTurn},
     },
     time::{ExecutionSample, Instant},
@@ -107,23 +111,32 @@ impl Cpu0BudgetLedger {
     /// W07 candidate handoff at the actual ledger boundary. A used default
     /// ledger is refused because `DomainBudget` has no class/window baseline
     /// to migrate; silently dropping that consumption would release credit.
-    pub fn into_domain_ledger<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>(
+    /// The legacy ledger is returned on every error (including a duplicate or
+    /// invalid grant profile refused by the registry) and is unchanged.
+    pub fn into_domain_ledger<
+        const CPUS: usize,
+        const SUBJECTS: usize,
+        const TURNS: usize,
+        const GRANTS: usize,
+    >(
         self,
         profile: DomainProfile,
         now: Instant,
-    ) -> Result<DomainBudgetLedger<CPUS, SUBJECTS, TURNS>, ModelError> {
+        grants: &mut GrantRegistry<GRANTS>,
+    ) -> Result<DomainBudgetLedger<CPUS, SUBJECTS, TURNS>, (ModelError, Self)> {
         if !self.is_pristine() {
-            return Err(ModelError::Busy);
+            return Err((ModelError::Busy, self));
         }
-        Ok(DomainBudgetLedger {
-            domain: DomainBudget::new(
-                profile.key,
-                profile.cadence,
-                profile.total,
-                profile.owner_epoch,
-                now,
-            )?,
-        })
+        match grants.register_domain::<CPUS, SUBJECTS, TURNS>(
+            profile.key,
+            profile.cadence,
+            profile.total,
+            profile.owner_epoch,
+            now,
+        ) {
+            Ok(domain) => Ok(DomainBudgetLedger { domain }),
+            Err(error) => Err((error, self)),
+        }
     }
 
     fn is_pristine(&self) -> bool {

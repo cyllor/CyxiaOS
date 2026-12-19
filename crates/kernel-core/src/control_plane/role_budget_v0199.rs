@@ -130,7 +130,17 @@ impl MeasuredSegment {
             && cursor / WINDOW_NS == (self.end_ns - 1) / WINDOW_NS
     }
 }
-#[derive(Clone)]
+/// One linear accounting ledger. It is deliberately not `Clone`: a second
+/// consumable copy would shadow the same budget. Transactional staging inside
+/// this module uses a private copy; handing custody to the default-off A09
+/// domain candidate requires consuming this value and is refused with the
+/// ledger returned when any state is live.
+///
+/// ```compile_fail,E0599
+/// use cyxia_kernel_core::control_plane::role_budget_v0199::Cpu0BudgetLedger;
+/// let ledger = Cpu0BudgetLedger::new();
+/// let _shadow = ledger.clone();
+/// ```
 pub struct Cpu0BudgetLedger {
     window: Option<u64>,
     last_ns: u64,
@@ -171,6 +181,29 @@ impl Cpu0BudgetLedger {
             decision_spent: [0; 15],
             ordinary_closed: false,
             continuous: false,
+        }
+    }
+
+    /// Private staging copy for the transactional settlement paths. This is
+    /// not a public `Clone`: the staged value is only ever installed back over
+    /// the same ledger after the whole trace validates.
+    fn staged_copy(&self) -> Self {
+        Self {
+            window: self.window,
+            last_ns: self.last_ns,
+            serial: self.serial,
+            active: self.active,
+            active_start_ns: self.active_start_ns,
+            spent: self.spent,
+            role_spent: self.role_spent,
+            kernel_coordination_spent: self.kernel_coordination_spent,
+            lifetime_spent: self.lifetime_spent,
+            max_window_upper_ns: self.max_window_upper_ns,
+            operations_seen: self.operations_seen,
+            security_count: self.security_count,
+            decision_spent: self.decision_spent,
+            ordinary_closed: self.ordinary_closed,
+            continuous: self.continuous,
         }
     }
     /// Native interval accounting starts at an authenticated observation
@@ -409,7 +442,7 @@ impl Cpu0BudgetLedger {
         verify_native(segments, total)?;
         // Stage accounting to prevent invalid later rows from consuming
         // a partial trace. The ledger is small and lives in protected EL1.
-        let mut next = self.clone();
+        let mut next = self.staged_copy();
         let idx = Class::Coordination.index();
         let mut overrun = false;
         for segment in segments {
@@ -802,7 +835,7 @@ impl Cpu0BudgetLedger {
             return Err(Error::Denied);
         }
         verify_native(segments, total)?;
-        let mut next = self.clone();
+        let mut next = self.staged_copy();
         next.active = None;
         next.active_start_ns = 0;
         let idx = turn.class.index();
