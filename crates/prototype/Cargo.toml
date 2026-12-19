@@ -7,6 +7,12 @@ edition.workspace = true
 sha2 = { version = "=0.10.9", default-features = false }
 cyxia-arch = { path = "../arch", optional = true }
 cyxia-contracts = { path = "../contracts" }
+cyxia-kernel-core = { path = "../kernel-core", default-features = false, optional = true }
 
 [features]
 hardware-sha256 = ["dep:cyxia-arch"]
+# Default-off A09 candidates: owner-bound scheduler dispatch/stop/relocate
+# methods using the pure CpuRef/OwnerEpoch/StopProof candidate types (W02),
+# and the unified-CPU eligibility-constrained completion-supply adapter
+# (W09). The default scheduler path and its budgets are unchanged.
+unified-cpu-pool = ["dep:cyxia-kernel-core", "cyxia-kernel-core/unified-cpu-pool"]

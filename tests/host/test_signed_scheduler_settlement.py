@@ -33,6 +33,8 @@ def source_program():
             "fn release_scheduler(", "fn scheduler_terminal_check(",
             "pub(super) fn settlement_pending(", "pub(super) fn settlement_recovery_step(",
             "pub(super) fn settlement_recovery_complete(")),
+        '#[cfg(feature = "unified-cpu-pool")]\n'
+        + block(business, "pub(super) fn settlement_recovery_admitted("),
     ))
     begin = business.index("        let mut request = settlement::Request::new(dispatch, next, entered);")
     end = business.index("if let Some(receipt) = settlement::submit(request)", begin)
@@ -239,9 +241,193 @@ fn established_route_adds_no_empty_wakes_to_the_metered_loop() {
 '''
 
 
+TEST_PUBLISH_HELPER = r'''
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) fn test_publish_with_key(
+    slot: usize,
+    generation: u64,
+    sequence: u64,
+    request: Request,
+) -> bool {
+    MAILBOXES.get(slot).is_some_and(|mailbox| {
+        mailbox
+            .publish(mailbox::Key { generation, sequence }, request)
+            .is_ok()
+    })
+}
+'''
+
+# Injected into the derived host program only (never into the kernel source).
+MISMATCH_CASES = r'''
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_rejects_substituted_claim_key_without_accounting() {
+    let dispatch = grant(2);
+    let request = request(dispatch, 70_000);
+    assert!(settlement::test_publish_with_key(
+        2,
+        dispatch.core_generation,
+        dispatch.sequence.wrapping_add(1),
+        request,
+    ));
+    assert!(settlement::pending());
+    let active_before = inspect(|s| s.active(2));
+    let spent_before = inspect(|s| s.cpu_spent_ns(2));
+    assert!(matches!(
+        recover_admitted(1, true, 100_000),
+        Err(SvcError::Unauthorized)
+    ));
+    // CLAIMED custody is retained: the record cannot be replayed or delivered
+    // and the substituted key never reaches apply/settle.
+    assert!(settlement::occupied());
+    assert!(!settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), active_before);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
+    // The scheduler gate was released on the fail-closed branch.
+    assert!(try_claim_settlement_scheduler());
+    release_scheduler();
+    assert!(recover_admitted(1, true, 100_000).unwrap().is_none());
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_rejects_substituted_generation_without_accounting() {
+    let dispatch = grant(2);
+    let request = request(dispatch, 70_000);
+    assert!(settlement::test_publish_with_key(
+        2,
+        dispatch.core_generation.wrapping_add(1),
+        dispatch.sequence,
+        request,
+    ));
+    let active_before = inspect(|s| s.active(2));
+    let spent_before = inspect(|s| s.cpu_spent_ns(2));
+    assert!(matches!(
+        recover_admitted(1, true, 100_000),
+        Err(SvcError::Unauthorized)
+    ));
+    assert!(settlement::occupied());
+    assert!(!settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), active_before);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
+    assert!(try_claim_settlement_scheduler());
+    release_scheduler();
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_rejects_a_record_misrouted_to_another_mailbox() {
+    let dispatch = grant(1);
+    let request = request(dispatch, 70_000);
+    // The request names CPU/slot 1, but the pending record is in mailbox 2.
+    assert!(settlement::test_publish_with_key(
+        2,
+        dispatch.core_generation,
+        dispatch.sequence,
+        request,
+    ));
+    let active_before = inspect(|s| s.active(1));
+    let spent_before = inspect(|s| s.cpu_spent_ns(1));
+    assert!(matches!(
+        recover_admitted(1, true, 100_000),
+        Err(SvcError::Unauthorized)
+    ));
+    assert!(settlement::occupied());
+    assert!(!settlement::pending());
+    assert_eq!(inspect(|s| s.active(1)), active_before);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(1)), spent_before);
+    assert!(try_claim_settlement_scheduler());
+    release_scheduler();
+}
+'''
+
+
 class SignedSchedulerSettlementTests(unittest.TestCase):
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
         self.run_cases(source_program(), 15)
+
+    def test_unified_cpu_pool_candidate_admitted_recovery_model(self):
+        self.run_cases(source_program(), 28,
+                       ("--cfg", 'feature="unified-cpu-pool"'))
+
+    def test_unified_cpu_pool_candidate_claim_key_mismatch_is_rejected(self):
+        base = source_program()
+        injected = base[: base.rfind("}")] + MISMATCH_CASES + "\n}\n"
+        settlement = SETTLEMENT.read_text(encoding="utf-8")
+        mailbox = SETTLEMENT.with_suffix("") / "mailbox.rs"
+        settlement = settlement.replace(
+            '#[path = "settlement/mailbox.rs"]',
+            f'#[path = "{mailbox}"]',
+        )
+        self.assertNotIn('#[path = "settlement/mailbox.rs"]', settlement)
+        with tempfile.TemporaryDirectory(
+            prefix="cyx-settlement-mismatch-"
+        ) as directory:
+            copy = Path(directory) / "settlement.rs"
+            # The production file and kernel build are untouched: the
+            # cfg(test)-style publish seam exists only in this derived copy.
+            copy.write_text(settlement + TEST_PUBLISH_HELPER, encoding="utf-8")
+            program = injected.replace(str(SETTLEMENT), str(copy))
+            self.assertIn(str(copy), program)
+            self.run_cases(
+                program, 31, ("--cfg", 'feature="unified-cpu-pool"')
+            )
+
+    def test_unified_cpu_pool_candidate_is_default_off_and_keeps_cpu0_only_recover(self):
+        cargo = (ROOT / "kernel/Cargo.toml").read_text()
+        self.assertIn("\nunified-cpu-pool = [\"cyxia-kernel-core/unified-cpu-pool\"]\n", cargo)
+        default = next(line for line in cargo.splitlines() if line.startswith("default ="))
+        self.assertNotIn("unified-cpu-pool", default)
+        settlement = SETTLEMENT.read_text()
+        recover = block(settlement, "pub(super) fn recover(")
+        self.assertIn("cpu::registered_slot() != Some(0)", recover)
+        self.assertIn("Err(SvcError::Unauthorized)", recover)
+        self.assertIn('#[cfg(feature = "unified-cpu-pool")]\npub(super) fn recover_admitted(',
+                      settlement)
+        admitted = block(settlement, "pub(super) fn recover_admitted(")
+        for guard in ("supply.cpu != executing", "supply.paid_ns == 0",
+                      "!admitted(executing)", "executing >= CPUS"):
+            self.assertIn(guard, admitted)
+        current = block(settlement, "fn recover_current(")
+        for identity in ("request.dispatch.cpu", "request.dispatch.core_generation",
+                         "request.dispatch.sequence", "claim.key()"):
+            self.assertIn(identity, current)
+        # submit/take keep their original-CPU binding; only the recovery
+        # consumer is admitted under the default-off candidate feature.
+        for signature in ("pub(super) fn submit(", "pub(super) fn take("):
+            self.assertIn("cpu::registered_slot() != Some(slot)",
+                          block(settlement, signature))
+        finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
+        self.assertIn("let Some(index) = slot.checked_sub(1) else {", finish)
+        self.assertIn("let index = slot - 1;", finish)
+        # W06: the default path has no candidate call. The feature-gated seam
+        # sits at the existing settlement boundary, and the wrapper derives
+        # both the executing CPU and its paid supply from the actual context.
+        business = BUSINESS.read_text()
+        resident = RESIDENT.read_text()
+        self.assertNotIn("recover_admitted",
+                         block(business, "pub(super) fn settlement_recovery_step("))
+        wrapper = block(business, "pub(super) fn settlement_recovery_admitted(")
+        self.assertIn("let Some(executing) = cpu::registered_slot() else {", wrapper)
+        self.assertIn("settlement::ServiceSupply::new(executing, class, paid_ns)", wrapper)
+        self.assertNotIn("request.dispatch.cpu", wrapper)
+        self.assertIn(
+            '#[cfg(feature = "unified-cpu-pool")]\nfn settlement_candidate_admitted(',
+            resident,
+        )
+        predicate = block(resident, "fn settlement_candidate_admitted(")
+        self.assertIn("false", predicate)
+        self.assertNotIn("true", predicate)
+        paid = block(resident, "fn settle_pending_business(")
+        self.assertIn('#[cfg(feature = "unified-cpu-pool")]\n    let result =', paid)
+        self.assertIn("signed_business::settlement_recovery_admitted(", paid)
+        self.assertIn("signed_business::settlement_recovery_step(&mut checkpoint)", paid)
+        self.assertIn("grant.reserved_ns()", paid)
+        self.assertIn(
+            "charging_cpu, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,",
+            paid,
+        )
+        self.assertIn(
+            "        0, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,",
+            paid,
+        )
 
     def test_idle_poll_debits_and_signed_realtime_fallback(self):
         source = poll_program()
@@ -267,6 +453,44 @@ class SignedSchedulerSettlementTests(unittest.TestCase):
                                          text=True, capture_output=True, timeout=10)
                     self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
                     print(ran.stdout, end="")
+
+    def test_settlement_finish_slot_guard_fails_closed_for_slot_zero(self):
+        finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
+        start = finish.index(
+            '    #[cfg(feature = "unified-cpu-pool")]\n'
+            "    let Some(index) = slot.checked_sub(1) else {"
+        )
+        end_marker = (
+            '    #[cfg(not(feature = "unified-cpu-pool"))]\n'
+            "    let index = slot - 1;"
+        )
+        end = finish.index(end_marker) + len(end_marker)
+        guard = finish[start:end]
+        program = "\n".join((
+            "#![allow(dead_code, unused_variables)]",
+            "const BUSINESS_FAULT: u64 = 7;",
+            'fn fatal(reason: u64) -> ! { panic!("fatal {reason}") }',
+            "fn slot_index(slot: usize) -> usize {",
+            guard,
+            "    index",
+            "}",
+            r'''
+#[test]
+fn slot_zero_fails_closed_while_legacy_slots_keep_their_record() {
+    assert_eq!(slot_index(1), 0);
+    assert_eq!(slot_index(2), 1);
+    assert_eq!(slot_index(3), 2);
+    // Run with overflow checks off (below) so a bare `slot - 1` would wrap
+    // to usize::MAX instead of panicking like the checked candidate guard.
+    assert!(std::panic::catch_unwind(|| slot_index(0)).is_err());
+}
+''',
+        ))
+        self.run_cases(
+            program,
+            1,
+            ("-C", "overflow-checks=off", "--cfg", 'feature="unified-cpu-pool"'),
+        )
 
     def test_worker_yields_without_a_masked_wait_and_keeps_its_permit(self):
         business = BUSINESS.read_text()

@@ -6,6 +6,8 @@
 //! actual task IDs and privileged capability table. No role number in a wire
 //! message confers authority. Unverified roles fail closed; no fallback to
 //! hosted agents or CPU1 controllers.
+#[cfg(feature = "unified-cpu-pool")]
+use super::role_authority_candidate::{RoleAuthorityGrant, RoleAuthoritySnapshot};
 use super::{Error, Identity};
 use crate::security::syscall_binding::AbiBinding;
 #[cfg(feature = "v0302-candidate")]
@@ -307,6 +309,40 @@ impl ValidatedRoleManifest<'_> {
     pub fn can_act(&self, role: Role, actor: Identity, cap: u64, cpu: usize) -> Result<(), Error> {
         self.0.can_act_validated(role, actor, cap, cpu)
     }
+    /// Default-off `unified-cpu-pool` candidate branch: role authority is
+    /// decided by the holder identity+generation, capability/object
+    /// generations, capability state and `authority_epoch`; placement is a
+    /// separate execution condition. The legacy CPU0 `can_act` above is
+    /// unchanged.
+    #[cfg(feature = "unified-cpu-pool")]
+    pub fn authorize_role(
+        &self,
+        grant: RoleAuthorityGrant,
+        snapshot: RoleAuthoritySnapshot,
+    ) -> Result<Role, Error> {
+        super::role_authority_candidate::authorize_role(self, grant, snapshot)
+    }
+    /// Default-off `unified-cpu-pool` helper: the existing role, exact actor
+    /// generation and capability-bit authority check without the CPU0
+    /// placement predicate embedded in `can_act`. Placement is decided
+    /// separately by the capability lookup candidate. The legacy `can_act`
+    /// above is unchanged.
+    #[cfg(feature = "unified-cpu-pool")]
+    pub fn can_act_authority(&self, role: Role, actor: Identity, cap: u64) -> Result<(), Error> {
+        if cap == 0 || cap.count_ones() != 1 {
+            return Err(Error::Denied);
+        }
+        let entry = self
+            .0
+            .members
+            .iter()
+            .find(|m| m.role == role)
+            .ok_or(Error::Denied)?;
+        if entry.actor != actor || entry.caps & cap == 0 {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
     pub fn check_snapshot_view(
         &self,
         actor: Identity,
@@ -515,6 +551,18 @@ impl NativeRoleManifest {
         self.validated()?.can_act(role, actor, cap, cpu)
     }
 
+    /// Default-off `unified-cpu-pool` candidate branch. The manifest must
+    /// still pass the full existing `validated()` inventory checks; no default
+    /// path calls this method.
+    #[cfg(feature = "unified-cpu-pool")]
+    pub fn authorize_role(
+        &self,
+        grant: RoleAuthorityGrant,
+        snapshot: RoleAuthoritySnapshot,
+    ) -> Result<Role, Error> {
+        self.validated()?.authorize_role(grant, snapshot)
+    }
+
     fn can_act_validated(
         &self,
         role: Role,
@@ -673,6 +721,39 @@ mod tests {
         );
         assert_eq!(
             m.can_act(Role::Publisher, ops.actor, PUBLISH_PLAN, 0),
+            Err(Error::Denied)
+        );
+    }
+    #[cfg(feature = "unified-cpu-pool")]
+    #[test]
+    fn unified_authority_check_does_not_encode_cpu0_placement() {
+        let m = manifest();
+        let checked = m.validated().unwrap();
+        for role in ROLES {
+            let entry = m.members.iter().find(|e| e.role == role).unwrap();
+            let cap = entry.caps & (!entry.caps + 1);
+            assert!(checked.can_act(role, entry.actor, cap, 0).is_ok());
+            assert_eq!(
+                checked.can_act(role, entry.actor, cap, 1),
+                Err(Error::Denied)
+            );
+            assert!(checked.can_act_authority(role, entry.actor, cap).is_ok());
+            let stale = Identity {
+                generation: entry.actor.generation + 1,
+                ..entry.actor
+            };
+            assert_eq!(
+                checked.can_act_authority(role, stale, cap),
+                Err(Error::Denied)
+            );
+            assert_eq!(
+                checked.can_act_authority(role, entry.actor, 0),
+                Err(Error::Denied)
+            );
+        }
+        let ops = m.members[0];
+        assert_eq!(
+            checked.can_act_authority(Role::Operations, ops.actor, PUBLISH_PLAN),
             Err(Error::Denied)
         );
     }
