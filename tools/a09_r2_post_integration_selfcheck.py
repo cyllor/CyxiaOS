@@ -2,13 +2,22 @@
 """A09 round-2 post-integration candidate self-check command manifest.
 
 The default build and the default-off ``unified-cpu-pool`` candidate need
-two *different* host-test commands:
+different host-test commands:
 
 * DEFAULT: the Python acceptance/tripwire/static checks plus the legacy
   kernel-core CPU0-rejection test and the always-compiled contracts slot test.
   No ``unified-cpu-pool`` feature is enabled anywhere in this group.
-* FEATURE: the eight feature-gated kernel-core candidate test binaries run
-  with an explicit ``--features unified-cpu-pool``.
+* FEATURE: the eleven feature-gated kernel-core candidate test binaries and
+  the two feature-gated prototype candidate test binaries run with an
+  explicit ``--features unified-cpu-pool``.
+* EVIDENCE: traverse the formal design snapshot's internal
+  ``evidence_refs`` and compare every recorded sha256 with the worktree
+  bytes.  The design owner must rebind the frozen snapshot when a referenced
+  source changes; this lane does not edit ``docs/design``.  Until that
+  rebind happens this group is expected to report the stale references and
+  exit non-zero.  A green ``SHA256SUMS.txt`` check only proves the frozen
+  design files match their manifest, not that their internal references
+  still point at the current port bytes.
 
 A green default command proves the old fixed path still compiles and refuses
 CPU0; it must not be asked to run the feature-only candidate tests.  A green
@@ -20,6 +29,7 @@ Usage from the worktree root:
     git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py
     git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run default
     git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run feature
+    git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run evidence
     git cyx-run python3 -B tools/a09_r2_post_integration_selfcheck.py --run all
 
 Without ``--run`` this is read-only and only prints the separated commands.
@@ -55,6 +65,19 @@ CANDIDATE_TEST_TARGETS = (
     "v0303_unified_cpu_observation",
     "v0303_unified_cpu_wake_route",
     "v0303_unified_cpu_wake_route_adapter",
+)
+
+PROTOTYPE_CANDIDATE_TEST_TARGETS = (
+    "unified_completion_supply",
+    "unified_cpu_owner_scheduler",
+)
+
+# Directories whose first-line feature gate is the discovery oracle for the
+# corresponding explicit target tuple.  A declared target that disappears, or
+# a new feature-gated file that is not declared, fails the preflight below.
+FEATURE_TEST_GROUPS = (
+    ("crates/kernel-core/tests", CANDIDATE_TEST_TARGETS),
+    ("crates/prototype/tests", PROTOTYPE_CANDIDATE_TEST_TARGETS),
 )
 
 # These commands do not pass the candidate feature.  The default kernel-core
@@ -117,7 +140,70 @@ FEATURE_COMMANDS = (
             for item in ("--test", target)
         ),
     ),
+    (
+        "git",
+        "cyx-run",
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "cyxia-prototype",
+        "--features",
+        "unified-cpu-pool",
+        *(
+            item
+            for target in PROTOTYPE_CANDIDATE_TEST_TARGETS
+            for item in ("--test", target)
+        ),
+    ),
 )
+
+EVIDENCE_COMMANDS = (
+    (
+        "git",
+        "cyx-run",
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "tests.host.test_a09_r2_design_evidence_refs",
+        "-v",
+    ),
+)
+
+
+def _feature_target_errors(root=ROOT):
+    """Return manifest drift errors for the explicit feature test targets."""
+    errors = []
+    for relative, declared in FEATURE_TEST_GROUPS:
+        directory = root / relative
+        if len(set(declared)) != len(declared):
+            errors.append(f"{relative}: duplicate declared feature test targets")
+        for target in declared:
+            path = directory / f"{target}.rs"
+            if not path.is_file():
+                errors.append(
+                    f"{path.relative_to(root)}: declared feature test target is missing"
+                )
+        discovered = set()
+        if directory.is_dir():
+            for path in sorted(directory.glob("*.rs")):
+                lines = path.read_text(encoding="utf-8").splitlines()
+                if lines and lines[0].strip() == (
+                    '#![cfg(feature = "unified-cpu-pool")]'
+                ):
+                    discovered.add(path.stem)
+        declared_set = set(declared)
+        for target in sorted(declared_set - discovered):
+            errors.append(
+                f"{relative}/{target}.rs: declared target is not feature-gated on line 1"
+            )
+        for target in sorted(discovered - declared_set):
+            errors.append(
+                f"{relative}/{target}.rs: feature-gated test target is not declared"
+            )
+    return errors
 
 
 def _print_group(title: str, note: str, commands) -> None:
@@ -141,10 +227,21 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--run",
-        choices=("default", "feature", "all"),
+        choices=("default", "feature", "evidence", "all"),
         help="execute one separated host-test command group (default: only print)",
     )
     args = parser.parse_args(argv)
+
+    errors = _feature_target_errors()
+    if errors:
+        print(
+            "FEATURE TEST MANIFEST DRIFT: refusing to print or run a stale "
+            "command list",
+            file=sys.stderr,
+        )
+        for error in errors:
+            print("  " + error, file=sys.stderr)
+        return 2
 
     _print_group(
         "DEFAULT (no unified-cpu-pool feature)",
@@ -157,6 +254,13 @@ def main(argv=None) -> int:
         "candidate host models only; NOT native/QEMU acceptance and NOT a G1 pass",
         FEATURE_COMMANDS,
     )
+    print()
+    _print_group(
+        "EVIDENCE (formal design snapshot internal evidence_refs)",
+        "owner-rebind blocker: non-zero until docs/design references are rebound; "
+        "not a G1 pass",
+        EVIDENCE_COMMANDS,
+    )
 
     if args.run is None:
         return 0
@@ -168,6 +272,11 @@ def main(argv=None) -> int:
     if args.run in ("feature", "all"):
         print("\n== FEATURE group ==", flush=True)
         code = _run_group(FEATURE_COMMANDS)
+        if code != 0:
+            return code
+    if args.run in ("evidence", "all"):
+        print("\n== EVIDENCE group ==", flush=True)
+        code = _run_group(EVIDENCE_COMMANDS)
         if code != 0:
             return code
     return 0

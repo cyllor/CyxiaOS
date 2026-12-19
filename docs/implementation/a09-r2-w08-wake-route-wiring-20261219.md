@@ -142,8 +142,8 @@
   所有引用都在 `#[cfg(feature = \"unified-cpu-pool\")]` 后"；其余旧 SGI/slot
   tripwire 断言不变。
 * 更新 `tests/host/test_signed_scheduler_settlement.py` 对 kernel feature 行的
-  唯一字面断言（`unified-cpu-pool = []` -> `["cyxia-kernel-core/unified-cpu-pool"]`）；
-  默认关闭断言仍保留。
+  唯一字面断言为当前实际值
+  `unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]`；默认关闭断言仍保留。
 
 ## 4. 实际运行的窄验证（工作树内 `git cyx-run`）
 

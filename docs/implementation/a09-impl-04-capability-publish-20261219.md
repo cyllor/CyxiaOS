@@ -12,7 +12,7 @@
 
 ## 1. 改动边界
 
-新增默认关闭的 Cargo feature `unified-cpu-pool = []`，只门控一个新的纯决策模块：
+新增默认关闭的 Cargo feature `unified-cpu-pool = ["v0303-realtime"]`（显式开启时会传递启用 `v0303-realtime`），只门控一个新的纯决策模块：
 
 - `crates/kernel-core/src/security/unified_cap_publish.rs`（新，`cfg(feature)`）——
   `AuthorityGrant` / `UseObservation` / `AuthorityEpoch` / `RevocationState` /
@@ -22,7 +22,7 @@
   `#![cfg(feature = "unified-cpu-pool")]`）——公共 API 的 3 个宿主测试。
 
 最小接线：`security/mod.rs` 增加 feature 门控 `pub mod unified_cap_publish;`；
-`kernel-core/Cargo.toml` 增加 `unified-cpu-pool = []`（`default = ["v0303-realtime"]` 不变）；
+`kernel-core/Cargo.toml` 增加 `unified-cpu-pool = ["v0303-realtime"]`（`default = ["v0303-realtime"]` 不变；显式开启该 feature 时会传递启用 `v0303-realtime`）；
 `cap_record_v3.rs` 只增加只读 `CapRecordV3::is_valid()`（调用既有 `valid()`，不改任何规则、
 不改变编码）。没有新增生产调用者，没有改任何控制面、scheduler、resident、settlement 或
 role manifest 文件。

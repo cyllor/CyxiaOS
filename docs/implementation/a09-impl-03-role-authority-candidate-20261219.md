@@ -30,7 +30,7 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `crates/kernel-core/Cargo.toml` | 新增默认关闭 feature `unified-cpu-pool = []`（`default` 不变）。 |
+| `crates/kernel-core/Cargo.toml` | 新增默认关闭 feature `unified-cpu-pool = ["v0303-realtime"]`（`default` 不变；显式开启该 feature 时会传递启用 `v0303-realtime`）。 |
 | `crates/kernel-core/src/control_plane/mod.rs` | 仅当 `unified-cpu-pool` 开启时声明 `role_authority_candidate` 模块。 |
 | `crates/kernel-core/src/control_plane/role_authority_candidate.rs` | 新增纯验证层（`#![forbid(unsafe_code)]` 所在 crate 内，无堆/无 I/O/无静态状态）。 |
 | `crates/kernel-core/src/control_plane/role_manifest_v0199.rs` | 新增 `#[cfg(feature = "unified-cpu-pool")]` 的 `authorize_role(grant, snapshot)` 候选方法（`ValidatedRoleManifest` 与 `NativeRoleManifest`）；默认方法原样保留。 |
@@ -66,7 +66,7 @@
 | `git cyx-run cargo test --locked --offline -p cyxia-kernel-core --features unified-cpu-pool --test role_authority_candidate` | 0 | 8 passed, 0 failed（host-only 候选测试） |
 | `git cyx-run cargo test --locked --offline -p cyxia-kernel-core --lib control_plane::role_manifest_v0199` | 0 | 8 passed, 0 failed；默认 feature，旧 CPU0-only manifest 测试不变 |
 | `git cyx-run cargo check --locked --offline -p cyxia-kernel-core --lib` | 0 | 默认 feature 编译通过（未启用候选模块） |
-| `git cyx-run cargo test --locked --offline -p cyxia-kernel-core --no-default-features --features unified-cpu-pool --test role_authority_candidate` | 0 | 8 passed, 0 failed；候选 feature 可独立编译，不依赖默认 `v0303-realtime` |
+| `git cyx-run cargo test --locked --offline -p cyxia-kernel-core --no-default-features --features unified-cpu-pool --test role_authority_candidate` | 0 | 8 passed, 0 failed；`--no-default-features` 只关闭 `default`，候选 feature 仍通过 `v0303-realtime` 传递启用观察层依赖 |
 | `git cyx-run rustfmt --edition 2021 --check crates/kernel-core/src/control_plane/role_authority_candidate.rs crates/kernel-core/tests/role_authority_candidate.rs crates/kernel-core/src/control_plane/role_manifest_v0199.rs` | 0 | 格式干净（首次未格式化退出 1，格式化后复检 0） |
 | `git diff --check` | 0 | 无空白错误 |
 

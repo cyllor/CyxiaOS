@@ -40,7 +40,7 @@ CPU0 检查不变，仅在 feature `unified-cpu-pool` 下新增 `recover_admitte
 
 ## 改动文件
 
-- `kernel/Cargo.toml`：新增默认关闭的 `unified-cpu-pool = []`。
+- `kernel/Cargo.toml`：新增默认关闭的 `unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]`（开启时传递 kernel-core 的同名候选 feature）。
 - `kernel/src/arch/aarch64/production/signed_business/settlement.rs`：`ServiceClass`、
   `ServiceSupply`、`recover_admitted`，公共 body 提为 `recover_current`；默认 `recover` 行为不变。
 - `kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs`：feature 下

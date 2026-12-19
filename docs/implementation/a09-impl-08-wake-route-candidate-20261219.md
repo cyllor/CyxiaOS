@@ -45,7 +45,7 @@
 ## 3. 候选模型（默认关闭）
 
 文件：`crates/kernel-core/src/security/unified_cpu_wake_route.rs`，由
-`crates/kernel-core/Cargo.toml` 新增的非默认特性 `unified-cpu-pool = []` 门控，
+`crates/kernel-core/Cargo.toml` 新增的非默认特性 `unified-cpu-pool = ["v0303-realtime"]` 门控，
 `security/mod.rs` 用 `#[cfg(feature = "unified-cpu-pool")]` 导出。
 
 - 输入 `WakeRouteTable::new(version, &[WakeTargetRegistration])` 校验：单一支持版本、
@@ -92,7 +92,7 @@
 - 新增 `crates/kernel-core/src/security/unified_cpu_wake_route.rs`
 - 新增 `crates/kernel-core/tests/v0303_unified_cpu_wake_route.rs`
 - 新增 `tests/host/test_a09_impl_08_wake_route.py`
-- 修改 `crates/kernel-core/Cargo.toml`（仅新增默认关闭 `unified-cpu-pool = []`）
+- 修改 `crates/kernel-core/Cargo.toml`（仅新增默认关闭 `unified-cpu-pool = ["v0303-realtime"]`）
 - 修改 `crates/kernel-core/src/security/mod.rs`（仅 feature 门控的模块导出）
 - 新增本文档
 
