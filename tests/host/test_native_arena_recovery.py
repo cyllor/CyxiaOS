@@ -17,6 +17,9 @@ from tests.host.test_chromium_native_vm import ROOT, block, declaration
 def scheduler_source():
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    scheduler = scheduler.replace("mod completion_supply;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs")
+        + '"] mod completion_supply;', 1)
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
@@ -26,6 +29,15 @@ def scheduler_source():
     scheduler = scheduler.replace("mod telemetry;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/telemetry.rs")
         + '"] mod telemetry;', 1)
+    # Round-2 feature-gated scheduler extensions are not part of the host
+    # harness: the standalone probe has neither cyxia-kernel-core nor those
+    # module files. Remove their cfg'd declarations and re-exports so the
+    # explicit --cfg feature run still compiles only the base scheduler.
+    scheduler = re.sub(
+        r'#\[cfg\(feature = "unified-cpu-pool"\)\]\n'
+        r'(?:mod (?:owner_stop|unified_completion_supply);\n|'
+        r'pub use (?:owner_stop|unified_completion_supply)::\{[^}]*\};\n)',
+        '', scheduler)
     return "\n".join((
         "extern crate self as cyxia_contracts; extern crate self as cyxia_prototype;",
         '#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',

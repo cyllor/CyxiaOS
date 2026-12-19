@@ -181,7 +181,16 @@ pub(in super::super) fn valid_settlement_wake(slot: usize, token: u32) -> bool {
 // sequence whose record is not yet visible. The worker cannot publish again
 // until it has consumed this receipt, so at most three slots can be live.
 fn notify_settlement() {
+    // W08 default-off candidate: when the protected eligibility-input seam is
+    // populated, plan the same single target through WakeRouteTable. With no
+    // protected input the candidate helper returns None and the original line
+    // below runs unchanged. The sequence advance and SGIR stay in this one
+    // function, so the wake remains only a hint.
+    #[cfg(feature = "unified-cpu-pool")]
+    let candidate_target = wake_route_candidate::settlement_wake_target();
     let target = WAKE_TARGETS.target(0).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    #[cfg(feature = "unified-cpu-pool")]
+    let target = candidate_target.unwrap_or(target);
     SETTLEMENT_NOTIFY_SEQ.fetch_add(1, Ordering::Release);
     super::super::gic()
         .send_sgi(SETTLEMENT_WAKE_IRQ as u8, target)
@@ -203,10 +212,26 @@ pub(super) fn queue_realtime_trace(
 mod settlement;
 #[path = "signed_business/settlement_finish.rs"]
 mod settlement_finish;
+#[cfg(feature = "unified-cpu-pool")]
+#[path = "signed_business/unified_slots.rs"]
+mod unified_slots;
+// F02-01/G3: default-off GENERAL-only native caller for the paired completion
+// reserve (whole module is compiled only with the build gate below).
+#[cfg(cyxia_completion_supply)]
+#[path = "signed_business/completion_supply.rs"]
+mod completion_supply;
+// W08 default-off candidate: protected eligibility route-adapter seam for the
+// settlement wake hint. The legacy WAKE_TARGETS route and SGI numbers are not
+// changed; the candidate branch runs only when the seam has an input.
+#[cfg(feature = "unified-cpu-pool")]
+#[path = "signed_business/wake_route_candidate.rs"]
+mod wake_route_candidate;
 // Charges the mailboxes, the reliable-wake handshake words above and the
 // bounded wait attribution probe as one preallocated settlement table.
 pub(super) const SETTLEMENT_METADATA_BYTES: usize = settlement::METADATA_BYTES;
 pub(super) use settlement::WaitAttribution;
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) use settlement::ServiceClass;
 pub(super) fn settlement_pending() -> bool {
     settlement::pending()
 }
@@ -214,6 +239,35 @@ pub(super) fn settlement_recovery_step(
     checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
 ) -> Result<Option<settlement::Completion>, SvcError> {
     settlement::recover(checkpoint)
+}
+/// A09 W06 candidate: production seam for an admitted, own-paid recovery.
+/// The executing CPU is read here from `cpu::registered_slot()`, never from
+/// a mailbox record or a caller argument, so one CPU cannot claim another
+/// CPU's supply. `paid_ns` is the amount of the already-reserved turn that
+/// this CPU's ledger charged before the call; settlement still never
+/// replaces the ledger's payment authority. `admitted` is re-evaluated on
+/// every attempt and the sole production caller supplies a default-deny
+/// predicate until a frozen G1-IF-01 eligibility observation exists. An
+/// ineligible executing CPU returns `Ok(None)` without claiming or applying
+/// and leaves PENDING custody for a later qualified consumer; a missing
+/// slot or invalid/foreign/zero supply remains `Unauthorized`.
+/// Compiled only for `unified-cpu-pool`; the default CPU0
+/// `settlement_recovery_step` above is unchanged.
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) fn settlement_recovery_admitted(
+    admitted: &mut dyn FnMut(usize) -> bool,
+    class: settlement::ServiceClass,
+    paid_ns: u64,
+    checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<Option<settlement::Completion>, SvcError> {
+    let Some(executing) = cpu::registered_slot() else {
+        return Err(SvcError::Unauthorized);
+    };
+    settlement::recover_admitted(
+        admitted,
+        settlement::ServiceSupply::new(executing, class, paid_ns),
+        checkpoint,
+    )
 }
 pub(super) fn settlement_recovery_complete(completion: settlement::Completion) {
     settlement::complete(completion);
@@ -303,6 +357,8 @@ pub(super) use file_owner::client_read::{
 pub(super) use file_owner::durable::{pending as file_runtime_pending, turn as file_runtime_turn};
 
 pub(super) const BUSINESS_CORES: usize = 3;
+#[cfg(feature = "unified-cpu-pool")]
+const _: () = assert!(unified_slots::RECORD_COUNT == BUSINESS_CORES);
 const PAGE: usize = 4096;
 const IMAGE_BYTES: usize = 64 * 1024;
 // The optional helper is owned by the same fixed/managed root, never a new
@@ -645,6 +701,29 @@ fn pa(ptr: *const u8) -> PhysAddr {
     PhysAddr(super::super::phys(ptr as u64))
 }
 
+/// Resolve a dense CPU slot to its fixed business record index.
+///
+/// The default build keeps the exact legacy `slot - 1` arithmetic. The
+/// default-off candidate resolves the same slots through the explicit
+/// [`unified_slots`] record table; slot zero and unknown slots fail closed
+/// instead of underflowing or indexing outside the fixed arrays.
+#[cfg(not(feature = "unified-cpu-pool"))]
+fn business_record(slot: usize) -> usize {
+    slot - 1
+}
+#[cfg(feature = "unified-cpu-pool")]
+fn business_record(slot: usize) -> usize {
+    unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT))
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+fn business_gates() -> [&'static cyxia_kernel_core::control_plane::dispatch::Gate; BUSINESS_CORES] {
+    core::array::from_fn(|record| {
+        let slot = unified_slots::slot_of(record).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        GATES.get(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT))
+    })
+}
+
 // CPU0 is the single staging writer; each worker accesses only its appointed
 // pinned record after publication. The pointer itself grants no ownership.
 fn backing(index: usize) -> *mut Backing {
@@ -904,8 +983,13 @@ fn layout(epoch: u64) -> CpuLayout {
 
 fn thread(cpu: usize, epoch: u64) -> ObjectKey {
     // The ordinary business namespace is distinct from privileged role ids.
+    #[cfg(feature = "unified-cpu-pool")]
+    let id = unified_slots::thread_id(cpu, BUSINESS_THREAD_ID_BASE)
+        .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    #[cfg(not(feature = "unified-cpu-pool"))]
+    let id = BUSINESS_THREAD_ID_BASE + cpu as u64;
     ObjectKey {
-        id: BUSINESS_THREAD_ID_BASE + cpu as u64,
+        id,
         generation: epoch,
     }
 }
@@ -973,8 +1057,12 @@ pub(super) fn prepare(
     addresses: Layout,
 ) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
+    #[cfg(feature = "unified-cpu-pool")]
+    let slot_is_signed = unified_slots::record_of(slot).is_some();
+    #[cfg(not(feature = "unified-cpu-pool"))]
+    let slot_is_signed = (1..=BUSINESS_CORES).contains(&slot);
     if !on_signed_cpu(0)
-        || !(1..=BUSINESS_CORES).contains(&slot)
+        || !slot_is_signed
         || epoch == CLOSED
         || !policy.matches_config_digest(package.config)
         || EPOCH.load(Ordering::Acquire) != 0
@@ -1028,6 +1116,9 @@ pub(super) fn prepare(
         }
         contract
     };
+    #[cfg(feature = "unified-cpu-pool")]
+    let storage = backing(business_record(slot));
+    #[cfg(not(feature = "unified-cpu-pool"))]
     let storage = backing(slot - 1);
     let args = &[][..];
     #[cfg(cyxia_file_read_client)]
@@ -1124,7 +1215,11 @@ pub(super) fn prepare(
             storage,
             tables,
             // Stable process Context storage remains the same across CPUs.
-            unsafe { addr_of_mut!(CONTEXTS).cast::<user::Context>().add(slot - 1) },
+            unsafe {
+                addr_of_mut!(CONTEXTS)
+                    .cast::<user::Context>()
+                    .add(business_record(slot))
+            },
             #[cfg(feature = "v0303-linux-process-trial")]
             package.linux,
         )?;
@@ -1133,6 +1228,12 @@ pub(super) fn prepare(
         group
     };
     let budget_ns = CPU_BUDGET_NS;
+    // Candidate GENERAL-only completion reserve: take the independently
+    // prepaid post-stop interval out of this root's promise so the existing
+    // `spent + promised + completion <= CPU_BUDGET_NS` admission can hold.
+    // Default builds compile this out and keep the original 90 ms promise.
+    #[cfg(cyxia_completion_supply)]
+    let budget_ns = budget_ns.saturating_sub(completion_supply::RESERVE_NS);
     #[cfg(cyxia_resident_net)]
     let budget_ns = if slot == network_worker::CPU && network_worker::staged(epoch) {
         budget_ns - network_worker::BUDGET_NS
@@ -1214,14 +1315,18 @@ fn publish_prepared_context(
 ) -> Result<(), Error> {
     // SAFETY: CPU0 is the only writer before the epoch is opened. D01
     // admission succeeded before this initialized context is transferred.
+    #[cfg(feature = "unified-cpu-pool")]
+    let record = unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    #[cfg(not(feature = "unified-cpu-pool"))]
+    let record = slot - 1;
     unsafe {
         addr_of_mut!(CONTEXTS)
             .cast::<user::Context>()
-            .add(slot - 1)
+            .add(record)
             .write(context);
         addr_of_mut!(ROOTS)
             .cast::<Option<fixed_tables::Root>>()
-            .add(slot - 1)
+            .add(record)
             .write(Some(tables));
     };
     #[cfg(feature = "v0303-group-arena-trial")]
@@ -1278,10 +1383,14 @@ fn prepared_root(slot: usize, epoch: u64) -> Option<(fixed_tables::Root, ObjectK
     // SAFETY: CPU0 initialized this element before releasing its PREPARED
     // bit. The token is Copy and never rewritten, including during teardown.
     // Reading the seal grants no access to a context or to table contents.
+    #[cfg(feature = "unified-cpu-pool")]
+    let record = unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    #[cfg(not(feature = "unified-cpu-pool"))]
+    let record = slot - 1;
     let root = unsafe {
         addr_of!(ROOTS)
             .cast::<Option<fixed_tables::Root>>()
-            .add(slot - 1)
+            .add(record)
             .read()
     }?;
     let actor = root.business_actor(slot, epoch)?;
@@ -1364,7 +1473,14 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
                 .map_err(|_| Error::Denied)?;
             #[cfg(cyxia_business_realtime)]
             {
-                routes[slot - 1].1 = Some(task);
+                #[cfg(feature = "unified-cpu-pool")]
+                {
+                    routes[business_record(slot)].1 = Some(task);
+                }
+                #[cfg(not(feature = "unified-cpu-pool"))]
+                {
+                    routes[slot - 1].1 = Some(task);
+                }
             }
         }
         Ok::<(), Error>(())
@@ -1374,6 +1490,9 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
         generation: epoch,
         plane: Plane::Business,
     };
+    #[cfg(feature = "unified-cpu-pool")]
+    let gates = business_gates();
+    #[cfg(not(feature = "unified-cpu-pool"))]
     let gates = &GATES[1..=BUSINESS_CORES];
     let close_unpublished = |opened: usize| {
         for gate in &gates[..opened] {
@@ -1441,7 +1560,11 @@ pub(super) fn close() {
         generation: epoch,
         plane: Plane::Business,
     };
-    for gate in &GATES[1..=BUSINESS_CORES] {
+    #[cfg(feature = "unified-cpu-pool")]
+    let gates = business_gates();
+    #[cfg(not(feature = "unified-cpu-pool"))]
+    let gates = &GATES[1..=BUSINESS_CORES];
+    for gate in gates {
         // At most one already-selected dispatch may race the close on this
         // core. Its entry and return are each a potential CAS collision.
         for _ in 0..3 {
@@ -1583,6 +1706,9 @@ fn entry_mailboxes(slot: usize, tracked: bool) -> (&'static AtomicU64, &'static 
         }
         fatal(BUSINESS_FAULT);
     }
+    #[cfg(feature = "unified-cpu-pool")]
+    let index = unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    #[cfg(not(feature = "unified-cpu-pool"))]
     let index = slot
         .checked_sub(1)
         .filter(|&index| index < BUSINESS_CORES)
@@ -1601,6 +1727,9 @@ fn park() -> ! {
 fn sleep_until(deadline_ns: u64, before_publication: bool) {
     let ticks = (u128::from(deadline_ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000);
     if let Ok(deadline) = u64::try_from(ticks) {
+        #[cfg(feature = "unified-cpu-pool")]
+        let armed = &IDLE_ARMED[business_record(cpu::slot())];
+        #[cfg(not(feature = "unified-cpu-pool"))]
         let armed = &IDLE_ARMED[cpu::slot() - 1];
         armed.store(!before_publication, Ordering::Relaxed);
         // SAFETY: the registered secondary owns this timer with IRQs masked.
@@ -1634,7 +1763,11 @@ fn sleep_until(deadline_ns: u64, before_publication: bool) {
 /// The SMP PPI handler re-arms a secondary's idle wait. The worker masks
 /// and disables that timer before entering EL0.
 pub(crate) fn idle_timer_period(slot: usize) -> Option<u64> {
-    IDLE_ARMED[slot - 1]
+    #[cfg(feature = "unified-cpu-pool")]
+    let record = unified_slots::record_of(slot)?;
+    #[cfg(not(feature = "unified-cpu-pool"))]
+    let record = slot - 1;
+    IDLE_ARMED[record]
         .load(Ordering::Relaxed)
         .then(|| timer::frequency().div_ceil(500).max(1))
 }
@@ -1775,6 +1908,13 @@ fn retire(
     // termination records win; this fallback cannot turn retirement into PASS.
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     if file_worker_observation::observes(slot) {
+        #[cfg(feature = "unified-cpu-pool")]
+        let observed_turns = {
+            let record = unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+            TURNS[record].load(Ordering::Acquire)
+        };
+        #[cfg(not(feature = "unified-cpu-pool"))]
+        let observed_turns = TURNS[slot - 1].load(Ordering::Acquire);
         file_worker_observation::record(
             slot,
             file_worker_observation::Origin::RetireFallback,
@@ -1787,7 +1927,7 @@ fn retire(
             layout(task.generation),
             None,
             Some([context.esr, context.far, context.pc]),
-            TURNS[slot - 1].load(Ordering::Acquire),
+            observed_turns,
         );
     }
     #[cfg(feature = "v0303-native-ipc-trial")]
@@ -1813,10 +1953,14 @@ fn retire(
     // The sole owner is stopped in EL1. The fixed table token remains bound
     // to its actor and ASID, and clear completes the real ASID invalidation
     // before scheduler retirement can discharge any later obligation.
+    #[cfg(feature = "unified-cpu-pool")]
+    let record = unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    #[cfg(not(feature = "unified-cpu-pool"))]
+    let record = slot - 1;
     let tables = unsafe {
         addr_of!(ROOTS)
             .cast::<Option<fixed_tables::Root>>()
-            .add(slot - 1)
+            .add(record)
             .read()
     }
     .unwrap_or_else(|| fatal(BUSINESS_FAULT));
@@ -1887,10 +2031,14 @@ fn enter(
     exec: signed_exec_trap::Execution,
     deadline: u64,
 ) -> Option<Stopped> {
+    #[cfg(feature = "unified-cpu-pool")]
+    let slot = unified_slots::slot_of(index).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    #[cfg(not(feature = "unified-cpu-pool"))]
+    let slot = index
+        .checked_add(1)
+        .unwrap_or_else(|| fatal(BUSINESS_FAULT));
     enter_tracked(
-        index
-            .checked_add(1)
-            .unwrap_or_else(|| fatal(BUSINESS_FAULT)),
+        slot,
         context,
         tables,
         exec,
@@ -2045,7 +2193,7 @@ pub(crate) fn worker(slot: usize) -> ! {
         }
     };
     let (tables, thread) = prepared_root(slot, epoch).unwrap_or_else(|| fatal(BUSINESS_FAULT));
-    let index = slot - 1;
+    let index = business_record(slot);
     let storage = backing(index);
     // SAFETY: the epoch publication handed this secondary its private context.
     let context = unsafe { &mut *addr_of_mut!(CONTEXTS).cast::<user::Context>().add(index) };
@@ -2272,6 +2420,10 @@ pub(crate) fn worker(slot: usize) -> ! {
         }
         let placement = layout(epoch);
         let started = timer::cpu_ticks();
+        #[cfg(cyxia_completion_supply)]
+        let mut paired_completion: Option<
+            cyxia_prototype::domains::tasks::CompletionReservation,
+        > = None;
         let dispatched = try_scheduler(|scheduler| {
             let mut operation_now_ns = now_ns();
             let mut rejected_sequence = 0;
@@ -2282,6 +2434,17 @@ pub(crate) fn worker(slot: usize) -> ! {
                 let maximum_ns = native_turn::DISPATCH_NS;
                 #[cfg(not(feature = "v0303-realtime"))]
                 let maximum_ns = MAX_SLICE_NS;
+                #[cfg(cyxia_completion_supply)]
+                let dispatch = completion_supply::dispatch(
+                    scheduler,
+                    slot,
+                    placement,
+                    operation_now_ns,
+                    maximum_ns,
+                    HEADROOM_NS,
+                    &mut paired_completion,
+                )?;
+                #[cfg(not(cyxia_completion_supply))]
                 let dispatch = scheduler.dispatch_with_window_headroom(
                     slot,
                     placement,
@@ -2707,6 +2870,61 @@ pub(crate) fn worker(slot: usize) -> ! {
                 }
             }
         };
+        // GENERAL-only completion reserve native caller (default-off build
+        // gate). The trusted worker owns the exact stopped dispatch and the
+        // architectural entry fact; retry only the settlement scheduler gate,
+        // never the already-stopped body. This mirrors the non-paired
+        // post-settlement decisions below and keeps the original mailbox path
+        // untouched for default builds and for every fallback/RT dispatch.
+        #[cfg(cyxia_completion_supply)]
+        if let Some(reservation) = paired_completion.take() {
+            let cost_ns = timer::cpu_elapsed_ns(started);
+            let stopped_ns = now_ns();
+            // Same terminal admission fence the mailbox submit path applies
+            // before any settlement bookkeeping.
+            scheduler_terminal_check();
+            let stop = if entered {
+                cyxia_prototype::domains::tasks::ExecutionStop::Returned
+            } else {
+                cyxia_prototype::domains::tasks::ExecutionStop::NotEntered
+            };
+            let settled = loop {
+                if try_claim_settlement_scheduler() {
+                    break access_scheduler(|scheduler| {
+                        completion_supply::settle(
+                            scheduler,
+                            dispatch,
+                            reservation,
+                            stop,
+                            next,
+                            entered,
+                            failed,
+                            cost_ns,
+                            stopped_ns,
+                            layout(epoch),
+                            now_ns,
+                            timer::cpu_ticks,
+                        )
+                    });
+                }
+                poll_later();
+            };
+            if settled.is_err() {
+                retire(slot, thread, storage, context);
+            }
+            if entered && !failed && dispatch.thread == thread {
+                let _ = TURNS[index].fetch_update(
+                    Ordering::Release,
+                    Ordering::Relaxed,
+                    |turns| turns.checked_add(1),
+                );
+            }
+            if next == RunState::Exited {
+                retire(slot, thread, storage, context);
+            }
+            drop(permit);
+            continue;
+        }
         #[cfg(feature = "v0303-linux-process-trial")]
         let linux_before_settle_ns = timer::cpu_elapsed_ns(started);
         let mut request = settlement::Request::new(dispatch, next, entered);

@@ -2,16 +2,29 @@ use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
 mod completion_supply;
 mod observation;
+#[cfg(feature = "unified-cpu-pool")]
+mod owner_stop;
 mod realtime;
 mod telemetry;
+#[cfg(feature = "unified-cpu-pool")]
+mod unified_completion_supply;
 pub use completion_supply::{BusinessReceipt, CompletionReceipt, CompletionSupply};
 pub use observation::GroupResourceObservation;
+#[cfg(feature = "unified-cpu-pool")]
+pub use owner_stop::{
+    OwnedDispatch, OwnerWiringError, SettledDispatch, SettledMigration, StopReceipt,
+    StoppedDispatch,
+};
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
 use telemetry::GroupTelemetry;
 pub use telemetry::{
     D01_OBSERVATION_PROFILE, D01_WAIT_SAMPLE_CAPACITY, D01ObservationProfile,
     GroupSchedulingObservation, GroupSchedulingSnapshot,
+};
+#[cfg(feature = "unified-cpu-pool")]
+pub use unified_completion_supply::{
+    UnifiedCompletionBinding, UnifiedCompletionError, UnifiedCompletionSupply,
 };
 
 /// Per-business-core reserve for IRQ / unattributed kernel work / necessary

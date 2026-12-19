@@ -2510,6 +2510,16 @@ fn recover_role_step(
 const SETTLEMENT_CPU_NS: u64 = 100_000;
 #[cfg(cyxia_business_package)]
 const SETTLEMENT_WALL_NS: u64 = 2_000_000;
+/// A09 W06 candidate admission predicate for the settlement caller. There is
+/// no frozen G1-IF-01 eligibility observation or admission source in this
+/// tree, so every slot is refused. It is called on each attempt and is never
+/// a cached allow. A refusal on a non-CPU0 caller leaves the mailbox PENDING
+/// and is not a resident fault. The default CPU0 recovery does not use this
+/// predicate.
+#[cfg(feature = "unified-cpu-pool")]
+fn settlement_candidate_admitted(_slot: usize) -> bool {
+    false
+}
 #[cfg(cyxia_business_package)]
 fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
     if !signed_business::settlement_pending() {
@@ -2519,6 +2529,23 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
     if next_boundary(start.wall)? - start.wall < SETTLEMENT_WALL_NS {
         return Ok(());
     }
+    #[cfg(feature = "unified-cpu-pool")]
+    let charging_cpu = match cpu::registered_slot() {
+        Some(slot) => slot,
+        None => return Err(Error::Denied.into()),
+    };
+    #[cfg(feature = "unified-cpu-pool")]
+    let mut admitted = settlement_candidate_admitted;
+    #[cfg(feature = "unified-cpu-pool")]
+    if charging_cpu != 0 && !admitted(charging_cpu) {
+        // This CPU is not currently qualified to consume a settlement turn.
+        // Do not reserve, claim, apply or fault: leave the record PENDING for
+        // a later qualified consumer. The production ledger remains
+        // CPU0-only, so checking eligibility before reserving also avoids
+        // faulting on a CPU that cannot hold a paid per-CPU turn yet.
+        return Ok(());
+    }
+    #[cfg(not(feature = "unified-cpu-pool"))]
     let grant = match budget.ledger.reserve_kernel_with_wall(
         0, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,
     ) {
@@ -2526,6 +2553,16 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
         Err(Error::Exhausted) => return Ok(()),
         Err(error) => return Err(error.into()),
     };
+    #[cfg(feature = "unified-cpu-pool")]
+    let grant = match budget.ledger.reserve_kernel_with_wall(
+        charging_cpu, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,
+    ) {
+        Ok(grant) => grant,
+        Err(Error::Exhausted) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    #[cfg(feature = "unified-cpu-pool")]
+    let paid_ns = grant.reserved_ns();
     let mut checkpoint = || {
         let used = timer::cpu_ticks()
             .checked_sub(start.cpu_tick)
@@ -2536,7 +2573,25 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
         }
         Ok(())
     };
+    #[cfg(not(feature = "unified-cpu-pool"))]
     let result = signed_business::settlement_recovery_step(&mut checkpoint);
+    #[cfg(feature = "unified-cpu-pool")]
+    let result = if charging_cpu == 0 {
+        // The frozen default: CPU0 alone keeps the original recovery entry
+        // with its own already-paid Recovery turn.
+        signed_business::settlement_recovery_step(&mut checkpoint)
+    } else {
+        // A09 W06 candidate seam: only a non-CPU0 executing CPU that obtained
+        // its own paid turn reaches the admitted entry. The admission
+        // predicate defaults to deny every slot until G1-IF-01 supplies a
+        // real, per-attempt eligibility observation.
+        signed_business::settlement_recovery_admitted(
+            &mut admitted,
+            signed_business::ServiceClass::Recovery,
+            paid_ns,
+            &mut checkpoint,
+        )
+    };
     // An applied dispatch remains in retained custody if this real service
     // grant cannot settle. Do not publish a receipt or retry the application.
     budget.settle(grant, start, 0)?;

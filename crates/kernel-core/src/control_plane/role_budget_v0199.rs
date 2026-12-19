@@ -18,6 +18,8 @@ pub const KERNEL_COORDINATION_LIMIT_NS: u64 = 2_000_000;
 pub const CLASS_LIMITS: [u64; 6] = [
     30_000_000, 8_000_000, 7_500_000, 8_000_000, 8_000_000, 8_500_000,
 ];
+#[cfg(feature = "unified-cpu-pool")]
+pub mod domain_candidate;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Class {
     Operations,
@@ -1929,5 +1931,22 @@ mod tests {
             .reserve_kernel(0, Class::Recovery, 100, 2 * WINDOW_NS)
             .unwrap();
         q.settle(0, recovery, 100, 2 * WINDOW_NS + 100).unwrap();
+    }
+
+    #[test]
+    fn recovery_reservation_rejects_every_non_cpu0_and_keeps_the_cpu0_control() {
+        let mut q = Cpu0BudgetLedger::new();
+        for cpu in [1usize, 2, 3, usize::MAX] {
+            assert_eq!(
+                q.reserve_kernel_with_wall(cpu, Class::Recovery, 100, 1_000, 130),
+                Err(Error::Denied)
+            );
+        }
+        assert_eq!(q.spent(Class::Recovery), 0);
+        assert_eq!(q.lifetime_total(), Ok(0));
+        let grant = q
+            .reserve_kernel_with_wall(0, Class::Recovery, 100, 1_000, 130)
+            .unwrap();
+        assert_eq!(grant.reserved_ns(), 100);
     }
 }

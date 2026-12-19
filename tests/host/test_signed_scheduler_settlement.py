@@ -33,6 +33,8 @@ def source_program():
             "fn release_scheduler(", "fn scheduler_terminal_check(",
             "pub(super) fn settlement_pending(", "pub(super) fn settlement_recovery_step(",
             "pub(super) fn settlement_recovery_complete(")),
+        '#[cfg(feature = "unified-cpu-pool")]\n'
+        + block(business, "pub(super) fn settlement_recovery_admitted("),
     ))
     begin = business.index("        let mut request = settlement::Request::new(dispatch, next, entered);")
     end = business.index("if let Some(receipt) = settlement::submit(request)", begin)
@@ -242,6 +244,86 @@ fn established_route_adds_no_empty_wakes_to_the_metered_loop() {
 class SignedSchedulerSettlementTests(unittest.TestCase):
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
         self.run_cases(source_program(), 15)
+
+    def test_unified_cpu_pool_candidate_admitted_recovery_model(self):
+        self.run_cases(source_program(), 28,
+                       ("--cfg", 'feature="unified-cpu-pool"'))
+
+    def test_unified_cpu_pool_candidate_is_default_off_and_keeps_cpu0_only_recover(self):
+        cargo = (ROOT / "kernel/Cargo.toml").read_text()
+        self.assertIn("\nunified-cpu-pool = [\"cyxia-kernel-core/unified-cpu-pool\"]\n", cargo)
+        default = next(line for line in cargo.splitlines() if line.startswith("default ="))
+        self.assertNotIn("unified-cpu-pool", default)
+        settlement = SETTLEMENT.read_text()
+        recover = block(settlement, "pub(super) fn recover(")
+        self.assertIn("cpu::registered_slot() != Some(0)", recover)
+        self.assertIn("Err(SvcError::Unauthorized)", recover)
+        self.assertIn('#[cfg(feature = "unified-cpu-pool")]\npub(super) fn recover_admitted(',
+                      settlement)
+        admitted = block(settlement, "pub(super) fn recover_admitted(")
+        for guard in ("supply.cpu != executing", "supply.paid_ns == 0",
+                      "!admitted(executing)", "executing >= CPUS"):
+            self.assertIn(guard, admitted)
+        self.assertIn("if !admitted(executing) {\n        return Ok(None);", admitted)
+        self.assertIn("return Err(SvcError::Unauthorized);", admitted)
+        current = block(settlement, "fn recover_current(")
+        for identity in ("request.dispatch.cpu", "request.dispatch.core_generation",
+                         "request.dispatch.sequence", "claim.key()"):
+            self.assertIn(identity, current)
+        # submit/take keep their original-CPU binding; only the recovery
+        # consumer is admitted under the default-off candidate feature.
+        for signature in ("pub(super) fn submit(", "pub(super) fn take("):
+            self.assertIn("cpu::registered_slot() != Some(slot)",
+                          block(settlement, signature))
+        finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
+        self.assertIn("let Some(index) = slot.checked_sub(1) else {", finish)
+        self.assertIn("let index = slot - 1;", finish)
+        # W06: the default path has no candidate call. The feature-gated seam
+        # sits at the existing settlement boundary, and the wrapper derives
+        # both the executing CPU and its paid supply from the actual context.
+        business = BUSINESS.read_text()
+        resident = RESIDENT.read_text()
+        self.assertNotIn("recover_admitted",
+                         block(business, "pub(super) fn settlement_recovery_step("))
+        wrapper = block(business, "pub(super) fn settlement_recovery_admitted(")
+        self.assertIn("let Some(executing) = cpu::registered_slot() else {", wrapper)
+        self.assertIn("settlement::ServiceSupply::new(executing, class, paid_ns)", wrapper)
+        self.assertNotIn("request.dispatch.cpu", wrapper)
+        self.assertIn(
+            '#[cfg(feature = "unified-cpu-pool")]\nfn settlement_candidate_admitted(',
+            resident,
+        )
+        predicate = block(resident, "fn settlement_candidate_admitted(")
+        self.assertIn("false", predicate)
+        self.assertNotIn("true", predicate)
+        paid = block(resident, "fn settle_pending_business(")
+        self.assertIn('#[cfg(feature = "unified-cpu-pool")]\n    let result =', paid)
+        self.assertIn("signed_business::settlement_recovery_admitted(", paid)
+        self.assertIn("signed_business::settlement_recovery_step(&mut checkpoint)", paid)
+        self.assertIn("grant.reserved_ns()", paid)
+        self.assertIn("if charging_cpu != 0 && !admitted(charging_cpu) {", paid)
+        self.assertIn("return Ok(());", paid)
+        self.assertLess(paid.index("!admitted(charging_cpu)"),
+                        paid.index("reserve_kernel_with_wall("))
+        # The real CPU0-only ledger rejects CPU1 before the admitted consumer
+        # is entered; only an already-reserved turn reaches that call.
+        self.assertLess(paid.rindex("reserve_kernel_with_wall("),
+                        paid.index("settlement_recovery_admitted("))
+        self.assertIn(
+            "charging_cpu, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,",
+            paid,
+        )
+        self.assertIn(
+            "        0, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,",
+            paid,
+        )
+
+    def test_host_ledger_matches_the_production_cpu0_only_contract(self):
+        harness = TEMPLATE.read_text()
+        ledger = block(harness, "fn reserve_kernel_with_wall(")
+        self.assertIn("if cpu != 0 { return Err(Error::Denied); }", ledger)
+        self.assertNotIn("assert!(cpu < 4", ledger)
+        self.assertIn("CANDIDATE_CHECKS.fetch_add", harness)
 
     def test_idle_poll_debits_and_signed_realtime_fallback(self):
         source = poll_program()
