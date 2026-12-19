@@ -14,11 +14,17 @@ Captured evidence (all before this fix; ``reserved_ns`` = 2,000,000):
 
 The first page-fault / forced-stop turn performs its EL1 stop fence, leaf
 installation and exit bookkeeping inside the same dispatch as the faulting
-EL0. The fix grants every non-RT, non-resident-net startup business
-task-service build an explicit bounded stop reserve
+EL0. The fix grants an explicit bounded stop reserve
 (``TASK_SERVICE_STOP_RESERVE_NS = 750,000``) above the unchanged
-``MAX_SLICE_NS`` while the wall deadline still uses the original
-``MAX_SLICE_NS - TASK_SERVICE_EXIT_MARGIN_NS`` basis.  The Scheduler's
+``MAX_SLICE_NS`` only to the group-parallel trials
+(``v0303-group-parallel-trial``, which also covers the arena/fork-vm/epoll
+builds) and the dynamic-channel runtime (``v0303-dynamic-channel-trial``,
+dynamic-epoll), excluding a signed RT catalog and resident-net. The
+dynamic-runtime-only cases (dynamic-sdk, dynamic-thread) are deliberately
+excluded: head b555cae9 showed their long FILE work regressed with the wider
+task-service gate (dynamic-sdk 107.9s PASS -> 119.9s timeout, extended run
+152.0s vs 108s). The wall deadline still uses the original
+``MAX_SLICE_NS - TASK_SERVICE_EXIT_MARGIN_NS`` basis. The Scheduler's
 ``actual_ns > reserved_ns`` check is untouched; the real ``Scheduler``
 source is compiled and every captured actual is replayed against both the
 old and the new reservation.
@@ -291,17 +297,21 @@ class TaskServiceDispatchReserveTests(unittest.TestCase):
         self.assertEqual(min(1_900_000, self.max_slice), 1_900_000)
 
     # --- Source/config shape -------------------------------------------------
-    def test_production_source_grants_the_reserve_to_all_non_rt_task_services(self):
+    def test_production_source_grants_reserve_to_group_parallel_or_dynamic_channel(self):
         flat = self.flat
         token = "let maximum_ns = maximum_ns + TASK_SERVICE_STOP_RESERVE_NS;"
         self.assertEqual(flat.count(token), 1)
         before = flat[: flat.index(token)]
         cfg = before[before.rfind("#[cfg("):]
-        # Broad task-service gate, not an arena-only gate: group-parallel
-        # (runtime-parallel, runtime-fork-vm) and dynamic-channel
-        # (dynamic-epoll) builds have cyxia_business_task_services set.
-        self.assertIn("cyxia_business_task_services", cfg)
+        # Narrow feature union, not an arena-only gate and not every
+        # task-service build: group-parallel (runtime-parallel,
+        # runtime-fork-vm) and dynamic-channel (dynamic-epoll) only. The
+        # dynamic-runtime-only FILE cases must not match.
+        self.assertIn('feature = "v0303-group-parallel-trial"', cfg)
+        self.assertIn('feature = "v0303-dynamic-channel-trial"', cfg)
+        self.assertNotIn('feature = "v0303-dynamic-runtime-trial"', cfg)
         self.assertNotIn("group-arena", cfg)
+        self.assertNotIn("cyxia_business_task_services", cfg)
         # A signed RT catalog (cyxia_business_realtime) and resident-net
         # (network worker resize keys on reserved == MAX_SLICE_NS) keep the
         # original reservation. The default `v0303-realtime` feature alone
@@ -336,18 +346,21 @@ class TaskServiceDispatchReserveTests(unittest.TestCase):
         for name, expression in expressions.items():
             self.assertNotIn("group-arena", expression, name)
 
-        # Feature closures of the CI workload features (kernel/Cargo.toml).
+        # Feature closures of the CI workload features (kernel/Cargo.toml),
+        # with whether the reserve gate must match each workload.
         cases = {
-            "runtime-epoll": "v0303-native-ipc-trial",
-            "runtime-arena": "v0303-group-arena-trial",
-            "runtime-parallel": "v0303-group-parallel-trial",
-            "runtime-fork-vm": "v0303-native-fork-vm-trial",
-            "dynamic-epoll": "v0303-dynamic-channel-trial",
-            "dynamic-sdk": "v0303-dynamic-runtime-trial",
-            "native-owner": "v0303-native-owner-trial",
+            "runtime-epoll": ("v0303-native-ipc-trial", True),
+            "runtime-arena": ("v0303-group-arena-trial", True),
+            "runtime-parallel": ("v0303-group-parallel-trial", True),
+            "runtime-fork-vm": ("v0303-native-fork-vm-trial", True),
+            "dynamic-epoll": ("v0303-dynamic-channel-trial", True),
+            "dynamic-sdk": ("v0303-dynamic-runtime-trial", False),
+            "dynamic-thread": ("v0303-dynamic-thread-trial", False),
+            "browser-image": ("v0303-browser-image-trial", False),
+            "native-owner": ("v0303-native-owner-trial", False),
         }
         closures = {}
-        for name, feature in cases.items():
+        for name, (feature, _expected) in cases.items():
             self.assertIn(feature, self.features)
             closures[name] = (
                 self.declared_default | kernel_feature_closure([feature], self.features))
@@ -361,6 +374,13 @@ class TaskServiceDispatchReserveTests(unittest.TestCase):
         self.assertNotIn("v0303-group-parallel-trial", closures["dynamic-epoll"])
         self.assertIn("v0303-dynamic-runtime-trial", closures["dynamic-epoll"])
         self.assertIn("v0303-group-parallel-trial", closures["runtime-fork-vm"])
+        # group-arena implies group-parallel, so arena/epoll keep the reserve.
+        self.assertIn("v0303-group-parallel-trial", closures["runtime-epoll"])
+        self.assertIn("v0303-group-parallel-trial", closures["runtime-arena"])
+        # dynamic-runtime-only / native-owner workloads match neither arm.
+        for name in ("dynamic-sdk", "dynamic-thread", "browser-image", "native-owner"):
+            self.assertNotIn("v0303-group-parallel-trial", closures[name], name)
+            self.assertNotIn("v0303-dynamic-channel-trial", closures[name], name)
 
         def flags(closure, **extra):
             return {("feature:" + feature) for feature in closure} | {
@@ -379,17 +399,18 @@ class TaskServiceDispatchReserveTests(unittest.TestCase):
             # positive reserve gate is false.
             self.assertEqual(eval_cfg(fallback, flags_for_case), not expected)
 
-        for name, closure in closures.items():
+        for name, (_feature, expected) in cases.items():
             with self.subTest(case=name):
-                check(flags(closure), True)
-        # Signed RT catalog keeps the original reservation for every case.
-        for name, closure in closures.items():
-            with self.subTest(case=name, rt_catalog=True):
-                check(flags(closure, cyxia_business_realtime=True), False)
+                check(flags(closures[name]), expected)
+        # Signed RT catalog keeps the original reservation for every matching case.
+        for name, (_feature, expected) in cases.items():
+            if expected:
+                with self.subTest(case=name, rt_catalog=True):
+                    check(flags(closures[name], cyxia_business_realtime=True), False)
         # Resident-net keeps the original reservation too.
         check(flags(closures["runtime-parallel"], cyxia_resident_net=True), False)
-        # No task services: no reserve.
-        check({"feature:v0303-group-parallel-trial", "feature:v0303-realtime"}, False)
+        # Without the group-parallel / dynamic-channel feature union: no reserve.
+        check({"feature:v0303-dynamic-runtime-trial", "feature:v0303-realtime"}, False)
 
     def test_scheduler_budget_check_is_not_relaxed(self):
         flat = re.sub(r"\s+", " ", self.scheduler)

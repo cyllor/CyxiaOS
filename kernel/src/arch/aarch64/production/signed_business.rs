@@ -325,20 +325,24 @@ const EXIT_MARGIN_NS: u64 = 100_000;
 const TASK_SERVICE_EXIT_MARGIN_NS: u64 = 500_000;
 // The first page-fault / forced-stop turn performs its EL1 stop fence, leaf
 // installation and exit bookkeeping inside the same dispatch as the faulting
-// EL0. That path is shared by the group-arena trials, the non-arena
-// group-parallel trials (runtime-parallel, runtime-fork-vm) and the
-// dynamic-channel runtime (dynamic-epoll): all are startup business
-// task-service dispatches. Reserve a bounded, explicit stop headroom above
-// the unchanged EL0 slice for every non-RT, non-resident-net task-service
-// build. The scheduler's `actual_ns > reserved_ns` check is not relaxed; the
-// EL0 wall deadline still comes from MAX_SLICE_NS (see
+// EL0. This shared path is covered for the group-parallel trials
+// (v0303-group-parallel-trial: arena, fork-vm and epoll builds) and the
+// dynamic-channel runtime (dynamic-epoll). The long dynamic-runtime-only
+// FILE/thread trials (dynamic-sdk, dynamic-thread) stay on the original
+// budget: the extra cap halved their measured progress and timed out the 120s
+// case. Reserve a bounded, explicit stop headroom above the unchanged EL0
+// slice for those builds. The scheduler's `actual_ns > reserved_ns` check is
+// not relaxed; the EL0 wall deadline still comes from MAX_SLICE_NS (see
 // task_service_el0_basis), so this reserve can only absorb EL1 stop/mutation
 // work and never extends the EL0 slice itself. A signed realtime catalog
 // (cyxia_business_realtime) keeps its original reservation; resident-net
 // builds keep the original reservation because their network worker branch
 // keys on `grant.reserved_ns == MAX_SLICE_NS`.
 #[cfg(all(
-    cyxia_business_task_services,
+    any(
+        feature = "v0303-group-parallel-trial",
+        feature = "v0303-dynamic-channel-trial"
+    ),
     not(cyxia_business_realtime),
     not(cyxia_resident_net)
 ))]
@@ -348,7 +352,10 @@ const TASK_SERVICE_STOP_RESERVE_NS: u64 = 750_000;
 /// stay at the original MAX_SLICE_NS basis, capped by the actual grant so a
 /// residual reservation can never extend the slice.
 #[cfg(all(
-    cyxia_business_task_services,
+    any(
+        feature = "v0303-group-parallel-trial",
+        feature = "v0303-dynamic-channel-trial"
+    ),
     not(cyxia_business_realtime),
     not(cyxia_resident_net)
 ))]
@@ -360,7 +367,10 @@ const fn task_service_el0_basis(reserved_ns: u64) -> u64 {
     }
 }
 #[cfg(not(all(
-    cyxia_business_task_services,
+    any(
+        feature = "v0303-group-parallel-trial",
+        feature = "v0303-dynamic-channel-trial"
+    ),
     not(cyxia_business_realtime),
     not(cyxia_resident_net)
 )))]
@@ -2374,12 +2384,15 @@ pub(crate) fn worker(slot: usize) -> ! {
                 // The first page-fault / forced-stop turn performs its EL1
                 // stop fence and leaf installation inside the same dispatch
                 // as the faulting EL0. Reserve explicit bounded stop headroom
-                // for every non-RT, non-resident-net task-service build;
+                // for the group-parallel and dynamic-channel builds;
                 // task_service_el0_basis keeps the EL0 deadline on the
                 // unchanged MAX_SLICE_NS basis and the scheduler's
                 // actual <= reserved check is not relaxed.
                 #[cfg(all(
-                    cyxia_business_task_services,
+                    any(
+                        feature = "v0303-group-parallel-trial",
+                        feature = "v0303-dynamic-channel-trial"
+                    ),
                     not(cyxia_business_realtime),
                     not(cyxia_resident_net)
                 ))]
