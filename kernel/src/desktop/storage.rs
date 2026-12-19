@@ -322,7 +322,13 @@ impl Service {
                 }
                 _ => return Err(Error::Response),
             }
-            return Ok(());
+            // A single completion may be followed by at most one new
+            // prepare/publish in this foreground turn. A terminal phase has
+            // already released its staging grant; do not prepare another
+            // request. The single initiation path below returns immediately.
+            if matches!(self.phase, Phase::Absent | Phase::Ready | Phase::Failed) {
+                return Ok(());
+            }
         }
         if self.phase == Phase::Choose {
             if self.uncertain_generation.is_some() {
