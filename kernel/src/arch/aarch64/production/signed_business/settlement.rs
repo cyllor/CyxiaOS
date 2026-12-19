@@ -263,8 +263,10 @@ impl WaitAttribution {
 
 /// A linear, already-applied completion. Failure to settle its service grant
 /// retains APPLIED custody; neither another recovery turn nor the worker can
-/// repeat application or release its dispatch permit.
-pub(in super::super) struct Completion(Applied<'static, Request, Receipt>);
+/// repeat application or release its dispatch permit. The second field is
+/// the original mailbox slot for an opt-in realtime completion hint; it is
+/// not authority and is never used to claim or apply a record.
+pub(in super::super) struct Completion(Applied<'static, Request, Receipt>, usize);
 
 pub(super) fn pending() -> bool {
     MAILBOXES.iter().any(Mailbox::pending)
@@ -621,13 +623,21 @@ fn recover_current(
     }
     let receipt = access_scheduler(|scheduler| apply(scheduler, claim.request()));
     NEXT.store((slot + 1) % CPUS, Ordering::Relaxed);
-    Ok(Some(Completion(claim.applied(receipt))))
+    Ok(Some(Completion(claim.applied(receipt), slot)))
 }
 
 pub(super) fn complete(completion: Completion) {
+    #[cfg(cyxia_business_realtime)]
+    let slot = completion.1;
     completion
         .0
         .complete()
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     signal_scheduler_event();
+    // The mailbox is COMPLETE before this best-effort IPI. Only the realtime
+    // configuration enabled SGI12 on the worker; every other build keeps the
+    // existing timer-only wake path. The hint never claims or applies a
+    // record and the worker's POLL_NS fallback remains mandatory.
+    #[cfg(cyxia_business_realtime)]
+    super::wake_completed_worker(slot);
 }

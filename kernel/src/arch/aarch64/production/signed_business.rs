@@ -172,6 +172,24 @@ pub(in super::super) fn valid_realtime_wake(slot: usize, token: u32) -> bool {
         && WAKE_TARGETS.target(0) == Some(1u8 << ((token >> 10) & 7))
 }
 
+/// Best-effort wake hint after a recovered completion becomes visible.
+/// CPU0 owns the scheduler and is the GIC source validated by the existing
+/// SGI12 receiver. A missing/closed route drops only this latency hint; the
+/// worker still observes the mailbox through its existing timer fallback.
+#[cfg(cyxia_business_realtime)]
+pub(super) fn wake_completed_worker(slot: usize) {
+    if cpu::registered_slot() != Some(0)
+        || !(1..=BUSINESS_CORES).contains(&slot)
+        || WAKE_TARGETS.target(0).is_none()
+    {
+        return;
+    }
+    let Some(target) = WAKE_TARGETS.target(slot) else {
+        return;
+    };
+    let _ = super::super::gic().send_sgi(REALTIME_WAKE_IRQ as u8, target);
+}
+
 pub(in super::super) fn valid_settlement_wake(slot: usize, token: u32) -> bool {
     let source = 1u8 << ((token >> 10) & 7);
     slot == 0 && on_signed_cpu(0)
@@ -1080,10 +1098,15 @@ fn try_claim_scheduler() -> bool {
     // peer reserves its bit before publishing its mailbox, so a stale empty
     // scan cannot admit work after that reservation. Already admitted access
     // is not revoked by this gate.
-    !settlement::occupied()
+    #[cfg(feature = "scheduler-gate-probe")]
+    let attempt_ns = now_ns();
+    let claimed = !settlement::occupied()
         && SCHEDULER_GATE
             .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
-            .is_ok()
+            .is_ok();
+    #[cfg(feature = "scheduler-gate-probe")]
+    scheduler_gate_probe::attempt(cpu::registered_slot(), attempt_ns, claimed);
+    claimed
 }
 
 pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
