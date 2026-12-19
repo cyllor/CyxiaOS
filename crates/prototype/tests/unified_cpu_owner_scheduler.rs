@@ -33,6 +33,14 @@ fn layout() -> CpuLayout {
     }
 }
 
+fn layout8() -> CpuLayout {
+    CpuLayout {
+        business_mask: 0b11,
+        healthy_mask: 0b11,
+        generation: 8,
+    }
+}
+
 fn identity(key: ObjectKey) -> Identity {
     Identity {
         id: key.id,
@@ -106,17 +114,24 @@ fn dispatch_owned_pins_exact_cpu_generation_and_owner_epoch_without_budget_chang
     // The handle pins exactly the scheduler grant's thread, CPU instance and
     // owner epoch. CPU0 is not special-cased here.
     let owner = owned.owner();
-    let in_flight = owner.in_flight().unwrap();
+    let in_flight = owned.identity();
     assert_eq!(in_flight.thread(), identity(key(256)));
     assert_eq!(in_flight.cpu(), cpu(0, 7));
     assert_eq!(in_flight.owner_epoch(), OwnerEpoch::FIRST);
     assert_eq!(in_flight.sequence().get(), 1);
-    assert_eq!(
-        owner.identity(),
-        OwnerState::new(identity(key(256)), cpu(0, 7), OwnerEpoch::FIRST)
-            .unwrap()
-            .identity()
-    );
+    assert_eq!(owner.thread(), identity(key(256)));
+    assert_eq!(owner.cpu(), cpu(0, 7));
+    assert_eq!(owner.owner_epoch(), OwnerEpoch::FIRST);
+    assert_eq!(owner.instance(), in_flight.instance());
+
+    // Repeating the public constructor's descriptive fields cannot reproduce
+    // the live owner identity: the constructor allocates a fresh instance tag.
+    let forged = OwnerState::new(identity(key(256)), cpu(0, 7), OwnerEpoch::FIRST).unwrap();
+    assert_eq!(forged.identity().thread(), owner.thread());
+    assert_eq!(forged.identity().cpu(), owner.cpu());
+    assert_eq!(forged.identity().owner_epoch(), owner.owner_epoch());
+    assert_ne!(forged.identity().instance(), owner.instance());
+    assert_ne!(forged.identity(), owner);
 
     // The ordinary charging path is untouched: a second dispatch is Busy and
     // does not silently replace the owner's in-flight custody.
@@ -129,7 +144,6 @@ fn dispatch_owned_pins_exact_cpu_generation_and_owner_epoch_without_budget_chang
     assert_eq!(scheduler.dispatch(0, layout(), 1, JOB_NS), Err(Error::Busy));
     assert_eq!(scheduler.active(0), Some(dispatch));
     assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
-    assert_eq!(owner.in_flight(), Some(in_flight));
 }
 
 #[test]
@@ -140,31 +154,42 @@ fn settle_owned_accepts_exact_proof_and_retires_active_custody() {
         .unwrap()
         .unwrap();
     let dispatch = owned.dispatch();
-    let stopped = owned.stop(ExecutionStop::Returned);
+    let mut stopped = owned.stop(ExecutionStop::Returned);
     assert_eq!(stopped.dispatch(), dispatch);
-    assert_eq!(stopped.proof().outcome(), StopOutcome::Returned);
-    assert_eq!(stopped.proof().dispatch().cpu(), cpu(0, 7));
-    assert_eq!(stopped.proof().dispatch().owner_epoch(), OwnerEpoch::FIRST);
+    assert_eq!(stopped.proof().unwrap().outcome(), StopOutcome::Returned);
+    assert_eq!(stopped.proof().unwrap().dispatch().cpu(), cpu(0, 7));
+    assert_eq!(
+        stopped.proof().unwrap().dispatch().owner_epoch(),
+        OwnerEpoch::FIRST
+    );
     assert_eq!(stopped.owner().cpu(), cpu(0, 7));
+    assert!(!stopped.is_consumed());
 
     let settled = scheduler
-        .settle_owned(stopped, receipt(1_500, RunState::Runnable, 2_000, true))
+        .settle_owned(
+            &mut stopped,
+            receipt(1_500, RunState::Runnable, 2_000, true),
+        )
         .unwrap();
+    assert_eq!(settled.outcome(), StopOutcome::Returned);
+    assert!(stopped.is_consumed());
+    assert!(stopped.proof().is_none());
     assert_eq!(scheduler.active(0), None);
     assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_500));
     let owner = settled.owner();
-    assert!(owner.is_stopped());
-    assert_eq!(owner.in_flight(), None);
     assert_eq!(owner.cpu(), cpu(0, 7));
     assert_eq!(owner.owner_epoch(), OwnerEpoch::FIRST);
+    assert_eq!(owner.instance(), stopped.owner().instance());
+    assert_eq!(settled.identity().sequence().get(), 1);
 
-    // Same CPU, same owner epoch: a fresh owner-bound dispatch reuses the
-    // ordinary accounting path and a fresh handle sequence.
+    // Same CPU, same owner instance and epoch: a fresh owner-bound dispatch
+    // reuses the retained custody and advances the sequence monotonically.
     let next = scheduler
         .dispatch_owned(0, layout(), 2_001, JOB_NS, 0, OwnerEpoch::FIRST)
         .unwrap()
         .unwrap();
-    assert_eq!(next.owner().in_flight().unwrap().sequence().get(), 1);
+    assert_eq!(next.identity().sequence().get(), 2);
+    assert_eq!(next.identity().instance(), owner.instance());
     assert_eq!(next.owner().cpu(), cpu(0, 7));
 }
 
@@ -176,7 +201,7 @@ fn stopped_proof_binds_exact_owner_epoch_and_cpu_generation() {
         .unwrap()
         .unwrap();
     let stopped = owned.stop(ExecutionStop::Returned);
-    let proof = stopped.proof();
+    let proof = stopped.proof().unwrap();
     let expected = proof.dispatch();
     assert_eq!(expected.thread(), identity(key(256)));
     assert_eq!(expected.cpu(), cpu(0, 7));
@@ -194,18 +219,19 @@ fn stopped_proof_binds_exact_owner_epoch_and_cpu_generation() {
     );
 
     // The same CPU id with a different generation is also a different
-    // instance; CPU0 receives no special rule.
+    // instance; CPU0 receives no special rule. A separately constructed owner
+    // also has a foreign instance tag, so it is rejected as a stale owner.
     let mut stale_cpu = OwnerState::new(identity(key(256)), cpu(0, 8), OwnerEpoch::FIRST).unwrap();
     let stale_handle = stale_cpu.start_dispatch(cpu(0, 8)).unwrap();
     assert_eq!(
         stale_cpu
             .identity()
             .validate_stop(stale_handle.identity(), proof),
-        Err(cyxia_kernel_core::unified_cpu_pool::Error::StaleDispatch)
+        Err(cyxia_kernel_core::unified_cpu_pool::Error::StaleOwner)
     );
     assert_eq!(
         stale_cpu.identity().validate_stop(expected, proof),
-        Err(cyxia_kernel_core::unified_cpu_pool::Error::StaleDispatch)
+        Err(cyxia_kernel_core::unified_cpu_pool::Error::StaleOwner)
     );
 }
 
@@ -226,46 +252,55 @@ fn settle_owned_settles_only_the_token_dispatch_and_leaves_other_grant_active() 
     assert_eq!(scheduler.active(0), Some(first_dispatch));
     assert_eq!(scheduler.active(1), Some(second_dispatch));
 
-    let stopped = second.stop(ExecutionStop::NotEntered);
+    let mut stopped = second.stop(ExecutionStop::NotEntered);
     let settled = scheduler
-        .settle_owned(stopped, receipt(0, RunState::Runnable, 2_000, false))
+        .settle_owned(&mut stopped, receipt(0, RunState::Runnable, 2_000, false))
         .unwrap();
+    assert_eq!(settled.outcome(), StopOutcome::NotEntered);
+    assert!(stopped.is_consumed());
     assert_eq!(scheduler.active(1), None);
     assert_eq!(scheduler.active(0), Some(first_dispatch));
     assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
     assert_eq!(scheduler.cpu_spent_ns(1), Ok(0));
     assert_eq!(
-        settled.owner().in_flight(),
-        None,
+        settled.owner().instance(),
+        stopped.owner().instance(),
         "the settled owner token is the second dispatch's custody"
     );
-    assert!(first.owner().in_flight().is_some());
+    assert_eq!(first.identity().sequence().get(), 1);
 }
 
 #[test]
-fn settle_owned_failed_accounting_does_not_retire_active_dispatch() {
+fn settle_owned_failed_accounting_keeps_token_and_retry_succeeds() {
     let mut scheduler = scheduler();
     let owned = scheduler
         .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
         .unwrap()
         .unwrap();
     let dispatch = owned.dispatch();
-    let stopped = owned.stop(ExecutionStop::Returned);
+    let mut stopped = owned.stop(ExecutionStop::Returned);
+    let last_now = scheduler.last_now_ns();
     // finished_ns precedes started_ns: the exact scheduler accounting path
-    // rejects it before retiring the active grant.
+    // rejects it before retiring the active grant. The candidate must return
+    // the same proof/custody token so the corrected receipt can be retried.
     assert_eq!(
         scheduler
-            .settle_owned(stopped, receipt(1_500, RunState::Blocked, 0, true))
+            .settle_owned(&mut stopped, receipt(1_500, RunState::Blocked, 0, true))
             .unwrap_err(),
         OwnerWiringError::Scheduler(Error::Range)
     );
     assert_eq!(scheduler.active(0), Some(dispatch));
     assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
-    // The grant remains the ordinary scheduler's active receipt and can be
-    // settled through the unchanged default accounting path.
-    scheduler
-        .settle_dispatch(dispatch, 1_500, RunState::Blocked, 2_000, true)
+    assert_eq!(scheduler.last_now_ns(), last_now);
+    assert!(!stopped.is_consumed());
+    assert_eq!(stopped.proof().unwrap().outcome(), StopOutcome::Returned);
+    assert_eq!(stopped.owner().cpu(), cpu(0, 7));
+
+    let settled = scheduler
+        .settle_owned(&mut stopped, receipt(1_500, RunState::Blocked, 2_000, true))
         .unwrap();
+    assert_eq!(settled.outcome(), StopOutcome::Returned);
+    assert!(stopped.is_consumed());
     assert_eq!(scheduler.active(0), None);
     assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_500));
 }
@@ -278,7 +313,7 @@ fn settle_and_relocate_owned_requires_exact_owner_cpu_and_advances_epoch_once() 
         .unwrap()
         .unwrap();
     let dispatch = owned.dispatch();
-    let stopped = owned.stop(ExecutionStop::Returned);
+    let mut stopped = owned.stop(ExecutionStop::Returned);
     // The ordinary relocation path still cannot move an active dispatch.
     assert_eq!(
         scheduler.relocate(dispatch.thread, 1, layout(), 2),
@@ -287,21 +322,25 @@ fn settle_and_relocate_owned_requires_exact_owner_cpu_and_advances_epoch_once() 
 
     let moved = scheduler
         .settle_and_relocate_owned(
-            stopped,
+            &mut stopped,
             receipt(1_500, RunState::Runnable, 2_000, true),
             1,
             layout(),
+            cpu(0, 7),
             cpu(1, 7),
             2_001,
         )
         .unwrap();
     assert_eq!(moved.dispatch(), dispatch);
+    assert_eq!(moved.identity().sequence().get(), 1);
+    assert_eq!(moved.outcome(), StopOutcome::Returned);
+    assert!(stopped.is_consumed());
     assert_eq!(moved.owner().cpu(), cpu(1, 7));
     assert_eq!(moved.owner().owner_epoch(), OwnerEpoch::new(2).unwrap());
     assert_eq!(moved.owner().thread(), identity(key(256)));
     assert_eq!(moved.custody().cpu(), cpu(1, 7));
     assert_eq!(moved.custody().owner_epoch(), OwnerEpoch::new(2).unwrap());
-    assert!(moved.custody().is_stopped());
+    assert_eq!(moved.custody().instance(), stopped.owner().instance());
     assert_eq!(scheduler.active(0), None);
 
     // The thread now dispatches on the target's exact CPU generation and the
@@ -324,14 +363,20 @@ fn settle_and_relocate_owned_refuses_stale_target_before_mutating_placement() {
         .unwrap()
         .unwrap();
     let dispatch = owned.dispatch();
-    let stopped = owned.stop(ExecutionStop::Returned);
+    let mut stopped = owned.stop(ExecutionStop::Returned);
+    let committed0 = scheduler.committed_ns(0);
+    let committed1 = scheduler.committed_ns(1);
+    let observation0 = scheduler.admission_observation(0);
+    let observation1 = scheduler.admission_observation(1);
+    let last_now = scheduler.last_now_ns();
     assert_eq!(
         scheduler
             .settle_and_relocate_owned(
-                stopped,
+                &mut stopped,
                 receipt(1_500, RunState::Blocked, 2_000, true),
                 1,
                 layout(),
+                cpu(0, 7),
                 cpu(1, 8),
                 2_001,
             )
@@ -340,6 +385,27 @@ fn settle_and_relocate_owned_refuses_stale_target_before_mutating_placement() {
     );
     assert_eq!(scheduler.active(0), Some(dispatch));
     assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
+    assert_eq!(scheduler.cpu_spent_ns(1), Ok(0));
+    assert_eq!(scheduler.committed_ns(0), committed0);
+    assert_eq!(scheduler.committed_ns(1), committed1);
+    assert_eq!(scheduler.admission_observation(0), observation0);
+    assert_eq!(scheduler.admission_observation(1), observation1);
+    assert_eq!(scheduler.last_now_ns(), last_now);
+    assert!(!stopped.is_consumed());
+
+    // With the target reference corrected, the same proof still migrates.
+    let moved = scheduler
+        .settle_and_relocate_owned(
+            &mut stopped,
+            receipt(1_500, RunState::Blocked, 2_000, true),
+            1,
+            layout(),
+            cpu(0, 7),
+            cpu(1, 7),
+            2_001,
+        )
+        .unwrap();
+    assert_eq!(moved.owner().cpu(), cpu(1, 7));
 }
 
 #[test]
@@ -350,14 +416,15 @@ fn settle_and_relocate_owned_refuses_same_cpu_and_exited_state() {
         .unwrap()
         .unwrap();
     let dispatch = owned.dispatch();
-    let stopped = owned.stop(ExecutionStop::Returned);
+    let mut stopped = owned.stop(ExecutionStop::Returned);
     assert_eq!(
         first
             .settle_and_relocate_owned(
-                stopped,
+                &mut stopped,
                 receipt(1_500, RunState::Blocked, 2_000, true),
                 0,
                 layout(),
+                cpu(0, 7),
                 cpu(0, 7),
                 2_001,
             )
@@ -365,6 +432,7 @@ fn settle_and_relocate_owned_refuses_same_cpu_and_exited_state() {
         OwnerWiringError::Owner(cyxia_kernel_core::unified_cpu_pool::Error::SameCpu)
     );
     assert_eq!(first.active(0), Some(dispatch));
+    assert!(!stopped.is_consumed());
 
     let mut scheduler = scheduler();
     let owned = scheduler
@@ -372,14 +440,15 @@ fn settle_and_relocate_owned_refuses_same_cpu_and_exited_state() {
         .unwrap()
         .unwrap();
     let dispatch = owned.dispatch();
-    let stopped = owned.stop(ExecutionStop::Returned);
+    let mut stopped = owned.stop(ExecutionStop::Returned);
     assert_eq!(
         scheduler
             .settle_and_relocate_owned(
-                stopped,
+                &mut stopped,
                 receipt(1_500, RunState::Exited, 2_000, true),
                 1,
                 layout(),
+                cpu(0, 7),
                 cpu(1, 7),
                 2_001,
             )
@@ -387,6 +456,7 @@ fn settle_and_relocate_owned_refuses_same_cpu_and_exited_state() {
         OwnerWiringError::Scheduler(Error::Stale)
     );
     assert_eq!(scheduler.active(0), Some(dispatch));
+    assert!(!stopped.is_consumed());
 }
 
 #[test]
@@ -447,4 +517,343 @@ fn dispatch_owned_keeps_the_layout_mask_and_sparse_cpu_ids_opaque() {
         validate_current_cpu(owned.owner().cpu(), cpu(sparse, 8)),
         Err(cyxia_kernel_core::unified_cpu_pool::Error::StaleCpu)
     );
+}
+
+#[test]
+fn settle_and_relocate_owned_epoch_exhaustion_is_a_noop_and_preserves_token() {
+    let mut scheduler = scheduler();
+    let epoch = OwnerEpoch::new(u64::MAX).unwrap();
+    let owned = scheduler
+        .dispatch_owned(0, layout(), 1, JOB_NS, 0, epoch)
+        .unwrap()
+        .unwrap();
+    let dispatch = owned.dispatch();
+    let mut stopped = owned.stop(ExecutionStop::Returned);
+    let committed0 = scheduler.committed_ns(0);
+    let committed1 = scheduler.committed_ns(1);
+    let observation0 = scheduler.admission_observation(0);
+    let observation1 = scheduler.admission_observation(1);
+    let last_now = scheduler.last_now_ns();
+    assert_eq!(
+        scheduler
+            .settle_and_relocate_owned(
+                &mut stopped,
+                receipt(1_500, RunState::Runnable, 2_000, true),
+                1,
+                layout(),
+                cpu(0, 7),
+                cpu(1, 7),
+                2_001,
+            )
+            .unwrap_err(),
+        OwnerWiringError::Owner(cyxia_kernel_core::unified_cpu_pool::Error::Exhausted)
+    );
+    assert_eq!(scheduler.active(0), Some(dispatch));
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
+    assert_eq!(scheduler.cpu_spent_ns(1), Ok(0));
+    assert_eq!(scheduler.committed_ns(0), committed0);
+    assert_eq!(scheduler.committed_ns(1), committed1);
+    assert_eq!(scheduler.admission_observation(0), observation0);
+    assert_eq!(scheduler.admission_observation(1), observation1);
+    assert_eq!(scheduler.last_now_ns(), last_now);
+    assert!(!stopped.is_consumed());
+    assert_eq!(stopped.owner().owner_epoch(), epoch);
+
+    // Settling without migration does not advance the epoch, so the preserved
+    // token remains fully usable.
+    let settled = scheduler
+        .settle_owned(
+            &mut stopped,
+            receipt(1_500, RunState::Runnable, 2_000, true),
+        )
+        .unwrap();
+    assert_eq!(settled.owner().owner_epoch(), epoch);
+    assert_eq!(settled.outcome(), StopOutcome::Returned);
+    assert_eq!(scheduler.active(0), None);
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_500));
+}
+
+#[test]
+fn settle_and_relocate_owned_rejects_stale_source_generation_before_mutation() {
+    let mut scheduler = scheduler();
+    let owned = scheduler
+        .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+        .unwrap()
+        .unwrap();
+    let dispatch = owned.dispatch();
+    let mut stopped = owned.stop(ExecutionStop::Returned);
+    let committed0 = scheduler.committed_ns(0);
+    let committed1 = scheduler.committed_ns(1);
+    let last_now = scheduler.last_now_ns();
+
+    // The dispatch carries source generation 7, but the authoritative source
+    // reference and layout are now generation 8.
+    assert_eq!(
+        scheduler
+            .settle_and_relocate_owned(
+                &mut stopped,
+                receipt(1_500, RunState::Runnable, 2_000, true),
+                1,
+                layout8(),
+                cpu(0, 8),
+                cpu(1, 8),
+                2_001,
+            )
+            .unwrap_err(),
+        OwnerWiringError::Owner(cyxia_kernel_core::unified_cpu_pool::Error::StaleCpu)
+    );
+    assert_eq!(scheduler.active(0), Some(dispatch));
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
+    assert_eq!(scheduler.cpu_spent_ns(1), Ok(0));
+    assert_eq!(scheduler.committed_ns(0), committed0);
+    assert_eq!(scheduler.committed_ns(1), committed1);
+    assert_eq!(scheduler.last_now_ns(), last_now);
+    assert!(!stopped.is_consumed());
+
+    // An inconsistent layout generation with an old source reference is also
+    // rejected: the current source and layout must name the same instance.
+    assert_eq!(
+        scheduler
+            .settle_and_relocate_owned(
+                &mut stopped,
+                receipt(1_500, RunState::Runnable, 2_000, true),
+                1,
+                layout8(),
+                cpu(0, 7),
+                cpu(1, 8),
+                2_001,
+            )
+            .unwrap_err(),
+        OwnerWiringError::Owner(cyxia_kernel_core::unified_cpu_pool::Error::StaleCpu)
+    );
+    assert_eq!(scheduler.active(0), Some(dispatch));
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
+    assert_eq!(scheduler.last_now_ns(), last_now);
+    assert!(!stopped.is_consumed());
+
+    // The preserved proof can still close the old grant through the plain
+    // owner settlement path.
+    let settled = scheduler
+        .settle_owned(
+            &mut stopped,
+            receipt(1_500, RunState::Runnable, 2_000, true),
+        )
+        .unwrap();
+    assert_eq!(settled.outcome(), StopOutcome::Returned);
+    assert_eq!(scheduler.active(0), None);
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_500));
+}
+
+#[test]
+fn settle_and_relocate_owned_target_credit_busy_preserves_source_and_is_retryable() {
+    let mut scheduler = scheduler();
+    admit_second(&mut scheduler);
+    let owned = scheduler
+        .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+        .unwrap()
+        .unwrap();
+    let dispatch = owned.dispatch();
+    let target_dispatch = scheduler.dispatch(1, layout(), 1, JOB_NS).unwrap().unwrap();
+    assert_eq!(target_dispatch.thread, key(257));
+    let mut stopped = owned.stop(ExecutionStop::Returned);
+    let last_now = scheduler.last_now_ns();
+
+    assert_eq!(
+        scheduler
+            .settle_and_relocate_owned(
+                &mut stopped,
+                receipt(1_500, RunState::Runnable, 2_000, true),
+                1,
+                layout(),
+                cpu(0, 7),
+                cpu(1, 7),
+                2_001,
+            )
+            .unwrap_err(),
+        OwnerWiringError::Scheduler(Error::Busy)
+    );
+    assert_eq!(scheduler.active(0), Some(dispatch));
+    assert_eq!(scheduler.active(1), Some(target_dispatch));
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
+    assert_eq!(scheduler.cpu_spent_ns(1), Ok(JOB_NS));
+    assert_eq!(scheduler.last_now_ns(), last_now);
+    assert!(!stopped.is_consumed());
+
+    // Release the target credit, then the same preserved proof migrates.
+    scheduler
+        .settle_dispatch(target_dispatch, 500, RunState::Runnable, 2_000, true)
+        .unwrap();
+    assert_eq!(scheduler.active(1), None);
+    let moved = scheduler
+        .settle_and_relocate_owned(
+            &mut stopped,
+            receipt(1_500, RunState::Runnable, 2_000, true),
+            1,
+            layout(),
+            cpu(0, 7),
+            cpu(1, 7),
+            2_001,
+        )
+        .unwrap();
+    assert_eq!(moved.owner().cpu(), cpu(1, 7));
+    assert_eq!(moved.owner().owner_epoch(), OwnerEpoch::new(2).unwrap());
+    assert_eq!(scheduler.active(0), None);
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_500));
+    assert_eq!(scheduler.cpu_spent_ns(1), Ok(2_000));
+}
+
+#[test]
+fn owner_custody_sequence_and_epoch_are_continuous_across_dispatches_and_migration() {
+    let mut scheduler = scheduler();
+    let first = scheduler
+        .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+        .unwrap()
+        .unwrap();
+    let first_identity = first.identity();
+    let owner_instance = first.owner().instance();
+    assert_eq!(first_identity.sequence().get(), 1);
+    let mut stopped = first.stop(ExecutionStop::Returned);
+    scheduler
+        .settle_owned(&mut stopped, receipt(100, RunState::Runnable, 2, true))
+        .unwrap();
+
+    let second = scheduler
+        .dispatch_owned(0, layout(), 3, JOB_NS, 0, OwnerEpoch::FIRST)
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.identity().sequence().get(), 2);
+    assert_eq!(second.identity().instance(), owner_instance);
+    assert_ne!(second.identity(), first_identity);
+    assert_eq!(second.owner().owner_epoch(), OwnerEpoch::FIRST);
+
+    let mut stopped = second.stop(ExecutionStop::Returned);
+    let moved = scheduler
+        .settle_and_relocate_owned(
+            &mut stopped,
+            receipt(100, RunState::Runnable, 4, true),
+            1,
+            layout(),
+            cpu(0, 7),
+            cpu(1, 7),
+            5,
+        )
+        .unwrap();
+    assert_eq!(moved.owner().owner_epoch(), OwnerEpoch::new(2).unwrap());
+    assert_eq!(moved.owner().cpu(), cpu(1, 7));
+    assert_eq!(moved.owner().instance(), owner_instance);
+    assert_eq!(moved.identity().sequence().get(), 2);
+
+    // A rollback to the old epoch (or skipping the advanced epoch) is refused
+    // without leaving a dispatched reservation behind.
+    assert_eq!(
+        scheduler
+            .dispatch_owned(1, layout(), 6, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap_err(),
+        OwnerWiringError::Owner(cyxia_kernel_core::unified_cpu_pool::Error::StaleOwner)
+    );
+    assert_eq!(scheduler.active(1), None);
+    assert_eq!(scheduler.cpu_spent_ns(1), Ok(200));
+
+    let third = scheduler
+        .dispatch_owned(1, layout(), 6, JOB_NS, 0, OwnerEpoch::new(2).unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(third.identity().sequence().get(), 3);
+    assert_eq!(third.identity().instance(), owner_instance);
+    assert_eq!(third.identity().cpu(), cpu(1, 7));
+    assert_eq!(third.owner().owner_epoch(), OwnerEpoch::new(2).unwrap());
+}
+
+#[test]
+fn not_entered_proof_rejects_actual_consumption_and_retry_succeeds() {
+    let mut scheduler = scheduler();
+    let owned = scheduler
+        .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+        .unwrap()
+        .unwrap();
+    let dispatch = owned.dispatch();
+    let mut stopped = owned.stop(ExecutionStop::NotEntered);
+    assert_eq!(stopped.proof().unwrap().outcome(), StopOutcome::NotEntered);
+
+    assert_eq!(
+        scheduler
+            .settle_owned(
+                &mut stopped,
+                receipt(1_500, RunState::Runnable, 2_000, true)
+            )
+            .unwrap_err(),
+        OwnerWiringError::Scheduler(Error::Conflict)
+    );
+    assert_eq!(scheduler.active(0), Some(dispatch));
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
+    assert!(!stopped.is_consumed());
+
+    assert_eq!(
+        scheduler
+            .settle_owned(&mut stopped, receipt(0, RunState::Runnable, 2_000, true))
+            .unwrap_err(),
+        OwnerWiringError::Scheduler(Error::Conflict)
+    );
+    assert_eq!(scheduler.active(0), Some(dispatch));
+
+    assert_eq!(
+        scheduler
+            .settle_owned(&mut stopped, receipt(1, RunState::Runnable, 2_000, false))
+            .unwrap_err(),
+        OwnerWiringError::Scheduler(Error::Conflict)
+    );
+    assert_eq!(scheduler.active(0), Some(dispatch));
+    assert!(!stopped.is_consumed());
+
+    let settled = scheduler
+        .settle_owned(&mut stopped, receipt(0, RunState::Runnable, 2_000, false))
+        .unwrap();
+    assert_eq!(settled.outcome(), StopOutcome::NotEntered);
+    assert_eq!(scheduler.active(0), None);
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(0));
+}
+
+#[test]
+fn not_entered_migration_rejects_ran_workload_before_mutating_placement() {
+    let mut scheduler = scheduler();
+    let owned = scheduler
+        .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+        .unwrap()
+        .unwrap();
+    let dispatch = owned.dispatch();
+    let mut stopped = owned.stop(ExecutionStop::NotEntered);
+    assert_eq!(
+        scheduler
+            .settle_and_relocate_owned(
+                &mut stopped,
+                receipt(0, RunState::Runnable, 2_000, true),
+                1,
+                layout(),
+                cpu(0, 7),
+                cpu(1, 7),
+                2_001,
+            )
+            .unwrap_err(),
+        OwnerWiringError::Scheduler(Error::Conflict)
+    );
+    assert_eq!(scheduler.active(0), Some(dispatch));
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS));
+    assert_eq!(scheduler.committed_ns(1), 0);
+    assert!(!stopped.is_consumed());
+
+    let moved = scheduler
+        .settle_and_relocate_owned(
+            &mut stopped,
+            receipt(0, RunState::Runnable, 2_000, false),
+            1,
+            layout(),
+            cpu(0, 7),
+            cpu(1, 7),
+            2_001,
+        )
+        .unwrap();
+    assert_eq!(moved.outcome(), StopOutcome::NotEntered);
+    assert_eq!(moved.owner().cpu(), cpu(1, 7));
+    assert_eq!(scheduler.active(0), None);
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(0));
 }

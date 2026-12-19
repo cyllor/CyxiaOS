@@ -306,3 +306,48 @@ fn stopped_owner_refuses_a_second_stop_proof() {
     assert!(owner.is_stopped());
     assert_eq!(owner.owner_epoch(), OwnerEpoch::FIRST);
 }
+
+#[test]
+fn public_constructors_cannot_duplicate_an_existing_owner_or_dispatch_identity() {
+    let source = cpu(0, 12);
+    let owner_thread = thread(71);
+    let mut owner = OwnerState::new(owner_thread, source, OwnerEpoch::FIRST).unwrap();
+    let handle = owner.start_dispatch(source).unwrap();
+    let identity = handle.identity();
+    let proof = handle.stop(StopOutcome::Returned);
+
+    // The same public constructor, with the same descriptive arguments,
+    // receives a distinct non-forgeable instance tag.
+    let mut twin = OwnerState::new(owner_thread, source, OwnerEpoch::FIRST).unwrap();
+    let twin_handle = twin.start_dispatch(source).unwrap();
+    let twin_identity = twin_handle.identity();
+    assert_eq!(identity.thread(), twin_identity.thread());
+    assert_eq!(identity.owner_epoch(), twin_identity.owner_epoch());
+    assert_eq!(identity.sequence(), twin_identity.sequence());
+    assert_eq!(identity.cpu(), twin_identity.cpu());
+    assert_ne!(identity, twin_identity);
+    assert_ne!(identity.instance(), twin_identity.instance());
+    assert_ne!(owner.identity(), twin.identity());
+
+    // A proof minted by the real owner is not accepted by the twin owner.
+    assert_eq!(
+        twin.identity()
+            .validate_stop(twin_handle.identity(), &proof),
+        Err(Error::StaleOwner)
+    );
+    let twin_handle = twin_handle.stop(StopOutcome::Returned);
+    assert_eq!(twin.commit_stop(twin_handle), Ok(StopOutcome::Returned));
+    assert!(twin.is_stopped());
+    assert_eq!(owner.commit_stop(proof), Ok(StopOutcome::Returned));
+    assert!(owner.is_stopped());
+
+    // Independently constructed DispatchIdentity values are unique too; equal
+    // description fields cannot reproduce a live identity.
+    let first =
+        DispatchIdentity::new(owner_thread, OwnerEpoch::FIRST, sequence(2), source).unwrap();
+    let second =
+        DispatchIdentity::new(owner_thread, OwnerEpoch::FIRST, sequence(2), source).unwrap();
+    assert_ne!(first, second);
+    assert_ne!(first.instance(), second.instance());
+    assert_ne!(first.instance(), identity.instance());
+}

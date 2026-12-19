@@ -16,9 +16,12 @@
 //! `DispatchHandle::stop` can mint it. A `DispatchHandle` is itself issued
 //! only by `OwnerState::start_dispatch`, consumes itself once, and binds the
 //! exact dispatch identity: thread identity, owner epoch, monotonic dispatch
-//! sequence, CPU id and CPU generation. `OwnerState::commit_stop` and
-//! `OwnerState::commit_migration` take the proof by value and accept it only
-//! while that exact dispatch is the current in-flight one.
+//! sequence, CPU id and CPU generation. Each `OwnerState` and each
+//! independently constructed `DispatchIdentity` receives a fresh,
+//! process-unique instance tag, so equal descriptive fields cannot recreate a
+//! live identity or make a proof for another owner. `OwnerState::commit_stop`
+//! and `OwnerState::commit_migration` take the proof by value and accept it
+//! only while that exact dispatch is the current in-flight one.
 //!
 //! `StopOutcome` has exactly two variants, both captured at the real
 //! exception/return path: `Returned` (the execution had entered and returned,
@@ -31,6 +34,31 @@
 
 use crate::control_plane::Identity;
 use core::num::NonZeroU64;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+/// Process-unique owner/dispatch instance allocator. Zero is reserved as the
+/// exhausted sentinel; the first allocated instance is one. Allocation never
+/// wraps: after `u64::MAX` is issued every later call returns `Exhausted`.
+static NEXT_OWNER_INSTANCE: AtomicU64 = AtomicU64::new(1);
+
+fn next_owner_instance() -> Result<NonZeroU64, Error> {
+    let mut current = NEXT_OWNER_INSTANCE.load(Ordering::Relaxed);
+    loop {
+        if current == 0 {
+            return Err(Error::Exhausted);
+        }
+        let updated = current.checked_add(1).unwrap_or(0);
+        match NEXT_OWNER_INSTANCE.compare_exchange_weak(
+            current,
+            updated,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return NonZeroU64::new(current).ok_or(Error::Exhausted),
+            Err(actual) => current = actual,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -162,10 +190,16 @@ pub struct DispatchIdentity {
     owner_epoch: OwnerEpoch,
     sequence: NonZeroU64,
     cpu: CpuRef,
+    instance: NonZeroU64,
 }
 
 impl DispatchIdentity {
-    pub const fn new(
+    /// Build an identity with fresh unique instance tag. Two calls with the
+    /// same descriptive fields are deliberately distinct identities: only
+    /// `OwnerState::start_dispatch` may issue an identity that matches a live
+    /// owner. It remains useful for constructing deliberately foreign test
+    /// identities; such an identity can never validate a proof.
+    pub fn new(
         thread: Identity,
         owner_epoch: OwnerEpoch,
         sequence: NonZeroU64,
@@ -177,9 +211,26 @@ impl DispatchIdentity {
                 owner_epoch,
                 sequence,
                 cpu,
+                instance: next_owner_instance()?,
             })
         } else {
             Err(Error::InvalidThread)
+        }
+    }
+
+    const fn with_instance(
+        thread: Identity,
+        owner_epoch: OwnerEpoch,
+        sequence: NonZeroU64,
+        cpu: CpuRef,
+        instance: NonZeroU64,
+    ) -> Self {
+        Self {
+            thread,
+            owner_epoch,
+            sequence,
+            cpu,
+            instance,
         }
     }
 
@@ -197,6 +248,12 @@ impl DispatchIdentity {
 
     pub const fn cpu(self) -> CpuRef {
         self.cpu
+    }
+
+    /// The non-forgeable owner instance tag. Equal description fields alone
+    /// never make two identities equal.
+    pub const fn instance(self) -> NonZeroU64 {
+        self.instance
     }
 }
 
@@ -258,6 +315,7 @@ pub struct OwnerIdentity {
     thread: Identity,
     cpu: CpuRef,
     owner_epoch: OwnerEpoch,
+    instance: NonZeroU64,
 }
 
 impl OwnerIdentity {
@@ -273,6 +331,10 @@ impl OwnerIdentity {
         self.owner_epoch
     }
 
+    pub const fn instance(self) -> NonZeroU64 {
+        self.instance
+    }
+
     /// Validate a stop proof against this exact owner and one exact dispatch.
     /// The proof must carry this owner's thread and epoch and the dispatch's
     /// exact thread, epoch, sequence and CPU generation.
@@ -281,12 +343,16 @@ impl OwnerIdentity {
         dispatch: DispatchIdentity,
         proof: &StopProof,
     ) -> Result<StopOutcome, Error> {
-        if proof.identity.thread != self.thread || proof.identity.owner_epoch != self.owner_epoch {
+        if proof.identity.thread != self.thread
+            || proof.identity.owner_epoch != self.owner_epoch
+            || proof.identity.instance != self.instance
+        {
             return Err(Error::StaleOwner);
         }
         if dispatch.thread != self.thread
             || dispatch.owner_epoch != self.owner_epoch
             || dispatch.cpu != self.cpu
+            || dispatch.instance != self.instance
         {
             return Err(Error::StaleDispatch);
         }
@@ -305,6 +371,7 @@ pub struct OwnerState {
     thread: Identity,
     cpu: CpuRef,
     owner_epoch: OwnerEpoch,
+    instance: NonZeroU64,
     last_sequence: u64,
     in_flight: Option<DispatchIdentity>,
 }
@@ -318,6 +385,7 @@ impl OwnerState {
             thread,
             cpu,
             owner_epoch,
+            instance: next_owner_instance()?,
             last_sequence: 0,
             in_flight: None,
         })
@@ -328,6 +396,7 @@ impl OwnerState {
             thread: self.thread,
             cpu: self.cpu,
             owner_epoch: self.owner_epoch,
+            instance: self.instance,
         }
     }
 
@@ -341,6 +410,10 @@ impl OwnerState {
 
     pub const fn owner_epoch(&self) -> OwnerEpoch {
         self.owner_epoch
+    }
+
+    pub const fn instance(&self) -> NonZeroU64 {
+        self.instance
     }
 
     pub const fn is_stopped(&self) -> bool {
@@ -371,12 +444,13 @@ impl OwnerState {
             },
             None => return Err(Error::Exhausted),
         };
-        let identity = DispatchIdentity {
-            thread: self.thread,
-            owner_epoch: self.owner_epoch,
+        let identity = DispatchIdentity::with_instance(
+            self.thread,
+            self.owner_epoch,
             sequence,
-            cpu: self.cpu,
-        };
+            self.cpu,
+            self.instance,
+        );
         self.last_sequence = sequence.get();
         self.in_flight = Some(identity);
         Ok(DispatchHandle { identity })
