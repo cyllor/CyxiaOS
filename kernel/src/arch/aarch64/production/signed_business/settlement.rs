@@ -419,6 +419,9 @@ impl ServiceClass {
 /// an expired, wrong-class, under-quota or foreign supply before touching a
 /// mailbox; `checkpoint` remains the liveness gate. Not Copy: one paid attempt
 /// consumes the supply token.
+/// An ineligible executing CPU consumes nothing and returns `Ok(None)`, leaving
+/// the original mailbox PENDING. An expired, wrong-class, under-quota, foreign,
+/// missing or invalid supply remains `Unauthorized`.
 #[cfg(feature = "unified-cpu-pool")]
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ServiceSupply {
@@ -511,7 +514,11 @@ pub(super) fn recover(
 /// consume a mailbox with its own already-paid Recovery turn.
 /// `admitted` is re-evaluated on every attempt (never a cached allow) and is
 /// supplied by the eventual G1 eligibility owner; this module defines no
-/// eligibility encoding. `submit`/`take` remain bound to the original CPU.
+/// eligibility encoding. An ineligible CPU consumes nothing and returns
+/// `Ok(None)` so the original record stays PENDING for a later qualified
+/// consumer; only a missing execution slot, a forged/foreign/zero supply or a
+/// mailbox identity mismatch remains `Unauthorized`. `submit`/`take` remain
+/// bound to the original CPU.
 #[cfg(feature = "unified-cpu-pool")]
 pub(super) fn recover_admitted(
     admitted: &mut dyn FnMut(usize) -> bool,
@@ -521,8 +528,11 @@ pub(super) fn recover_admitted(
     let Some(executing) = cpu::registered_slot() else {
         return Err(SvcError::Unauthorized);
     };
-    if !supply.is_current(executing, now_ns()) || !admitted(executing) {
+    if !supply.is_current(executing, now_ns()) {
         return Err(SvcError::Unauthorized);
+    }
+    if !admitted(executing) {
+        return Ok(None);
     }
     recover_current(checkpoint)
 }

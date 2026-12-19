@@ -389,9 +389,12 @@ struct Ledger { exhausted: bool, issued: u64, last_cpu: usize }
 impl Ledger {
     fn reserve_kernel_with_wall(&mut self, cpu: usize, class: Class, amount: u64,
                                 wall: u64, at: u64) -> Result<Turn, Error> {
-        assert!(cpu < 4, "reservation must name one real CPU slot");
         assert!(matches!(class, Class::Recovery));
         assert_eq!((amount, wall), (SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS));
+        // Mirror Cpu0BudgetLedger::reserve_kernel_with_wall: the production
+        // ledger is CPU0-only until a per-CPU budget is actually wired. A
+        // model that accepted CPU1 here would prove an unreachable path.
+        if cpu != 0 { return Err(Error::Denied); }
         if self.exhausted { return Err(Error::Exhausted); }
         self.issued += 1;
         self.last_cpu = cpu;
@@ -407,9 +410,8 @@ impl Budget {
     }
     fn settle(&mut self, _: Turn, _: Sample, _: u64) -> Result<u64, Fault> {
         self.settlements += 1;
-        // The probe is bound to CPU0's own mailbox. A candidate caller can
-        // run on another actual CPU (with that CPU's fake paid ledger in this
-        // host model), so switch only for the probe and restore afterwards.
+        // The probe is bound to CPU0's own mailbox, so switch only for the
+        // probe and restore the caller's CPU afterwards.
         let caller = CPU.get();
         CPU.set(0);
         assert!(settlement::take(0).is_none(), "receipt escaped before service accounting");
@@ -432,7 +434,11 @@ mod signed_business {
 static CANDIDATE_ADMITTED: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(usize::MAX);
 #[cfg(feature = "unified-cpu-pool")]
+static CANDIDATE_CHECKS: core::sync::atomic::AtomicUsize =
+    core::sync::atomic::AtomicUsize::new(0);
+#[cfg(feature = "unified-cpu-pool")]
 fn settlement_candidate_admitted(slot: usize) -> bool {
+    CANDIDATE_CHECKS.fetch_add(1, Ordering::Relaxed);
     CANDIDATE_ADMITTED.load(Ordering::Relaxed) == slot
 }
 // ACTUAL_PAID_RECOVERY
@@ -714,11 +720,20 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
 }
 
 #[cfg(feature = "unified-cpu-pool")]
-#[test] fn unified_candidate_rejects_ineligible_supply_before_claim() {
+#[test] fn unified_candidate_ineligible_cpu_is_noop_while_invalid_supply_stays_unauthorized() {
     let dispatch = grant(2);
     suspend(dispatch, 70_000);
+    let spent_before = inspect(|s| s.cpu_spent_ns(2));
+    // A false per-attempt predicate consumes nothing and keeps the original
+    // record PENDING for a later qualified consumer.
+    assert!(recover_admitted(1, false, 100_000).unwrap().is_none());
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
+    // Missing, foreign or zero-paid supplies are identity/state errors and
+    // still fail closed as Unauthorized before any claim.
     assert!(matches!(
-        recover_admitted(1, false, 100_000),
+        recover_admitted(1, true, 0),
         Err(SvcError::Unauthorized)
     ));
     CPU.set(1);
@@ -806,59 +821,42 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
 }
 
 #[cfg(feature = "unified-cpu-pool")]
-#[test] fn unified_candidate_caller_defaults_to_deny_before_claim() {
+#[test] fn unified_candidate_caller_default_deny_is_noop_and_preserves_pending() {
     let dispatch = grant(2);
     suspend(dispatch, 70_000);
     CPU.set(1);
     assert_eq!(CANDIDATE_ADMITTED.load(Ordering::Relaxed), usize::MAX);
     let spent_before = inspect(|s| s.cpu_spent_ns(2));
+    let checks_before = CANDIDATE_CHECKS.load(Ordering::Relaxed);
     let mut budget = Budget::new();
-    assert_eq!(settle_pending_business(&mut budget),
-               Err(Fault::Operation(Error::Denied)));
+    assert_eq!(settle_pending_business(&mut budget), Ok(()));
+    assert_eq!(CANDIDATE_CHECKS.load(Ordering::Relaxed), checks_before + 1);
     assert_eq!((budget.ledger.issued, budget.ledger.last_cpu, budget.settlements),
-               (1, 1, 1));
+               (0, usize::MAX, 0));
     assert!(settlement::pending());
     assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
     assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
 }
 
 #[cfg(feature = "unified-cpu-pool")]
-#[test] fn unified_candidate_caller_uses_only_the_executing_cpus_paid_supply_once() {
+#[test] fn unified_candidate_caller_cpu1_is_rejected_by_the_cpu0_only_ledger_before_admitted() {
     let dispatch = grant(2);
     suspend(dispatch, 70_000);
     CPU.set(1);
     CANDIDATE_ADMITTED.store(1, Ordering::Relaxed);
+    let checks_before = CANDIDATE_CHECKS.load(Ordering::Relaxed);
+    let spent_before = inspect(|s| s.cpu_spent_ns(2));
     let mut budget = Budget::new();
-    settle_pending_business(&mut budget).unwrap();
+    assert_eq!(settle_pending_business(&mut budget),
+               Err(Fault::Operation(Error::Denied)));
+    // Only the pre-reserve eligibility probe ran. The admitted consumer
+    // (which re-checks the predicate after a successful reservation) was
+    // never entered because the ledger matches production's CPU0-only rule.
+    assert_eq!(CANDIDATE_CHECKS.load(Ordering::Relaxed), checks_before + 1);
     assert_eq!((budget.ledger.issued, budget.ledger.last_cpu, budget.settlements),
-               (1, 1, 1));
-    assert!(!settlement::pending());
-    let receipt = receive(2);
-    assert_eq!(receipt.request.dispatch, dispatch);
-    assert_eq!(receipt.request.cost_ns, 70_000);
-    assert_eq!(inspect(|s| s.active(2)), None);
-    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(70_000));
-    assert!(!settlement::occupied());
-    // No replay: the completed mailbox is empty, so a second caller turn
-    // neither reserves nor re-applies the already-consumed dispatch.
-    CPU.set(1);
-    let mut again = Budget::new();
-    settle_pending_business(&mut again).unwrap();
-    assert_eq!((again.ledger.issued, again.settlements), (0, 0));
-    assert!(!settlement::occupied());
-}
-
-#[cfg(feature = "unified-cpu-pool")]
-#[test] fn unified_candidate_caller_recovers_a_slot0_mailbox_without_underflow() {
-    let dispatch = grant(0);
-    suspend(dispatch, 40_000);
-    CPU.set(1);
-    CANDIDATE_ADMITTED.store(1, Ordering::Relaxed);
-    let mut budget = Budget::new();
-    settle_pending_business(&mut budget).unwrap();
-    let receipt = receive(0);
-    assert_eq!(receipt.request.dispatch, dispatch);
-    assert_eq!(receipt.request.cost_ns, 40_000);
-    assert!(!settlement::occupied());
+               (0, usize::MAX, 0));
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
 }
 }

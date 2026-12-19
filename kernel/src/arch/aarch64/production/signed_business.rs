@@ -249,7 +249,10 @@ pub(super) fn settlement_recovery_step(
 /// or non-Recovery turn. Settlement still never replaces the ledger's payment
 /// authority. `admitted` is re-evaluated on every attempt and the sole
 /// production caller supplies a default-deny predicate until a frozen
-/// G1-IF-01 eligibility observation exists.
+/// G1-IF-01 eligibility observation exists. An ineligible executing CPU
+/// returns `Ok(None)` without claiming or applying and leaves PENDING custody
+/// for a later qualified consumer; a missing slot or invalid/foreign/zero
+/// supply remains `Unauthorized`.
 /// Compiled only for `unified-cpu-pool`; the default CPU0
 /// `settlement_recovery_step` above is unchanged.
 #[cfg(feature = "unified-cpu-pool")]

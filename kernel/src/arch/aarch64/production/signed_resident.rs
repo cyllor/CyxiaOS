@@ -2538,8 +2538,9 @@ const SETTLEMENT_CPU_NS: u64 = 100_000;
 const SETTLEMENT_WALL_NS: u64 = 2_000_000;
 /// A09 W06 candidate admission predicate for the settlement caller. There is
 /// no frozen G1-IF-01 eligibility observation or admission source in this
-/// tree, so every slot is refused. It is called again on each attempt and is
-/// never a cached allow. The default CPU0 recovery does not use this
+/// tree, so every slot is refused. It is called on each attempt and is never
+/// a cached allow. A refusal on a non-CPU0 caller leaves the mailbox PENDING
+/// and is not a resident fault. The default CPU0 recovery does not use this
 /// predicate.
 #[cfg(feature = "unified-cpu-pool")]
 fn settlement_candidate_admitted(_slot: usize) -> bool {
@@ -2559,6 +2560,17 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
         Some(slot) => slot,
         None => return Err(Error::Denied.into()),
     };
+    #[cfg(feature = "unified-cpu-pool")]
+    let mut admitted = settlement_candidate_admitted;
+    #[cfg(feature = "unified-cpu-pool")]
+    if charging_cpu != 0 && !admitted(charging_cpu) {
+        // This CPU is not currently qualified to consume a settlement turn.
+        // Do not reserve, claim, apply or fault: leave the record PENDING for
+        // a later qualified consumer. The production ledger remains
+        // CPU0-only, so checking eligibility before reserving also avoids
+        // faulting on a CPU that cannot hold a paid per-CPU turn yet.
+        return Ok(());
+    }
     #[cfg(not(feature = "unified-cpu-pool"))]
     let grant = match budget.ledger.reserve_kernel_with_wall(
         0, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,
@@ -2598,7 +2610,6 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
         // its class, quota and deadline from that Turn rather than a caller
         // number. The admission predicate defaults to deny every slot until
         // G1-IF-01 supplies a real, per-attempt eligibility observation.
-        let mut admitted = settlement_candidate_admitted;
         signed_business::settlement_recovery_admitted(&mut admitted, grant, &mut checkpoint)
     };
     // An applied dispatch remains in retained custody if this real service

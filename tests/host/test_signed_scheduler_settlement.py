@@ -442,6 +442,8 @@ fn only_fresh_general_dispatches_wait_for_refill() {
         self.assertIn("deadline_ns == 0", supply)
         self.assertIn("now < self.deadline_ns", supply)
         self.assertNotIn("pub(super) const fn new(", supply)
+        self.assertIn("if !admitted(executing) {\n        return Ok(None);", admitted)
+        self.assertIn("return Err(SvcError::Unauthorized);", admitted)
         current = block(settlement, "fn recover_current(")
         for identity in ("request.dispatch.cpu", "request.dispatch.core_generation",
                          "request.dispatch.sequence", "claim.key()"):
@@ -482,6 +484,14 @@ fn only_fresh_general_dispatches_wait_for_refill() {
         self.assertNotIn("grant.reserved_ns()", paid)
         self.assertIn(
             "settlement_recovery_admitted(&mut admitted, grant, &mut checkpoint)", paid)
+        self.assertIn("if charging_cpu != 0 && !admitted(charging_cpu) {", paid)
+        self.assertIn("return Ok(());", paid)
+        self.assertLess(paid.index("!admitted(charging_cpu)"),
+                        paid.index("reserve_kernel_with_wall("))
+        # The real CPU0-only ledger rejects CPU1 before the admitted consumer
+        # is entered; only an already-reserved turn reaches that call.
+        self.assertLess(paid.rindex("reserve_kernel_with_wall("),
+                        paid.index("settlement_recovery_admitted("))
         self.assertIn(
             "charging_cpu, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,",
             paid,
@@ -490,6 +500,13 @@ fn only_fresh_general_dispatches_wait_for_refill() {
             "        0, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,",
             paid,
         )
+
+    def test_host_ledger_matches_the_production_cpu0_only_contract(self):
+        harness = TEMPLATE.read_text()
+        ledger = block(harness, "fn reserve_kernel_with_wall(")
+        self.assertIn("if cpu != 0 { return Err(Error::Denied); }", ledger)
+        self.assertNotIn("assert!(cpu < 4", ledger)
+        self.assertIn("CANDIDATE_CHECKS.fetch_add", harness)
 
     def test_idle_poll_debits_and_signed_realtime_fallback(self):
         source = poll_program()

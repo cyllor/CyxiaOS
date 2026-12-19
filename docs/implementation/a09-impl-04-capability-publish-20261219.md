@@ -105,3 +105,39 @@ role manifest 文件。
 未运行（NOT_RUN）：QEMU、实体 A53、Chromium、全 workspace 测试、native/signed resident 启动、
 1/2/4 CPU 运行、正式 G1/G2/G3/G4/G5 门、独立 oracle。本 lane 没有改动或冻结
 `docs/design`、`contracts/g1`，也没有 commit。
+
+## 6. 补充：REV-10 / REV-11 settlement caller 修正（2026-12-19）
+
+本节记录对 `fb6e0482` 上 83 项集成候选状态的后续审核修正；不改设计/合同/G1 门状态，
+不改变默认 feature 集、默认 CPU0 settlement 路径或 `recover` 的 CPU0 检查。
+
+- **REV-11（ineligible CPU 不 fault）**：`settlement::recover_admitted` 把
+  `!admitted(executing)` 从 `Err(Unauthorized)` 改为 `Ok(None)`：不 claim、不 apply、
+  mailbox 保持 PENDING；缺失执行槽、零/外来 supply 和 claim identity 不一致仍然是
+  `Unauthorized`。`settle_pending_business` 在非 CPU0 尝试预留前调用同一谓词，false 时
+  直接返回 `Ok(())`，不预留 grant、不结算、不 fault/fence。
+- **REV-10（host 假账本与生产一致）**：`native_scheduler_settlement_harness.rs.in` 的
+  `Ledger` 现在与真实 `Cpu0BudgetLedger::reserve_kernel_with_wall` 的 CPU0-only 契约一致：
+  `cpu != 0` 返回 `Denied`。删除依赖假 CPU1 成功 admission 的 caller 用例，新增/改写用例
+  断言 predicate=false → `Ok(())`、mailbox 仍 PENDING、active/spent 不变且
+  ledger `issued/settlements == 0`；predicate=true 的 CPU1 在 admitted 消费者之前被
+  CPU0-only 账本拒绝（谓词只调用一次，`admitted` 未进入）。`kernel-core` 单测用真实
+  `Cpu0BudgetLedger` 断言 CPU1/2/3/MAX 均 `Denied` 且账本未变，CPU0 正例可预留。
+  绑定源摘要与 `upstream.lock.json` 的 profile digest 已同步；未提升门状态。
+
+### 本轮实际命令（均在本 worktree 内）
+
+| 命令 | 退出码 | 结果 |
+| --- | --- | --- |
+| `git cyx-run python3 -B -m unittest tests.host.test_signed_scheduler_settlement -v` | 0 | 6 tests OK；默认/feature host Rust cases 全通过（含新增/改写 REV-10、REV-11 用例） |
+| `git cyx-run cargo test -p cyxia-kernel-core --lib --features unified-cpu-pool --locked --offline role_budget_v0199::tests::recovery_reservation_rejects_every_non_cpu0_and_keeps_the_cpu0_control` | 0 | 1 passed / 0 failed（1002 filtered out） |
+| `git cyx-run python3 -B -m unittest tests.host.test_a09_impl_10_default_boundary_tripwire tests.host.test_chromium_binding_freshness -v` | 0 | 19 tests OK（默认边界与源摘要绑定保持） |
+| `git cyx-run python3 -B -m unittest tests.host.test_signed_recovery_admission tests.host.test_settlement_wake_handshake tests.host.test_realtime_worker_settlement -v` | 0 | 6 tests OK |
+| `git cyx-run python3 -B -m unittest tests.host.test_signed_console_retry -v` | 0 | 1 test OK（编译执行了新的 `settle_pending_business`） |
+| `git cyx-run cargo check -p cyxia-kernel --bin cyxia-kernel --target aarch64-unknown-none-softfloat --locked --offline` | 0 | 默认构建通过，31 warnings（并发构建写满外置卷曾 exit 101；空间恢复后重试 exit 0） |
+| `git cyx-run cargo check -p cyxia-kernel --bin cyxia-kernel --target aarch64-unknown-none-softfloat --features unified-cpu-pool --locked --offline` | 0 | feature 构建通过，31 warnings |
+| `git diff --check` | 0 | clean |
+| `git cyx-run cargo fmt --all -- --check` | 1 | 30 处既有无关候选文件 fmt 差异，均不含本次改动路径；未格式化其它既有文件 |
+
+未运行（本轮）：QEMU、实体 A53、全 workspace 测试、Chromium、native signed resident 运行、
+正式 G1/G2/G3/G4/G5 门。未 commit。
