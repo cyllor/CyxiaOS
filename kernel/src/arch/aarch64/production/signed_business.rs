@@ -245,6 +245,9 @@ mod task_services;
 pub(super) use task_services::{
     BBM_PROTECTED_BYTES, GROUP_CPU, LOCK_TICKET_PROTECTED_BYTES, OWNER_CONTEXT_METADATA_BYTES,
 };
+// Protected D02 policy-boundary accessors for the signed control owner.
+#[cfg(cyxia_business_task_services)]
+pub(super) use task_services::{d02_target, with_d02};
 #[cfg(cyxia_business_task_services)]
 pub(super) fn vm_ledger_context() -> bool {
     task_services::owner_context::ledger_context()

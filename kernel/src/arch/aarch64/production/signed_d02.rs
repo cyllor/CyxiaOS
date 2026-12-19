@@ -12,22 +12,34 @@
 //!
 //! # Deliberately not wired into `signed_control::native` yet
 //!
-//! The only production [`Owner`] is the private
-//! `signed_business::task_services::D02` static and the signed D02 group
-//! identity is hidden behind `task_services::Grant::group`. Neither is
-//! reachable from `signed_control`: `task_services` is a private sibling
-//! module and its owner/grant accessors are `pub(super)` only, while the
-//! `D02` static itself is private. `signed_control` also owns only one fixed
-//! D01 `Setup` target and one `policy_lock` root, so publishing/claiming a
-//! domain-2 action needs a registered D02 target and a second routing path.
-//! Wiring therefore requires two minimal `task_services` accessors (a
-//! CPU0-serialized `&mut Owner` borrow and the signed group `Identity` for the
-//! live boot epoch) plus a `native.rs` routing change; neither may be made
-//! from this lane's write scope. Until then this module is compiled as part of
-//! the signed business package but is not called by
-//! `native.rs`/`native/apply.rs`, and the production DOMAIN2 dispatch remains
-//! open.
-#![allow(dead_code)] // DOMAIN2 dispatch is pending the accessors above.
+//! `task_services` now exposes the signed group identity
+//! (`signed_business::d02_target`) and a CPU0-only owner borrow
+//! (`signed_business::with_d02`) while the business epoch is still unpublished.
+//! `signed_control::native::install_native` registers the exact D02 desired
+//! target with the D02 owner's boot generation during that pre-open window.
+//!
+//! Full DOMAIN2 dispatch is still open for two independent reasons:
+//!
+//! 1. **No D02 plan origin.** `register`/`register_prepared` accept only the
+//!    fixed D01 record (`native.rs` `DOMAIN = 1`), candidate derivation uses
+//!    `ActionV2::values(1)`/`GroupWeight`, the snapshot store carries only the
+//!    D01 observation, the boot rule profile is D01-shaped, and the EL0
+//!    controller/publisher role hardcodes the D01 target. None of those can
+//!    originate a domain-2 plan, so a `publish`/`apply` branch alone would be
+//!    unreachable and untestable.
+//! 2. **No run-time owner exclusion.** `Owner::accept` itself is safe only
+//!    when CPU0 is the sole D02 user. Once `signed_business::open` publishes
+//!    the epoch, the group CPU owns `&mut Group` in the default profile and
+//!    some D02 retirement calls (`Group::retire_child`, `Group::retire`) run
+//!    outside `try_scheduler`; CPU0 has no lock that excludes them.
+//!    `with_d02` therefore fails closed after the handoff. Run-time policy
+//!    application needs a serial group-owned operation channel or one D02 gate
+//!    held by every call site (including the parallel retirement drains).
+//!
+//! Until those exist this module is compiled and its target is registered, but
+//! `native.rs`/`native/apply.rs` do not call `accept`/`verify_effect` and the
+//! production DOMAIN2 dispatch remains open.
+#![allow(dead_code)] // DOMAIN2 dispatch is pending the origination + owner channel above.
 
 use cyxia_kernel_core::control_plane::{
     Error, Identity,
@@ -77,18 +89,27 @@ pub(super) struct Scope {
     pub apply_deadline_ns: u64,
 }
 
-/// Kernel-origin executor binding for the exact D02 group. Only the protected
-/// CPU0 kernel role may carry `SpawnTokens`; there is no EL0 endpoint binding.
-pub(super) const fn binding(scope: Scope) -> ExecutorBindingV1 {
+/// Kernel-origin executor binding for one signed D02 group generation. Only
+/// the protected CPU0 kernel role may carry `SpawnTokens`; there is no EL0
+/// endpoint binding. Used both at target registration and at APPLY validation.
+pub(super) const fn target_binding(
+    executor_generation: u64,
+    target: Identity,
+) -> ExecutorBindingV1 {
     ExecutorBindingV1 {
         domain: DOMAIN,
         role: 1,
         active: true,
-        target: scope.target,
-        executor_generation: scope.executor_generation,
+        target,
+        executor_generation,
         holder: NO_HOLDER,
         endpoint_cap_id: 0,
     }
+}
+
+/// Kernel-origin executor binding frozen by this exact D02 scope.
+pub(super) const fn binding(scope: Scope) -> ExecutorBindingV1 {
+    target_binding(scope.executor_generation, scope.target)
 }
 
 /// Validate the frozen scope and derive the exact rule deadline:

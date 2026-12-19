@@ -239,6 +239,25 @@ fn serve_one(
 }
 
 #[test]
+fn target_binding_is_the_kernel_origin_d02_executor_for_boot_generation() {
+    let binding = signed_d02::target_binding(BOOT, GROUP);
+    assert_eq!(binding.domain, signed_d02::DOMAIN);
+    assert_eq!(binding.role, 1);
+    assert!(binding.active);
+    assert_eq!(binding.target, GROUP);
+    assert_eq!(binding.executor_generation, BOOT);
+    assert_eq!(
+        binding.holder,
+        Identity {
+            id: 0,
+            generation: 0
+        }
+    );
+    assert_eq!(binding.endpoint_cap_id, 0);
+    assert_eq!(binding, signed_d02::binding(scope()));
+}
+
+#[test]
 fn applies_spawn_tokens_through_owner_and_returns_exact_receipt() {
     let mut f = fixture();
     let mut raw = [0u8; MAX_APPLY_REPORT_BYTES];
