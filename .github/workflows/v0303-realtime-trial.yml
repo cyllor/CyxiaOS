@@ -46,6 +46,8 @@ on:
       - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime/**'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/resident.rs'
+      - 'crates/kernel-core/src/console.rs'
       - 'kernel/src/arch/aarch64/production/signed_control/native.rs'
       - 'kernel/src/arch/aarch64/production/signed_d01.rs'
       - 'kernel/src/arch/aarch64/window_path.rs'
@@ -61,6 +63,18 @@ on:
       - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
+      - 'tests/host/test_f02_rt_default_capture_replay.py'
+      - 'tests/host/test_f02_rt_trace_drain_fairness.py'
+      - 'tests/host/test_f02_startup_decision_budget.py'
+      - 'tests/host/test_signed_uart_atomic.py'
+      - 'tests/host/signed_uart_atomic_harness.rs.in'
+      - 'tests/host/test_signed_console_retry.py'
+      - 'tests/host/test_signed_console_turn.py'
+      - 'tests/host/signed_console_retry_harness.rs.in'
+      - 'tests/host/signed_console_turn_harness.rs.in'
+      - 'tests/fixtures/f02-rt-default-diagnosis/**'
+      - 'tests/host/f02_rt_trace_drain_windows.json'
+      - 'tests/host/f02_startup_decision_budget_20261219.json'
       - 'crates/kernel-core/src/lib.rs'
       - 'crates/kernel-core/src/v0302/mod.rs'
       - 'crates/kernel-core/src/security/mod.rs'
@@ -120,6 +134,8 @@ on:
       - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime/**'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/resident.rs'
+      - 'crates/kernel-core/src/console.rs'
       - 'kernel/src/arch/aarch64/production/signed_control/native.rs'
       - 'kernel/src/arch/aarch64/production/signed_d01.rs'
       - 'kernel/src/arch/aarch64/window_path.rs'
@@ -135,6 +151,18 @@ on:
       - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
+      - 'tests/host/test_f02_rt_default_capture_replay.py'
+      - 'tests/host/test_f02_rt_trace_drain_fairness.py'
+      - 'tests/host/test_f02_startup_decision_budget.py'
+      - 'tests/host/test_signed_uart_atomic.py'
+      - 'tests/host/signed_uart_atomic_harness.rs.in'
+      - 'tests/host/test_signed_console_retry.py'
+      - 'tests/host/test_signed_console_turn.py'
+      - 'tests/host/signed_console_retry_harness.rs.in'
+      - 'tests/host/signed_console_turn_harness.rs.in'
+      - 'tests/fixtures/f02-rt-default-diagnosis/**'
+      - 'tests/host/f02_rt_trace_drain_windows.json'
+      - 'tests/host/f02_startup_decision_budget_20261219.json'
       - 'crates/kernel-core/src/lib.rs'
       - 'crates/kernel-core/src/v0302/mod.rs'
       - 'crates/kernel-core/src/security/mod.rs'
@@ -514,6 +542,10 @@ jobs:
             tests.host.test_signed_startup_wait \
             tests.host.test_realtime_observation \
             tests.host.test_v0303_realtime_default \
+            tests.host.test_f02_rt_default_capture_replay \
+            tests.host.test_f02_rt_trace_drain_fairness \
+            tests.host.test_f02_startup_decision_budget \
+            tests.host.test_signed_uart_atomic \
             tests.host.test_signed_worker_dispatch \
             tests.host.test_signed_scheduler_settlement \
             tests.host.test_native_arena_recovery \
