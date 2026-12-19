@@ -3,13 +3,13 @@
 //! package, task, resource or recovery capability. The native loader must
 //! authenticate and reserve actual task/VM/scheduler resources before create.
 //! Not a replacement for the independent recovery creation pool.
+pub use super::d02_profile::{D02Limits, D02Profile};
 use super::{
     Error, Identity,
     action_schema_v2::ActionV2,
     apply_report_v1::{ActionStatus, ApplyReportV1, MAX_APPLY_REPORT_BYTES, PlanKey},
     apply_work_v1::ApplyWorkV1,
 };
-pub use super::d02_profile::{D02Limits, D02Profile};
 /// Legacy reference cap installed by `Owner::empty()`. A validated profile
 /// may raise the owner-wide thread cap to the full receipt-row storage.
 pub const MAX_THREADS: usize = 64;
@@ -335,8 +335,7 @@ impl Owner {
         {
             return Err(Error::Busy);
         }
-        let i = self
-            .rows[..limits.max_retained_receipts]
+        let i = self.rows[..limits.max_retained_receipts]
             .iter()
             .position(Option::is_none)
             .ok_or(Error::Exhausted)?;
@@ -396,8 +395,7 @@ impl Owner {
             .iter()
             .flatten()
             .count();
-        let retired_task_fences = self.retired_tasks
-            [..limits.max_retired_task_identities]
+        let retired_task_fences = self.retired_tasks[..limits.max_retired_task_identities]
             .iter()
             .flatten()
             .count();
@@ -405,8 +403,7 @@ impl Owner {
             caller_fences,
             available_caller_fences: limits.max_history_callers - caller_fences,
             retired_task_fences,
-            available_retired_task_fences: limits.max_retired_task_identities
-                - retired_task_fences,
+            available_retired_task_fences: limits.max_retired_task_identities - retired_task_fences,
         }
     }
     /// Retire one exact, acknowledged terminal receipt.
