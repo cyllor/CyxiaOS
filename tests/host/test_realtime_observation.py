@@ -48,29 +48,16 @@ mod cpu {
     pub fn registered_slot()->Option<usize> {Some(slot())}
     pub fn select(slot:usize) {SLOT.store(slot,Ordering::Relaxed)}
 }
-struct OutputQueue<const N:usize> {
-    rows:std::collections::VecDeque<String>, bytes:usize, reject:bool,
-}
+struct OutputQueue<const N:usize> {row:Option<String>, reject:bool}
 impl<const N:usize> OutputQueue<N> {
-    fn new()->Self {Self{rows:std::collections::VecDeque::new(),bytes:0,reject:false}}
-    fn pending(&self)->usize {self.bytes}
-    fn preload(&mut self, payload:&str) {
-        assert!(self.bytes+28+payload.len()<=N);
-        self.bytes+=28+payload.len();self.rows.push_back(payload.to_owned());
-    }
-    fn take_row(&mut self)->Option<String> {
-        let row=self.rows.pop_front()?;
-        self.bytes-=28+row.len();
-        Some(row)
-    }
+    fn new()->Self {Self{row:None,reject:false}}
+    fn pending(&self)->usize {usize::from(self.row.is_some())}
 }
 mod machine {
     use super::*;
     pub fn enqueue_resident_frame<const N:usize>(q:&mut OutputQueue<N>,p:&[u8])->Result<(),()> {
-        if q.reject {return Err(())}
-        let frame=28+p.len();
-        if q.bytes+frame>N {return Err(())}
-        q.bytes+=frame;q.rows.push_back(std::str::from_utf8(p).unwrap().to_owned());
+        if q.reject || q.pending()!=0 {return Err(())}
+        q.row=Some(std::str::from_utf8(p).unwrap().to_owned());
         Ok(())
     }
 }
@@ -95,7 +82,7 @@ mod production {
         pub(super) fn consume(out:&mut OutputQueue<128>)->Result<Option<String>,Error> {
             cpu::select(0);
             queue_trace(out)?;
-            Ok(out.take_row())
+            Ok(out.row.take())
         }
         pub(super) fn is_pending()->bool {trace_pending()}
     }
@@ -128,23 +115,8 @@ mod production {
     fn busy_output_does_not_retire_or_replace_an_observation() {
         let mut out=OutputQueue::<128>::new();
         adapter::publish(0,23);
-        // 98 bytes are already pending, so the 59-byte RT_SETTLE frame cannot
-        // fit the fixed 128-byte queue. The record must stay in its ring and
-        // the pre-existing frame must not be replaced or retired.
-        out.preload(&"x".repeat(70));
-        assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"x".repeat(70));
-        assert!(adapter::is_pending());
-        assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"RT_SETTLE a=0 b=23 c=23");
-        assert!(!adapter::is_pending());
-    }
-    #[test]
-    fn short_suffix_leaves_room_to_pack_a_complete_record() {
-        let mut out=OutputQueue::<128>::new();
-        adapter::publish(0,23);
-        // A short complete frame leaves room for the next whole record; the
-        // console suffix is never retired while the new frame is admitted.
-        out.preload("short");
-        assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"short");
+        out.row=Some("existing frame".into());
+        assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"existing frame");
         assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"RT_SETTLE a=0 b=23 c=23");
         assert!(!adapter::is_pending());
     }
@@ -172,11 +144,8 @@ mod production {
         let mut out=OutputQueue::<128>::new();
         for value in 0..129 {adapter::publish(0,value);}
         adapter::publish(1,999);
-        // Batching may fill the queue with two CPU0 frames (loss report +
-        // record) before the rotating NEXT_QUEUE reaches CPU1. It must still
-        // reach the other producer once a complete frame fits, not starve it.
-        let rows=(0..5).filter_map(|_|adapter::consume(&mut out).unwrap()).collect::<Vec<_>>();
-        assert!(rows.iter().any(|r|r=="RT_SETTLE a=1 b=999 c=999"), "{rows:?}");
+        let rows=(0..3).filter_map(|_|adapter::consume(&mut out).unwrap()).collect::<Vec<_>>();
+        assert!(rows.iter().any(|r|r=="RT_SETTLE a=1 b=999 c=999"));
     }
 }
 '''
@@ -202,7 +171,6 @@ class RealtimeObservation(unittest.TestCase):
             "persistent_overflow_cannot_starve_already_recorded_events",
             "output_rejection_preserves_the_exact_front_record",
             "busy_output_does_not_retire_or_replace_an_observation",
-            "short_suffix_leaves_room_to_pack_a_complete_record",
             "full_cpu_does_not_starve_another_producer",
             "recovery_and_worker_settlements_keep_the_same_jobs_debit_order",
         ):

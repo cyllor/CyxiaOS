@@ -158,13 +158,6 @@ const YIELD: u16 = 1 << 1;
 const SLEEP: u16 = 1 << 2;
 const DENIED: u16 = 1 << 3;
 const EVIDENCE_WINDOWS: u64 = 4;
-// A trace drain admission may pack more than one complete record into the
-// fixed 128-byte console queue. Bound how many such admissions can run before
-// a due periodic evidence frame so backlogged trace observations cannot starve
-// progress, CPU accounting or business progress. Roles drain turns below
-// proof_window (no evidence due) are not charged against this credit.
-#[cfg(cyxia_business_realtime)]
-const TRACE_DRAIN_BURST: u8 = 1;
 const RECOVERY_NS: u64 = CLASS_LIMITS[Class::Recovery as usize];
 const LOAD_EVIDENCE: bool = crate::CONTROL_PLANE_ENABLED
     && cfg!(all(
@@ -3416,8 +3409,6 @@ fn run_tasks(
     let mut proof_window = next_window + EVIDENCE_WINDOWS;
     let mut console_window = next_window;
     let mut console_retry_after = 0;
-    // Bounded fairness credit between realtime trace and periodic evidence.
-    let mut trace_credit: u8 = 0;
     #[cfg(cyxia_business_package)]
     let mut control_poll_ns = 0;
     #[cfg(cyxia_business_package)]
@@ -3715,7 +3706,7 @@ fn run_tasks(
                     // Encoding and UART polling use the same original turn.
                     // If no checkpoint fits, retain both output and input state.
                     let encode = console_turn.permitted(resident::ConsoleStep::Encode);
-                    let mut result = if !encode {
+                    let result = if !encode {
                         Ok(())
                     } else if let Some(index) = ready_record {
                         queue_ready(boot_epoch, &boot_actors, index, pending)
@@ -3727,7 +3718,6 @@ fn run_tasks(
                             &mut next_evidence,
                             budget,
                             pending,
-                            &mut trace_credit,
                         )
                     };
                     console_turn.encoded(pending.pending());
@@ -3747,56 +3737,6 @@ fn run_tasks(
                                 IRQS[0].load(Ordering::Acquire),
                                 &mut |step| console_turn.permitted(step),
                             );
-                            #[cfg(cyxia_business_realtime)]
-                            loop {
-                                if result.is_err() {
-                                    break;
-                                }
-                                if pending.pending() != 0 {
-                                    // Continue an admitted suffix inside this
-                                    // same granted turn. The console checkpoints
-                                    // still bound every transmitted byte; a UART
-                                    // that makes no progress retains the suffix.
-                                    let before = pending.pending();
-                                    resident::drain_console_before(
-                                        &mut uart,
-                                        pending,
-                                        &mut |step| console_turn.permitted(step),
-                                    );
-                                    if pending.pending() >= before {
-                                        break;
-                                    }
-                                    continue;
-                                }
-                                if !signed_business::realtime_trace_pending()
-                                    || !trace_drain_allowed(
-                                        &next_evidence,
-                                        window,
-                                        proof_window,
-                                        trace_credit,
-                                    )
-                                    || !console_turn.permitted(resident::ConsoleStep::Encode)
-                                {
-                                    break;
-                                }
-                                // Use the remainder of the already-granted turn
-                                // for trace output instead of idling after a
-                                // short evidence frame. Evidence cadence and
-                                // proof_window advance only in queue_activity;
-                                // the credit above bounds deferral of any due
-                                // progress/Budget/Business frame.
-                                if let Err(error) = signed_business::queue_realtime_trace(pending) {
-                                    result = Err(error);
-                                    break;
-                                }
-                                if pending.pending() == 0 {
-                                    break;
-                                }
-                                if trace_evidence_due(&next_evidence, window, proof_window) {
-                                    trace_credit = trace_credit.saturating_add(1);
-                                }
-                                console_turn.encoded(pending.pending());
-                            }
                         }
                     }
                     console_turn.io_finished(pending.pending(), command);
@@ -3979,26 +3919,6 @@ fn queue_ready(
     enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)
 }
 
-#[cfg(cyxia_business_realtime)]
-fn trace_evidence_due(next: &EvidenceFrame, window: u64, proof_window: u64) -> bool {
-    !matches!(*next, EvidenceFrame::Roles) || window >= proof_window
-}
-
-/// Trace may use every eligible console turn. Once an evidence frame is due,
-/// at most `TRACE_DRAIN_BURST` trace drain admissions run before it so the
-/// periodic progress/CPU/business sequence cannot be starved by a backlogged
-/// trace ring. Roles drain turns below `proof_window` have no evidence due and
-/// are not charged to the credit.
-#[cfg(cyxia_business_realtime)]
-fn trace_drain_allowed(
-    next: &EvidenceFrame,
-    window: u64,
-    proof_window: u64,
-    credit: u8,
-) -> bool {
-    !trace_evidence_due(next, window, proof_window) || credit < TRACE_DRAIN_BURST
-}
-
 fn queue_activity(
     tasks: &mut [Task; ROLE_COUNT],
     window: u64,
@@ -4006,43 +3926,15 @@ fn queue_activity(
     next: &mut EvidenceFrame,
     budget: &mut Budget,
     pending: &mut OutputQueue<128>,
-    trace_credit: &mut u8,
 ) -> Result<(), Error> {
     if pending.pending() != 0 {
         return Ok(());
-    }
-    #[cfg(all(cyxia_startup_catalog, cyxia_business_realtime))]
-    if matches!(*next, EvidenceFrame::Roles) && window < *proof_window {
-        // Reserve the periodic recovery report while a recovery transaction
-        // emits an event every window. Trace still drains from the other
-        // eligible arms below, and from this arm when no report is queued.
-        if queue_recovery_report(pending)? {
-            return Ok(());
-        }
-    }
-    #[cfg(cyxia_business_realtime)]
-    if signed_business::realtime_trace_pending()
-        && trace_drain_allowed(next, window, *proof_window, *trace_credit)
-    {
-        // Trace output shares the existing bounded, CPU-accounted console
-        // path. Task CPUs never write the framed UART directly.
-        signed_business::queue_realtime_trace(pending)?;
-        if pending.pending() != 0 {
-            if trace_evidence_due(next, window, *proof_window) {
-                *trace_credit = trace_credit.saturating_add(1);
-            }
-            return Ok(());
-        }
     }
     match *next {
         EvidenceFrame::Roles if window >= *proof_window => {
             queue_progress(tasks, window, pending)?;
             *proof_window = window + EVIDENCE_WINDOWS;
             *next = EvidenceFrame::Budget;
-            #[cfg(cyxia_business_realtime)]
-            {
-                *trace_credit = 0;
-            }
         }
         EvidenceFrame::Budget => {
             budget.queue_evidence(pending)?;
@@ -4061,10 +3953,6 @@ fn queue_activity(
             {
                 *next = EvidenceFrame::Roles;
             }
-            #[cfg(cyxia_business_realtime)]
-            {
-                *trace_credit = 0;
-            }
         }
         #[cfg(cyxia_business_package)]
         EvidenceFrame::Business => {
@@ -4075,22 +3963,17 @@ fn queue_activity(
             enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)?;
             *proof_window = (*proof_window).max(window + EVIDENCE_WINDOWS);
             *next = EvidenceFrame::Roles;
-            #[cfg(cyxia_business_realtime)]
-            {
-                *trace_credit = 0;
-            }
         }
         EvidenceFrame::Roles => {
+            // Reserve the periodic progress and accounting sequence even
+            // while a recovery transaction emits an event every window.
             #[cfg(cyxia_startup_catalog)]
             queue_recovery_report(pending)?;
-            // Fallback for a trace ring that became pending after the
-            // admission check above; the same fixed budget and queue apply.
+            // Trace output shares the existing bounded, CPU-accounted
+            // console path. Task CPUs never write the framed UART directly.
             #[cfg(cyxia_business_realtime)]
             if pending.pending() == 0 {
                 signed_business::queue_realtime_trace(pending)?;
-                if pending.pending() != 0 && trace_evidence_due(next, window, *proof_window) {
-                    *trace_credit = trace_credit.saturating_add(1);
-                }
             }
         }
     }
