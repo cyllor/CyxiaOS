@@ -222,7 +222,11 @@ class StartupDecisionBudget(unittest.TestCase):
                 [str(binary), "--nocapture"], text=True, capture_output=True, timeout=30,
             )
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("4 passed", ran.stdout)
+            self.assertIn("8 passed", ran.stdout)
+            self.assertIn(
+                "startup_headroom_allows_600us_and_1500us_then_restores_500us ... ok",
+                ran.stdout,
+            )
 
     def test_source_pins_keep_the_500us_startup_decision_contract(self):
         resident = RESIDENT.read_text()
@@ -230,6 +234,7 @@ class StartupDecisionBudget(unittest.TestCase):
         budget = BUDGET.read_text()
         for text, needle in (
             (budget, "pub const DECISION_DOMAIN_LIMIT_NS: u64 = 500_000;"),
+            (budget, "pub const STARTUP_DECISION_DOMAIN_LIMIT_NS: u64 = 1_500_000;"),
             (budget, "pub const KERNEL_COORDINATION_LIMIT_NS: u64 = 2_000_000;"),
             (resident, "const MAX_WALL_NS: u64 = 50_000_000;"),
             (resident, "const CONTROL_STARTUP_EXIT_NS: u64 = 200_000;"),
@@ -250,11 +255,12 @@ class StartupDecisionBudget(unittest.TestCase):
             "        };",
             resident,
         )
-        # Startup register Resolve waits for the full Decision window; Ingress
-        # waits for the bounded input-copy credit; Publisher waits for the full
-        # window in every phase.
+        # Startup headroom is a scoped ledger state: only the staged cold-start
+        # await enables it, and the Drop guard restores the prior limit on
+        # every return path. `minimum_decision_grant` and `turn` consume the
+        # currently effective limit instead of a hard-coded 500us constant.
         self.assertIn(
-            "        Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS,",
+            "        Some(_) if staged && role == Role::Publisher => decision_limit_ns,",
             resident,
         )
         self.assertIn(
@@ -266,8 +272,33 @@ class StartupDecisionBudget(unittest.TestCase):
             "        Some(svc)\n"
             "            if staged && svc.startup_register && svc.phase == DecisionServicePhase::Resolve =>\n"
             "        {\n"
-            "            DECISION_DOMAIN_LIMIT_NS\n"
+            "            decision_limit_ns\n"
             "        }",
+            resident,
+        )
+        self.assertIn(
+            "    let mut budget = StartupDecisionHeadroom::enter(\n"
+            "        budget,\n"
+            "        signed_business::is_staged_epoch(policy.boot_epoch()),\n"
+            "    );",
+            resident,
+        )
+        self.assertIn(
+            "        self.budget\n"
+            "            .ledger\n"
+            "            .set_startup_decision_headroom(self.previous);",
+            resident,
+        )
+        self.assertIn(
+            "        let decision_limit_ns = budget.ledger.decision_limit_ns();\n"
+            "        let credit = budget.ledger.decision_credit(domain, start.wall)?;",
+            resident,
+        )
+        self.assertIn("        (turn_limit, credit == decision_limit_ns)", resident)
+        self.assertIn(
+            "                    &tasks[index],\n"
+            "                    budget.ledger.decision_limit_ns(),\n"
+            "                )",
             resident,
         )
         # The only budget conversion is actual > reserved -> Fault::Budget;
@@ -466,6 +497,313 @@ fn runtime_400us_turn_keeps_the_remaining_decision_credit() {
     assert!(!receipt.overrun);
     assert!(!ledger.ordinary_closed());
     assert_eq!(ledger.decision_credit(1, start + 1_000_000).unwrap(), 100_000);
+}
+
+#[test]
+fn steady_decision_limit_still_refuses_above_500us() {
+    let start = WINDOW_NS;
+    let mut ledger = Cpu0BudgetLedger::new();
+    ledger.start_continuous(0, start, || Ok(())).unwrap();
+    assert!(!ledger.startup_decision_headroom());
+    assert_eq!(ledger.decision_limit_ns(), DECISION_DOMAIN_LIMIT_NS);
+    assert_eq!(ledger.decision_credit(1, start), Ok(DECISION_DOMAIN_LIMIT_NS));
+    assert_eq!(
+        ledger.reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            DECISION_DOMAIN_LIMIT_NS + 1,
+            MAX_WALL_NS,
+            start,
+            false,
+        ),
+        Err(Error::Exhausted)
+    );
+    let grant = ledger
+        .reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            DECISION_DOMAIN_LIMIT_NS,
+            MAX_WALL_NS,
+            start,
+            false,
+        )
+        .unwrap();
+    assert_eq!(grant.reserved_ns(), DECISION_DOMAIN_LIMIT_NS);
+    let receipt = ledger
+        .settle(0, grant, DECISION_DOMAIN_LIMIT_NS, start + 1_000_000)
+        .unwrap();
+    assert!(!receipt.overrun && !receipt.crossed_window);
+    assert_eq!(ledger.decision_credit(1, start + 1_000_000), Ok(0));
+}
+
+#[test]
+fn startup_headroom_allows_600us_and_1500us_then_restores_500us() {
+    let start = WINDOW_NS;
+    let mut ledger = Cpu0BudgetLedger::new();
+    ledger.start_continuous(0, start, || Ok(())).unwrap();
+    ledger.set_startup_decision_headroom(true);
+    assert!(ledger.startup_decision_headroom());
+    assert_eq!(ledger.decision_limit_ns(), STARTUP_DECISION_DOMAIN_LIMIT_NS);
+    assert_eq!(
+        ledger.decision_credit(1, start),
+        Ok(STARTUP_DECISION_DOMAIN_LIMIT_NS)
+    );
+    assert_eq!(
+        ledger.reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            STARTUP_DECISION_DOMAIN_LIMIT_NS + 1,
+            MAX_WALL_NS,
+            start,
+            false,
+        ),
+        Err(Error::Exhausted)
+    );
+    let grant = ledger
+        .reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            600_000,
+            1_000_000,
+            start,
+            false,
+        )
+        .unwrap();
+    let receipt = ledger.settle(0, grant, 600_000, start + 600_000).unwrap();
+    assert!(!receipt.overrun && !receipt.crossed_window && !ledger.ordinary_closed());
+    assert_eq!(ledger.decision_credit(1, start + 600_000), Ok(900_000));
+    let remaining = STARTUP_DECISION_DOMAIN_LIMIT_NS - 600_000;
+    let grant = ledger
+        .reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            remaining,
+            remaining,
+            start + 600_000,
+            false,
+        )
+        .unwrap();
+    let receipt = ledger
+        .settle(0, grant, remaining, start + STARTUP_DECISION_DOMAIN_LIMIT_NS)
+        .unwrap();
+    assert!(!receipt.overrun && !receipt.crossed_window && !ledger.ordinary_closed());
+    assert_eq!(
+        ledger.spent(Class::Decision),
+        STARTUP_DECISION_DOMAIN_LIMIT_NS
+    );
+    ledger.set_startup_decision_headroom(false);
+    assert!(!ledger.startup_decision_headroom());
+    assert_eq!(ledger.decision_limit_ns(), DECISION_DOMAIN_LIMIT_NS);
+    ledger
+        .account_coordination_gap(0, start + STARTUP_DECISION_DOMAIN_LIMIT_NS, 2 * WINDOW_NS, 0)
+        .unwrap();
+    assert_eq!(
+        ledger.decision_credit(1, 2 * WINDOW_NS),
+        Ok(DECISION_DOMAIN_LIMIT_NS)
+    );
+    assert_eq!(
+        ledger.reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            DECISION_DOMAIN_LIMIT_NS + 1,
+            MAX_WALL_NS,
+            2 * WINDOW_NS,
+            false,
+        ),
+        Err(Error::Exhausted)
+    );
+    let grant = ledger
+        .reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            DECISION_DOMAIN_LIMIT_NS,
+            MAX_WALL_NS,
+            2 * WINDOW_NS,
+            false,
+        )
+        .unwrap();
+    let receipt = ledger
+        .settle(0, grant, DECISION_DOMAIN_LIMIT_NS, 2 * WINDOW_NS + 500_000)
+        .unwrap();
+    assert!(!receipt.overrun && !receipt.crossed_window);
+}
+
+#[test]
+fn exiting_startup_headroom_in_the_same_window_restores_500us_credit() {
+    let start = WINDOW_NS;
+    let mut ledger = Cpu0BudgetLedger::new();
+    ledger.start_continuous(0, start, || Ok(())).unwrap();
+    ledger.set_startup_decision_headroom(true);
+    let grant = ledger
+        .reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            300_000,
+            1_000_000,
+            start,
+            false,
+        )
+        .unwrap();
+    assert!(!ledger.settle(0, grant, 300_000, start + 300_000).unwrap().overrun);
+    assert_eq!(ledger.decision_credit(1, start + 300_000), Ok(1_200_000));
+    ledger.set_startup_decision_headroom(false);
+    assert_eq!(ledger.decision_limit_ns(), DECISION_DOMAIN_LIMIT_NS);
+    assert_eq!(ledger.decision_credit(1, start + 300_000), Ok(200_000));
+    assert_eq!(
+        ledger.reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            200_001,
+            MAX_WALL_NS,
+            start + 300_000,
+            false,
+        ),
+        Err(Error::Exhausted)
+    );
+    let grant = ledger
+        .reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            200_000,
+            MAX_WALL_NS,
+            start + 300_000,
+            false,
+        )
+        .unwrap();
+    let receipt = ledger
+        .settle(0, grant, 200_000, start + 500_000)
+        .unwrap();
+    assert!(!receipt.overrun && !receipt.crossed_window && !ledger.ordinary_closed());
+    assert_eq!(ledger.decision_credit(1, start + 500_000), Ok(0));
+}
+
+#[test]
+fn startup_settlement_uses_active_limit_and_captured_failures_stay_overruns() {
+    for used in [685_344, 510_963, 546_721] {
+        let start = WINDOW_NS;
+        let mut ledger = Cpu0BudgetLedger::new();
+        ledger.start_continuous(0, start, || Ok(())).unwrap();
+        let grant = ledger
+            .reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                DECISION_DOMAIN_LIMIT_NS,
+                MAX_WALL_NS,
+                start,
+                false,
+            )
+            .unwrap();
+        let receipt = ledger.settle(0, grant, used, start + used).unwrap();
+        assert!(receipt.overrun, "captured {used}ns failure must remain an overrun");
+        assert!(!receipt.crossed_window);
+        assert_eq!(ledger.spent(Class::Decision), used);
+        assert!(ledger.ordinary_closed());
+    }
+    let start = WINDOW_NS;
+    let mut ledger = Cpu0BudgetLedger::new();
+    ledger.start_continuous(0, start, || Ok(())).unwrap();
+    ledger.set_startup_decision_headroom(true);
+    let grant = ledger
+        .reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            STARTUP_DECISION_DOMAIN_LIMIT_NS,
+            MAX_WALL_NS,
+            start,
+            false,
+        )
+        .unwrap();
+    let receipt = ledger.settle(0, grant, 685_344, start + 685_344).unwrap();
+    assert!(!receipt.overrun && !receipt.crossed_window && !ledger.ordinary_closed());
+    let remaining = STARTUP_DECISION_DOMAIN_LIMIT_NS - 685_344;
+    assert_eq!(ledger.decision_credit(1, start + 685_344), Ok(remaining));
+    let grant = ledger
+        .reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            remaining,
+            remaining,
+            start + 685_344,
+            false,
+        )
+        .unwrap();
+    let receipt = ledger
+        .settle(0, grant, remaining, start + STARTUP_DECISION_DOMAIN_LIMIT_NS)
+        .unwrap();
+    assert!(!receipt.overrun && !receipt.crossed_window && !ledger.ordinary_closed());
+    assert_eq!(
+        ledger.spent(Class::Decision),
+        STARTUP_DECISION_DOMAIN_LIMIT_NS
+    );
+
+    let mut ledger = Cpu0BudgetLedger::new();
+    ledger.start_continuous(0, start, || Ok(())).unwrap();
+    ledger.set_startup_decision_headroom(true);
+    assert_eq!(
+        ledger.reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            STARTUP_DECISION_DOMAIN_LIMIT_NS + 1,
+            MAX_WALL_NS,
+            start,
+            false,
+        ),
+        Err(Error::Exhausted)
+    );
+    let grant = ledger
+        .reserve(
+            None,
+            None,
+            Class::Decision,
+            1,
+            STARTUP_DECISION_DOMAIN_LIMIT_NS,
+            STARTUP_DECISION_DOMAIN_LIMIT_NS,
+            start,
+            false,
+        )
+        .unwrap();
+    let receipt = ledger
+        .settle(
+            0,
+            grant,
+            STARTUP_DECISION_DOMAIN_LIMIT_NS + 1,
+            start + STARTUP_DECISION_DOMAIN_LIMIT_NS + 1,
+        )
+        .unwrap();
+    assert!(receipt.overrun);
+    assert_eq!(
+        ledger.spent(Class::Decision),
+        STARTUP_DECISION_DOMAIN_LIMIT_NS + 1
+    );
+    assert!(ledger.ordinary_closed());
 }
 '''
 

@@ -981,13 +981,26 @@ class NativeSecurityWiring(unittest.TestCase):
         )
         self.assertIn("CONTROL_STARTUP_REGISTER_INGRESS_NS: u64 = 200_000", signed)
         minimum = signed.split("fn minimum_decision_grant(", 1)[1].split("fn startup_work", 1)[0]
-        self.assertIn("Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS",
+        self.assertIn("decision_limit_ns: u64", minimum)
+        self.assertNotIn("DECISION_DOMAIN_LIMIT_NS", minimum)
+        self.assertIn("Some(_) if staged && role == Role::Publisher => decision_limit_ns",
                       minimum)
         self.assertNotIn("startup_publisher_sample", minimum)
-        self.assertIn("minimum_decision_grant(policy.boot_epoch(), member.role, task)", signed)
-        self.assertIn("minimum_decision_grant(policy.boot_epoch(), role, &tasks[index])", signed)
+        self.assertIn(
+            "minimum_decision_grant(policy.boot_epoch(), member.role, task, decision_limit_ns)",
+            signed,
+        )
+        self.assertIn(
+            "minimum_decision_grant(\n"
+            "                    policy.boot_epoch(),\n"
+            "                    role,\n"
+            "                    &tasks[index],\n"
+            "                    budget.ledger.decision_limit_ns(),\n"
+            "                )",
+            signed,
+        )
         for phase, floor in (("Ingress", "CONTROL_STARTUP_REGISTER_INGRESS_NS"),
-                             ("Resolve", "DECISION_DOMAIN_LIMIT_NS")):
+                             ("Resolve", "decision_limit_ns")):
             self.assertRegex(
                 minimum,
                 r"if staged && svc.startup_register && svc.phase == DecisionServicePhase::"

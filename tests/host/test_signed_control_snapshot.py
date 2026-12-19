@@ -240,7 +240,7 @@ mod reentry {
             assert_eq!(task.context.regs,REQUEST);
             let svc=task.decision_svc.unwrap();
             assert!(svc.snapshot_read && svc.phase==DecisionServicePhase::Ingress);
-            assert_eq!(minimum_decision_grant(BOOT,role,&Task{decision_svc:Some(svc),..Task::default()}),
+            assert_eq!(minimum_decision_grant(BOOT,role,&Task{decision_svc:Some(svc),..Task::default()},DECISION_DOMAIN_LIMIT_NS),
                        DECISION_DOMAIN_LIMIT_NS);
             assert_eq!(dispatch(&mut task,true,role,0x40,0,195919,500000,false).unwrap(),
                        Some(RoleStop::Arm(104081)));
@@ -462,12 +462,12 @@ fn stopped_read_cannot_start_the_sample_clock_on_a_partial_grant() {
     }), ..Task::default() };
     // The initial trap used 80,912 ns in the failed native trace. Starting
     // a read on the 419,088 ns tail left no room to reach registration.
-    let floor = minimum_decision_grant(BOOT,Role::DeterministicController,&task);
+    let floor = minimum_decision_grant(BOOT,Role::DeterministicController,&task,DECISION_DOMAIN_LIMIT_NS);
     assert!(DECISION_DOMAIN_LIMIT_NS - 80_912 < floor);
     assert_eq!(floor,DECISION_DOMAIN_LIMIT_NS);
     // A runtime read was admitted on a 279,504 ns tail and ran over.
     // It must wait for its full ordinary turn, without taking startup credit.
-    let runtime = minimum_decision_grant(BOOT+1,Role::DeterministicController,&task);
+    let runtime = minimum_decision_grant(BOOT+1,Role::DeterministicController,&task,DECISION_DOMAIN_LIMIT_NS);
     assert!(runtime > 279_504);
     assert_eq!(runtime, CONTROL_DECISION_TURN_NS);
     assert!(runtime < DECISION_DOMAIN_LIMIT_NS);
@@ -480,8 +480,8 @@ fn publisher_input_rejects_the_observed_short_grant() {
         phase:DecisionServicePhase::Ingress, startup_register:false, snapshot_read:false,
     });
     task.context.regs[8] = 0x50;
-    let floor = |task:&Task| minimum_decision_grant(BOOT+1,Role::Publisher,task);
-    assert_eq!(minimum_decision_grant(BOOT,Role::Publisher,&task),DECISION_DOMAIN_LIMIT_NS);
+    let floor = |task:&Task| minimum_decision_grant(BOOT+1,Role::Publisher,task,DECISION_DOMAIN_LIMIT_NS);
+    assert_eq!(minimum_decision_grant(BOOT,Role::Publisher,&task,DECISION_DOMAIN_LIMIT_NS),DECISION_DOMAIN_LIMIT_NS);
     // The controller spent 156,335 ns before the 425,458 ns Publisher turn.
     assert!(DECISION_DOMAIN_LIMIT_NS - 156_335 < floor(&task));
     assert_eq!(floor(&task), CONTROL_DECISION_TURN_NS);
@@ -520,19 +520,19 @@ fn waiting_publisher_and_controller_each_get_first_access_to_shared_credit() {
         // After a 156,335 ns debit only the first request can be admitted.
         let first = order[controller];
         let second = order[publisher];
-        assert!(DECISION_DOMAIN_LIMIT_NS >= minimum_decision_grant(BOOT+1,ROLES[first],&tasks[first]));
+        assert!(DECISION_DOMAIN_LIMIT_NS >= minimum_decision_grant(BOOT+1,ROLES[first],&tasks[first],DECISION_DOMAIN_LIMIT_NS));
         assert!(DECISION_DOMAIN_LIMIT_NS - 156_335
-                < minimum_decision_grant(BOOT+1,ROLES[second],&tasks[second]));
+                < minimum_decision_grant(BOOT+1,ROLES[second],&tasks[second],DECISION_DOMAIN_LIMIT_NS));
     }
     // Clock and input fit. Interleaving a 150 us controller leg would
     // leave only 240 us for Resolve. Finish this admitted RPC first.
     let mut resume = [true; ROLE_COUNT];
     let after_clock = DECISION_DOMAIN_LIMIT_NS - 40_000;
     assert!(publisher_rpc_continues(&tasks, &resume));
-    assert!(after_clock >= minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher]));
+    assert!(after_clock >= minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher],DECISION_DOMAIN_LIMIT_NS));
     tasks[publisher].decision_svc.as_mut().unwrap().phase = DecisionServicePhase::Resolve;
     let after_input = after_clock - 110_000;
-    let resolve = minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher]);
+    let resolve = minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher],DECISION_DOMAIN_LIMIT_NS);
     assert!(after_input >= resolve && after_input - 150_000 < resolve);
     assert!(publisher_rpc_continues(&tasks, &resume));
     resume[publisher] = false;
@@ -552,7 +552,7 @@ fn late_registration_cannot_spend_a_partial_window_on_an_unusable_row() {
     let floor = |epoch,phase| minimum_decision_grant(epoch,Role::DeterministicController,
         &Task {decision_svc:Some(StoppedDecisionSvc {
             phase, startup_register:true, snapshot_read:false,
-        }),..Task::default()});
+        }),..Task::default()},DECISION_DOMAIN_LIMIT_NS);
     use DecisionServicePhase::{Ingress,Resolve};
     assert_eq!(floor(BOOT,Ingress),CONTROL_STARTUP_REGISTER_INGRESS_NS);
     assert_eq!(floor(BOOT,Resolve),DECISION_DOMAIN_LIMIT_NS);

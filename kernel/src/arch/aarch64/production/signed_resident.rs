@@ -47,9 +47,7 @@ use cyxia_kernel_core::control_plane::security_finding::{
     FINDING_REVIEW_POOL_BYTES, FindingCustody,
 };
 #[cfg(cyxia_business_package)]
-use cyxia_kernel_core::control_plane::{
-    decision_record_v3::DECISION_BYTES, role_budget_v0199::DECISION_DOMAIN_LIMIT_NS,
-};
+use cyxia_kernel_core::control_plane::decision_record_v3::DECISION_BYTES;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::security::syscall_v3::{ABI_VERSION, ValidatedCall};
 #[cfg(cyxia_startup_catalog)]
@@ -1971,19 +1969,24 @@ fn publisher_rpc_continues(tasks: &[Task; ROLE_COUNT], resume: &[bool; ROLE_COUN
 }
 
 #[cfg(cyxia_business_package)]
-fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
+fn minimum_decision_grant(
+    boot_epoch: u64,
+    role: Role,
+    task: &Task,
+    decision_limit_ns: u64,
+) -> u64 {
     let staged = signed_business::is_staged_epoch(boot_epoch);
     match task.decision_svc {
         // The cold Publisher handshake copies a request after its entry
         // trap. A partial window can be too short for that indivisible
         // phase. Wait for a fresh grant within the same Decision quota.
-        Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS,
+        Some(_) if staged && role == Role::Publisher => decision_limit_ns,
         // Once the sample window has closed even the next full Resolve
         // grant cannot meet this row's original deadline. Do not risk
         // the indivisible input copy on a short tail. A full turn still
         // authenticates the request and returns the normal service result.
         Some(svc) if staged && svc.startup_register && signed_control::snapshot_due(now_ns()) => {
-            DECISION_DOMAIN_LIMIT_NS
+            decision_limit_ns
         }
         // Use the first window's remaining credit for the bounded input
         // copy. Its resolve can then use a fresh domain window while the
@@ -1996,7 +1999,7 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         Some(svc)
             if staged && svc.startup_register && svc.phase == DecisionServicePhase::Resolve =>
         {
-            DECISION_DOMAIN_LIMIT_NS
+            decision_limit_ns
         }
         Some(svc) if staged && svc.phase != DecisionServicePhase::Ingress => {
             CONTROL_STARTUP_ENTRY_CREDIT_NS
@@ -2004,7 +2007,7 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         // Do not spend part of the only window available for the read,
         // EL0 computation and registration ingress on the initial trap.
         // The startup loop checks this before starting the sample clock.
-        Some(svc) if staged && svc.snapshot_read => DECISION_DOMAIN_LIMIT_NS,
+        Some(svc) if staged && svc.snapshot_read => decision_limit_ns,
         // A runtime ReadSnapshot also needs an indivisible protected
         // transfer. Defer a short tail, retaining the normal turn cap.
         Some(svc) if svc.snapshot_read => CONTROL_DECISION_TURN_NS,
@@ -2012,7 +2015,7 @@ fn minimum_decision_grant(boot_epoch: u64, role: Role, task: &Task) -> u64 {
         // fresh shared window before sampling, still capping the actual
         // grant at CONTROL_DECISION_TURN_NS. Never re-time a captured RPC.
         Some(_) if role == Role::Publisher && task.context.regs[8] == 4 => {
-            DECISION_DOMAIN_LIMIT_NS
+            decision_limit_ns
         }
         // The Publisher's protected request copy also needs an entire
         // ordinary turn. Resolve and SubmitPlan can still use short tails.
@@ -2315,8 +2318,10 @@ fn turn(
     };
     #[cfg(cyxia_business_package)]
     let (quota, fresh_domain) = if class == Class::Decision && signed_control::native_active() {
+        let decision_limit_ns = budget.ledger.decision_limit_ns();
         let credit = budget.ledger.decision_credit(domain, start.wall)?;
-        if credit < minimum_decision_grant(policy.boot_epoch(), member.role, task) {
+        if credit < minimum_decision_grant(policy.boot_epoch(), member.role, task, decision_limit_ns)
+        {
             return Ok(false);
         }
         let turn_limit = if signed_business::is_staged_epoch(policy.boot_epoch()) {
@@ -2326,7 +2331,7 @@ fn turn(
         } else {
             CONTROL_DECISION_TURN_NS.min(credit)
         };
-        (turn_limit, credit == DECISION_DOMAIN_LIMIT_NS)
+        (turn_limit, credit == decision_limit_ns)
     } else {
         (quota, false)
     };
@@ -3197,6 +3202,50 @@ fn refresh_control_snapshot_if_due(budget: &mut Budget, window: u64) -> Result<(
 }
 
 #[cfg(cyxia_business_package)]
+/// Scoped owner-approved startup-only Decision headroom. The guard enables
+/// the higher Decision-domain limit only for the staged cold-start control
+/// await and restores the prior ledger state when the scope ends, including
+/// every early return and error path. No other class, role or window limit
+/// changes.
+struct StartupDecisionHeadroom<'a> {
+    budget: &'a mut Budget,
+    previous: bool,
+}
+
+#[cfg(cyxia_business_package)]
+impl<'a> StartupDecisionHeadroom<'a> {
+    fn enter(budget: &'a mut Budget, active: bool) -> Self {
+        let previous = budget.ledger.startup_decision_headroom();
+        budget.ledger.set_startup_decision_headroom(active);
+        Self { budget, previous }
+    }
+}
+
+#[cfg(cyxia_business_package)]
+impl core::ops::Deref for StartupDecisionHeadroom<'_> {
+    type Target = Budget;
+    fn deref(&self) -> &Budget {
+        self.budget
+    }
+}
+
+#[cfg(cyxia_business_package)]
+impl core::ops::DerefMut for StartupDecisionHeadroom<'_> {
+    fn deref_mut(&mut self) -> &mut Budget {
+        self.budget
+    }
+}
+
+#[cfg(cyxia_business_package)]
+impl Drop for StartupDecisionHeadroom<'_> {
+    fn drop(&mut self) {
+        self.budget
+            .ledger
+            .set_startup_decision_headroom(self.previous);
+    }
+}
+
+#[cfg(cyxia_business_package)]
 fn await_deterministic_control(
     policy: &ConfirmedBootPolicy<'_>,
     manifest: &ValidatedLifecycleManifest<'_>,
@@ -3205,6 +3254,12 @@ fn await_deterministic_control(
     execution: &Execution,
     services: &mut Services,
 ) -> Result<(u64, u64), Fault> {
+    // Only the staged cold-start control await gets the approved Decision
+    // headroom. The guard restores the prior limit on every return path.
+    let mut budget = StartupDecisionHeadroom::enter(
+        budget,
+        signed_business::is_staged_epoch(policy.boot_epoch()),
+    );
     let deadline = now_ns()
         .checked_add(CONTROL_STARTUP_NS)
         .ok_or(Error::Clock)?;
@@ -3217,7 +3272,7 @@ fn await_deterministic_control(
             return Ok(ready);
         }
         if recovery::has_pending_persistence() {
-            persist_recovery(budget, 0, true)?;
+            persist_recovery(&mut budget, 0, true)?;
         }
         let role = if signed_control::startup_actor_ready(Role::Publisher) {
             Role::DeterministicController
@@ -3233,7 +3288,7 @@ fn await_deterministic_control(
                 manifest,
                 (index, 1, window),
                 &mut tasks[index],
-                budget,
+                &mut budget,
                 execution,
                 services,
             )?;
@@ -3248,7 +3303,13 @@ fn await_deterministic_control(
                 break;
             }
             let credit = budget.ledger.decision_credit(1, now)?;
-            if credit < minimum_decision_grant(policy.boot_epoch(), role, &tasks[index])
+            if credit
+                < minimum_decision_grant(
+                    policy.boot_epoch(),
+                    role,
+                    &tasks[index],
+                    budget.ledger.decision_limit_ns(),
+                )
                 || now < tasks[index].wake_ns
             {
                 break;
@@ -3271,7 +3332,7 @@ fn await_deterministic_control(
                 if next_boundary(now)? - now < CONTROL_SNAPSHOT_PHASES * CONTROL_TURN_NS + credit {
                     break;
                 }
-                refresh_control_snapshot_if_due(budget, window)?;
+                refresh_control_snapshot_if_due(&mut budget, window)?;
                 let now = now_ns();
                 if now >= deadline || now / WINDOW_NS != window || signed_control::snapshot_due(now)
                 {
@@ -3283,7 +3344,7 @@ fn await_deterministic_control(
                 manifest,
                 (index, 1, window),
                 &mut tasks[index],
-                budget,
+                &mut budget,
                 execution,
                 services,
             )?;

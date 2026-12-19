@@ -24,7 +24,8 @@ def ledger_source():
     control = (ROOT / "crates/kernel-core/src/control_plane/mod.rs").read_text()
     resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
     constants = []
-    for name in ("LIMIT_NS", "DECISION_DOMAIN_LIMIT_NS", "KERNEL_COORDINATION_LIMIT_NS", "CLASS_LIMITS"):
+    for name in ("LIMIT_NS", "DECISION_DOMAIN_LIMIT_NS", "STARTUP_DECISION_DOMAIN_LIMIT_NS",
+                 "KERNEL_COORDINATION_LIMIT_NS", "CLASS_LIMITS"):
         constants.append(re.search(r"pub const " + name + r":[^=]*=.*?;", ledger, re.S)[0])
     for name in ("CONTROL_CPU", "ROLE_COUNT"):
         constants.append(re.search(r"pub const " + name + r":.*?;", manifest, re.S)[0])
@@ -40,7 +41,9 @@ def ledger_source():
     definitions.extend(function(ledger, signature) for signature in
                        ("impl Class {", "impl Turn {", "pub struct Cpu0BudgetLedger {"))
     methods = ["pub const fn new(", "pub fn start_continuous(", "fn bind_continuous_origin(",
-               "pub fn spent(", "pub fn aligned_window(", "pub fn decision_credit(",
+               "pub fn spent(", "pub fn aligned_window(", "pub fn decision_limit_ns(",
+               "pub fn startup_decision_headroom(", "pub fn set_startup_decision_headroom(",
+               "pub fn decision_credit(",
                "pub fn ordinary_closed(", "pub fn total_spent(", "pub fn lifetime_spent(",
                "pub fn account_coordination_gap(", "fn time(", "fn enter_window(",
                "pub fn reserve_kernel_with_wall(", "fn reserve(", "pub fn settle("]
