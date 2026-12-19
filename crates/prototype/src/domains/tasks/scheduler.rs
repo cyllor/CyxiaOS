@@ -2,10 +2,12 @@ use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
 mod completion_supply;
 mod observation;
+mod profile;
 mod realtime;
 mod telemetry;
 pub use completion_supply::{BusinessReceipt, CompletionReceipt, CompletionSupply};
 pub use observation::GroupResourceObservation;
+pub use profile::{BudgetProfile, SchedulingProfile};
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
 use telemetry::GroupTelemetry;
@@ -17,13 +19,18 @@ pub use telemetry::{
 /// Per-business-core reserve for IRQ / unattributed kernel work / necessary
 /// maintenance. Design rule (V0.20 §3): 每业务核 100 ms 窗内硬承诺 ≤90 ms，
 /// 另留 10 ms 供 IRQ/未归属内核工作/必要维护；借用协议尚未实现.
-pub const IRQ_MAINTENANCE_RESERVE_NS: u64 = WINDOW_NS / 10;
+/// This legacy constant is the `SchedulingProfile::LEGACY` reserve; a
+/// scheduler built with a custom validated profile uses that profile's value.
+pub const IRQ_MAINTENANCE_RESERVE_NS: u64 = SchedulingProfile::LEGACY.irq_maintenance_reserve_ns();
 /// Hard per-window business commitment ceiling: the window minus the explicit
-/// IRQ/maintenance reserve (90 ms of each 100 ms window).
-pub const CPU_BUDGET_NS: u64 = WINDOW_NS - IRQ_MAINTENANCE_RESERVE_NS;
+/// IRQ/maintenance reserve (90 ms of each 100 ms window). Legacy value of the
+/// profile-driven `SchedulingProfile::business_budget_ns`.
+pub const CPU_BUDGET_NS: u64 = SchedulingProfile::LEGACY.business_budget_ns();
 const _: () = assert!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS == WINDOW_NS);
-pub const CONTROL_BUDGET_NS: u64 = WINDOW_NS * 7 / 10;
-pub const FAIR_WAIT_NS: u64 = WINDOW_NS;
+/// Legacy control ceiling (70 ms of the 100 ms window).
+pub const CONTROL_BUDGET_NS: u64 = SchedulingProfile::LEGACY.control_budget_ns();
+/// Legacy fairness-recovery age (one aligned window).
+pub const FAIR_WAIT_NS: u64 = SchedulingProfile::LEGACY.fair_wait_ns();
 /// Fixed default scheduler storage cap, independent of admitted RT count.
 /// The 64-bit baseline is 41,680 bytes. RT adds 64 x 136-byte job slots,
 /// 64 x 24-byte retained identity slots and 64 x 8-byte dispatch stop times:
@@ -32,7 +39,9 @@ pub const FAIR_WAIT_NS: u64 = WINDOW_NS;
 /// D01 observation records below add a separately bounded, non-spendable
 /// history for each of the sixteen registered group incarnations. Paired
 /// completion custody adds one fixed record per CPU and one thread-slot index;
-/// it does not increase either physical or control CPU-time capacity.
+/// it does not increase either physical or control CPU-time capacity. The
+/// validated `SchedulingProfile` is part of this fixed layout and adds no
+/// per-thread or per-CPU variable storage.
 pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
     + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
     + core::mem::size_of::<Option<CompletionDebt>>() * 64
@@ -312,6 +321,9 @@ fn indices(mut mask: u64) -> impl Iterator<Item = usize> {
 }
 
 pub struct Scheduler {
+    // Immutable after construction: every window roll and budget comparison
+    // below reads this one validated relationship.
+    profile: SchedulingProfile,
     groups: [Option<Group>; MAX_GROUPS],
     // Groups are append-only. Keep their identities contiguous so control
     // projection does not stride through the much larger policy records for
@@ -350,8 +362,17 @@ impl Default for Scheduler {
     }
 }
 impl Scheduler {
+    /// Construct a scheduler with the legacy 100 ms window, 90 ms business
+    /// ceiling (+10 ms IRQ/maintenance reserve) and 70 ms control ceiling.
     pub const fn new() -> Self {
+        Self::new_with_profile(SchedulingProfile::LEGACY)
+    }
+    /// Construct a scheduler with an explicitly validated window/budget
+    /// profile. The profile is fixed for the scheduler's lifetime and drives
+    /// every aligned window and budget comparison; there is no setter.
+    pub const fn new_with_profile(profile: SchedulingProfile) -> Self {
         Self {
+            profile,
             groups: [None; MAX_GROUPS],
             group_keys: [EMPTY_KEY; MAX_GROUPS],
             group_count: 0,
@@ -377,6 +398,10 @@ impl Scheduler {
                 maximum_wait_ns: 0,
             },
         }
+    }
+    /// The validated window/budget profile in force for this scheduler.
+    pub const fn profile(&self) -> SchedulingProfile {
+        self.profile
     }
     fn active_dispatches(&self) -> impl Iterator<Item = &ActiveDispatch> {
         indices(self.dispatch_cpus).filter_map(|cpu| match &self.cpus[cpu].credit {
@@ -520,6 +545,7 @@ impl Scheduler {
         actual_ns: u64,
         finished_ns: u64,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         let reservation = turn.reservation;
         let (cpu, debt) = self.completion_debt(reservation)?;
         if execution_cpu != cpu {
@@ -540,7 +566,7 @@ impl Scheduler {
         let end = reservation
             .window
             .checked_add(1)
-            .and_then(|window| window.checked_mul(WINDOW_NS))
+            .and_then(|window| window.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         let c = &mut self.cpus[cpu];
         c.spent = c
@@ -552,8 +578,8 @@ impl Scheduler {
             .saturating_sub(reservation.reserved_ns)
             .saturating_add(actual_ns);
         let overrun = actual_ns > reservation.reserved_ns
-            || c.spent > CPU_BUDGET_NS
-            || c.control_spent > CONTROL_BUDGET_NS;
+            || c.spent > profile.business_budget_ns()
+            || c.control_spent > profile.control_budget_ns();
         c.completion = None;
         self.completion_slots &= !(1 << debt.slot);
         self.last_now = self.last_now.max(finished_ns);
@@ -570,10 +596,10 @@ impl Scheduler {
         if overrun || carry_failed {
             let c = &mut self.cpus[cpu];
             c.quarantine_generation = c.quarantine_generation.max(reservation.core_generation);
-            c.recovery_after = if finished_ns.is_multiple_of(WINDOW_NS) {
+            c.recovery_after = if finished_ns.is_multiple_of(profile.window_ns()) {
                 finished_ns
             } else {
-                finished_ns.saturating_add(WINDOW_NS - finished_ns % WINDOW_NS)
+                finished_ns.saturating_add(profile.window_ns() - finished_ns % profile.window_ns())
             };
             self.stats.quarantine_mask |= 1 << cpu;
             self.stats.overruns = self.stats.overruns.saturating_add(1);
@@ -662,7 +688,7 @@ impl Scheduler {
         (budget, minimum)
     }
     fn roll(&mut self, cpu: usize, now: u64) -> Result<(), Error> {
-        let window = now / WINDOW_NS;
+        let window = now / self.profile.window_ns();
         if self.cpus[cpu].window == window {
             let c = &mut self.cpus[cpu];
             if c.carry_window == window {
@@ -738,7 +764,8 @@ impl Scheduler {
         actual_ns: u64,
         finished_ns: u64,
     ) -> Result<(), Error> {
-        let window = finished_ns / WINDOW_NS;
+        let profile = self.profile;
+        let window = finished_ns / profile.window_ns();
         let (source, group, minimum_ns, budget_ns, old_thread_carry, new_thread_carry) = {
             let t = self.threads[thread].as_mut().ok_or(Error::Stale)?;
             if t.carry_window != window {
@@ -769,7 +796,7 @@ impl Scheduler {
         }
         c.carry_spent = c.carry_spent.saturating_add(actual_ns);
         c.carry_groups[group] = c.carry_groups[group].saturating_add(extra);
-        if c.carry_spent > CPU_BUDGET_NS || new_thread_carry > budget_ns {
+        if c.carry_spent > profile.business_budget_ns() || new_thread_carry > budget_ns {
             return Err(Error::Budget);
         }
         // Applying may be temporarily blocked by another old-window service
@@ -788,7 +815,8 @@ impl Scheduler {
         actual_ns: u64,
         finished_ns: u64,
     ) -> Result<(), Error> {
-        let window = finished_ns / WINDOW_NS;
+        let profile = self.profile;
+        let window = finished_ns / profile.window_ns();
         let c = &mut self.cpus[cpu];
         if c.carry_window != window {
             c.carry_window = window;
@@ -798,7 +826,9 @@ impl Scheduler {
         }
         c.carry_spent = c.carry_spent.saturating_add(actual_ns);
         c.carry_control_spent = c.carry_control_spent.saturating_add(actual_ns);
-        if c.carry_spent > CPU_BUDGET_NS || c.carry_control_spent > CONTROL_BUDGET_NS {
+        if c.carry_spent > profile.business_budget_ns()
+            || c.carry_control_spent > profile.control_budget_ns()
+        {
             return Err(Error::Budget);
         }
         let _ = self.roll(cpu, finished_ns);
@@ -901,6 +931,7 @@ impl Scheduler {
         layout: CpuLayout,
         now: u64,
     ) -> Result<Admission, Error> {
+        let profile = self.profile;
         self.time(now)?;
         valid_key(spec.key)?;
         if self
@@ -919,7 +950,9 @@ impl Scheduler {
         self.check_recovery_floor(cpu, layout.generation)?;
         // Permanent request/identity failures cannot be hidden by temporary
         // pressure on an otherwise usable CPU.
-        if spec.budget_ns == 0 || spec.budget_ns > CPU_BUDGET_NS || spec.minimum_ns > spec.budget_ns
+        if spec.budget_ns == 0
+            || spec.budget_ns > profile.business_budget_ns()
+            || spec.minimum_ns > spec.budget_ns
         {
             return Err(Error::Budget);
         }
@@ -941,7 +974,7 @@ impl Scheduler {
             Err(Error::Busy) => return Ok(Admission::Deferred(Error::Busy)),
             Err(error) => return Err(error),
         }
-        if self.committed_ns(cpu) > CPU_BUDGET_NS - spec.budget_ns {
+        if self.committed_ns(cpu) > profile.business_budget_ns() - spec.budget_ns {
             // Live thread promises are released only by real removal. Unlike
             // the retained spawn receipt table, this occupancy can clear.
             return Ok(Admission::Deferred(Error::Capacity));
@@ -951,7 +984,7 @@ impl Scheduler {
             .spent
             .saturating_add(remaining)
             .saturating_add(spec.budget_ns)
-            > CPU_BUDGET_NS
+            > profile.business_budget_ns()
         {
             return Ok(Admission::Deferred(Error::Budget));
         }
@@ -961,7 +994,7 @@ impl Scheduler {
         if active
             .saturating_add(minimum)
             .saturating_add(spec.minimum_ns)
-            > WINDOW_NS - now % WINDOW_NS
+            > profile.window_ns() - now % profile.window_ns()
         {
             return Ok(Admission::Deferred(Error::Budget));
         }
@@ -1078,7 +1111,7 @@ impl Scheduler {
         headroom_ns: u64,
         completion_ns: u64,
     ) -> Result<Option<CompletionDispatch>, Error> {
-        if completion_ns == 0 || completion_ns > CONTROL_BUDGET_NS {
+        if completion_ns == 0 || completion_ns > self.profile.control_budget_ns() {
             return Err(Error::Range);
         }
         self.dispatch_inner(cpu, layout, now, maximum_ns, headroom_ns, completion_ns)
@@ -1099,12 +1132,13 @@ impl Scheduler {
         headroom_ns: u64,
         completion_ns: u64,
     ) -> Result<Option<Dispatch>, Error> {
+        let profile = self.profile;
         self.time(now)?;
         if !layout.permits(cpu) {
             return Err(Error::Auth);
         }
         self.check_recovery_floor(cpu, layout.generation)?;
-        if maximum_ns == 0 || headroom_ns > WINDOW_NS {
+        if maximum_ns == 0 || headroom_ns > profile.window_ns() {
             return Err(Error::Range);
         }
         if self.cpus[cpu].quarantine_generation != 0 {
@@ -1119,10 +1153,10 @@ impl Scheduler {
         self.roll(cpu, now)?;
         self.refresh_realtime(cpu, layout.generation, now);
         let realtime_event = self.realtime_event(cpu);
-        if WINDOW_NS - now % WINDOW_NS < headroom_ns {
+        if profile.window_ns() - now % profile.window_ns() < headroom_ns {
             return Ok(None);
         }
-        if self.cpus[cpu].spent >= CPU_BUDGET_NS {
+        if self.cpus[cpu].spent >= profile.business_budget_ns() {
             return Ok(None);
         }
         if completion_ns != 0 {
@@ -1131,8 +1165,9 @@ impl Scheduler {
                 .spent
                 .saturating_add(promised)
                 .saturating_add(completion_ns)
-                > CPU_BUDGET_NS
-                || self.cpus[cpu].control_spent.saturating_add(completion_ns) > CONTROL_BUDGET_NS
+                > profile.business_budget_ns()
+                || self.cpus[cpu].control_spent.saturating_add(completion_ns)
+                    > profile.control_budget_ns()
             {
                 return Ok(None);
             }
@@ -1142,9 +1177,10 @@ impl Scheduler {
         } else {
             self.remaining_promises(cpu, None).1
         };
-        let wall_remaining = (WINDOW_NS - now % WINDOW_NS).saturating_sub(completion_ns);
+        let wall_remaining =
+            (profile.window_ns() - now % profile.window_ns()).saturating_sub(completion_ns);
         let physical_remaining =
-            (CPU_BUDGET_NS - self.cpus[cpu].spent).saturating_sub(completion_ns);
+            (profile.business_budget_ns() - self.cpus[cpu].spent).saturating_sub(completion_ns);
         // Preserve the same strict tiers and tie breaks without separate
         // scans to discover whether any minimum or overdue thread exists.
         let mut chosen: Option<(usize, u8)> = None;
@@ -1174,7 +1210,7 @@ impl Scheduler {
                 0
             } else if t.spent < t.spec.minimum_ns {
                 1
-            } else if now.saturating_sub(t.ready_since) >= FAIR_WAIT_NS {
+            } else if now.saturating_sub(t.ready_since) >= profile.fair_wait_ns() {
                 2
             } else {
                 3
@@ -1223,9 +1259,9 @@ impl Scheduler {
         let minimum = rank == 1;
         let guard = rank == 2;
         let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
-        let end = (now / WINDOW_NS)
+        let end = (now / profile.window_ns())
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         let stop_at_ns = end.saturating_sub(completion_ns).min(realtime_event);
         let mut reserved = maximum_ns
@@ -1257,7 +1293,7 @@ impl Scheduler {
             group: t.spec.group,
             cpu: t.spec.cpu,
             core_generation: layout.generation,
-            window: now / WINDOW_NS,
+            window: now / profile.window_ns(),
             started_ns: now,
             reserved_ns: reserved,
             stop_at_ns,
@@ -1323,6 +1359,7 @@ impl Scheduler {
         now: u64,
         maximum_ns: u64,
     ) -> Result<Option<Dispatch>, Error> {
+        let profile = self.profile;
         self.time(now)?;
         let i = self.thread(caller)?;
         let t = self.threads[i].ok_or(Error::Stale)?;
@@ -1356,13 +1393,14 @@ impl Scheduler {
         }
         let realtime_event = self.realtime_event(cpu).min(self.realtime_event(source));
         let (protected, minimum) = self.remaining_promises(cpu, Some(caller));
-        let physical = CPU_BUDGET_NS
+        let physical = profile
+            .business_budget_ns()
             .saturating_sub(self.cpus[cpu].spent)
             .saturating_sub(protected);
         let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
-        let end = (now / WINDOW_NS)
+        let end = (now / profile.window_ns())
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         let stop_at_ns = end.min(realtime_event);
         let reserved = maximum_ns
@@ -1384,7 +1422,7 @@ impl Scheduler {
             group: t.spec.group,
             cpu: cpu as u16,
             core_generation: layout.generation,
-            window: now / WINDOW_NS,
+            window: now / profile.window_ns(),
             started_ns: now,
             reserved_ns: reserved,
             stop_at_ns,
@@ -1430,6 +1468,7 @@ impl Scheduler {
         Ok(Some(d))
     }
     pub fn resize_dispatch(&mut self, d: Dispatch, reserved_ns: u64) -> Result<Dispatch, Error> {
+        let profile = self.profile;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
         if self.cpus[cpu].completion.is_some() {
@@ -1453,7 +1492,7 @@ impl Scheduler {
         let end = d
             .window
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         if reserved_ns > t.spec.budget_ns.saturating_sub(base)
             || reserved_ns
@@ -1461,7 +1500,8 @@ impl Scheduler {
                     .as_ref()
                     .map_or(u64::MAX, RealtimeState::remaining)
             || reserved_ns
-                > CPU_BUDGET_NS
+                > profile
+                    .business_budget_ns()
                     .saturating_sub(cpu_base)
                     .saturating_sub(protected)
             || reserved_ns > end.saturating_sub(d.started_ns)
@@ -1485,7 +1525,8 @@ impl Scheduler {
             if reserved_ns.saturating_add(minimum)
                 > end.saturating_sub(d.started_ns.max(self.last_now))
                 || (d.reason != DispatchReason::Service
-                    && cpu_base.saturating_add(reserved_ns).saturating_add(minimum) > CPU_BUDGET_NS)
+                    && cpu_base.saturating_add(reserved_ns).saturating_add(minimum)
+                        > profile.business_budget_ns())
             {
                 return Err(Error::Budget);
             }
@@ -1561,6 +1602,7 @@ impl Scheduler {
         finished_ns: u64,
         ran_workload: bool,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
         let (completion_started, stop) = if let Some(debt) = self.cpus[cpu].completion {
@@ -1599,7 +1641,7 @@ impl Scheduler {
         let end = d
             .window
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         self.last_now = self.last_now.max(finished_ns);
         let base = t.spent.saturating_sub(d.reserved_ns);
@@ -1677,12 +1719,13 @@ impl Scheduler {
         }
         if overrun || carry_failed {
             self.cpus[cpu].quarantine_generation = d.core_generation;
-            self.cpus[cpu].recovery_after =
-                if finished_ns > end && !finished_ns.is_multiple_of(WINDOW_NS) {
-                    finished_ns.saturating_add(WINDOW_NS - finished_ns % WINDOW_NS)
-                } else {
-                    finished_ns
-                };
+            self.cpus[cpu].recovery_after = if finished_ns > end
+                && !finished_ns.is_multiple_of(profile.window_ns())
+            {
+                finished_ns.saturating_add(profile.window_ns() - finished_ns % profile.window_ns())
+            } else {
+                finished_ns
+            };
             self.stats.overruns = self.stats.overruns.saturating_add(1);
             self.stats.quarantine_mask |= 1u64 << cpu;
             return Err(Error::Budget);
@@ -1718,7 +1761,7 @@ impl Scheduler {
         if now < c.recovery_after {
             return Err(Error::Busy);
         }
-        if self.committed_ns(cpu) > CPU_BUDGET_NS {
+        if self.committed_ns(cpu) > self.profile.business_budget_ns() {
             return Err(Error::Capacity);
         }
         self.cpus[cpu].recovery_generation_floor = layout.generation;
@@ -1820,6 +1863,7 @@ impl Scheduler {
         layout: CpuLayout,
         now: u64,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         self.time(now)?;
         let i = self.thread(key)?;
         let initial = self.threads[i].ok_or(Error::Stale)?;
@@ -1856,7 +1900,7 @@ impl Scheduler {
         self.roll(old, now)?;
         self.roll(cpu, now)?;
         let t = self.threads[i].ok_or(Error::Stale)?;
-        if self.committed_ns(cpu).saturating_add(t.spec.budget_ns) > CPU_BUDGET_NS {
+        if self.committed_ns(cpu).saturating_add(t.spec.budget_ns) > profile.business_budget_ns() {
             return Err(Error::Capacity);
         }
         let (outstanding, destination_minimum) = self.remaining_promises(cpu, None);
@@ -1868,7 +1912,7 @@ impl Scheduler {
             .spent
             .saturating_add(outstanding)
             .saturating_add(incoming)
-            > CPU_BUDGET_NS
+            > profile.business_budget_ns()
         {
             return Err(Error::Budget);
         }
@@ -1880,7 +1924,9 @@ impl Scheduler {
         } else {
             0
         };
-        if destination_minimum.saturating_add(incoming_minimum) > WINDOW_NS - now % WINDOW_NS {
+        if destination_minimum.saturating_add(incoming_minimum)
+            > profile.window_ns() - now % profile.window_ns()
+        {
             return Err(Error::Budget);
         }
         // Destination accounts carried consumption; source debits are retained
@@ -2015,11 +2061,12 @@ impl Scheduler {
     /// Pending control and business credits remain visible after a clock roll
     /// or ownership change until their exact completion has been accounted.
     pub fn cpu_window_usage(&self, cpu: usize, now: u64) -> Result<(u64, u64), Error> {
+        let window_ns = self.profile.window_ns();
         let c = self.cpus.get(cpu).ok_or(Error::Range)?;
         if c.window == u64::MAX {
             return Ok((0, 0));
         }
-        if now / WINDOW_NS < c.window {
+        if now / window_ns < c.window {
             return Err(Error::Stale);
         }
         let reserved = match &c.credit {
@@ -2027,10 +2074,10 @@ impl Scheduler {
             Some(CpuCredit::Control(d)) => d.reserved_ns,
             None => 0,
         } + c.completion.map_or(0, |debt| debt.reservation.reserved_ns);
-        if now / WINDOW_NS > c.window && now / WINDOW_NS == c.carry_window {
+        if now / window_ns > c.window && now / window_ns == c.carry_window {
             return Ok((c.carry_spent, reserved));
         }
-        if now / WINDOW_NS > c.window
+        if now / window_ns > c.window
             && c.credit.is_none()
             && c.completion.is_none()
             && now >= c.recovery_after
@@ -2063,6 +2110,7 @@ impl Scheduler {
         required_ns: u64,
         headroom_ns: u64,
     ) -> Result<Option<ControlCredit>, Error> {
+        let profile = self.profile;
         if cpu >= 64
             || layout.generation == 0
             || layout.healthy_mask & (1u64 << cpu) == 0
@@ -2071,15 +2119,18 @@ impl Scheduler {
             return Err(Error::Auth);
         }
         self.check_recovery_floor(cpu, layout.generation)?;
-        if required_ns == 0 || required_ns > CONTROL_BUDGET_NS || headroom_ns > WINDOW_NS {
+        if required_ns == 0
+            || required_ns > profile.control_budget_ns()
+            || headroom_ns > profile.window_ns()
+        {
             return Err(Error::Range);
         }
         self.time(now)?;
         // A credit is not issuable unless the exact aligned expiry is
         // representable. Otherwise complete_control cannot settle its key.
-        let end = (now / WINDOW_NS)
+        let end = (now / profile.window_ns())
             .checked_add(1)
-            .and_then(|window| window.checked_mul(WINDOW_NS))
+            .and_then(|window| window.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         let remaining_ns = end - now;
         if self.cpus[cpu].credit.is_some() || self.cpus[cpu].completion.is_some() {
@@ -2097,10 +2148,11 @@ impl Scheduler {
         let envelope = required_ns.max(headroom_ns);
         let c = self.cpus[cpu];
         if required_ns
-            > CPU_BUDGET_NS
+            > profile
+                .business_budget_ns()
                 .saturating_sub(c.spent)
                 .saturating_sub(promised)
-            || required_ns > CONTROL_BUDGET_NS.saturating_sub(c.control_spent)
+            || required_ns > profile.control_budget_ns().saturating_sub(c.control_spent)
             || envelope > remaining_ns.saturating_sub(minimum)
             || envelope > self.realtime_event(cpu).saturating_sub(now)
             || (self.realtime_live != 0
@@ -2116,7 +2168,7 @@ impl Scheduler {
             sequence,
             cpu: cpu as u16,
             core_generation: layout.generation,
-            window: now / WINDOW_NS,
+            window: now / profile.window_ns(),
             started_ns: now,
             reserved_ns: required_ns,
             control_total_ns: c.control_spent + required_ns,
@@ -2138,6 +2190,7 @@ impl Scheduler {
         actual_ns: u64,
         finished_ns: u64,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         let cpu = usize::from(credit.cpu);
         let c = self.cpus.get(cpu).ok_or(Error::Range)?;
         if !matches!(c.credit, Some(CpuCredit::Control(current)) if current == credit) {
@@ -2149,7 +2202,7 @@ impl Scheduler {
         let end = credit
             .window
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         let c = &mut self.cpus[cpu];
         c.spent = c
@@ -2166,8 +2219,8 @@ impl Scheduler {
         // ledger. Known failed work still owes its full late-window charge;
         // quarantine alone must not let a later metered roll erase that cost.
         let overrun = actual_ns > credit.reserved_ns
-            || c.spent > CPU_BUDGET_NS
-            || c.control_spent > CONTROL_BUDGET_NS;
+            || c.spent > profile.business_budget_ns()
+            || c.control_spent > profile.control_budget_ns();
         // Equal wall samples can contain positive CPU cost. Otherwise an
         // exact end boundary belongs to the preceding occupied window.
         let charged_through = finished_ns.saturating_sub(1).max(credit.started_ns);
@@ -2178,10 +2231,10 @@ impl Scheduler {
         if overrun || carry_failed {
             let c = &mut self.cpus[cpu];
             c.quarantine_generation = c.quarantine_generation.max(credit.core_generation);
-            c.recovery_after = if finished_ns.is_multiple_of(WINDOW_NS) {
+            c.recovery_after = if finished_ns.is_multiple_of(profile.window_ns()) {
                 finished_ns
             } else {
-                finished_ns.saturating_add(WINDOW_NS - finished_ns % WINDOW_NS)
+                finished_ns.saturating_add(profile.window_ns() - finished_ns % profile.window_ns())
             };
             self.stats.quarantine_mask |= 1u64 << cpu;
             self.stats.overruns = self.stats.overruns.saturating_add(1);
@@ -2206,6 +2259,7 @@ impl Scheduler {
         finished: u64,
         generation: u64,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         if cpu >= 64 || generation == 0 || actual > finished {
             return Err(Error::Range);
         }
@@ -2213,19 +2267,21 @@ impl Scheduler {
             return Err(Error::Busy);
         }
         let started = finished - actual;
-        if self.cpus[cpu].window != u64::MAX && self.cpus[cpu].window > started / WINDOW_NS {
+        if self.cpus[cpu].window != u64::MAX
+            && self.cpus[cpu].window > started / profile.window_ns()
+        {
             return Err(Error::Stale);
         }
-        let end = (started / WINDOW_NS)
+        let end = (started / profile.window_ns())
             .checked_add(1)
-            .and_then(|window| window.checked_mul(WINDOW_NS))
+            .and_then(|window| window.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         self.roll(cpu, started)?;
         self.last_now = self.last_now.max(finished);
         self.cpus[cpu].spent = self.cpus[cpu].spent.saturating_add(actual);
         self.cpus[cpu].control_spent = self.cpus[cpu].control_spent.saturating_add(actual);
-        let overrun = self.cpus[cpu].spent > CPU_BUDGET_NS
-            || self.cpus[cpu].control_spent > CONTROL_BUDGET_NS
+        let overrun = self.cpus[cpu].spent > profile.business_budget_ns()
+            || self.cpus[cpu].control_spent > profile.control_budget_ns()
             || finished > end;
         // Preserve the same conservative occupied-window debit used by
         // complete_control; this does not authorize any replacement work.
@@ -2237,10 +2293,10 @@ impl Scheduler {
         if overrun || carry_failed {
             self.cpus[cpu].quarantine_generation =
                 self.cpus[cpu].quarantine_generation.max(generation);
-            self.cpus[cpu].recovery_after = if finished.is_multiple_of(WINDOW_NS) {
+            self.cpus[cpu].recovery_after = if finished.is_multiple_of(profile.window_ns()) {
                 finished
             } else {
-                finished.saturating_add(WINDOW_NS - finished % WINDOW_NS)
+                finished.saturating_add(profile.window_ns() - finished % profile.window_ns())
             };
             self.stats.quarantine_mask |= 1u64 << cpu;
             self.stats.overruns = self.stats.overruns.saturating_add(1);

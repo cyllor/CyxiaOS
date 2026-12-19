@@ -549,6 +549,57 @@ pub(super) fn fence_vm_admission() {
     VM_ADMISSION.close();
 }
 
+/// The signed D02 task-group identity for `epoch`.
+///
+/// Derived only from the immutable signed task-services grant, and only after
+/// that grant's group has been staged for this boot epoch. Reading this does
+/// not borrow the D02 owner state; callers must still prove the live
+/// registration (owner version and scheduler group generation) at the use
+/// point.
+pub(in super::super) fn d02_target(epoch: u64) -> Result<Identity, Error> {
+    if epoch == 0 || !prepared(epoch) {
+        return Err(Error::NotReady);
+    }
+    let id = u64::from(u32::from_le_bytes(GRANTS[..4].try_into().unwrap()));
+    // Same bound `qualify` enforces on the signed grant.
+    if id <= CHILD_ID {
+        return Err(Error::Denied);
+    }
+    Ok(Identity {
+        id,
+        generation: epoch,
+    })
+}
+
+/// CPU0 access to the protected D02 owner while the business epoch is still
+/// unpublished.
+///
+/// `signed_business::open` releases `EPOCH` only after preparation and hands
+/// the group to its worker through `take()`; no worker or interrupt touches
+/// `D02` before that. Once the epoch is published, the group CPU owns a
+/// permanent `&mut Group` in the default profile and some D02 retirement calls
+/// (`Group::retire_child`, `Group::retire`) run outside `try_scheduler`, so
+/// there is no lock CPU0 could take that excludes them. This accessor
+/// therefore fails closed after the epoch handoff instead of aliasing
+/// `&mut Owner`. Run-time D02 policy application needs a serial group-owned
+/// operation channel (or a single D02 gate held by every D02 call site).
+pub(in super::super) fn with_d02<T>(
+    epoch: u64,
+    access: impl FnOnce(&mut d02::Owner) -> Result<T, Error>,
+) -> Result<T, Error> {
+    if cpu::slot() != 0
+        || epoch == 0
+        || super::EPOCH.load(Ordering::Acquire) != 0
+        || !prepared(epoch)
+    {
+        return Err(Error::Denied);
+    }
+    // SAFETY: CPU0 is the only D02 user before the epoch handoff: workers are
+    // blocked on EPOCH, and no IRQ path touches this static. The borrow is
+    // consumed by `access` and cannot escape.
+    access(unsafe { &mut *addr_of_mut!(D02) })
+}
+
 fn admit_vm(holder: Identity, deadline_ns: Option<u64>) -> Result<(), SvcError> {
     if deadline_ns.is_some_and(|deadline| now_ns() >= deadline) {
         return Err(SvcError::Busy);

@@ -203,6 +203,11 @@ pub(super) fn queue_realtime_trace(
 mod settlement;
 #[path = "signed_business/settlement_finish.rs"]
 mod settlement_finish;
+// F02-01/G3: default-off GENERAL-only native caller for the paired completion
+// reserve (whole module is compiled only with the build gate below).
+#[cfg(cyxia_completion_supply)]
+#[path = "signed_business/completion_supply.rs"]
+mod completion_supply;
 // Charges the mailboxes, the reliable-wake handshake words above and the
 // bounded wait attribution probe as one preallocated settlement table.
 pub(super) const SETTLEMENT_METADATA_BYTES: usize = settlement::METADATA_BYTES;
@@ -240,6 +245,9 @@ mod task_services;
 pub(super) use task_services::{
     BBM_PROTECTED_BYTES, GROUP_CPU, LOCK_TICKET_PROTECTED_BYTES, OWNER_CONTEXT_METADATA_BYTES,
 };
+// Protected D02 policy-boundary accessors for the signed control owner.
+#[cfg(cyxia_business_task_services)]
+pub(super) use task_services::{d02_target, with_d02};
 #[cfg(cyxia_business_task_services)]
 pub(super) fn vm_ledger_context() -> bool {
     task_services::owner_context::ledger_context()
@@ -315,6 +323,60 @@ const EXIT_MARGIN_NS: u64 = 100_000;
 // checked copies, synchronous page-table changes and dispatch settlement.
 #[cfg(cyxia_business_task_services)]
 const TASK_SERVICE_EXIT_MARGIN_NS: u64 = 500_000;
+// The first page-fault / forced-stop turn performs its EL1 stop fence, leaf
+// installation and exit bookkeeping inside the same dispatch as the faulting
+// EL0. This shared path is covered for the group-parallel trials
+// (v0303-group-parallel-trial: arena, fork-vm and epoll builds) and the
+// dynamic-channel runtime (dynamic-epoll). The long dynamic-runtime-only
+// FILE/thread trials (dynamic-sdk, dynamic-thread) stay on the original
+// budget: the extra cap halved their measured progress and timed out the 120s
+// case. Reserve a bounded, explicit stop headroom above the unchanged EL0
+// slice for those builds. The scheduler's `actual_ns > reserved_ns` check is
+// not relaxed; the EL0 wall deadline still comes from MAX_SLICE_NS (see
+// task_service_el0_basis), so this reserve can only absorb EL1 stop/mutation
+// work and never extends the EL0 slice itself. A signed realtime catalog
+// (cyxia_business_realtime) keeps its original reservation; resident-net
+// builds keep the original reservation because their network worker branch
+// keys on `grant.reserved_ns == MAX_SLICE_NS`.
+#[cfg(all(
+    any(
+        feature = "v0303-group-parallel-trial",
+        feature = "v0303-dynamic-channel-trial"
+    ),
+    not(cyxia_business_realtime),
+    not(cyxia_resident_net)
+))]
+const TASK_SERVICE_STOP_RESERVE_NS: u64 = 750_000;
+/// EL0 deadline basis for a task-service turn. The task-service build adds
+/// TASK_SERVICE_STOP_RESERVE_NS to the reservation; the timed envelope must
+/// stay at the original MAX_SLICE_NS basis, capped by the actual grant so a
+/// residual reservation can never extend the slice.
+#[cfg(all(
+    any(
+        feature = "v0303-group-parallel-trial",
+        feature = "v0303-dynamic-channel-trial"
+    ),
+    not(cyxia_business_realtime),
+    not(cyxia_resident_net)
+))]
+const fn task_service_el0_basis(reserved_ns: u64) -> u64 {
+    if reserved_ns < MAX_SLICE_NS {
+        reserved_ns
+    } else {
+        MAX_SLICE_NS
+    }
+}
+#[cfg(not(all(
+    any(
+        feature = "v0303-group-parallel-trial",
+        feature = "v0303-dynamic-channel-trial"
+    ),
+    not(cyxia_business_realtime),
+    not(cyxia_resident_net)
+)))]
+const fn task_service_el0_basis(reserved_ns: u64) -> u64 {
+    reserved_ns
+}
 const HEADROOM_NS: u64 = 5_000_000;
 const POLL_NS: u64 = 2_000_000;
 const STARTUP_POLL_NS: u64 = 100_000_000;
@@ -1148,6 +1210,12 @@ pub(super) fn prepare(
         group
     };
     let budget_ns = CPU_BUDGET_NS;
+    // Candidate GENERAL-only completion reserve: take the independently
+    // prepaid post-stop interval out of this root's promise so the existing
+    // `spent + promised + completion <= CPU_BUDGET_NS` admission can hold.
+    // Default builds compile this out and keep the original 90 ms promise.
+    #[cfg(cyxia_completion_supply)]
+    let budget_ns = budget_ns.saturating_sub(completion_supply::RESERVE_NS);
     #[cfg(cyxia_resident_net)]
     let budget_ns = if slot == network_worker::CPU && network_worker::staged(epoch) {
         budget_ns - network_worker::BUDGET_NS
@@ -2287,7 +2355,11 @@ pub(crate) fn worker(slot: usize) -> ! {
         }
         // Receipt delivery, epoch retirement and owner wakes above remain
         // live. Never hold a permit or the scheduler gate across this wait.
-        #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+        // Every startup-catalog non-RT business profile shares the measured
+        // GENERAL-dispatch pacing gate: a burst of short dispatches can
+        // otherwise publish settlements faster than CPU0 can drain them
+        // inside the unchanged 2 ms EL1 coordination envelope.
+        #[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
         if super::signed_resident::dynamic_dispatch_deferred(now_ns()) {
             drop(permit);
             poll_later();
@@ -2295,6 +2367,10 @@ pub(crate) fn worker(slot: usize) -> ! {
         }
         let placement = layout(epoch);
         let started = timer::cpu_ticks();
+        #[cfg(cyxia_completion_supply)]
+        let mut paired_completion: Option<
+            cyxia_prototype::domains::tasks::CompletionReservation,
+        > = None;
         let dispatched = try_scheduler(|scheduler| {
             let mut operation_now_ns = now_ns();
             let mut rejected_sequence = 0;
@@ -2305,6 +2381,33 @@ pub(crate) fn worker(slot: usize) -> ! {
                 let maximum_ns = native_turn::DISPATCH_NS;
                 #[cfg(not(feature = "v0303-realtime"))]
                 let maximum_ns = MAX_SLICE_NS;
+                // The first page-fault / forced-stop turn performs its EL1
+                // stop fence and leaf installation inside the same dispatch
+                // as the faulting EL0. Reserve explicit bounded stop headroom
+                // for the group-parallel and dynamic-channel builds;
+                // task_service_el0_basis keeps the EL0 deadline on the
+                // unchanged MAX_SLICE_NS basis and the scheduler's
+                // actual <= reserved check is not relaxed.
+                #[cfg(all(
+                    any(
+                        feature = "v0303-group-parallel-trial",
+                        feature = "v0303-dynamic-channel-trial"
+                    ),
+                    not(cyxia_business_realtime),
+                    not(cyxia_resident_net)
+                ))]
+                let maximum_ns = maximum_ns + TASK_SERVICE_STOP_RESERVE_NS;
+                #[cfg(cyxia_completion_supply)]
+                let dispatch = completion_supply::dispatch(
+                    scheduler,
+                    slot,
+                    placement,
+                    operation_now_ns,
+                    maximum_ns,
+                    HEADROOM_NS,
+                    &mut paired_completion,
+                )?;
+                #[cfg(not(cyxia_completion_supply))]
                 let dispatch = scheduler.dispatch_with_window_headroom(
                     slot,
                     placement,
@@ -2477,8 +2580,7 @@ pub(crate) fn worker(slot: usize) -> ! {
         #[cfg(feature = "v0303-group-parallel-trial")]
         if task_services::parallel::owns(dispatch.thread) {
             let margin = TASK_SERVICE_EXIT_MARGIN_NS;
-            let remaining = dispatch
-                .reserved_ns
+            let remaining = task_service_el0_basis(dispatch.reserved_ns)
                 .saturating_sub(margin)
                 .saturating_sub(timer::cpu_elapsed_ns(started));
             let now = now_ns();
@@ -2558,8 +2660,7 @@ pub(crate) fn worker(slot: usize) -> ! {
         } else {
             exit_margin
         };
-        let remaining = dispatch
-            .reserved_ns
+        let remaining = task_service_el0_basis(dispatch.reserved_ns)
             .saturating_sub(exit_margin)
             .saturating_sub(timer::cpu_elapsed_ns(started));
         let now = now_ns();
@@ -2734,6 +2835,61 @@ pub(crate) fn worker(slot: usize) -> ! {
                 }
             }
         };
+        // GENERAL-only completion reserve native caller (default-off build
+        // gate). The trusted worker owns the exact stopped dispatch and the
+        // architectural entry fact; retry only the settlement scheduler gate,
+        // never the already-stopped body. This mirrors the non-paired
+        // post-settlement decisions below and keeps the original mailbox path
+        // untouched for default builds and for every fallback/RT dispatch.
+        #[cfg(cyxia_completion_supply)]
+        if let Some(reservation) = paired_completion.take() {
+            let cost_ns = timer::cpu_elapsed_ns(started);
+            let stopped_ns = now_ns();
+            // Same terminal admission fence the mailbox submit path applies
+            // before any settlement bookkeeping.
+            scheduler_terminal_check();
+            let stop = if entered {
+                cyxia_prototype::domains::tasks::ExecutionStop::Returned
+            } else {
+                cyxia_prototype::domains::tasks::ExecutionStop::NotEntered
+            };
+            let settled = loop {
+                if try_claim_settlement_scheduler() {
+                    break access_scheduler(|scheduler| {
+                        completion_supply::settle(
+                            scheduler,
+                            dispatch,
+                            reservation,
+                            stop,
+                            next,
+                            entered,
+                            failed,
+                            cost_ns,
+                            stopped_ns,
+                            layout(epoch),
+                            now_ns,
+                            timer::cpu_ticks,
+                        )
+                    });
+                }
+                poll_later();
+            };
+            if settled.is_err() {
+                retire(slot, thread, storage, context);
+            }
+            if entered && !failed && dispatch.thread == thread {
+                let _ = TURNS[index].fetch_update(
+                    Ordering::Release,
+                    Ordering::Relaxed,
+                    |turns| turns.checked_add(1),
+                );
+            }
+            if next == RunState::Exited {
+                retire(slot, thread, storage, context);
+            }
+            drop(permit);
+            continue;
+        }
         #[cfg(feature = "v0303-linux-process-trial")]
         let linux_before_settle_ns = timer::cpu_elapsed_ns(started);
         let mut request = settlement::Request::new(dispatch, next, entered);

@@ -124,6 +124,20 @@ PARALLEL_MAGIC = 0x4359585041524131
 PARALLEL_FIELDS = ("magic", "version", "entered_cpu_mask", "max_contexts", "overlaps",
                    "returned_cpu_mask", "metadata_contentions", "outstanding_after_retirement",
                    "reserved_0", "reserved_1", "reserved_2", "reserved_3")
+PARALLEL_SETTLEMENT_MAGIC = 0x4359585053455431
+PARALLEL_SETTLEMENT_FIELDS = (
+    "state", "magic", "version", "cpu", "thread_id", "thread_generation",
+    "sequence", "window", "reserved_ns", "actual_ns", "error", "settled",
+    "reserved_0", "reserved_1", "reserved_2", "reserved_3",
+)
+# Fieldless cyxia_prototype::domains::Error discriminants, in enum order.
+TASKS_ERROR_NAMES = {
+    0: "Format", 1: "Auth", 2: "Schema", 3: "Stale", 4: "Capacity", 5: "Budget",
+    6: "Conflict", 7: "Expired", 8: "Unsupported", 9: "Busy", 10: "Again",
+    11: "NotFound", 12: "Exists", 13: "NotDirectory", 14: "IsDirectory",
+    15: "NotEmpty", 16: "Range", 17: "Io", 18: "Overflow", 19: "NotReady",
+    20: "ReadOnly",
+}
 FORK_SVCS = (29, 29, 59, 59, 25, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 FORK_VM_SVCS = (29, 29, 59, 59, 25, 222, 226, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 THREAD_SIGNAL_ROUND_SVCS = (135, 130, 136, 135, 135, 136)
@@ -275,6 +289,41 @@ def decode_parallel_progress(raw):
         require(row["magic"] == PARALLEL_MAGIC and row["version"] == 1,
                 "unrecognized native parallel report")
         result.update({field: row[field] for field in PARALLEL_FIELDS[2:8]})
+    return result
+
+
+def decode_parallel_settlement_diagnostic(raw):
+    """First failed non-IPC parallel dispatch settlement; never a verdict.
+
+    The record is published before request_failed_dispatch / request_retirement
+    selects the retained finalizer. It preserves the rejected dispatch
+    identity, reservation/actual pair and scheduler error that would otherwise
+    be visible only as the conservative exit code 125. Missing or torn samples
+    do not change any protected result.
+    """
+    require(len(raw) == 128, "unexpected parallel settlement diagnostic extent")
+    values = struct.unpack("<16Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 128,
+              "selection": "FIRST_NON_IPC_PARALLEL_SETTLEMENT_FAILURE",
+              "atomic_snapshot": False}
+    if not any(values):
+        return result
+    row = dict(zip(PARALLEL_SETTLEMENT_FIELDS, values, strict=True))
+    require(row["state"] == 2, "unpublished parallel settlement diagnostic")
+    require(row["magic"] == PARALLEL_SETTLEMENT_MAGIC and row["version"] == 1,
+            "unrecognized parallel settlement diagnostic header")
+    require(row["settled"] == 2, "parallel settlement diagnostic is not a rejected settlement")
+    require(0 <= row["cpu"] < 4, "unexpected parallel settlement diagnostic CPU")
+    require(row["thread_generation"] != 0, "missing parallel settlement thread generation")
+    result.update(raw_fields=row, published_sample_complete=True,
+                  identity={"cpu": row["cpu"], "thread_id": row["thread_id"],
+                            "thread_generation": row["thread_generation"]},
+                  dispatch={"sequence": row["sequence"], "window": row["window"],
+                            "reserved_ns": row["reserved_ns"], "actual_ns": row["actual_ns"],
+                            "excess_cpu_ns": max(0, row["actual_ns"] - row["reserved_ns"])},
+                  error=row["error"],
+                  error_name=TASKS_ERROR_NAMES.get(row["error"], "Unknown"),
+                  settled=False, settlement="rejected")
     return result
 
 
@@ -489,6 +538,13 @@ class NativeWorkload:
             # neither optional observation may change the protected verdict.
             self.extra_reports["child-failure-diagnostic"] = ("V0303_NATIVE_CHILD_FAILURE_DIAGNOSTIC", 256)
             self.optional_observation_reports = self.optional_observation_reports | {"child-failure-diagnostic"}
+            # Only non-IPC group-parallel kernels compile this record. It
+            # preserves the rejected settlement cause that used to surface
+            # only as the conservative exit code 125.
+            self.extra_reports["parallel-settlement-diagnostic"] = (
+                "V0303_NATIVE_PARALLEL_SETTLEMENT_DIAGNOSTIC", 128)
+            self.optional_observation_reports = self.optional_observation_reports | {
+                "parallel-settlement-diagnostic"}
         if case in PROVIDER_CASES:
             self.source = ROOT / "tools/fixtures/v0303-native-provider.cc"
             self.extra_sources = tuple(dict.fromkeys((*self.extra_sources, *provider_input.INPUTS)))
@@ -920,6 +976,13 @@ class NativeWorkload:
             except ValueError as error:
                 child_failure = {"authoritative": False, "decode_error": str(error)}
             result["child_failure"] = child_failure
+        if "parallel-settlement-diagnostic" in self.extra_reports:
+            try:
+                settlement = decode_parallel_settlement_diagnostic(
+                    captures.get("parallel-settlement-diagnostic", b""))
+            except ValueError as error:
+                settlement = {"authoritative": False, "decode_error": str(error)}
+            result["parallel_settlement_failure"] = settlement
         if "fork-retirement-observation" in self.extra_reports:
             try:
                 fork_retirement = decode_fork_retirement_observation(

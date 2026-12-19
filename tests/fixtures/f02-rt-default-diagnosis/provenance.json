@@ -1,0 +1,201 @@
+{
+  "kind": "F02_RT_DEFAULT_DIAGNOSIS_FROZEN_CAPTURE_FIXTURES",
+  "date": "2026-12-19",
+  "description": "Raw UART/probe bytes extracted from GitHub Actions run 50442654053 artifacts to pin the diagnosed rt-default failure facts. Self-contained: tests never read /tmp.",
+  "github": {
+    "repository": "cyllor/CyxiaOS",
+    "workflow_run": 50442654053,
+    "artifact_source_head": "749769d76bfe1fe70753a3e429276be4d0bacec4",
+    "diagnosed_candidate_head": "a4f7d2b33e00ac3e6e343edfcd0f656639f75eaa",
+    "source_manifest_sha256": "b45431c13cb1cc45a2a1eb3d28a9c511bcb9e562f337ba7fb69c367da8456b28"
+  },
+  "captures": {
+    "a4-att2-periodic-on": {
+      "file": "a4-att2-periodic-on-serial.bin",
+      "bytes": 13867,
+      "sha256": "09c12514fec3df1747cca5a756b28c60374e33c9db529fafcd46d266ed497163",
+      "case": "periodic",
+      "control_plane": "on",
+      "attempt": 2,
+      "job_id": 155646966397,
+      "artifact_kernel_sha256": "c4c4bdd8eaeccef93d909d5ceb3dbdbb3cf2600f24dd685a7b77f46d18d441ed",
+      "artifact_qemu_sha256": "8d168e11f3f5991a1cfd150f493fbe38c197afc41dc4c99cf394d31ad15c340a",
+      "artifact_status": "FAIL",
+      "artifact_error": "bounded real-time trace overflow",
+      "transport": {
+        "frames": 194,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "passing_prefixes": [
+        {
+          "frames": 103,
+          "bytes": 7307,
+          "completed_jobs": 3,
+          "sha256": "98992c965b5d42718cca374d771df7122c945ab49bf40dcacfccfbed5d532e76"
+        },
+        {
+          "frames": 115,
+          "bytes": 8172,
+          "completed_jobs": 4,
+          "sha256": "910492f1e0f8b1bee1fc044d6ed13301998e3c49ab98bf984e08958dda13ee5f"
+        },
+        {
+          "frames": 127,
+          "bytes": 9037,
+          "completed_jobs": 5,
+          "sha256": "1e829dd5b2321d1b8486f1b74ac76261909a734a8c14786b80d44f1085750051"
+        },
+        {
+          "frames": 139,
+          "bytes": 9902,
+          "completed_jobs": 6,
+          "sha256": "323c9c862de42b6030b5346b9d04dd76d1e4f53803f296c1a202a1f1f8f403e2"
+        },
+        {
+          "frames": 151,
+          "bytes": 10767,
+          "completed_jobs": 7,
+          "sha256": "91cb83b83af6b481bb99626e5351ddcc599adab3a76bca487f65becb6eb711ca"
+        },
+        {
+          "frames": 163,
+          "bytes": 11634,
+          "completed_jobs": 8,
+          "sha256": "f65a253df0a938a6f6477f72742781db5d307ea3a0655777bb1e083268d746fc"
+        },
+        {
+          "frames": 175,
+          "bytes": 12505,
+          "completed_jobs": 9,
+          "sha256": "6c5a378c4503d789257d2371df60d0dbbecddff77c2edb5ef3159106a702761d"
+        },
+        {
+          "frames": 187,
+          "bytes": 13376,
+          "completed_jobs": 10,
+          "sha256": "3444f89b405143595eb01c8411f272c14e198b907535b5dbf3445e010301753b"
+        }
+      ],
+      "trace_lost": {
+        "frame": 193,
+        "a": 2,
+        "b": 2,
+        "c": 0
+      }
+    },
+    "a4-att4-periodic-off": {
+      "file": "a4-att4-periodic-off-serial.bin",
+      "bytes": 7948,
+      "sha256": "ca8accc742c60cf47da605721d074b3277d374b1f7d28384e1df36a28824dd1e",
+      "case": "periodic",
+      "control_plane": "off",
+      "attempt": 4,
+      "job_id": 155653627218,
+      "artifact_kernel_sha256": "d77ca4696dcd29750db85da4dfe687fcb3ad3859a0f7b11e2169671db06dce96",
+      "artifact_qemu_sha256": "db4f16730c746113fb33c58d636bca0265db7b8e80a29d60bf0f9c0dbd1a1be3",
+      "artifact_status": "FAIL",
+      "artifact_error": "bounded real-time trace overflow",
+      "transport": {
+        "frames": 110,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "passing_prefixes": [
+        {
+          "frames": 105,
+          "bytes": 7578,
+          "completed_jobs": 3,
+          "sha256": "7e8d085bf1b3c39ea1294a77cd49c34cd34340fcf2bfbcc8494db92c484f47d4"
+        }
+      ],
+      "trace_lost": {
+        "frame": 110,
+        "a": 2,
+        "b": 3,
+        "c": 0
+      }
+    },
+    "a4-att4-budget-off": {
+      "file": "a4-att4-budget-off-serial.bin",
+      "bytes": 12194,
+      "sha256": "6003aa7544913723a90a9d2d4c08007314aacd38e9fe3560d819d1e15a3a58f8",
+      "case": "budget",
+      "control_plane": "off",
+      "attempt": 4,
+      "job_id": 155653627218,
+      "artifact_kernel_sha256": "7afd1a376caf08b56f21b0dd71417d8737e6d76bcaede752e373d096f879c75c",
+      "artifact_qemu_sha256": "db4f16730c746113fb33c58d636bca0265db7b8e80a29d60bf0f9c0dbd1a1be3",
+      "artifact_status": "FAIL",
+      "artifact_error": "overrun workload unexpectedly completed",
+      "transport": {
+        "frames": 163,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "probes": {
+        "1": {
+          "file": "a4-att4-budget-off-probe-1.bin",
+          "bytes": 64,
+          "sha256": "40e0fbab155abb740ca8253fe49284fb67894d059779307db263942bf42ab159"
+        },
+        "2": {
+          "file": "a4-att4-budget-off-probe-2.bin",
+          "bytes": 64,
+          "sha256": "0f4cc26e73be12466ba2c7aa5d6ec78baa93b62e8607023977b67bd71d9e66b7"
+        },
+        "3": {
+          "file": "a4-att4-budget-off-probe-3.bin",
+          "bytes": 64,
+          "sha256": "e6c9080baf399b4adfc313d4c5a62db45fee8a9739c0bfec8e4ea7c662ccf113"
+        }
+      }
+    },
+    "a4-att1-budget-off": {
+      "file": "a4-att1-budget-off-serial.bin",
+      "bytes": 6838,
+      "sha256": "16d40d93db9373f7c667fa5b8fc4259e48d8b6d5a00b4343a68bea05bfc49442",
+      "case": "budget",
+      "control_plane": "off",
+      "attempt": 1,
+      "job_id": 155643766426,
+      "artifact_kernel_sha256": "7afd1a376caf08b56f21b0dd71417d8737e6d76bcaede752e373d096f879c75c",
+      "artifact_qemu_sha256": "8d168e11f3f5991a1cfd150f493fbe38c197afc41dc4c99cf394d31ad15c340a",
+      "artifact_status": "FAIL",
+      "artifact_error": "corrupt UART trace",
+      "transport": {
+        "frames": 91,
+        "lost": 1,
+        "corrupt": 90,
+        "pending_bytes": 64
+      },
+      "corrupt_frame": {
+        "sequence": 91,
+        "offset": 6617,
+        "declared_payload_bytes": 62,
+        "declared_frame_bytes": 90
+      },
+      "embedded_frame": {
+        "sequence": 92,
+        "offset": 6680,
+        "relative_offset": 63,
+        "name": "V020_SIGNED_TURN_PHASE_NS",
+        "payload_bytes": 39
+      },
+      "interleaved_window": {
+        "offset": 6617,
+        "bytes": 221,
+        "sha256": "0f304efa37e4de097ce41e964f21c8fa687da5dbcd09bf839ebf212d9eb6ab8e",
+        "transport": {
+          "frames": 1,
+          "lost": 91,
+          "corrupt": 90,
+          "pending_bytes": 64
+        }
+      }
+    }
+  }
+}

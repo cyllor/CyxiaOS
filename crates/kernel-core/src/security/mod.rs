@@ -43,6 +43,9 @@ pub mod realtime;
 pub mod syscall;
 pub mod syscall_binding;
 pub mod syscall_v3;
+// F02 G1-direction candidate model only: not wired into the native scheduler
+// or signed_business, and it does not change authorize_business_core.
+pub mod unified_cpu;
 pub mod verdict_v4;
 
 #[cfg(test)]

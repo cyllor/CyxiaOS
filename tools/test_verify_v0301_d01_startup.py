@@ -5,8 +5,9 @@ import zlib
 import verify_v0301_d01_startup
 from verify_v0301_d01_startup import (DECISION_MAGIC, NATIVE_DECISION_TURN,
                                       SIGNED_EARLY_TRACE_BYTES, SIGNED_FRAME_SPAN,
-                                      SIGNED_HEADER, SIGNED_ROW, WINDOW_NS, budget_prefix,
-                                      decode_applied, read_decision_totals, read_verified_prefix,
+                                      SIGNED_HEADER, SIGNED_ROW, STARTUP_DECISION_DOMAIN_QUOTA,
+                                      WINDOW_NS, budget_prefix, decode_applied,
+                                      read_decision_totals, read_verified_prefix,
                                       verify_decision_totals, verify_negative, verify_positive)
 
 
@@ -115,6 +116,82 @@ class D01VerifierTests(unittest.TestCase):
         trace = budget_prefix(raw, {2: 1, 8: 1}, 1000)
         self.assertEqual(len(verify_positive(lines, probes, control, lock, trace, 2)), 2)
 
+    def test_startup_decision_quota_is_distinct_from_steady_and_legacy(self):
+        def trace_for(entries, start=1000):
+            raw = bytearray(SIGNED_EARLY_TRACE_BYTES)
+            tick, wall = 50, start
+            SIGNED_HEADER.pack_into(raw, 0, 0, 0, 0, start, tick, start - 100, *([0] * 14))
+            at = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
+            for i, (actor, actual, grant, returns) in enumerate(entries):
+                slot = verify_v0301_d01_startup.ROLES.index(actor) + 1
+                scope = 3 | (slot << 8) | (1 << 16) | (returns << 32)
+                tick += actual
+                end = wall + actual
+                SIGNED_ROW.pack_into(raw, at + i * SIGNED_ROW.size, end, tick, grant, end,
+                                     scope, end - 10, actor, 1)
+                wall = end
+            return raw
+
+        def violations(entries, ordinary_start=10_000_000, start=1000):
+            return budget_prefix(trace_for(entries, start), {2: 1, 8: 1}, ordinary_start)[
+                "decision_violations"]
+
+        # Pre-boundary staged startup: 600us and the full 1.5ms are admitted.
+        self.assertEqual(violations([(8, 300_000, 600_000, 1)]), [])
+        self.assertEqual(violations([(8, 685_344, 1_500_000, 1)]), [])
+        # An unopened trace (boundary symbol still zero) remains in startup.
+        self.assertEqual(violations([(8, 685_344, 1_500_000, 1)], ordinary_start=0), [])
+        # One nanosecond past the startup cap, or a startup overcommit of the
+        # shared 1.5ms domain credit, remains a violation.
+        self.assertTrue(violations([(8, 685_344, 1_500_001, 1)]))
+        self.assertEqual(
+            violations([(8, 600_000, 1_500_000, 1), (8, 900_000, 900_000, 1)]), [])
+        self.assertTrue(
+            violations([(8, 600_000, 1_500_000, 1), (8, 900_000, 900_001, 1)]))
+
+        # Once ordinary execution has started the steady 500us shared credit
+        # applies: >500us is rejected and <=400us ordinary grants still pass.
+        steady = WINDOW_NS + 1000
+        self.assertTrue(
+            violations([(2, 300_000, 500_001, 1)], ordinary_start=steady, start=steady))
+        self.assertEqual(
+            violations([(2, 300_000, 400_000, 1)], ordinary_start=steady, start=steady), [])
+        # Cold-start usage in the same window remains charged after the
+        # ordinary-start boundary: 150us + 350us exactly fills the 500us cap.
+        self.assertEqual(
+            violations([(8, 150_000, 500_000, 1), (2, 350_000, 350_000, 1)],
+                       ordinary_start=151_000), [])
+        self.assertTrue(
+            violations([(8, 150_000, 500_000, 1), (2, 350_000, 350_001, 1)],
+                       ordinary_start=151_000))
+
+        # Legacy callers without the ordinary-start boundary keep the old
+        # 500us default: old 500us startup grants pass, 600us is rejected.
+        def legacy(entries):
+            return budget_prefix(trace_for(entries), {2: 1, 8: 1})["decision_violations"]
+        self.assertEqual(legacy([(8, 300_000, 500_000, 1)]), [])
+        self.assertTrue(legacy([(8, 300_000, 600_000, 1)]))
+
+    def test_startup_publisher_phase_shares_the_1_5ms_startup_quota(self):
+        def evidence(grant, actual=300_000):
+            trace = bytearray(SIGNED_EARLY_TRACE_BYTES)
+            start, tick = 1000, 50
+            SIGNED_HEADER.pack_into(trace, 0, 0, 0, 0, start, tick, 900, *([0] * 14))
+            offset = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
+            end = start + actual
+            tick += actual
+            SIGNED_ROW.pack_into(trace, offset, end, tick, grant, end + 100, 0x10403,
+                                 end - 10, 8, 1)
+            return struct.pack("<5Q", start, end, grant, actual, 1) + bytes(80), trace
+
+        read = verify_v0301_d01_startup.read_publisher_phases
+        for grant in (500_001, STARTUP_DECISION_DOMAIN_QUOTA):
+            raw, trace = evidence(grant)
+            self.assertEqual(read(raw, trace, 1, 10_000_000)[0]["grant_ns"], grant)
+        raw, trace = evidence(STARTUP_DECISION_DOMAIN_QUOTA + 1)
+        with self.assertRaisesRegex(ValueError, "exceeded its grant or deadline"):
+            read(raw, trace, 1, 10_000_000)
+
     def test_positive_startup_rejects_contradictory_readiness_and_early_progress(self):
         ready = "V020_SIGNED_CONTROL_READY a=2 b=1 c=8"
         opened = "V020_SIGNED_BUSINESS_READY a=2 b=14 c=0"
@@ -198,7 +275,8 @@ class D01VerifierTests(unittest.TestCase):
         for end_of_trace, ordinary in ((2, 0), (3, 2010)):
             with self.subTest(ordinary=ordinary), self.assertRaisesRegex(ValueError, "settlement"):
                 read(raw, trace, end_of_trace, ordinary)
-        for field, value in ((2, 500000), (3, 3999), (4, 0x10303), (4, 0x100010403)):
+        for field, value in ((2, STARTUP_DECISION_DOMAIN_QUOTA), (3, 3999),
+                             (4, 0x10303), (4, 0x100010403)):
             changed, witness = bytearray(trace), bytearray(raw)
             struct.pack_into("<Q", changed, offset + 2 * SIGNED_ROW.size + field * 8, value)
             if field == 2:

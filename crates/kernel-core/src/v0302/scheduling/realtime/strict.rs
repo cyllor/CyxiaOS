@@ -2,8 +2,12 @@
 //! supply domain. F02 retains the only executable contexts, F12 the grants.
 //! The platform serializes calls with generation changes and programs the
 //! earliest returned alarm before switching roots. No syscall or wire input.
+//! `Mode::Production` is reachable only through the separate production
+//! evidence gate; the Trial and legacy Strict paths never imply production
+//! qualification.
 mod analysis;
 mod certificate;
+pub mod production;
 use super::{Exit, JobKey, Run, State, Task, Verdict, verdict};
 use crate::v0302::{
     budget::{Account, GrantRegistry, Interval},
@@ -57,18 +61,26 @@ pub struct Epochs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Trial,
+    /// Legacy hardware/trial admission path; not the production gate.
     Strict,
+    /// Production admission. Only `Approval::Production`, produced by
+    /// `production::verify` from a complete production evidence bundle, can
+    /// enter this mode.
+    Production,
 }
 
-/// Produced by the protected owner under the same gate. Only Hardware
-/// can attempt strict activation, and only against its live target.
-pub enum Approval<'a> {
+/// Produced by the protected owner under the same gate. `Trial` and the
+/// legacy `Hardware` certificate path remain trial/selftest approvals;
+/// `Production` can only be built by `production::verify` from a complete
+/// production evidence bundle and is accepted only with `Mode::Production`.
+pub enum Approval<'a, const N: usize> {
     Trial(Epochs),
     Hardware {
         live: Epochs,
         target: Target,
         certificate: &'a Certificate,
     },
+    Production(production::Approval<'a, N>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +154,7 @@ impl<const N: usize, const S: usize> Schedule<N, S> {
         registry: &mut GrantRegistry<N>,
         now: Instant,
         mode: Mode,
-        authorize: impl FnOnce(&Profile<N>, &[u64; N]) -> Option<Approval<'a>>,
+        authorize: impl FnOnce(&Profile<N>, &[u64; N]) -> Option<Approval<'a, N>>,
     ) -> Result<Self, Fault> {
         let bounds = profile.analyze()?;
         if profile
@@ -188,6 +200,10 @@ impl<const N: usize, const S: usize> Schedule<N, S> {
             ) => {
                 certificate.verify(&target, topology.epoch(), &profile, &bounds)?;
                 live
+            }
+            (Mode::Production, Approval::Production(approval)) => {
+                approval.verify(topology, &profile, &bounds, now)?;
+                profile.epochs
             }
             _ => return Err(Fault::Unqualified),
         };

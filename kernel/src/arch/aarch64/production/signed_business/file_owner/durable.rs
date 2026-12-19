@@ -336,24 +336,13 @@ fn with_result<T>(consume: impl FnOnce(Result<ResultBody, Error>) -> T) -> Optio
     {
         return None;
     }
-    #[cfg(feature = "v0303-dynamic-runtime-trial")]
-    {
-        // Unknown retains the entire private read command, including pages
-        // that preceded the uncertain read. Generic cancellation and
-        // abandoned-read consumers must not release this responsibility.
-        let command = unsafe { (*addr_of_mut!(COMMAND)).assume_init_ref() };
-        let result = unsafe { (*addr_of_mut!(RESULT)).assume_init_ref() };
-        if matches!(
-            command,
-            Command::Fetch {
-                source: Fetch::ExecutionPages { .. },
-                ..
-            }
-        ) && matches!(result, Err(Error::Unknown))
-        {
-            return None;
-        }
-    }
+    // A terminal result is always handed to its consumer, including a
+    // read-only fetch that ended in UNKNOWN. A read has no effect to
+    // reconcile: the consumer clears its pending fetch and retries the same
+    // cursor. Hiding DONE here left `fetching` set forever because CPU0
+    // treats DONE as no pending work and never services it again, while
+    // every receive reported None. Side-effecting commands have their own
+    // durable custody and are unchanged.
     // SAFETY: DONE hands CPU0's initialized result to the single CPU3
     // consumer. CPU0 never reads either slot again before a new send.
     let result = consume(unsafe { (*addr_of_mut!(RESULT)).assume_init_read() });

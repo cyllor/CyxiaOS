@@ -371,7 +371,9 @@ impl Scheduler {
             return Err(Error::Auth);
         }
         self.check_recovery_floor(cpu, layout.generation)?;
-        if spec.budget_ns == 0 || spec.budget_ns > CPU_BUDGET_NS || spec.minimum_ns > spec.budget_ns
+        if spec.budget_ns == 0
+            || spec.budget_ns > self.profile.business_budget_ns()
+            || spec.minimum_ns > spec.budget_ns
         {
             return Err(Error::Budget);
         }

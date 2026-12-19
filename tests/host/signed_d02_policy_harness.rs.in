@@ -1,0 +1,1014 @@
+#![allow(dead_code)]
+//! Host harness for the production `signed_d02` adapter.
+//!
+//! It drives the real kernel-core `DesiredBank`, `PlanV2`, `ApplyWorkV1` and
+//! `d02_owner_v0199::Owner`; only the clock, boot and live-generation proofs
+//! are host inputs. No native execution, EL0 contract or guest evidence is
+//! claimed.
+
+#[path = "ACTUAL_SIGNED_D02"]
+mod signed_d02;
+
+use cyxia_kernel_core::control_plane::{
+    Error, Identity,
+    action_schema_v2::ActionV2,
+    apply_report_v1::{ActionStatus, ApplyReportV1, MAX_APPLY_REPORT_BYTES, PlanKey, ReportOrigin},
+    apply_work_v1::{ApplyWorkV1, WorkFrame},
+    d02_owner_v0199::{Completion, Outcome, Owner, Request, State},
+    desired_plan_v0199::{DesiredBank, PublishedAction},
+    plan_wire_v2::{PlanHeaderV2, PlanV2, PolicyActionV2, encode_single_action},
+    registered_gate_v3::TrustedRegistrationScope,
+};
+
+const BOOT: u64 = 7;
+const CONTROLLER: u64 = 3;
+const SAMPLE: u64 = 1_000_000;
+const PUBLISHED: u64 = 1_050_000;
+const NOW: u64 = 1_100_000;
+const UNTIL: u64 = SAMPLE + signed_d02::LEASE_NS;
+const DEADLINE: u64 = PUBLISHED + signed_d02::APPLY_DEADLINE_NS;
+const PLAN_LEN: usize = 212;
+const GROUP: Identity = Identity {
+    id: 0xd0201,
+    generation: BOOT,
+};
+const PUBLISHER: Identity = Identity {
+    id: 8,
+    generation: 1,
+};
+const CALLER: Identity = Identity {
+    id: 0xd0210,
+    generation: BOOT,
+};
+const PACKAGE: Identity = Identity {
+    id: 0xd0211,
+    generation: BOOT,
+};
+const TASK_ID: u64 = 0xd0301;
+
+fn scope() -> signed_d02::Scope {
+    signed_d02::Scope {
+        boot_epoch: BOOT,
+        controller_epoch: CONTROLLER,
+        executor_generation: BOOT,
+        target: GROUP,
+        plan_version: 1,
+        sampled_ns: SAMPLE,
+        published_ns: PUBLISHED,
+        apply_deadline_ns: DEADLINE,
+    }
+}
+
+fn task(request_id: u64) -> Identity {
+    Identity {
+        id: TASK_ID + request_id,
+        generation: 1,
+    }
+}
+
+struct Fixture {
+    owner: Owner,
+    desired: DesiredBank,
+    frame: WorkFrame,
+    scope: signed_d02::Scope,
+}
+
+fn fixture() -> Fixture {
+    let mut owner = Owner::empty();
+    owner.bind(BOOT, BOOT, || Ok(())).unwrap();
+    owner.register_group(GROUP, || Ok(())).unwrap();
+    let binding = signed_d02::binding(scope());
+    let mut desired = DesiredBank::empty();
+    desired
+        .bind_boot(BOOT, CONTROLLER, PUBLISHER, || Ok(()))
+        .unwrap();
+    desired
+        .register_target(binding, |b| {
+            if b == binding && owner.version(GROUP)? == 0 {
+                Ok(())
+            } else {
+                Err(Error::Denied)
+            }
+        })
+        .unwrap();
+    let payload = 4u16.to_le_bytes();
+    let mut wire = [0u8; PLAN_LEN];
+    let header = PlanHeaderV2 {
+        plan_seq: 1,
+        base_plan_version: 0,
+        active_model_generation: 0,
+        controller_epoch: CONTROLLER,
+        snapshot_seq: 1,
+        active_until_local_ns: UNTIL,
+        action_count: 1,
+        flags: 0,
+    };
+    let action = PolicyActionV2 {
+        domain_id: signed_d02::DOMAIN,
+        action_kind: 1,
+        controller_epoch: CONTROLLER,
+        decision_seq: 1,
+        snapshot_seq: 1,
+        target_id: GROUP.id,
+        target_generation: GROUP.generation,
+        ledger_generation: BOOT,
+        core_generation: BOOT,
+        expires_local_ns: SAMPLE + 100_000_000,
+        model_hash: [0; 32],
+        candidate_set_hash: [2; 32],
+        candidate_index: 0,
+        action_payload: &payload,
+    };
+    let n = encode_single_action(header, action, &mut wire).unwrap();
+    assert_eq!(n, PLAN_LEN);
+    let scope = scope();
+    desired
+        .publish_registered(
+            PUBLISHER,
+            0,
+            &wire[..n],
+            TrustedRegistrationScope {
+                boot_epoch: BOOT,
+                controller_epoch: CONTROLLER,
+                rules_generation: 1,
+                rules_hash: [3; 32],
+                base_plan_version: 0,
+                ledger_generation: BOOT,
+                core_generation: BOOT,
+                snapshot_seq: 1,
+                sampled_ns: SAMPLE,
+                now_ns: PUBLISHED,
+            },
+            |actions| {
+                let [Some(a)] = actions else {
+                    return Err(Error::Denied);
+                };
+                if a.binding == binding
+                    && a.value == ActionV2::SpawnTokens(4)
+                    && a.prior_target_version == 0
+                    && a.until_ns == UNTIL
+                    && a.published_ns == PUBLISHED
+                    && a.index == 0
+                {
+                    Ok(())
+                } else {
+                    Err(Error::Denied)
+                }
+            },
+        )
+        .unwrap();
+    assert_eq!(desired.version(), 1);
+    let plan = PlanV2::decode(&wire[..n]).unwrap();
+    let frame = WorkFrame::from_plan(&plan, 0, BOOT, 1, binding, ReportOrigin::Kernel).unwrap();
+    assert_eq!(frame.bytes().len(), 82);
+    Fixture {
+        owner,
+        desired,
+        frame,
+        scope,
+    }
+}
+
+/// Exercise the exact desired-bank acceptance callback path.
+fn accept_fixture(f: &mut Fixture, now: u64) -> Result<(), Error> {
+    let Fixture {
+        owner,
+        desired,
+        frame,
+        scope,
+    } = f;
+    let work = ApplyWorkV1::decode(frame.bytes()).unwrap();
+    let scope = *scope;
+    desired.accept(&work, ReportOrigin::Kernel, now, |action| {
+        signed_d02::accept(
+            owner,
+            scope,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            now,
+            || Ok(()),
+        )
+    })
+}
+
+/// Real D02 admission/constructor/receipt sequence for one queued request.
+fn serve_one(
+    f: &mut Fixture,
+    request_id: u64,
+    started_ns: u64,
+    completed_ns: u64,
+    now: u64,
+) -> Result<State, Error> {
+    let request = Request {
+        caller: CALLER,
+        request_id,
+        package: PACKAGE,
+        group: GROUP,
+        digest: [request_id as u8; 32],
+    };
+    assert_eq!(
+        f.owner.submit(request, started_ns, |r| {
+            if *r == request {
+                Ok(())
+            } else {
+                Err(Error::Denied)
+            }
+        })?,
+        State::Queued
+    );
+    let ticket = f
+        .owner
+        .start_one(started_ns, 0, |r| {
+            if *r == request {
+                Ok(())
+            } else {
+                Err(Error::Denied)
+            }
+        })?
+        .expect("queued request must reach the constructor");
+    f.owner.complete_started(
+        ticket,
+        Completion {
+            outcome: Outcome::Created(task(request_id)),
+            completed_ns,
+        },
+        now,
+        |_, _| Ok(()),
+    )
+}
+
+#[test]
+fn target_binding_is_the_kernel_origin_d02_executor_for_boot_generation() {
+    let binding = signed_d02::target_binding(BOOT, GROUP);
+    assert_eq!(binding.domain, signed_d02::DOMAIN);
+    assert_eq!(binding.role, 1);
+    assert!(binding.active);
+    assert_eq!(binding.target, GROUP);
+    assert_eq!(binding.executor_generation, BOOT);
+    assert_eq!(
+        binding.holder,
+        Identity {
+            id: 0,
+            generation: 0
+        }
+    );
+    assert_eq!(binding.endpoint_cap_id, 0);
+    assert_eq!(binding, signed_d02::binding(scope()));
+}
+
+#[test]
+fn applies_spawn_tokens_through_owner_and_returns_exact_receipt() {
+    let mut f = fixture();
+    let mut raw = [0u8; MAX_APPLY_REPORT_BYTES];
+    let scope = f.scope;
+
+    // Before acceptance the group has no policy work at all.
+    assert_eq!(f.owner.report(GROUP, &mut raw), Err(Error::Stale));
+    assert_eq!(
+        accept_fixture(&mut f, NOW),
+        Ok(()),
+        "a valid SpawnTokens(4) publication must be accepted"
+    );
+    assert_eq!(f.owner.version(GROUP), Ok(1));
+    // Accepted is not a constructor effect: the owner still has no receipt.
+    assert_eq!(f.owner.report(GROUP, &mut raw), Err(Error::NotReady));
+    let earlier = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+    assert_eq!(
+        signed_d02::verify_effect(&f.owner, scope, earlier, NOW),
+        Err(Error::NotReady)
+    );
+
+    assert_eq!(
+        serve_one(&mut f, 1, NOW + 1_000, NOW + 2_000, NOW + 3_000),
+        Ok(State::Created(task(1)))
+    );
+    assert_eq!(
+        serve_one(&mut f, 2, NOW + 4_000, NOW + 5_000, NOW + 6_000),
+        Ok(State::Created(task(2)))
+    );
+    // The D02 admission window is unchanged: tokens 1..=4 allow four starts
+    // but the constructor never exceeds the group's literal limit.
+    assert_eq!(f.owner.counts(), (0, 2, 0));
+
+    let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+    let receipt = signed_d02::verify_effect(&f.owner, scope, work, NOW + 7_000).unwrap();
+    let r = receipt.decode().unwrap();
+    assert_eq!(receipt.as_bytes().len(), signed_d02::REPORT_BYTES);
+    assert_eq!(receipt.as_bytes().len(), 98);
+    assert_eq!(
+        (r.state, r.result, r.completed_ns),
+        (ActionStatus::Applied, 0, NOW + 2_000)
+    );
+    assert_eq!(r.domain_id, signed_d02::DOMAIN);
+    assert_eq!(r.target, GROUP);
+    assert_eq!(r.executor_generation, BOOT);
+    assert_eq!(r.plan_version, 1);
+    assert_eq!(
+        (r.key.boot_epoch, r.key.controller_epoch, r.key.plan_seq),
+        (BOOT, CONTROLLER, 1)
+    );
+    assert_eq!((r.action_index, r.action), (0, &[4u8, 0u8][..]));
+    assert!(work.matches_report(r));
+    assert_eq!(signed_d02::verify_report(&f.owner, scope, &r), Ok(()));
+
+    // The receipt is byte-for-byte the owner's own report, never a local copy.
+    let n = f.owner.report(GROUP, &mut raw).unwrap();
+    assert_eq!(receipt.as_bytes(), &raw[..n]);
+}
+
+#[test]
+fn forged_or_foreign_receipts_are_denied() {
+    let mut f = fixture();
+    accept_fixture(&mut f, NOW).unwrap();
+    let scope = f.scope;
+    serve_one(&mut f, 1, NOW + 1_000, NOW + 2_000, NOW + 3_000).unwrap();
+    let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+    let receipt = signed_d02::verify_effect(&f.owner, scope, work, NOW + 4_000).unwrap();
+    let r = receipt.decode().unwrap();
+
+    let other_target = Identity {
+        id: GROUP.id + 1,
+        generation: BOOT,
+    };
+    let other_action = [8u8, 0u8];
+    let forged = [
+        (
+            "completed_ns",
+            ApplyReportV1 {
+                completed_ns: r.completed_ns + 1,
+                ..r
+            },
+        ),
+        ("result", ApplyReportV1 { result: -7, ..r }),
+        (
+            "state",
+            ApplyReportV1 {
+                state: ActionStatus::Cancelled,
+                ..r
+            },
+        ),
+        (
+            "target",
+            ApplyReportV1 {
+                target: other_target,
+                ..r
+            },
+        ),
+        (
+            "executor",
+            ApplyReportV1 {
+                executor_generation: BOOT + 1,
+                ..r
+            },
+        ),
+        (
+            "plan_version",
+            ApplyReportV1 {
+                plan_version: 2,
+                ..r
+            },
+        ),
+        (
+            "boot_epoch",
+            ApplyReportV1 {
+                key: cyxia_kernel_core::control_plane::apply_report_v1::PlanKey {
+                    boot_epoch: BOOT + 1,
+                    ..r.key
+                },
+                ..r
+            },
+        ),
+        (
+            "action",
+            ApplyReportV1 {
+                action: &other_action,
+                ..r
+            },
+        ),
+        ("domain", ApplyReportV1 { domain_id: 1, ..r }),
+    ];
+    for (name, candidate) in forged {
+        assert_eq!(
+            signed_d02::verify_report(&f.owner, scope, &candidate),
+            Err(Error::Denied),
+            "forged receipt changed {name}"
+        );
+    }
+
+    // Wire-level mutation: change the action payload inside otherwise valid
+    // bytes. Decode still succeeds, but the owner read-back must deny it.
+    let mut wire = [0u8; MAX_APPLY_REPORT_BYTES];
+    let n = r.encode(&mut wire).unwrap();
+    let mut mutated = wire;
+    mutated[n - 2] = 8;
+    let decoded = ApplyReportV1::decode(&mutated[..n]).unwrap();
+    assert_eq!(
+        signed_d02::verify_report(&f.owner, scope, &decoded),
+        Err(Error::Denied)
+    );
+    assert_eq!(signed_d02::verify_report(&f.owner, scope, &r), Ok(()));
+}
+
+#[test]
+fn default_and_unknown_domains_never_reach_the_owner() {
+    let mut f = fixture();
+    let scope = f.scope;
+    let action: PublishedAction = f
+        .desired
+        .pending(signed_d02::DOMAIN, GROUP)
+        .unwrap()
+        .unwrap();
+    let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+    assert_eq!(work.domain, 2);
+    assert_eq!(action.value, ActionV2::SpawnTokens(4));
+
+    for domain in [0u16, 1, 3, 4, 15, 16, u16::MAX] {
+        let forged = ApplyWorkV1 { domain, ..work };
+        let mut live_called = false;
+        let result = signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            forged,
+            ReportOrigin::Kernel,
+            NOW,
+            || {
+                live_called = true;
+                Ok(())
+            },
+        );
+        assert_eq!(result, Err(Error::Denied), "domain {domain} must be denied");
+        assert!(!live_called, "domain {domain} reached verify_live");
+        assert_eq!(f.owner.version(GROUP), Ok(0));
+    }
+    let mut raw = [0u8; MAX_APPLY_REPORT_BYTES];
+    assert_eq!(f.owner.report(GROUP, &mut raw), Err(Error::Stale));
+
+    // Domain 2 with a non-SpawnTokens publication is also refused.
+    let wrong_value = PublishedAction {
+        value: ActionV2::GroupWeight(4),
+        ..action
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            wrong_value,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+    assert_eq!(f.owner.version(GROUP), Ok(0));
+}
+
+#[test]
+fn stale_generation_wrong_target_and_wrong_executor_are_rejected() {
+    let mut f = fixture();
+    let scope = f.scope;
+    let action = f
+        .desired
+        .pending(signed_d02::DOMAIN, GROUP)
+        .unwrap()
+        .unwrap();
+    let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+
+    // An old boot epoch / object generation is never a current D02 group.
+    let mut old_generation = scope;
+    old_generation.target.generation = BOOT - 1;
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            old_generation,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Stale)
+    );
+
+    let mut old_boot = scope;
+    old_boot.boot_epoch = BOOT - 1;
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            old_boot,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Stale)
+    );
+
+    // Scope redirects to another target while the published binding still
+    // names the registered group.
+    let mut wrong_target = scope;
+    wrong_target.target = Identity {
+        id: GROUP.id + 1,
+        generation: BOOT,
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            wrong_target,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+
+    // A self-consistent forged binding for an unregistered target reaches the
+    // owner, which alone owns the exact group identity lookup.
+    let other = Identity {
+        id: GROUP.id + 1,
+        generation: BOOT,
+    };
+    let mut other_scope = scope;
+    other_scope.target = other;
+    let mut other_binding = signed_d02::binding(scope);
+    other_binding.target = other;
+    let other_action = PublishedAction {
+        binding: other_binding,
+        ..action
+    };
+    let other_work = ApplyWorkV1 {
+        target: other,
+        ..work
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            other_scope,
+            other_action,
+            other_work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Stale)
+    );
+
+    let mut wrong_controller = scope;
+    wrong_controller.controller_epoch = CONTROLLER + 1;
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            wrong_controller,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+
+    // A stale executor generation that agrees across scope, binding and work
+    // passes the adapter checks and is denied by the owner's bound executor.
+    let mut old_executor = scope;
+    old_executor.executor_generation = BOOT - 1;
+    let mut old_binding = signed_d02::binding(scope);
+    old_binding.executor_generation = BOOT - 1;
+    let old_action = PublishedAction {
+        binding: old_binding,
+        ..action
+    };
+    let old_work = ApplyWorkV1 {
+        executor_generation: BOOT - 1,
+        ..work
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            old_executor,
+            old_action,
+            old_work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+
+    // Old versions and a wrong target in the work bytes are denied too.
+    let old_version_work = ApplyWorkV1 {
+        plan_version: 0,
+        ..work
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            old_version_work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+    let wrong_work_target = ApplyWorkV1 {
+        target: other,
+        ..work
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            wrong_work_target,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+    // A work frame from another boot epoch, plan sequence or action index is
+    // not the exact published ApplyWork this scope froze.
+    let foreign_boot = ApplyWorkV1 {
+        key: PlanKey {
+            boot_epoch: BOOT + 1,
+            ..work.key
+        },
+        ..work
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            foreign_boot,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+    let foreign_sequence = ApplyWorkV1 {
+        key: PlanKey {
+            plan_seq: 2,
+            ..work.key
+        },
+        ..work
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            foreign_sequence,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+    let wrong_index = ApplyWorkV1 {
+        action_index: 1,
+        ..work
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            wrong_index,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+
+    assert_eq!(f.owner.version(GROUP), Ok(0));
+    let mut raw = [0u8; MAX_APPLY_REPORT_BYTES];
+    assert_eq!(f.owner.report(GROUP, &mut raw), Err(Error::Stale));
+}
+
+#[test]
+fn expired_or_widened_rule_scope_is_rejected() {
+    let mut f = fixture();
+    let scope = f.scope;
+    let action = f
+        .desired
+        .pending(signed_d02::DOMAIN, GROUP)
+        .unwrap()
+        .unwrap();
+    let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            UNTIL,
+            || Ok(())
+        ),
+        Err(Error::Expired),
+        "the rule deadline is exclusive"
+    );
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            DEADLINE + 1,
+            || Ok(())
+        ),
+        Err(Error::Expired)
+    );
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            PUBLISHED - 1,
+            || Ok(())
+        ),
+        Err(Error::Clock)
+    );
+
+    // The caller cannot move the sampled clock (and hence the rule deadline)
+    // or widen the bounded APPLY window.
+    let mut earlier_sample = scope;
+    earlier_sample.sampled_ns = SAMPLE - 1;
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            earlier_sample,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+    let mut longer_deadline = scope;
+    longer_deadline.apply_deadline_ns = DEADLINE + 1;
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            longer_deadline,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+    let mut stale_publication = scope;
+    stale_publication.published_ns = SAMPLE + signed_d02::PUBLICATION_AGE_NS;
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            stale_publication,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Expired)
+    );
+
+    // A widened publication deadline is also refused before touching owner.
+    let widened_until = PublishedAction {
+        until_ns: UNTIL + 1,
+        ..action
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            widened_until,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+
+    assert_eq!(f.owner.version(GROUP), Ok(0));
+    // The same inputs inside the window are accepted.
+    assert_eq!(accept_fixture(&mut f, NOW), Ok(()));
+    assert_eq!(f.owner.version(GROUP), Ok(1));
+}
+
+#[test]
+fn authority_and_live_generation_proof_are_required() {
+    let mut f = fixture();
+    let scope = f.scope;
+    let action = f
+        .desired
+        .pending(signed_d02::DOMAIN, GROUP)
+        .unwrap()
+        .unwrap();
+    let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+
+    // D02 SpawnTokens has only a kernel-origin executor.
+    let user_origin = ReportOrigin::User {
+        holder: Identity {
+            id: 9,
+            generation: 1,
+        },
+        cap_id: 77,
+    };
+    assert_eq!(
+        signed_d02::accept(&mut f.owner, scope, action, work, user_origin, NOW, || Ok(
+            ()
+        )),
+        Err(Error::Denied)
+    );
+    // The published binding itself must be the kernel-origin D02 role.
+    let mut forged_binding = action;
+    forged_binding.binding.role = 12;
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            forged_binding,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || Ok(())
+        ),
+        Err(Error::Denied)
+    );
+
+    // A failed live proof must leave the owner's policy untouched.
+    let mut live_called = false;
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            NOW,
+            || {
+                live_called = true;
+                Err(Error::Denied)
+            }
+        ),
+        Err(Error::Denied)
+    );
+    assert!(live_called);
+    assert_eq!(f.owner.version(GROUP), Ok(0));
+    assert!(f.owner.legal(GROUP, 4, NOW));
+    let mut raw = [0u8; MAX_APPLY_REPORT_BYTES];
+    assert_eq!(f.owner.report(GROUP, &mut raw), Err(Error::Stale));
+
+    // A passing live proof and bound authority are sufficient.
+    let mut live_called = false;
+    assert_eq!(accept_live(&mut f, NOW, &mut live_called), Ok(()));
+    assert!(live_called);
+    assert_eq!(f.owner.version(GROUP), Ok(1));
+}
+
+fn accept_live(f: &mut Fixture, now: u64, called: &mut bool) -> Result<(), Error> {
+    let Fixture {
+        owner,
+        desired,
+        frame,
+        scope,
+    } = f;
+    let work = ApplyWorkV1::decode(frame.bytes()).unwrap();
+    let scope = *scope;
+    let called = &mut *called;
+    desired.accept(&work, ReportOrigin::Kernel, now, |action| {
+        signed_d02::accept(
+            owner,
+            scope,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            now,
+            || {
+                *called = true;
+                Ok(())
+            },
+        )
+    })
+}
+
+#[test]
+fn accepted_policy_is_not_replayed_against_the_stale_version() {
+    let mut f = fixture();
+    let scope = f.scope;
+    assert_eq!(accept_fixture(&mut f, NOW), Ok(()));
+    assert_eq!(f.owner.version(GROUP), Ok(1));
+    let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+
+    // The pending entry now carries accepted_ns; a replayed accepted action is
+    // refused without mutating the owner.
+    let accepted = f
+        .desired
+        .pending(signed_d02::DOMAIN, GROUP)
+        .unwrap()
+        .unwrap();
+    assert_eq!(accepted.accepted_ns, Some(NOW));
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            accepted,
+            work,
+            ReportOrigin::Kernel,
+            NOW + 1,
+            || Ok(())
+        ),
+        Err(Error::Busy)
+    );
+
+    // Even if a peer clears accepted_ns, the owner's installed version no
+    // longer equals prior_target_version (0), so the stale base is rejected.
+    let replayed = PublishedAction {
+        accepted_ns: None,
+        ..accepted
+    };
+    assert_eq!(
+        signed_d02::accept(
+            &mut f.owner,
+            scope,
+            replayed,
+            work,
+            ReportOrigin::Kernel,
+            NOW + 1,
+            || Ok(())
+        ),
+        Err(Error::Stale)
+    );
+    assert_eq!(f.owner.version(GROUP), Ok(1));
+}
+
+#[test]
+fn expiry_and_retirement_use_only_owner_receipts() {
+    let mut f = fixture();
+    accept_fixture(&mut f, NOW).unwrap();
+    let scope = f.scope;
+    let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+
+    // The accepted window is still live: expiry cannot cancel it early.
+    assert_eq!(
+        signed_d02::expire(&mut f.owner, scope, NOW, || Ok(())),
+        Err(Error::Busy)
+    );
+
+    let mut no_effect_called = false;
+    let receipt = signed_d02::expire(&mut f.owner, scope, UNTIL, || {
+        no_effect_called = true;
+        Ok(())
+    })
+    .unwrap();
+    assert!(no_effect_called);
+    let r = receipt.decode().unwrap();
+    assert_eq!((r.state, r.result), (ActionStatus::Cancelled, -7));
+    assert_eq!(r.completed_ns, UNTIL);
+    assert_eq!(r.domain_id, 2);
+    assert_eq!((r.action_index, r.action), (0, &[4u8, 0u8][..]));
+    assert_eq!(signed_d02::verify_report(&f.owner, scope, &r), Ok(()));
+    assert_eq!(
+        signed_d02::verify_effect(&f.owner, scope, work, UNTIL),
+        Err(Error::Expired)
+    );
+
+    // Terminal retirement requires independent custody proof; failure keeps
+    // the work and its verifiable report.
+    assert_eq!(
+        signed_d02::retire(&mut f.owner, scope, &receipt, || Err(Error::NotReady)),
+        Err(Error::NotReady)
+    );
+    assert_eq!(signed_d02::verify_report(&f.owner, scope, &r), Ok(()));
+    signed_d02::retire(&mut f.owner, scope, &receipt, || Ok(())).unwrap();
+
+    let mut raw = [0u8; MAX_APPLY_REPORT_BYTES];
+    assert_eq!(f.owner.report(GROUP, &mut raw), Err(Error::Stale));
+    assert_eq!(
+        signed_d02::verify_report(&f.owner, scope, &r),
+        Err(Error::Stale)
+    );
+    // Retired custody has no live work left to report.
+    assert_eq!(
+        signed_d02::verify_effect(&f.owner, scope, work, NOW),
+        Err(Error::Stale)
+    );
+}

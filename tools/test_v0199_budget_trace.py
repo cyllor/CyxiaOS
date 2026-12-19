@@ -4,7 +4,9 @@ import struct
 import unittest
 
 from v0199_budget_trace import (
-    HEADER, MAGIC, ROW, SEC_S_ROLE_TURNS, TRACE_BYTES, WINDOW, verify_sustained, verify_trace,
+    DECISION_DOMAIN_QUOTA, HEADER, MAGIC, NATIVE_DECISION_TURN, ROLE_GRANTS, ROW,
+    SEC_S_ROLE_TURNS, STARTUP_DECISION_DOMAIN_QUOTA, TRACE_BYTES, WINDOW, _replay_intervals,
+    verify_sustained, verify_trace,
 )
 from verify_v020_g1_joint_budget import shared_load_overlap
 from verify_v020_sec_s import loaded_role_windows, saturated_windows
@@ -154,6 +156,114 @@ class BudgetTraceTests(unittest.TestCase):
         self.assertEqual([row["window"] for row in saturated_windows(replay)], list(range(10, 18)))
         d01.remove(20)
         self.assertEqual(shared_load_overlap(loaded, audit, io, d01)["audit_drain_with_d01_and_held_dma"], [])
+
+
+def signed_d01_replay(*, ordinary_start=3 * WINDOW, startup_first=None, startup_second=None,
+                      startup_actual=(600_000, 200_000), steady_first=None,
+                      legacy_startup=False):
+    """Build a minimal valid signed D01 trace for the internal interval replay."""
+    origin = (WINDOW + 32, 10_000, WINDOW + 16)
+    wall, tick = origin[0], origin[1]
+    rows, lifetime = [], [0] * 6
+
+    def gap(end, actual=100):
+        nonlocal wall, tick
+        tick += actual
+        rows.append((end, tick, 0, 0, 0, end - 16, 0, 0))
+        lifetime[3] += actual
+        wall = end
+
+    identities = [(index, 100 + index, 7) for index in range(8)]
+    decision_spent = {}
+    for window in range(2, 10):
+        gap(window * WINDOW + 32)
+        decision_index = 0
+        for index, (category, domain, base_quota) in enumerate(ROLE_GRANTS):
+            start_wall = wall
+            if category == 2:
+                spent = decision_spent.get(window, 0)
+                if legacy_startup and window == 2:
+                    # Pre-headroom native D01 replay: 400us prepayments.
+                    quota = NATIVE_DECISION_TURN
+                    actual = 100_000
+                elif ordinary_start is not None and not (0 < ordinary_start <= start_wall):
+                    quota = STARTUP_DECISION_DOMAIN_QUOTA - spent
+                    if window == 2 and decision_index == 0 and startup_first is not None:
+                        quota = startup_first
+                    if window == 2 and decision_index == 1 and startup_second is not None:
+                        quota = startup_second
+                    actual = startup_actual[decision_index] if window == 2 else 100_000
+                else:
+                    quota = min(NATIVE_DECISION_TURN, DECISION_DOMAIN_QUOTA - spent)
+                    if window == 3 and decision_index == 0 and steady_first is not None:
+                        quota = steady_first
+                    actual = 100_000
+                decision_index += 1
+            else:
+                quota, actual = base_quota, 100
+            end = start_wall + actual + (16 if actual >= 1000 else 0)
+            tick += actual
+            scope = (category + 1) | ((index + 1) << 8) | (domain << 16) | (1 << 32)
+            rows.append((end, tick, quota, min((window + 1) * WINDOW, start_wall + 50_000_000),
+                         scope, end - 16, identities[index][1], identities[index][2]))
+            lifetime[category] += actual
+            if category == 2:
+                decision_spent[window] = spent + actual
+            wall = end
+    gap(10 * WINDOW + 32)
+    # Mirror the replay's conservative per-window upper bound for the summary.
+    spending, upper = {}, {}
+    previous_wall, previous_tick = origin[0], origin[1]
+    for end, row_tick, *_ in rows:
+        actual = row_tick - previous_tick
+        start_window, end_window = previous_wall // WINDOW, max(previous_wall, end - 1) // WINDOW
+        if start_window != end_window:
+            upper[start_window] = max(upper.get(start_window, 0),
+                                      spending.get(start_window, 0) + actual)
+            spending[end_window] = spending.get(end_window, 0) + actual
+            upper[end_window] = max(upper.get(end_window, 0), spending[end_window])
+        else:
+            spending[start_window] = spending.get(start_window, 0) + actual
+            upper[start_window] = max(upper.get(start_window, 0), spending[start_window])
+        previous_wall, previous_tick = end, row_tick
+    summary = (sum(lifetime), sum(lifetime), max(upper.values()), 0, origin[0], wall, *lifetime)
+    return rows, origin, summary, identities, ordinary_start
+
+
+class SignedDecisionHeadroomTests(unittest.TestCase):
+    def replay(self, replay_boundary="same", boundary=3 * WINDOW, **options):
+        rows, origin, summary, roles, _ = signed_d01_replay(
+            ordinary_start=boundary, **options)
+        if replay_boundary == "same":
+            replay_boundary = boundary
+        return _replay_intervals(rows, origin, summary, signed_roles=roles, native_d01=True,
+                                  ordinary_start=replay_boundary)
+
+    def test_startup_grants_allow_600us_and_full_1500us_with_shared_credit(self):
+        self.assertEqual(self.replay()["budget_grants_replayed"], 64)
+        self.assertEqual(
+            self.replay(startup_first=600_000, startup_actual=(300_000, 200_000))[
+                "budget_grants_replayed"], 64)
+        # Exact 1.5ms first grant (the default) passed; check the two-grant
+        # shared credit allows 600us + 900us and still rejects 900us+1.
+        self.replay(startup_second=900_000)
+        with self.assertRaisesRegex(ValueError, "incorrect role grant|shared decision domain"):
+            self.replay(startup_second=900_001)
+        with self.assertRaisesRegex(ValueError, "incorrect role grant"):
+            self.replay(startup_first=STARTUP_DECISION_DOMAIN_QUOTA + 1)
+
+    def test_post_start_steady_quota_stays_at_500us_and_rejects_over_500us(self):
+        with self.assertRaisesRegex(ValueError, "incorrect role grant"):
+            self.replay(steady_first=500_001)
+        with self.assertRaisesRegex(ValueError, "incorrect role grant"):
+            self.replay(steady_first=400_001)
+
+    def test_legacy_no_boundary_replay_keeps_the_old_exact_steady_formula(self):
+        # Without the ordinary-start boundary the original exact 400us
+        # native-D01 prepayment formula is retained (legacy default).
+        self.replay(replay_boundary=None, legacy_startup=True)
+        with self.assertRaisesRegex(ValueError, "incorrect role grant"):
+            self.replay(replay_boundary=None)
 
 
 if __name__ == "__main__":

@@ -36,6 +36,7 @@ SIGNED_SUPERVISOR_AUDIT_QUOTA = 1_000_000
 NATIVE_CONTROL_QUOTA = 250_000
 NATIVE_DECISION_TURN = 400_000
 DECISION_DOMAIN_QUOTA = 500_000
+STARTUP_DECISION_DOMAIN_QUOTA = 1_500_000
 
 
 def require(condition, message):
@@ -69,7 +70,8 @@ def verify_trace(raw, summary, replacement_roles=None, recovery_slices=None, *, 
 
 def _replay_intervals(intervals, origin, summary, replacement_roles=None, recovery_slices=None,
                       *, boot_accounting=None, signed_roles=None, opening_recovery=None,
-                      sec_s_load=False, native_d01=False, native_snapshot=False, supervisor_audit=False):
+                      sec_s_load=False, native_d01=False, native_snapshot=False, supervisor_audit=False,
+                      ordinary_start=None):
     wall, counter, before = origin
     boot_intervals, boot_end, boot_cpu_ns = boot_accounting or (0, 0, 0)
     signed = signed_roles is not None
@@ -186,6 +188,7 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
             category = (scope & 0xff) - 1
             actor = (scope >> 8) & 0xff
             domain = (scope >> 16) & 0xffff
+            decision_limit = DECISION_DOMAIN_QUOTA
             require(0 <= category < len(CLASS_LIMITS) and actor <= len(role_limits),
                     "unknown CPU0 grant scope")
             require(0 < quota <= (start_window + 1) * WINDOW - wall
@@ -210,14 +213,31 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
                 role = actor - 1
                 expected_class, expected_domain, expected_quota = ROLE_GRANTS[role]
                 native_decision = native_d01 and expected_class == 2
-                if native_decision:
+                startup_decision = (native_decision and ordinary_start is not None
+                                    and not 0 < ordinary_start <= wall)
+                if startup_decision:
+                    # Staged cold-start await reserves the remaining startup
+                    # Decision-domain credit (owner-approved 1.5ms/100ms).
+                    decision_limit = STARTUP_DECISION_DOMAIN_QUOTA
+                    expected_quota = decision_limit - decision_spending[expected_domain]
+                elif native_decision:
                     expected_quota = min(NATIVE_DECISION_TURN,
                                          DECISION_DOMAIN_QUOTA - decision_spending[expected_domain])
                 if signed and supervisor_audit and SIGNED_ROLES[role] == 11:
                     expected_quota = SIGNED_SUPERVISOR_AUDIT_QUOTA
-                require((category, quota) == (expected_class, expected_quota)
-                        and (domain == expected_domain or (sec_s_load and role == 0)),
-                        "incorrect role grant class, domain, or quota")
+                if startup_decision:
+                    # The staged cold-start await may reserve any prepayment up
+                    # to the remaining 1.5ms startup domain credit; the shared
+                    # check below still bounds the sum in the window.
+                    require(category == expected_class
+                            and 0 < quota <= STARTUP_DECISION_DOMAIN_QUOTA
+                            - decision_spending[expected_domain]
+                            and (domain == expected_domain or (sec_s_load and role == 0)),
+                            "incorrect role grant class, domain, or quota")
+                else:
+                    require((category, quota) == (expected_class, expected_quota)
+                            and (domain == expected_domain or (sec_s_load and role == 0)),
+                            "incorrect role grant class, domain, or quota")
                 if sec_s_load:
                     require(role_turns[role] < SEC_S_ROLE_TURNS[role],
                             "too many SEC-S grants for one role in a window")
@@ -250,7 +270,7 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
                 require(quota <= 2_000_000 and security_count < 4, "excess security reviews")
                 security_count += 1
             elif category == 2:
-                require(decision_spending[domain] + quota <= DECISION_DOMAIN_QUOTA,
+                require(decision_spending[domain] + quota <= decision_limit,
                         "shared decision domain limit exceeded")
                 decision_spending[domain] += actual
             grants += 1
@@ -302,7 +322,7 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
                         media_budget=None, frame_budget=None, business_entropy_budget=None,
                         runtime_recovery=(), sec_s_load=False, trace_final=None,
                         native_d01=False, business_task_services=False, business_file_owner=False,
-                        native_snapshot=False, supervisor_audit=False):
+                        native_snapshot=False, supervisor_audit=False, ordinary_start=None):
     """Bind sealed CPU accounting to the durable role inventory and native UART."""
     trace_sizes = {1: (SIGNED_TRACE_BYTES, SIGNED_CAPACITY),
                    2: (SIGNED_EARLY_TRACE_BYTES, SIGNED_EARLY_CAPACITY),
@@ -354,7 +374,8 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
         require(debits == list(recovery[1:]), "signed startup PMU debits differ from UART")
         return _replay_intervals(intervals, (wall, tick, before), replay,
                                  recovery_slices=(len(debits), max(debits)), signed_roles=roles,
-                                 opening_recovery=(phase_start, phase_end))
+                                 opening_recovery=(phase_start, phase_end),
+                                 ordinary_start=ordinary_start)
 
     if native_d01 or native_snapshot or business_task_services or business_file_owner:
         require(business_entropy_budget is not None, "native backends require admitted business CPUs")
@@ -427,6 +448,7 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
         intervals, (wall, tick, before), replay, signed_roles=roles,
         recovery_slices=(len(all_recovery), max(all_recovery)), sec_s_load=sec_s_load,
         native_d01=native_d01, native_snapshot=native_snapshot, supervisor_audit=supervisor_audit,
+        ordinary_start=ordinary_start,
     )
     if frame_budget is not None:
         result.update(boot_frame_meta_recovery_batches=len(frame_recovery),
