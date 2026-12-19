@@ -5,6 +5,11 @@
 //! time and permit allocations and can be owned separately from ordinary
 //! admission. All caps share one period and phase. Platform adapters establish
 //! supply, deadline feasibility, executor fencing, and actual CPU time.
+// A09-05 / S2c candidate model only. It is default-off, has no production
+// caller, and does not change BudgetLedger, Cpu0BudgetLedger or Scheduler
+// accounting.
+#[cfg(feature = "unified-cpu-pool")]
+pub mod domain_budget;
 use super::{
     time::{ExecutionSample, ExecutionTime, Instant},
     topology::CpuRef,
