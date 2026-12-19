@@ -88,76 +88,6 @@ impl<const N: usize> Default for OutputQueue<N> {
         Self::new()
     }
 }
-/// Bounded FIFO of complete report payloads deferred while the sole CPU0
-/// stream queue retained an unwritten frame suffix. The console owner admits
-/// rows only at a frame boundary, so a report cannot be spliced into another
-/// frame's bytes. The inbox owns no transport or sequence state; overflow is
-/// counted so the owner can publish the loss instead of hiding it.
-pub struct DeferredReports<const ROWS: usize, const BYTES: usize> {
-    rows: [[u8; BYTES]; ROWS],
-    lens: [u16; ROWS],
-    head: usize,
-    len: usize,
-    dropped: u64,
-}
-impl<const ROWS: usize, const BYTES: usize> DeferredReports<ROWS, BYTES> {
-    pub const fn new() -> Self {
-        assert!(ROWS > 0 && BYTES > 0);
-        assert!(BYTES <= u16::MAX as usize);
-        Self {
-            rows: [[0; BYTES]; ROWS],
-            lens: [0; ROWS],
-            head: 0,
-            len: 0,
-            dropped: 0,
-        }
-    }
-    pub fn pending(&self) -> usize {
-        self.len
-    }
-    pub fn dropped(&self) -> u64 {
-        self.dropped
-    }
-    /// Queue one already formatted payload. A payload that cannot fit is
-    /// dropped and counted; earlier rows keep their order and custody.
-    pub fn push(&mut self, payload: &[u8]) -> bool {
-        if self.len == ROWS || payload.len() > BYTES {
-            self.note_dropped();
-            return false;
-        }
-        let tail = (self.head + self.len) % ROWS;
-        self.rows[tail][..payload.len()].copy_from_slice(payload);
-        self.lens[tail] = payload.len() as u16;
-        self.len += 1;
-        true
-    }
-    /// Pop the oldest queued payload. The caller copies it into a complete
-    /// frame; an empty inbox returns `None` without consuming anything.
-    pub fn pop(&mut self, out: &mut [u8; BYTES]) -> Option<usize> {
-        if self.len == 0 {
-            return None;
-        }
-        let head = self.head;
-        let len = usize::from(self.lens[head]);
-        out[..len].copy_from_slice(&self.rows[head][..len]);
-        self.head = (head + 1) % ROWS;
-        self.len -= 1;
-        Some(len)
-    }
-    /// Count a payload that could not be queued so the owner can report loss.
-    pub fn note_dropped(&mut self) {
-        self.dropped = self.dropped.saturating_add(1);
-    }
-    /// Consume the number of reports dropped since the previous call.
-    pub fn take_dropped(&mut self) -> u64 {
-        core::mem::replace(&mut self.dropped, 0)
-    }
-}
-impl<const ROWS: usize, const BYTES: usize> Default for DeferredReports<ROWS, BYTES> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -316,50 +246,5 @@ mod tests {
             write_frame(&mut c, 1, 1, b"hello"),
             Err(TransmitError::Failed(3))
         );
-    }
-    #[test]
-    fn deferred_reports_keep_fifo_order_across_wrap_and_preserve_loss_custody() {
-        let mut inbox = DeferredReports::<3, 8>::new();
-        assert_eq!(inbox.pending(), 0);
-        assert!(inbox.push(b"one"));
-        assert!(inbox.push(b"two"));
-        assert!(inbox.push(b"three"));
-        assert!(!inbox.push(b"four"));
-        assert_eq!(inbox.pending(), 3);
-        assert_eq!(inbox.dropped(), 1);
-        let mut out = [0u8; 8];
-        assert_eq!(inbox.pop(&mut out), Some(3));
-        assert_eq!(&out[..3], b"one");
-        assert!(inbox.push(b"next"));
-        assert_eq!(inbox.pop(&mut out), Some(3));
-        assert_eq!(&out[..3], b"two");
-        assert_eq!(inbox.pop(&mut out), Some(5));
-        assert_eq!(&out[..5], b"three");
-        assert_eq!(inbox.pop(&mut out), Some(4));
-        assert_eq!(&out[..4], b"next");
-        assert_eq!(inbox.pop(&mut out), None);
-        assert_eq!(inbox.take_dropped(), 1);
-        assert_eq!(inbox.take_dropped(), 0);
-    }
-    #[test]
-    fn deferred_reports_drop_oversize_payload_without_disturbing_earlier_rows() {
-        let mut inbox = DeferredReports::<2, 4>::new();
-        assert!(inbox.push(b"abcd"));
-        assert!(!inbox.push(b"abcde"));
-        assert_eq!(inbox.dropped(), 1);
-        let mut out = [0u8; 4];
-        assert_eq!(inbox.pop(&mut out), Some(4));
-        assert_eq!(&out, b"abcd");
-        assert!(inbox.pop(&mut out).is_none());
-    }
-    #[test]
-    fn deferred_reports_note_extra_loss_and_remain_bounded() {
-        let mut inbox = DeferredReports::<2, 4>::new();
-        inbox.note_dropped();
-        inbox.note_dropped();
-        assert_eq!(inbox.dropped(), 2);
-        assert_eq!(inbox.pending(), 0);
-        let mut out = [0u8; 4];
-        assert!(inbox.pop(&mut out).is_none());
     }
 }

@@ -8,11 +8,10 @@
 //! bring-up and does not run the core-transition proof fixture. No remote
 //! resources, RCU readers or production workers exist in this profile. The
 //! resulting proof provider MUST NOT be used by production.
-use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, GicResource, PhysAddr};
 use cyxia_driver_gicv2::{Gic, IrqAck};
-use cyxia_kernel_core::console::DeferredReports;
 #[cfg(feature = "v0303-browser-start-selftest")]
 #[path = "smp/browser_start.rs"]
 mod browser_start;
@@ -391,7 +390,7 @@ fn gic_for_slot(slot: usize) -> &'static Gic {
             .unwrap()
     }
 }
-pub(crate) fn report_payload<'a>(data: &'a mut [u8], label: &str, a: u64, b: u64, c: u64) -> &'a [u8] {
+fn report_payload<'a>(data: &'a mut [u8], label: &str, a: u64, b: u64, c: u64) -> &'a [u8] {
     // All resident reports use this fixed decimal format. Direct writes
     // keep the EL1 telemetry call graph independent of formatter vtables.
     let mut used = label.len();
@@ -418,64 +417,7 @@ pub(crate) fn report_payload<'a>(data: &'a mut [u8], label: &str, a: u64, b: u64
 pub(crate) fn report(label: &str, a: u64, b: u64, c: u64) {
     // CPU0 alone owns the framed UART writer; secondary CPUs publish atomics.
     let mut data = [0; 192];
-    let payload = report_payload(&mut data, label, a, b, c);
-    // A frame prefix already accepted by the UART owns the wire until the
-    // stream queue drains its retained suffix. Defer the complete report
-    // payload to the next frame boundary instead of writing into that frame.
-    if cpu::slot() == 0
-        && (CONSOLE_PENDING_BYTES.load(Ordering::Relaxed) != 0 || deferred_reports_pending())
-    {
-        defer_report(payload);
-        return;
-    }
-    super::log(payload);
-}
-/// Bytes the sole CPU0 stream queue retains after its latest console
-/// boundary. A nonzero value means a frame prefix already reached the UART,
-/// so a direct report must not start another frame on that wire.
-static CONSOLE_PENDING_BYTES: AtomicUsize = AtomicUsize::new(0);
-/// Complete report payloads deferred while the stream queue was not at a
-/// frame boundary. Fixed custody: no allocation and bounded loss visibility.
-const DEFERRED_REPORT_ROWS: usize = 32;
-const DEFERRED_REPORT_BYTES: usize = 128;
-static mut DEFERRED_REPORTS: DeferredReports<DEFERRED_REPORT_ROWS, DEFERRED_REPORT_BYTES> =
-    DeferredReports::new();
-fn with_deferred_reports<T>(
-    access: impl FnOnce(&mut DeferredReports<DEFERRED_REPORT_ROWS, DEFERRED_REPORT_BYTES>) -> T,
-) -> T {
-    // SAFETY: CPU0 is the sole reporter and the console owner drains this
-    // inbox from the same serialized foreground; secondaries publish atomics.
-    access(unsafe { &mut *core::ptr::addr_of_mut!(DEFERRED_REPORTS) })
-}
-pub(crate) fn note_console_pending(pending: usize) {
-    CONSOLE_PENDING_BYTES.store(pending, Ordering::Relaxed);
-}
-pub(crate) fn deferred_reports_pending() -> bool {
-    with_deferred_reports(|reports| reports.pending() != 0 || reports.dropped() != 0)
-}
-fn defer_report(payload: &[u8]) {
-    with_deferred_reports(|reports| {
-        let _ = reports.push(payload);
-    });
-}
-pub(crate) fn note_deferred_report_loss() {
-    with_deferred_reports(|reports| reports.note_dropped());
-}
-/// Take the next report deferred at a frame boundary. Once the retained rows
-/// are exhausted, the dropped count becomes one visible loss payload.
-pub(crate) fn take_deferred_report(out: &mut [u8; DEFERRED_REPORT_BYTES]) -> Option<usize> {
-    let taken = with_deferred_reports(|reports| reports.pop(out));
-    if taken.is_some() {
-        return taken;
-    }
-    let dropped = with_deferred_reports(|reports| reports.take_dropped());
-    if dropped == 0 {
-        return None;
-    }
-    let mut text = [0; DEFERRED_REPORT_BYTES];
-    let payload = report_payload(&mut text, "V020_SIGNED_REPORT_LOSS", dropped, 0, 0);
-    out[..payload.len()].copy_from_slice(payload);
-    Some(payload.len())
+    super::log(report_payload(&mut data, label, a, b, c));
 }
 pub(super) fn check_failures() {
     for i in 1..REQUIRED {

@@ -46,10 +46,6 @@ fn report_payload<'a>(_:&'a mut [u8],_:&str,_:u64,_:u64,_:u64)->&'a [u8] {
     advance(20_000,20_000);b"frame"
 }
 fn enqueue_resident_frame(queue:&mut OutputQueue<128>,bytes:&[u8])->Result<(),PlatformError> {queue.enqueue(bytes)}
-fn note_console_pending(_:usize) {}
-fn deferred_reports_pending()->bool {false}
-fn take_deferred_report(_:&mut [u8;128])->Option<usize>{None}
-fn note_deferred_report_loss() {}
 mod resident {
     use super::*;
     // ACTUAL_CONSOLE_CONSTANTS
