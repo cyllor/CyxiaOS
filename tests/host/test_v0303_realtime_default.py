@@ -652,7 +652,9 @@ class RealtimeDefaultTests(unittest.TestCase):
         good = rows()
         for bad in (good[1:], good + [good[3]], good[:8] + good[9:],
                     good[:10] + [good[10]] + good[10:],
-                    good + [("RT_TRACE_LOST", 2, 1, 0)],
+                    # A bounded loss after closed jobs is tolerated by OW07;
+                    # a saturated loss record is not.
+                    good + [("RT_TRACE_LOST", 2, 1, 1)],
                     good + [("RT_PROFILE", 1, 2, 3)],
                     good + [("RT_RELEASE", 2, 2_500_000_000, 2_900_000_000),
                             ("RT_RELEASE", 2, 3_000_000_000, 3_400_000_000)],
@@ -827,7 +829,7 @@ class RealtimeDefaultTests(unittest.TestCase):
                 self.assertEqual(check(result["events"], "periodic")["completed_jobs"], 4)
                 self.assertIsNone(result["qmp"].deadline)
 
-    def test_stop_periodic_observation_resumes_until_ready_after_a_loss(self):
+    def test_stop_periodic_observation_resumes_gap_to_resync_preserving_completed(self):
         complete = rows()
         release = 1_000_000_000 + 3 * PERIOD_NS
         open_job = [("RT_RELEASE", 2, release, release + DEADLINE_NS),
@@ -843,18 +845,22 @@ class RealtimeDefaultTests(unittest.TestCase):
                   uart(fourth, len(first) + len(second) + len(third) + 1)]
         result = stop_periodic(*chunks)
         self.assertIsNone(result["error"])
-        # A new loss after the first stop resets readiness: the loop resumes
-        # until three closed jobs follow the resynchronising RT_RELEASE.
-        self.assertEqual(result["resumes"], 3)
+        # The loss does not reset the three completed jobs; the damaged open
+        # job is abandoned and the loop resumes until the next release
+        # resynchronises and closes its own job.
+        self.assertEqual(result["resumes"], 2)
         self.assertEqual(result["commands"], [
             ("stop", 1.0), ("cont", 1.0), ("stop", 1.0), ("cont", 1.0),
-            ("stop", 1.0), ("cont", 1.0), ("stop", 1.0)])
+            ("stop", 1.0)])
         verdict = check(result["events"], "periodic")
         self.assertEqual(verdict["status"], "PASS")
-        self.assertEqual(verdict["completed_jobs"], MINIMUM_JOBS)
+        self.assertEqual(verdict["completed_jobs"], 4)
         self.assertEqual([job["release"] for job in verdict["jobs"]],
-                         [resync + job * PERIOD_NS for job in range(MINIMUM_JOBS)])
+                         [1_000_000_000, 1_000_000_000 + PERIOD_NS,
+                          1_000_000_000 + 2 * PERIOD_NS, resync])
         self.assertEqual(verdict["trace_loss"]["last_loss_position"], len(first))
+        self.assertEqual(verdict["trace_loss"]["resyncs"], [
+            {"position": len(first) + 1, "release_ns": resync, "lost": 1}])
         self.assertEqual(verdict["trace_loss"]["resync_release_ns"], resync)
         self.assertEqual(verdict["trace_loss"]["tolerated"], True)
 
@@ -899,10 +905,10 @@ class RealtimeDefaultTests(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, message):
                             check(events, "periodic")
-        # A bounded RT_TRACE_LOST is no longer a terminal marker.  The partial
-        # bytes are still never trimmed or rewritten into a PASS: the stop loop
-        # keeps resuming for a closed post-loss chain until the original
-        # deadline, and fails closed when no post-loss closure arrives.
+        # A bounded RT_TRACE_LOST is not a terminal marker, and it no longer
+        # resets the three completed jobs.  The partial bytes are still never
+        # trimmed: the stop loop resumes to finish the frame and then passes
+        # with the loss recorded, while a partial frame alone would still fail.
         payload = b"RT_TRACE_LOST a=2 b=1 c=0\n"
         marker = frame(len(complete) + 1, payload)
         for cut in (2, 17, len(marker) - 2):
@@ -913,16 +919,18 @@ class RealtimeDefaultTests(unittest.TestCase):
                 self.assertEqual(result["decoder"].frames, len(complete) + 1)
                 self.assertEqual((result["decoder"].buffer, result["decoder"].loss,
                                   result["decoder"].corrupt), (b"", 0, 0))
-                self.assertIsNone(result["resumes"])
-                self.assertIsInstance(result["error"], TimeoutError)
-                self.assertRegex(str(result["error"]), "complete job boundary")
-                self.assertGreater(len(result["commands"]), 3)
-                self.assertEqual({limit for _, limit in result["commands"]}, {1.0})
+                self.assertIsNone(result["error"])
+                self.assertEqual(result["resumes"], 1)
+                self.assertEqual(result["commands"],
+                                 [("stop", 1.0), ("cont", 1.0), ("stop", 1.0)])
                 events = decode(result["raw"])
                 self.assertEqual(events[-1], ("RT_TRACE_LOST", 2, 1, 0))
-                with self.assertRaisesRegex(TraceLossFailure,
-                                            "insufficient complete periodic jobs"):
-                    check(events, "periodic")
+                verdict = check(events, "periodic")
+                self.assertEqual(verdict["completed_jobs"], MINIMUM_JOBS)
+                self.assertEqual(verdict["trace_loss"], {
+                    "observed": True, "lost": 1, "bound": TRACE_LOSS_BOUND,
+                    "reports": 1, "last_loss_position": len(complete),
+                    "resyncs": [], "resync_release_ns": None, "tolerated": True})
 
     def test_stop_periodic_observation_resumes_bounded_loss_to_post_loss_closure(self):
         complete = rows()
@@ -944,14 +952,15 @@ class RealtimeDefaultTests(unittest.TestCase):
                           result["decoder"].corrupt), (b"", 0, 0))
         verdict = check(result["events"], "periodic")
         self.assertEqual(verdict["status"], "PASS")
-        # Pre-loss completed jobs do not count: only the fresh post-loss chain.
-        self.assertEqual(verdict["completed_jobs"], MINIMUM_JOBS)
+        # Completed jobs are preserved across the interleaved loss and the
+        # intact chain continues: all six closed jobs remain valid evidence.
+        self.assertEqual(verdict["completed_jobs"], 2 * MINIMUM_JOBS)
         self.assertEqual([job["release"] for job in verdict["jobs"]],
-                         [release + job * PERIOD_NS for job in range(MINIMUM_JOBS)])
+                         [1_000_000_000 + job * PERIOD_NS for job in range(6)])
         self.assertEqual(verdict["trace_loss"], {
             "observed": True, "lost": 1, "bound": TRACE_LOSS_BOUND, "reports": 1,
             "last_loss_position": len(complete),
-            "resync_release_ns": release, "tolerated": True})
+            "resyncs": [], "resync_release_ns": None, "tolerated": True})
 
     def test_stop_periodic_observation_fails_closed_at_the_deadline(self):
         complete = rows()
@@ -1035,11 +1044,20 @@ class RealtimeDefaultTests(unittest.TestCase):
             probes(4)
             replayed = replay(root, "periodic")
             self.assertEqual(replayed["verdict"]["completed_jobs"], 4)
-            # A trailing bounded loss resets the completed-job count.  With no
-            # post-loss closed job it is still a trace-loss failure, never a PASS.
+            # A trailing bounded loss no longer resets the completed jobs: the
+            # four closed jobs stay valid evidence and the loss is recorded.
             (root / "serial.bin").write_bytes(uart(closed + [("RT_TRACE_LOST", 2, 1, 0)]))
-            with self.assertRaisesRegex(TraceLossFailure,
-                                        "insufficient complete periodic jobs"):
+            replayed = replay(root, "periodic")
+            self.assertEqual(replayed["verdict"]["completed_jobs"], 4)
+            self.assertEqual(replayed["verdict"]["trace_loss"]["lost"], 1)
+            self.assertTrue(replayed["verdict"]["trace_loss"]["tolerated"])
+            # A loss followed by an open in-flight job is still not a PASS.
+            next_release = release + PERIOD_NS
+            (root / "serial.bin").write_bytes(uart(
+                closed + [("RT_TRACE_LOST", 2, 1, 0),
+                          ("RT_RELEASE", 2, next_release,
+                           next_release + DEADLINE_NS)]))
+            with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
                 replay(root, "periodic")
 
     def test_default_on_requires_real_attachment_and_a_decision(self):
@@ -1185,11 +1203,11 @@ class RealtimeDefaultTests(unittest.TestCase):
 
 
 class BoundedTraceLossTests(unittest.TestCase):
-    """OW07: bounded periodic RT trace loss keeps the closed-job minimum."""
+    """OW07 follow-up: interleaved loss keeps valid completed jobs and chain."""
 
     ANCHOR = 1_000_000_000
 
-    def test_bounded_loss_then_three_closed_jobs_passes_and_records_loss(self):
+    def test_bounded_loss_does_not_reset_three_completed_jobs(self):
         events = lossy()
         position = events.index(("RT_TRACE_LOST", 2, 1, 0))
         verdict = check(events, "periodic")
@@ -1197,18 +1215,24 @@ class BoundedTraceLossTests(unittest.TestCase):
         self.assertEqual(verdict["completed_jobs"], 3)
         self.assertEqual(verdict["trace_loss"], {
             "observed": True, "lost": 1, "bound": TRACE_LOSS_BOUND, "reports": 1,
-            "last_loss_position": position, "resync_release_ns": self.ANCHOR,
-            "tolerated": True})
+            "last_loss_position": position, "resyncs": [],
+            "resync_release_ns": None, "tolerated": True})
         self.assertEqual([job["release"] for job in verdict["jobs"]],
                          [self.ANCHOR, self.ANCHOR + PERIOD_NS,
                           self.ANCHOR + 2 * PERIOD_NS])
         self.assertEqual(decode(uart(events)), events)
+        # A bounded loss after the three closed jobs preserves them too.
+        after = rows() + [("RT_TRACE_LOST", 2, 1, 0)]
+        after_verdict = check(after, "periodic")
+        self.assertEqual(after_verdict["completed_jobs"], 3)
+        self.assertTrue(after_verdict["trace_loss"]["tolerated"])
 
     def test_no_loss_verdict_keeps_old_fields_and_appends_empty_trace_loss(self):
         verdict = check(rows(), "periodic")
         self.assertEqual(verdict["trace_loss"], {
             "observed": False, "lost": 0, "bound": TRACE_LOSS_BOUND, "reports": 0,
-            "last_loss_position": None, "resync_release_ns": None, "tolerated": False})
+            "last_loss_position": None, "resyncs": [], "resync_release_ns": None,
+            "tolerated": False})
         self.assertEqual(set(verdict), {
             "status", "case", "mode", "control_plane", "epoch", "completed_jobs", "jobs",
             "cpu_ns", "response_ns", "anchor_ns", "stopped_cpu_ns", "stop_reason",
@@ -1216,8 +1240,8 @@ class BoundedTraceLossTests(unittest.TestCase):
             "hardware_qualification", "formal_verdict"})
         self.assertFalse(check(rows("budget"), "budget")["trace_loss"]["observed"])
 
-    def test_loss_bound_is_inclusive_and_bad_loss_records_keep_trace_loss_text(self):
-        self.assertEqual(TRACE_LOSS_BOUND, 192)
+    def test_loss_bound_is_cumulative_not_ring_size_and_inclusive(self):
+        self.assertEqual(TRACE_LOSS_BOUND, 4096)
         realtime = (ROOT / "kernel/src/arch/aarch64/production/signed_business/realtime.rs"
                     ).read_text(encoding="utf-8")
         self.assertIn("const RECORDS: usize = 192;", realtime)
@@ -1257,37 +1281,28 @@ class BoundedTraceLossTests(unittest.TestCase):
         events.insert(position, ("RT_TRACE_LOST", 2, 2, 0))
         events.insert(position + 1, ("RT_TRACE_LOST", 2, 5, 0))
         verdict = check(events, "periodic")
+        self.assertEqual(verdict["completed_jobs"], 3)
         self.assertEqual(verdict["trace_loss"]["reports"], 2)
         self.assertEqual(verdict["trace_loss"]["lost"], 5)
         self.assertEqual(verdict["trace_loss"]["last_loss_position"], position + 1)
-        self.assertEqual(verdict["trace_loss"]["resync_release_ns"], self.ANCHOR)
+        self.assertEqual(verdict["trace_loss"]["resyncs"], [])
 
-    def test_loss_requires_three_closed_jobs_strictly_after_the_last_loss(self):
-        # Two jobs close before the loss and one after: only the post-loss job
-        # counts, so the minimum of three is not met.
-        events = rows()
-        completes = [index for index, row in enumerate(events)
-                     if row[0] == "RT_COMPLETE"]
-        events.insert(completes[1] + 1, ("RT_TRACE_LOST", 2, 4, 0))
-        with self.assertRaisesRegex(TraceLossFailure,
-                                    "insufficient complete periodic jobs") as caught:
-            check(events, "periodic")
-        self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
-        # Three jobs close before a loss at the end, none after: still fail.
+    def test_bounded_loss_does_not_cover_three_missing_jobs(self):
+        two = rows()
+        releases = [index for index, row in enumerate(two) if row[0] == "RT_RELEASE"]
+        two = two[:releases[2]] + two[releases[2] + 4:]
+        self.assertEqual(sum(row[0] == "RT_COMPLETE" for row in two), 2)
+        with self.assertRaisesRegex(ValueError,
+                                    "insufficient complete periodic jobs"):
+            check(two, "periodic")
         with self.assertRaisesRegex(TraceLossFailure,
                                     "insufficient complete periodic jobs"):
-            check(rows() + [("RT_TRACE_LOST", 2, 1, 0)], "periodic")
-        # Two closed jobs after the loss are not enough.
-        two_after = lossy()
-        releases = [index for index, row in enumerate(two_after)
-                    if row[0] == "RT_RELEASE"]
-        two_after = two_after[:releases[2]] + two_after[releases[2] + 4:]
+            check(lossy(two, lost=3), "periodic")
         with self.assertRaisesRegex(TraceLossFailure,
                                     "insufficient complete periodic jobs"):
-            check(two_after, "periodic")
+            check(two + [("RT_TRACE_LOST", 2, 1, 0)], "periodic")
 
-    def test_loss_without_closed_chain_or_with_stop_tail_fails(self):
-        # An open job after the bounded loss is never a passing observation.
+    def test_bounded_loss_does_not_reset_an_open_chain_or_allow_stop_tail(self):
         opened = lossy()
         last_complete = max(index for index, row in enumerate(opened)
                             if row[0] == "RT_COMPLETE")
@@ -1295,14 +1310,11 @@ class BoundedTraceLossTests(unittest.TestCase):
         with self.assertRaisesRegex(TraceLossFailure,
                                     "does not end at a completed job boundary"):
             check(opened, "periodic")
-        # A fourth, unclosed RELEASE after three closed post-loss jobs fails.
         release = self.ANCHOR + 3 * PERIOD_NS
         with self.assertRaisesRegex(TraceLossFailure,
                                     "does not end at a completed job boundary"):
             check(lossy() + [("RT_RELEASE", 2, release, release + DEADLINE_NS)],
                   "periodic")
-        # STOP and TAIL are never tolerated, even directly after the loss and
-        # before the resynchronising release.
         loss_position = next(index for index, row in enumerate(lossy())
                              if row[0] == "RT_TRACE_LOST")
         for row, message in (
@@ -1327,97 +1339,81 @@ class BoundedTraceLossTests(unittest.TestCase):
                 check(events, "budget")
             self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
 
-    def test_post_loss_chain_keeps_strict_budget_and_release_checks(self):
-        # A post-loss chain is validated by the same settle/budget rules.
-        events = lossy()
-        position = next(index for index, row in enumerate(events)
-                        if row[0] == "RT_SETTLE")
-        events[position] = ("RT_SETTLE", 2, NATIVE_TURN_NS + 1, NATIVE_TURN_NS + 1)
+    def test_loss_explained_gap_resyncs_at_next_release_preserving_completed(self):
+        # Four jobs: drop the first settle of job 2 and insert a loss after
+        # job 1's complete.  The open job is damaged; the walk abandons it and
+        # resynchronises at job 3's release.  Jobs 1, 3 and 4 remain valid.
+        events = rows() + periodic_tail(self.ANCHOR + 3 * PERIOD_NS, 1)
+        settles = [index for index, row in enumerate(events) if row[0] == "RT_SETTLE"]
+        del events[settles[2]]
+        completes = [index for index, row in enumerate(events) if row[0] == "RT_COMPLETE"]
+        events.insert(completes[0] + 1, ("RT_TRACE_LOST", 2, 1, 0))
+        verdict = check(events, "periodic")
+        self.assertEqual(verdict["completed_jobs"], 3)
+        self.assertEqual([job["release"] for job in verdict["jobs"]],
+                         [self.ANCHOR, self.ANCHOR + 2 * PERIOD_NS,
+                          self.ANCHOR + 3 * PERIOD_NS])
+        resync = self.ANCHOR + 2 * PERIOD_NS
+        resync_position = next(index for index, row in enumerate(events)
+                               if row[0] == "RT_RELEASE" and row[2] == resync)
+        self.assertEqual(verdict["trace_loss"], {
+            "observed": True, "lost": 1, "bound": TRACE_LOSS_BOUND, "reports": 1,
+            "last_loss_position": completes[0] + 1,
+            "resyncs": [{"position": resync_position, "release_ns": resync, "lost": 1}],
+            "resync_release_ns": resync, "tolerated": True})
+        # Without any loss the same missing settle is the original hard error.
+        strict = [row for row in events if row[0] != "RT_TRACE_LOST"]
         with self.assertRaisesRegex(ValueError,
                                     "actual CPU does not reconcile with job budget"):
-            check(events, "periodic")
-        # Skipping a scheduled release after resynchronisation is still rephased.
-        events = lossy()
-        releases = [index for index, row in enumerate(events)
-                    if row[0] == "RT_RELEASE"]
-        row = events[releases[1]]
-        events[releases[1]] = ("RT_RELEASE", 2, row[2] + PERIOD_NS,
-                               row[3] + PERIOD_NS)
-        with self.assertRaisesRegex(ValueError,
-                                    "missed, overlapping or rephased periodic obligation"):
-            check(events, "periodic")
+            check(strict, "periodic")
 
-    def test_loss_resynchronises_only_on_a_later_scheduled_release(self):
-        # The first release after the loss must stay on the periodic schedule.
-        events = lossy()
-        index = next(index for index, row in enumerate(events)
-                     if row[0] == "RT_RELEASE")
-        start = events[index][2]
-        events[index] = ("RT_RELEASE", 2, start + 1, start + 1 + DEADLINE_NS)
-        with self.assertRaisesRegex(ValueError, "did not resynchronise"):
-            check(events, "periodic")
-        # Nor may a later release reopen a release observed before the loss.
-        events = rows()
-        completes = [index for index, row in enumerate(events)
-                     if row[0] == "RT_COMPLETE"]
+    def test_gap_resync_requires_a_later_scheduled_release(self):
+        events = rows() + periodic_tail(self.ANCHOR + 3 * PERIOD_NS, 1)
+        settles = [index for index, row in enumerate(events) if row[0] == "RT_SETTLE"]
+        del events[settles[2]]
+        completes = [index for index, row in enumerate(events) if row[0] == "RT_COMPLETE"]
         events.insert(completes[0] + 1, ("RT_TRACE_LOST", 2, 1, 0))
         release = next(index for index, row in enumerate(events)
-                       if row[0] == "RT_RELEASE" and index > completes[0])
-        old = events[release][2] - PERIOD_NS
-        events[release] = ("RT_RELEASE", 2, old, old + DEADLINE_NS)
-        with self.assertRaisesRegex(ValueError, "did not resynchronise"):
+                       if row[0] == "RT_RELEASE"
+                       and row[2] == self.ANCHOR + 2 * PERIOD_NS)
+        row = events[release]
+        events[release] = ("RT_RELEASE", 2, row[2] + 1, row[3] + 1)
+        with self.assertRaisesRegex(
+                ValueError, "trace loss did not resynchronise at a later periodic obligation"):
             check(events, "periodic")
 
-    def test_periodic_readiness_and_boundary_ignore_pre_loss_completions(self):
+    def test_periodic_readiness_and_boundary_preserve_completed_across_loss(self):
         self.assertTrue(periodic_capture_ready(lossy()))
-        self.assertFalse(periodic_capture_ready(rows() + [("RT_TRACE_LOST", 2, 1, 0)]))
-        two_after = lossy()
-        releases = [index for index, row in enumerate(two_after)
-                    if row[0] == "RT_RELEASE"]
-        two_after = two_after[:releases[2]] + two_after[releases[2] + 4:]
-        self.assertFalse(periodic_capture_ready(two_after))
-        # A remnant COMPLETE of the lost job is not a post-loss closed job:
-        # readiness only counts the chain that starts at the next RT_RELEASE.
-        remnant_chain = rows()[:7] + [
-            ("RT_TRACE_LOST", 2, 1, 0),
-            ("RT_COMPLETE", 2, self.ANCHOR + 4_000_000, self.ANCHOR + PERIOD_NS),
-        ] + periodic_tail(self.ANCHOR + PERIOD_NS, 2) + [
-            ("V020_SIGNED_BUSINESS_PROGRESS", 5, 5, 5),
-            ("V020_SIGNED_BUSINESS_PROGRESS", 8, 5, 8),
-        ]
-        self.assertFalse(periodic_capture_ready(remnant_chain))
-        # A bounded loss is not terminal; stop/tail still are.
-        self.assertFalse(periodic_job_boundary(rows() + [("RT_TRACE_LOST", 2, 1, 0)]))
-        self.assertTrue(periodic_job_boundary(lossy()))
+        self.assertTrue(periodic_capture_ready(rows() + [("RT_TRACE_LOST", 2, 1, 0)]))
+        self.assertTrue(periodic_job_boundary(rows() + [("RT_TRACE_LOST", 2, 1, 0)]))
+        two = rows()
+        releases = [index for index, row in enumerate(two) if row[0] == "RT_RELEASE"]
+        two = two[:releases[2]] + two[releases[2] + 4:]
+        self.assertFalse(periodic_capture_ready(two))
+        self.assertFalse(periodic_capture_ready(two + [("RT_TRACE_LOST", 2, 1, 0)]))
+        # A bounded loss is not terminal; a trailing valid release keeps the
+        # boundary open until RT_COMPLETE closes it.
         release = self.ANCHOR + 3 * PERIOD_NS
         self.assertFalse(periodic_job_boundary(
             lossy() + [("RT_RELEASE", 2, release, release + DEADLINE_NS)]))
         self.assertTrue(periodic_job_boundary(lossy() + periodic_tail(release)))
-        remnant = rows()[:6] + [("RT_TRACE_LOST", 2, 1, 0),
-                                ("RT_COMPLETE", 2, self.ANCHOR + 4_000_000,
-                                 self.ANCHOR + PERIOD_NS)]
-        self.assertFalse(periodic_job_boundary(remnant))
         self.assertTrue(periodic_job_boundary(lossy() + [("RT_STOP", 2, 1, 0)]))
-
-    def test_replay_tolerates_bounded_loss_only_with_post_loss_closed_chain(self):
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "serial.bin").write_bytes(uart(lossy()))
-            terms = 1_000_000
-            for slot in range(1, 4):
-                (root / f"probe-{slot}.bin").write_bytes(struct.pack(
-                    "<8Q", PROBE_MAGIC, MINIMUM_JOBS, terms * (terms + 1) // 2,
-                    1, terms, terms, 0, 0))
-            replayed = replay(root, "periodic")
-            self.assertEqual(replayed["verdict"]["status"], "PASS")
-            self.assertEqual(replayed["verdict"]["completed_jobs"], MINIMUM_JOBS)
-            self.assertTrue(replayed["verdict"]["trace_loss"]["tolerated"])
-            self.assertEqual(replayed["verdict"]["trace_loss"]["lost"], 1)
-            (root / "serial.bin").write_bytes(uart(lossy(lost=TRACE_LOSS_BOUND + 1)))
-            with self.assertRaisesRegex(TraceLossFailure,
-                                        "bounded real-time trace overflow") as caught:
-                replay(root, "periodic")
-            self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
+        # After a loss-explained gap the damaged job is abandoned: the walk is
+        # closed for the boundary but not ready until the next release closes
+        # and the preserved jobs plus the resynchronised job reach three.
+        gap = rows() + periodic_tail(self.ANCHOR + 3 * PERIOD_NS, 1)
+        settles = [index for index, row in enumerate(gap) if row[0] == "RT_SETTLE"]
+        del gap[settles[2]]
+        completes = [index for index, row in enumerate(gap) if row[0] == "RT_COMPLETE"]
+        gap.insert(completes[0] + 1, ("RT_TRACE_LOST", 2, 1, 0))
+        resync_position = next(index for index, row in enumerate(gap)
+                               if row[0] == "RT_RELEASE"
+                               and row[2] == self.ANCHOR + 2 * PERIOD_NS)
+        before_resync = gap[:resync_position]
+        self.assertFalse(periodic_capture_ready(before_resync))
+        self.assertTrue(periodic_job_boundary(before_resync))
+        self.assertTrue(periodic_capture_ready(gap))
+        self.assertTrue(periodic_job_boundary(gap))
 
 
 class NonPassFailurePolicyTests(unittest.TestCase):
@@ -1436,7 +1432,7 @@ class NonPassFailurePolicyTests(unittest.TestCase):
         self.assertNotIn("host_telemetry", plan)
         self.assertNotIn("failure_class", plan)
         self.assertEqual(plan["trace_loss_bound"], TRACE_LOSS_BOUND)
-        self.assertEqual(plan["trace_loss_bound"], 192)
+        self.assertEqual(plan["trace_loss_bound"], 4096)
 
     def test_classifier_distinguishes_timeout_guest_evidence_trace_and_host(self):
         timeout = TimeoutError("fixed native run did not reach the registered outcome")
@@ -1473,15 +1469,19 @@ class NonPassFailurePolicyTests(unittest.TestCase):
                          ("RT_TRACE_LOST", 2, 1, 0))
         self.assertEqual(decode(uart(rows() + [("RT_TRACE_LOST", 2, 1, 0)]))[-1],
                          ("RT_TRACE_LOST", 2, 1, 0))
-        # It can still fail closed with the TRACE_LOSS class: a trailing bounded
-        # loss leaves no completed job after the last loss.
+        # A bounded loss after three closed jobs no longer resets them: it is
+        # tolerated, recorded and still does not manufacture extra jobs.
         loss = rows() + [("RT_TRACE_LOST", 2, 1, 0)]
-        with self.assertRaisesRegex(TraceLossFailure,
-                                    "insufficient complete periodic jobs") as caught:
-            check(loss, "periodic")
-        self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
-        # Out-of-bound and budget losses keep the original exact trace-loss text.
+        verdict = check(loss, "periodic")
+        self.assertEqual(verdict["completed_jobs"], 3)
+        self.assertEqual(verdict["trace_loss"]["lost"], 1)
+        self.assertTrue(verdict["trace_loss"]["tolerated"])
+        # Out-of-bound, saturated and budget losses keep the original exact
+        # trace-loss text and O3 TRACE_LOSS class.
+        saturated = lossy()
+        saturated[saturated.index(("RT_TRACE_LOST", 2, 1, 0))] = ("RT_TRACE_LOST", 2, 1, 1)
         for events, case in ((lossy(lost=TRACE_LOSS_BOUND + 1), "periodic"),
+                             (saturated, "periodic"),
                              (rows("budget") + [("RT_TRACE_LOST", 2, 1, 0)], "budget")):
             with self.subTest(case=case), self.assertRaisesRegex(
                     TraceLossFailure, "bounded real-time trace overflow") as caught:
@@ -1630,10 +1630,25 @@ class CaptureFailureClassificationTests(unittest.TestCase):
         self.assertEqual(result["verdict"]["trace_loss"], {
             "observed": True, "lost": 2, "bound": TRACE_LOSS_BOUND, "reports": 1,
             "last_loss_position": events.index(("RT_TRACE_LOST", 2, 2, 0)),
-            "resync_release_ns": 1_000_000_000, "tolerated": True})
+            "resyncs": [], "resync_release_ns": None, "tolerated": True})
         self.assertEqual(result["transport"]["frames"], len(events))
         self.assertEqual(result["topology"]["online_mask"], 15)
         self.assertEqual(result["topology"]["business_mask"], 14)
+
+    def test_interleaved_loss_artifact_capture_passes_via_scripted_qmp(self):
+        raw = (ROOT / "tests/fixtures/f02-rt-default-ow8-interleaved-loss/serial.bin"
+               ).read_bytes()
+        result = self.capture(raw, control_plane="on")
+        self.assertEqual(result["status"], "PASS")
+        self.assertNotIn("failure_class", result)
+        self.assertEqual(result["verdict"]["completed_jobs"], 7)
+        self.assertEqual(result["verdict"]["trace_loss"]["lost"], 540)
+        self.assertEqual(result["verdict"]["trace_loss"]["reports"], 30)
+        self.assertEqual(result["verdict"]["trace_loss"]["resyncs"], [])
+        self.assertEqual(result["verdict"]["trace_loss"]["resync_release_ns"], None)
+        self.assertTrue(result["verdict"]["trace_loss"]["tolerated"])
+        self.assertEqual(result["transport"]["frames"], 343)
+        self.assertEqual(result["topology"]["online_mask"], 15)
 
     def test_budget_trace_loss_capture_fails_with_trace_loss_class(self):
         result = self.capture(uart(lossy(rows("budget"), lost=3)),

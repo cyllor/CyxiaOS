@@ -2,6 +2,8 @@
 
 The fixtures are raw UART/probe bytes from GitHub Actions run 50442654053
 (source a4f7d2b3), stored verbatim under tests/fixtures/f02-rt-default-diagnosis/.
+The OW07 follow-up adds the 805d0210 periodic-on capture with 30 interleaved
+RT_TRACE_LOST reports under tests/fixtures/f02-rt-default-ow8-interleaved-loss/.
 Nothing here reads /tmp or runs a kernel/QEMU: the tests replay the verifier's
 pure decoder/check functions against frozen bytes.  A replay PASS is a fixture
 result, never native or formal evidence.
@@ -19,16 +21,23 @@ from tools.transport import FrameDecoder
 from tools.verify_v0303_realtime_default import (
     BUDGET_NS, NATIVE_TURN_NS, PROBE_MAGIC, TERMS,
     TRACE_LOSS, TRACE_LOSS_BOUND, TraceLossFailure, check, classify_failure,
-    decode, replay, verify_probe,
+    decode, periodic_capture_ready, periodic_job_boundary, replay, verify_probe,
 )
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "f02-rt-default-diagnosis"
 PROVENANCE = json.loads((FIXTURES / "provenance.json").read_text(encoding="utf-8"))
+OW8_FIXTURES = (Path(__file__).resolve().parents[1] / "fixtures"
+                / "f02-rt-default-ow8-interleaved-loss")
+OW8_PROVENANCE = json.loads((OW8_FIXTURES / "provenance.json").read_text(encoding="utf-8"))
 
 
 def fixture(name):
     return (FIXTURES / name).read_bytes()
+
+
+def ow8_fixture():
+    return (OW8_FIXTURES / OW8_PROVENANCE["serial"]["file"]).read_bytes()
 
 
 def frame(sequence, payload):
@@ -198,11 +207,9 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
         # A partial terminal marker must never be trimmed into a PASS: the
         # observed bytes remain in the stream, so a partial frame is rejected
         # as incomplete evidence and the completed marker fails explicitly.
+        # A bounded RT_TRACE_LOST is no longer a terminal failure (see below);
+        # STOP/TAIL/fault/report-loss stay strict.
         markers = (
-            # A bounded loss appended after the three closed jobs resets the
-            # completed-job count: no post-loss closure remains, but decode no
-            # longer aborts at read time and the loss stays fail-closed.
-            (b"RT_TRACE_LOST a=2 b=1 c=0\n", "insufficient complete periodic jobs"),
             (b"RT_STOP a=2 b=1 c=0\n", "stop without matching job debit"),
             (b"RT_TAIL a=2 b=1000000 c=1100000000\n",
              "cancelled grant does not match the unspent native job tail"),
@@ -234,6 +241,31 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, message):
                             check(events, "periodic", control_plane)
+        # A partial bounded-loss frame is still incomplete evidence, while a
+        # complete loss report after the three closed jobs is retained and
+        # tolerated without resetting the completed jobs.
+        loss_payload = b"RT_TRACE_LOST a=2 b=1 c=0\n"
+        for name, control_plane in (
+                ("a4-att2-periodic-on-serial.bin", "on"),
+                ("a4-att4-periodic-off-serial.bin", "off")):
+            raw = fixture(name)
+            count, end, _ = first_passing_prefix(raw, control_plane)
+            prefix = raw[:end]
+            marker = frame(count + 1, loss_payload)
+            for cut in (2, 17, len(marker) - 2):
+                with self.subTest(capture=name, marker="RT_TRACE_LOST", cut=cut), \
+                        self.assertRaisesRegex(
+                            ValueError,
+                            "native UART evidence is incomplete or corrupt"):
+                    decode(prefix + marker[:cut])
+            events = decode(prefix + marker)
+            self.assertEqual(events[-1], ("RT_TRACE_LOST", 2, 1, 0))
+            verdict = check(events, "periodic", control_plane)
+            self.assertEqual(verdict["completed_jobs"], 3)
+            self.assertEqual(verdict["trace_loss"], {
+                "observed": True, "lost": 1, "bound": TRACE_LOSS_BOUND,
+                "reports": 1, "last_loss_position": len(events) - 1,
+                "resyncs": [], "resync_release_ns": None, "tolerated": True})
 
     def test_full_captures_with_trace_loss_stay_fail(self):
         cases = (
@@ -254,16 +286,19 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
                 # Decode retains the bounded loss instead of aborting at read time.
                 events = decode(raw)
                 self.assertIn(loss, events)
-                # Both frozen captures end at or just after the loss: no closed
-                # job follows it, so the bounded loss is not tolerated.
+                # Both frozen captures end on an in-flight job opened after the
+                # loss: valid completed jobs are preserved across the loss, but
+                # the chain must still end at a completed job boundary.
                 with self.assertRaisesRegex(
-                        TraceLossFailure, "insufficient complete periodic jobs") as caught:
+                        TraceLossFailure,
+                        "does not end at a completed job boundary") as caught:
                     check(events, "periodic", control_plane)
                 self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
 
-    def test_bounded_loss_moved_before_closed_jobs_needs_three_after_the_loss(self):
+    def test_bounded_loss_position_does_not_reset_closed_jobs(self):
         # Rebuild a closed observation from the frozen att4 bytes: drop the
-        # trailing in-flight release, then move the real bounded loss record.
+        # trailing in-flight release.  A loss record no longer resets valid
+        # completed jobs wherever it appears in the closed chain.
         raw = fixture("a4-att4-periodic-off-serial.bin")
         events = decode(raw)
         loss = ("RT_TRACE_LOST", 2, 3, 0)
@@ -272,29 +307,21 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
         self.assertEqual(sum(row[0] == "RT_COMPLETE" for row in closed), 3)
         anchor = next(index for index, row in enumerate(closed)
                       if row[0] == "RT_ANCHOR")
-        verdict = check(closed[:anchor + 1] + [loss] + closed[anchor + 1:],
-                        "periodic", "off")
-        self.assertEqual(verdict["status"], "PASS")
-        self.assertEqual(verdict["completed_jobs"], 3)
-        self.assertEqual(verdict["trace_loss"], {
-            "observed": True, "lost": 3, "bound": TRACE_LOSS_BOUND, "reports": 1,
-            "last_loss_position": anchor + 1, "resync_release_ns": 26201886688,
-            "tolerated": True})
-        self.assertEqual([job["release"] for job in verdict["jobs"]],
-                         [26201886688, 26701886688, 27201886688])
-        # After the first completion only two post-loss closed jobs remain.
         first_complete = next(index for index, row in enumerate(closed)
                               if row[0] == "RT_COMPLETE")
-        with self.assertRaisesRegex(
-                TraceLossFailure, "insufficient complete periodic jobs"):
-            check(closed[:first_complete + 1] + [loss] + closed[first_complete + 1:],
-                  "periodic", "off")
-        with self.assertRaisesRegex(
-                TraceLossFailure, "insufficient complete periodic jobs"):
-            check(closed + [loss], "periodic", "off")
-        # The att2 fixture has ten closed jobs before its loss: moving the
-        # bounded loss before them yields a ten-job post-loss chain, and all
-        # pre-loss completions are discarded from the count.
+        for position in (anchor + 1, first_complete + 1, len(closed)):
+            with self.subTest(position=position):
+                verdict = check(closed[:position] + [loss] + closed[position:],
+                                "periodic", "off")
+                self.assertEqual(verdict["completed_jobs"], 3)
+                self.assertEqual([job["release"] for job in verdict["jobs"]],
+                                 [26201886688, 26701886688, 27201886688])
+                self.assertEqual(verdict["trace_loss"], {
+                    "observed": True, "lost": 3, "bound": TRACE_LOSS_BOUND,
+                    "reports": 1, "last_loss_position": position,
+                    "resyncs": [], "resync_release_ns": None, "tolerated": True})
+        # The att2 fixture has ten closed jobs before its loss: a loss moved
+        # before them keeps all ten completed jobs too.
         raw = fixture("a4-att2-periodic-on-serial.bin")
         events = decode(raw)
         last_complete = max(index for index, row in enumerate(events)
@@ -309,7 +336,8 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
         self.assertEqual(verdict["completed_jobs"], 10)
         self.assertEqual(verdict["trace_loss"]["lost"], 2)
         self.assertEqual(verdict["trace_loss"]["last_loss_position"], anchor + 1)
-        self.assertEqual(verdict["trace_loss"]["resync_release_ns"], 14405544000)
+        self.assertEqual(verdict["trace_loss"]["resyncs"], [])
+        self.assertEqual(verdict["trace_loss"]["resync_release_ns"], None)
 
     def test_mid_frame_cuts_are_never_accepted_as_prefixes(self):
         for name, control_plane, boundary in (
@@ -355,6 +383,113 @@ class PeriodicCapturePrefixReplay(unittest.TestCase):
                 with self.subTest(capture=name, mutation=label), self.assertRaisesRegex(
                         ValueError, message):
                     check(events + extra, "periodic", control_plane)
+
+
+class InterleavedLossReplay(unittest.TestCase):
+    """OW07 follow-up: real 805d0210 periodic-on capture with 30 losses."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.raw = ow8_fixture()
+        cls.events = decode(cls.raw)
+
+    def test_frozen_interleaved_loss_bytes_and_counts(self):
+        serial = OW8_PROVENANCE["serial"]
+        self.assertEqual((len(self.raw), sha256(self.raw).hexdigest()),
+                         (serial["bytes"], serial["sha256"]))
+        decoder = FrameDecoder()
+        decoder.feed(self.raw)
+        self.assertEqual(
+            (decoder.frames, decoder.loss, decoder.corrupt, len(decoder.buffer)),
+            (serial["transport"]["frames"], serial["transport"]["lost"],
+             serial["transport"]["corrupt"], serial["transport"]["pending_bytes"]))
+        counts = Counter(row[0] for row in self.events)
+        self.assertEqual((counts["RT_COMPLETE"], counts["RT_RELEASE"], counts["RT_SETTLE"],
+                          counts["RT_TRACE_LOST"]), (7, 7, 25, 30))
+        losses = [row for row in self.events if row[0] == "RT_TRACE_LOST"]
+        self.assertEqual([row[2] for row in losses], OW8_PROVENANCE["decoded"]["loss_b"])
+        self.assertEqual(losses[-1], ("RT_TRACE_LOST", 2, 540, 0))
+        self.assertTrue(all(row[1] == 2 and row[3] == 0 for row in losses))
+        self.assertEqual(OW8_PROVENANCE["candidate_head"],
+                         "805d0210749019cb0ec69358a6e6cdf43d54fde0")
+
+    def test_full_interleaved_loss_chain_passes_and_records_loss(self):
+        verdict = check(self.events, "periodic", "on")
+        self.assertEqual(verdict["status"], "PASS")
+        self.assertEqual(verdict["completed_jobs"], 7)
+        self.assertEqual([job["release"] for job in verdict["jobs"]],
+                         OW8_PROVENANCE["decoded"]["completed_releases_ns"])
+        self.assertEqual(verdict["trace_loss"], {
+            "observed": True, "lost": 540, "bound": TRACE_LOSS_BOUND, "reports": 30,
+            "last_loss_position": 146, "resyncs": [], "resync_release_ns": None,
+            "tolerated": True})
+        self.assertTrue(periodic_capture_ready(self.events))
+        self.assertTrue(periodic_job_boundary(self.events))
+
+    def test_first_ready_prefix_is_the_candidate_stop_point(self):
+        prefix = OW8_PROVENANCE["first_ready_prefix"]
+        bounds = frame_bounds(self.raw)
+        self.assertEqual(bounds[prefix["frames"] - 1], prefix["bytes"])
+        raw = self.raw[:prefix["bytes"]]
+        self.assertEqual(sha256(raw).hexdigest(), prefix["sha256"])
+        events = decode(raw)
+        self.assertEqual(len(events), prefix["events"])
+        self.assertEqual(events[-1], tuple(prefix["last_event"]))
+        self.assertTrue(periodic_capture_ready(events))
+        self.assertTrue(periodic_job_boundary(events))
+        previous = decode(self.raw[:bounds[prefix["frames"] - 2]])
+        self.assertFalse(periodic_capture_ready(previous))
+        verdict = check(events, "periodic", "on")
+        self.assertEqual(verdict["completed_jobs"], 3)
+        self.assertEqual(verdict["trace_loss"], {
+            "observed": True, "lost": 121, "bound": TRACE_LOSS_BOUND, "reports": 7,
+            "last_loss_position": 57, "resyncs": [], "resync_release_ns": None,
+            "tolerated": True})
+        self.assertEqual([job["release"] for job in verdict["jobs"]],
+                         [17806424752, 18306424752, 18806424752])
+
+    def test_interleaved_loss_gap_resyncs_preserving_completed_jobs(self):
+        events = list(self.events)
+        releases = [index for index, row in enumerate(events) if row[0] == "RT_RELEASE"]
+        settle = next(index for index, row in enumerate(events)
+                      if index > releases[3] and row[0] == "RT_SETTLE")
+        del events[settle]
+        verdict = check(events, "periodic", "on")
+        self.assertEqual(verdict["completed_jobs"], 6)
+        self.assertEqual([job["release"] for job in verdict["jobs"]],
+                         [17806424752, 18306424752, 18806424752,
+                          19806424752, 20306424752, 20806424752])
+        self.assertEqual(len(verdict["trace_loss"]["resyncs"]), 1)
+        resync = verdict["trace_loss"]["resyncs"][0]
+        self.assertEqual(resync["release_ns"], 19806424752)
+        self.assertEqual(resync["lost"], 242)
+        self.assertEqual(resync["position"],
+                         next(index for index, row in enumerate(events)
+                              if row[0] == "RT_RELEASE" and row[2] == 19806424752))
+        self.assertEqual(verdict["trace_loss"]["resync_release_ns"], 19806424752)
+        self.assertEqual(verdict["trace_loss"]["lost"], 540)
+        self.assertTrue(verdict["trace_loss"]["tolerated"])
+        # Without any loss report the same missing settle stays the original
+        # strict guest-contract error (no resync is licensed).
+        strict = [row for row in events if row[0] != "RT_TRACE_LOST"]
+        with self.assertRaisesRegex(ValueError,
+                                    "actual CPU does not reconcile with job budget"):
+            check(strict, "periodic", "on")
+
+    def test_interleaved_loss_over_bound_saturated_or_reordered_still_fails(self):
+        last = [index for index, row in enumerate(self.events)
+                if row[0] == "RT_TRACE_LOST"][-1]
+        for label, change in (
+                ("over-bound", ("RT_TRACE_LOST", 2, TRACE_LOSS_BOUND + 1, 0)),
+                ("saturated", ("RT_TRACE_LOST", 2, 540, 1)),
+                ("owner", ("RT_TRACE_LOST", 3, 540, 0)),
+                ("nondecreasing", ("RT_TRACE_LOST", 2, 50, 0))):
+            events = list(self.events)
+            events[last] = change
+            with self.subTest(case=label), self.assertRaisesRegex(
+                    TraceLossFailure, "bounded real-time trace overflow") as caught:
+                check(events, "periodic", "on")
+            self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
 
 
 class BudgetOffProbeReplay(unittest.TestCase):
