@@ -86,6 +86,36 @@ pub(super) struct Receipt {
 
 static MAILBOXES: [Mailbox<Request, Receipt>; CPUS] = [const { Mailbox::new() }; CPUS];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+/// Candidate record-index mapping for `settlement_finish`: CPU slot 0 owns
+/// the bootstrap mailbox but has no per-CPU settlement/worker record row.
+/// Returning `None` lets that slot fail closed instead of wrapping the index.
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) const fn settlement_record_index(slot: usize) -> Option<usize> {
+    slot.checked_sub(1)
+}
+
+/// Host-harness publication seam for the mailbox identity/key mismatch
+/// guards. The real producer always derives `Key` from the same dispatch;
+/// this constructor lets the bounded harness exercise the fail-closed branch.
+#[cfg(all(test, feature = "unified-cpu-pool"))]
+#[allow(dead_code)]
+pub(super) fn publish_mismatch_for_test(
+    slot: usize,
+    request: Request,
+    key_generation: u64,
+    key_sequence: u64,
+) -> bool {
+    slot < CPUS
+        && MAILBOXES[slot]
+            .publish(
+                Key {
+                    generation: key_generation,
+                    sequence: key_sequence,
+                },
+                request,
+            )
+            .is_ok()
+}
 // One preallocated charge covers the mailboxes, the five reliable-wake
 // handshake words owned by signed_business (producer sequence, observed
 // sequence, wake count, waiter armed flag, waiter snapshot), the single-word
@@ -353,6 +383,40 @@ pub(super) fn take(slot: usize) -> Option<Receipt> {
     MAILBOXES.get(slot).and_then(Mailbox::take)
 }
 
+/// A09 candidate-only supply class for an admitted recovery attempt. Both
+/// classes must already be reserved and paid by the executing CPU's own
+/// ledger before `recover_admitted` is entered.
+#[cfg(feature = "unified-cpu-pool")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) enum ServiceClass {
+    Recovery,
+    Completion,
+}
+
+/// A09 candidate-only caller claim of a paid service turn. It binds the
+/// reservation to one executing CPU slot; `recover_admitted` rejects a zero
+/// reservation, a foreign CPU and any ineligible slot. The caller's ledger
+/// remains the payment authority and `checkpoint` remains its liveness gate.
+/// Not Copy: one paid attempt consumes the token.
+#[cfg(feature = "unified-cpu-pool")]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ServiceSupply {
+    cpu: usize,
+    class: ServiceClass,
+    paid_ns: u64,
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+impl ServiceSupply {
+    pub(super) const fn new(cpu: usize, class: ServiceClass, paid_ns: u64) -> Self {
+        Self {
+            cpu,
+            class,
+            paid_ns,
+        }
+    }
+}
+
 pub(super) fn recover(
     checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
 ) -> Result<Option<Completion>, SvcError> {
@@ -361,6 +425,35 @@ pub(super) fn recover(
     if cpu::registered_slot() != Some(0) {
         return Err(SvcError::Unauthorized);
     }
+    recover_current(checkpoint)
+}
+
+/// A09 candidate: a CPU admitted by the frozen eligibility predicate may
+/// consume a mailbox with its own already-paid Recovery/Completion turn.
+/// `admitted` is re-evaluated on every attempt (never a cached allow) and is
+/// supplied by the eventual G1 eligibility owner; this module defines no
+/// eligibility encoding. `submit`/`take` remain bound to the original CPU.
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) fn recover_admitted(
+    admitted: &mut dyn FnMut(usize) -> bool,
+    supply: ServiceSupply,
+    checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<Option<Completion>, SvcError> {
+    let Some(executing) = cpu::registered_slot() else {
+        return Err(SvcError::Unauthorized);
+    };
+    match supply.class {
+        ServiceClass::Recovery | ServiceClass::Completion => {}
+    }
+    if executing >= CPUS || supply.cpu != executing || supply.paid_ns == 0 || !admitted(executing) {
+        return Err(SvcError::Unauthorized);
+    }
+    recover_current(checkpoint)
+}
+
+fn recover_current(
+    checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<Option<Completion>, SvcError> {
     scheduler_terminal_check();
     checkpoint()?;
     let first = NEXT.load(Ordering::Relaxed) % CPUS;
@@ -377,6 +470,21 @@ pub(super) fn recover(
         release_scheduler();
         return Ok(None);
     };
+    #[cfg(feature = "unified-cpu-pool")]
+    {
+        let request = claim.request();
+        let key = claim.key();
+        if usize::from(request.dispatch.cpu) != slot
+            || request.dispatch.core_generation != key.generation
+            || request.dispatch.sequence != key.sequence
+        {
+            // A misrouted or substituted record is not this mailbox's
+            // original dispatch. Retain CLAIMED custody (single consumer, no
+            // replay), release the gate and fail closed.
+            release_scheduler();
+            return Err(SvcError::Unauthorized);
+        }
+    }
     let receipt = access_scheduler(|scheduler| apply(scheduler, claim.request()));
     NEXT.store((slot + 1) % CPUS, Ordering::Relaxed);
     Ok(Some(Completion(claim.applied(receipt))))

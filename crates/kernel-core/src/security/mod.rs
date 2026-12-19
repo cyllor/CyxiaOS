@@ -43,6 +43,12 @@ pub mod realtime;
 pub mod syscall;
 pub mod syscall_binding;
 pub mod syscall_v3;
+// A09-07 S1 candidate: default-off pure model and observation adapter. No
+// production caller, and no change to authorize_business_core or dispatch.
+#[cfg(feature = "unified-cpu-pool")]
+pub mod unified_cpu;
+#[cfg(feature = "unified-cpu-pool")]
+pub mod unified_cpu_observation;
 pub mod verdict_v4;
 
 #[cfg(test)]
@@ -56,6 +62,16 @@ pub mod offline_config_v1;
 pub mod startup_catalog_v0199;
 
 pub mod cap_record_v3;
+
+// Default-off A09 candidate decision helpers and W08 route adapter. The
+// default build has no caller; only the feature-gated signed_business seam
+// consumes the adapter, and it fails closed while the protected input is absent.
+#[cfg(feature = "unified-cpu-pool")]
+pub mod unified_cap_publish;
+#[cfg(feature = "unified-cpu-pool")]
+pub mod unified_cpu_wake_route;
+#[cfg(feature = "unified-cpu-pool")]
+pub mod unified_cpu_wake_route_adapter;
 
 pub mod snapshot_cow_gate;
 pub mod snapshot_gc_gate;

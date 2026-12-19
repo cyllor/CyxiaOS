@@ -61,6 +61,9 @@ def source(historical=False):
     assert scheduler.count(signature) == 1
     scheduler = scheduler.replace(
         signature, signature + "crate::RESIZES.fetch_add(1,core::sync::atomic::Ordering::Relaxed);", 1)
+    scheduler = scheduler.replace("mod completion_supply;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs")
+        + '"] mod completion_supply;', 1)
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
