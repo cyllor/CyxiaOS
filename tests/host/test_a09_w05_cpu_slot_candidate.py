@@ -128,7 +128,10 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
         # The prior I05 checked settlement index stays intact for the default
         # build (and its feature branch stays checked).
         self.assertIn("    let index = slot - 1;", self.finish)
-        self.assertIn("let Some(index) = slot.checked_sub(1) else {", self.finish)
+        self.assertIn(
+            "let Some(index) = settlement::settlement_record_index(slot) else {",
+            self.finish,
+        )
         self.assertIn("    let storage = backing(slot - 1);", self.business)
 
     def test_fixed_cpu0_boundaries_and_default_semantics_are_not_moved(self):

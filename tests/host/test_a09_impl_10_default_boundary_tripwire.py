@@ -538,7 +538,8 @@ class A09I10DefaultBoundaryTripwire(unittest.TestCase):
             ),
             (
                 SETTLEMENT_FINISH,
-                '#[cfg(feature = "unified-cpu-pool")]\n    let Some(index) = slot.checked_sub(1) else {',
+                '#[cfg(feature = "unified-cpu-pool")]\n'
+                '    let Some(index) = settlement::settlement_record_index(slot) else {',
             ),
             (
                 SETTLEMENT_FINISH,

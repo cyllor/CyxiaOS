@@ -201,19 +201,19 @@ class A0907DispatchIntegrationPreflight(unittest.TestCase):
             "        || super::cpu::registered_slot() != Some(profile::CONTROL_CPU)",
         )
 
-    def test_completion_caller_candidate_is_not_wired_in_this_default_tree(self):
+    def test_completion_caller_candidate_is_wired_behind_its_build_gate(self):
         # 12/19 work/v0303-f02-completion-caller-20261219 is a separate
-        # default-off GENERAL-only candidate, not an ancestor of this HEAD.
-        # If it is later integrated, update this guard in the same batch with
-        # its build gate, tests and the remaining WP-03/WP-04 debt.
-        self.assertFalse(
+        # default-off GENERAL-only candidate. It has now been integrated with
+        # its build gate and tests; the remaining WP-03/WP-04 G1 debt is still
+        # OPEN in the frozen design.
+        self.assertTrue(
             (
                 ROOT
                 / "kernel/src/arch/aarch64/production/signed_business/completion_supply.rs"
             ).exists()
         )
-        self.assertNotIn("CYXIA_COMPLETION_SUPPLY", self.read("kernel/build.rs"))
-        self.assertNotIn(
+        self.assertIn("CYXIA_COMPLETION_SUPPLY", self.read("kernel/build.rs"))
+        self.assertIn(
             "mod completion_supply", self.read(
                 "kernel/src/arch/aarch64/production/signed_business.rs"
             )
