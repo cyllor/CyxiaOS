@@ -26,13 +26,15 @@ def source_program():
     # seam or cases. The native full-grant admission remains in this harness.
     ledger = ledger_source()
     constants = [re.search(r"const " + name + r":.*?;", resident, re.S)[0]
-                 for name in ("STARTUP_OPERATION_MARGIN_NS", "MEDIA_OPERATION_MARGIN_NS", "FILE_RECOVERY_RETRY_NS")]
+                 for name in ("STARTUP_OPERATION_MARGIN_NS", "MEDIA_OPERATION_MARGIN_NS",
+                              "MIN_MEDIA_TOPUP_NS", "FILE_RECOVERY_RETRY_NS")]
     # The earlier implementation inlined this floor. Run the same cases
     # against either revision without substituting a test-only value.
     if floor := re.search(r"const MIN_FILE_RECOVERY_NS:.*?;", resident, re.S):
         constants.append(floor[0])
     methods = "\n".join(function(resident, signature) for signature in
-                        ("fn reserve_recovery(", "fn try_reserve_runtime_recovery("))
+                        ("fn reserve_recovery(", "fn try_reserve_runtime_recovery(",
+                         "fn try_reserve_media_recovery("))
     native = "\n".join(function(resident, signature) for signature in
                        ("fn next_boundary(", "struct RecoveryBatches<'a>",
                         "impl<'a> RecoveryBatches<'a>", "struct RecoverySchedule {",
@@ -640,17 +642,19 @@ def signed_startup_program():
     resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
     scratch = (ROOT / "kernel/src/arch/aarch64/scratch_blk.rs").read_text()
     constants = [re.search(r"const " + name + r":.*?;", resident, re.S)[0]
-                 for name in ("STARTUP_OPERATION_MARGIN_NS", "MEDIA_OPERATION_MARGIN_NS")]
+                 for name in ("STARTUP_OPERATION_MARGIN_NS", "MEDIA_OPERATION_MARGIN_NS",
+                              "MIN_MEDIA_TOPUP_NS")]
     native = "\n".join(function(resident, signature) for signature in (
         "fn next_boundary(", "struct RecoveryBatches<'a>", "impl<'a> RecoveryBatches<'a>",
         "fn request_scratch_idle", "fn scratch_idle_deadline("))
-    full = function(resident, "fn reserve_recovery(")
-    return (ledger_source() + "\n".join(constants) + SEAM.replace("// BUDGET_METHODS", full)
+    methods = "\n".join(function(resident, signature) for signature in
+                        ("fn reserve_recovery(", "fn try_reserve_media_recovery("))
+    return (ledger_source() + "\n".join(constants) + SEAM.replace("// BUDGET_METHODS", methods)
             + native + DEVICE + function(scratch, "fn drive_metered(") + STARTUP_CASES)
 
 
 STARTUP_CASES = r'''
-#[test] fn signed_media_requires_a_fresh_full_turn_at_half_wall_but_not_before() {
+#[test] fn signed_media_reuses_remaining_credit_at_half_wall_before_a_fresh_turn() {
     let mut b=Budget::seeded(0);
     let mut work=RecoveryBatches::new(&mut b);
     work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
@@ -660,17 +664,26 @@ STARTUP_CASES = r'''
         advance(MAX_WALL_NS/2-1,3_743_919);check()?;
         assert_eq!(now_ns(),MAX_WALL_NS/2);
         advance(1,1);check()?;
-        assert_eq!(now_ns(),WINDOW_NS);
+        // The wall-limited split now reclaims the measured Recovery
+        // remainder of this window instead of idling to the next one.
+        assert_eq!(now_ns(),MAX_WALL_NS/2+1);
         advance(41_579_008,167_122);check()
     });
     // Model two separately interruptible portions of a 66.58 ms batch.
     // A single uninterrupted operation of the same length must still fail.
     assert_eq!(status,Ok(()));
     assert_eq!(work.finish(),Ok((3,3_911_042)));
-    assert_eq!(b.waits,vec![WINDOW_NS,2*WINDOW_NS]);
+    assert_eq!(b.waits,vec![WINDOW_NS]);
     assert_eq!(b.ledger.lifetime_spent(Class::Recovery),3_911_042);
-    assert!(b.settled.iter().all(|(g,s,_)|g.reserved_ns()==RECOVERY_NS
-        && g.deadline_ns()==s.wall+MAX_WALL_NS));
+    assert_eq!(b.settled.len(),3);
+    assert_eq!(b.settled[0].0.reserved_ns(),RECOVERY_NS);
+    assert_eq!(b.settled[0].2,3_743_920);
+    assert_eq!(b.settled[1].0.reserved_ns(),4_256_080);
+    assert_eq!(b.settled[1].1.wall,MAX_WALL_NS/2+1);
+    assert_eq!(b.settled[1].2,167_122);
+    assert_eq!(b.settled[2].0.reserved_ns(),RECOVERY_NS);
+    assert_eq!(b.settled[2].1.wall,WINDOW_NS);
+    assert!(b.settled.iter().all(|(g,s,_)|g.deadline_ns()==s.wall+MAX_WALL_NS));
     assert!(!device.fenced && !device.retained);
 }
 #[test] fn signed_media_does_not_reclassify_a_late_checkpoint_or_forgive_cpu_excess() {
@@ -720,6 +733,65 @@ STARTUP_CASES = r'''
     assert_eq!(work.active.unwrap().0.wall,WINDOW_NS);
     advance(25_000_000,1_000_000);work.checkpoint().unwrap();
     assert_eq!(work.finish(),Ok((2,2_000_000)));
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+}
+#[test] fn cpu_limited_media_split_reclaims_remaining_credit_in_same_window() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    // 8ms grant - 3.5ms media margin = 4.5ms checkpoint threshold.
+    advance(4_500_000,4_500_000);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,4_500_001);
+    assert_eq!(grant.reserved_ns(),3_500_000,"only the measured remainder is reclaimed");
+    // Half of a partial reservation is its operation/settlement tail.
+    advance(1_750_000,1_750_000);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,WINDOW_NS);
+    assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+    assert_eq!(work.finish(),Ok((3,6_250_000)));
+    assert_eq!(b.ledger.attempts,3);
+    assert_eq!(b.settled.len(),3);
+    assert_eq!(b.settled[0].2,4_500_000);
+    assert_eq!(b.settled[1].2,1_750_000);
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+    assert_eq!(b.ledger.lifetime_spent(Class::Recovery),6_250_000);
+    assert!(b.settled.iter().all(|(g,s,_)|g.deadline_ns()==s.wall+MAX_WALL_NS));
+}
+#[test] fn media_topup_floor_is_two_ms_and_never_borrows() {
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    advance(6_000_000,6_000_000);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,6_000_001);
+    assert_eq!(grant.reserved_ns(),2_000_000);
+    advance(1_000_000,1_000_000);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,WINDOW_NS);
+    assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+    assert_eq!(work.finish(),Ok((3,7_000_000)));
+    assert_eq!(b.ledger.attempts,3);
+    assert_eq!(b.waits,vec![WINDOW_NS]);
+
+    // One nanosecond less than the floor waits for the next full turn.
+    let mut b=Budget::seeded(0);
+    let mut work=RecoveryBatches::new(&mut b);
+    work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+    work.checkpoint_io().unwrap();
+    advance(6_000_001,6_000_001);
+    work.checkpoint_io().unwrap();
+    let (start,grant)=work.active.unwrap();
+    assert_eq!(start.wall,WINDOW_NS);
+    assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+    assert_eq!(work.finish(),Ok((2,6_000_001)));
+    assert_eq!(b.ledger.attempts,2);
     assert_eq!(b.waits,vec![WINDOW_NS]);
 }
 '''

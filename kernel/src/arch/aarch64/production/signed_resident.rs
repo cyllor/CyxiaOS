@@ -205,6 +205,13 @@ const CONTROL_STARTUP_NS: u64 = 2_000_000_000;
 const STARTUP_OPERATION_MARGIN_NS: u64 = 2_000_000;
 #[cfg(cyxia_startup_catalog)]
 const MEDIA_OPERATION_MARGIN_NS: u64 = 3_500_000;
+// A media turn that stops on its CPU checkpoint may leave part of the 8 ms
+// Recovery class limit unspent in the current window. Reclaim only that
+// measured remainder, and only when it can still fund a meaningful operation
+// after its own tail margin. The full grant and the operation margin for a
+// fresh turn are unchanged.
+#[cfg(cyxia_startup_catalog)]
+const MIN_MEDIA_TOPUP_NS: u64 = STARTUP_OPERATION_MARGIN_NS;
 #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
 const FILE_RECOVERY_RETRY_NS: u64 = 2_000_000;
 #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
@@ -1291,6 +1298,38 @@ impl Budget {
         }
     }
 
+    /// Reclaim only the unspent Recovery credit of the current aligned
+    /// window after a CPU-limited startup media checkpoint. The original full
+    /// 8 ms grant and the 2 ms coordination limit are unchanged; the ordinary
+    /// reserve_recovery path still owns the next-window refill.
+    #[cfg(cyxia_startup_catalog)]
+    fn try_reserve_media_recovery(
+        &mut self,
+        expected_window: u64,
+    ) -> Result<Option<(Sample, Turn)>, Fault> {
+        let start = self.sample_gap()?;
+        if start.wall / WINDOW_NS != expected_window
+            || next_boundary(start.wall)? - start.wall < MAX_WALL_NS
+        {
+            return Ok(None);
+        }
+        let remaining = RECOVERY_NS.saturating_sub(self.ledger.spent(Class::Recovery));
+        if remaining < MIN_MEDIA_TOPUP_NS {
+            return Ok(None);
+        }
+        match self.ledger.reserve_kernel_with_wall(
+            cpu::slot(),
+            Class::Recovery,
+            remaining,
+            MAX_WALL_NS,
+            start.wall,
+        ) {
+            Ok(grant) => Ok(Some((start, grant))),
+            Err(Error::Exhausted) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn sample_gap(&mut self) -> Result<Sample, Fault> {
         let Some(continuous) = self.continuous.as_mut() else {
             return Ok(Sample::now()?);
@@ -1534,8 +1573,21 @@ impl<'a> RecoveryBatches<'a> {
             {
                 return self.idle_for_read(start.wall / WINDOW_NS, deadline);
             }
-            let can_continue =
-                !separate && elapsed < grant.reserved_ns() - self.operation_margin_ns;
+            // A same-window media top-up carries a smaller reservation than
+            // the full Recovery turn. Keep half of that reservation as its
+            // own operation/settlement tail; a full turn keeps the configured
+            // media margin unchanged. Dynamic FILE profiles retain their
+            // original scheduling and margins.
+            let media_partial = cfg!(all(
+                cyxia_startup_catalog,
+                not(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))
+            )) && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;
+            let margin_ns = if media_partial {
+                self.operation_margin_ns.min(grant.reserved_ns() / 2)
+            } else {
+                self.operation_margin_ns
+            };
+            let can_continue = !separate && elapsed < grant.reserved_ns() - margin_ns;
             if can_continue {
                 crate::virtio_platform::block_budget_observation::recovery_budget_step(6, 0, 0);
                 let observed_wall = now_ns();
@@ -1547,6 +1599,30 @@ impl<'a> RecoveryBatches<'a> {
                 }
             }
             self.settle_batch()?;
+            // Non-dynamic startup media profiles use the same measured
+            // remainder/top-up path for CPU-limited splits as the dynamic
+            // FILE path uses for wall-limited ones. The ledger still enforces
+            // every Recovery and coordination admission check.
+            #[cfg(all(
+                cyxia_startup_catalog,
+                not(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))
+            ))]
+            if !separate
+                && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS
+                && wall_margin_ns > self.operation_margin_ns
+            {
+                crate::virtio_platform::block_budget_observation::recovery_budget_step(8, 0, 0);
+                if let Some(active) = self
+                    .budget
+                    .try_reserve_media_recovery(start.wall / WINDOW_NS)?
+                {
+                    crate::virtio_platform::block_budget_observation::recovery_budget_step(
+                        5, active.0.cpu_tick, 0,
+                    );
+                    self.active = Some(active);
+                    return Ok(());
+                }
+            }
             // A wall-only split must not discard the rest of this window's
             // CPU supply. Re-admit through the ledger after actual debit.
             // CPU exhaustion and signature separation still get full turns.
@@ -1580,8 +1656,10 @@ impl<'a> RecoveryBatches<'a> {
 
     /// Require half of the wall grant at boot media checkpoints, including
     /// the ordinary signed build. Never carry a paid turn into a voluntary
-    /// wait for a stalled zero scan. Only the dynamic FILE path can refill
-    /// in the same window. The driver's original request deadline stands.
+    /// wait for a stalled zero scan. A checkpoint split may reclaim only the
+    /// measured remainder of this window's Recovery credit; the dynamic FILE
+    /// path retains its own wall-split top-up. The driver's original request
+    /// deadline stands.
     fn checkpoint_io(&mut self) -> Result<(), SvcError> {
         let pause = (scratch_idle_deadline().load(Ordering::Relaxed) != 0)
             .then(|| scratch_idle_deadline().swap(0, Ordering::Relaxed));
