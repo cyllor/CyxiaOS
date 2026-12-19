@@ -19,7 +19,9 @@ use cyxia_kernel_core::security::unified_cpu_wake_route::{
     WakeRouteTable, WakeTargetRegistration,
 };
 use cyxia_kernel_core::security::unified_cpu_wake_route_adapter::{
-    WakeRouteAdapterError, plan_from_eligible, plan_from_observation, wake_cpu_from_eligible,
+    SettlementWakeDecision, SettlementWakeInput, SettlementWakeSuppression, WakeRouteAdapterError,
+    plan_from_eligible, plan_from_observation, resolve_settlement_wake_target,
+    settlement_wake_decision, wake_cpu_from_eligible,
 };
 
 const PROFILE_GEN: u64 = 7;
@@ -67,6 +69,20 @@ fn table(registrations: &[WakeTargetRegistration]) -> WakeRouteTable<'_> {
 
 fn observation(records: &[UnifiedCpuRecord]) -> EligibilityObservation<'_> {
     EligibilityObservation::new(PROFILE_GEN, EPOCHS, records).expect("valid observation")
+}
+
+fn settlement_input<'a>(
+    observation: EligibilityObservation<'a>,
+    current: ObservationEpochs,
+    requests: &'a [CpuEligibilityRequest<'a>],
+    registrations: &'a [WakeTargetRegistration],
+) -> SettlementWakeInput<'a> {
+    SettlementWakeInput {
+        observation,
+        current,
+        requests,
+        registrations,
+    }
 }
 
 fn recipients(
@@ -421,4 +437,242 @@ fn request_and_verdict_bounds_fail_closed() {
             WakeRouteError::EmptyEligibleSet
         ))
     );
+}
+
+#[test]
+fn same_profile_generation_with_different_observation_epochs_is_refused() {
+    let first_records = [record(0, 11)];
+    let second_records = [record(2, 13)];
+    let first = observation(&first_records);
+    let registrations = [registration(0, 11, 0b0001), registration(2, 13, 0b0100)];
+    let routes = table(&registrations);
+    let one = first
+        .authorize(EPOCHS, request(0, 11))
+        .expect("first observation admits CPU 0");
+    let varied_epochs = [
+        ObservationEpochs {
+            topology_epoch: EPOCHS.topology_epoch + 1,
+            ..EPOCHS
+        },
+        ObservationEpochs {
+            config_epoch: EPOCHS.config_epoch + 1,
+            ..EPOCHS
+        },
+        ObservationEpochs {
+            snapshot_seq: EPOCHS.snapshot_seq + 1,
+            ..EPOCHS
+        },
+    ];
+    for epochs in varied_epochs {
+        let second = EligibilityObservation::new(PROFILE_GEN, epochs, &second_records)
+            .expect("same profile generation, different epoch tuple");
+        let two = second
+            .authorize(epochs, request(2, 13))
+            .expect("second observation admits CPU 2");
+        assert_eq!(one.profile_generation(), two.profile_generation());
+        assert_ne!(one.observation_identity(), two.observation_identity());
+        assert_eq!(
+            plan_from_eligible(
+                &routes,
+                WakeNoticeKind::SettlementHint,
+                &[one, two],
+                WakeAudience::AllEligible,
+            ),
+            Err(WakeRouteAdapterError::MixedObservationIdentity)
+        );
+    }
+
+    // Positive: verdicts from one observation identity still route together.
+    let both_records = [record(0, 11), record(2, 13)];
+    let both = observation(&both_records);
+    let zero = both
+        .authorize(EPOCHS, request(0, 11))
+        .expect("CPU 0 admitted");
+    let two = both
+        .authorize(EPOCHS, request(2, 13))
+        .expect("CPU 2 admitted");
+    let plan = plan_from_eligible(
+        &routes,
+        WakeNoticeKind::SettlementHint,
+        &[zero, two],
+        WakeAudience::AllEligible,
+    )
+    .expect("one coherent observation routes both verdicts");
+    assert_eq!(recipients(&plan), vec![0, 2]);
+    assert_eq!(plan.target_mask(), 0b0101);
+}
+
+#[test]
+fn profile_only_verdict_is_not_bound_to_an_observation_identity() {
+    let records = [record(0, 11)];
+    let seen = observation(&records);
+    let registration_rows = [registration(0, 11, 0b0001)];
+    let routes = table(&registration_rows);
+
+    let bare = seen
+        .profile()
+        .authorize(request(0, 11))
+        .expect("bare profile evaluation admits CPU 0");
+    assert_eq!(bare.observation_identity(), None);
+    assert_eq!(
+        plan_from_eligible(
+            &routes,
+            WakeNoticeKind::SettlementHint,
+            &[bare],
+            WakeAudience::AllEligible,
+        ),
+        Err(WakeRouteAdapterError::UnboundObservationIdentity)
+    );
+
+    let bound = seen
+        .authorize(EPOCHS, request(0, 11))
+        .expect("observation evaluation admits CPU 0");
+    let identity = bound
+        .observation_identity()
+        .expect("observation verdict carries its complete identity");
+    assert_eq!(identity.profile_generation(), PROFILE_GEN);
+    assert_eq!(
+        (
+            identity.topology_epoch(),
+            identity.config_epoch(),
+            identity.snapshot_seq()
+        ),
+        (
+            EPOCHS.topology_epoch,
+            EPOCHS.config_epoch,
+            EPOCHS.snapshot_seq
+        )
+    );
+    let plan = plan_from_eligible(
+        &routes,
+        WakeNoticeKind::SettlementHint,
+        &[bound],
+        WakeAudience::AllEligible,
+    )
+    .expect("bound verdict routes");
+    assert_eq!(recipients(&plan), vec![0]);
+}
+
+#[test]
+fn settlement_wake_decision_no_input_is_the_only_legacy_fallback() {
+    assert_eq!(
+        settlement_wake_decision(None, None, Some(0b0001)),
+        SettlementWakeDecision::NoInput
+    );
+    assert_eq!(
+        resolve_settlement_wake_target(SettlementWakeDecision::NoInput, 0b0001),
+        Some(0b0001)
+    );
+
+    let records = [record(0, 11)];
+    let registrations = [registration(0, 11, 0b0001)];
+    let seen = observation(&records);
+    let requests = [request(0, 11)];
+
+    let input = settlement_input(seen, EPOCHS, &requests, &registrations);
+    let decision = settlement_wake_decision(Some(input), Some(1), Some(0b0001));
+    assert_eq!(decision, SettlementWakeDecision::Target(0b0001));
+    assert_eq!(
+        resolve_settlement_wake_target(decision, 0b1000),
+        Some(0b0001)
+    );
+
+    // A present input from a non-worker sender is a refusal, not NoInput.
+    let input = settlement_input(seen, EPOCHS, &requests, &registrations);
+    let decision = settlement_wake_decision(Some(input), None, Some(0b0001));
+    assert_eq!(
+        decision,
+        SettlementWakeDecision::Suppress(SettlementWakeSuppression::SenderNotWorker)
+    );
+    assert_eq!(resolve_settlement_wake_target(decision, 0b0001), None);
+}
+
+#[test]
+fn settlement_wake_decision_suppresses_empty_stale_and_denied_cpu0() {
+    let records = [record(0, 11)];
+    let registrations = [registration(0, 11, 0b0001)];
+    let seen = observation(&records);
+
+    // Empty eligible request set: the old helper returned None here.
+    let no_requests: [CpuEligibilityRequest<'static>; 0] = [];
+    let input = settlement_input(seen, EPOCHS, &no_requests, &registrations);
+    let decision = settlement_wake_decision(Some(input), Some(1), Some(0b0001));
+    assert_eq!(
+        decision,
+        SettlementWakeDecision::Suppress(SettlementWakeSuppression::Route(
+            WakeRouteAdapterError::Route(WakeRouteError::EmptyEligibleSet)
+        ))
+    );
+    assert_eq!(resolve_settlement_wake_target(decision, 0b0001), None);
+
+    // Stale snapshot sequence: refused, never mapped to the legacy target.
+    let requests = [request(0, 11)];
+    let stale = ObservationEpochs {
+        snapshot_seq: EPOCHS.snapshot_seq + 1,
+        ..EPOCHS
+    };
+    let input = settlement_input(seen, stale, &requests, &registrations);
+    let decision = settlement_wake_decision(Some(input), Some(1), Some(0b0001));
+    assert_eq!(
+        decision,
+        SettlementWakeDecision::Suppress(SettlementWakeSuppression::Route(
+            WakeRouteAdapterError::StaleObservation(ObservationEpochField::SnapshotSequence)
+        ))
+    );
+    assert_eq!(resolve_settlement_wake_target(decision, 0b0001), None);
+
+    // CPU0 is explicitly denied (draining) and is the only requested CPU.
+    let denied_records = [UnifiedCpuRecord {
+        health: CpuHealthState::Draining,
+        ..record(0, 11)
+    }];
+    let denied = observation(&denied_records);
+    let input = settlement_input(denied, EPOCHS, &requests, &registrations);
+    let decision = settlement_wake_decision(Some(input), Some(1), Some(0b0001));
+    assert_eq!(
+        decision,
+        SettlementWakeDecision::Suppress(SettlementWakeSuppression::Route(
+            WakeRouteAdapterError::Route(WakeRouteError::EmptyEligibleSet)
+        ))
+    );
+    assert_eq!(resolve_settlement_wake_target(decision, 0b0001), None);
+}
+
+#[test]
+fn settlement_wake_decision_suppresses_non_slot0_and_multi_recipient() {
+    let records = [record(1, 12)];
+    let registrations = [registration(1, 12, 0b0010)];
+    let seen = observation(&records);
+    let requests = [request(1, 12)];
+    let input = settlement_input(seen, EPOCHS, &requests, &registrations);
+    let decision = settlement_wake_decision(Some(input), Some(1), Some(0b0001));
+    assert_eq!(
+        decision,
+        SettlementWakeDecision::Suppress(SettlementWakeSuppression::TargetNotSlot0(0b0010))
+    );
+    assert_eq!(resolve_settlement_wake_target(decision, 0b0001), None);
+
+    let both_records = [record(0, 11), record(1, 12)];
+    let both_registrations = [registration(0, 11, 0b0001), registration(1, 12, 0b0010)];
+    let both = observation(&both_records);
+    let both_requests = [request(0, 11), request(1, 12)];
+    let input = settlement_input(both, EPOCHS, &both_requests, &both_registrations);
+    let decision = settlement_wake_decision(Some(input), Some(1), Some(0b0001));
+    assert_eq!(
+        decision,
+        SettlementWakeDecision::Suppress(SettlementWakeSuppression::RecipientCount(2))
+    );
+    assert_eq!(resolve_settlement_wake_target(decision, 0b0001), None);
+
+    let slot0_records = [record(0, 11)];
+    let slot0_registrations = [registration(0, 11, 0b0001)];
+    let slot0 = observation(&slot0_records);
+    let slot0_requests = [request(0, 11)];
+    let input = settlement_input(slot0, EPOCHS, &slot0_requests, &slot0_registrations);
+    let decision = settlement_wake_decision(Some(input), Some(1), None);
+    assert_eq!(
+        decision,
+        SettlementWakeDecision::Suppress(SettlementWakeSuppression::Slot0TargetUnavailable)
+    );
+    assert_eq!(resolve_settlement_wake_target(decision, 0b0001), None);
 }

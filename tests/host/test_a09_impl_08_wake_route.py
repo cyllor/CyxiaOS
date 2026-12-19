@@ -112,14 +112,24 @@ class A0908WakeRouteBoundary(unittest.TestCase):
         notify = block(self.read(BUSINESS), "fn notify_settlement() {")
         self.assertIn(
             '    #[cfg(feature = "unified-cpu-pool")]\n'
-            '    let candidate_target = '
-            'wake_route_candidate::settlement_wake_target();',
+            '    let candidate = wake_route_candidate::settlement_wake_decision();',
             notify,
         )
         self.assertIn(
             '    #[cfg(feature = "unified-cpu-pool")]\n'
-            '    let target = candidate_target.unwrap_or(target);',
+            '    let target = wake_route_candidate::resolve_settlement_wake_target(candidate, target);',
             notify,
+        )
+        self.assertIn(
+            '    #[cfg(feature = "unified-cpu-pool")]\n'
+            '    let Some(target) = target else { return };',
+            notify,
+        )
+        # A present-but-refused candidate must return before the sequence bump
+        # and SGIR, not fall through to the legacy target.
+        self.assertLess(
+            notify.index("let Some(target) = target else { return };"),
+            notify.index("SETTLEMENT_NOTIFY_SEQ"),
         )
 
     def test_legacy_wake_constants_and_slot_registration_are_unchanged(self):

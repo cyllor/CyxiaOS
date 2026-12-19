@@ -33,13 +33,15 @@
 
 use cyxia_contracts::CpuId;
 
-use super::unified_cpu::{CpuEligibilityRequest, EligibleCpu, UNIFIED_CPU_PROFILE_VERSION};
+use super::unified_cpu::{
+    CpuEligibilityRequest, EligibleCpu, ObservationIdentity, UNIFIED_CPU_PROFILE_VERSION,
+};
 use super::unified_cpu_observation::{
     EligibilityObservation, ObservationDenial, ObservationEpochField, ObservationEpochs,
 };
 use super::unified_cpu_wake_route::{
-    MAX_WAKE_TARGETS, WakeAudience, WakeEligibleCpu, WakeHintPlan, WakeNoticeKind, WakeRouteError,
-    WakeRouteTable,
+    MAX_WAKE_TARGETS, UNIFIED_CPU_WAKE_ROUTE_VERSION, WakeAudience, WakeEligibleCpu, WakeHintPlan,
+    WakeNoticeKind, WakeRouteError, WakeRouteTable, WakeTargetRegistration,
 };
 
 /// Fail-closed reason the adapter refuses to produce a wake-hint plan.
@@ -64,6 +66,13 @@ pub enum WakeRouteAdapterError {
     /// Verdicts supplied for one plan come from more than one eligibility
     /// profile generation; that set is not one coherent observation.
     MixedProfileGeneration,
+    /// Verdicts supplied for one plan carry more than one complete
+    /// observation identity (same profile generation, different
+    /// topology/config/snapshot epoch).
+    MixedObservationIdentity,
+    /// A verdict came from a bare profile evaluation without a captured
+    /// observation identity, so its epoch tuple is unknown.
+    UnboundObservationIdentity,
     /// The pure route table rejected the registration snapshot or audience.
     Route(WakeRouteError),
 }
@@ -114,7 +123,11 @@ pub fn wake_cpu_from_eligible(
 /// Plan one wake hint from eligibility verdicts the A09-02 model already
 /// produced.
 ///
-/// Every verdict must come from the same profile generation. The pure
+/// Every verdict must carry the same complete observation identity: profile
+/// generation plus topology/config/snapshot epochs. Profile generation alone
+/// is not enough to make two verdicts one coherent observation. A verdict
+/// minted directly by [`UnifiedCpuProfile::authorize`] has no epoch identity
+/// and is refused. The pure
 /// [`WakeRouteTable::plan`] rules still apply unchanged: the set must be
 /// non-empty, every member needs a matching registration row (same CPU and
 /// CPU generation) and every target bit comes from that row. The result is a
@@ -129,12 +142,22 @@ pub fn plan_from_eligible(
         return Err(WakeRouteAdapterError::TooManyEligible(eligible.len()));
     }
     let mut mapped = [WakeEligibleCpu::new(CpuId(0), 0); MAX_WAKE_TARGETS];
-    let mut profile_generation = 0u64;
+    let mut identity: Option<ObservationIdentity> = None;
     for (index, verdict) in eligible.iter().copied().enumerate() {
+        let Some(verdict_identity) = verdict.observation_identity() else {
+            return Err(WakeRouteAdapterError::UnboundObservationIdentity);
+        };
         if index == 0 {
-            profile_generation = verdict.profile_generation();
-        } else if verdict.profile_generation() != profile_generation {
-            return Err(WakeRouteAdapterError::MixedProfileGeneration);
+            identity = Some(verdict_identity);
+        } else if let Some(expected) = identity {
+            if verdict_identity.profile_generation() != expected.profile_generation() {
+                return Err(WakeRouteAdapterError::MixedProfileGeneration);
+            }
+            if verdict_identity != expected {
+                return Err(WakeRouteAdapterError::MixedObservationIdentity);
+            }
+        } else {
+            return Err(WakeRouteAdapterError::UnboundObservationIdentity);
         }
         mapped[index] = wake_cpu_from_eligible(verdict)?;
     }
@@ -183,4 +206,122 @@ pub fn plan_from_observation(
     table
         .plan(kind, &mapped[..count], audience)
         .map_err(WakeRouteAdapterError::Route)
+}
+
+/// Input to the default-off settlement wake classification.
+///
+/// This is the same protected eligibility-input shape the kernel seam would
+/// supply once G1-IF-01 has a real source. The classification itself is a
+/// pure model function so the default-off decision can be tested without
+/// touching GIC state.
+#[derive(Clone, Copy, Debug)]
+pub struct SettlementWakeInput<'a> {
+    /// One captured eligibility observation.
+    pub observation: EligibilityObservation<'a>,
+    /// Caller's current epoch tuple.
+    pub current: ObservationEpochs,
+    /// Candidate requests re-evaluated through the observation.
+    pub requests: &'a [CpuEligibilityRequest<'a>],
+    /// Per-CPU hardware target registration rows.
+    pub registrations: &'a [WakeTargetRegistration],
+}
+
+/// Why a present settlement wake input was denied by the candidate route.
+///
+/// Every variant is a refusal: the caller must not use the legacy target.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettlementWakeSuppression {
+    /// The executing CPU is not a registered worker sender slot.
+    SenderNotWorker,
+    /// The registration snapshot itself was rejected.
+    Registration(WakeRouteError),
+    /// Eligibility evaluation or route planning was refused.
+    Route(WakeRouteAdapterError),
+    /// The route did not produce exactly one recipient.
+    RecipientCount(usize),
+    /// The legacy slot-0 settlement target is not registered.
+    Slot0TargetUnavailable,
+    /// The single target is not the target already enabled for slot 0.
+    TargetNotSlot0(u8),
+}
+
+/// Result of classifying the default-off settlement wake candidate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettlementWakeDecision {
+    /// The protected input seam is absent; the legacy route may run.
+    NoInput,
+    /// The protected input existed and the candidate refused it. No wake
+    /// hint may be sent and the caller must not fall back to the legacy path.
+    Suppress(SettlementWakeSuppression),
+    /// The candidate selected exactly the slot-0 settlement target.
+    Target(u8),
+}
+
+/// Decide the settlement wake route from an optional protected input.
+///
+/// Only [`SettlementWakeDecision::NoInput`] permits the caller's legacy
+/// fallback. Once any protected input exists, an empty eligible set, a stale
+/// epoch, a denied CPU 0, a non-slot-0 single target, a bad registration or a
+/// non-worker sender all become [`SettlementWakeDecision::Suppress`].
+pub fn settlement_wake_decision(
+    input: Option<SettlementWakeInput<'_>>,
+    sender_slot: Option<usize>,
+    slot0_target: Option<u8>,
+) -> SettlementWakeDecision {
+    let Some(input) = input else {
+        return SettlementWakeDecision::NoInput;
+    };
+    if sender_slot.is_none() {
+        return SettlementWakeDecision::Suppress(SettlementWakeSuppression::SenderNotWorker);
+    }
+    let table = match WakeRouteTable::new(UNIFIED_CPU_WAKE_ROUTE_VERSION, input.registrations) {
+        Ok(table) => table,
+        Err(error) => {
+            return SettlementWakeDecision::Suppress(SettlementWakeSuppression::Registration(
+                error,
+            ));
+        }
+    };
+    let plan = match plan_from_observation(
+        &table,
+        WakeNoticeKind::SettlementHint,
+        &input.observation,
+        input.current,
+        input.requests,
+        WakeAudience::AllEligible,
+    ) {
+        Ok(plan) => plan,
+        Err(error) => {
+            return SettlementWakeDecision::Suppress(SettlementWakeSuppression::Route(error));
+        }
+    };
+    if plan.recipient_count() != 1 {
+        return SettlementWakeDecision::Suppress(SettlementWakeSuppression::RecipientCount(
+            plan.recipient_count(),
+        ));
+    }
+    let Some(slot0_target) = slot0_target else {
+        return SettlementWakeDecision::Suppress(SettlementWakeSuppression::Slot0TargetUnavailable);
+    };
+    let target = plan.target_mask();
+    if target != slot0_target {
+        return SettlementWakeDecision::Suppress(SettlementWakeSuppression::TargetNotSlot0(target));
+    }
+    SettlementWakeDecision::Target(target)
+}
+
+/// Resolve the actual target after the candidate decision.
+///
+/// Only [`SettlementWakeDecision::NoInput`] returns the legacy target. Any
+/// present-but-refused input returns `None`, which the caller must interpret
+/// as "suppress this notification", not as an invitation to fall back.
+pub const fn resolve_settlement_wake_target(
+    decision: SettlementWakeDecision,
+    legacy_target: u8,
+) -> Option<u8> {
+    match decision {
+        SettlementWakeDecision::NoInput => Some(legacy_target),
+        SettlementWakeDecision::Target(target) => Some(target),
+        SettlementWakeDecision::Suppress(_) => None,
+    }
 }

@@ -75,6 +75,8 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
             "ObservationDenial::Stale(field)",
             "WakeRouteAdapterError::StaleObservation",
             "WakeRouteAdapterError::MixedProfileGeneration",
+            "WakeRouteAdapterError::MixedObservationIdentity",
+            "WakeRouteAdapterError::UnboundObservationIdentity",
             "WakeRouteAdapterError::TooManyRequests",
             "WakeRouteAdapterError::TooManyEligible",
         ):
@@ -119,18 +121,32 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
 
     def test_candidate_route_keeps_fixed_sgi_enable_and_receiver_constraints(self):
         candidate = self.read(CANDIDATE)
-        route = block(candidate, "pub(super) fn settlement_wake_target(")
+        route = block(candidate, "pub(super) fn settlement_wake_decision(")
+        self.assertIn("let input = protected_settlement_input();", route)
         self.assertIn(
-            "let table = WakeRouteTable::new(UNIFIED_CPU_WAKE_ROUTE_VERSION, "
-            "input.registrations).ok()?;",
+            "let sender = cpu::registered_slot().filter(|slot| "
+            "(1..=BUSINESS_CORES).contains(slot));",
             route,
         )
-        self.assertIn("WakeNoticeKind::SettlementHint", route)
-        self.assertIn("WakeAudience::AllEligible", route)
-        self.assertIn("plan_from_observation(", route)
-        self.assertIn("if plan.recipient_count() != 1", route)
-        self.assertIn("(target == WAKE_TARGETS.target(0)?).then_some(target)", route)
-        self.assertIn("if !(1..=BUSINESS_CORES).contains(&sender)", route)
+        self.assertIn(
+            "classify_settlement_wake(input, sender, WAKE_TARGETS.target(0))",
+            route,
+        )
+        self.assertNotIn("fn settlement_wake_target", candidate)
+        self.assertNotIn("Option<u8>", route)
+        # The model classification lives in the pure adapter; its negative
+        # cases are covered by the kernel-core host tests.
+        adapter = self.read(ADAPTER)
+        classify = block(adapter, "pub fn settlement_wake_decision(")
+        self.assertIn("WakeNoticeKind::SettlementHint", classify)
+        self.assertIn("WakeAudience::AllEligible", classify)
+        self.assertIn("plan_from_observation(", classify)
+        self.assertIn("if plan.recipient_count() != 1", classify)
+        self.assertIn("if target != slot0_target", classify)
+        self.assertIn(
+            "SettlementWakeDecision::Suppress(SettlementWakeSuppression::TargetNotSlot0(target))",
+            classify,
+        )
         # The legacy route is kept verbatim and only shadowed by the
         # feature-gated candidate value; its inputs and SGIR are unchanged.
         notify = block(self.read(BUSINESS), "fn notify_settlement() {")
@@ -142,15 +158,24 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
         self.assertIn(".send_sgi(SETTLEMENT_WAKE_IRQ as u8, target)", notify)
         self.assertIn(
             '#[cfg(feature = "unified-cpu-pool")]\n'
-            '    let candidate_target = '
-            'wake_route_candidate::settlement_wake_target();',
+            '    let candidate = wake_route_candidate::settlement_wake_decision();',
             notify,
         )
         self.assertIn(
             '#[cfg(feature = "unified-cpu-pool")]\n'
-            '    let target = candidate_target.unwrap_or(target);',
+            '    let target = wake_route_candidate::resolve_settlement_wake_target(candidate, target);',
             notify,
         )
+        self.assertIn(
+            '#[cfg(feature = "unified-cpu-pool")]\n'
+            '    let Some(target) = target else { return };',
+            notify,
+        )
+        self.assertLess(
+            notify.index("let Some(target) = target else { return };"),
+            notify.index("SETTLEMENT_NOTIFY_SEQ"),
+        )
+        self.assertNotIn("candidate_target.unwrap_or(target)", notify)
         numbers = {
             "sgi11": int(re.search(
                 r"SETTLEMENT_WAKE_IRQ: u32 = (\d+);",
@@ -170,7 +195,7 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
     def test_adapter_test_is_feature_gated_and_covers_required_edges(self):
         source = self.read(ADAPTER_TEST)
         self.assertEqual(source.splitlines()[0], '#![cfg(feature = "unified-cpu-pool")]')
-        self.assertEqual(source.count("#[test]"), 7)
+        self.assertEqual(source.count("#[test]"), 12)
         for name in (
             "observation_admits_only_eligible_records_and_routes_them",
             "stale_observation_epochs_refuse_the_whole_route",
@@ -179,6 +204,11 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
             "eligibility_locator_wider_than_the_route_locator_is_rejected_not_truncated",
             "model_minted_verdicts_from_one_profile_only",
             "request_and_verdict_bounds_fail_closed",
+            "same_profile_generation_with_different_observation_epochs_is_refused",
+            "profile_only_verdict_is_not_bound_to_an_observation_identity",
+            "settlement_wake_decision_no_input_is_the_only_legacy_fallback",
+            "settlement_wake_decision_suppresses_empty_stale_and_denied_cpu0",
+            "settlement_wake_decision_suppresses_non_slot0_and_multi_recipient",
         ):
             self.assertIn(name, source)
         self.assertIn(

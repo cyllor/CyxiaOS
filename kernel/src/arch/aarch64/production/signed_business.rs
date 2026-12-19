@@ -183,14 +183,17 @@ pub(in super::super) fn valid_settlement_wake(slot: usize, token: u32) -> bool {
 fn notify_settlement() {
     // W08 default-off candidate: when the protected eligibility-input seam is
     // populated, plan the same single target through WakeRouteTable. With no
-    // protected input the candidate helper returns None and the original line
-    // below runs unchanged. The sequence advance and SGIR stay in this one
+    // protected input the candidate returns NoInput and the original line
+    // below runs unchanged; a present-but-refused input suppresses the SGI
+    // instead of falling back. The sequence advance and SGIR stay in this one
     // function, so the wake remains only a hint.
     #[cfg(feature = "unified-cpu-pool")]
-    let candidate_target = wake_route_candidate::settlement_wake_target();
+    let candidate = wake_route_candidate::settlement_wake_decision();
     let target = WAKE_TARGETS.target(0).unwrap_or_else(|| fatal(BUSINESS_FAULT));
     #[cfg(feature = "unified-cpu-pool")]
-    let target = candidate_target.unwrap_or(target);
+    let target = wake_route_candidate::resolve_settlement_wake_target(candidate, target);
+    #[cfg(feature = "unified-cpu-pool")]
+    let Some(target) = target else { return };
     SETTLEMENT_NOTIFY_SEQ.fetch_add(1, Ordering::Release);
     super::super::gic()
         .send_sgi(SETTLEMENT_WAKE_IRQ as u8, target)

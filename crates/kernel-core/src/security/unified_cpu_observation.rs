@@ -38,8 +38,8 @@
 
 use super::unified_cpu::{
     CpuAdmissionState, CpuEligibilityDenial, CpuEligibilityRequest, CpuIsaCapability,
-    CpuProfileError, EligibleCpu, PartitionId, UNIFIED_CPU_PROFILE_VERSION, UnifiedCpuProfile,
-    UnifiedCpuRecord,
+    CpuProfileError, EligibleCpu, ObservationIdentity, PartitionId, UNIFIED_CPU_PROFILE_VERSION,
+    UnifiedCpuProfile, UnifiedCpuRecord,
 };
 #[cfg(any(feature = "v0302-candidate", feature = "v0303-realtime"))]
 use super::unified_cpu::{CpuHealthState, CpuId, CpuOnlineState};
@@ -194,7 +194,14 @@ impl<'a> EligibilityObservation<'a> {
             ));
         }
         match self.profile.authorize(request) {
-            Ok(eligible) => Ok(eligible),
+            Ok(eligible) => Ok(eligible.with_observation_identity(
+                ObservationIdentity::from_parts(
+                    self.profile.generation(),
+                    self.epochs.topology_epoch,
+                    self.epochs.config_epoch,
+                    self.epochs.snapshot_seq,
+                ),
+            )),
             Err(CpuEligibilityDenial::UnknownCpu) if self.profile.records().is_empty() => {
                 Err(ObservationDenial::NoCandidate)
             }

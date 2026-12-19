@@ -362,6 +362,57 @@ pub enum CpuEligibilityDenial {
     PartitionDenied,
 }
 
+/// Identity of the captured observation view that minted an [`EligibleCpu`].
+///
+/// A profile generation alone does not identify a coherent observation: the
+/// same generation can be read under different topology/config/snapshot
+/// epochs. Verdicts carrying different identities must never be combined into
+/// one route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObservationIdentity {
+    profile_generation: u64,
+    topology_epoch: u64,
+    config_epoch: u64,
+    snapshot_seq: u64,
+}
+
+impl ObservationIdentity {
+    /// Mint an identity from one captured observation view.
+    pub(crate) const fn from_parts(
+        profile_generation: u64,
+        topology_epoch: u64,
+        config_epoch: u64,
+        snapshot_seq: u64,
+    ) -> Self {
+        Self {
+            profile_generation,
+            topology_epoch,
+            config_epoch,
+            snapshot_seq,
+        }
+    }
+
+    /// Profile snapshot generation of the captured view.
+    pub const fn profile_generation(self) -> u64 {
+        self.profile_generation
+    }
+
+    /// Topology epoch of the captured view.
+    pub const fn topology_epoch(self) -> u64 {
+        self.topology_epoch
+    }
+
+    /// Configuration epoch of the captured view.
+    pub const fn config_epoch(self) -> u64 {
+        self.config_epoch
+    }
+
+    /// Published-snapshot sequence of the captured view.
+    pub const fn snapshot_seq(self) -> u64 {
+        self.snapshot_seq
+    }
+}
+
 /// Successful model result: the CPU id, its observed generations and the
 /// profile schema version at the moment of evaluation.
 ///
@@ -373,6 +424,7 @@ pub struct EligibleCpu {
     cpu: CpuId,
     profile_generation: u64,
     cpu_generation: u64,
+    observation: Option<ObservationIdentity>,
 }
 
 impl EligibleCpu {
@@ -394,6 +446,24 @@ impl EligibleCpu {
     /// CPU generation this result was evaluated against.
     pub const fn cpu_generation(self) -> u64 {
         self.cpu_generation
+    }
+
+    /// Complete observation identity that minted this verdict.
+    ///
+    /// `None` means the verdict came directly from
+    /// [`UnifiedCpuProfile::authorize`] without a captured observation view;
+    /// such a verdict cannot participate in an observation-scoped route.
+    pub const fn observation_identity(self) -> Option<ObservationIdentity> {
+        self.observation
+    }
+
+    /// Bind the captured observation identity. Only the observation adapter
+    /// (crate-internal) uses this; callers cannot mint an identity.
+    pub(crate) const fn with_observation_identity(self, identity: ObservationIdentity) -> Self {
+        Self {
+            observation: Some(identity),
+            ..self
+        }
     }
 }
 
@@ -530,6 +600,7 @@ impl<'a> UnifiedCpuProfile<'a> {
             cpu: record.cpu,
             profile_generation: self.generation,
             cpu_generation: record.generation,
+            observation: None,
         })
     }
 }

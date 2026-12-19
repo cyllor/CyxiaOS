@@ -19,7 +19,9 @@
 //!
 //! `protected_settlement_input` is the seam the future G1-IF-01 owner must
 //! fill. It has no implementation in this tree and returns `None`, so
-//! `settlement_wake_target` returns `None` and the legacy route runs.
+//! `settlement_wake_decision` returns `NoInput` and the legacy route runs.
+//! Once an input exists, every refusal is `Suppress`, never a fallback to the
+//! legacy CPU0 SGI.
 //!
 //! # Hardware enablement is still authoritative
 //!
@@ -38,15 +40,11 @@
 
 use super::{BUSINESS_CORES, WAKE_TARGETS};
 use cyxia_arch_aarch64::cpu;
-use cyxia_kernel_core::security::unified_cpu::CpuEligibilityRequest;
-use cyxia_kernel_core::security::unified_cpu_observation::{
-    EligibilityObservation, ObservationEpochs,
+use cyxia_kernel_core::security::unified_cpu_wake_route_adapter::SettlementWakeInput;
+use cyxia_kernel_core::security::unified_cpu_wake_route_adapter::settlement_wake_decision as classify_settlement_wake;
+pub(super) use cyxia_kernel_core::security::unified_cpu_wake_route_adapter::{
+    SettlementWakeDecision, resolve_settlement_wake_target,
 };
-use cyxia_kernel_core::security::unified_cpu_wake_route::{
-    UNIFIED_CPU_WAKE_ROUTE_VERSION, WakeAudience, WakeNoticeKind, WakeRouteTable,
-    WakeTargetRegistration,
-};
-use cyxia_kernel_core::security::unified_cpu_wake_route_adapter::plan_from_observation;
 
 /// One candidate wake-route input for the settlement hint.
 ///
@@ -56,44 +54,22 @@ use cyxia_kernel_core::security::unified_cpu_wake_route_adapter::plan_from_obser
 /// registration row for each CPU. There is intentionally no constructor in
 /// this module deriving a field from `CpuLayout`, `BUSINESS_MASK`,
 /// `WAKE_TARGETS`, a CPU number or a wake hint.
-pub(super) struct ProtectedSettlementWakeInput<'a> {
-    pub(super) observation: EligibilityObservation<'a>,
-    pub(super) current: ObservationEpochs,
-    pub(super) requests: &'a [CpuEligibilityRequest<'a>],
-    pub(super) registrations: &'a [WakeTargetRegistration],
-}
-
 /// The G1-IF-01 protected observation seam. No protected source exists in
 /// this tree, so it fails closed. This function must never infer eligibility
 /// from a mask bit, slot classification, online bit or hint.
-fn protected_settlement_input<'a>() -> Option<ProtectedSettlementWakeInput<'a>> {
+fn protected_settlement_input<'a>() -> Option<SettlementWakeInput<'a>> {
     None
 }
 
-/// Candidate settlement wake target derived through `WakeRouteTable`.
+/// Candidate settlement wake decision derived through `WakeRouteTable`.
 ///
-/// Returns `None` whenever the protected input is absent (today) or the plan
-/// is not exactly the single target already enabled for the slot-0 settlement
-/// consumer. The caller then keeps the unmodified legacy route.
-pub(super) fn settlement_wake_target() -> Option<u8> {
-    let sender = cpu::registered_slot()?;
-    if !(1..=BUSINESS_CORES).contains(&sender) {
-        return None;
-    }
-    let input = protected_settlement_input()?;
-    let table = WakeRouteTable::new(UNIFIED_CPU_WAKE_ROUTE_VERSION, input.registrations).ok()?;
-    let plan = plan_from_observation(
-        &table,
-        WakeNoticeKind::SettlementHint,
-        &input.observation,
-        input.current,
-        input.requests,
-        WakeAudience::AllEligible,
-    )
-    .ok()?;
-    if plan.recipient_count() != 1 {
-        return None;
-    }
-    let target = plan.target_mask();
-    (target == WAKE_TARGETS.target(0)?).then_some(target)
+/// Returns `NoInput` only while the protected input seam is absent (today).
+/// With any present input, a non-worker sender, a rejected registration,
+/// stale/denied/empty eligibility, a non-single recipient set or a target
+/// other than the one already enabled for the slot-0 settlement consumer is
+/// `Suppress`: the caller must not send the legacy CPU0 SGI.
+pub(super) fn settlement_wake_decision() -> SettlementWakeDecision {
+    let input = protected_settlement_input();
+    let sender = cpu::registered_slot().filter(|slot| (1..=BUSINESS_CORES).contains(slot));
+    classify_settlement_wake(input, sender, WAKE_TARGETS.target(0))
 }
