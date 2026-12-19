@@ -30,6 +30,19 @@ pub(super) fn reboot() {
     // This fixture serializes its tests like the sole CPU0 foreground owner.
     unsafe { *core::ptr::addr_of_mut!(SERVICE) = Service::new() };
 }
+
+#[cfg(test)]
+pub(super) fn test_progress() -> (u64, u64, u64, bool, bool, Option<usize>) {
+    let service = unsafe { &*core::ptr::addr_of!(SERVICE) };
+    (
+        service.reads,
+        service.writes,
+        service.flushes,
+        service.pending.is_some(),
+        service.phase == Phase::Ready,
+        service.commit.as_ref().map(|commit| commit.header.length),
+    )
+}
 ''')
             subprocess.run(['cargo', 'test', '--offline', '--features', 'ported', '--lib',
                             '--', '--test-threads=1'], cwd=directory, check=True, timeout=90,

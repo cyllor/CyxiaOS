@@ -9,11 +9,20 @@ use std::{
 };
 
 type Sector = [u8; 512];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DeviceEvent {
+    Read(usize),
+    Write(usize),
+    Flush(bool),
+}
 #[derive(Default)]
 struct Disk {
     sectors: Vec<Sector>,
     writes: usize,
     flushes: usize,
+    reads: usize,
+    requests: usize,
+    events: Vec<DeviceEvent>,
     fail_flush: Option<usize>,
 }
 
@@ -90,6 +99,7 @@ mod virtio_platform {
                     let writable = dword(response + 8) as usize;
                     let mut disk = self.disk.borrow_mut();
                     let mut status = 0u8;
+                    disk.requests += 1;
                     match dword(request) {
                         0 => {
                             assert_eq!((dword(header + 8), writable), (16, 513));
@@ -98,6 +108,8 @@ mod virtio_platform {
                                 output as *mut u8,
                                 512,
                             );
+                            disk.reads += 1;
+                            disk.events.push(DeviceEvent::Read(sector));
                         }
                         1 => {
                             assert_eq!((dword(header + 8), writable), (528, 1));
@@ -107,13 +119,16 @@ mod virtio_platform {
                                 512,
                             );
                             disk.writes += 1;
+                            disk.events.push(DeviceEvent::Write(sector));
                         }
                         4 => {
                             assert_eq!((dword(header + 8), writable), (16, 1));
                             if disk.fail_flush == Some(disk.flushes + 1) {
                                 status = 1;
+                                disk.events.push(DeviceEvent::Flush(false));
                             } else {
                                 disk.flushes += 1;
+                                disk.events.push(DeviceEvent::Flush(true));
                             }
                         }
                         other => panic!("unexpected VirtIO block request {other}"),
@@ -195,6 +210,19 @@ fn blank_disk() -> Rc<RefCell<Disk>> {
         ..Disk::default()
     }))
 }
+fn completed(progress: (u64, u64, u64, bool, bool, Option<usize>)) -> u64 {
+    progress.0 + progress.1 + progress.2
+}
+fn poll_turn(shell: &mut Shell, disk: &RefCell<Disk>) -> (u64, usize) {
+    let done = completed(storage::test_progress());
+    let requests = disk.borrow().requests;
+    storage::poll(shell, &mut String::new());
+    let done = completed(storage::test_progress()) - done;
+    let started = disk.borrow().requests - requests;
+    assert!(done <= 1, "one step completed {done} requests");
+    assert!(started <= 1, "one step initiated {started} requests");
+    (done, started)
+}
 fn expect_reuse(shell: &mut Shell, disk: &RefCell<Disk>, expected: u64) {
     let before = (disk.borrow().writes, disk.borrow().flushes);
     assert_eq!(storage::start_checkpoint(shell.fs_mut()), Ok(expected));
@@ -260,12 +288,84 @@ fn only_an_unchanged_durable_image_satisfies_a_caller() {
 }
 
 #[test]
+fn a_turn_completes_at_most_one_request_then_initiates_at_most_one() {
+    let disk = blank_disk();
+    let mut shell = boot(&disk);
+    let path = Path::resolve(Path::ROOT, "/turn").unwrap();
+    shell.fs_mut().write(path, &[0x5a; 513], false).unwrap();
+    disk.borrow_mut().events.clear();
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Ok(1));
+    let length = storage::test_progress().5.expect("commit payload length");
+    let sectors = length.div_ceil(512);
+    assert!(sectors >= 2);
+
+    let mut turns = 0;
+    let mut continued = 0;
+    loop {
+        turns += 1;
+        let (done, started) = poll_turn(&mut shell, &disk);
+        if done == 1 && started == 1 {
+            continued += 1;
+        }
+        match storage::checkpoint_complete(1) {
+            Err(Errno::Again) => assert!(turns < 100, "checkpoint did not finish"),
+            Ok(generation) => {
+                assert_eq!(generation, 1);
+                break;
+            }
+            Err(error) => panic!("unexpected checkpoint result {error:?}"),
+        }
+    }
+    assert!(turns > 1);
+    assert!(
+        continued > 0,
+        "no turn completed one request and initiated the next"
+    );
+    assert!(
+        storage::test_progress().4,
+        "checkpoint completion is not ready"
+    );
+
+    // Payload sectors, FLUSH, header sector, FLUSH: no reordering or extra I/O.
+    let events = disk.borrow().events.clone();
+    assert_eq!(events.len(), sectors + 3);
+    for sector in 0..sectors {
+        assert_eq!(events[sector], DeviceEvent::Write(sector + 1));
+    }
+    assert_eq!(events[sectors], DeviceEvent::Flush(true));
+    assert_eq!(events[sectors + 1], DeviceEvent::Write(0));
+    assert_eq!(events[sectors + 2], DeviceEvent::Flush(true));
+}
+
+#[test]
 fn a_failed_final_flush_never_acknowledges_the_staged_generation() {
     let disk = blank_disk();
     let mut shell = boot(&disk);
     disk.borrow_mut().fail_flush = Some(2);
     assert_eq!(storage::start_checkpoint(shell.fs_mut()), Ok(1));
-    assert_eq!(finish(&mut shell, 1), Err(Errno::Io));
+    let mut failed = false;
+    for _ in 0..100 {
+        let (done, started) = poll_turn(&mut shell, &disk);
+        match storage::checkpoint_complete(1) {
+            Err(Errno::Again) => {}
+            Err(Errno::Io) => {
+                assert_eq!(done, 0, "the failed completion was not acknowledged");
+                assert_eq!(
+                    started, 0,
+                    "a failed poll must not initiate another request"
+                );
+                failed = true;
+                break;
+            }
+            Err(error) => panic!("unexpected checkpoint result {error:?}"),
+            Ok(generation) => panic!("failed flush acknowledged {generation}"),
+        }
+    }
+    assert!(failed, "checkpoint failure was not observed");
+    assert_eq!(
+        disk.borrow().events.last(),
+        Some(&DeviceEvent::Flush(false))
+    );
     assert_eq!(storage::start_checkpoint(shell.fs_mut()), Err(Errno::Io));
     assert_eq!(disk.borrow().flushes, 1);
 }
