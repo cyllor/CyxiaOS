@@ -1,0 +1,4159 @@
+{
+  "artifact_kind": "g1_if01_qualification_preparation_vectors_not_verdict",
+  "preparation_format_version": 1,
+  "status": "PREPARATION_CANDIDATE",
+  "formal_verdict": "NOT_RUN",
+  "gate_effect": "none",
+  "not_a_formal_registry": true,
+  "independent_of_rust_candidate": true,
+  "scope": "G1-IF-01 positive_negative_vectors + independent_oracle preparation candidate only; does not close either gap",
+  "design_status": "Proposed",
+  "design_revision": "consolidated-r1 (docs/design/v0.30.3/manifest.json binding unchanged)",
+  "related_gap_kinds": [
+    "positive_negative_vectors",
+    "independent_oracle"
+  ],
+  "synthetic_model": {
+    "note": "cpu_id values, generation numbers, grant/period ids and *_units in this file are finite abstract model symbols chosen to exercise the predicates. They are NOT DeploymentProfile or Budget values, do not fill any UNBOUND parameter, and do not close finite_capacity. Profile parameters are checked only to confirm UNBOUND/null.",
+    "cpu_ids_used": [
+      0,
+      3,
+      5,
+      17,
+      1024,
+      4093
+    ],
+    "generations_used": [
+      0,
+      1,
+      2,
+      3,
+      9
+    ],
+    "accounting_units_used": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      10,
+      12
+    ]
+  },
+  "source_bindings": {
+    "register_expectations": {
+      "family_id": "G1-IF-01",
+      "family_g1_status": "NOT_READY",
+      "gap_count": 8,
+      "gap_kinds_open": [
+        "positive_negative_vectors",
+        "independent_oracle"
+      ],
+      "formal_gates": {
+        "G0": "REVIEW_PENDING",
+        "G1": "NOT_READY",
+        "G2": "NOT_RUN",
+        "G3": "NOT_RUN",
+        "G4-QEMU": "NOT_RUN",
+        "G5-ARCH": "NOT_RUN"
+      }
+    },
+    "freeze_register": {
+      "path": "docs/design/v0.30.3/contracts/g1/freeze_register.json",
+      "sha256": "525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd",
+      "anchors": [
+        "G1-IF-01",
+        "单核、CPU0 业务、稀疏 ID、空资格、代际耗尽、guest pause 的正负向量",
+        "调度轨迹独立判定 owner 唯一、资格有效、CPU 计费守恒；实体停止另证"
+      ]
+    },
+    "design_sources": [
+      {
+        "path": "docs/design/v0.30.3/分册/F01_原生启动与平台HAL.md",
+        "sha256": "ce87de178b509d045ce9f1066456e54d15ae47d2f41a950caa52750d46dc5a19",
+        "anchors": [
+          "CPU0只是一种参考命名，实际启动CPU的opaque ID可不为0。任何CPU在满足任务ISA/ABI、代码发布代际ACK、时钟/保护机制、设备安全亲和及健康状态后都可承载普通业务。",
+          "Hypervisor可报告steal、暂停与路由能力，缺失时标UNKNOWN，不填零伪造保证",
+          "CPU 恢复上线须重新核对时基及执行资格",
+          "待验收：单核、多核、稀疏ID、非零引导ID、热增减、旧代际、代码ACK缺失、vCPU暂停/steal与IRQ受限场景"
+        ]
+      },
+      {
+        "path": "docs/design/v0.30.3/分册/F02_CPU调度与进程管理.md",
+        "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+        "anchors": [
+          "定义 A=online∩healthy∩admitted 的可调度 CPU 集合，CPU ID 是不透明定位标识，不要求连续或从 0 开始。每个任务的 Eligible(t)=A∩affinity(t)∩feature_compatible(t)∩partition_allowed(t)。",
+          "执行资格由HardwareCapabilities、代码代际ACK、健康状态和通用安全亲和约束决定；可选affinity不赋予权限，也不产生C/B类型。",
+          "任务试图在未通过执行资格检查、suspect、offline、quarantined或draining的CPU上新增运行",
+          "先预留目标交接条件，再取得源线程停止证明并切换唯一运行所有者；未证源停止不得在目标重复运行，既有资源和累计消费不因迁移清零。",
+          "每个任务实际CPU区间唯一归账；域内多个任务在多核并行时相加计费。",
+          "交接预留不是第二份可消费业务预算；周期ID、累计消费、原资源域、原分片义务和request_id保持，释放按原登记键回账。源停止未知则不在目标执行",
+          "迁移先预留目标执行和状态资源，关闭源派发并确认唯一执行所有者已停止，再切换 owner_epoch 和当前 CPU 位置；已消费预算、债务和周期锚点随任务保留。只允许一次有效所有权提交，不可在两个 CPU 同时恢复同一任务。"
+        ]
+      },
+      {
+        "path": "docs/design/v0.30.3/分册/F12_并发机制与分片资源账本.md",
+        "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+        "anchors": [
+          "任一已冻结代际空间耗尽均停用对应槽/实例，不回绕、不复活旧键。",
+          "派发前在权威门预扣本次额度和并行许可，生成绑定任务/CPU代际、grant及周期的唯一执行凭据；正常退出、抢占、异常与迁移按实际执行计量结算，跨核消耗在同一授权下相加。墙钟等待与执行时间分列；未知计量保留相应义务并停止不安全新承诺，不能当作零消费释放或重发许可。",
+          "执行区间须能核对计量来源、有效性、CPU身份及代际、任务、授权、周期和结算结果；系统调用、IRQ、维护与恢复按F02归因，避免重复或漏计。"
+        ]
+      },
+      {
+        "path": "docs/design/v0.30.3/02_架构决策与接口契约.md",
+        "sha256": "77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489",
+        "anchors": [
+          "平台能力与 CPU 资格 | F01/F02；SAD-00 §14 | 实际能力、有限实现上界、部署配置、任务亲和与 ISA | 版本化资格快照；派发前重验相应依赖 | 未知能力不承诺；空资格拒绝或明确挂起"
+        ]
+      }
+    ],
+    "design_manifest": {
+      "path": "docs/design/v0.30.3/manifest.json",
+      "sha256": "612c8bef07d3b5bb7f99aaea1697bf048959d220d6933c9f102ccd10dd1137bc",
+      "expected": {
+        "version": "V0.30.3",
+        "revision": "consolidated-r1",
+        "status": "Proposed"
+      },
+      "anchors": [
+        "consolidated-r1",
+        "NOT_READY"
+      ]
+    },
+    "profile_candidate": {
+      "path": "docs/design/v0.30.3/contracts/g1/profile_candidate.json",
+      "sha256": "1cc46bb464b02ee75f66d0f8d72ccff222bf065c3def0dbc06b4cb4162b7d57b",
+      "parameter_names": [
+        "eligible_cpu_count",
+        "accounting_period_ns",
+        "cpu_budget_total_ns",
+        "recovery_cpu_reserve_ns"
+      ]
+    }
+  },
+  "parameters_from_profile_used": [],
+  "field_sources": {
+    "A_online_healthy_admitted": "F02 line 70: A=online∩healthy∩admitted; F02 line 675: suspect/offline/quarantined/draining reject",
+    "affinity_feature_partition": "F02 line 70: Eligible(t)=A∩affinity(t)∩feature_compatible(t)∩partition_allowed(t)",
+    "cpu0_ordinary_business": "F01 line 233 and F02 line 70: CPU0 is only a boot naming/id; no authorization identity or C/B class",
+    "code_generation_ack": "F01 line 233 and F02 line 771: code-generation ACK is part of execution qualification",
+    "guest_pause_unknown": "F01 line 239: steal/pause/routing may be UNKNOWN, never filled with zero guarantee",
+    "resume_revalidation": "F01 line 302: after coming back online, timebase and execution qualification are rechecked",
+    "generation_exhaustion": "F12 line 35: exhausted generation space disables the slot/instance without wrap or revival",
+    "unique_owner_migration_order": "F02 line 777 and line 719: reserve target → close source dispatch → source stop proof → atomic owner commit; no double owner",
+    "owner_epoch_monotonic": "F02 line 83: switch owner_epoch; only one valid ownership commit",
+    "cpu_billing_conservation": "F02 line 775 and F12 line 384/386: one execution interval charged once; cross-CPU consumption adds under the same grant; wall wait and steal are separate; unknown metering retained"
+  },
+  "coverage": {
+    "single_core": {
+      "case_ids": [
+        "PN-SINGLE-01",
+        "PN-SINGLE-02"
+      ],
+      "polarity": {
+        "positive": 1,
+        "negative": 1
+      }
+    },
+    "cpu0_business": {
+      "case_ids": [
+        "PN-CPU0-01",
+        "PN-CPU0-02",
+        "PN-CPU0-03"
+      ],
+      "polarity": {
+        "positive": 2,
+        "negative": 1
+      }
+    },
+    "sparse_cpu_id": {
+      "case_ids": [
+        "PN-SPARSE-01",
+        "PN-SPARSE-02",
+        "PN-SPARSE-03"
+      ],
+      "polarity": {
+        "positive": 2,
+        "negative": 1
+      }
+    },
+    "empty_eligibility": {
+      "case_ids": [
+        "PN-EMPTY-01",
+        "PN-EMPTY-02",
+        "PN-EMPTY-03"
+      ],
+      "polarity": {
+        "positive": 0,
+        "negative": 3
+      }
+    },
+    "generation_exhaustion": {
+      "case_ids": [
+        "PN-GEN-01",
+        "PN-GEN-02",
+        "PN-GEN-03",
+        "OT-GEN-01",
+        "OT-GEN-02",
+        "OT-GEN-03",
+        "BT-GEN-12"
+      ],
+      "polarity": {
+        "positive": 1,
+        "negative": 6
+      }
+    },
+    "guest_pause": {
+      "case_ids": [
+        "PN-PAUSE-01",
+        "PN-PAUSE-02",
+        "PN-PAUSE-03",
+        "PN-PAUSE-04",
+        "PN-PAUSE-05",
+        "OT-PAUSE-01"
+      ],
+      "polarity": {
+        "positive": 2,
+        "negative": 4
+      }
+    },
+    "unknown_health_online_admission": {
+      "case_ids": [
+        "PN-UNK-01",
+        "PN-UNK-02",
+        "PN-UNK-03",
+        "PN-UNK-04"
+      ],
+      "polarity": {
+        "positive": 1,
+        "negative": 3
+      }
+    },
+    "unaffinity": {
+      "case_ids": [
+        "PN-AFF-01",
+        "PN-AFF-02",
+        "PN-SPARSE-03"
+      ],
+      "polarity": {
+        "positive": 1,
+        "negative": 2
+      }
+    },
+    "partition_rejection": {
+      "case_ids": [
+        "PN-PART-01",
+        "PN-PART-02"
+      ],
+      "polarity": {
+        "positive": 1,
+        "negative": 1
+      }
+    },
+    "unique_owner": {
+      "case_ids": [
+        "OT-MIGRATE-01",
+        "OT-REUSE-01",
+        "OT-DUP-01",
+        "OT-STOP-01",
+        "OT-CLOSE-01",
+        "OT-PROOF-01",
+        "OT-PAUSE-01",
+        "OT-REVAL-01",
+        "OT-EPOCH-01",
+        "OT-GEN-01",
+        "OT-GEN-02",
+        "OT-GEN-03",
+        "OT-OWNER-01",
+        "OT-OLD-DISPATCH-01",
+        "OT-ELIG-01",
+        "OT-ELIG-02"
+      ],
+      "polarity": {
+        "positive": 2,
+        "negative": 14
+      }
+    },
+    "cpu_billing_conservation": {
+      "case_ids": [
+        "BT-CONSERVE-01",
+        "BT-MIGRATE-ACCUM-02",
+        "BT-DOUBLE-TICK-03",
+        "BT-WALL-OVERLAP-04",
+        "BT-GRANT-RESET-05",
+        "BT-OVERCHARGE-06",
+        "BT-UNKNOWN-RELEASE-07",
+        "BT-UNKNOWN-HOLD-08",
+        "BT-STEAL-09",
+        "BT-WAIT-10",
+        "BT-MEASURE-11",
+        "BT-GEN-12",
+        "BT-MISSING-13",
+        "BT-REMAIN-14"
+      ],
+      "polarity": {
+        "positive": 3,
+        "negative": 11
+      }
+    }
+  },
+  "qualification_cases": [
+    {
+      "id": "PN-SINGLE-01",
+      "title": "single CPU: one eligible core is selectable",
+      "requirement": "单核 / single_core",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          0
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-SINGLE-02",
+      "title": "single CPU draining: empty eligible set rejects",
+      "requirement": "单核 / single_core",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "DRAINING",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "NOT_ONLINE"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-CPU0-01",
+      "title": "CPU0 is an ordinary eligible business CPU alongside others",
+      "requirement": "CPU0业务 / cpu0_business",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          0,
+          17
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-CPU0-02",
+      "title": "CPU0 alone carries a business task: boot ID grants no special block",
+      "requirement": "CPU0业务 / cpu0_business",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          0
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          0
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-CPU0-03",
+      "title": "CPU0 cannot bypass UNKNOWN admission",
+      "requirement": "CPU0业务 / cpu0_business",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "UNKNOWN",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          0
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "ADMISSION_UNKNOWN"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-SPARSE-01",
+      "title": "sparse opaque CPU ids are preserved",
+      "requirement": "稀疏ID / sparse_cpu_id",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 4093,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 3,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          3,
+          17,
+          4093
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-SPARSE-02",
+      "title": "affinity matches a sparse id exactly",
+      "requirement": "稀疏ID / sparse_cpu_id",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 4093,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          4093
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          4093
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-SPARSE-03",
+      "title": "affinity naming a non-existent sparse id rejects without CPU0 fallback",
+      "requirement": "稀疏ID / sparse_cpu_id",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 4093,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          1024
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "17": [
+            "AFFINITY_EXCLUDED"
+          ],
+          "4093": [
+            "AFFINITY_EXCLUDED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-EMPTY-01",
+      "title": "no CPUs at all: empty eligibility rejects",
+      "requirement": "空资格 / empty_eligibility",
+      "kind": "negative",
+      "cpus": [],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY"
+      }
+    },
+    {
+      "id": "PN-EMPTY-02",
+      "title": "all CPUs offline/unhealthy: empty eligibility rejects",
+      "requirement": "空资格 / empty_eligibility",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "OFFLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "UNHEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "NOT_ONLINE"
+          ],
+          "17": [
+            "NOT_HEALTHY"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-EMPTY-03",
+      "title": "an explicit empty affinity set is not 'no constraint'",
+      "requirement": "空资格 / empty_eligibility",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "AFFINITY_EXCLUDED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-GEN-01",
+      "title": "exhausted generation slot is unusable, no wrap or revival",
+      "requirement": "代际耗尽 / generation_exhaustion",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 17,
+          "generation": 9,
+          "generation_slot_exhausted": true,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          17
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "17": [
+            "GENERATION_EXHAUSTED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-GEN-02",
+      "title": "generation zero is invalid rather than wrapping to a usable value",
+      "requirement": "代际耗尽 / generation_exhaustion",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 17,
+          "generation": 0,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          17
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "17": [
+            "GENERATION_INVALID"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-GEN-03",
+      "title": "a generation below the exhausted boundary remains eligible",
+      "requirement": "代际耗尽 / generation_exhaustion",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 17,
+          "generation": 9,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          17
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          17
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-PAUSE-01",
+      "title": "guest-paused CPU gets no new task",
+      "requirement": "guest pause / guest_pause",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 3,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "PAUSED",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          3
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "3": [
+            "GUEST_PAUSED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-PAUSE-02",
+      "title": "UNKNOWN guest pause is not treated as running",
+      "requirement": "guest pause / guest_pause",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 3,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "UNKNOWN",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          3
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "3": [
+            "PAUSE_UNKNOWN"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-PAUSE-03",
+      "title": "resume after guest pause with revalidation complete is eligible again",
+      "requirement": "guest pause / guest_pause",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 3,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          3
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          3
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-PAUSE-04",
+      "title": "resume without revalidation is still ineligible",
+      "requirement": "guest pause / guest_pause",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 3,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": true,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          3
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "3": [
+            "REVALIDATION_REQUIRED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-PAUSE-05",
+      "title": "a paused core is excluded but another healthy core can run the task",
+      "requirement": "guest pause / guest_pause",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 3,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "PAUSED",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 5,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          5
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-UNK-01",
+      "title": "UNKNOWN health is not healthy",
+      "requirement": "unknown health/online/admission",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "UNKNOWN",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "HEALTH_UNKNOWN"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-UNK-02",
+      "title": "UNKNOWN online state is not online",
+      "requirement": "unknown health/online/admission",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "UNKNOWN",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "ONLINE_UNKNOWN"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-UNK-03",
+      "title": "UNKNOWN admission is not admitted",
+      "requirement": "unknown health/online/admission",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "UNKNOWN",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "ADMISSION_UNKNOWN"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-UNK-04",
+      "title": "unknown-state CPU is excluded while a known eligible CPU remains usable",
+      "requirement": "unknown health/online/admission",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "UNKNOWN",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          17
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-AFF-01",
+      "title": "unaffinity: affinity to ids outside the eligible universe rejects",
+      "requirement": "unaffinity",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": [
+          42
+        ],
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "AFFINITY_EXCLUDED"
+          ],
+          "17": [
+            "AFFINITY_EXCLUDED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-AFF-02",
+      "title": "null affinity is no optional constraint; all eligible CPUs remain usable",
+      "requirement": "unaffinity",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [
+          0,
+          17
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-PART-01",
+      "title": "partition rejection excludes an otherwise eligible CPU",
+      "requirement": "partition拒绝 / partition_rejection",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P1"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "PARTITION_REJECTED"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-PART-02",
+      "title": "task partition selects only the CPU that admits it",
+      "requirement": "partition拒绝 / partition_rejection",
+      "kind": "positive",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P1"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P1"
+      },
+      "expect": {
+        "eligible_ids": [
+          17
+        ],
+        "decision": "ELIGIBLE"
+      }
+    },
+    {
+      "id": "PN-FEAT-01",
+      "title": "missing code-generation ACK excludes the CPU",
+      "requirement": "code-generation ACK",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            6
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "CODE_GENERATION_ACK_MISSING"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-FEAT-02",
+      "title": "feature incompatibility excludes the CPU",
+      "requirement": "feature compatibility",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v0"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "FEATURE_INCOMPATIBLE"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-LIFE-01",
+      "title": "suspect and quarantined health states never accept new tasks",
+      "requirement": "lifecycle states",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "SUSPECT",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "QUARANTINED",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "NOT_HEALTHY"
+          ],
+          "17": [
+            "NOT_HEALTHY"
+          ]
+        }
+      }
+    },
+    {
+      "id": "PN-LIFE-02",
+      "title": "rejected admission never accepts new tasks",
+      "requirement": "lifecycle states",
+      "kind": "negative",
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "REJECTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "expect": {
+        "eligible_ids": [],
+        "decision": "REJECT_EMPTY_ELIGIBILITY",
+        "excluded_reasons_include": {
+          "0": [
+            "NOT_ADMITTED"
+          ]
+        }
+      }
+    }
+  ],
+  "owner_trace_cases": [
+    {
+      "id": "OT-MIGRATE-01",
+      "kind": "positive",
+      "title": "CPU0 business task migrates to sparse CPU 17 after reserve/close/stop/commit; owner_epoch advances once",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 0,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        },
+        {
+          "op": "close_source",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "stop_proof",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "commit_owner",
+          "task": "T1",
+          "from_cpu": 0,
+          "to_cpu": 17,
+          "new_owner_epoch": 2
+        },
+        {
+          "op": "release",
+          "task": "T1",
+          "cpu": 17
+        }
+      ],
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "OT-REUSE-01",
+      "kind": "positive",
+      "title": "released task may dispatch again with the next owner_epoch",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "release",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "new_owner_epoch": 2
+        }
+      ],
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "OT-DUP-01",
+      "kind": "negative",
+      "title": "dispatch while an owner exists is a duplicate owner",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "new_owner_epoch": 2
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "DUPLICATE_OWNER"
+      }
+    },
+    {
+      "id": "OT-STOP-01",
+      "kind": "negative",
+      "title": "commit_owner without a stop-proof token is rejected",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 0,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        },
+        {
+          "op": "close_source",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "commit_owner",
+          "task": "T1",
+          "from_cpu": 0,
+          "to_cpu": 17,
+          "new_owner_epoch": 2
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "STOP_NOT_PROVEN"
+      }
+    },
+    {
+      "id": "OT-CLOSE-01",
+      "kind": "negative",
+      "title": "commit_owner without closing source dispatch is rejected",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 0,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        },
+        {
+          "op": "commit_owner",
+          "task": "T1",
+          "from_cpu": 0,
+          "to_cpu": 17,
+          "new_owner_epoch": 2
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "SOURCE_NOT_CLOSED"
+      }
+    },
+    {
+      "id": "OT-PROOF-01",
+      "kind": "negative",
+      "title": "stop_proof before source close is rejected",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 0,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        },
+        {
+          "op": "stop_proof",
+          "task": "T1",
+          "cpu": 0
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "SOURCE_NOT_CLOSED"
+      }
+    },
+    {
+      "id": "OT-PAUSE-01",
+      "kind": "negative",
+      "title": "paused migration target is rejected at reservation",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "PAUSED",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 0,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "MIGRATION_TARGET_INELIGIBLE"
+      }
+    },
+    {
+      "id": "OT-REVAL-01",
+      "kind": "negative",
+      "title": "target health is revalidated at commit, after reservation and stop proof",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 0,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        },
+        {
+          "op": "close_source",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "stop_proof",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "set_cpu",
+          "cpu": 17,
+          "fields": {
+            "health": "SUSPECT"
+          }
+        },
+        {
+          "op": "commit_owner",
+          "task": "T1",
+          "from_cpu": 0,
+          "to_cpu": 17,
+          "new_owner_epoch": 2
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "MIGRATION_TARGET_INELIGIBLE"
+      }
+    },
+    {
+      "id": "OT-EPOCH-01",
+      "kind": "negative",
+      "title": "commit_owner must advance owner_epoch",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 0,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        },
+        {
+          "op": "close_source",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "stop_proof",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "commit_owner",
+          "task": "T1",
+          "from_cpu": 0,
+          "to_cpu": 17,
+          "new_owner_epoch": 1
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "OWNER_EPOCH_NOT_MONOTONIC"
+      }
+    },
+    {
+      "id": "OT-GEN-01",
+      "kind": "negative",
+      "title": "dispatch with a stale CPU generation token is rejected",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 2,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "CPU_GENERATION_MISMATCH"
+      }
+    },
+    {
+      "id": "OT-GEN-02",
+      "kind": "negative",
+      "title": "dispatch onto an exhausted generation slot is rejected",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 9,
+          "generation_slot_exhausted": true,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 9,
+          "new_owner_epoch": 1
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "INELIGIBLE_CPU"
+      }
+    },
+    {
+      "id": "OT-GEN-03",
+      "kind": "negative",
+      "title": "target generation changed after reservation is rejected at commit",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 0,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        },
+        {
+          "op": "close_source",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "stop_proof",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "set_cpu",
+          "cpu": 17,
+          "fields": {
+            "generation": 2
+          }
+        },
+        {
+          "op": "commit_owner",
+          "task": "T1",
+          "from_cpu": 0,
+          "to_cpu": 17,
+          "new_owner_epoch": 2
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "CPU_GENERATION_MISMATCH"
+      }
+    },
+    {
+      "id": "OT-OWNER-01",
+      "kind": "negative",
+      "title": "reservation from a CPU that is not the owner is rejected",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 17,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "OWNER_MISMATCH"
+      }
+    },
+    {
+      "id": "OT-OLD-DISPATCH-01",
+      "kind": "negative",
+      "title": "old source CPU cannot dispatch the task after ownership moved",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 0,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        },
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        },
+        {
+          "op": "reserve_migration",
+          "task": "T1",
+          "from_cpu": 0,
+          "target_cpu": 17,
+          "target_cpu_generation": 1
+        },
+        {
+          "op": "close_source",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "stop_proof",
+          "task": "T1",
+          "cpu": 0
+        },
+        {
+          "op": "commit_owner",
+          "task": "T1",
+          "from_cpu": 0,
+          "to_cpu": 17,
+          "new_owner_epoch": 2
+        },
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "new_owner_epoch": 3
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "DUPLICATE_OWNER"
+      }
+    },
+    {
+      "id": "OT-ELIG-01",
+      "kind": "negative",
+      "title": "dispatch on a draining CPU is rejected",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "DRAINING",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            7
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "INELIGIBLE_CPU"
+      }
+    },
+    {
+      "id": "OT-ELIG-02",
+      "kind": "negative",
+      "title": "dispatch on stale code-generation ACK is rejected",
+      "task": {
+        "task_id": "T1",
+        "affinity": null,
+        "required_features": [
+          "isa-v1"
+        ],
+        "required_code_generation": 7,
+        "partition": "P0"
+      },
+      "cpus": [
+        {
+          "cpu_id": 17,
+          "generation": 1,
+          "generation_slot_exhausted": false,
+          "online": "ONLINE",
+          "health": "HEALTHY",
+          "admission": "ADMITTED",
+          "pause": "RUNNING",
+          "revalidation_pending": false,
+          "code_acks": [
+            6
+          ],
+          "features": [
+            "isa-v1"
+          ],
+          "partitions": [
+            "P0"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "op": "dispatch",
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "new_owner_epoch": 1
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "error_code": "INELIGIBLE_CPU"
+      }
+    }
+  ],
+  "billing_trace_cases": [
+    {
+      "id": "BT-CONSERVE-01",
+      "kind": "positive",
+      "title": "cross-CPU charges under one grant add up to the authorized units",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 2,
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 3,
+          "wall_tick_start": 5,
+          "wall_tick_end": 8,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 3
+        },
+        {
+          "seq": 3,
+          "task": "T1",
+          "cpu": 3,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 3,
+          "wall_tick_start": 9,
+          "wall_tick_end": 12,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 3
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 10,
+            "available_units": 0,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 10,
+            "available_units": 0,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "BT-MIGRATE-ACCUM-02",
+      "kind": "positive",
+      "title": "migration plus wait/steal wall intervals: only EXEC units count and total is conserved",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 0,
+          "wall_tick_start": 0,
+          "wall_tick_end": 5,
+          "phase": "WAIT",
+          "metering": "MEASURED",
+          "units": 0
+        },
+        {
+          "seq": 2,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 5,
+          "wall_tick_end": 9,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 3,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 4,
+          "cpu_tick_end": 6,
+          "wall_tick_start": 9,
+          "wall_tick_end": 11,
+          "phase": "STEAL",
+          "metering": "MEASURED",
+          "units": 0
+        },
+        {
+          "seq": 4,
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 6,
+          "wall_tick_start": 11,
+          "wall_tick_end": 17,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 6
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 10,
+            "available_units": 0,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 10,
+            "available_units": 0,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "BT-DOUBLE-TICK-03",
+      "kind": "negative",
+      "title": "overlapping CPU tick intervals on one CPU are double charged",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 4
+        },
+        {
+          "grant_id": "G2",
+          "task": "T2",
+          "period": 0,
+          "authorized_units": 4
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 2,
+          "task": "T2",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G2",
+          "period": 0,
+          "cpu_tick_start": 2,
+          "cpu_tick_end": 6,
+          "wall_tick_start": 2,
+          "wall_tick_end": 6,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 4,
+            "available_units": 0,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          },
+          {
+            "grant_id": "G2",
+            "known_consumed_units": 4,
+            "available_units": 0,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 4,
+            "known_consumed_units": 4,
+            "available_units": 0,
+            "retained_unknown_charges": 0
+          },
+          {
+            "task": "T2",
+            "period": 0,
+            "authorized_units": 4,
+            "known_consumed_units": 4,
+            "available_units": 0,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "CPU_TICK_DOUBLE_CHARGE"
+        ]
+      }
+    },
+    {
+      "id": "BT-WALL-OVERLAP-04",
+      "kind": "negative",
+      "title": "same task executing on two CPUs in overlapping wall intervals is double execution",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 2,
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 2,
+          "wall_tick_end": 6,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 8,
+            "available_units": 2,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 8,
+            "available_units": 2,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "WALL_OVERLAP_DOUBLE_EXECUTION"
+        ]
+      }
+    },
+    {
+      "id": "BT-GRANT-RESET-05",
+      "kind": "negative",
+      "title": "a second grant for the same task/period after migration is a budget reset",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        },
+        {
+          "grant_id": "G2",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 2,
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "grant_id": "G2",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 6,
+          "wall_tick_start": 5,
+          "wall_tick_end": 11,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 6
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 4,
+            "available_units": 6,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          },
+          {
+            "grant_id": "G2",
+            "known_consumed_units": 6,
+            "available_units": 4,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 6,
+            "available_units": 4,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "GRANT_REPLACED_ON_MIGRATION",
+          "SETTLEMENT_CONSUMED_MISMATCH"
+        ]
+      }
+    },
+    {
+      "id": "BT-OVERCHARGE-06",
+      "kind": "negative",
+      "title": "measured execution above the authorized grant cannot be settled",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 2,
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 8,
+          "wall_tick_start": 5,
+          "wall_tick_end": 13,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 8
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 12,
+            "available_units": 0,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 12,
+            "available_units": 0,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "GRANT_OVERCHARGE",
+          "SETTLEMENT_REMAINING_MISMATCH"
+        ]
+      }
+    },
+    {
+      "id": "BT-UNKNOWN-RELEASE-07",
+      "kind": "negative",
+      "title": "unknown metering treated as zero and released is rejected",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 2,
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": null,
+          "wall_tick_start": 5,
+          "wall_tick_end": 9,
+          "phase": "EXEC",
+          "metering": "UNKNOWN",
+          "units": null
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 4,
+            "available_units": 6,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 4,
+            "available_units": 6,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "UNKNOWN_METERING_RELEASED"
+        ]
+      }
+    },
+    {
+      "id": "BT-UNKNOWN-HOLD-08",
+      "kind": "positive",
+      "title": "unknown metering is retained and not safely reissued",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 2,
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": null,
+          "wall_tick_start": 5,
+          "wall_tick_end": 9,
+          "phase": "EXEC",
+          "metering": "UNKNOWN",
+          "units": null
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 4,
+            "available_units": 0,
+            "retained_unknown_charges": 1,
+            "safe_to_reissue": false
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 4,
+            "available_units": 0,
+            "retained_unknown_charges": 1
+          }
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "BT-STEAL-09",
+      "kind": "negative",
+      "title": "guest steal time must not be billed as Guest CPU execution",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 2,
+          "wall_tick_start": 0,
+          "wall_tick_end": 2,
+          "phase": "STEAL",
+          "metering": "MEASURED",
+          "units": 2
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 0,
+            "available_units": 10,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 0,
+            "available_units": 10,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "NON_EXECUTION_BILLED_AS_CPU"
+        ]
+      }
+    },
+    {
+      "id": "BT-WAIT-10",
+      "kind": "negative",
+      "title": "wall-clock wait time must not be billed as Guest CPU execution",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 0,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "WAIT",
+          "metering": "MEASURED",
+          "units": 1
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 0,
+            "available_units": 10,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 0,
+            "available_units": 10,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "NON_EXECUTION_BILLED_AS_CPU"
+        ]
+      }
+    },
+    {
+      "id": "BT-MEASURE-11",
+      "kind": "negative",
+      "title": "units not equal to the measured CPU tick interval are inconsistent",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 3
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 3,
+            "available_units": 7,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 3,
+            "available_units": 7,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "MEASUREMENT_INCONSISTENT"
+        ]
+      }
+    },
+    {
+      "id": "BT-GEN-12",
+      "kind": "negative",
+      "title": "charge bound to an exhausted CPU generation is rejected",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "exhausted_generations": [
+        [
+          0,
+          3
+        ]
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 3,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 2,
+          "wall_tick_start": 0,
+          "wall_tick_end": 2,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 2
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 2,
+            "available_units": 8,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 2,
+            "available_units": 8,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "GENERATION_EXHAUSTED"
+        ]
+      }
+    },
+    {
+      "id": "BT-MISSING-13",
+      "kind": "negative",
+      "title": "under-reported consumed units misses billing conservation",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 2,
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 6,
+          "wall_tick_start": 5,
+          "wall_tick_end": 11,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 6
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 7,
+            "available_units": 3,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 7,
+            "available_units": 3,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "SETTLEMENT_CONSUMED_MISMATCH"
+        ]
+      }
+    },
+    {
+      "id": "BT-REMAIN-14",
+      "kind": "negative",
+      "title": "settlement over-releases unconsumed grant amount",
+      "grants": [
+        {
+          "grant_id": "G1",
+          "task": "T1",
+          "period": 0,
+          "authorized_units": 10
+        }
+      ],
+      "charges": [
+        {
+          "seq": 1,
+          "task": "T1",
+          "cpu": 0,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 4,
+          "wall_tick_start": 0,
+          "wall_tick_end": 4,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 4
+        },
+        {
+          "seq": 2,
+          "task": "T1",
+          "cpu": 17,
+          "cpu_generation": 1,
+          "grant_id": "G1",
+          "period": 0,
+          "cpu_tick_start": 0,
+          "cpu_tick_end": 6,
+          "wall_tick_start": 5,
+          "wall_tick_end": 11,
+          "phase": "EXEC",
+          "metering": "MEASURED",
+          "units": 6
+        }
+      ],
+      "settlement": {
+        "by_grant": [
+          {
+            "grant_id": "G1",
+            "known_consumed_units": 10,
+            "available_units": 2,
+            "retained_unknown_charges": 0,
+            "safe_to_reissue": true
+          }
+        ],
+        "by_task_period": [
+          {
+            "task": "T1",
+            "period": 0,
+            "authorized_units": 10,
+            "known_consumed_units": 10,
+            "available_units": 2,
+            "retained_unknown_charges": 0
+          }
+        ]
+      },
+      "expect": {
+        "valid": false,
+        "error_codes": [
+          "SETTLEMENT_REMAINING_MISMATCH"
+        ]
+      }
+    }
+  ]
+}
