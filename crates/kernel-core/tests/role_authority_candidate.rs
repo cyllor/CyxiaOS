@@ -5,15 +5,15 @@
 //! behavior. They also assert the legacy CPU0-only path is still unchanged.
 
 use cyxia_kernel_core::control_plane::{
+    Error, Identity,
     role_authority_candidate::{
-        authorize_role, placement_permits, CapabilityState, Placement, RoleAuthorityGrant,
-        RoleAuthoritySnapshot,
+        CapabilityState, Placement, RoleAuthorityGrant, RoleAuthoritySnapshot, authorize_role,
+        placement_permits,
     },
     role_manifest_v0199::{
-        NativeRole, NativeRoleManifest, PrivateRegion, Role, CONTROL_MASK, PAGE_SIZE, PUBLISH_PLAN,
-        READ_DECISIONS, REQUIRED_ONLINE_MASK, ROLES,
+        CONTROL_MASK, NativeRole, NativeRoleManifest, PAGE_SIZE, PUBLISH_PLAN, PrivateRegion,
+        READ_DECISIONS, REQUIRED_ONLINE_MASK, ROLES, Role,
     },
-    Error, Identity,
 };
 
 const BOOT_EPOCH: u64 = 3;
@@ -402,4 +402,37 @@ fn cpu0_revoked_capability_is_still_denied_and_cpu_numeric_id_grants_nothing() {
         eligible: false,
     };
     assert_eq!(placement_permits(forged), Err(Error::Denied));
+}
+
+#[test]
+fn current_snapshot_side_changes_are_independently_stale() {
+    let m = manifest();
+    let v = m.validated().unwrap();
+    let publisher = entry(&m, Role::Publisher);
+    let g = grant(publisher, PUBLISH_PLAN);
+    let base = snapshot(&g);
+    assert_eq!(authorize_role(&v, g, base), Ok(Role::Publisher));
+
+    // The snapshot is the current protected side. Changing only it must fail;
+    // copying the grant fields into the snapshot would hide these regressions.
+    let mut current = base;
+    current.capability.generation += 1;
+    assert_eq!(authorize_role(&v, g, current), Err(Error::Stale));
+
+    let mut current = base;
+    current.capability.id += 1;
+    assert_eq!(authorize_role(&v, g, current), Err(Error::Stale));
+
+    let mut current = base;
+    current.object.generation += 1;
+    assert_eq!(authorize_role(&v, g, current), Err(Error::Stale));
+
+    let mut current = base;
+    current.object.id += 1;
+    assert_eq!(authorize_role(&v, g, current), Err(Error::Stale));
+
+    // A boot-internal authority transfer advances only the current epoch.
+    let mut current = base;
+    current.authority_epoch += 1;
+    assert_eq!(authorize_role(&v, g, current), Err(Error::Stale));
 }

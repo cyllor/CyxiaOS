@@ -5,7 +5,7 @@
 //! control roots, not general business object creation/derived-cap graph.
 #[cfg(feature = "unified-cpu-pool")]
 use super::unified_cap_publish::{
-    AuthorityEpoch, CpuEligibility, CpuPlacement, RevocationState, UseObservation,
+    AuthorityEpoch, CpuPlacement, CurrentAuthorityEpoch, RevocationState, UseObservation,
     decide_capability_use, decide_placement,
 };
 use super::{Error, durable_role_epoch_v0199::ConfirmedBootPolicy};
@@ -353,25 +353,33 @@ struct Entry {
 #[cfg(feature = "unified-cpu-pool")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnifiedLookupContext {
+    /// Authority epoch presented by the capability grant.
     pub grant_authority_epoch: AuthorityEpoch,
-    pub current_authority_epoch: AuthorityEpoch,
+    /// Current scope authority epoch from an independent protected source.
+    /// `Unavailable` fails closed and must never be replaced with boot_epoch.
+    pub current_authority_epoch: CurrentAuthorityEpoch,
     pub current_revocation: RevocationState,
     pub placement: CpuPlacement,
 }
-/// Placement used by the candidate branch of the existing `lookup_current`
-/// call site while no protected eligibility source is wired there yet. It
-/// keeps the legacy CPU0 placement rule so enabling the feature does not
-/// widen the default authorization set.
+/// Current protected state observed at a capability-use site.
+///
+/// Every field is supplied by the protected owner of the current table/object
+/// state, never copied from the `CapRecordV3` under validation. The grant and
+/// the current snapshot therefore compare independent values; changing only
+/// the current capability or object generation must yield `Stale`.
 #[cfg(feature = "unified-cpu-pool")]
-fn unified_legacy_placement(cpu: usize) -> CpuPlacement {
-    CpuPlacement {
-        cpu: u32::try_from(cpu).unwrap_or(u32::MAX),
-        eligibility: if cpu == rm::CONTROL_CPU {
-            CpuEligibility::Eligible
-        } else {
-            CpuEligibility::Ineligible
-        },
-    }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CurrentCapabilityUse {
+    /// Current scope authority epoch from an independent protected owner.
+    pub authority_epoch: CurrentAuthorityEpoch,
+    /// Current capability id and record generation.
+    pub capability: Identity,
+    /// Current object identity and generation.
+    pub object: Identity,
+    /// Current capability lifecycle state.
+    pub capability_state: crate::control_plane::role_authority_candidate::CapabilityState,
+    /// Highest fenced/revoked holder generation, if any.
+    pub holder_fence: Option<Identity>,
 }
 /// Preallocated table. Retired records are tombstones until boot ends;
 /// no slot reuse or old-generation handle resurrection.
@@ -535,31 +543,16 @@ impl<const N: usize> StaticControlCaps<N> {
     ) -> Result<CapRecordV3, Error> {
         #[cfg(feature = "unified-cpu-pool")]
         {
-            let current_revocation = match self
-                .rows
-                .get(handle as u32 as usize)
-                .and_then(Option::as_ref)
-            {
-                Some(entry) if entry.record.state == 1 => RevocationState::Live,
-                Some(_) => RevocationState::Revoked,
-                None => RevocationState::Unknown,
-            };
-            let context = UnifiedLookupContext {
-                grant_authority_epoch: AuthorityEpoch::new(self.boot),
-                current_authority_epoch: AuthorityEpoch::new(policy.boot_epoch()),
-                current_revocation,
-                placement: unified_legacy_placement(cpu),
-            };
-            self.lookup_current_unified(
-                policy,
-                manifest,
-                holder,
-                handle,
-                label,
-                target,
-                context,
-                verify_live,
-            )
+            // F11 has not frozen an independent current `authority_epoch`
+            // source. This legacy entry point has no epoch observation input,
+            // so there is nothing to compare against the grant epoch: using
+            // `policy.boot_epoch()` here made the comparison tautological.
+            // Refuse every use until a protected adapter calls
+            // `lookup_current_unified`/`lookup_current_authorized` with an
+            // explicit `CurrentAuthorityEpoch::Observed` value.
+            self.check_policy(policy)?;
+            let _ = (manifest, holder, cpu, handle, label, target, verify_live);
+            Err(Error::Unknown)
         }
         #[cfg(not(feature = "unified-cpu-pool"))]
         {
@@ -615,8 +608,10 @@ impl<const N: usize> StaticControlCaps<N> {
     /// adapter under that feature only. It keeps the legacy durable policy,
     /// handle/record-generation, exact-target and verify-live checks, but
     /// replaces the CPU0 role authority gate with `authorize_cap_use` plus
-    /// its independent placement verdict. The legacy `lookup_current` is
-    /// unchanged and remains the default path.
+    /// its independent placement verdict. The feature-off legacy
+    /// `lookup_current` is unchanged and remains the default path; its
+    /// feature-on branch fails closed because it has no independent authority
+    /// epoch observation input.
     #[cfg(feature = "unified-cpu-pool")]
     #[allow(clippy::too_many_arguments)]
     pub fn lookup_current_authorized(
@@ -625,7 +620,8 @@ impl<const N: usize> StaticControlCaps<N> {
         manifest: &ValidatedRoleManifest<'_>,
         holder: Identity,
         placement: crate::control_plane::role_authority_candidate::Placement,
-        authority_epoch: u64,
+        grant_authority_epoch: AuthorityEpoch,
+        current_authority_epoch: CurrentAuthorityEpoch,
         handle: u64,
         label: Label,
         target: Identity,
@@ -643,15 +639,35 @@ impl<const N: usize> StaticControlCaps<N> {
             .flatten()
             .find(|fence| fence.id == holder.id)
             .copied();
+        let capability_state = match record.state {
+            1 => crate::control_plane::role_authority_candidate::CapabilityState::Live,
+            2 => crate::control_plane::role_authority_candidate::CapabilityState::Fenced,
+            3 => crate::control_plane::role_authority_candidate::CapabilityState::Retired,
+            _ => return Err(Error::Stale),
+        };
+        // Current capability generation comes from the presented handle
+        // (checked against the table record by `lookup_record`), the current
+        // object identity from the caller's target, and the current state
+        // from the live protected table entry. The grant side is the record,
+        // so `authorize_cap_use` compares independent values.
+        let current = CurrentCapabilityUse {
+            authority_epoch: current_authority_epoch,
+            capability: Identity {
+                id: record.cap_id,
+                generation: handle >> 32,
+            },
+            object: target,
+            capability_state,
+            holder_fence,
+        };
         authorize_cap_use(
             manifest,
             label,
             &record,
             holder,
-            authority_epoch,
-            policy.boot_epoch(),
-            policy.boot_epoch(),
-            holder_fence,
+            grant_authority_epoch,
+            AuthorityEpoch::new(policy.boot_epoch()),
+            current,
             placement,
         )?;
         verify_live(&record)?;
@@ -685,11 +701,15 @@ impl<const N: usize> StaticControlCaps<N> {
         if target.id != r.target.id {
             return Err(Error::Stale);
         }
+        let current_authority_epoch = context
+            .current_authority_epoch
+            .observed()
+            .ok_or(Error::Unknown)?;
         let observation = UseObservation {
             holder,
             cap_generation: handle >> 32,
             object_generation: target.generation,
-            current_authority_epoch: context.current_authority_epoch,
+            current_authority_epoch,
             current_revocation: context.current_revocation,
         };
         let authorized = decide_capability_use(&r, context.grant_authority_epoch, observation)
@@ -781,11 +801,13 @@ impl<const N: usize> StaticControlCaps<N> {
 /// explicit candidate authority/placement facts. CPU id is not consulted;
 /// `placement` is the separate G1 eligibility verdict.
 ///
-/// `authority_epoch` is the epoch presented by the capability grant and
-/// `current_authority_epoch` the current scope epoch. Until F11 freezes an
-/// independent source, the caller binding this slice uses the confirmed
-/// boot epoch for the latter. These are candidate inputs, not frozen
-/// fields; the default lookup above remains the only default path.
+/// `grant_authority_epoch` is the epoch presented by the capability grant and
+/// `boot_epoch` the confirmed boot term. `current` carries the independently
+/// observed current scope epoch, capability and object identity/generation
+/// and capability state from the protected owner. A missing current authority
+/// epoch observation (`Unavailable`) fails closed; `boot_epoch` is never
+/// substituted for it. These are candidate inputs, not frozen fields; the
+/// default lookup above remains the only default path.
 #[cfg(feature = "unified-cpu-pool")]
 #[allow(clippy::too_many_arguments)]
 pub fn authorize_cap_use(
@@ -793,18 +815,24 @@ pub fn authorize_cap_use(
     label: Label,
     record: &CapRecordV3,
     holder: Identity,
-    authority_epoch: u64,
-    current_authority_epoch: u64,
-    boot_epoch: u64,
-    holder_fence: Option<Identity>,
+    grant_authority_epoch: AuthorityEpoch,
+    boot_epoch: AuthorityEpoch,
+    current: CurrentCapabilityUse,
     placement: crate::control_plane::role_authority_candidate::Placement,
 ) -> Result<Role, Error> {
     use crate::control_plane::role_authority_candidate::{
-        CapabilityState, RoleAuthorityGrant, RoleAuthoritySnapshot,
+        RoleAuthorityGrant, RoleAuthoritySnapshot,
     };
+    if !record.is_valid() {
+        return Err(Error::Invalid);
+    }
+    if record.state != 1 {
+        return Err(Error::Stale);
+    }
     if holder != record.holder {
         return Err(Error::Stale);
     }
+    let current_authority_epoch = current.authority_epoch.observed().ok_or(Error::Unknown)?;
     let (role, right, _, _) = label.requirement(record.source_role)?;
     let endpoint_id = manifest
         .manifest()
@@ -813,34 +841,26 @@ pub fn authorize_cap_use(
         .find(|member| member.role == role)
         .ok_or(Error::Unauthorized)?
         .endpoint_id;
-    let capability = Identity {
-        id: record.cap_id,
-        generation: record.record_generation,
-    };
-    let object = record.target;
-    let capability_state = match record.state {
-        1 => CapabilityState::Live,
-        2 => CapabilityState::Fenced,
-        3 => CapabilityState::Retired,
-        _ => return Err(Error::Stale),
-    };
     let grant = RoleAuthorityGrant {
         role,
         holder,
         endpoint_id,
-        capability,
-        object,
+        capability: Identity {
+            id: record.cap_id,
+            generation: record.record_generation,
+        },
+        object: record.target,
         right,
-        authority_epoch,
-        boot_epoch,
+        authority_epoch: grant_authority_epoch.raw(),
+        boot_epoch: boot_epoch.raw(),
     };
     let snapshot = RoleAuthoritySnapshot {
-        authority_epoch: current_authority_epoch,
-        boot_epoch,
-        capability,
-        object,
-        capability_state,
-        holder_fence,
+        authority_epoch: current_authority_epoch.raw(),
+        boot_epoch: boot_epoch.raw(),
+        capability: current.capability,
+        object: current.object,
+        capability_state: current.capability_state,
+        holder_fence: current.holder_fence,
     };
     match manifest.authorize_role(grant, snapshot) {
         Ok(role) => {
@@ -857,6 +877,8 @@ pub fn authorize_cap_use(
 mod tests {
     use super::*;
     use crate::control_plane::role_manifest_v0199::{NativeRole, PrivateRegion, ROLES};
+    #[cfg(feature = "unified-cpu-pool")]
+    use crate::security::unified_cap_publish::CpuEligibility;
     fn manifest() -> NativeRoleManifest {
         NativeRoleManifest {
             online_mask: 15,
@@ -1141,14 +1163,28 @@ mod tests {
     }
     #[cfg(feature = "unified-cpu-pool")]
     #[test]
-    fn unified_lookup_current_placement_keeps_legacy_cpu0_gate() {
-        let zero = unified_legacy_placement(0);
-        assert_eq!(zero.cpu, 0);
-        assert_eq!(zero.eligibility, CpuEligibility::Eligible);
-        for cpu in [1usize, 2, 3, usize::MAX] {
-            let placement = unified_legacy_placement(cpu);
-            assert_eq!(placement.eligibility, CpuEligibility::Ineligible);
-        }
+    fn unified_lookup_fails_closed_without_independent_authority_epoch() {
+        let m = manifest();
+        let r = publisher();
+        let (table, h) = unified_table(r, &m);
+        let mut context = unified_context(1, CpuEligibility::Eligible, 5, 5, RevocationState::Live);
+        context.current_authority_epoch = CurrentAuthorityEpoch::Unavailable;
+        assert_eq!(
+            table.lookup_unified(r.holder, h, Label::Publish, r.target, context, |_| panic!()),
+            Err(Error::Unknown)
+        );
+        // A distinct authority epoch is accepted independently of the boot
+        // epoch stored in the table, and boot-era equality is not enough.
+        let distinct = unified_context(1, CpuEligibility::Eligible, 5, 5, RevocationState::Live);
+        assert_eq!(
+            table.lookup_unified(r.holder, h, Label::Publish, r.target, distinct, |_| Ok(())),
+            Ok(r)
+        );
+        let stale = unified_context(1, CpuEligibility::Eligible, 5, 6, RevocationState::Live);
+        assert_eq!(
+            table.lookup_unified(r.holder, h, Label::Publish, r.target, stale, |_| panic!()),
+            Err(Error::Stale)
+        );
     }
     #[cfg(feature = "unified-cpu-pool")]
     fn unified_context(
@@ -1160,7 +1196,9 @@ mod tests {
     ) -> UnifiedLookupContext {
         UnifiedLookupContext {
             grant_authority_epoch: AuthorityEpoch::new(grant_epoch),
-            current_authority_epoch: AuthorityEpoch::new(current_epoch),
+            current_authority_epoch: CurrentAuthorityEpoch::Observed(AuthorityEpoch::new(
+                current_epoch,
+            )),
             current_revocation,
             placement: CpuPlacement { cpu, eligibility },
         }

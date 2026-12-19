@@ -460,7 +460,13 @@ pub mod svc {
         /// Default-off candidate evidence: epoch presented by the capability
         /// grant. Only compiled/used with `unified-cpu-pool`.
         #[cfg(feature = "unified-cpu-pool")]
-        pub authority_epoch: u64,
+        pub authority_epoch: crate::security::unified_cap_publish::AuthorityEpoch,
+        /// Current scope authority epoch from an independent protected owner.
+        /// The adapter has no such source of its own; a caller without one
+        /// must pass `CurrentAuthorityEpoch::Unavailable` (fail closed) and
+        /// must never substitute boot_epoch.
+        #[cfg(feature = "unified-cpu-pool")]
+        pub current_authority_epoch: crate::security::unified_cap_publish::CurrentAuthorityEpoch,
         /// Default-off candidate placement verdict supplied by the separate
         /// G1 eligibility layer; `cpu` is not role authority.
         #[cfg(feature = "unified-cpu-pool")]
@@ -491,6 +497,7 @@ pub mod svc {
                     caller.actor,
                     caller.placement,
                     caller.authority_epoch,
+                    caller.current_authority_epoch,
                     cap,
                     label,
                     target,

@@ -61,6 +61,31 @@ impl AuthorityEpoch {
     }
 }
 
+/// Current scope authority epoch observed by an independent protected owner.
+///
+/// F11/G1-IF-01 has not frozen how `authority_epoch` is issued, stored,
+/// transferred or advanced. `Observed` may only be built from such an
+/// independent protected source; `Unavailable` means no source is wired and
+/// every caller must fail closed. `boot_epoch` is never a substitute for this
+/// observation: a boot-internal scope authority transfer changes only
+/// `authority_epoch` and must remain distinguishable.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CurrentAuthorityEpoch {
+    Observed(AuthorityEpoch),
+    Unavailable,
+}
+
+impl CurrentAuthorityEpoch {
+    /// `None` means the protected observation is unavailable; callers must
+    /// refuse the use rather than fall back to another epoch such as boot.
+    pub const fn observed(self) -> Option<AuthorityEpoch> {
+        match self {
+            Self::Observed(epoch) => Some(epoch),
+            Self::Unavailable => None,
+        }
+    }
+}
+
 /// Current revocation observation for an authority or capability.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RevocationState {

@@ -51,8 +51,14 @@ pub struct RoleAuthorityGrant {
 }
 
 /// Current protected state against which a grant is revalidated at every use.
+///
+/// `authority_epoch` and the capability/object identity/generation fields must
+/// come from the current protected owner, never from the grant record being
+/// validated. The current authority epoch is a separate protected observation:
+/// it is not `boot_epoch` and must not be copied from it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RoleAuthoritySnapshot {
+    /// Current scope authority term from the independent protected owner.
     pub authority_epoch: u64,
     pub boot_epoch: u64,
     /// Current capability record id and generation.

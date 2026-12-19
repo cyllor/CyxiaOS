@@ -6,10 +6,16 @@
 //! These are host-only candidate evidence. They do not prove G1, A02,
 //! SEC-P06, any native/QEMU behavior or any production readiness. The legacy
 //! CPU0 `lookup_current` / manifest checks remain the default path.
+//!
+//! REV-07/REV-08 regressions: the current authority epoch and the current
+//! capability/object identity+state are independent protected inputs. A
+//! missing authority epoch observation fails closed and boot_epoch is never
+//! substituted for it.
 
 use cyxia_kernel_core::{
     control_plane::{
-        role_authority_candidate::Placement,
+        Identity,
+        role_authority_candidate::{CapabilityState, Placement},
         role_manifest_v0199::{
             CONTROL_MASK, NativeRole, NativeRoleManifest, PAGE_SIZE, PUBLISH_PLAN, PrivateRegion,
             REQUIRED_ONLINE_MASK, ROLES, Role,
@@ -17,7 +23,10 @@ use cyxia_kernel_core::{
     },
     security::{
         Error,
-        cap_record_v3::{CapRecordV3, Label, PLAN_PUBLISH, authorize_cap_use},
+        cap_record_v3::{
+            CapRecordV3, CurrentCapabilityUse, Label, PLAN_PUBLISH, authorize_cap_use,
+        },
+        unified_cap_publish::{AuthorityEpoch, CurrentAuthorityEpoch},
     },
 };
 
@@ -32,7 +41,7 @@ const HOLDER_GENERATION: u64 = 5;
 fn manifest() -> NativeRoleManifest {
     let members = core::array::from_fn(|i| NativeRole {
         role: ROLES[i],
-        actor: cyxia_kernel_core::control_plane::Identity {
+        actor: Identity {
             id: i as u64 + 1,
             generation: HOLDER_GENERATION,
         },
@@ -60,7 +69,7 @@ fn publisher_record() -> CapRecordV3 {
     CapRecordV3 {
         cap_id: CAP_ID,
         holder: m.members[3].actor,
-        target: cyxia_kernel_core::control_plane::Identity {
+        target: Identity {
             id: OBJECT_ID,
             generation: OBJECT_GENERATION,
         },
@@ -77,13 +86,29 @@ fn publisher_record() -> CapRecordV3 {
     }
 }
 
-fn check(
+fn observed(epoch: u64) -> CurrentAuthorityEpoch {
+    CurrentAuthorityEpoch::Observed(AuthorityEpoch::new(epoch))
+}
+
+fn live_current(record: &CapRecordV3) -> CurrentCapabilityUse {
+    CurrentCapabilityUse {
+        authority_epoch: observed(AUTHORITY_EPOCH),
+        capability: Identity {
+            id: record.cap_id,
+            generation: record.record_generation,
+        },
+        object: record.target,
+        capability_state: CapabilityState::Live,
+        holder_fence: None,
+    }
+}
+
+fn check_with(
     m: &NativeRoleManifest,
     record: &CapRecordV3,
-    holder: cyxia_kernel_core::control_plane::Identity,
-    authority_epoch: u64,
-    current_authority_epoch: u64,
-    fence: Option<cyxia_kernel_core::control_plane::Identity>,
+    holder: Identity,
+    grant_authority_epoch: u64,
+    current: CurrentCapabilityUse,
     placement: Placement,
 ) -> Result<Role, Error> {
     let v = m.validated().unwrap();
@@ -92,12 +117,29 @@ fn check(
         Label::Publish,
         record,
         holder,
-        authority_epoch,
-        current_authority_epoch,
-        BOOT_EPOCH,
-        fence,
+        AuthorityEpoch::new(grant_authority_epoch),
+        AuthorityEpoch::new(BOOT_EPOCH),
+        current,
         placement,
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check(
+    m: &NativeRoleManifest,
+    record: &CapRecordV3,
+    holder: Identity,
+    grant_authority_epoch: u64,
+    current_authority_epoch: CurrentAuthorityEpoch,
+    capability_state: CapabilityState,
+    fence: Option<Identity>,
+    placement: Placement,
+) -> Result<Role, Error> {
+    let mut current = live_current(record);
+    current.authority_epoch = current_authority_epoch;
+    current.capability_state = capability_state;
+    current.holder_fence = fence;
+    check_with(m, record, holder, grant_authority_epoch, current, placement)
 }
 
 #[test]
@@ -113,7 +155,8 @@ fn eligible_nonzero_cpu_is_authorized_and_ineligible_cpu0_is_denied() {
                 &r,
                 holder,
                 AUTHORITY_EPOCH,
-                AUTHORITY_EPOCH,
+                observed(AUTHORITY_EPOCH),
+                CapabilityState::Live,
                 None,
                 Placement {
                     cpu,
@@ -131,7 +174,8 @@ fn eligible_nonzero_cpu_is_authorized_and_ineligible_cpu0_is_denied() {
             &r,
             holder,
             AUTHORITY_EPOCH,
-            AUTHORITY_EPOCH,
+            observed(AUTHORITY_EPOCH),
+            CapabilityState::Live,
             None,
             Placement {
                 cpu: 0,
@@ -146,7 +190,8 @@ fn eligible_nonzero_cpu_is_authorized_and_ineligible_cpu0_is_denied() {
             &r,
             holder,
             AUTHORITY_EPOCH,
-            AUTHORITY_EPOCH,
+            observed(AUTHORITY_EPOCH),
+            CapabilityState::Live,
             None,
             Placement {
                 cpu: 1,
@@ -164,7 +209,7 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
     let holder = r.holder;
 
     // Presented holder generation differs from the protected record.
-    let stale_holder = cyxia_kernel_core::control_plane::Identity {
+    let stale_holder = Identity {
         generation: holder.generation - 1,
         ..holder
     };
@@ -174,7 +219,8 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
             &r,
             stale_holder,
             AUTHORITY_EPOCH,
-            AUTHORITY_EPOCH,
+            observed(AUTHORITY_EPOCH),
+            CapabilityState::Live,
             None,
             Placement {
                 cpu: 1,
@@ -193,7 +239,8 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
             &r,
             holder,
             AUTHORITY_EPOCH,
-            AUTHORITY_EPOCH,
+            observed(AUTHORITY_EPOCH),
+            CapabilityState::Live,
             None,
             Placement {
                 cpu: 1,
@@ -210,7 +257,8 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
             &r,
             holder,
             AUTHORITY_EPOCH - 1,
-            AUTHORITY_EPOCH,
+            observed(AUTHORITY_EPOCH),
+            CapabilityState::Live,
             None,
             Placement {
                 cpu: 1,
@@ -225,7 +273,8 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
             &r,
             holder,
             0,
-            AUTHORITY_EPOCH,
+            observed(AUTHORITY_EPOCH),
+            CapabilityState::Live,
             None,
             Placement {
                 cpu: 1,
@@ -235,7 +284,7 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
         Err(Error::Unauthorized)
     );
 
-    // Fenced and retired capability records never authorize on any CPU.
+    // Fenced and retired record states never authorize on any CPU.
     for state in [2u16, 3] {
         let mut fenced = r;
         fenced.state = state;
@@ -245,7 +294,8 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
                 &fenced,
                 holder,
                 AUTHORITY_EPOCH,
-                AUTHORITY_EPOCH,
+                observed(AUTHORITY_EPOCH),
+                CapabilityState::Live,
                 None,
                 Placement {
                     cpu: 1,
@@ -258,7 +308,7 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
 
     // Holder fence: same/new generation is refused, an older generation fence
     // does not erase the newer manifest generation.
-    let fence = cyxia_kernel_core::control_plane::Identity {
+    let fence = Identity {
         id: holder.id,
         generation: holder.generation,
     };
@@ -268,7 +318,8 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
             &r,
             holder,
             AUTHORITY_EPOCH,
-            AUTHORITY_EPOCH,
+            observed(AUTHORITY_EPOCH),
+            CapabilityState::Live,
             Some(fence),
             Placement {
                 cpu: 1,
@@ -277,7 +328,7 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
         ),
         Err(Error::Stale)
     );
-    let older_fence = cyxia_kernel_core::control_plane::Identity {
+    let older_fence = Identity {
         generation: holder.generation - 1,
         ..fence
     };
@@ -287,7 +338,8 @@ fn holder_generation_authority_epoch_and_capability_state_are_rechecked() {
             &r,
             holder,
             AUTHORITY_EPOCH,
-            AUTHORITY_EPOCH,
+            observed(AUTHORITY_EPOCH),
+            CapabilityState::Live,
             Some(older_fence),
             Placement {
                 cpu: 1,
@@ -313,10 +365,9 @@ fn role_capability_bits_stay_exact_and_legacy_cpu0_gate_is_unchanged() {
             Label::DecisionSend,
             &r,
             holder,
-            AUTHORITY_EPOCH,
-            AUTHORITY_EPOCH,
-            BOOT_EPOCH,
-            None,
+            AuthorityEpoch::new(AUTHORITY_EPOCH),
+            AuthorityEpoch::new(BOOT_EPOCH),
+            live_current(&r),
             Placement {
                 cpu: 1,
                 eligible: true
@@ -331,4 +382,162 @@ fn role_capability_bits_stay_exact_and_legacy_cpu0_gate_is_unchanged() {
         v.can_act(Role::Publisher, holder, PUBLISH_PLAN, 1),
         Err(cyxia_kernel_core::control_plane::Error::Denied)
     );
+}
+
+// RED-FIRST regressions for REV-07/REV-08 (the same vectors failed before
+// the fix with Ok(Publisher)). Host-only candidate evidence.
+#[test]
+fn rev07_boot_epoch_cannot_replace_current_authority_epoch() {
+    let m = manifest();
+    let r = publisher_record();
+    let holder = r.holder;
+
+    // No independent protected current-epoch source: fail closed.
+    let mut unavailable = live_current(&r);
+    unavailable.authority_epoch = CurrentAuthorityEpoch::Unavailable;
+    assert_eq!(
+        check_with(
+            &m,
+            &r,
+            holder,
+            AUTHORITY_EPOCH,
+            unavailable,
+            Placement {
+                cpu: 1,
+                eligible: true
+            },
+        ),
+        Err(Error::Unknown)
+    );
+
+    // Positive control: an explicit observed epoch distinct from boot works.
+    assert_eq!(
+        check_with(
+            &m,
+            &r,
+            holder,
+            AUTHORITY_EPOCH,
+            live_current(&r),
+            Placement {
+                cpu: 1,
+                eligible: true
+            },
+        ),
+        Ok(Role::Publisher)
+    );
+
+    // A boot-internal authority transfer changes only the current epoch.
+    let mut transferred = live_current(&r);
+    transferred.authority_epoch = observed(AUTHORITY_EPOCH + 1);
+    assert_eq!(
+        check_with(
+            &m,
+            &r,
+            holder,
+            AUTHORITY_EPOCH,
+            transferred,
+            Placement {
+                cpu: 1,
+                eligible: true
+            },
+        ),
+        Err(Error::Stale)
+    );
+
+    // The old adapter hard-coded boot_epoch into the current slot. Even when
+    // the grant epoch used boot, a different current observation is Stale.
+    assert_eq!(
+        check_with(
+            &m,
+            &r,
+            holder,
+            BOOT_EPOCH,
+            live_current(&r),
+            Placement {
+                cpu: 1,
+                eligible: true
+            },
+        ),
+        Err(Error::Stale)
+    );
+}
+
+#[test]
+fn rev08_authorize_cap_use_rejects_stale_record_generation() {
+    let m = manifest();
+    let r = publisher_record();
+    let holder = r.holder;
+    let stale = CapRecordV3 {
+        record_generation: CAP_GENERATION - 1,
+        ..r
+    };
+    // The grant record is stale while the independent current snapshot is
+    // live at CAP_GENERATION. The old adapter copied both sides from the
+    // record, so this comparison was tautological and returned Ok.
+    assert_eq!(
+        check_with(
+            &m,
+            &stale,
+            holder,
+            AUTHORITY_EPOCH,
+            live_current(&r),
+            Placement {
+                cpu: 1,
+                eligible: true
+            },
+        ),
+        Err(Error::Stale)
+    );
+}
+
+#[test]
+fn current_capability_object_identity_and_state_are_independent() {
+    let m = manifest();
+    let r = publisher_record();
+    let holder = r.holder;
+    let placement = Placement {
+        cpu: 1,
+        eligible: true,
+    };
+    assert_eq!(
+        check_with(&m, &r, holder, AUTHORITY_EPOCH, live_current(&r), placement),
+        Ok(Role::Publisher)
+    );
+
+    let mut current = live_current(&r);
+    current.capability.generation += 1;
+    assert_eq!(
+        check_with(&m, &r, holder, AUTHORITY_EPOCH, current, placement),
+        Err(Error::Stale)
+    );
+
+    let mut current = live_current(&r);
+    current.capability.id += 1;
+    assert_eq!(
+        check_with(&m, &r, holder, AUTHORITY_EPOCH, current, placement),
+        Err(Error::Stale)
+    );
+
+    let mut current = live_current(&r);
+    current.object.generation += 1;
+    assert_eq!(
+        check_with(&m, &r, holder, AUTHORITY_EPOCH, current, placement),
+        Err(Error::Stale)
+    );
+
+    let mut current = live_current(&r);
+    current.object.id += 1;
+    assert_eq!(
+        check_with(&m, &r, holder, AUTHORITY_EPOCH, current, placement),
+        Err(Error::Stale)
+    );
+
+    for state in [CapabilityState::Fenced, CapabilityState::Retired] {
+        let mut current = live_current(&r);
+        current.capability_state = state;
+        assert_eq!(
+            check_with(&m, &r, holder, AUTHORITY_EPOCH, current, placement),
+            Err(Error::Stale)
+        );
+    }
 }
