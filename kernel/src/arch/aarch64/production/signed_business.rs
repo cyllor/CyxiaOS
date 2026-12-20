@@ -1908,7 +1908,18 @@ pub(super) fn cpu0_general_retired() -> bool {
 /// the settlement quiescence check also requires.
 pub(super) fn cpu0_dispatch_quiescent() -> bool {
     try_scheduler(|scheduler| {
-        scheduler.active(0).is_none() && scheduler.control_active(0).is_none()
+        if scheduler.active(0).is_some() || scheduler.control_active(0).is_some() {
+            return false;
+        }
+        // A stopped RT owner is a fenced failure state. CPU0 GENERAL must
+        // not start its own workload turn until the existing RT recovery
+        // path has handled that stop; the RT budget-stop trial otherwise
+        // enters the RT ELF through the GENERAL record and loses progress.
+        #[cfg(cyxia_business_realtime)]
+        if realtime::terminal(scheduler, thread(GROUP_CPU, EPOCH.load(Ordering::Acquire))) {
+            return false;
+        }
+        true
     })
     .unwrap_or(false)
 }
