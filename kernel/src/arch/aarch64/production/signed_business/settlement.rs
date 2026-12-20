@@ -359,13 +359,7 @@ fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
         #[cfg(all(not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
         task_services::parallel::request_failed_dispatch(request.dispatch.thread);
         #[cfg(any(feature = "v0303-group-arena-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-dynamic-runtime-trial"))))]
-        // CPU0 GENERAL is an ordinary business record, not the arena's group
-        // parent or a group child. Its failed dispatch must retire only its own
-        // record (settlement_finish::finish), not poison the arena's accepted
-        // exit code with the conservative 125 retirement marker.
-        if request.dispatch.cpu != 0 {
-            task_services::parallel::request_retirement(request.dispatch.core_generation);
-        }
+        task_services::parallel::request_retirement(request.dispatch.core_generation);
     }
     Receipt {
         request,
