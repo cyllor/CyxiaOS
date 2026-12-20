@@ -125,7 +125,7 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
         self.assertIn("let input = protected_settlement_input();", route)
         self.assertIn(
             "let sender = cpu::registered_slot().filter(|slot| "
-            "(1..=BUSINESS_CORES).contains(slot));",
+            "unified_slots::remote(*slot));",
             route,
         )
         self.assertIn(

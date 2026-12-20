@@ -15,6 +15,7 @@
 //! not an architectural thread cap), while group, receipt, caller-history and
 //! retired-actor storage remain at their compile-time fixed-array ceilings.
 use super::{Error, d02_owner_v0199 as owner};
+use cyxia_contracts::{CPU_ACCOUNTING_WINDOW_NS, task_capacity::TaskCapacity};
 
 /// Largest accepted creation-token window and policy-change cooldown. This is
 /// the existing one-second policy-change accounting window.
@@ -45,17 +46,29 @@ pub struct D02Limits {
 
 impl D02Limits {
     /// Exact historical D02 configuration. `Owner::empty()` installs this.
-    pub const LEGACY: Self = Self {
-        window_ns: owner::WINDOW_NS,
-        max_threads: owner::MAX_THREADS,
-        max_pending: owner::MAX_PENDING,
-        max_groups: owner::MAX_GROUPS,
-        max_group_threads: owner::MAX_GROUP_THREADS,
-        max_retained_receipts: owner::MAX_RETAINED_RECEIPTS,
-        max_history_callers: owner::MAX_HISTORY_CALLERS,
-        max_retired_task_identities: owner::MAX_RETIRED_TASK_IDENTITIES,
-        default_group_tokens: 2,
-    };
+    pub const LEGACY: Self = Self::for_capacity(TaskCapacity::REFERENCE);
+
+    /// Use the same finite task configuration as the scheduler. The ordinary
+    /// creation policy also caps each group, even on a larger deployment.
+    const fn for_capacity(capacity: TaskCapacity) -> Self {
+        const GROUP_THREAD_LIMIT: usize = 8;
+        let threads = capacity.threads();
+        Self {
+            window_ns: CPU_ACCOUNTING_WINDOW_NS,
+            max_threads: threads,
+            max_pending: capacity.pending(),
+            max_groups: capacity.groups(),
+            max_group_threads: if threads < GROUP_THREAD_LIMIT {
+                threads
+            } else {
+                GROUP_THREAD_LIMIT
+            },
+            max_retained_receipts: capacity.retained_receipts(),
+            max_history_callers: capacity.groups(),
+            max_retired_task_identities: threads,
+            default_group_tokens: 2,
+        }
+    }
 
     /// Hard ceiling backed by the fixed in-place storage. Thread, pending and
     /// per-group caps may use all 128 receipt rows; group, receipt, history
@@ -136,7 +149,13 @@ impl Default for D02Limits {
 pub struct D02Profile(D02Limits);
 
 impl D02Profile {
-    pub const LEGACY: Self = Self(D02Limits::LEGACY);
+    pub const LEGACY: Self = Self::for_capacity(TaskCapacity::REFERENCE);
+
+    /// The checked task counts bound both active and history rows. Ordinary
+    /// limits can never exceed the storage used by this owner incarnation.
+    pub const fn for_capacity(capacity: TaskCapacity) -> Self {
+        Self(D02Limits::for_capacity(capacity))
+    }
 
     pub const fn new(limits: D02Limits) -> Result<Self, Error> {
         match limits.validate() {

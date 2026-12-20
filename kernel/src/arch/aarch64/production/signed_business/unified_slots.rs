@@ -95,6 +95,15 @@ pub(super) const RECORD_MASK: u64 = {
     mask
 };
 
+/// Off-CPU wake delivery skips the local resident. Derive the remote
+/// inventory from the signed table, never from a second CPU-count policy.
+pub(super) const REMOTE_MASK: u64 = RECORD_MASK & !1;
+pub(super) const REMOTE_COUNT: usize = REMOTE_MASK.count_ones() as usize;
+
+pub(super) const fn remote(slot: usize) -> bool {
+    slot < u64::BITS as usize && REMOTE_MASK & (1u64 << slot) != 0
+}
+
 /// Resolve a dense CPU slot to its fixed business record index.
 pub(super) const fn record_of(slot: usize) -> Option<usize> {
     let mut index = 0;
@@ -161,11 +170,7 @@ impl Qualification {
         if epoch == 0 || epoch == u64::MAX || self.published != epoch {
             return 0;
         }
-        let allowed = if general {
-            RECORD_MASK
-        } else {
-            RECORD_MASK & !1
-        };
+        let allowed = if general { RECORD_MASK } else { REMOTE_MASK };
         self.online
             & self.healthy
             & self.prepared

@@ -1,0 +1,179 @@
+// Actual D01 scheduler, network handoff and broker checks. CPU facts, local
+// timer, guest root and the device actions are deterministic host fixtures.
+#![allow(dead_code, unused_imports)]
+// SCHEDULER
+// SUPPORT
+extern crate self as cyxia_kernel_core;
+mod security {
+    pub mod startup_catalog_v0199 {
+        pub mod file_owner {
+            // FILE_OWNER
+        }
+    }
+}
+use domains::{ObjectKey, tasks::{CpuLayout, Dispatch, RunState, Scheduler, SchedulingProfile, ThreadSpec}};
+use core::{mem::MaybeUninit, ptr::addr_of_mut, sync::atomic::{AtomicU64, AtomicUsize, Ordering}};
+use CONTROL_WINDOW_NS as WINDOW_NS;
+
+#[derive(Debug)]
+enum Error { Denied }
+#[derive(PartialEq)]
+enum Plane { Business }
+#[derive(PartialEq)]
+struct Token { generation: u64, plane: Plane }
+struct Gate { enabled: bool, token: Option<Token> }
+impl Gate {
+    fn view(&self) -> &Self { self }
+}
+const EPOCH: u64 = 7;
+static GATES: [Gate; 4] = [const { Gate {
+    enabled: true, token: Some(Token { generation: EPOCH, plane: Plane::Business })
+} }; 4];
+static ONLINE: AtomicU64 = AtomicU64::new(0b1111);
+static STOPPED: AtomicU64 = AtomicU64::new(0);
+static AFFINITIES: [AtomicU64; 4] = [
+    AtomicU64::new(0), AtomicU64::new(1), AtomicU64::new(2), AtomicU64::new(3),
+];
+static CURRENT: AtomicUsize = AtomicUsize::new(0);
+static STOPS: AtomicUsize = AtomicUsize::new(0);
+static STEPS: AtomicUsize = AtomicUsize::new(0);
+struct Resident;
+impl Resident {
+    fn stop(&mut self) { STOPS.fetch_add(1, Ordering::Relaxed); }
+    fn step(&mut self, deadline: u64) -> Result<(), Error> {
+        assert!(deadline > now_ns());
+        STEPS.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+}
+fn now_ns() -> u64 { 1_000 }
+mod timer { pub fn cpu_elapsed_ns(_: u64) -> u64 { 0 } }
+mod cpu {
+    use super::*;
+    pub fn registered_slot() -> Option<usize> { Some(CURRENT.load(Ordering::Acquire)) }
+    pub fn affinity() -> u64 { registered_slot().unwrap() as u64 }
+    pub fn exception_admission_closed() -> bool { false }
+}
+mod signed_business {
+    use super::*;
+    const GRANT: &[u8; 32] = &{ let mut grant = [0; 32]; grant[24] = 1; grant };
+    pub const GROUP_CPU: usize = service_placement::task_slot(GRANT, 0b1111, false, Some(3)).unwrap();
+    pub fn layout(generation: u64) -> CpuLayout {
+        CpuLayout { business_mask: 0b1110, healthy_mask: 0b1111, generation }
+    }
+}
+mod broker {
+    use super::*;
+    use worker::owns_slot as owns_network_slot;
+    pub struct ExceptionFrame { pub spsr: u64 }
+    fn fatal(code: u64) -> ! { panic!("unexpected broker stop {code}") }
+    mod user {
+        pub fn captured_user_root() -> u64 { 0x9000 | (0x40 << 48) }
+    }
+    // ENTRY
+}
+mod worker {
+    use super::*;
+    // NETWORK_WORKER
+
+    #[test]
+    fn alternate_worker_owns_engine_and_continuation_until_terminal_close() {
+        let mut scheduler = Scheduler::new_with_profile(SchedulingProfile::REFERENCE);
+        let layout = signed_business::layout(EPOCH);
+        assert_eq!(signed_business::GROUP_CPU, 1);
+        assert!(stage(0, Resident).is_err());
+        STOPPED.store(1 << 2, Ordering::Release);
+        assert!(stage(EPOCH, Resident).is_err()); // FILE and group workers reserved
+        STOPPED.store(0, Ordering::Release);
+        assert_eq!(owner_slot(), None);
+        stage(EPOCH, Resident).unwrap();
+        assert!(stage(EPOCH, Resident).is_err());
+        assert_eq!(owner_slot(), Some(2));
+        assert!(!running_on(2, EPOCH));
+        assert!(admit(&mut scheduler, CpuLayout { business_mask: 0b1010, ..layout }).is_err());
+        assert!(admit(&mut scheduler, signed_business::layout(EPOCH + 1)).is_err());
+        admit(&mut scheduler, layout).unwrap();
+        assert_eq!(scheduler.thread_affinity(thread(EPOCH)).unwrap(), 1 << 2);
+        publish(EPOCH);
+        assert!(running_on(2, EPOCH));
+        assert!(!running_on(1, EPOCH));
+        assert!(!running_on(2, EPOCH + 1));
+
+        CURRENT.store(2, Ordering::Release);
+        let grant = scheduler.dispatch_with_window_headroom(
+            2, placement(EPOCH), now_ns(), MAX_SLICE_NS, MAX_SLICE_NS,
+        ).unwrap().unwrap();
+        assert_eq!(grant.thread, thread(EPOCH));
+        CURRENT.store(1, Ordering::Release);
+        assert_eq!(placement(EPOCH).business_mask, 0);
+        assert_eq!(advance(grant, 0), RunState::Exited);
+        assert_eq!(STEPS.load(Ordering::Acquire), 0);
+        CURRENT.store(2, Ordering::Release);
+        assert_eq!(advance(grant, 0), RunState::Runnable);
+        assert_eq!(STEPS.load(Ordering::Acquire), 1);
+        broker::publish_entry(0x9000, 0x40);
+        let frame = broker::ExceptionFrame { spsr: 0 };
+        assert!(!broker::verify_trap(1, &frame, 8));
+        assert!(!broker::verify_trap(2, &frame, 7));
+        assert!(broker::verify_trap(2, &frame, 8));
+        assert!(!broker::verify_trap(2, &frame, 8));
+        scheduler.complete(grant, 1_000, RunState::Runnable, now_ns() + 1_000).unwrap();
+        close();
+        publish(EPOCH);
+        assert!(!running_on(2, EPOCH));
+        assert_eq!(advance(grant, 0), RunState::Exited);
+        retire_owned();
+        retire_owned();
+        assert!(!staged(EPOCH));
+        assert_eq!(STOPS.load(Ordering::Acquire), 4);
+    }
+}
+
+mod standalone {
+    use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    const CLOSED: u64 = u64::MAX;
+    static CURRENT: AtomicUsize = AtomicUsize::new(0);
+    static DECISION: AtomicU64 = AtomicU64::new(0);
+    static PUBLISHED: AtomicU64 = AtomicU64::new(0);
+    static EVENTS: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+    fn event(name: &'static str) { EVENTS.lock().unwrap().push(name); }
+    mod cpu {
+        pub fn registered_slot() -> Option<usize> {
+            Some(super::CURRENT.load(super::Ordering::Acquire))
+        }
+    }
+    mod timer {
+        pub unsafe fn enable_irqs() { super::event("enable"); }
+        pub unsafe fn init_cpu_accounting() { super::event("pmu"); }
+    }
+    fn owns_slot(slot: usize) -> bool { slot == 2 }
+    fn run(epoch: u64) { assert_eq!(epoch, super::EPOCH); event("run"); }
+    fn retire_owned() { event("retire"); }
+    unsafe fn wait() {
+        event("wait");
+        PUBLISHED.store(DECISION.load(Ordering::Acquire), Ordering::Release);
+    }
+    unsafe fn mask() { event("mask"); }
+    macro_rules! probe_asm {
+        ("wfe", options(nostack)) => { wait() };
+        ("msr daifset, #2", "isb", options(nostack, preserves_flags)) => { mask() };
+    }
+    // STANDALONE
+
+    fn events(slot: usize, publication: u64) -> Vec<&'static str> {
+        CURRENT.store(slot, Ordering::Release);
+        PUBLISHED.store(0, Ordering::Release);
+        DECISION.store(publication, Ordering::Release);
+        worker(slot);
+        std::mem::take(&mut *EVENTS.lock().unwrap())
+    }
+
+    #[test]
+    fn alternate_candidates_keep_stop_irq_and_mask_before_owner_actions() {
+        assert_eq!(events(1, super::EPOCH), ["enable", "wait"]);
+        assert_eq!(events(1, CLOSED), ["enable", "wait"]);
+        assert_eq!(events(2, CLOSED), ["enable", "wait", "mask", "retire"]);
+        assert_eq!(events(2, super::EPOCH), ["enable", "wait", "mask", "pmu", "run", "retire"]);
+    }
+}

@@ -701,17 +701,12 @@ impl Group {
             })
     }
 
-    /// The normal unpublished import gate remains mandatory. An inherited
-    /// socket with a still-queued Browser page gives the renderer VM one
-    /// borrowed Share, never a user-visible mapping or an FD. No Zygote
-    /// mapping is created. All switches of owner registration are sequential.
-    pub(super) fn runtime_stage_ipc_page(
-        &mut self,
+    fn ipc_page_receiver(
+        &self,
         request: u64,
         process: ProcessKey,
         destination: vm::AddressSpaceKey,
-        prepared: &owner_context::PreparedRegistration,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Identity, RuntimeError> {
         let issuer = self.owner.actor;
         let space = self.vm.space(destination).inspect_err(|e| {
             self.runtime_admission_diagnostic(request, 0x230, 3, *e as i32 as i64 as u64)
@@ -726,7 +721,7 @@ impl Group {
             return Err(RuntimeError::Rejected(-13));
         }
         let profile = self.runtime_profile();
-        let row = &mut self.runtime.processes[process.slot()];
+        let row = &self.runtime.processes[process.slot()];
         if !row.record.matches(process)
             || row.record.phase() != arena::Phase::Prepared
             || row.record.space() != Some(destination)
@@ -745,15 +740,41 @@ impl Group {
             self.runtime_admission_diagnostic(request, 0x232, 4, SvcError::Unauthorized as u64);
             return Err(RuntimeError::Rejected(-13));
         }
-        if !row
+        Ok(issuer)
+    }
+
+    /// Consume the inherited socket ticket once, while installing the
+    /// unpublished child. Only a matching ticket enters the import phase.
+    pub(super) fn runtime_authorize_ipc_page(
+        &mut self,
+        request: u64,
+        process: ProcessKey,
+        destination: vm::AddressSpaceKey,
+    ) -> Result<bool, RuntimeError> {
+        let issuer = self.ipc_page_receiver(request, process, destination)?;
+        self.runtime.processes[process.slot()]
             .descriptors
             .as_mut()
             .ok_or(RuntimeError::Retained)?
             .authorize_page_receiver(issuer.id as u32, issuer.generation)
-            .inspect_err(|e| self.runtime_admission_diagnostic(request, 0x233, 5, *e as u64))?
-        {
-            return Ok(());
-        }
+            .inspect_err(|e| self.runtime_admission_diagnostic(request, 0x233, 5, *e as u64))
+            .map_err(RuntimeError::from)
+    }
+
+    /// The normal unpublished import gate remains mandatory. An inherited
+    /// socket with a still-queued Browser page gives the renderer VM one
+    /// borrowed Share, never a user-visible mapping or an FD. No Zygote
+    /// mapping is created. All switches of owner registration are sequential.
+    pub(super) fn runtime_stage_ipc_page(
+        &mut self,
+        request: u64,
+        process: ProcessKey,
+        destination: vm::AddressSpaceKey,
+        prepared: &owner_context::PreparedRegistration,
+    ) -> Result<bool, RuntimeError> {
+        // A retained turn owns no address-space borrow or cached frame.
+        // Recheck both endpoints and export a fresh handle on every turn.
+        let issuer = self.ipc_page_receiver(request, process, destination)?;
         let object = Identity {
             id: 0x564d_0004,
             generation: issuer.generation,
@@ -768,7 +789,7 @@ impl Group {
             })?
             .inspect_err(|e| self.runtime_admission_diagnostic(request, 0x235, 4, *e as u64))
             .map_err(|_| RuntimeError::Rejected(-13))?;
-        owner_context::with_prepared(prepared, || {
+        let imported = owner_context::with_prepared(prepared, || {
             self.vm
                 .with_space(destination, |vm| Ok(vm.import_ipc_page(PAGE_SLOT, page)))
         })
@@ -779,8 +800,10 @@ impl Group {
         })?
         .inspect_err(|e| self.runtime_admission_diagnostic(request, 0x238, 4, *e as u64))
         .map_err(|_| RuntimeError::Rejected(-13))?;
-        IPC_REPORT[11].fetch_add(1, Ordering::Release);
-        Ok(())
+        if imported {
+            IPC_REPORT[11].fetch_add(1, Ordering::Release);
+        }
+        Ok(imported)
     }
 
     /// A mapping continues to hold its independent VM lease after close.

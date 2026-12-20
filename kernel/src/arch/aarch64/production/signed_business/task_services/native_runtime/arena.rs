@@ -233,7 +233,16 @@ use super::super::managed_roots::RootLease;
 use super::super::super::super::frames::with_business_ledger;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum ConstructionPhase { Root, Install, Memory, Admit, Ready, Abort }
+enum ConstructionPhase {
+    Root,
+    Install,
+    #[cfg(feature = "v0303-native-ipc-trial")]
+    ImportPage,
+    Memory,
+    Admit,
+    Ready,
+    Abort,
+}
 
 /// One finite constructor owns all unpublished resources and the original
 /// endpoint request. A busy constructor rejects a different caller before it
@@ -658,20 +667,36 @@ impl Group {
                         registration,request:txn.request,digest:txn.digest,sandbox,released:false,reaped:false,tid_bytes:[0;2]});
                     Ok(())
                 }).map_err(|_|RuntimeError::Retained)??;
-                // An existing constructor owns every resource on failure,
-                // including the installed but still-unpublished root and any
-                // partial imported Share. Never retry Install after moving it.
+                // The root has moved. Never replay Install or consume the
+                // inherited descriptor ticket a second time.
+                txn.phase=ConstructionPhase::Memory;
                 #[cfg(feature="v0303-native-ipc-trial")]
                 if txn.role == 2 && txn.fork {
-                    if let Err(error) = self.runtime_stage_ipc_page(
-                        txn.request, txn.process, txn.destination, txn.prepared.as_ref().unwrap(),
-                    ) {
-                        txn.failure=match error {RuntimeError::Rejected(code)=>code,_=>-11};
-                        txn.phase=ConstructionPhase::Abort;
-                        return Err(RuntimeError::Retained);
+                    match self.runtime_authorize_ipc_page(txn.request, txn.process, txn.destination) {
+                        Ok(true) => txn.phase = ConstructionPhase::ImportPage,
+                        Ok(false) => (),
+                        Err(error) => {
+                            txn.failure=match error {RuntimeError::Rejected(code)=>code,_=>-11};
+                            txn.phase=ConstructionPhase::Abort;
+                        }
                     }
                 }
-                txn.phase=ConstructionPhase::Memory;Err(RuntimeError::Retained)
+                Err(RuntimeError::Retained)
+            },
+            #[cfg(feature="v0303-native-ipc-trial")]
+            ConstructionPhase::ImportPage => {
+                match self.runtime_stage_ipc_page(
+                    txn.request, txn.process, txn.destination, txn.prepared.as_ref().unwrap(),
+                ) {
+                    Ok(true) => txn.phase = ConstructionPhase::Memory,
+                    // The ledger gate was busy. Yield without a partial Share.
+                    Ok(false) => (),
+                    Err(error) => {
+                        txn.failure=match error {RuntimeError::Rejected(code)=>code,_=>-11};
+                        txn.phase=ConstructionPhase::Abort;
+                    }
+                }
+                Err(RuntimeError::Retained)
             },
             ConstructionPhase::Memory=>{
                 if txn.fork{

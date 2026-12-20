@@ -147,7 +147,7 @@ class A0908WakeRouteBoundary(unittest.TestCase):
             business, "pub(in super::super) fn register_realtime_wake("
         )
         self.assertIn(
-            "if slot > BUSINESS_CORES || cpu::registered_slot() != Some(slot) {",
+            "if unified_slots::record_of(slot).is_none() || cpu::registered_slot() != Some(slot) {",
             register,
         )
         self.assertIn(
@@ -180,12 +180,12 @@ class A0908WakeRouteBoundary(unittest.TestCase):
         activation = block(adapter, "pub(super) fn activate(")
         self.assertRegex(activation, r"if slot != 0\s*\{\s*wake \|= target;\s*\}")
         self.assertEqual(activation.count("wake |="), 1)
-        self.assertIn("pub(super) const BUSINESS_CORES: usize = 3;", business)
+        self.assertIn("pub(super) const BUSINESS_CORES: usize = unified_slots::REMOTE_COUNT;", business)
 
     def test_wake_validation_keeps_legacy_cpu0_consumer_and_worker_sender(self):
         business = self.read(BUSINESS)
         realtime = block(business, "pub(in super::super) fn valid_realtime_wake(")
-        self.assertIn("(1..=BUSINESS_CORES).contains(&slot)", realtime)
+        self.assertIn("unified_slots::remote(slot)", realtime)
         self.assertIn(
             "WAKE_TARGETS.target(0) == Some(1u8 << ((token >> 10) & 7))",
             realtime,
@@ -195,7 +195,7 @@ class A0908WakeRouteBoundary(unittest.TestCase):
         )
         self.assertIn("slot == 0 && on_signed_cpu(0)", settlement)
         self.assertIn(
-            "(1..=BUSINESS_CORES).any(|worker| WAKE_TARGETS.target(worker) == Some(source))",
+            "unified_slots::remote(worker) && WAKE_TARGETS.target(worker) == Some(source)",
             settlement,
         )
         notify = block(business, "fn notify_settlement() {")

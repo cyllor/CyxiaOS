@@ -13,7 +13,7 @@
 //! UNSAFE BOUNDARY REGISTRATION (baseline 安 0.6 SEC-BUF). Global invariant: the
 //! Diagnostic access is serialized on CPU0. Deployment stages the private
 //! roots once on CPU0, then publishes the stopped broker, parser, and signer
-//! to business CPU1 as its exclusive owner. DMA cannot reach these pages.
+//! to the selected network worker as its exclusive owner. DMA cannot reach these pages.
 //! The EL0 entry mechanism (user::enter_immutable) is
 //! arch-aarch64's registered boundary; this module only calls it.
 //! * GUEST address space (static mut): CPU0-only. Its code/rodata is written once at
@@ -1108,7 +1108,7 @@ fn broker_pending_rejected() {
         )
     };
     // The trusted, stopped verifier already removed this pending ticket.
-    // Authorize transport drain for its exact original generation on CPU1.
+    // Authorize transport drain for its exact generation on the network worker.
     if state != Retirement::Open
         || authenticated != 0
         || grant != Some((epoch, source))

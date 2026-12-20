@@ -20,6 +20,7 @@ pub enum ContractError {
     Capacity,
 }
 pub mod net_ingress;
+pub mod task_capacity;
 pub mod tls_signer;
 pub mod transport;
 pub mod user_layout;

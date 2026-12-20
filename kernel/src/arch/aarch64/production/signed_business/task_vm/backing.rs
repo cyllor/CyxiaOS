@@ -667,13 +667,14 @@ impl Vm<'_> {
     /// its full owner binding. No syscall register can supply these handles.
     /// Physical custody is a bounded Share under the source's original owner;
     /// this VM never adopts or later reclaims the imported frames.
+    /// Ok(false) means the ledger was unavailable before any import.
     pub(in super::super) fn import_existing_shared(
         &mut self,
         fd: u32,
         binding: ObjectBinding,
         source_owner: OwnerBinding,
         handles: &[Handle],
-    ) -> Result<(), SvcError> {
+    ) -> Result<bool, SvcError> {
         self.backing_import_gate().map_err(native)?;
         if binding.holder() != self.subject() || binding.owner() != source_owner.subject() {
             return Err(SvcError::Unauthorized);
@@ -694,21 +695,28 @@ impl Vm<'_> {
         {
             return Err(SvcError::Unauthorized);
         }
-        with_business_ledger(|ledger| {
+        // The outer result is gate acquisition only. A Busy from retain
+        // inside import_shared_frames can follow partial custody and must
+        // reach the abort path, even when rollback succeeds.
+        match with_business_ledger(|ledger| {
             let mut frames = [frame_for(ledger, handles[0]); MAX_BACKING_PAGES];
             for (index, handle) in handles.iter().copied().enumerate() {
                 frames[index] = frame_for(ledger, handle);
             }
             // retain validates table/frame/owner generations under this same
             // canonical borrow before any source record can authorize a PTE.
-            self.header.backings.import_shared_frames(
+            Ok(self.header.backings.import_shared_frames(
                 ledger,
                 fd,
                 binding,
                 source_owner.frames(),
                 &frames[..handles.len()],
-            )
-        })
+            ))
+        }) {
+            Err(SvcError::Busy) => Ok(false),
+            Err(error) => Err(error),
+            Ok(imported) => imported.map(|()| true),
+        }
     }
 
     /// Trusted trial bootstrap only. The loader has authenticated these exact
@@ -839,7 +847,7 @@ impl Vm<'_> {
         &mut self,
         fd: u32,
         grant: IpcPage,
-    ) -> Result<(), SvcError> {
+    ) -> Result<bool, SvcError> {
         if grant.owner.subject() == self.subject()
             || grant.object.generation != self.subject().generation
         {

@@ -281,7 +281,7 @@ pub fn validate_irq_route_v0199(
     if kind != IrqKind::VirtioSpi
         || !source_quiesced
         || core_generation == 0
-        || !crate::control_plane::cpu0_v0199::permits_business(
+        || !crate::control_plane::cpu0_v0199::permits_business_v0199(
             u16::from(target_cpu),
             crate::control_plane::cpu0_v0199::BUSINESS_MASK,
             healthy_business,
@@ -560,7 +560,7 @@ impl<const N: usize> SpiStormGate<N> {
         if !(SPI_ORDINARY_MIN..=SPI_ORDINARY_MAX).contains(&irq_id) {
             return Err(Error::Invalid);
         }
-        if !crate::control_plane::cpu0_v0199::permits_business(
+        if !crate::control_plane::cpu0_v0199::permits_business_v0199(
             u16::from(target_cpu),
             crate::control_plane::cpu0_v0199::BUSINESS_MASK,
             crate::control_plane::cpu0_v0199::ONLINE,

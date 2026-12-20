@@ -1,5 +1,6 @@
 use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
+use cyxia_contracts::task_capacity::TaskCapacity;
 mod completion_supply;
 mod observation;
 #[cfg(feature = "unified-cpu-pool")]
@@ -373,6 +374,7 @@ pub struct Scheduler {
     // current and exact-lookahead target queries.
     group_keys: [ObjectKey; MAX_GROUPS],
     group_count: u8,
+    capacity: TaskCapacity,
     // Observations belong to the original group incarnation, so removing a
     // thread or moving it between CPUs cannot erase completed usage/history.
     telemetry: [GroupTelemetry; MAX_GROUPS],
@@ -398,6 +400,9 @@ pub struct Scheduler {
     // Startup staging is a one-time phase binding, never a rearm operation.
     realtime_activation_committed: bool,
     cpus: [Cpu; 64],
+    // Sticky set of physical ledgers ever opened. Never derive it from a
+    // caller's current layout, which may exclude a charged or draining CPU.
+    ledger_cpus: u64,
     sequence: u64,
     last_now: u64,
     stats: SchedulerStats,
@@ -420,8 +425,14 @@ impl Scheduler {
     /// profile. The profile is fixed for the scheduler's lifetime and drives
     /// every aligned window and budget comparison; there is no setter.
     pub const fn new_with_profile(profile: SchedulingProfile) -> Self {
+        Self::new_with_capacity(profile, TaskCapacity::REFERENCE)
+    }
+    /// Both profiles are fixed for this owner incarnation. All CPUs, including
+    /// real-time callers, admit into the same active group and thread tables.
+    pub const fn new_with_capacity(profile: SchedulingProfile, capacity: TaskCapacity) -> Self {
         Self {
             profile,
+            capacity,
             groups: [None; MAX_GROUPS],
             group_keys: [EMPTY_KEY; MAX_GROUPS],
             group_count: 0,
@@ -436,6 +447,7 @@ impl Scheduler {
             realtime_live: 0,
             realtime_activation_committed: false,
             cpus: [Cpu::EMPTY; 64],
+            ledger_cpus: 0,
             sequence: 0,
             last_now: 0,
             stats: SchedulerStats {
@@ -459,6 +471,7 @@ impl Scheduler {
     fn accounting_snapshot(&self) -> Self {
         Self {
             profile: self.profile,
+            capacity: self.capacity,
             groups: self.groups,
             group_keys: self.group_keys,
             group_count: self.group_count,
@@ -473,6 +486,7 @@ impl Scheduler {
             realtime_live: self.realtime_live,
             realtime_activation_committed: self.realtime_activation_committed,
             cpus: self.cpus,
+            ledger_cpus: self.ledger_cpus,
             sequence: self.sequence,
             last_now: self.last_now,
             stats: self.stats,
@@ -482,6 +496,9 @@ impl Scheduler {
     /// The validated window/budget profile in force for this scheduler.
     pub const fn profile(&self) -> SchedulingProfile {
         self.profile
+    }
+    pub const fn capacity(&self) -> TaskCapacity {
+        self.capacity
     }
     fn active_dispatches(&self) -> impl Iterator<Item = &ActiveDispatch> {
         indices(self.dispatch_cpus).filter_map(|cpu| match &self.cpus[cpu].credit {
@@ -825,6 +842,41 @@ impl Scheduler {
         }
         (budget, minimum)
     }
+    /// Read the existing physical accounts under the scheduler gate. Each
+    /// spent amount already includes its pending grants. A remote service
+    /// charges the executing CPU once, even if its home CPU leaves the roster.
+    pub fn pool_remaining_ns(&self, now: u64) -> Result<u64, Error> {
+        if now < self.last_now {
+            return Err(Error::Stale);
+        }
+        let mut free = self.profile.pool_budget_ns();
+        for cpu in indices(self.ledger_cpus) {
+            let (actual, reserved) = self.cpu_window_usage(cpu, now)?;
+            free = free.saturating_sub(actual).saturating_sub(reserved);
+        }
+        Ok(free)
+    }
+
+    /// Protect unspent promises before admitting *additional* work. For a
+    /// broker grant the executing ledger already holds the refundable debit.
+    /// Project pending rollovers without changing any credit or receipt.
+    fn pool_unpromised_ns(&self, now: u64) -> Result<u64, Error> {
+        let window = now / self.profile.window_ns();
+        let mut free = self.pool_remaining_ns(now)?;
+        for t in self.threads_in(self.occupied) {
+            let mut spent = if self.cpus[usize::from(t.spec.cpu)].window == window {
+                t.spent
+            } else {
+                0
+            };
+            if t.carry_window == window {
+                spent = spent.saturating_add(t.carry_spent);
+            }
+            free = free.saturating_sub(t.spec.budget_ns.saturating_sub(spent));
+        }
+        Ok(free)
+    }
+
     fn roll(&mut self, cpu: usize, now: u64) -> Result<(), Error> {
         let window = now / self.profile.window_ns();
         if self.cpus[cpu].window == window {
@@ -859,6 +911,7 @@ impl Scheduler {
         {
             return Err(Error::Busy);
         }
+        self.ledger_cpus |= 1u64 << cpu;
         let c = &mut self.cpus[cpu];
         c.window = window;
         if c.carry_window == window {
@@ -981,7 +1034,7 @@ impl Scheduler {
         {
             return Err(Error::Exists);
         }
-        if count == MAX_GROUPS {
+        if count >= self.capacity.groups() {
             return Err(Error::Capacity);
         }
         self.groups[count] = Some(Group {
@@ -1090,6 +1143,7 @@ impl Scheduler {
         // pressure on an otherwise usable CPU.
         if spec.budget_ns == 0
             || spec.budget_ns > profile.business_budget_ns()
+            || spec.budget_ns > profile.pool_budget_ns()
             || spec.minimum_ns > spec.budget_ns
         {
             return Err(Error::Budget);
@@ -1112,10 +1166,20 @@ impl Scheduler {
             Err(Error::Busy) => return Ok(Admission::Deferred(Error::Busy)),
             Err(error) => return Err(error),
         }
-        if self.committed_ns(cpu) > profile.business_budget_ns() - spec.budget_ns {
+        let pool_available = self
+            .threads_in(self.occupied)
+            .fold(profile.pool_budget_ns(), |free, t| {
+                free.saturating_sub(t.spec.budget_ns)
+            });
+        if spec.budget_ns > pool_available
+            || self.committed_ns(cpu) > profile.business_budget_ns() - spec.budget_ns
+        {
             // Live thread promises are released only by real removal. Unlike
             // the retained spawn receipt table, this occupancy can clear.
             return Ok(Admission::Deferred(Error::Capacity));
+        }
+        if spec.budget_ns > self.pool_unpromised_ns(now)? {
+            return Ok(Admission::Deferred(Error::Budget));
         }
         let (remaining, minimum) = self.remaining_promises(cpu, None);
         if self.cpus[cpu]
@@ -1137,7 +1201,7 @@ impl Scheduler {
             return Ok(Admission::Deferred(Error::Budget));
         }
         let i = self.occupied.trailing_ones() as usize;
-        if i >= MAX_THREADS {
+        if i >= self.capacity.threads() {
             return Ok(Admission::Deferred(Error::Capacity));
         }
         let admitted_key = spec.key;
@@ -1252,7 +1316,11 @@ impl Scheduler {
         headroom_ns: u64,
         completion_ns: u64,
     ) -> Result<Option<CompletionDispatch>, Error> {
-        if completion_ns == 0 || completion_ns > self.profile.control_budget_ns() {
+        // The paired business grant must have at least one nanosecond.
+        if completion_ns == 0
+            || completion_ns > self.profile.control_budget_ns()
+            || completion_ns >= self.profile.pool_budget_ns()
+        {
             return Err(Error::Range);
         }
         self.dispatch_inner(cpu, layout, now, maximum_ns, headroom_ns, completion_ns)
@@ -1301,6 +1369,9 @@ impl Scheduler {
             return Ok(None);
         }
         if completion_ns != 0 {
+            if completion_ns > self.pool_unpromised_ns(now)? {
+                return Ok(None);
+            }
             let (promised, _) = self.remaining_promises(cpu, None);
             if self.cpus[cpu]
                 .spent
@@ -1320,8 +1391,9 @@ impl Scheduler {
         };
         let wall_remaining =
             (profile.window_ns() - now % profile.window_ns()).saturating_sub(completion_ns);
-        let physical_remaining =
-            (profile.business_budget_ns() - self.cpus[cpu].spent).saturating_sub(completion_ns);
+        let physical_remaining = (profile.business_budget_ns() - self.cpus[cpu].spent)
+            .min(self.pool_remaining_ns(now)?)
+            .saturating_sub(completion_ns);
         // Preserve the same strict tiers and tie breaks without separate
         // scans to discover whether any minimum or overdue thread exists.
         let mut chosen: Option<(usize, u8)> = None;
@@ -1537,7 +1609,8 @@ impl Scheduler {
         let physical = profile
             .business_budget_ns()
             .saturating_sub(self.cpus[cpu].spent)
-            .saturating_sub(protected);
+            .saturating_sub(protected)
+            .min(self.pool_remaining_ns(now)?);
         let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
         let end = (now / profile.window_ns())
             .checked_add(1)
@@ -1617,6 +1690,12 @@ impl Scheduler {
         }
         if reserved_ns == 0 {
             return Err(Error::Range);
+        }
+        if reserved_ns > d.reserved_ns
+            && (self.last_now / profile.window_ns() != d.window
+                || reserved_ns - d.reserved_ns > self.pool_remaining_ns(self.last_now)?)
+        {
+            return Err(Error::Budget);
         }
         let (peer_budget, peer_minimum) = self.remaining_promises(cpu, Some(d.thread));
         let protected = if d.reason == DispatchReason::Service {
@@ -2368,6 +2447,7 @@ impl Scheduler {
         self.check_recovery_floor(cpu, layout.generation)?;
         if required_ns == 0
             || required_ns > profile.control_budget_ns()
+            || required_ns > profile.pool_budget_ns()
             || headroom_ns > profile.window_ns()
         {
             return Err(Error::Range);
@@ -2399,6 +2479,7 @@ impl Scheduler {
                 .business_budget_ns()
                 .saturating_sub(c.spent)
                 .saturating_sub(promised)
+            || required_ns > self.pool_unpromised_ns(now)?
             || required_ns > profile.control_budget_ns().saturating_sub(c.control_spent)
             || envelope > remaining_ns.saturating_sub(minimum)
             || envelope > self.realtime_event(cpu).saturating_sub(now)
@@ -2783,7 +2864,7 @@ mod tests {
 
     #[test]
     fn window_splits_into_ninety_ms_business_and_ten_ms_reserve() {
-        assert_eq!(WINDOW_NS, 100_000_000);
+        assert_eq!(WINDOW_NS, SchedulingProfile::REFERENCE.window_ns());
         assert_eq!(CPU_BUDGET_NS, 90_000_000);
         assert_eq!(IRQ_MAINTENANCE_RESERVE_NS, 10_000_000);
         assert_eq!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS, WINDOW_NS);

@@ -501,7 +501,7 @@ pub(super) fn qualify_file_client(
 {
     use cyxia_kernel_core::security::startup_catalog_v0199::file_owner::FileClientGrant;
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
-    let verify = FileClientGrant::verify_dynamic_sdk;
+    let verify = FileClientGrant::verify_dynamic_sdk_for_slot;
     #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
     let verify = FileClientGrant::verify;
     #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
@@ -521,6 +521,8 @@ pub(super) fn qualify_file_client(
         owner,
         grant.try_into().unwrap(),
         sig.try_into().unwrap(),
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        super::signed_business::GROUP_CPU,
     )
 }
 

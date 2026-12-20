@@ -136,22 +136,10 @@ UNIFIED_CANDIDATE_TEST_FILES = (
 # rejection point that a partial unified-CPU change must not silently remove.
 BOUNDARY_SNIPPETS = {
     "control_plane_constants": (
-        ("cpu0 ONLINE mask", CPU0_V0199, "pub const ONLINE: u64 = 0b1111;"),
-        (
-            "cpu0 CONTROL_CPU is zero",
-            CPU0_V0199,
-            "pub const CONTROL_CPU: usize = 0;",
-        ),
-        (
-            "cpu0 BUSINESS_MASK excludes CPU0",
-            CPU0_V0199,
-            "pub const BUSINESS_MASK: u64 = 0b1110;",
-        ),
-        (
-            "cpu0 business core count is three",
-            CPU0_V0199,
-            "pub const ALL_BUSINESS_COUNT: u32 = 3;",
-        ),
+        ("legacy ONLINE mask", CPU0_V0199, "REQUIRED_ONLINE_MASK as ONLINE"),
+        ("legacy CONTROL_CPU is zero", ROLE_MANIFEST, "pub const CONTROL_CPU: usize = 0;"),
+        ("legacy masks come from the frozen manifest", CPU0_V0199, "pub use super::role_manifest_v0199::{"),
+        ("count derived from the legacy manifest", CPU0_V0199, "pub use super::fixed::ALL_BUSINESS_COUNT;"),
         (
             "role manifest CONTROL_MASK is CPU0 only",
             ROLE_MANIFEST,
@@ -173,7 +161,7 @@ BOUNDARY_SNIPPETS = {
             "pub const ROLE_COUNT: usize = 8;",
         ),
     ),
-    "cpu0_excluded_from_business_placement": (
+    "legacy_exclusion_and_signed_pool_admission": (
         (
             "fixed mask predicate",
             CPU0_V0199,
@@ -185,9 +173,9 @@ BOUNDARY_SNIPPETS = {
             "online == ONLINE && control == CONTROL_MASK && business == BUSINESS_MASK",
         ),
         (
-            "permits_business rejects cpu 0 and out-of-range ids",
+            "frozen layout rejects CPU0 or out-of-range business bits",
             CPU0_V0199,
-            "if cpu == 0\n        || cpu > 3\n        || business & !BUSINESS_MASK != 0",
+            "business & !BUSINESS_MASK == 0",
         ),
         (
             "snapshot validation requires CPU0 business to be denied",
@@ -195,14 +183,14 @@ BOUNDARY_SNIPPETS = {
             "|| snapshot.permits(CONTROL_CPU, Plane::Business)",
         ),
         (
-            "authorize_business_core rejects CPU0",
+            "legacy authority uses the frozen mask",
             PROCESS,
-            "    if cpu == 0 {\n        return Err(Error::Unauthorized);\n    }",
+            "|| !cpu0_v0199::permits_business_v0199(",
         ),
         (
             "permits delegates to cpu0_v0199",
             PROCESS,
-            "&& crate::control_plane::cpu0_v0199::permits_business(",
+            "&& cpu0_v0199::permits_business(",
         ),
     ),
     "role_cap_and_publication_authority_cpu0_bound": (
@@ -309,11 +297,13 @@ BOUNDARY_SNIPPETS = {
             "pub struct Cpu0BudgetLedger {",
         ),
     ),
-    "business_fixed_three_slots_and_settlement_cpu0_consumer": (
+    "signed_roster_and_settlement_cpu0_consumer": (
+        ("signed admission intersects the live roster", SIGNED_BUSINESS,
+         "eligibility.eligible_mask(current, unified_slots::RECORD_MASK)"),
         (
-            "business core count is fixed three",
+            "remote count is derived from business records",
             SIGNED_BUSINESS,
-            "pub(super) const BUSINESS_CORES: usize = 3;",
+            "pub(super) const BUSINESS_CORES: usize = unified_slots::REMOTE_COUNT;",
         ),
         (
             "live layout rechecks signed eligibility",
@@ -328,12 +318,12 @@ BOUNDARY_SNIPPETS = {
         (
             "worker slot assertion",
             SIGNED_BUSINESS,
-            "    assert!((1..=BUSINESS_CORES).contains(&slot) && cpu::slot() == slot);",
+            "    assert!(unified_slots::remote(slot) && cpu::slot() == slot);",
         ),
         (
-            "realtime wake registration rejects slots above BUSINESS_CORES",
+            "realtime wake registration rejects slots outside the signed roster",
             SIGNED_BUSINESS,
-            "    if slot > BUSINESS_CORES || cpu::registered_slot() != Some(slot) {",
+            "    if unified_slots::record_of(slot).is_none() || cpu::registered_slot() != Some(slot) {",
         ),
         (
             "worker entry point",

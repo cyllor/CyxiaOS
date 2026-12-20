@@ -512,3 +512,113 @@ fn occupied_scheduler_slots_wait_for_real_retirement_without_evicting_identity()
         Err(Error::Exists)
     );
 }
+
+#[test]
+fn deployment_capacity_rejects_oversize_inputs_and_fences_cross_cpu_admission() {
+    use cyxia_contracts::task_capacity::TaskCapacity;
+    use cyxia_prototype::domains::tasks::{
+        MAX_GROUPS, MAX_SPAWNS, MAX_THREADS, PeriodicContract, SchedulingProfile,
+    };
+
+    for (groups, threads, pending) in [
+        (0, 1, 1),
+        (1, 0, 1),
+        (1, 1, 0),
+        (MAX_GROUPS + 1, 1, 1),
+        (1, MAX_THREADS + 1, 1),
+        (1, 1, MAX_SPAWNS + 1),
+        (usize::MAX, usize::MAX, usize::MAX),
+    ] {
+        assert!(TaskCapacity::new(groups, threads, pending).is_none());
+    }
+    let cap = TaskCapacity::new(1, 1, 2).unwrap();
+    let profile = SchedulingProfile::from_window_ns(40_000_000).unwrap();
+    let mut scheduler = Scheduler::new_with_capacity(profile, cap);
+    assert_eq!(scheduler.capacity(), cap);
+    assert_eq!(scheduler.profile(), profile);
+    scheduler.register_group(key(5)).unwrap();
+    assert_eq!(scheduler.register_group(key(6)), Err(Error::Capacity));
+    let first = spec(1, 0, 1_000_000);
+    let second = ThreadSpec {
+        cpu: 2,
+        ..spec(2, 0, 1_000_000)
+    };
+    scheduler.admit(first, layout(), 0).unwrap();
+    let periodic = PeriodicContract {
+        anchor_ns: 0,
+        period_ns: WINDOW_NS,
+        deadline_ns: WINDOW_NS,
+        budget_ns: second.budget_ns,
+        priority: 1,
+    };
+    assert_eq!(
+        scheduler.admit_realtime(second, periodic, layout(), 0),
+        Err(Error::Capacity)
+    );
+    assert_eq!(scheduler.admit(second, layout(), 0), Err(Error::Capacity));
+    assert!(
+        scheduler
+            .prepare_admission(second, layout(), 0)
+            .unwrap()
+            .is_none()
+    );
+    let grant = scheduler.dispatch(3, layout(), 0, 100).unwrap().unwrap();
+    assert_eq!(scheduler.remove(first.key), Err(Error::Busy));
+    assert!(
+        scheduler
+            .prepare_admission(second, layout(), 0)
+            .unwrap()
+            .is_none()
+    );
+    scheduler
+        .complete(grant, 100, RunState::Exited, 100)
+        .unwrap();
+    assert_eq!(scheduler.admit(second, layout(), 100), Err(Error::Capacity));
+    scheduler.remove(first.key).unwrap();
+    // The refused periodic admission must not have consumed an identity.
+    scheduler
+        .admit_realtime(second, periodic, layout(), 100)
+        .unwrap();
+    assert_eq!(scheduler.thread_count(), 1);
+    assert_eq!(scheduler.cpu_spent_ns(3), Ok(100));
+}
+
+#[test]
+fn deployment_bounds_normal_queue_without_releasing_unknown_or_blocking_recovery() {
+    use cyxia_contracts::task_capacity::TaskCapacity;
+
+    let cap = TaskCapacity::new(1, 1, 1).unwrap();
+    let mut q = SpawnAdmission::with_capacity(cap);
+    q.register_group(key(5)).unwrap();
+    assert_eq!(q.register_group(key(6)), Err(Error::Capacity));
+    let mut c = Creator::new(2 * WINDOW_NS);
+    c.uncertain = true;
+    assert_eq!(q.submit(request(1), 1, &mut c), Ok(SpawnState::Queued));
+    assert_eq!(q.submit(request(2), 1, &mut c), Err(Error::Again));
+    assert_eq!(
+        c.service(&mut q, 1),
+        Some((request(1), SpawnState::Unknown))
+    );
+    q.submit(request(2), 1, &mut c).unwrap();
+    c.uncertain = false;
+    assert_eq!(c.service(&mut q, 2), None);
+    let recovery = SpawnRequest {
+        recovery: true,
+        ..request(3)
+    };
+    q.submit(recovery, 2, &mut c).unwrap();
+    assert_eq!(
+        c.service(&mut q, 2),
+        Some((recovery, SpawnState::Created(key(0x1003))))
+    );
+    assert_eq!(c.attempted, [request(1), recovery]);
+    q.reconcile(request(1).caller, 1, CreateOutcome::Created(key(0x1001)))
+        .unwrap();
+    assert_eq!(c.service(&mut q, 3), None);
+    c.scheduler.remove(key(0x1001)).unwrap();
+    q.exited(key(0x1001)).unwrap();
+    assert_eq!(
+        c.service(&mut q, 4),
+        Some((request(2), SpawnState::Created(key(0x1002))))
+    );
+}

@@ -5,9 +5,9 @@
 //! Cargo feature and has no production caller. It is a pure projection of a
 //! captured observation view into the `UnifiedCpuRecord` /
 //! `UnifiedCpuProfile` model: it contains no authority, reserves nothing,
-//! grants nothing and does not replace or feed the legacy
-//! `authorize_business_core` gate, the role manifest, the scheduler or the
-//! default dispatch path. The only admission-facing candidate entry point is
+//! grants nothing and does not feed `BusinessAdmission`, the legacy
+//! `authorize_business_core_v0199` gate, the role manifest or the scheduler.
+//! The only admission-facing candidate entry point is
 //! `security::process::authorize_business_core_with_snapshot`, compiled only
 //! with the same feature and likewise not called by the default path.
 //!

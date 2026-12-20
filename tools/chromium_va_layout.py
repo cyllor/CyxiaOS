@@ -13,6 +13,18 @@ from pathlib import Path
 
 REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
+    "crates/contracts/src/task_capacity.rs",
+    "crates/kernel-core/src/control_plane/cpu0_v0199.rs",
+    "crates/kernel-core/src/control_plane/d02_profile.rs",
+    "crates/kernel-core/src/security/process.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199/file_owner.rs",
+    "crates/prototype/src/domains/tasks.rs",
+    "crates/prototype/src/domains/tasks/scheduler/profile.rs",
+    "crates/prototype/src/domains/tasks/spawn.rs",
+    "kernel/src/arch/aarch64/production/authorized.rs",
+    "kernel/src/arch/aarch64/production/service_placement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/pool.rs",
+    "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs",
     # Include the concrete owner state and its embedded metadata types. A
     # changed child module must invalidate the binding even when its parent's
     # module declaration and size_of expression remain byte-identical.

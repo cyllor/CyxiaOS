@@ -992,9 +992,7 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     #[cfg(cyxia_business_package)]
     production::signed_business::worker(slot);
     #[cfg(all(cyxia_resident_net, not(cyxia_business_package)))]
-    if slot == production::network_worker::CPU {
-        production::network_worker::worker(slot);
-    }
+    production::network_worker::worker(slot);
     #[cfg(all(
         not(cyxia_business_package),
         any(

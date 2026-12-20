@@ -90,6 +90,7 @@ impl Default for BudgetProfile {
 pub struct SchedulingProfile {
     window_ns: u64,
     budget: BudgetProfile,
+    pool_budget_ns: u64,
 }
 
 impl SchedulingProfile {
@@ -100,7 +101,42 @@ impl SchedulingProfile {
     pub const LEGACY: Self = Self {
         window_ns: WINDOW_NS,
         budget: BudgetProfile::LEGACY,
+        // The legacy API spans the full u64 CPU mask.
+        pool_budget_ns: (WINDOW_NS - LEGACY_IRQ_MAINTENANCE_RESERVE_NS).saturating_mul(64),
     };
+
+    /// REF-A53-QEMU-4 deployment. The shared limit is fixed at admission.
+    /// Changing visibility, affinity or CPU count never replenishes it.
+    pub const REFERENCE: Self = {
+        // These are deployment grants. They do not scale with an observed
+        // CPU count or inherit the legacy constructor's percentage policy.
+        let Ok(budget) = BudgetProfile::new(10_000_000, 70_000_000) else {
+            panic!("invalid reference reserve")
+        };
+        let Ok(profile) = Self::new(WINDOW_NS, budget) else {
+            panic!("invalid reference window")
+        };
+        let Ok(pool) = profile.with_pool_budget_ns(360_000_000) else {
+            panic!("invalid REF-A53-QEMU-4 scheduler profile")
+        };
+        pool
+    };
+
+    /// A parent allocation may tighten an existing limit, never expand it.
+    pub const fn with_pool_budget_ns(self, pool_budget_ns: u64) -> Result<Self, Error> {
+        if pool_budget_ns == 0 || pool_budget_ns > self.pool_budget_ns {
+            return Err(Error::Range);
+        }
+        Ok(Self {
+            pool_budget_ns,
+            ..self
+        })
+    }
+
+    /// One physical debit ceiling across all CPUs in the aligned window.
+    pub const fn pool_budget_ns(self) -> u64 {
+        self.pool_budget_ns
+    }
 
     /// Validate an explicit window and budget pair.
     ///
@@ -122,7 +158,11 @@ impl SchedulingProfile {
         if budget.control_budget_ns > business_budget_ns {
             return Err(Error::Range);
         }
-        Ok(Self { window_ns, budget })
+        Ok(Self {
+            window_ns,
+            budget,
+            pool_budget_ns: business_budget_ns.saturating_mul(64),
+        })
     }
 
     /// Derive the legacy proportions for a custom window: a 1/10 reserve and

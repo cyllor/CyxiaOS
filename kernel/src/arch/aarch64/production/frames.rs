@@ -368,9 +368,8 @@ pub(super) fn with_static_table_ledger<T>(
     access: impl FnOnce(&Ledger<'static>) -> Result<T, LedgerError>,
 ) -> Result<T, LedgerError> {
     let slot = cyxia_arch_aarch64::cpu::registered_slot().ok_or(LedgerError::Unauthorized)?;
-    // CPU0 stages/aborts; the legacy signed-business slice executes on
-    // slots 1..=BUSINESS_CORES. This is a slice boundary, not a global CPU role.
-    if slot > super::signed_business::BUSINESS_CORES {
+    // The ledger accepts only registered slots with a signed record.
+    if !super::signed_business::has_business_record(slot) {
         return Err(LedgerError::Unauthorized);
     }
     let ledger = acquire_ledger(slot)?;

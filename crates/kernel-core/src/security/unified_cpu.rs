@@ -17,11 +17,11 @@
 //! This is a **model-layer candidate, not a production cutover**. It does not
 //! authenticate the observations it evaluates, and an [`EligibleCpu`] is
 //! evidence of a model intersection only, never a dispatch token, capacity
-//! reservation or capability. The native scheduler, resident loop and
-//! `signed_business` still call `security::process::authorize_business_core`
-//! with its legacy fixed four-CPU layout; that legacy entry point is unchanged
-//! and still rejects CPU 0 for ordinary business. G1/G2 freeze and a protected
-//! adapter remain required before any production path consumes this model.
+//! reservation or capability. The signed scheduler uses the protected
+//! dense-slot projection `security::process::BusinessAdmission`. The fixed
+//! four-CPU registry uses `security::process::authorize_business_core_v0199`.
+//! G1/G2 freeze and a protected adapter remain required before any production
+//! path consumes this model.
 //! The V0.30.2 candidate `v0302::topology::CpuTopology` is left untouched and
 //! is not a dependency of this profile model.
 //!

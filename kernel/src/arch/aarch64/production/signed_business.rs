@@ -19,7 +19,9 @@ use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, PagePermissions, PhysAddr};
 #[cfg(cyxia_file_owner_package)]
-use cyxia_kernel_core::control_plane::cpu0_v0199::CONTROL_WINDOW_NS as WINDOW_NS;
+const WINDOW_NS: u64 = SIGNED_PROFILE.window_ns();
+#[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
+const CPU_BUDGET_NS: u64 = SIGNED_PROFILE.business_budget_ns();
 use cyxia_kernel_core::{
     control_plane::{
         Error, Identity, Plane,
@@ -39,7 +41,7 @@ use cyxia_kernel_core::{
 };
 use cyxia_prototype::domains::{
     ObjectKey,
-    tasks::{CPU_BUDGET_NS, CpuLayout, RunState, Scheduler, ThreadSpec},
+    tasks::{CpuLayout, RunState, Scheduler, ThreadSpec},
 };
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -93,7 +95,7 @@ const _: () = assert!(
 );
 
 pub(in super::super) fn register_realtime_wake(gic: &cyxia_driver_gicv2::Gic, slot: usize) {
-    if slot > BUSINESS_CORES || cpu::registered_slot() != Some(slot) {
+    if unified_slots::record_of(slot).is_none() || cpu::registered_slot() != Some(slot) {
         fatal(BUSINESS_FAULT);
     }
     let target = gic.local_target_mask().unwrap_or_else(|_| fatal(BUSINESS_FAULT));
@@ -167,7 +169,7 @@ fn realtime_routes() -> Result<[u8; BUSINESS_RECORDS], Error> {
 #[cfg(cyxia_business_realtime)]
 pub(in super::super) fn valid_realtime_wake(slot: usize, token: u32) -> bool {
     // GICC_IAR[12:10] identifies the sending interface, not its logical slot.
-    (1..=BUSINESS_CORES).contains(&slot)
+    unified_slots::remote(slot)
         && on_signed_cpu(slot)
         && WAKE_TARGETS.target(0) == Some(1u8 << ((token >> 10) & 7))
 }
@@ -179,7 +181,7 @@ pub(in super::super) fn valid_realtime_wake(slot: usize, token: u32) -> bool {
 #[cfg(cyxia_business_realtime)]
 pub(super) fn wake_completed_worker(slot: usize) {
     if cpu::registered_slot() != Some(0)
-        || !(1..=BUSINESS_CORES).contains(&slot)
+        || !unified_slots::remote(slot)
         || WAKE_TARGETS.target(0).is_none()
     {
         return;
@@ -192,8 +194,9 @@ pub(super) fn wake_completed_worker(slot: usize) {
 
 pub(in super::super) fn valid_settlement_wake(slot: usize, token: u32) -> bool {
     let source = 1u8 << ((token >> 10) & 7);
-    let worker_source =
-        (1..=BUSINESS_CORES).any(|worker| WAKE_TARGETS.target(worker) == Some(source));
+    let worker_source = unified_slots::RECORD_SLOTS
+        .into_iter()
+        .any(|worker| unified_slots::remote(worker) && WAKE_TARGETS.target(worker) == Some(source));
     // A CPU0 business dispatch whose submit lost the immediate settlement
     // claim publishes its mailbox and sends the same hint to CPU0's own GIC
     // target; accept exactly that additional registered self-source too.
@@ -392,7 +395,9 @@ pub(super) use file_owner::client_read::{
 #[cfg(cyxia_file_read_client)]
 pub(super) use file_owner::durable::{pending as file_runtime_pending, turn as file_runtime_turn};
 
-pub(super) const BUSINESS_CORES: usize = 3;
+/// Remote-only wake targets and progress counters. The complete signed
+/// record set, including the resident, is admitted by signed_layout.
+pub(super) const BUSINESS_CORES: usize = unified_slots::REMOTE_COUNT;
 /// Number of explicit business record rows: the three secondary roots and
 /// the resident root. Only remote worker counters and SGIs are three-wide.
 pub(super) const BUSINESS_RECORDS: usize = unified_slots::RECORD_COUNT;
@@ -591,7 +596,12 @@ static TURNS: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSI
 const SCHEDULER_HELD: u16 = 1;
 // One atomic word carries HELD plus one admission bit per CPU capacity slot.
 static SCHEDULER_GATE: AtomicU16 = AtomicU16::new(0);
-static mut SCHEDULER: Scheduler = Scheduler::new();
+const SIGNED_PROFILE: cyxia_prototype::domains::tasks::SchedulingProfile =
+    cyxia_prototype::domains::tasks::SchedulingProfile::REFERENCE;
+static mut SCHEDULER: Scheduler = Scheduler::new_with_capacity(
+    SIGNED_PROFILE,
+    cyxia_contracts::task_capacity::TaskCapacity::REFERENCE,
+);
 
 pub(super) fn is_live_epoch(epoch: u64) -> bool {
     epoch != 0 && epoch != CLOSED && EPOCH.load(Ordering::Acquire) == epoch
@@ -804,6 +814,10 @@ pub(super) fn addresses(
 
 fn pa(ptr: *const u8) -> PhysAddr {
     PhysAddr(super::super::phys(ptr as u64))
+}
+
+pub(super) const fn has_business_record(slot: usize) -> bool {
+    unified_slots::record_of(slot).is_some()
 }
 
 /// Resolve a dense CPU slot to its fixed business record index through the
@@ -1087,7 +1101,7 @@ fn stage_pie_with_stack(
 // Scheduler::dispatch additionally rejects quarantined CPUs and rechecks
 // task affinity, credit and ownership under its exclusive gate. The
 // resident passes general=true at a safe local boundary for either class.
-fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
+pub(super) fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
     let live = EPOCH.load(Ordering::Acquire);
     let online = ONLINE.load(Ordering::Acquire);
     let capacity = (1u64 << cyxia_contracts::CPU_CAPACITY) - 1;
@@ -1123,23 +1137,50 @@ fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
         if !on_signed_cpu(0) || PUBLISHED.load(Ordering::Acquire) != 0 {
             return denied;
         }
-        let records = if general { unified_slots::RECORD_MASK } else { unified_slots::RECORD_MASK & !1 };
+        let records = if general {
+            unified_slots::RECORD_MASK
+        } else {
+            unified_slots::REMOTE_MASK
+        };
         healthy_mask & records
     } else {
+        // Only slots with sealed records can publish a preparation bit.
+        // A wider physical inventory is legal, a fabricated record is not.
+        let prepared = PREPARED.load(Ordering::Acquire);
+        if prepared & !unified_slots::RECORD_MASK != 0 {
+            return denied;
+        }
         let facts = unified_slots::Qualification {
-            online, healthy, enabled, stopped, retired,
-            prepared: PREPARED.load(Ordering::Acquire),
+            online,
+            healthy,
+            enabled,
+            stopped,
+            retired,
+            prepared,
             published: PUBLISHED.load(Ordering::Acquire),
         };
         facts.admitted(epoch, general)
     };
-    if EPOCH.load(Ordering::Acquire) != live {
+    // The service roster only proposes CPUs. Apply the same protected
+    // admission as process creation to both staged and published layouts.
+    let eligibility = cyxia_kernel_core::security::process::BusinessAdmission {
+        generation: epoch,
+        online,
+        healthy,
+        admitted: business_mask,
+        draining: stopped,
+        quarantined: retired,
+    };
+    let observed = EPOCH.load(Ordering::Acquire);
+    if observed != live {
         return denied;
     }
+    let current = if live == 0 { epoch } else { observed };
+    let business_mask = eligibility.eligible_mask(current, unified_slots::RECORD_MASK);
     CpuLayout { business_mask, healthy_mask, generation: epoch }
 }
 
-fn layout(epoch: u64) -> CpuLayout {
+pub(super) fn layout(epoch: u64) -> CpuLayout {
     signed_layout(epoch, false)
 }
 
@@ -1462,7 +1503,7 @@ pub(super) fn prepare(
     } else {
         group
     };
-    let budget_ns = CPU_BUDGET_NS;
+    let budget_ns = SIGNED_PROFILE.business_budget_ns();
     // Candidate GENERAL-only completion reserve: take the independently
     // prepaid post-stop interval out of this root's promise so the existing
     // `spent + promised + completion <= CPU_BUDGET_NS` admission can hold.
@@ -1479,7 +1520,7 @@ pub(super) fn prepare(
         completion_supply::admission_budget_ns(budget_ns)
     };
     #[cfg(cyxia_resident_net)]
-    let budget_ns = if slot == network_worker::CPU && network_worker::staged(epoch) {
+    let budget_ns = if network_worker::owns_slot(slot) && network_worker::staged(epoch) {
         budget_ns - network_worker::BUDGET_NS
     } else {
         budget_ns
@@ -2413,7 +2454,7 @@ fn retire_common(
     }
     recovery::stop_business_writer();
     #[cfg(cyxia_resident_net)]
-    if slot == network_worker::CPU {
+    if network_worker::owns_slot(slot) {
         network_worker::after_business_exit();
     }
 }
@@ -2945,7 +2986,7 @@ fn finish_root(turn: &mut Cpu0PendingTurn, epoch: u64, receipt: settlement::Rece
 }
 
 pub(crate) fn worker(slot: usize) -> ! {
-    assert!((1..=BUSINESS_CORES).contains(&slot) && cpu::slot() == slot);
+    assert!(unified_slots::remote(slot) && cpu::slot() == slot);
     // SAFETY: this registered secondary alone initializes its PMU counter.
     unsafe { timer::init_cpu_accounting() };
     let epoch = loop {
@@ -2954,7 +2995,7 @@ pub(crate) fn worker(slot: usize) -> ! {
             CLOSED => match PUBLISHED.load(Ordering::Acquire) {
                 0 => {
                     #[cfg(cyxia_resident_net)]
-                    if slot == network_worker::CPU {
+                    if network_worker::owns_slot(slot) {
                         network_worker::retire_owned();
                     }
                     park()

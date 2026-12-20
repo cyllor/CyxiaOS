@@ -38,7 +38,7 @@
 //! is an unservable (muted or fatal) SGI and is refused. No interrupt number
 //! is allocated or changed and the result remains only a hint.
 
-use super::{BUSINESS_CORES, WAKE_TARGETS};
+use super::{WAKE_TARGETS, unified_slots};
 use cyxia_arch_aarch64::cpu;
 use cyxia_kernel_core::security::unified_cpu_wake_route_adapter::SettlementWakeInput;
 use cyxia_kernel_core::security::unified_cpu_wake_route_adapter::settlement_wake_decision as classify_settlement_wake;
@@ -70,6 +70,6 @@ fn protected_settlement_input<'a>() -> Option<SettlementWakeInput<'a>> {
 /// `Suppress`: the caller must not send the legacy CPU0 SGI.
 pub(super) fn settlement_wake_decision() -> SettlementWakeDecision {
     let input = protected_settlement_input();
-    let sender = cpu::registered_slot().filter(|slot| (1..=BUSINESS_CORES).contains(slot));
+    let sender = cpu::registered_slot().filter(|slot| unified_slots::remote(*slot));
     classify_settlement_wake(input, sender, WAKE_TARGETS.target(0))
 }

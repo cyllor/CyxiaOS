@@ -104,6 +104,10 @@ fn explicit_four_record_table_resolves_cpu0_as_record_three() {
     );
     assert_eq!(unified_slots::asid(0), Some(0xB0));
     assert_eq!(unified_slots::RECORD_MASK, 0b1111);
+    assert_eq!(unified_slots::REMOTE_COUNT, 3);
+    assert!(!unified_slots::remote(0));
+    assert!(unified_slots::remote(1) && unified_slots::remote(2) && unified_slots::remote(3));
+    assert!(!unified_slots::remote(4) && !unified_slots::remote(usize::MAX));
     assert_eq!(unified_slots::thread_id(4, BUSINESS_THREAD_ID_BASE), None);
     assert_eq!(unified_slots::thread_id(0, u64::MAX), None);
 }
@@ -123,7 +127,7 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
         cls.recovery = RECOVERY.read_text(encoding="utf-8")
 
     def test_record_table_is_default_and_remote_worker_count_is_preserved(self):
-        self.assertIn("pub(super) const BUSINESS_CORES: usize = 3;", self.business)
+        self.assertIn("pub(super) const BUSINESS_CORES: usize = unified_slots::REMOTE_COUNT;", self.business)
         self.assertIn(
             "pub(super) const BUSINESS_RECORDS: usize = unified_slots::RECORD_COUNT;",
             self.business,
@@ -135,14 +139,20 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
             '#[path = "signed_business/unified_slots.rs"]\nmod unified_slots;',
             self.business,
         )
-        self.assertIn("pub const BUSINESS_MASK: u64 = 0b1110;", CPU0.read_text())
+        self.assertIn("pub use super::role_manifest_v0199::{", CPU0.read_text())
+        self.assertIn("pub const BUSINESS_MASK: u64 = 0b1110;",
+                      CPU0.with_name("role_manifest_v0199.rs").read_text())
+        self.assertIn("eligibility.eligible_mask(current, unified_slots::RECORD_MASK)", self.business)
         self.assertNotIn("BUSINESS_MASK", self.business)
         self.assertNotIn("authorize_business_core(", self.business)
         self.assertIn("facts.admitted(epoch, general)", self.business)
+        self.assertIn("if prepared & !unified_slots::RECORD_MASK != 0 {", self.business)
+        self.assertLess(self.business.index("let prepared = PREPARED.load(Ordering::Acquire);"),
+                        self.business.index("facts.admitted(epoch, general)"))
         self.assertIn("view.enabled && view.token == Some(token)", self.business)
         self.assertIn("online & !capacity != 0", self.business)
         self.assertIn(
-            "    assert!((1..=BUSINESS_CORES).contains(&slot) && cpu::slot() == slot);",
+            "    assert!(unified_slots::remote(slot) && cpu::slot() == slot);",
             self.business,
         )
         # Activation checks every sealed root. Legacy progress remains three-wide.
