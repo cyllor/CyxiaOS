@@ -202,6 +202,15 @@ jobs:
             tests.host.test_signed_scheduler_settlement \
             2>&1 | tee artifacts/v0302-host/signed-scheduler-settlement.log
           grep -Eq '^Ran 12 tests in ' artifacts/v0302-host/signed-scheduler-settlement.log
+      - name: Verify opt-in scheduler gate instrumentation (host evidence only)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          # This verifies measurement plumbing and feature isolation, not native timing or CPU capacity.
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_scheduler_gate_probe \
+            2>&1 | tee artifacts/v0302-host/scheduler-gate-probe.log
+          grep -Eq '^Ran 5 tests in ' artifacts/v0302-host/scheduler-gate-probe.log
       - name: Verify staged control snapshot and decision records (host evidence only)
         timeout-minutes: 10
         run: |
