@@ -799,8 +799,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_resident/console_turn.rs",
-        "sha256": "5fd5739f3dda5243687a848682a7445d7a28a2ac0bfe8e5cc354115b431b61d0",
-        "drift_reason": "2026-12-14 F02-03 retained non-arena finalizers, settlement error handoff and bounded console turn. Explicit native dependency; no acceptance gate promoted. 2026-12-17: Leave half the original dynamic console grant for in-flight work and settlement."
+        "sha256": "b2e42f9bdd13fab9fd0e77e22599c8636a9354143344f38498ed0e49f99037f9",
+        "drift_reason": "2026-12-14 F02-03 retained non-arena finalizers, settlement error handoff and bounded console turn. Explicit native dependency; no acceptance gate promoted. 2026-12-17: Leave half the original dynamic console grant for in-flight work and settlement. 2026-12-21 Preserve stop time within small signed console grants from 5fd5739f3dda5243687a848682a7445d7a28a2ac0bfe8e5cc354115b431b61d0. Existing profile, limits and verification scope retained."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_resident/fence_observation.rs",
