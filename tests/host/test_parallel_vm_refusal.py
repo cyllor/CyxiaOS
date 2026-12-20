@@ -33,9 +33,10 @@ CASES = r'''
             }
             fn assert_custody(process: &Process, context: &user::Context, original: &[u64]) {
                 let pending = process.pending.as_ref().expect("original request must remain owned");
-                assert!(pending.accepted);
-                assert_eq!(pending.request_id, 1);
-                assert_eq!(pending.call, protected_call());
+                let request = vm_request(pending);
+                assert!(request.accepted);
+                assert_eq!(request.request_id, 1);
+                assert_eq!(request.call, protected_call());
                 assert_eq!(snapshot(&pending.context), original);
                 assert_eq!(snapshot(context), snapshot(&user::Context::empty()));
             }
@@ -44,11 +45,12 @@ CASES = r'''
                 assert_eq!(process.syscall(SPACE, SPACE.root_asid(), context, vm, 30),
                            RunState::Blocked, "capture must wait for a fresh paid VM dispatch");
                 let pending = process.pending.as_ref().expect("capture must retain the request");
-                assert!(!pending.accepted, "capture is not native VM acceptance");
+                let request = vm_request(pending);
+                assert!(!request.accepted, "capture is not native VM acceptance");
                 assert_eq!(pending.binding, process.binding);
                 assert_eq!(pending.root_asid, SPACE.root_asid());
-                assert_eq!(pending.request_id, 1);
-                assert_eq!(pending.call, protected_call());
+                assert_eq!(request.request_id, 1);
+                assert_eq!(request.call, protected_call());
                 assert_eq!(snapshot(&pending.context), original);
                 assert_eq!(snapshot(context), snapshot(&user::Context::empty()));
                 assert!(vm.calls.is_empty(), "capture must not invoke the inner VM");
