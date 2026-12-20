@@ -68,6 +68,11 @@ mod cpu {
     pub fn exception_admission_closed() -> bool { super::CLOSED.load(super::Ordering::Acquire) }
 }
 mod timer {
+    #[cfg(cyxia_completion_supply)]
+    pub fn cpu_ticks() -> u64 {
+        super::CPU_NOW.fetch_add(super::PMU_STEP.load(super::Ordering::Acquire), super::Ordering::AcqRel)
+    }
+    #[cfg(not(cyxia_completion_supply))]
     pub fn cpu_ticks() -> u64 { super::CPU_NOW.load(super::Ordering::Acquire) }
     pub fn cpu_ns(ticks: u64) -> u64 { ticks }
     pub fn cpu_elapsed_ns(start: u64) -> u64 { cpu_ticks() - start }
@@ -86,6 +91,12 @@ mod file_worker_observation {
 mod worker_observation {
     pub fn snapshot(_: &super::Scheduler, _: usize) -> [u64;4] { [0;4] }
 }
+#[cfg(cyxia_completion_supply)]
+#[path = "ACTUAL_COMPLETION_SUPPLY_PATH"] mod completion_supply;
+#[cfg(cyxia_completion_supply)]
+static PMU_STEP: AtomicU64 = AtomicU64::new(0);
+#[cfg(cyxia_completion_supply)]
+fn signed_layout(generation: u64, _: bool) -> CpuLayout { layout(generation) }
 // ACTUAL_GATE
 #[path = "ACTUAL_UNIFIED_SLOTS_PATH"] mod unified_slots;
 #[path = "ACTUAL_SETTLEMENT_PATH"] mod settlement;
@@ -101,6 +112,8 @@ fn request(dispatch: Dispatch, cost: u64) -> settlement::Request {
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     let (placement, turn_path) = (layout(7), file_worker_observation::TurnPath::NotEntered);
     CPU_NOW.store(cost, Ordering::Release);
+    #[cfg(cyxia_completion_supply)]
+    let paired_completion = None;
     // ACTUAL_STOPPED_REQUEST
 }
 fn layout(generation: u64) -> CpuLayout { CpuLayout { business_mask: 15, healthy_mask: 15, generation } }
@@ -167,6 +180,65 @@ fn admission_race_probe() -> bool {
     assert_eq!(receipt.request.cost_ns, 30_000);
     assert!(!settlement::occupied());
     assert_eq!(try_scheduler(|s| s.cpu_spent_ns(2)), Some(Ok(30_000)));
+}
+
+#[cfg(cyxia_completion_supply)]
+fn paired_request(slot: usize) -> settlement::Request {
+    CPU.set(slot);
+    let mut paired = None;
+    let dispatch = try_scheduler(|s| {
+        let group = key(900 + slot as u64);
+        s.register_group(group).unwrap();
+        s.admit(ThreadSpec { key: key(256 + slot as u64), group, cpu: slot as u16,
+            allowed_mask: 1 << slot, minimum_ns: 0, budget_ns: 89_000_000 }, layout(7), 1).unwrap();
+        completion_supply::dispatch(s, slot, layout(7), 1, 4_000_000, 5_000_000, &mut paired)
+            .unwrap().unwrap()
+    }).unwrap();
+    WALL_NOW.store(20_001, Ordering::Release);
+    let mut stopped = request(dispatch, 20_000);
+    stopped.completion = Some(paired.unwrap());
+    stopped
+}
+
+#[cfg(cyxia_completion_supply)]
+#[test] fn paired_inline_cpu0_service_uses_its_own_meter_and_loses_no_debit() {
+    let stopped = paired_request(0);
+    PMU_STEP.store(15_000, Ordering::Release);
+    let receipt = settlement::submit(stopped).unwrap();
+    assert_eq!(receipt.result, Ok(()));
+    assert_eq!(receipt.completion_ns, 15_000);
+    assert_eq!(receipt.request.cost_ns, 20_000);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(0)), Ok(35_000));
+    assert_eq!(inspect(|s| s.thread_cpu_ns(stopped.dispatch.thread)), Ok(20_000));
+    assert_eq!(inspect(|s| s.active(0)), None);
+    assert!(!settlement::occupied());
+}
+
+#[cfg(cyxia_completion_supply)]
+#[test] fn paired_remote_recovery_waits_for_paid_handoff_and_never_charges_a_foreign_pmu() {
+    let stopped = paired_request(2);
+    assert!(try_claim_settlement_scheduler());
+    assert!(settlement::submit(stopped).is_none());
+    release_scheduler();
+    CPU.set(0);
+    WALL_NOW.store(800_001, Ordering::Release);
+    CPU_NOW.store(9_000_000, Ordering::Release);
+    let mut budget = Budget::new();
+    budget.ledger.exhausted = true;
+    settle_pending_business(&mut budget).unwrap();
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(4_250_000));
+    assert_eq!(inspect(|s| s.active(2)), Some(stopped.dispatch));
+    assert!(settlement::pending());
+    budget.ledger.exhausted = false;
+    settle_pending_business(&mut budget).unwrap();
+    assert_eq!((budget.ledger.issued, budget.settlements), (1, 1));
+    let receipt = receive(2);
+    assert_eq!(receipt.result, Ok(()));
+    assert_eq!(receipt.request.cost_ns, 20_000);
+    assert_eq!(receipt.finished_ns, 800_001);
+    assert_eq!(receipt.completion_ns, 0);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(20_000));
+    assert_eq!(inspect(|s| s.active(2)), None);
 }
 
 #[test] fn uncontended_completion_is_once_and_never_creates_pending_custody() {

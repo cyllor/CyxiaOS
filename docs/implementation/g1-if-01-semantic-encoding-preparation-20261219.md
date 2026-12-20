@@ -1,6 +1,6 @@
 # G1-IF-01 准备文档：semantic_fields 与 encoding_and_compatibility
 
-> 2026-12-20 增订。伴随 JSON 当前版本为 0.1.1，基线 ddfc7a40，SHA-256 为 0fb5a8cc1be82064dafe6933cfd4a99ce5e6bfd1a204081f290ba2ee6ca22ac6。仅更新设计来源和实现上界。C1 的 8 个存储槽限制本实现，64 仍为格式上限，部署数未绑定。下文的 0.1.0、散列和行号保留为 12 月 19 日的历史记录。
+> 2026-12-20 增订。伴随 JSON 当前版本为 0.1.1，基线 ddfc7a40，SHA-256 为 4dcf811b27af15c03291a357e659dad7018a14f336b5d3ef3fb6e4cae2b5f54d。仅更新设计来源和实现上界。C1 的 8 个存储槽限制本实现，64 仍为格式上限，部署数未绑定。下文的 0.1.0、散列和行号保留为 12 月 19 日的历史记录。
 
 > 日期：2026-12-19。子任务：A09-01。工作树：`/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-a09-01-g1-schema-20261219`；分支：`work/a09-01-g1-schema-20261219`；起点：`fb6e0482db6916b4b799490afd7df9b0ede4b096`。
 >

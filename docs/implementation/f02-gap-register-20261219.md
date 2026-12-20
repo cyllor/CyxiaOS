@@ -11,7 +11,9 @@
 [`tools/check_f02_gap_regressions.py`](../../tools/check_f02_gap_regressions.py)
 和对应测试
 [`tests/host/test_f02_gap_regressions.py`](../../tests/host/test_f02_gap_regressions.py)。
-本分支只新增这三个文件，不修改产品代码、工作流或其他 lane。
+12 月 19 日的初版只新增上述三个文件。12 月 20 日的代码、工作流及运行结果见[任务 1–5 联合验证](f02-g3-g8-20261220.md)。
+
+后续的 [G4 与 G6 六项诊断](f02-diag-six-20261220.md)记录 F04、F15 默认开启 Linux 兼容后的变更。下文保留原始基线和正式关闭条件。新扫描对分层实现同时核对 VM 枚举、进程分类、授权顺序、处理函数与拒绝分支。实时入口拆分后还检查生产模块、准入、结算和签名目录选择。删除实现或仅移动自测代码不能通过这些检查。
 
 > **不要把本工具当成问题已修复的证据。** `STATIC_CLEAR` 只表示没有命中列出的旧模式；
 > 它不能替代原生 QEMU、目标硬件、GitHub Actions 或独立复核证据。G1–G8 的关闭必须按
@@ -20,7 +22,7 @@
 ## 1. 判定口径
 
 工具只做标准库静态扫描（不执行 cargo、不访问网络、不写被扫描目录），输入是当前工作树的
-源码、`Cargo.toml` 特性表、F02 设计册锚点、已提交的 CI 读回账本及（未来可能出现的）G5 关闭回执。
+源码、`Cargo.toml` 特性表、F02 设计册锚点、已提交的 CI 读回账本及 G5 专项回执（如有）。
 仓库根默认取**脚本所在目录的父目录**（`Path(__file__).resolve().parent.parent`），因此从任意
 当前工作目录运行都扫描同一棵树；`--root PATH` 可显式覆盖（测试使用合成 fixture 时使用）。
 
@@ -46,7 +48,8 @@
 ### 1.1 命令
 
 ```bash
-cd /Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-v0303-f02-gap-evidence-20261219
+# 在要检查的版本工作树内执行
+cd "$(git rev-parse --show-toplevel)"
 
 # 普通报告：文本，退出 0
 python3 -B tools/check_f02_gap_regressions.py
@@ -57,7 +60,7 @@ python3 -B tools/check_f02_gap_regressions.py --json
 # 缺口仍存在时非零；全清才 0
 python3 -B tools/check_f02_gap_regressions.py --strict
 
-# 宿主回归测试（18 项）
+# 宿主回归测试（12 月 19 日基线 18 项，12 月 20 日工作树 21 项）
 python3 -B -m unittest tests.host.test_f02_gap_regressions
 ```
 
@@ -279,7 +282,7 @@ G5 的关闭必须在最新合并基线上重新运行适用的 dynamic SDK / na
 | `g5.recorded_ci_failures_unsuperseded` | 读回账本任一 `public_ci` 记录中 `dynamic`/`linux_process`/`native_owner` 结论非 `success`，且没有覆盖三者的新绿回执（或回执复用失败 run id） |
 | `g5.native_ci_closure_receipt_missing` | 缺少结构有效的 G5 关闭回执 `docs/implementation/evidence/f02-gap-closure-20261219/g5-native-ci.json` |
 
-**G5 关闭回执契约（未来只有真实新绿 run 才可创建）**：
+**G5 关闭回执契约（只记录实际通过的新运行）**
 
 - 路径：`docs/implementation/evidence/f02-gap-closure-20261219/g5-native-ci.json`
 - `schema` 必须为 `cyxiaos.f02.g5-native-ci.v1`
@@ -288,6 +291,21 @@ G5 的关闭必须在最新合并基线上重新运行适用的 dynamic SDK / na
   正整数 `run_id` 与 `"conclusion": "success"`；这些 `run_id` 必须**不同于**账本中记录的失败 run id
 - 工具只校验回执存在与结构，不访问 GitHub；回执真实性、run 与提交的绑定、原始日志和是否满足关闭条件
   必须由独立复核确认。**禁止复用旧 run、只加超时、跳过用例或把结果标 NOT_RUN 来关闭 G5。**
+
+**2026-12-20 复验**。[合并基线回执](evidence/f02-gap-closure-20261219/g5-native-ci.json)
+绑定提交 `1508a7a955540b52eb1d7f7c820678156295eb67` 和树 `74a713d12093ebf86f7fed104f9455178d3cfa5b`。
+合入后的三项 push 工作流共 20 个作业成功。逐项比对 14 个原生作业的输出记录和 GitHub 制品元数据。
+下表列出每项的原生作业数，另有 6 个输入、宿主或汇总作业。
+
+| 工作流 | 原生作业 | 日志核对项 |
+| --- | ---: | --- |
+| [动态 SDK](https://github.com/cyllor/CyxiaOS/actions/runs/50629604143) | 2 | dynamic-sdk 与 dynamic-epoll 各自的 source_commit、source_tree、guest_result_status |
+| [Linux 进程](https://github.com/cyllor/CyxiaOS/actions/runs/50629604354) | 1 | checkout、expected-commit、驱动输出 PASS 与 trial/summary.json 路径 |
+| [原生执行器](https://github.com/cyllor/CyxiaOS/actions/runs/50629604144) | 11 | 每个 case 的 source_commit、source_tree、guest_result_status |
+
+回执采用各作业上传的结果包 ID、字节数和摘要，排除复用的输入包。结构检查拒绝重复工作流、
+重复 run ID 以及已提供的 head_sha 或运行链接与回执不符的情况。旧失败仍在原账本。该回执只支持上述合并基线的
+G5 静态复验。后续源码仍须单独运行，退出、迟到 ACK 与资源守恒还需按下述条件独立复核。
 
 **关闭条件**：修复失败原因并使适用的动态 SDK、native owner、Linux process 原生工作流在最新合并基线
 重跑通过；保留原失败记录并绑定新提交/新 run；证明退出/取消/超时/迟到 ACK 下唯一终态、无提前复用、

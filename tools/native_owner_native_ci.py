@@ -39,7 +39,8 @@ APPLICATION_REPORTS = {
                                     native_application_observation.CPU_BYTES),
 }
 LEGACY_CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thread", "runtime-continuation", "runtime-parallel", "provider", "provider-dynamic")
-CASES = (*LEGACY_CASES, "runtime-arena", "runtime-epoll")
+DERIVATION_CASES = ("runtime-linux-fork", "runtime-vfork", "runtime-vfork-exec")
+CASES = (*LEGACY_CASES, "runtime-arena", "runtime-epoll", *DERIVATION_CASES)
 JIT_CASES = ("jit", "jit-tombstone")
 FORK_CASES = ("runtime-fork", "runtime-fork-vm")
 PROVIDER_CASES = ("provider", "provider-dynamic")
@@ -49,6 +50,7 @@ PROVIDER_CASES = ("provider", "provider-dynamic")
 TASK_VM_PAGES = {
     "jit": 4, "jit-tombstone": 10,
     "runtime-fork": 4, "runtime-fork-vm": 5,
+    "runtime-linux-fork": 4, "runtime-vfork": 4, "runtime-vfork-exec": 4,
     "runtime-arena": 56,
     "runtime-epoll": 56,
     "runtime-thread": 4, "runtime-continuation": 4, "runtime-parallel": 4,
@@ -484,7 +486,7 @@ class NativeWorkload:
                                             *APPLICATION_REPORTS))
 
     def __init__(self, case, *, target_sdk=None, cxx_sources=None):
-        require(case in LEGACY_CASES, "unsupported native owner trial case")
+        require(case in (*LEGACY_CASES, *DERIVATION_CASES), "unsupported native owner trial case")
         self.case = case
         self.target_sdk, self.cxx_sources = target_sdk, cxx_sources
         self.source = ROOT / "tools/fixtures" / ("v0303-native-" + case + ".S")
@@ -505,7 +507,17 @@ class NativeWorkload:
             self.profile["max_contexts"] = 2
             self.svcs, self.phases = (FORK_SVCS if case in FORK_CASES else THREAD_SVCS), 14
             self.base_syscalls, self.base_request, self.minimum_faults = 1, int(case == "runtime-thread"), 0
-            if case in FORK_CASES:
+            if case in DERIVATION_CASES:
+                self.source = ROOT / "tools/fixtures/v0303-native-runtime-linux-derivation.S"
+                shared = case != "runtime-linux-fork"
+                self.profile.update(max_processes=2, linux_derivations=(
+                    runtime_input.LINUX_VFORK if shared else runtime_input.LINUX_FORK))
+                self.base_request, self.phases = 1, 11
+                parent_io, child_io = (63, 64) if case == "runtime-vfork" else (64, 63)
+                self.svcs = (172, 59, 220, 220, parent_io, 260, 260, 25, 25, 94,
+                             172, 173, *((221, 124) if shared else ()),
+                             *((221,) if case == "runtime-vfork-exec" else ()), child_io, 25, 25, 93)
+            elif case in FORK_CASES:
                 self.profile.update(role=1, allowed_child_roles=1 << 2, max_processes=2)
             else:
                 self.profile["max_threads_per_process"] = 2
@@ -611,7 +623,18 @@ class NativeWorkload:
                           child_entries_minimum=1, max_live_children=1,
                           initial_role=runtime_input.ROLES[self.profile["role"]],
                           execution_model="STATIC_SELF_CONTAINED")
-            if self.case in FORK_CASES:
+            if self.case in DERIVATION_CASES:
+                shared = self.case != "runtime-linux-fork"
+                result.update(expected_launches=1, expected_clones=0,
+                              expected_execs=int(self.case == "runtime-vfork-exec"),
+                              pipe_bytes_read=1, pipe_bytes_written=1,
+                              linux_derivations=self.profile["linux_derivations"],
+                              shared_vm_until=("exec" if self.case == "runtime-vfork-exec"
+                                               else "exit" if shared else None),
+                              checks=["separate signed rights", "parent and child PID returns",
+                                      "private FD flags and shared OFD", "single wait4 exit(37)",
+                                      "shared writes after failed exec" if shared else "private child writes"])
+            elif self.case in FORK_CASES:
                 result.update(expected_launches=1, expected_clones=0, expected_execs=0,
                               pipe_bytes_read=1, pipe_bytes_written=1,
                               checks=["protected child session", "Renderer sandbox before entry",
@@ -787,8 +810,12 @@ class NativeWorkload:
             obj, script = temporary / "owner.o", temporary / "owner.ld"
             script.write_text(process_fixture.native_fixture.LINKER if self.case in JIT_CASES
                               else RUNTIME_LINKER, encoding="ascii")
+            defines = []
+            if self.case in DERIVATION_CASES:
+                defines = [f"-DVFORK={int(self.case != 'runtime-linux-fork')}",
+                           f"-DEXEC={int(self.case == 'runtime-vfork-exec')}"]
             commands = [
-                [str(clang), "--target=aarch64-none-elf", "-c", str(self.source), "-o", str(obj)],
+                [str(clang), "--target=aarch64-none-elf", *defines, "-c", str(self.source), "-o", str(obj)],
                 [str(linker), "-flavor", "gnu", "-m", "aarch64elf", "-pie", "-z",
                  "max-page-size=4096", "-T", str(script), str(obj), "-o", str(output)],
             ]
@@ -855,7 +882,9 @@ class NativeWorkload:
                 "kernel does not embed the exact task-service grant and signature")
         require(manifest == runtime_input.encode_manifest(elf_digest, **self.profile),
                 "signed runtime manifest is not this case's exact finite profile")
-        message = runtime_input.SIGNATURE_LABEL + config_digest + elf_digest + sha256(manifest).digest()
+        domain = (runtime_input.LINUX_DERIVATION_LABEL if self.case in DERIVATION_CASES
+                  else runtime_input.SIGNATURE_LABEL)
+        message = domain + config_digest + elf_digest + sha256(manifest).digest()
         verify_signature(runtime_input.PUBLIC_KEY, message, signature)
         require(manifest in kernel and signature in kernel,
                 "kernel does not embed the exact runtime manifest and signature")
@@ -879,6 +908,8 @@ class NativeWorkload:
             "closure": [{"path": "linux-process.elf", "sha256": elf_digest.hex(), "bytes": len(elf),
                          "interpreter": None, "dynamic_dependencies": []}],
         }
+        if self.case in DERIVATION_CASES:
+            expected["linux_derivations"] = self.profile["linux_derivations"]
         require(prepared.get("native_inputs") == expected, "native manifest receipt differs from actual bytes")
 
     def verify_report(self, raw):
@@ -1030,7 +1061,9 @@ class NativeWorkload:
                     "bytes_read": int(not threaded), "bytes_written": int(not threaded),
                     "retired_children": 1, "live_ofd_refs": 0, "pending_waits": 0,
                     "clear_tid_stores": int(threaded), "identity_rejects": 0}
-        if self.case == "runtime-continuation":
+        if self.case == "runtime-vfork-exec":
+            expected.update(execs=1)
+        elif self.case == "runtime-continuation":
             expected.update(launches=0, clones=2, execs=0, bytes_read=1, bytes_written=1,
                             retired_children=2, clear_tid_stores=2)
         elif self.case in PROVIDER_CASES:

@@ -6,12 +6,14 @@
 use super::*;
 use cyxia_kernel_core::control_plane::dispatch::Permit;
 
+#[path = "pool/affinity.rs"]
+pub(super) mod affinity;
+
 #[cfg(any(
     cyxia_business_task_services,
     cyxia_file_owner_package,
     cyxia_business_realtime,
-    cyxia_resident_net,
-    cyxia_completion_supply
+    cyxia_resident_net
 ))]
 compile_error!("an independently pinned owner cannot use the plain root pool");
 

@@ -398,7 +398,7 @@ pub(super) fn qualify_realtime(
     CATALOG.qualify_realtime(config, manifest, signature)
 }
 
-#[cfg(all(cyxia_business_package, feature = "v0303-linux-process-trial"))]
+#[cfg(all(cyxia_business_package, cyxia_linux_process))]
 pub(super) fn qualify_linux_package(
     config: &VerifiedOfflineConfig<'_>,
     package_digest: [u8; 32],

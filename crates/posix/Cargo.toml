@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 
 [features]
+# Expose bounded ELF inspection and stack construction. Dynamic launch still
+# requires the separately authorized kernel runtime and its signed objects.
+default = ["linux-elf", "linux-static"]
 native-owner-trial = []
 # Signed native group AF_UNIX transport, charged to the existing pipe quota.
 native-ipc-trial = ["native-owner-trial"]
@@ -38,9 +41,11 @@ inet-sockets = []
 # source/permission lineage recorded at staging and exposed at receive. Opt-in;
 # the default descriptor/epoll/SCM behavior is byte-for-byte unchanged.
 fd-ofd-candidate = []
-# Candidate (LA-T02, G1-pending) ELF/PT_INTERP trusted loading + auxv/HWCAP/vDSO
-# for the Linux app-compat slice. Opt-in; default static closure byte-unchanged.
+# LA-T02. Static consumers can omit dynamic planning with --no-default-features.
+# This feature adds no native owner, runtime, browser or IPC dependencies.
 linux-elf = []
+# AArch64 static Linux image routing, independent of PT_INTERP planning.
+linux-static = []
 # Candidate (LA-T05, G1-pending) bounded Linux futex/robust/exit/address-reuse
 # semantics. Opt-in; NOT wired into production dispatch. Default closure unchanged.
 futex-candidate = []
@@ -55,3 +60,8 @@ cyxia-contracts = { path = "../contracts" }
 [dev-dependencies]
 cyxia-kernel-core = { path = "../kernel-core" }
 sha2 = { version = "=0.10.9", default-features = false }
+
+# check_async_runtime includes the production stack helper by path. Recognize
+# its two kernel cfg names for linting without defining Cargo features here.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("v0303-browser-runtime-trial", "v0303-browser-image-trial"))'] }

@@ -314,6 +314,7 @@ impl PinnedStartupCatalog<'_> {
             execution_model,
             role: role as u8,
             child_roles: initial.child_roles(),
+            linux_derivations: 0,
             template_generation,
             processes,
             threads,

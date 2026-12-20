@@ -12,7 +12,7 @@ use cyxia_kernel_core::{
     },
 };
 
-#[cfg(feature = "v0303-linux-process-trial")]
+#[cfg(cyxia_linux_process)]
 #[path = "task_services/linux_process.rs"]
 mod linux_process;
 #[cfg(feature = "v0303-native-owner-trial")]
@@ -542,7 +542,7 @@ pub(super) struct Group {
     foreground: Option<owner_context::Activation>,
     #[cfg(feature = "v0303-group-parallel-trial")]
     parallel_faults: [Option<u64>; parallel::CONTEXT_SLOTS],
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     linux: linux_process::Process,
     #[cfg(feature = "v0303-native-owner-trial")]
     runtime: &'static mut native_runtime::State,
@@ -591,33 +591,28 @@ pub(in super::super) fn d02_target(epoch: u64) -> Result<Identity, Error> {
     })
 }
 
-/// CPU0 access to the protected D02 owner while the business epoch is still
-/// unpublished.
-///
-/// `signed_business::open` releases `EPOCH` only after preparation and hands
-/// the group to its worker through `take()`; no worker or interrupt touches
-/// `D02` before that. Once the epoch is published, the group CPU owns a
-/// permanent `&mut Group` in the default profile and some D02 retirement calls
-/// (`Group::retire_child`, `Group::retire`) run outside `try_scheduler`, so
-/// there is no lock CPU0 could take that excludes them. This accessor
-/// therefore fails closed after the epoch handoff instead of aliasing
-/// `&mut Owner`. Run-time D02 policy application needs a serial group-owned
-/// operation channel (or a single D02 gate held by every D02 call site).
+/// The existing scheduler gate serializes every live D02 access, including
+/// the shutdown steps after scheduler removal. This never borrows Group,
+/// enters EL0, waits for a worker, or acquires a second scheduler gate.
+/// A closing group still owns accepted work and must be able to report it.
 pub(in super::super) fn with_d02<T>(
     epoch: u64,
-    access: impl FnOnce(&mut d02::Owner) -> Result<T, Error>,
+    group: Identity,
+    access: impl FnOnce(&mut d02::Owner, &Scheduler) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    if cpu::slot() != 0
-        || epoch == 0
-        || super::EPOCH.load(Ordering::Acquire) != 0
-        || !prepared(epoch)
-    {
+    if cpu::registered_slot() != Some(0) || group != d02_target(epoch)? {
         return Err(Error::Denied);
     }
-    // SAFETY: CPU0 is the only D02 user before the epoch handoff: workers are
-    // blocked on EPOCH, and no IRQ path touches this static. The borrow is
-    // consumed by `access` and cannot escape.
-    access(unsafe { &mut *addr_of_mut!(D02) })
+    try_scheduler(|scheduler| {
+        if !is_staged_epoch(epoch) && PUBLISHED.load(Ordering::Acquire) != epoch {
+            return Err(Error::Stale);
+        }
+        // SAFETY: preparation finished before GROUP_READY. The scheduler
+        // gate excludes construction, exit, cancellation and receipt ACKs.
+        // The callback cannot retain either reference past gate release.
+        access(unsafe { &mut *addr_of_mut!(D02) }, scheduler)
+    })
+    .ok_or(Error::Busy)?
 }
 
 fn admit_vm(holder: Identity, deadline_ns: Option<u64>) -> Result<(), SvcError> {
@@ -649,7 +644,7 @@ pub(super) fn prepare(
     storage: *mut Backing,
     tables: fixed_tables::Root,
     owner_context: *mut user::Context,
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     linux_package: cyxia_kernel_core::security::startup_catalog_v0199::VerifiedLinuxPackage,
 ) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
@@ -707,7 +702,7 @@ pub(super) fn prepare(
             || Ok(()),
         )?;
     }
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let linux = linux_process::Process::new(linux_package, owner)?;
     let registration = owner_context::register(
         owner,
@@ -733,8 +728,16 @@ pub(super) fn prepare(
     #[cfg(feature = "v0303-group-arena-trial")]
     vm.bind_group_policy(grant.owner_runtime.group_policy().ok_or(Error::Denied)?.vm_quota())
         .map_err(|_| Error::Denied)?;
-    #[cfg(all(feature = "v0303-linux-process-trial", not(feature = "v0303-dynamic-runtime-trial")))]
-    {
+    #[cfg(all(cyxia_linux_process, not(feature = "v0303-dynamic-runtime-trial")))]
+    #[cfg(feature = "v0303-native-owner-trial")]
+    let import_fixture_backings = !grant.owner_runtime.allows_linux_fork()
+        && !grant.owner_runtime.allows_linux_vfork();
+    #[cfg(all(cyxia_linux_process, not(feature = "v0303-native-owner-trial")))]
+    let import_fixture_backings = true;
+    #[cfg(all(cyxia_linux_process, not(feature = "v0303-dynamic-runtime-trial")))]
+    if import_fixture_backings {
+        // The static Linux derivation profile owns its real pipe FD table.
+        // Never inject the VM fixture's synthetic FD3/FD4 into that profile.
         // Only this already-authenticated package is exposed as immutable
         // non-executable file bytes. Private writes allocate private copies.
         // These IDs and FD3/FD4 belong to this bounded fixture; they allocate
@@ -801,7 +804,7 @@ pub(super) fn prepare(
         addr_of_mut!((*group_storage).foreground).write(None);
         #[cfg(feature = "v0303-group-parallel-trial")]
         addr_of_mut!((*group_storage).parallel_faults).write([None; parallel::CONTEXT_SLOTS]);
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         addr_of_mut!((*group_storage).linux).write(linux);
         #[cfg(feature = "v0303-native-owner-trial")]
         addr_of_mut!((*group_storage).runtime).write(runtime);
@@ -835,7 +838,7 @@ pub(super) fn abort_prepared() {
         // SAFETY: only CPU0 can reach a staged group before handoff; the
         // unpublished root has never run and carries no EL0 references.
         let group = unsafe { (&mut *addr_of_mut!(GROUP)).assume_init_mut() };
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         group.linux.close();
         // The child may not have reached staging. Only an existing sealed
         // token authorizes a root edit; an unstaged zero Backing needs none.
@@ -1075,7 +1078,7 @@ impl Group {
                 return state;
             }
         }
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         {
             let _ = sleeping_until;
             #[cfg(feature = "v0303-group-arena-trial")]
@@ -1085,14 +1088,14 @@ impl Group {
                 self.owner, captured_root, context, vm, deadline_ns,
             ))).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         }
-        #[cfg(not(feature = "v0303-linux-process-trial"))]
+        #[cfg(not(cyxia_linux_process))]
         {
             let _ = captured_root;
             self.native_syscall(context, sleeping_until, deadline_ns)
         }
     }
 
-    #[cfg(not(feature = "v0303-linux-process-trial"))]
+    #[cfg(not(cyxia_linux_process))]
     fn native_syscall(
         &mut self,
         context: &mut user::Context,
@@ -1451,7 +1454,7 @@ impl Group {
                 self.wake_retained(key);
             }
         }
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         if self.linux.pending() {
             let key = thread(GROUP_CPU, self.owner.actor.generation);
             self.wake_retained(key);
@@ -1482,7 +1485,7 @@ impl Group {
     pub(super) fn finish_owner_work(&mut self, owner: &mut user::Context) {
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         if self.dynamic_pending() { return; }
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         if self.linux.pending() {
             // Only resume_linux may consume this request's completion and
             // restore its saved user context. The native path cannot bypass it.
@@ -1546,13 +1549,13 @@ impl Group {
         }
         #[cfg(not(feature = "v0303-group-parallel-trial"))]
         {
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         if !self.linux.authenticate_stop(self.owner, captured_root) || self.linux.pending() {
             return false;
         }
         let _ = captured_root;
         let handled = self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.fault(self.owner, context))).unwrap_or(false);
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         if handled {
             self.linux.fault();
         }
@@ -1560,14 +1563,14 @@ impl Group {
         }
     }
 
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     pub(super) fn authenticate_linux_stop(&self, captured_root: u64) {
         if !self.linux.authenticate_stop(self.owner, captured_root) {
             fatal(BUSINESS_FAULT);
         }
     }
 
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     pub(super) fn resume_linux(
         &mut self,
         context: &mut user::Context,
@@ -1596,7 +1599,7 @@ impl Group {
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT))
     }
 
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     pub(super) fn finish_linux_retirement(&self) {
         #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
         self.linux.finish_retirement(self.owner);
@@ -1604,7 +1607,7 @@ impl Group {
         self.dynamic_finish_retirement();
     }
 
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     pub(super) fn observe_linux_dispatch(
         &self,
         reserved: u64,
@@ -1657,7 +1660,21 @@ impl Group {
         let key = self.child_key();
         self.disconnect_child();
         loop {
-            if let Some(result) = try_scheduler(|scheduler| scheduler.remove(key)) {
+            if let Some(result) = try_scheduler(|scheduler| {
+                scheduler.remove(key)?;
+                let at = now_ns();
+                let task = self.receipt.as_mut()
+                    .expect("retired child has an exact admission receipt");
+                task.terminal = Some((code, at));
+                #[cfg(feature = "v0303-native-owner-trial")]
+                native_runtime::observe_child_terminal(self.child.actor, code, at);
+                // SAFETY: removal and D02 exit share the scheduler gate.
+                // Never repeat removal after it succeeded.
+                unsafe { &mut *addr_of_mut!(D02) }
+                    .exited(self.child.actor, at, || Ok(()))
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                Ok::<_, cyxia_prototype::domains::Error>(())
+            }) {
                 #[cfg(feature = "v0303-group-parallel-trial")]
                 if result == Err(cyxia_prototype::domains::Error::Busy) {
                     poll_later();
@@ -1668,20 +1685,12 @@ impl Group {
             }
             poll_later();
         }
-        let now = now_ns();
-        let task = self
-            .receipt
-            .as_mut()
-            .expect("retired child has an exact admission receipt");
-        task.terminal = Some((code, now));
         #[cfg(feature = "v0303-native-owner-trial")]
-        native_runtime::observe_child_terminal(self.child.actor, code, now);
-        // SAFETY: this is the same sole D02 constructor and retirement owner.
-        unsafe { &mut *addr_of_mut!(D02) }
-            .exited(self.child.actor, now, || Ok(()))
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-        #[cfg(feature = "v0303-native-owner-trial")]
-        self.runtime_child_retirement_complete();
+        {
+            self.runtime_child_retirement_complete();
+            self.runtime_release_vfork_exit();
+            self.runtime_linux_child_signal(code);
+        }
     }
 
     pub(super) fn retire(&mut self) {
@@ -1692,25 +1701,33 @@ impl Group {
         self.dynamic_retirement_snapshot();
         #[cfg(feature = "v0303-native-owner-trial")]
         self.runtime_drain_creation();
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         self.linux.close();
         if self.has_child() {
             self.retire_child(Errno::Stale as i32);
         } else if self.receipt.is_none() {
             self.disconnect_child();
         }
-        if let Some(req) = self.pending.take() {
-            // SAFETY: this exact queued request belongs to the retiring
-            // owner and has no started constructor or installed task.
-            unsafe { &mut *addr_of_mut!(D02) }
-                .cancel_queued(req.caller, req.request_id, now_ns(), |_| Ok(()))
-                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        if let Some(req) = self.pending {
+            loop {
+                if let Some(result) = try_scheduler(|_| {
+                    // SAFETY: the same gate protects all D02 users. This
+                    // request has no started constructor or installed task.
+                    unsafe { &mut *addr_of_mut!(D02) }
+                        .cancel_queued(req.caller, req.request_id, now_ns(), |_| Ok(()))
+                }) {
+                    result.unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                    self.pending = None;
+                    break;
+                }
+                poll_later();
+            }
         }
         #[cfg(feature = "v0303-native-owner-trial")]
         self.runtime_retire();
         self.vm.with_space(self.vm.root_key(), |vm| {
             vm.retire();
-            #[cfg(feature = "v0303-linux-process-trial")]
+            #[cfg(cyxia_linux_process)]
             self.linux.vm_retired(vm);
             Ok(())
         }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));

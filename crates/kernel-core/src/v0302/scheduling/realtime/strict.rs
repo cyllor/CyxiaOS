@@ -202,8 +202,7 @@ impl<const N: usize, const S: usize> Schedule<N, S> {
                 live
             }
             (Mode::Production, Approval::Production(approval)) => {
-                approval.verify(topology, &profile, &bounds, now)?;
-                profile.epochs
+                approval.verify(topology, &profile, &bounds, now)?
             }
             _ => return Err(Fault::Unqualified),
         };
@@ -255,6 +254,16 @@ impl<const N: usize, const S: usize> Schedule<N, S> {
     pub fn revoke(&mut self) -> Option<Dispatch> {
         self.fence(Fault::Changed);
         self.flight
+    }
+
+    /// Ownership was handed to the native executor, but it cannot return a
+    /// stop record. Refuse further work and retain the exact F12 obligation.
+    /// A late measured stop can still pay it through settle_checked.
+    pub fn missing_stop(&mut self, dispatch: Dispatch) -> Fault {
+        if self.flight != Some(dispatch) {
+            return Fault::Stale;
+        }
+        self.fence(Fault::Stop)
     }
 
     fn fence(&mut self, cause: Fault) -> Fault {
@@ -399,6 +408,21 @@ impl<const N: usize, const S: usize> Schedule<N, S> {
         stopped: impl FnOnce(Execution) -> Result<(), OwnerError>,
         seal: impl FnOnce() -> (Instant, Epochs),
     ) -> Result<(), Fault> {
+        self.settle_checked(top, dispatch, interval, exit, stopped, || Ok(seal()))
+    }
+
+    /// The native owner can lose a mapping, CPU reservation or qualification
+    /// while an execution is stopping. Discharge the actual execution first,
+    /// then allow the owner to veto publication without fabricating an epoch.
+    pub fn settle_checked<const C: usize>(
+        &mut self,
+        top: &CpuTopology<C>,
+        dispatch: Dispatch,
+        interval: Interval,
+        exit: Exit,
+        stopped: impl FnOnce(Execution) -> Result<(), OwnerError>,
+        seal: impl FnOnce() -> Result<(Instant, Epochs), Fault>,
+    ) -> Result<(), Fault> {
         if self.flight != Some(dispatch) {
             return Err(Fault::Stale);
         }
@@ -423,7 +447,7 @@ impl<const N: usize, const S: usize> Schedule<N, S> {
         }
         self.flight = None;
         self.last_ticks = Some(cpu.end_sample().ticks);
-        let (high, live) = seal();
+        let (high, live) = seal().map_err(|cause| self.fence(cause))?;
         self.guard(top, live, high)?;
         if high.time < interval.end.time {
             return Err(self.fence(Fault::Clock));

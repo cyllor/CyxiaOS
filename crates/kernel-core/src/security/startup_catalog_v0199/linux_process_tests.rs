@@ -281,6 +281,22 @@ fn authenticated_linux_dispatch_reaches_vm_and_single_thread_exit() {
             ),
             Ok(Dispatch::Return(-38))
         );
+        use crate::security::syscall_binding::LinuxThreadCall;
+        for (number, call) in [
+            (96, LinuxThreadCall::SetTidAddress(0x1_0000_3000)),
+            (172, LinuxThreadCall::GetPid),
+            (178, LinuxThreadCall::GetTid),
+        ] {
+            assert_eq!(
+                binding.dispatch_aarch64(
+                    binding,
+                    SVC,
+                    &registers(number, [0x1_0000_3000; 6]),
+                    |_, _| panic!("thread call reached native authority"),
+                ),
+                Ok(Dispatch::LinuxThread(call))
+            );
+        }
         for number in [93, 94] {
             assert_eq!(
                 binding.dispatch_aarch64(
@@ -326,7 +342,7 @@ fn linux_calls_fail_closed_without_native_fallback() {
             );
         }
         for esr in [SVC | 1, 0, SVC ^ (1 << 25)] {
-            for number in [93, 94, 222, 233] {
+            for number in [93, 94, 96, 172, 178, 222, 233] {
                 assert_eq!(
                     binding.dispatch_aarch64(
                         binding,

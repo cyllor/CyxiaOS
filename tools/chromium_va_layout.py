@@ -25,6 +25,17 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/service_placement.rs",
     "kernel/src/arch/aarch64/production/signed_business/pool.rs",
     "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs",
+    # The signed group, its creation policy and stopped execution remain
+    # live across scheduler turns. Bind the implementations as well as the
+    # parent modules declaring them.
+    "crates/kernel-core/src/control_plane/d02_policy_origin.rs",
+    "crates/kernel-core/src/control_plane/rule_profile_v2.rs",
+    "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs",
+    "kernel/src/arch/aarch64/production/signed_business/completion_supply.rs",
+    "kernel/src/arch/aarch64/production/signed_business/pool/affinity.rs",
+    "kernel/src/arch/aarch64/production/signed_control/native/apply.rs",
+    "kernel/src/arch/aarch64/production/signed_control/native/observation.rs",
+    "kernel/src/arch/aarch64/production/signed_d02.rs",
     # Include the concrete owner state and its embedded metadata types. A
     # changed child module must invalidate the binding even when its parent's
     # module declaration and size_of expression remain byte-identical.
@@ -73,6 +84,9 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/fork_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/linux_fork.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/vfork.rs",
+    "crates/kernel-core/src/security/inheritance_matrix.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/runtime_registry.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs",
@@ -89,6 +103,7 @@ REFERENCE_SOURCES = frozenset((
     "crates/driver-gicv2/src/lib.rs",
     "crates/posix/src/lib.rs",
     "crates/posix/src/executable.rs",
+    "crates/posix/src/process_identity.rs",
     "crates/posix/src/executable/paged.rs",
     "crates/posix/src/auxv.rs",
     "crates/posix/src/limits.rs",
@@ -146,6 +161,10 @@ REFERENCE_SOURCES = frozenset((
     "kernel/build/business_realtime.rs",
     "kernel/build/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/signed_business.rs",
+    "kernel/src/arch/aarch64/production/signed_business/linux_static.rs",
+    "kernel/src/arch/aarch64/production/realtime_policy.rs",
+    "kernel/src/arch/aarch64/production/strict_realtime.rs",
+    "kernel/src/arch/aarch64/smp/realtime.rs",
     "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
     "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs",
     "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs",

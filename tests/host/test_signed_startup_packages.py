@@ -132,7 +132,7 @@ mod production {
     }
     fn names() -> Vec<&'static str> {
         let mut names = vec!["business"];
-        if cfg!(feature="v0303-linux-process-trial") { names.push("linux"); }
+        if cfg!(cyxia_linux_process) { names.push("linux"); }
         names.extend(["owner", "client", "tasks"]);
         names
     }
@@ -216,7 +216,7 @@ class SignedStartupPackages(unittest.TestCase):
             src.write_text(harness)
             for linux in (False, True):
                 with self.subTest(linux_package=linux):
-                    options = ["--cfg", 'feature="v0303-linux-process-trial"'] if linux else []
+                    options = ["--cfg", 'cyxia_linux_process'] if linux else []
                     compiled = subprocess.run([
                         os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                         "--cfg", "cyxia_file_owner_package", "--cfg", "cyxia_file_read_client",

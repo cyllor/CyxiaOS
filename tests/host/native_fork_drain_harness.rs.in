@@ -391,3 +391,19 @@ fn unused_staged_child_vm_retires_without_a_fabricated_child_receipt() {
     assert_eq!(ROOT_CLEARED.get(),3); assert_eq!(objects().snapshot().references,0);
     group.runtime_fork_publish_retirement(); assert_eq!(RUNTIME_REPORT[11].load(Ordering::Acquire),0);
 }
+
+#[test]
+fn busy_policy_gate_retains_the_child_until_actual_d02_exit() {
+    let (mut group, _) = setup(true);
+    CLOSED.store(true, Ordering::Release);
+    reach(&mut group, Phase::ChildD02);
+    LOCK_AVAILABLE.store(false, Ordering::Release);
+    for _ in 0..3 {
+        assert_eq!(step(&mut group), Ok(false));
+        assert_eq!(d02_owner().counts(), (0, 1, 0));
+        assert!(group.receipt.unwrap().terminal.is_none());
+    }
+    LOCK_AVAILABLE.store(true, Ordering::Release);
+    finish(&mut group);
+    assert_eq!(d02_owner().counts(), (0, 0, 0));
+}

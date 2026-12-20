@@ -64,6 +64,9 @@ mod vm {
         receipts: Receipts,
         pub outcomes: VecDeque<Result<linux::Outcome, LinuxError>>,
         pub calls: Vec<Invocation>,
+        // The process owner's clear_tid hook must never run during a VM refusal.
+        pub copies: std::cell::RefCell<Vec<(u64, Vec<u8>)>>,
+        pub results: std::cell::RefCell<VecDeque<Result<(), super::Errno>>>,
         pub stop_ready: bool,
         pub cleanup_error: Option<SvcError>,
         pub cleanup_calls: usize,
@@ -79,6 +82,7 @@ mod vm {
         pub fn scripted(outcomes: impl IntoIterator<Item = Result<linux::Outcome, LinuxError>>) -> Self {
             Self {
                 outcomes: outcomes.into_iter().collect(), calls: Vec::new(),
+                copies: Default::default(), results: Default::default(),
                 header: Header { pending_vm_stop: None, pending_unmap: None, pending_protect: None,
                     execution_stop: None, execution: Execution::default(), retiring: false, base: 0x1000_0000 },
                 receipts: Receipts,

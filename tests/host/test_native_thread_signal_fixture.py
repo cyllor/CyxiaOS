@@ -58,7 +58,7 @@ class NativeThreadSignalFixtureTests(unittest.TestCase):
         self.assertFalse(self.contract["signal_copy_busy_injected"])
 
     def test_original_profile_capacity_and_fourteen_checks_remain(self):
-        self.assertEqual(len(ci.CASES), 11)
+        self.assertEqual(len(ci.CASES), 14)
         self.assertEqual(self.workload.feature, "v0303-native-owner-trial")
         self.assertEqual(self.workload.phases, 14)
         self.assertEqual(self.workload.profile["max_processes"], 1)

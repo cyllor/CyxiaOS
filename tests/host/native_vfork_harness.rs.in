@@ -1,0 +1,244 @@
+#![allow(dead_code)]
+use cyxia_posix::{OpenDescriptions,native_process::Descriptors,pipe::Pipes,signal::{Actions,Signals,AltStack}};
+const PAGE:usize=4096;
+const IMAGE_BYTES:usize=2*PAGE;
+const ROLE_STACK_BYTES:usize=4*PAGE;
+const BUSINESS_FAULT:u8=1;
+fn fatal(_:u8)->! { panic!("vfork custody violation") }
+fn count(index:usize,n:u64){assert_eq!((index,n),(5,1));}
+fn is_live_epoch(epoch:u64)->bool{epoch==7}
+mod recovery {pub fn audit_degraded()->bool{false}}
+mod user {
+    // CONTEXT
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+enum RuntimeError{Rejected(i64),Retained}
+impl From<cyxia_posix::Errno> for RuntimeError {
+    fn from(e:cyxia_posix::Errno)->Self{Self::Rejected(-(e as i32 as i64))}
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+enum RunState{Blocked,Runnable}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct Identity{id:u64,generation:u64}
+#[derive(Clone,Copy)]
+struct Layout{image:u64,stack_top:u64}
+#[derive(Clone,Copy)]
+struct Space{actor:Identity,asid:u8,layout:Layout,tables:Option<u64>}
+impl Space{
+    fn root(self)->u64{self.tables.unwrap()}
+    fn binding(self)->u64{self.root()|u64::from(self.asid)<<48}
+}
+#[derive(Clone,Copy)]
+struct Profile;
+impl Profile{
+    fn role(self)->u8{0}
+    fn allows_linux_vfork(self)->bool{true}
+}
+struct Registration(Identity,u64);
+impl Registration{
+    fn new(_:(),actor:Identity,root:u64)->Result<Self,()>{Ok(Self(actor,root))}
+    fn authenticate(&self,actor:Identity,root:u64)->Option<()>{
+        (self.0==actor&&self.1==root&&root!=0).then_some(())
+    }
+    fn retire(&mut self){self.1=0;}
+}
+#[derive(Clone,Copy)]
+struct StaticSandbox{actor:Identity,root:u64,role:u8}
+impl StaticSandbox{
+    fn install(_:Profile,actor:Identity,root:u64,role:u8,memory:bool,derive:bool)->Result<Self,RuntimeError>{
+        assert!(!memory&&!derive);
+        Ok(Self{actor,root,role})
+    }
+    fn authentic(self,_:Profile,actor:Identity,root:u64)->bool{self.actor==actor&&self.root==root}
+}
+struct Linux;
+impl Linux{
+    fn qualified_package(&self){}
+    fn pending(&self)->bool{false}
+    fn authenticate_stop(&self,owner:Space,root:u64)->bool{owner.binding()==root}
+    fn observe_native_runtime(&self,_:u64,_:u64){}
+}
+#[derive(Clone,Copy)]
+struct Image{entry:u64}
+impl Image{
+    fn restore_native_owner_page(self,_:usize,_:u64,data:&mut [u8;PAGE])->Result<(),()>{data.fill(0x42);Ok(())}
+    fn initialize_native_tls(self,data:&mut [u8;PAGE],_:u64)->Result<(),()>{data.fill(0x54);Ok(())}
+    fn native_tls_pointer(self,base:u64)->Result<u64,()>{Ok(base+16)}
+    fn native_tls_reserved_bytes(self)->usize{PAGE}
+}
+struct Vm{ready:bool}
+impl Vm{fn jit_allows_exec(&self)->bool{self.ready}}
+// RECORDS
+struct Row{
+    retained:bool,wake_result:Option<i64>,wait:Option<()>,interrupted_syscall:Option<()>,
+    signals:Signals,altstack:AltStack,clear_tid:u64,robust_list:u64,
+}
+struct Process{session:u64,descriptors:Option<Descriptors<'static>>,actions:Actions}
+struct State{
+    current:usize,entering:usize,child:Option<Child>,child_retired:Option<Identity>,
+    parent_sandbox:Option<StaticSandbox>,parent_exited:bool,initial_child:user::Context,
+    next_session:u64,contexts:[Row;2],processes:[Process;2],pipes:Pipes,
+    exec_in_progress:Option<usize>,exec:Option<ExecPreparation>,launch:Option<()>,
+    prepared_exec:Option<Descriptors<'static>>,image:Option<Image>,
+}
+#[derive(Clone,Copy)]
+struct Receipt{terminal:Option<(i32,u64)>,request_id:u64,digest:[u8;32]}
+struct Group{
+    runtime:State,receipt:Option<Receipt>,owner:Space,child:Space,linux:Linux,
+    original:Vec<u8>,target:Vec<u8>,ready:bool,commit:bool,
+}
+impl Group{
+    fn runtime_linux(&self)->&Linux{&self.linux}
+    fn runtime_profile(&self)->Profile{Profile}
+    fn runtime_exec_allowed(&mut self,_:Space)->bool{panic!("must not replace shared root in place")}
+    fn runtime_vm_call<T>(&mut self,s:Space,f:impl FnOnce(&Vm)->Result<T,()>)->Result<T,()>{
+        assert_eq!(s.binding(),self.owner.binding());f(&Vm{ready:self.ready})
+    }
+    fn native_owner_reset_session(&mut self,actor:Identity)->bool{
+        assert_eq!(actor,self.child.actor);self.commit
+    }
+    fn runtime_user_read(&self,s:Space,at:u64,bytes:&mut [u8])->Result<(),RuntimeError>{
+        assert_eq!(s.binding(),self.owner.binding());
+        bytes.copy_from_slice(self.original.get(at as usize..at as usize+bytes.len())
+            .ok_or(RuntimeError::Rejected(-14))?);Ok(())
+    }
+    fn runtime_fixed_writable(&self,s:Space,_:u64)->Result<bool,RuntimeError>{
+        assert_eq!(s.binding(),self.child.binding());Ok(true)
+    }
+    fn runtime_user_write(&mut self,s:Space,at:u64,bytes:&[u8])->Result<(),RuntimeError>{
+        assert_eq!(s.binding(),self.child.binding());
+        self.target[at as usize..at as usize+bytes.len()].copy_from_slice(bytes);Ok(())
+    }
+    // METHODS
+}
+mod loan {
+    use super::*;
+    // LOAN
+}
+fn setup()->(Group,user::Context) {
+    let layout=Layout{image:0x2000,stack_top:0x10000};
+    let owner=Space{actor:Identity{id:1,generation:7},asid:4,layout,tables:Some(0x4000)};
+    let child=Space{actor:Identity{id:2,generation:7},asid:5,layout,tables:Some(0x8000)};
+    let objects=Box::leak(Box::new(OpenDescriptions::new()));
+    let mut parent=Descriptors::empty(objects,1);
+    let mut pipes=Pipes::new();
+    let [r,w]=parent.pipe2(&mut pipes,0).unwrap();
+    assert_eq!((r,w),(0,1));parent.set_close_on_exec(w,true).unwrap();
+    let inherited=parent.prepare_linux_fork(2).unwrap();
+    let runtime=State{
+        current:1,entering:0,child_retired:None,parent_exited:false,parent_sandbox:None,
+        child:Some(Child{mode:Mode::Vfork,role:0,request:19,digest:[7;32],
+            sandbox:StaticSandbox::install(Profile,child.actor,owner.binding(),0,false,false).unwrap(),
+            registration:Registration::new((),child.actor,owner.binding()).unwrap(),
+            released:true,reaped:false,tid_bytes:[0;2]}),
+        initial_child:user::Context::empty(),next_session:3,pipes,
+        contexts:std::array::from_fn(|i|Row{retained:i==0,wake_result:None,wait:None,interrupted_syscall:None,
+            signals:Signals::new(),altstack:AltStack::DISABLED,clear_tid:0,robust_list:0}),
+        processes:[Process{session:1,descriptors:Some(parent),actions:Actions::new()},
+            Process{session:2,descriptors:Some(inherited),actions:Actions::new()}],
+        exec_in_progress:None,exec:None,launch:None,prepared_exec:None,image:Some(Image{entry:32}),
+    };
+    let mut original=vec![0;layout.stack_top as usize];
+    original[0x100..0x100+SELF_EXEC_PATH.len()].copy_from_slice(SELF_EXEC_PATH);
+    original[0x200..0x208].copy_from_slice(&0x300u64.to_le_bytes());
+    original[0x300..0x304].copy_from_slice(b"app\0");
+    original[0x2100]=0x77;
+    let mut c=user::Context::empty();c.regs[0]=0x100;c.regs[1]=0x200;
+    (Group{runtime,owner,child,linux:Linux,original,target:vec![0;layout.stack_top as usize],ready:true,commit:false,
+        receipt:Some(Receipt{terminal:None,request_id:19,digest:[7;32]})},c)
+}
+fn check_shared(g:&Group) {
+    assert_eq!(g.runtime_current_space().binding(),g.owner.binding());
+    assert_eq!(g.runtime_space_for(1).binding(),g.owner.binding());
+    assert_eq!(g.runtime_table(),1);
+    assert_eq!(g.runtime_process_identity(),g.child.actor);
+    assert!(g.runtime_authenticate(g.owner.binding()));
+    assert!(!g.runtime_authenticate(g.child.binding()));
+    assert!(g.runtime.contexts[0].retained);
+    assert_eq!(g.runtime.contexts[0].wake_result,None);
+}
+#[test]
+fn exec_releases_parent_only_after_private_stack_context_and_registration_commit(){
+    let (mut g,mut c)=setup();let before=g.original.clone();
+    g.runtime.entering=core::ptr::from_ref(&c) as usize;
+    assert!(g.runtime_thread_context(&c));check_shared(&g);
+    assert_eq!(g.runtime_exec(&mut c),Err(RuntimeError::Retained));
+    for _ in 0..20{
+        assert_eq!(g.runtime_resume_exec(&mut c),Some(RunState::Blocked));check_shared(&g);
+        assert_eq!(before,g.original);
+        assert_eq!(g.runtime.processes[1].session,2);
+    }
+    assert!(matches!(g.runtime.exec.as_ref().unwrap().phase,ExecPhase::Commit));
+    g.commit=true;
+    assert_eq!(g.runtime_resume_exec(&mut c),Some(RunState::Runnable));
+    assert!(!g.runtime_thread_context(&c));
+    assert!(g.runtime_authenticate(g.child.binding()));
+    assert!(!g.runtime_authenticate(g.owner.binding()));
+    assert_eq!(g.runtime_current_space().binding(),g.child.binding());
+    assert_eq!(g.runtime_space_for(1).binding(),g.child.binding());
+    assert_eq!(g.runtime.processes[1].session,3);
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(2));
+    assert!(!g.runtime.contexts[0].retained);
+    assert_eq!(before,g.original);assert_eq!(g.target[0x2100],0x42);
+    assert_eq!(c.pc,0x2020);assert_eq!(c.tpidr_el0,0xc010);
+    let sp=c.sp as usize;
+    let arg=u64::from_le_bytes(g.target[sp+8..sp+16].try_into().unwrap()) as usize;
+    assert_eq!(&g.target[arg..arg+4],b"app\0");
+    assert!(g.runtime.processes[0].descriptors.as_ref().unwrap().identity(1).is_ok());
+    assert!(g.runtime.processes[1].descriptors.as_ref().unwrap().identity(1).is_err());
+    assert!(g.receipt.unwrap().terminal.is_none());
+    g.runtime.contexts[0].wake_result.take();g.runtime_release_vfork_exit();
+    assert_eq!(g.runtime.contexts[0].wake_result,None);
+}
+#[test]
+fn failed_exec_leaves_vm_and_caller_suspension_intact(){
+    let (mut g,mut c)=setup();
+    g.ready=false;
+    assert_eq!(g.runtime_exec(&mut c),Err(RuntimeError::Rejected(-16)));check_shared(&g);
+    g.ready=true;c.regs[0]=0x2100;
+    assert_eq!(g.runtime_exec(&mut c),Err(RuntimeError::Rejected(-2)));check_shared(&g);
+    c.regs[0]=0x100;c.regs[1]=0x11000;
+    assert_eq!(g.runtime_exec(&mut c),Err(RuntimeError::Retained));
+    assert_eq!(g.runtime_resume_exec(&mut c),Some(RunState::Blocked));
+    assert_eq!(g.runtime_resume_exec(&mut c),Some(RunState::Runnable));
+    assert_eq!(c.regs[0] as i64,-14);check_shared(&g);
+    assert_eq!(g.runtime.processes[1].session,2);
+    assert!(g.runtime.processes[1].descriptors.as_ref().unwrap().identity(1).is_ok());
+    assert!(g.target.iter().all(|&v|v==0));
+}
+#[test]
+fn stale_or_aliased_destination_and_changed_d02_identity_cannot_commit(){
+    for changed in 0..5{
+        let (mut g,mut c)=setup();g.commit=true;
+        assert_eq!(g.runtime_exec(&mut c),Err(RuntimeError::Retained));
+        match changed{
+            0=>g.child.asid=g.owner.asid,
+            1=>g.child.tables=g.owner.tables,
+            2=>g.receipt.as_mut().unwrap().digest[0]^=1,
+            3=>g.receipt.as_mut().unwrap().terminal=Some((1,8)),
+            _=>g.child.tables=None,
+        }
+        assert_eq!(g.runtime_resume_exec(&mut c),Some(RunState::Blocked));
+        assert!(g.runtime.contexts[0].retained);assert!(g.runtime.exec.is_some());
+        assert!(g.target.iter().all(|&v|v==0));
+    }
+}
+#[test]
+fn terminal_receipt_releases_exactly_once_and_remains_waitable(){
+    let (mut g,_)=setup();
+    g.runtime.child_retired=Some(g.child.actor);g.runtime.child.as_mut().unwrap().released=false;
+    g.receipt.as_mut().unwrap().terminal=Some((7,18));g.child.tables=None;
+    g.runtime_release_vfork_exit();
+    assert!(!g.runtime.contexts[0].retained);assert_eq!(g.runtime.contexts[0].wake_result.take(),Some(2));
+    assert_eq!(g.receipt.unwrap().terminal,Some((7,18)));
+    assert!(!g.runtime.child.as_ref().unwrap().reaped);
+    g.runtime_release_vfork_exit();assert_eq!(g.runtime.contexts[0].wake_result,None);
+}
+#[test]
+fn foreign_terminal_receipt_never_releases_a_caller(){
+    let (mut g,_)=setup();
+    g.runtime.child_retired=Some(g.child.actor);g.runtime.child.as_mut().unwrap().released=false;
+    g.receipt.as_mut().unwrap().terminal=Some((7,18));g.receipt.as_mut().unwrap().request_id+=1;
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.runtime_release_vfork_exit())).is_err());
+    assert!(g.runtime.contexts[0].retained);assert!(g.runtime.contexts[0].wake_result.is_none());
+}

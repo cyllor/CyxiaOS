@@ -45,7 +45,7 @@ mod fork;
 #[cfg(feature = "v0303-native-owner-trial")]
 #[path = "task_vm/jit.rs"]
 pub(in super::super) mod jit;
-#[cfg(feature = "v0303-linux-vm-trial")]
+#[cfg(any(cyxia_linux_process, feature = "v0303-linux-vm-trial"))]
 #[path = "task_vm/linux.rs"]
 pub(super) mod linux;
 #[path = "task_vm/protect.rs"]
@@ -97,11 +97,11 @@ const REPLY_BYTES: usize = 32;
 const VM_EXECUTION_CPUS: usize = cyxia_contracts::CPU_CAPACITY;
 // Internal bounded owner-storage profile, including all preallocated slots.
 const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;
-#[cfg(feature = "v0303-linux-process-trial")]
+#[cfg(cyxia_linux_process)]
 const CONTINUATION_BYTES: u64 = core::mem::size_of::<super::linux_process::Process>() as u64
     + unmap_diagnostic::BYTES as u64
     + unmap_preflight_diagnostic::BYTES as u64;
-#[cfg(not(feature = "v0303-linux-process-trial"))]
+#[cfg(not(cyxia_linux_process))]
 const CONTINUATION_BYTES: u64 = 0;
 #[cfg(feature = "v0303-native-fork-vm-trial")]
 const FORK_METADATA_BYTES: u64 = fork::METADATA_BYTES as u64;
@@ -711,7 +711,7 @@ static CAPACITY_REPORT: [u64; 13] = [
 // Retain its most expensive returned turn, even if later syscalls pass. It is
 // included in the existing metadata charge, never used for admission, ACKs,
 // progress, settlement or a guest verdict. The ordinary build has no trace.
-#[cfg(feature = "v0303-linux-process-trial")]
+#[cfg(cyxia_linux_process)]
 mod unmap_diagnostic {
     use super::*;
     use core::sync::atomic::compiler_fence;
@@ -894,7 +894,7 @@ mod unmap_diagnostic {
 // separate fixed record observes the first Linux munmap even when it returns
 // before accepting custody. All reads/publication remain in the paid turn;
 // neither this record nor its clocks participate in VM decisions.
-#[cfg(feature = "v0303-linux-process-trial")]
+#[cfg(cyxia_linux_process)]
 mod unmap_preflight_diagnostic {
     use super::*;
     use core::sync::atomic::compiler_fence;
@@ -1971,7 +1971,7 @@ impl Vm<'_> {
         id: u64,
         operation: Operation,
     ) -> Result<(), Errno> {
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         let mut diagnostic = unmap_preflight_diagnostic::Turn::begin(
             self, deadline_ns, cap, offset, len, id, operation,
         );
@@ -2038,14 +2038,14 @@ impl Vm<'_> {
                 self.active_pages() - released_pages,
                 self.completion_runs() - region.live_runs() as u64 + remaining.live_runs() as u64,
             )?;
-            #[cfg(feature = "v0303-linux-process-trial")]
+            #[cfg(cyxia_linux_process)]
             diagnostic.before_validate();
             self.validate_leaves()
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            #[cfg(feature = "v0303-linux-process-trial")]
+            #[cfg(cyxia_linux_process)]
             diagnostic.after_validate();
             self.receipts.prepare(id, operation)?;
-            #[cfg(feature = "v0303-linux-process-trial")]
+            #[cfg(cyxia_linux_process)]
             diagnostic.before_begin();
             let begin = self.begin_unmap_batch(
                 holder,
@@ -2069,7 +2069,7 @@ impl Vm<'_> {
                     released_backing: None,
                 },
             );
-            #[cfg(feature = "v0303-linux-process-trial")]
+            #[cfg(cyxia_linux_process)]
             diagnostic.after_begin();
             if let Err(error) = begin {
                 self.cancel_memory_without_custody(id, operation);
@@ -2088,7 +2088,7 @@ impl Vm<'_> {
             }
             self.advance_unmap(Some(deadline_ns))
         })();
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         diagnostic.returned(self, &result);
         result
     }
@@ -2270,10 +2270,10 @@ impl Vm<'_> {
         if expired() {
             return Err(Errno::Again);
         }
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         let mut diagnostic = unmap_diagnostic::Turn::begin(self, pending);
         self.acknowledge_targets(pending.fence, &pending.tickets)?;
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         diagnostic.acknowledged(self.header.execution.pending_mask());
         if self.header.execution.pending_mask() != 0 || expired() {
             return Err(Errno::Again);
@@ -2326,7 +2326,7 @@ impl Vm<'_> {
                             )?;
                         }
                     }
-                    #[cfg(feature = "v0303-linux-process-trial")]
+                    #[cfg(cyxia_linux_process)]
                     diagnostic.verified();
                     if expired() {
                         return Err(SvcError::Busy);
@@ -2372,13 +2372,13 @@ impl Vm<'_> {
                             self.header.pending_unmap.as_mut().unwrap().retired_prefix = (n + 1) as u8;
                         }
                         removed = true;
-                        #[cfg(feature = "v0303-linux-process-trial")]
+                        #[cfg(cyxia_linux_process)]
                         diagnostic.removed_page();
                         if bounded {
                             break;
                         }
                     }
-                    #[cfg(feature = "v0303-linux-process-trial")]
+                    #[cfg(cyxia_linux_process)]
                     diagnostic.data();
                     Ok(removed)
                 })?;
@@ -2410,7 +2410,7 @@ impl Vm<'_> {
                         .prune_empty(ledger, &mut self.table_budget, &retained[..count])?;
                 }
                 self.header.pending_unmap.as_mut().unwrap().data_retired = true;
-                #[cfg(feature = "v0303-linux-process-trial")]
+                #[cfg(cyxia_linux_process)]
                 diagnostic.pruned();
                 if bounded && pending.offsets.iter().any(Option::is_some) {
                     // The checked no-work scan completes the data/table phase.
@@ -2462,7 +2462,7 @@ impl Vm<'_> {
                     )
                     .map_err(backing::native)?;
             }
-            #[cfg(feature = "v0303-linux-process-trial")]
+            #[cfg(cyxia_linux_process)]
             diagnostic.backing();
             Ok(())
         }))?;
@@ -2493,7 +2493,7 @@ impl Vm<'_> {
             .iter()
             .any(|(_, _, state)| state.mapping().is_some_and(|m| m.owned));
         self.record(pending.receipt.id, pending.receipt.operation, index);
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         diagnostic.finalized();
         Ok(())
     }
@@ -3255,7 +3255,23 @@ impl Vm<'_> {
         }
     }
 
-    #[cfg(feature = "v0303-linux-process-trial")]
+    /// The boot grant commits owned frames before the first user instruction.
+    /// They remain on the parent's ledger even if none has ever been mapped.
+    /// Only that intact, unmapped supply may be present alongside a fixed
+    /// image and stack. Dynamic pages, backing leases and pending VM work
+    /// must still exclude a fixed-only fork.
+    #[cfg(all(cyxia_linux_process, feature = "v0303-native-owner-trial"))]
+    pub(super) fn fixed_fork_ready(&self) -> bool {
+        self.live()
+            && !self.header.retiring
+            && !self.header.retired
+            && self.header.execution_stop.is_none()
+            && !self.header.owned_mapped
+            && self.header.owned.iter().flatten().count() == self.header.page_count
+            && self.linux_retirement_usage() == (self.header.page_count as u64, 0)
+    }
+
+    #[cfg(cyxia_linux_process)]
     pub(super) fn linux_retirement_usage(&self) -> (u64, u64) {
         let tables = self
             .table_budget

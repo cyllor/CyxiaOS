@@ -1,0 +1,241 @@
+{
+  "worktree_base": "1508a7a955540b52eb1d7f7c820678156295eb67",
+  "scope": "Uncommitted cumulative build. Same public input, independent disposable disks. Original suite deadlines. No GitHub, hardware or production acceptance.",
+  "formal_verdict": false,
+  "qemu_sha256": "94f258d4beff561841bf15bf344e375db7355395702100cb83448d609435fae9",
+  "temporary_root": "tmp/f02-g3-g8-1508a7a9",
+  "runs": [
+    {
+      "directory": "g5/sdk-native01",
+      "kind": "NATIVE_QEMU_DYNAMIC_SDK_EXECUTION",
+      "status": "FAIL",
+      "error": "complete UART capture did not finish before the capture deadline",
+      "timeout_seconds": 120.0,
+      "kernel_sha256": "c8b3133e404daf5914edb1ffcc8afd0a5e6352e655fa5ad6118b896c1b337c8a",
+      "judge_sha256": "0483527b81c964722dd87a41908f5c68659ab697d93eebe771a748317a13e109",
+      "fixture_sha256": "55de52cef66a4e1add8ad4e7ad161d2fe363e10f78c84fd85d20486354c8adb0",
+      "run_sha256": "645f16b82b8b68843b9a29c124928bc92eb9f3b0589f6fd317787d9ebbbcddd6",
+      "serial_sha256": "f96a3533a258a1d038fe20f20654b45c1e55e1a919b281eee7fe9852dbd39a09",
+      "qmp_sha256": "aa464591616d9258dc19c4f3f5d23b5e981810a411ce7332d1884b3df44df717",
+      "transport": {
+        "frames": 187,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 51
+      },
+      "non_authoritative_last_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 8,
+        "faults": 10,
+        "pending_resumes": 16,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 15
+      }
+    },
+    {
+      "directory": "g5/sdk-native02",
+      "kind": "NATIVE_QEMU_DYNAMIC_SDK_EXECUTION",
+      "status": "FAIL",
+      "error": "guest reported PANIC_STOP during before_linux_retirement",
+      "timeout_seconds": 120.0,
+      "kernel_sha256": "c8b3133e404daf5914edb1ffcc8afd0a5e6352e655fa5ad6118b896c1b337c8a",
+      "judge_sha256": "0483527b81c964722dd87a41908f5c68659ab697d93eebe771a748317a13e109",
+      "fixture_sha256": "55de52cef66a4e1add8ad4e7ad161d2fe363e10f78c84fd85d20486354c8adb0",
+      "run_sha256": "6757b23d0245bf37281e2593b92f75c3d17c6c6bbc483d0cd30987e53e9d37c6",
+      "serial_sha256": "56010e6f27f121512bba82adb4c3ab89d83817a7fedeb856d9a6f6400ad55861",
+      "qmp_sha256": "0db632892e33492390edb7203fb1d4b8ae5bc10863f4e5e92a4d12ab5a0a2d9f",
+      "transport": {
+        "frames": 376,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "non_authoritative_last_report": {
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 2,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 1,
+        "faults": 2,
+        "pending_resumes": 1,
+        "exit_code": 18446744073709551615,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 6
+      },
+      "resident_fence_observation": {
+        "authoritative": false,
+        "recorded": true,
+        "publication_complete": true,
+        "state": 2,
+        "magic": 4853007183858516785,
+        "version": 1,
+        "origin": 1,
+        "kind": 3,
+        "a": 0,
+        "b": 90907260016,
+        "c": 90906561008,
+        "d": 0,
+        "last_accounted_wall_ns": 90907260016,
+        "state_name": "frozen",
+        "origin_name": "fence",
+        "kind_name": "deadline",
+        "raw_error_name": null,
+        "payload": {
+          "actor": 0,
+          "ended": 90907260016,
+          "deadline": 90906561008
+        },
+        "accounted_wall_observed": true,
+        "interpretation": "FIRST_CPU0_CONTAINMENT_OBSERVATION_NOT_A_VERDICT"
+      },
+      "terminal_reason_cpu2": "0x534407df"
+    },
+    {
+      "directory": "g5/sdk-native03",
+      "kind": "NATIVE_QEMU_DYNAMIC_SDK_EXECUTION",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 120.0,
+      "kernel_sha256": "c8b3133e404daf5914edb1ffcc8afd0a5e6352e655fa5ad6118b896c1b337c8a",
+      "judge_sha256": "0483527b81c964722dd87a41908f5c68659ab697d93eebe771a748317a13e109",
+      "fixture_sha256": "55de52cef66a4e1add8ad4e7ad161d2fe363e10f78c84fd85d20486354c8adb0",
+      "run_sha256": "28f36a7eeaa5190e1dc65ecee4da7d465f719df12dce158a897e7dcacf6a82fb",
+      "serial_sha256": "b701839452ab4b0057fa05671d19c8c3b0200bdd7f937050a18c4b9905c727a1",
+      "qmp_sha256": "6aa90d54359583be009aceb1d79de97b923e819fa6f649262d906a81dd6a5046",
+      "transport": {
+        "frames": 279,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "report": {
+        "status": "PASS",
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 8,
+        "faults": 12,
+        "pending_resumes": 12,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 15
+      },
+      "verify_sha256": "65a2c0f68b687ba3d606826a4fd59d6a5cfa28fedc82d83015bea38b86ba10e1",
+      "sdk": {
+        "status": "PASS",
+        "kind": "DYNAMIC_SDK_PROTECTED_REPORT_VERDICT",
+        "bundle_generation": 1,
+        "stdout_sha256": "1f62ff2d2bbdaba157d28ad430feca1c6fc667a831194aab15069be87ccdeaa7",
+        "stdout_bytes": 14,
+        "exit_code": 0,
+        "production_acceptance": false,
+        "browser_execution": "NOT_RUN",
+        "scope": "fixed AArch64 SDK C probe with its real ld.so and libc; caller binds native execution evidence",
+        "observation": {
+          "magic": 4853007123946425137,
+          "version": 1,
+          "phase": 4,
+          "first_pc": 137472619136,
+          "loader_entry": 137472619136,
+          "app_entry": 137455798272,
+          "bundle_generation": 1,
+          "verified_mask": 7,
+          "file_read_mask": 7,
+          "mapped_mask": 7,
+          "read_calls": 7488,
+          "map_calls": 486,
+          "stdout_len": 14,
+          "stderr_len": 0,
+          "exit_code": 0,
+          "live_fds": 0,
+          "live_leases": 0,
+          "live_vm_pages": 0,
+          "reservations": 0,
+          "pending": 0,
+          "stdout_overflow": 0,
+          "failure_stage": 0,
+          "errno": 0,
+          "last_syscall": 94,
+          "stdout_hex": "63797869616f732d73646b3a370a",
+          "stderr_hex": "",
+          "last_args": [
+            0,
+            0,
+            137438960736,
+            80,
+            0,
+            0
+          ],
+          "last_result": 14
+        }
+      }
+    },
+    {
+      "directory": "g5/epoll",
+      "kind": "NATIVE_QEMU_PROTECTED_OWNER_EXECUTOR",
+      "status": "PASS",
+      "error": null,
+      "timeout_seconds": 60,
+      "kernel_sha256": "d5100bf60d57e9931373366bd5fbb03bf92165b69b1d32990ab2b0959ca2f638",
+      "judge_sha256": "d1fde081d91073bb206ba946c6ad80dacf207dd6067f8488a1c5c1bf199e1cd9",
+      "fixture_sha256": "73e6de61976c73bdd9268e2bb5c920aa0c65a2b79a901db71f13fc072cb8fbeb",
+      "run_sha256": "69c3f3e96747b8f95ab84dff5d9c73e9ec55e17dcfd3e71f4f647c58724cca80",
+      "serial_sha256": "3b99f203bc9d815740c15e29da05070fec5ef1f0d2bd6dafd8596b5064706de6",
+      "qmp_sha256": "bde032f5c23d3d1bf9e9fdd4e6d5cdad6a0b512376cfad7799acd1973e0646bf",
+      "transport": {
+        "frames": 61,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "report": {
+        "status": "PASS",
+        "magic": 4853007158256747313,
+        "version": 1,
+        "state": 4,
+        "task_id": 258,
+        "generation": 1,
+        "syscalls": 2,
+        "faults": 1,
+        "pending_resumes": 8,
+        "exit_code": 0,
+        "vm_live_pages": 0,
+        "reservations": 0,
+        "request_id": 2
+      },
+      "verify_sha256": "b04a3e74e1744c337cc56d6ebec626162a3fc486a3218416d74c8ec869de827b",
+      "owner": {
+        "arena": {
+          "published_processes": 3,
+          "retired_processes": 3,
+          "successful_waits": 2
+        },
+        "runtime": {
+          "live_ofd_refs": 0,
+          "pending_waits": 0
+        },
+        "ipc": {
+          "rights_queued": 2,
+          "rights_consumed": 2,
+          "renderer_shared_imports": 1
+        },
+        "epoll": {
+          "calls": 24,
+          "terminals": 24,
+          "eintr": 1
+        }
+      }
+    }
+  ]
+}

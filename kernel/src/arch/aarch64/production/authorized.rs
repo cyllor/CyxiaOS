@@ -35,10 +35,7 @@ pub(super) mod signed_business;
 mod signed_control;
 #[cfg(cyxia_business_package)]
 mod signed_d01;
-// Protected D02 SpawnTokens APPLY adapter. Compiled with the signed business
-// package; not yet called by native.rs until task_services exposes its owner
-// and signed group identity (see the module documentation).
-#[cfg(cyxia_business_package)]
+#[cfg(cyxia_business_task_services)]
 mod signed_d02;
 #[path = "signed_resident.rs"]
 mod signed_resident;

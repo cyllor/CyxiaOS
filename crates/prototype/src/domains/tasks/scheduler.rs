@@ -227,6 +227,9 @@ struct CompletionDebt {
     thread: ObjectKey,
     slot: u8,
     started_ns: Option<u64>,
+    // The business debit is final, but only the service's own receipt can
+    // publish an RT result. The slot stays immutable until that receipt.
+    realtime_entered: bool,
 }
 #[derive(Clone, Copy)]
 struct Group {
@@ -584,6 +587,44 @@ impl Scheduler {
         }
         Ok(())
     }
+    /// Relinquish a provably unused local service interval. The trusted
+    /// owner must already hold another paid recovery grant or cancel the
+    /// unentered dispatch in the same gate. Never return a started turn.
+    /// The stopped business credit, including its immutable stop fact,
+    /// remains fenced until independently accounted or cancelled.
+    pub fn release_unused_completion(
+        &mut self,
+        dispatch: Dispatch,
+        reservation: CompletionReservation,
+    ) -> Result<(), Error> {
+        let (cpu, debt) = self.completion_debt(reservation)?;
+        if self.active_slot(&dispatch)? != usize::from(debt.slot)
+            || dispatch.sequence != reservation.dispatch_sequence
+            || usize::from(dispatch.cpu) != cpu
+        {
+            return Err(Error::Stale);
+        }
+        if !self.dispatch_stopped(dispatch)? {
+            return Err(Error::NotReady);
+        }
+        if debt.started_ns.is_some() {
+            return Err(Error::Busy);
+        }
+        let c = &mut self.cpus[cpu];
+        let spent = c
+            .spent
+            .checked_sub(reservation.reserved_ns)
+            .ok_or(Error::Conflict)?;
+        let control = c
+            .control_spent
+            .checked_sub(reservation.reserved_ns)
+            .ok_or(Error::Conflict)?;
+        c.spent = spent;
+        c.control_spent = control;
+        c.completion = None;
+        self.completion_slots &= !(1 << debt.slot);
+        Ok(())
+    }
     /// A read-only distinction between execution custody and accounting debt.
     /// `active()` deliberately continues to expose the original unpaid grant.
     pub fn dispatch_stopped(&self, dispatch: Dispatch) -> Result<bool, Error> {
@@ -690,6 +731,17 @@ impl Scheduler {
             && self
                 .carry_control_completion(cpu, actual_ns, charged_through)
                 .is_err();
+        // A physical stop, an invalid service sample, or an unfinished
+        // service can never acknowledge an RT Sleep or successful exit.
+        let t = self.threads[usize::from(debt.slot)]
+            .as_mut()
+            .ok_or(Error::Stale)?;
+        if let Some(rt) = &mut t.realtime {
+            if overrun || carry_failed {
+                rt.close(RealtimeFailure::Budget);
+            }
+            rt.publish(t.state, finished_ns, debt.realtime_entered);
+        }
         if overrun || carry_failed {
             let c = &mut self.cpus[cpu];
             c.quarantine_generation = c.quarantine_generation.max(reservation.core_generation);
@@ -799,18 +851,6 @@ impl Scheduler {
     }
     fn home_threads(&self, cpu: usize) -> impl Iterator<Item = &Thread> {
         self.threads_in(self.cpus.get(cpu).map_or(0, |c| c.home_slots))
-    }
-    /// Fixed GENERAL-only / RT mutual-exclusion boundary (F02-01, ADR-303-001).
-    /// A CPU carrying *any* admitted RT contract is ineligible for the paired
-    /// stopped-completion supply, even if that contract is staged, blocked,
-    /// revoked-but-retained, or otherwise not yet released: the supply's earlier
-    /// physical-stop timestamp must never replace an RT result-publication
-    /// deadline. The converse fence lives in the admission paths, which defer
-    /// while a paired business credit or completion debt occupies the CPU, so
-    /// the two supplies can never coexist on one physical CPU in either order.
-    fn cpu_has_admitted_realtime(&self, cpu: usize) -> bool {
-        self.home_threads(cpu)
-            .any(|thread| thread.realtime.is_some())
     }
     /// Unspent home-CPU promises, including any still-refundable service
     /// grant executing on another CPU. The latter debits the caller's thread
@@ -1304,9 +1344,8 @@ impl Scheduler {
     /// business stop bound additionally leaves `completion_ns` before the
     /// window end. Native timer/stop proof and measured CPU intervals remain
     /// the trusted executor's duties; this API does not itself run a task.
-    /// This first step supports GENERAL-only CPUs. Any admitted RT contract
-    /// on the CPU is explicitly unsupported: its result-publication deadline
-    /// must not be replaced by the earlier physical-stop timestamp.
+    /// An earlier RT event also bounds the pair. The RT receipt is published
+    /// at service settlement, never at the earlier architectural stop.
     pub fn dispatch_with_completion_reserve(
         &mut self,
         cpu: usize,
@@ -1355,9 +1394,6 @@ impl Scheduler {
         }
         if self.cpus[cpu].credit.is_some() || self.cpus[cpu].completion.is_some() {
             return Err(Error::Busy);
-        }
-        if completion_ns != 0 && self.cpu_has_admitted_realtime(cpu) {
-            return Err(Error::Unsupported);
         }
         self.roll(cpu, now)?;
         self.refresh_realtime(cpu, layout.generation, now);
@@ -1476,7 +1512,7 @@ impl Scheduler {
             .checked_add(1)
             .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
-        let stop_at_ns = end.saturating_sub(completion_ns).min(realtime_event);
+        let stop_at_ns = end.min(realtime_event).saturating_sub(completion_ns);
         let mut reserved = maximum_ns
             .min(stop_at_ns.saturating_sub(now))
             .min(physical_remaining)
@@ -1549,6 +1585,7 @@ impl Scheduler {
                 thread: dispatch.thread,
                 slot: i as u8,
                 started_ns: None,
+                realtime_entered: false,
             });
             self.completion_slots |= 1 << i;
         }
@@ -1685,7 +1722,12 @@ impl Scheduler {
         let profile = self.profile;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
-        if self.cpus[cpu].completion.is_some() {
+        if self.cpus[cpu].completion.is_some()
+            || matches!(
+                self.cpus[cpu].credit,
+                Some(CpuCredit::Business(ActiveDispatch { stop: Some(_), .. }))
+            )
+        {
             return Err(Error::Busy);
         }
         if reserved_ns == 0 {
@@ -1778,7 +1820,15 @@ impl Scheduler {
         self.time(now)?;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
-        if self.cpus[cpu].completion.is_some() {
+        if self.cpus[cpu].completion.is_some()
+            || matches!(
+                self.cpus[cpu].credit,
+                Some(CpuCredit::Business(ActiveDispatch {
+                    stop: Some(ExecutionStop::Returned),
+                    ..
+                }))
+            )
+        {
             return Err(Error::Busy);
         }
         if now < d.started_ns {
@@ -1825,19 +1875,19 @@ impl Scheduler {
         let profile = self.profile;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
-        let (completion_started, stop) = if let Some(debt) = self.cpus[cpu].completion {
-            let Some(CpuCredit::Business(active)) = self.cpus[cpu].credit else {
-                return Err(Error::Stale);
-            };
-            let stop = active.stop.ok_or(Error::NotReady)?;
-            let started = debt.started_ns.ok_or(Error::NotReady)?;
-            if stop == ExecutionStop::NotEntered && ran_workload {
-                return Err(Error::Conflict);
-            }
-            (Some(started), Some(stop))
-        } else {
-            (None, None)
+        let Some(CpuCredit::Business(active)) = self.cpus[cpu].credit else {
+            return Err(Error::Stale);
         };
+        let stop = active.stop;
+        let completion_started = if let Some(debt) = self.cpus[cpu].completion {
+            stop.ok_or(Error::NotReady)?;
+            Some(debt.started_ns.ok_or(Error::NotReady)?)
+        } else {
+            None
+        };
+        if stop == Some(ExecutionStop::NotEntered) && ran_workload {
+            return Err(Error::Conflict);
+        }
         let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
         if !completion_time_valid(d.started_ns, finished_ns)
             || completion_started.is_some_and(|start| finished_ns > start)
@@ -1935,7 +1985,12 @@ impl Scheduler {
                 rt.close(RealtimeFailure::Budget);
             }
             let entered = ran_workload && actual_ns != 0 && d.reason == DispatchReason::Realtime;
-            rt.settle(actual_ns, state, finished_ns, entered);
+            rt.charge(actual_ns);
+            if let Some(debt) = &mut self.cpus[cpu].completion {
+                debt.realtime_entered = entered;
+            } else {
+                rt.publish(state, finished_ns, entered);
+            }
         }
         if overrun || carry_failed {
             self.cpus[cpu].quarantine_generation = d.core_generation;

@@ -50,12 +50,14 @@
       "v0303-browser-vm-trial"
     ],
     "v0303-linux-process-trial": [
-      "v0303-linux-vm-trial",
       "v020-production",
-      "cyxia-kernel-core/v0303-linux-process-trial"
+      "cyxia-kernel-core/v0303-linux-process-trial",
+      "cyxia-posix/linux-static",
+      "cyxia-posix/linux-elf"
     ],
     "v0303-native-owner-trial": [
       "v0303-linux-process-trial",
+      "v0303-linux-vm-trial",
       "cyxia-kernel-core/v0303-native-owner-trial",
       "cyxia-posix/native-owner-trial"
     ],

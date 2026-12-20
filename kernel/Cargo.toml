@@ -16,7 +16,7 @@ openssh-server = ["ported", "large-memory", "dep:cyxia-net-transport", "cyxia-ne
 # The isolated fixed-CPU0 fixture stays reachable via
 # --no-default-features --features smp-selftest; the retired CPU0 desktop path
 # requires the explicit legacy-desktop feature.
-default = ["v0199-local-native", "v020-production", "v0303-realtime"]
+default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial"]
 # Without smp-selftest this denotes the legacy-desktop reference profile.
 v0199-local-native = ["legacy-desktop"]
 selftest = ["legacy-desktop"]
@@ -96,12 +96,13 @@ v0303-vm-table-trial = ["v0302-candidate", "prototype-memory"]
 v0303-browser-vm-trial = ["v0303-vm-table-trial"]
 # Restricted internal Linux VM adapter; no Linux package admission is enabled.
 v0303-linux-vm-trial = ["v0303-browser-vm-trial"]
-# Signed, single-threaded AArch64 Linux process slice on the existing VM owner.
-# Separate package signature domain; absent from every default configuration.
-v0303-linux-process-trial = ["v0303-linux-vm-trial", "v020-production", "cyxia-kernel-core/v0303-linux-process-trial"]
+# Default signed AArch64 Linux ABI. Keep the historical feature name for
+# existing deployments. A catalog selects an image, never a Cargo flag.
+# The 1 GiB FrameMeta board and extended browser VM retain separate profiles.
+v0303-linux-process-trial = ["v020-production", "cyxia-kernel-core/v0303-linux-process-trial", "cyxia-posix/linux-static", "cyxia-posix/linux-elf"]
 # Separate signed source-port owner endpoint and native execution mechanisms.
 # This bounded trial assigns no native syscall or production BrowserProfile.
-v0303-native-owner-trial = ["v0303-linux-process-trial", "cyxia-kernel-core/v0303-native-owner-trial", "cyxia-posix/native-owner-trial"]
+v0303-native-owner-trial = ["v0303-linux-process-trial", "v0303-linux-vm-trial", "cyxia-kernel-core/v0303-native-owner-trial", "cyxia-posix/native-owner-trial"]
 # Independent context loans allow real same-address-space SMP execution.
 v0303-group-parallel-trial = ["v0303-native-owner-trial"]
 # Independent aggregate VM capacity; signed grants still control admission.

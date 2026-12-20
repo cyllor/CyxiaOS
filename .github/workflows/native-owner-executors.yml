@@ -272,7 +272,7 @@ jobs:
               tests.host.test_native_wait_resolution \
               tests.host.test_native_wait_signal_mask tests.host.test_application_observation \
               tests.host.test_native_epoll_close \
-              tests.host.test_native_wait_sigreturn tests.host.test_native_boot_poll_gate \
+              tests.host.test_native_wait_sigreturn tests.host.test_native_vfork tests.host.test_native_boot_poll_gate \
               tests.host.test_native_thread_signal_fixture \
               tests.host.test_native_futex_requeue tests.host.test_native_futex_requeue_signal \
               tests.host.test_native_fork_supply tests.host.test_native_fork_recovery \
@@ -422,7 +422,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-epoll, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic]
+        case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-epoll, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic, runtime-linux-fork, runtime-vfork, runtime-vfork-exec]
     env:
       EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: ubuntu-24.04

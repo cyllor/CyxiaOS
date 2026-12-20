@@ -41,9 +41,23 @@ use cyxia_kernel_core::control_plane::{
 mod controller;
 #[path = "smp/irq_timing.rs"]
 mod irq_timing;
-#[cfg(feature = "v0303-realtime-selftest")]
+#[cfg(any(
+    all(feature = "v020-production", feature = "v0303-realtime"),
+    feature = "v0303-realtime-selftest"
+))]
 #[path = "smp/realtime.rs"]
-mod realtime;
+pub(crate) mod realtime;
+// The native gate is also built independently of the isolated trial. The
+// reference board has no qualified strict supply to install at startup.
+#[cfg(any(
+    all(feature = "v020-production", feature = "v0303-realtime"),
+    feature = "v0303-realtime-strict-selftest"
+))]
+#[path = "production/strict_realtime.rs"]
+pub(crate) mod strict_realtime;
+#[cfg(all(feature = "v020-production", feature = "v0303-realtime"))]
+#[path = "production/realtime_policy.rs"]
+pub(crate) mod realtime_policy;
 pub(super) use irq_timing::Arrival as IrqArrival;
 #[cfg(cyxia_signed_resident)]
 pub(super) const IRQ_TIMING_BYTES: usize = irq_timing::PROTECTED_BYTES;

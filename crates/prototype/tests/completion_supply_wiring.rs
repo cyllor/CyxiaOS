@@ -241,7 +241,7 @@ fn driver_proven_no_entry_settles_zero_business_then_paid_completion() {
 }
 
 #[test]
-fn driver_reserve_is_general_only_and_refuses_any_admitted_rt_cpu() {
+fn driver_reserves_an_admitted_rt_pair_without_renewing_the_job() {
     let mut s = scheduler(50_000_000);
     s.admit_realtime(
         ThreadSpec {
@@ -263,13 +263,20 @@ fn driver_reserve_is_general_only_and_refuses_any_admitted_rt_cpu() {
         1,
     )
     .unwrap();
+    let supply =
+        CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
+            .unwrap()
+            .unwrap();
+    assert_eq!(s.active(0), Some(supply.dispatch()));
+    assert_eq!(supply.dispatch().thread, key(257));
+    assert_eq!(s.cpu_spent_ns(0), Ok(JOB_NS + COMPLETION_NS));
+    assert_eq!(s.stats().dispatches, 1);
+    let before = s.realtime_status(key(257)).unwrap();
     assert_eq!(
-        CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS),
-        Err(Error::Unsupported)
+        CompletionSupply::reserve(&mut s, 0, layout(), 2, JOB_NS, 5_000_000, COMPLETION_NS),
+        Err(Error::Busy)
     );
-    assert_eq!(s.active(0), None);
-    assert_eq!(s.cpu_spent_ns(0), Ok(0));
-    assert_eq!(s.stats().dispatches, 0);
+    assert_eq!(s.realtime_status(key(257)).unwrap(), before);
 }
 
 #[test]

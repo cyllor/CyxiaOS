@@ -426,14 +426,47 @@ pub enum DerivationRelation {
     Vfork,
 }
 
+/// Authorization for the two-slot static Linux owner only. A caller cannot
+/// turn a trusted launch edge, a role tag or the unqualified relation mask
+/// below into authority to create a process. The owner must also validate
+/// stopped roots, sanitize inherited objects and commit the D02 reservation.
+#[cfg(feature = "v0303-native-owner-trial")]
+pub fn authorize_static_derivation(
+    profile: &super::startup_catalog_v0199::VerifiedNativeOwnerRuntime,
+    parent: Identity,
+    child: Identity,
+    role: u8,
+    relation: DerivationRelation,
+) -> Result<(), Error> {
+    let allowed = match relation {
+        DerivationRelation::Fork => profile.allows_linux_fork(),
+        DerivationRelation::Vfork => profile.allows_linux_vfork(),
+        DerivationRelation::ThreadClone | DerivationRelation::Exec => false,
+    };
+    if !allowed
+        || !parent.valid()
+        || !child.valid()
+        || parent.generation != child.generation
+        || parent.id == child.id
+        || profile.role() != role
+        || profile.allowed_child_roles() != 0
+        || profile.max_threads_per_process() != 1
+        || profile.max_processes() != 2
+        || profile.max_contexts() != 2
+    {
+        return Err(Error::Unauthorized);
+    }
+    Ok(())
+}
+
 /// Inheritance classes a Linux derivation relation may retain. Same-role only:
 /// a role change is a template-validated admission, never a flag/argv claim.
 /// Mojo endpoints and display credentials are browser-internal and are not
 /// inherited by any Linux relation in the current slice (fail-closed).
 ///
-/// `Vfork` is deliberately `Unauthorized`: admitting it requires real shared-VM
-/// and parent-suspension evidence (BA-07), which does not exist yet. The
-/// workflow must be blocked honestly, not faked with an ordinary fork.
+/// The generic browser model has no signed VM loan or parent suspension.
+/// Its `Vfork` admission remains blocked. Only the separate static owner can
+/// consume an explicit vfork grant through `authorize_static_derivation`.
 pub fn relation_classes(
     relation: DerivationRelation,
     parent_role: Role,

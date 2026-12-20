@@ -1,8 +1,9 @@
 """Execute production Runner reuse, child publication and wait delivery bodies.
 
-Hardware/ELF/filesystem operations are explicit facades; POSIX signals/statuses,
-thread accounting, admission policy and kernel AI counters are real. Negative controls remove each
-publication boundary and must fail the semantic witness that requires it.
+Hardware, ELF and asset metadata are explicit facades. The PC accounting
+branches run with real POSIX identities, signals, descriptors and RAMFS.
+Negative controls remove each publication boundary and must fail the semantic
+witness that requires it.
 """
 import json
 import os
@@ -14,8 +15,17 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from doctor import RUST_BIN, env
 from test_governance_billing_priority import function
+
+
+def desktop_body(source, signature):
+    # This fixture exercises the PC slot limit and thread accounting, even
+    # when rustc runs on Arm. Select the same cfgs as test_page_map_batch.
+    return (function(source, signature)
+            .replace('target_arch = "x86_64"', 'all()')
+            .replace('target_arch = "aarch64"', 'any()'))
 
 
 def production_program():
@@ -24,13 +34,25 @@ def production_program():
     threads = (ROOT / "kernel/src/desktop/user/threads.rs").read_text()
     capacity = (ROOT / "kernel/src/desktop/user/capacity.rs").read_text()
     address_space = (ROOT / "kernel/src/desktop/address_space.rs").read_text()
-    launch = function(user, "fn launch_accounted(")
-    admit = function(spawn, "fn spawn_image_accounted(")
+    lifecycle = (ROOT / "kernel/src/desktop/user/process_lifecycle.rs").read_text()
+    groups = (ROOT / "kernel/src/desktop/user/process_groups.rs").read_text()
+    signals = (ROOT / "kernel/src/desktop/user/signals.rs").read_text()
+    launch = desktop_body(user, "fn launch_accounted(")
+    admit = function(spawn, "pub(super) fn admit_child_receipt(")
     template = (ROOT / "tests/host/child_exit_custody_harness.rs").read_text()
     template = template.replace("// AI_SOURCE", "#[path=" + json.dumps(
         str(ROOT / "kernel/src/desktop/user/ai.rs")) + "] pub mod ai;")
+    for marker, source, signatures in (
+            ("// LIFECYCLE_REQUESTS", lifecycle, ("pub(super) struct ForkRequest",
+                                                  "pub(super) struct ExecRequest")),
+            ("// GROUP_REQUESTS", groups, ("pub(super) enum Operation",
+                                           "pub(super) struct Request"))):
+        template = template.replace(marker, "\n".join(
+            "#[derive(Clone, Copy)]\n" + function(source, signature) for signature in signatures))
     types = [
-        "#[derive(Clone, Copy)]\n" + function(spawn, "pub(super) struct Request"),
+        "#[derive(Clone, Copy)]\n" + function(spawn, "pub(super) enum Request"),
+        function(spawn, "impl Request"),
+        "#[derive(Clone, Copy)]\n" + function(spawn, "pub(super) struct SpawnRequest"),
         "#[derive(Clone, Copy)]\n" + function(spawn, "struct Receipt"),
         function(spawn, "pub(super) struct Children"),
         function(spawn, "impl Children"),
@@ -43,7 +65,10 @@ def production_program():
         function(capacity, signature) for signature in (
             "pub(crate) fn thread_limit(", "pub(super) fn thread_available(",
             "pub(super) fn thread_started(", "pub(super) fn threads_released(")))
-    runner = [function(user, "fn finish("), function(user, "fn block("),
+    runner = [desktop_body(user, "fn finish("), function(user, "fn block("),
+              function(lifecycle, "pub(super) fn lifecycle_waiter("),
+              function(signals, "pub(super) fn prepare_job_signal("),
+              function(signals, "pub(super) fn raise_process_signal("),
               function(spawn, "pub(super) fn request_wait("),
               function(spawn, "pub(super) fn supervisor_result("),
               function(threads, "pub(super) fn refresh_thread_state("),
@@ -53,7 +78,11 @@ def production_program():
         function(user, "fn launch(&mut self,"), launch,
         function(user, "fn kill_runner("),
         function(user, "fn pair(&mut self,"),
-        function(spawn, "fn spawn_image("), admit,
+        function(groups, "pub(super) fn refresh_job_control("),
+        function(signals, "pub(super) fn signal_session_group("),
+        function(spawn, "fn spawn_image("),
+        desktop_body(spawn, "fn spawn_image_accounted("), admit,
+        function(spawn, "pub(super) fn commit_child_receipt("),
         function(spawn, "pub(super) fn service_spawn("),
         function(spawn, "pub(super) fn publish_child_exits("),
         function(spawn, "pub(super) fn collect_children("),
@@ -70,13 +99,21 @@ class ChildExitCustody(unittest.TestCase):
             (directory / "Cargo.toml").write_text(
                 '[package]\nname="child-exit-custody"\nversion="0.1.0"\nedition="2024"\n'
                 '[lib]\npath="harness.rs"\n[features]\ndefault=["ported"]\nported=[]\nfull-os=[]\ncosmic-session=["full-os"]\n'
+                'v0303-browser-x11-selftest=[]\nv0303-browser-wayland-selftest=[]\n'
                 '[dependencies]\ncyxia-posix={path=' + json.dumps(str(ROOT / "crates/posix"))
+                + '}\ncyxia-ai-fs={path=' + json.dumps(str(ROOT / "crates/ai-fs"))
                 + '}\ncyxia-ai-runtime={path=' + json.dumps(str(ROOT / "crates/ai-runtime"))
                 + '}\n[workspace]\n')
             target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target/host-child-exit-custody"))
             command = [str(RUST_BIN / "cargo"), "test", "--offline", "--manifest-path",
                        str(directory / "Cargo.toml"), "--target-dir", str(target), "--lib"]
+            # Real POSIX tables and RAMFS are bounded arrays allocated by
+            # the host test, including debug-mode copies during setup.
+            host = env()
+            host["RUST_MIN_STACK"] = str(16 * 1024 * 1024)
             hook = "        self.publish_child_exits();\n"
+            self.assertEqual(launch.count(hook), 1)
+            self.assertEqual(admit.count(hook), 1)
             controls = [
                 (program.replace(launch, launch.replace(hook, "", 1), 1),
                  "launch_modes_publish_before_overwrite_and_wait_once",
@@ -89,14 +126,14 @@ class ChildExitCustody(unittest.TestCase):
                 self.assertNotEqual(changed, program)
                 source.write_text(changed)
                 result = subprocess.run(command + [selection, "--", "--test-threads=1"],
-                                        cwd=ROOT, env=env(), capture_output=True, text=True, timeout=120)
+                                        cwd=ROOT, env=host, capture_output=True, text=True, timeout=120)
                 output = result.stdout + result.stderr
                 self.assertNotEqual(result.returncode, 0, output)
                 self.assertIn("0 passed; 1 failed", output)
                 self.assertIn(failure, output)
             source.write_text(program)
             result = subprocess.run(command + ["--", "--test-threads=1"],
-                                    cwd=ROOT, env=env(), capture_output=True, text=True, timeout=120)
+                                    cwd=ROOT, env=host, capture_output=True, text=True, timeout=120)
             output = result.stdout + result.stderr
             self.assertEqual(result.returncode, 0, output)
             self.assertIn("12 passed; 0 failed", output)

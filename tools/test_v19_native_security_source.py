@@ -606,7 +606,8 @@ class NativeSecurityWiring(unittest.TestCase):
         manifest = source(ROOT / "kernel/Cargo.toml")
         features = tomllib.loads(manifest)["features"]
         self.assertEqual(features["default"],
-                         ["v0199-local-native", "v020-production", "v0303-realtime"])
+                         ["v0199-local-native", "v020-production", "v0303-realtime",
+                          "v0303-linux-process-trial"])
         enabled = set()
         pending = list(features["default"])
         while pending:
@@ -618,8 +619,12 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertNotIn("v0303-realtime-strict-selftest", enabled)
         self.assertIn("cyxia-kernel-core/v0303-realtime", enabled)
         self.assertNotIn("v0302-candidate", enabled)
+        self.assertTrue({"cyxia-kernel-core/v0303-linux-process-trial", "cyxia-posix/linux-static",
+                         "cyxia-posix/linux-elf"} <= enabled)
+        self.assertFalse({"v0303-linux-vm-trial", "v0303-native-owner-trial",
+                          "v0303-browser-vm-trial", "prototype-memory"} & enabled)
         core = tomllib.loads(source(ROOT / "crates/kernel-core/Cargo.toml"))["features"]
-        self.assertEqual(core["default"], ["v0303-realtime"])
+        self.assertEqual(core["default"], ["v0303-realtime", "v0303-linux-process-trial"])
         self.assertEqual(core["v0303-realtime"], [])
         cases = (
             ("ai-control-native", 3),
@@ -906,7 +911,11 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertLess(dispatch.index("if self != current"), dispatch.index("match self.personality"))
         self.assertLess(dispatch.index("match self.personality"),
                         dispatch.index("match decode_aarch64_authorized_svc_v3("))
-        self.assertIn("Personality::LinuxAarch64 => Ok(Dispatch::Return(-38))", binding)
+        self.assertIn("Personality::LinuxAarch64 => Ok(Self::dispatch_linux(esr, registers))", dispatch)
+        self.assertIn("Personality::LinuxCandidateAarch64 => Ok(Dispatch::Return(-38))", dispatch)
+        self.assertIn("startup_catalog_v0199::VerifiedLinuxPackage", binding)
+        self.assertRegex(signed, r"Dispatch::Return\(result\) => \{[^}]*self\.record_rejection\(result\);"
+                                 r"[^}]*\}\s*(?:[^{}]*?)_ => return Err\(Error::Denied\)")
         adapter = signed.split("impl Task {", 1)[1].split("fn reservation(", 1)[0]
         self.assertLess(adapter.index("registered_role_binding(index, member, captured_ttbr0)"),
                         adapter.index("binding.dispatch_aarch64("))
@@ -984,7 +993,7 @@ class NativeSecurityWiring(unittest.TestCase):
         )
         self.assertRegex(capture, r"binding\s*\.dispatch_aarch64\(\s*current_binding,")
         self.assertIn("Dispatch::Native(call) => Some(call)", capture)
-        self.assertIn("Dispatch::Return(_) => None", capture)
+        self.assertRegex(capture, r"Dispatch::Native\(call\) => Some\(call\),\s*_ => None,")
         self.assertIn("services.permits(&caller, operation, first)", capture)
         self.assertRegex(
             capture,

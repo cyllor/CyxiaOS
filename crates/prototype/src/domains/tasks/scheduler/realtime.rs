@@ -168,22 +168,19 @@ impl RealtimeState {
         runnable.then_some(self.next_release_ns)
     }
 
-    pub(super) fn settle(
-        &mut self,
-        actual_ns: u64,
-        state: RunState,
-        finished_ns: u64,
-        entered: bool,
-    ) {
-        // Even a revoked/late interval is charged. This is an additional
-        // per-job upper bound, not an independent credit that can be refunded.
+    pub(super) fn charge(&mut self, actual_ns: u64) {
+        // Even a revoked/late interval is charged. The service interval has
+        // its own prepaid CPU debit and never replenishes or consumes Q_job.
         self.consumed_ns = self.consumed_ns.saturating_add(actual_ns);
-        // Setup overhead and delegated service are chargeable, but neither
-        // is evidence that the owner actually executed a periodic Sleep.
-        self.blocked_receipt_ns = (entered && state == RunState::Blocked).then_some(finished_ns);
+        self.blocked_receipt_ns = None;
         if self.consumed_ns > self.contract.budget_ns {
             self.close(RealtimeFailure::Budget);
         }
+    }
+
+    pub(super) fn publish(&mut self, state: RunState, finished_ns: u64, entered: bool) {
+        // A service receipt must not backdate a result to the business stop.
+        self.blocked_receipt_ns = (entered && state == RunState::Blocked).then_some(finished_ns);
         if let Some(job) = self.job {
             if finished_ns > job.deadline_ns {
                 self.close(RealtimeFailure::Deadline);
@@ -401,12 +398,8 @@ impl Scheduler {
         if self.cpus[cpu].quarantine_generation != 0 {
             return Err(Error::NotReady);
         }
-        // Converse of the GENERAL-only supply fence (see
-        // Scheduler::cpu_has_admitted_realtime): an RT contract cannot be
-        // admitted onto a CPU that a paired business credit or its retained
-        // completion debt still occupies. Together the two fences make the
-        // stopped-completion supply and RT admission mutually exclusive on one
-        // physical CPU regardless of which is attempted first.
+        // Cannot insert a new alarm underneath a retained business or
+        // service receipt. Already admitted contracts share this ledger.
         if self.cpus[cpu].credit.is_some()
             || self.cpus[cpu].completion.is_some()
             || self
@@ -469,7 +462,9 @@ impl Scheduler {
         now: u64,
     ) -> Result<(), Error> {
         let i = self.thread(key)?;
-        if self.active_dispatches().any(|a| a.grant.thread == key) {
+        if self.completion_slots & (1 << i) != 0
+            || self.active_dispatches().any(|a| a.grant.thread == key)
+        {
             return Err(Error::Busy);
         }
         let thread = self.threads[i].as_mut().ok_or(Error::Stale)?;
@@ -529,7 +524,9 @@ impl Scheduler {
         minimum_turn_ns: u64,
     ) -> Result<bool, Error> {
         let i = self.thread(key)?;
-        if self.active_dispatches().any(|a| a.grant.thread == key) {
+        if self.completion_slots & (1 << i) != 0
+            || self.active_dispatches().any(|a| a.grant.thread == key)
+        {
             return Err(Error::Busy);
         }
         let Some(rt) = self.threads[i]
@@ -573,7 +570,8 @@ impl Scheduler {
             }
             let key = t.spec.key;
             let runnable = t.state == RunState::Runnable;
-            let in_flight = self.active_dispatches().any(|a| a.grant.thread == key);
+            let in_flight = self.completion_slots & (1 << i) != 0
+                || self.active_dispatches().any(|a| a.grant.thread == key);
             self.threads[i]
                 .as_mut()
                 .unwrap()

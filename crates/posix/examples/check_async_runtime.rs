@@ -36,10 +36,9 @@ fn run() -> Result<(), String> {
                 if pending != request {
                     return Err(ReadError::Denied);
                 }
-                let bytes = self
-                    .data
-                    .get(offset as usize..offset as usize + out.len())
-                    .ok_or(ReadError::Io)?;
+                let start = usize::try_from(offset).map_err(|_| ReadError::Io)?;
+                let end = start.checked_add(out.len()).ok_or(ReadError::Io)?;
+                let bytes = self.data.get(start..end).ok_or(ReadError::Io)?;
                 out.copy_from_slice(bytes);
                 self.pending = None;
                 self.reads += 1;
@@ -61,8 +60,21 @@ fn run() -> Result<(), String> {
     };
     let manifest = std::fs::read(manifest_path).map_err(|e| e.to_string())?;
     let bundle = std::fs::read(bundle_path).map_err(|e| e.to_string())?;
+    // The three paths and sizes belong to CYXDSDK1. This checker consumes
+    // unsigned inputs and cannot substitute for kernel signature verification.
+    let paths: [&[u8]; 3] = [
+        dynamic_image::EXECUTABLE_PATH,
+        b"/lib/ld-linux-aarch64.so.1",
+        b"/lib/aarch64-linux-gnu/libc.so.6",
+    ];
     if manifest.len() != 608
         || &manifest[..8] != b"CYXDSDK1"
+        || manifest[8..12] != 1u32.to_le_bytes()
+        || manifest[12..16] != 608u32.to_le_bytes()
+        || word(&manifest, 16) == 0
+        || manifest[64..68] != (paths.len() as u32).to_le_bytes()
+        || manifest[68..72] != 4096u32.to_le_bytes()
+        || manifest[120..128] != [0; 8]
         || bundle.len() as u64 != word(&manifest, 24)
         || Sha256::digest(&bundle)[..] != manifest[32..64]
     {
@@ -72,16 +84,31 @@ fn run() -> Result<(), String> {
     let mut plans = Vec::new();
     let mut total_pages = 0;
     let mut total_reads = 0;
-    for index in 0..3 {
+    let mut previous_end = 0;
+    for (index, expected_path) in paths.iter().enumerate() {
         let record = &manifest[128 + index * 160..128 + (index + 1) * 160];
         if usize::from(record[0]) != index + 1 {
             return Err("unexpected object role".into());
         }
-        let offset = word(record, 8) as usize;
-        let bytes = word(record, 16) as usize;
-        let data = bundle
-            .get(offset..offset + bytes)
+        let path_len = usize::from(record[1]);
+        if record[2..8] != [0; 6]
+            || record[80..144].get(..path_len) != Some(*expected_path)
+            || record[80 + path_len..].iter().any(|&b| b != 0)
+        {
+            return Err("unexpected object path or reserved fields".into());
+        }
+        let offset = usize::try_from(word(record, 8)).map_err(|_| "object outside container")?;
+        let bytes = usize::try_from(word(record, 16)).map_err(|_| "object outside container")?;
+        let end = offset
+            .checked_add(bytes)
             .ok_or("object outside container")?;
+        let data = bundle
+            .get(offset..end)
+            .filter(|data| {
+                !data.is_empty() && offset >= previous_end && offset.is_multiple_of(4096)
+            })
+            .ok_or("object outside container")?;
+        previous_end = end;
         let digest: [u8; 32] = Sha256::digest(data).into();
         if digest != record[48..80] {
             return Err("object digest differs".into());
@@ -132,6 +159,9 @@ fn run() -> Result<(), String> {
                 break plan;
             }
         };
+        if index == 0 && plan.interpreter_path() != Some(paths[1]) {
+            return Err("PT_INTERP differs from SDK loader".into());
+        }
         let metadata_reads = source.reads;
         let mut pages = 0;
         let mut page_hash = Sha256::new();
@@ -160,9 +190,10 @@ fn run() -> Result<(), String> {
     }
     let base = 384u64 << 30;
     let mut stack = [0; 16 * 1024];
-    // Fixed host-test bytes only. Production calls this helper with boot entropy.
+    // No vDSO is mapped in this host check. Zero omits AT_SYSINFO_EHDR.
+    // Production supplies boot entropy and the actual sealed mapping.
     let entry =
-        dynamic_image::build_initial_stack(&mut stack, base, &plans[0], &plans[1], [0x5a; 16])
+        dynamic_image::build_initial_stack(&mut stack, base, &plans[0], &plans[1], [0x5a; 16], 0)
             .map_err(|e| format!("initial stack: {e:?}"))?;
     assert_eq!(entry.pc, plans[1].entry());
     assert_eq!(entry.tpidr_el0, 0);

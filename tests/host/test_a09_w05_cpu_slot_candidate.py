@@ -227,8 +227,14 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
                 self.assertIn(needle, self.business)
         # V1 keeps the local root GENERAL. A v2 selection must follow
         # the same signed contract and publication checks as every worker.
-        self.assertIn("if slot == 0 && !package.realtime.contains_selector(0)", self.business)
-        self.assertIn(".contract_for(slot as u16, digest, 0)", self.business)
+        policy = (BUSINESS.parent / "realtime_policy.rs").read_text()
+        self.assertIn("if root.selector == 0 && !root.roster.contains_selector(0)", policy)
+        self.assertIn(".contract_for(root.selector, root.image, 0)", policy)
+        self.assertIn("roster: &package.realtime,", self.business)
+        self.assertIn("selector: slot as u16,", self.business)
+        self.assertIn("image: digest,", self.business)
+        self.assertIn("policy::select::<1, 1, BUSINESS_RECORDS>(Request::Catalog(root))", self.business)
+        self.assertIn("Admitted::Soft(contract) => Some(contract)", self.business)
         self.assertIn("routes[business_record(slot)].1 = Some(task)", self.business)
         self.assertIn("scheduler.stage_realtime(spec, contract, placement, now_ns())", self.business)
         # Blocker regressions caught in final review: live/CLOSED CPU0 root

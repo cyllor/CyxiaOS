@@ -1,7 +1,9 @@
 """Execute actual fork/exec memory phases with counted work and admission seams.
 
-Production runtime_launch, exec/fork fixed-page copying and scoped VM lookup are
-extracted on every run. VmPool fork/retire are explicit counted seams; their
+Production runtime_launch, signed Linux derivation, authorization, exec/fork
+fixed-page copying and scoped VM lookup are extracted on every run. The signed
+profile, VM registration, FDs, D02, scheduler release and signal delivery use
+counted seams. VmPool fork/retire are also explicit counted seams; their
 implementation is tested by the pool suite. This proves retained request/cursor ordering and work
 bounds, not that a target turn finishes within its unchanged D01 reservation.
 """
@@ -17,6 +19,7 @@ from test_chromium_native_vm import ROOT, block, declaration
 
 RUNTIME = ROOT / "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs"
 FORK = RUNTIME.parent.parent / "task_vm/fork.rs"
+LINUX_FORK = RUNTIME.with_suffix("") / "linux_fork.rs"
 TEMPLATE = Path(__file__).with_name("native_owner_fork_staging_harness.rs.in")
 
 
@@ -26,11 +29,20 @@ def source(runtime=None, fork=None):
     context = (ROOT / "crates/arch-aarch64/src/user.rs").read_text()
     business = (ROOT / "kernel/src/arch/aarch64/production/signed_business.rs").read_text()
     image = (ROOT / "crates/kernel-core/src/control_plane/pie_image_v0199.rs").read_text()
+    derivation = LINUX_FORK.read_text()
+    inheritance = (ROOT / "crates/kernel-core/src/security/inheritance_matrix.rs").read_text()
     replacements = {
+        "// ACTUAL_FIXED_FORK_PREFLIGHT": block(FORK.parent.with_suffix(".rs").read_text(),
+                                               "pub(super) fn fixed_fork_ready("),
+        "// ACTUAL_DERIVATION": block(inheritance, "pub enum DerivationRelation {", True)
+            + "\n" + block(inheritance, "pub fn authorize_static_derivation("),
         "// ACTUAL_GROUP_METHODS": "\n".join(block(runtime, signature) for signature in (
             "pub(super) fn runtime_launch(", "fn runtime_launch_memory_step(", "fn runtime_space_call<",
             "fn runtime_retain_vm_result<",
-            "fn runtime_exec_memory_step(", "fn runtime_fixed_writable(",
+            "fn runtime_exec_memory_step(", "fn runtime_fixed_writable(", "fn runtime_wait_word(",
+        )) + "\n" + "\n".join(block(derivation, signature) for signature in (
+            "pub(super) fn runtime_linux_fork(", "fn runtime_abort_linux_copy(",
+            "pub(in super::super) fn runtime_linux_child_signal(",
         )),
         "// ACTUAL_RECORDS": "\n".join(block(runtime, signature, True) for signature in (
             "pub(super) struct Descriptor {", "enum Mode {", "struct Child {", "struct LaunchPreparation {",
@@ -60,7 +72,7 @@ class NativeOwnerForkStagingTests(unittest.TestCase):
             path.write_text(source())
             for profile, options, cases in (
                 ("fork-vm", ["--cfg", 'feature="v0303-native-fork-vm-trial"'], 10),
-                ("legacy", [], 3),
+                ("legacy", [], 8),
             ):
                 with self.subTest(profile=profile):
                     compiled = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",

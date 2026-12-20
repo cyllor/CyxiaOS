@@ -274,8 +274,8 @@ class StoppedWorkerRegisterRunTests(unittest.TestCase):
     def test_fork_vm_registers_only_sample_failure_with_original_deadline(self):
         workload = native_owner_native_ci.NativeWorkload("runtime-fork-vm")
         self.assertEqual(getattr(workload, "failure_register_cpus", ()), (1, 2, 3))
-        self.assertEqual(len(native_owner_native_ci.CASES), 11)
-        for case in native_owner_native_ci.LEGACY_CASES:
+        self.assertEqual(len(native_owner_native_ci.CASES), 14)
+        for case in (*native_owner_native_ci.LEGACY_CASES, *native_owner_native_ci.DERIVATION_CASES):
             if case != "runtime-fork-vm":
                 self.assertEqual(getattr(native_owner_native_ci.NativeWorkload(case),
                                          "failure_register_cpus", ()), ())

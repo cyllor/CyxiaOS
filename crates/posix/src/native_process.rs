@@ -325,6 +325,22 @@ impl<'a> Descriptors<'a> {
         })
     }
 
+    /// A signed same-role Linux child inherits the complete static pipe table.
+    /// The launch endpoint's cross-role mapping policy is independent. Reject
+    /// a table containing any other capability before retaining references.
+    pub fn prepare_linux_fork(&self, child_owner: u32) -> Result<Self, Errno> {
+        for handle in self.process.fds.iter().flatten() {
+            if !matches!(self.process.objects.get(*handle)?.object, Object::Pipe(_)) {
+                return Err(Errno::Access);
+            }
+        }
+        Ok(Self {
+            process: self.process.fork_descriptors(child_owner)?,
+            #[cfg(feature = "native-ipc-trial")]
+            page: None,
+        })
+    }
+
     /// Exec unshares the table and closes CLOEXEC using actual OFD references.
     /// The returned table is private; the old table remains intact until the
     /// kernel commits the new image, then calls close_all on the old table.

@@ -193,6 +193,7 @@ class NativeArenaRecoveryTests(unittest.TestCase):
             path, binary = folder / "recovery.rs", folder / "recovery"
             path.write_text(source)
             built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                "--cfg", 'feature="v0303-native-owner-trial"',
                 "--cfg", 'feature="v0303-group-arena-trial"',
                 "--cfg", 'feature="v0303-group-parallel-trial"', str(path), "-o", str(binary)],
                 capture_output=True, text=True, timeout=60)

@@ -901,7 +901,7 @@ jobs:
             > "$process_output/prepare.json" 2> "$process_output/prepare.log"
           CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$process_output/fixture/catalog" \
             cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
-              --features v0303-linux-process-trial --message-format=json-render-diagnostics \
+              --features v0303-linux-process-trial,v0303-linux-vm-trial --message-format=json-render-diagnostics \
               > "$process_output/build.jsonl" 2> "$process_output/build.log"
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel "$process_output/kernel.elf"
           python3 -B - <<'PY_CHECK_PROCESS'

@@ -1607,6 +1607,63 @@ fn check_boot_scoped_ipc(
     );
     assert_eq!(queue.pending(), 1);
 
+    let wrong_holder = Identity {
+        generation: sender.generation + 1,
+        ..sender
+    };
+
+    // Only the default build authorizes a CPU0 lookup without an
+    // independent epoch. Keep this check on the real policy and table.
+    #[cfg(not(feature = "unified-cpu-pool"))]
+    {
+        assert_eq!(
+            caps.lookup_current(policy, &valid, sender, 0, handle, label, target, |r| {
+                assert_eq!(*r, record);
+                Ok(())
+            }),
+            Ok(record)
+        );
+        assert_eq!(
+            caps.lookup_current(
+                policy,
+                &valid,
+                sender,
+                1,
+                handle,
+                label,
+                target,
+                |_| panic!("legacy lookup_current widened authority to CPU1"),
+            ),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            caps.lookup_current(
+                policy,
+                &valid,
+                wrong_holder,
+                0,
+                handle,
+                label,
+                target,
+                |_| panic!("stale holder reached lookup_current live check"),
+            ),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            caps.lookup_current(
+                policy,
+                &valid,
+                sender,
+                0,
+                handle ^ (1_u64 << 32),
+                label,
+                target,
+                |_| panic!("stale capability reached lookup_current live check"),
+            ),
+            Err(Error::Stale)
+        );
+    }
+
     #[cfg(feature = "unified-cpu-pool")]
     {
         use cyxia_kernel_core::control_plane::role_authority_candidate::Placement;
@@ -1628,6 +1685,15 @@ fn check_boot_scoped_ipc(
                 |_| Ok(()),
             )
         };
+        assert_eq!(
+            check(
+                0,
+                true,
+                CANDIDATE_AUTHORITY_EPOCH,
+                observed(CANDIDATE_AUTHORITY_EPOCH)
+            ),
+            Ok(record)
+        );
         // The candidate boundary does not authorize by CPU position: an
         // eligible nonzero CPU succeeds and an ineligible CPU0 fails.
         assert!(
@@ -1682,9 +1748,9 @@ fn check_boot_scoped_ipc(
         // observation input, so it must refuse every use, including CPU0.
         for cpu in [0usize, 1] {
             assert_eq!(
-                caps.lookup_current(policy, &valid, sender, cpu, handle, label, target, |_| Ok(
-                    ()
-                ),),
+                caps.lookup_current(policy, &valid, sender, cpu, handle, label, target, |_| {
+                    panic!("missing epoch reached the live object check")
+                }),
                 Err(Error::Unknown)
             );
         }
@@ -1727,10 +1793,6 @@ fn check_boot_scoped_ipc(
             ),
             Err(Error::Stale)
         );
-        let wrong_holder = Identity {
-            generation: sender.generation + 1,
-            ..sender
-        };
         assert_eq!(
             caps.lookup_current_authorized(
                 policy,
@@ -1749,57 +1811,6 @@ fn check_boot_scoped_ipc(
             ),
             Err(Error::Stale)
         );
-        // The feature branch of the existing lookup_current must keep the
-        // legacy CPU0 placement gate on a real policy/table: CPU0 still
-        // authorizes, CPU1 is not widened, and stale holder/capability
-        // generations fail before verify_live.
-        assert_eq!(
-            caps.lookup_current(policy, &valid, sender, 0, handle, label, target, |r| {
-                assert_eq!(*r, record);
-                Ok(())
-            }),
-            Ok(record)
-        );
-        assert_eq!(
-            caps.lookup_current(
-                policy,
-                &valid,
-                sender,
-                1,
-                handle,
-                label,
-                target,
-                |_| panic!("feature lookup_current widened authority to CPU1"),
-            ),
-            Err(Error::Unauthorized)
-        );
-        assert_eq!(
-            caps.lookup_current(
-                policy,
-                &valid,
-                wrong_holder,
-                0,
-                handle,
-                label,
-                target,
-                |_| panic!("stale holder reached lookup_current live check"),
-            ),
-            Err(Error::Stale)
-        );
-        assert_eq!(
-            caps.lookup_current(
-                policy,
-                &valid,
-                sender,
-                0,
-                handle ^ (1_u64 << 32),
-                label,
-                target,
-                |_| panic!("stale capability reached lookup_current live check"),
-            ),
-            Err(Error::Stale)
-        );
-
         // svc::send and svc::receive share authorize(). A placement for a
         // different CPU, or an ineligible placement for the calling CPU, is
         // denied before live verification, payload checks or credit changes.
