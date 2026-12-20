@@ -24,7 +24,10 @@ mod group_shared {
     fn with_business_ledger<T>(
         f: impl FnOnce(&mut Ledger<'_>) -> Result<T, SvcError>,
     ) -> Result<T, SvcError> {
-        LEDGER.with(|cell| f(&mut cell.borrow_mut()))
+        LEDGER.with(|cell| {
+            let mut ledger = cell.try_borrow_mut().map_err(|_| SvcError::Busy)?;
+            f(&mut ledger)
+        })
     }
 
     // Only fields used by the unchanged import gate. No guest-visible handler
@@ -162,8 +165,19 @@ mod group_shared {
         assert!(browser.export_ipc_page(FD, OBJECT, source.subject()).is_err());
         assert!(browser.export_ipc_page(FD, object, renderer.subject()).is_err());
         assert!(browser.export_ipc_page(FD+1, object, source.subject()).is_err());
+        // A competing core can hold the gate across more than one turn.
+        // No receiver slot or Share may be published before acquisition.
+        LEDGER.with(|cell| {
+            let _held = cell.borrow_mut();
+            for _ in 0..2 {
+                let grant = browser.export_ipc_page(FD, object, source.subject()).unwrap();
+                assert_eq!(renderer.import_ipc_page(FD, grant), Ok(false));
+                assert_eq!(renderer.header.backings.custody_count(), 0);
+                assert_eq!(renderer.acquire(rw), Err(linux_vm::Error::Access));
+            }
+        });
         let grant = browser.export_ipc_page(FD, object, source.subject()).unwrap();
-        renderer.import_ipc_page(FD, grant).unwrap();
+        assert_eq!(renderer.import_ipc_page(FD, grant), Ok(true));
         assert!(renderer.export_ipc_page(FD, object, renderer.subject()).is_err());
         let r = renderer.acquire(rw).unwrap();
         let alias = renderer.alias(r, rw);
@@ -287,6 +301,20 @@ mod group_shared {
         assert_eq!(vm.acquire(Protection::Read), Err(linux_vm::Error::Access));
         with_business_ledger(|l| l.check_unreferenced(live.handle)).unwrap();
         with_business_ledger(|l| l.check_unreferenced(replacement.handle)).unwrap();
+        // Busy after entering the ledger is an import failure, even if the
+        // first frame was retained before the second was found exclusive.
+        with_business_ledger(|l| {
+            l.retain(replacement.handle, Reference::Mapping, |_| Ok(()))?;
+            l.claim_jit(replacement.handle)
+        }).unwrap();
+        assert_eq!(vm.import_existing_shared(FD, current, source, &[live.handle, replacement.handle]),
+            Err(SvcError::Busy));
+        assert_eq!(vm.header.backings.custody_count(), 0);
+        with_business_ledger(|l| l.check_unreferenced(live.handle)).unwrap();
+        with_business_ledger(|l| {
+            l.release_jit(replacement.handle)?;
+            l.release_ref(replacement.handle, Reference::Mapping, |_| Ok(()))
+        }).unwrap();
         vm.import_existing_shared(FD, current, source, &[live.handle, replacement.handle]).unwrap();
         let borrower = vm.header.owner_binding;
         vm.header.execution.enter(borrower, 2, 73).unwrap();
