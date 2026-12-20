@@ -1080,10 +1080,15 @@ fn try_claim_scheduler() -> bool {
     // peer reserves its bit before publishing its mailbox, so a stale empty
     // scan cannot admit work after that reservation. Already admitted access
     // is not revoked by this gate.
-    !settlement::occupied()
+    #[cfg(feature = "scheduler-gate-probe")]
+    let attempt_ns = now_ns();
+    let claimed = !settlement::occupied()
         && SCHEDULER_GATE
             .compare_exchange(0, SCHEDULER_HELD, Ordering::Acquire, Ordering::Relaxed)
-            .is_ok()
+            .is_ok();
+    #[cfg(feature = "scheduler-gate-probe")]
+    scheduler_gate_probe::attempt(cpu::registered_slot(), attempt_ns, claimed);
+    claimed
 }
 
 pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {

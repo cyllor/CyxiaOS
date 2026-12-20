@@ -251,6 +251,15 @@ class SchedulerGateProbeTest(unittest.TestCase):
                            if line.strip() == "mod scheduler_gate_probe;")
         self.assertEqual(lines[declaration - 2].strip(), f'#[cfg(feature = "{FEATURE}")]')
 
+    def test_ordinary_admission_attempts_are_observed(self):
+        claim = function(BUSINESS.read_text(), "fn try_claim_scheduler(")
+        self.assertIn("let claimed = !settlement::occupied()", claim)
+        self.assertIn(
+            "scheduler_gate_probe::attempt(cpu::registered_slot(), attempt_ns, claimed);",
+            claim,
+        )
+        self.assertIn("let attempt_ns = now_ns();", claim)
+
     def test_gate_and_poll_order_is_unchanged(self):
         business = BUSINESS.read_text()
         claim = function(business, "fn try_claim_settlement_scheduler(")

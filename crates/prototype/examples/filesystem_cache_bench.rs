@@ -162,4 +162,77 @@ fn run() {
         PASSES * (FILE_BYTES / CHUNK),
         demand_elapsed as f64 / (PASSES * (FILE_BYTES / CHUNK)) as f64
     );
+
+    // The cold/demand passes above leave the most recent cache window hot.
+    // Measure the same lookup+copy interval used by read_admitted without
+    // conflating it with a page miss, journal I/O, or the kernel BUSY gate.
+    const HOT_CALLS: usize = 512;
+    let hot_offset = FILE_BYTES - CHUNK;
+    let warm = fs
+        .read(
+            h,
+            hot_offset as u64,
+            &mut out,
+            1_000_000_000,
+            &mut journal,
+            &mut disk,
+            &mut scratch,
+        )
+        .unwrap();
+    assert_eq!(warm, CHUNK);
+    let before_hot = fs.metrics();
+    assert_eq!(before_hot.cache_misses, m.cache_misses, "hot window missed");
+    assert_eq!(before_hot.readahead_pages, m.readahead_pages);
+    assert!(before_hot.cache_hits > m.cache_hits);
+
+    let mut hot_times = Vec::with_capacity(HOT_CALLS);
+    let mut hot_bytes = 0usize;
+    let hot_start = Instant::now();
+    for _ in 0..HOT_CALLS {
+        let start = Instant::now();
+        let n = fs
+            .read(
+                h,
+                hot_offset as u64,
+                &mut out,
+                1_000_000_000,
+                &mut journal,
+                &mut disk,
+                &mut scratch,
+            )
+            .unwrap();
+        hot_times.push(start.elapsed().as_nanos());
+        hot_bytes += n;
+        black_box(out[0]);
+    }
+    let hot_elapsed = hot_start.elapsed().as_nanos();
+    let after_hot = fs.metrics();
+    assert_eq!(after_hot.cache_misses, before_hot.cache_misses);
+    assert_eq!(after_hot.readahead_pages, before_hot.readahead_pages);
+    assert_eq!(
+        after_hot.cache_hits,
+        before_hot.cache_hits + (HOT_CALLS * CHUNK / BLOCK_SIZE) as u64
+    );
+    hot_times.sort_unstable();
+    let hot_p50 = hot_times[HOT_CALLS / 2];
+    let hot_p95 = hot_times[HOT_CALLS * 95 / 100];
+    let hot_max = hot_times[HOT_CALLS - 1];
+
+    let source = [0x5a; CHUNK];
+    let source = black_box(&source);
+    let mut destination = black_box([0u8; CHUNK]);
+    let copy_start = Instant::now();
+    for _ in 0..HOT_CALLS {
+        destination.copy_from_slice(source);
+        black_box(&destination);
+    }
+    let copy_elapsed = copy_start.elapsed().as_nanos();
+    println!(
+        "hot_calls={HOT_CALLS} hot_bytes={hot_bytes} hot_elapsed_ns={hot_elapsed} hot_p50_ns={hot_p50} hot_p95_ns={hot_p95} hot_max_ns={hot_max} hot_per_page_ns={:.2} hot_cache_hits_delta={} hot_cache_misses_delta={} hot_readahead_delta={} memcpy64k_elapsed_ns={copy_elapsed} memcpy64k_per_call_ns={:.2}",
+        hot_elapsed as f64 / hot_bytes as f64 * BLOCK_SIZE as f64,
+        after_hot.cache_hits - before_hot.cache_hits,
+        after_hot.cache_misses - before_hot.cache_misses,
+        after_hot.readahead_pages - before_hot.readahead_pages,
+        copy_elapsed as f64 / HOT_CALLS as f64
+    );
 }
