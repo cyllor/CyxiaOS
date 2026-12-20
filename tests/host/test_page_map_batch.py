@@ -238,6 +238,7 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
 extern crate self as cyxia_arch_x86_64;
 extern crate self as cyxia_posix;
 extern crate self as cyxia_contracts;
+pub const CPU_CAPACITY: usize = 8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Errno { Inval, Nodev, Io, Fault, Busy, Nomem, Access, Badf, Mfile, Overflow, Perm, Exist, Again }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

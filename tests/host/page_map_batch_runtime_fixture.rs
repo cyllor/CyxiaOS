@@ -1,5 +1,6 @@
 use crate::{code_permissions::{self, Backend, Pages, Phase, PhaseTable}, space::Error};
 use std::sync::atomic::{AtomicBool as StdBool, AtomicU64, Ordering};
+const CPUS: usize = crate::CPU_CAPACITY;
 pub static TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 @RAM@
 static CPU: AtomicU64 = AtomicU64::new(0);
