@@ -44,11 +44,15 @@ def sources():
 def receipt_required_pass(receipt, exit_code):
     """Accept a timing-only FAIL only with explicit completed necessary checks."""
     timing = receipt.get("owner_uart", {}).get("timing", {})
+    dma = receipt.get("dma")
     return (exit_code == 0 and receipt.get("required_status") == "PASS"
             and timing.get("status") in ("PASS", "FAIL")
             and timing.get("blocking") is False
             and receipt.get("status") == timing["status"]
-            and isinstance(receipt.get("dma"), dict))
+            and isinstance(dma, dict) and dma.get("complete") is True
+            and all(type(dma.get(key)) is int and dma[key] == 0
+                    for key in ("registered_mask", "confirmed_mask", "unknown_mask"))
+            and dma.get("devices") == [])
 
 
 def run(output, qemu_sha256):

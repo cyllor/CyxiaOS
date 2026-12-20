@@ -74,8 +74,10 @@ class WindowTimingSeparationTests(unittest.TestCase):
                 uart_timing(elapsed, hz)
 
     def test_only_completed_required_checks_can_pass_with_a_timeout(self):
+        dma = {"registered_mask": 0, "confirmed_mask": 0, "unknown_mask": 0,
+               "complete": True, "devices": []}
         receipt = {"status": "FAIL", "required_status": "PASS",
-                   "owner_uart": {"timing": uart_timing(1500, 100000)}, "dma": {"registered_mask": 0}}
+                   "owner_uart": {"timing": uart_timing(1500, 100000)}, "dma": dma}
         self.assertTrue(receipt_required_pass(receipt, 0))
         self.assertFalse(receipt_required_pass(receipt, 1))
         for key in ("required_status", "owner_uart", "dma"):
@@ -84,6 +86,12 @@ class WindowTimingSeparationTests(unittest.TestCase):
             self.assertFalse(receipt_required_pass(incomplete, 0))
         self.assertFalse(receipt_required_pass(dict(receipt, required_status="FAIL"), 0))
         self.assertFalse(receipt_required_pass(dict(receipt, status="PASS"), 0))
+        for invalid_dma in ({}, {"registered_mask": 0}, dict(dma, complete=False),
+                            dict(dma, unknown_mask=1), dict(dma, confirmed_mask=1),
+                            dict(dma, registered_mask=1), dict(dma, devices=[{}]),
+                            dict(dma, registered_mask=False)):
+            with self.subTest(dma=invalid_dma):
+                self.assertFalse(receipt_required_pass(dict(receipt, dma=invalid_dma), 0))
 
 
 class NativeWindowEvidenceTests(unittest.TestCase):
