@@ -1,5 +1,6 @@
 """Drive the signed resident PMU seam and the production continuous ledger."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -13,7 +14,11 @@ def harness():
     ledger = (ROOT / "crates/kernel-core/src/control_plane/role_budget_v0199.rs").read_text()
     return "\n".join([
         ledger_source(),
-        "impl Cpu0BudgetLedger {" + function(ledger, "pub fn lifetime_total(") + "}",
+        "impl Cpu0BudgetLedger {" + function(ledger, "pub fn lifetime_total(")
+        + function(ledger, "pub fn kernel_coordination_spent(") + "}",
+        *(re.search(r"const " + name + r":.*?;", src)[0] for name in
+          ("CONSOLE_TURN_NS", "CONSOLE_GAP_HEADROOM_NS", "MIN_CONSOLE_TURN_NS")),
+        function(src, "fn console_turn_quota("),
         r"""
         use std::sync::atomic::{AtomicU64, Ordering};
         static WALL:AtomicU64=AtomicU64::new(0);
@@ -48,7 +53,8 @@ def harness():
         function(src, "fn cpu_since("), function(src, "pub(super) fn account_gap("), "}",
         function(src, "struct Continuous {"), function(src, "struct Budget {"),
         "impl Budget {", *(function(src, "fn " + name + "(") for name in (
-            "sample_gap", "finish_cpu0_turn", "note_gap", "evidence_debit")), "}",
+            "sample_gap", "finish_cpu0_turn", "note_gap", "evidence_debit",
+            "finish_realtime_publication")), "}",
         r"""
         fn start() -> Budget {
             let mut ledger=Cpu0BudgetLedger::new();
@@ -60,6 +66,29 @@ def harness():
             }),quiescent_boot:false,gap_window:0,gap_window_ns:0,gap_high_water_ns:0}
         }
         pub(super) fn verify() {
+            // PR 397, periodic-on, window 319. A one-time publication burst
+            // followed by ordinary control work must leave room for the UART.
+            let mut b=start();
+            set(2_000_000,1_711_931);
+            b.finish_realtime_publication().unwrap();
+            assert_eq!(b.ledger.kernel_coordination_spent(),1_711_931);
+            assert_eq!(b.evidence_debit(),Ok(1_711_931));
+            assert_eq!(console_turn_quota(&b.ledger,2_000_000,b.gap_high_water_ns),None);
+            set(WINDOW_NS+1,1_711_931);
+            b.sample_gap().unwrap();
+            set(WINDOW_NS+500_000,1_911_931);
+            b.sample_gap().unwrap();
+            assert_eq!(console_turn_quota(&b.ledger,WINDOW_NS+500_000,1_711_931),None);
+            assert_eq!(console_turn_quota(&b.ledger,WINDOW_NS+500_000,b.gap_high_water_ns),
+                       Some(300_000));
+            assert_eq!(b.ledger.lifetime_total(),Ok(1_911_931));
+            set(2*WINDOW_NS+1,1_911_931);
+            b.sample_gap().unwrap();
+            assert_eq!(b.gap_high_water_ns,200_000);
+            let mut b=start();
+            set(3_000_000,KERNEL_COORDINATION_LIMIT_NS+1);
+            assert!(matches!(b.finish_realtime_publication(),Err(Fault::Coordination{..})));
+            assert!(b.ledger.ordinary_closed());
             for (end,delta,cost) in [(110,0,0),(111,0,0),(120,2,0),(120,2,2),
                                      (120,5,2),(WINDOW_NS+30,7,4)] {
                 let mut b=start();

@@ -1441,6 +1441,17 @@ impl Budget {
         Ok(end)
     }
 
+    /// Opening the RT catalog and reporting the boot roster happen once.
+    /// Charge that interval in full, including any overrun, before collecting
+    /// the recurring gap estimate for ordinary console turns. Keep previous
+    /// completed-window peaks and every debit in the live ledger.
+    #[cfg(all(cyxia_business_package, cyxia_business_realtime, cyxia_startup_catalog))]
+    fn finish_realtime_publication(&mut self) -> Result<(), Fault> {
+        self.sample_gap()?;
+        self.gap_window_ns = 0;
+        Ok(())
+    }
+
     /// Advance both wall boundaries together. The scheduler interval is
     /// nested inside the two PMU samples. Admission and submission overhead
     /// outside that interval still belongs to EL1, including all idle probes.
@@ -5263,6 +5274,10 @@ pub(super) fn run(info: &BootInfo) -> ! {
         u64::from(legacy_control_ready),
         policy.boot_epoch(),
     );
+    #[cfg(all(cyxia_business_package, cyxia_business_realtime, cyxia_startup_catalog))]
+    if let Err(fault) = budget.finish_realtime_publication() {
+        fence(info, budget, OutputQueue::new(), fault);
+    }
     let mut pending = OutputQueue::new();
     let Err(fault) = run_tasks(
         info,
