@@ -1,7 +1,7 @@
 # 架构合同裁决记录：CPU 默认路径与跨册冲突
 
-日期：2026-12-20（Asia/Shanghai）  
-性质：owner 裁决输入；只固定规范口径，不提升 G0–G5、`formal_MODEL_CHECK` 或运行证据状态。  
+日期：2026-12-20（Asia/Shanghai）
+性质：owner 裁决输入；只固定规范口径，不提升 G0–G5、`formal_MODEL_CHECK` 或运行证据状态。
 关联复核：`CyxiaOS_V0.30.3_架构与代码瓶颈复核_20261220.md`（D01–D07、P1–P9）。
 
 ## D01 原生 ABI 与 app-net
