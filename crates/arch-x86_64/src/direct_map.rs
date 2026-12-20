@@ -4,7 +4,7 @@ use cyxia_contracts::{MemoryRegion, RegionKind};
 
 const PAGE: u64 = 4096;
 const MAX_RAM_REGIONS: usize = 8;
-const MAX_GUARDS: usize = 12;
+const MAX_GUARDS: usize = 3 * cyxia_contracts::CPU_CAPACITY;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Coverage {

@@ -74,7 +74,7 @@ fn malformed_or_unbounded_input_is_rejected_before_publication() {
     reserved.kind = RegionKind::Reserved;
     assert!(Coverage::from_boot_regions(&[reserved], &[], LIMIT).is_none());
     assert!(Coverage::from_boot_regions(&[ram(PAGE, PAGE); 9], &[], LIMIT).is_none());
-    assert!(Coverage::from_boot_regions(&regions, &[(PAGE, 2 * PAGE); 13], LIMIT).is_none());
+    assert!(Coverage::from_boot_regions(&regions, &[(PAGE, 2 * PAGE); 25], LIMIT).is_none());
     assert!(Coverage::from_boot_regions(&regions, &[(PAGE, 2 * PAGE); 2], LIMIT).is_none());
 }
 
