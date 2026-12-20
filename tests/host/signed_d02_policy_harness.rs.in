@@ -1120,3 +1120,32 @@ fn expiry_and_retirement_use_only_owner_receipts() {
         Err(Error::Stale)
     );
 }
+
+#[test]
+fn cpu0_terminal_preserves_early_and_late_owner_effects_and_expires_only_empty_work() {
+    for effect in [false, true] {
+        let mut f = fixture();
+        accept_fixture(&mut f, NOW).unwrap();
+        let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+        assert_eq!(
+            signed_d02::terminal(&mut f.owner, &f.desired, f.scope, work, NOW),
+            Err(Error::NotReady)
+        );
+        if effect {
+            serve_one(&mut f, 1, NOW + 1_000, NOW + 2_000, NOW + 3_000).unwrap();
+        }
+        let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+        let early = signed_d02::terminal(&mut f.owner, &f.desired, f.scope, work, UNTIL - 1);
+        let late = signed_d02::terminal(&mut f.owner, &f.desired, f.scope, work, UNTIL).unwrap();
+        if effect {
+            assert_eq!(early, Ok(late));
+            assert_eq!(late.decode().unwrap().state, ActionStatus::Applied);
+        } else {
+            assert_eq!(early, Err(Error::NotReady));
+            assert_eq!(late.decode().unwrap().state, ActionStatus::Cancelled);
+        }
+        assert_eq!(signed_d02::terminal(&mut f.owner, &f.desired, f.scope, work, UNTIL + 1), Ok(late));
+        assert_eq!(signed_d02::report(&f.owner, f.scope), Ok(late));
+        assert!(f.desired.pending(signed_d02::DOMAIN, GROUP).unwrap().is_some());
+    }
+}

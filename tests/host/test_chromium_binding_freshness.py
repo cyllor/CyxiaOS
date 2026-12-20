@@ -25,6 +25,11 @@ from tools import chromium_port as port
 PROFILES = ("upstream-linux-arm64", "cyxiaos-arm64-small-va")
 DRIFTED_INTEGRATION_SOURCE = "kernel/Cargo.toml"
 NATIVE_GROUP_CAPACITY_SOURCES = (
+    "crates/kernel-core/src/control_plane/d02_policy_origin.rs",
+    "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs",
+    "kernel/src/arch/aarch64/production/signed_business/pool/affinity.rs",
+    "kernel/src/arch/aarch64/production/signed_control/native/observation.rs",
+    "kernel/src/arch/aarch64/production/signed_d02.rs",
     "crates/kernel-core/src/control_plane/pie_image_v0199/native_dynamic.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/group_custody.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/parallel.rs",

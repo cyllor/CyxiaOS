@@ -38,6 +38,10 @@ pub(super) enum Origin {
 pub(super) struct Request {
     pub dispatch: Dispatch,
     pub cost_ns: u64,
+    #[cfg(cyxia_completion_supply)]
+    pub completion: Option<cyxia_prototype::domains::tasks::CompletionReservation>,
+    #[cfg(cyxia_completion_supply)]
+    pub stopped_ns: u64,
     pub state: RunState,
     pub entered: bool,
     pub failed: bool,
@@ -62,6 +66,10 @@ impl Request {
         Self {
             dispatch,
             cost_ns: 0,
+            #[cfg(cyxia_completion_supply)]
+            completion: None,
+            #[cfg(cyxia_completion_supply)]
+            stopped_ns: 0,
             state,
             entered,
             failed: false,
@@ -87,6 +95,8 @@ impl Request {
 pub(super) struct Receipt {
     pub request: Request,
     pub result: Result<(), ScheduleError>,
+    #[cfg(cyxia_completion_supply)]
+    pub completion_ns: u64,
     pub finished_ns: u64,
     pub observed_epoch: u64,
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -283,8 +293,73 @@ pub(super) fn slot_occupied(slot: usize) -> bool {
     MAILBOXES.get(slot).is_some_and(Mailbox::occupied)
 }
 
+/// Only submit on the authenticated original CPU can enter this path.
+/// Its single successful gate attempt covers both independent settlements.
+#[cfg(cyxia_completion_supply)]
+fn apply_local(
+    scheduler: &mut Scheduler,
+    request: Request,
+    reservation: cyxia_prototype::domains::tasks::CompletionReservation,
+) -> Receipt {
+    let dispatch = request.dispatch;
+    let mut service = cyxia_prototype::domains::tasks::CompletionReceipt {
+        actual_ns: 0,
+        finished_ns: now_ns(),
+    };
+    let result = completion_supply::settle(
+        scheduler,
+        completion_supply::Stopped {
+            dispatch,
+            reservation,
+            state: request.state,
+            entered: request.entered,
+            failed: request.failed,
+            cost_ns: request.cost_ns,
+            stopped_ns: request.stopped_ns,
+        },
+        signed_layout(dispatch.core_generation, dispatch.cpu == 0),
+        now_ns,
+        || timer::cpu_ns(timer::cpu_ticks()),
+        &mut service,
+    );
+    let finished_ns = service.finished_ns;
+    #[cfg(cyxia_business_realtime)]
+    let result = if dispatch.reason == cyxia_prototype::domains::tasks::DispatchReason::Realtime {
+        realtime::settled(
+            scheduler, dispatch, request.cost_ns, finished_ns, request.state,
+            if request.entered && !request.failed { request.periodic_sleep } else { None },
+            result,
+        )
+    } else {
+        result
+    };
+    Receipt {
+        request,
+        result,
+        completion_ns: service.actual_ns,
+        finished_ns,
+        observed_epoch: EPOCH.load(Ordering::Acquire),
+    }
+}
+
 fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
+    // submit routes every paired inline turn through apply_local. Here a
+    // paired request can only come from recover_current with a paid grant.
     let finished_ns = now_ns();
+    #[cfg(cyxia_completion_supply)]
+    if let Some(reservation) = request.completion
+        && let Err(error) = completion_supply::recover(
+            scheduler, request.dispatch, reservation, request.entered, request.stopped_ns, finished_ns,
+        )
+    {
+        return Receipt {
+            request,
+            result: Err(error),
+            completion_ns: 0,
+            finished_ns,
+            observed_epoch: EPOCH.load(Ordering::Acquire),
+        };
+    }
     #[cfg(cyxia_resident_net)]
     if request.origin == Origin::Network {
         return Receipt {
@@ -364,6 +439,8 @@ fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
     Receipt {
         request,
         result,
+        #[cfg(cyxia_completion_supply)]
+        completion_ns: 0,
         finished_ns,
         observed_epoch,
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -386,7 +463,13 @@ pub(super) fn submit(request: Request) -> Option<Receipt> {
     // No new work can start past that mailbox, so at most the other active
     // slots can compete here, once each. Never touch another slot's custody.
     if try_claim_settlement_scheduler() {
-        return Some(access_scheduler(|scheduler| apply(scheduler, request)));
+        return Some(access_scheduler(|scheduler| {
+            #[cfg(cyxia_completion_supply)]
+            if let Some(reservation) = request.completion {
+                return apply_local(scheduler, request, reservation);
+            }
+            apply(scheduler, request)
+        }));
     }
     // Reserve before mailbox publication, in the same atomic word used
     // by ordinary admission. Failure keeps the barrier closed; only taking

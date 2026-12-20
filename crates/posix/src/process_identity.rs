@@ -507,6 +507,44 @@ pub fn classify_clone(flags: u64) -> Result<CloneClass, Errno> {
     }
 }
 
+/// Operations dispatched to the protected process, signal and FD owners.
+/// The caller authenticates the stopped root, Linux ABI and sandbox first.
+/// Classification itself grants no authority to create or address a child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessCall {
+    Clone,
+    Fork,
+    Vfork,
+    Execve,
+    Wait4,
+    Kill,
+    RtSigaction,
+    Futex,
+    Read,
+    Write,
+}
+
+/// Route AArch64 syscall numbers. Only clone(2) interprets the first argument
+/// here. Other calls keep their original registers for the selected owner.
+/// None leaves VM, lifecycle and remaining syscalls to their existing decoders.
+pub fn decode_process_call(nr: u64, first: u64) -> Result<Option<ProcessCall>, Errno> {
+    Ok(Some(match nr {
+        220 => match classify_clone(first)? {
+            CloneClass::Thread => ProcessCall::Clone,
+            CloneClass::Fork => ProcessCall::Fork,
+            CloneClass::Vfork => ProcessCall::Vfork,
+        },
+        221 => ProcessCall::Execve,
+        260 => ProcessCall::Wait4,
+        129..=131 => ProcessCall::Kill, // kill, tkill, tgkill
+        134 => ProcessCall::RtSigaction,
+        98 => ProcessCall::Futex,
+        63 => ProcessCall::Read,
+        64 => ProcessCall::Write,
+        _ => return Ok(None),
+    }))
+}
+
 /// Linux wait status word (the raw value waitpid/waitid report). Encodes exit
 /// code, terminating signal and core-dump bit exactly; stop/continue statuses
 /// are produced by `ChildChange::wait_status`.

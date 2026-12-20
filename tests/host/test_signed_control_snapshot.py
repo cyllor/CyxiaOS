@@ -31,6 +31,9 @@ def program():
     d01 = (PRODUCTION / "signed_d01.rs").read_text()
     observation = function(d01, "pub(super) struct D01Observation {")
     previous = function(d01, "impl D01Observation {")
+    router = (PRODUCTION / "signed_control/native/observation.rs").read_text()
+    routes = [function(router, "pub(super) fn " + name + "(").replace("pub(super) ", "")
+              for name in ("check_scope", "domain", "sampled_ns", "current", "generations")]
     # Stop just before entry ownership changes. The page table harness
     # checks claim_role_entry against the process and role trap owners.
     # Supply the syscall result and two counter readings as host inputs.
@@ -46,6 +49,9 @@ def program():
     return "\n".join([HARNESS, *constants,
                       "#[derive(Clone, Copy)]", observation.replace("pub(super) ", ""),
                       previous.replace("pub(super) ", ""),
+                      "#[derive(Clone, Copy)]", function(router, "pub(super) enum Observation {")
+                          .replace("pub(super) ", ""),
+                      "impl Observation {", *routes, "}",
                       "#[derive(Clone,Copy)]", function(control, "struct Sample {"),
                       function(control, "struct PreparedSample {"),
                       function(control, "enum PreparedSampleStage {"), methods,
@@ -83,9 +89,10 @@ use cyxia_prototype::domains::{
 #[derive(Clone, Copy)]
 struct Setup { boot_epoch: u64, controller_epoch: u64, target: Target, catalog_digest: [u8; 32] }
 impl Setup {
-    fn observe(&self, now: u64, previous: Option<&D01Observation>) -> Result<D01Observation, Error> {
+    fn observe(&self, now: u64, previous: Option<&Observation>) -> Result<Observation, Error> {
         OBSERVATIONS.set(OBSERVATIONS.get() + 1);
-        Ok(D01Observation {
+        let previous = previous.map(|Observation::Weight(old)| old);
+        Ok(Observation::Weight(D01Observation {
             domain: DomainObservation { target: self.target, fields: [None; 4] },
             capacity_cpu_mask: 0b1110,
             scheduling: GroupSchedulingObservation {
@@ -100,7 +107,7 @@ impl Setup {
                 wait_samples_recorded: Some(0), wait_samples_unavailable: Some(0),
             },
             current_weight: 1, sampled_ns: now, ledger_generation: BOOT, core_generation: BOOT,
-        }.with_previous(previous))
+        }.with_previous(previous)))
     }
 }
 
@@ -151,7 +158,8 @@ struct RegisterImage { regs: [u64; 9] }
 struct Task { decision_svc: Option<StoppedDecisionSvc>, context: RegisterImage }
 mod signed_business { pub fn is_staged_epoch(epoch:u64) -> bool {epoch == super::BOOT} }
 mod signed_d01 {
-    pub fn check_scope(epoch:u64) -> Result<(),super::Error> {
+    pub fn check_scope(epoch:u64, expected:super::Target) -> Result<(),super::Error> {
+        assert_eq!(expected, super::TARGET);
         assert_eq!(epoch, super::BOOT);
         super::SCOPE.get()
     }
@@ -399,7 +407,7 @@ fn new_staged_read_needs_the_next_decision_window_but_existing_read_stays_valid(
     assert_eq!(phases(&mut budget, boundary + WINDOW_NS/2), [1,2,3]);
     verify_row(START+WINDOW_NS,2);
     with_control(|state| {
-        assert_eq!(state.sample.unwrap().observation.domain.fields,
+        assert_eq!(state.sample.unwrap().observation.domain().fields,
                    [Some(2), None, Some(0), Some(0)]);
     });
 }

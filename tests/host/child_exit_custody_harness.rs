@@ -32,6 +32,7 @@ mod exec_memory {
     pub const PROFILE: () = ();
     pub struct StackInput<'a> {
         pub random: [u8; 16],
+        pub credentials: cyxia_posix::credentials::Credentials,
         pub argv: &'a [&'a [u8]],
         pub envp: &'a [&'a [u8]],
         pub execfn: &'a [u8],
@@ -39,25 +40,41 @@ mod exec_memory {
 }
 mod kernel {
     // AI_SOURCE
+    const SLOTS: usize = cyxia_posix::usermem::MAX_PROCESSES;
     mod threads { pub const MAX_THREADS: usize = 3; }
+    mod process_lifecycle {
+        use super::custody as spawn;
+        // LIFECYCLE_REQUESTS
+    }
+    mod process_groups {
+        // GROUP_REQUESTS
+    }
     mod objects {
-        pub fn release<T>(_: &mut T, _: ()) -> Result<(), cyxia_posix::Errno> { Ok(()) }
+        pub fn release<T>(_: &mut T, released: Option<cyxia_posix::Released>)
+            -> Result<(), cyxia_posix::Errno> {
+            assert!(released.is_none(), "no external OFD backend in this fixture");
+            Ok(())
+        }
     }
     mod custody {
         use super::ai::{self, Domain as AiDomain};
-        use super::objects;
+        use super::{SLOTS, objects};
+        use cyxia_ai_fs::FileSystem;
+        use cyxia_posix::{OpenDescriptions, Process, signal::Info};
+        use cyxia_posix::process_identity::{
+            Identity, JobControl, Membership, WaitTarget, newly_orphaned_group, orphaned_group,
+        };
         use crate::{Errno, FAIL_IMAGE_LOAD, Ordering, process_arch};
         use cyxia_ai_runtime::accounting::{Attempt, Counters};
         use cyxia_posix::{UserState, UserStatus, OPEN_MAX, signal, spawn::Mapping};
 
-        const SLOTS: usize = cyxia_posix::usermem::MAX_PROCESSES;
         const MAPPED_PAGES: u32 = cyxia_posix::usermem::MAPPED_PAGES;
         // THREAD_SLOTS
         const CODE_BYTES: usize = cyxia_posix::usermem::CODE_BYTES;
         const IMAGE: &[u8] = b"host loader boundary";
         const SERVICES: &[u8] = b"host native loader boundary";
         const PORTED: &[(&str, &str, &[u8])] = &[("probe", "/probe", b"host ELF boundary")];
-        const STRING_BYTES: usize = 4096;
+        pub(super) const STRING_BYTES: usize = 4096;
         const RECEIPTS: usize = 10;
         fn now() -> u64 { 123 }
 
@@ -78,8 +95,6 @@ mod kernel {
             // CAPACITY_METHODS
         }
 
-        #[derive(Default)]
-        struct FileSystem;
         struct PageCount(u32);
         struct ReleaseReceipt(u32);
         impl ReleaseReceipt {
@@ -108,7 +123,7 @@ mod kernel {
             fn set_result(&mut self, result: u64) { self.result = Some(result); }
         }
         #[derive(Clone, Copy)]
-        enum Wait { Spawn, Child { pid: i32, status: u64, nonblock: bool } }
+        enum Wait { Spawn, Child { target: WaitTarget, status: u64, nonblock: bool, options: u32 } }
         struct Thread {
             tid: u32,
             active: bool,
@@ -129,6 +144,9 @@ mod kernel {
             calls: Vec<(u32, signal::Info)>,
         }
         impl Pending {
+            fn cancel_opposite_job_signals(&mut self, number: u32) {
+                self.inner.cancel_opposite_job_signals(number);
+            }
             fn raise(&mut self, actions: &signal::Actions, number: u32,
                      info: signal::Info, forced: bool) -> Result<(), Errno> {
                 self.calls.push((number, info));
@@ -137,7 +155,7 @@ mod kernel {
         }
         #[derive(Clone, Copy)]
         struct IdleWait { has_child: bool }
-        struct Shared { idle_wait: Option<IdleWait>, pending: Pending, actions: signal::Actions, parked_active: u16 }
+        struct Shared { job: JobControl, idle_wait: Option<IdleWait>, pending: Pending, actions: signal::Actions, parked_active: u16 }
         struct Threads { parked: [Thread; 2], shared: Shared }
         impl Threads {
             // PARKED_SLOTS
@@ -148,7 +166,7 @@ mod kernel {
                     flags: signal::SA_RESTORER, mask: 0,
                 }, process_arch::IMAGE_ABI).unwrap();
                 Self { parked: core::array::from_fn(|_| Thread::new(0)),
-                       shared: Shared { idle_wait: None, actions, parked_active: 0, pending: Pending {
+                       shared: Shared { job: JobControl::new(), idle_wait: None, actions, parked_active: 0, pending: Pending {
                            inner: signal::Signals::new(), calls: Vec::new() } } }
             }
         }
@@ -182,24 +200,13 @@ mod kernel {
             pub fn parse_for_profile(_: &[u8], _: cyxia_posix::ImageAbi, _: ())
                 -> Result<Plan, ()> { Ok(Plan { entry: 0x0100_0000 }) }
         }
-        struct Path(String);
-        impl Path { fn as_str(&self) -> &str { &self.0 } }
-        struct Process;
-        impl Process {
-            fn resolved_path(&self, _: &FileSystem, path: &str) -> Result<Path, Errno> {
-                Ok(Path(path.into()))
-            }
-            fn validate_spawn_descriptors(&self, _: &FileSystem, _: Option<&str>,
-                                          _: &[Mapping]) -> Result<(), Errno> { Ok(()) }
-            fn spawn_descriptors(&self, _: &mut FileSystem, _: Option<&str>,
-                                 _: &[Mapping], _: u32) -> Result<Self, Errno> { Ok(Self) }
-            fn close_all(&mut self, _: &mut FileSystem) -> Result<Vec<()>, Errno> { Ok(Vec::new()) }
-        }
         mod pty { pub fn release_actor(_: u32) {} }
 
         // RECEIPT_TYPES
 
-        struct Runner {
+        struct Runner<'a> {
+            objects: &'a OpenDescriptions,
+            identity: Option<Identity>,
             status: UserStatus,
             thread: Thread,
             threads: Threads,
@@ -207,7 +214,7 @@ mod kernel {
             pending_signal: Option<()>,
             linux: bool,
             tee_stderr: bool,
-            process: Process,
+            process: Process<'a>,
             lease: Option<(u32, u64)>,
             heap: Storage,
             arena: Storage,
@@ -220,14 +227,19 @@ mod kernel {
             write_error: bool,
             written: Vec<(u64, u32)>,
         }
-        impl Runner {
-            fn new(pid: u32, parent: u32) -> Self {
-                Self { status: UserStatus { pid, parent_pid: parent,
+        impl<'a> Runner<'a> {
+            fn new(objects: &'a OpenDescriptions, pid: u32, parent: u32) -> Self {
+                let identity = match (pid, parent) {
+                    (0, _) => None,
+                    (_, 0) => Some(Identity::session_leader(pid).unwrap()),
+                    _ => Some(Identity::session_leader(parent).unwrap().child(pid).unwrap().for_exec()),
+                };
+                Self { objects, identity, status: UserStatus { pid, parent_pid: parent,
                            state: if pid == 0 { UserState::Idle } else { UserState::Running },
                            thread_count: u32::from(pid != 0), ..UserStatus::EMPTY },
                        thread: Thread::new(pid), threads: Threads::new(),
                        pending_spawn: None, pending_signal: None, linux: true, tee_stderr: false,
-                       process: Process, lease: (pid != 0).then_some((pid, pid as u64)),
+                       process: Process::empty(objects, pid), lease: (pid != 0).then_some((pid, pid as u64)),
                        heap: Storage, arena: Storage, space: Storage,
                        executable: Executable, shared: SharedMemory,
                        l1: Table([0; 512]), l2: Table([0; 512]), l3: Table([0; 512]),
@@ -244,11 +256,19 @@ mod kernel {
                     .map_err(|_| Errno::Io)?;
                 attempt.decided(allowed, model);
                 if !allowed { return Err(Errno::Nomem); }
-                *self = Self::new(pid, 0);
+                *self = Self::new(self.objects, pid, 0);
                 ledger.free -= MAPPED_PAGES;
                 ai::record(AiDomain::Process, |c| c.grant(u64::from(MAPPED_PAGES)));
                 capacity::thread_started();
                 Ok(())
+            }
+            // The executable is a fixture asset, outside the RAM filesystem.
+            fn resolved_stat(&self, _: &FileSystem, path: cyxia_ai_fs::Path)
+                -> Result<cyxia_posix::FileInfo, Errno> {
+                assert_eq!(path.as_str(), PORTED[0].1);
+                Ok(cyxia_posix::FileInfo {
+                    inode: 1, size: PORTED[0].2.len() as u64, mode: 0o100755, links: 1, uid: 0, gid: 0,
+                })
             }
             fn validate(&self, _: u64, _: usize, _: bool) -> Result<(), Errno> { Ok(()) }
             fn copy_to(&mut self, address: u64, bytes: &[u8]) -> Result<(), Errno> {
@@ -265,8 +285,8 @@ mod kernel {
             }
             // RUNNER_METHODS
         }
-        struct Supervisor {
-            runners: [Runner; SLOTS],
+        struct Supervisor<'a> {
+            runners: [Runner<'a>; SLOTS],
             occupied_runners: u64,
             children: Children,
             ledger: GrantLedger,
@@ -274,7 +294,21 @@ mod kernel {
             next_pid: u32,
             focus_pid: u32,
         }
-        impl Supervisor {
+        impl Supervisor<'_> {
+            // The real request dispatcher must select Spawn. Other operations
+            // are outside these cases and must never synthesize success.
+            fn fork_process(&mut self, _: usize, _: &super::process_lifecycle::ForkRequest,
+                            _: &mut FileSystem) -> Result<u32, Errno> {
+                panic!("unexpected fork")
+            }
+            fn exec_process(&mut self, _: usize, _: &super::process_lifecycle::ExecRequest,
+                            _: &mut FileSystem) -> Result<(), Errno> {
+                panic!("unexpected exec")
+            }
+            fn process_identity_operation(&mut self, _: usize, _: super::process_groups::Request)
+                -> Result<u64, Errno> {
+                panic!("unexpected identity operation")
+            }
             // SUPERVISOR_METHODS
         }
 
@@ -283,20 +317,22 @@ mod kernel {
             ai::record(domain, |value| result = *value);
             result
         }
-        fn fixture(auto_reap: bool) -> Supervisor {
+        fn fixture(objects: &OpenDescriptions, auto_reap: bool) -> Supervisor<'_> {
             for domain in [AiDomain::Process, AiDomain::SpawnReceipt] {
                 ai::record(domain, |c| *c = Counters::ZERO);
             }
             FAIL_IMAGE_LOAD.store(false, Ordering::SeqCst);
             crate::address_space::set_process_slots(SLOTS);
             capacity::reset(2);
-            let mut s = Supervisor { runners: core::array::from_fn(|_| Runner::new(0, 0)),
+            let mut s = Supervisor { runners: core::array::from_fn(|_| Runner::new(objects, 0, 0)),
                 occupied_runners: 0b11,
                 children: Children::new(), ledger: GrantLedger { free: 48, starts: 0, fail_start: None },
                 ipc: LocalIpc, next_pid: 3, focus_pid: 1 };
-            s.runners[0] = Runner::new(1, 0);
-            s.runners[1] = Runner::new(2, 1);
-            s.children.receipts[0] = Some(Receipt { parent: 1, child: 2, status: None, auto_reap });
+            s.runners[0] = Runner::new(objects, 1, 0);
+            s.runners[1] = Runner::new(objects, 2, 1);
+            s.children.receipts[0] = Some(Receipt { parent: 1, child: 2, status: None, auto_reap,
+                identity: s.runners[1].identity.unwrap(), change: None });
+            s.refresh_job_control(false);
             ai::record(AiDomain::Process, |c| { c.grant(8); c.grant(8); });
             ai::record(AiDomain::SpawnReceipt, |c| c.grant(1));
             s
@@ -304,7 +340,7 @@ mod kernel {
         fn terminate(s: &mut Supervisor, slot: usize, state: UserState, code: u32) {
             let live = capacity::live_threads();
             let released = s.runners[slot].status.thread_count as usize;
-            s.runners[slot].finish(&mut FileSystem, &mut s.ledger, &mut s.ipc, state, code);
+            s.runners[slot].finish(&mut FileSystem::new(), &mut s.ledger, &mut s.ipc, state, code);
             s.occupied_runners &= !(1 << slot);
             assert_eq!(capacity::live_threads(), live - released,
                        "finish did not return every published thread credit");
@@ -316,8 +352,8 @@ mod kernel {
             s.runners[0].request_wait(pid as i64 as u64, address, u64::from(nonblock), 0).unwrap();
             s.collect_children();
         }
-        fn request() -> Request {
-            let mut request = Request { tid: 1, flags: 0, path: [0; 96], path_len: 6,
+        fn request() -> SpawnRequest {
+            let mut request = SpawnRequest { tid: 1, flags: 0, path: [0; 96], path_len: 6,
                 cwd: [0; 96], cwd_len: None, bytes: [0; STRING_BYTES], args: [[0; 2]; 32],
                 argc: 1, env: [[0; 2]; 32], envc: 0,
                 mappings: [Mapping { source: -1, target: 0 }; OPEN_MAX], map_count: 0 };
@@ -327,14 +363,15 @@ mod kernel {
             request
         }
         fn errno(error: Errno) -> u64 { (-(error as i64)) as u64 }
-        fn receipt(s: &Supervisor, pid: u32) -> Option<&Receipt> {
+        fn receipt<'a>(s: &'a Supervisor<'_>, pid: u32) -> Option<&'a Receipt> {
             s.children.receipts.iter().flatten().find(|r| r.child == pid)
         }
 
         #[test]
         fn launch_modes_publish_before_overwrite_and_wait_once() {
             for (mode, native) in [("hello", false), ("idle", true), ("spin", true)] {
-                let mut s = fixture(false);
+                let objects = OpenDescriptions::new();
+                let mut s = fixture(&objects, false);
                 crate::address_space::set_process_slots(2);
                 assert_eq!(s.launch(mode, native), Err(Errno::Again),
                            "launch ignored the effective process-slot limit");
@@ -368,11 +405,12 @@ mod kernel {
 
         #[test]
         fn actual_spawn_reuses_runner_without_erasing_prior_waitable_child() {
-            let mut s = fixture(false);
+            let objects = OpenDescriptions::new();
+            let mut s = fixture(&objects, false);
             terminate(&mut s, 1, UserState::Exited, 23);
-            s.runners[0].pending_spawn = Some(request());
+            s.runners[0].pending_spawn = Some(Request::Spawn(request()));
             s.runners[0].block(Wait::Spawn);
-            s.service_spawn(0, &mut FileSystem);
+            s.service_spawn(0, &mut FileSystem::new());
             assert_eq!(s.runners[0].thread.context.result, Some(3));
             assert_eq!(s.runners[1].status.pid, 3);
             assert_eq!(receipt(&s, 2).unwrap().status, Some(23 << 8));
@@ -386,9 +424,10 @@ mod kernel {
 
         #[test]
         fn ipc_pair_reuses_terminal_slot_through_the_same_publication_gate() {
-            let mut s = fixture(false);
+            let objects = OpenDescriptions::new();
+            let mut s = fixture(&objects, false);
             terminate(&mut s, 1, UserState::Exited, 7);
-            assert_eq!(s.pair(&mut FileSystem), Ok([3, 4]));
+            assert_eq!(s.pair(&mut FileSystem::new()), Ok([3, 4]));
             assert_eq!(receipt(&s, 2).unwrap().status, Some(7 << 8));
             wait(&mut s, 2, 0, false);
             assert_eq!(s.runners[0].thread.context.result, Some(2));
@@ -398,10 +437,11 @@ mod kernel {
         #[test]
         fn failed_launch_and_pair_rollback_keep_the_previous_receipt() {
             for fail_start in [1, 2] {
-                let mut s = fixture(false);
+                let objects = OpenDescriptions::new();
+                let mut s = fixture(&objects, false);
                 terminate(&mut s, 1, UserState::Exited, 5);
                 s.ledger.fail_start = Some(fail_start);
-                assert_eq!(s.pair(&mut FileSystem), Err(Errno::Io));
+                assert_eq!(s.pair(&mut FileSystem::new()), Err(Errno::Io));
                 assert_eq!(capacity::live_threads(), 1,
                            "failed launch or pair rollback leaked a thread credit");
                 assert_eq!(receipt(&s, 2).unwrap().status, Some(5 << 8));
@@ -423,7 +463,8 @@ mod kernel {
                 (UserState::Fault, 139, 0, 11),
                 (UserState::Timeout, 124, 0, 124 << 8),
             ] {
-                let mut s = fixture(false);
+                let objects = OpenDescriptions::new();
+                let mut s = fixture(&objects, false);
                 s.runners[1].status.exit_signal = signal;
                 terminate(&mut s, 1, state, code);
                 s.launch("idle", true).unwrap();
@@ -441,7 +482,8 @@ mod kernel {
         #[test]
         fn parent_death_detaches_live_or_finished_child_before_parent_slot_reuse() {
             for child_finished in [false, true] {
-                let mut s = fixture(false);
+                let objects = OpenDescriptions::new();
+                let mut s = fixture(&objects, false);
                 if child_finished { terminate(&mut s, 1, UserState::Exited, 42); }
                 terminate(&mut s, 0, UserState::Killed, 137);
                 assert_eq!(s.launch("idle", true), Ok(0));
@@ -456,7 +498,8 @@ mod kernel {
 
         #[test]
         fn automatic_reap_notifies_and_releases_exactly_once() {
-            let mut s = fixture(true);
+            let objects = OpenDescriptions::new();
+            let mut s = fixture(&objects, true);
             terminate(&mut s, 1, UserState::Exited, 42);
             s.launch("idle", true).unwrap();
             assert!(receipt(&s, 2).is_none());
@@ -469,14 +512,16 @@ mod kernel {
 
         #[test]
         fn spawn_admission_reclaims_auto_receipts_before_evaluating_capacity() {
-            let mut s = fixture(true);
+            let objects = OpenDescriptions::new();
+            let mut s = fixture(&objects, true);
             for i in 1..8 {
                 s.children.receipts[i] = Some(Receipt { parent: 1, child: 100 + i as u32,
-                    status: Some(0), auto_reap: false });
+                    status: Some(0), auto_reap: false, change: None,
+                    identity: s.runners[0].identity.unwrap().child(100 + i as u32).unwrap() });
                 ai::record(AiDomain::SpawnReceipt, |c| c.grant(1));
             }
             terminate(&mut s, 1, UserState::Exited, 42);
-            let result = s.spawn_image(0, &request(), &mut FileSystem);
+            let result = s.spawn_image(0, &request(), &mut FileSystem::new());
             assert_eq!(result, Ok(3), "auto-reaped receipts did not reach admission");
             assert!(receipt(&s, 2).is_none());
             assert!(receipt(&s, 3).is_some());
@@ -486,7 +531,8 @@ mod kernel {
 
         #[test]
         fn failed_usercopy_preserves_status_for_retry_after_runner_reuse() {
-            let mut s = fixture(false);
+            let objects = OpenDescriptions::new();
+            let mut s = fixture(&objects, false);
             terminate(&mut s, 1, UserState::Exited, 17);
             s.launch("idle", true).unwrap();
             s.runners[0].write_error = true;
@@ -503,7 +549,8 @@ mod kernel {
 
         #[test]
         fn nonblocking_and_parked_waiters_never_double_consume_a_receipt() {
-            let mut s = fixture(false);
+            let objects = OpenDescriptions::new();
+            let mut s = fixture(&objects, false);
             wait(&mut s, 2, 0, true);
             assert_eq!(s.runners[0].thread.context.result, Some(0));
             assert_eq!(counters(AiDomain::SpawnReceipt).released, 0);
@@ -514,7 +561,8 @@ mod kernel {
             s.runners[0].status.thread_count += 1;
             capacity::thread_started();
             s.runners[0].threads.parked[0].waiting =
-                Some(Wait::Child { pid: 2, status: 0, nonblock: false });
+                Some(Wait::Child { target: WaitTarget::decode(2, 1).unwrap(), status: 0,
+                                   nonblock: false, options: 0 });
             wait(&mut s, -1, 0, false);
             assert_eq!(s.runners[0].thread.context.result, Some(2));
             assert_eq!(s.runners[0].threads.parked[0].context.result, Some(errno(Errno::Child)));
@@ -526,7 +574,8 @@ mod kernel {
 
         #[test]
         fn default_ignored_sigchld_does_not_discard_a_waitable_exit() {
-            let mut s = fixture(false);
+            let objects = OpenDescriptions::new();
+            let mut s = fixture(&objects, false);
             s.runners[0].threads.shared.actions.set_action_for(17,
                 signal::Action::DEFAULT,
                 process_arch::IMAGE_ABI).unwrap();
@@ -541,10 +590,11 @@ mod kernel {
 
         #[test]
         fn failed_image_load_reclaims_only_its_unpublished_child() {
-            let mut s = fixture(false);
+            let objects = OpenDescriptions::new();
+            let mut s = fixture(&objects, false);
             terminate(&mut s, 1, UserState::Exited, 19);
             FAIL_IMAGE_LOAD.store(true, Ordering::SeqCst);
-            assert_eq!(s.spawn_image(0, &request(), &mut FileSystem), Err(Errno::Nomem));
+            assert_eq!(s.spawn_image(0, &request(), &mut FileSystem::new()), Err(Errno::Nomem));
             assert_eq!(capacity::live_threads(), 1,
                        "failed image load retained its unpublished thread credit");
             assert_eq!(s.runners[1].status.pid, 3);

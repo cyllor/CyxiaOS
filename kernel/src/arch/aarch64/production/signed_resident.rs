@@ -717,7 +717,7 @@ impl Services {
                 & cyxia_kernel_core::control_plane::role_manifest_v0199::SNAPSHOT
                 != 0
         {
-            return super::signed_d01::target(boot_epoch).object.id;
+            return super::signed_d01::default_target(boot_epoch).object.id;
         }
         let _ = (index, boot_epoch);
         0
@@ -1988,13 +1988,15 @@ impl Task {
         });
         let call = match decoded.map_err(|_| Error::Denied)? {
             Dispatch::Native(call) => call,
-            #[cfg(feature = "v0303-linux-process-trial")]
-            Dispatch::LinuxVm(_) | Dispatch::LinuxExit(_) => return Err(Error::Denied),
             Dispatch::Return(result) => {
                 ctx.regs[0] = result as u64;
                 self.record_rejection(result);
                 return Ok(TaskAction::Resume);
             }
+            // This resident authenticates only the native ABI, even when
+            // dependencies were built with a different feature selection.
+            #[allow(unreachable_patterns)]
+            _ => return Err(Error::Denied),
         };
         match call.operation {
             Syscall::Clock => {
@@ -3268,9 +3270,7 @@ fn run_quantum(
                             .ok()
                             .and_then(|dispatch| match dispatch {
                                 Dispatch::Native(call) => Some(call),
-                                Dispatch::Return(_) => None,
-                                #[cfg(feature = "v0303-linux-process-trial")]
-                                Dispatch::LinuxVm(_) | Dispatch::LinuxExit(_) => None,
+                                _ => None,
                             })
                     } else {
                         None

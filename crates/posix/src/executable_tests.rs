@@ -61,6 +61,56 @@ fn config() -> StackConfig {
     }
 }
 
+#[cfg(feature = "linux-static")]
+#[test]
+fn linux_static_routes_exec_and_signed_pie_without_authorizing_dynamic_objects() {
+    let mut bytes = image();
+    assert_eq!(inspect_linux_elf(&bytes), Ok(LinuxElfKind::StaticExec));
+    let plan = parse_linux_static(&bytes).unwrap();
+    assert_eq!(plan.profile, ImageProfile::Legacy);
+    assert_eq!(plan.phdr_address, IMAGE_BASE + 64);
+    assert_eq!(plan.entry, IMAGE_BASE + 1024);
+    for ty in [2, 3] {
+        put16(&mut bytes, 16, ty);
+        for rejected in [2, 3, 0xffff_ffff] {
+            put32(&mut bytes, 64 + 56, rejected);
+            assert_eq!(inspect_linux_elf(&bytes), Err(Error::Unsupported));
+            assert!(parse_linux_static(&bytes).is_err());
+        }
+    }
+
+    // Signed linux-process uses a single RX LOAD without file-backed headers.
+    // The PIE verifier still owns its digest, placement and relocations.
+    put16(&mut bytes, 56, 1);
+    put64(&mut bytes, 24, 4096);
+    header(&mut bytes, 0, 1, 5, 4096, 4096, 4, 4);
+    assert_eq!(inspect_linux_elf(&bytes), Ok(LinuxElfKind::StaticPie));
+    assert!(parse_linux_static(&bytes).is_err());
+    put32(&mut bytes, 64 + 4, 7);
+    assert_eq!(inspect_linux_elf(&bytes), Err(Error::Permissions));
+    put32(&mut bytes, 64 + 4, 4);
+    assert_eq!(inspect_linux_elf(&bytes), Err(Error::Entry));
+}
+
+#[cfg(feature = "linux-static")]
+#[test]
+fn linux_static_rejects_invalid_identity_entry_and_header_ranges() {
+    let mut bytes = image();
+    put16(&mut bytes, 18, 62);
+    assert_eq!(inspect_linux_elf(&bytes), Err(Error::Invalid));
+    put16(&mut bytes, 18, 183);
+    put64(&mut bytes, 24, IMAGE_BASE + 2048);
+    assert_eq!(inspect_linux_elf(&bytes), Err(Error::Entry));
+    put64(&mut bytes, 24, IMAGE_BASE + 1024);
+    put64(&mut bytes, 32, u64::MAX - 7);
+    assert_eq!(inspect_linux_elf(&bytes), Err(Error::Bounds));
+    assert!(parse_linux_static(&bytes).is_err());
+    for n in 0..64 {
+        assert!(inspect_linux_elf(&bytes[..n]).is_err());
+        assert!(parse_linux_static(&bytes[..n]).is_err());
+    }
+}
+
 #[test]
 fn load_plan_maps_text_data_and_zero_fill_without_copying() {
     let bytes = image();

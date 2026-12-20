@@ -1,0 +1,124 @@
+{
+  "boots": 5,
+  "elf_sha256": "2f78586a874d818abd4452ef7d6874a94f9e590c93c5ef3765644ad9b4864fc8",
+  "qemu_sha256": "28c48e052936fddda8b773f68659d3ac1b04e60d80d3cfa7f5e068e06983a191",
+  "scope": "Separate register diagnostics on original isolated strict ELF. No production or hardware verdict. Five starts were requested, all are retained.",
+  "extra_args": [
+    "-d",
+    "cpu",
+    "-dfilter",
+    "0xffffffc0402901f0+4,0xffffffc040292534+132,0xffffffc040291c54+68,0xffffffc04028afcc+4,0xffffffc040288ff8+4",
+    "-D",
+    "<registers.log>"
+  ],
+  "formal_verdict": false,
+  "hardware_qualified": false,
+  "runs": [
+    {
+      "name": "1",
+      "sha256": {
+        "registers.log": "4c4e85ed49323f9858ba8eb2554a9d4fc8b140fd94be50f2a63f2851ac4a4c39",
+        "events.json": "29d547ebc35e8d43ae63b32d85921d9031e57e4dfb80bc8803007bc18e1446a9",
+        "uart.bin": "71301b572324cb4c20f93cf8796a4cc7bc6eba7489ee7cc632efda2f64508a2e"
+      },
+      "execute_checked_entries": 26,
+      "fence_x1": "0x10",
+      "diagnostic_metrics": {
+        "preemptions": 2,
+        "max_response_ns": 116898992,
+        "max_jitter_ns": 10604992,
+        "max_irq_to_stop_ns": 11897008,
+        "min_alarm_entry_margin_ns": 2834000,
+        "min_high_completion_alarm_margin_ns": 28230992,
+        "max_cpu_ns": 70979956,
+        "max_non_execution_wall_ns": 99312584,
+        "injected_cpu_ns": 132581416
+      }
+    },
+    {
+      "name": "2",
+      "sha256": {
+        "registers.log": "e0c75dbb2a6523ba8f6e67275c4a11d88843c22af3161306938b6e9b7898b394",
+        "events.json": "ab1462769fbe86487d750c75b41a1db3afd85775198b6a5f5a6d082819c9005a",
+        "uart.bin": "5175bba18d3cdffe6ee3d6ae417a236d648a27272a18a4a7404b9d221c068820"
+      },
+      "execute_checked_entries": 26,
+      "fence_x1": "0x10",
+      "diagnostic_metrics": {
+        "preemptions": 2,
+        "max_response_ns": 97506000,
+        "max_jitter_ns": 5942992,
+        "max_irq_to_stop_ns": 4010992,
+        "min_alarm_entry_margin_ns": 9559008,
+        "min_high_completion_alarm_margin_ns": 29606000,
+        "max_cpu_ns": 77629582,
+        "max_non_execution_wall_ns": 7174917,
+        "injected_cpu_ns": 225807083
+      }
+    },
+    {
+      "name": "3",
+      "sha256": {
+        "registers.log": "f017cf214da8841406ae5542d6e443cde7a4447081c15fd15d06125940b5a279",
+        "events.json": "398e02e1e128b92b21c2bdb9bf782ed9f2947a9a8f212247c75a1ef58ae55c29",
+        "uart.bin": "155170c2bc6114a45cb9e869192aeed4092b2f25872c3fe44c19086ec694d8d8"
+      },
+      "execute_checked_entries": 26,
+      "fence_x1": "0x10",
+      "diagnostic_metrics": {
+        "preemptions": 2,
+        "max_response_ns": 89096000,
+        "max_jitter_ns": 5102992,
+        "max_irq_to_stop_ns": 4240992,
+        "min_alarm_entry_margin_ns": 9995008,
+        "min_high_completion_alarm_margin_ns": 29652992,
+        "max_cpu_ns": 68508086,
+        "max_non_execution_wall_ns": 53164261,
+        "injected_cpu_ns": 179650747
+      }
+    },
+    {
+      "name": "4",
+      "sha256": {
+        "registers.log": "be1468599389fd2bc06952394ba37c79f47fb810e883e25d911fbac7cb2fbcd7",
+        "events.json": "cc825036dccd2d647d5a141f3a0c86b2f7b5649854ad39a04c7e115b2bc7a4eb",
+        "uart.bin": "17c400d3b30955321f60b3ca472e4740950e2f18d073cbac00c3a640744478e1"
+      },
+      "execute_checked_entries": 26,
+      "fence_x1": "0x10",
+      "diagnostic_metrics": {
+        "preemptions": 2,
+        "max_response_ns": 90684992,
+        "max_jitter_ns": 5278992,
+        "max_irq_to_stop_ns": 5050000,
+        "min_alarm_entry_margin_ns": 8578000,
+        "min_high_completion_alarm_margin_ns": 30003008,
+        "max_cpu_ns": 67135002,
+        "max_non_execution_wall_ns": 12473631,
+        "injected_cpu_ns": 222323377
+      }
+    },
+    {
+      "name": "5",
+      "sha256": {
+        "registers.log": "f8f3a257a845cb8daecbd09296e9f83156edc88e964228019ded3734a458ce29",
+        "events.json": "c16aec957b8926efc2db5c556878783f18fa6043e200a5cce64d6246e41a9791",
+        "uart.bin": "c32b2b84eccfa599d09827ad45a92afd64f1e075790772846cbec9c62e9d2470"
+      },
+      "execute_checked_entries": 26,
+      "fence_x1": "0x10",
+      "diagnostic_metrics": {
+        "preemptions": 2,
+        "max_response_ns": 93410992,
+        "max_jitter_ns": 6824992,
+        "max_irq_to_stop_ns": 2667008,
+        "min_alarm_entry_margin_ns": 5944000,
+        "min_high_completion_alarm_margin_ns": 28482992,
+        "max_cpu_ns": 69579959,
+        "max_non_execution_wall_ns": 8258627,
+        "injected_cpu_ns": 224227373
+      }
+    }
+  ],
+  "archive_sha256": "a7a957aa0c3fdb1aae29fd78b17b2c1f870b6ee7eabb557f1b1757475fc79737"
+}

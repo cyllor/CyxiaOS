@@ -105,7 +105,9 @@ struct ContextRuntime{
     wait:Option<Wait>,wake_result:Option<i64>,pipe_operation:Option<Operation>,signal_resume:bool,
     signals:Signals,signal_stopped:bool,exit_pending:bool,
 }
+struct ProcessRuntime{actions:(),exit_signal:Option<u32>}
 struct Runtime{
+    processes:[ProcessRuntime;2],
     contexts:[ContextRuntime;2],child:Option<Child>,pipes:Pipes,parent_exited:bool,exec:Option<Exec>,
 }
 struct Group{
@@ -141,6 +143,7 @@ fn setup()->Group{
         child_sleep:None,join:None,
         runtime:Runtime{contexts:std::array::from_fn(|_|ContextRuntime{wait:None,wake_result:None,
             pipe_operation:None,signal_resume:false,signals:Signals{ready:false},signal_stopped:false,exit_pending:false}),
+            processes:std::array::from_fn(|_|ProcessRuntime{actions:(),exit_signal:None}),
             child:Some(Child{mode:Mode::Thread,released:true,reaped:false}),pipes:Pipes,parent_exited:false,exec:None},
     }
 }

@@ -113,11 +113,11 @@ pub(super) fn finish(
     let failed = request.failed;
     let _cost = cost;
     let _finished_ns = finished;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let linux_setup_ns = request.setup_ns;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let linux_before_settle_ns = request.before_settle_ns;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let linux_continued = request.continued;
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     let turn_path = request.turn_path;
@@ -204,7 +204,7 @@ pub(super) fn finish(
     }
     #[cfg(cyxia_file_owner_package)]
     file_owner_budget::observe(slot, dispatch, _cost, _finished_ns, settled.is_ok());
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     if dispatch.thread == thread
         && let Some(group) = group.as_ref()
     {

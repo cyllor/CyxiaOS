@@ -128,14 +128,14 @@ impl ContextRuntime<'_> {
         retained:false,exit_pending:false,signals:Signals::new(),altstack:AltStack::DISABLED,
         signal_stopped:false,signal_resume:false,pipe_operation:None,robust_list:0,clear_tid:0} }
 }
-struct ProcessRuntime<'a> { descriptors:Option<Descriptors<'a>>,actions:Actions }
+struct ProcessRuntime<'a> { descriptors:Option<Descriptors<'a>>,actions:Actions,exit_signal:Option<u32> }
 struct Runtime<'a> { current:usize,contexts:[ContextRuntime<'a>;2],processes:[ProcessRuntime<'a>;1],
     pipes:Pipes,exec_in_progress:Option<usize>,parent_exited:bool }
 struct Group<'a> { runtime:Runtime<'a>,vm:VmOwner<'a> }
 impl<'a> Group<'a> {
     fn new(objects:&'a OpenDescriptions,memory:&'a Memory)->Self {
         Self{runtime:Runtime{current:0,contexts:std::array::from_fn(|_|ContextRuntime::new()),
-            processes:[ProcessRuntime{descriptors:Some(Descriptors::empty(objects,1)),actions:Actions::new()}],
+            processes:[ProcessRuntime{descriptors:Some(Descriptors::empty(objects,1)),actions:Actions::new(),exit_signal:None}],
             pipes:Pipes::new(),exec_in_progress:None,parent_exited:false},vm:VmOwner{memory}}
     }
     fn runtime_ipc_caller(&self)->Option<Caller> { Some(1+self.runtime.current as u64) }

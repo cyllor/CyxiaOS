@@ -1,0 +1,167 @@
+{
+  "schema": "cyxiaos.f02.g5-native-ci.v1",
+  "head": "1508a7a955540b52eb1d7f7c820678156295eb67",
+  "tree": "74a713d12093ebf86f7fed104f9455178d3cfa5b",
+  "event": "push",
+  "branch": "ci/resume-content-shell-3d694279-j10",
+  "formal_verdict": false,
+  "scope": "Merged baseline only. Includes the original native job log results and the artifact digests reported by GitHub. No qualification of later changes or independent closure of lifecycle obligations.",
+  "runs": [
+    {
+      "workflow": "dynamic",
+      "run_id": 50629604143,
+      "head_sha": "1508a7a955540b52eb1d7f7c820678156295eb67",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/50629604143",
+      "jobs_succeeded": 6,
+      "native_cases": [
+        {
+          "job_id": 156225290053,
+          "job": "native-cases (dynamic-epoll, epoll, native-dynamic-epoll)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367736197,
+          "bytes": 46033808,
+          "digest": "sha256:c4c969388de9ab5c2f47c08a9f3356931c225767480cef53f44cb2747bcc560b",
+          "artifact_name": "native-dynamic-epoll-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225290093,
+          "job": "native-cases (dynamic-sdk, trial, native-dynamic-sdk)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17368160345,
+          "bytes": 46858211,
+          "digest": "sha256:fa5cfe912be0549c8ba63705547c5796421e8260fdf6215cdd52292505400d1a",
+          "artifact_name": "native-dynamic-sdk-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        }
+      ]
+    },
+    {
+      "workflow": "linux_process",
+      "run_id": 50629604354,
+      "head_sha": "1508a7a955540b52eb1d7f7c820678156295eb67",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/50629604354",
+      "jobs_succeeded": 1,
+      "native_cases": [
+        {
+          "job_id": 156225163150,
+          "job": "linux-process-native",
+          "driver_status": "PASS",
+          "artifact_id": 17367247884,
+          "bytes": 42744799,
+          "digest": "sha256:6f96e5c1ee1eb09070225456e7b4752b67056ff18959ad0b8ca57c0d923add10",
+          "artifact_name": "linux-process-native-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        }
+      ]
+    },
+    {
+      "workflow": "native_owner",
+      "run_id": 50629604144,
+      "head_sha": "1508a7a955540b52eb1d7f7c820678156295eb67",
+      "conclusion": "success",
+      "url": "https://github.com/cyllor/CyxiaOS/actions/runs/50629604144",
+      "jobs_succeeded": 13,
+      "native_cases": [
+        {
+          "job_id": 156225296566,
+          "job": "native-executors (jit-tombstone)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367217710,
+          "bytes": 44866852,
+          "digest": "sha256:79f11ae9ccb65f5194294b56df7f087df4725b92893904b722844bac513d08fd",
+          "artifact_name": "native-owner-jit-tombstone-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296577,
+          "job": "native-executors (runtime-epoll)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367058133,
+          "bytes": 45010737,
+          "digest": "sha256:2af58cbe67395682c856a3272b625c0739ccc60f48bb2a0cf14ba9ef27cb3130",
+          "artifact_name": "native-owner-runtime-epoll-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296578,
+          "job": "native-executors (provider)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367144527,
+          "bytes": 43797709,
+          "digest": "sha256:552cb2a4141a51805410cd3f1e1dd6271318f4ab60feb4eb0fd4695b77afed5c",
+          "artifact_name": "native-owner-provider-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296581,
+          "job": "native-executors (runtime-continuation)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367776526,
+          "bytes": 42956833,
+          "digest": "sha256:75e2a845fc7351b3b7e8786c70d94c838018b7d7fe45e451e50227dcdec68383",
+          "artifact_name": "native-owner-runtime-continuation-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296598,
+          "job": "native-executors (jit)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367074694,
+          "bytes": 42958729,
+          "digest": "sha256:aa07094a083f503292c6243fd9e588058d185c988e38a47aa73631ea1f5b716b",
+          "artifact_name": "native-owner-jit-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296602,
+          "job": "native-executors (runtime-fork-vm)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367088914,
+          "bytes": 44924411,
+          "digest": "sha256:11e5467afc9ebd8de8f3a3cc75eff506758ec9374e7890fe0c34744bc72207a6",
+          "artifact_name": "native-owner-runtime-fork-vm-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296646,
+          "job": "native-executors (runtime-parallel)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367397909,
+          "bytes": 44886291,
+          "digest": "sha256:86432c31d45932baf191a66e9fd27c3c6875851e5d70b81713c9a0d307f5ccd6",
+          "artifact_name": "native-owner-runtime-parallel-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296654,
+          "job": "native-executors (runtime-fork)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367167760,
+          "bytes": 42953439,
+          "digest": "sha256:f64a3b04aa672cd96e96146e4ab8ecc4043c8116dff306f3949f4389b48fceb7",
+          "artifact_name": "native-owner-runtime-fork-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296662,
+          "job": "native-executors (runtime-arena)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367661858,
+          "bytes": 44954848,
+          "digest": "sha256:a95548422ef86f8d45abe7e4b845672491f86276920c36527cec7c213c71abbc",
+          "artifact_name": "native-owner-runtime-arena-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296669,
+          "job": "native-executors (runtime-thread)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367139471,
+          "bytes": 42957713,
+          "digest": "sha256:a390c4240bc8b41732636a7df27d49461505cb75c400a5000c416577fb54b2e9",
+          "artifact_name": "native-owner-runtime-thread-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        },
+        {
+          "job_id": 156225296865,
+          "job": "native-executors (provider-dynamic)",
+          "guest_result_status": "PASS",
+          "artifact_id": 17367876606,
+          "bytes": 43783632,
+          "digest": "sha256:177b8f9cf43e385583e7c0411683e5d175b7ae4e2ab8c7e4d1ba22cd113cad17",
+          "artifact_name": "native-owner-provider-dynamic-1508a7a955540b52eb1d7f7c820678156295eb67-1"
+        }
+      ]
+    }
+  ]
+}

@@ -22,7 +22,7 @@ impl Registration {
         holder: Identity,
         root_asid: u64,
     ) -> Result<Self, Error> {
-        let binding = AbiBinding::linux_from_registry(holder, root_asid)?;
+        let binding = AbiBinding::linux_from_registry(&package, holder, root_asid)?;
         Ok(Self {
             package,
             binding: Some(binding),

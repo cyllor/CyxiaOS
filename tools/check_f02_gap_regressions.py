@@ -978,6 +978,70 @@ def check_g3(a):
 # ---------------------------------------------------------------------------
 
 
+def _ordered(text, *tokens):
+    """Check source order within one already comment-stripped function."""
+    start = 0
+    for token in tokens:
+        pos = text.find(token, start)
+        if pos < 0:
+            return False
+        start = pos + len(token)
+    return True
+
+
+def _body(code, name):
+    match = function_body(code, name)
+    return re.sub(r"\s+", "", match[1]) if match else ""
+
+
+def _process_routes(a, required, vm_variants):
+    """The VM owner must never acquire process authority just to satisfy a scan.
+
+    Check both layers, including clone flag classification, syscall numbers,
+    authenticated runtime dispatch and the two explicitly unsupported outcomes.
+    This recognizes typed routing only. It cannot establish syscall success.
+    """
+    if not {"Mmap", "Munmap", "Mprotect", "ReclaimPrivate"} <= set(vm_variants):
+        return []
+    service = PRODUCTION_DIR + "/signed_business/task_services"
+    paths = ["crates/posix/src/process_identity.rs", service + "/native_runtime.rs",
+             service + ".rs"]
+    sources = [strip_rust_comments(a.raw(path) or "") for path in paths]
+    posix, runtime, services = sources
+    block = enum_block(posix, "ProcessCall")
+    if not block or not set(required) <= set(re.findall(r"\b(\w+)\s*,", block[1])):
+        return []
+    decoder = _body(posix, "decode_process_call")
+    if "220=>matchclassify_clone(first)?" not in decoder:
+        return []
+    codes = {"Clone": "CloneClass::Thread", "Fork": "CloneClass::Fork",
+             "Vfork": "CloneClass::Vfork", "Execve": "221", "Kill": "129..=131",
+             "RtSigaction": "134", "Wait4": "260", "Futex": "98", "Read": "63", "Write": "64"}
+    if any(f"{codes[name]}=>ProcessCall::{name}," not in decoder for name in required):
+        return []
+    call = _body(runtime, "runtime_syscall")
+    if not _ordered(call, "!self.runtime_authenticate(captured_root)", "context.esr!=0x5600_0000",
+                    "self.runtime_sandbox().allows(nr)", "if!allowed{", "returnSome(",
+                    "letoperation=decode_process_call(nr,regs[0]);", "matchoperation{"):
+        return []
+    routes = {"Clone": "self.runtime_clone(", "Execve": "self.runtime_exec(",
+              "Wait4": "self.runtime_wait4(", "Futex": "self.runtime_futex(",
+              "Kill": "self.runtime_send_signal(", "RtSigaction": "self.runtime_signal_state(",
+              "Fork": "Err(RuntimeError::Rejected(-1))",
+              "Vfork": "Err(RuntimeError::Rejected(-95))"}
+    if any(f"Ok(Some(ProcessCall::{name}))=>{target}" not in call
+           for name, target in routes.items()):
+        return []
+    if not _ordered(call, "ProcessCall::Read|ProcessCall::Write",
+                    "self.runtime_pipe_io(&regs,call==ProcessCall::Write)", "Ok(None)=>"):
+        return []
+    if not _ordered(_body(services, "syscall"), "self.native_owner_call(",
+                    "self.runtime_syscall(", "cfg(cyxia_linux_process)", "self.linux.syscall("):
+        return []
+    return [evidence(a.raw(path), code, path, function_body(code, name)[0])
+            for path, code, name in zip(paths, sources, ("decode_process_call", "runtime_syscall", "syscall"))]
+
+
 def check_g4(a):
     out = []
     rel = "kernel/Cargo.toml"
@@ -1132,7 +1196,18 @@ def check_g4(a):
                 "Write",
             ]
             missing = [name for name in required if name not in variants]
-            if missing:
+            routes = _process_routes(a, required, variants)
+            if routes:
+                out.append(
+                    check(
+                        "g4.linux_vm_process_semantics_incomplete",
+                        "G4",
+                        "clear",
+                        "VM 和受保护进程所有者分层解码。十类调用有明确路由，扩展运行时仍需独立授权，同角色 fork 和 vfork 仍拒绝",
+                        [evidence(raw, code, rel, start), *routes],
+                    )
+                )
+            elif missing:
                 out.append(
                     check(
                         "g4.linux_vm_process_semantics_incomplete",
@@ -1197,9 +1272,26 @@ def validate_g5_receipt(root: Path):
         errors.append("runs 必须是列表")
         runs = []
     by_workflow = {}
+    run_ids = set()
     for entry in runs:
-        if isinstance(entry, dict) and isinstance(entry.get("workflow"), str):
-            by_workflow.setdefault(entry["workflow"], entry)
+        if not isinstance(entry, dict) or not isinstance(entry.get("workflow"), str):
+            errors.append("runs 每项必须是包含 workflow 的对象")
+            continue
+        workflow = entry["workflow"]
+        if workflow in by_workflow:
+            errors.append("重复 workflow=%s" % workflow)
+        by_workflow[workflow] = entry
+        if entry.get("head_sha", head) != head:
+            errors.append("workflow=%s head_sha 与回执 head 不一致" % workflow)
+        run_id = entry.get("run_id")
+        if not isinstance(run_id, int) or isinstance(run_id, bool) or run_id <= 0:
+            errors.append("workflow=%s run_id 必须是正整数" % workflow)
+            continue
+        if run_id in run_ids:
+            errors.append("重复 run_id=%d" % run_id)
+        run_ids.add(run_id)
+        if "url" in entry and entry["url"] != "https://github.com/cyllor/CyxiaOS/actions/runs/%d" % run_id:
+            errors.append("workflow=%s url 与项目或 run_id 不一致" % workflow)
     for workflow in REQUIRED_NATIVE_CI:
         entry = by_workflow.get(workflow)
         if entry is None:
@@ -1207,9 +1299,6 @@ def validate_g5_receipt(root: Path):
             continue
         if entry.get("conclusion") != "success":
             errors.append("workflow=%s conclusion 不是 success" % workflow)
-        run_id = entry.get("run_id")
-        if not isinstance(run_id, int) or isinstance(run_id, bool) or run_id <= 0:
-            errors.append("workflow=%s run_id 必须是正整数" % workflow)
     return data, errors, raw
 
 
@@ -1366,6 +1455,50 @@ def check_g5(a):
 # ---------------------------------------------------------------------------
 
 
+def _realtime_routes(a, entry):
+    # Keep the historical direct form for standalone snapshots. Splitting
+    # trial and production modules must not make a deleted production route
+    # look like a fix just because its old cfg pattern disappeared.
+    if (re.search(r"\bmod\s+strict\s*;", entry)
+            and re.search(r"\bstrict\s*::\s*run\s*\(", entry)):
+        return True, True
+    def source(name):
+        return strip_rust_comments(a.raw(PRODUCTION_DIR + "/" + name + ".rs") or "")
+
+    smp = strip_rust_comments(a.raw("kernel/src/arch/aarch64/smp.rs") or "")
+    features, _ = load_features(a.root, "kernel/Cargo.toml")
+    default = _feature_closure(features or {}, ["default"])
+    if not {"v020-production", "v0303-realtime"} <= default:
+        return False, False
+    for name in ("realtime", "strict_realtime", "realtime_policy"):
+        declaration = re.search(r'#\[cfg\(([^\]]*)\)\]\s*#\[path[^\]]*\]\s*pub\(crate\) mod '
+                                + name + r'\s*;', smp)
+        if not declaration or not re.search(
+                r'all\(feature\s*=\s*"v020-production",\s*feature\s*=\s*"v0303-realtime"\)',
+                declaration[1]):
+            return False, False
+    strict = source("strict_realtime")
+    policy = source("realtime_policy")
+    select = _body(policy, "select")
+    eligible = ("use super::realtime_policy as policy;" in entry
+                and "strict-selftest" not in strict + policy
+                and _ordered(_body(strict, "install"), "ok_or(Fault::Unqualified)?", "Domain::open(")
+                and _ordered(_body(strict, "open"), "live.ok_or(", "qualification.ok_or(",
+                             "live.supply!=Supply::Direct", "production::admit(")
+                and "drive_serial(" in _body(strict, "step")
+                and _ordered(_body(strict, "drive_serial"), "schedule.dispatch(", "executor.enter(",
+                             "ExecutionTime::measure(", "schedule.settle_checked("))
+    selected = (eligible and _ordered(
+        select, "Request::Serial(boot)=>returnstrict_realtime::install(boot).map(Admitted::Serial)",
+        "Request::Catalog(root)=>root", "root.roster.config_digest()", ".contract_for(",
+        "root.linux", "Err(Fault::Unsupported)", "Ok(Admitted::Soft(contract))")
+        and _ordered(_body(source("signed_business"), "prepare"),
+                     "crate::smp::realtime::policy::", "policy::select::", "Request::Catalog(root)",
+                     "Admitted::General=>None", "Admitted::Soft(contract)=>Some(contract)",
+                     "Admitted::Serial(_)=>returnErr(Error::Denied)"))
+    return eligible, selected
+
+
 def check_g6(a):
     out = []
     rel = "kernel/src/arch/aarch64/smp/realtime.rs"
@@ -1384,13 +1517,16 @@ def check_g6(a):
         hits = []
         for pattern in gate_patterns:
             hits.extend(find_evidence(raw, code, rel, pattern))
+        eligible, selected = _realtime_routes(a, code)
+        if not eligible:
+            hits.append(note("未确认默认生产构建中的严格准入、派发与结算链"))
         if hits:
             out.append(
                 check(
                     "g6.strict_selftest_cfg_gate",
                     "G6",
                     "open",
-                    "RT_STRICT 的 mod strict / strict::run() 仍只在 v0303-realtime-strict-selftest 下编译/执行",
+                    "RT_STRICT 入口仍受自测限制，或默认生产准入与执行路径不完整",
                     hits,
                 )
             )
@@ -1409,13 +1545,15 @@ def check_g6(a):
             r"#\[\s*cfg\(\s*not\(\s*feature\s*=\s*\"v0303-realtime-strict-selftest\"\s*\)\s*\)\s*\]"
         )
         not_hits = find_evidence(raw, code, rel, not_pattern)
+        if not selected:
+            not_hits.append(note("未确认签名目录和直接供给的选择路径，或缺少拒绝分支"))
         if not_hits:
             out.append(
                 check(
                     "g6.soft_path_is_default",
                     "G6",
                     "open",
-                    "realtime.rs 仍以 cfg(not(v0303-realtime-strict-selftest)) 选择非 strict 的默认分支",
+                    "缺少受保护的调度模式选择，或自测开关仍隐式选择软实时",
                     not_hits,
                 )
             )

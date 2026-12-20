@@ -133,7 +133,7 @@ def harness_source():
             # Extract that build's zero continuation charge, not a host guess
             # about the production Process/Context layout or allocation.
             cfg_declaration(native, "CONTINUATION_BYTES",
-                            'not(feature = "v0303-linux-process-trial")'),
+                            'not(cyxia_linux_process)'),
             cfg_declaration(native, "FORK_METADATA_BYTES",
                             'not(feature = "v0303-native-fork-vm-trial")'),
         ]),

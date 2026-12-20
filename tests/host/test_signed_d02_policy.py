@@ -3,8 +3,7 @@
 The harness includes the production `signed_d02.rs` module, drives the real
 kernel-core desired bank, PlanV2 wire and d02_owner_v0199 Owner, and supplies
 only the host clock / live-generation proof. It is host evidence for the
-standalone adapter, not native DOMAIN2 dispatch evidence: `signed_control`
-still publishes and applies DOMAIN=1 only.
+adapter, including retries and expiry. This fixture does not boot the kernel.
 """
 import json
 import os

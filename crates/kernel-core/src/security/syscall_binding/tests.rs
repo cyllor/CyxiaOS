@@ -24,7 +24,10 @@ fn linux() -> AbiBinding {
     AbiBinding {
         holder: HOLDER,
         root_asid: ROOT_ASID,
+        #[cfg(feature = "v0303-linux-process-trial")]
         personality: Personality::LinuxAarch64,
+        #[cfg(not(feature = "v0303-linux-process-trial"))]
+        personality: Personality::LinuxCandidateAarch64,
     }
 }
 
@@ -63,6 +66,9 @@ fn disabled_linux_trial_refuses_vm_and_exit_calls_before_decode() {
         (215, [0x2000, 4096, 0, 0, 0, 0]),
         (93, [0; 6]),
         (94, [0; 6]),
+        (96, [0x2000, 0, 0, 0, 0, 0]),
+        (172, [0; 6]),
+        (178, [0; 6]),
     ] {
         assert_eq!(
             binding.dispatch_aarch64(binding, SVC, &regs(number, args), |_, _| panic!(
@@ -612,13 +618,21 @@ mod linux_candidate_admission {
     #[cfg(feature = "v0303-linux-process-trial")]
     fn runtime_candidate_does_not_inherit_signed_process_trial_dispatch() {
         let candidate = linux_binding();
-        let process = AbiBinding::linux_from_registry(HOLDER, ROOT_ASID).unwrap();
+        // Only the private selector fixture can bypass catalog construction here.
+        // The signed catalog tests exercise the real package-bound constructor.
+        let process = linux();
         let mapping = regs(222, [0, 4096, 3, 0x22, u64::MAX, 0]);
         assert_ne!(
             candidate, process,
             "content proof is not process registration"
         );
-        for call in [mapping, regs(93, [0; 6])] {
+        for call in [
+            mapping,
+            regs(93, [0; 6]),
+            regs(96, [0; 6]),
+            regs(172, [0; 6]),
+            regs(178, [0; 6]),
+        ] {
             assert_eq!(
                 candidate.dispatch_aarch64(candidate, SVC, &call, |_, _| {
                     panic!("candidate must not invoke native authorization")

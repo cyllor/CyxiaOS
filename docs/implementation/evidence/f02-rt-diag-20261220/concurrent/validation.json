@@ -1,0 +1,123 @@
+{
+  "base": "1508a7a955540b52eb1d7f7c820678156295eb67",
+  "formal_verdict": false,
+  "hardware_qualified": false,
+  "scope": "Isolated AArch64 QEMU trials only. No trusted production issuer or physical qualification.",
+  "toolchain": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "portable_copy": "Only argv[0] and the ELF path were substituted. The recorded input digest was recalculated. Framed UART bytes are original.",
+  "plan_sha256": "eaad25ce371f75bad56bc957512c6158bf81f6f07d2c4ac3beeefa9a5881351c",
+  "runs": [
+    {
+      "name": "soft-1",
+      "original_inputs_sha256": "967ddadfffd194f02a5652ed40072d1d4333216329de65cafc5662576385ed5b",
+      "original_result_sha256": "b67ef3ef1966c8b73f3a8ee9896da6429d42fd9c19687fb93750937572b2eb99",
+      "uart_sha256": "960c99c03b7ce2a22afd3b1c950add49caa4482e680c5be2acb5763d24a8b07e",
+      "completed": 2,
+      "stopped": 1
+    },
+    {
+      "name": "soft-2",
+      "original_inputs_sha256": "967ddadfffd194f02a5652ed40072d1d4333216329de65cafc5662576385ed5b",
+      "original_result_sha256": "b52834520f23511364eb9d2b0ca2ddb580be1fdf9b7b8cb0b656d3af2783d076",
+      "uart_sha256": "2869ae28f5a32ffce250964f18a049f69f8df543619cc194e30965209ae0987c",
+      "completed": 2,
+      "stopped": 1
+    },
+    {
+      "name": "soft-3",
+      "original_inputs_sha256": "967ddadfffd194f02a5652ed40072d1d4333216329de65cafc5662576385ed5b",
+      "original_result_sha256": "37a93d7343d9773ca5ce0588e2b47dadfee9d743886a23e529aefad3bb12a725",
+      "uart_sha256": "bc71914a3aeec0bf3a07fef0615b701d84d930653d279bc9dd0e45316a906761",
+      "completed": 2,
+      "stopped": 1
+    },
+    {
+      "name": "soft-4",
+      "original_inputs_sha256": "967ddadfffd194f02a5652ed40072d1d4333216329de65cafc5662576385ed5b",
+      "original_result_sha256": "7b30baf9a0e7d44b8743871e97d9ea0b4b1e522e8b6659322f24337165c19762",
+      "uart_sha256": "c2b4db842691586f0395c7779cdc9fe5cfbc88c0e756afcd3858efb27f771899",
+      "completed": 2,
+      "stopped": 1
+    },
+    {
+      "name": "soft-5",
+      "original_inputs_sha256": "967ddadfffd194f02a5652ed40072d1d4333216329de65cafc5662576385ed5b",
+      "original_result_sha256": "9871776df95c5d883c51622e8bb86c87bca402f749bdc02b00e4c410d36c9f9c",
+      "uart_sha256": "da4e034377d7ce43f81805a92a904a70813c6832515d701e52625ab7c902ead8",
+      "completed": 2,
+      "stopped": 1
+    },
+    {
+      "name": "strict-1",
+      "original_inputs_sha256": "69ad6065fc6ae922b19f1d0f124ed72ebb50ad8ef83091b15da448a3d1a80a00",
+      "original_log_sha256": "4b1d98c6f8dd8384c1b31c37cf0f802fde742e9f4ec64258400cfbccaaa1097e",
+      "uart_sha256": "56ddc0e4517b996abe24deb360f9642671aa96b4aac66b63947b7e076ea89dca",
+      "original_result_sha256": null,
+      "capture_exit": 1,
+      "failure": "FAIL panic, TimeoutError: guest deadline without terminal trace",
+      "replay_must_reject": "ValueError: unexpected frame"
+    },
+    {
+      "name": "strict-2",
+      "original_inputs_sha256": "69ad6065fc6ae922b19f1d0f124ed72ebb50ad8ef83091b15da448a3d1a80a00",
+      "original_result_sha256": "d0971735975e210dd1c183b994fe64a455e527675cfa11fec15bf5c6d2003cec",
+      "uart_sha256": "135e2d9e3e2569b5e4704648f95076eb60d89499c01af948997be459875a21bb",
+      "completed": 20,
+      "stopped": 1
+    },
+    {
+      "name": "strict-3",
+      "original_inputs_sha256": "69ad6065fc6ae922b19f1d0f124ed72ebb50ad8ef83091b15da448a3d1a80a00",
+      "original_result_sha256": "4e6db06cfa53efb8c86185bbf1b97a9e46dd5c9482f8cbc5beaf642e1bbbe921",
+      "uart_sha256": "7aaf9fdc6b14f1f7abb7d1d6bffbe4731c17d810ce83a7be1dfdb76c635d7474",
+      "completed": 20,
+      "stopped": 1
+    },
+    {
+      "name": "strict-4",
+      "original_inputs_sha256": "69ad6065fc6ae922b19f1d0f124ed72ebb50ad8ef83091b15da448a3d1a80a00",
+      "original_result_sha256": "593fd37f04dcd95c07c41897622bc9104a3f8269fe74bff6a83cc04d2c1af676",
+      "uart_sha256": "aa845d73bf2a3d6487a72e2bc698a2391ffb6e1c995e5a141c8c8b9780333430",
+      "completed": 20,
+      "stopped": 1
+    },
+    {
+      "name": "strict-5",
+      "original_inputs_sha256": "69ad6065fc6ae922b19f1d0f124ed72ebb50ad8ef83091b15da448a3d1a80a00",
+      "original_result_sha256": "cf1852c936c46f2df46ba0e608fb897516671c523bd5dc0693fa9b70e53fd5db",
+      "uart_sha256": "bdb92731734b56413cf8336173cefac2b0862b1f87f7a07c760f0d4500f9eb51",
+      "completed": 20,
+      "stopped": 1
+    }
+  ],
+  "execution_source": {
+    "soft": "kernel/src/arch/aarch64/smp/realtime/trial.rs",
+    "strict": "kernel/src/arch/aarch64/production/strict_realtime.rs"
+  },
+  "oracle_sha256": {
+    "soft": "26d4b8b8b25207dce9da6631f167eccc16d3a5b641de9f88c4b12ad6d4f52276",
+    "strict": "64a2cc2c9eed1fef24638be203afa54ac272f23db829d7b025256b9f00d9d2c7"
+  },
+  "batch": "initial, concurrent work permitted",
+  "capture_started_utc": "Sun Dec 20 14:13:14 UTC 2026",
+  "capture_results": [
+    "soft-1 capture=0 replay=0",
+    "soft-2 capture=0 replay=0",
+    "soft-3 capture=0 replay=0",
+    "soft-4 capture=0 replay=0",
+    "soft-5 capture=0 replay=0",
+    "strict-1 capture=1 replay=NOT_RUN",
+    "strict-2 capture=0 replay=0",
+    "strict-3 capture=0 replay=0",
+    "strict-4 capture=0 replay=0",
+    "strict-5 capture=0 replay=0"
+  ],
+  "qemu_sha256": "28c48e052936fddda8b773f68659d3ac1b04e60d80d3cfa7f5e068e06983a191",
+  "qemu_source_commit": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+  "qemu_patch_sha256": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
+  "elf_sha256": {
+    "soft": "a34cd592082e7bd62f93e49cb364650718715128dbe89e34f52b200f6da32ef9",
+    "strict": "2f78586a874d818abd4452ef7d6874a94f9e590c93c5ef3765644ad9b4864fc8"
+  },
+  "archive_sha256": "e604168d1632c4d194431b05380fe3081e65fde10455d7ef03c8105f0b191c83"
+}

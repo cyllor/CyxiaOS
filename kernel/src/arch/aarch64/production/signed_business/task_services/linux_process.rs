@@ -23,6 +23,13 @@ static REPORT: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
 #[unsafe(export_name = "V0303_LINUX_PROCESS_DIAGNOSTIC")]
 static DIAGNOSTIC: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
 
+// Separate from the existing fixed VM/retirement wire. The owner publishes
+// a witness only after the checked copy window read back the entire zero.
+#[cfg(not(feature = "v0303-native-owner-trial"))]
+#[used]
+#[unsafe(export_name = "V0303_LINUX_CLEARED_TID")]
+static CLEARED_TID: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+
 fn observe_vm(stage: u64, result: &Result<vm::linux::Outcome, LinuxError>) {
     let value = match result {
         Ok(vm::linux::Outcome::Complete(_)) => 1,
@@ -61,12 +68,24 @@ fn count(index: usize) {
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
 }
 
-struct PendingCall {
-    binding: AbiBinding,
-    root_asid: u64,
+struct PendingVm {
     request_id: u64,
     call: Call,
     accepted: bool,
+}
+
+enum Operation {
+    Vm(PendingVm),
+    // Native-owner builds already own a per-context clear_tid and futex
+    // queues. Only this single-context profile needs a local continuation.
+    #[cfg(not(feature = "v0303-native-owner-trial"))]
+    ClearTid { address: u64, written: usize, code: u8 },
+}
+
+struct PendingCall {
+    binding: AbiBinding,
+    root_asid: u64,
+    operation: Operation,
     context: user::Context,
 }
 
@@ -76,6 +95,8 @@ pub(super) struct Process {
     root_asid: u64,
     request_id: u64,
     pending: Option<PendingCall>,
+    #[cfg(not(feature = "v0303-native-owner-trial"))]
+    clear_tid: u64,
     exit_code: Option<u8>,
     vm_reclaimed: bool,
     report_owner: bool,
@@ -92,6 +113,12 @@ impl Process {
         Self::new_kind(package,space,false)
     }
     fn new_kind(package:VerifiedLinuxPackage,space:Space,report_owner:bool)->Result<Self,Error>{
+        // A Linux pid_t must be positive and representable without truncating
+        // the protected actor. Reject before any root is published.
+        #[cfg(not(feature = "v0303-native-owner-trial"))]
+        if space.actor.id > i32::MAX as u64 {
+            return Err(Error::Denied);
+        }
         let root_asid = space.root() | u64::from(space.asid) << 48;
         let registration =
             Registration::new(package, space.actor, root_asid).map_err(|_| Error::Denied)?;
@@ -99,18 +126,22 @@ impl Process {
             .authenticate(space.actor, root_asid)
             .ok_or(Error::Denied)?;
         if report_owner {
-        for value in &REPORT {
-            value.store(0, Ordering::Relaxed);
-        }
-        for value in &DIAGNOSTIC {
-            value.store(0, Ordering::Relaxed);
-        }
-        write(0, MAGIC);
-        write(1, 1);
-        write(3, space.actor.id);
-        write(4, space.actor.generation);
-        write(8, u64::MAX);
-        write(2, 1);
+            #[cfg(not(feature = "v0303-native-owner-trial"))]
+            for value in &CLEARED_TID {
+                value.store(0, Ordering::Relaxed);
+            }
+            for value in &REPORT {
+                value.store(0, Ordering::Relaxed);
+            }
+            for value in &DIAGNOSTIC {
+                value.store(0, Ordering::Relaxed);
+            }
+            write(0, MAGIC);
+            write(1, 1);
+            write(3, space.actor.id);
+            write(4, space.actor.generation);
+            write(8, u64::MAX);
+            write(2, 1);
         }
         Ok(Self {
             registration,
@@ -118,6 +149,8 @@ impl Process {
             root_asid,
             request_id: 0,
             pending: None,
+            #[cfg(not(feature = "v0303-native-owner-trial"))]
+            clear_tid: 0,
             exit_code: None,
             vm_reclaimed: false,
             report_owner,
@@ -131,6 +164,7 @@ impl Process {
 
     pub(super) fn authenticate_stop(&self, space: Space, captured_root: u64) -> bool {
         captured_root == self.root_asid
+            && captured_root == (space.root() | u64::from(space.asid) << 48)
             && self.registration.authenticate(space.actor, captured_root) == Some(self.binding)
     }
 
@@ -192,7 +226,36 @@ impl Process {
                 context.regs[0] = result as u64;
                 RunState::Runnable
             }
+            #[cfg(not(feature = "v0303-native-owner-trial"))]
+            Ok(Dispatch::LinuxThread(call)) => {
+                use cyxia_kernel_core::security::syscall_binding::LinuxThreadCall;
+                match call {
+                    LinuxThreadCall::GetPid | LinuxThreadCall::GetTid => (),
+                    // Register the virtual address only. No access or mapping
+                    // lifetime is implied, and NULL cancels the previous slot.
+                    LinuxThreadCall::SetTidAddress(address) => self.clear_tid = address,
+                }
+                context.regs[0] = space.actor.id;
+                RunState::Runnable
+            }
             Ok(Dispatch::LinuxExit(code)) => {
+                #[cfg(not(feature = "v0303-native-owner-trial"))]
+                if self.clear_tid != 0 {
+                    // Do not spend the captured return's exit margin on a user
+                    // write. The same stopped-context slot excludes a second
+                    // syscall until the next paid owner turn.
+                    self.pending = Some(PendingCall {
+                        binding: current,
+                        root_asid: captured_root,
+                        operation: Operation::ClearTid {
+                            address: core::mem::take(&mut self.clear_tid),
+                            written: 0,
+                            code: code as u8,
+                        },
+                        context: core::mem::replace(context, user::Context::empty()),
+                    });
+                    return RunState::Blocked;
+                }
                 self.exit_code = Some(code as u8);
                 self.close();
                 RunState::Exited
@@ -225,9 +288,11 @@ impl Process {
                 self.pending = Some(PendingCall {
                     binding: current,
                     root_asid: captured_root,
-                    request_id,
-                    call,
-                    accepted: false,
+                    operation: Operation::Vm(PendingVm {
+                        request_id,
+                        call,
+                        accepted: false,
+                    }),
                     context: core::mem::replace(context, user::Context::empty()),
                 });
                 RunState::Blocked
@@ -255,11 +320,54 @@ impl Process {
             return Some(RunState::Exited);
         }
         if self.report_owner { count(7); }
+        let pending = match &mut self.pending.as_mut().unwrap().operation {
+            Operation::Vm(request) => request,
+            #[cfg(not(feature = "v0303-native-owner-trial"))]
+            Operation::ClearTid { address, written, code } => {
+                if !is_live_epoch(space.actor.generation) {
+                    self.close();
+                    return Some(RunState::Exited);
+                }
+                // The address may have been unmapped since registration. Use
+                // the current writable leaf and pin, never a cached user PA.
+                // There are no peer contexts or enrolled futex waits here.
+                const ZERO: [u8; 4] = [0; 4];
+                if address.checked_add(ZERO.len() as u64).is_some() {
+                    // At most two page fragments. Retain confirmed progress
+                    // across transient pin or copy-window contention.
+                    while *written < ZERO.len() {
+                        let at = *address + *written as u64;
+                        let end = ZERO.len().min(*written + PAGE - at as usize % PAGE);
+                        match copy_out(space, Some(vm), at, &ZERO[*written..end]) {
+                            Ok(()) => *written = end,
+                            Err(Errno::Again | Errno::Busy | Errno::Budget) => {
+                                return Some(RunState::Blocked);
+                            }
+                            // A bad user pointer cannot hold exit hostage.
+                            Err(Errno::Fault) => break,
+                            Err(_) => {
+                                self.close();
+                                return Some(RunState::Exited);
+                            }
+                        }
+                    }
+                }
+                if *written == ZERO.len() {
+                    CLEARED_TID[0].store(space.actor.id, Ordering::Relaxed);
+                    CLEARED_TID[1].store(space.actor.generation, Ordering::Relaxed);
+                    CLEARED_TID[2].store(*written as u64, Ordering::Release);
+                }
+                self.exit_code = Some(*code);
+                self.pending = None;
+                self.close();
+                return Some(RunState::Exited);
+            }
+        };
         let result = vm.linux_vm(space, deadline_ns, pending.request_id, pending.call);
         observe_vm(2, &result);
         let value = match result {
             Ok(vm::linux::Outcome::Pending) => {
-                self.pending.as_mut().unwrap().accepted = true;
+                pending.accepted = true;
                 return Some(RunState::Blocked);
             }
             Err(LinuxError::Again) => return Some(RunState::Blocked),

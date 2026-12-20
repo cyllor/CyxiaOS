@@ -12,6 +12,7 @@ thread_local! {
     static TARGET_GENERATION:Cell<u64>=const{Cell::new(11)};
     static TARGET_PHYSICAL:Cell<u64>=const{Cell::new(0x10_0204)};
     static TARGET_UNMAPPED:Cell<bool>=const{Cell::new(false)};
+    static PIPE_INPUT_BUSY:Cell<bool>=const{Cell::new(false)};
     static PIPE_OUTPUT_BUSY:Cell<bool>=const{Cell::new(false)};
     static TARGET_BUSY:Cell<bool>=const{Cell::new(false)};
     static D01_WAKE_ATTEMPTS:Cell<u64>=const{Cell::new(0)};
@@ -202,4 +203,91 @@ fn nested_pipe_revalidation_yields_to_handler_without_replaying_outer_timed_fute
         assert!(g.runtime.contexts[0].interrupted_syscall.is_none());
         clean(&mut g);
     }
+}
+
+#[test]
+fn dispatch_preserves_pipe_direction_and_descriptor_ownership() {
+    let (mut g,mut c)=start(0);
+    g.memory[128..131].copy_from_slice(b"abc");
+    assert_eq!(call(&mut g,&mut c,64,&[1,128,3]),Some(RunState::Runnable));
+    assert_eq!(c.regs[0],3);
+    assert_eq!(call(&mut g,&mut c,63,&[0,160,3]),Some(RunState::Runnable));
+    assert_eq!(c.regs[0],3);
+    assert_eq!(&g.memory[160..163],b"abc");
+    assert_eq!(g.objects.snapshot().inflight_references,0);
+    assert_eq!(call(&mut g,&mut c,63,&[1,160,3]),Some(RunState::Runnable));
+    assert_eq!(c.regs[0] as i64,-9);
+    assert_eq!(g.objects.snapshot().inflight_references,0);
+    clean(&mut g);
+}
+
+#[test]
+fn kill_and_wait4_keep_signal_cause_across_real_dispatch() {
+    use cyxia_posix::process_identity::ExitStatus;
+    for fatal in [true,false] {
+        let (mut g,mut c)=start(0);
+        g.runtime.child=Some(Child{mode:Mode::Fork,released:true,reaped:false});
+        g.receipt=Some(Receipt{terminal:None});
+        let pid=g.child.actor.id;
+        assert_eq!(call(&mut g,&mut c,129,&[pid,0]),Some(RunState::Runnable));
+        assert_eq!(c.regs[0],0);
+        assert_eq!(g.runtime.contexts[1].signals.pending(),0);
+        assert_eq!(call(&mut g,&mut c,131,&[pid,pid,11]),Some(RunState::Runnable));
+        assert_eq!(c.regs[0] as i64,-1);
+        assert_eq!(g.runtime.contexts[1].signals.pending(),0);
+        if fatal {
+            assert_eq!(call(&mut g,&mut c,129,&[pid,11]),Some(RunState::Runnable));
+            assert_eq!(c.regs[0],0);
+        }
+        let mut child=c.clone();
+        g.runtime.current=1;
+        if fatal {
+            assert_eq!(g.runtime_deliver_signal(&mut child),Some(RunState::Exited));
+        } else {
+            assert_eq!(call(&mut g,&mut child,93,&[139]),Some(RunState::Exited));
+        }
+        assert_eq!(child.regs[0],139);assert_eq!(g.runtime.processes[0].exit_signal,None);
+        g.runtime.current=0;
+        // D01/D02 retirement is the explicit seam. Preserve the exact code
+        // from the actual stopped child, as the native terminal receipt does.
+        g.receipt.as_mut().unwrap().terminal=Some((child.regs[0] as i32,77));
+        assert_eq!(call(&mut g,&mut c,260,&[pid,512,0,0]),Some(RunState::Runnable));
+        assert_eq!(c.regs[0],pid);
+        let expected=if fatal {ExitStatus::signaled(11,false).unwrap()} else {ExitStatus::exited(139)};
+        assert_eq!(&g.memory[512..516],&expected.raw().to_le_bytes());
+        assert_eq!(call(&mut g,&mut c,260,&[pid,512,0,0]),Some(RunState::Runnable));
+        assert_eq!(c.regs[0] as i64,-10);
+        clean(&mut g);
+    }
+}
+
+#[test]
+fn busy_first_write_keeps_the_original_description_after_close() {
+    let (mut g,mut c)=start(0);
+    g.memory[192..195].copy_from_slice(b"xyz");
+    PIPE_INPUT_BUSY.set(true);
+    // Direction checks happen before any temporary user-memory failure.
+    assert_eq!(call(&mut g,&mut c,64,&[0,192,3]),Some(RunState::Runnable));
+    assert_eq!(c.regs[0] as i64,-9);
+    assert_eq!(g.objects.snapshot().inflight_references,0);
+    assert_eq!(call(&mut g,&mut c,64,&[1,192,3]),Some(RunState::Blocked));
+    let original=c.regs;
+    let held=g.runtime.contexts[0].pipe_operation.as_ref().unwrap();
+    assert!(matches!(held.phase,PipePhase::CopyInput));
+    assert_eq!(&held.bytes[..3],&[0,0,0]);
+    assert_eq!(g.objects.snapshot().inflight_references,1);
+    g.runtime.processes[0].descriptors.as_mut().unwrap().close(&mut g.runtime.pipes,1).unwrap();
+    assert_eq!(g.runtime_resume_wait(&mut c,100),Some(RunState::Blocked));
+    assert_eq!(c.regs,original);
+    assert_eq!(g.objects.snapshot().inflight_references,1);
+    PIPE_INPUT_BUSY.set(false);
+    assert_eq!(g.runtime_resume_wait(&mut c,101),Some(RunState::Runnable));
+    assert_eq!(c.regs[0],3);
+    assert_eq!(g.objects.snapshot().inflight_references,0);
+    assert!(g.runtime.contexts[0].pipe_operation.is_none());
+    assert_eq!(call(&mut g,&mut c,63,&[0,160,3]),Some(RunState::Runnable));
+    assert_eq!(&g.memory[160..163],b"xyz");
+    assert_eq!(call(&mut g,&mut c,63,&[0,160,3]),Some(RunState::Runnable));
+    assert_eq!(c.regs[0],0);
+    clean(&mut g);
 }

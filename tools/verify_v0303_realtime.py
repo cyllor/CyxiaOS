@@ -34,6 +34,8 @@ PROFILE = {
     "stop_reserve_ns": 64_000_000, "quantum_ns": 4_000_000,
     "counter_hz": 1_000_000_000, "terms": TERMS,
 }
+TRIAL_SOURCE = "kernel/src/arch/aarch64/smp/realtime/trial.rs"
+REALTIME_ENTRY = "kernel/src/arch/aarch64/smp/realtime.rs"
 SOURCES = (
     "Cargo.lock", "crates/kernel-core/Cargo.toml", "kernel/Cargo.toml",
     "crates/kernel-core/src/v0302/budget.rs", "crates/kernel-core/src/v0302/budget/realtime.rs",
@@ -41,7 +43,8 @@ SOURCES = (
     "crates/kernel-core/src/v0302/scheduling/realtime/contract.rs",
     "crates/kernel-core/src/v0302/time.rs", "crates/kernel-core/src/v0302/topology.rs",
     "crates/arch-aarch64/src/timer.rs", "kernel/src/arch/aarch64/smp.rs",
-    "kernel/src/arch/aarch64/smp/realtime.rs", "kernel/src/arch/aarch64/smp_user.S",
+    "kernel/src/composition/aarch64.rs", "kernel/src/main.rs", "kernel/build.rs",
+    REALTIME_ENTRY, TRIAL_SOURCE, "kernel/src/arch/aarch64/smp_user.S",
     "tools/transport.py", "tools/verify_qemu_attestation.py", "tools/qemu/cyxia-per-vcpu-pmu.patch",
 )
 
@@ -190,7 +193,8 @@ def digest(path):
 
 
 def identity():
-    return dict(profile=PROFILE, formal_verdict=False, oracle_sha256=digest(Path(__file__)),
+    return dict(profile=PROFILE, formal_verdict=False, execution_source=TRIAL_SOURCE,
+                oracle_sha256=digest(Path(__file__)),
                 capture_sources_sha256={s: digest(ROOT / s) for s in SOURCES})
 
 
@@ -207,6 +211,10 @@ def replay(path, *, identity_fn=identity, check_fn=check):
     if directory:
         inputs = (path / "inputs.json").read_bytes()
         evidence = json.loads(inputs)
+        require(isinstance(evidence, dict), "invalid trial identity")
+        sources = evidence.get("capture_sources_sha256")
+        if isinstance(sources, dict) and REALTIME_ENTRY in sources and TRIAL_SOURCE not in sources:
+            raise ValueError("archived trial layout requires its matching checkout for directory replay")
         require(all(evidence.get(k) == v for k, v in identity_fn().items())
                 and evidence.get("qemu_pmu_patch_attested") is True, "different trial identity")
         recorded = json.loads((path / "result.json").read_bytes())

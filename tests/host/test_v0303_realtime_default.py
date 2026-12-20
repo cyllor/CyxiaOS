@@ -1168,7 +1168,7 @@ class RealtimeDefaultTests(unittest.TestCase):
                  "target": {"name": "cyxia-kernel", "kind": ["bin"]},
                  "profile": {"test": False}, "executable": str(executable),
                  "features": ["default", "v0199-local-native", "v020-production", "v0303-realtime",
-                              "legacy-desktop", "selftest", "smp-selftest"]},
+                              "legacy-desktop", "selftest", "smp-selftest", "v0303-linux-process-trial"]},
                 {"reason": "build-script-executed", "package_id": "kernel-id", "out_dir": str(out),
                  "cfgs": ["cyxia_startup_catalog", "cyxia_signed_resident", "cyxia_business_package",
                           "cyxia_business_realtime", "cyxia_control_plane_disabled",
@@ -1183,12 +1183,22 @@ class RealtimeDefaultTests(unittest.TestCase):
             write(records)
             self.assertEqual(checked_build(path, base, signed=True)["executable"], str(executable))
             for forbidden in ("v0303-realtime-selftest", "v0303-realtime-strict-selftest",
-                              "v020-production-diagnostic", "v0303-linux-process-trial"):
+                              "v020-production-diagnostic", "v0303-linux-vm-trial"):
                 changed = copy.deepcopy(records)
                 changed[0]["features"].append(forbidden)
                 write(changed)
                 with self.assertRaises(ValueError):
                     checked_build(path, base, signed=True)
+            mixed = copy.deepcopy(records)
+            mixed[1]["cfgs"].append("cyxia_linux_process")
+            write(mixed)
+            with self.assertRaises(ValueError):
+                checked_build(path, base, signed=True)
+            missing = copy.deepcopy(records)
+            missing[0]["features"].remove("v0303-linux-process-trial")
+            write(missing)
+            with self.assertRaises(ValueError):
+                checked_build(path, base, signed=True)
             write(records)
             with self.assertRaises(ValueError):
                 checked_build(path, base, signed=False)

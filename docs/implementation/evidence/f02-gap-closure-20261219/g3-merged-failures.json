@@ -1,0 +1,68 @@
+{
+  "commit": "1508a7a955540b52eb1d7f7c820678156295eb67",
+  "workflow_run": 50629604146,
+  "artifact": 17368187349,
+  "artifact_sha256": "69ba88d70e68c8d5341740bea0cb96fa99dca1097250c0a293410e656e5c28ab",
+  "scope": "GitHub push, original merge only",
+  "cases": [
+    {
+      "case": "periodic-off",
+      "status": "FAIL",
+      "error": "corrupt UART trace",
+      "run_sha256": "4eb84a1becade23960c1dee47b05600ef8d080c1f9808b9b0f2b15f4007d196a",
+      "serial_sha256": "38bb256f46576e27c93cca5d653fee8fb7a6c68d1a1475f8ec380677b4401e7a",
+      "transport": {
+        "frames": 166,
+        "lost": 1,
+        "corrupt": 76,
+        "pending_bytes": 64
+      }
+    },
+    {
+      "case": "budget-off",
+      "status": "FAIL",
+      "error": "RT stop did not preserve GENERAL progress and fence the RT task",
+      "run_sha256": "1c0918a1fc32a1f1806fde5ef303fc33afffe373d67b6c76a421d5776166feae",
+      "serial_sha256": "2aa3d053ec62e03be42c16be9a7d96635905d521c3734a928ac8752e5f5fc4ad",
+      "transport": {
+        "frames": 174,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      },
+      "after_stop": [
+        "V020_SIGNED_BUSINESS_PROGRESS a=12191 b=26 c=12182",
+        "V020_SIGNED_BUSINESS_PROGRESS a=12191 b=26 c=12182"
+      ]
+    },
+    {
+      "case": "periodic-on",
+      "status": "PASS",
+      "error": null,
+      "run_sha256": "816ac65a526ef44449d0b295832fe21d7965d621ab4f142756b278c83e89c1cb",
+      "serial_sha256": "25398ab17d75b38479e4308d1b3907f8c650b1aa55e568324fc4e1b8bd307503",
+      "transport": {
+        "frames": 151,
+        "lost": 0,
+        "corrupt": 0,
+        "pending_bytes": 0
+      }
+    },
+    {
+      "case": "cpu0-rt",
+      "status": "PASS",
+      "error": null,
+      "run_sha256": "8e114a4dda4d7eb654267b80146199640c81919e8b69e66500d98944e389cfa5",
+      "serial_sha256": "223d4bd327d864683338a3aff0fe067abdf1bce07002722509d6a3a8926b0fb1",
+      "transport": null
+    },
+    {
+      "case": "migration",
+      "status": "PASS",
+      "error": null,
+      "run_sha256": "422363564086ec93348496d9fda877eae94242e67829384e7556da89a846a691",
+      "serial_sha256": "1674326303d3a6d4040d05f945cf77d7a9c23a42712a2ec9a9e49ca773689294",
+      "transport": null
+    }
+  ]
+}

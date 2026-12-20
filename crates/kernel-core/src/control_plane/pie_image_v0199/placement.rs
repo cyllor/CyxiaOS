@@ -213,9 +213,16 @@ pub fn validate_image_and_stack(image: u64, stack_top: u64, image_bytes: u64) ->
         || !PIE_WINDOW.contains(&image)
         || !image.is_multiple_of(EL0_LEAF_BYTES)
         || image + image_bytes > PIE_WINDOW.end
-        || !STACK_TOP_WINDOW.contains(&stack_top)
-        || !stack_top.is_multiple_of(PAGE_BYTES)
     {
+        return false;
+    }
+    validate_stack(stack_top)
+}
+
+/// Both position-independent and fixed-address images need a guard page
+/// and a complete randomized stack within a single leaf table.
+pub fn validate_stack(stack_top: u64) -> bool {
+    if !STACK_TOP_WINDOW.contains(&stack_top) || !stack_top.is_multiple_of(PAGE_BYTES) {
         return false;
     }
     let guard = stack_top - STACK_BYTES - PAGE_BYTES;

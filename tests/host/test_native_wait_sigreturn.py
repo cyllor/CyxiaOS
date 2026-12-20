@@ -46,7 +46,7 @@ def source(runtime_text=None, mutation=None):
     common = replace_once(common, "subject:Identity{generation:1}",
                           "subject:Identity{id:1,generation:1}")
     common = replace_once(common, "matches!(nr,20|21|22|73)",
-                          "matches!(nr,20|21|22|73|132|134|135|136|139)")
+                          "matches!(nr,20|21|22|73|132|134|135|136|139|220)")
     common = replace_once(common,
         "struct Operation { phase:PipePhase,lease:cyxia_posix::native_process::PipeLease<'static> }",
         "struct Operation { phase:PipePhase,lease:cyxia_posix::native_process::PipeLease<'static>, actor:Identity }")
@@ -81,6 +81,12 @@ def source(runtime_text=None, mutation=None):
     elif mutation == "treat-busy-as-bad-frame":
         retry = block(result, "Err(RuntimeError::Rejected(-11)) if nr==139=>{")
         result = replace_once(result, retry + ",", "")
+    elif mutation == "bypass-process-sandbox":
+        result = replace_once(result, "if !allowed {", "if false {")
+    elif mutation == "alias-vfork-to-thread":
+        result = replace_once(result,
+            "Ok(Some(ProcessCall::Vfork)) => Err(RuntimeError::Rejected(-95)),",
+            "Ok(Some(ProcessCall::Vfork)) => self.runtime_clone(context).map(|v| v as i64),")
     elif mutation is not None:
         raise AssertionError("unknown sigreturn mutation: " + mutation)
     return result
@@ -127,7 +133,7 @@ class NativeWaitSigreturnTests(unittest.TestCase):
     def test_actual_sigreturn_and_dispatch_continuation(self):
         result = execute(self.directory / "actual", self.libraries)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("10 passed", result.stdout)
+        self.assertIn("13 passed", result.stdout)
         print(result.stdout)
 
     def test_frame_mask_and_saved_register_negative_controls(self):
@@ -137,6 +143,22 @@ class NativeWaitSigreturnTests(unittest.TestCase):
                     case="actual_epoll_and_ppoll_sigreturn_restore_the_interrupted_context")
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("1 failed", result.stdout)
+
+    def test_process_classification_cannot_grant_execve(self):
+        result = execute(self.directory / "bypass-process-sandbox", self.libraries,
+            mutation="bypass-process-sandbox",
+            case="non_thread_clone_never_enters_the_signed_thread_backend")
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("1 failed", result.stdout)
+        self.assertIn("unexpected exec", result.stderr)
+
+    def test_vfork_must_never_reach_thread_creation(self):
+        result = execute(self.directory / "alias-vfork-to-thread", self.libraries,
+            mutation="alias-vfork-to-thread",
+            case="non_thread_clone_never_enters_the_signed_thread_backend")
+        self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
+        self.assertIn("1 failed", result.stdout)
+        self.assertIn("unexpected clone", result.stderr)
 
     def test_busy_frame_negative_control_executes_the_old_terminal_behavior(self):
         result = execute(self.directory / "treat-busy-as-bad-frame", self.libraries,

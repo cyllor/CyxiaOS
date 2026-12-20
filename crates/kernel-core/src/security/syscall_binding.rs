@@ -6,10 +6,10 @@
 //! publishing its protected task registration. A consumer must obtain a fresh
 //! binding from that same owner after each captured return or blocked phase.
 //!
-//! Native ABI v3 remains the default. The explicitly enabled Linux-process
-//! trial uses a separately authenticated package and an owner-held registration
-//! before reaching its bounded VM/exit decoder. Without that feature its Linux
-//! branch refuses every call. No syscall number, register, ELF label, role
+//! Standard builds support native ABI v3 and the signed Linux personality.
+//! Only a separately authenticated package with a live owner registration can
+//! reach the bounded Linux thread/VM/exit decoder. A minimal build cannot
+//! construct that personality. No syscall number, register, ELF label, role
 //! string or CPU number can install/change the personality.
 //!
 //! The separate v0302 RuntimeBundle candidate has its own private personality.
@@ -32,11 +32,14 @@ use crate::control_plane::Identity;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Personality {
     NativeV3,
-    // Installed only through the feature-gated, qualified-package registry.
-    #[allow(dead_code)]
+    // A minimal build cannot represent a qualified Linux process.
+    #[cfg(feature = "v0303-linux-process-trial")]
     LinuxAarch64,
     // Content-authenticated candidate only; not a qualified process package.
-    #[cfg(feature = "v0302-candidate")]
+    #[cfg(any(
+        feature = "v0302-candidate",
+        all(test, not(feature = "v0303-linux-process-trial"))
+    ))]
     LinuxCandidateAarch64,
 }
 
@@ -59,6 +62,10 @@ pub enum Dispatch {
     /// live space, permission, request custody and resource budgets.
     #[cfg(feature = "v0303-linux-process-trial")]
     LinuxVm(super::linux_vm::Call),
+    /// Applies only to the signed single-context process. A richer owner
+    /// must resolve the actual thread and process separately.
+    #[cfg(feature = "v0303-linux-process-trial")]
+    LinuxThread(LinuxThreadCall),
     /// exit/exit_group in the bounded single-thread process slice.
     #[cfg(feature = "v0303-linux-process-trial")]
     LinuxExit(i32),
@@ -66,17 +73,25 @@ pub enum Dispatch {
     Return(i64),
 }
 
+/// Register values are arguments, never the returned identity or a pin.
+#[cfg(feature = "v0303-linux-process-trial")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LinuxThreadCall {
+    GetPid,
+    GetTid,
+    SetTidAddress(u64),
+}
+
 // ---- Candidate Linux package admission (LA-T01; opt-in, CANDIDATE/NOT_RUN) ----
 //
-// The default production closure is unchanged: `native_from_registry` still
+// The two enrollment proofs remain separate. `native_from_registry` still
 // admits native ABI v3 only, `LifecycleBinding::new` still rejects every other
 // ABI, and the candidate dispatch branch refuses every call with ENOSYS. These
 // gated items let the protected owner install a Linux binding ONLY after
 // authenticating a frozen L1 RuntimeBundle candidate and publishing the protected
 // task registration. No syscall number, register, ELF tag, role string or CPU
-// number can reach the constructor or choose the personality. A verified Linux
-// package loader + LA-T real evidence are still required before any production
-// Linux admission; this mechanism is not that proof and enrolls no backend.
+// number can reach the constructor or choose the personality. Only the signed
+// package registration below enrolls the bounded Linux backend.
 
 /// Draft frozen RuntimeBundle candidate interface (LAC §5.2). L1 owns the
 /// immutable manifest artifact; the integrator rebinds these digests to the
@@ -201,9 +216,8 @@ impl AbiBinding {
     /// frozen RuntimeBundle candidate (`verify_runtime_bundle_candidate`) and
     /// owns the live protected task registration. The personality is fixed here;
     /// no ABI version field, ELF tag, register, role string or CPU number is
-    /// accepted or can select it. Default production admission stays native v3
-    /// (`native_from_registry`); this constructor is unreachable without the
-    /// candidate feature and an owner-minted proof.
+    /// accepted or can select it. This constructor is unreachable without the
+    /// candidate feature and its proof, and never installs a syscall backend.
     #[cfg(feature = "v0302-candidate")]
     pub(crate) fn linux_candidate_from_registry(
         holder: Identity,
@@ -229,7 +243,11 @@ impl AbiBinding {
 
     /// Only the qualified-package registration owner selects this personality.
     #[cfg(feature = "v0303-linux-process-trial")]
-    pub(crate) fn linux_from_registry(holder: Identity, root_asid: u64) -> Result<Self, Error> {
+    pub(crate) fn linux_from_registry(
+        _package: &super::startup_catalog_v0199::VerifiedLinuxPackage,
+        holder: Identity,
+        root_asid: u64,
+    ) -> Result<Self, Error> {
         if !Self::valid_registration(holder, root_asid) {
             return Err(Error::Invalid);
         }
@@ -251,8 +269,12 @@ impl AbiBinding {
     pub const fn native_version(self) -> Option<u16> {
         match self.personality {
             Personality::NativeV3 => Some(ABI_VERSION),
+            #[cfg(feature = "v0303-linux-process-trial")]
             Personality::LinuxAarch64 => None,
-            #[cfg(feature = "v0302-candidate")]
+            #[cfg(any(
+                feature = "v0302-candidate",
+                all(test, not(feature = "v0303-linux-process-trial"))
+            ))]
             Personality::LinuxCandidateAarch64 => None,
         }
     }
@@ -267,7 +289,9 @@ impl AbiBinding {
     pub const fn abi_kind(self) -> AbiKind {
         match self.personality {
             Personality::NativeV3 => AbiKind::NativeV3,
-            Personality::LinuxAarch64 | Personality::LinuxCandidateAarch64 => AbiKind::LinuxAarch64,
+            #[cfg(feature = "v0303-linux-process-trial")]
+            Personality::LinuxAarch64 => AbiKind::LinuxAarch64,
+            Personality::LinuxCandidateAarch64 => AbiKind::LinuxAarch64,
         }
     }
 
@@ -293,13 +317,13 @@ impl AbiBinding {
                 },
             ),
             // A RuntimeBundle content proof is never process-trial authority.
-            #[cfg(feature = "v0302-candidate")]
+            #[cfg(any(
+                feature = "v0302-candidate",
+                all(test, not(feature = "v0303-linux-process-trial"))
+            ))]
             Personality::LinuxCandidateAarch64 => Ok(Dispatch::Return(-38)),
             #[cfg(feature = "v0303-linux-process-trial")]
             Personality::LinuxAarch64 => Ok(Self::dispatch_linux(esr, registers)),
-            // A default build cannot enroll Linux or reach its VM backend.
-            #[cfg(not(feature = "v0303-linux-process-trial"))]
-            Personality::LinuxAarch64 => Ok(Dispatch::Return(-38)), // ENOSYS
         }
     }
 
@@ -310,6 +334,9 @@ impl AbiBinding {
         }
         match registers[8] {
             93 | 94 => Dispatch::LinuxExit((registers[0] & 0xff) as i32),
+            96 => Dispatch::LinuxThread(LinuxThreadCall::SetTidAddress(registers[0])),
+            172 => Dispatch::LinuxThread(LinuxThreadCall::GetPid),
+            178 => Dispatch::LinuxThread(LinuxThreadCall::GetTid),
             _ => match super::linux_vm::decode_aarch64(esr, registers) {
                 Ok(call) => Dispatch::LinuxVm(call),
                 Err(error) => Dispatch::Return(error as i64),

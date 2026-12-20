@@ -25,6 +25,18 @@ use cyxia_kernel_core::{
 };
 use ed25519_dalek::{Signer, SigningKey};
 
+#[path = "../../../kernel/src/arch/aarch64/production/strict_realtime.rs"]
+mod native;
+
+use native as strict_realtime;
+#[path = "../../../kernel/src/arch/aarch64/production/realtime_policy.rs"]
+mod policy;
+#[path = "v0303_rt_strict_production_admission/selection.rs"]
+mod selection;
+
+#[path = "v0303_rt_strict_production_admission/driver.rs"]
+mod driver;
+
 const ONE: Nz = Nz::MIN;
 const HZ: Nz = Nz::new(1_000_000_000).unwrap();
 const SEED: [u8; 32] = [7; 32];
@@ -132,6 +144,15 @@ fn make_target(issuer: &SigningKey, cpu: CpuRef) -> production::Target {
         platform: [2; 32],
         workload: [3; 32],
         cpu,
+        epochs: Epochs {
+            mapping: ONE,
+            supply: ONE,
+            authority: ONE,
+            configuration: ONE,
+            platform: ONE,
+            counter: ONE,
+        },
+        frequency_hz: HZ,
         evidence_generation: Nz::new(7).unwrap(),
     }
 }
@@ -274,6 +295,167 @@ fn interval(cpu: CpuRef, start: u64, end: u64, counter: u64, used: u64) -> Inter
 
 fn measured(d: Dispatch, start: u64, end: u64) -> Interval {
     interval(d.run().ticket().cpu(), start, end, start, end - start)
+}
+
+fn live(v: &Valid<2>) -> native::Live<2> {
+    native::Live {
+        target: v.target,
+        supply: Supply::Direct,
+        roots: core::array::from_fn(|i| native::Root {
+            owner: v.profile.tasks[i].contract.nodes[0].owner,
+            grant: v.profile.tasks[i].contract.grant,
+            code_generation: ONE,
+        }),
+    }
+}
+
+#[test]
+fn native_admission_binds_sealed_roots_and_the_direct_reservation_atomically() {
+    let v = Valid::<2>::new();
+    let mut registry = GrantRegistry::new(ONE);
+    let mut open = |current: Option<native::Live<2>>| {
+        native::Domain::<2, 4>::open(
+            v.profile.clone(),
+            &v.top,
+            &mut registry,
+            at(0),
+            current.as_ref(),
+            Some((&v.evidence, &v.certificate)),
+        )
+    };
+    assert_eq!(open(None).err(), Some(Fault::Unqualified));
+    for i in 0..5 {
+        let mut current = live(&v);
+        match i {
+            0 => current.supply = Supply::Throttled,
+            1 => current.roots[1].owner.owner_epoch = Nz::new(2).unwrap(),
+            2 => current.roots[1].grant.grant.generation += 1,
+            3 => current.roots[1].code_generation = Nz::new(2).unwrap(),
+            _ => current.roots.swap(0, 1),
+        }
+        assert!(open(Some(current)).is_err(), "case {i}");
+    }
+    let current = live(&v);
+    let mut domain = open(Some(current)).unwrap();
+    assert_eq!(open(Some(current)).err(), Some(Fault::Occupied));
+    let Action::Enter(d) = domain.dispatch(&v.top, &current, at(100)).unwrap() else {
+        panic!("no dispatch");
+    };
+    domain
+        .settle(
+            &v.top,
+            d,
+            measured(d, 100, 101),
+            Exit::Published(42),
+            |execution| {
+                assert_eq!(execution.owner(), current.roots[0].owner);
+                Ok(())
+            },
+            || (at(101), current),
+        )
+        .unwrap();
+    assert_eq!(domain.receipts().next().unwrap().output, 42);
+    let mut stale = current;
+    stale.target.evidence_generation = ONE;
+    assert_eq!(
+        domain.dispatch(&v.top, &stale, at(102)),
+        Err(Fault::Changed)
+    );
+    assert_eq!(
+        domain.dispatch(&v.top, &current, at(103)),
+        Err(Fault::Changed)
+    );
+}
+
+#[test]
+fn native_seal_rechecks_the_issuer_after_payment() {
+    let v = Valid::<2>::new();
+    let mut current = live(&v);
+    let mut registry = GrantRegistry::new(ONE);
+    let mut domain = native::Domain::<2, 4>::open(
+        v.profile.clone(),
+        &v.top,
+        &mut registry,
+        at(0),
+        Some(&current),
+        Some((&v.evidence, &v.certificate)),
+    )
+    .unwrap();
+    let Action::Enter(d) = domain.dispatch(&v.top, &current, at(100)).unwrap() else {
+        panic!("no dispatch");
+    };
+    current.target.authority_key[0] ^= 1;
+    assert_eq!(
+        domain.settle(
+            &v.top,
+            d,
+            measured(d, 100, 101),
+            Exit::Published(7),
+            |_| Ok(()),
+            || (at(101), current)
+        ),
+        Err(Fault::Changed)
+    );
+    assert_eq!(domain.pending(), None);
+    assert_eq!(domain.receipts().count(), 0);
+    assert_eq!(
+        domain.dispatch(&v.top, &live(&v), at(102)),
+        Err(Fault::Changed)
+    );
+}
+
+#[test]
+fn native_late_stop_can_only_settle_the_original_prepaid_dispatch() {
+    let v = Valid::<2>::new();
+    let mut current = live(&v);
+    let mut registry = GrantRegistry::new(ONE);
+    let mut domain = native::Domain::<2, 4>::open(
+        v.profile.clone(),
+        &v.top,
+        &mut registry,
+        at(0),
+        Some(&current),
+        Some((&v.evidence, &v.certificate)),
+    )
+    .unwrap();
+    let Action::Enter(d) = domain.dispatch(&v.top, &current, at(100)).unwrap() else {
+        panic!("no dispatch");
+    };
+    current.roots[0].owner.owner_epoch = Nz::new(2).unwrap();
+    let result = domain.settle(
+        &v.top,
+        d,
+        measured(d, 100, 101),
+        Exit::Published(7),
+        |_| Err(cyxia_kernel_core::v0302::scheduling::Error::Unproven),
+        || panic!("must not publish without the exact stop"),
+    );
+    assert_eq!(result, Err(Fault::Stop));
+    assert_eq!(domain.pending(), Some(d));
+    assert_eq!(
+        domain.settle(
+            &v.top,
+            d,
+            measured(d, 100, 101),
+            Exit::Published(7),
+            |_| Ok(()),
+            || (at(102), current)
+        ),
+        Err(Fault::Stop)
+    );
+    assert_eq!(domain.pending(), None);
+    assert_eq!(domain.receipts().count(), 0);
+    assert_eq!(
+        domain.settle(
+            &v.top,
+            d,
+            measured(d, 100, 101),
+            Exit::Published(7),
+            |_| panic!(),
+            || panic!()
+        ),
+        Err(Fault::Stale)
+    );
 }
 
 fn legacy_certificate<const N: usize>(v: &Valid<N>) -> strict::Certificate {
@@ -425,6 +607,46 @@ fn stale_generation_build_platform_workload_or_topology_fails_closed() {
     let mut advanced = Valid::<2>::new();
     advanced.top.discover(2, 0).unwrap();
     assert_eq!(refused(&advanced, at(0)), Fault::Changed);
+}
+
+#[test]
+fn production_requires_current_owner_epochs_and_measured_frequency() {
+    // Even an authentic certificate can describe a retired execution domain.
+    for which in 0..7 {
+        let mut v = Valid::<2>::new();
+        let next = Nz::new(2).unwrap();
+        match which {
+            0 => v.profile.epochs.mapping = next,
+            1 => v.profile.epochs.supply = next,
+            2 => v.profile.epochs.platform = next,
+            3 => {
+                v.profile.epochs.counter = next;
+                for task in &mut v.profile.tasks {
+                    task.contract.counter_generation = next;
+                }
+            }
+            4 => {
+                v.profile.epochs.configuration = next;
+                for task in &mut v.profile.tasks {
+                    task.contract.grant.config_epoch = next;
+                }
+            }
+            5 => {
+                v.profile.epochs.authority = next;
+                for task in &mut v.profile.tasks {
+                    task.contract.grant.authority_epoch = next;
+                }
+            }
+            _ => {
+                v.evidence.hardware.frequency_hz = next;
+                for task in &mut v.profile.tasks {
+                    task.contract.frequency_hz = next;
+                }
+            }
+        }
+        v.resign();
+        assert_eq!(refused(&v, at(0)), Fault::Changed, "case {which}");
+    }
 }
 
 #[test]

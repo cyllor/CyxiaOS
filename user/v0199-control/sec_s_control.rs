@@ -20,8 +20,27 @@ const E_TIMEOUT: i64 = -6;
 const E_EXPIRED: i64 = -7;
 const E_BUSY: i64 = -10;
 const E_AGAIN: i64 = -13;
-#[cfg(control_role = "2")]
+// Scoped builds pin both signed roles to the same exact group. The kernel
+// independently requires that ID in both RuleProfile and the task grant.
+#[cfg(all(control_spawn_tokens, not(control_task_scope)))]
+compile_error!("SpawnTokens requires an explicit task group");
+#[cfg(control_task_scope)]
+const TARGET: u64 = {
+    let digits = env!("CYX_CONTROL_GROUP_ID").as_bytes();
+    let mut id = 0u64;
+    let mut i = 0;
+    while i < digits.len() {
+        assert!(digits[i].is_ascii_digit());
+        id = id * 10 + (digits[i] - b'0') as u64;
+        assert!(id <= u32::MAX as u64);
+        i += 1;
+    }
+    assert!(id > 0x120);
+    id
+};
+#[cfg(not(control_task_scope))]
 const TARGET: u64 = 0x100;
+const DOMAIN: u16 = if cfg!(control_spawn_tokens) { 2 } else { 1 };
 const RECORD_BYTES: usize = 256;
 const PLAN_BYTES: usize = 212;
 const WINDOW_NS: u64 = 100_000_000;
@@ -31,8 +50,8 @@ const WINDOW_NS: u64 = 100_000_000;
 const CONTROL_RPC_V1_MAX_WAIT_NS: u64 = 500_000_000;
 const MAGIC: u64 = 0x4359_5853_434f_4e00 | ROLE as u64;
 const PROBE_WORDS: usize = if cfg!(sec_ps_recovery) { 12 } else { 8 };
-const WEIGHT: u16 = 2;
-const SELECTED: u16 = WEIGHT - 1;
+const VALUE: u16 = if cfg!(control_spawn_tokens) { 1 } else { 2 };
+const SELECTED: u16 = VALUE - 1;
 const RETRY_LIMIT: u64 = if cfg!(sec_ps_recovery) { 80 } else { 20 };
 
 #[used]
@@ -152,7 +171,7 @@ fn plan_template(record: &[u8; RECORD_BYTES], base: u64) -> [u8; PLAN_BYTES] {
     put(&mut wire, 64, 0x4359_5031u32.to_le_bytes());
     put(&mut wire, 68, 2u16.to_le_bytes());
     put(&mut wire, 70, 144u16.to_le_bytes());
-    put(&mut wire, 72, 1u16.to_le_bytes());
+    put(&mut wire, 72, DOMAIN.to_le_bytes());
     put(&mut wire, 74, 1u16.to_le_bytes());
     put(&mut wire, 76, 4u32.to_le_bytes());
     // Controller epoch, target and boot generation are fixed for the round.
@@ -160,7 +179,7 @@ fn plan_template(record: &[u8; RECORD_BYTES], base: u64) -> [u8; PLAN_BYTES] {
     wire[80..88].copy_from_slice(&record[16..24]);
     wire[104..120].copy_from_slice(&record[48..64]);
     put(&mut wire, 208, SELECTED.to_le_bytes());
-    put(&mut wire, 210, WEIGHT.to_le_bytes());
+    put(&mut wire, 210, VALUE.to_le_bytes());
     wire
 }
 
@@ -205,17 +224,23 @@ fn candidate_preimage(base: u64) -> ([u8; 384], audit_hash::PreparedHash<384>) {
     let mut bytes = [0; 384];
     bytes[..31].copy_from_slice(b"CYX/REGISTERED-CANDIDATES/v0199");
     bytes[31..63].copy_from_slice(&CONFIG);
-    // Fields 5, 6 and 7 are the live weight ordinal, absent usage and
-    // healthy business layout. They are fixed for this controller round.
+    // The scoped D02 startup rule tightens the fresh two-token limit to
+    // one. A different live ordinal, usage or legal set changes the kernel
+    // digest, so this template cannot authorize an intervening creation.
     let at = 328 + 4 * 9;
     bytes[at] = 1;
-    bytes[at + 1] = u8::from(base != 0);
+    bytes[at + 1] = u8::from(DOMAIN == 2 || base != 0);
+    bytes[at + 9] = u8::from(DOMAIN == 2); // D02 used = Some(0)
     bytes[at + 18] = 1;
     bytes[at + 19] = 1;
     // The last block starts at byte 384 with the seven remaining zero
     // bytes of field 7, followed by the catalog at byte 391.
-    let mut tail = [0; 24];
-    let len = if base == 0 {
+    let mut tail = [0; 29];
+    let len = if DOMAIN == 2 {
+        put(&mut tail, 7, 4u16.to_le_bytes());
+        tail[9..].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0, 2, 0, 2, 4, 0, 3, 0, 2, 8, 0]);
+        29
+    } else if base == 0 {
         put(&mut tail, 7, 2u16.to_le_bytes());
         tail[9..19].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0]);
         19
@@ -223,7 +248,7 @@ fn candidate_preimage(base: u64) -> ([u8; 384], audit_hash::PreparedHash<384>) {
         // Recovery rounds occur after the one-window weight hold. Weight
         // 4 is now a legal adjacent candidate but outside this signed rule.
         put(&mut tail, 7, 3u16.to_le_bytes());
-        tail[9..].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0, 2, 0, 2, 4, 0]);
+        tail[9..24].copy_from_slice(&[0, 0, 2, 1, 0, 1, 0, 2, 2, 0, 2, 0, 2, 4, 0]);
         24
     };
     // Byte 63 is the low byte of the SnapshotReply magic. The actual
@@ -239,7 +264,7 @@ fn candidate_digest(
     bytes: &mut [u8; 384],
     hash: &audit_hash::PreparedHash<384>,
 ) -> [u8; 32] {
-    // Replace the full row and all four dynamic D01 fields on every
+    // Replace the full row and all four dynamic domain fields on every
     // retry. Canonicalize the controller-only field in the preimage.
     bytes[63..327].copy_from_slice(snapshot);
     bytes[63 + 72 + 6 * 16 + 2..63 + 72 + 7 * 16].fill(0);
@@ -270,7 +295,7 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
     }
     put(record, 88, 1u32.to_le_bytes());
     for (at, v) in [
-        (94, 1u16),
+        (94, DOMAIN),
         (96, 1),
         (102, SELECTED),
         (104, u16::MAX),
@@ -287,7 +312,17 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
     let mut retries = 0;
     let mut retired_seq = 0;
     'attempt: loop {
-        let ret = svc(0x40, [cap, 1, TARGET, snapshot.as_mut_ptr() as u64, 264, 0]);
+        let ret = svc(
+            0x40,
+            [
+                cap,
+                u64::from(DOMAIN),
+                TARGET,
+                snapshot.as_mut_ptr() as u64,
+                264,
+                0,
+            ],
+        );
         if matches!(ret, E_BUSY | E_AGAIN | E_STALE) {
             retries += 1;
             check(retries < RETRY_LIMIT, 10);
@@ -300,7 +335,7 @@ fn controller(cap: u64, boot: u64, base: u64) -> u64 {
             get64(snapshot, 16) == boot
                 && get64(snapshot, 40) == TARGET
                 && get64(snapshot, 48) == boot
-                && get16(snapshot, 64) == 1,
+                && get16(snapshot, 64) == DOMAIN,
             12,
         );
         let seq = sampled / WINDOW_NS;
@@ -478,6 +513,9 @@ fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
             get64(&record, 8) == boot
                 && get64(&record, 16) == 1
                 && get64(&record, 24) == decision_seq
+                && get64(&record, 48) == TARGET
+                && get64(&record, 56) == boot
+                && get16(&record, 94) == DOMAIN
                 && expires >= WINDOW_NS,
             24,
         );
@@ -537,7 +575,7 @@ fn publisher(cap: u64, boot: u64, base: u64, seq: &mut u64) -> u64 {
     }
     check(publish(&wire, &record) == 0, 30);
     let mut forged = wire;
-    put(&mut forged, 210, (3 - WEIGHT).to_le_bytes());
+    put(&mut forged, 210, (3 - VALUE).to_le_bytes());
     check(publish(&forged, &record) == E_CONFLICT, 31);
     let mut stale = key;
     put(

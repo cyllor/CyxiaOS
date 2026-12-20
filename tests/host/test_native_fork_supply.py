@@ -46,7 +46,7 @@ class NativeForkSupplyTests(unittest.TestCase):
                 os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                 "--cfg", 'feature="v0303-group-parallel-trial"',
                 "--cfg", 'feature="v0303-native-fork-vm-trial"',
-                "--cfg", 'feature="v0303-linux-process-trial"',
+                "--cfg", 'feature="v0303-linux-process-trial"', "--cfg", "cyxia_linux_process",
                 "--cfg", "cyxia_business_task_services",
                 str(rust), "-o", str(binary),
             ], capture_output=True, text=True, timeout=60)

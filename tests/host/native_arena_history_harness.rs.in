@@ -50,7 +50,7 @@ impl Group{
             owner.register_group(Identity{id:900,generation:7},||Ok(())).unwrap();});
         let mut group=Group{
             runtime:Runtime{
-                processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),sandbox:Some(()),
+                processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),exit_signal:None,sandbox:Some(()),
                     linux:None,scheduler_removed:false,d02_exited:false,finalizer:None,descriptors:None}),
                 contexts:std::array::from_fn(|_|ContextRuntime{record:ContextRecord::empty(),saved:None,birth:None,
                     forced_exit:None,wait:None,exit_pending:false,wake_result:None,signal_resume:false,

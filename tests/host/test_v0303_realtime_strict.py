@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from tests.host.test_v0303_realtime import frame
-from tools.verify_v0303_realtime_strict import check, replay
+from tools.verify_v0303_realtime_strict import check, identity, replay
 
 MS = 1_000_000
 
@@ -85,6 +85,17 @@ class StrictReplay(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(rows)
 
+    def test_strict_identity_binds_the_native_driver_and_the_isolated_workload(self):
+        proof = identity()
+        sources = proof["capture_sources_sha256"]
+        driver = "kernel/src/arch/aarch64/production/strict_realtime.rs"
+        self.assertEqual(proof["execution_source"], driver)
+        self.assertIn(driver, sources)
+        self.assertIn("kernel/src/arch/aarch64/smp/realtime.rs", sources)
+        self.assertIn("kernel/src/arch/aarch64/smp/realtime/trial.rs", sources)
+        self.assertIn("kernel/src/arch/aarch64/smp/realtime/strict.rs", sources)
+        self.assertFalse(proof["formal_verdict"])
+
     def test_missing_duplicate_and_archived_identity_mismatch(self):
         rows = sample()
         for changed in (rows[:-1], rows + rows[-1:], rows[:22] + rows[23:]):
@@ -97,6 +108,11 @@ class StrictReplay(unittest.TestCase):
                 raw += frame(seq, f"{label} a={a} b={b} c={c}\n".encode())
             (root / "uart.bin").write_bytes(raw)
             self.assertEqual(replay(root / "uart.bin"), check(rows))
+            archived = identity()
+            archived["capture_sources_sha256"].pop("kernel/src/arch/aarch64/smp/realtime/trial.rs")
+            (root / "inputs.json").write_text(json.dumps(archived))
+            with self.assertRaisesRegex(ValueError, "archived trial"):
+                replay(root)
             (root / "inputs.json").write_text(json.dumps({"formal_verdict": True}))
             with self.assertRaises(ValueError):
                 replay(root)

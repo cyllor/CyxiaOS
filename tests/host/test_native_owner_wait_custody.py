@@ -63,8 +63,8 @@ def diagnostic_source():
     # actual process/context split so retained wait custody stays per context.
     base = base.replace("struct ContextRuntime{", "struct ContextRuntime{retained:bool,interrupted_syscall:Option<InterruptedSyscall>,", 1)
     base = base.replace("ContextRuntime{wait:", "ContextRuntime{retained:false,interrupted_syscall:None,wait:", 1)
-    base = base.replace("struct Runtime{current:usize,", "struct ProcessRuntime{actions:()}\nstruct Runtime{current:usize,exec_in_progress:Option<usize>,exit_code:u8,processes:[ProcessRuntime;2],", 1)
-    base = base.replace("runtime:Runtime{current:0,", "runtime:Runtime{current:0,exec_in_progress:None,exit_code:0,processes:std::array::from_fn(|_|ProcessRuntime{actions:()}),", 1)
+    base = base.replace("struct Runtime{current:usize,", "struct Runtime{current:usize,exec_in_progress:Option<usize>,exit_code:u8,", 1)
+    base = base.replace("runtime:Runtime{current:0,", "runtime:Runtime{current:0,exec_in_progress:None,exit_code:0,", 1)
     base = base.replace("struct Space{actor:Identity}", "struct Space{actor:Identity,asid:u16}\nimpl Space{fn root(&self)->u64{0}}", 1)
     base = base.replace("Space{actor:", "Space{asid:0,actor:")
     base = base.replace("struct Space{asid:0,actor:", "struct Space{actor:", 1)
@@ -134,6 +134,28 @@ fn held_wait(g:&Group,index:usize)->Option<[u64;5]>{
     })
 }
 fn completed_child(g:&mut Group,code:i32){g.receipt.as_mut().unwrap().terminal=Some((code,77));}
+
+#[test]
+fn wait_custody_signal_and_normal_exit_do_not_alias_on_immediate_or_resumed_copy(){
+    for delayed in [false,true] {
+        for (signal,code,word) in [(Some(11),139,11u32),(None,139,139<<8),(Some(9),125,125<<8)] {
+            let mut g=wait_group();let context=wait_context(&g,0);
+            if delayed {assert_eq!(g.runtime_wait4(&context.regs),Ok(None));}
+            g.runtime.processes[1].exit_signal=signal;
+            completed_child(&mut g,code);
+            if delayed {
+                COPY_RESULT.set(Err(RuntimeError::Retained));g.wake();
+                assert!(!g.runtime.child.as_ref().unwrap().reaped);
+                COPY_RESULT.set(Ok(()));g.wake();
+                assert_eq!(g.runtime.contexts[0].wake_result,Some(g.child.actor.id as i64));
+            } else {
+                assert_eq!(g.runtime_wait4(&context.regs),Ok(Some(g.child.actor.id as i64)));
+            }
+            assert_eq!(COPIES.with(|v|v.borrow().clone()),vec![(0x4000,word.to_le_bytes().to_vec())]);
+            assert_eq!(g.runtime_wait4(&context.regs),Err(RuntimeError::Rejected(-10)));
+        }
+    }
+}
 
 #[test]
 fn wait_custody_linux_pid_t_selectors_reap_exactly_once(){
@@ -409,13 +431,13 @@ class NativeOwnerWaitCustodyTests(unittest.TestCase):
             compiled = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                                        str(path), "-o", str(binary),
                                        "--cfg", 'feature="v0303-native-owner-trial"',
-                                       "--cfg", 'feature="v0303-linux-process-trial"'],
+                                       "--cfg", "cyxia_linux_process", "--cfg", 'feature="v0303-linux-process-trial"'],
                                       text=True, capture_output=True, timeout=60)
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "wait_custody_", "--test-threads=1"],
                                  text=True, capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("9 passed", ran.stdout)
+            self.assertIn("10 passed", ran.stdout)
 
     def test_actual_terminal_wait_and_resume_observations(self):
         runtime = RUNTIME.read_text()
@@ -430,7 +452,7 @@ class NativeOwnerWaitCustodyTests(unittest.TestCase):
                                        "--extern", "cyxia_posix=" + str(libraries), "-L", "dependency=" + str(dependencies),
                                        str(path), "-o", str(binary),
                                        "--cfg", 'feature="v0303-native-owner-trial"',
-                                       "--cfg", 'feature="v0303-linux-process-trial"'],
+                                       "--cfg", "cyxia_linux_process", "--cfg", 'feature="v0303-linux-process-trial"'],
                                       text=True, capture_output=True, timeout=60)
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "wait_observation_", "--test-threads=1", "--nocapture"],

@@ -1,45 +1,8 @@
 //! Protected D02 (`SpawnTokens`) policy APPLY adapter.
 //!
-//! The signed control path currently publishes only the fixed D01 group-weight
-//! target (`signed_control::native` declares `DOMAIN = 1`). This module is the
-//! D02 sibling of [`super::signed_d01`]: it checks a desired-bank publication
-//! against the frozen D02 scope and object generation, accepts exactly one
-//! `SpawnTokens` action through the protected [`Owner::accept`] method, and
-//! returns only the owner-produced `ApplyReportV1` receipt for terminal
-//! custody. The adapter never invents a token limit, a version, a target or a
-//! receipt; the D02 owner remains the sole custodian of creation admission and
-//! exact native effects.
-//!
-//! # Pre-open registration and the runtime owner boundary
-//!
-//! `task_services` now exposes the signed group identity
-//! (`signed_business::d02_target`) and a CPU0-only owner borrow
-//! (`signed_business::with_d02`) while the business epoch is still unpublished.
-//! `signed_control::native::install_native` uses the live owner observation
-//! and schema tiers to validate the D02 desired target before handoff.
-//!
-//! Full DOMAIN2 dispatch is still open for two independent reasons:
-//!
-//! 1. **No signed D02 rule profile.** `register`/`register_prepared` accept only the
-//!    fixed D01 record (`native.rs` `DOMAIN = 1`), candidate derivation uses
-//!    `ActionV2::values(1)`/`GroupWeight`, the snapshot store carries only the
-//!    D01 observation, the boot rule profile is D01-shaped, and the EL0
-//!    controller/publisher role hardcodes the D01 target. None of those can
-//!    originate a domain-2 plan, so a `publish`/`apply` branch alone would be
-//!    unreachable and untestable.
-//! 2. **No run-time owner exclusion.** `Owner::accept` itself is safe only
-//!    when CPU0 is the sole D02 user. Once `signed_business::open` publishes
-//!    the epoch, the group CPU owns `&mut Group` in the default profile and
-//!    some D02 retirement calls (`Group::retire_child`, `Group::retire`) run
-//!    outside `try_scheduler`; CPU0 has no lock that excludes them.
-//!    `with_d02` therefore fails closed after the handoff. Run-time policy
-//!    application needs a serial group-owned operation channel or one D02 gate
-//!    held by every call site (including the parallel retirement drains).
-//!
-//! Until those exist this module is compiled and its target is registered, but
-//! `native.rs`/`native/apply.rs` do not call `accept`/`verify_effect` and the
-//! production DOMAIN2 dispatch remains open.
-#![allow(dead_code)] // DOMAIN2 dispatch is pending the origination + owner channel above.
+//! A signed rule and an independent group grant fix the boot scope. CPU0
+//! borrows the owner under the same scheduler gate as creation and retirement.
+//! Only the owner can confirm a real admission effect or seal no-effect expiry.
 
 use cyxia_kernel_core::control_plane::{
     Error, Identity,
@@ -429,6 +392,47 @@ pub(super) fn expire(
     if receipt.decode()?.state != ActionStatus::Cancelled {
         return Err(Error::Denied);
     }
+    Ok(receipt)
+}
+
+/// Reconcile an accepted action under the owner gate. A previously observed
+/// create remains an effect after the lease ends. Without a recorded effect
+/// even a late cancellation needs positive custody and no UNKNOWN admissions.
+pub(super) fn terminal(
+    owner: &mut Owner,
+    desired: &DesiredBank,
+    scope: Scope,
+    work: ApplyWorkV1<'_>,
+    now: u64,
+) -> Result<Receipt, Error> {
+    let action = accepted_work(owner, desired, scope, work)?;
+    if now < action.until_ns {
+        return verify_effect(owner, scope, work, now);
+    }
+    let receipt = match report(owner, scope) {
+        Ok(receipt) => receipt,
+        Err(Error::NotReady) => {
+            let target = Target::new(scope.boot_epoch, scope.executor_generation, scope.target);
+            let group = owner.observe_group(target.key(), now)?;
+            let version = owner.version(scope.target)?;
+            expire(owner, desired, scope, work, now, || {
+                if !group.healthy
+                    || !group.policy_pending
+                    || version != scope.plan_version
+                    || group.policy_until_ns != action.until_ns
+                {
+                    return Err(Error::NotReady);
+                }
+                Ok(())
+            })?
+        }
+        Err(error) => return Err(error),
+    };
+    let r = receipt.decode()?;
+    if !work.matches_report(r) || r.completed_ns < scope.published_ns || r.completed_ns > now {
+        return Err(Error::Denied);
+    }
+    verify_report(owner, scope, &r)?;
     Ok(receipt)
 }
 

@@ -416,3 +416,52 @@ fn orphan_adoption_reparents_living_children_to_the_supervisor() {
     // Adopting an already-exited pid again is a no-op (no living children).
     assert_eq!(adopt_orphans(&mut members, 41, 1), 0);
 }
+
+#[test]
+fn aarch64_process_calls_decode_without_claiming_vm_or_native_operations() {
+    use cyxia_posix::process_identity::{
+        CLONE_SIGHAND, CLONE_THREAD, CLONE_VFORK, CLONE_VM, ProcessCall, SIGCHLD,
+        decode_process_call,
+    };
+    for (nr, first, operation) in [
+        (
+            220,
+            CLONE_VM | CLONE_SIGHAND | CLONE_THREAD,
+            ProcessCall::Clone,
+        ),
+        (220, SIGCHLD, ProcessCall::Fork),
+        (220, CLONE_VM | CLONE_VFORK | SIGCHLD, ProcessCall::Vfork),
+        (221, u64::MAX, ProcessCall::Execve),
+        (260, u64::MAX, ProcessCall::Wait4),
+        (129, 100, ProcessCall::Kill),
+        (130, 101, ProcessCall::Kill),
+        (131, 100, ProcessCall::Kill),
+        (134, 9, ProcessCall::RtSigaction),
+        (98, 0x2000, ProcessCall::Futex),
+        (63, 0, ProcessCall::Read),
+        (64, 1, ProcessCall::Write),
+    ] {
+        assert_eq!(decode_process_call(nr, first), Ok(Some(operation)));
+    }
+    for nr in [
+        56,
+        57,
+        58,
+        93,
+        96,
+        172,
+        215,
+        222,
+        226,
+        233,
+        435,
+        (1 << 32) | 220,
+    ] {
+        assert_eq!(decode_process_call(nr, u64::MAX), Ok(None));
+    }
+    assert_eq!(decode_process_call(220, CLONE_THREAD), Err(Errno::Inval));
+    assert_eq!(
+        decode_process_call(220, CLONE_VM | SIGCHLD),
+        Err(Errno::Opnotsupp)
+    );
+}

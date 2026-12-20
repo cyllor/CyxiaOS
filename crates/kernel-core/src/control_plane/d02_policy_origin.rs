@@ -5,8 +5,8 @@
 //! and the signed candidate registry. It does not register a snapshot target,
 //! install a rule profile, decide, publish or APPLY a policy, and it never
 //! turns an observation into a creation credit. `Owner::accept` remains the
-//! sole APPLY authority. The signed pre-open path uses a captured origin to
-//! validate the desired target while CPU0 still holds the D02 owner.
+//! sole APPLY authority. The signed control path uses a captured origin to
+//! validate the desired target and derive the group-specific candidates.
 //!
 //! Candidate values are never supplied by a caller or model: every candidate
 //! is a `SpawnTokens` tier returned by the versioned `ActionSchema` v2 for
@@ -199,6 +199,38 @@ impl Origin {
         self.candidates().contains(&value)
     }
 
+    /// Resolve of the first stopped controller read requires a full new
+    /// CPU0 grant. Re-sample the same boot owner in that grant, before it
+    /// has ever accepted a creation or policy. No running owner's token
+    /// observation can use this proof, even after all receipts are ACKed.
+    /// The original signed sample and deadline remain unchanged.
+    pub fn confirm_unstarted(&self, owner: &Owner, sampled_ns: u64, now: u64) -> Result<(), Error> {
+        let age = now.checked_sub(sampled_ns).ok_or(Error::Clock)?;
+        if sampled_ns == 0 || age >= cyxia_control_model::native_v0199::MAX_AGE_NS {
+            return Err(Error::Expired);
+        }
+        if !owner.unused_since_bind() {
+            return Err(Error::Stale);
+        }
+        let old = self.observation;
+        let current = Self::capture(owner, self.target, now)?;
+        let fresh = current.observation;
+        if old.window_index != sampled_ns / old.window_ns
+            || old.window_remaining_ns != old.window_ns - sampled_ns % old.window_ns
+            || old.window_index.checked_add(1) != Some(fresh.window_index)
+            || old
+                != (GroupObservation {
+                    window_index: old.window_index,
+                    window_remaining_ns: old.window_remaining_ns,
+                    ..fresh
+                })
+            || self.candidates() != current.candidates()
+        {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
     /// Re-read the live owner and reject an origin whose generation, live
     /// limit, policy version, window usage, health or change state moved.
     /// Callers must revalidate at the decision/publish point; an old
@@ -212,6 +244,8 @@ impl Origin {
             || fresh.used != old.used
             || fresh.window_index != old.window_index
             || fresh.window_ns != old.window_ns
+            || fresh.queued != old.queued
+            || fresh.live != old.live
             || fresh.policy_version != old.policy_version
             || fresh.policy_until_ns != old.policy_until_ns
             || fresh.healthy != old.healthy

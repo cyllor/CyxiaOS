@@ -65,6 +65,7 @@ def execute(historical=False, selected=()):
         code, binary = directory / "wake.rs", directory / "wake"
         code.write_text(source(historical))
         command = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", str(code), "-o", str(binary)]
+        command += ["--cfg", "cyxia_linux_process"]
         for feature in ("v0303-native-owner-trial", "v0303-linux-process-trial", "v0303-dynamic-runtime-trial"):
             command += ["--cfg", f'feature="{feature}"']
         built = subprocess.run(command, text=True, capture_output=True, timeout=60)

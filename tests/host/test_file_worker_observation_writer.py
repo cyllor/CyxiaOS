@@ -25,9 +25,9 @@ TEMPLATE = Path(__file__).with_name("native_file_worker_observation_harness.rs.i
 def source(mutation=None):
     business = BUSINESS.read_text()
     finish = FINISH.read_text()
-    setup_sample = ('        #[cfg(feature = "v0303-linux-process-trial")]\n'
+    setup_sample = ('        #[cfg(cyxia_linux_process)]\n'
                     '        let linux_setup_ns = timer::cpu_elapsed_ns(started);\n')
-    before_sample = ('        #[cfg(feature = "v0303-linux-process-trial")]\n'
+    before_sample = ('        #[cfg(cyxia_linux_process)]\n'
                      '        let linux_before_settle_ns = timer::cpu_elapsed_ns(started);\n')
     if mutation == "swap_timing_fields":
         finish = finish.replace("setup_cpu_ns: linux_setup_ns,", "setup_cpu_ns: linux_before_settle_ns,")
@@ -139,7 +139,7 @@ def execute(mutation=None, selected="cpu3_cases"):
         path.write_text(source(mutation))
         built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                                 "--cfg", 'feature="v0303-dynamic-runtime-trial"',
-                                "--cfg", 'feature="v0303-linux-process-trial"',
+                                "--cfg", 'cyxia_linux_process',
                                 "--cfg", 'feature="host_turn_services"',
                                 "--cfg", "cyxia_file_owner_package", str(path), "-o", str(binary)],
                                text=True, capture_output=True, timeout=60)

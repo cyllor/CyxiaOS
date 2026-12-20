@@ -290,12 +290,21 @@ impl Group {
             }
             ChildD02 => {
                 if self.runtime.fork_retirement.child_terminal {
-                    let at = now_ns();
-                    // This guarded phase is consumed once. Stale never
-                    // substitutes for a successful original D02 exit.
-                    unsafe { &mut *addr_of_mut!(D02) }
-                        .exited(self.child.actor, at, || Ok(()))
-                        .map_err(|_| SvcError::Stale)?;
+                    let Some(result) = try_scheduler(|scheduler| {
+                        if scheduler.thread_affinity(self.child_key()) != Err(SchedulerError::Stale) {
+                            return Err(SvcError::Stale);
+                        }
+                        let at = now_ns();
+                        // SAFETY: the scheduler gate also serializes D02
+                        // policy admission. Retain this exact phase on Busy.
+                        unsafe { &mut *addr_of_mut!(D02) }
+                            .exited(self.child.actor, at, || Ok(()))
+                            .map_err(|_| SvcError::Stale)?;
+                        Ok(at)
+                    }) else {
+                        return Ok(false);
+                    };
+                    let at = result?;
                     self.runtime.fork_retirement.child_exit_at = at;
                 }
                 self.runtime.fork_retirement.phase = ParentForks;

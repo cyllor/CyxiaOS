@@ -138,7 +138,7 @@ def native_vm_layout():
         *(declaration(vm, name) for name in (
             "MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "TABLE_PATH_SLOTS", "REGION_SLOTS", "RECEIPTS",
             "VM_EXECUTION_CPUS", "VM_METADATA_LIMIT_BYTES", "PAGE_STATE_BYTES", "METADATA_BYTES")),
-        cfg_declaration(vm, "CONTINUATION_BYTES", 'not(feature = "v0303-linux-process-trial")'),
+        cfg_declaration(vm, "CONTINUATION_BYTES", 'not(cyxia_linux_process)'),
         cfg_declaration(vm, "FORK_METADATA_BYTES", 'not(feature = "v0303-native-fork-vm-trial")'),
         declaration(business, "IMAGE_BYTES"), declaration(pie, "ROLE_STACK_BYTES"),
         re.search(r"#\[repr\(C, align\(4096\)\)\]\nstruct Page\(\[u64; 512\]\);", smp).group(0),

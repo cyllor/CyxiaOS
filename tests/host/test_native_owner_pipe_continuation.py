@@ -186,7 +186,6 @@ fn a_published_pipe_wake_is_not_replaced_by_late_cancellation(){
     assert_eq!((b.borrow().refs,b.borrow().reads,b.borrow().releases),(0,1,1));
 }
 
-#[cfg(feature="v0303-native-ipc-trial")]
 #[test]
 fn busy_first_copy_keeps_the_original_read_or_write_lease(){
     for write in [false,true]{
@@ -208,7 +207,6 @@ fn busy_first_copy_keeps_the_original_read_or_write_lease(){
         assert_eq!((fresh.borrow().refs,fresh.borrow().reads,fresh.borrow().writes),(0,0,0));
     }
 }
-#[cfg(feature="v0303-native-ipc-trial")]
 #[test]
 fn cancelled_or_revoked_first_copy_has_no_pipe_effect(){
     for cancel in [false,true]{
@@ -221,7 +219,6 @@ fn cancelled_or_revoked_first_copy_has_no_pipe_effect(){
         assert_eq!((b.borrow().refs,b.borrow().writes,b.borrow().releases),(0,0,1));
     }
 }
-#[cfg(feature="v0303-native-ipc-trial")]
 #[test]
 fn real_nonblocking_empty_read_still_returns_again(){
     let(mut g,b)=setup();let r=regs(1);
@@ -358,7 +355,7 @@ mod parallel{
     pub struct Turn{pub state:super::RunState,pub code:i32,pub entered:bool,pub continued:bool}
     // CHILD_FAILURE_OBSERVATION
 }
-struct ProcessRuntime{descriptors:Option<Descriptors<'static>>,actions:Actions}
+struct ProcessRuntime{descriptors:Option<Descriptors<'static>>,actions:Actions,exit_signal:Option<u32>}
 struct ContextRuntime{
     pipe_operation:Option<PipeOperation>,wait:Option<Wait>,wake_result:Option<i64>,interrupted_syscall:Option<InterruptedSyscall>,retained:bool,exit_pending:bool,
     robust_list:u64,clear_tid:u64,signals:Signals,altstack:AltStack,signal_resume:bool,signal_stopped:bool,
@@ -454,7 +451,7 @@ fn setup()->(Group,user::Context){
     let actor=Identity{id:0x102,generation:7};
     let g=Group{
         runtime:State{current:0,contexts:[const{ContextRuntime::empty()};2],pipes,
-            processes:[ProcessRuntime{descriptors:Some(descriptors),actions:Actions::new()},ProcessRuntime{descriptors:None,actions:Actions::new()}],
+            processes:[ProcessRuntime{descriptors:Some(descriptors),actions:Actions::new(),exit_signal:None},ProcessRuntime{descriptors:None,actions:Actions::new(),exit_signal:None}],
             exec_in_progress:None,exec:None,parent_exited:false,exit_code:0,child:None,terminate_group:false,child_failure:None},
         memory:[0;PAGE],copy_out_error:None,owner:Space{actor,asid:1},
         child:Space{actor:Identity{id:0x120,generation:7},asid:2},
@@ -508,6 +505,7 @@ fn fatal_signal_settles_lease_even_while_copyout_stays_busy(){
         g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,number,signal::Info::EMPTY,false).unwrap();
         assert_eq!(g.runtime_resume_wait(&mut c,1),Some(RunState::Exited));
         assert_eq!(c.regs[0],u64::from(128+number));assert_eq!(g.linux.exit_calls,1);
+        assert_eq!(g.runtime.processes[0].exit_signal,Some(number));
         assert_eq!(g.objects.snapshot().inflight_references,0);
         assert!(g.runtime.contexts[0].pipe_operation.is_none());
         let mut remaining=[0;2];
@@ -682,7 +680,7 @@ fn parent_thread_exit_and_unrequested_peer_return_do_not_terminate_live_peer(){
 
 class NativePipeContinuationTests(unittest.TestCase):
     def test_actual_pipe_continuations(self):
-        self.run_continuations([], 9)
+        self.run_continuations([], 12)
 
     def test_ipc_first_copy_continuations(self):
         self.run_continuations(["--cfg", 'feature="v0303-native-ipc-trial"'], 14)
