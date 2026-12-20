@@ -4353,7 +4353,15 @@ fn queue_activity(
                 report_payload(&mut text, "V020_SIGNED_BUSINESS_PROGRESS", one, two, three);
             enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)?;
             *proof_window = (*proof_window).max(window + EVIDENCE_WINDOWS);
-            *next = EvidenceFrame::Cpu0Business;
+            // Keep the legacy evidence cadence for runs where CPU0 GENERAL
+            // has not settled a turn. Emitting a zero-progress frame adds a
+            // console turn and delays the RT trace drain on the default
+            // realtime path, where protected work keeps CPU0 GENERAL idle.
+            if signed_business::cpu0_progress()[0] != 0 {
+                *next = EvidenceFrame::Cpu0Business;
+            } else {
+                *next = EvidenceFrame::Roles;
+            }
             #[cfg(cyxia_business_realtime)]
             fairness.grant();
         }
