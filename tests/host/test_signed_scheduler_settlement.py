@@ -785,7 +785,7 @@ fn cpu0_resolves_to_record_three_and_unknown_slots_fail_closed() {
         business = BUSINESS.read_text()
         wake = block(business, "pub(super) fn wake_completed_worker(slot: usize)")
         self.assertIn("cpu::registered_slot() != Some(0)", wake)
-        self.assertIn("(1..=BUSINESS_CORES).contains(&slot)", wake)
+        self.assertIn("unified_slots::remote(slot)", wake)
         self.assertIn("WAKE_TARGETS.target(0).is_none()", wake)
         self.assertIn("let Some(target) = WAKE_TARGETS.target(slot)", wake)
         self.assertIn("send_sgi(REALTIME_WAKE_IRQ as u8, target)", wake)

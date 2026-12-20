@@ -163,7 +163,7 @@ fn bit(index:usize,object:usize){assert_eq!((index,object as u64),(8,EXPECTED_OB
 mod file {use super::*;
 // ACTUAL_LEASE
 pub use execution_lease::*;
-const EMPTY:u8=0;const QUEUED:u8=1;const READY:u8=2;const RUNTIME_CPU:usize=2;
+const EMPTY:u8=0;const QUEUED:u8=1;const READY:u8=2;
 const READ_BYTES:usize=256;const E_AUTH:i64=-1;const E_FORMAT:i64=-2;const E_STALE:i64=-4;
 const E_CONFLICT:i64=-5;const EAGAIN:i64=-13;enum IpcError{Capacity=-8}
 const FENCED:u8=8;const REBIND:u8=16;const MAINTENANCE:u8=32;
@@ -192,7 +192,7 @@ pub fn fixture(data:&[u8])->(Leases,ExecutableToken,VerifiedRuntimeObject,Space)
  for (i,chunk) in data.chunks(256).enumerate(){leases.observe_ack(binding,i as u64+1,i as u64*256,chunk).unwrap();}
  let token=leases.finish(&verifier,binding).unwrap();let reference=token.reference();
  ACTIVE[reference.slot()].store(reference.incarnation(),Ordering::Release);
- let registered=Registration{caller:Caller{epoch:7,actor:space.actor,root:space.root(),asid:21},
+ let registered=Registration{runtime_slot:2,caller:Caller{epoch:7,actor:space.actor,root:space.root(),asid:21},
   cap:binding.cap,manifest:object.manifest};
  unsafe{(*addr_of_mut!(REGISTRATION)).write(registered)};REGISTERED.store(true,Ordering::Release);
  let proof=VerifiedRuntimeObject{manifest:object.manifest,generation:1,container_bytes:data.len()as u64,

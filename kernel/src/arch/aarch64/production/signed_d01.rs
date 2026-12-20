@@ -1,12 +1,11 @@
 //! Snapshot and execution owner for the boot-admitted business group.
 
 use super::{role_loader::now_ns, signed_business};
-use core::sync::atomic::Ordering;
 use cyxia_kernel_core::control_plane::{
     Error, Identity,
     action_schema_v2::ActionV2,
     apply_work_v1::ApplyWorkV1,
-    cpu0_v0199::{BUSINESS_MASK, BUSINESS_THREAD_ID_BASE, ONLINE},
+    cpu0_v0199::BUSINESS_THREAD_ID_BASE,
     snapshot_store_v3::{DomainObservation, Target},
 };
 use cyxia_prototype::domains::{
@@ -68,17 +67,22 @@ fn group(epoch: u64) -> ObjectKey {
 fn inspect<T>(
     epoch: u64,
     include_staged: bool,
-    access: impl FnOnce(&mut Scheduler, ObjectKey) -> Result<T, Error>,
+    access: impl FnOnce(&mut Scheduler, ObjectKey, u64) -> Result<T, Error>,
 ) -> Result<T, Error> {
     signed_business::try_scheduler(|scheduler| {
         if !(signed_business::is_live_epoch(epoch)
             || include_staged && signed_business::is_staged_epoch(epoch))
-            || super::super::ONLINE.load(Ordering::Acquire) != ONLINE
-            || scheduler.quarantine_mask() & BUSINESS_MASK != 0
         {
             return Err(Error::Stale);
         }
-        access(scheduler, group(epoch))
+        // Include the resident slot in capacity only when the signed roster
+        // admits it. Observing a slot grants neither a turn nor a dispatch.
+        let layout = signed_business::signed_layout(epoch, true);
+        let capacity = layout.business_mask & layout.healthy_mask & !scheduler.quarantine_mask();
+        if layout.generation != epoch || capacity == 0 {
+            return Err(Error::Stale);
+        }
+        access(scheduler, group(epoch), capacity)
     })
     .ok_or(Error::Busy)?
 }
@@ -98,7 +102,7 @@ fn scheduler_error(error: SchedulerError) -> Error {
 }
 
 pub(super) fn check_scope(epoch: u64) -> Result<(), Error> {
-    inspect(epoch, true, |scheduler, object| {
+    inspect(epoch, true, |scheduler, object, _| {
         scheduler
             .weight_version(object)
             .map(|_| ())
@@ -107,14 +111,17 @@ pub(super) fn check_scope(epoch: u64) -> Result<(), Error> {
 }
 
 // Registration and publication compare only the live group identity,
-// generations, membership and weight. Check those under the same gate
+// generations, eligible pool, membership and weight. Check those under the same gate
 // and clock floor as capture, without copying or summarizing telemetry.
 pub(super) fn recheck(
     epoch: u64,
     expected: Target,
     observation: &D01Observation,
 ) -> Result<(), Error> {
-    let weight = inspect(epoch, true, |scheduler, object| {
+    let weight = inspect(epoch, true, |scheduler, object, capacity| {
+        if observation.capacity_cpu_mask != capacity {
+            return Err(Error::Stale);
+        }
         scheduler
             .observed_member_weight(object, now_ns())
             .map_err(scheduler_error)
@@ -134,10 +141,11 @@ pub(super) fn observe(
     epoch: u64,
     previous: Option<&D01Observation>,
 ) -> Result<D01Observation, Error> {
-    let captured = inspect(epoch, true, |scheduler, object| {
-        scheduler
+    let (captured, capacity_cpu_mask) = inspect(epoch, true, |scheduler, object, capacity| {
+        let snapshot = scheduler
             .group_scheduling_snapshot(object, now_ns())
-            .map_err(scheduler_error)
+            .map_err(scheduler_error)?;
+        Ok((snapshot, capacity))
     })?;
     // Exact percentile selection is bounded by the v1 sample capacity and is
     // performed after try_scheduler released its short owner/IRQ gate.
@@ -153,12 +161,12 @@ pub(super) fn observe(
         },
         current_weight: group.current_weight,
         sampled_ns: group.sampled_ns,
-        // These two admissions and the eligible pool are installed once for
-        // this BootEpoch. Any loss of that layout closes inspect above.
+        // The generation is fixed for the boot. Retirement or quarantine
+        // can still shrink the eligible pool between two observations.
         ledger_generation: epoch,
         core_generation: epoch,
         scheduling,
-        capacity_cpu_mask: BUSINESS_MASK,
+        capacity_cpu_mask,
     }
     .with_previous(previous))
 }
@@ -186,12 +194,11 @@ pub(super) fn apply(
     apply_deadline_ns: u64,
 ) -> Result<(), Error> {
     let weight = weight(work)?;
-    inspect(work.key.boot_epoch, false, |scheduler, target| {
+    inspect(work.key.boot_epoch, false, |scheduler, target, _| {
         if scheduler.weight_version(target).map_err(scheduler_error)? != prior_target_version {
             return Err(Error::Stale);
         }
-        // Take the mutation timestamp under the same lock as the writers on
-        // CPU1–3 to preserve the scheduler's monotonic time ordering.
+        // Sample under the shared writer lock to preserve monotonic order.
         let now = now_ns();
         if now > apply_deadline_ns {
             return Err(Error::Expired);
@@ -209,7 +216,7 @@ pub(super) fn apply(
 
 pub(super) fn verify_applied(work: ApplyWorkV1<'_>, _now_ns: u64) -> Result<u64, Error> {
     let weight = weight(work)?;
-    inspect(work.key.boot_epoch, false, |scheduler, target| {
+    inspect(work.key.boot_epoch, false, |scheduler, target, _| {
         scheduler
             .verify_weight_effect(target, work.plan_version, weight, now_ns())
             .map_err(scheduler_error)

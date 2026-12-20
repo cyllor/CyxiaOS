@@ -1,6 +1,5 @@
 //! The authenticated signed group owns its task/VM registries. The boot
-//! fixture appoints CPU2; native VM custody uses an explicit owner registration
-//! rather than inferring identity or authority from that CPU number.
+//! grant selects a worker. Explicit owner registration controls VM custody.
 use super::*;
 use crate::machine::copy_window;
 use cyxia_kernel_core::{
@@ -89,9 +88,28 @@ const PARALLEL_METADATA_BYTES: usize = parallel::METADATA_BYTES;
 const PARALLEL_METADATA_BYTES: usize = 0;
 #[cfg(not(feature = "v0303-native-owner-trial"))]
 const NATIVE_OWNER_METADATA_BYTES: usize = 0;
-pub(in super::super) const GROUP_CPU: usize = 2;
+// A structural check only. qualify() authenticates the complete grant before
+// using it; signed_business::prepare rechecks live worker eligibility. Keep
+// malformed inputs buildable so the boot verifier can reject them normally.
+const GROUP_SLOT: Option<usize> = super::super::service_placement::task_slot(
+    GRANTS,
+    unified_slots::RECORD_MASK,
+    cfg!(feature = "v0303-group-parallel-trial"),
+    #[cfg(cyxia_file_owner_package)]
+    Some(file_owner::CPU),
+    #[cfg(not(cyxia_file_owner_package))]
+    None,
+);
+// Zero is an unpublishable sentinel for this worker-only profile.
+pub(in super::super) const GROUP_CPU: usize = match GROUP_SLOT {
+    Some(slot) => slot,
+    None => 0,
+};
 pub(super) const CHILD_ASID: u8 = 0xB4;
-const OWNER_ASID: u8 = 0xB0 + GROUP_CPU as u8;
+const OWNER_ASID: u8 = match unified_slots::asid(GROUP_CPU) {
+    Some(asid) => asid,
+    None => 0,
+};
 pub(super) const CHILD_ID: u64 = BUSINESS_THREAD_ID_BASE + 0x20;
 // Arena processes retain their own independently bounded namespace.
 // A thread reuses physical storage only, never a retired boot-local TID.
@@ -148,13 +166,13 @@ pub(super) fn qualify(
     let group_id = u32::from_le_bytes(GRANTS[..4].try_into().unwrap());
     let package_id = word(GRANTS, 8);
     let child_budget_ns = word(GRANTS, 16);
-    let slot = u16::from_le_bytes(GRANTS[24..26].try_into().unwrap());
     let owned_pages = u16::from_le_bytes(GRANTS[26..28].try_into().unwrap());
     let vm_pages = u32::from_le_bytes(GRANTS[28..32].try_into().unwrap());
     if u64::from(group_id) <= CHILD_ID
         || package_id == 0
         || GRANTS[4..8] != [0; 4]
-        || usize::from(slot) != GROUP_CPU
+        || GROUP_SLOT.is_none()
+        || OWNER_ASID == 0
         || !(MAX_SLICE_NS..=CPU_BUDGET_NS - MAX_SLICE_NS).contains(&child_budget_ns)
         || !(1..=vm::SPARSE_PAGE_SLOTS as u32).contains(&vm_pages)
         || !(1..=vm_pages.min(vm::MAX_PAGES as u32)).contains(&u32::from(owned_pages))
@@ -535,7 +553,9 @@ pub(super) struct Group {
 #[unsafe(link_section = ".bss.sec_n")]
 pub(super) static mut CHILD_BACKING: Backing = Backing::ZERO;
 static mut GROUP: core::mem::MaybeUninit<Group> = core::mem::MaybeUninit::uninit();
-static mut D02: d02::Owner = d02::Owner::empty();
+static mut D02: d02::Owner = d02::Owner::with_profile(d02::D02Profile::for_capacity(
+    cyxia_contracts::task_capacity::TaskCapacity::REFERENCE,
+));
 static GROUP_PREPARED: AtomicBool = AtomicBool::new(false);
 static GROUP_READY: AtomicU64 = AtomicU64::new(0);
 static GROUP_TAKEN: AtomicBool = AtomicBool::new(false);

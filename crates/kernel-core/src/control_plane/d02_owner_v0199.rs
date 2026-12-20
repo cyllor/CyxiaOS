@@ -10,14 +10,17 @@ use super::{
     apply_report_v1::{ActionStatus, ApplyReportV1, MAX_APPLY_REPORT_BYTES, PlanKey},
     apply_work_v1::ApplyWorkV1,
 };
+use cyxia_contracts::task_capacity::TaskCapacity;
+
+const DEFAULTS: D02Limits = D02Limits::LEGACY;
 /// Legacy reference cap installed by `Owner::empty()`. A validated profile
 /// may raise the owner-wide thread cap to the full receipt-row storage.
-pub const MAX_THREADS: usize = 64;
+pub const MAX_THREADS: usize = DEFAULTS.max_threads;
 /// Legacy reference cap installed by `Owner::empty()`. Pending requests share
 /// the receipt-row storage and may be configured above the legacy reference.
-pub const MAX_PENDING: usize = 64;
+pub const MAX_PENDING: usize = DEFAULTS.max_pending;
 /// Legacy creation-token refill window and policy-change cooldown.
-pub const WINDOW_NS: u64 = 100_000_000;
+pub const WINDOW_NS: u64 = DEFAULTS.window_ns;
 /// Rolling policy-change accounting window. Independent of the token window.
 const CHANGE_WINDOW_NS: u64 = 1_000_000_000;
 const MAX_POLICY_CHANGES: usize = 4;
@@ -25,21 +28,21 @@ const MAX_POLICY_CHANGES: usize = 4;
 // Local bounds are necessary, not a proof of the global registry or of
 // threads created outside this owner. Those remain native loader obligations.
 /// Fixed group-storage ceiling and legacy default.
-pub const MAX_GROUPS: usize = 16;
+pub const MAX_GROUPS: usize = TaskCapacity::STORAGE.groups();
 /// Legacy reference per-group cap; a profile may raise it up to its owner-wide
 /// thread cap, bounded by receipt-row storage.
-pub const MAX_GROUP_THREADS: usize = 8;
+pub const MAX_GROUP_THREADS: usize = DEFAULTS.max_group_threads;
 /// Full constructor receipts retained by this owner. Without the explicit
 /// recipient-confirmation protocol this remains a cumulative service limit.
 /// Exiting a task never authorizes automatic eviction of its receipt.
-pub const MAX_RETAINED_RECEIPTS: usize = 128;
+pub const MAX_RETAINED_RECEIPTS: usize = TaskCapacity::STORAGE.retained_receipts();
 const RECEIPTS: usize = MAX_RETAINED_RECEIPTS;
 /// Fixed metadata for explicitly confirmed history. These are storage bounds,
 /// not new constructor/actor credits. A full summary preserves the old row.
 pub const MAX_HISTORY_CALLERS: usize = MAX_GROUPS;
 /// Number of physical summary slots. An acknowledged serial stream can
 /// encode adjacent actor IDs with exactly the same floor in one slot.
-pub const MAX_RETIRED_TASK_IDENTITIES: usize = MAX_THREADS;
+pub const MAX_RETIRED_TASK_IDENTITIES: usize = TaskCapacity::STORAGE.threads();
 
 /// Exact read-only capacity of this owner incarnation. Unknown effects stay
 /// occupied; unconfirmed retired identities and rejected requests continue

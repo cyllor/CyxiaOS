@@ -112,7 +112,6 @@ mod owner {
             use super::super::super::*;
             use core::{mem::MaybeUninit,ptr::addr_of_mut,sync::atomic::{AtomicBool,AtomicU8,Ordering}};
             const E_STALE:i64=-4;const E_AUTH:i64=-1;const E_CONFLICT:i64=-5;
-            const RUNTIME_CPU:usize=GROUP_CPU;
             static REGISTERED:AtomicBool=AtomicBool::new(false);
             static PHASE:AtomicU8=AtomicU8::new(0);
             static CANCEL:AtomicBool=AtomicBool::new(false);
@@ -120,13 +119,14 @@ mod owner {
             // Deliberately no MAILBOX or ReadState is available: readiness
             // must not borrow the CPU3-owned payload or mint a completion.
             // ACTUAL_BRIDGE
-            pub fn reset_fixture(){
+            pub fn reset_fixture(){ reset_fixture_for_slot(GROUP_CPU); }
+            pub fn reset_fixture_for_slot(slot:usize){
                 REGISTERED.store(false,Ordering::Release);
-                let value=Registration{caller:Caller{epoch:7,actor:Identity{id:thread(2,7).id,generation:7},
+                let value=Registration{runtime_slot:slot,caller:Caller{epoch:7,actor:Identity{id:thread(slot,7).id,generation:7},
                     root:0x44000000,asid:21},cap:0xf211,manifest:[11;32]};
                 unsafe{(*addr_of_mut!(REGISTRATION)).write(value);}
                 PHASE.store(EMPTY,Ordering::Release);CANCEL.store(false,Ordering::Release);
-                super::super::cpu::SLOT.store(2,Ordering::Release);
+                super::super::cpu::SLOT.store(slot,Ordering::Release);
                 LIVE_EPOCH.store(7,Ordering::Release);REGISTERED.store(true,Ordering::Release);
             }
             pub fn phase(value:u8){PHASE.store(value,Ordering::Release);}
@@ -175,6 +175,18 @@ fn query_checks_exact_cpu_epoch_actor_root_and_asid(){
         assert_eq!(file::execution_continuation_ready(epoch,actor,root,asid),Err(-1));
     }
     file::registration_present(false);assert_eq!(ready(&g),Err(-4));
+}
+
+#[test]
+fn alternate_registered_worker_rejects_the_previous_slot_and_identity(){
+    use std::sync::atomic::Ordering;
+    let mut g=setup();
+    file::reset_fixture_for_slot(1);
+    assert_eq!(ready(&g),Err(-1));
+    g.owner.actor.id=thread(1,7).id;
+    assert_eq!(ready(&g),Ok(true));
+    owner::cpu::SLOT.store(2,Ordering::Release);
+    assert_eq!(ready(&g),Err(-1));
 }
 
 #[test]

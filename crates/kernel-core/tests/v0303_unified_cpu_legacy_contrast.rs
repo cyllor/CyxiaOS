@@ -1,15 +1,9 @@
 #![cfg(feature = "unified-cpu-pool")]
-//! V0.30.3 G1-direction candidate: legacy `authorize_business_core` contrast.
-//!
-//! The unified CPU profile is a candidate model and is intentionally not wired
-//! into the native production path. These tests pin the status quo that the
-//! legacy V0.20 fixed four-CPU gate still refuses CPU 0 for ordinary business;
-//! they must not be "fixed" by editing the legacy gate. The unified model and
-//! the legacy gate are expected to disagree for CPU 0 until a protected
-//! production adapter is designed, frozen and wired.
+//! Preserve the fixed protocol's rejection independently of the new
+//! signed placement path. The opt-in model still grants no authority.
 
 use cyxia_kernel_core::security::Error;
-use cyxia_kernel_core::security::process::authorize_business_core;
+use cyxia_kernel_core::security::process::authorize_business_core_v0199;
 use cyxia_kernel_core::security::unified_cpu::{
     CpuAdmissionState, CpuAffinity, CpuEligibilityRequest, CpuHealthState, CpuId, CpuIsaCapability,
     CpuOnlineState, IsaFeatures, PartitionAccess, PartitionId, UNIFIED_CPU_PROFILE_VERSION,
@@ -37,20 +31,19 @@ fn cpu0_record() -> UnifiedCpuRecord {
 
 #[test]
 fn legacy_authorize_business_core_still_rejects_cpu0() {
-    // CPU0 is refused before the masks are consulted, even when every mask
-    // claims it is healthy business.
+    // A damaged mask cannot change the legacy role layout.
     assert_eq!(
-        authorize_business_core(0, 7, u64::MAX, u64::MAX, 0, 0),
+        authorize_business_core_v0199(0, 7, u64::MAX, u64::MAX, 0, 0),
         Err(Error::Unauthorized)
     );
     assert_eq!(
-        authorize_business_core(0, 7, 0b1111, 0b1111, 0, 0),
+        authorize_business_core_v0199(0, 7, 0b1111, 0b1111, 0, 0),
         Err(Error::Unauthorized)
     );
     // The internally correct fixed layout still refuses CPU0: the legacy path
     // treats CPU numbering as the authorization boundary, not health.
     assert_eq!(
-        authorize_business_core(0, 7, 0b1110, 0b1111, 0, 0),
+        authorize_business_core_v0199(0, 7, 0b1110, 0b1111, 0, 0),
         Err(Error::Unauthorized)
     );
 }
@@ -59,13 +52,13 @@ fn legacy_authorize_business_core_still_rejects_cpu0() {
 fn legacy_authorize_business_core_still_keeps_cpu1_through_cpu3_as_business_cpus() {
     for cpu in 1..=3u16 {
         assert_eq!(
-            authorize_business_core(cpu, 7, 0b1110, 0b1110, 0, 0),
+            authorize_business_core_v0199(cpu, 7, 0b1110, 0b1110, 0, 0),
             Ok(())
         );
     }
     for cpu in [4u16, 63, 64, u16::MAX] {
         assert_eq!(
-            authorize_business_core(cpu, 7, 0b1110, 0b1110, 0, 0),
+            authorize_business_core_v0199(cpu, 7, 0b1110, 0b1110, 0, 0),
             Err(Error::Unauthorized)
         );
     }
@@ -73,15 +66,15 @@ fn legacy_authorize_business_core_still_keeps_cpu1_through_cpu3_as_business_cpus
     // Existing fail-closed guards are unchanged: zero generation, draining and
     // suspect bits continue to deny.
     assert_eq!(
-        authorize_business_core(1, 0, 0b1110, 0b1110, 0, 0),
+        authorize_business_core_v0199(1, 0, 0b1110, 0b1110, 0, 0),
         Err(Error::Unauthorized)
     );
     assert_eq!(
-        authorize_business_core(1, 7, 0b1110, 0b1110, 0b0010, 0),
+        authorize_business_core_v0199(1, 7, 0b1110, 0b1110, 0b0010, 0),
         Err(Error::Unauthorized)
     );
     assert_eq!(
-        authorize_business_core(1, 7, 0b1110, 0b1110, 0, 0b0010),
+        authorize_business_core_v0199(1, 7, 0b1110, 0b1110, 0, 0b0010),
         Err(Error::Unauthorized)
     );
 }
@@ -104,10 +97,9 @@ fn unified_candidate_admits_cpu0_while_legacy_gate_still_denies_it() {
         .expect("candidate model admits a healthy, admitted CPU0");
     assert_eq!(eligible.cpu(), CPU0);
 
-    // Production has NOT switched: the same healthy CPU0 is still denied by
-    // the legacy fixed-layout gate. The candidate value is not authority.
+    // Candidate model success cannot authorize a legacy launch.
     assert_eq!(
-        authorize_business_core(0, 7, 0b1110, 0b1111, 0, 0),
+        authorize_business_core_v0199(0, 7, 0b1110, 0b1111, 0, 0),
         Err(Error::Unauthorized)
     );
 }

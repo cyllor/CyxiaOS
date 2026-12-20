@@ -1,9 +1,11 @@
 #![allow(dead_code)]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_kernel_core::control_plane::cpu0_v0199::{BUSINESS_MASK, BUSINESS_THREAD_ID_BASE};
 use cyxia_prototype::domains::{ObjectKey, tasks::{CpuLayout, RunState, Scheduler, ThreadSpec}};
 
 static ONLINE: AtomicU64 = AtomicU64::new(15);
+static ADMITTED: AtomicU64 = AtomicU64::new(BUSINESS_MASK);
+static LIVE: AtomicBool = AtomicBool::new(true);
 static CLOCK: AtomicU64 = AtomicU64::new(0);
 
 mod production {
@@ -18,8 +20,22 @@ mod production {
             let mut owner = OWNER.try_lock().ok()?;
             Some(access(&mut owner))
         }
-        pub(super) fn is_live_epoch(epoch: u64) -> bool { epoch == 7 }
-        pub(super) fn is_staged_epoch(_: u64) -> bool { false }
+        pub(super) fn is_live_epoch(epoch: u64) -> bool { epoch == 7 && LIVE.load(Ordering::Acquire) }
+        pub(super) fn is_staged_epoch(epoch: u64) -> bool { epoch == 7 && !LIVE.load(Ordering::Acquire) }
+        pub(super) fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
+            use cyxia_kernel_core::security::process::BusinessAdmission;
+            assert!(OWNER.try_lock().is_err(), "capacity must be sampled under the scheduler gate");
+            let online = ONLINE.load(Ordering::Acquire);
+            let admitted = ADMITTED.load(Ordering::Acquire);
+            let roster = BusinessAdmission {
+                generation: 7, online, healthy: online, admitted, draining: 0, quarantined: 0,
+            };
+            CpuLayout {
+                business_mask: roster.eligible_mask(epoch, if general { 15 } else { BUSINESS_MASK }),
+                healthy_mask: online,
+                generation: epoch,
+            }
+        }
     }
     #[path = "ACTUAL_SIGNED_D01"]
     mod signed_d01;
@@ -29,6 +45,8 @@ mod production {
     fn reset_group() {
         CLOCK.store(0, Ordering::Release);
         ONLINE.store(15, Ordering::Release);
+        ADMITTED.store(BUSINESS_MASK, Ordering::Release);
+        LIVE.store(true, Ordering::Release);
         let mut owner = signed_business::OWNER.lock().unwrap();
         *owner = Scheduler::new();
         owner.register_group(key(BUSINESS_THREAD_ID_BASE)).unwrap();
@@ -192,6 +210,84 @@ mod production {
     }
 
     #[test]
+    fn cpu0_receipt_is_measured_over_the_same_admitted_capacity_as_its_peers() {
+        reset();
+        ADMITTED.store(15, Ordering::Release);
+        let all = CpuLayout { business_mask: 15, ..layout() };
+        signed_business::OWNER.lock().unwrap().admit(ThreadSpec {
+            key: key(100), group: key(BUSINESS_THREAD_ID_BASE), cpu: 0, allowed_mask: 1,
+            minimum_ns: 0, budget_ns: 20_000_000,
+        }, all, 0).unwrap();
+        let before = signed_d01::observe(7, None).unwrap();
+        assert_eq!(before.capacity_cpu_mask, 15);
+        {
+            let mut owner = signed_business::OWNER.lock().unwrap();
+            let grant = owner.dispatch(0, all, 0, 10_000).unwrap().unwrap();
+            owner.complete(grant, 10_000, RunState::Runnable, 10_000).unwrap();
+        }
+        CLOCK.store(10_000, Ordering::Release);
+        let after = signed_d01::observe(7, Some(&before)).unwrap();
+        assert_eq!(after.scheduling.cumulative_actual_ns, Some(10_000));
+        assert_eq!(after.domain.fields[2], Some(250));
+        ADMITTED.store(BUSINESS_MASK, Ordering::Release);
+        CLOCK.store(20_000, Ordering::Release);
+        let reduced = signed_d01::observe(7, Some(&after)).unwrap();
+        assert_eq!(reduced.capacity_cpu_mask, BUSINESS_MASK);
+        assert_eq!(reduced.scheduling.cumulative_actual_ns, Some(10_000));
+        assert_eq!(reduced.domain.fields[2..], [None, None]);
+        assert_eq!(signed_d01::recheck(7, after.domain.target, &after),
+            Err(cyxia_kernel_core::control_plane::Error::Stale));
+        assert_eq!(signed_d01::recheck(7, reduced.domain.target, &reduced), Ok(()));
+    }
+
+    #[test]
+    fn quarantining_one_cpu_keeps_the_remaining_pool_observable() {
+        reset();
+        let prior = signed_d01::observe(7, None).unwrap();
+        {
+            let mut owner = signed_business::OWNER.lock().unwrap();
+            let grant = owner.dispatch(1, layout(), 0, 100).unwrap().unwrap();
+            assert_eq!(owner.complete(grant, 101, RunState::Runnable, 101),
+                Err(cyxia_prototype::domains::Error::Budget));
+            assert_eq!(owner.quarantine_mask(), 1 << 1);
+        }
+        CLOCK.store(101, Ordering::Release);
+        let reduced = signed_d01::observe(7, Some(&prior)).unwrap();
+        assert_eq!(reduced.capacity_cpu_mask, 0b1100);
+        assert_eq!(reduced.domain.fields[2..], [None, None]);
+        assert_eq!(signed_d01::recheck(7, reduced.domain.target, &reduced), Ok(()));
+        ADMITTED.store(1 << 1, Ordering::Release);
+        assert_eq!(signed_d01::check_scope(7), Err(cyxia_kernel_core::control_plane::Error::Stale));
+    }
+
+    #[test]
+    fn staged_capacity_is_observable_but_cannot_install_or_verify_policy() {
+        use cyxia_kernel_core::control_plane::{
+            Error, apply_report_v1::PlanKey, apply_work_v1::ApplyWorkV1,
+        };
+        use cyxia_prototype::domains::PolicyStamp;
+        reset();
+        LIVE.store(false, Ordering::Release);
+        CLOCK.store(10, Ordering::Release);
+        let staged = signed_d01::observe(7, None).unwrap();
+        let target = staged.domain.target;
+        assert_eq!(signed_d01::check_scope(7), Ok(()));
+        assert_eq!(signed_d01::recheck(7, target, &staged), Ok(()));
+        let work = ApplyWorkV1 {
+            key: PlanKey { boot_epoch: 7, controller_epoch: 1, plan_seq: 1 },
+            action_index: 0, domain: 1, target: target.object, executor_generation: 7,
+            plan_version: 1, payload: &[2, 0],
+        };
+        let until = PolicyStamp::new(1, 10, 10).unwrap().installed_until_ns;
+        let apply = || signed_d01::apply(work, 0, 10, until, 10, 100);
+        assert_eq!(apply(), Err(Error::Stale));
+        assert_eq!(signed_d01::verify_applied(work, 10), Err(Error::Stale));
+        LIVE.store(true, Ordering::Release);
+        assert_eq!(apply(), Ok(()));
+        assert_eq!(signed_d01::observe(7, None).unwrap().current_weight, 2);
+    }
+
+    #[test]
     fn topology_and_generation_changes_invalidate_only_legacy_rate_comparison() {
         reset();
         let before = signed_d01::observe(7, None).unwrap();
@@ -271,7 +367,11 @@ mod production {
         assert!(matches!(signed_d01::observe(7, None), Err(cyxia_kernel_core::control_plane::Error::Busy)));
         drop(held);
         ONLINE.store(7, Ordering::Release);
-        assert!(matches!(signed_d01::observe(7, None), Err(cyxia_kernel_core::control_plane::Error::Stale)));
+        assert_eq!(signed_d01::observe(7, None).unwrap().capacity_cpu_mask, 0b0110);
+        for invalid in [0, u64::MAX] {
+            ONLINE.store(invalid, Ordering::Release);
+            assert!(matches!(signed_d01::observe(7, None), Err(cyxia_kernel_core::control_plane::Error::Stale)));
+        }
         ONLINE.store(15, Ordering::Release);
     }
 }

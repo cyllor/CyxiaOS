@@ -96,12 +96,27 @@ def registry_owners(baseline):
 def verify_topology_and_abi(read_source, baseline):
     control = "crates/kernel-core/src/control_plane"
     topology = read_source(f"{control}/cpu0_v0199.rs").decode()
-    for declaration in (
-        "CONTROL_CPU: usize = 0", "CONTROL_MASK: u64 = 0b0001", "BUSINESS_MASK: u64 = 0b1110",
-    ):
+    roles = read_source(f"{control}/role_manifest_v0199.rs").decode()
+    # Historical commits define these literals in cpu0_v0199. Current G0
+    # compatibility imports the frozen role manifest verbatim. Check both
+    # the import and its origin, never the dynamic scheduler roster.
+    if "pub use super::role_manifest_v0199::" in topology:
+        require(re.search(
+            r"^pub use super::role_manifest_v0199::\{\s*BUSINESS_MASK, CONTROL_CPU, "
+            r"CONTROL_MASK, REQUIRED_ONLINE_MASK as ONLINE,\s*\};$", topology, re.M
+        ), "topology changed: legacy manifest binding")
+        topology = roles
+        declarations = (
+            "CONTROL_CPU: usize = 0", "CONTROL_MASK: u64 = 1u64 << CONTROL_CPU",
+            "BUSINESS_MASK: u64 = 0b1110", "REQUIRED_ONLINE_MASK: u64 = 0b1111",
+        )
+    else:
+        declarations = (
+            "CONTROL_CPU: usize = 0", "CONTROL_MASK: u64 = 0b0001", "BUSINESS_MASK: u64 = 0b1110",
+        )
+    for declaration in declarations:
         require(re.search(rf"^pub const {re.escape(declaration)};$", topology, re.M),
                 f"topology changed: {declaration}")
-    roles = read_source(f"{control}/role_manifest_v0199.rs").decode()
     roster = re.search(r"pub const ROLES: \[Role; ROLE_COUNT\] = \[\n(.*?)\n\];", roles, re.S)
     require(roster is not None and "pub const ROLE_COUNT: usize = 8;" in roles
             and len(re.findall(r"(?m)^    Role::\w+,$", roster[1])) == 8,

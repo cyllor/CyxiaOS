@@ -1,7 +1,7 @@
-//! Single-producer CPU2 / single-consumer CPU3 execution bridge.
+//! Single-producer runtime / single-consumer FILE execution bridge.
 //!
 //! The mailbox moves bounded request/response custody with release/acquire.
-//! CPU2 never borrows ReadState. CPU3 alone performs capability lookup, READ
+//! The runtime never borrows ReadState. CPU3 alone performs capability lookup, READ
 //! admission and receipt retirement. No syscall dispatches to these functions.
 
 use super::execution_lease::{Binding, LeaseError, Reference, TrustedObject, VerificationToken};
@@ -12,7 +12,6 @@ use cyxia_kernel_core::security::file_service_v4::{REQUEST_MAGIC, REQUEST_VERSIO
 const EMPTY: u8 = 0;
 const QUEUED: u8 = 1;
 const READY: u8 = 2;
-const RUNTIME_CPU: usize = super::super::super::GROUP_CPU;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct Caller {
@@ -24,6 +23,7 @@ struct Caller {
 
 #[derive(Clone, Copy)]
 struct Registration {
+    runtime_slot: usize,
     caller: Caller,
     cap: u64,
     manifest: [u8; 32],
@@ -121,7 +121,14 @@ pub(in super::super::super) fn bind_runtime_client(
     stack: StoppedStack,
     bundle: &VerifiedRuntimeBundle,
 ) -> Result<(), Error> {
+    // The startup catalog has matched this task grant to the independently
+    // signed FILE client slot. Bind its exact stopped identity before publish.
+    let runtime_slot = super::super::super::GROUP_CPU;
     if super::super::cpu::registered_slot() != Some(0)
+        || runtime_slot == 0
+        || runtime_slot == super::super::CPU
+        || stack.actor.id != super::super::super::thread(runtime_slot, epoch).id
+        || stack.asid != super::super::super::business_asid(runtime_slot)
         || !STAGED.load(Ordering::Acquire)
         || REGISTERED.load(Ordering::Relaxed)
     {
@@ -165,6 +172,7 @@ pub(in super::super::super) fn bind_runtime_client(
         asid: stack.asid,
     };
     let registered = Registration {
+        runtime_slot,
         caller,
         cap: state.cap,
         manifest: bundle.manifest_digest(),
@@ -183,8 +191,9 @@ fn caller(epoch: u64, actor: Identity, root: u64, asid: u8) -> Result<Caller, i6
         root,
         asid,
     };
-    if super::super::cpu::registered_slot() != Some(RUNTIME_CPU)
-        || registration()?.caller != caller
+    let registered = registration()?;
+    if super::super::cpu::registered_slot() != Some(registered.runtime_slot)
+        || registered.caller != caller
         || !super::super::super::is_live_epoch(epoch)
     {
         return Err(E_AUTH);
@@ -193,7 +202,7 @@ fn caller(epoch: u64, actor: Identity, root: u64, asid: u8) -> Result<Caller, i6
 }
 
 /// Scheduling hint for the exact registered runtime, not a FILE completion or
-/// authority check. QUEUED transfers all command progress to CPU3; waking CPU2
+/// authority check. QUEUED transfers all command progress to CPU3; waking the runtime
 /// cannot advance it. EMPTY permits submission and READY permits the caller's
 /// ordinary poll to revalidate and consume its reply. No Mail bytes are read.
 /// A READY publication racing this snapshot is observed on the next bounded
@@ -224,7 +233,7 @@ fn poll(caller: Caller, command: Command) -> Result<Option<Reply>, i64> {
                 failure: None,
                 reply: None,
             };
-            // SAFETY: CPU2 is the sole producer; EMPTY transfers it exclusive
+            // SAFETY: the runtime is the sole producer; EMPTY transfers it exclusive
             // mailbox custody. CPU3 accesses only after QUEUED publication.
             unsafe { (*addr_of_mut!(MAILBOX)).write(mail) };
             CANCEL.store(false, Ordering::Relaxed);
@@ -290,7 +299,7 @@ fn drain_completed(mail: &mut Mail) -> Result<DrainAction, i64> {
 }
 
 /// After successful VM retirement, drain a boot/read continuation abandoned
-/// by a CPU2 exception before releasing tokens already held by that runtime.
+/// by a runtime exception before releasing tokens already held by that runtime.
 /// A pending READ still receives its real owner COMPLETE and both ACKs.
 /// This does not close tokens already collected by the caller; their normal
 /// release/close sequence follows only after this function returns true.
@@ -308,7 +317,7 @@ pub(in super::super::super) fn poll_drain_execution_after_vm_retirement(
             Ok(false)
         }
         READY => {
-            // SAFETY: READY gives CPU2 exclusive mailbox custody. No CPU3
+            // SAFETY: READY gives the runtime exclusive mailbox custody. No CPU3
             // action resumes until a cleanup command is republished QUEUED.
             let mail = unsafe { (*addr_of_mut!(MAILBOX)).assume_init_mut() };
             if mail.caller != requested {
@@ -414,7 +423,7 @@ pub(in super::super::super) fn poll_cancel_open_execution(
         }
         _ => {}
     }
-    // SAFETY: READY transfers custody to this CPU2 producer. Leave a raced
+    // SAFETY: READY transfers custody to this runtime producer. Leave a raced
     // successful Open intact so its real token can be collected and closed.
     let mail = unsafe { (*addr_of_mut!(MAILBOX)).assume_init_ref() };
     if mail.caller != caller || mail.command != Command::Open(*object) {
@@ -524,7 +533,7 @@ pub(in super::super::super) fn poll_read_execution_page(
         None => Ok(false),
         Some(Reply::Page(len)) if len == bytes.len() => {
             // SAFETY: poll acquired the matching READY publication. CPU3 may
-            // touch the staging page again only after this sole CPU2 producer
+            // touch the staging page again only after the sole runtime producer
             // submits another request, which cannot happen during this copy.
             let page = unsafe { &*addr_of_mut!(PAGE_STAGING) };
             bytes.copy_from_slice(&page[..len]);
@@ -613,7 +622,7 @@ pub(super) fn drive(state: &mut ReadState) {
     if PHASE.load(Ordering::Acquire) != QUEUED {
         return;
     }
-    // SAFETY: QUEUED gives CPU3 sole mutable custody. CPU2 reads no Mail bytes
+    // SAFETY: QUEUED gives CPU3 sole mutable custody. The runtime reads no Mail bytes
     // while this phase is live, including during a pending durable fetch.
     let mail = unsafe { (*addr_of_mut!(MAILBOX)).assume_init_mut() };
     let result = if let Some(error) = mail.failure {
@@ -859,7 +868,7 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                         return Err(E_CONFLICT);
                     }
                     // SAFETY: CPU3 exclusively owns the staging array until
-                    // QUEUED ends. CPU2 receives only completed Reply::Read.
+                    // QUEUED ends. The runtime receives only completed Reply::Read.
                     let staging = unsafe { &mut *addr_of_mut!(PAGE_STAGING) };
                     staging[mail.copied..mail.copied + count].copy_from_slice(&data[..count]);
                     mail.copied += count;
@@ -915,7 +924,7 @@ fn drive_one(state: &mut ReadState, mail: &mut Mail) -> Result<Option<Reply>, i6
                 return Ok(Some(Reply::Page(len)));
             }
             // Revalidate before admitting at most one successor, as in Open.
-            // The mailbox command stays immutable for the CPU2 receipt check.
+            // The mailbox command stays immutable for the runtime receipt check.
             let next = live_binding(state, mail.caller)?;
             state
                 .execution

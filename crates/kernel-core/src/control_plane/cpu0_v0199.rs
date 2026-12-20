@@ -1,40 +1,28 @@
-//! V0.19.9 native four-vCPU topology contract: the single authoritative
-//! source for the V0.20 fixed control topology. The former legacy
-//! CPU1-control/CPU0-EL1-broker profile is retired from the default build;
-//! control_plane::fixed re-exports these constants so the two cannot disagree.
+//! Placement checks over dense CPU slots, plus compatibility for the
+//! V0.19.9 / V0.20 control role manifest.
 //!
-//! Fixed C={CPU0}, B={CPU1,CPU2,CPU3}. All EL1 trusted mechanisms remain
-//! available on every vCPU. This module validates protected ownership and
-//! budget attribution but does not itself start/retarget EL0 tasks, GIC IRQs,
-//! timers or page tables. Such native cutover is a separate release gate.
-//!
-//! V0.30.3 boundary (ADR-303-001, Accepted): the unified CPU pool
-//! A=online∩healthy∩admitted makes CPU0 an ordinary eligible business CPU after
-//! boot, superseding the *requirement* of a fixed dedicated control core. This
-//! fixed profile is nevertheless still what the default build ships: the
-//! default signature entry has NOT been rewired to admit CPU0 business, role
-//! migration, or 1/2/4-CPU unified placement. That admission lives in the native
-//! resident loop (L1, `signed_resident.rs`) and is NOT_RUN here. The
-//! stopped-completion supply wired on the scheduler/model side (prototype
-//! `Scheduler::CompletionSupply`) is GENERAL-only and does not by itself grant
-//! CPU0 business admission. Do not read this module's constants as evidence
-//! that the unified default path is already live.
+//! The native signed scheduler supplies a protected generation and roster.
+//! Slot zero is eligible on the same terms as its peers. The legacy role
+//! masks remain a wire and IRQ constraint and confer no placement authority.
+//! None of these checks acquires an execution permit or consumes budget.
 use super::{
     Error, Plane,
     cores::{Phase, Snapshot},
 };
+use cyxia_contracts::CPU_CAPACITY;
 
-pub const ONLINE: u64 = 0b1111;
-pub const CONTROL_CPU: usize = 0;
-pub const CONTROL_MASK: u64 = 0b0001;
-pub const BUSINESS_MASK: u64 = 0b1110;
-pub const ALL_BUSINESS_COUNT: u32 = 3;
+// Keep the historical public names tied to the frozen role manifest.
+pub use super::fixed::ALL_BUSINESS_COUNT;
+pub use super::role_manifest_v0199::{
+    BUSINESS_MASK, CONTROL_CPU, CONTROL_MASK, REQUIRED_ONLINE_MASK as ONLINE,
+};
+
 pub const BUSINESS_THREAD_ID_BASE: u64 = 0x100;
 /// Reserved even in builds with the network worker disabled. Native child
 /// thread IDs end before this boundary and never overlap service execution.
 pub const NETWORK_WORKER_THREAD_ID: u64 = 0x200;
 pub const CONTROL_BUDGET_NS: u64 = 70_000_000;
-pub const CONTROL_WINDOW_NS: u64 = 100_000_000;
+pub const CONTROL_WINDOW_NS: u64 = cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS;
 
 /// The four-vCPU reference machine has no elastic control-core reallocation.
 /// On fault, protected active obligations remain owned until terminal proof;
@@ -42,27 +30,61 @@ pub const CONTROL_WINDOW_NS: u64 = 100_000_000;
 pub const fn fixed_masks(online: u64, control: u64, business: u64) -> bool {
     online == ONLINE && control == CONTROL_MASK && business == BUSINESS_MASK
 }
-/// Shared fail-closed task/IRQ admission predicate for the fixed four-vCPU
-/// topology. A corrupted ownership mask cannot create another business CPU.
-/// Health may contain CPU0 (shared EL1 observation) but only B is eligible.
+// The storage limit bounds representable dense slots. It never marks a
+// slot online or admitted, even on a smaller or sparse deployment.
+const _: () = assert!(CPU_CAPACITY > 0 && CPU_CAPACITY <= u64::BITS as usize);
+pub(crate) const SLOT_MASK: u64 = u64::MAX >> (u64::BITS as usize - CPU_CAPACITY);
+
+/// Intersect already-admitted slots with a live health observation. Reject
+/// the whole observation on a malformed mask rather than truncating it.
+pub(crate) const fn eligible_business_mask(
+    admitted: u64,
+    healthy: u64,
+    draining: u64,
+    quarantined: u64,
+) -> u64 {
+    if (admitted | healthy | draining | quarantined) & !SLOT_MASK != 0 {
+        return 0;
+    }
+    admitted & healthy & !(draining | quarantined)
+}
+
+/// The protected caller has already intersected admission with online,
+/// workload affinity, ISA and partition. No slot number grants permission.
 pub const fn permits_business(
+    cpu: u16,
+    admitted: u64,
+    healthy: u64,
+    draining: u64,
+    quarantined: u64,
+) -> bool {
+    (cpu as usize) < CPU_CAPACITY
+        && eligible_business_mask(admitted, healthy, draining, quarantined) & (1u64 << cpu) != 0
+}
+
+/// Fixed-layout inputs come only from old registry and IRQ adapters.
+/// Reject a damaged B field for *every* target, including a valid peer.
+pub(crate) const fn valid_v0199_masks(
+    business: u64,
+    healthy: u64,
+    draining: u64,
+    suspect: u64,
+) -> bool {
+    business & !BUSINESS_MASK == 0 && (healthy | draining | suspect) & !ONLINE == 0
+}
+
+pub const fn permits_business_v0199(
     cpu: u16,
     business: u64,
     healthy: u64,
     draining: u64,
     suspect: u64,
 ) -> bool {
-    if cpu == 0
-        || cpu > 3
-        || business & !BUSINESS_MASK != 0
-        || healthy & !ONLINE != 0
-        || draining & !ONLINE != 0
-        || suspect & !ONLINE != 0
-    {
-        return false;
-    }
-    (1u64 << cpu) & business & healthy & !draining & !suspect != 0
+    valid_v0199_masks(business, healthy, draining, suspect)
+        && permits_business(cpu, business, healthy, draining, suspect)
 }
+
+/// Verify only the fixed V0.19.9 ownership ledger used by the legacy manager.
 pub fn validate_snapshot(snapshot: Snapshot) -> Result<(), Error> {
     if snapshot.phase != Phase::Stable
         || snapshot.transition != 0

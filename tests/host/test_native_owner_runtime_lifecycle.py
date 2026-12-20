@@ -110,6 +110,7 @@ def wake_source():
     replacements = {
         "// ACTUAL_WINDOW": declaration((ROOT / "crates/contracts/src/resource.rs").read_text(),
                                         "CPU_ACCOUNTING_WINDOW_NS")
+            + '\n#[path = "' + str(ROOT / "crates/contracts/src/task_capacity.rs") + '"] pub mod task_capacity;'
             + '\n#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',
         "// ACTUAL_DOMAIN_TYPES": (ROOT / "crates/prototype/src/domains/types.rs").read_text(),
         "// ACTUAL_SCHEDULER_SUPPORT": "\n".join(declaration(tasks, name) for name in

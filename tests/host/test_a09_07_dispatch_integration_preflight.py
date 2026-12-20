@@ -76,41 +76,24 @@ class A0907DispatchIntegrationPreflight(unittest.TestCase):
         self.assertIsNone(self.if01["deployment_values"])
         self.assertEqual(self.if01["deployment_values_status"], "UNFROZEN")
 
-    def test_control_plane_constants_are_still_fixed_cpu0_cpu1_3(self):
-        self.assert_boundary(
-            "crates/kernel-core/src/control_plane/cpu0_v0199.rs",
-            "pub const ONLINE: u64 = 0b1111;",
-        )
-        self.assert_boundary(
-            "crates/kernel-core/src/control_plane/cpu0_v0199.rs",
-            "pub const CONTROL_CPU: usize = 0;",
-        )
-        self.assert_boundary(
-            "crates/kernel-core/src/control_plane/cpu0_v0199.rs",
-            "pub const BUSINESS_MASK: u64 = 0b1110;",
-        )
-        self.assert_boundary(
-            "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
-            "pub const REQUIRED_ONLINE_MASK: u64 = 0b1111;",
-        )
-        self.assert_boundary(
-            "crates/kernel-core/src/control_plane/role_manifest_v0199.rs",
-            "pub const ROLE_COUNT: usize = 8;",
-        )
+    def test_frozen_manifest_is_the_only_source_of_legacy_role_masks(self):
+        manifest = "crates/kernel-core/src/control_plane/role_manifest_v0199.rs"
+        for field in ("pub const REQUIRED_ONLINE_MASK: u64 = 0b1111;",
+                      "pub const CONTROL_CPU: usize = 0;",
+                      "pub const BUSINESS_MASK: u64 = 0b1110;",
+                      "pub const ROLE_COUNT: usize = 8;"):
+            self.assert_boundary(manifest, field)
+        self.assert_boundary("crates/kernel-core/src/control_plane/cpu0_v0199.rs",
+                             "REQUIRED_ONLINE_MASK as ONLINE")
 
-    def test_cpu0_is_still_excluded_from_business_placement(self):
-        self.assert_boundary(
-            "crates/kernel-core/src/control_plane/cpu0_v0199.rs",
-            "    if cpu == 0\n        || cpu > 3\n",
-        )
-        self.assert_boundary(
-            "crates/kernel-core/src/security/process.rs",
-            "    if cpu == 0 {\n        return Err(Error::Unauthorized);\n    }",
-        )
-        self.assert_boundary(
-            "crates/kernel-core/src/control_plane/cpu0_v0199.rs",
-            "pub const fn fixed_masks(online: u64, control: u64, business: u64) -> bool {",
-        )
+    def test_legacy_rejection_and_live_signed_eligibility_are_distinct(self):
+        guard = "crates/kernel-core/src/control_plane/cpu0_v0199.rs"
+        self.assert_boundary(guard, "business & !BUSINESS_MASK == 0")
+        self.assert_boundary(guard, "pub const fn fixed_masks(online: u64, control: u64, business: u64) -> bool {")
+        self.assert_boundary("crates/kernel-core/src/security/process.rs",
+                             "|| !cpu0_v0199::permits_business_v0199(")
+        self.assert_boundary("kernel/src/arch/aarch64/production/signed_business.rs",
+                             "eligibility.eligible_mask(current, unified_slots::RECORD_MASK)")
 
     def test_role_cap_and_publication_authority_is_still_cpu0_bound(self):
         manifest = "crates/kernel-core/src/control_plane/role_manifest_v0199.rs"
@@ -166,16 +149,16 @@ class A0907DispatchIntegrationPreflight(unittest.TestCase):
     def test_business_is_still_fixed_three_slots_and_settlement_cpu0_consumer(self):
         business = "kernel/src/arch/aarch64/production/signed_business.rs"
         settlement = "kernel/src/arch/aarch64/production/signed_business/settlement.rs"
-        self.assert_boundary(business, "pub(super) const BUSINESS_CORES: usize = 3;")
+        self.assert_boundary(business, "pub(super) const BUSINESS_CORES: usize = unified_slots::REMOTE_COUNT;")
         self.assert_boundary(business, "        facts.admitted(epoch, general)")
         self.assert_boundary(business, "    if !on_signed_cpu(0)")
         self.assert_boundary(
             business,
-            "    assert!((1..=BUSINESS_CORES).contains(&slot) && cpu::slot() == slot);",
+            "    assert!(unified_slots::remote(slot) && cpu::slot() == slot);",
         )
         self.assert_boundary(
             business,
-            "    if slot > BUSINESS_CORES || cpu::registered_slot() != Some(slot) {",
+            "    if unified_slots::record_of(slot).is_none() || cpu::registered_slot() != Some(slot) {",
         )
         self.assert_boundary(
             business, "pub(crate) fn worker(slot: usize) -> ! {"

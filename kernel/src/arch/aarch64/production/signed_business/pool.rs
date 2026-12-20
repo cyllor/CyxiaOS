@@ -26,7 +26,7 @@ static ASSIGNMENT: AtomicU64 = AtomicU64::new(IDENTITY);
 // one window. It confers no ownership and never delays a stopped receipt.
 // If the resident is occupied or the CPUs miss the rendezvous, it expires.
 static OFFER: AtomicU64 = AtomicU64::new(0);
-const WINDOW: u64 = cyxia_prototype::domains::tasks::SchedulingProfile::LEGACY.window_ns();
+const WINDOW: u64 = SIGNED_PROFILE.window_ns();
 const HOLD_NS: u64 = WINDOW / 4;
 const _: () = assert!(WINDOW & 3 == 0 && HOLD_NS > 0);
 
@@ -81,10 +81,12 @@ fn propose(now: u64) {
     if previous & !3 == boundary {
         return;
     }
-    let next = (previous & 3) as usize % BUSINESS_CORES;
-    for offset in 0..BUSINESS_CORES {
-        let slot = 1 + (next + offset) % BUSINESS_CORES;
-        if RETIRED.load(Ordering::Acquire) & (1 << slot) == 0 {
+    let candidates =
+        unified_slots::REMOTE_MASK & layout(PUBLISHED.load(Ordering::Acquire)).business_mask;
+    let last = (previous & 3) as usize;
+    for offset in 1..=BUSINESS_RECORDS {
+        let slot = (last + offset) % BUSINESS_RECORDS;
+        if candidates & (1 << slot) != 0 {
             OFFER.store(boundary | slot as u64, Ordering::Release);
             return;
         }

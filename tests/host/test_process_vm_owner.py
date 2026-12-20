@@ -222,9 +222,11 @@ def native_d02_layout():
     history_charge = source[history_start:source.index("\n#[derive", history_start)]
     return "\n".join((
         "mod d02 { use crate::control_plane::Identity;",
+        # Only physical array bounds enter this layout. Activation policy
+        # comes from D02Profile and cannot shrink its metadata charge.
+        "use cyxia_contracts::task_capacity::TaskCapacity;",
         *(declaration(source, name) for name in (
-            "WINDOW_NS", "MAX_THREADS", "MAX_PENDING", "MAX_GROUPS",
-            "MAX_GROUP_THREADS", "MAX_RETAINED_RECEIPTS", "RECEIPTS",
+            "MAX_GROUPS", "MAX_RETAINED_RECEIPTS", "RECEIPTS",
             "MAX_HISTORY_CALLERS", "MAX_RETIRED_TASK_IDENTITIES")),
         block(profile, "pub struct D02Limits {", True),
         declaration(profile, "D02Profile", "struct"),

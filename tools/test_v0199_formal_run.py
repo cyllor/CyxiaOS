@@ -14,9 +14,11 @@ from unittest.mock import patch
 if __package__:
     from . import v0199_formal_run as run
     from .verify_v0199_verdicts import digest
+    from .verify_v020_g0_freeze import verify_topology_and_abi
 else:
     import v0199_formal_run as run
     from verify_v0199_verdicts import digest
+    from verify_v020_g0_freeze import verify_topology_and_abi
 
 
 SECURITY_LIMITS = bytes.fromhex(
@@ -34,6 +36,37 @@ P10 = 1 << 16 | 10
 
 def encode(obj):
     return json.dumps(obj, sort_keys=True).encode("utf-8")
+
+
+def topology_mutations(topology):
+    if b"pub use super::role_manifest_v0199::" in topology:
+        return (
+            ("role_manifest_v0199.rs", b"CONTROL_CPU: usize = 0;", b"CONTROL_CPU: usize = 1;"),
+            ("role_manifest_v0199.rs", b"BUSINESS_MASK: u64 = 0b1110;", b"BUSINESS_MASK: u64 = 0b1111;"),
+            ("cpu0_v0199.rs", b"REQUIRED_ONLINE_MASK as ONLINE", b"BUSINESS_MASK as ONLINE"),
+        )
+    return (("cpu0_v0199.rs", b"CONTROL_CPU: usize = 0;", b"CONTROL_CPU: usize = 1;"),)
+
+
+class TopologyProjection(unittest.TestCase):
+    def test_current_manifest_binding_and_abi(self):
+        # Exercise the current worktree separately from committed-source replay.
+        def read(path):
+            return run.design_archive.legacy_file(run.ROOT, path).read_bytes()
+
+        baseline = read(run.G1_BASELINE)
+        self.assertEqual(len(verify_topology_and_abi(read, baseline)), 19)
+        topology = read("crates/kernel-core/src/control_plane/cpu0_v0199.rs")
+        for name, before, changed in topology_mutations(topology):
+            def mutated(path):
+                data = read(path)
+                if path.endswith("/" + name):
+                    self.assertIn(before, data)
+                    return data.replace(before, changed, 1)
+                return data
+
+            with self.subTest(source=name, pattern=before), self.assertRaisesRegex(ValueError, "topology changed"):
+                verify_topology_and_abi(mutated, baseline)
 
 
 class FormalRun(unittest.TestCase):
@@ -105,10 +138,12 @@ class FormalRun(unittest.TestCase):
     def test_frozen_abi_and_topology_are_checked_in_the_committed_source(self):
         raw = run.freeze_run(self.plan, self.root)
         read_blob = run.frozen_source_blob
-        mutations = (
+        topology = read_blob(run.ROOT, self.plan["source_commit"],
+                             "crates/kernel-core/src/control_plane/cpu0_v0199.rs")
+        mutations = [
             ("syscall_v3.rs", b"ABI_VERSION: u16 = 3;", b"ABI_VERSION: u16 = 4;", "wrong native syscall ABI"),
-            ("cpu0_v0199.rs", b"CONTROL_CPU: usize = 0;", b"CONTROL_CPU: usize = 1;", "topology changed"),
-        )
+            *((name, before, changed, "topology changed") for name, before, changed in topology_mutations(topology)),
+        ]
         for name, before, changed, error in mutations:
             def committed_blob(root, revision, path):
                 data = read_blob(root, revision, path)

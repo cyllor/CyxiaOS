@@ -21,10 +21,14 @@ pub use init::{GovernanceInit, InitComplete, InitPiece, InitValue};
 // Exhaustion never wraps to an earlier identity; that instance starts faulted.
 static NEXT_LEDGER: AtomicU64 = AtomicU64::new(1);
 
-pub const WINDOW_NS: u64 = 100_000_000;
-pub const EXTRA_NS: u64 = 8_500_000;
+// Shadow/Canary time and the control envelope follow the same immutable
+// deployment as the signed scheduler. The mandatory allocation stays protected.
+const PROFILE: crate::domains::tasks::SchedulingProfile =
+    crate::domains::tasks::SchedulingProfile::REFERENCE;
+pub const WINDOW_NS: u64 = PROFILE.window_ns();
+pub const CONTROL_NS: u64 = PROFILE.control_budget_ns();
 pub const MANDATORY_NS: u64 = 61_500_000;
-pub const CONTROL_NS: u64 = 70_000_000;
+pub const EXTRA_NS: u64 = CONTROL_NS - MANDATORY_NS;
 pub const MAX_SUBMISSIONS: usize = 300;
 /// Final receipts/last-window verification after observation stops. This is
 /// not an execution lease, another publication window or a TTL extension.

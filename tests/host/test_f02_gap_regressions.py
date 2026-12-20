@@ -776,6 +776,19 @@ class CurrentWorktreeTests(unittest.TestCase):
             self.assertTrue(target.is_file())
             self.assertIn(anchor["phrase"], target.read_text(encoding="utf-8"))
 
+    def test_signed_p0_patterns_remain_clear_on_the_worktree(self):
+        proc = run_tool("--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        groups = {gap["id"]: gap for gap in json.loads(proc.stdout)["gaps"]}
+        for name in ("G1", "G2"):
+            with self.subTest(group=name):
+                checks = groups[name]["checks"]
+                self.assertEqual(
+                    {row["id"] for row in checks},
+                    {key for key in EXPECTED_CHECK_IDS if key.startswith(name.lower() + ".")},
+                )
+                self.assertEqual([row for row in checks if row["status"] != "clear"], [])
+
     def test_strict_exit_code_matches_report_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
             proc = run_tool("--json", cwd=tmp)

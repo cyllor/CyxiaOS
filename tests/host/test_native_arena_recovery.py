@@ -51,6 +51,7 @@ def scheduler_source():
         'feature = "unified-cpu-pool"', 'feature = "prototype-unified-cpu-pool"')
     return "\n".join((
         "extern crate self as cyxia_contracts; extern crate self as cyxia_prototype;",
+        '#[path = "' + str(ROOT / "crates/contracts/src/task_capacity.rs") + '"] pub mod task_capacity;',
         '#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',
         declaration((ROOT / "crates/contracts/src/resource.rs").read_text(), "CPU_ACCOUNTING_WINDOW_NS"),
         "mod domains {", (ROOT / "crates/prototype/src/domains/types.rs").read_text(),

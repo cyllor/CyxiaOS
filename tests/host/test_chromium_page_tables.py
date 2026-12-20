@@ -349,7 +349,8 @@ def input_hashes():
     files = [TABLES, WINDOW, WINDOW_PATH, MAINTENANCE, MAINTENANCE_ARCH, MAINTENANCE_ASM,
              COPY_WINDOW, ALIASES, SMP, FIXED, FILE_OWNER, TRAP, RESIDENT,
              NATIVE, TABLES.parent / "pool.rs", NATIVE.parent / "task_services/root_provenance.rs",
-             SERVICES, BUSINESS, TEMPLATE, SHARED_PROBE, NATIVE_BACKING, Path(__file__),
+             SERVICES, BUSINESS, BUSINESS.with_name("service_placement.rs"),
+             TEMPLATE, SHARED_PROBE, NATIVE_BACKING, Path(__file__),
              Path(__file__).with_name("test_chromium_native_vm.py"), ROOT / "Cargo.toml",
              ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml",
              ROOT / "crates/arch-aarch64/src/entry.S", ROOT / "crates/arch-aarch64/src/vectors.S"]
@@ -380,7 +381,12 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
                 "BUSINESS_FAULT")),
             block(business, "fn business_record("),
             block(business, "pub(super) fn record_slot("),
-            # Only the enclosing host module depth differs for this constant.
+            # Only the signed grant bytes and enclosing module depth are fixtures.
+            "#[path = " + json.dumps(str(BUSINESS.with_name("service_placement.rs")))
+            + "] mod service_placement;",
+            "const GRANTS: &[u8; 32] = &{ let mut grant = [0; 32]; grant[24] = 2; grant };",
+            declaration(services, "GROUP_SLOT").replace("super::super::service_placement::",
+                                                         "service_placement::"),
             *(declaration(services, name).replace("pub(in super::super) ", "")
               for name in ("GROUP_CPU", "OWNER_ASID")),
             *(declaration(native, name) for name in ("DIRECT_FLAGS", "MAX_PAGES")),

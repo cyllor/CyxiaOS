@@ -597,3 +597,122 @@ fn non_default_retired_task_history_bounds_actor_summaries() {
     assert_eq!(owner.history_capacity().retired_task_fences, 2);
     assert_eq!(owner.history_capacity().available_retired_task_fences, 0);
 }
+
+#[test]
+fn every_supported_task_capacity_produces_valid_d02_limits() {
+    use cyxia_contracts::task_capacity::TaskCapacity;
+    use cyxia_kernel_core::control_plane::d02_owner_v0199::D02Profile;
+
+    let storage = TaskCapacity::STORAGE;
+    for groups in 1..=storage.groups() {
+        for threads in 1..=storage.threads() {
+            for pending in 1..=storage.pending() {
+                let cap = TaskCapacity::new(groups, threads, pending).unwrap();
+                let profile = D02Profile::for_capacity(cap);
+                let limits = profile.limits();
+                assert_eq!(D02Profile::new(limits), Ok(profile));
+                assert_eq!(limits.max_groups, groups);
+                assert_eq!(limits.max_threads, threads);
+                assert_eq!(limits.max_pending, pending);
+                assert_eq!(limits.max_retained_receipts, threads + pending);
+                assert_eq!(limits.max_group_threads, threads.min(8));
+            }
+        }
+    }
+}
+
+#[test]
+fn shared_capacity_drives_d02_storage_and_registry_pressure_without_recycling_receipts() {
+    use cyxia_contracts::task_capacity::TaskCapacity;
+    use cyxia_kernel_core::control_plane::d02_owner_v0199::D02Profile;
+    use cyxia_prototype::domains::{
+        ObjectKey,
+        tasks::{CpuLayout, Scheduler, SchedulingProfile, ThreadSpec},
+    };
+
+    assert_eq!(
+        D02Profile::for_capacity(TaskCapacity::REFERENCE),
+        D02Profile::LEGACY
+    );
+    let cap = TaskCapacity::new(1, 1, 1).unwrap();
+    let mut owner = Owner::with_profile(D02Profile::for_capacity(cap));
+    owner.bind(1, 1, || Ok(())).unwrap();
+    assert_eq!(owner.limits().validate(), Ok(()));
+    assert_eq!(owner.limits().max_group_threads, 1);
+    assert_eq!(owner.limits().max_history_callers, 1);
+    assert_eq!(owner.limits().max_retired_task_identities, 1);
+    assert_eq!(owner.receipt_capacity().available, 2);
+    owner.register_group(GROUP_A, || Ok(())).unwrap();
+    assert_eq!(
+        owner.register_group(GROUP_B, || panic!()),
+        Err(Error::Exhausted)
+    );
+    let first = request(CALLER, GROUP_A, 1);
+    let second = request(CALLER, GROUP_A, 2);
+    owner.submit(first, 1, |_| Ok(())).unwrap();
+    assert_eq!(owner.submit(second, 1, |_| Ok(())), Err(Error::Busy));
+    // An unrelated scheduler thread occupies the one global slot even
+    // though no D02 caller has started a constructor in this owner.
+    let mut scheduler = Scheduler::new_with_capacity(SchedulingProfile::REFERENCE, cap);
+    let group = ObjectKey {
+        id: GROUP_A.id,
+        generation: GROUP_A.generation,
+    };
+    let key = ObjectKey {
+        id: 90,
+        generation: 1,
+    };
+    let placement = CpuLayout {
+        business_mask: 1,
+        healthy_mask: 1,
+        generation: 1,
+    };
+    scheduler.register_group(group).unwrap();
+    scheduler
+        .admit(
+            ThreadSpec {
+                key,
+                group,
+                cpu: 0,
+                allowed_mask: 1,
+                minimum_ns: 0,
+                budget_ns: 1_000_000,
+            },
+            placement,
+            1,
+        )
+        .unwrap();
+    assert_eq!(
+        owner.start_one(1, scheduler.thread_count(), |_| panic!()),
+        Ok(None)
+    );
+    scheduler.remove(key).unwrap();
+    let started = owner
+        .start_one(1, scheduler.thread_count(), |_| Ok(()))
+        .unwrap()
+        .unwrap();
+    owner.submit(second, 1, |_| Ok(())).unwrap();
+    assert_eq!(owner.counts(), (1, 0, 1));
+    assert_eq!(owner.start_one(1, 0, |_| panic!()), Ok(None));
+    owner
+        .complete_started(
+            started,
+            Completion {
+                outcome: Outcome::NoEffect,
+                completed_ns: 2,
+            },
+            2,
+            |_, _| Ok(()),
+        )
+        .unwrap();
+    assert_eq!(
+        owner.start_one(2, 0, |_| Ok(())).unwrap().unwrap().request,
+        second
+    );
+    assert_eq!(owner.receipt_capacity().available, 0);
+    assert_eq!(
+        owner.submit(request(CALLER, GROUP_A, 3), 2, |_| Ok(())),
+        Err(Error::Exhausted)
+    );
+    assert_eq!(owner.submit(first, 2, |_| Ok(())), Ok(State::Rejected));
+}

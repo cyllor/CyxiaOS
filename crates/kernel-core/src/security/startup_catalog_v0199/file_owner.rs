@@ -182,6 +182,22 @@ impl FileClientGrant {
         wire: &[u8; CLIENT_BYTES],
         signature: &[u8; 64],
     ) -> Result<Self, Error> {
+        Self::verify_dynamic_sdk_for_slot(catalog, policy, bootstrap, owner, wire, signature, 2)
+    }
+
+    /// The caller must supply the worker selected by the task-services
+    /// grant for this boot. The client signature independently covers its
+    /// declared worker. A match does not admit a CPU or authorize dispatch.
+    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+    pub fn verify_dynamic_sdk_for_slot(
+        catalog: &PinnedStartupCatalog<'_>,
+        policy: &VerifiedOfflineConfig<'_>,
+        bootstrap: [u8; 32],
+        owner: [u8; 32],
+        wire: &[u8; CLIENT_BYTES],
+        signature: &[u8; 64],
+        slot: usize,
+    ) -> Result<Self, Error> {
         const DOMAIN: &[u8] = b"CYX/DYNAMIC-SDK-FILE-CLIENT/v1";
         if policy.wire() != catalog.offline_config {
             return Err(Error::Conflict);
@@ -201,7 +217,10 @@ impl FileClientGrant {
             creation: None,
         };
         if wire[..8] != *b"CYXFCL04"
-            || wire[29] != 2
+            || slot == 0
+            || slot == CPU
+            || slot >= cyxia_contracts::CPU_CAPACITY
+            || usize::from(wire[29]) != slot
             || wire[30..32] != cyxia_contracts::ImageAbi::Aarch64.machine().to_le_bytes()
             || grant.fs_uuid != policy.header().fs_uuid
             || grant.inode == 0
@@ -374,6 +393,34 @@ mod tests {
                     ),
                     Err(Error::Unauthorized)
                 );
+            });
+        }
+
+        #[test]
+        fn dynamic_slot_must_match_the_signed_group_and_not_alias_the_file_service() {
+            with_catalog(|catalog, policy, signer| {
+                let mut raw = wire(policy);
+                let old = sign(signer, policy, DOMAIN, &raw);
+                raw[29] = 1;
+                let verify = |slot, raw: &[u8; CLIENT_BYTES], signed: &[u8; 64]| {
+                    FileClientGrant::verify_dynamic_sdk_for_slot(
+                        catalog, policy, BOOTSTRAP, OWNER, raw, signed, slot,
+                    )
+                };
+                assert!(verify(1, &raw, &old).is_err());
+                let signed = sign(signer, policy, DOMAIN, &raw);
+                assert!(verify(1, &raw, &signed).is_ok());
+                assert!(verify(2, &raw, &signed).is_err());
+                assert!(
+                    FileClientGrant::verify_dynamic_sdk(
+                        catalog, policy, BOOTSTRAP, OWNER, &raw, &signed,
+                    )
+                    .is_err()
+                );
+                for bad in [0, CPU, cyxia_contracts::CPU_CAPACITY, 257] {
+                    raw[29] = bad as u8;
+                    assert!(verify(bad, &raw, &sign(signer, policy, DOMAIN, &raw)).is_err());
+                }
             });
         }
 

@@ -1,5 +1,6 @@
-use super::{MAX_GROUPS, MAX_SPAWNS, MAX_THREADS, UNSET, valid_key};
+use super::{MAX_GROUPS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
+use cyxia_contracts::task_capacity::TaskCapacity;
 
 const NORMAL_RECEIPTS: usize = 256;
 const RECOVERY_RECEIPTS: usize = 32;
@@ -71,6 +72,7 @@ pub struct SpawnStats {
     pub wait_ns: u64,
 }
 pub struct SpawnAdmission {
+    capacity: TaskCapacity,
     groups: [Option<Group>; MAX_GROUPS],
     receipts: [Option<Receipt>; RECEIPTS],
     sequence: u64,
@@ -84,7 +86,13 @@ impl Default for SpawnAdmission {
 }
 impl SpawnAdmission {
     pub const fn new() -> Self {
+        Self::with_capacity(TaskCapacity::REFERENCE)
+    }
+    /// Queue and live-thread limits apply only to ordinary creation. Existing
+    /// receipts retain their full history storage until explicit retirement.
+    pub const fn with_capacity(capacity: TaskCapacity) -> Self {
         Self {
+            capacity,
             groups: [None; MAX_GROUPS],
             receipts: [None; RECEIPTS],
             sequence: 0,
@@ -142,6 +150,7 @@ impl SpawnAdmission {
         *self
             .groups
             .iter_mut()
+            .take(self.capacity.groups())
             .find(|g| g.is_none())
             .ok_or(Error::Capacity)? = Some(Group {
             key,
@@ -207,7 +216,7 @@ impl SpawnAdmission {
             >= if request.recovery {
                 RECOVERY_SPAWNS
             } else {
-                MAX_SPAWNS
+                self.capacity.pending()
             }
         {
             return Err(Error::Again);
@@ -288,7 +297,7 @@ impl SpawnAdmission {
                 || (if r.request.recovery {
                     recovery >= RECOVERY_SPAWNS
                 } else {
-                    normal >= MAX_THREADS
+                    normal >= self.capacity.threads()
                 })
             {
                 continue;
