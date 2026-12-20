@@ -913,14 +913,26 @@ fn commit_authorized_segment_inner<I: EpochBlockIo>(
             page.history_owns,
         )?;
     }
+    let receipt_homes =
+        closure.receipt_block_count + usize::from(closure.requires_stream_index_block);
     if bind {
+        // The BOUND itself only updates the receipt and index. Do not
+        // consume those homes when its first frozen effect cannot fit.
+        // Include growth/COW bitmap pages and both halves of a split row.
+        let effect_inode = planned_end == pages
+            || (planned_end * BLOCK).min(size) > current_size
+            || changed_bitmaps != 0;
+        let effect_homes = data_count
+            + receipt_homes
+            + usize::from(effect_inode)
+            + changed_bitmaps.count_ones() as usize;
+        writer.verify_following_append(receipt_homes, effect_homes)?;
         data_count = 0;
         changed_bitmaps = 0;
     }
     let update_inode = final_segment || published_size != current_size || changed_bitmaps != 0;
     let count = data_count
-        + closure.receipt_block_count
-        + usize::from(closure.requires_stream_index_block)
+        + receipt_homes
         + usize::from(update_inode)
         + changed_bitmaps.count_ones() as usize;
     let plan = writer.prepare(count)?;

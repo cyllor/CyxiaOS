@@ -1017,8 +1017,22 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertLess(startup.index("boot.policy()"), startup.index("stage_resident_network("))
         worker = source(arm / "production/network_worker.rs")
         self.assertIn("pub(crate) const CPU: usize = 1;", worker)
-        self.assertIn("Plane::Business", worker)
-        self.assertIn("authorize_business_core(", worker)
+        # CPU1 identifies the worker. Admission checks the current layout,
+        # and every dispatch needs the published generation's live permit.
+        admit = worker.split("pub(super) fn admit(", 1)[1].split("\n}", 1)[0]
+        for check in ("!staged(epoch)", "PUBLISHED.load(Ordering::Acquire) != 0",
+                      "placement.business_mask & placement.healthy_mask & bit == 0",
+                      "scheduler.stats().quarantine_mask & bit != 0",
+                      "cpu::exception_admission_closed()"):
+            self.assertLess(admit.index(check), admit.index("scheduler.register_group("))
+        layout = worker.split("fn placement(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("published == epoch", layout)
+        self.assertIn("view.token == Some(Token { generation: epoch, plane: Plane::Business })", layout)
+        self.assertIn("if healthy && staged(epoch) && authorized { bit } else { 0 }", layout)
+        run = worker.split("fn run(epoch: u64)", 1)[1].split("\n}", 1)[0]
+        self.assertLess(run.index("GATES[CPU].try_enter(token)"),
+                        run.index("scheduler.dispatch_with_window_headroom("))
+        self.assertIn("placement(epoch)", run)
         self.assertIn("network_worker::worker(slot)", source(arm / "smp.rs"))
 
     def test_resident_ingress_retains_one_frame_across_preemption(self):

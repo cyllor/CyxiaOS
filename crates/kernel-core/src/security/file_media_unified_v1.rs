@@ -728,14 +728,15 @@ pub const FILE_TRANSACTION_WORKSPACE_KIB: u32 = 160;
 pub const CONTROL_POOL_KIB: u32 = 8192;
 pub const PROGRESS_POOL_KIB: u32 = 8192;
 pub const FRAME_META_KIB: u32 = 10240;
-/// §13.7 uncommitted margin 1330 KiB minus the 52 KiB carve-out.
-pub const CONTROL_UNCOMMITTED_MARGIN_KIB: u32 = 1278;
+/// F11 §13.7 after both snapshot and shard/metering reservations.
+pub const CONTROL_UNCOMMITTED_MARGIN_KIB: u32 =
+    (crate::control_plane::control_pool_v0199::Row::Uncommitted.limit_bytes() / 1024) as u32;
 const _: () = assert!(
     SNAP_HANDLES_KIB + SNAP_FROZEN_VIEWS_KIB + SNAP_CONTROL_CACHE_KIB + SNAP_COORDINATION_KIB
         == SNAP_MGMT_CONTROL_KIB
 );
 const _: () = assert!(SNAP_MGMT_CONTROL_KIB + SNAP_SHARED_BITMAP_KIB == SNAP_LEGACY_MGMT_KIB);
-const _: () = assert!(1330 - SNAP_MGMT_CONTROL_KIB == CONTROL_UNCOMMITTED_MARGIN_KIB);
+const _: () = assert!(1330 - SNAP_MGMT_CONTROL_KIB - 256 == CONTROL_UNCOMMITTED_MARGIN_KIB);
 const _: () = assert!(SNAP_GC_WORKSPACE_KIB <= FILE_TRANSACTION_WORKSPACE_KIB);
 const _: () = assert!(CONTROL_POOL_KIB == 8 * 1024 && PROGRESS_POOL_KIB == 8 * 1024);
 const _: () = assert!(SNAP_SHARED_BITMAP_KIB * 1024 == BLOCK_COUNT / 8);
@@ -1502,8 +1503,11 @@ mod tests {
             52
         );
         assert_eq!(SNAP_MGMT_CONTROL_KIB + SNAP_SHARED_BITMAP_KIB, 68);
-        assert_eq!(1330 - SNAP_MGMT_CONTROL_KIB, CONTROL_UNCOMMITTED_MARGIN_KIB);
-        assert_eq!(CONTROL_UNCOMMITTED_MARGIN_KIB, 1278);
+        assert_eq!(
+            1330 - SNAP_MGMT_CONTROL_KIB - 256,
+            CONTROL_UNCOMMITTED_MARGIN_KIB
+        );
+        assert_eq!(CONTROL_UNCOMMITTED_MARGIN_KIB, 1022);
         assert_eq!(STAGING_SLOT_BYTES * STAGING_MAX_SLOTS, 544 * 1024);
         assert_eq!(SNAP_COW_VERSION_KIB, 128);
         assert_eq!(SNAP_GC_WORKSPACE_KIB, 48);

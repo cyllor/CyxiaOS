@@ -1,19 +1,16 @@
 //! Scheduler and ownership handoff for the authorized network service.
 use super::net_resident::Resident;
 use super::{ONLINE, cpu, now_ns, timer};
-use crate::smp::GATES;
+use crate::smp::{AFFINITIES, GATES, STOPPED};
 use core::{
     mem::MaybeUninit,
     ptr::addr_of_mut,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use cyxia_kernel_core::{
-    control_plane::{
-        Error, Plane,
-        cpu0_v0199::{BUSINESS_MASK, CONTROL_WINDOW_NS as WINDOW_NS, NETWORK_WORKER_THREAD_ID},
-        dispatch::Token,
-    },
-    security::process::authorize_business_core,
+use cyxia_kernel_core::control_plane::{
+    Error, Plane,
+    cpu0_v0199::{CONTROL_WINDOW_NS as WINDOW_NS, NETWORK_WORKER_THREAD_ID},
+    dispatch::Token,
 };
 use cyxia_prototype::domains::{
     ObjectKey,
@@ -73,15 +70,14 @@ pub(super) fn admit(scheduler: &mut Scheduler, placement: CpuLayout) -> Result<(
     if cpu::slot() != 0 || !staged(epoch) {
         return Err(Error::Denied);
     }
-    authorize_business_core(
-        CPU as u16,
-        epoch,
-        placement.business_mask,
-        placement.healthy_mask,
-        0,
-        scheduler.stats().quarantine_mask,
-    )
-    .map_err(|_| Error::Denied)?;
+    let bit = 1u64 << CPU;
+    if PUBLISHED.load(Ordering::Acquire) != 0
+        || placement.business_mask & placement.healthy_mask & bit == 0
+        || scheduler.stats().quarantine_mask & bit != 0
+        || cpu::exception_admission_closed()
+    {
+        return Err(Error::Denied);
+    }
     // The combined profile uses a separate fairness group for ordinary
     // business work and the network service.
     let group = ObjectKey {
@@ -122,9 +118,29 @@ pub(super) fn close() {
 }
 
 fn placement(epoch: u64) -> CpuLayout {
+    // The service may outlive the business root on the same CPU. Its own
+    // publication, gate and engine determine admission after that handoff.
+    let bit = 1u64 << CPU;
+    let online = ONLINE.load(Ordering::Acquire);
+    let affinity = AFFINITIES[CPU].load(Ordering::Acquire);
+    let published = PUBLISHED.load(Ordering::Acquire);
+    let view = GATES[CPU].view();
+    let healthy = online & bit != 0
+        && STOPPED.load(Ordering::Acquire) & bit == 0
+        && affinity != u64::MAX
+        && !cpu::exception_admission_closed();
+    let authorized = if published == 0 {
+        cpu::registered_slot() == Some(0)
+    } else {
+        published == epoch
+            && view.enabled
+            && view.token == Some(Token { generation: epoch, plane: Plane::Business })
+            && cpu::registered_slot() == Some(CPU)
+            && affinity == cpu::affinity()
+    };
     CpuLayout {
-        business_mask: BUSINESS_MASK,
-        healthy_mask: ONLINE.load(Ordering::Acquire),
+        business_mask: if healthy && staged(epoch) && authorized { bit } else { 0 },
+        healthy_mask: if healthy { bit } else { 0 },
         generation: epoch,
     }
 }

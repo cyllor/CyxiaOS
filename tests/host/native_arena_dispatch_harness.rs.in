@@ -5,6 +5,7 @@ mod dispatch {
     use core::sync::atomic::{AtomicBool,AtomicU64,Ordering};
     use std::sync::Mutex;
     #[path="ACTUAL_CUSTODY_PATH"] mod group_custody;
+    #[path="ACTUAL_SLOTS_PATH"] mod unified_slots;
     use group_custody::Custody;
     static CUSTODY:Custody=Custody::new();
     static REPORT:[AtomicU64;12]=[const{AtomicU64::new(0)};12];

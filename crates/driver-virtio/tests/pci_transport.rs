@@ -182,7 +182,9 @@ fn every_os_device_kind_has_a_real_pci_attach_path() {
 use cyxia_contracts::{Generation, RedemptionId, TaskId};
 use cyxia_driver_virtio::{
     block::Operation,
-    cdi::{BlockRequestKeyV1, BlockResetBackend, BlockSessionV1, RequestStatus},
+    cdi::{
+        BlockRequestKeyV1, BlockResetBackend, BlockSessionV1, BlockShutdownStatus, RequestStatus,
+    },
     queue::BatchMemory,
 };
 use std::cell::Cell;
@@ -343,7 +345,13 @@ fn cdi_pci_reset_stops_the_original_queue_and_preserves_unknown_flush() {
         Ok(Some(Operation::Read(0)))
     );
     assert_eq!(data, [0x5c; 512]);
+    let completed = session.receipt(read).unwrap();
+    assert_eq!(completed.key, read);
+    assert_eq!(completed.transferred_bytes, 512);
+    assert_ne!(completed.submit_id, receipt.original_token);
+    assert_eq!(session.receipt(key), Err(Error::Busy));
     session.acknowledge(read).unwrap();
+    assert_eq!(session.receipt(read), Err(Error::Response));
     assert_eq!(
         session.query(key),
         Ok(RequestStatus::Unknown(Error::Timeout))
@@ -361,6 +369,27 @@ fn cdi_pci_reset_stops_the_original_queue_and_preserves_unknown_flush() {
     assert_eq!(
         session.query(second),
         Ok(RequestStatus::Unknown(Error::Device))
+    );
+}
+
+#[test]
+fn shutdown_of_the_read_only_pci_successor_keeps_the_original_unknown_flush() {
+    let (mut session, key, board, _) = pci_pending_flush();
+    let original = session.recover(key, &board).unwrap();
+    session.rebind_for_reads(key, &board).unwrap();
+    let close = session.begin_shutdown().unwrap();
+    assert_eq!(
+        session.poll_shutdown(close, &board),
+        Ok(BlockShutdownStatus::Unknown(key))
+    );
+    assert_eq!(board.status(), 0);
+    assert_eq!(board.read16(28), 0);
+    assert_eq!(session.recover(key, &board), Ok(original));
+    assert_eq!(session.acknowledge(key), Err(Error::Busy));
+    assert_eq!(session.rebind_for_reads(key, &board), Err(Error::Device));
+    assert_eq!(
+        session.next_key(RedemptionId::new(8).unwrap()),
+        Err(Error::Device)
     );
 }
 

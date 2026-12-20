@@ -41,9 +41,7 @@ use cyxia_kernel_core::{
             Publication, RegisteredDecisionGate, TERMINAL_HISTORY, TrustedRegistrationScope,
         },
         role_budget_v0199::WINDOW_NS,
-        role_manifest_v0199::{
-            AUDIT_READ, DECISION_REGISTER, PUBLISH_PLAN, READ_DECISIONS, ROLE_COUNT, SnapshotView,
-        },
+        role_manifest_v0199::{AUDIT_READ, ROLE_COUNT, SnapshotView},
         rule_profile_v2::Profile,
         snapshot_store_v3::{PreparedSnapshot, SnapshotStore, Target, ViewGrant},
         svc_bridge_v3::{
@@ -307,7 +305,8 @@ pub(crate) fn install_native(
             return Err(Error::Denied);
         }
         let target = signed_d01::target(boot_epoch);
-        let owner = |role, rights| {
+        let owner = |role| {
+            let rights = cyxia_kernel_core::control_plane::attachment::local_rights(role)?;
             let (i, member) = members.iter().enumerate().find(|(_, m)| m.role == role)?;
             let selector = selectors[i];
             (selector != 0 && grants.control_caps(i) & rights == rights).then_some(Caller {
@@ -320,11 +319,9 @@ pub(crate) fn install_native(
         };
         let owners = if deterministic {
             Some(Owners {
-                controller: owner(Role::DeterministicController, SNAPSHOT | DECISION_REGISTER)
-                    .ok_or(Error::Denied)?,
-                publisher: owner(Role::Publisher, PUBLISH_PLAN | READ_DECISIONS)
-                    .ok_or(Error::Denied)?,
-                supervisor: owner(Role::Supervisor, AUDIT_READ).ok_or(Error::Denied)?,
+                controller: owner(Role::DeterministicController).ok_or(Error::Denied)?,
+                publisher: owner(Role::Publisher).ok_or(Error::Denied)?,
+                supervisor: owner(Role::Supervisor).ok_or(Error::Denied)?,
             })
         } else {
             None
@@ -341,6 +338,9 @@ pub(crate) fn install_native(
             }
         })?;
         for (index, &member) in members.iter().enumerate() {
+            if !crate::CONTROL_PLANE_ENABLED && super::optional_source(member.role) {
+                continue;
+            }
             state.bind_view(
                 index,
                 member,
@@ -370,24 +370,18 @@ pub(crate) fn install_native(
             state.desired.register_target(binding(target), |_| Ok(()))?;
             // The signed D02 group exists before `install_control` runs. Only
             // this pre-open window has a safe CPU0 borrow of the sole D02
-            // owner; a later APPLY still needs the serial owner channel noted
-            // in `signed_d02`. Registering the exact desired target is the
-            // smallest protected D02 target/domain step that is safe today.
+            // owner. The origin check and registration share that borrow.
             #[cfg(cyxia_business_task_services)]
             {
                 let d02_group = signed_business::d02_target(boot_epoch)?;
-                let version =
-                    signed_business::with_d02(boot_epoch, |owner| owner.version(d02_group))?;
-                if version != 0 {
-                    return Err(Error::Stale);
-                }
-                let d02_binding = signed_d02::target_binding(boot_epoch, d02_group);
-                state.desired.register_target(d02_binding, |actual| {
-                    if actual == d02_binding {
-                        Ok(())
-                    } else {
-                        Err(Error::Denied)
-                    }
+                signed_business::with_d02(boot_epoch, |owner| {
+                    signed_d02::register_origin(
+                        owner,
+                        &mut state.desired,
+                        boot_epoch,
+                        d02_group,
+                        now_ns(),
+                    )
                 })?;
                 d02 = Some(d02_group);
             }

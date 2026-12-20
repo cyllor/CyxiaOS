@@ -38,7 +38,9 @@ def program():
             .replace("ACTUAL_UNIFIED_SLOTS", str(ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs"))
             .replace("// REGISTER", register).replace("// ACTUAL_IRQ", irq)
             .replace("// ACTIVATE", function(rt, "pub(super) fn activate("))
-            .replace("// IDENTITY", function(business, "fn on_signed_cpu("))
+            .replace("// IDENTITY", function(business, "fn on_signed_cpu(")
+                     + function(business, "fn staging_inventory_valid(")
+                     + function(business, "pub(super) fn published_recovery_writers("))
             .replace("// STAGED", function(business, "pub(super) fn is_staged_epoch("))
             .replace("// ROOT_READ", function(business, "fn prepared_root("))
             .replace("// ATTRIBUTION", function(business, "pub(super) fn is_root_identity("))
@@ -69,7 +71,9 @@ const BUSINESS_FAULT:u64=1;
 const CLOSED:u64=u64::MAX;
 const TARGETS:[u8;4]=[32,2,128,1]; // unrelated to the logical CPU bits
 static ONLINE:AtomicU64=AtomicU64::new(15);
-static AFFINITIES:[AtomicU64;4]=[const { AtomicU64::new(7) }; 4];
+static AFFINITIES:[AtomicU64;4]=[
+    AtomicU64::new(7), AtomicU64::new(8), AtomicU64::new(9), AtomicU64::new(10),
+];
 static EPOCH:AtomicU64=AtomicU64::new(0);
 static PUBLISHED:AtomicU64=AtomicU64::new(0);
 static STAGED_EPOCH:AtomicU64=AtomicU64::new(47);
@@ -120,7 +124,7 @@ fn business_gates()->[&'static Gate;BUSINESS_RECORDS] { [&GATES[1], &GATES[2], &
 fn now_ns()->u64{17}
 mod cpu{
     pub fn registered_slot()->Option<usize>{Some(super::SLOT.load(super::Acquire) as usize)}
-    pub fn affinity()->u64{7}
+    pub fn affinity()->u64{7 + super::SLOT.load(super::Acquire)}
     pub fn exception_admission_closed()->bool{false}
 }
 #[derive(Debug,PartialEq,Eq)] enum Error{Denied, NotReady, Busy, Stale}

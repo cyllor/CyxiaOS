@@ -108,6 +108,22 @@ fn setup(rt:bool)->(Scheduler,Dispatch) {
 }
 
 #[test]
+fn coordination_pressure_defers_only_a_new_plain_general_selection() {
+    for rt in [false,true] {
+        let (mut s,grant)=setup(rt);
+        s.cancel_unstarted(grant,0).unwrap();
+        let before=s.realtime_status(task()).unwrap();
+        assert!(!native_turn::defer_general(&s,task(),false));
+        assert_eq!(native_turn::defer_general(&s,task(),true),!rt);
+        assert_eq!(s.active(SLOT),None);
+        assert_eq!(s.cpu_spent_ns(SLOT),Ok(0));
+        assert_eq!(s.realtime_status(task()).unwrap(),before);
+        let next=s.dispatch(SLOT,layout(),1,MS).unwrap().unwrap();
+        assert_eq!(s.active_is_realtime(&next),Ok(rt));
+    }
+}
+
+#[test]
 fn stop_reserve_comes_from_the_same_ledger_and_never_extends_the_timer() {
     let(mut s,d)=setup(true);
     s.cancel_unstarted(d,0).unwrap();

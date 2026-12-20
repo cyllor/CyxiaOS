@@ -41,12 +41,7 @@ use cyxia_kernel_core::{
 const AUDIT_RIGHTS: u64 = AUDIT_READ | AUDIT_ACK;
 const ASSISTED_BYTES: usize = DECISION_BYTES + DISPOSITION_BYTES;
 
-pub(super) const fn optional_source(role: Role) -> bool {
-    matches!(
-        role,
-        Role::Operations | Role::Security | Role::Validator | Role::ModelManager | Role::Learner
-    )
-}
+pub(super) use cyxia_kernel_core::control_plane::attachment::optional_source;
 
 #[cfg(cyxia_business_package)]
 pub(super) const fn carries_advice(role: Role, operation: Syscall, len: u64) -> bool {
@@ -92,8 +87,7 @@ pub(super) fn authorized(
         || member.cpu_mask != CONTROL_MASK
         || member.caps != 0
         || member.endpoint_id != 0
-        || !role_dispatch_enabled(member.role)
-        || (!crate::CONTROL_PLANE_ENABLED && operation != Syscall::ServiceCall)
+        || !role_dispatch_enabled(member.role, selector != 0)
     {
         return false;
     }
@@ -432,6 +426,7 @@ impl DecisionServiceBinding {
 pub(super) struct DecisionServiceInput {
     binding: Option<DecisionServiceBinding>,
     wire: [u8; FRAME_BYTES],
+    prepared_read: Option<cyxia_kernel_core::control_plane::control_rpc_v1::PreparedDecisionRead>,
 }
 
 #[cfg(cyxia_business_package)]
@@ -440,6 +435,7 @@ impl DecisionServiceInput {
         Self {
             binding: None,
             wire: [0; FRAME_BYTES],
+            prepared_read: None,
         }
     }
 }
@@ -505,8 +501,17 @@ pub(super) fn advance_decision_service(
         }
         let (len, cap) = service_bounds(role, &call.args)?;
         match (phase, startup_reply) {
-            (Ingress, _) => {
+            (Ingress, reply) => {
                 copy_service_input(caller, call.args[1], &mut input.wire[..len])?;
+                // Ordinary publisher reads resolve and copy out in a single
+                // funded turn. Charge the immutable request digest to ingress.
+                input.prepared_read = if role == Role::Publisher && reply.is_none() {
+                    cyxia_kernel_core::control_plane::control_rpc_v1::PreparedDecisionRead::prepare(
+                        &input.wire[..len],
+                    )
+                } else {
+                    None
+                };
                 input.binding = Some(DecisionServiceBinding {
                     holder: caller.member.actor,
                     root_asid: caller.root_asid(),
@@ -521,6 +526,17 @@ pub(super) fn advance_decision_service(
                 rpc_output(caller, call.args[4], cap, copied.request().op)?;
                 native::freeze_publisher_reply(caller, call.args, &copied, reply)?;
                 Ok(Some(Copyout))
+            }
+            (Resolve, None) if role == Role::Publisher && input.prepared_read.is_some() => {
+                let prepared = input.prepared_read.as_ref().ok_or(RpcError::Stale)?;
+                let copied = prepared.copied(&input.wire[..len])?;
+                let op = copied.request().op;
+                if capabilities & fixed_rpc_rights(role, op) == 0 {
+                    return Err(RpcError::Auth);
+                }
+                let output = rpc_output(caller, call.args[4], cap, op)?;
+                native::read_decision(caller, call.args, &copied, output)?;
+                Ok(None)
             }
             (Resolve, _) => {
                 dispatch_copied_service(caller, capabilities, call.args, &input.wire[..len], cap)?;

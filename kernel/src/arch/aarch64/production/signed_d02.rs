@@ -10,17 +10,17 @@
 //! receipt; the D02 owner remains the sole custodian of creation admission and
 //! exact native effects.
 //!
-//! # Deliberately not wired into `signed_control::native` yet
+//! # Pre-open registration and the runtime owner boundary
 //!
 //! `task_services` now exposes the signed group identity
 //! (`signed_business::d02_target`) and a CPU0-only owner borrow
 //! (`signed_business::with_d02`) while the business epoch is still unpublished.
-//! `signed_control::native::install_native` registers the exact D02 desired
-//! target with the D02 owner's boot generation during that pre-open window.
+//! `signed_control::native::install_native` uses the live owner observation
+//! and schema tiers to validate the D02 desired target before handoff.
 //!
 //! Full DOMAIN2 dispatch is still open for two independent reasons:
 //!
-//! 1. **No D02 plan origin.** `register`/`register_prepared` accept only the
+//! 1. **No signed D02 rule profile.** `register`/`register_prepared` accept only the
 //!    fixed D01 record (`native.rs` `DOMAIN = 1`), candidate derivation uses
 //!    `ActionV2::values(1)`/`GroupWeight`, the snapshot store carries only the
 //!    D01 observation, the boot rule profile is D01-shaped, and the EL0
@@ -50,7 +50,8 @@ use cyxia_kernel_core::control_plane::{
     },
     apply_work_v1::ApplyWorkV1,
     d02_owner_v0199::Owner,
-    desired_plan_v0199::PublishedAction,
+    d02_policy_origin::{Origin, Target},
+    desired_plan_v0199::{DesiredBank, PublishedAction},
 };
 
 /// D02 action-schema domain for task-group creation tokens.
@@ -112,6 +113,29 @@ pub(super) const fn binding(scope: Scope) -> ExecutorBindingV1 {
     target_binding(scope.executor_generation, scope.target)
 }
 
+/// The signed task owner binds both its executor and its group to this boot.
+/// Keep the observation within the CPU0 borrow. Only the target identity
+/// survives handoff, with no creation credit or policy publication.
+pub(super) fn register_origin(
+    owner: &Owner,
+    desired: &mut DesiredBank,
+    boot_epoch: u64,
+    group: Identity,
+    now: u64,
+) -> Result<(), Error> {
+    if group.generation != boot_epoch || owner.version(group)? != 0 {
+        return Err(Error::Stale);
+    }
+    let origin = Origin::capture(owner, Target::new(boot_epoch, boot_epoch, group), now)?;
+    let binding = target_binding(origin.target().executor, origin.target().group);
+    desired.register_target(binding, |actual| {
+        if actual != binding || actual.domain != origin.domain() {
+            return Err(Error::Denied);
+        }
+        origin.revalidate(owner, now)
+    })
+}
+
 /// Validate the frozen scope and derive the exact rule deadline:
 /// `sampled_ns + LEASE_NS`. Rejects a wrong boot/target generation, a
 /// non-fresh publication or an inconsistent APPLY deadline.
@@ -129,6 +153,9 @@ fn rule_deadline(scope: Scope) -> Result<u64, Error> {
     if scope.target.generation != scope.boot_epoch {
         return Err(Error::Stale);
     }
+    if scope.executor_generation != scope.boot_epoch {
+        return Err(Error::Denied);
+    }
     if scope.published_ns < scope.sampled_ns
         || scope.published_ns - scope.sampled_ns >= PUBLICATION_AGE_NS
     {
@@ -142,14 +169,12 @@ fn rule_deadline(scope: Scope) -> Result<u64, Error> {
     scope.sampled_ns.checked_add(LEASE_NS).ok_or(Error::Clock)
 }
 
-/// Check that `action` is the exact desired-bank publication this `work` was
-/// built from and that the kernel-origin authority and rule window still hold.
-fn check_work(
+/// Bind both fresh and previously accepted work to the original publication.
+fn check_binding(
     scope: Scope,
     action: &PublishedAction,
     work: ApplyWorkV1<'_>,
     origin: ReportOrigin,
-    now: u64,
     until: u64,
 ) -> Result<ActionV2, Error> {
     // D02 has only the kernel-origin executor binding (role 1). A user origin
@@ -178,9 +203,6 @@ fn check_work(
     {
         return Err(Error::Denied);
     }
-    if action.accepted_ns.is_some() {
-        return Err(Error::Busy);
-    }
     if action.version <= action.prior_target_version || action.plan_digest == [0; 32] {
         return Err(Error::Stale);
     }
@@ -189,13 +211,40 @@ fn check_work(
     if action.until_ns != until || action.published_ns != scope.published_ns {
         return Err(Error::Denied);
     }
+    Ok(decoded)
+}
+
+fn check_acceptance_time(scope: Scope, now: u64, until: u64) -> Result<(), Error> {
     if now < scope.published_ns {
         return Err(Error::Clock);
     }
     if now >= until || now > scope.apply_deadline_ns {
         return Err(Error::Expired);
     }
-    Ok(decoded)
+    Ok(())
+}
+
+/// The registered gate supplies the work and calls this from its claim
+/// callback with exclusive access to both owners. No plan is created here.
+pub(super) fn accept_registered(
+    owner: &mut Owner,
+    desired: &mut DesiredBank,
+    scope: Scope,
+    work: ApplyWorkV1<'_>,
+    now: u64,
+    verify_live: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
+    desired.accept(&work, ReportOrigin::Kernel, now, |action| {
+        accept(
+            owner,
+            scope,
+            action,
+            work,
+            ReportOrigin::Kernel,
+            now,
+            verify_live,
+        )
+    })
 }
 
 /// Accept one `SpawnTokens` work item through the protected D02 owner.
@@ -214,7 +263,18 @@ pub(super) fn accept(
     verify_live: impl FnOnce() -> Result<(), Error>,
 ) -> Result<(), Error> {
     let until = rule_deadline(scope)?;
-    check_work(scope, &action, work, origin, now, until)?;
+    let value = check_binding(scope, &action, work, origin, until)?;
+    if action.accepted_ns.is_some() {
+        return Err(Error::Busy);
+    }
+    check_acceptance_time(scope, now, until)?;
+    if owner.version(scope.target)? != action.prior_target_version {
+        return Err(Error::Stale);
+    }
+    let target = Target::new(scope.boot_epoch, scope.executor_generation, scope.target);
+    if !Origin::capture(owner, target, now)?.permits(value) {
+        return Err(Error::Busy);
+    }
     // The owner re-checks boot/executor/group/version/action/legal window and
     // is the only method that records the accepted SpawnTokens policy.
     owner.accept(&work, action.prior_target_version, until, now, verify_live)
@@ -335,21 +395,66 @@ pub(super) fn verify_report(
     owner.verify_report(report)
 }
 
+/// Late completion is reconciled against the original acceptance window.
+/// Expiry of the rule cannot destroy an already accepted create obligation.
+fn accepted_work(
+    owner: &Owner,
+    desired: &DesiredBank,
+    scope: Scope,
+    work: ApplyWorkV1<'_>,
+) -> Result<PublishedAction, Error> {
+    let until = rule_deadline(scope)?;
+    let action = desired.pending(DOMAIN, scope.target)?.ok_or(Error::Stale)?;
+    check_binding(scope, &action, work, ReportOrigin::Kernel, until)?;
+    let accepted = action.accepted_ns.ok_or(Error::NotReady)?;
+    check_acceptance_time(scope, accepted, until)?;
+    owner.verify_policy_work(&work, accepted, until)?;
+    Ok(action)
+}
+
 /// Seal a no-effect expiry through the protected D02 owner after its rule
 /// deadline has elapsed. The returned receipt is the owner's Cancelled report
 /// (`result = -7`); no token limit is refunded by the adapter.
 pub(super) fn expire(
     owner: &mut Owner,
+    desired: &DesiredBank,
     scope: Scope,
+    work: ApplyWorkV1<'_>,
     now: u64,
     verify_no_effect: impl FnOnce() -> Result<(), Error>,
 ) -> Result<Receipt, Error> {
-    rule_deadline(scope)?;
+    accepted_work(owner, desired, scope, work)?;
     owner.expire(scope.target, now, verify_no_effect)?;
     let receipt = report(owner, scope)?;
     if receipt.decode()?.state != ActionStatus::Cancelled {
         return Err(Error::Denied);
     }
+    Ok(receipt)
+}
+
+/// Invoked only by the registered gate's terminal callback. A failed
+/// independent handoff leaves both the owner receipt and the desired slot
+/// intact. After successful handoff neither owner needs a fallible write.
+pub(super) fn finish_registered(
+    owner: &mut Owner,
+    desired: &mut DesiredBank,
+    scope: Scope,
+    work: ApplyWorkV1<'_>,
+    now: u64,
+    take_custody: impl FnOnce(&Receipt) -> Result<(), Error>,
+) -> Result<Receipt, Error> {
+    let action = accepted_work(owner, desired, scope, work)?;
+    let receipt = report(owner, scope)?;
+    let terminal = receipt.decode()?;
+    if !work.matches_report(terminal) {
+        return Err(Error::Denied);
+    }
+    desired.finish(&terminal, ReportOrigin::Kernel, now, |current| {
+        if current != action {
+            return Err(Error::Stale);
+        }
+        retire(owner, scope, &receipt, || take_custody(&receipt))
+    })?;
     Ok(receipt)
 }
 

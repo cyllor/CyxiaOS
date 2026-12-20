@@ -298,6 +298,28 @@ pub enum FindingMode {
     Assisted,
 }
 
+/// Sender-visible progress only. The independent disposition and its audit
+/// acknowledgement remain with the supervisor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FindingStatus {
+    Recorded,
+    Pending,
+    Consumed,
+    Finalized,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FindingSubmissionError {
+    Conflict,
+    Rejected(Error),
+}
+
+impl From<Error> for FindingSubmissionError {
+    fn from(error: Error) -> Self {
+        Self::Rejected(error)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RegisteredObservation {
     pub scope: FrozenObservation,
@@ -557,11 +579,46 @@ impl FindingCustody {
         Ok(())
     }
     pub fn submit(&mut self, actor: Identity, wire: &[u8], now: u64) -> Result<(), Error> {
+        self.submit_with_status(actor, wire, now)
+            .map(|_| ())
+            .map_err(|error| match error {
+                FindingSubmissionError::Conflict => Error::Denied,
+                FindingSubmissionError::Rejected(error) => error,
+            })
+    }
+
+    pub fn submit_with_status(
+        &mut self,
+        actor: Identity,
+        wire: &[u8],
+        now: u64,
+    ) -> Result<FindingStatus, FindingSubmissionError> {
         if !self.security_live || actor != self.security {
-            return Err(Error::Denied);
+            return Err(Error::Denied.into());
         }
         let finding = SecurityFinding::decode(wire)?;
         self.time(now)?;
+        // The key spans every authorized view within a security epoch. Look
+        // up retained work before considering a new reservation or deadline.
+        let key = finding.key();
+        if let Some(row) = self.rows.iter().flatten().find(|row| row.has_key(key)) {
+            if row.finding_digest != finding_sha256(wire) || row.finding != Some(finding) {
+                return Err(FindingSubmissionError::Conflict);
+            }
+            return Ok(if row.terminal.is_some() {
+                FindingStatus::Finalized
+            } else if row.consumed {
+                FindingStatus::Consumed
+            } else {
+                FindingStatus::Pending
+            });
+        }
+        if finding.boot_epoch != self.boot_epoch
+            || finding.security_epoch != self.security_epoch
+            || finding.finding_seq <= self.high_water
+        {
+            return Err(Error::Stale.into());
+        }
         let domain = domain_for_kind(finding.kind).ok_or(Error::Invalid)?;
         let at = self
             .rows
@@ -578,8 +635,8 @@ impl FindingCustody {
             })
             .ok_or(Error::Stale)?;
         let row = self.rows[at].as_mut().ok_or(Error::Stale)?;
-        if row.consumed || row.terminal.is_some() {
-            return Err(Error::Stale);
+        if row.finding.is_some() {
+            return Err(Error::Denied.into());
         }
         let mut scope = row.observation.scope;
         scope.now_ns = now;
@@ -587,27 +644,12 @@ impl FindingCustody {
             || finding.evidence_count != row.observation.evidence_count
             || finding.evidence_digest != row.observation.evidence_digest
         {
-            return Err(Error::Denied);
-        }
-        if let Some(existing) = row.finding {
-            return if existing == finding {
-                Ok(())
-            } else {
-                Err(Error::Denied)
-            };
-        }
-        // Historical exact replay above is not new admission. Only the
-        // current epoch may consume a fresh sequence and advance its watermark.
-        if finding.boot_epoch != self.boot_epoch
-            || finding.security_epoch != self.security_epoch
-            || finding.finding_seq <= self.high_water
-        {
-            return Err(Error::Stale);
+            return Err(Error::Denied.into());
         }
         row.finding = Some(finding);
         row.finding_digest = finding_sha256(wire);
         self.high_water = finding.finding_seq;
-        Ok(())
+        Ok(FindingStatus::Recorded)
     }
     /// Only role11 may consume. SHADOW, mode downgrade and missing current
     /// offline authorization yield observation-only evidence. A stale or
@@ -970,7 +1012,13 @@ mod tests {
             q.reserve(ROLE7, current, FindingMode::Assisted),
             Err(Error::Busy)
         );
-        assert_eq!(q.submit(ROLE7, &wire(), 151), Err(Error::Stale));
+        // The consumer has claimed the work, but the sender's key is still
+        // retained. An exact retry must not look like a retired key.
+        assert_eq!(q.submit(ROLE7, &wire(), 151), Ok(()));
+        assert_eq!(
+            q.submit_with_status(ROLE7, &wire(), 151),
+            Ok(FindingStatus::Consumed)
+        );
         let disp = q
             .finalize_for_key(
                 ROLE11,
@@ -989,6 +1037,57 @@ mod tests {
         assert_eq!(q.reap_expired(ROLE11, 100 + MAX_FINDING_AGE_NS), Ok(1));
         assert_eq!(q.occupied(), 0);
     }
+    #[test]
+    fn retained_terminal_replay_is_a_query_until_ack_and_reap() {
+        let mut q = FindingCustody::new(ROLE7, ROLE11, 1, 2).unwrap();
+        q.reserve(ROLE7, registered(), FindingMode::Shadow).unwrap();
+        assert_eq!(
+            q.submit_with_status(ROLE7, &wire(), 150),
+            Ok(FindingStatus::Recorded)
+        );
+        assert_eq!(
+            q.submit_with_status(ROLE7, &wire(), 150),
+            Ok(FindingStatus::Pending)
+        );
+        let mut other_view = wire();
+        other_view[32..40].copy_from_slice(&5u64.to_le_bytes());
+        assert_eq!(
+            q.submit_with_status(ROLE7, &other_view, 150),
+            Err(FindingSubmissionError::Conflict)
+        );
+        assert_eq!((q.occupied(), q.high_water, q.evaluations), (1, 3, 1));
+        let terminal = q
+            .finalize_for_key(ROLE11, ORIGINAL_KEY, FindingResolution::InvalidTarget, 151)
+            .unwrap();
+        assert_eq!(q.submit(ROLE7, &wire(), 152), Ok(()));
+        let mut changed = wire();
+        changed[67] = 0;
+        assert_eq!(q.submit(ROLE7, &changed, 152), Err(Error::Denied));
+        assert_eq!(
+            q.query_disposition_for_key(ROLE11, ORIGINAL_KEY),
+            Ok(terminal)
+        );
+        let end = 100 + MAX_FINDING_AGE_NS;
+        assert_eq!(q.reap_expired(ROLE11, end), Ok(0));
+        assert_eq!(q.submit(ROLE7, &wire(), end), Ok(()));
+        assert_eq!(
+            q.submit_with_status(ROLE7, &wire(), end),
+            Ok(FindingStatus::Finalized)
+        );
+        assert_eq!((q.occupied(), q.high_water), (1, 3));
+        q.acknowledge_disposition_for_key(
+            ROLE11,
+            ORIGINAL_KEY,
+            finding_sha256(&terminal.encode().unwrap()),
+            end,
+        )
+        .unwrap();
+        assert_eq!(q.submit(ROLE7, &wire(), end), Ok(()));
+        assert_eq!(q.reap_expired(ROLE11, end), Ok(1));
+        assert_eq!(q.submit(ROLE7, &wire(), end), Err(Error::Stale));
+        assert_eq!((q.occupied(), q.high_water), (0, 3));
+    }
+
     #[test]
     fn shadow_and_offline_downgrade_never_enqueue_review() {
         for (registered_mode, current_mode, authorized) in [
@@ -1086,6 +1185,26 @@ mod tests {
         let mut finding = wire();
         finding[16..24].copy_from_slice(&3u64.to_le_bytes());
         custody.submit(security, &finding, 152).unwrap();
+        // Same sequence in two epochs. The current holder may query the
+        // retained generation, but cannot re-admit or change its outcome.
+        assert_eq!(
+            custody.submit_with_status(security, &wire(), 152),
+            Ok(FindingStatus::Finalized)
+        );
+        assert_eq!(
+            custody.submit_with_status(security, &finding, 152),
+            Ok(FindingStatus::Pending)
+        );
+        assert_eq!(
+            custody.submit_with_status(ROLE7, &wire(), 152),
+            Err(FindingSubmissionError::Rejected(Error::Denied))
+        );
+        let mut altered = wire();
+        altered[67] = 0;
+        assert_eq!(
+            custody.submit_with_status(security, &altered, 152),
+            Err(FindingSubmissionError::Conflict)
+        );
         assert_eq!(custody.occupied(), 2);
         assert_eq!(custody.evaluations, 2);
         assert_eq!(
@@ -1109,6 +1228,14 @@ mod tests {
         assert_eq!(
             custody.reap_expired(supervisor, 100 + MAX_FINDING_AGE_NS),
             Ok(1)
+        );
+        assert_eq!(
+            custody.submit(security, &wire(), 100 + MAX_FINDING_AGE_NS),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            custody.submit_with_status(security, &finding, 100 + MAX_FINDING_AGE_NS),
+            Ok(FindingStatus::Finalized)
         );
         assert_eq!(custody.occupied(), 1);
     }

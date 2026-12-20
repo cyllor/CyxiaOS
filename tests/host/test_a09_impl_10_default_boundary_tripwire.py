@@ -316,9 +316,9 @@ BOUNDARY_SNIPPETS = {
             "pub(super) const BUSINESS_CORES: usize = 3;",
         ),
         (
-            "business layout uses BUSINESS_MASK",
+            "live layout rechecks signed eligibility",
             SIGNED_BUSINESS,
-            "        business_mask: BUSINESS_MASK,",
+            "        facts.admitted(epoch, general)",
         ),
         (
             "prepare requires on_signed_cpu(0) for seal/open",
@@ -346,9 +346,9 @@ BOUNDARY_SNIPPETS = {
             "    let storage = backing(business_record(slot));",
         ),
         (
-            "on_signed_cpu requires all REQUIRED_ONLINE slots",
+            "on_signed_cpu requires the local slot online",
             SIGNED_BUSINESS,
-            "        && ONLINE.load(Ordering::Acquire) == REQUIRED_ONLINE",
+            "        && ONLINE.load(Ordering::Acquire) & (1u64 << slot) != 0",
         ),
         ("settlement CPUS is four", SETTLEMENT, "const CPUS: usize = cyxia_contracts::CPU_CAPACITY;"),
         (

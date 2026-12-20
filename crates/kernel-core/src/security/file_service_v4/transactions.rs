@@ -402,6 +402,37 @@ pub fn ack_namespace_ticket<I: EpochBlockIo>(
     frame: &[u8],
     reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
 ) -> Result<FileReceiptV4, Error> {
+    ack_retained_ticket(
+        writer,
+        owner,
+        work,
+        caller,
+        frame,
+        RetainedAck::Namespace,
+        reserve,
+    )
+}
+
+/// A live FSYNC retains its stricter, in-memory frozen-page proof. After
+/// reboot those pages are gone. Only the original principal can acknowledge
+/// the exact durable terminal from the verified journal or checkpoint.
+/// A regular file grant cannot retire a namespace operation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetainedAck {
+    Namespace,
+    PriorFile,
+    PriorFileOrNamespace,
+}
+
+pub fn ack_retained_ticket<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    owner: &Owner<'_>,
+    work: &mut Workspace,
+    caller: ReceiptQueryCaller,
+    frame: &[u8],
+    scope: RetainedAck,
+    reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
+) -> Result<FileReceiptV4, Error> {
     retire_ticket(
         writer,
         owner,
@@ -409,10 +440,17 @@ pub fn ack_namespace_ticket<I: EpochBlockIo>(
         caller,
         frame,
         |writer, base, slot, receipt| {
-            if receipt.status != DONE
+            let permitted = if receipt.write_seq == 0 {
+                scope != RetainedAck::PriorFile && receipt.completed_prefix == 0
+            } else {
+                scope != RetainedAck::Namespace
+                    && receipt.issued_boot_epoch < caller.boot_epoch
+                    && u64::from(receipt.completed_prefix)
+                        <= crate::security::file_structure_v1::MAX_FILE
+            };
+            if !permitted
+                || receipt.status != DONE
                 || receipt.result != 0
-                || receipt.write_seq != 0
-                || receipt.completed_prefix != 0
                 || receipt.output_digest == [0; 32]
                 || receipt.operation_digest == [0; 32]
             {

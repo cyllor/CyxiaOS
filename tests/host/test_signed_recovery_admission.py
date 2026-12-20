@@ -54,7 +54,7 @@ def ledger_source():
 def source_program():
     resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
     native = function(resident, "fn reserve_recovery(")
-    boundary = function(resident, "fn next_boundary(")
+    boundary = function(resident, "fn next_boundary(") + function(resident, "fn align_realtime_publication(")
     return ledger_source() + SEAM.replace("// NATIVE_RESERVE", native).replace("// NATIVE_BOUNDARY", boundary) + CASES
 
 
@@ -113,6 +113,31 @@ impl Budget {
 '''
 
 CASES = r'''
+#[test] fn align_only_before_the_first_release_with_startup_debt_and_no_live_control() {
+    for (spent,control,now,wait) in [
+        (521_588,false,4_911_000,true),
+        (521_588,true,4_911_000,false),
+        (0,false,4_911_000,false),
+        (521_588,false,WINDOW_NS,false),
+    ] {
+        let mut b=Budget::seeded(Class::Recovery,spent,true);
+        b.now=now;
+        b.gap_costs.push_back(116_749);
+        align_realtime_publication(&mut b,control,now).unwrap();
+        assert_eq!(b.idle_entries,usize::from(wait));
+        assert_eq!(b.ledger.attempts,0);
+        if wait {
+            assert_eq!(b.waits,vec![WINDOW_NS]);
+            assert_eq!(b.ledger.lifetime_spent(Class::Recovery),spent);
+            assert_eq!(b.ledger.lifetime_spent(Class::Coordination),116_749);
+            // The interval ending exactly at the edge belongs to window 0.
+            assert_eq!(b.ledger.aligned_window(),Some(0));
+            b.now+=1;
+            b.sample_gap().unwrap();
+            assert_eq!(b.ledger.aligned_window(),Some(1));
+        }
+    }
+}
 #[test] fn positive_recovery_debit_waits_without_a_futile_full_quota_request() {
     for spent in [1,4_507_114,RECOVERY_NS] {
         let mut b=Budget::seeded(Class::Recovery,spent,true);

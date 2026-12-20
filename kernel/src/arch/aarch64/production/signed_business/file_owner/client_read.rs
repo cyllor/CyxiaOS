@@ -48,7 +48,7 @@ use cyxia_kernel_core::{
         file_receipt_query_v4::{ReceiptKey, ReceiptQueryCaller, encode_receipt_reply},
         file_service_v4::{
             REPLY_HEADER, REPLY_MAGIC, REPLY_VERSION, REQUEST_HEADER, Request, persistent_op,
-            transactions::{NamespaceAuthorization, Object},
+            transactions::{NamespaceAuthorization, Object, RetainedAck},
         },
         file_structure_v1::{BLOCK, INODE_BYTES, Inode, MAX_FILE},
         ipc_receive_v3::{DirectionalEndpoint, Endpoint, FRAME_BYTES, PAYLOAD_BYTES},
@@ -1579,7 +1579,9 @@ impl ReadState {
             .as_ref()
             .filter(|job| job.request_id == id && persistent_op(job.operation));
         let file = local.is_some_and(|job| job.operation == FSYNC);
-        if !file && !self.grant.directory {
+        let key = ReceiptKey::decode(&frame[REQUEST_HEADER..QUERY_BYTES]).map_err(errno)?;
+        let prior = local.is_none() && key.issued_boot_epoch < self.epoch;
+        if !file && !self.grant.directory && !prior {
             return Err(
                 if self.job.as_ref().is_some_and(|job| job.operation == FSYNC) {
                     E_CONFLICT
@@ -1613,7 +1615,7 @@ impl ReadState {
                 (true, durable::ResultBody::Ack) => local.ok_or(E_STALE)?.response[..REPLY_HEADER]
                     .try_into()
                     .unwrap(),
-                (false, durable::ResultBody::NamespaceAck(reply)) => reply,
+                (false, durable::ResultBody::RetainedAck(reply)) => reply,
                 _ => return Err(E_CONFLICT),
             };
             if local.is_some() {
@@ -1638,7 +1640,17 @@ impl ReadState {
                 target: local.and_then(|job| job.fsynced).ok_or(E_STALE)?,
             }
         } else {
-            durable::Command::AckNamespace { caller, frame }
+            let scope = match (prior, self.grant.directory) {
+                (true, true) => RetainedAck::PriorFileOrNamespace,
+                (true, false) => RetainedAck::PriorFile,
+                (false, true) => RetainedAck::Namespace,
+                (false, false) => return Err(E_STALE),
+            };
+            durable::Command::AckRetained {
+                caller,
+                frame,
+                scope,
+            }
         };
         durable::send(command).map_err(errno)?;
         self.acknowledging = Some(frame);
@@ -2336,7 +2348,11 @@ impl ReadState {
         work[8..16].copy_from_slice(&admission.to_le_bytes());
         work[16..48].copy_from_slice(&evidence);
         work[48..].copy_from_slice(&wire);
-        let dispatch = self.dispatch_hi.checked_add(1).ok_or(E_STALE)?;
+        let dispatch = job
+            .dispatch
+            .checked_add(1)
+            .filter(|&reserved| reserved == self.dispatch_hi)
+            .ok_or(E_STALE)?;
         let sender = self.client.ok_or(E_AUTH)?.actor;
         // Its earlier receive was acknowledged before taking the result.
         // Egress capacity therefore remains reserved for this terminal.
@@ -2348,7 +2364,6 @@ impl ReadState {
                 job.durable_error = Some(SecurityError::Unknown);
                 error as i64
             })?;
-        self.dispatch_hi = dispatch;
         job.dispatch = dispatch;
         job.delivered = false;
         job.response[..REPLY_HEADER].copy_from_slice(&wire);
@@ -2503,17 +2518,6 @@ pub(super) fn admit(
             && job.admission.is_none()
             && verdict == Verdict::Admitted
         {
-            let next = if persistent {
-                if !durable::available() {
-                    return Err(EAGAIN);
-                }
-                Some(next_rate_slot(
-                    state.next_fsync_ns,
-                    FILE_FSYNC_TASK_PER_SECOND,
-                )?)
-            } else {
-                None
-            };
             let frame = &job.frame[..job.frame_len];
             let cap = job.cap;
             let mut flow = FileAdmissionFlowV1::freeze_verified_digest(
@@ -2528,8 +2532,45 @@ pub(super) fn admit(
             if flow.request() != *request {
                 return Err(E_CONFLICT);
             }
+            let prepared = if persistent {
+                let key = state.ticket.ok_or(E_STALE)?;
+                if key.fs_uuid != state.grant.fs_uuid
+                    || key.request_id() != Some(job.request_id)
+                    || state.dispatch_hi != job.dispatch
+                    || state.client.is_none()
+                    || (job.namespace.is_some() && frame.len() > durable::NAMESPACE_BYTES)
+                    || (job.namespace.is_none() && frame.len() != FSYNC_BYTES)
+                {
+                    return Err(E_CONFLICT);
+                }
+                let next = next_rate_slot(state.next_fsync_ns, FILE_FSYNC_TASK_PER_SECOND)?;
+                let credit = durable::prepare_mutation(durable::Mutation {
+                    caller,
+                    key,
+                    flow: &flow,
+                    facts: &facts,
+                    ledger: &state.ledger,
+                    dispatch: job.dispatch,
+                    queued: state.queue.as_ref().ok_or(E_STALE)?.pending(),
+                })
+                .map_err(errno)?;
+                Some((key, next, credit))
+            } else {
+                None
+            };
             let outcome = flow.admit(&mut state.ledger, &facts).map_err(errno)?;
-            if matches!(outcome, RegisterOutcome::Admitted { .. }) {
+            if let RegisterOutcome::Admitted { admission_id, .. } = outcome {
+                if let Some((_, next, credit)) = &prepared {
+                    // Commit the task debit and terminal cell together with
+                    // the ledger entry while the owner is exclusive. Hold
+                    // custody even if exporting its execution proof fails.
+                    state.next_fsync_ns = *next;
+                    state.dispatch_hi = credit.terminal_dispatch;
+                    state.last_prepared = request.prepared_version;
+                    job.admission = Some((admission_id, digest));
+                    job.durable_error = Some(SecurityError::Unknown);
+                    CUSTODY[1].fetch_add(1, Ordering::Release);
+                }
                 if flow
                     .execute(&mut state.ledger, request.prepared_version, true)
                     .map_err(errno)?
@@ -2537,8 +2578,7 @@ pub(super) fn admit(
                 {
                     return Err(E_CONFLICT);
                 }
-                if let Some(next) = next {
-                    let key = state.ticket.ok_or(E_STALE)?;
+                if let Some((key, _, credit)) = prepared {
                     let command = if let Some(namespace) = &job.namespace {
                         let authorization =
                             NamespaceAuthorization::from_execution(&flow, &state.ledger)
@@ -2572,8 +2612,8 @@ pub(super) fn admit(
                             bound: false,
                         })
                     };
-                    durable::send(command).map_err(errno)?;
-                    state.next_fsync_ns = next;
+                    durable::publish_mutation(credit, command);
+                    job.durable_error = None;
                 }
             }
             outcome

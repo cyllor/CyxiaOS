@@ -134,6 +134,9 @@ pub(crate) struct Notification {
     pci: bool,
 }
 impl Notification {
+    pub(crate) fn owner(self) -> InstanceId {
+        self.owner
+    }
     pub(crate) fn index(self) -> u32 {
         self.value
     }

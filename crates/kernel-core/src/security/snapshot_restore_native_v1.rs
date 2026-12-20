@@ -8,6 +8,7 @@ use super::{
     Error,
     boot_epoch_v1::BootEpochStoreV1,
     epoch_redo_v0199::EpochBlockIo,
+    file_index_v0199::SecurityStateStoreV2,
     file_media_unified_v1::{
         SLOT_MIRROR_BLOCKS, SNAPSHOT_PROTECTION_BLOCK, SNAPSHOT_REQUEST_START, STAGING_SLOT_BYTES,
         SUPER_BYTES,
@@ -18,7 +19,7 @@ use super::{
         },
         slot_candidate::SlotDescriptor,
     },
-    file_media_v0199::{INODE_START, crc32c_zeroed},
+    file_media_v0199::{INODE_START, SuperblockV1, crc32c_zeroed},
     file_mount_v1::{MountEvidence, MountedSnapshots},
     file_structure_v1::{Extent, INODE_BYTES, Inode, SystemKind},
     recovery_v1::{RedoImage, RedoTransaction, RedoWriter},
@@ -36,6 +37,82 @@ pub(crate) const TERMINAL_PREFIX: usize = 2;
 pub(crate) const WITNESS_IMAGES: usize = WITNESS_PREFIX + INODE_PAGES;
 pub(crate) const ADMISSION_IMAGES: usize = 3;
 pub(crate) const TERMINAL_IMAGES: usize = TERMINAL_PREFIX + INODE_PAGES;
+
+/// The signed boot grant retains the immutable intent. Only the outer
+/// acquisition boundary and an explicit pre-append FILE fence may defer it.
+/// Once the writer has entered the operation, even Busy can be post-effect.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StartupRestore {
+    Inactive,
+    Pending,
+    Held(Error),
+}
+
+impl StartupRestore {
+    pub fn advance<T>(
+        &mut self,
+        acquire: impl FnOnce() -> Result<Result<Option<T>, Error>, Error>,
+    ) -> Result<Option<T>, Error> {
+        if *self != Self::Pending {
+            return Err(Error::Stale);
+        }
+        match acquire() {
+            Err(Error::Busy) | Ok(Ok(None)) => Ok(None),
+            Ok(Ok(Some(receipt))) => {
+                *self = Self::Inactive;
+                Ok(Some(receipt))
+            }
+            Err(error) | Ok(Err(error)) => {
+                *self = Self::Held(error);
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Only committed, single-role successors may separate the verified boot
+/// pair from the RESTORE witness. Both the live owner and cold observer
+/// derive this count from the actual state transitions, never from an LSN.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RestartPrefix(u32);
+
+impl RestartPrefix {
+    pub fn after_restart(
+        self,
+        previous: SecurityStateStoreV2,
+        next: SecurityStateStoreV2,
+    ) -> Result<Self, Error> {
+        use crate::control_plane::role_manifest_v0199::ROLE_COUNT;
+        let mut expected = previous;
+        expected.state_generation = previous
+            .state_generation
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        let slot = (0..ROLE_COUNT)
+            .find(|&i| previous.service_generations[i] != next.service_generations[i])
+            .ok_or(Error::Conflict)?;
+        expected.service_generations[slot] = previous.service_generations[slot]
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        if next != expected {
+            return Err(Error::Conflict);
+        }
+        Ok(Self(self.0.checked_add(1).ok_or(Error::Exhausted)?))
+    }
+
+    pub(crate) fn witness_origin(self, sb: SuperblockV1) -> Result<(u64, u64), Error> {
+        let restarts = u64::from(self.0);
+        let begin = sb
+            .checkpoint_lsn
+            .checked_add(5 + 3 * restarts)
+            .ok_or(Error::Exhausted)?;
+        let txid = sb
+            .generation
+            .checked_add(1 + restarts)
+            .ok_or(Error::Exhausted)?;
+        Ok((begin, txid))
+    }
+}
 
 /// One bounded staging slot. Once the prior pages are witnessed, their
 /// storage is reused for the replacement pages.
@@ -69,6 +146,36 @@ pub fn restore<I: EpochBlockIo>(
     history_owns: impl FnMut(u32) -> Result<bool, Error>,
     before_admission: impl FnOnce() -> Result<(), Error>,
 ) -> Result<Option<RequestRecord>, Error> {
+    restore_after_restarts(
+        writer,
+        mount,
+        binding,
+        grant,
+        request,
+        expected_protection,
+        protected_inode,
+        work,
+        history_owns,
+        before_admission,
+        RestartPrefix::default(),
+    )
+}
+
+/// The native owner supplies only the verified service restart prefix of
+/// the active checkpoint. The original boot-only entry remains strict.
+pub fn restore_after_restarts<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    mount: &mut MountEvidence,
+    binding: CallBinding,
+    grant: SnapshotGrant,
+    request: &SnapshotRequest<'_>,
+    expected_protection: u64,
+    protected_inode: Option<u32>,
+    work: &mut RestoreWorkspace,
+    history_owns: impl FnMut(u32) -> Result<bool, Error>,
+    before_admission: impl FnOnce() -> Result<(), Error>,
+    prefix: RestartPrefix,
+) -> Result<Option<RequestRecord>, Error> {
     let Operation::Restore { snapshot, mode } = request.operation else {
         return Err(Error::Invalid);
     };
@@ -89,9 +196,11 @@ pub fn restore<I: EpochBlockIo>(
     let snapshots = mount.snapshot.as_mut().ok_or(Error::Unauthorized)?;
     let evidence = writer.evidence().ok_or(Error::Unknown)?;
     let sb = evidence.superblock;
-    if evidence.transactions != 1
+    let (witness_begin, witness_txid) = prefix.witness_origin(sb)?;
+    if prefix.0.checked_add(1) != Some(evidence.transactions)
         || evidence.incomplete_tail
-        || sb.checkpoint_lsn.checked_add(4) != Some(evidence.last_commit_lsn)
+        || evidence.last_commit_lsn.checked_add(1) != Some(witness_begin)
+        || evidence.distinct_home_blocks != 2
         || mount.receipts.unresolved != 0
         || mode != RestoreMode::DiscardVolatile
     {
@@ -167,6 +276,9 @@ pub fn restore<I: EpochBlockIo>(
     let total = writer.prepare(WITNESS_IMAGES + TERMINAL_IMAGES + 1 + intermediate)?;
     writer.verify_append_extent(total)?;
     let witness = writer.prepare(WITNESS_IMAGES)?;
+    if witness.txid != witness_txid || witness.begin_lsn != witness_begin {
+        return Err(Error::Conflict);
+    }
     let (admission, prepared) = if continuing {
         (None, prior)
     } else {
@@ -485,4 +597,60 @@ fn transaction_after(prior: RedoTransaction, images: usize) -> Result<RedoTransa
         log_blocks: 2 + 2 * images as u32,
         ..prior
     })
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::{Error, StartupRestore};
+    use crate::control_plane::role_budget_v0199::{RecoveryOrder, RecoveryWork};
+
+    #[test]
+    fn writer_contention_and_file_fence_preserve_one_restore_turn() {
+        let mut order = RecoveryOrder::default();
+        let mut restore = StartupRestore::Pending;
+        let mut writes = 0;
+        assert_eq!(
+            order.select(false, true, false, true),
+            Some(RecoveryWork::Role)
+        );
+        assert_eq!(
+            order.select(false, true, false, true),
+            Some(RecoveryWork::Snapshot)
+        );
+        assert_eq!(restore.advance::<u64>(|| Err(Error::Busy)), Ok(None));
+        // The role has released the writer. An unacquired FILE fence is
+        // still a reversible handoff, before the first append.
+        assert_eq!(
+            order.select(false, false, false, restore == StartupRestore::Pending),
+            Some(RecoveryWork::Snapshot)
+        );
+        assert_eq!(restore.advance::<u64>(|| Ok(Ok(None))), Ok(None));
+        assert_eq!(
+            order.select(false, false, false, restore == StartupRestore::Pending),
+            Some(RecoveryWork::Snapshot)
+        );
+        assert_eq!(
+            restore.advance(|| {
+                writes += 1;
+                Ok(Ok(Some(41)))
+            }),
+            Ok(Some(41))
+        );
+        assert_eq!(writes, 1);
+        assert_eq!(
+            order.select(false, false, false, restore == StartupRestore::Pending),
+            None
+        );
+        assert_eq!(restore.advance::<u64>(|| unreachable!()), Err(Error::Stale));
+    }
+
+    #[test]
+    fn acquired_writer_failure_never_replays_an_uncertain_restore() {
+        for error in [Error::Unknown, Error::Busy, Error::Conflict] {
+            let mut restore = StartupRestore::Pending;
+            assert_eq!(restore.advance::<u64>(|| Ok(Err(error))), Err(error));
+            assert_eq!(restore, StartupRestore::Held(error));
+            assert_eq!(restore.advance::<u64>(|| unreachable!()), Err(Error::Stale));
+        }
+    }
 }

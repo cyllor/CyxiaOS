@@ -17,7 +17,7 @@ const REPLY_HEADER:usize=128;const REQUEST_MAGIC:u32=0x43594651;const REQUEST_VE
 const READ:u16=3;const FILE_READ:u64=1<<8;
 const EAGAIN:i64=-13;const E_STALE:i64=-4;const E_CONFLICT:i64=-5;const E_FORMAT:i64=-2;const E_AUTH:i64=-1;
 const CPU:usize=3;
-#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Stale,Unknown,Busy,Invalid,Conflict}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Stale,Unknown,Busy,Invalid,Conflict,Unauthorized}
 fn errno(e:SecurityError)->i64 {match e {SecurityError::Stale=>E_STALE,SecurityError::Invalid=>E_FORMAT,_=>EAGAIN}}
 fn word(b:&[u8],at:usize)->u64 {u64::from_le_bytes(b[at..at+8].try_into().unwrap())}
 thread_local! {static LIVE_EPOCH:Cell<u64>=const{Cell::new(9)};}
@@ -47,9 +47,10 @@ mod durable {
  use super::*;
  use core::{mem::MaybeUninit,ptr::addr_of_mut,sync::atomic::{AtomicBool,AtomicU8,Ordering}};
  type Error=SecurityError;
- pub enum Command {Fetch{version:FileVersion,source:Fetch,bytes:[u8;BLOCK]}}
+ // The ordinary fetch path must reject mutations before inspecting their bodies.
+ pub enum Command {Fetch{version:FileVersion,source:Fetch,bytes:[u8;BLOCK]},Fsync(()),Namespace(())}
  pub enum ResultBody {Fetched,Synced{}}
- const IDLE:u8=0;const QUEUED:u8=1;const DONE:u8=2;
+ const IDLE:u8=0;const QUEUED:u8=1;const DONE:u8=2;const PREPARED:u8=3;
  static PHASE:AtomicU8=AtomicU8::new(IDLE);static FENCED:AtomicBool=AtomicBool::new(false);
  static mut COMMAND:MaybeUninit<Command>=MaybeUninit::uninit();
  static mut RESULT:MaybeUninit<Result<ResultBody,Error>>=MaybeUninit::uninit();
@@ -63,9 +64,24 @@ mod durable {
     fault:None,version_change:None,checkpoints:Vec::new(),versions:Vec::new(),pages:Vec::new()}));
  }
  pub fn send(command:Command)->Result<(),SecurityError> {
-  let Command::Fetch{source,..}=command;
+  let Command::Fetch{source,..}=command else {return send_actual(command);};
   send_actual(command)?;
   BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().sent.push(source));Ok(())
+ }
+ #[test] fn mutations_require_credit_and_prepared_mailboxes_survive_view_change() {
+  crate::cpu::set(CPU);
+  PHASE.store(IDLE,Ordering::Release);
+  FENCED.store(false,Ordering::Release);
+  for command in [Command::Fsync(()),Command::Namespace(())] {
+   assert_eq!(send(command),Err(Error::Unauthorized));
+   assert!(available());
+  }
+  PHASE.store(PREPARED,Ordering::Release);
+  crate::cpu::set(0);
+  assert_eq!(retire_before_view_change(),Err(Error::Busy));
+  assert_eq!(PHASE.load(Ordering::Acquire),PREPARED);
+  PHASE.store(IDLE,Ordering::Release);
+  crate::cpu::set(CPU);
  }
  pub fn fail_operation(operation:usize,error:Error){BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().fault=Some((operation,error)));}
  pub fn clear_fault(){BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().fault=None);}
@@ -79,6 +95,7 @@ mod durable {
   let result=if let Some(error)=error {Err(error)} else {
    let result:Result<Option<ResultBody>,Error>=match command {
     // ACTUAL_FETCH_DISPATCH
+    Command::Fsync(_)|Command::Namespace(_)=>panic!("unreserved mutation reached fetch dispatcher"),
    };
    result.and_then(|body|body.ok_or(Error::Busy))
   };

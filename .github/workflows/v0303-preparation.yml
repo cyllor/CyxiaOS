@@ -21,6 +21,9 @@ on:
       - 'docs/handoffs/2026-12-14-chromium-production/measurements.json'
       - 'tools/design_archive.py'
       - 'tools/test_design_archive.py'
+      - 'tools/g1_if01_cpu_qualification_*'
+      - 'tests/host/test_g1_if01_*'
+      - 'docs/implementation/g1-if-01-semantic-encoding-candidate-*.json'
       - 'tools/verify_v0303_consolidated.py'
       - 'ports/chromium/profile_binding_candidates.json'
       - 'ports/chromium/b1_case_bindings.json'
@@ -62,6 +65,9 @@ on:
       - 'docs/handoffs/2026-12-14-chromium-production/measurements.json'
       - 'tools/design_archive.py'
       - 'tools/test_design_archive.py'
+      - 'tools/g1_if01_cpu_qualification_*'
+      - 'tests/host/test_g1_if01_*'
+      - 'docs/implementation/g1-if-01-semantic-encoding-candidate-*.json'
       - 'tools/verify_v0303_consolidated.py'
       - 'ports/chromium/profile_binding_candidates.json'
       - 'ports/chromium/b1_case_bindings.json'
@@ -124,6 +130,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B -m unittest tools.test_design_archive
+          python3 -B -m unittest discover -s tests/host -p 'test_g1_if01_*.py'
+          python3 -B tools/g1_if01_cpu_qualification_oracle.py \
+            | tee "$ARTIFACT_ROOT/if01-qualification.json"
           python3 -B tools/verify_v0303_consolidated.py --self-test \
             | tee "$ARTIFACT_ROOT/consolidated-check.json"
           python3 -B -m unittest -v tests.host.test_v0303_design_snapshots \

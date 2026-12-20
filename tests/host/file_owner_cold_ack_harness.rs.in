@@ -1,0 +1,295 @@
+// Host I/O only. Exercise the actual signed FILE journal owner's query
+// and two-turn allocation on stream zero, with the kernel's retained ACK.
+include!(FIXTURE_PATH);
+
+use core::sync::atomic::{AtomicBool, Ordering};
+use cyxia_kernel_core::security::{
+    file_receipt_query_v4::{MountedReceiptQuery, RECEIPT_KEY_BYTES},
+    file_receipt_store_v0199::RECEIPT_STORE_BYTES,
+    file_service_v4::{
+        REPLY_HEADER,
+        transactions::{self, RetainedAck, ack_retained_ticket},
+    },
+    recovery_v1::{RedoTransaction, retire_checkpointed_log},
+};
+
+const QUERY_BYTES: usize = REQUEST_HEADER + RECEIPT_KEY_BYTES;
+const ALLOC_BYTES: usize = REQUEST_HEADER + 16;
+static FENCED: AtomicBool = AtomicBool::new(false);
+
+// OWNER_FUNCTIONS
+
+fn restart(
+    disk: &mut PowerDisk,
+    config: &VerifiedOfflineConfig<'_>,
+    epoch: u64,
+) -> (SuperblockV1, MountEvidence, ReceiptQueryCaller) {
+    disk.cut();
+    let mut journal = Box::new(RecoveryWorkspace::new());
+    let sb = recover_checkpoint(disk, &mut journal, |io, sb| {
+        assert_eq!(mount(io, sb, config).boot.boot_epoch, epoch - 1);
+        Ok(())
+    })
+    .unwrap();
+    // As in the native reopen path, retire the old extent under the
+    // checkpoint owner's exclusive reservation before reusing journal space.
+    retire_checkpointed_log(disk, &mut journal, sb).unwrap();
+    let mut writer = RedoWriter::open(disk, &mut journal, sb).unwrap();
+    let state = TlsBootPolicy::new(config, None)
+        .unwrap()
+        .resident_state(epoch)
+        .unwrap();
+    let boot = BootEpochStoreV1 {
+        fs_uuid: sb.fs_uuid,
+        boot_epoch: epoch,
+    };
+    writer
+        .append(
+            writer.prepare(2).unwrap(),
+            &[
+                RedoImage {
+                    home: SECURITY,
+                    contents: &state.encode().unwrap(),
+                },
+                RedoImage {
+                    home: BOOT,
+                    contents: &boot.encode().unwrap(),
+                },
+            ],
+            reserve,
+        )
+        .unwrap();
+    let mounted = mount(&mut writer.committed_view(), sb, config);
+    assert_eq!(mounted.boot.boot_epoch, epoch);
+    let caller = ReceiptQueryCaller {
+        principal_id: config.principals()[0].id,
+        boot_epoch: epoch,
+        service_generation: 1,
+    };
+    (sb, mounted, caller)
+}
+
+fn overwrite(
+    writer: &mut RedoWriter<'_, PowerDisk>,
+    owner: &Owner<'_>,
+    file: Object,
+    key: ReceiptKey,
+) {
+    let frame = frame(5, key.request_id().unwrap(), &2u64.to_le_bytes());
+    let mut page = [0; BLOCK];
+    page[..FILE_BYTES.len()].fill(b'Z');
+    let (admission, ledger) = admit(owner, key, file, 1 << 13, &frame, &page);
+    let job = FsyncJob {
+        config: owner.config,
+        mounted: owner.mounted,
+        admission: &admission,
+        ledger: &ledger,
+        inode_id: file.inode,
+        cap_selector: CAP,
+        frame: &frame,
+        key,
+        grown_size: None,
+        pages: &[&page],
+    };
+    let mut work = Box::new(FsyncWorkspace::new());
+    for status in [2, 3] {
+        let FsyncProgress::Committed { receipt, .. } =
+            commit_segment_with_floor(writer, &job, &mut work, ROOT, reserve).unwrap()
+        else {
+            panic!("successor failed to advance")
+        };
+        assert_eq!(receipt.status, status);
+        assert_eq!(receipt.write_seq, 2);
+    }
+    let before = writer.evidence();
+    assert!(matches!(
+        commit_segment_with_floor(writer, &job, &mut work, ROOT, |_| unreachable!()).unwrap(),
+        FsyncProgress::AlreadyDone(receipt) if receipt.write_seq == 2
+    ));
+    assert_eq!(writer.evidence(), before);
+}
+
+#[test]
+fn retained_ack_cuts() {
+    let config = check_policy(CONFIG);
+    let (mut initial, sb, mounted) = initialize(&config);
+    let first = owner(&config, &mounted);
+    let (file, key) = {
+        let mut journal = Box::new(RecoveryWorkspace::new());
+        let mut writer = RedoWriter::open(&mut initial, &mut journal, sb).unwrap();
+        let mut work = Box::new(Workspace::new());
+        let root = Object {
+            inode: 0,
+            generation: 1,
+            acl_generation: 1,
+        };
+        let file = edit(&mut writer, &first, &mut work, root, 1, 1, b"cold.txt");
+        (file, issue(&mut writer, &first, &mut work, 0))
+    };
+    fsync(&mut initial, sb, &first, file, key, true).unwrap();
+    fsync(&mut initial, sb, &first, file, key, false).unwrap();
+    let id = key.request_id().unwrap();
+    let get = frame(11, id, &key.encode()).try_into().unwrap();
+    let mut payload = [0; 16];
+    payload[8..].copy_from_slice(&(key.request_seq + 1).to_le_bytes());
+    let next = frame(10, 0, &payload).try_into().unwrap();
+    let (checkpoint, second, caller) = restart(&mut initial, &config, 2);
+
+    // The ACK writes a REDO transaction with a prepare and a commit flush.
+    // Discard volatile data and all caller state after each boundary.
+    for flushes in 0..=2 {
+        let mut disk = initial.clone();
+        disk.flushes_left = Some(flushes);
+        let (old, ack) = {
+            let mut journal = Box::new(RecoveryWorkspace::new());
+            let mut writer = RedoWriter::open(&mut disk, &mut journal, checkpoint).unwrap();
+            let mut work = Box::new(Workspace::new());
+            let second_owner = owner(&config, &second);
+            let mut ready = false;
+            let before = writer.evidence();
+            verify_metadata_writes(&mut writer, &second).unwrap();
+            assert_eq!(
+                allocate(&mut writer, &second, &config, caller, &next, &mut ready),
+                Err(Error::Busy)
+            );
+            assert!(!ready);
+            let reply = query(&mut writer, &second, &config, caller, &get).unwrap();
+            assert_eq!(reply[24..26], 3u16.to_le_bytes());
+            assert_eq!(reply[120..128], 1u64.to_le_bytes());
+            let ack = frame(12, id, &[&key.encode()[..], &reply[80..112]].concat());
+            assert_eq!(
+                ack_retained_ticket(
+                    &mut writer,
+                    &second_owner,
+                    &mut work,
+                    caller,
+                    &ack,
+                    RetainedAck::PriorFile,
+                    |_| Err(Error::Busy)
+                ),
+                Err(Error::Busy)
+            );
+            assert_eq!(writer.evidence(), before);
+            assert_eq!(
+                query(&mut writer, &second, &config, caller, &get).unwrap(),
+                reply
+            );
+            let result = ack_retained_ticket(
+                &mut writer,
+                &second_owner,
+                &mut work,
+                caller,
+                &ack,
+                RetainedAck::PriorFile,
+                reserve,
+            );
+            if flushes == 2 {
+                assert_eq!(result.unwrap().request_id, id);
+                assert_eq!(
+                    writer.evidence().unwrap().transactions,
+                    before.unwrap().transactions + 1
+                );
+            } else {
+                assert_eq!(result, Err(Error::Unknown));
+                assert!(writer.evidence().is_none());
+            }
+            (reply, ack)
+        };
+
+        let fresh = {
+            let (sb, third, caller) = restart(&mut disk, &config, 3);
+            verify_file(&mut disk, file, true);
+            let mut journal = Box::new(RecoveryWorkspace::new());
+            let mut writer = RedoWriter::open(&mut disk, &mut journal, sb).unwrap();
+            let mut work = Box::new(Workspace::new());
+            let third_owner = owner(&config, &third);
+            let mut ready = false;
+            if flushes < 2 {
+                assert_eq!(
+                    query(&mut writer, &third, &config, caller, &get).unwrap(),
+                    old
+                );
+                assert_eq!(
+                    allocate(&mut writer, &third, &config, caller, &next, &mut ready),
+                    Err(Error::Busy)
+                );
+                assert!(!ready);
+                let retained = ack_retained_ticket(
+                    &mut writer,
+                    &third_owner,
+                    &mut work,
+                    caller,
+                    &ack,
+                    RetainedAck::PriorFile,
+                    reserve,
+                )
+                .unwrap();
+                assert_eq!(retained.request_id, id);
+            }
+            assert_eq!(
+                query(&mut writer, &third, &config, caller, &get),
+                Err(Error::Stale)
+            );
+            assert_eq!(
+                allocate(&mut writer, &third, &config, caller, &next, &mut ready),
+                Ok(None)
+            );
+            assert!(ready);
+            let fresh = allocate(&mut writer, &third, &config, caller, &next, &mut ready)
+                .unwrap()
+                .unwrap();
+            assert_eq!(fresh.issued_boot_epoch, 3);
+            assert_eq!(fresh.request_seq, key.request_seq + 1);
+            assert_eq!(fresh.stream_generation, key.stream_generation + 1);
+            assert_eq!(fresh.group_generation, key.group_generation + 1);
+            // Late ACK and duplicate ticket allocation cannot modify the new record.
+            let before = writer.evidence();
+            assert_eq!(
+                ack_retained_ticket(
+                    &mut writer,
+                    &third_owner,
+                    &mut work,
+                    caller,
+                    &ack,
+                    RetainedAck::PriorFile,
+                    |_| unreachable!()
+                ),
+                Err(Error::Stale)
+            );
+            assert_eq!(
+                allocate(&mut writer, &third, &config, caller, &next, &mut ready),
+                Ok(Some(fresh))
+            );
+            assert_eq!(writer.evidence(), before);
+            overwrite(&mut writer, &third_owner, file, fresh);
+            fresh
+        };
+
+        // Reboot once more to distinguish an issued ticket from a durable successor.
+        let (sb, fourth, caller) = restart(&mut disk, &config, 4);
+        let mut page = [0; BLOCK];
+        let offset = usize::from(file.inode) * INODE_BYTES;
+        disk.read(INODE_START + (offset / BLOCK) as u32, &mut page)
+            .unwrap();
+        let at = offset % BLOCK;
+        let inode = Inode::decode(&page[at..at + INODE_BYTES]).unwrap();
+        assert_eq!(inode.durable_write_seq, 2);
+        assert_eq!(inode.size, FILE_BYTES.len() as u64);
+        disk.read(inode.runs[0].physical, &mut page).unwrap();
+        assert_eq!(&page[..FILE_BYTES.len()], &[b'Z'; FILE_BYTES.len()]);
+        assert!(page[FILE_BYTES.len()..].iter().all(|&byte| byte == 0));
+        let mut journal = Box::new(RecoveryWorkspace::new());
+        let mut writer = RedoWriter::open(&mut disk, &mut journal, sb).unwrap();
+        let latest = frame(11, fresh.request_id().unwrap(), &fresh.encode())
+            .try_into()
+            .unwrap();
+        assert_eq!(
+            query(&mut writer, &fourth, &config, caller, &get),
+            Err(Error::Stale)
+        );
+        let reply = query(&mut writer, &fourth, &config, caller, &latest).unwrap();
+        assert_eq!(reply[24..26], 3u16.to_le_bytes());
+        assert_eq!(reply[120..128], 2u64.to_le_bytes());
+        assert_eq!(reply[80..112], Sha256::digest(page)[..]);
+    }
+}

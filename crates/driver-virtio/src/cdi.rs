@@ -5,14 +5,13 @@ pub use crate::reset::BlockResetBackend;
 use crate::{
     Error, Platform, Transport,
     block::{BatchedBlock, Operation, SECTOR_BYTES},
-    queue::{BatchMemory, Token},
-    transport::InstanceId,
+    queue::{BatchMemory, QueueBinding, Token},
 };
 use cyxia_contracts::{Generation, RedemptionId, TaskId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockRequestKeyV1 {
-    queue_instance: InstanceId,
+    binding: QueueBinding,
     holder: TaskId,
     holder_generation: Generation,
     grant: RedemptionId,
@@ -33,6 +32,31 @@ pub enum RequestStatus {
     Completed(Operation),
     Rejected(Error),
     Unknown(Error),
+}
+
+/// Only a checked completion can be read back as a receipt. The submit ID
+/// includes the original queue, slot and slot generation. Report payload
+/// bytes only, excluding the device status byte. This is not a wire format.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BlockReceiptV1 {
+    pub key: BlockRequestKeyV1,
+    pub submit_id: Token,
+    pub operation: Operation,
+    pub deadline_ns: u64,
+    pub transferred_bytes: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BlockShutdownV1(QueueBinding);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BlockShutdownStatus {
+    Draining,
+    Unknown(BlockRequestKeyV1),
+    Stopped {
+        backend: BlockResetBackend,
+        observed_ns: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,6 +106,7 @@ pub struct BlockSessionV1 {
     generation: Generation,
     last_issued: u64,
     closed: Option<Error>,
+    closing: bool,
     entry: Option<Entry>,
     stopped: Option<StoppedRequest>,
 }
@@ -109,6 +134,7 @@ impl BlockSessionV1 {
             generation,
             last_issued: 0,
             closed: None,
+            closing: false,
             entry: None,
             stopped: None,
         }
@@ -125,6 +151,9 @@ impl BlockSessionV1 {
     /// Reserve one local request for the caller's current grant. A sequence
     /// cannot repeat, even after rejection or pre-submission cancellation.
     pub fn next_key(&mut self, grant: RedemptionId) -> Result<BlockRequestKeyV1, Error> {
+        if self.closing {
+            return Err(Error::Device);
+        }
         if let Some(error) = self.closed {
             return Err(error);
         }
@@ -133,7 +162,7 @@ impl BlockSessionV1 {
         }
         let sequence = self.last_issued.checked_add(1).ok_or(Error::Exhausted)?;
         let key = BlockRequestKeyV1 {
-            queue_instance: self.device.as_ref().ok_or(Error::Device)?.queue_instance(),
+            binding: self.device.as_ref().ok_or(Error::Device)?.binding(),
             holder: self.holder,
             holder_generation: self.generation,
             grant,
@@ -240,6 +269,9 @@ impl BlockSessionV1 {
         }
         let input = request.write_data.as_ref().unwrap_or(&[0; SECTOR_BYTES]);
         let device = self.device.as_mut().ok_or(Error::Device)?;
+        if key.binding != device.binding() {
+            return Err(Error::Response);
+        }
         let result = device.begin_recorded(request.operation, input, true, p, |token| {
             entry.token = Some(token);
         });
@@ -294,7 +326,9 @@ impl BlockSessionV1 {
         let request = entry.request.as_ref().ok_or(Error::Response)?;
         let error = match device.poll_retained(p) {
             Ok(Some(done))
-                if Some(done.token) == entry.token && done.operation == request.operation =>
+                if done.binding == key.binding
+                    && Some(done.token) == entry.token
+                    && done.operation == request.operation =>
             {
                 if matches!(done.operation, Operation::Read(_)) {
                     device.copy_retained_read(done.token, done.operation, output)?;
@@ -313,22 +347,39 @@ impl BlockSessionV1 {
         Err(error)
     }
 
+    pub fn receipt(&self, key: BlockRequestKeyV1) -> Result<BlockReceiptV1, Error> {
+        let RequestStatus::Completed(operation) = self.query(key)? else {
+            return Err(Error::Busy);
+        };
+        let entry = self.entry.as_ref().ok_or(Error::Response)?;
+        let request = entry.request.as_ref().ok_or(Error::Response)?;
+        let submit_id = entry.token.ok_or(Error::Response)?;
+        let device = self.device.as_ref().ok_or(Error::Device)?;
+        if key.binding != device.binding()
+            || request.operation != operation
+            || !device.retains_completion(submit_id, operation)
+        {
+            return Err(Error::Response);
+        }
+        Ok(BlockReceiptV1 {
+            key,
+            submit_id,
+            operation,
+            deadline_ns: request.deadline_ns,
+            transferred_bytes: if operation == Operation::Flush {
+                0
+            } else {
+                SECTOR_BYTES
+            },
+        })
+    }
+
     pub fn acknowledge(&mut self, key: BlockRequestKeyV1) -> Result<(), Error> {
-        if self.stopped_request(key).is_some() {
-            return Err(Error::Busy);
-        }
-        let entry = self
-            .entry
-            .as_ref()
-            .filter(|entry| entry.key == key)
-            .ok_or(Error::Response)?;
-        if !matches!(entry.status, RequestStatus::Completed(_)) {
-            return Err(Error::Busy);
-        }
+        let receipt = self.receipt(key)?;
         self.device
             .as_mut()
             .ok_or(Error::Device)?
-            .acknowledge(entry.token.ok_or(Error::Response)?)?;
+            .acknowledge_bound(key.binding, receipt.submit_id, receipt.operation)?;
         self.entry = None;
         Ok(())
     }
@@ -342,6 +393,47 @@ impl BlockSessionV1 {
             }
             _ => Err(Error::Busy),
         }
+    }
+
+    /// Close admission before inspecting outstanding work. Prepared requests
+    /// never reached the queue and can be cancelled. Already-published work
+    /// keeps its original poll, delivery and recovery rights.
+    pub fn begin_shutdown(&mut self) -> Result<BlockShutdownV1, Error> {
+        let binding = self.device.as_ref().ok_or(Error::Device)?.binding();
+        self.closing = true;
+        if let Some(entry) = &mut self.entry
+            && entry.status == RequestStatus::Prepared
+        {
+            entry.status = RequestStatus::Rejected(Error::Device);
+        }
+        Ok(BlockShutdownV1(binding))
+    }
+
+    /// The exclusive recovery owner performs at most one bounded transport
+    /// stop. Neither reset nor a timeout can retire an unknown operation.
+    pub fn poll_shutdown(
+        &mut self,
+        ticket: BlockShutdownV1,
+        p: &impl Platform,
+    ) -> Result<BlockShutdownStatus, Error> {
+        let device = self.device.as_mut().ok_or(Error::Device)?;
+        if !self.closing || ticket.0 != device.binding() {
+            return Err(Error::Response);
+        }
+        if let Some(entry) = &self.entry {
+            return Ok(match entry.status {
+                RequestStatus::Unknown(_) => BlockShutdownStatus::Unknown(entry.key),
+                _ => BlockShutdownStatus::Draining,
+            });
+        }
+        let observed_ns = device.stop_drained(p)?;
+        if let Some(previous) = &self.stopped {
+            return Ok(BlockShutdownStatus::Unknown(previous.entry.key));
+        }
+        Ok(BlockShutdownStatus::Stopped {
+            backend: device.reset_backend(),
+            observed_ns,
+        })
     }
 
     /// Stop new submissions after the owning service has failed. Retain the
@@ -401,6 +493,9 @@ impl BlockSessionV1 {
         let original_token = entry.token.ok_or(Error::Response)?;
         let operation = entry.request.as_ref().ok_or(Error::Response)?.operation;
         let device = self.device.as_mut().ok_or(Error::Device)?;
+        if key.binding != device.binding() {
+            return Err(Error::Response);
+        }
         let backend = device.reset_backend();
         let supported = !mmio_only || backend == BlockResetBackend::ModernMmio;
         if supported {
@@ -433,6 +528,9 @@ impl BlockSessionV1 {
         key: BlockRequestKeyV1,
         p: &impl Platform,
     ) -> Result<(), Error> {
+        if self.closing {
+            return Err(Error::Device);
+        }
         if self.stopped_request(key).is_some() {
             return self.closed.map_or(Ok(()), Err);
         }
