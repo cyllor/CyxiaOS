@@ -1907,30 +1907,19 @@ pub(super) fn cpu0_general_retired() -> bool {
 /// `try_scheduler` refuses while any settlement mailbox is occupied, which
 /// the settlement quiescence check also requires.
 pub(super) fn cpu0_dispatch_quiescent() -> bool {
+    // A stopped RT owner is a fenced failure state. CPU0 GENERAL must not
+    // start its own workload turn after that stop, even after the worker has
+    // retired the RT scheduler entry; otherwise the budget-stop trial enters
+    // the RT ELF through the GENERAL record and stops publishing GENERAL
+    // progress. A terminal owner is permanent for this boot.
+    #[cfg(cyxia_business_realtime)]
+    if realtime::stopped_any() {
+        return false;
+    }
     try_scheduler(|scheduler| {
-        if scheduler.active(0).is_some() || scheduler.control_active(0).is_some() {
-            return false;
-        }
-        // A stopped RT owner is a fenced failure state. CPU0 GENERAL must
-        // not start its own workload turn until the existing RT recovery
-        // path has handled that stop; the RT budget-stop trial otherwise
-        // enters the RT ELF through the GENERAL record and loses progress.
-        #[cfg(cyxia_business_realtime)]
-        if realtime_owner_terminal(scheduler) {
-            return false;
-        }
-        true
+        scheduler.active(0).is_none() && scheduler.control_active(0).is_none()
     })
     .unwrap_or(false)
-}
-
-#[cfg(cyxia_business_realtime)]
-fn realtime_owner_terminal(scheduler: &Scheduler) -> bool {
-    let epoch = EPOCH.load(Ordering::Acquire);
-    unified_slots::RECORD_SLOTS
-        .into_iter()
-        .filter(|&slot| slot != 0)
-        .any(|slot| realtime::terminal(scheduler, thread(slot, epoch)))
 }
 
 /// No settlement mailbox (any CPU) is pending or still occupied. Combined

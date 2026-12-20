@@ -190,6 +190,14 @@ pub(super) fn terminal(scheduler: &Scheduler, task: ObjectKey) -> bool {
     status.failure.is_some()
 }
 
+/// A failed RT owner is permanently fenced for this boot. The scheduler
+/// entry may already be removed by worker retirement, so CPU0 GENERAL
+/// quiescence must consult the retained stop bit rather than re-deriving
+/// terminal state from a possibly absent thread.
+pub(super) fn stopped_any() -> bool {
+    STOPPED.iter().any(|stopped| stopped.load(Ordering::Acquire))
+}
+
 /// Called after an unstarted grant was returned under the same scheduler
 /// gate. A short F12 window or unrelated timer is retried. Only an actual
 /// job tail can make the next native entry impossible for the whole job.
