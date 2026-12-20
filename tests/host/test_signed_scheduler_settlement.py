@@ -754,20 +754,28 @@ fn slot_zero_fails_closed_while_legacy_slots_keep_their_record() {
     def test_recovered_completion_wakes_only_the_original_realtime_worker(self):
         settlement = SETTLEMENT.read_text()
         self.assertIn(
-            "pub(in super::super) struct Completion(Applied<'static, Request, Receipt>, usize);",
+            "pub(in super::super) struct Completion(Applied<'static, Request, Receipt>, usize, bool);",
             settlement,
         )
-        self.assertIn("Ok(Some(Completion(claim.applied(receipt), slot)))", settlement)
+        self.assertIn(
+            "Ok(Some(Completion(claim.applied(receipt), slot, realtime)))", settlement
+        )
+        recover = block(settlement, "fn recover_current(")
+        self.assertIn("scheduler\n            .active_is_realtime(&request.dispatch)\n            .unwrap_or(false);",
+                      recover)
+        self.assertLess(
+            recover.index("active_is_realtime(&request.dispatch)"),
+            recover.index("(apply(scheduler, request), realtime)"),
+        )
         complete = block(settlement, "pub(super) fn complete(completion: Completion)")
+        self.assertIn("let (slot, realtime) = (completion.1, completion.2);", complete)
+        self.assertIn("if realtime {", complete)
         self.assertEqual(complete.count("wake_completed_worker(slot)"), 1)
         self.assertLess(
             complete.index(".complete()"),
             complete.index("super::wake_completed_worker(slot)"),
         )
-        self.assertIn(
-            "#[cfg(cyxia_business_realtime)]\n    super::wake_completed_worker(slot);",
-            complete,
-        )
+        self.assertLess(complete.index("if realtime {"), complete.index("wake_completed_worker(slot)"))
         business = BUSINESS.read_text()
         wake = block(business, "pub(super) fn wake_completed_worker(slot: usize)")
         self.assertIn("cpu::registered_slot() != Some(0)", wake)
@@ -775,6 +783,7 @@ fn slot_zero_fails_closed_while_legacy_slots_keep_their_record() {
         self.assertIn("WAKE_TARGETS.target(0).is_none()", wake)
         self.assertIn("let Some(target) = WAKE_TARGETS.target(slot)", wake)
         self.assertIn("send_sgi(REALTIME_WAKE_IRQ as u8, target)", wake)
+        self.assertEqual(wake.count("send_sgi("), 1)
         self.assertNotIn("settlement::", wake)
         self.assertNotIn("loop", wake)
         self.assertNotIn("send_sgi(", complete)
