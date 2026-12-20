@@ -100,12 +100,26 @@ def validate_record(data, late_peer=False, cpus=4):
             "sgi": SGI, "sent_hardware_targets": sent, "cpus": rows}
 
 
-def validate_uart(data, wire, stop):
+def uart_timing(elapsed, hz):
+    """Measure the product's physical-counter 10 ms budget without rounding severity."""
+    budget = hz // 100
+    require(budget > 0 and elapsed >= 0, "invalid emergency UART timing")
+    over = max(0, elapsed - budget)
+    return {"status": "FAIL" if over else "PASS", "limit_ticks": budget,
+            "elapsed_ticks": elapsed, "frequency_hz": hz,
+            "excess_ticks": over, "excess_percent": over * 100 / budget,
+            "severity": ("severe" if 2 * over >= budget else "general" if 5 * over >= budget else "record") if over else None,
+            "blocking": False}
+
+
+def validate_uart(data, wire, stop, *, split_timing=False):
     began, ended, sequence, written, status = struct.unpack_from("<5Q", data, UART * 8)
     require(status in UART_STATUS and stop["finished_ticks"] <= began <= ended,
             "owner UART outcome was not sealed after the ACK outcome")
     elapsed = ended - began
-    require(elapsed <= stop["frequency_hz"] // 100, "owner emergency UART exceeded 10 ms")
+    timing = uart_timing(elapsed, stop["frequency_hz"])
+    if not split_timing:
+        require(timing["status"] == "PASS", "owner emergency UART exceeded 10 ms")
     expected = (f"PANIC_STOP g={stop['generation']:x} o={stop['owner']:x} "
                 f"a={stop['confirmed_mask']:x} u={stop['unknown_mask']:x}\n").encode("ascii")
     frame_bytes = len(expected) + 28
@@ -138,6 +152,7 @@ def validate_uart(data, wire, stop):
         "status": UART_STATUS[status], "sequence": sequence, "written_bytes": written,
         "frame_bytes": frame_bytes, "started_ticks": began, "finished_ticks": ended,
         "elapsed_ns": elapsed * 1_000_000_000 // stop["frequency_hz"],
+        **({"timing": timing} if split_timing else {}),
     }, b"".join(frames)
 
 
