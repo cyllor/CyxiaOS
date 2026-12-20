@@ -1,0 +1,154 @@
+{
+  "artifact_format": "cyxia-f02-deployment-profile-candidate/v1",
+  "base_commit": "05691612c270a9b2c11f28cbb4998fecf2647753",
+  "deployed": false,
+  "deployment_profile_id": "REF-A53-QEMU-4-CANDIDATE-20261220",
+  "derived_checks": {
+    "aggregate_cpu_supply_ns": 70000000,
+    "eligible_cpu_count_matches_supply_entries": true,
+    "per_cpu_supply_plus_system_reserve_ns": 27500000,
+    "recovery_reserve_le_total": true,
+    "subject_quota_equals_total": true,
+    "total_le_aggregate_supply": true
+  },
+  "digest_scope": "sha256 over the exact UTF-8 bytes of this file; this file contains no self-referential digest value",
+  "formal_gate_changed": false,
+  "frozen": false,
+  "g1": "NOT_READY",
+  "note": "REF-A53-QEMU-4 transition/reference candidate only. Not signed, not deployed, not formally frozen, and not the unique design value. The current DomainBudget has no independent recovery pool, so the 8 ms recovery reserve is declared metadata only and is not independently protected by a ledger.",
+  "parameters": {
+    "accounting_period_ns": {
+      "source": "REF-A53-QEMU-4 reference period 100 ms (F11); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "ns",
+      "value": 100000000
+    },
+    "admission_capacity": {
+      "source": "REF-A53-QEMU-4 control submission queue 64 slots (F11); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "records",
+      "value": 64
+    },
+    "advice_active_capacity": {
+      "source": "REF-A53-QEMU-4 64 advice slots (F11); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "records",
+      "value": 64
+    },
+    "advice_stream_capacity": {
+      "source": "Candidate 16 protected advice streams for the REF-A53-QEMU-4 reference topology; no frozen REF value exists, reference candidate only.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "streams",
+      "value": 16
+    },
+    "audit_segment_capacity": {
+      "source": "REF-A53-QEMU-4 64 audit slots (16 groups x 3 + admin 8 + recovery 8) (F13); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "segments",
+      "value": 64
+    },
+    "completion_capacity": {
+      "source": "REF-A53-QEMU-4 ordinary completion queue 64 slots (F11); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "records",
+      "value": 64
+    },
+    "counter_bit_width": {
+      "source": "Candidate 64-bit internal counter width for the REF-A53-QEMU-4 reference topology; legacy wire widths are unchanged and per-object width binding is still required.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "bits",
+      "value": 64
+    },
+    "cpu_budget_total_ns": {
+      "source": "REF-A53-QEMU-4 logical-control aggregate 70 ms CPU time per 100 ms (F11); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "ns",
+      "value": 70000000,
+      "verbatim_source": "REF-A53-QEMU-4 可采用 100 ms 周期、逻辑控制合计 70 ms CPU 时间及其中 8 ms 恢复参考子预算；不预留任何长期专用核，也不把旧每业务核 90+10 ms 直接叠加为新硬承诺。 (F11_AI控制平面与策略闭环.md, 6.5 计算 row)"
+    },
+    "dma_descriptor_capacity": {
+      "source": "REF-A53-QEMU-4 in-flight descriptor reference upper bound 256 and I/O software queue 256 (F08/F11); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "descriptors",
+      "value": 256
+    },
+    "eligible_cpu_count": {
+      "source": "REF-A53-QEMU-4 reference topology: 4 vCPUs (F02/F08/F13/F15); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "count",
+      "value": 4
+    },
+    "irq_disabled_budget_ns": {
+      "source": "REF-A53-QEMU-4 continuous IRQ-off reference threshold <= 50 us (F04/F08); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "ns",
+      "value": 50000
+    },
+    "recovery_cpu_reserve_ns": {
+      "source": "REF-A53-QEMU-4 8 ms recovery reference sub-budget inside the 70 ms total (F11); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "ns",
+      "value": 8000000,
+      "verbatim_source": "REF-A53-QEMU-4 可采用 100 ms 周期、逻辑控制合计 70 ms CPU 时间及其中 8 ms 恢复参考子预算；不预留任何长期专用核，也不把旧每业务核 90+10 ms 直接叠加为新硬承诺。 (F11_AI控制平面与策略闭环.md, 6.5 计算 row)"
+    },
+    "recovery_record_capacity": {
+      "source": "REF-A53-QEMU-4 recovery completion queue 64 slots (F11); reference candidate only, not signed/deployed/frozen.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "records",
+      "value": 64
+    },
+    "result_retention_ns": {
+      "source": "Candidate 10 s aligned with the REF-A53-QEMU-4 reference plan lease 10 s (F11); no frozen result-retention REF value exists, reference candidate only.",
+      "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+      "unit": "ns",
+      "value": 10000000000
+    }
+  },
+  "per_cpu_supply": [
+    {
+      "cpu_id": 0,
+      "generation": 1,
+      "supply_ns": 17500000,
+      "supply_source": "Candidate-derived equal share of the 70 ms logical-control total across 4 eligible CPUs (70 ms / 4 = 17.5 ms); not a normative guarantee and not measured platform supply.",
+      "system_reserve_ns": 10000000,
+      "system_reserve_source": "Candidate-derived per-CPU IRQ/maintenance system reserve at the legacy 100 ms maintenance-reserve scale (10 ms); not a normative guarantee and not a new hard commitment."
+    },
+    {
+      "cpu_id": 1,
+      "generation": 1,
+      "supply_ns": 17500000,
+      "supply_source": "Candidate-derived equal share of the 70 ms logical-control total across 4 eligible CPUs (70 ms / 4 = 17.5 ms); not a normative guarantee and not measured platform supply.",
+      "system_reserve_ns": 10000000,
+      "system_reserve_source": "Candidate-derived per-CPU IRQ/maintenance system reserve at the legacy 100 ms maintenance-reserve scale (10 ms); not a normative guarantee and not a new hard commitment."
+    },
+    {
+      "cpu_id": 2,
+      "generation": 1,
+      "supply_ns": 17500000,
+      "supply_source": "Candidate-derived equal share of the 70 ms logical-control total across 4 eligible CPUs (70 ms / 4 = 17.5 ms); not a normative guarantee and not measured platform supply.",
+      "system_reserve_ns": 10000000,
+      "system_reserve_source": "Candidate-derived per-CPU IRQ/maintenance system reserve at the legacy 100 ms maintenance-reserve scale (10 ms); not a normative guarantee and not a new hard commitment."
+    },
+    {
+      "cpu_id": 3,
+      "generation": 1,
+      "supply_ns": 17500000,
+      "supply_source": "Candidate-derived equal share of the 70 ms logical-control total across 4 eligible CPUs (70 ms / 4 = 17.5 ms); not a normative guarantee and not measured platform supply.",
+      "system_reserve_ns": 10000000,
+      "system_reserve_source": "Candidate-derived per-CPU IRQ/maintenance system reserve at the legacy 100 ms maintenance-reserve scale (10 ms); not a normative guarantee and not a new hard commitment."
+    }
+  ],
+  "profile_candidate_json_unchanged": "docs/design/v0.30.3/contracts/g1/profile_candidate.json remains Proposed with 14 UNBOUND parameters",
+  "recovery_pool_limitation": "Current DomainBudget has no independent recovery pool. REF_A53_RECOVERY_CPU_RESERVE_NS is declared candidate metadata; the single subject quota consumes the full parent total and no separate recovery credit or isolation is claimed.",
+  "signed": false,
+  "status": "REF_A53_QEMU_4_REFERENCE_CANDIDATE_ONLY",
+  "subject_quotas": [
+    {
+      "cpu_ns": 70000000,
+      "generation": 1,
+      "parallel": 4,
+      "source": "Single candidate subject quota equals the 70 ms parent total with parallel=4. The current DomainBudget type has one root and no independent recovery pool: the 8 ms recovery reserve is metadata only and is NOT separately protected by a ledger.",
+      "subject_id": 1
+    }
+  ]
+}

@@ -144,6 +144,9 @@ v0303-control-table-trial = ["v0302-candidate"]
 # completion-supply eligibility-model dependency, and the W08 settlement
 # wake-route seam. Default off; no mask/CPU0/default gate change.
 unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]
+# Independent signed ABI3 experiment. Keep the kernel's older A09 feature
+# and the production defaults unchanged.
+v0303-domain-budget-trial = ["cyxia-kernel-core/unified-cpu-pool", "cyxia-prototype/unified-cpu-pool"]
 # Isolated EL1 window protocol fixture. Each negative image terminates; it
 # never installs a recoverable fault handler or authorizes a business package.
 v0303-window-selftest = ["v0302-candidate", "v020-production"]

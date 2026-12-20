@@ -86,6 +86,7 @@ RUN_CASES = {"periodic-on": ("periodic", "on"), "periodic-off": ("periodic", "of
 PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 REQUIRED_FEATURES = {"default", "v0199-local-native", "v020-production", "v0303-realtime",
                      "v0303-linux-process-trial"}
+DOMAIN_TRIAL = "v0303-domain-budget-trial"
 FORBIDDEN_FEATURES = {"v0303-realtime-selftest", "v0303-realtime-strict-selftest",
                       "v020-production-diagnostic", "v0303-linux-vm-trial",
                       "v0303-dynamic-runtime-trial", "v020-el1-kaslr"}
@@ -747,7 +748,8 @@ def checked_build(messages, target_dir, *, signed, control_plane="off"):
                                  control_plane=control_plane, realtime=True)
 
 
-def checked_catalog_build(messages, target_dir, *, signed, control_plane, realtime):
+def checked_catalog_build(messages, target_dir, *, signed, control_plane, realtime,
+                          domain_budget_trial=False):
     """Identify the signed root build, including presence or absence of an RT policy."""
     rows = [json.loads(line) for line in Path(messages).read_text().splitlines()]
     finished = [row for row in rows if row.get("reason") == "build-finished"]
@@ -768,14 +770,19 @@ def checked_catalog_build(messages, target_dir, *, signed, control_plane, realti
     # The historical selftest/smp-selftest aliases are dependencies of the
     # normal v020-production bring-up itself. No additional fixture feature
     # is allowed; the real production cfgs below identify the selected path.
-    require(REQUIRED_FEATURES <= features and not features & FORBIDDEN_FEATURES
-            and features <= REQUIRED_FEATURES | {"legacy-desktop", "selftest", "smp-selftest"},
+    required = REQUIRED_FEATURES | ({DOMAIN_TRIAL} if domain_budget_trial else set())
+    require(required <= features and not features & FORBIDDEN_FEATURES
+            and features <= required | {"legacy-desktop", "selftest", "smp-selftest"},
             "kernel feature profile changed")
     scripts = [row for row in rows if row.get("reason") == "build-script-executed"
                and row.get("package_id") == kernel["package_id"]]
     require(len(scripts) == 1, "kernel build-script identity is ambiguous")
     script = scripts[0]
     cfgs = set(script.get("cfgs", []))
+    if domain_budget_trial:
+        require(control_plane == "off" and not realtime and "cyxia_mobile_roots" in cfgs
+                and "cyxia_completion_supply" not in cfgs,
+                "expected the isolated mobile GENERAL domain trial")
     require(control_plane in ("on", "off") and REQUIRED_CFGS - {"cyxia_business_realtime"} <= cfgs
             and ("cyxia_business_realtime" in cfgs) is realtime
             and ("cyxia_control_plane_disabled" in cfgs) == (control_plane == "off")
@@ -984,7 +991,8 @@ def build(output, fixture, cargo, rustc, control_plane="off"):
     return build_signed_fixture(output, fixture, cargo, rustc, control_plane, realtime=True)
 
 
-def build_signed_fixture(output, fixture, cargo, rustc, control_plane, *, realtime):
+def build_signed_fixture(output, fixture, cargo, rustc, control_plane, *, realtime,
+                         domain_budget_trial=False):
     from v0303_linux_process_fixture import sign_lifecycle
     target = output / "target"
     target.mkdir()
@@ -1000,14 +1008,19 @@ def build_signed_fixture(output, fixture, cargo, rustc, control_plane, *, realti
         env["CYXIA_STARTUP_ROLE_PACKAGES_DIR"] = str(fixture / "control-roles")
     command = [str(cargo), "build", "--locked", "--offline", "--release", "--target", TARGET,
                "-p", "cyxia-kernel", "--message-format=json-render-diagnostics"]
+    if domain_budget_trial:
+        require(not realtime and control_plane == "off", "domain trial requires GENERAL roots")
+        env["CYXIA_COMPLETION_SUPPLY"] = "0"
+        command.extend(["--features", DOMAIN_TRIAL])
     records = []
     for stage, signed in (("unsigned", False), ("signed", True)):
         messages = output / (stage + "-cargo.jsonl")
         with messages.open("wb") as stdout, (output / (stage + "-build.log")).open("wb") as stderr:
             compiled = subprocess.run(command, cwd=ROOT, env=env, stdout=stdout, stderr=stderr, timeout=600)
-        require(compiled.returncode == 0, "default production " + stage + " build failed; see build log")
+        require(compiled.returncode == 0, "signed catalog " + stage + " build failed; see build log")
         record = checked_catalog_build(messages, target, signed=signed,
-                                       control_plane=control_plane, realtime=realtime)
+                                       control_plane=control_plane, realtime=realtime,
+                                       domain_budget_trial=domain_budget_trial)
         records.append(record)
         if not signed:
             sign_lifecycle(fixture, Path(record["message"]))

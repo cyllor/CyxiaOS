@@ -18,12 +18,24 @@
 //!
 //! A `StoppedDispatch` can only be minted by consuming the unique
 //! `DispatchHandle` returned with a scheduler grant. Settlement and migration
-//! operate on it through `&mut StoppedDispatch`: every rejection leaves the
+//! operate on it through `&mut StoppedDispatch`. A preflight refusal leaves the
 //! token's proof and owner snapshot untouched, and the scheduler owner custody
 //! in place. The ordinary accounting and relocation transitions are first run
 //! on an accounting-only snapshot; the real scheduler and owner are changed
 //! only after both transitions succeed. On success the one-shot proof is
-//! consumed, so one physical stop is committed at most once.
+//! consumed, so one physical stop is committed at most once. A terminal
+//! charge commits the stop even though admission fails with Budget.
+//!
+//! A kernel-core `DomainBudget` parent may be attached to the same
+//! `Scheduler` before an owner-bound dispatch. The ordinary dispatch path
+//! then arms one parent turn for the same grant. Because an armed parent
+//! turn is `Running` (the parent only offers `cancel` for `Reserved` turns),
+//! every rejection which happens after the grant was selected rolls both
+//! ledgers back by settling the parent at exactly zero measured CPU through
+//! the existing staged ns bridge, then committing the identical zero local
+//! transition. `cancel_owned_unstarted` exposes the same rollback for an
+//! unused owner grant. Without an attached domain the historical
+//! `cancel_unstarted` path is unchanged.
 
 use super::{CpuLayout, Dispatch, Error as SchedulerError, ExecutionStop, RunState, Scheduler};
 use cyxia_kernel_core::control_plane::Identity;
@@ -69,11 +81,14 @@ pub struct StopReceipt {
 
 /// A scheduler grant paired with the one owner custody and dispatch handle
 /// for that exact dispatch. Not `Clone`: `stop` consumes it and mints the only
-/// usable `StopProof`. The `OwnerState` itself remains held by the scheduler.
+/// usable `StopProof`. `cancel_owned_unstarted` consumes the handle without a
+/// stop proof; a token cancelled that way can no longer be settled. The
+/// `OwnerState` itself remains held by the scheduler.
 #[derive(Debug)]
 pub struct OwnedDispatch {
     dispatch: Dispatch,
-    handle: DispatchHandle,
+    identity: DispatchIdentity,
+    handle: Option<DispatchHandle>,
     owner: OwnerIdentity,
 }
 
@@ -88,22 +103,24 @@ impl OwnedDispatch {
 
     /// The exact in-flight dispatch identity, including its instance tag.
     pub const fn identity(&self) -> DispatchIdentity {
-        self.handle.identity()
+        self.identity
     }
 
     /// Record the trusted adapter's stop observation for this exact dispatch.
     /// A timeout, IRQ delivery or changed topology is not a stop observation
-    /// and has no `ExecutionStop` variant.
-    pub fn stop(self, outcome: ExecutionStop) -> StoppedDispatch {
+    /// and has no `ExecutionStop` variant. If the token was already cancelled
+    /// through `cancel_owned_unstarted`, the handle is gone and the returned
+    /// `StoppedDispatch` has no proof, so it cannot settle any ledger.
+    pub fn stop(mut self, outcome: ExecutionStop) -> StoppedDispatch {
         let outcome = match outcome {
             ExecutionStop::NotEntered => StopOutcome::NotEntered,
             ExecutionStop::Returned => StopOutcome::Returned,
         };
-        let identity = self.handle.identity();
+        let identity = self.identity;
         StoppedDispatch {
             dispatch: self.dispatch,
             identity,
-            proof: Some(self.handle.stop(outcome)),
+            proof: self.handle.take().map(|handle| handle.stop(outcome)),
             owner: self.owner,
         }
     }
@@ -111,8 +128,8 @@ impl OwnedDispatch {
 
 /// A stopped scheduler dispatch with its exact, single-use stop proof and the
 /// owner snapshot of that same dispatch. The proof is `Some` until a
-/// successful settlement or migration consumes it; every rejected transition
-/// leaves it intact for a corrected retry.
+/// completed charge or migration consumes it. A preflight refusal leaves it
+/// intact for a corrected retry.
 #[derive(Debug)]
 pub struct StoppedDispatch {
     dispatch: Dispatch,
@@ -248,6 +265,92 @@ fn validate_receipt(outcome: StopOutcome, receipt: &StopReceipt) -> Result<(), O
 }
 
 impl Scheduler {
+    /// Domain-aware rollback of a grant that was selected but never entered
+    /// execution. With an attached parent the turn is already `Running` and
+    /// cannot be cancelled; settle the parent with exactly zero measured CPU
+    /// (derived from the pending turn's own start sample by the existing ns
+    /// bridge) and run the identical local transition. Without an attached
+    /// domain, return only the local reservation.
+    pub(super) fn rollback_unstarted_dispatch(
+        &mut self,
+        dispatch: Dispatch,
+        now: u64,
+    ) -> Result<(), SchedulerError> {
+        self.time(now)?;
+        if now < dispatch.started_ns {
+            return Err(SchedulerError::Range);
+        }
+        if self.domain.is_some() {
+            if self.active(usize::from(dispatch.cpu)) != Some(dispatch) {
+                return Err(SchedulerError::Stale);
+            }
+            self.stage_domain_measurement_ns(dispatch, 0, dispatch.started_ns)?;
+            return self.settle_dispatch(
+                dispatch,
+                0,
+                RunState::Runnable,
+                dispatch.started_ns,
+                false,
+            );
+        }
+        self.cancel_unstarted_local(dispatch, now)
+    }
+
+    /// Report the original owner-setup failure after returning the selected
+    /// grant to both ledgers. A rollback failure is surfaced instead of the
+    /// original error because silently keeping the grant would leak credit.
+    fn rollback_owned_failure(
+        &mut self,
+        dispatch: Dispatch,
+        now: u64,
+        error: OwnerWiringError,
+    ) -> OwnerWiringError {
+        match self.rollback_unstarted_dispatch(dispatch, now) {
+            Ok(()) => error,
+            Err(error) => error.into(),
+        }
+    }
+
+    /// Candidate domain-aware cancellation of an owner-bound grant which has
+    /// not entered execution. Consumes the dispatch handle and mints its
+    /// one-shot `NotEntered` proof; both the local `Dispatch` reservation
+    /// and, when a parent was attached before the dispatch, the parent turn
+    /// are returned without charging any CPU time. The retained owner custody
+    /// (instance, sequence and epoch) stays in the scheduler for the next
+    /// dispatch, exactly like a settled stop. A dispatch that was stopped
+    /// must use `settle_owned` instead.
+    ///
+    /// The token is borrowed so a refused cancellation leaves it intact: the
+    /// caller can correct the request (for example a stale `now`) and retry.
+    pub fn cancel_owned_unstarted(
+        &mut self,
+        owned: &mut OwnedDispatch,
+        now: u64,
+    ) -> Result<(), OwnerWiringError> {
+        let dispatch = owned.dispatch;
+        if now < self.last_now_ns() {
+            return Err(SchedulerError::Stale.into());
+        }
+        if now < dispatch.started_ns {
+            return Err(SchedulerError::Range.into());
+        }
+        let slot = self.thread(dispatch.thread)?;
+        let owner = self.owners[slot].as_ref().ok_or(OwnerError::NoInFlight)?;
+        if owner.identity() != owned.owner || owner.in_flight() != Some(owned.identity) {
+            return Err(OwnerWiringError::StaleBinding);
+        }
+        if self.active(usize::from(dispatch.cpu)) != Some(dispatch) {
+            return Err(OwnerWiringError::StaleBinding);
+        }
+        self.rollback_unstarted_dispatch(dispatch, now)?;
+        let handle = owned.handle.take().ok_or(OwnerError::NoInFlight)?;
+        let proof = handle.stop(StopOutcome::NotEntered);
+        let owner = self.owners[slot].as_mut().ok_or(OwnerError::NoInFlight)?;
+        let outcome = owner.commit_stop(proof)?;
+        debug_assert_eq!(outcome, StopOutcome::NotEntered);
+        Ok(())
+    }
+
     /// Candidate form of the ordinary `dispatch` path under the explicit
     /// `unified-cpu-pool` feature. It runs the existing selection, charging and
     /// accounting unchanged, then returns the grant paired with the
@@ -279,15 +382,13 @@ impl Scheduler {
         let (thread, cpu_ref) = match binding(&dispatch) {
             Ok(binding) => binding,
             Err(error) => {
-                let _ = self.cancel_unstarted(dispatch, now);
-                return Err(error);
+                return Err(self.rollback_owned_failure(dispatch, now, error));
             }
         };
         let slot = match self.thread(dispatch.thread) {
             Ok(slot) => slot,
             Err(error) => {
-                let _ = self.cancel_unstarted(dispatch, now);
-                return Err(error.into());
+                return Err(self.rollback_owned_failure(dispatch, now, error.into()));
             }
         };
         let existing = self.owners[slot].as_ref().and_then(|owner| {
@@ -299,24 +400,24 @@ impl Scheduler {
             match OwnerState::new(thread, cpu_ref, owner_epoch) {
                 Ok(owner) => self.owners[slot] = Some(owner),
                 Err(error) => {
-                    let _ = self.cancel_unstarted(dispatch, now);
-                    return Err(error.into());
+                    return Err(self.rollback_owned_failure(dispatch, now, error.into()));
                 }
             }
         } else {
             let (retained_epoch, retained_cpu, stopped) =
                 existing.ok_or_else(|| OwnerError::NoInFlight)?;
             if retained_epoch != owner_epoch {
-                let _ = self.cancel_unstarted(dispatch, now);
-                return Err(OwnerError::StaleOwner.into());
+                return Err(self.rollback_owned_failure(
+                    dispatch,
+                    now,
+                    OwnerError::StaleOwner.into(),
+                ));
             }
             if let Err(error) = validate_current_cpu(retained_cpu, cpu_ref) {
-                let _ = self.cancel_unstarted(dispatch, now);
-                return Err(error.into());
+                return Err(self.rollback_owned_failure(dispatch, now, error.into()));
             }
             if !stopped {
-                let _ = self.cancel_unstarted(dispatch, now);
-                return Err(OwnerError::Busy.into());
+                return Err(self.rollback_owned_failure(dispatch, now, OwnerError::Busy.into()));
             }
         }
         let handle = match self.owners[slot]
@@ -326,11 +427,10 @@ impl Scheduler {
         {
             Ok(handle) => handle,
             Err(error) => {
-                let _ = self.cancel_unstarted(dispatch, now);
                 if created {
                     self.owners[slot] = None;
                 }
-                return Err(error.into());
+                return Err(self.rollback_owned_failure(dispatch, now, error.into()));
             }
         };
         let owner = self.owners[slot]
@@ -346,17 +446,35 @@ impl Scheduler {
                 .as_mut()
                 .expect("owner just installed")
                 .commit_stop(proof);
-            let _ = self.cancel_unstarted(dispatch, now);
             if created {
                 self.owners[slot] = None;
             }
-            return Err(OwnerWiringError::StaleBinding);
+            return Err(self.rollback_owned_failure(dispatch, now, OwnerWiringError::StaleBinding));
         }
         Ok(Some(OwnedDispatch {
             dispatch,
-            handle,
+            identity: handle.identity(),
+            handle: Some(handle),
             owner,
         }))
+    }
+
+    /// A measured overrun or late lease retires the credit. Retire the
+    /// matching proof on the original CPU even when migration was requested.
+    /// A refused receipt still owns its credit and can be corrected.
+    fn finish_owner_charge(
+        &mut self,
+        stopped: &mut StoppedDispatch,
+        slot: usize,
+        result: Result<(), SchedulerError>,
+    ) -> Result<(), OwnerWiringError> {
+        if result == Err(SchedulerError::Budget)
+            && self.active(usize::from(stopped.dispatch.cpu)).is_none()
+        {
+            let owner = self.owners[slot].as_mut().ok_or(OwnerError::NoInFlight)?;
+            owner.commit_stop(stopped.proof.take().ok_or(OwnerError::NoInFlight)?)?;
+        }
+        result.map_err(Into::into)
     }
 
     /// Candidate final settlement through the ordinary accounting transition.
@@ -382,20 +500,27 @@ impl Scheduler {
         let outcome = validate_stopped(owner, &dispatch, proof)?;
         validate_receipt(outcome, &receipt)?;
         let mut preflight = self.accounting_snapshot();
-        preflight.settle_dispatch(
+        match preflight.settle_dispatch(
             dispatch,
             receipt.actual_ns,
             receipt.state,
             receipt.finished_ns,
             receipt.ran_workload,
-        )?;
-        self.settle_dispatch(
+        ) {
+            Ok(()) => (),
+            Err(SchedulerError::Budget)
+                if self.domain.is_some()
+                    && preflight.active(usize::from(dispatch.cpu)).is_none() => {}
+            Err(error) => return Err(error.into()),
+        }
+        let result = self.settle_dispatch(
             dispatch,
             receipt.actual_ns,
             receipt.state,
             receipt.finished_ns,
             receipt.ran_workload,
-        )?;
+        );
+        self.finish_owner_charge(stopped, slot, result)?;
         let proof = stopped.proof.take().ok_or(OwnerError::NoInFlight)?;
         let owner = self.owners[slot].as_mut().ok_or(OwnerError::NoInFlight)?;
         let committed = owner.commit_stop(proof)?;
@@ -473,21 +598,27 @@ impl Scheduler {
             return Err(SchedulerError::Stale.into());
         }
         let mut preflight = self.accounting_snapshot();
-        preflight.settle_dispatch(
+        match preflight.settle_dispatch(
             dispatch,
             receipt.actual_ns,
             receipt.state,
             receipt.finished_ns,
             receipt.ran_workload,
-        )?;
-        preflight.relocate(dispatch.thread, target_cpu, layout, now)?;
-        self.settle_dispatch(
+        ) {
+            Ok(()) => preflight.relocate(dispatch.thread, target_cpu, layout, now)?,
+            Err(SchedulerError::Budget)
+                if self.domain.is_some()
+                    && preflight.active(usize::from(dispatch.cpu)).is_none() => {}
+            Err(error) => return Err(error.into()),
+        }
+        let result = self.settle_dispatch(
             dispatch,
             receipt.actual_ns,
             receipt.state,
             receipt.finished_ns,
             receipt.ran_workload,
-        )?;
+        );
+        self.finish_owner_charge(stopped, slot, result)?;
         self.relocate(dispatch.thread, target_cpu, layout, now)?;
         let proof = stopped.proof.take().ok_or(OwnerError::NoInFlight)?;
         let owner = self.owners[slot].as_mut().ok_or(OwnerError::NoInFlight)?;
