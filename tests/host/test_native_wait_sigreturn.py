@@ -54,11 +54,11 @@ def source(runtime_text=None, mutation=None):
         "pipes:Pipes,exec_in_progress:Option<usize>,parent_exited:bool,"
         "exec:Option<Exec>,child:Option<Child>,exit_code:u8 }")
     common = replace_once(common, "struct Group<'a> { runtime:Runtime<'a>,vm:VmOwner<'a> }",
-        "struct Group<'a> { runtime:Runtime<'a>,vm:VmOwner<'a>,owner:Space,receipt:Option<Receipt> }")
+        "struct Group<'a> { runtime:Runtime<'a>,vm:VmOwner<'a>,owner:Space,receipt:Option<Receipt>,vfork_grant:bool }")
     common = replace_once(common,
         "pipes:Pipes::new(),exec_in_progress:None,parent_exited:false},vm:VmOwner{memory}}",
         "pipes:Pipes::new(),exec_in_progress:None,parent_exited:false,exec:None,child:None,exit_code:0},"
-        "vm:VmOwner{memory},owner:Space{actor:Identity{id:1,generation:1},asid:0},receipt:None}")
+        "vm:VmOwner{memory},owner:Space{actor:Identity{id:1,generation:1},asid:0},receipt:None,vfork_grant:false}")
     common = replace_once(common, "fn runtime_current_space(&self)->Space { Space }",
                           "fn runtime_current_space(&self)->Space { self.owner }")
     common = replace_once(common, "fn runtime_space_for(&self,_:usize)->Space { Space }",
@@ -84,9 +84,9 @@ def source(runtime_text=None, mutation=None):
     elif mutation == "bypass-process-sandbox":
         result = replace_once(result, "if !allowed {", "if false {")
     elif mutation == "alias-vfork-to-thread":
-        result = replace_once(result,
-            "Ok(Some(ProcessCall::Vfork)) => Err(RuntimeError::Rejected(-95)),",
-            "Ok(Some(ProcessCall::Vfork)) => self.runtime_clone(context).map(|v| v as i64),")
+        branch = block(result, "Ok(Some(ProcessCall::Vfork)) => match")
+        result = replace_once(result, branch,
+            "Ok(Some(ProcessCall::Vfork)) => self.runtime_clone(context).map(|v| v as i64)")
     elif mutation is not None:
         raise AssertionError("unknown sigreturn mutation: " + mutation)
     return result
@@ -133,7 +133,7 @@ class NativeWaitSigreturnTests(unittest.TestCase):
     def test_actual_sigreturn_and_dispatch_continuation(self):
         result = execute(self.directory / "actual", self.libraries)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("13 passed", result.stdout)
+        self.assertIn("14 passed", result.stdout)
         print(result.stdout)
 
     def test_frame_mask_and_saved_register_negative_controls(self):

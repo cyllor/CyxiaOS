@@ -37,6 +37,17 @@ class WiringTests(unittest.TestCase):
                    (runtime, "self.runtime_authenticate(captured_root)"),
                    (runtime, "self.runtime_sandbox().allows(nr)"),
                    (runtime, "self.runtime_pipe_io("),
+                   (runtime, "self.runtime_linux_fork(context, false)"),
+                   (runtime, "self.runtime_linux_fork(context, true)"),
+                   (services + "/native_runtime/linux_fork.rs", ".prepare_linux_fork("),
+                   (services + "/native_runtime/linux_fork.rs", "authorize_static_derivation("),
+                   (services + "/native_runtime/linux_fork.rs", "view.jit_allows_exec()"),
+                   (services + "/native_runtime/linux_fork.rs", "view.fixed_fork_ready()"),
+                   (services + "/native_runtime/vfork.rs", "self.runtime_return_vfork_pid()"),
+                   (services + ".rs", "self.runtime_release_vfork_exit()"),
+                   (runtime, "self.runtime_commit_vfork_exec("),
+                   ("crates/kernel-core/src/security/inheritance_matrix.rs", "profile.allows_linux_fork()"),
+                   ("crates/kernel-core/src/security/inheritance_matrix.rs", "profile.allows_linux_vfork()"),
                    (runtime, "decode_process_call(nr, regs[0])")]
         changes += [(runtime, "ProcessCall::" + name) for name in
                     ("Clone", "Fork", "Vfork", "Execve", "Wait4", "Kill",

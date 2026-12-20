@@ -3255,6 +3255,22 @@ impl Vm<'_> {
         }
     }
 
+    /// The boot grant commits owned frames before the first user instruction.
+    /// They remain on the parent's ledger even if none has ever been mapped.
+    /// Only that intact, unmapped supply may be present alongside a fixed
+    /// image and stack. Dynamic pages, backing leases and pending VM work
+    /// must still exclude a fixed-only fork.
+    #[cfg(all(cyxia_linux_process, feature = "v0303-native-owner-trial"))]
+    pub(super) fn fixed_fork_ready(&self) -> bool {
+        self.live()
+            && !self.header.retiring
+            && !self.header.retired
+            && self.header.execution_stop.is_none()
+            && !self.header.owned_mapped
+            && self.header.owned.iter().flatten().count() == self.header.page_count
+            && self.linux_retirement_usage() == (self.header.page_count as u64, 0)
+    }
+
     #[cfg(cyxia_linux_process)]
     pub(super) fn linux_retirement_usage(&self) -> (u64, u64) {
         let tables = self

@@ -279,3 +279,33 @@ fn no_intent_or_unexpired_wait_cannot_make_a_thread_runnable(){
     g.wake();assert_eq!(CALLS.get(),0);assert_eq!(g.child_sleep,Some(100));
     assert!(!g.join.unwrap().ready);assert!(dispatch(0).is_none()&&dispatch(1).is_none());
 }
+
+#[test]
+fn vfork_signal_cannot_spend_a_parent_dispatch_before_the_loan_ends(){
+    for exec in [true,false] {
+        let mut g=setup();
+        g.runtime.child.as_mut().unwrap().mode=Mode::Vfork;
+        g.runtime.contexts[0].signals.ready=true;
+        g.runtime.contexts[0].signal_resume=true;
+        g.runtime.exec=Some(Exec{caller:1});
+        for _ in 0..3 {
+            g.wake();
+            assert!(dispatch(0).is_none());
+            let child=dispatch(1).expect("the vfork child still has its own paid continuation");
+            settle(child,RunState::Blocked);
+        }
+        assert!(g.runtime.contexts[0].signals.ready());
+        g.runtime.exec=None;
+        if exec {
+            g.runtime.child.as_mut().unwrap().mode=Mode::Exec;
+        } else {
+            g.runtime.child.as_mut().unwrap().released=false;
+            g.receipt.as_mut().unwrap().terminal=Some((7,now_ns()));
+        }
+        g.runtime.contexts[0].wake_result=Some(g.child.actor.id as i64);
+        LOCK.set(false);g.wake();assert!(dispatch(0).is_none());
+        LOCK.set(true);g.wake();assert_eq!(dispatch(0).unwrap().thread,actor_key(0));
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(g.child.actor.id as i64));
+        assert!(g.runtime.contexts[0].signals.ready());
+    }
+}

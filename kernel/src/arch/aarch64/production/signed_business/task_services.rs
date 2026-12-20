@@ -729,7 +729,15 @@ pub(super) fn prepare(
     vm.bind_group_policy(grant.owner_runtime.group_policy().ok_or(Error::Denied)?.vm_quota())
         .map_err(|_| Error::Denied)?;
     #[cfg(all(cyxia_linux_process, not(feature = "v0303-dynamic-runtime-trial")))]
-    {
+    #[cfg(feature = "v0303-native-owner-trial")]
+    let import_fixture_backings = !grant.owner_runtime.allows_linux_fork()
+        && !grant.owner_runtime.allows_linux_vfork();
+    #[cfg(all(cyxia_linux_process, not(feature = "v0303-native-owner-trial")))]
+    let import_fixture_backings = true;
+    #[cfg(all(cyxia_linux_process, not(feature = "v0303-dynamic-runtime-trial")))]
+    if import_fixture_backings {
+        // The static Linux derivation profile owns its real pipe FD table.
+        // Never inject the VM fixture's synthetic FD3/FD4 into that profile.
         // Only this already-authenticated package is exposed as immutable
         // non-executable file bytes. Private writes allocate private copies.
         // These IDs and FD3/FD4 belong to this bounded fixture; they allocate
@@ -1678,7 +1686,11 @@ impl Group {
             poll_later();
         }
         #[cfg(feature = "v0303-native-owner-trial")]
-        self.runtime_child_retirement_complete();
+        {
+            self.runtime_child_retirement_complete();
+            self.runtime_release_vfork_exit();
+            self.runtime_linux_child_signal(code);
+        }
     }
 
     pub(super) fn retire(&mut self) {

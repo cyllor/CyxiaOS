@@ -339,7 +339,7 @@ impl Space{fn root(self)->u64{0x1000}
     }
 }
 #[derive(Clone,Copy,Eq,PartialEq)]
-enum Mode{Thread,Fork}
+enum Mode{Thread,Fork,Vfork}
 struct Child{mode:Mode,released:bool}
 struct Exec{caller:usize}
 #[derive(Clone,Copy)]
@@ -405,6 +405,7 @@ impl Group{
     fn native_owner_call(&mut self,_:&mut user::Context,_:u64,_:u64)->Option<RunState>{None}
     fn parallel_fault(&mut self,_:&mut user::Context,_:u64)->bool{false}
     fn runtime_clone(&mut self,_:&user::Context)->Result<u64,RuntimeError>{Err(RuntimeError::Rejected(-38))}
+    fn runtime_linux_fork(&mut self,_:&user::Context,_:bool)->Result<u64,RuntimeError>{panic!("unexpected process creation")}
     fn runtime_authenticate(&self,_:u64)->bool{self.authenticated}
     fn runtime_sandbox(&self)->Sandbox{Sandbox}
     fn runtime_linux(&self)->&Linux{&self.linux}

@@ -998,16 +998,17 @@ def _process_routes(a, required, vm_variants):
     """The VM owner must never acquire process authority just to satisfy a scan.
 
     Check both layers, including clone flag classification, syscall numbers,
-    authenticated runtime dispatch and the two explicitly unsupported outcomes.
+    authenticated runtime dispatch and the signed Linux derivation paths.
     This recognizes typed routing only. It cannot establish syscall success.
     """
     if not {"Mmap", "Munmap", "Mprotect", "ReclaimPrivate"} <= set(vm_variants):
         return []
     service = PRODUCTION_DIR + "/signed_business/task_services"
     paths = ["crates/posix/src/process_identity.rs", service + "/native_runtime.rs",
-             service + ".rs"]
+             service + ".rs", service + "/native_runtime/linux_fork.rs",
+             service + "/native_runtime/vfork.rs", "crates/kernel-core/src/security/inheritance_matrix.rs"]
     sources = [strip_rust_comments(a.raw(path) or "") for path in paths]
-    posix, runtime, services = sources
+    posix, runtime, services, fork, vfork, inheritance = sources
     block = enum_block(posix, "ProcessCall")
     if not block or not set(required) <= set(re.findall(r"\b(\w+)\s*,", block[1])):
         return []
@@ -1027,19 +1028,36 @@ def _process_routes(a, required, vm_variants):
     routes = {"Clone": "self.runtime_clone(", "Execve": "self.runtime_exec(",
               "Wait4": "self.runtime_wait4(", "Futex": "self.runtime_futex(",
               "Kill": "self.runtime_send_signal(", "RtSigaction": "self.runtime_signal_state(",
-              "Fork": "Err(RuntimeError::Rejected(-1))",
-              "Vfork": "Err(RuntimeError::Rejected(-95))"}
+              "Fork": "self.runtime_linux_fork(context,false)",
+              "Vfork": "matchself.runtime_linux_fork(context,true)"}
     if any(f"Ok(Some(ProcessCall::{name}))=>{target}" not in call
            for name, target in routes.items()):
         return []
     if not _ordered(call, "ProcessCall::Read|ProcessCall::Write",
                     "self.runtime_pipe_io(&regs,call==ProcessCall::Write)", "Ok(None)=>"):
         return []
+    derive = _body(fork, "runtime_linux_fork")
+    grant = _body(inheritance, "authorize_static_derivation")
+    if not (_ordered(derive, "authorize_static_derivation(", "view.jit_allows_exec()",
+                     "shared||view.fixed_fork_ready()", ".prepare_linux_fork(",
+                     "self.child_context.regs[0]=0", "self.runtime_admit(", "self.runtime_release_child(")
+            and "DerivationRelation::Fork=>profile.allows_linux_fork()" in grant
+            and "DerivationRelation::Vfork=>profile.allows_linux_vfork()" in grant
+            and _ordered(call, "self.runtime_linux_fork(context,true)",
+                         "self.runtime.contexts[index].retained=true;", "RunState::Blocked")
+            and "self.runtime_return_vfork_pid()" in _body(vfork, "runtime_release_vfork_exit")
+            and _ordered(_body(vfork, "runtime_commit_vfork_exec"), "child.mode=Mode::Exec",
+                         "self.runtime_return_vfork_pid()")
+            and "self.runtime_release_vfork_exit()" in re.sub(r"\s+", "", services)
+            and "self.runtime_commit_vfork_exec(" in _body(runtime, "runtime_commit_exec")):
+        return []
     if not _ordered(_body(services, "syscall"), "self.native_owner_call(",
                     "self.runtime_syscall(", "cfg(cyxia_linux_process)", "self.linux.syscall("):
         return []
     return [evidence(a.raw(path), code, path, function_body(code, name)[0])
-            for path, code, name in zip(paths, sources, ("decode_process_call", "runtime_syscall", "syscall"))]
+            for path, code, name in zip(paths, sources, (
+                "decode_process_call", "runtime_syscall", "syscall", "runtime_linux_fork",
+                "runtime_commit_vfork_exec", "authorize_static_derivation"))]
 
 
 def check_g4(a):
@@ -1203,7 +1221,7 @@ def check_g4(a):
                         "g4.linux_vm_process_semantics_incomplete",
                         "G4",
                         "clear",
-                        "VM 和受保护进程所有者分层解码。十类调用有明确路由，扩展运行时仍需独立授权，同角色 fork 和 vfork 仍拒绝",
+                        "VM 与受保护进程分层解码。静态双进程运行时分别核验 fork 和 vfork 权限，检查父线程在 exec 或退出时的恢复路径",
                         [evidence(raw, code, rel, start), *routes],
                     )
                 )

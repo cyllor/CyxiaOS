@@ -438,8 +438,8 @@ pub enum CloneClass {
     /// same kind of thread; the exact sharing set is preserved.
     Thread,
     /// vfork-class: `CLONE_VM | CLONE_VFORK`, real VM sharing with the caller
-    /// suspended until the child execs or exits. Recognized so the workflow
-    /// can be blocked honestly; never substituted by an ordinary fork.
+    /// suspended until the child execs or exits. Requires independent signed
+    /// admission, never substituted by an ordinary fork.
     Vfork,
 }
 
@@ -486,6 +486,11 @@ pub fn classify_clone(flags: u64) -> Result<CloneClass, Errno> {
         }
         if signal != SIGCHLD {
             return Err(Errno::Inval);
+        }
+        // The signed static slice lends the VM alone. In particular, the
+        // new process has its own FD and signal tables and no TID writes.
+        if share != CLONE_VM | CLONE_VFORK {
+            return Err(Errno::Opnotsupp);
         }
         return Ok(CloneClass::Vfork);
     }

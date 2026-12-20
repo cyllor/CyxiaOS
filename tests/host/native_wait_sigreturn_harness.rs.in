@@ -3,7 +3,7 @@
 // Unselected syscall families fail closed. Clock, authorization and user
 // memory are the explicit seams inherited from the original wait harness.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode { Thread }
+enum Mode { Thread, Vfork }
 struct Child { mode:Mode,released:bool }
 struct Exec { caller:usize }
 #[derive(Clone, Copy)]
@@ -31,6 +31,15 @@ impl Group<'_> {
     }
     fn runtime_futex(&mut self,_:&[u64;31])->Result<Option<i64>,RuntimeError> { panic!("unexpected futex") }
     fn runtime_clone(&mut self,_:&user::Context)->Result<u64,RuntimeError> { panic!("unexpected clone") }
+    // Only child admission itself is substituted. Caller suspension and
+    // the wait/signal continuations below are the production code.
+    fn runtime_linux_fork(&mut self,_:&user::Context,shared:bool)->Result<u64,RuntimeError> {
+        if !shared { return Err(RuntimeError::Rejected(-1)); }
+        if !self.vfork_grant { return Err(RuntimeError::Rejected(-95)); }
+        self.runtime.child=Some(Child{mode:Mode::Vfork,released:true});
+        self.receipt=Some(Receipt{terminal:None});
+        Ok(2)
+    }
     fn runtime_exec(&mut self,_:&mut user::Context)->Result<i64,RuntimeError> { panic!("unexpected exec") }
     fn runtime_send_signal(&mut self,_:&[u64;31])->Result<i64,RuntimeError> { panic!("unexpected signal sender") }
     fn runtime_pipe2(&mut self,_:u64,_:u64)->Result<i64,RuntimeError> { panic!("unexpected pipe2") }
@@ -282,6 +291,25 @@ fn non_thread_clone_never_enters_the_signed_thread_backend() {
     // panics if a recognized syscall can bypass its per-process grant.
     assert_eq!(syscall(&mut g,&mut context,221,&[0,0,0]),Some(RunState::Runnable));
     assert_eq!(context.regs[0] as i64,-38);
+    clean(&mut g,&objects);
+}
+
+#[test]
+fn vfork_caller_cannot_reenter_on_a_spurious_wake_or_deliver_a_handler() {
+    use cyxia_posix::process_identity::{SIGCHLD, CLONE_VM, CLONE_VFORK};
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=user::Context::new();
+    g.vfork_grant=true;
+    let flags=CLONE_VM|CLONE_VFORK|SIGCHLD;
+    assert_eq!(syscall(&mut g,&mut context,220,&[flags,0,0,0,0]),Some(RunState::Blocked));
+    let trapped=context.clone();
+    assert!(g.runtime.contexts[0].retained);
+    g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,USR,signal::Info::EMPTY,false).unwrap();
+    assert_eq!(g.runtime_resume_wait(&mut context,200),Some(RunState::Blocked));
+    assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Blocked));
+    assert_eq!(context,trapped);
+    assert_eq!(g.runtime.contexts[0].signals.pending(),BIT);
+    assert!(g.runtime.contexts[0].wake_result.is_none());
     clean(&mut g,&objects);
 }
 

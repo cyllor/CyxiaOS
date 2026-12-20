@@ -360,6 +360,20 @@ class NativeRuntimeVerdictTests(unittest.TestCase):
             with self.subTest(case=case, changes=changes), self.assertRaises(ValueError):
                 workload.verify_extra({"runtime": self.encode({**row, **changes})}, protected)
 
+    def test_linux_fork_and_vfork_bind_exact_rights_and_retirement(self):
+        for case, mask, execs in (("runtime-linux-fork", 1, 0), ("runtime-vfork", 2, 0),
+                                  ("runtime-vfork-exec", 2, 1)):
+            workload, protected, row = self.data(case)
+            self.assertEqual(workload.profile["linux_derivations"], mask)
+            self.assertEqual(workload.profile["allowed_child_roles"], 0)
+            row.update(execs=execs)
+            workload.verify_extra(self.captures(case, row), protected)
+            for changes in ({"launches": 0}, {"execs": 1 - execs}, {"clones": 1},
+                            {"retired_children": 0}, {"child_entries": 0}, {"live_ofd_refs": 1},
+                            {"pending_waits": 1}, {"bytes_read": 0}, {"bytes_written": 0}):
+                with self.subTest(case=case, changes=changes), self.assertRaises(ValueError):
+                    workload.verify_extra(self.captures(case, {**row, **changes}), protected)
+
     def test_dynamic_fork_requires_its_own_memory_effects_and_cannot_reuse_static_receipt(self):
         workload, protected, row = self.data("runtime-fork-vm")
         self.assertEqual(workload.feature, "v0303-native-fork-vm-trial")
@@ -1054,6 +1068,7 @@ class NativeProviderDynamicVerdictTests(NativeProviderVerdictTests):
 class NativeTaskSupplySelectionTests(unittest.TestCase):
     def test_only_declared_cases_change_the_default_signed_supply(self):
         expected = {"jit": 4, "jit-tombstone": 10, "runtime-fork": 4,
+                    "runtime-linux-fork": 4, "runtime-vfork": 4, "runtime-vfork-exec": 4,
                     "runtime-fork-vm": 5, "runtime-thread": 4,
                     "runtime-continuation": 4, "runtime-parallel": 4,
                     "provider": 4, "provider-dynamic": 4, "runtime-arena": 56,

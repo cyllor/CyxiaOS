@@ -29,7 +29,7 @@
 | [02 架构决策与接口契约](../design/v0.30.3/02_架构决策与接口契约.md) | `77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489` | 第 56 行版本化资格快照、派发前重验、未知能力不承诺、空资格拒绝或明确挂起 |
 | [freeze_register.json](../design/v0.30.3/contracts/g1/freeze_register.json) | `525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd` | `G1-IF-01`、两个 gap 的 `required_artifact` 原文与当前 `g1_status=NOT_READY`、8 个 `OPEN` 状态；脚本核对状态未漂移 |
 | [profile_candidate.json](../design/v0.30.3/contracts/g1/profile_candidate.json) | `1cc46bb464b02ee75f66d0f8d72ccff222bf065c3def0dbc06b4cb4162b7d57b` | 仅读取并确认 `eligible_cpu_count`、`accounting_period_ns`、`cpu_budget_total_ns`、`recovery_cpu_reserve_ns` 等参数为 `UNBOUND`/`null`；**不使用任何参数值** |
-| [manifest.json](../design/v0.30.3/manifest.json) | `4a5b4f4fcc7a68995c5818efd85ce264d1795d602c81d064bf95e6fa06669fe5` | 核对 version=V0.30.3、revision=consolidated-r1、status=Proposed，且上述来源文件的清单散列与绑定一致 |
+| [manifest.json](../design/v0.30.3/manifest.json) | `59fbfea03b49b5e29b12cbf8711e048388b111911d173019340179fae5ac34c4` | 核对 version=V0.30.3、revision=consolidated-r1、status=Proposed，且上述来源文件的清单散列与绑定一致 |
 
 向量 JSON 的 `field_sources` 把每个模型字段对应到上述原文；没有引入未由当前设计锚定的字段值。
 

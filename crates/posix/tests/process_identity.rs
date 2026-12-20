@@ -326,6 +326,18 @@ fn unknown_bits_and_malformed_clone_combinations_fail_closed() {
     );
     // CLONE_VFORK without CLONE_VM is malformed.
     assert_eq!(classify_clone(CLONE_VFORK | SIGCHLD), Err(Errno::Inval));
+    // A vfork child receives a separate descriptor table. Sharing other
+    // tables or requesting a TID write cannot be silently downgraded.
+    for extra in [
+        CLONE_FILES,
+        CLONE_SIGHAND,
+        cyxia_posix::process_identity::CLONE_CHILD_SETTID,
+    ] {
+        assert_eq!(
+            classify_clone(CLONE_VM | CLONE_VFORK | SIGCHLD | extra),
+            Err(Errno::Opnotsupp)
+        );
+    }
     // Invalid termination signal number.
     assert_eq!(classify_clone(65), Err(Errno::Inval));
     // Known-but-unadmitted relations report honest missing capability, never

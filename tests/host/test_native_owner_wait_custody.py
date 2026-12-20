@@ -92,6 +92,8 @@ def diagnostic_source():
     fn runtime_retire_child(&mut self){self.runtime.child.as_mut().unwrap().released=false;}
     fn disconnect_child(&mut self){}
     fn runtime_child_retirement_complete(&mut self){}
+    fn runtime_release_vfork_exit(&mut self){}
+    fn runtime_linux_child_signal(&mut self,_:i32){}
 '''
     base = base.replace("impl Group{", "impl Group{\n" + methods.replace("pub(super)", "pub"), 1)
     wrapper = block(runtime, "pub(super) fn observe_child_terminal(").replace("pub(super)", "pub")

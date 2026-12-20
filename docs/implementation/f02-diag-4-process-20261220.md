@@ -1,6 +1,6 @@
 # F02 G4 受保护进程分派与子进程等待
 
-2026-12-20，基线 `1508a7a955540b52eb1d7f7c820678156295eb67` 的本地并行工作树。诊断对象为 `g4.linux_vm_process_semantics_incomplete`。十种操作都能分类，普通 Linux 同角色 fork 和共享根 vfork 仍缺授权或必要的执行机制。完整 L2 兼容验收保持开放。
+2026-12-20，基线 `1508a7a955540b52eb1d7f7c820678156295eb67` 的本地并行工作树。诊断对象为 `g4.linux_vm_process_semantics_incomplete`。十种操作都能分类。后续已为[签名静态双进程](f02-linux-derivation-20261220.md)接入普通 Linux 同角色 fork 和共享根 vfork。完整 L2 兼容验收保持开放。
 
 ## 路由与权限
 
@@ -9,8 +9,8 @@
 | AArch64 入口 | 实际处理 | 限定 |
 | --- | --- | --- |
 | `220` 线程 clone | `classify_clone` → `runtime_clone` | 既有线程配额、栈、TLS、TID、同根上下文和 D01/D02 流程保持生效 |
-| `220` + `SIGCHLD` | 分类为 Fork，在持有 SVC 准入的原生路径返回 `EPERM` | 当前签名关系没有同角色子进程。独立的 Zygote → Renderer 许可不能复用于普通 fork |
-| `220` + `CLONE_VM \| CLONE_VFORK \| SIGCHLD` | 分类为 Vfork，返回 `EOPNOTSUPP` | 缺少共享根及调用者暂停到子进程退出或 exec 的完整路径 |
+| `220` + `SIGCHLD` | 分类为 Fork，按独立授权复制静态可写页、栈和 FD 表 | 缺少同角色授权时返回 `EPERM`。不能复用 Zygote → Renderer 许可 |
+| `220` + `CLONE_VM \| CLONE_VFORK \| SIGCHLD` | 分类为 Vfork，借用父根并暂停调用线程，子进程退出或成功 exec 后恢复 | 缺少独立授权时返回 `EOPNOTSUPP`。失败的 exec 保持共享 |
 | `221` execve | `runtime_exec` | 受限的自身可执行映像、参数及环境快照、描述符替换和按额度继续 |
 | `260` wait4 | `runtime_wait4`、`runtime_wake` 和 arena 等待 | 限定本父进程的子进程、选项 0 或 WNOHANG、空 rusage 指针，检查代次、状态写回和单次回收 |
 | `129` kill、`130` tkill、`131` tgkill | `runtime_send_signal` | 原始调用号保留，按受保护身份限制目标与发送者 |
@@ -18,7 +18,7 @@
 | `98` futex | `runtime_futex` | 复用现有地址、页代次、超时和唤醒机制 |
 | `63` read 和 `64` write | `runtime_pipe_io` 或配置允许时的 `runtime_ipc_call` | 保留原描述符方向、租约、套接字和等待判定 |
 
-[单进程签名规则](../../crates/kernel-core/src/security/startup_catalog_v0199/native_owner.rs)与[组签名规则](../../crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs)仅允许 Browser → Zygote / Network / Graphics 及 Zygote → Renderer。分派层没有把普通 fork 转成签名角色启动，也未新增 AArch64 专用 fork 号。畸形 clone 标志返回 `EINVAL`，已知但不支持的组合返回 `EOPNOTSUPP`。没有原生所有者或未授予调用的配置仍执行各自拒绝规则。
+原有 [CYXOWNR1 签名规则](../../crates/kernel-core/src/security/startup_catalog_v0199/native_owner.rs)与[组签名规则](../../crates/kernel-core/src/security/startup_catalog_v0199/native_owner/group_policy.rs)仅允许 Browser → Zygote / Network / Graphics 及 Zygote → Renderer。分派层没有把普通 fork 转成签名角色启动，也未新增 AArch64 专用 fork 号。畸形 clone 标志返回 `EINVAL`，已知但不支持的组合返回 `EOPNOTSUPP`。没有原生所有者或未授予调用的配置仍执行各自拒绝规则。
 
 ## 复现与修复
 
