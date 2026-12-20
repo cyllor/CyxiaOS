@@ -91,13 +91,13 @@ mod production {
             resident::poll_console_before(&mut uart,&mut queue,&mut command,7,&mut |_|false);
             assert_eq!(command,resident::matched_status());assert_eq!(queue.pending(),0);
         }
-        #[test] fn dynamic_uart_keeps_half_the_original_turn_for_stop(){
+        #[test] fn signed_uart_keeps_half_the_original_turn_for_stop(){
             clock(1,0);let mut ledger=Cpu0BudgetLedger::new();let grant=grant(&mut ledger);
             let mut turn=console_turn::ConsoleTurn::begin(Sample{wall:1,cpu_tick:0},grant,3,0,None);
             clock(500_000,499_999);
             assert!(turn.permitted(ConsoleStep::TxStatus));
             clock(500_001,500_000);
-            assert_eq!(turn.permitted(ConsoleStep::TxData), !cfg!(feature="v0303-dynamic-runtime-trial"));
+            assert!(!turn.permitted(ConsoleStep::TxData));
         }
         #[test] fn encoding_cost_uses_original_cpu_turn_and_defers_io(){
             clock(1,0);let mut ledger=Cpu0BudgetLedger::new();let grant=grant(&mut ledger);
