@@ -219,7 +219,7 @@ jobs:
             tests.host.test_signed_control_snapshot tests.host.test_signed_controller_record \
             2>&1 | tee artifacts/v0302-host/staged-control-records.log
           grep -Eq '^Ran 4 tests in ' artifacts/v0302-host/staged-control-records.log
-          grep -Eq '^test result: ok\. 18 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
+          grep -Eq '^test result: ok\. 19 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
           grep -Eq '^test result: ok\. 6 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
           grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
