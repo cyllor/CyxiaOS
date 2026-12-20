@@ -34,6 +34,7 @@ on:
       - 'crates/prototype/src/domains/tasks/scheduler.rs'
       - 'crates/prototype/src/domains/tasks/scheduler/**'
       - 'crates/prototype/tests/realtime_scheduler.rs'
+      - 'crates/prototype/tests/cpu_pool_exchange.rs'
       - 'crates/kernel-core/src/security/realtime.rs'
       - 'crates/kernel-core/src/control_plane/plan_wire_v2.rs'
       - 'crates/kernel-core/src/control_plane/svc_bridge_v3.rs'
@@ -43,6 +44,9 @@ on:
       - 'kernel/build/business_realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/native_turn.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/pool.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime/**'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
@@ -57,11 +61,15 @@ on:
       - 'kernel/src/arch/aarch64/production/network_worker.rs'
       - 'tools/v0303_realtime_catalog.py'
       - 'tools/verify_v0303_realtime_default.py'
+      - 'tools/verify_v0303_cpu_pool.py'
       - 'tests/host/test_realtime_catalog_inputs.py'
       - 'tests/host/test_realtime_worker_settlement.py'
       - 'tests/host/test_realtime_publication.py'
       - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_signed_cpu0_handoff.py'
+      - 'tests/host/f02_evidence_fairness_harness.rs.in'
+      - 'tests/host/signed_console_retry_harness.rs.in'
+      - 'tests/host/test_a09_w05_cpu_slot_candidate.py'
       - 'tests/host/test_signed_control_off.py'
       - 'tests/host/test_signed_d02_policy.py'
       - 'tests/host/test_cpu_capacity_contract.py'
@@ -102,6 +110,7 @@ on:
       - 'kernel/src/arch/aarch64/production/recovery/durable.rs'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
+      - 'tests/host/test_v0303_cpu_pool.py'
       - 'tests/host/test_f02_rt_default_capture_replay.py'
       - 'tests/host/test_f02_rt_evidence_drain.py'
       - 'tests/host/test_f02_coordination_pacing.py'
@@ -160,6 +169,7 @@ on:
       - 'crates/prototype/src/domains/tasks/scheduler.rs'
       - 'crates/prototype/src/domains/tasks/scheduler/**'
       - 'crates/prototype/tests/realtime_scheduler.rs'
+      - 'crates/prototype/tests/cpu_pool_exchange.rs'
       - 'crates/kernel-core/src/security/realtime.rs'
       - 'crates/kernel-core/src/control_plane/plan_wire_v2.rs'
       - 'crates/kernel-core/src/control_plane/svc_bridge_v3.rs'
@@ -169,6 +179,9 @@ on:
       - 'kernel/build/business_realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/native_turn.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/pool.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime/**'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
@@ -183,11 +196,15 @@ on:
       - 'kernel/src/arch/aarch64/production/network_worker.rs'
       - 'tools/v0303_realtime_catalog.py'
       - 'tools/verify_v0303_realtime_default.py'
+      - 'tools/verify_v0303_cpu_pool.py'
       - 'tests/host/test_realtime_catalog_inputs.py'
       - 'tests/host/test_realtime_worker_settlement.py'
       - 'tests/host/test_realtime_publication.py'
       - 'tests/host/test_signed_startup_wait.py'
       - 'tests/host/test_signed_cpu0_handoff.py'
+      - 'tests/host/f02_evidence_fairness_harness.rs.in'
+      - 'tests/host/signed_console_retry_harness.rs.in'
+      - 'tests/host/test_a09_w05_cpu_slot_candidate.py'
       - 'tests/host/test_signed_control_off.py'
       - 'tests/host/test_signed_d02_policy.py'
       - 'tests/host/test_cpu_capacity_contract.py'
@@ -228,6 +245,7 @@ on:
       - 'kernel/src/arch/aarch64/production/recovery/durable.rs'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
+      - 'tests/host/test_v0303_cpu_pool.py'
       - 'tests/host/test_f02_rt_default_capture_replay.py'
       - 'tests/host/test_f02_rt_evidence_drain.py'
       - 'tests/host/test_f02_coordination_pacing.py'
@@ -617,6 +635,7 @@ jobs:
             tests.host.test_realtime_publication \
             tests.host.test_signed_startup_wait \
             tests.host.test_signed_cpu0_handoff \
+            tests.host.test_signed_console_retry \
             tests.host.test_signed_control_off \
             tests.host.test_signed_d02_policy \
             tests.host.test_cpu_capacity_contract \
@@ -634,6 +653,7 @@ jobs:
             tools.test_v020_signed_budget \
             tests.host.test_realtime_observation \
             tests.host.test_v0303_realtime_default \
+            tests.host.test_v0303_cpu_pool \
             tests.host.test_f02_rt_default_capture_replay \
             tests.host.test_f02_rt_evidence_drain \
             tests.host.test_f02_coordination_pacing \
@@ -653,6 +673,17 @@ jobs:
             --output "$RUNNER_TEMP/rt-default-evidence" \
             > artifacts/realtime-default-host/native-run.json
           sha256sum -c artifacts/realtime-default-host/qemu.sha256
+      - name: Verify CPU0 soft real-time jobs and four-way GENERAL migration
+        if: ${{ !cancelled() && steps.qemu.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/realtime-default-host/qemu.sha256
+          python3 -B tools/verify_v0303_cpu_pool.py run \
+            --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
+            --qemu-source "$RUNNER_TEMP/rt-qemu" \
+            --output "$RUNNER_TEMP/cpu-pool-evidence" \
+            > artifacts/realtime-default-host/cpu-pool.json
+          sha256sum -c artifacts/realtime-default-host/qemu.sha256
       - name: Record the host-phase runner-speed proxy (diagnostic evidence only)
         if: always()
         continue-on-error: true
@@ -670,6 +701,9 @@ jobs:
             artifacts/realtime-default-host
             ${{ runner.temp }}/rt-default-evidence
             !${{ runner.temp }}/rt-default-evidence/**/target/**
+            ${{ runner.temp }}/cpu-pool-evidence
+            !${{ runner.temp }}/cpu-pool-evidence/**/target/**
+            !${{ runner.temp }}/cpu-pool-evidence/**/*.raw
           if-no-files-found: error
           retention-days: 14
   rt-soft-reference:

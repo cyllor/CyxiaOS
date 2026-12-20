@@ -233,6 +233,11 @@ pub(super) fn finish(
             );
             return;
         }
+        // A mobile worker still owns its physical permit through finish.
+        // Return it before parking, including on a terminal settlement.
+        #[cfg(cyxia_mobile_roots)]
+        return retire_common(slot, thread, storage, context);
+        #[cfg(not(cyxia_mobile_roots))]
         retire(
             slot,
             thread,
@@ -331,6 +336,11 @@ pub(super) fn finish(
             );
             return;
         }
+        // A mobile worker still owns its physical permit through finish.
+        // Return it before parking, including on a terminal settlement.
+        #[cfg(cyxia_mobile_roots)]
+        return retire_common(slot, thread, storage, context);
+        #[cfg(not(cyxia_mobile_roots))]
         retire(
             slot,
             thread,

@@ -300,9 +300,23 @@ impl Root {
             self.binding.slot, self.binding.asid) {
             return Ok(());
         }
+        // A live pool root is authorized by the current assignment, not by
+        // a stale copy of its original construction slot. Close keeps this
+        // exact assignment for clearing the retired translation root.
+        #[cfg(cyxia_mobile_roots)]
+        if published != 0 {
+            let slot = cpu::registered_slot().ok_or(SvcError::Unauthorized)?;
+            return (unified_slots::record_of(slot).is_some()
+                && pool::home(slot) == self.binding.slot
+                && published == self.binding.epoch
+                && (epoch == published || epoch == CLOSED)
+                && self.business_actor(self.binding.slot, published) == Some(self.binding.actor))
+                .then_some(())
+                .ok_or(SvcError::Unauthorized);
+        }
         let allowed = match cpu::registered_slot() {
             // CPU0 is the staging owner before publication, and it now also
-            // owns the explicit GENERAL record 3 after publication. Keep the
+            // owns the explicit business record 3 after publication. Keep the
             // former staging rule and add the same exact binding/epoch rule
             // used by the worker records for the live/CLOSED CPU0 root.
             // Admission close does not discard cleanup debt.

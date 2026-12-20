@@ -43,30 +43,12 @@ def scheduler_source():
         r'(?:mod (?:owner_stop|unified_completion_supply);\n|'
         r'pub use (?:owner_stop|unified_completion_supply)::\{[^}]*\};\n)',
         '', scheduler)
-    # The owner-wired scheduler additions are also feature-gated. The host
-    # probe keeps only the base Scheduler, so strip the import, the candidate
-    # metadata constant/field, its initializer and the owner-only preflight
-    # helper. The default (non-candidate) metadata constant stays in place.
+    # Cargo scopes the kernel and prototype features independently. The
+    # standalone probe compiles both sources in one crate. Keep the kernel
+    # adapter's feature separate from the prototype's, including the latter's
+    # inline owner checks, fields, and accounting snapshot.
     scheduler = scheduler.replace(
-        '#[cfg(feature = "unified-cpu-pool")]\nuse owner_stop::OwnerState;\n', '')
-    scheduler = scheduler.replace(
-        '#[cfg(not(feature = "unified-cpu-pool"))]\n', '', 1)
-    scheduler = re.sub(
-        r'/// The default-off owner candidate stores.*?'
-        r'#\[cfg\(feature = "unified-cpu-pool"\)\]\n'
-        r'pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = .*?;\n',
-        '', scheduler, count=1, flags=re.S)
-    scheduler = scheduler.replace(
-        '    #[cfg(feature = "unified-cpu-pool")]\n'
-        '    owners: [Option<OwnerState>; MAX_THREADS],\n', '')
-    scheduler = scheduler.replace(
-        '            #[cfg(feature = "unified-cpu-pool")]\n'
-        '            owners: [const { None }; MAX_THREADS],\n', '')
-    scheduler = re.sub(
-        r'    /// Candidate-only accounting snapshot.*?'
-        r'    #\[cfg\(feature = "unified-cpu-pool"\)\]\n'
-        r'    fn accounting_snapshot\(&self\) -> Self \{.*?\n    \}\n',
-        '', scheduler, count=1, flags=re.S)
+        'feature = "unified-cpu-pool"', 'feature = "prototype-unified-cpu-pool"')
     return "\n".join((
         "extern crate self as cyxia_contracts; extern crate self as cyxia_prototype;",
         '#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',

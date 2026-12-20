@@ -104,6 +104,23 @@ class RealtimeCatalogInputs(unittest.TestCase):
             self.base(root, business=False)
             self.assertNotEqual(self.run_build(root).returncode, 0)
 
+    def test_v2_build_copies_cpu0_and_checks_version_specific_extent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.base(root)
+            path = root / "business-realtime.bin"
+            legacy = path.read_bytes()
+            v2 = encode_manifest([dict(entries()[0], selector=0)], version=2)
+            for malformed in [legacy + bytes(96), v2[:320], v2[:400],
+                              legacy[:10] + v2[10:], v2[:8] + legacy[8:10] + v2[10:]]:
+                with self.subTest(header=malformed[:10], size=len(malformed)):
+                    path.write_bytes(malformed)
+                    self.assertNotEqual(self.run_build(root).returncode, 0)
+            path.write_bytes(v2)
+            result = self.run_build(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / "out/startup-catalog" / path.name).read_bytes(), v2)
+
     def test_wrong_manifest_extent_is_rejected_before_copy(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -152,6 +169,37 @@ class RealtimeCatalogFixture(unittest.TestCase):
                     encode_manifest(records)
         with self.assertRaises(ValueError):
             encode_manifest(entries() * 2)
+
+    def test_cpu0_requires_explicit_v2_and_a_separate_signature_domain(self):
+        legacy = encode_manifest(entries())
+        self.assertEqual(sha256(legacy).hexdigest(),
+                         "988181b42ba41086e5c3c39bc6038a7ebc5ce5df1614c7be559dbed8db3197c1")
+        bindings = [dict(entries()[0], selector=slot) for slot in range(4)]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "offline-ed25519-pubkey.bin").write_bytes(PUBLIC_TEST_KEY)
+            (root / "offline-config.bin").write_bytes(b"public scratch policy")
+            report = write_fixture(root, bindings, version=2)
+            raw = (root / "business-realtime.bin").read_bytes()
+            signed = (root / "business-realtime.sig").read_bytes()
+            self.assertEqual((len(raw), raw[:10], report["entries"]), (416, b"CYXRTS02\x02\0", 4))
+            self.assertEqual(raw[32::96], bytes(range(4)))
+            covered = sha256(b"public scratch policy").digest() + sha256(raw).digest()
+            verify_signature(PUBLIC_TEST_KEY, b"CYX/STARTUP-REALTIME-SOFT/v2" + covered, signed)
+            with self.assertRaises(ValueError):
+                verify_signature(PUBLIC_TEST_KEY, b"CYX/STARTUP-REALTIME-SOFT/v1" + covered, signed)
+            for wire in [raw[:320], legacy + bytes(96), raw[:8] + legacy[8:10] + raw[10:]]:
+                with self.assertRaises(ValueError):
+                    signature_message(bytes([1]) * 32, wire)
+
+    def test_v2_rejects_unknown_versions_duplicate_reordered_or_invalid_bindings(self):
+        first = dict(entries()[0], selector=0)
+        for version in [0, True, 1, 3, 2.0]:
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                encode_manifest([first], version=version)
+        for selectors in [[], [0, 0], [1, 0], [4], [0, 1, 2, 3, 4], [False]]:
+            with self.subTest(selectors=selectors), self.assertRaises(ValueError):
+                encode_manifest([dict(first, selector=slot) for slot in selectors], version=2)
 
     def test_encoder_checks_next_phase_even_when_deadline_fits(self):
         record = entries()[0]

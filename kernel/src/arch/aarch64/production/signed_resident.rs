@@ -387,7 +387,16 @@ pub(super) fn role_entry_pending() -> bool {
     ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) != 0
 }
 
-/// Whole-round quiescent boundary for a CPU0 GENERAL resident turn (C3).
+/// A queued report owns no outstanding CPU credit. In particular, the
+/// RT_RELEASE and RT_SETTLE frames emitted by a Clock turn must not hold
+/// its own Sleep turn behind UART backpressure. Recovery, control and
+/// service requests always run first, even at a local release.
+#[cfg(cyxia_business_package)]
+fn local_turn_ready(protected: bool, console_quiescent: bool, timed_demand: bool) -> bool {
+    !protected && (console_quiescent || timed_demand)
+}
+
+/// Required quiescent boundary for any local signed business turn.
 ///
 /// Only the single CPU0 foreground loop calls the turn, after role,
 /// console, control, recovery and settlement work. This predicate proves no
@@ -890,7 +899,8 @@ impl Services {
         // The deterministic controller and publisher share the initial
         // protected control instance for this durable BootEpoch.
         const CONTROLLER_EPOCH: u64 = 1;
-        startup_work(budget, (3 + ROLE_COUNT + 4) as u64, || {
+        let control_index = signed_business::BUSINESS_RECORDS + 1;
+        startup_work(budget, (3 + ROLE_COUNT + control_index) as u64, || {
             if !policy.matches_config_digest(digest) {
                 return Err(SvcError::Conflict);
             }
@@ -2247,11 +2257,11 @@ fn prepare_business(
         })??;
     }
     #[cfg(cyxia_business_task_services)]
-    startup_work(budget, (3 + ROLE_COUNT + 3) as u64, || {
+    startup_work(budget, (3 + ROLE_COUNT + signed_business::BUSINESS_RECORDS) as u64, || {
         signed_business::prepare_group_child(policy, package)
     })??;
     #[cfg(cyxia_file_owner_package)]
-    startup_work(budget, (3 + ROLE_COUNT + 5) as u64, || {
+    startup_work(budget, (3 + ROLE_COUNT + signed_business::BUSINESS_RECORDS + 2) as u64, || {
         signed_business::prepare_file_owner(policy, package, layouts)
     })??;
     signed_business::seal_prepared(policy)?;
@@ -3694,7 +3704,7 @@ fn run_tasks(
     #[cfg(not(cyxia_business_package))]
     let control_open = false;
     let mut ready_record = Some(0);
-    // V0.30.3 C3: a Pending CPU0 GENERAL turn keeps its dispatch gate permit
+    // A pending CPU0 turn retains its dispatch gate permit
     // here until the existing resident settlement path has applied and
     // completed its mailbox and `cpu0_take` has finished the receipt.
     #[cfg(cyxia_business_package)]
@@ -4168,25 +4178,25 @@ fn run_tasks(
                 }
             }
         }
-        // V0.30.3 C3 CPU0 GENERAL foreground turn. Roles, console, control,
+        // Local signed business turn. Roles, console, control,
         // recovery and the settlement mailbox above have each had their turn;
         // the next statement would sleep. The turn itself revalidates the
-        // narrow CPU0 GENERAL admission and rechecks the quiescent boundary
+        // local admission and rechecks the quiescent boundary
         // after acquiring the dispatch gate.
         #[cfg(cyxia_business_package)]
         {
             // A retained Pending request owns the CPU0 mailbox and its gate
             // permit. The paid settlement path above applies/completes it; take
             // the finished receipt exactly once and only then release the permit.
-            if cpu0_pending.is_some() && signed_business::cpu0_take(boot_epoch).is_some() {
+            if let Some(turn) = cpu0_pending.as_mut()
+                && signed_business::cpu0_take(turn, boot_epoch).is_some()
+            {
                 cpu0_pending = None;
             }
             if cpu0_pending.is_none() && roster_reported {
-                // Protected resident work must be at a whole-round stopped
-                // boundary: no console/report output pending, no recovery
-                // election/durable/snapshot work outstanding, no control
-                // request and no scheduler credit. Only then may bit 0 enter
-                // the dynamic admitted layout.
+                // Ordinary work waits for the entire evidence cycle. A
+                // timed turn can follow a completed console turn without
+                // waiting for its asynchronous reports to reach the UART.
                 let console_quiescent = pending.pending() == 0
                     && ready_record.is_none()
                     && !console_reports_pending()
@@ -4213,9 +4223,11 @@ fn run_tasks(
                     || file_pending
                     || arena_pending
                     || control_pending;
-                // Not at the stopped boundary: bit 0 stays out of the dynamic
-                // admitted layout and no dispatch is attempted.
-                if console_quiescent && !protected_pending && cpu0_general_quiescent() {
+                let timed_demand = signed_business::local_demand(now_ns())
+                    && (cfg!(cyxia_business_realtime) || pending.pending() == 0);
+                if local_turn_ready(protected_pending, console_quiescent, timed_demand)
+                    && cpu0_general_quiescent()
+                {
                     budget.sample_gap()?;
                     let scheduler_ns = match signed_business::cpu0_general_turn(boot_epoch, *execution)? {
                         signed_business::Cpu0Turn::Idle => 0,
@@ -4228,13 +4240,19 @@ fn run_tasks(
                     budget.finish_cpu0_turn(scheduler_ns)?;
                 }
             }
-            // A blocking Sleep on the CPU0 GENERAL thread must not be rounded
+            // A blocking Sleep on the local root must not be rounded
             // up to the next role/console boundary; let this iteration's wait
             // (masked IRQ handshake included) wake for the exact deadline.
             if !signed_business::cpu0_general_retired()
                 && let Some(deadline) = signed_business::cpu0_sleep_deadline(boot_epoch)
+                && deadline > now_ns()
             {
                 wake = wake.min(deadline);
+            } else {
+                #[cfg(cyxia_business_realtime)]
+                if roster_reported && !signed_business::cpu0_general_retired() {
+                    wake = signed_business::local_realtime_wake(now_ns(), wake);
+                }
             }
         }
         // Role dispatch and new console polls are once per aligned window.
@@ -4438,14 +4456,17 @@ fn queue_activity(
         }
         #[cfg(cyxia_business_package)]
         EvidenceFrame::Cpu0Business => {
-            // Separate CPU0 GENERAL evidence: the legacy V020 business frame
-            // above keeps its three worker counters; this frame reports the
-            // CPU0 record's settled turns, explicit record index (3) and slot.
+            // These are physical CPU0 turns. Keep the execution class
+            // explicit even when the logical GENERAL root has moved.
             let [turns, record, slot] = signed_business::cpu0_progress();
             let mut text = [0; 112];
             let payload = report_payload(
                 &mut text,
-                "V0303_CPU0_GENERAL_PROGRESS",
+                if signed_business::cpu0_trace_owner().1 {
+                    "V0303_CPU0_RT_PROGRESS"
+                } else {
+                    "V0303_CPU0_GENERAL_PROGRESS"
+                },
                 turns,
                 record,
                 slot,

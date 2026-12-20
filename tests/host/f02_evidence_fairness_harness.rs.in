@@ -135,6 +135,9 @@ mod signed_business {
         [1, 2, 3]
     }
 
+    pub fn cpu0_trace_owner() -> (u64, bool) {
+        (0x104, false)
+    }
     pub fn cpu0_progress() -> [u64; 3] {
         [4, 3, 0]
     }

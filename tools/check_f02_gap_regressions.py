@@ -406,7 +406,7 @@ def check_g1(a):
                     "g1.signed_business_cores_fixed",
                     "G1",
                     "open",
-                    "默认签名路径仍以常量 BUSINESS_CORES=%s 固定业务核数量、槽位与数组边界" % "/".join(values),
+                    "签名路径保留固定的 BUSINESS_CORES=%s。该常量只能证明固定边界，业务核资格还取决于记录表和运行时准入" % "/".join(values),
                     hits,
                 )
             )
@@ -1498,12 +1498,14 @@ def check_g7(a):
     else:
         pattern = r"\.\s*(relocate|recover_cpu|bind_affinity)\s*\("
         hits = []
+        exchanges = []
         for rel in rels:
             raw = a.raw(rel)
             if raw is None:
                 continue
             code = strip_rust_comments(raw)
             hits.extend(find_evidence(raw, code, rel, pattern))
+            exchanges.extend(find_evidence(raw, code, rel, r"\.\s*exchange_runnable\s*\("))
         if hits:
             out.append(
                 check(
@@ -1521,9 +1523,10 @@ def check_g7(a):
                     "g7.no_production_relocation_calls",
                     "G7",
                     "open",
-                    "原生生产目录下未发现 .relocate(/.recover_cpu(/.bind_affinity( 调用（扫描 %d 个 .rs）"
-                    % len(rels),
-                    [note("0 处迁移/CPU 恢复/亲和绑定调用；调度器模型 API 未接原生生产路径")],
+                    ("生产路径已调用 exchange_runnable，仍需验证单向迁移、CPU 恢复和热插拔"
+                     if exchanges else "原生生产目录下未发现 .relocate(/.recover_cpu(/.bind_affinity( 调用（扫描 %d 个 .rs）"
+                     % len(rels)),
+                    exchanges or [note("未发现任务交换、单向迁移、CPU 恢复或亲和绑定调用")],
                 )
             )
 

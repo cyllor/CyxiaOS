@@ -1,7 +1,7 @@
-//! Boot-admitted ABI3 business contexts on the fixed business CPUs.
+//! Boot-admitted ABI3 business contexts with a single dispatch authority.
 //!
-//! CPU0 stages and seals the operator's signed immutable package once per
-//! core. Publication hands each private context to exactly one secondary.
+//! CPU0 stages and seals each immutable root once. A stopped root may change
+//! executing CPU without changing its actor, backing, ASID or accounting.
 //! Closing the shared epoch denies new turns without discarding live grants.
 //! Only a separately signed task group may create a child or map owned pages.
 use super::super::{AFFINITIES, GATES, ONLINE, Page, STOPPED, fatal, signed_exec_trap};
@@ -56,7 +56,8 @@ mod scheduler_gate_probe;
 // The shared wake route table is charged with the settlement handshake
 // state below, so GENERAL-only builds account for it as well.
 #[cfg(cyxia_business_realtime)]
-pub(super) const REALTIME_METADATA_BYTES: usize = realtime::TRACE_BYTES;
+pub(super) const REALTIME_METADATA_BYTES: usize =
+    realtime::TRACE_BYTES + core::mem::size_of::<AtomicBool>(); // LOCAL_RT
 
 // SGI0 belongs to domain wake, 13/14 to VM stop/TLB and 15 to terminal
 // stop. SGI12 announces RT release to workers. SGI11 wakes the foreground
@@ -152,13 +153,13 @@ pub(super) fn settlement_wait_check(pending: bool) -> bool {
 }
 
 #[cfg(cyxia_business_realtime)]
-fn realtime_routes() -> Result<[u8; BUSINESS_CORES], Error> {
+fn realtime_routes() -> Result<[u8; BUSINESS_RECORDS], Error> {
     if cpu::exception_admission_closed() || WAKE_TARGETS.target(0).is_none() {
         return Err(Error::NotReady);
     }
-    let mut routes = [0; BUSINESS_CORES];
-    for (index, target) in routes.iter_mut().enumerate() {
-        *target = WAKE_TARGETS.target(index + 1).ok_or(Error::NotReady)?;
+    let mut routes = [0; BUSINESS_RECORDS];
+    for (target, slot) in routes.iter_mut().zip(unified_slots::RECORD_SLOTS) {
+        *target = WAKE_TARGETS.target(slot).ok_or(Error::NotReady)?;
     }
     Ok(routes)
 }
@@ -193,7 +194,7 @@ pub(in super::super) fn valid_settlement_wake(slot: usize, token: u32) -> bool {
     let source = 1u8 << ((token >> 10) & 7);
     let worker_source =
         (1..=BUSINESS_CORES).any(|worker| WAKE_TARGETS.target(worker) == Some(source));
-    // A CPU0 GENERAL dispatch whose submit lost the immediate settlement
+    // A CPU0 business dispatch whose submit lost the immediate settlement
     // claim publishes its mailbox and sends the same hint to CPU0's own GIC
     // target; accept exactly that additional registered self-source too.
     let cpu0_source = WAKE_TARGETS.target(0) == Some(source);
@@ -255,7 +256,12 @@ mod completion_supply;
 mod wake_route_candidate;
 // Charges the mailboxes, the reliable-wake handshake words above and the
 // bounded wait attribution probe as one preallocated settlement table.
-pub(super) const SETTLEMENT_METADATA_BYTES: usize = settlement::METADATA_BYTES;
+pub(super) const SETTLEMENT_METADATA_BYTES: usize = {
+    #[cfg(cyxia_mobile_roots)]
+    { settlement::METADATA_BYTES + pool::METADATA_BYTES }
+    #[cfg(not(cyxia_mobile_roots))]
+    { settlement::METADATA_BYTES }
+};
 pub(super) use settlement::WaitAttribution;
 #[cfg(feature = "unified-cpu-pool")]
 pub(super) use settlement::ServiceClass;
@@ -309,6 +315,9 @@ pub(super) fn settlement_poll_needed() -> bool {
     settlement::pending() || !settlement_wake_established()
 }
 
+#[cfg(cyxia_mobile_roots)]
+#[path = "signed_business/pool.rs"]
+mod pool;
 #[path = "signed_business/fixed_tables.rs"]
 mod fixed_tables;
 #[cfg(cyxia_business_task_services)]
@@ -384,8 +393,8 @@ pub(super) use file_owner::client_read::{
 pub(super) use file_owner::durable::{pending as file_runtime_pending, turn as file_runtime_turn};
 
 pub(super) const BUSINESS_CORES: usize = 3;
-/// Number of explicit business record rows: the three fixed RT workers and
-/// the CPU0 GENERAL record. `BUSINESS_CORES` stays only the RT worker count.
+/// Number of explicit business record rows: the three secondary roots and
+/// the resident root. Only remote worker counters and SGIs are three-wide.
 pub(super) const BUSINESS_RECORDS: usize = unified_slots::RECORD_COUNT;
 const _: () = assert!(BUSINESS_RECORDS == 4);
 const _: () = assert!(unified_slots::RECORD_MASK == 0b1111);
@@ -824,8 +833,8 @@ fn business_gates()
     })
 }
 
-// CPU0 is the single staging writer; each worker accesses only its appointed
-// pinned record after publication. The pointer itself grants no ownership.
+// CPU0 stages immutable backing. After publication the executing permit
+// protects the current assignment. A pointer alone grants no ownership.
 fn backing(index: usize) -> *mut Backing {
     // SAFETY: all callers prove `index < BUSINESS_RECORDS` before use.
     unsafe { addr_of_mut!(BACKING).cast::<Backing>().add(index) }
@@ -1076,7 +1085,8 @@ fn stage_pie_with_stack(
 // A signed boot has immutable dense-slot / MPIDR bindings. Only CPUs
 // with a registered affinity and a live gate of this generation can run.
 // Scheduler::dispatch additionally rejects quarantined CPUs and rechecks
-// task affinity, credit and ownership under its exclusive gate.
+// task affinity, credit and ownership under its exclusive gate. The
+// resident passes general=true at a safe local boundary for either class.
 fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
     let live = EPOCH.load(Ordering::Acquire);
     let online = ONLINE.load(Ordering::Acquire);
@@ -1107,7 +1117,7 @@ fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
     let retired = RETIRED.load(Ordering::Acquire);
     let healthy_mask = healthy & !(stopped | retired);
     let business_mask = if live == 0 {
-        // Staging only validates proposed pinned placements. No dispatch
+        // Staging only validates initial placements. No dispatch
         // can acquire a permit before publication. Never reuse this path
         // during shutdown or from a worker.
         if !on_signed_cpu(0) || PUBLISHED.load(Ordering::Acquire) != 0 {
@@ -1137,8 +1147,8 @@ fn cpu0_general_facts(epoch: u64) -> bool {
     epoch != 0 && epoch != CLOSED && on_signed_cpu(0)
 }
 
-/// The two callers supply the staging or whole-round stop proof. Bit 0
-/// cannot be selected for RT, migration or an ordinary worker turn.
+/// Only the resident CPU can admit a local turn, at staging or after
+/// proving the protected foreground has reached a stopped boundary.
 fn cpu0_general_layout(epoch: u64) -> Option<CpuLayout> {
     if !cpu0_general_facts(epoch) {
         return None;
@@ -1316,15 +1326,9 @@ pub(super) fn prepare(
         if package.realtime.config_digest() != package.config {
             return Err(Error::Denied);
         }
-        if slot == 0 {
-            // The CPU0 record is GENERAL only: no RT/soft/strict contract may
-            // be staged for it, even if a stale catalog claims one. Do not
-            // call contract_for(0): selectors are legally 1..=3, so that
-            // lookup would reject preparation before the GENERAL-only
-            // branch could apply.
-            if package.realtime.contains_selector(0) {
-                return Err(Error::Denied);
-            }
+        // A v1 roster never names slot zero. Only an independently
+        // authenticated v2 entry can bind the local root to a period.
+        if slot == 0 && !package.realtime.contains_selector(0) {
             None
         } else {
             // Resolve the signed relative phase now. The sole Scheduler binds
@@ -1468,7 +1472,7 @@ pub(super) fn prepare(
     // no completion reserve is created and the full 90 ms promise stays.
     #[cfg(cyxia_completion_supply)]
     let budget_ns = if slot == 0 {
-        // The CPU0 GENERAL record never uses the paired completion path, so
+        // The CPU0 business record never uses the paired completion path, so
         // it must not have a completion reserve deducted from its promise.
         budget_ns
     } else {
@@ -1532,7 +1536,7 @@ pub(super) fn prepare(
             key: task,
             group,
             cpu: slot as u16,
-            allowed_mask: bit,
+            allowed_mask: if cfg!(cyxia_mobile_roots) { unified_slots::RECORD_MASK } else { bit },
             minimum_ns: 0,
             budget_ns,
         };
@@ -1649,11 +1653,18 @@ pub(super) fn published_recovery_writers() -> u64 {
 pub(super) fn is_root_identity(slot: usize, actor: Identity) -> bool {
     // A stopped turn can still be reporting after close. Use the original
     // publication, while refusing an old generation or a retired writer.
+    if unified_slots::record_of(slot).is_none() {
+        return false;
+    }
     let epoch = PUBLISHED.load(Ordering::Acquire);
+    #[cfg(cyxia_mobile_roots)]
+    let logical = pool::home(slot);
+    #[cfg(not(cyxia_mobile_roots))]
+    let logical = slot;
     epoch != 0
         && epoch != CLOSED
         && actor.generation == epoch
-        && prepared_root(slot, epoch).is_some_and(|(_, key)| {
+        && prepared_root(logical, epoch).is_some_and(|(_, key)| {
             key.id == actor.id
                 && key.generation == actor.generation
                 && RETIRED.load(Ordering::Acquire) & (1 << slot) == 0
@@ -1745,12 +1756,15 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
             };
             let (_, task) = prepared_root(slot, epoch).ok_or(Error::Denied)?;
             scheduler
-                .check_initial_placement(task, slot, 1 << slot, placement)
+                .check_initial_placement(
+                    task,
+                    slot,
+                    if cfg!(cyxia_mobile_roots) { unified_slots::RECORD_MASK } else { 1 << slot },
+                    placement,
+                )
                 .map_err(|_| Error::Denied)?;
             #[cfg(cyxia_business_realtime)]
-            if slot != 0 {
-                // RT routes cover only the three fixed worker records; CPU0
-                // is GENERAL-only and has no route element.
+            {
                 routes[business_record(slot)].1 = Some(task);
             }
         }
@@ -1798,9 +1812,11 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     // keeps IRQs masked through WFI, so a notification issued before WFI
     // remains pending. The acquire in worker(), never the IRQ, admits work.
     #[cfg(cyxia_business_realtime)]
-    super::super::gic()
-        .send_sgi(REALTIME_WAKE_IRQ as u8, wake)
-        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    if wake != 0 {
+        super::super::gic()
+            .send_sgi(REALTIME_WAKE_IRQ as u8, wake)
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    }
     // Report the roster just published. A worker may already have retired
     // by the time this call returns, so do not resample live eligibility.
     Ok(published_recovery_writers())
@@ -1846,16 +1862,15 @@ pub(super) fn progress() -> [u64; BUSINESS_CORES] {
     core::array::from_fn(|i| TURNS[i].load(Ordering::Acquire))
 }
 
-/// Explicit record index of the CPU0 GENERAL record (record 3).
+/// Explicit record index of the CPU0 business record (record 3).
 pub(super) const CPU0_GENERAL_RECORD: usize = match unified_slots::record_of(0) {
     Some(record) => record,
     None => panic!("CPU0 GENERAL business record is missing"),
 };
 const _: () = assert!(CPU0_GENERAL_RECORD < BUSINESS_RECORDS);
 
-/// Separate CPU0 GENERAL progress evidence. The legacy three-worker
-/// `progress()` ABI ([CPU1, CPU2, CPU3]) stays unchanged below; this sample is
-/// `[settled CPU0 GENERAL turns, explicit record index, CPU slot]`.
+/// Physical CPU0 progress, reported independently of the three secondary
+/// counters. The class is reported by the resident alongside this sample.
 pub(super) fn cpu0_progress() -> [u64; 3] {
     [
         TURNS[CPU0_GENERAL_RECORD].load(Ordering::Acquire),
@@ -1936,7 +1951,7 @@ pub(crate) fn verify_captured_root(slot: usize) {
     consume_captured_root(active, stopped);
 }
 
-/// True while the CPU0 GENERAL record has an architectural EL0 entry that has
+/// True while the CPU0 business record has an architectural EL0 entry that has
 /// not yet been consumed by the business capture vector. This is the
 /// unambiguous marker that a CPU0 kind 8/9 EL0 capture belongs to the
 /// ordinary business capture route, not to a role capture.
@@ -1944,14 +1959,14 @@ pub(in super::super) fn cpu0_business_entry_active() -> bool {
     ACTIVE[CPU0_GENERAL_RECORD].load(Ordering::Acquire) != 0
 }
 
-/// No CPU0 GENERAL root is captured, stopped-and-unconsumed, or retired
+/// No CPU0 business root is captured, stopped-and-unconsumed, or retired
 /// settlement residue.
 pub(super) fn cpu0_entry_quiescent() -> bool {
     ACTIVE[CPU0_GENERAL_RECORD].load(Ordering::Acquire) == 0
         && STOPPED_ROOTS[CPU0_GENERAL_RECORD].load(Ordering::Acquire) == 0
 }
 
-/// True once the CPU0 GENERAL record has completed retirement in this boot.
+/// True once the CPU0 business record has completed retirement in this boot.
 /// No further turn may re-enter its cleared root.
 pub(super) fn cpu0_general_retired() -> bool {
     RETIRED.load(Ordering::Acquire) & 1 != 0
@@ -1962,13 +1977,14 @@ pub(super) fn cpu0_general_retired() -> bool {
 /// `try_scheduler` refuses while any settlement mailbox is occupied, which
 /// the settlement quiescence check also requires.
 pub(super) fn cpu0_dispatch_quiescent() -> bool {
+    // An independently admitted local RT contract survives a peer stop.
     // A stopped RT owner is a fenced failure state. CPU0 GENERAL must not
     // start its own workload turn after that stop, even after the worker has
     // retired the RT scheduler entry; otherwise the budget-stop trial enters
     // the RT ELF through the GENERAL record and stops publishing GENERAL
     // progress. A terminal owner is permanent for this boot.
     #[cfg(cyxia_business_realtime)]
-    if realtime::stopped_any() {
+    if realtime::stopped_any() && !realtime::local_active() {
         return false;
     }
     try_scheduler(|scheduler| {
@@ -1984,7 +2000,7 @@ pub(super) fn cpu0_settlement_quiescent() -> bool {
     !settlement::pending() && !settlement::occupied()
 }
 
-/// The CPU0 GENERAL settlement mailbox still holds a pending/applied/complete
+/// The CPU0 business settlement mailbox still holds a pending/applied/complete
 /// record. Role entry must refuse while this is true.
 pub(super) fn cpu0_settlement_busy() -> bool {
     settlement::slot_occupied(0)
@@ -2219,6 +2235,11 @@ fn remove_retiring_worker(
         return Some(Ok(()));
     }
     let _ = slot;
+    if slot == 0 {
+        // A peer may have queued a receipt after this root settled. Only
+        // this resident can drain it, so retirement must not wait on it.
+        return try_claim_settlement_scheduler().then(|| access_scheduler(|s| s.remove(task)));
+    }
     try_scheduler(|scheduler| scheduler.remove(task))
 }
 
@@ -2240,7 +2261,7 @@ fn retire(
     park()
 }
 
-/// CPU0 GENERAL retirement cleanup.
+/// CPU0 business retirement cleanup.
 ///
 /// The fixed worker `retire()` above still ends in `park()`, which is correct
 /// for a secondary with no resident role loop but would strand CPU0 (control,
@@ -2328,7 +2349,11 @@ fn retire_common(
     // The sole owner is stopped in EL1. The fixed table token remains bound
     // to its actor and ASID, and clear completes the real ASID invalidation
     // before scheduler retirement can discharge any later obligation.
-    let record = business_record(slot);
+    #[cfg(cyxia_mobile_roots)]
+    let owner_slot = pool::home(slot);
+    #[cfg(not(cyxia_mobile_roots))]
+    let owner_slot = slot;
+    let record = business_record(owner_slot);
     let tables = unsafe {
         addr_of!(ROOTS)
             .cast::<Option<fixed_tables::Root>>()
@@ -2342,8 +2367,8 @@ fn retire_common(
             id: task.id,
             generation: task.generation,
         },
-        slot,
-        business_asid(slot),
+        owner_slot,
+        business_asid(owner_slot),
     ) {
         fatal(BUSINESS_FAULT);
     }
@@ -2374,6 +2399,9 @@ fn retire_common(
                     task_services::parallel::retirement_complete(task.generation);
                 }
                 RETIRED.fetch_or(1 << slot, Ordering::Release);
+            } else if cfg!(cyxia_mobile_roots) {
+                // The mapping is no longer usable once its tables are cleared.
+                fatal(BUSINESS_FAULT);
             }
             break;
         }
@@ -2453,7 +2481,13 @@ fn enter_tracked(
     #[cfg(not(cyxia_business_task_services))]
     let legacy = true;
     let (active, stopped) = entry_mailboxes(slot, !legacy);
-    if legacy && slot != tables.slot() {
+    // Legacy roots are still bound to one sealed backing. In a mobile
+    // catalog the physical gate pins the assignment until stop + settlement.
+    #[cfg(cyxia_mobile_roots)]
+    let owner_slot = pool::home(slot);
+    #[cfg(not(cyxia_mobile_roots))]
+    let owner_slot = slot;
+    if legacy && owner_slot != tables.slot() {
         entry_fault(3, None);
     }
     #[cfg(cyxia_business_task_services)]
@@ -2538,34 +2572,43 @@ fn enter_tracked(
     })
 }
 
-/// Outcome of one bounded CPU0 GENERAL resident turn (V0.30.3 C3).
+/// Outcome of a bounded resident or mobile worker turn.
 pub(super) enum Cpu0Turn {
-    /// Preconditions are not met, or the scheduler has no runnable CPU0
-    /// GENERAL work. No dispatch, permit or mailbox was created.
+    /// No turn was started. No outstanding permit or mailbox remains.
     Idle,
     /// The turn was submitted and settled synchronously.
     Settled(u64),
-    /// The stopped dispatch is retained in the CPU0 settlement mailbox. The
-    /// resident must keep this permit and call [`cpu0_take`] once the existing
-    /// paid settlement path has applied and completed the mailbox.
+    /// Keep this physical permit until the paid settlement path completes
+    /// the stopped request and its original executor consumes the receipt.
     Pending(Cpu0PendingTurn, u64),
 }
 
-/// Gate permit retained across a Pending CPU0 settlement. Dropping it before
+/// Gate permit retained across a pending settlement. Dropping it before
 /// the mailbox receipt is consumed would release dispatch admission while
 /// the stopped request still owns its slot.
 pub(super) struct Cpu0PendingTurn {
     _permit: cyxia_kernel_core::control_plane::dispatch::Permit<'static>,
-    pub(super) state: RunState,
+    slot: usize,
+    logical: usize,
 }
 
-// Wall-clock sleep/wake state for the single CPU0 GENERAL record. This is
+impl Cpu0PendingTurn {
+    fn context(&mut self) -> &mut user::Context {
+        let record = business_record(self.logical);
+        // SAFETY: acquisition precedes reading the assignment. Exchange
+        // cannot borrow either root while this physical permit is held.
+        // The returned reference cannot outlive this exclusive borrow.
+        unsafe { &mut *addr_of_mut!(CONTEXTS).cast::<user::Context>().add(record) }
+    }
+}
+
+// Wall-clock sleep/wake state for the single CPU0 business record. This is
 // turn state, not a grant or a budget: the scheduler still owns the block
 // state and every dispatch still revalidates eligibility.
 static CPU0_SLEEP_EPOCH: AtomicU64 = AtomicU64::new(0);
 static CPU0_SLEEP_UNTIL: AtomicU64 = AtomicU64::new(0);
 
-/// Wall-clock wake time for a CPU0 GENERAL thread that issued `Sleep`.
+/// Wall-clock wake time for a CPU0 business thread that issued `Sleep`.
 pub(super) fn cpu0_sleep_deadline(epoch: u64) -> Option<u64> {
     if CPU0_SLEEP_EPOCH.load(Ordering::Acquire) != epoch {
         return None;
@@ -2584,132 +2627,206 @@ fn set_cpu0_sleep(epoch: u64, deadline: u64) {
     CPU0_SLEEP_UNTIL.store(deadline, Ordering::Release);
 }
 
-/// One bounded CPU0 GENERAL foreground turn in the existing resident
-/// Scheduler (C3).
-///
-/// Only the same signed_resident loop may call this, after role, console,
-/// control, recovery and settlement work and only at a whole-round quiescent
-/// stopped boundary. The function revalidates online/healthy/affinity, the
-/// generation, the explicit record identity/unique owner, mailbox quiescence
-/// and the CPU0-only GENERAL policy, then rechecks the same quiescence after
-/// acquiring the CPU0 dispatch gate and lets the one default Scheduler pick
-/// the bounded dispatch. It never creates a second Scheduler/worker path and
-/// never accepts an RT contract or a CPU other than 0.
-///
-/// The actual interval is charged exactly once by the default Scheduler's
-/// per-thread/per-CPU `settle_dispatch` (the caller explicitly excludes the
-/// turn from the resident's coordination-gap sampler). No Cpu0BudgetLedger or
-/// second business account is written here.
+/// The resident remains the sole physical CPU0 caller. No user context or
+/// outstanding permit is detached from it to service a migration.
 pub(super) fn cpu0_general_turn(
     epoch: u64,
     exec: signed_exec_trap::Execution,
 ) -> Result<Cpu0Turn, Error> {
-    if cpu::slot() != 0
-        || cpu::registered_slot() != Some(0)
-        || !is_live_epoch(epoch)
-        || !crate::machine::table_window::closed()
-        || RETIRED.load(Ordering::Acquire) & 1 != 0
-        || !super::signed_resident::cpu0_general_quiescent()
-        || !cpu0_entry_quiescent()
-        || !cpu0_settlement_quiescent()
-    {
+    if cpu::registered_slot() != Some(0) || cpu0_general_turn_layout(epoch).is_none() {
         return Ok(Cpu0Turn::Idle);
     }
-    // Explicit record-table lookup; never a `slot - 1` / `index + 1` stride.
-    let record = CPU0_GENERAL_RECORD;
-    if cpu0_general_turn_layout(epoch).is_none() {
+    let mut sleep = cpu0_sleep_deadline(epoch);
+    let result = root_turn(0, epoch, exec, &mut sleep)?;
+    if let Some(deadline) = sleep {
+        set_cpu0_sleep(epoch, deadline);
+    } else {
+        clear_cpu0_sleep();
+    }
+    Ok(result)
+}
+
+/// An offered exchange or a local soft job should not have to wait for an
+/// entire diagnostic frame cycle. In-flight role entries and protected work
+/// still take precedence. A hint alone cannot admit a turn.
+pub(super) fn local_demand(now: u64) -> bool {
+    #[cfg(cyxia_business_realtime)]
+    if realtime::local_active() {
+        return realtime::local_due(now)
+            && cpu0_sleep_deadline(PUBLISHED.load(Ordering::Acquire))
+                .is_none_or(|deadline| now >= deadline);
+    }
+    #[cfg(cyxia_mobile_roots)]
+    if pool::due(now) {
+        return true;
+    }
+    let _ = now;
+    false
+}
+
+#[cfg(cyxia_business_realtime)]
+pub(super) fn local_realtime_wake(now: u64, ordinary: u64) -> u64 {
+    if !realtime::local_active() {
+        return ordinary;
+    }
+    if realtime::local_due(now) {
+        ordinary.min(now.saturating_add(4 * POLL_NS))
+    } else {
+        realtime::idle_until(0, now, ordinary)
+    }
+}
+
+fn execution_root(slot: usize) -> usize {
+    #[cfg(cyxia_mobile_roots)]
+    return pool::home(slot);
+    #[cfg(not(cyxia_mobile_roots))]
+    slot
+}
+
+/// Only CPU0 publishes a new assignment, before selecting a grant. Its
+/// current physical debit therefore still names this root at PMU readback.
+pub(super) fn cpu0_trace_owner() -> (u64, bool) {
+    #[cfg(cyxia_business_realtime)]
+    let rt = realtime::local_contract();
+    #[cfg(not(cyxia_business_realtime))]
+    let rt = false;
+    let id = unified_slots::thread_id(execution_root(0), BUSINESS_THREAD_ID_BASE)
+        .unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    (id, rt)
+}
+
+/// One bounded native turn. All mobile roots and the local signed RT root
+/// use the production Scheduler, timer capture and stopped receipt path.
+fn root_turn(
+    slot: usize,
+    epoch: u64,
+    exec: signed_exec_trap::Execution,
+    sleeping: &mut Option<u64>,
+) -> Result<Cpu0Turn, Error> {
+    if !on_signed_cpu(slot) || !is_live_epoch(epoch) || !crate::machine::table_window::closed() {
         return Ok(Cpu0Turn::Idle);
     }
-    let Some((tables, task)) = prepared_root(0, epoch) else {
+    // Apply the same coordination backpressure as the pinned workers.
+    // Never suppress a stopped receipt or an admitted periodic release.
+    #[cfg(all(cyxia_mobile_roots, cyxia_startup_catalog))]
+    if super::signed_resident::dynamic_dispatch_deferred(now_ns()) {
+        return Ok(Cpu0Turn::Idle);
+    }
+    #[cfg(cyxia_business_realtime)]
+    if realtime::local_active() && !realtime::local_due(now_ns()) {
+        return Ok(Cpu0Turn::Idle);
+    }
+    let token = Token { generation: epoch, plane: Plane::Business };
+    let Ok(permit) = GATES[slot].try_enter(token) else {
         return Ok(Cpu0Turn::Idle);
     };
-    // Unique owner: the immutable root must still be bound to CPU0's explicit
-    // record identity/ASID and the scheduler's CPU0 GENERAL thread.
-    if task != thread(0, epoch)
-        || tables.slot() != 0
-        || tables.asid() != business_asid(0)
-    {
+    if slot == 0 && !super::signed_resident::cpu0_general_quiescent() {
         return Ok(Cpu0Turn::Idle);
     }
-    // Reverse a sleep block exactly once at its deadline. A secondary worker
-    // has its own loop wake; CPU0 (the resident core) must do this itself.
-    if let Some(deadline) = cpu0_sleep_deadline(epoch) {
-        let now = now_ns();
-        if now < deadline {
+    #[cfg(cyxia_mobile_roots)]
+    if slot == 0 && sleeping.is_none() {
+        pool::exchange(epoch, &permit);
+    }
+    let logical = execution_root(slot);
+    let mut turn = Cpu0PendingTurn { _permit: permit, slot, logical };
+    #[cfg(cyxia_business_realtime)]
+    let record = business_record(logical);
+    let Some((tables, task)) = prepared_root(logical, epoch) else {
+        return Err(Error::Denied);
+    };
+    if task != thread(logical, epoch)
+        || tables.slot() != logical
+        || tables.asid() != business_asid(logical)
+    {
+        return Err(Error::Denied);
+    }
+    // A sleeping root cannot be exchanged. Its wake remains with its owner.
+    if let Some(deadline) = *sleeping {
+        if now_ns() < deadline {
             return Ok(Cpu0Turn::Idle);
         }
-        match try_scheduler(|scheduler| scheduler.set_runnable(task, true, now)) {
-            Some(Ok(())) => clear_cpu0_sleep(),
-            Some(Err(_)) | None => return Ok(Cpu0Turn::Idle),
+        match try_scheduler(|scheduler| scheduler.set_runnable(task, true, now_ns())) {
+            Some(Ok(())) => *sleeping = None,
+            Some(Err(_)) => return Err(Error::Denied),
+            None => return Ok(Cpu0Turn::Idle),
         }
     }
-    let token = Token {
-        generation: epoch,
-        plane: Plane::Business,
-    };
-    let Ok(permit) = business_gates()[record].try_enter(token) else {
-        return Ok(Cpu0Turn::Idle);
-    };
-    // Recheck the whole-round stopped boundary *after* acquiring the gate.
-    // Clear bit 0 alone is not stop proof; no in-flight or unfinished
-    // reserved work may overlap this EL0 turn.
-    if !super::signed_resident::cpu0_general_quiescent()
-        || !cpu0_entry_quiescent()
-        || !cpu0_settlement_quiescent()
-        || !is_live_epoch(epoch)
-    {
-        drop(permit);
-        return Ok(Cpu0Turn::Idle);
-    }
-    let Some(placement) = cpu0_general_layout(epoch) else {
-        drop(permit);
-        return Ok(Cpu0Turn::Idle);
-    };
     let started = timer::cpu_ticks();
-    let dispatch = match try_scheduler(
+    let selected = try_scheduler(
         |scheduler|
             -> Result<Option<cyxia_prototype::domains::tasks::Dispatch>, cyxia_prototype::domains::Error> {
+        let placement = signed_layout(epoch, slot == 0);
+        if !is_live_epoch(epoch) || placement.business_mask & (1 << slot) == 0
+            || scheduler.thread_cpu(task)? != slot
+        {
+            return Ok(None);
+        }
         let now = now_ns();
+        #[cfg(cyxia_business_realtime)]
+        let guarded = realtime::local_active() || native_turn::PLAIN_NATIVE;
+        #[cfg(not(cyxia_business_realtime))]
+        let guarded = cfg!(cyxia_mobile_roots);
+        let maximum = if guarded { MAX_SLICE_NS * 2 } else { MAX_SLICE_NS };
         let dispatch =
-            scheduler.dispatch_with_window_headroom(0, placement, now, MAX_SLICE_NS, HEADROOM_NS)?;
+            scheduler.dispatch_with_window_headroom(slot, placement, now, maximum, HEADROOM_NS)?;
+        #[cfg(cyxia_business_realtime)]
+        {
+            // CPU0 keeps its first release alarm. Once released, a native
+            // Sleep supplies the exact wake and unfinished work is retried.
+            if dispatch.is_none() && realtime::terminal(scheduler, task) {
+                return Err(cyxia_prototype::domains::Error::Expired);
+            }
+        }
         // Mirror the worker short-window guard inside the same scheduler
         // gate: a tail smaller than the exit margin cannot fund one bounded
         // entry. Cancel it as unstarted instead of settling an overrun and
         // retiring CPU0 at a normal budget boundary.
         if let Some(grant) = dispatch
-            && grant.reserved_ns <= EXIT_MARGIN_NS
+            && (grant.reserved_ns <= EXIT_MARGIN_NS || (guarded && grant.reserved_ns < maximum))
         {
-            if scheduler.cancel_unstarted(grant, now_ns()).is_err() {
+            let cancelled = now_ns();
+            if scheduler.cancel_unstarted(grant, cancelled).is_err() {
                 fatal(BUSINESS_FAULT);
+            }
+            #[cfg(cyxia_business_realtime)]
+            if realtime::unusable(scheduler, grant, EXIT_MARGIN_NS, cancelled)? {
+                return Err(cyxia_prototype::domains::Error::Expired);
             }
             return Ok(None);
         }
+        if let Some(grant) = dispatch {
+            if grant.thread != task || usize::from(grant.cpu) != slot || grant.core_generation != epoch {
+                scheduler.cancel_unstarted(grant, now_ns())?;
+                return Err(cyxia_prototype::domains::Error::Conflict);
+            }
+            #[cfg(cyxia_business_realtime)]
+            realtime::dispatched(scheduler, grant);
+        }
         Ok(dispatch)
-    }) {
-        Some(Ok(Some(dispatch))) => dispatch,
-        // Busy/None: no admission was consumed. Any error already refused
-        // before creating a Dispatch, so the permit can simply be released.
-        _ => {
-            drop(permit);
+    });
+    let dispatch = match selected {
+        Some(Ok(Some(grant))) => grant,
+        Some(Ok(None) | Err(cyxia_prototype::domains::Error::Busy)) | None => {
             return Ok(Cpu0Turn::Idle);
         }
+        #[cfg(cyxia_business_realtime)]
+        Some(Err(cyxia_prototype::domains::Error::Expired)) if slot == 0 => {
+            retire_cpu0(0, task, backing(record), turn.context(),
+                #[cfg(cyxia_business_task_services)] &mut None);
+            return Ok(Cpu0Turn::Idle);
+        }
+        _ => return Err(Error::Denied),
     };
-    if dispatch.thread != task || dispatch.cpu != 0 || dispatch.core_generation != epoch {
-        // A CPU0 layout may only dispatch this one GENERAL thread. This can
-        // only be an invariant break: cancel the unentered reservation rather
-        // than running an unexpected/RT owner.
-        let _ = try_scheduler(|scheduler| scheduler.cancel_unstarted(dispatch, now_ns()));
-        drop(permit);
-        return Err(Error::Denied);
-    }
     let remaining = task_service_el0_basis(dispatch.reserved_ns)
         .saturating_sub(EXIT_MARGIN_NS)
         .saturating_sub(timer::cpu_elapsed_ns(started));
     let now = now_ns();
     let latest = dispatch.stop_at_ns.saturating_sub(EXIT_MARGIN_NS);
     let wall = remaining.min(latest.saturating_sub(now));
-    #[cfg(cyxia_business_realtime)]
+    #[cfg(all(feature = "v0303-realtime", any(cyxia_business_realtime, cyxia_mobile_roots)))]
     let wall = native_turn::timer_interval(wall);
+    #[cfg(all(not(feature = "v0303-realtime"), cyxia_mobile_roots))]
+    let wall = wall.min(MAX_SLICE_NS);
     let deadline = u64::try_from(
         u128::from(now.saturating_add(wall)) * u128::from(timer::frequency()) / 1_000_000_000,
     )
@@ -2717,10 +2834,12 @@ pub(super) fn cpu0_general_turn(
     let mut entered = wall != 0 && EPOCH.load(Ordering::Acquire) == epoch;
     let mut failed = false;
     let mut next = RunState::Runnable;
+    #[cfg(cyxia_business_realtime)]
+    let mut periodic_sleep = None;
     if entered {
         match enter_tracked(
-            0,
-            context_for(record),
+            slot,
+            turn.context(),
             tables,
             exec,
             deadline,
@@ -2733,28 +2852,23 @@ pub(super) fn cpu0_general_turn(
                 | signed_exec_trap::Return::Yield
                 | signed_exec_trap::Return::Emulated => {}
                 signed_exec_trap::Return::Syscall => {
-                    let mut sleeping_until = None;
-                    next = lifecycle_syscall(context_for(record), &mut sleeping_until);
-                    if next == RunState::Blocked {
-                        if let Some(deadline) = sleeping_until {
-                            set_cpu0_sleep(epoch, deadline);
-                        } else {
-                            clear_cpu0_sleep();
-                        }
-                    } else {
-                        clear_cpu0_sleep();
+                    let context = turn.context();
+                    #[cfg(cyxia_business_realtime)]
+                    {
+                        periodic_sleep = realtime::sleep_request(context, true);
                     }
+                    next = lifecycle_syscall(context, sleeping);
                 }
                 signed_exec_trap::Return::TerminateTask => {
-                    clear_cpu0_sleep();
-                    let context = context_for(record);
+                    *sleeping = None;
+                    let context = turn.context();
                     let actor = Identity {
                         id: task.id,
                         generation: task.generation,
                     };
                     // The record is owned; retain the classified failure when
                     // the recovery path accepts it, but never block retirement
-                    // of a faulted CPU0 GENERAL root on that observation.
+                    // of a faulted CPU0 business root on that observation.
                     let _ = recovery::record_business_failure(actor, context.esr, context.far);
                     failed = true;
                     next = RunState::Exited;
@@ -2764,6 +2878,10 @@ pub(super) fn cpu0_general_turn(
         }
     }
     let mut request = settlement::Request::new(dispatch, next, entered);
+    #[cfg(cyxia_business_realtime)]
+    {
+        request.periodic_sleep = periodic_sleep.filter(|wake| Some(*wake) == *sleeping);
+    }
     request.cost_ns = timer::cpu_elapsed_ns(started);
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     {
@@ -2773,62 +2891,57 @@ pub(super) fn cpu0_general_turn(
     request.wall_ns = wall;
     request.exit_margin_ns = EXIT_MARGIN_NS;
     request.deadline_ns = deadline;
-    #[cfg(cyxia_business_task_services)]
-    let mut group: Option<&mut task_services::Group> = None;
     // Forward the exact debit once, even when the scheduler must consume
     // the stopped request later. Taking the receipt never reopens this span.
     let cost = request.cost_ns;
     if let Some(receipt) = settlement::submit(request) {
-        drop(permit);
-        settlement_finish::finish(
-            0,
-            epoch,
-            task,
-            backing(record),
-            context_for(record),
-            #[cfg(cyxia_business_task_services)]
-            &mut group,
-            receipt,
-        );
+        finish_root(&mut turn, epoch, receipt);
         Ok(Cpu0Turn::Settled(cost))
     } else {
-        Ok(Cpu0Turn::Pending(
-            Cpu0PendingTurn { _permit: permit, state: next },
-            cost,
-        ))
+        Ok(Cpu0Turn::Pending(turn, cost))
     }
 }
 
-fn context_for(record: usize) -> &'static mut user::Context {
-    // SAFETY: only the CPU0 foreground owns this prepared record context and
-    // the held gate permit guarantees this is the sole EL0 owner.
-    unsafe { &mut *addr_of_mut!(CONTEXTS).cast::<user::Context>().add(record) }
+/// Only the executing CPU can take the paid receipt. The original permit
+/// protects the same assignment until finalization returns.
+pub(super) fn cpu0_take(turn: &mut Cpu0PendingTurn, epoch: u64) -> Option<RunState> {
+    if turn.slot != 0 {
+        fatal(BUSINESS_FAULT);
+    }
+    take_root(turn, epoch)
 }
 
-/// Consume the completed CPU0 settlement mailbox receipt once, while the
-/// caller still holds the Pending turn's gate permit. Returns `None` until the
-/// existing paid settlement path has applied and completed the record.
-pub(super) fn cpu0_take(epoch: u64) -> Option<RunState> {
-    if cpu::slot() != 0 || cpu::registered_slot() != Some(0) {
+fn take_root(turn: &mut Cpu0PendingTurn, epoch: u64) -> Option<RunState> {
+    if cpu::registered_slot() != Some(turn.slot) {
         return None;
     }
-    let record = CPU0_GENERAL_RECORD;
-    let (_tables, task) = prepared_root(0, epoch).unwrap_or_else(|| fatal(BUSINESS_FAULT));
-    let receipt = settlement::take(0)?;
+    let receipt = settlement::take(turn.slot)?;
     let state = receipt.request.state;
+    finish_root(turn, epoch, receipt);
+    Some(state)
+}
+
+fn finish_root(turn: &mut Cpu0PendingTurn, epoch: u64, receipt: settlement::Receipt) {
+    let slot = turn.slot;
+    let logical = turn.logical;
+    let record = business_record(logical);
+    let task = thread(logical, epoch);
+    let grant = receipt.request.dispatch;
+    if execution_root(slot) != logical || grant.thread != task
+        || usize::from(grant.cpu) != slot || grant.core_generation != epoch
+    {
+        fatal(BUSINESS_FAULT);
+    }
+    #[cfg(cyxia_mobile_roots)]
+    pool::observe(slot, logical, &receipt);
     #[cfg(cyxia_business_task_services)]
     let mut group: Option<&mut task_services::Group> = None;
     settlement_finish::finish(
-        0,
-        epoch,
-        task,
-        backing(record),
-        context_for(record),
+        slot, epoch, task, backing(record), turn.context(),
         #[cfg(cyxia_business_task_services)]
         &mut group,
         receipt,
     );
-    Some(state)
 }
 
 pub(crate) fn worker(slot: usize) -> ! {
@@ -2851,6 +2964,12 @@ pub(crate) fn worker(slot: usize) -> ! {
             epoch => break epoch,
         }
     };
+    // A mobile executor must not retain a mutable borrow while another
+    // physical CPU can acquire this root. Only pinned profiles borrow here.
+    if cfg!(cyxia_mobile_roots) {
+        #[cfg(cyxia_mobile_roots)]
+        pool::worker(slot, epoch);
+    }
     let (tables, thread) = prepared_root(slot, epoch).unwrap_or_else(|| fatal(BUSINESS_FAULT));
     let index = business_record(slot);
     let storage = backing(index);

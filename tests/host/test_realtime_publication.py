@@ -78,6 +78,7 @@ static EPOCH:AtomicU64=AtomicU64::new(0);
 static PUBLISHED:AtomicU64=AtomicU64::new(0);
 static STAGED_EPOCH:AtomicU64=AtomicU64::new(47);
 static SLOT:AtomicU64=AtomicU64::new(0);
+static ADMITTED:AtomicU64=AtomicU64::new(0);
 static ACTIVATE:AtomicU64=AtomicU64::new(4);
 static SENT:AtomicU64=AtomicU64::new(0);
 static OPEN:AtomicU64=AtomicU64::new(0);
@@ -175,7 +176,7 @@ mod production {
     pub fn notify() { notify_settlement() }
     mod realtime{
         use super::*;
-        fn admitted(_:usize,_:ObjectKey,_:usize){}
+        fn admitted(slot:usize,_:ObjectKey,_:usize){ADMITTED.fetch_or(1<<slot,Release);}
         fn update_alarm(_:&Scheduler,_:usize){}
         // ACTIVATE
     }
@@ -234,6 +235,21 @@ fn incomplete_route_rejects_before_opening_any_gate(){
     assert_eq!((EPOCH.load(Acquire),OPEN.load(Acquire),SENT.load(Acquire)),(0,0,0));
 }
 #[test]
+fn cpu0_only_contract_activates_locally_without_a_worker_sgi(){
+    setup(15);ACTIVATE.store(1,Release);
+    assert_eq!(publish(),Ok(14));
+    assert_eq!(ADMITTED.load(Acquire),1);
+    assert_eq!(SENT.load(Acquire),0);
+}
+#[test]
+fn mixed_contract_wakes_only_the_selected_secondary(){
+    setup(15);ACTIVATE.store(5,Release);
+    assert_eq!(publish(),Ok(14));
+    assert_eq!(ADMITTED.load(Acquire),5);
+    assert_eq!(SENT.load(Acquire),1);
+    assert_eq!(cyxia_driver_gicv2::word(gic(),false,0xf00),128<<16|12);
+}
+#[test]
 fn one_notification_for_multiple_admitted_cpus(){
     setup(15);ACTIVATE.store(10,Release);
     assert_eq!(publish(),Ok(14));
@@ -249,7 +265,7 @@ fn missing_sender_cannot_activate_or_publish(){
 #[test]
 fn stale_general_or_rt_assignment_blocks_the_whole_publication(){
     setup(15);
-    for slot in [3,2,1] {
+    for slot in [3,2,1,0] {
         REJECT.store(slot,Release);
         assert_eq!(publish(),Err(Error::Denied));
         assert_eq!((EPOCH.load(Acquire),PUBLISHED.load(Acquire),SENT.load(Acquire)),(0,0,0));
@@ -280,7 +296,7 @@ fn failure_requires_the_published_root_and_an_unretired_writer(){
 #[test]
 fn missing_bound_root_cannot_be_reconstructed_from_a_cpu_number(){
     setup(15);
-    for slot in [2,1,3] {
+    for slot in [2,1,3,0] {
         MISSING.store(slot,Release);
         assert_eq!(publish(),Err(Error::Denied));
         assert_eq!((OPEN_ATTEMPTS.load(Acquire),ACTIVATIONS.load(Acquire)),(0,0));
@@ -359,6 +375,8 @@ class RealtimePublication(unittest.TestCase):
             for case in ("wake_only_admitted_hardware_targets_after_publication",
                          "incomplete_route_rejects_before_opening_any_gate",
                          "one_notification_for_multiple_admitted_cpus",
+                         "cpu0_only_contract_activates_locally_without_a_worker_sgi",
+                         "mixed_contract_wakes_only_the_selected_secondary",
                          "missing_sender_cannot_activate_or_publish",
                          "stale_general_or_rt_assignment_blocks_the_whole_publication",
                          "failure_requires_the_published_root_and_an_unretired_writer",
@@ -371,6 +389,7 @@ class RealtimePublication(unittest.TestCase):
                     ran = subprocess.run([str(binary), "--exact", case], capture_output=True,
                                          text=True, timeout=10)
                     self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+                    self.assertIn("1 passed", ran.stdout)
                     self.assertIn("1 passed; 0 failed", ran.stdout)
                     print(ran.stdout)
 

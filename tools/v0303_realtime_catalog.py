@@ -14,6 +14,13 @@ import tempfile
 
 SIGNATURE_LABEL = b"CYX/STARTUP-REALTIME-SOFT/v1"
 MANIFEST_BYTES = 320
+# Always require an explicit version to include selector zero. A v1 policy
+# never acquires a new binding when re-encoded by a newer tool.
+FORMATS = {
+    # magic, extent, first selector, signing label
+    1: (b"CYXRTS01", MANIFEST_BYTES, 1, SIGNATURE_LABEL),
+    2: (b"CYXRTS02", 416, 0, b"CYX/STARTUP-REALTIME-SOFT/v2"),
+}
 PUBLIC_TEST_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 ENTRY_KEYS = {"selector", "package_digest", "phase_ns", "period_ns", "deadline_ns", "budget_ns", "priority"}
 U64_MAX = (1 << 64) - 1
@@ -32,22 +39,25 @@ def unsigned(value, maximum=U64_MAX):
     return value
 
 
-def encode_manifest(entries, generation=1):
+def encode_manifest(entries, generation=1, *, version=1):
     """Encode sorted exact task/image bindings; phase is relative to activation."""
-    if not isinstance(entries, (list, tuple)) or not 1 <= len(entries) <= 3:
-        raise ValueError("one to three real-time root bindings are required")
+    if type(version) is not int or version not in FORMATS:
+        raise ValueError("unsupported real-time manifest version")
+    magic, extent, first, _ = FORMATS[version]
+    if not isinstance(entries, (list, tuple)) or not 1 <= len(entries) <= (extent - 32) // 96:
+        raise ValueError("invalid number of real-time root bindings")
     if unsigned(generation) == 0:
         raise ValueError("real-time profile generation must be nonzero")
-    raw = bytearray(MANIFEST_BYTES)
-    struct.pack_into("<8s4HQB", raw, 0, b"CYXRTS01", 1, 32, len(entries), 96, generation, 1)
-    previous = 0
+    raw = bytearray(extent)
+    struct.pack_into("<8s4HQB", raw, 0, magic, version, 32, len(entries), 96, generation, 1)
+    previous = first - 1
     for index, entry in enumerate(entries):
         if not isinstance(entry, dict) or set(entry) != ENTRY_KEYS:
-            raise ValueError("RT entry fields do not match version one")
+            raise ValueError("RT entry fields do not match the manifest schema")
         selector = unsigned(entry["selector"], 3)
         priority = unsigned(entry["priority"], 255)
         if selector <= previous or not priority:
-            raise ValueError("selectors must increase from 1..3; priority must be nonzero")
+            raise ValueError(f"selectors must increase within {first}..3; priority must be nonzero")
         phase, period, deadline, budget = (unsigned(entry[key]) for key in
             ("phase_ns", "period_ns", "deadline_ns", "budget_ns"))
         if not 0 <= phase < period or not 0 < budget <= deadline <= period or phase + period > U64_MAX:
@@ -61,12 +71,14 @@ def encode_manifest(entries, generation=1):
 
 
 def signature_message(config_digest, manifest):
-    if not isinstance(manifest, bytes) or len(manifest) != MANIFEST_BYTES:
-        raise ValueError("RT signing input must have the exact version-one extent")
-    return SIGNATURE_LABEL + digest_bytes(config_digest) + sha256(manifest).digest()
+    if isinstance(manifest, bytes):
+        for version, (magic, extent, _, label) in FORMATS.items():
+            if len(manifest) == extent and manifest.startswith(struct.pack("<8sH", magic, version)):
+                return label + digest_bytes(config_digest) + sha256(manifest).digest()
+    raise ValueError("RT signing input must match a known version and extent")
 
 
-def write_fixture(catalog, entries, generation=1):
+def write_fixture(catalog, entries, generation=1, *, version=1):
     """Sign only for an existing disposable catalog using the public test key."""
     if __package__:
         from .test_v020_signed_scratch_vector import sign_scratch_fixture
@@ -77,7 +89,7 @@ def write_fixture(catalog, entries, generation=1):
     if (catalog / "offline-ed25519-pubkey.bin").read_bytes() != PUBLIC_TEST_KEY:
         raise ValueError("real-time fixture requires the public RFC 8032 test catalog")
     config = (catalog / "offline-config.bin").read_bytes()
-    manifest = encode_manifest(entries, generation)
+    manifest = encode_manifest(entries, generation, version=version)
     message = signature_message(sha256(config).digest(), manifest)
     with tempfile.TemporaryDirectory(prefix="cyxia-rt-test-sign-") as temporary:
         signature = sign_scratch_fixture(Path(temporary), message)

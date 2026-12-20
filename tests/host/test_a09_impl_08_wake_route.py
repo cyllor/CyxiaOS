@@ -4,10 +4,8 @@ Static source check only. It asserts that:
 
 * the default-off ``unified-cpu-pool`` feature guards the pure candidate
   module and no production file references it;
-* ``signed_business.rs`` still routes the legacy fixed slots/CPU0 exactly as
-  before: slot-indexed ``WAKE_TARGETS``, the three-element
-  ``realtime_routes``, ``register_realtime_wake``'s slot <= 3 gate, SGI 12 to
-  business slots, SGI 11 to CPU0, and the settlement notify;
+* the four physical records use explicit WAKE_TARGETS, SGI 12 goes to
+  remote workers only and SGI 11 still notifies the settlement consumer;
 * SGI 13/14 (VM stop/TLB) and SGI 15 (terminal stop) are still fixed.
 
 It does not run the candidate, change any mask/assertion or claim a G1
@@ -166,20 +164,22 @@ class A0908WakeRouteBoundary(unittest.TestCase):
             register,
         )
 
-    def test_realtime_routes_is_still_the_fixed_three_slot_array(self):
+    def test_realtime_routes_check_all_four_seals_and_only_wake_remote_workers(self):
         business = self.read(BUSINESS)
         routes = block(business, "fn realtime_routes()")
         self.assertIn(
-            "fn realtime_routes() -> Result<[u8; BUSINESS_CORES], Error> {", routes
+            "fn realtime_routes() -> Result<[u8; BUSINESS_RECORDS], Error> {", routes
         )
         self.assertIn(
             "if cpu::exception_admission_closed() || WAKE_TARGETS.target(0).is_none() {",
             routes,
         )
-        self.assertIn(
-            "*target = WAKE_TARGETS.target(index + 1).ok_or(Error::NotReady)?;",
-            routes,
-        )
+        self.assertIn("routes.iter_mut().zip(unified_slots::RECORD_SLOTS)", routes)
+        self.assertIn("*target = WAKE_TARGETS.target(slot).ok_or(Error::NotReady)?;", routes)
+        adapter = self.read(BUSINESS.with_suffix("") / "realtime.rs")
+        activation = block(adapter, "pub(super) fn activate(")
+        self.assertRegex(activation, r"if slot != 0\s*\{\s*wake \|= target;\s*\}")
+        self.assertEqual(activation.count("wake |="), 1)
         self.assertIn("pub(super) const BUSINESS_CORES: usize = 3;", business)
 
     def test_wake_validation_keeps_legacy_cpu0_consumer_and_worker_sender(self):
