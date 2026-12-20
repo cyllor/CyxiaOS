@@ -1916,12 +1916,21 @@ pub(super) fn cpu0_dispatch_quiescent() -> bool {
         // path has handled that stop; the RT budget-stop trial otherwise
         // enters the RT ELF through the GENERAL record and loses progress.
         #[cfg(cyxia_business_realtime)]
-        if realtime::terminal(scheduler, thread(GROUP_CPU, EPOCH.load(Ordering::Acquire))) {
+        if realtime_owner_terminal(scheduler) {
             return false;
         }
         true
     })
     .unwrap_or(false)
+}
+
+#[cfg(cyxia_business_realtime)]
+fn realtime_owner_terminal(scheduler: &Scheduler) -> bool {
+    let epoch = EPOCH.load(Ordering::Acquire);
+    unified_slots::RECORD_SLOTS
+        .into_iter()
+        .filter(|&slot| slot != 0)
+        .any(|slot| realtime::terminal(scheduler, thread(slot, epoch)))
 }
 
 /// No settlement mailbox (any CPU) is pending or still occupied. Combined
