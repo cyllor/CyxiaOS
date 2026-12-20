@@ -72,7 +72,7 @@ impl Linux{
 }
 struct Registration;impl Registration{fn retire(&mut self){event("registration-retired");}}
 struct Birth{registration:Registration,released:bool}
-struct ProcessRuntime{record:ProcessRecord,scheduler_removed:bool,d02_exited:bool,
+struct ProcessRuntime{record:ProcessRecord,exit_signal:Option<u32>,scheduler_removed:bool,d02_exited:bool,
     finalizer:Option<owner_context::Finalizer>,descriptors:Option<Descriptors>,linux:Option<Linux>,sandbox:Option<()>}
 struct ContextRuntime{record:ContextRecord,saved:Option<user::Context>,exit_pending:bool,
     forced_exit:Option<i32>,pipe_operation:Option<PipeOperation>,wait:Option<()>,wake_result:Option<i64>,interrupted_syscall:Option<()>,
@@ -221,7 +221,7 @@ fn setup(){
     let owner=Space{actor:actor(258),tables:Some(RootProvenance::Fixed(0x1000)),slot:0};
     let child=Space{actor:actor(288),tables:Some(RootProvenance::Managed(0x2000)),slot:1};
     let mut group=Group{runtime:Runtime{current_key:None,pipes:(),constructor:None,prepared_exec:None,exec:None,exec_in_progress:None,
-        processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),scheduler_removed:false,d02_exited:false,sandbox:None,
+        processes:std::array::from_fn(|_|ProcessRuntime{record:ProcessRecord::empty(),exit_signal:None,scheduler_removed:false,d02_exited:false,sandbox:None,
             finalizer:None,descriptors:None,linux:None}),
         contexts:std::array::from_fn(|_|ContextRuntime{record:ContextRecord::empty(),saved:None,exit_pending:false,forced_exit:None,
             pipe_operation:None,wait:None,wake_result:None,interrupted_syscall:Some(()),retained:false,robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,birth:None})},

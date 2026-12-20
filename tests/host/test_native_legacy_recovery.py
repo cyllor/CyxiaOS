@@ -145,7 +145,7 @@ class NativeLegacyRecoveryTests(unittest.TestCase):
             built = subprocess.run([
                 os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                 "--cfg", 'feature="v0303-group-parallel-trial"',
-                "--cfg", 'feature="v0303-linux-process-trial"',
+                "--cfg", 'feature="v0303-linux-process-trial"', "--cfg", "cyxia_linux_process",
                 str(rust), "-o", str(binary),
             ], capture_output=True, text=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

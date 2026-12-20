@@ -96,7 +96,7 @@ def execute(source, name, case=None, features=(), extra_inputs=()):
         binary = directory / "harness"
         source_path.write_text(source)
         command = [str(rustc), "--edition=2024", "--cfg",
-                   'feature="v0303-linux-process-trial"', "--test",
+                   'feature="v0303-linux-process-trial"', "--cfg", "cyxia_linux_process", "--test",
                    str(source_path), "-o", str(binary)]
         for feature in features:
             command.extend(["--cfg", f'feature="{feature}"'])
@@ -164,6 +164,11 @@ class LinuxProcessOwnerTests(unittest.TestCase):
             "close_retains_custody_until_native_retirement_is_observed",
             "each_physical_retirement_counter_blocks_final_publication",
             "request_ids_increase_for_new_calls_and_never_wrap",
+            "thread_identity_is_bound_to_the_live_single_context",
+            "clear_tid_retries_the_original_fragment_before_retirement",
+            "clear_tid_never_writes_after_an_identity_or_epoch_change",
+            "inaccessible_clear_tid_is_best_effort_without_privileged_writes",
+            "stale_pin_after_partial_clear_cannot_publish_success",
             "linux_exit_and_exit_group_close_abi_before_retirement",
             "invalid_registration_geometry_is_rejected_before_use",
         )
@@ -178,10 +183,10 @@ class LinuxProcessOwnerTests(unittest.TestCase):
         self.assertIn(diagnostic, result.stdout + result.stderr)
 
     def test_negative_control_vm_work_in_capture_is_detected(self):
-        capture = "                self.pending = Some(PendingCall {"
+        capture = "\n                self.pending = Some(PendingCall {"
         self.negative(
             capture,
-            "                let _ = _vm.linux_vm(space, _deadline_ns, request_id, call);\n" + capture,
+            "\n                let _ = _vm.linux_vm(space, _deadline_ns, request_id, call);" + capture,
             "negative-vm-before-fresh-turn",
             "every_decoded_vm_call_is_captured_before_vm_work",
             "captured VM syscall must wait for its next paid dispatch")
@@ -192,10 +197,23 @@ class LinuxProcessOwnerTests(unittest.TestCase):
             "every_decoded_vm_call_is_captured_before_vm_work",
             "capturing a call is not native VM acceptance")
 
+    def test_negative_control_changed_space_on_exit_is_detected(self):
+        self.negative(
+            "&& captured_root == (space.root() | u64::from(space.asid) << 48)", "",
+            "negative-changed-space-at-exit",
+            "clear_tid_never_writes_after_an_identity_or_epoch_change",
+            "clear_tid copied through a different root or ASID")
+
+    def test_negative_control_stale_pin_is_not_an_invalid_user_pointer(self):
+        self.negative(
+            "Err(Errno::Fault) => break,", "Err(Errno::Fault | Errno::Stale) => break,",
+            "negative-stale-pin-at-exit", "stale_pin_after_partial_clear_cannot_publish_success",
+            "stale pin must close conservatively")
+
     def test_negative_control_context_not_moved_is_detected(self):
         self.negative(
-            "core::mem::replace(context, user::Context::empty())",
-            "user::Context::empty()", "negative-lost-context",
+            "\n                    context: core::mem::replace(context, user::Context::empty())",
+            "\n                    context: user::Context::empty()", "negative-lost-context",
             "pending_moves_full_context_and_refuses_a_later_syscall",
             "pending must remove the runnable context")
 

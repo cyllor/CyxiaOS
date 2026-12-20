@@ -1,9 +1,9 @@
 //! CANDIDATE / NOT_RUN — Linux dynamic-entry auxiliary vector, HWCAP policy and
 //! minimal real AArch64 vDSO image for the LAC trusted-loading path (LA-T02).
 //!
-//! Governance: opt-in behind feature `linux-elf`; the default build closure is
-//! unchanged. No LA-R/LA-G gate is claimed and no Linux backend is declared
-//! running. Pure bounded integer code (EL1 soft-float safe, no NEON, no unsafe,
+//! The default `linux-elf` feature builds byte preparation only. Admission,
+//! mapping and execution remain with the trusted runtime owners.
+//! Pure bounded integer code (EL1 soft-float safe, no NEON, no unsafe,
 //! no allocation, no I/O). This module never manufactures feature bits,
 //! interpreter bases, entropy or vDSO addresses: every value is supplied by the
 //! trusted caller and re-checked here, fail-closed.

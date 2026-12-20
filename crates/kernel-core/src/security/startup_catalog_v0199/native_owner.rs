@@ -15,6 +15,10 @@
 //! 40, ELF SHA-256 [48,80), total context maximum u16 at 80, and required-zero
 //! bytes [82,128). The signature covers its own domain, policy digest, qualified
 //! ELF digest and SHA-256 of all 128 manifest bytes, in that order.
+//!
+//! CYXOWNR2 has its own signature domain. Word 28 is exclusively the Linux
+//! same-role derivation mask (bit 0 fork, bit 1 vfork). There is no launcher
+//! edge in this profile. Both versions require the entire zero tail.
 
 use super::{
     Error, PinnedStartupCatalog, VerifiedLinuxPackage, VerifiedOfflineConfig,
@@ -28,6 +32,9 @@ pub mod group_policy;
 
 pub const NATIVE_OWNER_RUNTIME_BYTES: usize = 128;
 pub const NATIVE_OWNER_SIGNATURE_LABEL: &[u8] = b"CYX/STARTUP-NATIVE-OWNER-TRIAL/v1";
+const LINUX_DERIVATION_LABEL: &[u8] = b"CYX/STARTUP-NATIVE-OWNER-TRIAL/v2";
+const LINUX_FORK: u32 = 1;
+const LINUX_VFORK: u32 = 2;
 pub const STATIC_SELF_CONTAINED: u32 = 1;
 pub const STATIC_TLS_RELATIVE: u32 =
     crate::control_plane::pie_image_v0199::native_static::EXECUTION_MODEL;
@@ -93,6 +100,7 @@ pub struct VerifiedNativeOwnerRuntime {
     execution_model: u32,
     role: u8,
     child_roles: u32,
+    linux_derivations: u32,
     template_generation: u64,
     processes: u16,
     threads: u16,
@@ -150,6 +158,14 @@ impl VerifiedNativeOwnerRuntime {
 
     pub const fn allowed_child_roles(self) -> u32 {
         self.child_roles
+    }
+
+    pub const fn allows_linux_fork(&self) -> bool {
+        self.linux_derivations & LINUX_FORK != 0
+    }
+
+    pub const fn allows_linux_vfork(&self) -> bool {
+        self.linux_derivations & LINUX_VFORK != 0
     }
 
     pub const fn template_generation(self) -> u64 {
@@ -216,8 +232,6 @@ impl PinnedStartupCatalog<'_> {
         }
         if manifest.len() != NATIVE_OWNER_RUNTIME_BYTES
             || elf.len() > MAX_IMAGE_BYTES
-            || manifest[..8] != *b"CYXOWNR1"
-            || u16_at(manifest, 8) != 1
             || usize::from(u16_at(manifest, 10)) != NATIVE_OWNER_RUNTIME_BYTES
             || !matches!(
                 u32_at(manifest, 12),
@@ -229,13 +243,25 @@ impl PinnedStartupCatalog<'_> {
         }
         let generation = u64_at(manifest, 16);
         let role = u32_at(manifest, 24);
-        let child_roles = u32_at(manifest, 28);
+        let rights = u32_at(manifest, 28);
         let processes = u16_at(manifest, 32);
         let threads = u16_at(manifest, 34);
         let fds = u16_at(manifest, 36);
         let ipc = u16_at(manifest, 38);
         let template_generation = u64_at(manifest, 40);
         let contexts = u16_at(manifest, 80);
+        let (domain, child_roles, linux_derivations) = match (&manifest[..8], u16_at(manifest, 8)) {
+            (b"CYXOWNR1", 1) => (NATIVE_OWNER_SIGNATURE_LABEL, rights, 0),
+            (b"CYXOWNR2", 2)
+                if rights != 0
+                    && rights & !(LINUX_FORK | LINUX_VFORK) == 0
+                    && u32_at(manifest, 12) == STATIC_SELF_CONTAINED
+                    && (processes, threads, contexts) == (2, 1, 2) =>
+            {
+                (LINUX_DERIVATION_LABEL, 0, rights)
+            }
+            _ => return Err(Error::Invalid),
+        };
         // Only the already declared direct derivation edges are admitted:
         // Browser -> Zygote/Network/Graphics; Zygote -> Renderer. A role tag
         // remains signed request data, never a grant by itself.
@@ -267,7 +293,7 @@ impl PinnedStartupCatalog<'_> {
         let manifest_digest: [u8; 32] = Sha256::digest(manifest).into();
         let mut message = [0; NATIVE_OWNER_SIGNATURE_LABEL.len() + 96];
         let (label, body) = message.split_at_mut(NATIVE_OWNER_SIGNATURE_LABEL.len());
-        label.copy_from_slice(NATIVE_OWNER_SIGNATURE_LABEL);
+        label.copy_from_slice(domain);
         body[..32].copy_from_slice(&policy.digest());
         body[32..64].copy_from_slice(&package.digest());
         body[64..].copy_from_slice(&manifest_digest);
@@ -287,6 +313,7 @@ impl PinnedStartupCatalog<'_> {
             execution_model,
             role: role as u8,
             child_roles,
+            linux_derivations,
             template_generation,
             processes,
             threads,

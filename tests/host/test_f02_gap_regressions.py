@@ -789,6 +789,33 @@ class CurrentWorktreeTests(unittest.TestCase):
                 )
                 self.assertEqual([row for row in checks if row["status"] != "clear"], [])
 
+    def test_merged_native_receipt_has_one_output_per_job(self):
+        receipt, errors, _ = CHECKER.validate_g5_receipt(ROOT)
+        self.assertFalse(errors)
+        self.assertFalse(receipt["formal_verdict"])
+        # This receipt records the merged push. A green summary job alone
+        # cannot replace any of the individual native outputs.
+        self.assertEqual(receipt["event"], "push")
+        self.assertRegex(receipt["tree"], r"^[0-9a-f]{40}$")
+        self.assertEqual(
+            {r["workflow"]: (r["jobs_succeeded"], len(r["native_cases"])) for r in receipt["runs"]},
+            {"dynamic": (6, 2), "linux_process": (1, 1), "native_owner": (13, 11)},
+        )
+        jobs, artifacts = set(), set()
+        for run in receipt["runs"]:
+            self.assertEqual(run["head_sha"], receipt["head"])
+            self.assertEqual(len({c["job"] for c in run["native_cases"]}), len(run["native_cases"]))
+            for case in run["native_cases"]:
+                self.assertNotIn(case["job_id"], jobs)
+                self.assertNotIn(case["artifact_id"], artifacts)
+                jobs.add(case["job_id"])
+                artifacts.add(case["artifact_id"])
+                self.assertEqual(case.get("guest_result_status", case.get("driver_status")), "PASS")
+                self.assertRegex(case["digest"], r"^sha256:[0-9a-f]{64}$")
+                self.assertGreater(case["bytes"], 0)
+                self.assertIn(receipt["head"], case["artifact_name"])
+                self.assertNotIn("-inputs-", case["artifact_name"])
+
     def test_strict_exit_code_matches_report_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
             proc = run_tool("--json", cwd=tmp)
@@ -1036,7 +1063,13 @@ class SyntheticFixTests(unittest.TestCase):
         self.assertEqual(by_id["g5.native_ci_closure_receipt_missing"]["status"], "clear")
 
     def test_invalid_receipt_keeps_g5_open(self):
+        green = json.loads(_g5_receipt())
+        runs = green["runs"]
         invalid_receipts = [
+            {**green, "runs": [*runs, {**runs[0], "conclusion": "failure"}]},
+            {**green, "runs": [*runs[:-1], {**runs[-1], "run_id": runs[0]["run_id"]}]},
+            {**green, "runs": [*runs[:-1], {**runs[-1], "head_sha": "a" * 40}]},
+            {**green, "runs": [*runs[:-1], {**runs[-1], "url": runs[0]["url"]}]},
             {"schema": CHECKER.G5_SCHEMA, "head": "abc", "runs": []},
             {
                 "schema": "wrong",

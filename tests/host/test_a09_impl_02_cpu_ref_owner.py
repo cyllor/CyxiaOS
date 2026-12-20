@@ -46,7 +46,7 @@ class CandidateSurface(unittest.TestCase):
 
     def test_feature_is_default_off_and_module_is_cfg_gated(self):
         cargo = CARGO.read_text()
-        self.assertIn('default = ["v0303-realtime"]', cargo)
+        self.assertIn('default = ["v0303-realtime", "v0303-linux-process-trial"]', cargo)
         self.assertRegex(cargo, r'(?m)^unified-cpu-pool = \[".*"\]$')
         default_line = next(
             line for line in cargo.splitlines() if line.startswith("default =")

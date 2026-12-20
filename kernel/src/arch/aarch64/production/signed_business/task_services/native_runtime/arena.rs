@@ -1036,7 +1036,7 @@ impl Group {
         let current=self.runtime_checked_context(recipient.slot()).ok_or(RuntimeError::Retained)?;
         if !current.matches(recipient)||current.process()!=Some(parent)||!self.runtime_context_live(recipient){return Err(RuntimeError::Retained);}
         if status!=0{
-            let copied=self.runtime_user_write(self.runtime_current_space(),status,&((code&255)<<8).to_le_bytes());
+            let copied=self.runtime_user_write(self.runtime_current_space(),status,&self.runtime_wait_word(key.slot(),code));
             wait_diagnostic::probe(3,copied);
             match copied{Ok(())=>(),Err(RuntimeError::Retained|RuntimeError::Rejected(-11))=>return Ok(None),Err(error)=>return Err(error)}
         }
@@ -1188,6 +1188,7 @@ impl Group {
                 }
             }
             self.runtime.processes[slot].record.release(key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
+            self.runtime.processes[slot].exit_signal=None;
             self.runtime.processes[slot].sandbox=None;self.runtime.processes[slot].linux=None;
             self.runtime.processes[slot].scheduler_removed=false;self.runtime.processes[slot].d02_exited=false;
             return;

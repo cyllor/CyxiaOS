@@ -61,11 +61,11 @@ class A0908WakeRouteBoundary(unittest.TestCase):
         default_line = next(
             line for line in core.splitlines() if line.startswith("default = ")
         )
-        self.assertEqual(default_line, 'default = ["v0303-realtime"]')
+        self.assertEqual(default_line, 'default = ["v0303-realtime", "v0303-linux-process-trial"]')
         self.assertIn('unified-cpu-pool = ["v0303-realtime"]', core)
         kernel = self.read(ROOT / "kernel/Cargo.toml")
         self.assertIn(
-            'default = ["v0199-local-native", "v020-production", "v0303-realtime"]',
+            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial"]',
             kernel,
         )
         self.assertIn(

@@ -61,6 +61,7 @@ def source_program(*, admission_negative=False):
                        block(resident, "fn settle_pending_business(")))
     return (TEMPLATE.read_text().replace("// ACTUAL_SCHEDULER", scheduler_source())
             .replace("// ACTUAL_GATE", gate)
+            .replace("ACTUAL_COMPLETION_SUPPLY_PATH", str(SETTLEMENT.with_name("completion_supply.rs")))
             .replace("ACTUAL_SETTLEMENT_PATH", str(SETTLEMENT))
             .replace("ACTUAL_UNIFIED_SLOTS_PATH", str(BUSINESS.with_suffix("") / "unified_slots.rs"))
             .replace("ACTUAL_MAILBOX_PATH", str(SETTLEMENT.with_suffix("") / "mailbox.rs"))
@@ -513,6 +514,9 @@ fn only_fresh_general_dispatches_wait_for_refill() {
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
         self.run_cases(source_program(), 15)
         self.run_cases(source_program(), 16, ("--cfg", 'feature="v0303-dynamic-runtime-trial"'))
+
+    def test_paired_original_cpu_and_mailbox_recovery(self):
+        self.run_cases(source_program(), 23, ("--cfg", "cyxia_completion_supply"))
 
     def test_ordinary_admission_mutation_is_rejected(self):
         program = source_program(admission_negative=True)

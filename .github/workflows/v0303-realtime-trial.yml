@@ -14,6 +14,10 @@ on:
       - 'crates/kernel-core/src/v0302/budget.rs'
       - 'crates/kernel-core/tests/realtime.rs'
       - 'crates/kernel-core/tests/realtime_strict.rs'
+      - 'crates/kernel-core/tests/v0303_rt_strict_production_admission.rs'
+      - 'kernel/src/arch/aarch64/production/strict_realtime.rs'
+      - 'kernel/src/arch/aarch64/production/realtime_policy.rs'
+      - 'crates/kernel-core/tests/v0303_rt_strict_production_admission/**'
       - 'kernel/src/arch/aarch64/smp/realtime.rs'
       - 'kernel/src/arch/aarch64/smp/realtime/**'
       - 'kernel/src/arch/aarch64/smp.rs'
@@ -41,10 +45,14 @@ on:
       - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
       - 'crates/kernel-core/src/security/startup_catalog_v0199/realtime_tests.rs'
       - 'kernel/build/business_package.rs'
+      - 'kernel/build.rs'
       - 'kernel/build/business_realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/native_turn.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/pool.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/pool/**'
+      - 'kernel/src/arch/aarch64/production/signed_business/completion_supply.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/settlement.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
@@ -53,6 +61,10 @@ on:
       - 'kernel/src/arch/aarch64/production/resident.rs'
       - 'crates/kernel-core/src/console.rs'
       - 'kernel/src/arch/aarch64/production/signed_control/native.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control/native/**'
+      - 'crates/kernel-core/src/control_plane/d02_policy_origin.rs'
+      - 'crates/kernel-core/src/control_plane/rule_profile_v2.rs'
+      - 'user/v0199-control/sec_s_control.rs'
       - 'kernel/src/arch/aarch64/production/signed_d01.rs'
       - 'kernel/src/arch/aarch64/window_path.rs'
       - 'tests/host/test_chromium_window_maintenance.py'
@@ -149,6 +161,10 @@ on:
       - 'crates/kernel-core/src/v0302/budget.rs'
       - 'crates/kernel-core/tests/realtime.rs'
       - 'crates/kernel-core/tests/realtime_strict.rs'
+      - 'crates/kernel-core/tests/v0303_rt_strict_production_admission.rs'
+      - 'kernel/src/arch/aarch64/production/strict_realtime.rs'
+      - 'kernel/src/arch/aarch64/production/realtime_policy.rs'
+      - 'crates/kernel-core/tests/v0303_rt_strict_production_admission/**'
       - 'kernel/src/arch/aarch64/smp/realtime.rs'
       - 'kernel/src/arch/aarch64/smp/realtime/**'
       - 'kernel/src/arch/aarch64/smp.rs'
@@ -176,10 +192,14 @@ on:
       - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
       - 'crates/kernel-core/src/security/startup_catalog_v0199/realtime_tests.rs'
       - 'kernel/build/business_package.rs'
+      - 'kernel/build.rs'
       - 'kernel/build/business_realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/native_turn.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/pool.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/pool/**'
+      - 'kernel/src/arch/aarch64/production/signed_business/completion_supply.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/settlement.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
@@ -188,6 +208,10 @@ on:
       - 'kernel/src/arch/aarch64/production/resident.rs'
       - 'crates/kernel-core/src/console.rs'
       - 'kernel/src/arch/aarch64/production/signed_control/native.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control/native/**'
+      - 'crates/kernel-core/src/control_plane/d02_policy_origin.rs'
+      - 'crates/kernel-core/src/control_plane/rule_profile_v2.rs'
+      - 'user/v0199-control/sec_s_control.rs'
       - 'kernel/src/arch/aarch64/production/signed_d01.rs'
       - 'kernel/src/arch/aarch64/window_path.rs'
       - 'tests/host/test_chromium_window_maintenance.py'
@@ -555,6 +579,9 @@ jobs:
           cargo test --locked --offline -p cyxia-kernel-core --features v0303-realtime-trial --test realtime_strict \
             2>&1 | tee "$out/rust.log"
           grep -Eq 'test result: ok\. [1-9][0-9]* passed;' "$out/rust.log"
+          cargo test --locked --offline -p cyxia-kernel-core --features v0303-realtime-trial \
+            --test v0303_rt_strict_production_admission 2>&1 | tee "$out/production-admission.log"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed;' "$out/production-admission.log"
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_v0303_realtime_strict \
             2>&1 | tee "$out/verifier-tests.log"
           CARGO_TARGET_DIR="$RUNNER_TEMP/rt-target" cargo build --locked --offline --release \

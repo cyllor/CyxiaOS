@@ -397,3 +397,20 @@ fn thread_admission_drain_publication_and_history_across_all_serial_ids() {
     }
     assert_eq!(RUNTIME_REPORT[11].load(Ordering::Acquire),224);
 }
+
+#[test]
+fn busy_policy_gate_retains_the_child_until_actual_d02_exit() {
+    let (mut group, _) = setup(true);
+    group.runtime_release_child(9).unwrap();
+    group.runtime_legacy_begin_retirement(true, actor(258), 125).unwrap();
+    reach(&mut group, Phase::ChildD02);
+    LOCK_AVAILABLE.store(false, Ordering::Release);
+    for _ in 0..3 {
+        assert_eq!(step(&mut group), Ok(false));
+        assert_eq!(d02_owner().counts(), (0, 1, 0));
+        assert!(group.receipt.unwrap().terminal.is_none());
+    }
+    LOCK_AVAILABLE.store(true, Ordering::Release);
+    finish(&mut group);
+    assert_eq!(d02_owner().counts(), (0, 0, 0));
+}

@@ -227,7 +227,7 @@ class EpollWaitSignalFixtureTests(unittest.TestCase):
         self.assertEqual(self.contract["assertion_phases"], list(range(1, 36)))
         self.assertEqual(self.contract["ordinary_processes"], 3)
         self.assertEqual(self.contract["independent_address_spaces"], 3)
-        self.assertEqual(len(ci.CASES), 11)
+        self.assertEqual(len(ci.CASES), 14)
         loads = self.parsed["segments"]
         self.assertEqual([row["flags"] for row in loads], [5, 6])
         self.assertEqual([(row["mem"] + 4095) // 4096 for row in loads], [2, 2])

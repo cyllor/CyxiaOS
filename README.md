@@ -10,6 +10,8 @@
 
 ## V0.30.3 开发主线（统一集成）
 
+标准 AArch64 构建默认开启 Linux 兼容。没有 Linux 包时沿用原生启动。签名任务服务目前使用 1 GiB 板级配置 `--features prototype-memory`。将 `CYXIA_LINUX_COMPAT=off` 传给构建过程可显式关闭兼容，此时提供 Linux 包会报错。静态映像、扩展进程服务和动态运行时的验证范围见[六项诊断记录](docs/implementation/f02-diag-six-20261220.md)。
+
 V0.30.3 的 CI/CD 开发分支为 `ci/resume-content-shell-3d694279-j10`，从 GitHub 主线 `work/v0303-unified-integration` 同步代码。推送和指向开发分支的拉取请求按各工作流的路径和来源条件执行检查。Chromium 的 V8 与渲染验证复用已核验的 `content_shell`，全量编译须先取得仓库所有者同意，详见[编译审批规则](ports/chromium/README.md#chromium-开发分支与编译审批)。
 
 V0.30.3 在 V0.30.2 线（`work/v0302-unified-cpu-refactor`）之上统一集成三条候选工作流。

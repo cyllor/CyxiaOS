@@ -301,3 +301,73 @@ fn custom_window_must_still_cover_the_incoming_minimum() {
     s.exchange_runnable(A, 0, B, 1, LAYOUT, 1_960).unwrap();
     assert_eq!(s.minimum_ns(0), 40);
 }
+
+#[path = "../../../kernel/src/arch/aarch64/production/signed_business/pool/affinity.rs"]
+mod affinity;
+
+#[test]
+fn retiring_an_unrelated_cpu_narrows_real_placement_without_issuing_credit() {
+    let mut s = pair(CPU_BUDGET_NS);
+    let signed = CpuLayout {
+        generation: A.generation,
+        ..LAYOUT
+    };
+    let d = s.dispatch(0, signed, 1, 250).unwrap().unwrap();
+    let reduced = CpuLayout {
+        business_mask: 0b1011,
+        healthy_mask: 0b1011,
+        ..signed
+    };
+    assert_eq!(
+        affinity::restrict(&mut s, A, 0, reduced, 4),
+        Err(Error::Busy)
+    );
+    assert_eq!(s.active(0), Some(d));
+    s.complete(d, 250, RunState::Runnable, 251).unwrap();
+    affinity::restrict(&mut s, A, 0, reduced, 4).unwrap();
+    affinity::restrict(&mut s, B, 1, reduced, 4).unwrap();
+    assert_eq!(s.thread_affinity(A), Ok(0b1011));
+    assert_eq!(s.thread_affinity(B), Ok(0b1011));
+    assert_eq!(s.thread_cpu_ns(A), Ok(250));
+    assert_eq!(s.committed_ns(0), CPU_BUDGET_NS);
+    // A later broader topology observation cannot restore the retired slot.
+    affinity::restrict(&mut s, A, 0, signed, 0).unwrap();
+    assert_eq!(s.relocate(A, 2, signed, WINDOW_NS), Err(Error::Auth));
+    s.exchange_runnable(A, 0, B, 1, reduced, WINDOW_NS).unwrap();
+    assert_eq!(s.thread_cpu(A), Ok(1));
+    assert_eq!(s.thread_affinity(A), Ok(0b1011));
+    assert_eq!(s.thread_cpu_ns(A), Ok(250));
+}
+
+#[test]
+fn retired_slot_is_physical_after_exchange_and_stale_bindings_cannot_move_a_root() {
+    let mut s = pair(CPU_BUDGET_NS);
+    let signed = CpuLayout {
+        generation: A.generation,
+        ..LAYOUT
+    };
+    s.exchange_runnable(A, 0, B, 1, signed, WINDOW_NS).unwrap();
+    let reduced = CpuLayout {
+        business_mask: 0b1110,
+        healthy_mask: 0b1110,
+        ..signed
+    };
+    for (slot, placement, retired) in [
+        (0, reduced, 1),
+        (1, LAYOUT, 1),
+        (1, reduced, 2),
+        (1, signed, 1),
+        (64, reduced, 1),
+    ] {
+        assert!(affinity::restrict(&mut s, A, slot, placement, retired).is_err());
+        assert_eq!(s.thread_cpu(A), Ok(1));
+        assert_eq!(s.thread_affinity(A), Ok(15));
+    }
+    affinity::restrict(&mut s, A, 1, reduced, 1).unwrap();
+    assert_eq!(s.thread_affinity(A), Ok(14));
+    assert_eq!(s.thread_affinity(B), Ok(15));
+    assert_eq!(
+        s.exchange_runnable(B, 0, A, 1, signed, WINDOW_NS),
+        Err(Error::Auth)
+    );
+}

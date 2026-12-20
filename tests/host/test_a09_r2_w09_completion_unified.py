@@ -1,4 +1,4 @@
-"""A09/W09: default-off completion-supply x unified-cpu-pool boundary checks.
+"""A09/W09: completion supply with the optional unified-cpu-pool feature.
 
 The model-level cross (real ``Scheduler`` + real ``CompletionSupply`` + real
 A09-02 eligibility observation) is a Rust integration test under
@@ -158,12 +158,11 @@ class CompletionUnifiedBoundaryTests(unittest.TestCase):
         prototype_cargo = PROTOTYPE_CARGO.read_text()
         build = BUILD.read_text()
 
-        # Native fail-closed seam: feature off keeps the old behaviour, feature
-        # on refuses the paired branch until a protected observation source is
-        # actually wired. Both halves must exist.
+        # Ordinary signed roots prepay locally. The optional unified feature
+        # refuses that branch until a protected observation source is wired.
         self.assertIn('#[cfg(feature = "unified-cpu-pool")]\nfn unified_qualification_allows', module)
         self.assertIn("#[cfg(not(feature = \"unified-cpu-pool\"))]\nfn unified_qualification_allows", module)
-        self.assertIn("if unified_qualification_allows(slot, placement)\n        && can_prepay(", module)
+        self.assertIn("if !unified_qualification_allows(slot, placement) {", module)
         self.assertIn("fn unified_qualification_allows(_slot: usize, _placement: CpuLayout) -> bool {\n    false\n}", module)
         self.assertIn("dispatch_with_window_headroom(", module)
 
@@ -201,8 +200,8 @@ class CompletionUnifiedBoundaryTests(unittest.TestCase):
 
         # The kernel feature exposes the eligibility model but is not a default.
         self.assertIn('unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]', kernel_cargo)
-        self.assertIn('default = ["v0199-local-native", "v020-production", "v0303-realtime"]', kernel_cargo)
-        # The build gate itself remains default-off and still validated.
+        self.assertIn('default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial"]', kernel_cargo)
+        # An explicit build override cannot bypass the protected inventory check.
         self.assertIn("CYXIA_COMPLETION_SUPPLY", build)
         self.assertIn('Ok("1") => println!("cargo:rustc-cfg=cyxia_completion_supply")', build)
         # No old 89/1 ms allocation is made a universal constant in the adapter:

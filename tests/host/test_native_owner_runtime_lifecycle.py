@@ -146,6 +146,7 @@ def wake_source():
             block(services, "pub(super) fn has_child("),
             block(runtime, "fn runtime_futex_wait_result("),
             block(runtime, "fn runtime_pipe_wait_result("),
+            block(runtime, "fn runtime_wait_word("),
             block(runtime, "fn runtime_publish_wait("),
             block(runtime, "pub(super) fn runtime_wake("),
             block(native_owner, "pub(super) fn native_owner_pending("))).replace("pub(super)", "pub"),
@@ -417,14 +418,14 @@ class NativeRuntimeLifecycleTests(unittest.TestCase):
             compiled = subprocess.run([
                 rustc, "--edition=2024", "--test", str(path), "-o", str(binary),
                 "--cfg", 'feature="v0303-native-owner-trial"',
-                "--cfg", 'feature="v0303-linux-process-trial"',
+                "--cfg", "cyxia_linux_process", "--cfg", 'feature="v0303-linux-process-trial"',
             ], text=True, capture_output=True, timeout=60)
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            # Eight wake cases, two shared-contract cases, two owner-telemetry cases.
-            self.assertIn("test result: ok. 12 passed; 0 failed; 0 ignored;", ran.stdout)
+            # Nine wake cases, two shared-contract cases, two owner-telemetry cases.
+            self.assertIn("test result: ok. 13 passed; 0 failed; 0 ignored;", ran.stdout)
 
     def test_actual_clone_discharges_only_an_admitted_unused_root(self):
         rustc = os.environ.get("RUSTC", "rustc")

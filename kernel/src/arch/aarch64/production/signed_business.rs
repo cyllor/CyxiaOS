@@ -46,6 +46,10 @@ use cyxia_prototype::domains::{
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+#[cfg(all(cyxia_linux_process, not(feature = "v0303-native-owner-trial")))]
+#[path = "signed_business/linux_static.rs"]
+mod linux_static;
+
 #[cfg(feature = "v0303-realtime")]
 #[path = "signed_business/native_turn.rs"]
 mod native_turn;
@@ -246,8 +250,7 @@ mod settlement;
 mod settlement_finish;
 #[path = "signed_business/unified_slots.rs"]
 mod unified_slots;
-// F02-01/G3: default-off GENERAL-only native caller for the paired completion
-// reserve (whole module is compiled only with the build gate below).
+// Plain signed roots prepay an independent post-stop service turn.
 #[cfg(cyxia_completion_supply)]
 #[path = "signed_business/completion_supply.rs"]
 mod completion_supply;
@@ -487,12 +490,12 @@ const SIGNATURE: &[u8; 64] = include_bytes!(concat!(
     "/startup-catalog/business-package.sig"
 ));
 
-#[cfg(feature = "v0303-linux-process-trial")]
+#[cfg(cyxia_linux_process)]
 const LINUX_PACKAGE: &[u8] = include_bytes!(concat!(
     env!("OUT_DIR"),
     "/startup-catalog/linux-process.elf"
 ));
-#[cfg(feature = "v0303-linux-process-trial")]
+#[cfg(cyxia_linux_process)]
 const LINUX_SIGNATURE: &[u8; 64] = include_bytes!(concat!(
     env!("OUT_DIR"),
     "/startup-catalog/linux-process.sig"
@@ -503,7 +506,7 @@ pub(super) struct ApprovedPackage {
     digest: [u8; 32],
     #[cfg(cyxia_business_realtime)]
     realtime: cyxia_kernel_core::security::realtime::VerifiedRealtime,
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     linux: cyxia_kernel_core::security::startup_catalog_v0199::VerifiedLinuxPackage,
     #[cfg(cyxia_business_task_services)]
     grant: task_services::Grant,
@@ -644,7 +647,7 @@ pub(super) fn authorize(
         prepay()?;
         realtime::authorize(config)?
     };
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let linux = {
         prepay()?;
         startup_catalog::qualify_linux_package(
@@ -656,10 +659,10 @@ pub(super) fn authorize(
     };
     #[cfg(all(
         cyxia_business_task_services,
-        not(feature = "v0303-linux-process-trial")
+        not(cyxia_linux_process)
     ))]
     let group_digest = digest;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let group_digest = linux.digest();
     #[cfg(cyxia_file_owner_package)]
     let file_owner = {
@@ -698,7 +701,7 @@ pub(super) fn authorize(
         digest,
         #[cfg(cyxia_business_realtime)]
         realtime,
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         linux,
         #[cfg(cyxia_business_task_services)]
         grant,
@@ -774,6 +777,12 @@ pub(super) fn addresses(
     let layout_at = |index| -> Result<Layout, Error> {
         let root_slot = (index < BUSINESS_RECORDS).then(|| record_slot(index));
         let (image, stack_top) = limits(index)?;
+        #[cfg(all(cyxia_linux_process, not(feature = "v0303-native-owner-trial")))]
+        let image = if root_slot == Some(GROUP_CPU) && linux_static::fixed(LINUX_PACKAGE)? {
+            linux_static::BASE
+        } else {
+            image
+        };
         Ok(Layout {
             image,
             stack_top,
@@ -988,10 +997,19 @@ fn stage_pie_with_stack(
         cyxia_kernel_core::security::startup_catalog_v0199::VerifiedNativeOwnerRuntime,
     >,
 ) -> Result<(user::Context, fixed_tables::Root), Error> {
-    if linux_stack && !cfg!(feature = "v0303-linux-process-trial") {
+    if linux_stack && !cfg!(cyxia_linux_process) {
         return Err(Error::Denied);
     }
-    if !placement::validate_image_and_stack(layout.image, layout.stack_top, ROOT_IMAGE_BYTES as u64) {
+    let valid = placement::validate_image_and_stack(layout.image, layout.stack_top, ROOT_IMAGE_BYTES as u64);
+    #[cfg(all(cyxia_linux_process, not(feature = "v0303-native-owner-trial")))]
+    let fixed = linux_stack && linux_static::fixed(package)?;
+    #[cfg(all(cyxia_linux_process, not(feature = "v0303-native-owner-trial")))]
+    let valid = if fixed {
+        layout.image == linux_static::BASE && placement::validate_stack(layout.stack_top)
+    } else {
+        valid
+    };
+    if !valid {
         return Err(Error::Denied);
     }
     // Prove all five exact-purpose pages are zero and still writable before
@@ -1006,6 +1024,21 @@ fn stage_pie_with_stack(
     let input = scratch.get_mut(..package.len()).ok_or(Error::Invalid)?;
     input.copy_from_slice(package);
     let result = (|| {
+        #[cfg(all(cyxia_linux_process, not(feature = "v0303-native-owner-trial")))]
+        if fixed {
+            // SAFETY: the ledger above granted exclusive CPU0 staging of these
+            // disjoint, unpublished ranges. Publish only after a full preflight.
+            let staged = unsafe {
+                linux_static::stage(input, digest, &mut (*storage).image, &mut (*storage).stack, layout.stack_top)?
+            };
+            let mut context = user::Context::empty();
+            context.pc = staged.pc;
+            context.sp = staged.sp;
+            encode_tables(storage, layout, staged.flags)?;
+            let tables =
+                with_fixed_table_ledger(|ledger| staging.seal(ledger)).map_err(|_| Error::Denied)?;
+            return Ok((context, tables));
+        }
         #[cfg(feature = "v0303-native-owner-trial")]
         let pie = if let Some(profile) = owner_profile {
             if !linux_stack || profile.package_digest() != digest {
@@ -1358,41 +1391,33 @@ pub(super) fn prepare(
     #[cfg(cyxia_business_realtime)]
     let realtime_contract = {
         let digest = package.digest;
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         let digest = if slot == GROUP_CPU {
             package.linux.digest()
         } else {
             digest
         };
-        if package.realtime.config_digest() != package.config {
-            return Err(Error::Denied);
-        }
-        // A v1 roster never names slot zero. Only an independently
-        // authenticated v2 entry can bind the local root to a period.
-        if slot == 0 && !package.realtime.contains_selector(0) {
-            None
-        } else {
-            // Resolve the signed relative phase now. The sole Scheduler binds
-            // every staged phase to the same protected origin at open().
-            let contract = package
-                .realtime
-                .contract_for(slot as u16, digest, 0)
-                .map_err(|_| Error::Denied)?;
-            // The native lifecycle ABI supplies the explicit periodic completion
-            // boundary. Linux wait/sleep operations do not yet carry that contract.
-            // Refuse an unsupported grant instead of silently treating it as GENERAL.
-            #[cfg(feature = "v0303-linux-process-trial")]
-            if slot == GROUP_CPU && contract.is_some() {
-                return Err(Error::Denied);
-            }
-            // The native timer needs a full turn for delivery and settlement.
-            if contract.is_some_and(|c| {
-                c.budget_ns < native_turn::NATIVE_TURN_NS
-                    || c.deadline_ns < native_turn::NATIVE_TURN_NS
-            }) {
-                return Err(Error::Denied);
-            }
-            contract
+        use crate::smp::realtime::policy::{self, Admitted, Request, Root};
+        #[cfg(cyxia_linux_process)]
+        let linux = slot == GROUP_CPU;
+        #[cfg(not(cyxia_linux_process))]
+        let linux = false;
+        let root = Root {
+            roster: &package.realtime,
+            config: package.config,
+            image: digest,
+            selector: slot as u16,
+            linux,
+            minimum_turn_ns: native_turn::NATIVE_TURN_NS,
+        };
+        // One ordinary root, one receipt. Only a direct platform reservation
+        // can install a serial domain; a catalog cannot consume that ledger.
+        match policy::select::<1, 1, BUSINESS_RECORDS>(Request::Catalog(root))
+            .map_err(|_| Error::Denied)?
+        {
+            Admitted::General => None,
+            Admitted::Soft(contract) => Some(contract),
+            Admitted::Serial(_) => return Err(Error::Denied),
         }
     };
     let storage = backing(business_record(slot));
@@ -1425,7 +1450,7 @@ pub(super) fn prepare(
         slot,
         asid: business_asid(slot),
     };
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let (context, tables) = if slot == GROUP_CPU {
         stage_pie_with_stack(
             storage,
@@ -1441,7 +1466,7 @@ pub(super) fn prepare(
     } else {
         stage_package(storage, package, addresses, args, binding)?
     };
-    #[cfg(not(feature = "v0303-linux-process-trial"))]
+    #[cfg(not(cyxia_linux_process))]
     let (context, tables) = stage_package(storage, package, addresses, args, binding)?;
     #[cfg(cyxia_file_read_client)]
     if slot == file_owner::CPU && !cfg!(feature = "v0303-dynamic-runtime-trial") {
@@ -1496,7 +1521,7 @@ pub(super) fn prepare(
                     .cast::<user::Context>()
                     .add(business_record(slot))
             },
-            #[cfg(feature = "v0303-linux-process-trial")]
+            #[cfg(cyxia_linux_process)]
             package.linux,
         )?;
         package.grant.group(epoch)
@@ -1504,21 +1529,10 @@ pub(super) fn prepare(
         group
     };
     let budget_ns = SIGNED_PROFILE.business_budget_ns();
-    // Candidate GENERAL-only completion reserve: take the independently
-    // prepaid post-stop interval out of this root's promise so the existing
-    // `spent + promised + completion <= CPU_BUDGET_NS` admission can hold.
-    // Default builds compile this out and keep the original 90 ms promise.
-    // The deduction is tied to the builds where the paired path can actually
-    // run: when `unified-cpu-pool` forces the fail-closed legacy fallback,
-    // no completion reserve is created and the full 90 ms promise stays.
+    // Preserve headroom for measured settlement on every execution CPU,
+    // including the resident. The signed RT budget must still fit this cap.
     #[cfg(cyxia_completion_supply)]
-    let budget_ns = if slot == 0 {
-        // The CPU0 business record never uses the paired completion path, so
-        // it must not have a completion reserve deducted from its promise.
-        budget_ns
-    } else {
-        completion_supply::admission_budget_ns(budget_ns)
-    };
+    let budget_ns = completion_supply::admission_budget_ns(budget_ns);
     #[cfg(cyxia_resident_net)]
     let budget_ns = if network_worker::owns_slot(slot) && network_worker::staged(epoch) {
         budget_ns - network_worker::BUDGET_NS
@@ -2431,7 +2445,7 @@ fn retire_common(
     loop {
         if let Some(result) = remove_retiring_worker(slot, task) {
             if result.is_ok() {
-                #[cfg(feature = "v0303-linux-process-trial")]
+                #[cfg(cyxia_linux_process)]
                 if let Some(group) = group {
                     group.finish_linux_retirement();
                 }
@@ -2793,6 +2807,8 @@ fn root_turn(
         }
     }
     let started = timer::cpu_ticks();
+    #[cfg(cyxia_completion_supply)]
+    let mut paired_completion = None;
     let selected = try_scheduler(
         |scheduler|
             -> Result<Option<cyxia_prototype::domains::tasks::Dispatch>, cyxia_prototype::domains::Error> {
@@ -2802,12 +2818,27 @@ fn root_turn(
         {
             return Ok(None);
         }
+        #[cfg(cyxia_mobile_roots)]
+        {
+            // RETIRED is monotone, published only after ASID invalidation
+            // and scheduler removal. Keep the worker-only dispatch mask
+            // separate from the full mask of possible exchange partners.
+            let retired = RETIRED.load(Ordering::Acquire);
+            if retired != 0 {
+                pool::affinity::restrict(scheduler, task, slot, signed_layout(epoch, true), retired)?;
+            }
+        }
         let now = now_ns();
         #[cfg(cyxia_business_realtime)]
         let guarded = realtime::local_active() || native_turn::PLAIN_NATIVE;
         #[cfg(not(cyxia_business_realtime))]
         let guarded = cfg!(cyxia_mobile_roots);
         let maximum = if guarded { MAX_SLICE_NS * 2 } else { MAX_SLICE_NS };
+        #[cfg(cyxia_completion_supply)]
+        let dispatch = completion_supply::dispatch(
+            scheduler, slot, placement, now, maximum, HEADROOM_NS, &mut paired_completion,
+        )?;
+        #[cfg(not(cyxia_completion_supply))]
         let dispatch =
             scheduler.dispatch_with_window_headroom(slot, placement, now, maximum, HEADROOM_NS)?;
         #[cfg(cyxia_business_realtime)]
@@ -2826,6 +2857,8 @@ fn root_turn(
             && (grant.reserved_ns <= EXIT_MARGIN_NS || (guarded && grant.reserved_ns < maximum))
         {
             let cancelled = now_ns();
+            #[cfg(cyxia_completion_supply)]
+            completion_supply::cancel_prepayment(scheduler, grant, paired_completion)?;
             if scheduler.cancel_unstarted(grant, cancelled).is_err() {
                 fatal(BUSINESS_FAULT);
             }
@@ -2837,6 +2870,8 @@ fn root_turn(
         }
         if let Some(grant) = dispatch {
             if grant.thread != task || usize::from(grant.cpu) != slot || grant.core_generation != epoch {
+                #[cfg(cyxia_completion_supply)]
+                completion_supply::cancel_prepayment(scheduler, grant, paired_completion)?;
                 scheduler.cancel_unstarted(grant, now_ns())?;
                 return Err(cyxia_prototype::domains::Error::Conflict);
             }
@@ -2924,6 +2959,11 @@ fn root_turn(
         request.periodic_sleep = periodic_sleep.filter(|wake| Some(*wake) == *sleeping);
     }
     request.cost_ns = timer::cpu_elapsed_ns(started);
+    #[cfg(cyxia_completion_supply)]
+    {
+        request.completion = paired_completion;
+        request.stopped_ns = now_ns();
+    }
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     {
         request.placement = layout(epoch);
@@ -2936,6 +2976,10 @@ fn root_turn(
     // the stopped request later. Taking the receipt never reopens this span.
     let cost = request.cost_ns;
     if let Some(receipt) = settlement::submit(request) {
+        // Both nested PMU intervals already belong to the scheduler.
+        // Exclude them exactly once from resident coordination accounting.
+        #[cfg(cyxia_completion_supply)]
+        let cost = cost.checked_add(receipt.completion_ns).ok_or(Error::Clock)?;
         finish_root(&mut turn, epoch, receipt);
         Ok(Cpu0Turn::Settled(cost))
     } else {
@@ -3373,6 +3417,8 @@ pub(crate) fn worker(slot: usize) -> ! {
                         rejected_dispatch = Some(grant);
                     }
                     operation_now_ns = now_ns();
+                    #[cfg(cyxia_completion_supply)]
+                    completion_supply::cancel_prepayment(scheduler, grant, paired_completion)?;
                     scheduler.cancel_unstarted(grant, operation_now_ns)?;
                     #[cfg(cyxia_business_realtime)]
                     if realtime::unusable(scheduler, grant, exit_margin, operation_now_ns)? {
@@ -3575,9 +3621,9 @@ pub(crate) fn worker(slot: usize) -> ! {
         let mut periodic_sleep = None;
         #[cfg(cyxia_business_task_services)]
         let mut child_exit = 0;
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         let linux_setup_ns = timer::cpu_elapsed_ns(started);
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         let mut linux_continued = false;
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         let mut turn_path = file_worker_observation::TurnPath::NotEntered;
@@ -3618,7 +3664,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                 child_exit = code;
                 break 'turn state;
             }
-            #[cfg(feature = "v0303-linux-process-trial")]
+            #[cfg(cyxia_linux_process)]
             if let Some(group) = group.as_mut()
                 && let Some(state) = group.resume_linux(context, now.saturating_add(wall))
             {
@@ -3649,7 +3695,7 @@ pub(crate) fn worker(slot: usize) -> ! {
                 }
                 break 'turn RunState::Runnable;
             };
-            #[cfg(feature = "v0303-linux-process-trial")]
+            #[cfg(cyxia_linux_process)]
             if let Some(group) = group.as_mut() {
                 group.authenticate_linux_stop(returned.root_asid);
             }
@@ -3700,15 +3746,15 @@ pub(crate) fn worker(slot: usize) -> ! {
                     #[cfg(cyxia_business_realtime)]
                     if dispatch.thread == thread {
                         let native_abi = true;
-                        #[cfg(feature = "v0303-linux-process-trial")]
+                        #[cfg(cyxia_linux_process)]
                         let native_abi = slot != GROUP_CPU;
                         periodic_sleep = realtime::sleep_request(context, native_abi);
                     }
                     #[cfg(cyxia_business_task_services)]
                     if let Some(group) = group.as_mut() {
-                        #[cfg(feature = "v0303-linux-process-trial")]
+                        #[cfg(cyxia_linux_process)]
                         let syscall_deadline = now.saturating_add(wall);
-                        #[cfg(not(feature = "v0303-linux-process-trial"))]
+                        #[cfg(not(cyxia_linux_process))]
                         let syscall_deadline = latest;
                         break 'turn group.syscall(
                             context,
@@ -3734,65 +3780,15 @@ pub(crate) fn worker(slot: usize) -> ! {
                 }
             }
         };
-        // GENERAL-only completion reserve native caller (default-off build
-        // gate). The trusted worker owns the exact stopped dispatch and the
-        // architectural entry fact; retry only the settlement scheduler gate,
-        // never the already-stopped body. This mirrors the non-paired
-        // post-settlement decisions below and keeps the original mailbox path
-        // untouched for default builds and for every fallback/RT dispatch.
-        #[cfg(cyxia_completion_supply)]
-        if let Some(reservation) = paired_completion.take() {
-            let cost_ns = timer::cpu_elapsed_ns(started);
-            let stopped_ns = now_ns();
-            // Same terminal admission fence the mailbox submit path applies
-            // before any settlement bookkeeping.
-            scheduler_terminal_check();
-            let stop = if entered {
-                cyxia_prototype::domains::tasks::ExecutionStop::Returned
-            } else {
-                cyxia_prototype::domains::tasks::ExecutionStop::NotEntered
-            };
-            let settled = loop {
-                if try_claim_settlement_scheduler() {
-                    break access_scheduler(|scheduler| {
-                        completion_supply::settle(
-                            scheduler,
-                            dispatch,
-                            reservation,
-                            stop,
-                            next,
-                            entered,
-                            failed,
-                            cost_ns,
-                            stopped_ns,
-                            layout(epoch),
-                            now_ns,
-                            timer::cpu_ticks,
-                        )
-                    });
-                }
-                poll_later();
-            };
-            if settled.is_err() {
-                retire(slot, thread, storage, context);
-            }
-            if entered && !failed && dispatch.thread == thread {
-                let _ = TURNS[index].fetch_update(
-                    Ordering::Release,
-                    Ordering::Relaxed,
-                    |turns| turns.checked_add(1),
-                );
-            }
-            if next == RunState::Exited {
-                retire(slot, thread, storage, context);
-            }
-            drop(permit);
-            continue;
-        }
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         let linux_before_settle_ns = timer::cpu_elapsed_ns(started);
         let mut request = settlement::Request::new(dispatch, next, entered);
         request.cost_ns = timer::cpu_elapsed_ns(started);
+        #[cfg(cyxia_completion_supply)]
+        {
+            request.completion = paired_completion;
+            request.stopped_ns = now_ns();
+        }
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         {
             request.placement = placement;
@@ -3812,7 +3808,7 @@ pub(crate) fn worker(slot: usize) -> ! {
         {
             request.owner_turn = owner_turn;
         }
-        #[cfg(feature = "v0303-linux-process-trial")]
+        #[cfg(cyxia_linux_process)]
         {
             request.setup_ns = linux_setup_ns;
             request.before_settle_ns = linux_before_settle_ns;

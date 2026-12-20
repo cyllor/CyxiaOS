@@ -65,7 +65,7 @@ mod file{
  pub fn calls()->usize{F.with(|f|f.borrow().calls.len())}
 }
 fn file_errno(error:i64)->i64{error}
-mod signal{pub enum Delivery{Handler{},Terminate(u8)}}
+mod signal{pub enum Delivery{Handler{},Terminate(u32)}}
 struct Signals;
 impl Signals{fn new()->Self{Self}fn next(&mut self,_:&())->Option<signal::Delivery>{None}}
 struct Lease{held:bool}
@@ -78,7 +78,7 @@ struct ContextRuntime{
 }
 impl ContextRuntime{fn empty()->Self{Self{ipc_input:None,poll:None,wait_sigmask:None,pipe_operation:None,wait:None,wake_result:None,interrupted_syscall:None,retained:false,
  robust_list:0,clear_tid:0,signals:Signals::new(),signal_resume:false,signal_stopped:false,exit_pending:false}}}
-struct ProcessRuntime{actions:(),descriptors:Descriptors<'static>}
+struct ProcessRuntime{actions:(),exit_signal:Option<u32>,descriptors:Descriptors<'static>}
 struct Exec{caller:usize}
 struct Runtime{
  current:usize,contexts:[ContextRuntime;2],pipes:usize,processes:[ProcessRuntime;2],
@@ -218,7 +218,7 @@ fn setup()->(Group,user::Context){
    processes:std::array::from_fn(|index|{
      let mut descriptors=Descriptors::empty(objects,41+index as u32);
      if index==0{descriptors.install_runtime_stdio().unwrap();}
-     ProcessRuntime{actions:(),descriptors}}),exec:None,exec_in_progress:None,
+     ProcessRuntime{actions:(),exit_signal:None,descriptors}}),exec:None,exec_in_progress:None,
    parent_exited:false,exit_code:0,child:None,terminate_group:false},
   vm:VmPool{vm:Vm{calls:0,work:0,batches:2,retired:false,error:None,usage:(0,0)}},
   linux:Linux{exit_calls:0,vm_reclaimed:true,pending:None,registration:Registration(false),root_asid:17,report_owner:true},receipt:None,objects,work_result:None,memory:[0;128],write_busy:false,writes:0,thread_calls:Cell::new(0),wake_calls:0};

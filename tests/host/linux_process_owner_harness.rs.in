@@ -91,6 +91,22 @@ mod owner {
         // ACTUAL_CONTEXT
     }
 
+    const PAGE: usize = 4096;
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Errno { Again, Busy, Budget, Fault, Stale }
+
+    // The host supplies stopped user pages and transient pin outcomes. The
+    // production exit continuation chooses the root, address, bytes and order.
+    fn copy_out(space: Space, view: Option<&vm::Vm>, address: u64, bytes: &[u8]) -> Result<(), Errno> {
+        assert_eq!(space, SPACE, "clear_tid copied through a different root or ASID");
+        let view = view.unwrap();
+        assert_eq!(view.retire_calls, 0, "clear_tid write after VM retirement");
+        assert!(!bytes.is_empty() && bytes.len() <= 4);
+        assert!(address as usize % PAGE + bytes.len() <= PAGE);
+        view.copies.borrow_mut().push((address, bytes.to_vec()));
+        view.results.borrow_mut().pop_front().expect("unexpected clear_tid write")
+    }
+
     mod vm {
         use super::{Space, is_live_epoch};
         use crate::security::linux_vm::{Call, Error};
@@ -116,12 +132,15 @@ mod owner {
             pub reservations: u64,
             pub retire_calls: usize,
             pub admissions: usize,
+            pub copies: std::cell::RefCell<Vec<(u64,Vec<u8>)>>,
+            pub results: std::cell::RefCell<VecDeque<Result<(),super::Errno>>>,
         }
         impl Vm {
             pub fn scripted(outcomes: impl IntoIterator<Item = Result<linux::Outcome, Error>>) -> Self {
                 Self {
                     outcomes: outcomes.into_iter().collect(), calls: Vec::new(),
                     physical: 0, reservations: 0, retire_calls: 0, admissions: 0,
+                    copies: Default::default(), results: Default::default(),
                 }
             }
             pub fn linux_vm(
@@ -163,6 +182,13 @@ mod owner {
             use vm::linux::Outcome::{Complete, Pending};
 
             fn report(index: usize) -> u64 { REPORT[index].load(Ordering::Acquire) }
+
+            fn vm_request(pending: &PendingCall) -> &PendingVm {
+                let Operation::Vm(request) = &pending.operation else {
+                    panic!("expected VM continuation");
+                };
+                request
+            }
 
             fn process() -> Process {
                 LIVE_EPOCH.store(SPACE.actor.generation, Ordering::Release);
@@ -231,9 +257,9 @@ mod owner {
                     assert_eq!(snapshot(&context), snapshot(&user::Context::empty()));
                     let pending = process.pending.as_ref().unwrap();
                     assert_eq!(snapshot(&pending.context), original);
-                    assert_eq!((pending.binding, pending.root_asid, pending.request_id),
+                    assert_eq!((pending.binding, pending.root_asid, vm_request(pending).request_id),
                                (process.binding, SPACE.root_asid(), 1));
-                    assert!(!pending.accepted, "capturing a call is not native VM acceptance");
+                    assert!(!vm_request(pending).accepted, "capturing a call is not native VM acceptance");
                     assert_eq!((report(5), report(7), report(11)), (1, 0, 1));
                 }
             }
@@ -272,7 +298,7 @@ mod owner {
                     let mut vm = vm::Vm::scripted([outcome]);
                     assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
                                RunState::Blocked);
-                    assert!(!process.pending.as_ref().unwrap().accepted);
+                    assert!(!vm_request(process.pending.as_ref().unwrap()).accepted);
                     assert_eq!(process.resume(SPACE, &mut context, &mut vm, 90), Some(RunState::Runnable));
                     let error = match outcome {
                         Err(error) | Ok(vm::linux::Outcome::Refused(error)) => error,
@@ -332,9 +358,9 @@ mod owner {
                            "pending must remove the runnable context");
                 let pending = process.pending.as_ref().unwrap();
                 assert_eq!(snapshot(&pending.context), original);
-                assert_eq!((pending.request_id, pending.root_asid, pending.call),
+                assert_eq!((vm_request(pending).request_id, pending.root_asid, vm_request(pending).call),
                            (1, SPACE.root_asid(), original_call()));
-                assert!(!pending.accepted);
+                assert!(!vm_request(pending).accepted);
                 let mut later = super::tests::context(93);
                 let later_before = snapshot(&later);
                 assert_eq!(process.syscall(SPACE, 0, &mut later, &mut vm, 40), RunState::Blocked);
@@ -359,7 +385,7 @@ mod owner {
                     assert_eq!(process.resume(SPACE, &mut context, &mut vm, deadline),
                                Some(RunState::Blocked));
                     assert_eq!(snapshot(&context), snapshot(&user::Context::empty()));
-                    assert!(process.pending.as_ref().unwrap().accepted);
+                    assert!(vm_request(process.pending.as_ref().unwrap()).accepted);
                 }
                 // Model unrelated foreground scratch contents. Completion must
                 // restore the saved task frame, not rebuild a partial one.
@@ -395,9 +421,9 @@ mod owner {
                 let mut vm = vm::Vm::scripted([Err(LinuxError::Again), Err(LinuxError::Access)]);
                 assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
                            RunState::Blocked);
-                assert!(!process.pending.as_ref().unwrap().accepted);
+                assert!(!vm_request(process.pending.as_ref().unwrap()).accepted);
                 assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40), Some(RunState::Blocked));
-                assert!(!process.pending.as_ref().unwrap().accepted);
+                assert!(!vm_request(process.pending.as_ref().unwrap()).accepted);
                 assert_eq!(process.resume(SPACE, &mut context, &mut vm, 50), Some(RunState::Runnable));
                 assert_result_context(&context, original, LinuxError::Access as i64 as u64);
                 assert!(!process.pending());
@@ -417,14 +443,14 @@ mod owner {
                     let mut vm = vm::Vm::scripted(script);
                     assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
                                RunState::Blocked);
-                    assert!(!process.pending.as_ref().unwrap().accepted);
+                    assert!(!vm_request(process.pending.as_ref().unwrap()).accepted);
                     if starts_unaccepted {
                         assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40),
                                    Some(RunState::Blocked));
-                        assert!(!process.pending.as_ref().unwrap().accepted);
+                        assert!(!vm_request(process.pending.as_ref().unwrap()).accepted);
                     }
                     assert_eq!(process.resume(SPACE, &mut context, &mut vm, 50), Some(RunState::Blocked));
-                    assert!(process.pending.as_ref().unwrap().accepted);
+                    assert!(vm_request(process.pending.as_ref().unwrap()).accepted);
                     assert_eq!(process.resume(SPACE, &mut context, &mut vm, 60),
                                Some(RunState::Exited),
                                "accepted native work must not become a retryable user return");
@@ -445,7 +471,7 @@ mod owner {
                 assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut context, &mut vm, 30),
                            RunState::Blocked);
                 assert_eq!(process.resume(SPACE, &mut context, &mut vm, 40), Some(RunState::Blocked));
-                assert!(process.pending.as_ref().unwrap().accepted);
+                assert!(vm_request(process.pending.as_ref().unwrap()).accepted);
                 LIVE_EPOCH.store(0, Ordering::Release);
                 assert_eq!(process.resume(SPACE, &mut context, &mut vm, 50), Some(RunState::Exited));
                 assert_eq!(vm.admissions, 1, "fencing must prevent new admitted VM work");
@@ -554,6 +580,146 @@ mod owner {
                 assert!(!process.authenticate_stop(SPACE, SPACE.root_asid()));
             }
 
+            fn set_tid(process: &mut Process, vm: &mut vm::Vm, address: u64) {
+                let mut trap = context(96);
+                trap.regs[0] = address;
+                let original = snapshot(&trap);
+                assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut trap, vm, 10),
+                           RunState::Runnable);
+                assert_result_context(&trap, original, SPACE.actor.id);
+                assert!(vm.copies.borrow().is_empty(), "registration must not touch user data");
+            }
+
+            #[test]
+            fn thread_identity_is_bound_to_the_live_single_context() {
+                let mut process = process();
+                let mut vm = vm::Vm::scripted([]);
+                for nr in [172, 178] {
+                    let mut trap = context(nr);
+                    trap.regs[0] = u64::MAX;
+                    let original = snapshot(&trap);
+                    assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut trap, &mut vm, 10),
+                               RunState::Runnable);
+                    assert_result_context(&trap, original, SPACE.actor.id);
+                }
+                set_tid(&mut process, &mut vm, 0x5000);
+                set_tid(&mut process, &mut vm, 0);
+                let mut exit = context(93);
+                assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut exit, &mut vm, 10),
+                           RunState::Exited);
+                assert!(!process.pending());
+                assert!(vm.calls.is_empty() && vm.copies.borrow().is_empty());
+                assert_eq!((report(5), report(7), report(11)), (5, 0, 0));
+            }
+
+            #[test]
+            fn clear_tid_retries_the_original_fragment_before_retirement() {
+                for nr in [93, 94] {
+                    let mut process = process();
+                    let mut vm = vm::Vm::scripted([]);
+                    set_tid(&mut process, &mut vm, 0x5000);
+                    set_tid(&mut process, &mut vm, 0x8fff);
+                    let mut trap = context(nr);
+                    trap.regs[0] = 0x102;
+                    let original = snapshot(&trap);
+                    assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut trap, &mut vm, 10),
+                               RunState::Blocked);
+                    assert!(process.pending());
+                    assert_eq!(snapshot(&trap), snapshot(&user::Context::empty()));
+                    assert_eq!(snapshot(&process.pending.as_ref().unwrap().context), original);
+                    assert!(vm.copies.borrow().is_empty());
+                    vm.results.get_mut().extend([Ok(()), Err(Errno::Again), Err(Errno::Budget),
+                                                 Err(Errno::Busy), Ok(())]);
+                    for _ in 0..3 {
+                        assert_eq!(process.resume(SPACE, &mut trap, &mut vm, 20), Some(RunState::Blocked));
+                        let mut replacement = context(96);
+                        replacement.regs[0] = 0x6000;
+                        assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut replacement, &mut vm, 10),
+                                   RunState::Blocked);
+                        assert_eq!(report(8), u64::MAX, "busy clear must not publish exit");
+                    }
+                    assert_eq!(process.resume(SPACE, &mut trap, &mut vm, 30), Some(RunState::Exited));
+                    assert_eq!(process.resume(SPACE, &mut trap, &mut vm, 40), None);
+                    assert!(!process.authenticate_stop(SPACE, SPACE.root_asid()));
+                    assert_eq!((report(2), report(5), report(8), report(11)), (3, 3, 2, 0));
+                    assert_eq!(CLEARED_TID.each_ref().map(|word| word.load(Ordering::Acquire)),
+                               [SPACE.actor.id, SPACE.actor.generation, 4]);
+                    assert_eq!(*vm.copies.borrow(), [
+                        (0x8fff, vec![0]), (0x9000, vec![0;3]), (0x9000, vec![0;3]),
+                        (0x9000, vec![0;3]), (0x9000, vec![0;3])]);
+                    assert!(vm.calls.is_empty());
+                    vm.retire();
+                    process.vm_retired(&vm);
+                    process.finish_retirement(SPACE);
+                    assert_eq!(report(2), 4);
+                }
+            }
+
+            #[test]
+            fn clear_tid_never_writes_after_an_identity_or_epoch_change() {
+                for mode in 0..5 {
+                    let mut process = process();
+                    let mut vm = vm::Vm::scripted([]);
+                    set_tid(&mut process, &mut vm, 0x1000);
+                    let mut trap = context(93);
+                    assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut trap, &mut vm, 10),
+                               RunState::Blocked);
+                    let mut space = SPACE;
+                    match mode {
+                        0 => process.pending.as_mut().unwrap().root_asid ^= 4096,
+                        1 => space.actor.generation += 1,
+                        2 => space.asid -= 1,
+                        3 => space.root += 4096,
+                        _ => LIVE_EPOCH.store(SPACE.actor.generation + 1, Ordering::Release),
+                    }
+                    assert_eq!(process.resume(space, &mut trap, &mut vm, 20), Some(RunState::Exited));
+                    assert_eq!(report(8), 125, "changed custody must reject clear_tid");
+                    assert!(vm.copies.borrow().is_empty() && process.pending());
+                    vm.retire();
+                    process.vm_retired(&vm);
+                    process.finish_retirement(SPACE);
+                }
+            }
+
+            #[test]
+            fn inaccessible_clear_tid_is_best_effort_without_privileged_writes() {
+                for address in [0x9000, u64::MAX] {
+                    let mut process = process();
+                    let mut vm = vm::Vm::scripted([]);
+                    set_tid(&mut process, &mut vm, address);
+                    let mut trap = context(94);
+                    trap.regs[0] = 17;
+                    assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut trap, &mut vm, 10),
+                               RunState::Blocked);
+                    vm.results.get_mut().push_back(Err(Errno::Fault));
+                    assert_eq!(process.resume(SPACE, &mut trap, &mut vm, 20), Some(RunState::Exited));
+                    assert_eq!(vm.copies.borrow().len(), usize::from(address != u64::MAX));
+                    assert_eq!((report(2), report(8)), (3, 17));
+                    assert_eq!(CLEARED_TID[2].load(Ordering::Acquire), 0);
+                    assert!(!process.pending());
+                }
+            }
+
+            #[test]
+            fn stale_pin_after_partial_clear_cannot_publish_success() {
+                let mut process = process();
+                let mut vm = vm::Vm::scripted([]);
+                set_tid(&mut process, &mut vm, 0x8ffe);
+                let mut trap = context(93);
+                assert_eq!(process.syscall(SPACE, SPACE.root_asid(), &mut trap, &mut vm, 10),
+                           RunState::Blocked);
+                vm.results.get_mut().extend([Ok(()), Err(Errno::Stale)]);
+                assert_eq!(process.resume(SPACE, &mut trap, &mut vm, 20), Some(RunState::Exited));
+                assert_eq!(report(8), 125, "stale pin must close conservatively");
+                assert_eq!(CLEARED_TID[2].load(Ordering::Acquire), 0);
+                assert_eq!(*vm.copies.borrow(), [(0x8ffe, vec![0; 2]), (0x9000, vec![0; 2])]);
+                assert!(!process.authenticate_stop(SPACE, SPACE.root_asid()));
+                vm.retire();
+                process.vm_retired(&vm);
+                process.finish_retirement(SPACE);
+                assert_eq!((report(2), report(8)), (4, 125));
+            }
+
             #[test]
             fn linux_exit_and_exit_group_close_abi_before_retirement() {
                 for number in [93, 94] {
@@ -579,6 +745,7 @@ mod owner {
             fn invalid_registration_geometry_is_rejected_before_use() {
                 for space in [Space { root: 0, ..SPACE }, Space { root: 3, ..SPACE },
                     Space { asid: 0, ..SPACE }, Space { actor: Identity { id: 0, ..SPACE.actor }, ..SPACE },
+                    Space { actor: Identity { id: i32::MAX as u64 + 1, ..SPACE.actor }, ..SPACE },
                     Space { actor: Identity { generation: 0, ..SPACE.actor }, ..SPACE }] {
                     assert!(matches!(Process::new(fixture(), space), Err(Error::Denied)));
                 }

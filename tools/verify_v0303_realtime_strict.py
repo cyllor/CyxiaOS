@@ -11,6 +11,7 @@ else:
     import verify_v0303_realtime as transport
 
 require = transport.require
+STRICT_DRIVER = "kernel/src/arch/aarch64/production/strict_realtime.rs"
 N = 10
 LOW = N - 1
 MS = 1_000_000
@@ -43,9 +44,12 @@ def identity():
         "crates/kernel-core/src/v0302/scheduling/realtime/strict.rs",
         "crates/kernel-core/src/v0302/scheduling/realtime/strict/analysis.rs",
         "crates/kernel-core/src/v0302/scheduling/realtime/strict/certificate.rs",
+        "crates/kernel-core/src/v0302/scheduling/realtime/strict/production.rs",
+        STRICT_DRIVER,
         "kernel/src/arch/aarch64/smp/realtime/strict.rs",
     )
-    return dict(profile=PROFILE, formal_verdict=False, oracle_sha256=transport.digest(Path(__file__)),
+    return dict(profile=PROFILE, formal_verdict=False, execution_source=STRICT_DRIVER,
+                oracle_sha256=transport.digest(Path(__file__)),
                 capture_sources_sha256={s: transport.digest(transport.ROOT / s) for s in files})
 
 

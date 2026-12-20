@@ -1,4 +1,4 @@
-//! Snapshot and execution owner for the boot-admitted business group.
+//! Scheduling observations and weight effects for a boot-bound signed group.
 
 use super::{role_loader::now_ns, signed_business};
 use cyxia_kernel_core::control_plane::{
@@ -42,13 +42,13 @@ impl D01Observation {
     }
 }
 
-pub(super) const fn target(epoch: u64) -> Target {
+pub(super) const DOMAIN: u16 = 1;
+
+/// The binding comes from protected boot selection, never an EL0 action.
+pub(super) const fn target(epoch: u64, object: Identity) -> Target {
     Target {
-        domain: 1,
-        object: Identity {
-            id: BUSINESS_THREAD_ID_BASE,
-            generation: epoch,
-        },
+        domain: DOMAIN,
+        object,
         owner: Identity {
             id: 1,
             generation: epoch,
@@ -56,19 +56,32 @@ pub(super) const fn target(epoch: u64) -> Target {
     }
 }
 
-fn group(epoch: u64) -> ObjectKey {
-    let object = target(epoch).object;
-    ObjectKey {
-        id: object.id,
-        generation: object.generation,
-    }
+pub(super) const fn default_target(epoch: u64) -> Target {
+    target(
+        epoch,
+        Identity {
+            id: BUSINESS_THREAD_ID_BASE,
+            generation: epoch,
+        },
+    )
 }
 
 fn inspect<T>(
     epoch: u64,
+    scope: Target,
     include_staged: bool,
     access: impl FnOnce(&mut Scheduler, ObjectKey, u64) -> Result<T, Error>,
 ) -> Result<T, Error> {
+    if scope != target(epoch, scope.object)
+        || !scope.object.valid()
+        || scope.object.generation != epoch
+    {
+        return Err(Error::Stale);
+    }
+    let group = ObjectKey {
+        id: scope.object.id,
+        generation: epoch,
+    };
     signed_business::try_scheduler(|scheduler| {
         if !(signed_business::is_live_epoch(epoch)
             || include_staged && signed_business::is_staged_epoch(epoch))
@@ -82,7 +95,7 @@ fn inspect<T>(
         if layout.generation != epoch || capacity == 0 {
             return Err(Error::Stale);
         }
-        access(scheduler, group(epoch), capacity)
+        access(scheduler, group, capacity)
     })
     .ok_or(Error::Busy)?
 }
@@ -101,8 +114,8 @@ fn scheduler_error(error: SchedulerError) -> Error {
     }
 }
 
-pub(super) fn check_scope(epoch: u64) -> Result<(), Error> {
-    inspect(epoch, true, |scheduler, object, _| {
+pub(super) fn check_scope(epoch: u64, expected: Target) -> Result<(), Error> {
+    inspect(epoch, expected, true, |scheduler, object, _| {
         scheduler
             .weight_version(object)
             .map(|_| ())
@@ -118,7 +131,7 @@ pub(super) fn recheck(
     expected: Target,
     observation: &D01Observation,
 ) -> Result<(), Error> {
-    let weight = inspect(epoch, true, |scheduler, object, capacity| {
+    let weight = inspect(epoch, expected, true, |scheduler, object, capacity| {
         if observation.capacity_cpu_mask != capacity {
             return Err(Error::Stale);
         }
@@ -126,8 +139,9 @@ pub(super) fn recheck(
             .observed_member_weight(object, now_ns())
             .map_err(scheduler_error)
     })?;
-    if expected != target(epoch)
-        || observation.domain.target != expected
+    if observation.domain.target != expected
+        || observation.scheduling.group.group.id != expected.object.id
+        || observation.scheduling.group.group.generation != epoch
         || observation.ledger_generation != epoch
         || observation.core_generation != epoch
         || observation.current_weight != weight
@@ -139,14 +153,16 @@ pub(super) fn recheck(
 
 pub(super) fn observe(
     epoch: u64,
+    expected: Target,
     previous: Option<&D01Observation>,
 ) -> Result<D01Observation, Error> {
-    let (captured, capacity_cpu_mask) = inspect(epoch, true, |scheduler, object, capacity| {
-        let snapshot = scheduler
-            .group_scheduling_snapshot(object, now_ns())
-            .map_err(scheduler_error)?;
-        Ok((snapshot, capacity))
-    })?;
+    let (captured, capacity_cpu_mask) =
+        inspect(epoch, expected, true, |scheduler, object, capacity| {
+            let snapshot = scheduler
+                .group_scheduling_snapshot(object, now_ns())
+                .map_err(scheduler_error)?;
+            Ok((snapshot, capacity))
+        })?;
     // Exact percentile selection is bounded by the v1 sample capacity and is
     // performed after try_scheduler released its short owner/IRQ gate.
     let scheduling = captured.summarize();
@@ -156,7 +172,7 @@ pub(super) fn observe(
     }
     Ok(D01Observation {
         domain: DomainObservation {
-            target: target(epoch),
+            target: expected,
             fields: [None; 4],
         },
         current_weight: group.current_weight,
@@ -171,8 +187,7 @@ pub(super) fn observe(
     .with_previous(previous))
 }
 
-fn weight(work: ApplyWorkV1<'_>) -> Result<u16, Error> {
-    let owner = target(work.key.boot_epoch);
+fn weight(owner: Target, work: ApplyWorkV1<'_>) -> Result<u16, Error> {
     if !work.key.valid() || work.plan_version == 0 || work.domain != owner.domain {
         return Err(Error::Invalid);
     }
@@ -186,6 +201,7 @@ fn weight(work: ApplyWorkV1<'_>) -> Result<u16, Error> {
 }
 
 pub(super) fn apply(
+    expected: Target,
     work: ApplyWorkV1<'_>,
     prior_target_version: u64,
     sampled_ns: u64,
@@ -193,32 +209,46 @@ pub(super) fn apply(
     published_ns: u64,
     apply_deadline_ns: u64,
 ) -> Result<(), Error> {
-    let weight = weight(work)?;
-    inspect(work.key.boot_epoch, false, |scheduler, target, _| {
-        if scheduler.weight_version(target).map_err(scheduler_error)? != prior_target_version {
-            return Err(Error::Stale);
-        }
-        // Sample under the shared writer lock to preserve monotonic order.
-        let now = now_ns();
-        if now > apply_deadline_ns {
-            return Err(Error::Expired);
-        }
-        let stamp = PolicyStamp::new(work.plan_version, sampled_ns, published_ns)
-            .map_err(scheduler_error)?;
-        if stamp.installed_until_ns != valid_until_ns {
-            return Err(Error::Denied);
-        }
-        scheduler
-            .install_published_weight(target, weight, stamp, published_ns, now)
-            .map_err(scheduler_error)
-    })
+    let weight = weight(expected, work)?;
+    inspect(
+        work.key.boot_epoch,
+        expected,
+        false,
+        |scheduler, target, _| {
+            if scheduler.weight_version(target).map_err(scheduler_error)? != prior_target_version {
+                return Err(Error::Stale);
+            }
+            // Sample under the shared writer lock to preserve monotonic order.
+            let now = now_ns();
+            if now > apply_deadline_ns {
+                return Err(Error::Expired);
+            }
+            let stamp = PolicyStamp::new(work.plan_version, sampled_ns, published_ns)
+                .map_err(scheduler_error)?;
+            if stamp.installed_until_ns != valid_until_ns {
+                return Err(Error::Denied);
+            }
+            scheduler
+                .install_published_weight(target, weight, stamp, published_ns, now)
+                .map_err(scheduler_error)
+        },
+    )
 }
 
-pub(super) fn verify_applied(work: ApplyWorkV1<'_>, _now_ns: u64) -> Result<u64, Error> {
-    let weight = weight(work)?;
-    inspect(work.key.boot_epoch, false, |scheduler, target, _| {
-        scheduler
-            .verify_weight_effect(target, work.plan_version, weight, now_ns())
-            .map_err(scheduler_error)
-    })
+pub(super) fn verify_applied(
+    expected: Target,
+    work: ApplyWorkV1<'_>,
+    _now_ns: u64,
+) -> Result<u64, Error> {
+    let weight = weight(expected, work)?;
+    inspect(
+        work.key.boot_epoch,
+        expected,
+        false,
+        |scheduler, target, _| {
+            scheduler
+                .verify_weight_effect(target, work.plan_version, weight, now_ns())
+                .map_err(scheduler_error)
+        },
+    )
 }

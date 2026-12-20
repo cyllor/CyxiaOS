@@ -76,6 +76,31 @@ class NativeOwnerRuntimeFixtureTests(unittest.TestCase):
                 fixture.prepare(catalog)
             self.assertFalse((catalog / "native-owner-runtime.bin").exists())
 
+    def test_linux_rights_are_separate_from_launcher_templates_and_old_signatures(self):
+        profile = dict(allowed_child_roles=0, max_threads_per_process=1)
+        for mask in (1, 2, 3):
+            with self.subTest(mask=mask), tempfile.TemporaryDirectory() as directory:
+                catalog = self.catalog(directory)
+                receipt = fixture.prepare(catalog, linux_derivations=mask, **profile)
+                raw = (catalog / "native-owner-runtime.bin").read_bytes()
+                self.assertEqual(raw[:10], b"CYXOWNR2\x02\0")
+                self.assertEqual(struct.unpack_from("<I", raw, 28)[0], mask)
+                self.assertEqual(raw[82:], bytes(46))
+                self.assertEqual(receipt["allowed_child_roles"], 0)
+                self.assertEqual(receipt["linux_derivations"], mask)
+                signature = (catalog / "native-owner-runtime.sig").read_bytes()
+                body = b"".join(sha256((catalog / name).read_bytes()).digest() for name in
+                                ("offline-config.bin", "linux-process.elf", "native-owner-runtime.bin"))
+                verify_signature(fixture.PUBLIC_KEY, b"CYX/STARTUP-NATIVE-OWNER-TRIAL/v2" + body, signature)
+                with self.assertRaises(ValueError):
+                    verify_signature(fixture.PUBLIC_KEY, fixture.SIGNATURE_LABEL + body, signature)
+        for changed in (dict(linux_derivations=4), dict(linux_derivations=True),
+                        dict(max_threads_per_process=2), dict(max_processes=1),
+                        dict(allowed_child_roles=4), dict(execution_model=2)):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                fixture.encode_manifest(sha256(static_elf()).digest(),
+                                        **{**profile, "linux_derivations": 1, **changed})
+
     def test_changed_policy_or_signer_is_rejected_before_outputs(self):
         for filename in ("offline-config.bin", "offline-ed25519-pubkey.bin"):
             with self.subTest(filename=filename), tempfile.TemporaryDirectory() as directory:

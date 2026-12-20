@@ -133,7 +133,7 @@ PTY/TTY 子集应覆盖 shell 必需的 termios、窗口大小、控制终端、
 
 **增量**
 - **ABI 命名空间（LAC §6）**：受保护 `AbiBinding` 在解释调用号前选 ISA 与调用表；Linux 未实现调用只返回该 ABI 的 `ENOSYS`，不回落原生表或历史 NativeOs 表；原生 19 个 syscall 与旧 wire 保持原义。强制负控：Linux `64`＝write 对原生 `0x40`＝read_snapshot；Linux `80`＝fstat 对原生 `0x50`＝service_call。
-- **生产准入路径**：受保护装载器 → Linux `AbiBinding` 安装 → posix 原生对象后端。Linux personality 构造器是 opt-in、feature-gated 的门控候选，当前 Linux 分支返回 -38 且不检查调用号。
+- **默认 Linux 兼容**。标准 AArch64 构建包含 Linux ABI 分派、签名进程注册和 ELF 解析。受保护装载器验证包和资源授权，进程所有者安装 `AbiBinding`，POSIX 后端按实际对象权限执行。原生 ABI v3 的注册、编号和权限保持独立。
 - **接口契约粒度**：每个调用登记编号、寄存器宽度、结构布局、复制规则、所有者、授权、阻塞/重启、线性化点、errno、配额、生命周期；可忽略位与必须拒绝位分开；嵌套指针不得只校验外层。
 - **等待登记（R1 WP03）**：单次等待 PREPARED → ENROLLED → 唯一终态 → DELIVERED → RETIRED；epoll interest 是长期订阅，交付一次事件不退休订阅；futex 值比较与阻塞登记原子有序，共享 futex 用真实共享存储身份；LT/ET/ONESHOT 分别验证。
 - **在途引用图**：SCM_RIGHTS 在 send 入队保留附件引用和队列额度，在 recv 提交时准备实际接收槽并核验授权；发送者权限或 FD 数字不授予接收方权限；可成环的引用图须有有限回收规则。
@@ -178,33 +178,35 @@ Linux errno 不通过对原生公开错误码的一对一转换产生。F04 对�
 
 ##### 生产准入路径（受保护装载器 → Linux AbiBinding → posix 原生对象后端）
 
-本节把 §6.1 不变量落实为一条可实施的生产准入路径，解除“AbiBinding Linux 分支恒为 ENOSYS、无生产包加载入口”的设计缺口。路径只定义契约与门控；**当前实现仍保持 Linux 分支 ENOSYS，生产准入未开启**，技术选择 Proposed、新增运行 NOT_RUN。§6.1 的五条首要不变量与 0x40/0x50 撞号反例继续作为权威，本节不放宽其中任何一条。
+**2026-12-20 修订**。Linux 兼容默认开启。标准发行构建不要求调用者额外选择 Linux 实验特性。受保护注册确定每个任务的 ABI，未提供 Linux 包时按原生配置启动。显式关闭兼容或使用精简构建时，出现 Linux 部署输入必须拒绝，禁止忽略输入或改作原生包运行。§6.1 的五条不变量及 0x40/0x50 撞号反例继续适用。
 
-准入链按所有权分为三段，任何一段都不得绕过其余两段单独授予执行权：
+标准内核沿用 Cargo 特性名 `v0303-linux-process-trial`，默认包含该特性。构建时不设置 `CYXIA_LINUX_COMPAT` 或将其设为 `on` 即启用兼容，设为 `off` 则关闭。内核仅在启动目录同时提供 `linux-process.elf`、`linux-process.sig` 和独立签名的任务服务授权后才为该任务选择 Linux 入口。缺件和未知开关值都必须报错。
+
+准入过程分为三段。任何一段都不得绕过其余两段单独授予执行权。
 
 1. **受保护装载器（执行装载门，§4/§7）**：在既有本地安装/配置授权内验证应用包与 RuntimeBundle 的来源签名、不可变内容摘要、依赖闭包、Profile 与激活代际；按 §7.2 校验目标 ELF（`e_machine`、ELF64、端序、段边界/重叠/对齐/权限、入口落点），并按 §7.3 准备映像、权限与运行时。装载器是可信入口，应用传入的名称、ELF OSABI 标签、角色串或 CPU 编号都不能独自决定权限或 personality。
-2. **Linux AbiBinding 安装（受保护任务属性）**：装载器完成包认证并发布受保护任务注册后，由该注册所有者安装 `AbiBinding`，在解释调用号前选择 ISA 与 syscall 表（§6.1 不变量 1）。Linux personality 的生产构造器是**门控候选**：仅当验证装载器与 §7.5 所列 LA-T 真实证据齐备、且部署清单显式启用 opt-in feature 时才构造 `LinuxAarch64` 绑定；默认构建闭包不变。未取得验证装载器前，生产构造器只承认既有原生 ABI v3，Linux 分支对每个调用返回 Linux `ENOSYS`（AArch64 `-38`），**不检查调用号、不调用原生授权、不回退 native v3 或历史 NativeOs**（§6.1 不变量 2）。
+2. **安装 Linux AbiBinding**。装载器核验包签名、配置摘要、执行布局和对应任务服务授权后，受保护任务注册所有者将 `LinuxAarch64` 绑定到持有者、代际、根页表和 ASID。每次进入、停止或续行时复核当前绑定。已退休、代际不符、未绑定或仅有候选内容摘要的任务不得调用后端。应用参数、ELF 标签和 CPU 编号均无权选择 ABI。
 3. **posix 原生对象后端（Linux 语义适配 → 原生资源权威）**：绑定安装后，分派先按受保护 ABI 选择 Linux 表，再解释调用号；Linux 语义适配把调用转换为既有原生任务、内存、文件、网络及设备对象操作（§4），由原资源所有者执行。未实现的 Linux 调用按该 ABI 返回 `ENOSYS`，已实现调用的参数/权限/额度错误按 §6.2 的具体契约处理。Linux 调用号属于独立命名空间，原生 F04 的 19 个 syscall 与旧 wire 保持原义（§6.1 不变量 5）。
 
-该路径与既有 `crates/posix` 基础一致。下表把契约锚定到固定提交内的真实代码（“代码存在”不等于运行验收，§2）：
+下表列出当前实现及其验证范围。运行验收仍按 §2 取证。
 
 | 契约段 | 代码基础（只读锚点） | 当前状态与缺口 |
 | --- | --- | --- |
 | ISA/编号选择 | `crates/posix/src/linux_abi.rs::decode`；编号源 pinned musl 1.2.6 `arch/{aarch64,x86_64}/bits/syscall.h.in`；AArch64 `64=write`、`80=fstat`；未支持返回 `Nosys`；x86 号不作 Arm 解释 | 编号/布局解码已存在；完整后端语义未验收 |
-| 静态映像装载 | `crates/posix/src/executable.rs::parse_for_profile`；受控 ELF64 小端、`e_type=ET_EXEC(2)`、`e_machine=abi.machine()`（AArch64=183）、段权限/对齐/重叠/边界 | 静态 ET_EXEC 装载基础已存在；PT_INTERP/通用 ET_DYN 未可用（§7.1） |
-| 受保护 personality | `crates/kernel-core/src/security/syscall_binding.rs::AbiBinding`；`native_from_registry` 仅承认原生 ABI v3；`Personality::LinuxAarch64` 无生产构造器；`dispatch_aarch64` 的 Linux 分支返回 `-38`（ENOSYS） | **缺口**：Linux 生产构造器与后端分派未实现；本节定义其门控契约 |
+| 映像装载 | `crates/posix/src/executable.rs` 分别检查静态 ELF 和动态解释器，平台装载器进一步限制映像地址、权限及实际容量 | 分别验证静态 ET_EXEC、静态 PIE 和 PT_INTERP 依赖闭包。三者不互相继承验收结果 |
+| 受保护 personality | `crates/kernel-core/src/security/syscall_binding.rs::AbiBinding` 的原生注册仅接受 ABI v3。Linux 注册由 `linux_process::Registration` 持有 | 有效 Linux 绑定进入 Linux 解码。未实现调用返回 `-38`，缺少授权按具体操作拒绝 |
 | ISA 标识 | `crates/contracts/src/image.rs::ImageAbi`（`Aarch64→183`、`X86_64→62`） | 已存在；AArch64 不因本方案获得 x86-64 指令执行 |
 
-门控候选构造器（由 L2 在 `syscall_binding.rs` 实现，消费 [RuntimeBundle 冻结候选](../contracts/lac/runtime_bundle_candidate.json)）必须满足：
+Linux 构造器与[运行时包候选](../contracts/lac/runtime_bundle_candidate.json)之间的责任边界如下。
 
 - 构造器是 `pub(crate)`，仅由既有受保护注册所有者在认证完整任务记录后调用；任何 syscall 参数、寄存器、ELF 标签、角色串或 CPU 编号都不能安装或改写 personality。`personality()` 若实现只影响已登记的 Linux 行为位，不变更内核信任域或任意切换 ABI（§6.1 不变量 4）。
-- 构造前必须核对验证装载器证据与 RuntimeBundle 不可变摘要；摘要未冻结（`UNBOUND`/`NOT_RUN`）时拒绝构造，Linux 分支保持 ENOSYS，不以空值当无限、零成本或已批准。
+- 装载前核对应用包及其直接依赖。无解释器的静态程序无需动态运行库。动态程序还须核对解释器、库及 RuntimeBundle 不可变摘要，未绑定或未经核验时拒绝启动。缺少运行时证据不会为其他包提供权限。
 - 线程与 fork 子进程继承绑定；exec 只在验证目标映像、权限和运行时之后原子更新允许变化的部分（§6.1 不变量 3、§7.3）。跨 personality 的 exec 首期不开放。
-- 默认构建闭包不变；新路径 opt-in feature-gated，未启用时不新增 syscall 号、wire 或 reserved 语义。EL1 soft-float/无 NEON 约束保持。
+- 默认开启兼容前端不改变原生 syscall 号、wire 和 reserved 语义。EL1 soft-float 与无 NEON 约束保持。显式关闭时，既有原生工作流继续可用。
 
 撞号反例仍是准入的强制负控（§6.1）：AArch64 Linux `64/0x40` 是 `write`，F04 `0x40` 是 `read_snapshot`；Linux `80/0x50` 是 `fstat`，F04 `0x50` 是 `service_call`。必须用同一数字、不同受保护 ABI 绑定测试误分派与权限绕过：Linux 绑定下的 `0x40/0x50` 只能进入 Linux 表，原生绑定下的 `0x40/0x50` 只能进入原生表；任一未支持调用不得落入另一 ABI。该反例对应 LA-T01，是生产准入的前置证据之一。
 
-**生产准入门（fail-closed）**：在取得验证装载器与 §7.5 所列 LA-R 前置 LA-T 真实证据之前，Linux 分支保持 ENOSYS，不翻转生产、不宣称 Linux 后端已运行、不宣称任何 LA-R/G 门通过。RuntimeBundle 候选当前为 CANDIDATE/NOT_RUN，其字节哈希、来源签名与快照日期均未验证（见候选记录），不得据候选开启准入。
+**生产准入门（fail-closed）**。开启兼容后，仅按已验证的配置和操作范围提供服务。未经核验的候选输入不得授予启动权限。任何已声明的应用、运行时或工作流仍须提交 §7.5 对应 LA-T 证据，方可作出相应 LA-R 或正式门结论。
 
 
 #### WP03：统一受保护 ABI 与等待登记（原 R1 WP03）
@@ -248,7 +250,7 @@ Linux errno 不通过对原生公开错误码的一对一转换产生。F04 对�
 
 实现系统调用统一信任门：寄存器 ABI、用户缓冲、有界拷贝、能力检查、同步/异步结果、请求幂等和服务向量分发都不跨权限边界。
 
-原生配置维护现有 x8 号和 x0–x5/x0 约定：0x01–04、0x10–13、0x20–22、0x30–32、0x40–43、0x50；原生 ABI 不添加隐式新 syscall。可选 Linux ABI 使用本册“Linux 应用兼容纳入（LAC）”所列的独立 personality，不复用原生调用号解释。
+原生配置保持 x8 调用号与 x0–x5/x0 约定。调用号仍为 0x01–04、0x10–13、0x20–22、0x30–32、0x40–43、0x50。默认开启的 Linux 兼容层按本册“Linux 应用兼容纳入（LAC）”的独立 personality 解释调用号，不增加原生 syscall。
 
 ### 威胁输入与安全拒绝条件
 
@@ -431,7 +433,7 @@ ATTACH先按本地权威一致视图同步有效配置、资源/配额账本、�
 
 本增补属于 V0.30.3 主包整合修订 linux-app-integration-r1，技术选择仍为 Proposed，新增运行 NOT_RUN。与旧段落的关系按下列原生配置/兼容配置边界解释。
 
-原生 ABI 继续只维护原 19 个调用号及既有参数、wire 和 reserved 原义；可选 Linux ABI 由独立 personality 解释。必须先检查受保护进程 ABI，再解释调用号，特别覆盖原生 0x40、0x50 与 Linux 编号重叠；未支持的 Linux 调用不得落入原生入口。
+原生 ABI 保留 19 个调用号及既有参数、wire 和 reserved 原义。默认开启 Linux 兼容后，内核必须先检查受保护的进程 ABI，再按各自的 personality 解释调用号。测试须覆盖原生 0x40、0x50 与 Linux 编号重叠的情形。未支持的 Linux 调用不得落入原生入口。
 
 跨前端/后端契约固定布局、错误、提交点、输出可见性、取消和部分完成。续执行保存原请求键、已提交副作用和完成责任；close 已移除 FD 后不能自动重放旧 close。用户显式再次调用 close(fd) 是基于当前 FD 表的新请求，不提供对复用整数的特殊保护。
 

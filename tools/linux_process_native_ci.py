@@ -20,19 +20,23 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGET = "aarch64-unknown-none-softfloat"
 FEATURE = "v0303-linux-process-trial"
 FIXTURE = ROOT / "tools/v0303_linux_process_fixture.py"
+WORKLOADS = ("process", "thread", "exec")
 QEMU_COMMIT = "f8ed81651e61d9c2166df6121ce2af0f44f06b3e"
 QEMU_PATCHES = {
     "cyxia-per-vcpu-pmu.patch": "b92d2ce14bca13cae43338729de3226c1ad9f469dc9947e1bd5c465d753876fd",
     "cyxia-mttcg-cntpct.patch": "9c9afb3949157b11298c0ee5af35adefda588f026f5d38cd5a91ecdf4b5070aa",
 }
 REQUIRED_CFGS = {"cyxia_startup_catalog", "cyxia_signed_resident",
-                 "cyxia_business_package", "cyxia_business_task_services",
+                 "cyxia_business_package", "cyxia_business_task_services", "cyxia_linux_process",
                  "cyxia_control_plane_disabled"}
 REQUIRED_FEATURES = {FEATURE, "v0303-linux-vm-trial", "v0303-browser-vm-trial",
                      "v0303-vm-table-trial", "v0302-candidate", "prototype-memory",
                      "v020-production"}
 FORBIDDEN_FEATURES = {"v020-production-diagnostic", "v020-el1-kaslr",
                       "v0303-window-selftest", "v0303-asid-retire-selftest"}
+DEFAULT_BOARD_FEATURES = {"default", "v0199-local-native", "legacy-desktop",
+                          "selftest", "smp-selftest", "v020-production",
+                          "v0303-realtime", FEATURE, "prototype-memory"}
 
 
 def require(condition, message):
@@ -65,7 +69,7 @@ def source_inputs():
             if name and (name.startswith(prefixes) or name in exact)}
 
 
-def checked_build(messages, target_dir, *, signed):
+def checked_build(messages, target_dir, *, signed, profile="vm"):
     """Select the sole kernel and its own build script; never glob stale OUT_DIRs."""
     rows = [json.loads(line) for line in messages.read_text().splitlines()]
     finished = [row for row in rows if row.get("reason") == "build-finished"]
@@ -87,7 +91,9 @@ def checked_build(messages, target_dir, *, signed):
             and kernel.get("profile", {}).get("test") is False,
             "expected a real release kernel, not a test artifact")
     features = set(kernel.get("features", []))
-    require(REQUIRED_FEATURES <= features and not features & FORBIDDEN_FEATURES,
+    require((profile == "vm" and REQUIRED_FEATURES <= features
+             and not features & FORBIDDEN_FEATURES)
+            or (profile == "default-board" and features == DEFAULT_BOARD_FEATURES),
             "kernel feature profile changed")
     scripts = [row for row in rows if row.get("reason") == "build-script-executed"
                and row.get("package_id") == kernel.get("package_id")]
@@ -120,8 +126,9 @@ def check_rebuild(before, after, signature, kernel):
             "signed rebuild reused the unsigned kernel")
 
 
-def check_run(result, verified, *, kernel_sha, qemu_sha, judge_sha, prepared):
-    require(result.get("kind") == "NATIVE_QEMU_PROTECTED_LINUX_PROCESS"
+def check_run(result, verified, *, kernel_sha, qemu_sha, judge_sha, prepared, workload="process"):
+    require(workload in WORKLOADS
+            and result.get("kind") == "NATIVE_QEMU_PROTECTED_LINUX_" + workload.upper()
             and result.get("status") == "PASS"
             and result.get("guest_execution") is True
             and result.get("qemu_started") is True
@@ -133,7 +140,16 @@ def check_run(result, verified, *, kernel_sha, qemu_sha, judge_sha, prepared):
             and result.get("qemu", {}).get("sha256") == qemu_sha
             and result.get("judge_sha256") == judge_sha,
             "guest evidence belongs to different kernel, QEMU or fixture bytes")
-    require(result.get("report") == verified and verified.get("status") == "PASS",
+    expected = result.get("report")
+    if workload in ("thread", "exec"):
+        require(result.get("native_reports") == {"clear_tid_bytes": 4}
+                and isinstance(expected, dict) and "proof_class" not in expected
+                and "clear_tid_bytes" not in expected, "missing or invalid clear_tid observation")
+        expected = {**expected, **result["native_reports"]}
+        if workload == "exec":
+            # Only the complete run above may attest guest execution.
+            expected["proof_class"] = "REPORT_ONLY"
+    require(expected == verified and verified.get("status") == "PASS",
             "protected raw report differs from the fixture's own verdict")
     require(result.get("linux_package") == prepared["outputs"]["catalog/linux-process.elf"]
             and result.get("offline_config") == prepared["outputs"]["catalog/offline-config.bin"],
@@ -171,6 +187,9 @@ def qemu_identity(source, binary):
 
 
 def run(args):
+    workload = args.workload
+    driver = ROOT / f"tools/v0303_linux_{workload}_fixture.py"
+    profile = "vm" if workload == "process" else "default-board"
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     target = args.target_dir.resolve()
@@ -229,38 +248,43 @@ def run(args):
         report["qemu_source"] = qemu_identity(args.qemu_source.resolve(), args.qemu.resolve())
         write_json(output / "qemu-source.json", report["qemu_source"])
         (output / "qemu-applied.patch").write_text(git("diff", "--binary", "HEAD", cwd=args.qemu_source) + "\n")
-        invoke("prepare", [sys.executable, "-B", FIXTURE, "prepare", "--output", fixture,
+        report.update(workload=workload, build_profile=profile)
+        invoke("prepare", [sys.executable, "-B", driver, "prepare", "--output", fixture,
                            "--clang", args.clang.resolve(), "--rustc", args.rustc.resolve()], env)
         prepared = json.loads((fixture / "prepare.json").read_text())
         require(prepared.get("production_authority") is False
                 and prepared.get("test_signing_key") == "PUBLIC_RFC8032_SECTION_7_1_TEST_VECTOR_1"
                 and prepared.get("lifecycle_signature") == "NOT_CREATED",
                 "expected the isolated PUBLIC fixture before lifecycle signing")
+        # The VM stress case needs the extended geometry. Neither profile
+        # explicitly enables Linux process support. Cargo defaults must do it.
+        features = "v0303-linux-vm-trial" if profile == "vm" else "prototype-memory"
         build = [args.cargo.resolve(), "build", "--locked", "--offline", "--release",
-                 "-p", "cyxia-kernel", "--target", TARGET, "--features", FEATURE,
+                 "-p", "cyxia-kernel", "--target", TARGET, "--features", features,
                  "--message-format=json-render-diagnostics"]
         invoke("unsigned-build", build, env)
-        unsigned = checked_build(output / "unsigned-build.jsonl", target, signed=False)
+        unsigned = checked_build(output / "unsigned-build.jsonl", target, signed=False, profile=profile)
         (output / "lifecycle-message.bin").write_bytes(Path(unsigned["message"]).read_bytes())
         invoke("sign-lifecycle", [sys.executable, "-B", FIXTURE, "sign-lifecycle", "--fixture", fixture,
                                   "--message", unsigned["message"]], env, timeout=60)
         invoke("signed-build", build, env)
-        signed = checked_build(output / "signed-build.jsonl", target, signed=True)
+        signed = checked_build(output / "signed-build.jsonl", target, signed=True, profile=profile)
         kernel = Path(signed["executable"])
         check_rebuild(unsigned, signed, (fixture / "catalog/lifecycle-packages.sig").read_bytes(),
                       kernel.read_bytes())
         report["builds"] = {"unsigned": unsigned, "signed": signed}
         shutil.copy2(kernel, output / "kernel.elf")
         require(source_inputs() == before, "source inputs changed during the signed builds")
-        invoke("guest", [sys.executable, "-B", FIXTURE, "run", "--qemu", args.qemu.resolve(),
+        invoke("guest", [sys.executable, "-B", driver, "run", "--qemu", args.qemu.resolve(),
                          "--kernel", output / "kernel.elf", "--fixture", fixture,
                          "--output", output / "guest", "--timeout", "60"], env, timeout=120)
-        invoke("recheck-report", [sys.executable, "-B", FIXTURE, "verify-report",
+        invoke("recheck-report", [sys.executable, "-B", driver, "verify-report",
                                   "--report", output / "guest/report.bin"], env, timeout=30)
         result = json.loads((output / "guest/run.json").read_text())
         verified = json.loads((output / "recheck-report.jsonl").read_text())
         check_run(result, verified, kernel_sha=signed["elf_sha256"], qemu_sha=tools["qemu"]["sha256"],
-                  judge_sha=before["tools/v0303_linux_process_fixture.py"], prepared=prepared)
+                  judge_sha=before[driver.relative_to(ROOT).as_posix()], prepared=prepared,
+                  workload=workload)
         require(source_inputs() == before and digest(args.qemu) == tools["qemu"]["sha256"],
                 "source or emulator changed during execution")
         report.update(status="PASS", guest_execution=True, protected_report=verified,
@@ -289,6 +313,7 @@ def main():
     for name in ("output", "target-dir", "rustc", "cargo", "clang", "qemu", "qemu-source"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--expected-commit", required=True)
+    parser.add_argument("--workload", choices=WORKLOADS, default="process")
     args = parser.parse_args()
     try:
         report = run(args)

@@ -1,7 +1,7 @@
 //! Explicit internal Linux VM trial using the existing native VM owner.
 //!
-//! This module is reachable only with v0303-linux-vm-trial. The separately
-//! enabled linux-process-trial connects its authenticated package owner.
+//! The signed Linux package owner uses this module in the default build.
+//! The isolated Linux VM trial can also exercise it without a package.
 //! That trusted process owner must keep the kernel-generated request_id and
 //! stopped context when Pending is returned. It must not expose Pending as a
 //! Linux errno, execute a later syscall, or replace the original request key.

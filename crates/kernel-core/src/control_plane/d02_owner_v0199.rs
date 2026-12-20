@@ -292,6 +292,12 @@ impl Owner {
         self.executor = executor;
         Ok(())
     }
+    /// An accepted request advances the monotone sequence even if it is
+    /// later cancelled or acknowledged. Policy acceptance advances last.
+    pub(super) const fn unused_since_bind(&self) -> bool {
+        self.boot != 0 && self.executor != 0 && self.seq == 0 && self.last == 0
+    }
+
     fn ready(&self, now: u64) -> Result<(), Error> {
         if self.boot == 0 {
             return Err(Error::NotReady);

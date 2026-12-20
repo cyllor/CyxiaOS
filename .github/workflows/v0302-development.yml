@@ -201,7 +201,16 @@ jobs:
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_signed_scheduler_settlement \
             2>&1 | tee artifacts/v0302-host/signed-scheduler-settlement.log
-          grep -Eq '^Ran 12 tests in ' artifacts/v0302-host/signed-scheduler-settlement.log
+          grep -Eq '^Ran 13 tests in ' artifacts/v0302-host/signed-scheduler-settlement.log
+      - name: Verify F02 completion, Linux thread reports and gap evidence
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_f02_completion_supply_native tests.host.test_linux_thread_fixture \
+            tests.host.test_f02_gap_regressions \
+            2>&1 | tee artifacts/v0302-host/f02-host.log
+          grep -Eq '^Ran 27 tests in ' artifacts/v0302-host/f02-host.log
       - name: Verify opt-in scheduler gate instrumentation (host evidence only)
         timeout-minutes: 10
         run: |
@@ -217,9 +226,11 @@ jobs:
           set -euo pipefail
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_signed_control_snapshot tests.host.test_signed_controller_record \
+            tests.host.test_signed_control_token_route \
             2>&1 | tee artifacts/v0302-host/staged-control-records.log
-          grep -Eq '^Ran 4 tests in ' artifacts/v0302-host/staged-control-records.log
+          grep -Eq '^Ran 6 tests in ' artifacts/v0302-host/staged-control-records.log
           grep -Eq '^test result: ok\. 19 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
+          grep -Eq '^test result: ok\. 5 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
           grep -Eq '^test result: ok\. 6 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
           grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

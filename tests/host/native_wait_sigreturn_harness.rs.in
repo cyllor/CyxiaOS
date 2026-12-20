@@ -3,7 +3,7 @@
 // Unselected syscall families fail closed. Clock, authorization and user
 // memory are the explicit seams inherited from the original wait harness.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode { Thread }
+enum Mode { Thread, Vfork }
 struct Child { mode:Mode,released:bool }
 struct Exec { caller:usize }
 #[derive(Clone, Copy)]
@@ -31,6 +31,15 @@ impl Group<'_> {
     }
     fn runtime_futex(&mut self,_:&[u64;31])->Result<Option<i64>,RuntimeError> { panic!("unexpected futex") }
     fn runtime_clone(&mut self,_:&user::Context)->Result<u64,RuntimeError> { panic!("unexpected clone") }
+    // Only child admission itself is substituted. Caller suspension and
+    // the wait/signal continuations below are the production code.
+    fn runtime_linux_fork(&mut self,_:&user::Context,shared:bool)->Result<u64,RuntimeError> {
+        if !shared { return Err(RuntimeError::Rejected(-1)); }
+        if !self.vfork_grant { return Err(RuntimeError::Rejected(-95)); }
+        self.runtime.child=Some(Child{mode:Mode::Vfork,released:true});
+        self.receipt=Some(Receipt{terminal:None});
+        Ok(2)
+    }
     fn runtime_exec(&mut self,_:&mut user::Context)->Result<i64,RuntimeError> { panic!("unexpected exec") }
     fn runtime_send_signal(&mut self,_:&[u64;31])->Result<i64,RuntimeError> { panic!("unexpected signal sender") }
     fn runtime_pipe2(&mut self,_:u64,_:u64)->Result<i64,RuntimeError> { panic!("unexpected pipe2") }
@@ -238,4 +247,83 @@ fn actual_sigaction_accepts_sa_restart_with_an_explicit_restorer() {
     assert_eq!(context.regs[0] as i64,0,"SA_RESTART eligibility is decided per interrupted syscall");
     assert_eq!(g.runtime.processes[0].actions.action(USR).unwrap(),action);
     clean(&mut g,&objects);
+}
+
+#[test]
+fn sigpending_reports_only_blocked_pending_signals_without_consuming_them() {
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=user::Context::new();
+    install(&mut g,&mut context,false);
+    for signum in [USR, 12] {
+        g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,signum,
+            signal::Info{code:0,sender_pid:1,address:0},false).unwrap();
+    }
+    let queued = BIT | (1 << 11);
+    assert_eq!(g.runtime.contexts[0].signals.pending(),queued);
+    for size in [7,8,8] {
+        memory.put(400,&u64::MAX.to_le_bytes());
+        assert_eq!(syscall(&mut g,&mut context,136,&[400,size]),Some(RunState::Runnable));
+        assert_eq!(context.regs[0] as i64,if size==8 {0}else{-22});
+        assert_eq!(memory.word(400),if size==8 {BIT}else{u64::MAX});
+        assert_eq!(g.runtime.contexts[0].signals.pending(),queued);
+    }
+    clean(&mut g,&objects);
+}
+
+#[test]
+fn non_thread_clone_never_enters_the_signed_thread_backend() {
+    use cyxia_posix::process_identity::{SIGCHLD, CLONE_VM, CLONE_VFORK, CLONE_THREAD};
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=user::Context::new();
+    for (flags,error) in [(CLONE_THREAD,-22),(CLONE_VFORK|SIGCHLD,-22),(65,-22),
+        (CLONE_VM|SIGCHLD,-95),(CLONE_VM|CLONE_VFORK|SIGCHLD,-95),(SIGCHLD,-1)] {
+        assert_eq!(syscall(&mut g,&mut context,220,&[flags,0,0,0,0]),Some(RunState::Runnable));
+        assert_eq!(context.regs[0] as i64,error,"flags={flags:#x}");
+        assert!(g.runtime.child.is_none());
+    }
+    context.regs[0]=SIGCHLD;
+    assert_eq!(g.runtime_syscall(&mut context,18,0),Some(RunState::Exited));
+    assert_eq!(context.regs[0],SIGCHLD);
+    context.esr=0;
+    assert_eq!(g.runtime_syscall(&mut context,19,0),Some(RunState::Runnable));
+    assert_eq!(context.regs[0] as i64,-22);
+    // This signed-sandbox seam never grants execve. The unselected owner
+    // panics if a recognized syscall can bypass its per-process grant.
+    assert_eq!(syscall(&mut g,&mut context,221,&[0,0,0]),Some(RunState::Runnable));
+    assert_eq!(context.regs[0] as i64,-38);
+    clean(&mut g,&objects);
+}
+
+#[test]
+fn vfork_caller_cannot_reenter_on_a_spurious_wake_or_deliver_a_handler() {
+    use cyxia_posix::process_identity::{SIGCHLD, CLONE_VM, CLONE_VFORK};
+    let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+    let mut context=user::Context::new();
+    g.vfork_grant=true;
+    let flags=CLONE_VM|CLONE_VFORK|SIGCHLD;
+    assert_eq!(syscall(&mut g,&mut context,220,&[flags,0,0,0,0]),Some(RunState::Blocked));
+    let trapped=context.clone();
+    assert!(g.runtime.contexts[0].retained);
+    g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,USR,signal::Info::EMPTY,false).unwrap();
+    assert_eq!(g.runtime_resume_wait(&mut context,200),Some(RunState::Blocked));
+    assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Blocked));
+    assert_eq!(context,trapped);
+    assert_eq!(g.runtime.contexts[0].signals.pending(),BIT);
+    assert!(g.runtime.contexts[0].wake_result.is_none());
+    clean(&mut g,&objects);
+}
+
+#[test]
+fn selected_fatal_signal_is_distinct_from_the_numeric_exit_code() {
+    for signal in [9,11,15] {
+        let objects=OpenDescriptions::new();let memory=Memory::new();let mut g=Group::new(&objects,&memory);
+        let mut context=user::Context::new();
+        assert_eq!(g.runtime.processes[0].exit_signal,None);
+        g.runtime.contexts[0].signals.raise(&g.runtime.processes[0].actions,signal,signal::Info::EMPTY,false).unwrap();
+        assert_eq!(g.runtime_deliver_signal(&mut context),Some(RunState::Exited));
+        assert_eq!(context.regs[0],128+u64::from(signal));
+        assert_eq!(context.regs[8],94);
+        assert_eq!(g.runtime.processes[0].exit_signal,Some(signal));
+        clean(&mut g,&objects);
+    }
 }

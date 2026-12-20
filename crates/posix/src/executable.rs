@@ -1,4 +1,4 @@
-//! Validated static ELF plans and bounded native process entry stacks.
+//! Static ELF plans, bounded process stacks and separate dynamic ELF preflight.
 //! No memory is published here. The caller owns AI admission, physical allocation,
 //! zeroing, privileged copies, final PTE permissions, TLS setup and entropy.
 //! This format does not select a syscall personality or imply Linux compatibility.
@@ -172,6 +172,19 @@ impl Header {
             alignment: wide(bytes, 48)?,
         })
     }
+    fn checked_load_end(self) -> Result<u64, Error> {
+        if !matches!(self.flags, 4..=6) {
+            return Err(Error::Permissions);
+        }
+        if !self.aligned() || self.address % PAGE_SIZE != self.offset % PAGE_SIZE {
+            return Err(Error::Alignment);
+        }
+        if self.memory == 0 || self.files > self.memory {
+            return Err(Error::Bounds);
+        }
+        self.address.checked_add(self.memory).ok_or(Error::Bounds)
+    }
+
     fn aligned(self) -> bool {
         self.alignment <= 1
             || (self.alignment.is_power_of_two()
@@ -227,6 +240,103 @@ fn validate_notes(
     Ok(())
 }
 
+struct StaticHeaders<'a> {
+    entry: u64,
+    offset: u64,
+    phnum: u16,
+    headers: &'a [u8],
+}
+
+fn static_headers(
+    elf: &[u8],
+    abi: crate::ImageAbi,
+    elf_type: u16,
+) -> Result<StaticHeaders<'_>, Error> {
+    if elf.get(..7) != Some(b"\x7fELF\x02\x01\x01")
+        || !matches!(elf.get(7), Some(0 | 3))
+        || elf.get(8) != Some(&0)
+        || elf
+            .get(9..16)
+            .is_none_or(|padding| padding.iter().any(|&b| b != 0))
+        || u16::from_le_bytes(number(elf, 16)?) != elf_type
+        || u16::from_le_bytes(number(elf, 18)?) != abi.machine()
+        || word(elf, 20)? != 1
+        || word(elf, 48)? != 0
+        || u16::from_le_bytes(number(elf, 52)?) != 64
+        || u16::from_le_bytes(number(elf, 54)?) != 56
+    {
+        return Err(Error::Invalid);
+    }
+    let entry = wide(elf, 24)?;
+    let offset = wide(elf, 32)?;
+    let phnum = u16::from_le_bytes(number(elf, 56)?);
+    if phnum == 0 || usize::from(phnum) > MAX_HEADERS || offset < 64 || offset % 8 != 0 {
+        return Err(Error::Headers);
+    }
+    let headers = file_range(elf, offset, u64::from(phnum) * 56)?;
+    Ok(StaticHeaders {
+        entry,
+        offset,
+        phnum,
+        headers,
+    })
+}
+
+/// Select a static Linux loader. This classification grants no mapping or launch rights.
+#[cfg(feature = "linux-static")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinuxElfKind {
+    StaticExec,
+    StaticPie,
+}
+
+/// Classify an AArch64 static candidate before choosing its complete verifier.
+/// Both routes reject PT_INTERP and PT_DYNAMIC even with dynamic planning enabled.
+/// Signed PIE images may omit a mapped PHDR. Their separate verifier still owns
+/// digest validation, load layout, relocation policy and address randomization.
+#[cfg(feature = "linux-static")]
+pub fn inspect_linux_elf(elf: &[u8]) -> Result<LinuxElfKind, Error> {
+    let ty = u16::from_le_bytes(number(elf, 16)?);
+    let kind = match ty {
+        2 => LinuxElfKind::StaticExec,
+        3 => LinuxElfKind::StaticPie,
+        _ => return Err(Error::Unsupported),
+    };
+    let abi = crate::ImageAbi::Aarch64;
+    let StaticHeaders { entry, headers, .. } = static_headers(elf, abi, ty)?;
+    let mut executable_entry = false;
+    for raw in headers.chunks_exact(56) {
+        let h = Header::parse(raw)?;
+        match h.kind {
+            0 | 4 | 6 | 0x6474_e552 => {}
+            1 => {
+                h.checked_load_end()?;
+                file_range(elf, h.offset, h.files)?;
+                executable_entry |= h.flags & 1 != 0
+                    && entry >= h.address
+                    && entry
+                        .checked_add(abi.entry_alignment())
+                        .is_some_and(|end| end <= h.address + h.files);
+            }
+            7 | 0x6474_e550 if kind == LinuxElfKind::StaticExec => {}
+            0x6474_e551 if h.flags & 1 == 0 => {}
+            _ => return Err(Error::Unsupported),
+        }
+    }
+    if entry == 0 || !entry.is_multiple_of(abi.entry_alignment()) || !executable_entry {
+        return Err(Error::Entry);
+    }
+    Ok(kind)
+}
+
+/// Validate a fixed-address Linux ET_EXEC against the original 16 MiB window.
+/// The generic static validator requires a file-backed PHDR for AT_PHDR and
+/// rejects dynamic tags, interpreters and ET_DYN independently of classification.
+#[cfg(feature = "linux-static")]
+pub fn parse_linux_static(elf: &[u8]) -> Result<Plan<'_>, Error> {
+    parse_for_profile(elf, crate::ImageAbi::Aarch64, ImageProfile::Legacy)
+}
+
 /// Preflight the complete executable without touching caller-owned memory.
 ///
 /// ELF headers must be file-backed by a readable LOAD for truthful AT_PHDR.
@@ -252,28 +362,12 @@ pub fn parse_for_profile(
     profile: ImageProfile,
 ) -> Result<Plan<'_>, Error> {
     let layout = profile.layout();
-    if elf.get(..7) != Some(b"\x7fELF\x02\x01\x01")
-        || !matches!(elf.get(7), Some(0 | 3))
-        || elf.get(8) != Some(&0)
-        || elf
-            .get(9..16)
-            .is_none_or(|padding| padding.iter().any(|&b| b != 0))
-        || u16::from_le_bytes(number(elf, 16)?) != 2
-        || u16::from_le_bytes(number(elf, 18)?) != abi.machine()
-        || word(elf, 20)? != 1
-        || word(elf, 48)? != 0
-        || u16::from_le_bytes(number(elf, 52)?) != 64
-        || u16::from_le_bytes(number(elf, 54)?) != 56
-    {
-        return Err(Error::Invalid);
-    }
-    let entry = wide(elf, 24)?;
-    let offset = wide(elf, 32)?;
-    let phnum = u16::from_le_bytes(number(elf, 56)?);
-    if phnum == 0 || usize::from(phnum) > MAX_HEADERS || offset < 64 || offset % 8 != 0 {
-        return Err(Error::Headers);
-    }
-    let headers = file_range(elf, offset, u64::from(phnum) * 56)?;
+    let StaticHeaders {
+        entry,
+        offset,
+        phnum,
+        headers,
+    } = static_headers(elf, abi, 2)?;
     let mut plan = Plan {
         abi,
         profile,
@@ -304,18 +398,8 @@ pub fn parse_for_profile(
                 if count == MAX_LOADS {
                     return Err(Error::Limit);
                 }
-                if !matches!(h.flags, 4..=6) {
-                    return Err(Error::Permissions);
-                }
-                if !h.aligned() || h.address % PAGE_SIZE != h.offset % PAGE_SIZE {
-                    return Err(Error::Alignment);
-                }
-                let end = h.address.checked_add(h.memory).ok_or(Error::Bounds)?;
-                if h.memory == 0
-                    || h.files > h.memory
-                    || h.address < layout.image_base
-                    || end > layout.image_end
-                {
+                let end = h.checked_load_end()?;
+                if h.address < layout.image_base || end > layout.image_end {
                     return Err(Error::Bounds);
                 }
                 let page_start = h.address & !(PAGE_SIZE - 1);
@@ -577,7 +661,7 @@ pub fn build_stack_for_profile(
     )
 }
 
-/// Opt-in (feature `linux-elf`) entry stack with additional auxiliary-vector
+/// Build a `linux-elf` entry stack with additional auxiliary-vector
 /// pairs and an optional AT_PLATFORM string. The fixed native pairs, string
 /// budget, 16-byte SP alignment and failure atomicity are shared with
 /// [`build_stack_for_profile`]; extra tags are restricted to a frozen allowlist
@@ -772,8 +856,8 @@ fn build_stack_core(
     Ok(result)
 }
 
-/// Opt-in (feature `linux-elf`) CANDIDATE dynamic-object validation for the
-/// Linux trusted-loading path (LAC §7, LA-T02). NOT_RUN: no gate is claimed.
+/// Bounded dynamic-object validation for the Linux loading path (LA-T02).
+/// Compiling `linux-elf` leaves the static `parse_for_profile` contract intact.
 ///
 /// Contract: the kernel verifies and maps the main ELF plus the *approved*
 /// `PT_INTERP` object, establishes the address space and initial stack, and the

@@ -84,9 +84,10 @@ CASES = tuple(TERMS)
 RUN_CASES = {"periodic-on": ("periodic", "on"), "periodic-off": ("periodic", "off"),
              "budget-off": ("budget", "off")}
 PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
-REQUIRED_FEATURES = {"default", "v0199-local-native", "v020-production", "v0303-realtime"}
+REQUIRED_FEATURES = {"default", "v0199-local-native", "v020-production", "v0303-realtime",
+                     "v0303-linux-process-trial"}
 FORBIDDEN_FEATURES = {"v0303-realtime-selftest", "v0303-realtime-strict-selftest",
-                      "v020-production-diagnostic", "v0303-linux-process-trial",
+                      "v020-production-diagnostic", "v0303-linux-vm-trial",
                       "v0303-dynamic-runtime-trial", "v020-el1-kaslr"}
 REQUIRED_CFGS = {"cyxia_startup_catalog", "cyxia_signed_resident", "cyxia_business_package",
                  "cyxia_business_realtime"}
@@ -779,7 +780,7 @@ def checked_catalog_build(messages, target_dir, *, signed, control_plane, realti
             and ("cyxia_business_realtime" in cfgs) is realtime
             and ("cyxia_control_plane_disabled" in cfgs) == (control_plane == "off")
             and ("cyxia_role_services" in cfgs) == (signed and control_plane == "on")
-            and "cyxia_business_task_services" not in cfgs
+            and "cyxia_linux_process" not in cfgs and "cyxia_business_task_services" not in cfgs
             and ("cyxia_lifecycle_package_signature" in cfgs) is signed,
             "kernel signed lifecycle, ordinary ABI or control-plane profile changed")
     out_dir = Path(script["out_dir"]).resolve()

@@ -88,7 +88,7 @@ def execute(mutant=None, selected=()):
         code, binary = directory / "retire.rs", directory / "retire"
         code.write_text(source(mutant))
         command = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", str(code),
-                   "--cfg", "cyxia_business_task_services", "-o", str(binary), *link_args(library())]
+                   "--cfg", "cyxia_business_task_services", "--cfg", "cyxia_linux_process", "-o", str(binary), *link_args(library())]
         for feature in ("v0303-native-owner-trial", "v0303-linux-process-trial",
                         "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial",
                         "v0303-dynamic-channel-trial", "v0303-group-parallel-trial"):

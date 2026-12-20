@@ -8,13 +8,12 @@
 //! A trial approval, a legacy hardware/trial certificate, a missing evidence
 //! class, an expired bundle or a stale generation never verify here.
 //!
-//! The gate does not itself install a production caller, issue evidence,
-//! qualify hardware or enable `RT_STRICT`. The protected native boot path
-//! must still call [`admit`] with evidence from the platform qualification
-//! authority; neither that wiring nor the RT-P3 hardware evidence exists yet.
+//! The AArch64 direct-supply adapter calls [`admit`] with separate owner and
+//! issuer inputs. This gate issues no evidence. The reference board has no
+//! RT-P3 qualification, and a soft catalog never supplies strict authority.
 
 use super::certificate::update_profile;
-use super::{Demand, Fault, Mode, Profile, Schedule};
+use super::{Demand, Epochs, Fault, Mode, Profile, Schedule};
 use crate::v0302::{
     budget::GrantRegistry,
     time::Instant,
@@ -37,6 +36,10 @@ pub struct Target {
     pub workload: [u8; 32],
     /// The one CPU (identity and generation) the strict set is placed on.
     pub cpu: CpuRef,
+    /// Independently sampled under the live owner gate. These are already
+    /// signed via the profile and must not be copied from the request.
+    pub epochs: Epochs,
+    pub frequency_hz: NonZeroU64,
     /// Current production evidence generation. A bundle issued for any other
     /// generation is stale and cannot be replayed.
     pub evidence_generation: NonZeroU64,
@@ -213,7 +216,7 @@ impl<'a, const N: usize> Approval<'a, N> {
         profile: &Profile<N>,
         bounds: &[u64; N],
         now: Instant,
-    ) -> Result<(), Fault> {
+    ) -> Result<Epochs, Fault> {
         verify_bound(
             topology,
             now,
@@ -222,7 +225,8 @@ impl<'a, const N: usize> Approval<'a, N> {
             self.certificate,
             profile,
             bounds,
-        )
+        )?;
+        Ok(self.target.epochs)
     }
 }
 
@@ -290,6 +294,12 @@ fn verify_bound<const N: usize, const C: usize>(
     }
     if evidence.hardware.frequency_hz != first.frequency_hz {
         return Err(Fault::Unqualified);
+    }
+    // A previously valid signature can outlive a mapping, supply domain,
+    // platform clock or authorization. Compare the independently sampled
+    // facts before publishing the staged grants, even for a valid signer.
+    if target.epochs != profile.epochs || target.frequency_hz != first.frequency_hz {
+        return Err(Fault::Changed);
     }
     // Every per-task claim must cover the submitted strict contract exactly.
     for (i, spec) in profile.tasks.iter().enumerate() {

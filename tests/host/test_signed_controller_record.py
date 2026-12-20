@@ -1,4 +1,4 @@
-"""Exercise the signed EL0 controller against an independently encoded D01 row.
+"""Exercise the signed EL0 controller against independently encoded D01 and D02 rows.
 
 Only the syscall boundary is simulated. These tests check the exact registered
 bytes on each fresh observation and the refusal paths, not native timing.
@@ -17,37 +17,46 @@ RULE = hashlib.sha256(b"test rule profile").digest()
 CONFIG = hashlib.sha256(b"test catalog").digest()
 
 
-def vector(index, base):
+def vector(index, base, domain=1, target=256, *, first_boot_rule=None):
     boot, seq, snapshot_seq = 7, 200 + index, 42 + index
     sampled = seq * 100_000_000 + 55_000_000
     expires = sampled + 100_000_000
     ledger, cores = 90 + index, 100 + index
+    if first_boot_rule is not None:
+        snapshot_seq, ledger, cores = 1, boot, boot
+    selected = 0 if domain == 2 else 1
     snapshot = bytearray(struct.pack(
         "<IHH7QHHI", 0x4359534E, 3, 72, snapshot_seq, boot, ledger, cores,
-        256, boot, sampled, 1, 12, 0))
+        target, boot, sampled, domain, 12, 0))
     fields = [None] * 6 + [35 + index, None, index, index if index % 2 else None,
                            1234 + index, 17 + index]
+    if domain == 2:
+        fields[8:] = [None, index + 1, None, 0]
     for field, value in enumerate(fields, 16):
         snapshot.extend(struct.pack("<HB5xQ", field, value is not None, value or 0))
     canonical = snapshot.copy()
     canonical[170:184] = bytes(14)
+    evidence = [1, 0, 1] if domain == 2 else [int(base != 0), None, 1]
     raw = b"".join(struct.pack("<BQ", v is not None, v or 0)
-                   for v in fields[8:] + [int(base != 0), None, 1])
+                   for v in fields[8:] + evidence)
     choices = (1, 2, 4) if base else (1, 2)
+    if domain == 2:
+        choices = (1, 2, 4, 8)
     catalog = struct.pack("<H", len(choices)) + b"".join(
         struct.pack("<HBH", i, 2, w) for i, w in enumerate(choices))
     candidates = hashlib.sha256(b"CYX/REGISTERED-CANDIDATES/v0199" + CONFIG
                                 + canonical + b"\0" + raw + catalog).digest()
     wire = struct.pack("<IHHIH2x6Q", 0x43594C31, 2, 64, 212, 1, seq, base, 0, 1,
                        snapshot_seq, sampled + 10_000_000_000)
-    wire += struct.pack("<IHHHHI8Q32x32sHH", 0x43595031, 2, 144, 1, 1, 4, 1, seq,
-                        snapshot_seq, 256, boot, ledger, cores, expires, candidates, 1, 2)
+    wire += struct.pack("<IHHHHI8Q32x32sHH", 0x43595031, 2, 144, domain, 1, 4, 1, seq,
+                        snapshot_seq, target, boot, ledger, cores, expires, candidates, selected, selected + 1)
     record = bytearray(256)
     struct.pack_into("<IHH10QI", record, 0, 0x43594431, 3, 256, boot, 1, seq, seq,
-                     snapshot_seq, 256, boot, ledger, cores, 9, 1)
-    struct.pack_into("<HH4xHH2xI", record, 94, 1, 1, 1, 65535, 3)
-    struct.pack_into("<QIH", record, 144, expires, 3, 1)
-    record[160:] = RULE + hashlib.sha256(wire).digest() + candidates
+                     snapshot_seq, target, boot, ledger, cores, 9, 1)
+    struct.pack_into("<HH4xHH2xI", record, 94, domain, 1, selected, 65535, 3)
+    struct.pack_into("<QIH", record, 144, expires, 3, selected)
+    digest = RULE if first_boot_rule is None else hashlib.sha256(first_boot_rule).digest()
+    record[160:] = digest + hashlib.sha256(wire).digest() + candidates
     return list(snapshot), list(record), list(wire)
 
 
@@ -66,7 +75,7 @@ fn svc(no: u64, args: [u64; 6]) -> i64 {
     let i = READS.get();
     match no {
         0x40 => {
-            assert_eq!((args[1], args[2], args[4]), (1, TARGET, 264));
+            assert_eq!((args[1], args[2], args[4]), (u64::from(DOMAIN), TARGET, 264));
             READS.set(i + 1);
             // The real controller supplies its live writable reply array.
             unsafe { (args[3] as *mut [u8; 264]).write(SNAPSHOTS[i]); }
@@ -185,9 +194,10 @@ fn persistent_expiry_never_widens_the_retry_limit() {
 """
 
 
-def host_source():
+def host_source(domain=1, target=256):
     src = (ROLE / "sec_s_control.rs").read_text()
-    vectors = [vector(i, 0) for i in range(20)] + [vector(i, 1) for i in range(3)]
+    vectors = [vector(i, base, domain, target)
+               for base, count in ((0, 20), (1, 3)) for i in range(count)]
     snapshots, records, wires = zip(*vectors)
     data = bytes(i % 256 for i in range(408))
     hashes = [(n, list(hashlib.sha256(data[:n]).digest()))
@@ -206,13 +216,16 @@ def host_source():
 
 
 class SignedControllerRecord(unittest.TestCase):
-    def build(self, directory, rule):
+    def build(self, directory, rule, domain=1, target=256):
         source = directory / "controller.rs"
-        source.write_text(host_source())
+        source.write_text(host_source(domain, target))
+        flags = ["--cfg", "control_task_scope"] if target != 256 else []
+        if domain == 2:
+            flags.extend(["--cfg", "control_spawn_tokens"])
         return subprocess.run(
             [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-             "--cfg", 'control_role="2"', str(source), "-o", str(directory / "test")],
-            env=dict(os.environ, CYX_CONTROL_RULE_HASH_HEX=rule,
+             *flags, "--cfg", 'control_role="2"', str(source), "-o", str(directory / "test")],
+            env=dict(os.environ, CYX_CONTROL_GROUP_ID=str(target), CYX_CONTROL_RULE_HASH_HEX=rule,
                      CYX_CONTROL_CATALOG_DIGEST_HEX=CONFIG.hex()),
             capture_output=True, text=True, timeout=60)
 
@@ -222,6 +235,19 @@ class SignedControllerRecord(unittest.TestCase):
             built = self.build(root, RULE.hex())
             self.assertEqual(built.returncode, 0, built.stderr)
             subprocess.run([str(root / "test")], check=True, timeout=20)
+
+    def test_scoped_group_and_token_controller_use_distinct_approved_wires(self):
+        with tempfile.TemporaryDirectory(prefix="cyx-scoped-controller-") as work:
+            root = Path(work)
+            for domain in (1, 2):
+                with self.subTest(domain=domain):
+                    built = self.build(root, RULE.hex(), domain, 0xd0201)
+                    self.assertEqual(built.returncode, 0, built.stderr)
+                    subprocess.run([str(root / "test")], check=True, timeout=20)
+            for target in (0, 256, 2**32):
+                with self.subTest(invalid=target):
+                    built = self.build(root, RULE.hex(), 2, target)
+                    self.assertNotEqual(built.returncode, 0)
 
     def test_invalid_rule_digest_is_rejected_before_boot(self):
         with tempfile.TemporaryDirectory(prefix="cyx-controller-") as work:
@@ -272,7 +298,7 @@ fn svc(number:u64, args:[u64;6]) -> i64 {
         0x41 => {
             let wire = unsafe { &*(args[0] as *const [u8;212]) };
             assert_eq!(unsafe { *(args[2] as *const [u8;256]) }, RECORD);
-            if get16(wire,210) != 2 { return E_CONFLICT; }
+            if get16(wire,210) != EXPECTED_VALUE { return E_CONFLICT; }
             assert_eq!(*wire, WIRE);
             assert_eq!(audit_hash::sha256(wire),RECORD[192..224]);
             0
@@ -302,6 +328,14 @@ fn timeout_preserves_sequence_and_miss_advances_it() {
 
 class SignedPublisherRecord(unittest.TestCase):
     def test_aligned_requests_and_exact_retries(self):
+        for domain, target in ((1, 256), (1, 0xd0201), (2, 0xd0201)):
+            with self.subTest(domain=domain, target=target):
+                self.check_publication(domain, target)
+
+    def check_publication(self, domain, target):
+        flags = ["--cfg", "control_task_scope"] if target != 256 else []
+        if domain == 2:
+            flags.extend(["--cfg", "control_spawn_tokens"])
         src = (ROLE / "sec_s_control.rs").read_text()
         with tempfile.TemporaryDirectory(prefix="cyx-publisher-") as work:
             root = Path(work)
@@ -309,15 +343,17 @@ class SignedPublisherRecord(unittest.TestCase):
             source.write_text("\n".join([
                 "#![allow(dead_code)]",
                 f'#[path={json.dumps(str(ROLE / "audit_hash.rs"))}] mod audit_hash;',
-                f"const RECORD:[u8;256]={vector(0, 0)[1]};",
-                f"const WIRE:[u8;212]={vector(0, 0)[2]};",
+                f"const RECORD:[u8;256]={vector(0, 0, domain, target)[1]};",
+                f"const WIRE:[u8;212]={vector(0, 0, domain, target)[2]};",
+                f"const EXPECTED_VALUE:u16={1 if domain == 2 else 2};",
                 src[src.index('#[cfg(control_role = "2")]'):src.index("#[used]")],
                 src[src.index("fn yield_now()"):src.index("#[unsafe(no_mangle)]")],
                 PUBLISHER,
             ]))
             result = subprocess.run(
                 [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                 "--cfg", 'control_role="8"', str(source), "-o", str(root / "test")],
+                 *flags, "--cfg", 'control_role="8"', str(source), "-o", str(root / "test")],
+                env=dict(os.environ, CYX_CONTROL_GROUP_ID=str(target)),
                 capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stderr)
             subprocess.run([str(root / "test")], check=True, timeout=20)

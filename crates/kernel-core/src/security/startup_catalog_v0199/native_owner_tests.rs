@@ -397,3 +397,109 @@ fn native_owner_dynamic_model_requires_its_own_signature_and_closed_program_head
         assert_eq!(admitted.package_digest(), qualified.digest());
     });
 }
+
+#[test]
+fn linux_derivation_needs_its_own_signed_static_profile_and_exact_right() {
+    with_catalog(|catalog, policy, signer| {
+        let elf = image();
+        let package = package(catalog, policy, signer, &elf);
+        let qualify = |raw: &[u8], label: &[u8]| {
+            let sig = signer
+                .sign(
+                    &[
+                        label,
+                        &policy.digest(),
+                        &package.digest(),
+                        &Sha256::digest(raw),
+                    ]
+                    .concat(),
+                )
+                .to_bytes();
+            catalog.qualify_native_owner_runtime(policy, package, &elf, raw, &sig)
+        };
+        let mut raw = manifest(&elf);
+        let legacy = qualify(&raw, NATIVE_OWNER_SIGNATURE_LABEL).unwrap();
+        assert!(!legacy.allows_linux_fork() && !legacy.allows_linux_vfork());
+        let domain = b"CYX/STARTUP-NATIVE-OWNER-TRIAL/v2";
+        raw[..8].copy_from_slice(b"CYXOWNR2");
+        raw[8] = 2;
+        raw[34] = 1;
+        for flags in 1..=3 {
+            raw[28] = flags;
+            let profile = qualify(&raw, domain).unwrap();
+            assert_eq!(profile.allowed_child_roles(), 0);
+            assert_eq!(profile.allows_linux_fork(), flags & 1 != 0);
+            assert_eq!(profile.allows_linux_vfork(), flags & 2 != 0);
+            #[cfg(feature = "v0302-candidate")]
+            {
+                use crate::control_plane::Identity;
+                use crate::security::inheritance_matrix::{
+                    DerivationRelation::*, authorize_static_derivation,
+                };
+                let parent = Identity {
+                    id: 1,
+                    generation: 7,
+                };
+                let child = Identity {
+                    id: 2,
+                    generation: 7,
+                };
+                for (relation, bit) in [(Fork, 1), (Vfork, 2), (ThreadClone, 0), (Exec, 0)] {
+                    let check = |profile, actor, role| {
+                        authorize_static_derivation(profile, parent, actor, role, relation)
+                    };
+                    assert_eq!(
+                        check(&profile, child, profile.role()).is_ok(),
+                        flags & bit != 0
+                    );
+                    assert_eq!(
+                        check(&legacy, child, legacy.role()),
+                        Err(Error::Unauthorized)
+                    );
+                    for denied in [
+                        parent,
+                        Identity { id: 0, ..child },
+                        Identity {
+                            generation: 8,
+                            ..child
+                        },
+                    ] {
+                        assert_eq!(
+                            check(&profile, denied, profile.role()),
+                            Err(Error::Unauthorized)
+                        );
+                    }
+                    assert_eq!(
+                        check(&profile, child, profile.role() + 1),
+                        Err(Error::Unauthorized)
+                    );
+                }
+            }
+            assert_eq!(
+                qualify(&raw, NATIVE_OWNER_SIGNATURE_LABEL),
+                Err(Error::Unauthorized)
+            );
+        }
+        for (offset, changed) in [
+            (7, b'1'),
+            (8, 1),
+            (12, 2),
+            (28, 0),
+            (28, 4),
+            (31, 1),
+            (32, 1),
+            (34, 2),
+            (80, 1),
+            (82, 1),
+            (127, 1),
+        ] {
+            let mut bad = raw;
+            bad[offset] = changed;
+            assert_eq!(
+                qualify(&bad, domain),
+                Err(Error::Invalid),
+                "offset {offset}"
+            );
+        }
+    });
+}

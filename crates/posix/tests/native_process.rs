@@ -208,3 +208,55 @@ fn signed_role_limit_survives_fork_dup_and_exec_without_requiring_ipc() {
     assert_eq!(objects.snapshot().live, 0);
     assert_eq!(pipes.free(), pipes.capacity());
 }
+
+#[test]
+fn linux_fork_copies_sparse_fd_table_but_shares_pipe_handles_and_flags() {
+    use cyxia_posix::native_process::runtime_file::FileKey;
+
+    let objects = OpenDescriptions::new();
+    let mut pipes = Pipes::new();
+    let mut parent = Descriptors::empty(&objects, 7);
+    parent.restrict_fds(6).unwrap();
+    let [read, write] = parent.pipe2(&mut pipes, O_CLOEXEC).unwrap();
+    let duplicate = parent.dup(write, 5, false).unwrap();
+    let before = objects.snapshot();
+    assert!(matches!(parent.prepare_linux_fork(7), Err(Errno::Inval)));
+    assert_eq!(objects.snapshot(), before);
+
+    // A later unsupported FD must not retain the earlier pipe references.
+    let key = FileKey {
+        generation: 1,
+        object: 2,
+    };
+    let file = parent.open_runtime_file(key, true, 6).unwrap();
+    let mixed = objects.snapshot();
+    assert!(matches!(parent.prepare_linux_fork(8), Err(Errno::Access)));
+    assert_eq!(objects.snapshot(), mixed);
+    parent.close_runtime_file(file).unwrap();
+
+    let mut child = parent.prepare_linux_fork(8).unwrap();
+    assert_eq!(objects.snapshot().references, 2 * before.references);
+    assert_eq!(objects.snapshot().live, before.live);
+    assert_eq!(child.identity(read), parent.identity(read));
+    assert_eq!(child.identity(duplicate), parent.identity(write));
+    assert_eq!(child.identity(4), Err(Errno::Badf));
+    assert_eq!(child.close_on_exec(write), Ok(true));
+    assert_eq!(child.close_on_exec(duplicate), Ok(false));
+    assert_eq!(child.dup(read, 5, false), Err(Errno::Mfile));
+    child.set_close_on_exec(write, false).unwrap();
+    assert_eq!(parent.close_on_exec(write), Ok(true));
+    child.set_flags(duplicate, O_NONBLOCK).unwrap();
+    assert_ne!(parent.flags(write).unwrap() & O_NONBLOCK, 0);
+    child.close(&mut pipes, read).unwrap();
+    parent.close(&mut pipes, write).unwrap();
+    parent.close(&mut pipes, duplicate).unwrap();
+    child.write(&mut pipes, write, b"f", 1).unwrap();
+    child.close_all(&mut pipes).unwrap();
+    let mut byte = [0];
+    assert_eq!(parent.read(&mut pipes, read, &mut byte), Ok(1));
+    assert_eq!(byte, *b"f");
+    assert_eq!(parent.read(&mut pipes, read, &mut byte), Ok(0));
+    parent.close_all(&mut pipes).unwrap();
+    assert_eq!(objects.snapshot().references, 0);
+    assert_eq!(pipes.free(), pipes.capacity());
+}

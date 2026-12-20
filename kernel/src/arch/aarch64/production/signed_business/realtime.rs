@@ -316,7 +316,7 @@ pub(super) fn settle_dispatch(
     )
 }
 
-fn settled(
+pub(super) fn settled(
     scheduler: &mut Scheduler,
     dispatch: Dispatch,
     actual_ns: u64,

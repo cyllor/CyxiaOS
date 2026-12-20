@@ -17,6 +17,16 @@ on:
       - 'tools/linux_process_native_ci.py'
       - 'tools/native_owner_qemu_deps.sh'
       - 'tools/v0303_linux_process_fixture.py'
+      - 'tools/v0303_linux_thread_fixture.py'
+      - 'tools/v0303_linux_exec_fixture.py'
+      - 'tools/fixtures/v0303-linux-thread.S'
+      - 'tools/fixtures/v0303-linux-exec.S'
+      - 'tools/check_f02_gap_regressions.py'
+      - 'tests/host/test_f02_linux_default.py'
+      - 'tests/host/test_posix_elf_defaults.py'
+      - 'tests/host/test_linux_exec_fixture.py'
+      - 'tests/host/linux_static_stage.rs'
+      - 'tests/host/test_linux_thread_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
       - 'tools/v020_task_vm_fixture.py'
       - 'tools/fixtures/v020-task-vm.S'
@@ -50,6 +60,16 @@ on:
       - 'tools/linux_process_native_ci.py'
       - 'tools/native_owner_qemu_deps.sh'
       - 'tools/v0303_linux_process_fixture.py'
+      - 'tools/v0303_linux_thread_fixture.py'
+      - 'tools/v0303_linux_exec_fixture.py'
+      - 'tools/fixtures/v0303-linux-thread.S'
+      - 'tools/fixtures/v0303-linux-exec.S'
+      - 'tools/check_f02_gap_regressions.py'
+      - 'tests/host/test_f02_linux_default.py'
+      - 'tests/host/test_posix_elf_defaults.py'
+      - 'tests/host/test_linux_exec_fixture.py'
+      - 'tests/host/linux_static_stage.rs'
+      - 'tests/host/test_linux_thread_fixture.py'
       - 'tools/fixtures/v0303-linux-process.S'
       - 'tools/v020_task_vm_fixture.py'
       - 'tools/fixtures/v020-task-vm.S'
@@ -131,6 +151,15 @@ jobs:
                      'clang_sha256': hashlib.sha256((root / 'bin/clang').read_bytes()).hexdigest()}
           Path('artifacts/linux-process-native/tools/clang.json').write_text(json.dumps(receipt, indent=2) + '\n')
           PY
+      - name: Verify default ELF, signed entry and regression controls
+        run: |
+          set -euo pipefail
+          CYXIA_CC="$RUNNER_TEMP/linux-process-clang/bin/clang" RUSTC="$(rustup which rustc)" \
+            PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_f02_linux_default tests.host.test_posix_elf_defaults \
+            tests.host.test_linux_thread_fixture tests.host.test_linux_exec_fixture \
+            2>&1 | tee artifacts/linux-process-native/tools/default-tests.log
+          grep -q '^OK$' artifacts/linux-process-native/tools/default-tests.log
       - name: Build the fixed QEMU with the existing PMU and CNTPCT patches
         run: |
           set -euo pipefail
@@ -170,6 +199,20 @@ jobs:
             --qemu "$RUNNER_TEMP/linux-process-qemu/build/qemu-system-aarch64" \
             --expected-commit "$GITHUB_SHA" \
             2>&1 | tee artifacts/linux-process-native/tools/driver.log
+      - name: Exercise both signed static roots with board memory only
+        run: |
+          set -euo pipefail
+          for workload in thread exec; do
+            python3 -B tools/linux_process_native_ci.py \
+              --workload "$workload" --output artifacts/linux-process-native/$workload \
+              --target-dir "$RUNNER_TEMP/linux-$workload-target" \
+              --rustc "$(rustup which rustc)" --cargo "$(rustup which cargo)" \
+              --clang "$RUNNER_TEMP/linux-process-clang/bin/clang" \
+              --qemu-source "$RUNNER_TEMP/linux-process-qemu" \
+              --qemu "$RUNNER_TEMP/linux-process-qemu/build/qemu-system-aarch64" \
+              --expected-commit "$GITHUB_SHA" \
+              2>&1 | tee artifacts/linux-process-native/tools/$workload-driver.log
+          done
       - name: Retain failed-run disks after the fixture has finished
         if: failure()
         run: |

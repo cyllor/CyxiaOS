@@ -1,8 +1,8 @@
 //! Bounded AArch64 Linux VM candidate, not process or object authorization.
 //!
 //! The protected process binding must select Linux before calling this decoder.
-//! The separately signed Linux-process trial may install that binding only
-//! through its native loader/registration owner; default builds do not enroll it.
+//! Default builds provide this decoder. Only the registration owner of a
+//! separately signed Linux package can install the required binding.
 //! A validated call grants no native capability, physical page or executable
 //! mapping: the native VM owner rechecks its space, admission and budgets.
 //! Anonymous/private, anonymous/shared and descriptor-backed requests retain

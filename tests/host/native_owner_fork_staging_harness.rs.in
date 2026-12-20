@@ -8,6 +8,11 @@ static CONSTRUCTIONS: AtomicUsize = AtomicUsize::new(0);
 static WRITABLE_FROM: AtomicUsize = AtomicUsize::new(0);
 static REGISTRATION_ALLOWED: AtomicBool = AtomicBool::new(true);
 static EXECUTOR_RETIRING: AtomicBool = AtomicBool::new(false);
+static PUBLICATIONS_FENCED: AtomicBool = AtomicBool::new(false);
+static REGISTRATION_FAILS: AtomicBool = AtomicBool::new(false);
+mod signed_control {
+    pub fn publications_fenced() -> bool { super::PUBLICATIONS_FENCED.load(super::Ordering::Acquire) }
+}
 fn count(index: usize, value: u64) { assert_eq!((index, value), (3, 1)); CONSTRUCTIONS.fetch_add(1, Ordering::Relaxed); }
 fn fatal(_: u32) -> ! { panic!("unexpected native failure") }
 fn is_live_epoch(_: u64) -> bool { true }
@@ -24,6 +29,7 @@ mod user {
 // ACTUAL_CLONE_CONTEXT
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Identity { id: u64, generation: u64 }
+impl Identity { fn valid(self) -> bool { self.id != 0 && self.generation != 0 } }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Errno { Unsupported, Conflict, Busy, Capacity, Again, Auth, Fault, Budget }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,20 +37,40 @@ enum RuntimeError { Rejected(i64), Retained }
 impl From<Errno> for RuntimeError { fn from(_: Errno) -> Self { Self::Rejected(-11) } }
 fn managed<T>(result: Result<T, Errno>) -> Result<T, Errno> { result }
 #[derive(Clone, Copy)]
-struct Profile;
+struct Profile { grants: u8 }
 impl Profile {
     fn role(self) -> u8 { 1 }
-    fn allowed_child_roles(self) -> u8 { 4 }
+    fn allowed_child_roles(self) -> u8 { if self.grants == 0 { 4 } else { 0 } }
+    fn allows_linux_fork(self) -> bool { self.grants & 1 != 0 }
+    fn allows_linux_vfork(self) -> bool { self.grants & 2 != 0 }
+    fn manifest_digest(self) -> [u8;32] { [self.grants;32] }
     fn max_processes(self) -> u8 { 2 }
+    fn max_threads_per_process(self) -> u8 { 1 }
     fn max_contexts(self) -> u8 { 2 }
     fn max_fds(self) -> u16 { 16 }
 }
-struct Registration;
-impl Registration { fn new(_: u8, _: Identity, _: u64) -> Result<Self, Errno> { Ok(Self) } }
+const SIGCHLD: u64 = 17;
+const CLONE_VM: u64 = 0x100;
+const CLONE_VFORK: u64 = 0x4000;
+mod startup_catalog_v0199 { pub(super) type VerifiedNativeOwnerRuntime = super::Profile; }
+mod derivation {
+    use super::Identity;
+    pub enum Error { Unauthorized }
+    // ACTUAL_DERIVATION
+}
+use derivation::{DerivationRelation, authorize_static_derivation};
+struct Registration { actor: Identity, root: u64 }
+impl Registration {
+    fn new(_: u8, actor: Identity, root: u64) -> Result<Self, Errno> {
+        if REGISTRATION_FAILS.load(Ordering::Relaxed) { Err(Errno::Auth) }
+        else { Ok(Self { actor, root }) }
+    }
+}
 struct StaticSandbox;
 impl StaticSandbox {
-    fn install(_: Profile, _: Identity, _: u64, role: u8, shared: bool, derive: bool) -> Result<Self, RuntimeError> {
-        assert_eq!(role, 2); assert!(!shared && !derive); Ok(Self)
+    fn install(profile: Profile, _: Identity, _: u64, role: u8, shared: bool, derive: bool) -> Result<Self, RuntimeError> {
+        assert_eq!(role, if profile.grants == 0 { 2 } else { profile.role() });
+        assert!(!shared && !derive); Ok(Self)
     }
 }
 // Deterministic request identity seam; not cryptographic acceptance evidence.
@@ -74,6 +100,7 @@ struct Mapping { source: i32, destination: i32, description: u64 }
 struct Descriptors;
 struct Pipes { closes: usize }
 impl Descriptors {
+    fn prepare_linux_fork(&self, target: u32) -> Result<Self, RuntimeError> { assert_eq!(target, 0x120); Ok(Self) }
     fn identity(&self, _: i32) -> Result<u64, RuntimeError> { Ok(1) }
     fn prepare_child(&self, _: u32, _: &[Mapping], fork: bool) -> Result<Self, RuntimeError> { assert!(fork); Ok(Self) }
     fn close_all(&mut self, pipes: &mut Pipes) -> Result<(), RuntimeError> { pipes.closes += 1; Ok(()) }
@@ -82,8 +109,19 @@ impl Descriptors {
 struct Actions;
 impl Actions { fn new() -> Self { Self } fn for_fork(self) -> Self { self } }
 #[derive(Clone, Copy)]
-struct Signals;
-impl Signals { fn new() -> Self { Self } fn for_fork(self) -> Self { self } }
+struct Signals(Option<signal::Info>);
+mod signal {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct Info { pub code: i32, pub address: u64, pub sender_pid: u32 }
+}
+impl Signals {
+    fn new() -> Self { Self(None) }
+    fn for_fork(self) -> Self { Self::new() }
+    fn raise(&mut self, _: &Actions, nr: u32, info: signal::Info, forced: bool) -> Result<(), Errno> {
+        assert_eq!(nr, SIGCHLD as u32); assert!(!forced); assert!(self.0.replace(info).is_none()); Ok(())
+    }
+    fn ready(&self) -> bool { self.0.is_some() }
+}
 #[derive(Clone, Copy)]
 struct AltStack;
 impl AltStack { const DISABLED: Self = Self; }
@@ -131,15 +169,23 @@ mod owner_context {
         Ok(work())
     }
 }
+#[derive(Default)]
+struct FixedSupply {
+    page_count: usize, owned: [Option<u8>; 2], owned_mapped: bool,
+    retiring: bool, retired: bool, execution_stop: Option<u64>,
+}
 struct Vm { fork: Option<Box<Snapshot>>, live: bool, retiring: bool, retired: bool,
+    header: FixedSupply,
+    jit_busy: bool, usage: (u64, u64),
     pending_protect: Option<u8>, pending_unmap: Option<u8>, backing_leases: [Option<u8>; 2],
     states: States, execution: Execution, regions: [u8; 2], permissions: [u8; 2],
     stop_calls: usize, validations: std::cell::Cell<usize>, stop_ready: bool, copy_calls: usize, table_budget: () }
 impl Vm {
+    // ACTUAL_FIXED_FORK_PREFLIGHT
     fn live(&self) -> bool { self.live }
-    fn jit_allows_exec(&self) -> bool { true }
+    fn jit_allows_exec(&self) -> bool { !self.jit_busy }
     fn active_pages(&self) -> u64 { 3 }
-    fn linux_retirement_usage(&self) -> (u64, u64) { (0, 0) }
+    fn linux_retirement_usage(&self) -> (u64, u64) { self.usage }
     fn preflight_budget(&self, usage: VmUsage) -> Result<(), Errno> {
         assert_eq!((usage.virtual_pages, usage.committed_pages), (3, 2)); Ok(())
     }
@@ -183,22 +229,43 @@ impl Vm {
         self.fork.as_mut().unwrap().retire(&mut (),Identity{id:0x120,generation:1})
     }
 }
-struct ProcessRuntime { descriptors: Option<Descriptors>, actions: Actions }
-struct ContextRuntime { signals: Signals, altstack: AltStack }
+struct ProcessRuntime { descriptors: Option<Descriptors>, actions: Actions, exit_signal: Option<u32> }
+#[derive(Clone, Copy)]
+enum Wait { Child { status: u64 }, Pipe }
+struct ContextRuntime { signals: Signals, altstack: AltStack, wait: Option<Wait>, exit_pending: bool }
 struct Runtime { current: usize, child: Option<Child>, launch: Option<LaunchPreparation>,
+    parent_exited: bool,
     admission: Option<u8>, processes: [ProcessRuntime; 2], pipes: Pipes, initial_child: user::Context,
     contexts: [ContextRuntime; 2], image: Option<Image> }
-struct Linux;
+struct Linux { requests: u64 }
 impl Linux {
+    fn pending(&self) -> bool { false }
+    fn allocate_vm_request_id(&mut self) -> Result<u64, Errno> { self.requests += 1; Ok(self.requests) }
     fn authenticate_stop(&self, _: Space, _: u64) -> bool { true }
     fn qualified_package(&self) -> u8 { 1 }
     fn observe_native_runtime(&self,stage:u64,syscall:u64){assert!((0x120..=0x124).contains(&stage));assert_eq!(syscall,29);}
 }
+#[derive(Clone, Copy)]
+struct Receipt { terminal: Option<(i32, u64)> }
 struct Group { runtime: Runtime, linux: Linux, owner: Space, child: Space, child_context: user::Context,
-    vm: Vm, pending: Option<u8>, receipt: Option<u8>, admit: bool, admissions: usize,
+    vm: Vm, pending: Option<u8>, receipt: Option<Receipt>, admit: bool, admissions: usize,
+    grants: u8, release: bool,
     writes: RefCell<Vec<u64>>, fail_write: Option<u64>, exec_mode: bool }
 impl Group {
-    fn runtime_profile(&self) -> Profile { Profile }
+    fn runtime_profile(&self) -> Profile { Profile { grants: self.grants } }
+    fn runtime_role(&self) -> u8 { self.runtime_profile().role() }
+    fn runtime_cancel_wait(&mut self, index: usize, code: i64) {
+        assert_eq!((index, code), (0, -4));
+        assert!(matches!(self.runtime.contexts[0].wait.take(), Some(Wait::Pipe)));
+    }
+    fn runtime_release_child(&mut self, request: u64) -> Result<(), RuntimeError> {
+        assert!(self.receipt.is_some() && self.runtime.launch.is_none());
+        let child = self.runtime.child.as_mut().unwrap();
+        assert_eq!(child.request, request); assert!(!child.released);
+        if !self.release { return Err(RuntimeError::Retained); }
+        child.released = true;
+        Ok(())
+    }
     // The independent observation test executes the exact RPC-domain adapter.
     // This work-bound harness must not treat an observation as admission.
     fn runtime_admission_diagnostic(&self, request:u64, stage:u64, domain:u64, _error:u64) {
@@ -213,7 +280,10 @@ impl Group {
         Ok(space.root==self.child.root&&space.asid==self.child.asid)
     }
     fn runtime_vm_call<T>(&mut self,_space:Space,op:impl FnOnce(&mut Vm)->Result<T,Errno>)->Result<T,Errno>{op(&mut self.vm)}
-    fn runtime_validate_write(&self, _: Space, _: u64, count: usize) -> Result<(), RuntimeError> { assert_eq!(count, PAGE); Ok(()) }
+    fn runtime_validate_write(&self, space: Space, _: u64, count: usize) -> Result<(), RuntimeError> {
+        if count == 16 { assert_eq!(space.actor, self.owner.actor); } else { assert_eq!(count, PAGE); }
+        Ok(())
+    }
     fn runtime_user_read(&self, _: Space, address: u64, bytes: &mut [u8]) -> Result<(), RuntimeError> { bytes.fill((address / PAGE as u64) as u8); Ok(()) }
     fn runtime_user_write(&mut self, space: Space, address: u64, bytes: &[u8]) -> Result<(), RuntimeError> {
         if !REGISTRATION_ALLOWED.load(Ordering::Relaxed){return Err(RuntimeError::Retained);}
@@ -227,8 +297,9 @@ impl Group {
     fn runtime_stage_arguments(&mut self, _: &[&[u8]]) -> Result<(), RuntimeError> { panic!("fork must preserve stack") }
     fn runtime_admit(&mut self, request: u64, digest: [u8; 32]) -> Result<(), RuntimeError> {
         let child = self.runtime.child.as_ref().unwrap(); assert_eq!((child.request, child.digest), (request, digest));
+        if self.receipt.is_some() { return Ok(()); }
         self.admissions += 1;
-        if self.admit { self.receipt = Some(1); Ok(()) } else { Err(RuntimeError::Retained) }
+        if self.admit { self.receipt = Some(Receipt { terminal: None }); Ok(()) } else { Err(RuntimeError::Retained) }
     }
     // ACTUAL_GROUP_METHODS
 }
@@ -237,21 +308,26 @@ fn context() -> user::Context {
     c.regs[1] = 0x9abc; c.simd[31] = [0xdef0, 0x1357]; c
 }
 fn setup() -> Group {
+    PUBLICATIONS_FENCED.store(false, Ordering::Relaxed);
+    REGISTRATION_FAILS.store(false, Ordering::Relaxed);
     EXECUTOR_RETIRING.store(false, Ordering::Release);
     CONSTRUCTIONS.store(0, Ordering::Relaxed); WRITABLE_FROM.store(IMAGE_BYTES / PAGE - 1, Ordering::Relaxed);
     REGISTRATION_ALLOWED.store(true, Ordering::Relaxed);
     let layout = Layout { image: 0x100000, stack_top: 0x300000 };
     Group {
-        runtime: Runtime { current: 0, child: None, launch: None, admission: None,
-            processes: [ProcessRuntime { descriptors: Some(Descriptors), actions: Actions }, ProcessRuntime { descriptors: None, actions: Actions }],
+        runtime: Runtime { current: 0, child: None, launch: None, admission: None, parent_exited: false,
+            processes: std::array::from_fn(|index| ProcessRuntime { descriptors: (index==0).then_some(Descriptors), actions: Actions, exit_signal: None }),
             pipes: Pipes { closes: 0 }, initial_child: context(),
-            contexts: std::array::from_fn(|_| ContextRuntime { signals: Signals, altstack: AltStack }), image: Some(Image) },
-        linux: Linux, owner: Space { actor: Identity { id: 0x102, generation: 1 }, asid: 0xb2, root: 0x1000, layout, tables: Some(1) },
+            contexts: std::array::from_fn(|_| ContextRuntime { signals: Signals::new(), altstack: AltStack, wait: None, exit_pending: false }), image: Some(Image) },
+        grants: 0, release: false,
+        linux: Linux { requests: 0 }, owner: Space { actor: Identity { id: 0x102, generation: 1 }, asid: 0xb2, root: 0x1000, layout, tables: Some(1) },
         child: Space { actor: Identity { id: 0x120, generation: 1 }, asid: 0xb4, root: 0x2000, layout, tables: Some(2) },
         child_context: user::Context::empty(),
         vm: Vm { fork: Some(Box::new(Snapshot { phase: Phase::Staged, request: 0, regions: [0; 2], permissions: [0; 2],
                     planned_pages: 0, virtual_pages: 0, registration: Some(2), retire_calls: 0 })),
-            live: true, retiring: false, retired: false, pending_protect: None, pending_unmap: None, backing_leases: [None; 2],
+            live: true, retiring: false, retired: false, jit_busy: false, usage: (0,0),
+            header: FixedSupply::default(),
+            pending_protect: None, pending_unmap: None, backing_leases: [None; 2],
             states: States(vec![PageState { retirement_pin: false, cleanup_stage: 0, mapping: Some(PageMapping { shared: false, execute: false }) }; 2]),
             execution: Execution, regions: [1, 2], permissions: [3, 4], stop_calls: 0,
             validations: std::cell::Cell::new(0), stop_ready: true, copy_calls: 0, table_budget: () },
@@ -453,4 +529,177 @@ fn exec_failed_write_keeps_cursor_and_never_repeats_a_successful_page() {
     assert_eq!(preparation.page, 3); assert!(matches!(preparation.phase, ExecPhase::Memory));
     assert_eq!(g.writes.borrow().iter().filter(|&&address| address == g.child.layout.image).count(), 1);
     assert_eq!(g.admissions, 0);
+}
+
+#[cfg(not(feature = "v0303-native-fork-vm-trial"))]
+mod static_linux {
+    use super::*;
+
+    fn stopped(shared: bool) -> user::Context {
+        let mut c = context();
+        c.regs[8] = 220;
+        c.regs[0] = if shared { SIGCHLD | CLONE_VFORK | CLONE_VM } else { SIGCHLD };
+        c.regs[1] = 0;
+        c.sp = 0x2fff80;
+        c
+    }
+
+    fn complete_memory(g: &mut Group, c: &user::Context) {
+        for _ in 0..(IMAGE_BYTES + ROLE_STACK_BYTES) / PAGE {
+            let launch = g.runtime.launch.unwrap();
+            if launch.memory_ready { return; }
+            assert_eq!(g.runtime_linux_fork(c, false), Err(RuntimeError::Retained));
+            let page = g.runtime.launch.unwrap().page;
+            assert!(page > launch.page && page - launch.page <= LAUNCH_COPY_PAGES_PER_TURN);
+            assert_eq!(g.admissions, 0);
+        }
+        panic!("static page cursor stalled");
+    }
+
+    #[test]
+    fn rights_and_root_failures_do_not_reserve_a_child_or_request_id() {
+        let mut g = setup();
+        let c = stopped(false);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-1)));
+        g.grants = 2;
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-1)));
+        g.vm.jit_busy = true;
+        assert_eq!(g.runtime_linux_fork(&stopped(true), true), Err(RuntimeError::Rejected(-95)));
+        g.vm.jit_busy = false;
+        g.grants = 1;
+        assert_eq!(g.runtime_linux_fork(&stopped(true), true), Err(RuntimeError::Rejected(-95)));
+        assert_eq!(launch(&mut g), Err(RuntimeError::Rejected(-1)));
+        g.child.actor.generation += 1;
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-1)));
+        g.child.actor.generation -= 1;
+        g.vm.usage = (1, 0);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-95)));
+        g.vm.header.page_count = 1;
+        g.vm.header.owned[0] = Some(1);
+        g.vm.header.owned_mapped = true;
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-95)));
+        g.vm.header.owned_mapped = false;
+        g.vm.usage = (2, 0);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-95)));
+        g.vm.header = FixedSupply::default();
+        g.vm.usage = (0, 1);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-95)));
+        g.vm.usage = (0, 0);
+        let mut misaligned = stopped(false);
+        misaligned.regs[1] = 0x1234;
+        assert_eq!(g.runtime_linux_fork(&misaligned, false), Err(RuntimeError::Rejected(-22)));
+        g.child.root = g.owner.root;
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-1)));
+        assert_eq!((g.linux.requests, g.admissions, g.runtime.pipes.closes), (0, 0, 0));
+        assert!(g.runtime.launch.is_none() && g.runtime.child.is_none());
+        assert!(g.runtime.processes[1].descriptors.is_none());
+    }
+
+    #[test]
+    fn linux_fork_replays_one_snapshot_until_the_blocked_child_is_released() {
+        let mut g = setup();
+        // The signed task service already owns a page at boot. That frame
+        // must remain in the parent's retirement ledger without being mapped.
+        g.vm.header.page_count = 1;
+        g.vm.header.owned[0] = Some(1);
+        g.vm.usage = (1, 0);
+        g.grants = 1;
+        let c = stopped(false);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Retained));
+        assert_eq!(g.runtime.launch.unwrap().page, 0);
+        assert_eq!(g.child_context.regs[0], 0);
+        assert_eq!(g.child_context.pc, c.pc);
+        assert_eq!(g.child_context.sp, c.sp);
+        assert_eq!(g.child_context.simd[31], c.simd[31]);
+        assert_eq!(g.child_context.tpidr_el0, c.tpidr_el0);
+        assert!(g.runtime.processes[1].descriptors.is_some());
+        let mut changed = stopped(false);
+        changed.pc += 4;
+        assert_eq!(g.runtime_linux_fork(&changed, false), Err(RuntimeError::Retained));
+        PUBLICATIONS_FENCED.store(true, Ordering::Release);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Retained));
+        assert_eq!(g.runtime.launch.unwrap().page, 0);
+        PUBLICATIONS_FENCED.store(false, Ordering::Release);
+        complete_memory(&mut g, &c);
+        assert_eq!(g.writes.borrow().len(), 1 + ROLE_STACK_BYTES / PAGE);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Retained));
+        assert!(g.receipt.is_none());
+        let child = g.runtime.child.as_ref().unwrap();
+        assert!(!child.released && child.mode == Mode::Fork);
+        assert_eq!(child.role, g.runtime_profile().role());
+        assert_eq!(child.registration.actor, g.child.actor);
+        assert_eq!(child.registration.root, g.child.root() | u64::from(g.child.asid) << 48);
+        g.admit = true;
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Retained));
+        assert!(g.receipt.is_some() && !g.runtime.child.as_ref().unwrap().released);
+        g.release = true;
+        assert_eq!(g.runtime_linux_fork(&c, false), Ok(g.child.actor.id));
+        assert!(g.runtime.child.as_ref().unwrap().released);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-11)));
+        assert_eq!(g.admissions, 2);
+        assert_eq!(g.linux.requests, 1);
+        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 1);
+        assert_eq!(g.writes.borrow().len(), 1 + ROLE_STACK_BYTES / PAGE);
+    }
+
+    #[test]
+    fn registration_refusal_closes_the_private_table_and_drops_the_snapshot() {
+        let mut g = setup();
+        g.grants = 1;
+        let c = stopped(false);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Retained));
+        complete_memory(&mut g, &c);
+        REGISTRATION_FAILS.store(true, Ordering::Release);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Rejected(-1)));
+        assert_eq!((g.runtime.pipes.closes, g.admissions), (1, 0));
+        assert!(g.runtime.processes[0].descriptors.is_some());
+        assert!(g.runtime.processes[1].descriptors.is_none());
+        assert!(g.runtime.launch.is_none() && g.runtime.child.is_none());
+        assert_eq!(g.child_context.pc, 0);
+        REGISTRATION_FAILS.store(false, Ordering::Release);
+        assert_eq!(g.runtime_linux_fork(&c, false), Err(RuntimeError::Retained));
+        assert_eq!(g.runtime.launch.unwrap().page, 0);
+        assert_eq!(g.linux.requests, 2);
+    }
+
+    #[test]
+    fn vfork_binds_the_child_identity_to_the_parent_root_without_any_copy() {
+        let mut g = setup();
+        g.vm.usage = (1, 1); // Anonymous mapping remains in the shared parent VM.
+        g.grants = 2;
+        g.admit = true;
+        g.release = true;
+        let mut c = stopped(true);
+        c.regs[1] = 0x2fff00;
+        assert_eq!(g.runtime_linux_fork(&c, true), Err(RuntimeError::Retained));
+        assert_eq!(g.runtime_linux_fork(&c, true), Ok(g.child.actor.id));
+        let child = g.runtime.child.as_ref().unwrap();
+        assert!(child.mode == Mode::Vfork && child.released);
+        assert_eq!(child.registration.actor, g.child.actor);
+        assert_eq!(child.registration.root, g.owner.root() | u64::from(g.owner.asid) << 48);
+        assert_eq!(g.child_context.sp, c.regs[1]);
+        assert_eq!(g.child_context.regs[0], 0);
+        assert!(g.writes.borrow().is_empty());
+        assert_eq!((g.linux.requests, g.admissions), (1, 1));
+    }
+
+    #[test]
+    fn chld_preserves_matching_wait_and_distinguishes_exit_from_killed_after_exec() {
+        for (exit_signal, cause, value) in [(None, 1, 139), (Some(11), 2, 11)] {
+            let mut g = setup();
+            g.grants = 2;
+            g.admit = true;
+            g.release = true;
+            let c = stopped(true);
+            assert_eq!(g.runtime_linux_fork(&c, true), Err(RuntimeError::Retained));
+            assert_eq!(g.runtime_linux_fork(&c, true), Ok(g.child.actor.id));
+            g.runtime.child.as_mut().unwrap().mode = Mode::Exec;
+            g.runtime.processes[1].exit_signal = exit_signal;
+            g.runtime.contexts[0].wait = Some(if exit_signal.is_none() { Wait::Child { status: 0 } } else { Wait::Pipe });
+            g.runtime_linux_child_signal(139);
+            assert_eq!(g.runtime.contexts[0].signals.0,
+                Some(signal::Info { code: cause, sender_pid: g.child.actor.id as u32, address: value }));
+            assert_eq!(g.runtime.contexts[0].wait.is_some(), exit_signal.is_none());
+        }
+    }
 }

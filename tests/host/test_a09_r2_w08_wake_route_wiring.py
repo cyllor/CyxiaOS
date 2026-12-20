@@ -43,11 +43,11 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
         kernel = self.read(ROOT / "kernel/Cargo.toml")
         self.assertEqual(
             next(line for line in core.splitlines() if line.startswith("default = ")),
-            'default = ["v0303-realtime"]',
+            'default = ["v0303-realtime", "v0303-linux-process-trial"]',
         )
         self.assertEqual(
             next(line for line in kernel.splitlines() if line.startswith("default = ")),
-            'default = ["v0199-local-native", "v020-production", "v0303-realtime"]',
+            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial"]',
         )
         self.assertIn('unified-cpu-pool = ["v0303-realtime"]', core)
         self.assertIn(
