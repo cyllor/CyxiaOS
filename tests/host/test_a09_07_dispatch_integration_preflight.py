@@ -167,7 +167,7 @@ class A0907DispatchIntegrationPreflight(unittest.TestCase):
         business = "kernel/src/arch/aarch64/production/signed_business.rs"
         settlement = "kernel/src/arch/aarch64/production/signed_business/settlement.rs"
         self.assert_boundary(business, "pub(super) const BUSINESS_CORES: usize = 3;")
-        self.assert_boundary(business, "        business_mask: BUSINESS_MASK,")
+        self.assert_boundary(business, "        facts.admitted(epoch, general)")
         self.assert_boundary(business, "    if !on_signed_cpu(0)")
         self.assert_boundary(
             business,

@@ -664,6 +664,32 @@ impl Owner {
     pub fn version(&self, group: Identity) -> Result<u64, Error> {
         Ok(self.groups[self.group(group)?].unwrap().version)
     }
+    /// Match the protected claim before expiry or receipt handoff. A group
+    /// can outlive many plans, including plans with the same token limit.
+    pub fn verify_policy_work(
+        &self,
+        request: &ApplyWorkV1<'_>,
+        accepted: u64,
+        until: u64,
+    ) -> Result<(), Error> {
+        let pending = self.groups[self.group(request.target)?]
+            .unwrap()
+            .work
+            .ok_or(Error::Stale)?;
+        if request.domain != 2
+            || request.executor_generation != self.executor
+            || request.key != pending.key
+            || request.action_index != pending.index
+            || request.plan_version != pending.version
+            || request.payload != pending.limit.to_le_bytes()
+            || accepted != pending.accepted
+            || until != pending.until
+        {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
     pub fn observation(
         &self,
         group: Identity,

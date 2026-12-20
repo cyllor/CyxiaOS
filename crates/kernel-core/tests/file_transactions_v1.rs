@@ -676,6 +676,252 @@ fn ordinary_namespace_and_fsync_across_power_cuts() {
     cases(&check_policy(CONFIG), None);
 }
 
+#[test]
+fn fsync_cannot_bind_if_only_the_bound_record_fits_in_the_log() {
+    let config = check_policy(CONFIG);
+    let (mut disk, sb, mounted) = initialize(&config);
+    let owner = owner(&config, &mounted);
+    let (_, file, key) = stage_file(&mut disk, sb, &owner);
+    let mut journal = Box::new(RecoveryWorkspace::new());
+    let mut writer = RedoWriter::open(&mut disk, &mut journal, sb).unwrap();
+    // Leave exactly six physical log blocks, enough for BOUND (one
+    // receipt page plus stream index) but no joint data/terminal append.
+    loop {
+        let free = BITMAP_START - writer.prepare(2).unwrap().first_log_block;
+        if free == 6 {
+            break;
+        }
+        let mut span = (free - 6).min(258);
+        if free - span == 8 {
+            span -= 2;
+        }
+        let count = (span as usize - 2) / 2;
+        let images: Vec<_> = (0..count)
+            .map(|i| RedoImage {
+                home: 12_000 + i as u32,
+                contents: &[0; BLOCK],
+            })
+            .collect();
+        writer
+            .append(writer.prepare(count).unwrap(), &images, |_| Ok(()))
+            .unwrap();
+    }
+    let before = writer.evidence().unwrap();
+    drop(writer);
+    assert_eq!(
+        fsync(&mut disk, sb, &owner, file, key, true),
+        Err(Error::Capacity)
+    );
+    disk.cut();
+    assert_eq!(scan(&mut disk, &mut journal).unwrap(), before);
+}
+
+#[test]
+fn cold_fsync_ack_proves_original_result_and_reopens_the_same_stream_once() {
+    use cyxia_kernel_core::security::{
+        file_receipt_query_v4::MountedReceiptQuery,
+        file_receipt_store_v0199::RECEIPT_STORE_BYTES,
+        file_service_v4::{
+            REPLY_HEADER,
+            transactions::{RetainedAck, ack_retained_ticket},
+        },
+    };
+    let config = check_policy(CONFIG);
+    let (mut initial, sb, mounted) = initialize(&config);
+    let old = owner(&config, &mounted);
+    let (_, file, key) = stage_file(&mut initial, sb, &old);
+    fsync(&mut initial, sb, &old, file, key, true).unwrap();
+    for committed in [false, true] {
+        let mut disk = initial.clone();
+        if committed {
+            fsync(&mut disk, sb, &old, file, key, false).unwrap();
+        }
+        disk.cut();
+        let mut journal = Box::new(RecoveryWorkspace::new());
+        let checkpoint = recover_checkpoint(&mut disk, &mut journal, |io, sb| {
+            mount(io, sb, &config);
+            Ok(())
+        })
+        .unwrap();
+        let mut writer = RedoWriter::open(&mut disk, &mut journal, checkpoint).unwrap();
+        let state = TlsBootPolicy::new(&config, None)
+            .unwrap()
+            .resident_state(2)
+            .unwrap();
+        let boot = BootEpochStoreV1 {
+            fs_uuid: sb.fs_uuid,
+            boot_epoch: 2,
+        };
+        writer
+            .append(
+                writer.prepare(2).unwrap(),
+                &[
+                    RedoImage {
+                        home: SECURITY,
+                        contents: &state.encode().unwrap(),
+                    },
+                    RedoImage {
+                        home: BOOT,
+                        contents: &boot.encode().unwrap(),
+                    },
+                ],
+                |_| Ok(()),
+            )
+            .unwrap();
+        let mounted = mount(&mut writer.committed_view(), checkpoint, &config);
+        let owner = owner(&config, &mounted);
+        let caller = ReceiptQueryCaller {
+            principal_id: config.principals()[0].id,
+            boot_epoch: 2,
+            service_generation: 1,
+        };
+        let mut work = Box::new(Workspace::new());
+        let stream = key.stream_slot as u8;
+        assert!(matches!(
+            bind_stream(
+                &mut writer,
+                &owner,
+                &mut work,
+                caller,
+                stream,
+                |_| unreachable!()
+            ),
+            Err(Error::Busy)
+        ));
+        let mut store = [0; RECEIPT_STORE_BYTES];
+        for (i, page) in store.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
+            writer.read_committed(BOOT + 1 + i as u32, page).unwrap();
+        }
+        let mut index = [0; BLOCK];
+        writer.read_committed(BOOT + 7, &mut index).unwrap();
+        let view = MountedReceiptQuery::new(&store, &index, &config, &state).unwrap();
+        let id = key.request_id().unwrap();
+        let mut reply = [0; REPLY_HEADER];
+        view.serve(caller, 0, &frame(11, id, &key.encode()), &mut reply)
+            .unwrap();
+        assert_eq!(
+            u16::from_le_bytes(reply[24..26].try_into().unwrap()),
+            if committed { 3 } else { 5 }
+        );
+        let mut payload = key.encode().to_vec();
+        payload.extend_from_slice(&reply[80..112]);
+        let exact = frame(12, id, &payload);
+        let before = writer.evidence();
+        let mut refuse = |caller, frame: &[u8]| {
+            assert!(
+                ack_retained_ticket(
+                    &mut writer,
+                    &owner,
+                    &mut work,
+                    caller,
+                    frame,
+                    RetainedAck::PriorFile,
+                    |_| unreachable!()
+                )
+                .is_err()
+            );
+            assert_eq!(writer.evidence(), before);
+        };
+        if !committed {
+            refuse(caller, &exact);
+            continue;
+        }
+        refuse(
+            ReceiptQueryCaller {
+                boot_epoch: 1,
+                ..caller
+            },
+            &exact,
+        );
+        refuse(
+            ReceiptQueryCaller {
+                principal_id: caller.principal_id + 1,
+                ..caller
+            },
+            &exact,
+        );
+        for byte in [0, 16, 28, 40, 56] {
+            payload[byte] ^= 1;
+            refuse(caller, &frame(12, id, &payload));
+            payload[byte] ^= 1;
+        }
+        assert_eq!(
+            ack_namespace_ticket(
+                &mut writer,
+                &owner,
+                &mut work,
+                caller,
+                &exact,
+                |_| unreachable!()
+            ),
+            Err(Error::Conflict)
+        );
+        // Even a proven terminal does not move the watermark if the ACK
+        // append cannot obtain its own credit.
+        assert_eq!(
+            ack_retained_ticket(
+                &mut writer,
+                &owner,
+                &mut work,
+                caller,
+                &exact,
+                RetainedAck::PriorFileOrNamespace,
+                |_| Err(Error::Capacity)
+            ),
+            Err(Error::Capacity)
+        );
+        assert_eq!(writer.evidence(), before);
+        let receipt = ack_retained_ticket(
+            &mut writer,
+            &owner,
+            &mut work,
+            caller,
+            &exact,
+            RetainedAck::PriorFile,
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(receipt.write_seq, 1);
+        assert_eq!(receipt.request_id, id);
+        assert_eq!(
+            writer.evidence().unwrap().transactions,
+            before.unwrap().transactions + 1
+        );
+        assert_eq!(
+            ack_retained_ticket(
+                &mut writer,
+                &owner,
+                &mut work,
+                caller,
+                &exact,
+                RetainedAck::PriorFile,
+                |_| unreachable!()
+            ),
+            Err(Error::Stale)
+        );
+        assert!(
+            bind_stream(&mut writer, &owner, &mut work, caller, stream, |_| Ok(()))
+                .unwrap()
+                .is_some()
+        );
+        let mut allocate = [0; 16];
+        allocate[0] = stream;
+        allocate[8..].copy_from_slice(&(key.request_seq + 1).to_le_bytes());
+        let next = allocate_ticket(
+            &mut writer,
+            &owner,
+            &mut work,
+            caller,
+            &frame(10, 0, &allocate),
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(next.key.request_seq, key.request_seq + 1);
+        assert_eq!(next.key.stream_generation, key.stream_generation + 1);
+        assert_eq!(next.key.group_generation, key.group_generation + 1);
+    }
+}
+
 fn retained_namespace_volume(
     config: &VerifiedOfflineConfig<'_>,
 ) -> (
@@ -1054,6 +1300,157 @@ fn export_facts(time: u64, verdict: Verdict) -> AuthorityFacts {
         deny_generation: 0,
         accepted_local_ns: time,
     }
+}
+
+// Compile the exact native mailbox guard so the host exercises the same
+// ordering as the production one-slot producer.
+#[path = "../../../kernel/src/arch/aarch64/production/signed_business/file_owner/mutation_credit.rs"]
+mod mutation_credit;
+
+#[test]
+fn mutation_credit_is_joint_and_unknown_is_not_spendable() {
+    use core::sync::atomic::{AtomicU8, Ordering};
+    use cyxia_kernel_core::security::file_auth_v3::CompleteRequestV1;
+    use mutation_credit::{DONE, IDLE, Mutation, PREPARED, Prepared, QUEUED};
+    let phase = AtomicU8::new(IDLE);
+    let caller = ReceiptQueryCaller {
+        principal_id: 9,
+        boot_epoch: 7,
+        service_generation: 1,
+    };
+    let key = ReceiptKey {
+        fs_uuid: [1; 16],
+        issued_boot_epoch: 7,
+        group_id: 0,
+        group_generation: 1,
+        stream_slot: 0,
+        stream_generation: 1,
+        request_seq: 41,
+    };
+    let mut flow = export_fixture(5, 7, 1, 41, 7, b"frozen");
+    let mut ledger = AdmissionLedgerV1::new(7).unwrap();
+    let facts = export_facts(1000, Verdict::Admitted);
+    let work = Mutation {
+        caller,
+        key,
+        flow: &flow,
+        facts: &facts,
+        ledger: &ledger,
+        dispatch: 2,
+        queued: 0,
+    };
+    assert!(matches!(
+        Prepared::claim(
+            &phase,
+            Mutation {
+                dispatch: u64::MAX,
+                ..work
+            }
+        ),
+        Err(Error::Exhausted)
+    ));
+    assert!(matches!(
+        Prepared::claim(&phase, Mutation { queued: 1, ..work }),
+        Err(Error::Busy)
+    ));
+    assert!(matches!(
+        Prepared::claim(
+            &phase,
+            Mutation {
+                caller: ReceiptQueryCaller {
+                    principal_id: 10,
+                    ..caller
+                },
+                ..work
+            }
+        ),
+        Err(Error::Stale)
+    ));
+    assert!(matches!(
+        Prepared::claim(
+            &phase,
+            Mutation {
+                key: ReceiptKey {
+                    request_seq: 42,
+                    ..key
+                },
+                ..work
+            }
+        ),
+        Err(Error::Stale)
+    ));
+    assert!(matches!(
+        Prepared::claim(
+            &phase,
+            Mutation {
+                facts: &AuthorityFacts {
+                    current_generation: 2,
+                    ..facts
+                },
+                ..work
+            }
+        ),
+        Err(Error::Stale)
+    ));
+    assert_eq!(phase.load(Ordering::Acquire), IDLE);
+    assert!(ledger.is_empty());
+    for occupied in [QUEUED, DONE] {
+        phase.store(occupied, Ordering::Release);
+        assert!(matches!(
+            Prepared::claim(&phase, Mutation { ..work }),
+            Err(Error::Busy)
+        ));
+        assert_eq!(phase.load(Ordering::Acquire), occupied);
+    }
+    phase.store(IDLE, Ordering::Release);
+    let unpublished = Prepared::claim(&phase, Mutation { ..work }).unwrap();
+    assert_eq!(phase.load(Ordering::Acquire), PREPARED);
+    assert!(matches!(
+        Prepared::claim(&phase, Mutation { ..work }),
+        Err(Error::Busy)
+    ));
+    drop(unpublished);
+    assert_eq!(phase.load(Ordering::Acquire), IDLE);
+    let prepared = Prepared::claim(&phase, work).unwrap();
+    flow.admit(&mut ledger, &facts).unwrap();
+    assert_eq!(flow.execute(&mut ledger, 3, true), Ok(StepThree::Execute));
+    assert_eq!(prepared.terminal_dispatch, 3);
+    prepared.publish();
+    assert_eq!(phase.load(Ordering::Acquire), QUEUED);
+    ledger
+        .complete(
+            FILE_SERVICE_ROLE,
+            false,
+            &CompleteRequestV1 {
+                admission_id: flow.admission_id(),
+                terminal_state: TerminalState::Unknown,
+                evidence_digest: [0; 32],
+            },
+        )
+        .unwrap();
+    // Returning a physical mailbox cannot retire the principal's obligation.
+    phase.store(IDLE, Ordering::Release);
+    let second = export_fixture(5, 7, 2, 42, 7, b"other");
+    assert!(matches!(
+        Prepared::claim(
+            &phase,
+            Mutation {
+                caller,
+                key: ReceiptKey {
+                    request_seq: 42,
+                    ..key
+                },
+                flow: &second,
+                facts: &facts,
+                ledger: &ledger,
+                dispatch: 4,
+                queued: 0,
+            }
+        ),
+        Err(Error::Busy)
+    ));
+    assert_eq!(ledger.inflight_count(), 1);
+    assert_eq!(phase.load(Ordering::Acquire), IDLE);
 }
 
 fn register_export_fixture(flow: &mut FileAdmissionFlowV1, time: u64) -> AdmissionLedgerV1 {

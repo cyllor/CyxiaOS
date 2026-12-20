@@ -5,8 +5,8 @@
 //! and the signed candidate registry. It does not register a snapshot target,
 //! install a rule profile, decide, publish or APPLY a policy, and it never
 //! turns an observation into a creation credit. `Owner::accept` remains the
-//! sole APPLY authority; wiring this model into the signed native control path
-//! is still an open native integration obligation.
+//! sole APPLY authority. The signed pre-open path uses a captured origin to
+//! validate the desired target while CPU0 still holds the D02 owner.
 //!
 //! Candidate values are never supplied by a caller or model: every candidate
 //! is a `SpawnTokens` tier returned by the versioned `ActionSchema` v2 for

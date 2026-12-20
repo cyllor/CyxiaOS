@@ -23,13 +23,13 @@
 
 | 来源 | 当前 SHA256 | 用到的设计位置 |
 | --- | --- | --- |
-| [F01 原生启动与平台 HAL](../design/v0.30.3/分册/F01_原生启动与平台HAL.md) | `ce87de178b509d045ce9f1066456e54d15ae47d2f41a950caa52750d46dc5a19` | 第 233 行 CPU0 普通业务/ISA-ABI/代码 ACK/健康；239 行 guest pause/steal 缺失标 UNKNOWN 不填零；302 行恢复上线重验时基与资格；243 行待验收场景 |
-| [F02 CPU 调度与进程管理](../design/v0.30.3/分册/F02_CPU调度与进程管理.md) | `8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b` | 第 70 行 `Eligible(t)=A∩affinity(t)∩feature_compatible(t)∩partition_allowed(t)`、`A=online∩healthy∩admitted`、CPU ID 不透明；83 行唯一所有权提交与 owner_epoch；675 行 suspect/offline/quarantined/draining 拒新运行；719/777 行迁移顺序与累计消费保持；775 行唯一归账、跨核相加、steal 不算 Guest CPU、墙钟等待分开 |
-| [F12 并发机制与分片资源账本](../design/v0.30.3/分册/F12_并发机制与分片资源账本.md) | `df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725` | 第 35 行代际空间耗尽停用且不回绕/不复活；384 行派发前预扣、跨核消耗在同一授权下相加、墙钟与执行分列、未知计量保留义务不得按零释放；386 行执行区间核对 CPU 身份/代际/任务/授权/周期/结算、避免重复或漏计 |
+| [F01 原生启动与平台 HAL](../design/v0.30.3/分册/F01_原生启动与平台HAL.md) | `49f7db1353681c4f1b860e957b6b6056702e538662bf31d264e14d980191efd7` | 第 233 行 CPU0 普通业务/ISA-ABI/代码 ACK/健康；239 行 guest pause/steal 缺失标 UNKNOWN 不填零；302 行恢复上线重验时基与资格；243 行待验收场景 |
+| [F02 CPU 调度与进程管理](../design/v0.30.3/分册/F02_CPU调度与进程管理.md) | `0bfba09fa29521d01eb706319b42163edab16b96a197e0b1348b127c9277e195` | 第 70 行 `Eligible(t)=A∩affinity(t)∩feature_compatible(t)∩partition_allowed(t)`、`A=online∩healthy∩admitted`、CPU ID 不透明；83 行唯一所有权提交与 owner_epoch；675 行 suspect/offline/quarantined/draining 拒新运行；719/777 行迁移顺序与累计消费保持；775 行唯一归账、跨核相加、steal 不算 Guest CPU、墙钟等待分开 |
+| [F12 并发机制与分片资源账本](../design/v0.30.3/分册/F12_并发机制与分片资源账本.md) | `67f9d6b71f01b1377015ba6467e83d065093e97071868635cd3f798a2d2fa48b` | 第 35 行代际空间耗尽停用且不回绕/不复活；384 行派发前预扣、跨核消耗在同一授权下相加、墙钟与执行分列、未知计量保留义务不得按零释放；386 行执行区间核对 CPU 身份/代际/任务/授权/周期/结算、避免重复或漏计 |
 | [02 架构决策与接口契约](../design/v0.30.3/02_架构决策与接口契约.md) | `77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489` | 第 56 行版本化资格快照、派发前重验、未知能力不承诺、空资格拒绝或明确挂起 |
 | [freeze_register.json](../design/v0.30.3/contracts/g1/freeze_register.json) | `525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd` | `G1-IF-01`、两个 gap 的 `required_artifact` 原文与当前 `g1_status=NOT_READY`、8 个 `OPEN` 状态；脚本核对状态未漂移 |
 | [profile_candidate.json](../design/v0.30.3/contracts/g1/profile_candidate.json) | `1cc46bb464b02ee75f66d0f8d72ccff222bf065c3def0dbc06b4cb4162b7d57b` | 仅读取并确认 `eligible_cpu_count`、`accounting_period_ns`、`cpu_budget_total_ns`、`recovery_cpu_reserve_ns` 等参数为 `UNBOUND`/`null`；**不使用任何参数值** |
-| [manifest.json](../design/v0.30.3/manifest.json) | `612c8bef07d3b5bb7f99aaea1697bf048959d220d6933c9f102ccd10dd1137bc` | 核对 version=V0.30.3、revision=consolidated-r1、status=Proposed，且上述来源文件的清单散列与绑定一致 |
+| [manifest.json](../design/v0.30.3/manifest.json) | `6b8b68db3f955e48365c98c3631ae1a28edd257d800a90f1a1779a813c0b8133` | 核对 version=V0.30.3、revision=consolidated-r1、status=Proposed，且上述来源文件的清单散列与绑定一致 |
 
 向量 JSON 的 `field_sources` 把每个模型字段对应到上述原文；没有引入未由当前设计锚定的字段值。
 

@@ -25,6 +25,25 @@ const _: () = assert!(POOL_BYTES == 10 * 1024);
 const _: () = assert!(PAGE_BYTES == 2 * 4096);
 const _: () = assert!(CARRIER_BYTES == 4 * 4096);
 
+/// Select from distinct writer watermarks in round-robin order. The
+/// protected foreground supplies its actual owner slot and an acquired
+/// stop mask. Selection never transfers a writer or advances a watermark.
+pub fn pending_writer(
+    owner: usize,
+    stopped: u64,
+    first: usize,
+    persisted: &[u64; ACCUMULATOR_COUNT],
+    mut events: impl FnMut(usize) -> u64,
+) -> Option<usize> {
+    if owner >= ACCUMULATOR_COUNT || first >= ACCUMULATOR_COUNT {
+        return None;
+    }
+    let available = stopped | (1u64 << owner);
+    (0..ACCUMULATOR_COUNT)
+        .map(|offset| (first + offset) % ACCUMULATOR_COUNT)
+        .find(|&i| available & (1u64 << i) != 0 && events(i) > persisted[i])
+}
+
 /// v3 capacity owner.  Native page/locator integration is a later slice;
 /// this type fixes the v3 slot table and leaves v2's 4-slot store untouched.
 pub struct RecoveryAuthorityV3 {

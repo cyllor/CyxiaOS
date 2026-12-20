@@ -20,7 +20,11 @@ def program():
     source = (ARCH / "copy_window.rs").read_text()
     owner = (ARCH / "production/signed_business/file_owner.rs").read_text()
     mem = (ROOT / "crates/kernel-core/src/security/memory.rs").read_text()
+    platform = (ROOT / "crates/contracts/src/platform.rs").read_text()
     auth = "\n".join([
+        "mod cyxia_contracts {",
+        *(declaration(platform, key) for key in ("BOOT_CPUS", "CPU_CAPACITY")),
+        "}",
         *(declaration(mem, key) for key in ("PAGE_SIZE", "MAX_CPUS", "COPY_SPAN_ALIGN", "COPY_WINDOW_MAX_PAGES")),
         *(block(mem, key, True) for key in ("pub struct SoftwarePanContext {", "impl SoftwarePanContext {",
             "pub enum CopyWindowState {", "pub struct CopyWindow {", "impl CopyWindow {")),

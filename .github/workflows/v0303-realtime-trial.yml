@@ -61,6 +61,45 @@ on:
       - 'tests/host/test_realtime_worker_settlement.py'
       - 'tests/host/test_realtime_publication.py'
       - 'tests/host/test_signed_startup_wait.py'
+      - 'tests/host/test_signed_cpu0_handoff.py'
+      - 'tests/host/test_signed_control_off.py'
+      - 'tests/host/test_signed_d02_policy.py'
+      - 'tests/host/test_cpu_capacity_contract.py'
+      - 'tests/host/test_network_worker_polling.py'
+      - 'tests/host/test_file_owner_copy.py'
+      - 'tests/host/test_file_owner_turns.py'
+      - 'tests/host/test_g1_if03_admission.py'
+      - 'tests/host/test_g1_if04_finding_replay.py'
+      - 'tests/host/test_g1_if06_custody.py'
+      - 'tests/host/test_signed_control_snapshot.py'
+      - 'tests/host/g1_if06_queue_fixture.rs'
+      - 'crates/driver-virtio/src/cdi.rs'
+      - 'crates/driver-virtio/src/block/batched.rs'
+      - 'crates/kernel-core/src/control_plane/security_finding.rs'
+      - 'crates/kernel-core/src/control_plane/attachment.rs'
+      - 'crates/kernel-core/src/control_plane/control_rpc_v1.rs'
+      - 'tests/host/test_g1_if08_timer_oracle.py'
+      - 'tests/host/test_g1_if09_recovery_replay.py'
+      - 'tests/host/test_file_owner_cold_ack.py'
+      - 'tests/host/test_signed_recovery_admission.py'
+      - 'tests/host/g1_if03_admission.rs.in'
+      - 'tests/host/g1_if08_timer_trace.rs'
+      - 'tests/host/file_owner_cold_ack_harness.rs.in'
+      - 'tools/g1_if03_admission_oracle.py'
+      - 'tools/g1_if08_timer_oracle.py'
+      - 'tools/g1_if09_recovery_replay.py'
+      - 'crates/kernel-core/src/security/recovery_proof_store_tests.rs'
+      - 'crates/kernel-core/src/security/recovery_proof_store.rs'
+      - 'tests/host/signed_d02_policy_harness.rs.in'
+      - 'tools/test_v020_signed_budget.py'
+      - 'tools/v0199_budget_trace.py'
+      - 'kernel/src/arch/aarch64/production/signed_business/unified_slots.rs'
+      - 'kernel/src/arch/aarch64/production/signed_budget_trace.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control.rs'
+      - 'kernel/src/arch/aarch64/production/signed_d02.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/file_owner/**'
+      - 'kernel/src/arch/aarch64/production/recovery.rs'
+      - 'kernel/src/arch/aarch64/production/recovery/durable.rs'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
       - 'tests/host/test_f02_rt_default_capture_replay.py'
@@ -148,6 +187,45 @@ on:
       - 'tests/host/test_realtime_worker_settlement.py'
       - 'tests/host/test_realtime_publication.py'
       - 'tests/host/test_signed_startup_wait.py'
+      - 'tests/host/test_signed_cpu0_handoff.py'
+      - 'tests/host/test_signed_control_off.py'
+      - 'tests/host/test_signed_d02_policy.py'
+      - 'tests/host/test_cpu_capacity_contract.py'
+      - 'tests/host/test_network_worker_polling.py'
+      - 'tests/host/test_file_owner_copy.py'
+      - 'tests/host/test_file_owner_turns.py'
+      - 'tests/host/test_g1_if03_admission.py'
+      - 'tests/host/test_g1_if04_finding_replay.py'
+      - 'tests/host/test_g1_if06_custody.py'
+      - 'tests/host/test_signed_control_snapshot.py'
+      - 'tests/host/g1_if06_queue_fixture.rs'
+      - 'crates/driver-virtio/src/cdi.rs'
+      - 'crates/driver-virtio/src/block/batched.rs'
+      - 'crates/kernel-core/src/control_plane/security_finding.rs'
+      - 'crates/kernel-core/src/control_plane/attachment.rs'
+      - 'crates/kernel-core/src/control_plane/control_rpc_v1.rs'
+      - 'tests/host/test_g1_if08_timer_oracle.py'
+      - 'tests/host/test_g1_if09_recovery_replay.py'
+      - 'tests/host/test_file_owner_cold_ack.py'
+      - 'tests/host/test_signed_recovery_admission.py'
+      - 'tests/host/g1_if03_admission.rs.in'
+      - 'tests/host/g1_if08_timer_trace.rs'
+      - 'tests/host/file_owner_cold_ack_harness.rs.in'
+      - 'tools/g1_if03_admission_oracle.py'
+      - 'tools/g1_if08_timer_oracle.py'
+      - 'tools/g1_if09_recovery_replay.py'
+      - 'crates/kernel-core/src/security/recovery_proof_store_tests.rs'
+      - 'crates/kernel-core/src/security/recovery_proof_store.rs'
+      - 'tests/host/signed_d02_policy_harness.rs.in'
+      - 'tools/test_v020_signed_budget.py'
+      - 'tools/v0199_budget_trace.py'
+      - 'kernel/src/arch/aarch64/production/signed_business/unified_slots.rs'
+      - 'kernel/src/arch/aarch64/production/signed_budget_trace.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control.rs'
+      - 'kernel/src/arch/aarch64/production/signed_d02.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/file_owner/**'
+      - 'kernel/src/arch/aarch64/production/recovery.rs'
+      - 'kernel/src/arch/aarch64/production/recovery/durable.rs'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
       - 'tests/host/test_f02_rt_default_capture_replay.py'
@@ -538,6 +616,22 @@ jobs:
             tests.host.test_realtime_worker_settlement \
             tests.host.test_realtime_publication \
             tests.host.test_signed_startup_wait \
+            tests.host.test_signed_cpu0_handoff \
+            tests.host.test_signed_control_off \
+            tests.host.test_signed_d02_policy \
+            tests.host.test_cpu_capacity_contract \
+            tests.host.test_network_worker_polling \
+            tests.host.test_file_owner_copy \
+            tests.host.test_file_owner_turns \
+            tests.host.test_g1_if03_admission \
+            tests.host.test_g1_if04_finding_replay \
+            tests.host.test_g1_if06_custody \
+            tests.host.test_signed_control_snapshot \
+            tests.host.test_g1_if08_timer_oracle \
+            tests.host.test_g1_if09_recovery_replay \
+            tests.host.test_file_owner_cold_ack \
+            tests.host.test_signed_recovery_admission \
+            tools.test_v020_signed_budget \
             tests.host.test_realtime_observation \
             tests.host.test_v0303_realtime_default \
             tests.host.test_f02_rt_default_capture_replay \

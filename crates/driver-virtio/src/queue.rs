@@ -32,6 +32,12 @@ impl BatchMemory {
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct QueueBinding {
+    device: InstanceId,
+    queue: InstanceId,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Token {
     pub(crate) queue: InstanceId,
     pub(crate) slot: u8,
@@ -290,8 +296,17 @@ impl BatchQueue {
     pub fn capacity(&self) -> usize {
         usize::from(self.size / self.stride)
     }
-    pub(crate) fn instance_id(&self) -> InstanceId {
-        self.instance
+    /// The immutable original generations survive a reset for custody queries.
+    /// A new transport binding or queue gets fresh boot-local IDs.
+    pub(crate) fn binding(&self) -> QueueBinding {
+        QueueBinding {
+            device: self.notification.owner(),
+            queue: self.instance,
+        }
+    }
+
+    pub(crate) fn check_binding(&self, transport: &Transport) -> Result<(), Error> {
+        transport.check_queue(self.notification)
     }
     /// Consume the old queue. Its owner has confirmed hardware cessation
     /// and retained any unresolved operation before reinitializing these pages.

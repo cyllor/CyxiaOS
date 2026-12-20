@@ -168,7 +168,8 @@ pub(super) enum Command {
         receipt: FileReceiptV4,
         target: FrozenFile,
     },
-    AckNamespace {
+    AckRetained {
+        scope: transactions::RetainedAck,
         caller: ReceiptQueryCaller,
         frame: [u8; ACK_BYTES],
     },
@@ -190,12 +191,13 @@ pub(super) enum ResultBody {
     },
     Query([u8; REPLY_HEADER]),
     Ack,
-    NamespaceAck([u8; REPLY_HEADER]),
+    RetainedAck([u8; REPLY_HEADER]),
 }
 
-const IDLE: u8 = 0;
-const QUEUED: u8 = 1;
-const DONE: u8 = 2;
+#[path = "mutation_credit.rs"]
+mod mutation_credit;
+pub(super) use mutation_credit::Mutation;
+use mutation_credit::{DONE, IDLE, PREPARED, Prepared, QUEUED};
 static PHASE: AtomicU8 = AtomicU8::new(IDLE);
 static FENCED: AtomicBool = AtomicBool::new(false);
 #[unsafe(link_section = ".bss.sec_n")]
@@ -235,7 +237,7 @@ pub(super) fn retire_before_view_change() -> Result<(), Error> {
     }
     match PHASE.load(Ordering::Acquire) {
         IDLE => Ok(()),
-        QUEUED => Err(Error::Busy),
+        PREPARED | QUEUED => Err(Error::Busy),
         DONE => {
             // SAFETY: under the closed view there is no CPU3 consumer. The
             // CPU0 writer is serialized and DONE initialized the result.
@@ -255,7 +257,25 @@ pub(super) fn retire_before_view_change() -> Result<(), Error> {
     }
 }
 
+pub(super) fn prepare_mutation(work: Mutation<'_>) -> Result<Prepared<'static>, Error> {
+    if cyxia_arch_aarch64::cpu::registered_slot() != Some(super::CPU) || is_fenced() {
+        return Err(Error::Busy);
+    }
+    Prepared::claim(&PHASE, work)
+}
+
+pub(super) fn publish_mutation(credit: Prepared<'static>, command: Command) {
+    // SAFETY: only CPU3 can acquire this mailbox. PREPARED excludes CPU0
+    // until the initialized command is published with release ordering.
+    unsafe { (*addr_of_mut!(COMMAND)).write(command) };
+    credit.publish();
+}
+
 pub(super) fn send(command: Command) -> Result<(), Error> {
+    // The ordinary mailbox entry cannot bypass mutation precharge.
+    if matches!(command, Command::Fsync(_) | Command::Namespace(_)) {
+        return Err(Error::Unauthorized);
+    }
     if cyxia_arch_aarch64::cpu::registered_slot() != Some(super::CPU) || !available() {
         return Err(Error::Busy);
     }
@@ -422,7 +442,11 @@ pub(in super::super::super) fn turn(
                     acknowledge(writer, mounted, config, *caller, frame, *receipt, *target)
                 })
                 .map(|()| Some(ResultBody::Ack)),
-            Command::AckNamespace { caller, frame } => verify_metadata_writes(writer, mounted)
+            Command::AckRetained {
+                caller,
+                frame,
+                scope,
+            } => verify_metadata_writes(writer, mounted)
                 .and_then(|()| {
                     let owner = Owner {
                         mounted,
@@ -430,17 +454,18 @@ pub(in super::super::super) fn turn(
                         service_generation: caller.service_generation,
                         protected_inode: audit_inode,
                     };
-                    transactions::ack_namespace_ticket(
+                    transactions::ack_retained_ticket(
                         writer,
                         &owner,
                         &mut Workspace::new(),
                         *caller,
                         frame,
+                        *scope,
                         reserve,
                     )
                 })
                 .map(|receipt| {
-                    Some(ResultBody::NamespaceAck(encode_receipt_reply(
+                    Some(ResultBody::RetainedAck(encode_receipt_reply(
                         *caller, receipt,
                     )))
                 }),

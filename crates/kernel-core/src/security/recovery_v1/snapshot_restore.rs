@@ -11,9 +11,9 @@ use crate::security::{
     },
     file_mount_v1::MountedSnapshots,
     snapshot_restore_native_v1::{
-        ADMISSION_IMAGES, TERMINAL_IMAGES, TERMINAL_PREFIX, WITNESS_IMAGES, WITNESS_PREFIX,
-        prepared_protection, recovery_row_home, restore_descriptor, restore_projection,
-        restore_receipt, restore_row, restored_protection,
+        ADMISSION_IMAGES, RestartPrefix, TERMINAL_IMAGES, TERMINAL_PREFIX, WITNESS_IMAGES,
+        WITNESS_PREFIX, prepared_protection, recovery_row_home, restore_descriptor,
+        restore_projection, restore_receipt, restore_row, restored_protection,
     },
     snapshot_service_v4::{Operation, RECOVERY_SLOT, RestoreMode, SnapshotRequest},
 };
@@ -109,6 +109,7 @@ enum Stage {
 
 #[derive(Default)]
 pub struct RestoreReplay {
+    restarts: RestartPrefix,
     predecessor: Option<Group<WITNESS_IMAGES>>,
     prepared: Option<Group<ADMISSION_IMAGES>>,
     settled: Option<Group<TERMINAL_IMAGES>>,
@@ -118,6 +119,13 @@ pub struct RestoreReplay {
 }
 
 impl RestoreReplay {
+    pub fn after_restarts(restarts: RestartPrefix) -> Self {
+        Self {
+            restarts,
+            ..Self::default()
+        }
+    }
+
     pub const fn starts(tx: RedoTransaction, home: u32) -> bool {
         home == SNAPSHOT_PROTECTION_BLOCK && witness_count(tx).is_some()
     }
@@ -163,9 +171,7 @@ impl RestoreReplay {
         };
         let (wanted_len, wanted_home) = match stage {
             Stage::Witness => {
-                if checkpoint.checkpoint_lsn.checked_add(5) != Some(tx.begin_lsn)
-                    || checkpoint.generation.checked_add(1) != Some(tx.txid)
-                {
+                if self.restarts.witness_origin(checkpoint)? != (tx.begin_lsn, tx.txid) {
                     return Err(Error::Unauthorized);
                 }
                 let len = witness_count(tx).ok_or(Error::Unauthorized)?;

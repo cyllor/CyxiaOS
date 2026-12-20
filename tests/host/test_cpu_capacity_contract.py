@@ -1,4 +1,4 @@
-"""Static guard for the independent capacities currently capped at four CPUs.
+"""Static guard for the shared CPU capacity and the legacy diagnostic profile.
 
 This is a host text contract, not a QEMU/native CPU-count run. It prevents a
 single-constant "4 -> 8" edit from looking like an architecture-wide change
@@ -65,19 +65,32 @@ class CpuCapacityContractTests(unittest.TestCase):
             ).read_text(),
         )
 
+    def test_native_signed_recovery_tracks_all_slots(self):
+        directory = ROOT / "kernel/src/arch/aarch64/production"
+        events = (directory / "recovery.rs").read_text()
+        durable = (directory / "recovery/durable.rs").read_text()
+        self.assertIn("recovery_proof_v3::ACCUMULATOR_COUNT", events)
+        self.assertIn("[Slot; ACCUMULATOR_COUNT]", events)
+        self.assertIn("EVENTS: [AtomicU64; ACCUMULATOR_COUNT]", events)
+        self.assertIn("persisted_count: [u64; ACCUMULATOR_COUNT]", durable)
+        self.assertNotIn("recovery_proof_v2::{ACCUMULATOR_COUNT", durable)
+        self.assertIn("if i >= ACCUMULATOR_COUNT", durable)
+        self.assertIn("STOPPED_WRITERS.load(Ordering::Acquire) & bit == 0", durable)
+
     def test_transition_page_is_already_exactly_full_at_eight_cpus(self):
         transitions = (
             ROOT / "crates/kernel-core/src/security/memory/transitions.rs"
         ).read_text()
-        slots = constant(transitions, "BBM_TRANSITION_SLOTS")
+        self.assertIn("BBM_TRANSITION_SLOTS: usize = CPU_COUNT * PER_CPU_SLOTS;", transitions)
         page_bytes = constant(transitions, "BBM_TRANSITION_PAGE_BYTES")
         snapshots = constant(transitions, "BBM_TARGET_SET_SLOTS")
         per_cpu = constant(transitions, "PER_CPU_SLOTS")
         self.assertIn(
-            "pub const CPU_COUNT: usize = BBM_TRANSITION_SLOTS / PER_CPU_SLOTS;",
+            "pub const CPU_COUNT: usize = cyxia_contracts::CPU_CAPACITY;",
             transitions,
         )
-        cpu_count = slots // per_cpu
+        cpu_count = constant((ROOT / "crates/contracts/src/platform.rs").read_text(), "BOOT_CPUS")
+        slots = cpu_count * per_cpu
         self.assertEqual((slots, page_bytes, snapshots, per_cpu, cpu_count),
                          (128, 8192, 16, 16, 8))
         self.assertIn("core::mem::size_of::<TransitionRecord>() == 56", transitions)

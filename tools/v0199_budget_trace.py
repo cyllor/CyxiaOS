@@ -71,7 +71,8 @@ def verify_trace(raw, summary, replacement_roles=None, recovery_slices=None, *, 
 def _replay_intervals(intervals, origin, summary, replacement_roles=None, recovery_slices=None,
                       *, boot_accounting=None, signed_roles=None, opening_recovery=None,
                       sec_s_load=False, native_d01=False, native_snapshot=False, supervisor_audit=False,
-                      ordinary_start=None):
+                      ordinary_start=None, general_epoch=None):
+    general_ns = 0
     wall, counter, before = origin
     boot_intervals, boot_end, boot_cpu_ns = boot_accounting or (0, 0, 0)
     signed = signed_roles is not None
@@ -170,6 +171,13 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
         last_window = max(wall, end - 1) // WINDOW
         enter(start_window)
         role = None
+        if scope == 0x80 and general_epoch is not None:
+            require(signed and actor_id == 0x104 and generation == general_epoch
+                    and deadline == 0 and 0 < quota <= actual and any(all_role_returns),
+                    "invalid CPU0 GENERAL handoff")
+            general_ns += quota
+            actual -= quota
+            scope = quota = actor_id = generation = 0
         if scope == 0:
             require(quota == deadline == actor_id == generation == 0,
                     "coordination gap contains a role grant")
@@ -293,7 +301,7 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
     finish_window()
     elapsed, accounted, upper, gaps, begin_ns, end_ns, *classes = summary
     require((begin_ns, end_ns) == (start_wall, wall), "trace wall endpoints differ from summary")
-    require(0 < elapsed == accounted == counter - start_counter == sum(lifetime)
+    require(0 < elapsed == accounted == counter - start_counter == sum(lifetime) + general_ns
             and lifetime == classes and peak == upper and (signed or gaps == crossing_gaps),
             "trace does not conserve the reported CPU0 charges")
     if replacement_roles is not None:
@@ -305,6 +313,9 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
                 "trace recovery slices differ from native evidence")
     result = {"budget_intervals_replayed": index, "budget_grants_replayed": grants,
               "budget_max_window_upper_ns": peak, "budget_accounting_replayed": True}
+    if general_epoch is not None:
+        require(general_ns > 0, "missing CPU0 GENERAL handoff")
+        result["cpu0_general_cpu_ns"] = general_ns
     if signed:
         complete = [w["window"] for w in windows if start_wall // WINDOW < w["window"] < wall // WINDOW
                     and all(w["role_returns"])]
@@ -331,6 +342,12 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
             "wrong signed CPU0 trace size")
     (magic, version, count, wall, tick, before, epoch, phase_start, phase_end,
      end_wall, end_tick, charged, peak, idle, *classes) = SIGNED_HEADER.unpack_from(raw)
+    # Catalog v4/v5 are the v2/v3 layouts with explicit GENERAL rows.
+    # Historical traces still reject the new scope and require the old totals.
+    general_epoch = boot_epoch if version in (4, 5) else None
+    if general_epoch is not None:
+        require(business_entropy_budget is not None, "missing CPU0 business admission")
+        version -= 2
     size, capacity = trace_sizes.get(version, (0, 0))
     require(magic == SIGNED_MAGIC and len(raw) == size and 0 < count < capacity,
             "unsealed signed CPU0 trace")
@@ -448,7 +465,7 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
         intervals, (wall, tick, before), replay, signed_roles=roles,
         recovery_slices=(len(all_recovery), max(all_recovery)), sec_s_load=sec_s_load,
         native_d01=native_d01, native_snapshot=native_snapshot, supervisor_audit=supervisor_audit,
-        ordinary_start=ordinary_start,
+        ordinary_start=ordinary_start, general_epoch=general_epoch,
     )
     if frame_budget is not None:
         result.update(boot_frame_meta_recovery_batches=len(frame_recovery),

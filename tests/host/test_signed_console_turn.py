@@ -3,6 +3,7 @@
 MMIO uses an aligned RAM register page and clocks are explicit host seams.
 The tests establish continuation and accounting behavior, not native WCET.
 """
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -36,6 +37,20 @@ def source(historical=False):
             .replace('// ACTUAL_TURN', (production / 'signed_resident/console_turn.rs').read_text()))
 
 
+def exact_library(path, name):
+    deps = path.parent if path.parent.name == 'deps' else path.parent / 'deps'
+    candidates = list(deps.glob('lib' + name + '-*.rlib'))
+    exact = [candidate for candidate in candidates if candidate.samefile(path)]
+    if not exact:
+        # Cargo may copy an artifact on volumes without hard links. Require
+        # unique byte equality even when distinct files share size and mtime.
+        exact = [candidate for candidate in candidates
+                 if filecmp.cmp(path, candidate, shallow=False)]
+    if len(exact) != 1:
+        raise AssertionError('missing exact current library ' + name)
+    return exact[0]
+
+
 def build_dependencies():
     result = subprocess.run([os.environ.get('CARGO', 'cargo'), 'build', '--locked', '--offline',
         '--lib', '-p', 'cyxia-kernel-core', '-p', 'cyxia-driver-pl011',
@@ -51,15 +66,28 @@ def build_dependencies():
                 'cyxia_kernel_core', 'cyxia_driver_pl011', 'cyxia_contracts'):
             files = [Path(p) for p in row['filenames'] if p.endswith('.rlib')]
             if len(files) == 1:
-                path = files[0]
-                deps = path.parent if path.parent.name == 'deps' else path.parent / 'deps'
-                exact = [p for p in deps.glob('lib' + name + '-*.rlib') if p.samefile(path)]
-                if len(exact) != 1:
-                    raise AssertionError('missing exact current library ' + name)
-                libraries[name] = exact[0]
+                libraries[name] = exact_library(files[0], name)
     if len(libraries) != 3:
         raise AssertionError('missing current console dependencies')
     return libraries
+
+
+class LibrarySelectionTests(unittest.TestCase):
+    def test_copied_artifact_requires_one_exact_match(self):
+        with tempfile.TemporaryDirectory(prefix='cyx-console-lib-') as directory:
+            path = Path(directory) / 'libunit.rlib'
+            deps = path.parent / 'deps'
+            deps.mkdir()
+            path.write_bytes(b'current')
+            stale, current = deps / 'libunit-old.rlib', deps / 'libunit-new.rlib'
+            stale.write_bytes(b'earlier')
+            with self.assertRaises(AssertionError):
+                exact_library(path, 'unit')
+            current.write_bytes(path.read_bytes())
+            self.assertEqual(exact_library(path, 'unit'), current)
+            (deps / 'libunit-other.rlib').write_bytes(path.read_bytes())
+            with self.assertRaises(AssertionError):
+                exact_library(path, 'unit')
 
 
 class SignedConsoleTurnTests(unittest.TestCase):

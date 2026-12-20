@@ -4,6 +4,7 @@ EL0 entry, syscall inputs, handlers and clocks are host seams. The real owner
 decides whether to resume on the original dispatch and when to block. These
 checks do not measure native execution time.
 """
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -22,6 +23,8 @@ def source_program():
     drive = block(owner, "pub(super) fn drive(")
     worker = BUSINESS.with_suffix(".rs").read_text()
     return (HARNESS.replace("// SCHEDULER", scheduler_source())
+            .replace("ACTUAL_SLOTS", json.dumps(str(BUSINESS / "unified_slots.rs")))
+            .replace("// RECORD", block(worker, "fn business_record("))
             .replace("// SLICE", declaration(worker, "MAX_SLICE_NS"))
             .replace("// MARGIN", declaration(owner, "EXIT_MARGIN_NS"))
             .replace("// DRIVE", drive)
@@ -51,6 +54,9 @@ class FileOwnerTurnTests(unittest.TestCase):
 
 HARNESS = r'''
 #![allow(dead_code)]
+#[path = ACTUAL_SLOTS]
+mod unified_slots;
+// RECORD
 // SCHEDULER
 use domains::{Error, ObjectKey, tasks::{Dispatch, Scheduler, CpuLayout, ThreadSpec, RunState}};
 use std::cell::{Cell,RefCell};
@@ -111,7 +117,8 @@ fn lifecycle_call(_: &mut Context, sleep:&mut Option<u64>, call:Call)->RunState 
     if call.operation==Syscall::Sleep { *sleep=Some(40); RunState::Blocked }
     else { RunState::Runnable }
 }
-fn enter(_:usize,context:&mut Context,_:Root,_:(),deadline:u64)->Option<Returned>{
+fn enter(record:usize,context:&mut Context,_:Root,_:(),deadline:u64)->Option<Returned>{
+    assert_eq!(unified_slots::slot_of(record), Some(3));
     use signed_exec_trap::Return;
     let op=CALLS.with_borrow_mut(|queue|queue.pop_front().expect("unexpected extra EL0 entry"));
     // A resumed ACK still uses the earlier absolute stop, never a fresh timer.

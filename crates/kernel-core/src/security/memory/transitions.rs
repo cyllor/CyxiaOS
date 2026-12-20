@@ -3,13 +3,13 @@
 use super::{Error, PAGE_SIZE};
 
 pub const METADATA_BATCH_MAX: usize = 16;
-pub const BBM_TRANSITION_SLOTS: usize = 128;
+pub const BBM_TRANSITION_SLOTS: usize = CPU_COUNT * PER_CPU_SLOTS;
 // This internal representation uses 128 56-byte records and sixteen shared
 // eight-CPU snapshots, exactly filling the 8 KiB protected contract.
 pub const BBM_TRANSITION_PAGE_BYTES: usize = 8192;
 pub const BBM_TARGET_SET_SLOTS: usize = 16;
 const PER_CPU_SLOTS: usize = 16;
-pub const CPU_COUNT: usize = BBM_TRANSITION_SLOTS / PER_CPU_SLOTS;
+pub const CPU_COUNT: usize = cyxia_contracts::CPU_CAPACITY;
 
 const INVALIDATING: u16 = 1;
 const WAIT_ACK: u16 = 2;

@@ -546,6 +546,26 @@ fn waiting_publisher_and_controller_each_get_first_access_to_shared_credit() {
 }
 
 #[test]
+fn controller_resolve_keeps_the_captured_request_until_a_full_turn() {
+    let mut task = Task::default();
+    task.decision_svc = Some(StoppedDecisionSvc {
+        phase:DecisionServicePhase::Resolve, startup_register:false, snapshot_read:false,
+    });
+    task.context.regs[8] = 0x50;
+    let floor = |task:&Task| minimum_decision_grant(
+        BOOT+1,Role::DeterministicController,task,DECISION_DOMAIN_LIMIT_NS);
+    // The 349,917 ns turn observed on a 273,956 ns tail must be deferred.
+    assert!(273_956 < floor(&task));
+    assert_eq!(floor(&task), CONTROL_DECISION_TURN_NS);
+    assert!(floor(&task) <= DECISION_DOMAIN_LIMIT_NS);
+    task.decision_svc.as_mut().unwrap().phase = DecisionServicePhase::Ingress;
+    assert_eq!(floor(&task), DECISION_ROLE_QUANTUM_NS);
+    task.decision_svc.as_mut().unwrap().phase = DecisionServicePhase::Resolve;
+    task.context.regs[8] = 0x41;
+    assert_eq!(floor(&task), DECISION_ROLE_QUANTUM_NS);
+}
+
+#[test]
 fn late_registration_cannot_spend_a_partial_window_on_an_unusable_row() {
     let mut budget = Cpu0BudgetLedger::new();
     assert_eq!(phases(&mut budget,START), [1,2,3]);
@@ -638,5 +658,5 @@ class SignedControlSnapshot(unittest.TestCase):
                 cwd=ROOT, text=True, capture_output=True, timeout=180,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("18 passed; 0 failed", result.stdout)
+            self.assertIn("19 passed; 0 failed", result.stdout)
             print(result.stdout)

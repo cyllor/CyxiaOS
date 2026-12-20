@@ -361,7 +361,7 @@ fn fixed_profile_checks_the_controller_before_sharing_it() {
 const REQUIRED_ONLINE: u64 = 15;
 const BUSINESS_MASK: u64 = 14;
 const CLOSED: u64 = u64::MAX;
-mod unified_slots { pub const RECORD_MASK: u64 = 0b1111; }
+#[path = "ACTUAL_SLOTS"] mod unified_slots;
 static AFFINITIES: [AtomicU64; 8] = [const { AtomicU64::new(u64::MAX) }; 8];
 static ONLINE: AtomicU64 = AtomicU64::new(0);
 static PREPARED: AtomicU64 = AtomicU64::new(15);
@@ -378,7 +378,7 @@ impl ConfirmedBootPolicy<'_> { fn boot_epoch(&self) -> u64 { *self.0 } }
 // ACTUAL_IDENTITY
 // ACTUAL_SEAL
 #[test]
-fn seal_needs_the_bootstrap_affinity_and_exact_online_set() {
+fn seal_requires_all_homes_and_distinct_registered_affinities() {
     let count = 4;
     let affinities = [0x81_0000_0007, 7, 0x302, 0];
     // ACTUAL_HANDOFF
@@ -386,11 +386,17 @@ fn seal_needs_the_bootstrap_affinity_and_exact_online_set() {
     ONLINE.store(REQUIRED_ONLINE, Ordering::Release);
     assert_eq!(seal_prepared(&policy), Err(Error::Denied), "same Aff0, different Aff3");
     MPIDR.store(affinities[0], Ordering::Release);
-    for mask in [1, 3, 7, 31] {
+    for mask in [1, 3, 7, 31, 0x10f] {
         ONLINE.store(mask, Ordering::Release);
         assert_eq!(seal_prepared(&policy), Err(Error::Denied));
     }
     assert_eq!(STAGED_EPOCH.load(Ordering::Acquire), 0);
+    ONLINE.store(31, Ordering::Release);
+    AFFINITIES[4].store(affinities[0], Ordering::Release);
+    assert_eq!(seal_prepared(&policy), Err(Error::Denied));
+    AFFINITIES[4].store(0x1004, Ordering::Release);
+    assert!(staging_inventory_valid());
+    assert_eq!(unified_slots::record_of(4), None);
     ONLINE.store(REQUIRED_ONLINE, Ordering::Release);
     assert_eq!(seal_prepared(&policy), Ok(()));
     assert_eq!(STAGED_EPOCH.load(Ordering::Acquire), 41);
@@ -399,7 +405,9 @@ fn seal_needs_the_bootstrap_affinity_and_exact_online_set() {
         harness = harness.replace("// ACTUAL_CHECK", startup[start:end])
         harness = harness.replace("// ACTUAL_COUNT", function(gic, "pub fn cpu_interface_count("))
         harness = harness.replace("// ACTUAL_HANDOFF", function(startup, "for (slot, &affinity) in affinities"))
-        harness = harness.replace("// ACTUAL_IDENTITY", function(signed, "fn on_signed_cpu("))
+        harness = harness.replace("ACTUAL_SLOTS", str(RESIDENT.parent / "signed_business/unified_slots.rs"))
+        harness = harness.replace("// ACTUAL_IDENTITY", function(signed, "fn on_signed_cpu(")
+                                  + function(signed, "fn staging_inventory_valid("))
         harness = harness.replace("// ACTUAL_SEAL", function(signed, "fn seal_prepared("))
         with tempfile.TemporaryDirectory(prefix="cyx-signed-gic-") as work:
             source, binary = Path(work) / "gic.rs", Path(work) / "gic"

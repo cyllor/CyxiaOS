@@ -2600,6 +2600,15 @@ mod tests {
 
     #[test]
     fn native_restore_continues_only_the_exact_checkpointed_preparation() {
+        run_native_restore(false);
+    }
+
+    #[test]
+    fn native_restore_after_role_restart_replays_the_exact_original_intent() {
+        run_native_restore(true);
+    }
+
+    fn run_native_restore(restart: bool) {
         use crate::{
             control_plane::Identity,
             security::{
@@ -2615,7 +2624,9 @@ mod tests {
                     RecoveryWorkspace, RedoImage,
                     resident::{Journal, Record, snapshot_restore::RestoreReplay},
                 },
-                snapshot_restore_native_v1::{RestoreWorkspace, restore},
+                snapshot_restore_native_v1::{
+                    RestartPrefix, RestoreWorkspace, restore_after_restarts,
+                },
                 snapshot_service_v4::{
                     CallBinding, FileReqKey, SnapshotGrant, SnapshotKey, SnapshotRequest,
                     encode_request,
@@ -2750,7 +2761,8 @@ mod tests {
         let mut work = RecoveryWorkspace::new();
         let mut census = Workspace::new();
         let mut restore_work = Box::new(RestoreWorkspace::new());
-        for (continuing, expected_lsn) in [(false, 32), (true, 73)] {
+        for (continuing, expected_lsn) in [(false, 32), (true, if restart { 76 } else { 73 })] {
+            let mut prefix = RestartPrefix::default();
             let mut state = SecurityStateStoreV2::decode(&raw.durable.0[&STATE_HOME][..]).unwrap();
             state.state_generation += 1;
             state.last_boot_epoch = checkpoint.generation;
@@ -2780,6 +2792,25 @@ mod tests {
                         |_| Ok(()),
                     )
                     .unwrap();
+                if restart && continuing {
+                    let mut next = state;
+                    next.state_generation += 1;
+                    next.service_generations[0] += 1;
+                    let mut invalid = next;
+                    invalid.service_generations[1] += 1;
+                    assert_eq!(prefix.after_restart(state, invalid), Err(Error::Conflict));
+                    prefix = prefix.after_restart(state, next).unwrap();
+                    writer
+                        .append(
+                            writer.prepare(1).unwrap(),
+                            &[RedoImage {
+                                home: STATE_HOME,
+                                contents: &next.encode().unwrap(),
+                            }],
+                            |_| Ok(()),
+                        )
+                        .unwrap();
+                }
             }
             // The first caller loses the Prepared COMMIT response. The
             // second stages a fresh BootPair and uses the original key.
@@ -2813,7 +2844,7 @@ mod tests {
             };
             let owned = mount.snapshot.unwrap();
             let mut call = |request: &SnapshotRequest<'_>, fence, protected_inode| {
-                restore(
+                restore_after_restarts(
                     &mut writer,
                     &mut mount,
                     binding,
@@ -2830,6 +2861,7 @@ mod tests {
                     &mut restore_work,
                     |home| census.history_owns_for(&owned, home),
                     || fence,
+                    prefix,
                 )
             };
             if continuing {
@@ -2871,7 +2903,10 @@ mod tests {
                 raw.durable.0.insert(tail, Box::new(replayed_tail));
             }
 
+            // Reconstruct the prefix from the cold journal, independently
+            // of both the live writer's counter and volatile role state.
             let mut replay = RestoreReplay::default();
+            let mut observed = RestartPrefix::default();
             let mut tx = None;
             let mut index = 0;
             let mut journal = Journal::inspect(&mut raw, &mut work, checkpoint, None, |record| {
@@ -2882,7 +2917,23 @@ mod tests {
                     }
                     Record::Image { home, contents } => {
                         if let Some(plan) = tx {
-                            replay.image(plan, index, home, contents, checkpoint)?;
+                            if home == STATE_HOME {
+                                assert_eq!(plan.log_blocks, 4);
+                                observed = observed.after_restart(
+                                    state,
+                                    SecurityStateStoreV2::decode(contents)?,
+                                )?;
+                                replay = RestoreReplay::after_restarts(observed);
+                            } else {
+                                if restart && continuing && RestoreReplay::starts(plan, home) {
+                                    assert_eq!(
+                                        RestoreReplay::default()
+                                            .image(plan, index, home, contents, checkpoint),
+                                        Err(Error::Unauthorized)
+                                    );
+                                }
+                                replay.image(plan, index, home, contents, checkpoint)?;
+                            }
                             index += 1;
                         }
                     }
@@ -2891,6 +2942,7 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+            assert_eq!(observed, prefix);
             assert!(replay.has_full_inode_witness());
             assert_eq!(replay.commit_lsn(), continuing.then_some(expected_lsn));
             let selected = SuperblockV1 {
