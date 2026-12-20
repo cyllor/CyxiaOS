@@ -263,8 +263,11 @@ impl WaitAttribution {
 
 /// A linear, already-applied completion. Failure to settle its service grant
 /// retains APPLIED custody; neither another recovery turn nor the worker can
-/// repeat application or release its dispatch permit.
-pub(in super::super) struct Completion(Applied<'static, Request, Receipt>);
+/// repeat application or release its dispatch permit. The remaining fields
+/// retain the original mailbox slot and the pre-settlement realtime
+/// classification for an opt-in completion hint; neither is authority or used
+/// to claim or apply a record.
+pub(in super::super) struct Completion(Applied<'static, Request, Receipt>, usize, bool);
 
 pub(super) fn pending() -> bool {
     MAILBOXES.iter().any(Mailbox::pending)
@@ -604,9 +607,9 @@ fn recover_current(
         release_scheduler();
         return Ok(None);
     };
+    let request = claim.request();
     #[cfg(feature = "unified-cpu-pool")]
     {
-        let request = claim.request();
         let key = claim.key();
         if usize::from(request.dispatch.cpu) != slot
             || request.dispatch.core_generation != key.generation
@@ -619,15 +622,36 @@ fn recover_current(
             return Err(SvcError::Unauthorized);
         }
     }
-    let receipt = access_scheduler(|scheduler| apply(scheduler, claim.request()));
+    let (receipt, realtime) = access_scheduler(|scheduler| {
+        // Classify the exact live dispatch before apply retires it. This is a
+        // read under the scheduler gate and must never affect settlement.
+        #[cfg(cyxia_business_realtime)]
+        let realtime = scheduler
+            .active_is_realtime(&request.dispatch)
+            .unwrap_or(false);
+        #[cfg(not(cyxia_business_realtime))]
+        let realtime = false;
+        (apply(scheduler, request), realtime)
+    });
     NEXT.store((slot + 1) % CPUS, Ordering::Relaxed);
-    Ok(Some(Completion(claim.applied(receipt))))
+    Ok(Some(Completion(claim.applied(receipt), slot, realtime)))
 }
 
 pub(super) fn complete(completion: Completion) {
+    #[cfg(cyxia_business_realtime)]
+    let (slot, realtime) = (completion.1, completion.2);
     completion
         .0
         .complete()
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     signal_scheduler_event();
+    // The mailbox is COMPLETE before this best-effort IPI. Send it only for a
+    // dispatch classified as realtime before apply: GENERAL work consumes the
+    // existing scheduler gate and must not multiply GIC traffic. Other builds
+    // keep the existing timer-only wake path. The hint never claims or
+    // applies a record and the worker's POLL_NS fallback remains mandatory.
+    #[cfg(cyxia_business_realtime)]
+    if realtime {
+        super::wake_completed_worker(slot);
+    }
 }
