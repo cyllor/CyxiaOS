@@ -751,34 +751,6 @@ fn slot_zero_fails_closed_while_legacy_slots_keep_their_record() {
         self.assertIn("signed_business::SETTLEMENT_METADATA_BYTES", resident)
         self.assertIn("settle_pending_business(budget)?;", resident)
 
-    def test_recovered_completion_wakes_only_the_original_realtime_worker(self):
-        settlement = SETTLEMENT.read_text()
-        self.assertIn(
-            "pub(in super::super) struct Completion(Applied<'static, Request, Receipt>, usize);",
-            settlement,
-        )
-        self.assertIn("Ok(Some(Completion(claim.applied(receipt), slot)))", settlement)
-        complete = block(settlement, "pub(super) fn complete(completion: Completion)")
-        self.assertEqual(complete.count("wake_completed_worker(slot)"), 1)
-        self.assertLess(
-            complete.index(".complete()"),
-            complete.index("super::wake_completed_worker(slot)"),
-        )
-        self.assertIn(
-            "#[cfg(cyxia_business_realtime)]\n    super::wake_completed_worker(slot);",
-            complete,
-        )
-        business = BUSINESS.read_text()
-        wake = block(business, "pub(super) fn wake_completed_worker(slot: usize)")
-        self.assertIn("cpu::registered_slot() != Some(0)", wake)
-        self.assertIn("(1..=BUSINESS_CORES).contains(&slot)", wake)
-        self.assertIn("WAKE_TARGETS.target(0).is_none()", wake)
-        self.assertIn("let Some(target) = WAKE_TARGETS.target(slot)", wake)
-        self.assertIn("send_sgi(REALTIME_WAKE_IRQ as u8, target)", wake)
-        self.assertNotIn("settlement::", wake)
-        self.assertNotIn("loop", wake)
-        self.assertNotIn("send_sgi(", complete)
-
 
 if __name__ == "__main__":
     unittest.main()

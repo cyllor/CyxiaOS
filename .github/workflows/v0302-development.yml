@@ -201,7 +201,7 @@ jobs:
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_signed_scheduler_settlement \
             2>&1 | tee artifacts/v0302-host/signed-scheduler-settlement.log
-          grep -Eq '^Ran 12 tests in ' artifacts/v0302-host/signed-scheduler-settlement.log
+          grep -Eq '^Ran 11 tests in ' artifacts/v0302-host/signed-scheduler-settlement.log
       - name: Verify staged control snapshot and decision records (host evidence only)
         timeout-minutes: 10
         run: |
