@@ -428,6 +428,51 @@ fn replay_window(events: &[i64], guarded: bool, high_water: u64) -> (u64, bool, 
     assert_eq!(attempts[0].0,WINDOW_NS-1);assert_eq!(attempts[0].1,Err(Error::Exhausted));
     assert_eq!(attempts[1].0,WINDOW_NS);assert!(attempts[1].1.is_ok());
 }
+#[test] fn small_console_grants_keep_time_for_the_last_byte_and_settlement() {
+    // Grant / actual pairs from PR 402, rt-default attempts 1 and 2. The
+    // boundary clocks below are synthetic, not sampled intermediate ticks.
+    for (quota,actual) in [(127_617,127_770),(134_994,135_192),
+                           (139_172,141_036),(133_143,134_965)] {
+        let mut b=Budget::new(0);
+        let start=clock();
+        let grant=b.ledger.reserve_kernel_with_wall(0,Class::Coordination,quota,MAX_WALL_NS,1).unwrap();
+        let mut queue=OutputQueue::<128>::new();
+        queue.enqueue(b"abc").unwrap();
+        let mut uart=Pl011{blocked:false,written:Vec::new()};
+        let mut turn=console_turn::ConsoleTurn::begin(start,grant,3,0,None);
+        let used=quota-50_000-100;
+        advance(used,used);
+        // Each accepted byte costs 100 ns in this fixture. Stop exactly at
+        // the checkpoint and preserve the rest for a new, paid turn.
+        resident::drain_console_before(&mut uart,&mut queue,&mut |s|turn.permitted(s));
+        assert_eq!(uart.written,b"a");
+        assert_eq!(queue.pending(),2);
+        advance(45_000,45_000);
+        turn.io_finished(queue.pending(),0);
+        assert_eq!(b.settle(grant,start,0),Ok(quota-5_000));
+        let next=clock();
+        let grant=b.ledger.reserve_kernel_with_wall(0,Class::Coordination,quota,MAX_WALL_NS,next.wall).unwrap();
+        let mut turn=console_turn::ConsoleTurn::begin(next,grant,2,0,None);
+        resident::drain_console_before(&mut uart,&mut queue,&mut |s|turn.permitted(s));
+        assert_eq!(uart.written,b"abc");
+        assert_eq!(queue.pending(),0);
+        // An actual overrun must still be charged and surfaced in full.
+        advance(actual-200,actual-200);
+        assert_eq!(b.settle(grant,next,0),Err(Fault::Budget(actual,quota)));
+        assert_eq!(b.ledger.kernel_coordination_spent(),quota-5_000+actual);
+    }
+}
+#[test] fn console_stop_respects_wall_limit_and_large_grants_keep_quarter_margin() {
+    for (quota,margin) in [(MIN_CONSOLE_TURN_NS,50_000),(200_000,50_000),(500_000,125_000)] {
+        let mut b=Budget::new(0);
+        let grant=b.ledger.reserve_kernel_with_wall(0,Class::Coordination,quota,MAX_WALL_NS,1).unwrap();
+        let mut turn=console_turn::ConsoleTurn::begin(clock(),grant,0,0,None);
+        wall_at(grant.deadline_ns()-margin-1);
+        assert!(turn.permitted(resident::ConsoleStep::Receive));
+        advance(1,0);
+        assert!(!turn.permitted(resident::ConsoleStep::Receive));
+    }
+}
 #[test] fn successful_partial_turn_keeps_original_retry_and_headroom_admission() {
     let mut b=Budget::new(0);let mut state=State::pending();
     production_iterations(&mut b,&mut state,&[Step::at(1),Step::at(CONSOLE_RETRY_NS+1)]).unwrap();

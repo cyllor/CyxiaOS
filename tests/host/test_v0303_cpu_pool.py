@@ -53,6 +53,16 @@ def snapshot(second=False, override=None):
 
 
 class CpuPoolEvidence(unittest.TestCase):
+    def test_domain_budget_trial_is_an_independent_migration_only_plan(self):
+        self.assertEqual(pool.plan(pool.CASES)["kind"], "SIGNED_CPU_POOL")
+        trial = pool.plan(("migration",), domain_budget_trial=True)
+        self.assertEqual(trial["kind"], "SIGNED_DOMAIN_BUDGET_TRIAL")
+        self.assertEqual(trial["migration"], pool.plan(pool.CASES)["migration"])
+        self.assertFalse(trial["formal_verdict"])
+        for cases in (pool.CASES, ("cpu0-rt",), ()):
+            with self.assertRaises(ValueError):
+                pool.plan(cases, domain_budget_trial=True)
+
     def check_rt(self, events=None, probes=None):
         return pool.check_guest("cpu0-rt", events or periodic(),
                                 [probes or {str(i): probe(3) for i in range(4)}])

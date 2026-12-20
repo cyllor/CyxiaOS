@@ -2,6 +2,8 @@ use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
 use cyxia_contracts::task_capacity::TaskCapacity;
 mod completion_supply;
+#[cfg(feature = "unified-cpu-pool")]
+mod domain_accounting;
 mod observation;
 #[cfg(feature = "unified-cpu-pool")]
 mod owner_stop;
@@ -9,10 +11,16 @@ mod owner_stop;
 use owner_stop::OwnerState;
 mod profile;
 mod realtime;
+#[cfg(feature = "unified-cpu-pool")]
+mod recovery_accounting;
 mod telemetry;
 #[cfg(feature = "unified-cpu-pool")]
 mod unified_completion_supply;
 pub use completion_supply::{BusinessReceipt, CompletionReceipt, CompletionSupply};
+#[cfg(feature = "unified-cpu-pool")]
+pub use domain_accounting::{
+    DOMAIN_SCHEDULER_CPUS, DOMAIN_SCHEDULER_SUBJECTS, DOMAIN_SCHEDULER_TURNS, SchedulerDomainBudget,
+};
 pub use observation::GroupResourceObservation;
 #[cfg(feature = "unified-cpu-pool")]
 pub use owner_stop::{
@@ -22,6 +30,10 @@ pub use owner_stop::{
 pub use profile::{BudgetProfile, SchedulingProfile};
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
+#[cfg(feature = "unified-cpu-pool")]
+pub use recovery_accounting::{
+    RecoveryReservation, SCHEDULER_RECOVERY_TURNS, SchedulerRecoveryPool,
+};
 use telemetry::GroupTelemetry;
 pub use telemetry::{
     D01_OBSERVATION_PROFILE, D01_WAIT_SAMPLE_CAPACITY, D01ObservationProfile,
@@ -73,7 +85,9 @@ pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
     + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
     + core::mem::size_of::<Option<CompletionDebt>>() * 64
     + core::mem::size_of::<u64>()
-    + core::mem::size_of::<Option<OwnerState>>() * MAX_THREADS;
+    + core::mem::size_of::<Option<OwnerState>>() * MAX_THREADS
+    + core::mem::size_of::<Option<domain_accounting::DomainAccounting>>()
+    + core::mem::size_of::<Option<recovery_accounting::RecoveryAccounting>>();
 // CPU execution and shared monotonic time are independent native clocks. Only
 // the wall-clock order is comparable here; the separately prepaid CPU
 // reservation below remains the hard execution limit for `actual_ns`.
@@ -411,6 +425,10 @@ pub struct Scheduler {
     stats: SchedulerStats,
     #[cfg(feature = "unified-cpu-pool")]
     owners: [Option<OwnerState>; MAX_THREADS],
+    #[cfg(feature = "unified-cpu-pool")]
+    domain: Option<domain_accounting::DomainAccounting>,
+    #[cfg(feature = "unified-cpu-pool")]
+    recovery: Option<recovery_accounting::RecoveryAccounting>,
 }
 const _: () = assert!(core::mem::size_of::<Scheduler>() <= SCHEDULER_METADATA_LIMIT_BYTES);
 impl Default for Scheduler {
@@ -464,6 +482,10 @@ impl Scheduler {
             },
             #[cfg(feature = "unified-cpu-pool")]
             owners: [const { None }; MAX_THREADS],
+            #[cfg(feature = "unified-cpu-pool")]
+            domain: None,
+            #[cfg(feature = "unified-cpu-pool")]
+            recovery: None,
         }
     }
     /// Candidate-only accounting snapshot used to preflight an owner-bound
@@ -494,6 +516,9 @@ impl Scheduler {
             last_now: self.last_now,
             stats: self.stats,
             owners: [const { None }; MAX_THREADS],
+            // Preflight only local changes. Parent grants must remain unique.
+            domain: None,
+            recovery: None,
         }
     }
     /// The validated window/budget profile in force for this scheduler.
@@ -1395,6 +1420,22 @@ impl Scheduler {
         if self.cpus[cpu].credit.is_some() || self.cpus[cpu].completion.is_some() {
             return Err(Error::Busy);
         }
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.recovery_cpu_blocked(cpu) {
+            return Err(Error::Busy);
+        }
+        #[cfg(feature = "unified-cpu-pool")]
+        if let Some(domain) = self.domain.as_ref() {
+            if completion_ns != 0 || self.home_threads(cpu).any(|t| t.realtime.is_some()) {
+                return Err(Error::Unsupported);
+            }
+            domain.preflight_dispatch(cpu, layout.generation)?;
+            if self.recovery_holds_other_window(now) {
+                return Err(Error::Busy);
+            }
+        }
+        #[cfg(feature = "unified-cpu-pool")]
+        let stats_before_attach = self.stats;
         self.roll(cpu, now)?;
         self.refresh_realtime(cpu, layout.generation, now);
         let realtime_event = self.realtime_event(cpu);
@@ -1595,6 +1636,16 @@ impl Scheduler {
         if guard {
             self.stats.fair_recoveries = self.stats.fair_recoveries.saturating_add(1);
         }
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.domain.is_some()
+            && let Err(error) = self.attach_parent_turn(dispatch, now)
+        {
+            // The task has not run. Return its local reservation before
+            // reporting that the parent could not grant this dispatch.
+            self.cancel_unstarted_local(dispatch, now)?;
+            self.stats = stats_before_attach;
+            return Err(error);
+        }
         Ok(Some(dispatch))
     }
     /// A trusted kernel service may execute a blocked caller's syscall on a
@@ -1609,6 +1660,10 @@ impl Scheduler {
         now: u64,
         maximum_ns: u64,
     ) -> Result<Option<Dispatch>, Error> {
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.domain.is_some() {
+            return Err(Error::Unsupported);
+        }
         let profile = self.profile;
         self.time(now)?;
         let i = self.thread(caller)?;
@@ -1719,6 +1774,10 @@ impl Scheduler {
         Ok(Some(d))
     }
     pub fn resize_dispatch(&mut self, d: Dispatch, reserved_ns: u64) -> Result<Dispatch, Error> {
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.domain.is_some() {
+            return Err(Error::Unsupported);
+        }
         let profile = self.profile;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
@@ -1817,6 +1876,14 @@ impl Scheduler {
     /// across its aligned window. The caller must still own the exact active
     /// dispatch and prove that no task body ran before using this operation.
     pub fn cancel_unstarted(&mut self, d: Dispatch, now: u64) -> Result<(), Error> {
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.domain.is_some() {
+            return self.rollback_unstarted_dispatch(d, now);
+        }
+        self.cancel_unstarted_local(d, now)
+    }
+
+    fn cancel_unstarted_local(&mut self, d: Dispatch, now: u64) -> Result<(), Error> {
         self.time(now)?;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
@@ -1913,6 +1980,13 @@ impl Scheduler {
             .checked_add(1)
             .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
+        // No native stack copy of Scheduler: once all rejection checks
+        // above pass, a real charge must be recorded even on overrun.
+        #[cfg(feature = "unified-cpu-pool")]
+        let parent_closed = match self.domain.as_mut() {
+            Some(domain) => domain.settle(d, actual_ns, finished_ns)?,
+            None => false,
+        };
         self.last_now = self.last_now.max(finished_ns);
         let base = t.spent.saturating_sub(d.reserved_ns);
         let extra = t
@@ -2003,6 +2077,10 @@ impl Scheduler {
             };
             self.stats.overruns = self.stats.overruns.saturating_add(1);
             self.stats.quarantine_mask |= 1u64 << cpu;
+            return Err(Error::Budget);
+        }
+        #[cfg(feature = "unified-cpu-pool")]
+        if parent_closed {
             return Err(Error::Budget);
         }
         // Mandatory minimums and deterministic fairness recovery are not
@@ -2518,6 +2596,10 @@ impl Scheduler {
         if self.cpus[cpu].credit.is_some() || self.cpus[cpu].completion.is_some() {
             return Err(Error::Busy);
         }
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.recovery_cpu_blocked(cpu) {
+            return Err(Error::Busy);
+        }
         if self.cpus[cpu].quarantine_generation != 0 {
             return Err(Error::NotReady);
         }
@@ -2647,6 +2729,10 @@ impl Scheduler {
             return Err(Error::Range);
         }
         if self.cpus[cpu].credit.is_some() || self.cpus[cpu].completion.is_some() {
+            return Err(Error::Busy);
+        }
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.recovery_cpu_blocked(cpu) {
             return Err(Error::Busy);
         }
         let started = finished - actual;

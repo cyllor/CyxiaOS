@@ -118,6 +118,10 @@
     "v0303-control-table-trial": [
       "v0302-candidate"
     ],
+    "v0303-domain-budget-trial": [
+      "cyxia-kernel-core/unified-cpu-pool",
+      "cyxia-prototype/unified-cpu-pool"
+    ],
     "v0303-window-selftest": [
       "v0302-candidate",
       "v020-production"

@@ -2838,6 +2838,8 @@ pub(super) fn dynamic_dispatch_deferred(now: u64) -> bool {
 // ordinary ledger settlement below.
 #[cfg(cyxia_business_package)]
 const SETTLEMENT_CPU_NS: u64 = 250_000;
+#[cfg(all(cyxia_business_package, feature = "v0303-domain-budget-trial"))]
+pub(super) const DOMAIN_MAILBOX_CPU_NS: u64 = SETTLEMENT_CPU_NS;
 #[cfg(cyxia_business_package)]
 const SETTLEMENT_WALL_NS: u64 = 2_000_000;
 /// A09 W06 candidate admission predicate for the settlement caller. There is

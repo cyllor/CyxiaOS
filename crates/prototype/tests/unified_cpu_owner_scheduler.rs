@@ -881,3 +881,730 @@ fn settled_owner_stays_bound_to_the_stop_proof_transition() {
         .unwrap();
     assert_eq!(next.owner(), epoch);
 }
+
+#[cfg(feature = "unified-cpu-pool")]
+mod domain_owner_lifecycle {
+    use core::num::NonZeroU64;
+    use cyxia_contracts::TimeNs;
+    use cyxia_kernel_core::control_plane::Identity;
+    use cyxia_kernel_core::unified_cpu_pool::Error as OwnerError;
+    use cyxia_kernel_core::unified_cpu_pool::{CpuRef as OwnerCpuRef, OwnerEpoch, OwnerState};
+    use cyxia_kernel_core::v0302::budget::{Cadence, GrantKey, GrantRegistry, Interval, Limit};
+    use cyxia_kernel_core::v0302::time::{ExecutionSample, ExecutionTime, Instant};
+    use cyxia_kernel_core::v0302::topology::CpuRef as DomainCpuRef;
+    use cyxia_prototype::domains::{
+        Error, ObjectKey,
+        tasks::{
+            CpuLayout, DOMAIN_SCHEDULER_CPUS, DOMAIN_SCHEDULER_SUBJECTS, DOMAIN_SCHEDULER_TURNS,
+            ExecutionStop, OwnerWiringError, RunState, Scheduler, SchedulerDomainBudget,
+            SchedulingProfile, StopReceipt, ThreadSpec,
+        },
+    };
+
+    const EPOCH: NonZeroU64 = NonZeroU64::MIN;
+    const HZ: NonZeroU64 = NonZeroU64::new(1_000_000_000).unwrap();
+    const PERIOD_NS: u64 = 100_000_000;
+    const JOB_NS: u64 = 2_000_000;
+    const THREAD_BUDGET_NS: u64 = 20_000_000;
+    const TOTAL_NS: u64 = 45_000_000;
+    const SUPPLY_NS: u64 = 45_000_000;
+    const SUBJECT: Identity = Identity {
+        id: 100,
+        generation: 1,
+    };
+    const GRANT: Identity = Identity {
+        id: 1,
+        generation: 1,
+    };
+
+    fn at(ns: u64) -> Instant {
+        Instant {
+            timebase: EPOCH,
+            time: TimeNs(ns),
+        }
+    }
+
+    fn domain_cpu(id: u64) -> DomainCpuRef {
+        DomainCpuRef::new(id, EPOCH)
+    }
+
+    fn owner_cpu(id: u64) -> OwnerCpuRef {
+        OwnerCpuRef::from_u64(id, EPOCH.get()).unwrap()
+    }
+
+    fn layout() -> CpuLayout {
+        CpuLayout {
+            business_mask: 0b11,
+            healthy_mask: 0b11,
+            generation: EPOCH.get(),
+        }
+    }
+
+    fn object(id: u64) -> ObjectKey {
+        ObjectKey { id, generation: 11 }
+    }
+
+    fn sample(cpu_id: u64, ticks: u64) -> ExecutionSample {
+        ExecutionSample {
+            cpu: domain_cpu(cpu_id),
+            counter_generation: EPOCH,
+            ticks,
+        }
+    }
+
+    fn interval(cpu_id: u64, start_ns: u64, end_ns: u64, ticks: u64) -> Interval {
+        Interval {
+            start: at(start_ns),
+            end: at(end_ns),
+            execution: Some(
+                ExecutionTime::measure(sample(cpu_id, 0), sample(cpu_id, ticks), HZ).unwrap(),
+            ),
+        }
+    }
+
+    fn cadence() -> Cadence {
+        Cadence {
+            timebase: EPOCH,
+            anchor_ns: 0,
+            period_ns: NonZeroU64::new(PERIOD_NS).unwrap(),
+        }
+    }
+
+    fn budget() -> SchedulerDomainBudget {
+        let mut grants = GrantRegistry::<4>::new(EPOCH);
+        let mut budget = grants
+            .register_domain::<DOMAIN_SCHEDULER_CPUS, DOMAIN_SCHEDULER_SUBJECTS, DOMAIN_SCHEDULER_TURNS>(
+                GrantKey {
+                    boot_epoch: EPOCH,
+                    grant: GRANT,
+                    config_epoch: EPOCH,
+                    authority_epoch: EPOCH,
+                },
+                cadence(),
+                Limit {
+                    cpu_ns: TOTAL_NS,
+                    parallel: 2,
+                },
+                EPOCH,
+                at(0),
+            )
+            .unwrap();
+        for id in [0u64, 1] {
+            budget.register_cpu(domain_cpu(id), SUPPLY_NS, 0).unwrap();
+        }
+        budget
+            .delegate_subject(
+                SUBJECT,
+                Limit {
+                    cpu_ns: TOTAL_NS,
+                    parallel: 2,
+                },
+            )
+            .unwrap();
+        budget
+    }
+
+    fn fixture() -> Scheduler {
+        let mut scheduler = Scheduler::new_with_domain_budget(
+            SchedulingProfile::LEGACY,
+            cyxia_contracts::task_capacity::TaskCapacity::REFERENCE,
+            budget(),
+            SUBJECT,
+        )
+        .unwrap();
+        scheduler.register_group(object(900)).unwrap();
+        scheduler
+            .admit(
+                ThreadSpec {
+                    key: object(256),
+                    group: object(900),
+                    cpu: 0,
+                    allowed_mask: 0b11,
+                    minimum_ns: 0,
+                    budget_ns: THREAD_BUDGET_NS,
+                },
+                layout(),
+                0,
+            )
+            .unwrap();
+        scheduler
+    }
+
+    fn plain_fixture() -> Scheduler {
+        let mut scheduler = Scheduler::new();
+        scheduler.register_group(object(900)).unwrap();
+        scheduler
+            .admit(
+                ThreadSpec {
+                    key: object(256),
+                    group: object(900),
+                    cpu: 0,
+                    allowed_mask: 0b11,
+                    minimum_ns: 0,
+                    budget_ns: THREAD_BUDGET_NS,
+                },
+                layout(),
+                0,
+            )
+            .unwrap();
+        scheduler
+    }
+
+    fn receipt(actual_ns: u64, finished_ns: u64) -> StopReceipt {
+        StopReceipt {
+            actual_ns,
+            state: RunState::Runnable,
+            finished_ns,
+            ran_workload: true,
+        }
+    }
+
+    fn stage_start(scheduler: &mut Scheduler, cpu: usize) {
+        scheduler
+            .stage_domain_start(cpu, sample(cpu as u64, 0))
+            .unwrap();
+    }
+
+    fn settle_owned_at(
+        scheduler: &mut Scheduler,
+        owned: cyxia_prototype::domains::tasks::OwnedDispatch,
+        actual_ns: u64,
+        finished_ns: u64,
+    ) -> cyxia_prototype::domains::tasks::SettledDispatch {
+        let dispatch = owned.dispatch();
+        let mut stopped = owned.stop(ExecutionStop::Returned);
+        scheduler
+            .stage_domain_measurement(
+                dispatch,
+                interval(
+                    u64::from(dispatch.cpu),
+                    dispatch.started_ns,
+                    finished_ns,
+                    actual_ns,
+                ),
+                None,
+            )
+            .unwrap();
+        scheduler
+            .settle_owned(&mut stopped, receipt(actual_ns, finished_ns))
+            .unwrap()
+    }
+
+    #[test]
+    fn terminal_parent_charge_retires_the_proof_without_moving_the_owner() {
+        for move_requested in [false, true] {
+            for actual in [1, JOB_NS + 1] {
+                let mut scheduler = fixture();
+                stage_start(&mut scheduler, 0);
+                let owned = scheduler
+                    .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+                    .unwrap()
+                    .unwrap();
+                let d = owned.dispatch();
+                let mut stopped = owned.stop(ExecutionStop::Returned);
+                let end = 2 + JOB_NS;
+                scheduler
+                    .stage_domain_measurement(d, interval(0, 1, end, actual), None)
+                    .unwrap();
+                let result = if move_requested {
+                    scheduler
+                        .settle_and_relocate_owned(
+                            &mut stopped,
+                            receipt(actual, end),
+                            1,
+                            layout(),
+                            owner_cpu(0),
+                            owner_cpu(1),
+                            end,
+                        )
+                        .map(|_| ())
+                } else {
+                    scheduler
+                        .settle_owned(&mut stopped, receipt(actual, end))
+                        .map(|_| ())
+                };
+                assert_eq!(result, Err(OwnerWiringError::Scheduler(Error::Budget)));
+                assert!(stopped.is_consumed());
+                assert_eq!(scheduler.active(0), None);
+                assert_eq!(scheduler.thread_cpu(d.thread), Ok(0));
+                assert!(
+                    scheduler
+                        .settle_owned(&mut stopped, receipt(actual, end))
+                        .is_err()
+                );
+                let parent = scheduler.domain_budget().unwrap();
+                assert_eq!(parent.lifetime_actual_ns(), u128::from(actual));
+                assert_eq!(parent.outstanding_turns(), 0);
+                assert!(parent.admissions_closed());
+                assert_eq!(parent.audit(), Ok(()));
+            }
+        }
+    }
+
+    #[test]
+    fn domain_attached_owned_dispatch_settles_both_ledgers_and_rejects_duplicate() {
+        let mut scheduler = fixture();
+
+        stage_start(&mut scheduler, 0);
+        let owned = scheduler
+            .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        let dispatch = owned.dispatch();
+        assert_eq!(dispatch.thread, object(256));
+        assert_eq!(dispatch.cpu, 0);
+        assert_eq!(owned.identity().cpu(), owner_cpu(0));
+        assert_eq!(owned.owner().cpu(), owner_cpu(0));
+        assert_eq!(scheduler.active(0), Some(dispatch));
+        {
+            let parent = scheduler.domain_budget().unwrap();
+            assert_eq!(parent.outstanding_turns(), 1);
+            assert_eq!(parent.subject_account(SUBJECT).unwrap().held_ns, JOB_NS);
+            assert_eq!(parent.cpu_account(domain_cpu(0)).unwrap().held_ns, JOB_NS);
+        }
+
+        let mut stopped = owned.stop(ExecutionStop::Returned);
+        // The parent turn was armed (Running) by the ordinary dispatch path. Its
+        // settlement requires the explicit staged measurement: without it the
+        // attempt fails before either ledger changes and the token stays usable.
+        assert_eq!(
+            scheduler
+                .settle_owned(&mut stopped, receipt(1_500_000, 1_500_001))
+                .unwrap_err(),
+            OwnerWiringError::Scheduler(Error::NotReady)
+        );
+        assert_eq!(scheduler.active(0), Some(dispatch));
+        assert!(!stopped.is_consumed());
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 1);
+        assert_eq!(
+            scheduler
+                .domain_budget()
+                .unwrap()
+                .subject_account(SUBJECT)
+                .unwrap()
+                .held_ns,
+            JOB_NS
+        );
+
+        // A measurement attributed to CPU1 cannot settle the CPU0 grant. It is
+        // refused before the parent turn moves and the exact proof is preserved.
+        scheduler
+            .stage_domain_measurement(dispatch, interval(1, 1, 1_500_001, 1_500_000), None)
+            .unwrap();
+        assert_eq!(
+            scheduler
+                .settle_owned(&mut stopped, receipt(1_500_000, 1_500_001))
+                .unwrap_err(),
+            OwnerWiringError::Scheduler(Error::Stale)
+        );
+        assert_eq!(scheduler.active(0), Some(dispatch));
+        assert!(!stopped.is_consumed());
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 1);
+        assert_eq!(scheduler.domain_budget().unwrap().unknown_turns(), 0);
+
+        scheduler
+            .stage_domain_measurement(dispatch, interval(0, 1, 1_500_001, 1_500_000), None)
+            .unwrap();
+        let settled = scheduler
+            .settle_owned(&mut stopped, receipt(1_500_000, 1_500_001))
+            .unwrap();
+        assert!(stopped.is_consumed());
+        assert_eq!(settled.dispatch(), dispatch);
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_500_000));
+        {
+            let parent = scheduler.domain_budget().unwrap();
+            let subject = parent.subject_account(SUBJECT).unwrap();
+            assert_eq!((subject.consumed_ns, subject.held_ns), (1_500_000, 0));
+            assert_eq!(subject.actual_ns, 1_500_000);
+            assert_eq!(
+                parent.cpu_account(domain_cpu(0)).unwrap().consumed_ns,
+                1_500_000
+            );
+            assert!(parent.audit().is_ok());
+        }
+
+        // A consumed one-shot token cannot charge either ledger twice.
+        assert_eq!(
+            scheduler
+                .settle_owned(&mut stopped, receipt(1_500_000, 1_500_001))
+                .unwrap_err(),
+            OwnerWiringError::Owner(OwnerError::NoInFlight)
+        );
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_500_000));
+        assert_eq!(
+            scheduler
+                .domain_budget()
+                .unwrap()
+                .subject_account(SUBJECT)
+                .unwrap()
+                .actual_ns,
+            1_500_000
+        );
+        assert!(scheduler.domain_budget().unwrap().audit().is_ok());
+
+        // The retained owner custody keeps its instance and epoch and advances
+        // the sequence for the next parent-budgeted dispatch on the same CPU.
+        stage_start(&mut scheduler, 0);
+        let next = scheduler
+            .dispatch_owned(0, layout(), 1_500_002, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.identity().sequence().get(), 2);
+        assert_eq!(next.owner().instance(), settled.owner().instance());
+        assert_eq!(next.owner().owner_epoch(), OwnerEpoch::FIRST);
+    }
+
+    #[test]
+    fn domain_attached_owner_setup_failure_rolls_back_parent_turn_and_local_grant() {
+        let mut scheduler = fixture();
+
+        stage_start(&mut scheduler, 0);
+        let first = scheduler
+            .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        let settled = settle_owned_at(&mut scheduler, first, 1_500_000, 1_500_001);
+        let retained_instance = settled.owner().instance();
+        let spent_after_first = scheduler.cpu_spent_ns(0).unwrap();
+        assert_eq!(spent_after_first, 1_500_000);
+
+        // A stale owner epoch is rejected after the ordinary dispatch selected
+        // and armed both ledgers. The parent turn (Running) and the local grant
+        // must both be rolled back instead of keeping either reservation.
+        stage_start(&mut scheduler, 0);
+        let error = scheduler
+            .dispatch_owned(
+                0,
+                layout(),
+                1_500_002,
+                JOB_NS,
+                0,
+                OwnerEpoch::new(2).unwrap(),
+            )
+            .unwrap_err();
+        assert_eq!(error, OwnerWiringError::Owner(OwnerError::StaleOwner));
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(scheduler.active(1), None);
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(spent_after_first));
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 0);
+        assert_eq!(
+            scheduler
+                .domain_budget()
+                .unwrap()
+                .subject_account(SUBJECT)
+                .unwrap()
+                .held_ns,
+            0
+        );
+        assert_eq!(
+            scheduler
+                .domain_budget()
+                .unwrap()
+                .cpu_account(domain_cpu(0))
+                .unwrap()
+                .held_ns,
+            0
+        );
+        assert_eq!(
+            scheduler
+                .domain_budget()
+                .unwrap()
+                .subject_account(SUBJECT)
+                .unwrap()
+                .consumed_ns,
+            1_500_000
+        );
+        assert!(scheduler.domain_budget().unwrap().audit().is_ok());
+
+        // No owner sequence was consumed by the refused dispatch: the next
+        // correct-epoch dispatch reuses the same instance with sequence 2.
+        stage_start(&mut scheduler, 0);
+        let next = scheduler
+            .dispatch_owned(0, layout(), 1_500_003, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.owner().instance(), retained_instance);
+        assert_eq!(next.owner().owner_epoch(), OwnerEpoch::FIRST);
+        assert_eq!(next.identity().sequence().get(), 2);
+        assert_eq!(scheduler.active(0), Some(next.dispatch()));
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 1);
+    }
+
+    #[test]
+    fn wrong_cpu_or_generation_start_sample_is_refused_before_any_grant() {
+        let mut scheduler = fixture();
+
+        // stage_domain_start refuses a sample whose opaque CPU id is not this CPU.
+        assert_eq!(
+            scheduler.stage_domain_start(0, sample(1, 0)),
+            Err(Error::Stale)
+        );
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 0);
+
+        // A sample from the right CPU id but another CPU *layout generation*
+        // passes staging and is refused by the domain preflight before any
+        // reservation, because it names a different CPU instance.
+        let wrong_generation = ExecutionSample {
+            cpu: DomainCpuRef::new(0, NonZeroU64::new(8).unwrap()),
+            counter_generation: EPOCH,
+            ticks: 0,
+        };
+        scheduler.stage_domain_start(0, wrong_generation).unwrap();
+        assert_eq!(
+            scheduler
+                .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+                .unwrap_err(),
+            OwnerWiringError::Scheduler(Error::Stale)
+        );
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(scheduler.stats().dispatches, 0);
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 0);
+        assert!(scheduler.domain_budget().unwrap().audit().is_ok());
+
+        // A correct staged sample then takes the same path successfully once.
+        scheduler.stage_domain_start(0, sample(0, 0)).unwrap();
+        let owned = scheduler
+            .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        assert_eq!(scheduler.active(0), Some(owned.dispatch()));
+    }
+
+    #[test]
+    fn domain_attached_settle_and_relocate_keeps_parent_and_owner_binding() {
+        let mut scheduler = fixture();
+        stage_start(&mut scheduler, 0);
+        let owned = scheduler
+            .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        let dispatch = owned.dispatch();
+        let mut stopped = owned.stop(ExecutionStop::Returned);
+        scheduler
+            .stage_domain_measurement(dispatch, interval(0, 1, 1_500_001, 1_500_000), None)
+            .unwrap();
+        let moved = scheduler
+            .settle_and_relocate_owned(
+                &mut stopped,
+                receipt(1_500_000, 1_500_001),
+                1,
+                layout(),
+                owner_cpu(0),
+                owner_cpu(1),
+                1_500_002,
+            )
+            .unwrap();
+        assert_eq!(moved.owner().cpu(), owner_cpu(1));
+        assert_eq!(moved.owner().owner_epoch(), OwnerEpoch::new(2).unwrap());
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(scheduler.active(1), None);
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_500_000));
+        // Relocation carries the thread's already-accounted spend to the
+        // destination; it never manufactures free credit.
+        assert_eq!(scheduler.cpu_spent_ns(1), Ok(1_500_000));
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 0);
+        assert!(scheduler.domain_budget().unwrap().audit().is_ok());
+
+        // The next owner-bound dispatch on the relocated CPU consumes the new
+        // epoch and the same single parent budget without a stale binding.
+        stage_start(&mut scheduler, 1);
+        let next = scheduler
+            .dispatch_owned(
+                1,
+                layout(),
+                1_500_003,
+                JOB_NS,
+                0,
+                OwnerEpoch::new(2).unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.owner().cpu(), owner_cpu(1));
+        assert_eq!(next.owner().owner_epoch(), OwnerEpoch::new(2).unwrap());
+        assert_eq!(next.identity().sequence().get(), 2);
+        assert_eq!(scheduler.active(1), Some(next.dispatch()));
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 1);
+    }
+
+    #[test]
+    fn domain_cannot_attach_mid_grant_and_does_not_disrupt_its_owner() {
+        let mut scheduler = plain_fixture();
+        let owned = scheduler
+            .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        let mut stopped = owned.stop(ExecutionStop::Returned);
+        assert_eq!(
+            scheduler.attach_domain(budget(), SUBJECT),
+            Err(cyxia_prototype::domains::Error::Busy)
+        );
+        assert_eq!(scheduler.domain_subject(), None);
+        scheduler
+            .settle_owned(&mut stopped, receipt(1_500_000, 1_500_001))
+            .unwrap();
+        assert!(stopped.is_consumed());
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_500_000));
+        scheduler.attach_domain(budget(), SUBJECT).unwrap();
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 0);
+        assert!(scheduler.domain_budget().unwrap().audit().is_ok());
+
+        // An unstarted token issued before the attach is still cancellable:
+        // the local cancel returns its grant without inventing a parent turn.
+        let mut scheduler = plain_fixture();
+        let mut owned = scheduler
+            .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            scheduler.attach_domain(budget(), SUBJECT),
+            Err(cyxia_prototype::domains::Error::Busy)
+        );
+        scheduler.cancel_owned_unstarted(&mut owned, 1).unwrap();
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(0));
+        scheduler.attach_domain(budget(), SUBJECT).unwrap();
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 0);
+        assert!(scheduler.domain_budget().unwrap().audit().is_ok());
+    }
+
+    #[test]
+    fn cancel_owned_unstarted_returns_both_ledgers_and_keeps_owner_custody() {
+        let mut scheduler = fixture();
+
+        stage_start(&mut scheduler, 0);
+        let mut owned = scheduler
+            .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        let dispatch = owned.dispatch();
+        let instance = owned.owner().instance();
+        assert_eq!(scheduler.active(0), Some(dispatch));
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 1);
+        assert_eq!(
+            scheduler
+                .domain_budget()
+                .unwrap()
+                .subject_account(SUBJECT)
+                .unwrap()
+                .held_ns,
+            JOB_NS
+        );
+
+        // A refused cancellation must leave the token and both reservations
+        // intact: the caller can correct the stale instant and retry.
+        assert_eq!(
+            scheduler.cancel_owned_unstarted(&mut owned, 0),
+            Err(OwnerWiringError::Scheduler(Error::Stale))
+        );
+        assert_eq!(scheduler.active(0), Some(dispatch));
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 1);
+        assert_eq!(
+            scheduler
+                .domain_budget()
+                .unwrap()
+                .subject_account(SUBJECT)
+                .unwrap()
+                .held_ns,
+            JOB_NS
+        );
+
+        scheduler.cancel_owned_unstarted(&mut owned, 1).unwrap();
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(0));
+        assert_eq!(scheduler.stats().actual_ns, 0);
+        {
+            let parent = scheduler.domain_budget().unwrap();
+            assert_eq!(parent.outstanding_turns(), 0);
+            assert_eq!(parent.unknown_turns(), 0);
+            let subject = parent.subject_account(SUBJECT).unwrap();
+            assert_eq!((subject.consumed_ns, subject.held_ns), (0, 0));
+            assert_eq!(subject.actual_ns, 0);
+            assert_eq!(parent.cpu_account(domain_cpu(0)).unwrap().held_ns, 0);
+            assert_eq!(parent.lifetime_actual_ns(), 0);
+            assert!(parent.audit().is_ok());
+        }
+
+        // The consumed handle cannot be stopped into a usable proof later.
+        let mut stopped = owned.stop(ExecutionStop::NotEntered);
+        assert!(stopped.proof().is_none());
+        assert_eq!(
+            scheduler
+                .settle_owned(&mut stopped, receipt(0, 2))
+                .unwrap_err(),
+            OwnerWiringError::Owner(OwnerError::NoInFlight)
+        );
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(0));
+        assert_eq!(scheduler.domain_budget().unwrap().outstanding_turns(), 0);
+
+        // The cancelled dispatch consumed the owner's first sequence but kept the
+        // same instance and epoch for the next parent-budgeted dispatch.
+        stage_start(&mut scheduler, 0);
+        let next = scheduler
+            .dispatch_owned(0, layout(), 2, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.owner().instance(), instance);
+        assert_eq!(next.owner().owner_epoch(), OwnerEpoch::FIRST);
+        assert_eq!(next.identity().sequence().get(), 2);
+        assert_eq!(scheduler.active(0), Some(next.dispatch()));
+    }
+
+    #[test]
+    fn default_scheduler_without_domain_keeps_local_cancel_and_settle() {
+        // The same cancel/rollback helpers must not change the historical
+        // no-domain owner path: cancel still returns the local grant.
+        let mut scheduler = Scheduler::new();
+        scheduler.register_group(object(900)).unwrap();
+        scheduler
+            .admit(
+                ThreadSpec {
+                    key: object(256),
+                    group: object(900),
+                    cpu: 0,
+                    allowed_mask: 0b11,
+                    minimum_ns: 0,
+                    budget_ns: THREAD_BUDGET_NS,
+                },
+                layout(),
+                0,
+            )
+            .unwrap();
+        assert!(scheduler.domain_budget().is_none());
+        let mut owned = scheduler
+            .dispatch_owned(0, layout(), 1, JOB_NS, 0, OwnerEpoch::FIRST)
+            .unwrap()
+            .unwrap();
+        scheduler.cancel_owned_unstarted(&mut owned, 1).unwrap();
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(0));
+
+        // The ordinary (non-owner) default scheduler path is untouched too.
+        let ordinary = scheduler
+            .dispatch_with_window_headroom(0, layout(), 2, JOB_NS, 0)
+            .unwrap()
+            .unwrap();
+        scheduler
+            .settle_dispatch(ordinary, 1_000_000, RunState::Runnable, 1_000_001, true)
+            .unwrap();
+        assert_eq!(scheduler.cpu_spent_ns(0), Ok(1_000_000));
+    }
+
+    #[test]
+    fn owner_state_type_is_still_the_public_owner_core_type() {
+        // The owner custody type is the kernel-core candidate type, not a local
+        // reimplementation.
+        let forged = OwnerState::new(
+            Identity {
+                id: 256,
+                generation: 11,
+            },
+            owner_cpu(0),
+            OwnerEpoch::FIRST,
+        )
+        .unwrap();
+        assert!(forged.is_stopped());
+    }
+}
