@@ -117,7 +117,7 @@ impl<'a, Q: Copy, R: Copy> Claim<'a, Q, R> {
 
     /// Candidate recovery checks the key against the request's original
     /// dispatch (CPU slot, generation, sequence) before applying.
-    #[cfg(feature = "unified-cpu-pool")]
+    #[cfg(any(feature = "unified-cpu-pool", feature = "v0303-domain-budget-trial"))]
     pub fn key(&self) -> Key {
         self.key
     }

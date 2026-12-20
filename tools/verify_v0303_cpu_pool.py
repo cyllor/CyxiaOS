@@ -36,8 +36,11 @@ RT_POLICY = {"selector": 0, "phase_ns": PHASE, "period_ns": PERIOD,
              "deadline_ns": DEADLINE, "budget_ns": BUDGET, "priority": rt.ANCHOR_PRIORITY}
 
 
-def plan(cases):
-    return {"kind": "SIGNED_CPU_POOL", "cases": list(cases), "runs_per_case": 1,
+def plan(cases, *, domain_budget_trial=False):
+    if domain_budget_trial:
+        require(tuple(cases) == ("migration",), "domain trial only supports mobile GENERAL roots")
+    return {"kind": "SIGNED_DOMAIN_BUDGET_TRIAL" if domain_budget_trial else "SIGNED_CPU_POOL",
+            "cases": list(cases), "runs_per_case": 1,
             "control_plane": "off", "profile": "REF-A53-QEMU-4", "terms": TERMS,
             "cpu0_rt": {"manifest_version": 2, "minimum_jobs": rt.MINIMUM_JOBS, **RT_POLICY},
             "migration": {"snapshots": 2, "roots": 4, "required_cpu_mask_per_root": 15,
@@ -489,6 +492,9 @@ def replay(work):
 
 def run(args):
     cases = CASES if args.case == "all" else (args.case,)
+    if args.domain_budget_trial:
+        cases = ("migration",)
+    selected = plan(cases, domain_budget_trial=args.domain_budget_trial)
     output = args.output.resolve()
     require(not output.is_relative_to(rt.ROOT), "evidence must be outside the source checkout")
     output.mkdir()
@@ -497,9 +503,9 @@ def run(args):
                 "status": subprocess.check_output(["git", "status", "--porcelain"], cwd=rt.ROOT, text=True),
                 "source_sha256": inputs}
     rt.write_json(output / "source.json", identity)
-    rt.write_json(output / "plan.json", plan(cases))
+    rt.write_json(output / "plan.json", selected)
     qemu, source = args.qemu.resolve(), args.qemu_source.resolve()
-    result = {"status": "FAIL", "plan": plan(cases), "cases": {}, "formal_verdict": False,
+    result = {"status": "FAIL", "plan": selected, "cases": {}, "formal_verdict": False,
               "hardware_qualification": False, "judge_sha256": rt.digest(__file__)}
     try:
         result["qemu"] = rt.attest_production_qemu(qemu, source)
@@ -511,7 +517,8 @@ def run(args):
             prepared = rt.prepare_signed_fixture(fixture, args.rustc, case, "off", compile_workload,
                                                  sign_policy if case == "cpu0-rt" else None)
             kernel, built = rt.build_signed_fixture(work, fixture, args.cargo, args.rustc, "off",
-                                                    realtime=case == "cpu0-rt")
+                                                    realtime=case == "cpu0-rt",
+                                                    domain_budget_trial=args.domain_budget_trial)
             services = {"cyxia_resident_net", "cyxia_file_owner_package", "cyxia_file_read_client"}
             require(all(("cyxia_mobile_roots" in built[stage]["cfgs"]) == (case == "migration")
                         and services.isdisjoint(built[stage]["cfgs"]) for stage in ("unsigned", "signed")),
@@ -545,7 +552,10 @@ def main():
         native.add_argument("--" + name, type=Path, required=True)
     for name in ("cargo", "rustc"):
         native.add_argument("--" + name, type=Path, default=Path(shutil.which(name) or name))
-    native.add_argument("--case", choices=("all", *CASES), default="all")
+    selection = native.add_mutually_exclusive_group()
+    selection.add_argument("--case", choices=("all", *CASES), default="all")
+    selection.add_argument("--domain-budget-trial", action="store_true",
+                           help="run the isolated four-way GENERAL migration trial")
     offline = commands.add_parser("replay")
     offline.add_argument("--input", type=Path, required=True, help="case directory with kernel.elf and capture")
     args = parser.parse_args()

@@ -187,7 +187,8 @@ class A09PostFixBlockerGates(unittest.TestCase):
             self.main_selfcheck.PROTOTYPE_CANDIDATE_TEST_TARGETS
         )
         self.assertEqual(
-            targets, {"unified_cpu_owner_scheduler", "unified_completion_supply"}
+            targets, {"unified_cpu_owner_scheduler", "unified_completion_supply",
+                      "f02_domain_scheduler_integration"}
         )
         prototype_commands = [
             command

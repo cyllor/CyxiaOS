@@ -22,17 +22,37 @@
 //! - A reservation may migrate only before dispatch, to a registered exact
 //!   CPU generation with enough free supply. Running turns must be settled on
 //!   their actual source CPU before a target reservation is made.
+//! - Ledger identities are checked: exhaustion returns `Error::Exhausted`
+//!   instead of wrapping to a previously issued identity.
+//! - `reserve_exact` is all-or-nothing. It creates a turn only for the complete
+//!   requested duration; an admission shortfall returns `Error::Capacity` and
+//!   leaves accounts, permits, sequence, clock high-water and turn slots
+//!   unchanged. `reserve` keeps its existing partial-grant behaviour.
+//! - `seal_recovery_remainder` is an optional additive opt-in for the
+//!   independent recovery pool model (`super::recovery_pool::RecoveryPool`).
+//!   It seals the undelegated parent remainder and refuses further
+//!   `delegate_subject`, so the same nanoseconds cannot be both an ordinary
+//!   subject quota and a recovery reserve. Ledgers that never call it keep the
+//!   original single-root semantics exactly.
 //!
 //! `audit()` checks these conservation properties for the in-memory state.
 //! It is not the independent oracle required by G1-IF-01.
 //!
-//! The only public constructor is [`GrantRegistry::register_domain`], which
-//! records the grant key in the boot-scoped grant registry and rejects a
-//! repeated key. Each issued ledger also receives a process-unique
-//! [`LedgerId`]; every `Turn` carries it, so a handle from another ledger
-//! instance is stale even when the grant key, window and sequence match.
-//! `DomainBudget` is not `Clone`, and the legacy `Cpu0BudgetLedger` is no
-//! longer `Clone`, so there is no second consumable copy of the same credit.
+//! The public constructors are [`GrantRegistry::register_domain`] and
+//! [`GrantRegistry::register_domain_profile`]. Both record the grant key in
+//! the boot-scoped grant registry and reject a repeated key. Each issued
+//! ledger also receives a process-unique [`LedgerId`]; every `Turn` carries
+//! it, so a handle from another ledger instance is stale even when the grant
+//! key, window and sequence match. `DomainBudget` is not `Clone`, and the
+//! legacy `Cpu0BudgetLedger` is no longer `Clone`, so there is no second
+//! consumable copy of the same credit.
+//!
+//! [`DomainDeployment`] is an explicitly supplied, checked candidate profile
+//! (cadence, total, owner epoch, non-zero digest, CPU supplies and subject
+//! quotas). Registering one installs every supply and quota before committing
+//! the grant key, so a rejected profile consumes no slot and returns no
+//! half-initialized ledger. This remains default-off candidate model code and
+//! does not deploy a profile or change a formal gate.
 //!
 //! ```compile_fail,E0277
 //! fn requires_clone<T: Clone>() {}
@@ -50,6 +70,7 @@
 //! >();
 //! ```
 
+use super::recovery_pool::SealedRecoveryReserve;
 use super::{Account, Cadence, Error, GrantKey, GrantRegistry, Interval, Limit};
 use crate::control_plane::{Identity, role_budget_v0199::MeasuredSegment};
 use crate::v0302::time::{ExecutionSample, ExecutionTime, Instant};
@@ -73,29 +94,41 @@ impl LedgerId {
 
 static NEXT_LEDGER_ID: AtomicU64 = AtomicU64::new(1);
 
-fn next_ledger_id() -> LedgerId {
-    let mut current = NEXT_LEDGER_ID.load(Ordering::Relaxed);
+/// Allocate the next process-unique ledger identity from `counter`.
+///
+/// The counter uses checked arithmetic: once its last value has already been
+/// issued, allocation returns `Error::Exhausted`. It never wraps to an
+/// identifier which a previous ledger may still hold in a stale `Turn`.
+fn next_ledger_id_from(counter: &AtomicU64) -> Result<LedgerId, Error> {
+    let mut current = counter.load(Ordering::Relaxed);
     loop {
-        let next = current.wrapping_add(1);
-        let candidate = if next == 0 { 1 } else { next };
-        match NEXT_LEDGER_ID.compare_exchange_weak(
+        let candidate = current.checked_add(1).ok_or(Error::Exhausted)?;
+        match counter.compare_exchange_weak(
             current,
             candidate,
             Ordering::Relaxed,
             Ordering::Relaxed,
         ) {
-            Ok(_) => return LedgerId(NonZeroU64::new(candidate).unwrap_or(NonZeroU64::MIN)),
+            Ok(_) => {
+                return NonZeroU64::new(candidate)
+                    .map(LedgerId)
+                    .ok_or(Error::Exhausted);
+            }
             Err(actual) => current = actual,
         }
     }
 }
 
+pub(super) fn next_ledger_id() -> Result<LedgerId, Error> {
+    next_ledger_id_from(&NEXT_LEDGER_ID)
+}
+
 impl<const N: usize> GrantRegistry<N> {
-    /// Issue the one default-off candidate `DomainBudget` for a grant. This is
-    /// the only public constructor: the grant key is recorded in the same
-    /// boot-scoped registry as `BudgetLedger`, so a repeated grant identity is
-    /// refused with `Conflict` (same complete key) or `Stale` (same grant id
-    /// under different epochs). A failed construction leaves the slot unused.
+    /// Issue the one default-off candidate `DomainBudget` for a grant from
+    /// explicit fields. The grant key is recorded in the same boot-scoped
+    /// registry as `BudgetLedger`, so a repeated grant identity is refused
+    /// with `Conflict` (same complete key) or `Stale` (same grant id under
+    /// different epochs). A failed construction leaves the slot unused.
     pub fn register_domain<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>(
         &mut self,
         key: GrantKey,
@@ -106,6 +139,185 @@ impl<const N: usize> GrantRegistry<N> {
     ) -> Result<DomainBudget<CPUS, SUBJECTS, TURNS>, Error> {
         let slot = self.vacant(key)?;
         let ledger = DomainBudget::new(key, cadence, total, owner_epoch, now)?;
+        *slot = Some(key);
+        Ok(ledger)
+    }
+}
+
+/// One CPU's checked deployment supply: the parent-domain share and the
+/// system reserve must both fit the same cadence period.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CpuSupply {
+    pub cpu: CpuRef,
+    pub supply_ns: u64,
+    pub system_reserve_ns: u64,
+}
+
+/// One subject's checked share of the single parent root.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SubjectQuota {
+    pub subject: Identity,
+    pub limit: Limit,
+}
+
+/// Checked, default-off deployment profile that can issue a [`DomainBudget`].
+///
+/// Every input is supplied explicitly by the caller; no deployment timing
+/// constants live here. Construction validates that:
+/// - the digest is non-zero and the total/quotas/supplies are non-zero;
+/// - CPU ids are unique and every `supply_ns + system_reserve_ns` fits the
+///   cadence period;
+/// - `total.parallel` is no greater than the CPU count, `total` fits its
+///   period, and `total.cpu_ns <= sum(supply_ns)`;
+/// - subject identities are unique and valid, each quota is non-zero and fits
+///   the period, and applying the quotas in order leaves a valid parent limit
+///   at every step (so no sum or parallel exceeds the total).
+///
+/// Fields are private, so a value that passed this constructor cannot be
+/// mutated into an invalid profile. A profile is only an input candidate; it
+/// enables no feature and proves no deployment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DomainDeployment<const CPUS: usize, const SUBJECTS: usize> {
+    cadence: Cadence,
+    total: Limit,
+    owner_epoch: NonZeroU64,
+    profile_digest: [u8; 32],
+    cpus: [CpuSupply; CPUS],
+    subjects: [SubjectQuota; SUBJECTS],
+}
+
+impl<const CPUS: usize, const SUBJECTS: usize> DomainDeployment<CPUS, SUBJECTS> {
+    /// Build and check a deployment profile from caller-supplied values.
+    pub fn new(
+        cadence: Cadence,
+        total: Limit,
+        owner_epoch: NonZeroU64,
+        profile_digest: [u8; 32],
+        cpus: [CpuSupply; CPUS],
+        subjects: [SubjectQuota; SUBJECTS],
+    ) -> Result<Self, Error> {
+        let period_ns = cadence.period_ns.get();
+        if profile_digest.iter().all(|byte| *byte == 0)
+            || total.cpu_ns == 0
+            || total.parallel == 0
+            || total.parallel > CPUS
+            || !fits_period(total, period_ns)
+        {
+            return Err(Error::Invalid);
+        }
+        let mut total_supply = 0u128;
+        for (index, supply) in cpus.iter().enumerate() {
+            if supply.supply_ns == 0
+                || supply
+                    .supply_ns
+                    .checked_add(supply.system_reserve_ns)
+                    .is_none_or(|bound| bound > period_ns)
+                || cpus[..index]
+                    .iter()
+                    .any(|prior| prior.cpu.id() == supply.cpu.id())
+            {
+                return Err(Error::Invalid);
+            }
+            total_supply = total_supply
+                .checked_add(u128::from(supply.supply_ns))
+                .ok_or(Error::Invalid)?;
+        }
+        if u128::from(total.cpu_ns) > total_supply {
+            return Err(Error::Invalid);
+        }
+        let mut remaining = total;
+        for (index, quota) in subjects.iter().enumerate() {
+            if !quota.subject.valid()
+                || quota.limit.cpu_ns == 0
+                || quota.limit.parallel == 0
+                || !fits_period(quota.limit, period_ns)
+                || subjects[..index]
+                    .iter()
+                    .any(|prior| prior.subject.id == quota.subject.id)
+            {
+                return Err(Error::Invalid);
+            }
+            remaining = Limit {
+                cpu_ns: remaining
+                    .cpu_ns
+                    .checked_sub(quota.limit.cpu_ns)
+                    .ok_or(Error::Invalid)?,
+                parallel: remaining
+                    .parallel
+                    .checked_sub(quota.limit.parallel)
+                    .ok_or(Error::Invalid)?,
+            };
+            // `delegate_subject` checks this after every delegation. Rejecting
+            // it here means a checked profile always installs completely.
+            if !fits_period(remaining, period_ns) {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(Self {
+            cadence,
+            total,
+            owner_epoch,
+            profile_digest,
+            cpus,
+            subjects,
+        })
+    }
+
+    pub const fn cadence(&self) -> Cadence {
+        self.cadence
+    }
+
+    pub const fn total(&self) -> Limit {
+        self.total
+    }
+
+    pub const fn owner_epoch(&self) -> NonZeroU64 {
+        self.owner_epoch
+    }
+
+    pub const fn profile_digest(&self) -> [u8; 32] {
+        self.profile_digest
+    }
+
+    pub const fn cpus(&self) -> &[CpuSupply; CPUS] {
+        &self.cpus
+    }
+
+    pub const fn subjects(&self) -> &[SubjectQuota; SUBJECTS] {
+        &self.subjects
+    }
+}
+
+impl<const N: usize> GrantRegistry<N> {
+    /// Issue a `DomainBudget` from a checked deployment profile.
+    ///
+    /// The grant slot is committed only after every CPU supply and subject
+    /// quota has been installed and the new ledger passed its in-memory
+    /// conservation audit. A failure therefore leaves the registry slot free
+    /// and never exposes a partially initialized ledger. The digest is kept
+    /// on the issued ledger for traceability to the supplied profile.
+    pub fn register_domain_profile<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>(
+        &mut self,
+        key: GrantKey,
+        profile: &DomainDeployment<CPUS, SUBJECTS>,
+        now: Instant,
+    ) -> Result<DomainBudget<CPUS, SUBJECTS, TURNS>, Error> {
+        let slot = self.vacant(key)?;
+        let mut ledger = DomainBudget::new(
+            key,
+            profile.cadence,
+            profile.total,
+            profile.owner_epoch,
+            now,
+        )?;
+        ledger.profile_digest = Some(profile.profile_digest);
+        for supply in profile.cpus.iter() {
+            ledger.register_cpu(supply.cpu, supply.supply_ns, supply.system_reserve_ns)?;
+        }
+        for quota in profile.subjects.iter() {
+            ledger.delegate_subject(quota.subject, quota.limit)?;
+        }
+        ledger.audit()?;
         *slot = Some(key);
         Ok(ledger)
     }
@@ -122,6 +334,7 @@ pub struct Turn {
     sequence: u64,
     window: u64,
     reserved_at_ns: u64,
+    deadline_ns: u64,
     reserved_ns: u64,
 }
 
@@ -150,7 +363,7 @@ impl Turn {
     pub const fn deadline(self) -> Instant {
         Instant {
             timebase: self.timebase,
-            time: TimeNs(self.reserved_at_ns + self.reserved_ns),
+            time: TimeNs(self.deadline_ns),
         }
     }
 }
@@ -246,9 +459,9 @@ pub struct DomainHandoff {
 
 /// A09-05 / S2c candidate root. See the module documents for invariants.
 ///
-/// There is no public constructor. Only
-/// [`GrantRegistry::register_domain`] may issue an instance, and it refuses a
-/// second ledger for the same grant identity.
+/// There is no public constructor. Only [`GrantRegistry::register_domain`]
+/// and [`GrantRegistry::register_domain_profile`] may issue an instance, and
+/// both refuse a second ledger for the same grant identity.
 ///
 /// ```compile_fail,E0624
 /// use core::num::NonZeroU64;
@@ -279,6 +492,9 @@ pub struct DomainBudget<const CPUS: usize, const SUBJECTS: usize, const TURNS: u
     cadence: Cadence,
     total: Limit,
     owner_epoch: NonZeroU64,
+    /// Digest of the checked deployment profile that issued this ledger, if
+    /// the caller used the profile registration path.
+    profile_digest: Option<[u8; 32]>,
     clock_high_water_ns: u64,
     window: Range<u64>,
     direct: Account,
@@ -291,13 +507,17 @@ pub struct DomainBudget<const CPUS: usize, const SUBJECTS: usize, const TURNS: u
     debt_ns: u128,
     late: bool,
     quiescing: bool,
+    /// Additive opt-in: the undelegated parent remainder was sealed for the
+    /// independent recovery pool and may no longer be delegated to subjects.
+    recovery_remainder_sealed: bool,
 }
 
 impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
     DomainBudget<CPUS, SUBJECTS, TURNS>
 {
-    /// Private to this module: `GrantRegistry::register_domain` is the only
-    /// public issuer and checks grant-key uniqueness before calling this.
+    /// Private to this module: `GrantRegistry::register_domain` and
+    /// `GrantRegistry::register_domain_profile` are the public issuers and
+    /// check grant-key uniqueness before calling this.
     fn new(
         key: GrantKey,
         cadence: Cadence,
@@ -315,10 +535,11 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
         let window = window_bounds(cadence, now_ns)?;
         Ok(Self {
             key,
-            ledger: next_ledger_id(),
+            ledger: next_ledger_id()?,
             cadence,
             total,
             owner_epoch,
+            profile_digest: None,
             clock_high_water_ns: now_ns,
             window,
             direct: Account {
@@ -336,6 +557,7 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
             debt_ns: 0,
             late: false,
             quiescing: false,
+            recovery_remainder_sealed: false,
         })
     }
 
@@ -345,6 +567,12 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
 
     pub const fn ledger_id(&self) -> LedgerId {
         self.ledger
+    }
+
+    /// Digest of the supplied deployment profile that issued this ledger, or
+    /// `None` when it was issued through the explicit-field legacy path.
+    pub const fn profile_digest(&self) -> Option<[u8; 32]> {
+        self.profile_digest
     }
 
     pub const fn cadence(&self) -> Cadence {
@@ -389,6 +617,107 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
 
     pub fn cpu_account(&self, cpu: CpuRef) -> Result<CpuAccount, Error> {
         Ok(self.cpus[self.cpu_slot(cpu)?].expect("registered CPU"))
+    }
+
+    /// Parent limit not yet delegated to a subject. Before sealing this is the
+    /// amount still available for further ordinary subject delegation; after
+    /// [`Self::seal_recovery_remainder`] it is the recovery reserve.
+    pub const fn undelegated_limit(&self) -> Limit {
+        self.direct.limit
+    }
+
+    pub const fn recovery_remainder_sealed(&self) -> bool {
+        self.recovery_remainder_sealed
+    }
+
+    /// Sum of every delegated subject limit. Together with
+    /// [`Self::undelegated_limit`] this equals [`Self::total_limit`] for a
+    /// ledger that passed [`Self::audit`]. The sum is checked.
+    pub fn delegated_limit(&self) -> Result<Limit, Error> {
+        let mut cpu_ns = 0u128;
+        let mut parallel = 0usize;
+        for account in self.subjects.iter().flatten() {
+            cpu_ns = cpu_ns
+                .checked_add(u128::from(account.limit.cpu_ns))
+                .ok_or(Error::Exhausted)?;
+            parallel = parallel
+                .checked_add(account.limit.parallel)
+                .ok_or(Error::Exhausted)?;
+        }
+        Ok(Limit {
+            cpu_ns: u64::try_from(cpu_ns).map_err(|_| Error::Exhausted)?,
+            parallel,
+        })
+    }
+
+    /// Current-window charged plus held CPU time across the direct root
+    /// account and every subject. Used by the additive recovery-pool
+    /// cross-ledger audit; this is a model check, not an independent oracle.
+    pub fn window_accounted_ns(&self) -> Result<u128, Error> {
+        let mut used = u128::from(self.direct.consumed_ns)
+            .checked_add(u128::from(self.direct.held_ns))
+            .ok_or(Error::Exhausted)?;
+        for account in self.subjects.iter().flatten() {
+            used = used
+                .checked_add(u128::from(account.consumed_ns))
+                .ok_or(Error::Exhausted)?;
+            used = used
+                .checked_add(u128::from(account.held_ns))
+                .ok_or(Error::Exhausted)?;
+        }
+        Ok(used)
+    }
+
+    /// Seal the undelegated parent remainder as an independent recovery
+    /// reserve and return a move-only [`SealedRecoveryReserve`] token for the
+    /// additive recovery pool model.
+    ///
+    /// This is the only supported way to obtain a recovery reserve from a
+    /// `DomainBudget`. After sealing, [`Self::delegate_subject`] refuses with
+    /// `Error::Busy`, so the remainder cannot be handed to an ordinary
+    /// subject and then consumed a second time as recovery credit. The token
+    /// records the same cadence, parent total, ordinary allocation and
+    /// recovery limit; a caller should construct at most one recovery pool
+    /// from it. Ledgers that never call this method are unchanged.
+    pub fn seal_recovery_remainder(&mut self) -> Result<SealedRecoveryReserve, Error> {
+        if self.recovery_remainder_sealed {
+            return Err(Error::Conflict);
+        }
+        if self.admissions_closed() {
+            return Err(Error::Busy);
+        }
+        if self.direct.limit.cpu_ns == 0
+            || self.direct.limit.parallel == 0
+            || !fits_period(self.direct.limit, self.cadence.period_ns.get())
+        {
+            return Err(Error::Invalid);
+        }
+        if self.direct.consumed_ns != 0
+            || self.direct.held_ns != 0
+            || self.direct.permits_in_use != 0
+        {
+            return Err(Error::Busy);
+        }
+        let ordinary = Limit {
+            cpu_ns: self
+                .total
+                .cpu_ns
+                .checked_sub(self.direct.limit.cpu_ns)
+                .ok_or(Error::Invalid)?,
+            parallel: self
+                .total
+                .parallel
+                .checked_sub(self.direct.limit.parallel)
+                .ok_or(Error::Invalid)?,
+        };
+        self.recovery_remainder_sealed = true;
+        Ok(SealedRecoveryReserve::new(
+            self.ledger,
+            self.cadence,
+            self.total,
+            ordinary,
+            self.direct.limit,
+        ))
     }
 
     pub fn outstanding_turns(&self) -> usize {
@@ -447,6 +776,9 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
     /// until a turn is actually reserved.
     pub fn delegate_subject(&mut self, subject: Identity, limit: Limit) -> Result<(), Error> {
         if self.admissions_closed() {
+            return Err(Error::Busy);
+        }
+        if self.recovery_remainder_sealed {
             return Err(Error::Busy);
         }
         if !subject.valid()
@@ -575,6 +907,7 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
             sequence,
             window: self.window.start,
             reserved_at_ns: now_ns,
+            deadline_ns: now_ns + reserved_ns,
             reserved_ns,
         };
         let subject_account = self.subjects[subject_index]
@@ -589,6 +922,132 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
             phase: Phase::Reserved,
         });
         self.sequence = sequence;
+        Ok(turn)
+    }
+
+    /// Reserve exactly `requested_ns` or change nothing.
+    ///
+    /// Unlike [`Self::reserve`], which may grant a smaller partial amount,
+    /// this admission creates a turn only when the complete request fits the
+    /// subject quota, the CPU supply, the single parent root and the remaining
+    /// window, and when subject/root permits and a turn slot are available.
+    /// Any admission shortfall (including a closed admission latch or an
+    /// occupied CPU) returns `Error::Capacity` and leaves the accounts,
+    /// permits, sequence, clock high-water mark and turn slots untouched.
+    /// A stale subject/CPU handle returns `Error::Stale`, invalid time
+    /// evidence returns `Error::Clock`, and sequence exhaustion returns
+    /// `Error::Exhausted`; those failures also leave the ledger unchanged.
+    pub fn reserve_exact(
+        &mut self,
+        subject: Identity,
+        cpu: CpuRef,
+        now: Instant,
+        requested_ns: u64,
+    ) -> Result<Turn, Error> {
+        let end = now
+            .time
+            .0
+            .checked_add(requested_ns)
+            .ok_or(Error::Capacity)?;
+        self.reserve_exact_until(
+            subject,
+            cpu,
+            now,
+            requested_ns,
+            Instant {
+                timebase: now.timebase,
+                time: TimeNs(end),
+            },
+        )
+    }
+
+    /// Reserve measured CPU time against a distinct, trusted wall stop.
+    /// Both deadlines must fit the current aligned window. This can absorb
+    /// vCPU descheduling but cannot add any CPU time, permits or carry.
+    pub fn reserve_exact_until(
+        &mut self,
+        subject: Identity,
+        cpu: CpuRef,
+        now: Instant,
+        requested_ns: u64,
+        stop: Instant,
+    ) -> Result<Turn, Error> {
+        let deadline_ns = read_time(self.cadence, stop)?;
+        let now_ns = self.check_time(now)?;
+        let subject_index = self.subject_slot(subject)?;
+        let cpu_index = self.cpu_slot(cpu)?;
+        if self.admissions_closed()
+            || self
+                .turns
+                .iter()
+                .flatten()
+                .any(|entry| entry.turn.cpu.id() == cpu.id())
+        {
+            return Err(Error::Capacity);
+        }
+        let subject_account = self.subjects[subject_index].expect("registered subject");
+        let cpu_account = self.cpus[cpu_index].expect("registered CPU");
+        if requested_ns == 0
+            || now_ns >= self.window.end
+            || deadline_ns > self.window.end
+            || requested_ns > deadline_ns.saturating_sub(now_ns)
+            || requested_ns > subject_account.available_ns()
+            || requested_ns > cpu_account.available_ns()
+            || requested_ns > self.root_available_ns()
+        {
+            return Err(Error::Capacity);
+        }
+        if subject_account.permits_in_use >= subject_account.limit.parallel
+            || self.root_permits_in_use() >= self.total.parallel
+        {
+            return Err(Error::Capacity);
+        }
+        let slot = self
+            .turns
+            .iter()
+            .position(Option::is_none)
+            .ok_or(Error::Capacity)?;
+        let sequence = self.sequence.checked_add(1).ok_or(Error::Exhausted)?;
+        // Compute every new counter before mutating anything so an arithmetic
+        // failure cannot leave a partial reservation behind.
+        let new_subject_held = subject_account
+            .held_ns
+            .checked_add(requested_ns)
+            .ok_or(Error::Exhausted)?;
+        let new_subject_permits = subject_account
+            .permits_in_use
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        let new_cpu_held = cpu_account
+            .held_ns
+            .checked_add(requested_ns)
+            .ok_or(Error::Exhausted)?;
+        let turn = Turn {
+            key: self.key,
+            ledger: self.ledger,
+            subject,
+            cpu,
+            timebase: self.cadence.timebase,
+            slot,
+            sequence,
+            window: self.window.start,
+            reserved_at_ns: now_ns,
+            deadline_ns,
+            reserved_ns: requested_ns,
+        };
+        let subject_account = self.subjects[subject_index]
+            .as_mut()
+            .expect("registered subject");
+        subject_account.held_ns = new_subject_held;
+        subject_account.permits_in_use = new_subject_permits;
+        let cpu_account = self.cpus[cpu_index].as_mut().expect("registered CPU");
+        cpu_account.held_ns = new_cpu_held;
+        self.turns[slot] = Some(InFlight {
+            turn,
+            phase: Phase::Reserved,
+        });
+        self.sequence = sequence;
+        self.clock_high_water_ns = now_ns;
         Ok(turn)
     }
 
@@ -1007,7 +1466,8 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
         u64::try_from(u128::from(self.total.cpu_ns).saturating_sub(used)).unwrap_or(0)
     }
 
-    fn root_permits_in_use(&self) -> usize {
+    /// Current-window permit count held by the root and all of its subjects.
+    pub fn root_permits_in_use(&self) -> usize {
         self.subjects
             .iter()
             .flatten()
@@ -1020,6 +1480,21 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
     /// the independent oracle or a formal gate.
     pub fn audit(&self) -> Result<(), Error> {
         if !fits_period(self.total, self.cadence.period_ns.get()) || self.total.parallel > TURNS {
+            return Err(Error::Invalid);
+        }
+        if self
+            .profile_digest
+            .is_some_and(|digest| digest.iter().all(|byte| *byte == 0))
+        {
+            return Err(Error::Invalid);
+        }
+        if self.recovery_remainder_sealed
+            && (self.direct.limit.cpu_ns == 0
+                || self.direct.limit.parallel == 0
+                || self.direct.consumed_ns != 0
+                || self.direct.held_ns != 0
+                || self.direct.permits_in_use != 0)
+        {
             return Err(Error::Invalid);
         }
         let mut limit_cpu = u128::from(self.direct.limit.cpu_ns);
@@ -1126,7 +1601,8 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
                 || turn
                     .reserved_at_ns
                     .checked_add(turn.reserved_ns)
-                    .is_none_or(|end| end > self.window.end)
+                    .is_none_or(|end| end > turn.deadline_ns)
+                || turn.deadline_ns > self.window.end
                 || self.cpu_slot(turn.cpu).is_err()
                 || self.subject_slot(turn.subject).is_err()
             {
@@ -1233,12 +1709,12 @@ impl<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>
     }
 }
 
-fn fits_period(limit: Limit, period_ns: u64) -> bool {
+pub(super) fn fits_period(limit: Limit, period_ns: u64) -> bool {
     (limit.parallel == 0) == (limit.cpu_ns == 0)
         && limit.cpu_ns <= period_ns.saturating_mul(limit.parallel as u64)
 }
 
-fn read_time(cadence: Cadence, now: Instant) -> Result<u64, Error> {
+pub(super) fn read_time(cadence: Cadence, now: Instant) -> Result<u64, Error> {
     if now.timebase == cadence.timebase {
         Ok(now.time.0)
     } else {
@@ -1246,7 +1722,7 @@ fn read_time(cadence: Cadence, now: Instant) -> Result<u64, Error> {
     }
 }
 
-fn window_bounds(cadence: Cadence, now_ns: u64) -> Result<Range<u64>, Error> {
+pub(super) fn window_bounds(cadence: Cadence, now_ns: u64) -> Result<Range<u64>, Error> {
     let elapsed = now_ns.checked_sub(cadence.anchor_ns).ok_or(Error::Stale)?;
     let start = now_ns - elapsed % cadence.period_ns.get();
     let end = start
@@ -1313,4 +1789,569 @@ fn measured_parts(
         None
     };
     Ok((before, after))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EPOCH: NonZeroU64 = NonZeroU64::MIN;
+    const PERIOD_NS: u64 = 1_000;
+    const S1: Identity = identity(10);
+    const S2: Identity = identity(11);
+
+    const fn identity(id: u64) -> Identity {
+        Identity { id, generation: 1 }
+    }
+
+    fn cadence(period_ns: u64) -> Cadence {
+        Cadence {
+            timebase: EPOCH,
+            anchor_ns: 0,
+            period_ns: NonZeroU64::new(period_ns).unwrap(),
+        }
+    }
+
+    fn limit(cpu_ns: u64, parallel: usize) -> Limit {
+        Limit { cpu_ns, parallel }
+    }
+
+    fn cpu(id: u64) -> CpuRef {
+        CpuRef::new(id, EPOCH)
+    }
+
+    fn at(now_ns: u64) -> Instant {
+        Instant {
+            timebase: EPOCH,
+            time: TimeNs(now_ns),
+        }
+    }
+
+    fn grant_key() -> GrantKey {
+        GrantKey {
+            boot_epoch: EPOCH,
+            grant: identity(1),
+            config_epoch: EPOCH,
+            authority_epoch: EPOCH,
+        }
+    }
+
+    fn supply(cpu: CpuRef, supply_ns: u64, system_reserve_ns: u64) -> CpuSupply {
+        CpuSupply {
+            cpu,
+            supply_ns,
+            system_reserve_ns,
+        }
+    }
+
+    fn quota(subject: Identity, limit: Limit) -> SubjectQuota {
+        SubjectQuota { subject, limit }
+    }
+
+    fn digest(seed: u8) -> [u8; 32] {
+        let mut bytes = [0u8; 32];
+        bytes[0] = seed;
+        bytes[31] = seed;
+        bytes
+    }
+
+    fn issue<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>(
+        period_ns: u64,
+        total: Limit,
+    ) -> DomainBudget<CPUS, SUBJECTS, TURNS> {
+        let mut grants = GrantRegistry::<4>::new(EPOCH);
+        grants
+            .register_domain::<CPUS, SUBJECTS, TURNS>(
+                grant_key(),
+                cadence(period_ns),
+                total,
+                EPOCH,
+                at(0),
+            )
+            .unwrap()
+    }
+
+    fn ledger_with_quotas() -> DomainBudget<2, 2, 2> {
+        let mut ledger = issue::<2, 2, 2>(PERIOD_NS, limit(1_000, 2));
+        ledger.register_cpu(cpu(1), 600, 100).unwrap();
+        ledger.register_cpu(cpu(2), 400, 100).unwrap();
+        ledger.delegate_subject(S1, limit(600, 1)).unwrap();
+        ledger.delegate_subject(S2, limit(400, 1)).unwrap();
+        ledger
+    }
+
+    fn sample(cpu: CpuRef, ticks: u64) -> ExecutionSample {
+        ExecutionSample {
+            cpu,
+            counter_generation: EPOCH,
+            ticks,
+        }
+    }
+
+    type Snapshot = (SubjectAccount, CpuAccount, Account, u128, u128, u128, usize);
+
+    fn snapshot<const CPUS: usize, const SUBJECTS: usize, const TURNS: usize>(
+        ledger: &DomainBudget<CPUS, SUBJECTS, TURNS>,
+        subject: Identity,
+        cpu: CpuRef,
+    ) -> Snapshot {
+        (
+            ledger.subject_account(subject).unwrap(),
+            ledger.cpu_account(cpu).unwrap(),
+            ledger.direct_account(),
+            ledger.lifetime_actual_ns(),
+            ledger.lifetime_charged_ns(),
+            ledger.debt_ns(),
+            ledger.outstanding_turns(),
+        )
+    }
+
+    fn valid_profile() -> DomainDeployment<2, 2> {
+        DomainDeployment::new(
+            cadence(PERIOD_NS),
+            limit(1_000, 2),
+            EPOCH,
+            digest(1),
+            [supply(cpu(1), 600, 100), supply(cpu(2), 400, 100)],
+            [quota(S1, limit(600, 1)), quota(S2, limit(400, 1))],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn ledger_id_allocation_reports_exhaustion_without_wrapping() {
+        let exhausted = AtomicU64::new(u64::MAX);
+        assert_eq!(
+            next_ledger_id_from(&exhausted).err(),
+            Some(Error::Exhausted)
+        );
+        assert_eq!(exhausted.load(Ordering::Relaxed), u64::MAX);
+
+        let last = AtomicU64::new(u64::MAX - 1);
+        assert_eq!(next_ledger_id_from(&last).unwrap().get(), u64::MAX);
+        assert_eq!(next_ledger_id_from(&last).err(), Some(Error::Exhausted));
+        assert_eq!(last.load(Ordering::Relaxed), u64::MAX);
+
+        let fresh = AtomicU64::new(1);
+        assert_eq!(next_ledger_id_from(&fresh).unwrap().get(), 2);
+        assert_eq!(next_ledger_id_from(&fresh).unwrap().get(), 3);
+        assert_eq!(fresh.load(Ordering::Relaxed), 3);
+        // The legacy explicit-field path issues no fake profile digest.
+        assert_eq!(
+            issue::<1, 1, 1>(PERIOD_NS, limit(500, 1)).profile_digest(),
+            None
+        );
+    }
+
+    #[test]
+    fn explicit_wall_stop_must_fit_the_window_and_cannot_add_cpu_credit() {
+        let mut ledger = ledger_with_quotas();
+        let c = cpu(1);
+        let before = snapshot(&ledger, S1, c);
+        for stop in [at(0), at(299), at(1_001)] {
+            assert_eq!(
+                ledger.reserve_exact_until(S1, c, at(100), 200, stop),
+                Err(Error::Capacity)
+            );
+        }
+        let foreign = Instant {
+            timebase: NonZeroU64::new(9).unwrap(),
+            time: TimeNs(900),
+        };
+        assert!(
+            ledger
+                .reserve_exact_until(S1, c, at(100), 200, foreign)
+                .is_err()
+        );
+        assert_eq!(snapshot(&ledger, S1, c), before);
+        let turn = ledger
+            .reserve_exact_until(S1, c, at(100), 200, at(800))
+            .unwrap();
+        assert_eq!(turn.deadline(), at(800));
+        assert_eq!(ledger.cpu_account(c).unwrap().held_ns, 200);
+        assert_eq!(
+            ledger.dispatch(turn, at(800), sample(c, 10), |_, _| panic!()),
+            Err(Error::Expired)
+        );
+        assert_eq!(ledger.audit(), Ok(()));
+    }
+
+    #[test]
+    fn partial_reserve_then_exact_is_denied_without_state_change() {
+        let mut ledger = ledger_with_quotas();
+        let c1 = cpu(1);
+        let partial = ledger.reserve(S1, c1, at(0), 500).unwrap();
+        // Partial-grant semantics of the existing reserve path are unchanged.
+        assert_eq!(partial.reserved_ns(), 500);
+        let before = snapshot(&ledger, S1, c1);
+        assert_eq!(
+            ledger.reserve_exact(S1, c1, at(0), 200),
+            Err(Error::Capacity)
+        );
+        assert_eq!(snapshot(&ledger, S1, c1), before);
+        assert!(!ledger.admissions_closed());
+        assert!(ledger.audit().is_ok());
+        // The surviving partial reservation is still dispatchable.
+        ledger
+            .dispatch(partial, at(0), sample(c1, 0), |_, _| Ok(()))
+            .unwrap();
+    }
+
+    #[test]
+    fn exact_reservation_grants_full_request_and_consumes_permits() {
+        let mut ledger = ledger_with_quotas();
+        let c1 = cpu(1);
+        let turn = ledger.reserve_exact(S1, c1, at(0), 300).unwrap();
+        assert_eq!(turn.reserved_ns(), 300);
+        assert_eq!(turn.deadline(), at(300));
+        let subject = ledger.subject_account(S1).unwrap();
+        assert_eq!(subject.held_ns, 300);
+        assert_eq!(subject.consumed_ns, 0);
+        assert_eq!(subject.permits_in_use, 1);
+        let cpu_account = ledger.cpu_account(c1).unwrap();
+        assert_eq!(cpu_account.held_ns, 300);
+        assert_eq!(cpu_account.consumed_ns, 0);
+        assert_eq!(ledger.outstanding_turns(), 1);
+        assert!(ledger.audit().is_ok());
+
+        // The single subject permit is now in use, so another CPU with free
+        // supply cannot bypass the subject's parallel limit.
+        let before = snapshot(&ledger, S1, c1);
+        assert_eq!(
+            ledger.reserve_exact(S1, cpu(2), at(0), 100),
+            Err(Error::Capacity)
+        );
+        assert_eq!(snapshot(&ledger, S1, c1), before);
+        assert!(ledger.audit().is_ok());
+    }
+
+    #[test]
+    fn exact_reservation_denies_request_over_total_limit_without_state_change() {
+        let mut ledger: DomainBudget<1, 1, 1> = issue(PERIOD_NS, limit(500, 1));
+        let c1 = cpu(1);
+        ledger.register_cpu(c1, 900, 0).unwrap();
+        ledger.delegate_subject(S1, limit(500, 1)).unwrap();
+        let before = snapshot(&ledger, S1, c1);
+        assert_eq!(
+            ledger.reserve_exact(S1, c1, at(0), 501),
+            Err(Error::Capacity)
+        );
+        assert_eq!(snapshot(&ledger, S1, c1), before);
+        assert!(ledger.audit().is_ok());
+        // The exact-limit request is admitted in full.
+        let turn = ledger.reserve_exact(S1, c1, at(0), 500).unwrap();
+        assert_eq!(turn.reserved_ns(), 500);
+        assert!(ledger.audit().is_ok());
+    }
+
+    #[test]
+    fn exact_reservation_denies_request_over_cpu_supply_without_state_change() {
+        let mut ledger: DomainBudget<2, 1, 2> = issue(PERIOD_NS, limit(1_000, 1));
+        ledger.register_cpu(cpu(1), 400, 100).unwrap();
+        ledger.register_cpu(cpu(2), 600, 100).unwrap();
+        ledger.delegate_subject(S1, limit(1_000, 1)).unwrap();
+        let before = snapshot(&ledger, S1, cpu(1));
+        assert_eq!(
+            ledger.reserve_exact(S1, cpu(1), at(0), 401),
+            Err(Error::Capacity)
+        );
+        assert_eq!(snapshot(&ledger, S1, cpu(1)), before);
+        assert!(ledger.audit().is_ok());
+        // The other CPU's supply can satisfy the same request exactly.
+        let turn = ledger.reserve_exact(S1, cpu(2), at(0), 401).unwrap();
+        assert_eq!(turn.reserved_ns(), 401);
+        assert!(ledger.audit().is_ok());
+    }
+
+    #[test]
+    fn exact_reservation_requires_remaining_window_for_the_complete_request() {
+        let mut ledger: DomainBudget<1, 1, 1> = issue(PERIOD_NS, limit(1_000, 1));
+        let c1 = cpu(1);
+        ledger.register_cpu(c1, 1_000, 0).unwrap();
+        ledger.delegate_subject(S1, limit(1_000, 1)).unwrap();
+        let before = snapshot(&ledger, S1, c1);
+        assert_eq!(
+            ledger.reserve_exact(S1, c1, at(600), 401),
+            Err(Error::Capacity)
+        );
+        // The failed attempt did not advance the clock high-water mark, so
+        // time 600 is still accepted for a request which exactly fits.
+        assert_eq!(snapshot(&ledger, S1, c1), before);
+        let turn = ledger.reserve_exact(S1, c1, at(600), 400).unwrap();
+        assert_eq!(turn.reserved_ns(), 400);
+        assert_eq!(turn.deadline(), at(1_000));
+        assert!(ledger.audit().is_ok());
+    }
+
+    #[test]
+    fn deployment_profile_rejects_zero_digest_and_duplicate_cpu() {
+        let c1 = cpu(1);
+        let other_generation = CpuRef::new(1, NonZeroU64::new(2).unwrap());
+        let subjects = [quota(S1, limit(600, 1)), quota(S2, limit(400, 1))];
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                [0u8; 32],
+                [supply(c1, 600, 100), supply(cpu(2), 400, 100)],
+                subjects,
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        // Duplicate CPU id, both with the same generation...
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                digest(1),
+                [supply(c1, 600, 100), supply(c1, 500, 100)],
+                subjects,
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        // ...and with a different generation: identity must be unique by id.
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                digest(1),
+                [supply(c1, 600, 100), supply(other_generation, 400, 100)],
+                subjects,
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn deployment_profile_rejects_invalid_bounds_and_zero_quantities() {
+        let c1 = cpu(1);
+        let c2 = cpu(2);
+        let good_cpus = [supply(c1, 600, 100), supply(c2, 400, 100)];
+        let good_subjects = [quota(S1, limit(600, 1)), quota(S2, limit(400, 1))];
+
+        // supply + system reserve must fit the period.
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                digest(1),
+                [supply(c1, 1_000, 100), supply(c2, 400, 100)],
+                good_subjects,
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        // total.cpu_ns must not exceed the sum of CPU supplies.
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                digest(1),
+                [supply(c1, 400, 100), supply(c2, 400, 100)],
+                good_subjects,
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        // total.parallel must not exceed the CPU count.
+        assert_eq!(
+            DomainDeployment::<1, 2>::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                digest(1),
+                [supply(c1, 1_000, 0)],
+                good_subjects,
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        // Subject quotas must fit the single parent root by sum and parallel.
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                digest(1),
+                good_cpus,
+                [quota(S1, limit(700, 1)), quota(S2, limit(400, 1))],
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 1),
+                EPOCH,
+                digest(1),
+                good_cpus,
+                good_subjects,
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        // An ordered delegation which would leave (0 CPUs, >0 parallel) is
+        // rejected because it could not be installed through `delegate_subject`.
+        assert_eq!(
+            DomainDeployment::<2, 1>::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                digest(1),
+                good_cpus,
+                [quota(S1, limit(1_000, 1))],
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        // Zero total, supply and quota values are not valid checked inputs.
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(0, 0),
+                EPOCH,
+                digest(1),
+                good_cpus,
+                good_subjects,
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(400, 1),
+                EPOCH,
+                digest(1),
+                [supply(c1, 0, 100), supply(c2, 400, 100)],
+                [quota(S1, limit(400, 1))],
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        assert_eq!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                digest(1),
+                good_cpus,
+                [quota(S1, limit(600, 0)), quota(S2, limit(400, 1))],
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        // The baseline itself stays valid.
+        assert!(
+            DomainDeployment::new(
+                cadence(PERIOD_NS),
+                limit(1_000, 2),
+                EPOCH,
+                digest(1),
+                good_cpus,
+                good_subjects,
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn valid_profile_registers_fully_and_failure_keeps_grant_slot() {
+        let profile = valid_profile();
+        assert_eq!(profile.total(), limit(1_000, 2));
+        assert_eq!(profile.owner_epoch(), EPOCH);
+        assert_eq!(profile.profile_digest(), digest(1));
+        assert_eq!(profile.cpus()[0].supply_ns, 600);
+        assert_eq!(profile.subjects()[1].limit, limit(400, 1));
+
+        let mut grants = GrantRegistry::<4>::new(EPOCH);
+        // TURNS is a ledger parameter, not part of the profile: too small a
+        // value fails before the grant key is committed.
+        assert_eq!(
+            grants
+                .register_domain_profile::<2, 2, 1>(grant_key(), &profile, at(0))
+                .err(),
+            Some(Error::Invalid)
+        );
+        // Invalid clock evidence also leaves the slot unused.
+        assert_eq!(
+            grants
+                .register_domain_profile::<2, 2, 2>(
+                    grant_key(),
+                    &profile,
+                    Instant {
+                        timebase: NonZeroU64::new(2).unwrap(),
+                        time: TimeNs(0),
+                    },
+                )
+                .err(),
+            Some(Error::Clock)
+        );
+
+        let ledger = grants
+            .register_domain_profile::<2, 2, 2>(grant_key(), &profile, at(0))
+            .unwrap();
+        assert_eq!(ledger.profile_digest(), Some(digest(1)));
+        assert_eq!(ledger.cadence(), profile.cadence());
+        assert_eq!(ledger.total_limit(), limit(1_000, 2));
+        assert_eq!(ledger.owner_epoch(), EPOCH);
+        assert_eq!(ledger.cpu_account(cpu(1)).unwrap().supply_ns, 600);
+        assert_eq!(ledger.cpu_account(cpu(1)).unwrap().system_reserve_ns, 100);
+        assert_eq!(ledger.cpu_account(cpu(2)).unwrap().supply_ns, 400);
+        assert_eq!(ledger.subject_account(S1).unwrap().limit, limit(600, 1));
+        assert_eq!(ledger.subject_account(S2).unwrap().limit, limit(400, 1));
+        // Quotas are deducted once from the single parent root.
+        assert_eq!(ledger.direct_account().limit, limit(0, 0));
+        assert_eq!(ledger.outstanding_turns(), 0);
+        assert!(ledger.audit().is_ok());
+
+        // The same complete key is now consumed, and a fresh key still fits.
+        assert_eq!(
+            grants
+                .register_domain_profile::<2, 2, 2>(grant_key(), &profile, at(0))
+                .err(),
+            Some(Error::Conflict)
+        );
+        let mut other_key = grant_key();
+        other_key.grant = identity(2);
+        let other = grants
+            .register_domain_profile::<2, 2, 2>(other_key, &profile, at(0))
+            .unwrap();
+        assert_eq!(other.key(), other_key);
+        assert_eq!(other.profile_digest(), Some(digest(1)));
+        assert!(other.audit().is_ok());
+    }
+
+    #[test]
+    fn profile_registration_failure_midway_leaves_grant_slot_free() {
+        let mut profile = valid_profile();
+        // Deliberately bypass the private-field invariant so installation
+        // fails after the CPUs and the first subject were already applied.
+        profile.subjects[1].limit = limit(500, 1);
+        let mut grants = GrantRegistry::<4>::new(EPOCH);
+        assert_eq!(
+            grants
+                .register_domain_profile::<2, 2, 2>(grant_key(), &profile, at(0))
+                .err(),
+            Some(Error::Capacity)
+        );
+        // The same key still issues from the valid profile: the failed attempt
+        // consumed no grant slot and exposed no half-initialized ledger.
+        let ledger = grants
+            .register_domain_profile::<2, 2, 2>(grant_key(), &valid_profile(), at(0))
+            .unwrap();
+        assert_eq!(ledger.outstanding_turns(), 0);
+        assert_eq!(ledger.cpu_account(cpu(2)).unwrap().supply_ns, 400);
+        assert_eq!(ledger.subject_account(S2).unwrap().limit, limit(400, 1));
+        assert!(ledger.audit().is_ok());
+    }
 }

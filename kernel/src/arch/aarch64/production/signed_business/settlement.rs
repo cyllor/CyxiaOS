@@ -38,6 +38,8 @@ pub(super) enum Origin {
 pub(super) struct Request {
     pub dispatch: Dispatch,
     pub cost_ns: u64,
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    pub domain_stop: Option<(u64, u64, u64)>,
     #[cfg(cyxia_completion_supply)]
     pub completion: Option<cyxia_prototype::domains::tasks::CompletionReservation>,
     #[cfg(cyxia_completion_supply)]
@@ -66,6 +68,8 @@ impl Request {
         Self {
             dispatch,
             cost_ns: 0,
+            #[cfg(feature = "v0303-domain-budget-trial")]
+            domain_stop: None,
             #[cfg(cyxia_completion_supply)]
             completion: None,
             #[cfg(cyxia_completion_supply)]
@@ -345,7 +349,12 @@ fn apply_local(
 fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
     // submit routes every paired inline turn through apply_local. Here a
     // paired request can only come from recover_current with a paid grant.
+    #[cfg(not(feature = "v0303-domain-budget-trial"))]
     let finished_ns = now_ns();
+    // The original execution CPU captured the wall stop after the PMU stop.
+    // Waiting in the mailbox is outside that execution interval.
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    let finished_ns = request.domain_stop.unwrap_or_else(|| fatal(BUSINESS_FAULT)).2;
     #[cfg(cyxia_completion_supply)]
     if let Some(reservation) = request.completion
         && let Err(error) = completion_supply::recover(
@@ -375,6 +384,11 @@ fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             observation: worker_observation::snapshot(scheduler, usize::from(request.dispatch.cpu)),
         };
+    }
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    if scheduler_domain::measure(scheduler, &request, finished_ns).is_err() {
+        // Never turn an unmeasured stopped grant into a refund.
+        fatal(BUSINESS_FAULT);
     }
     #[cfg(not(cyxia_business_realtime))]
     let result = scheduler.settle_dispatch(
@@ -676,6 +690,10 @@ fn recover_current(
     scheduler_terminal_check();
     checkpoint()?;
     let first = NEXT.load(Ordering::Relaxed) % CPUS;
+    // When CPU0 owns an unpaid business grant it can only service its own
+    // verified stop. Retire that debt before picking another CPU's receipt.
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    let first = if MAILBOXES[0].pending() { 0 } else { first };
     let Some(slot) = (0..CPUS)
         .map(|n| (first + n) % CPUS)
         .find(|&slot| MAILBOXES[slot].pending())
@@ -697,7 +715,7 @@ fn recover_current(
         return Ok(None);
     };
     let request = claim.request();
-    #[cfg(feature = "unified-cpu-pool")]
+    #[cfg(any(feature = "unified-cpu-pool", feature = "v0303-domain-budget-trial"))]
     {
         let key = claim.key();
         if usize::from(request.dispatch.cpu) != slot
@@ -720,7 +738,16 @@ fn recover_current(
             .unwrap_or(false);
         #[cfg(not(cyxia_business_realtime))]
         let realtime = false;
-        (apply(scheduler, request), realtime)
+        #[cfg(feature = "v0303-domain-budget-trial")]
+        {
+            let receipt = scheduler_domain::recover(scheduler, request, apply)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            (receipt, realtime)
+        }
+        #[cfg(not(feature = "v0303-domain-budget-trial"))]
+        {
+            (apply(scheduler, request), realtime)
+        }
     });
     NEXT.store((slot + 1) % CPUS, Ordering::Relaxed);
     Ok(Some(Completion(claim.applied(receipt), slot, realtime)))

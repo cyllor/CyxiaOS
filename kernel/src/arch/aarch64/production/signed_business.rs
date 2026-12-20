@@ -246,6 +246,9 @@ pub(super) fn queue_realtime_trace(
 
 #[path = "signed_business/settlement.rs"]
 mod settlement;
+#[cfg(feature = "v0303-domain-budget-trial")]
+#[path = "signed_business/scheduler_domain.rs"]
+mod scheduler_domain;
 #[path = "signed_business/settlement_finish.rs"]
 mod settlement_finish;
 #[path = "signed_business/unified_slots.rs"]
@@ -1823,6 +1826,8 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
                 routes[business_record(slot)].1 = Some(task);
             }
         }
+        #[cfg(feature = "v0303-domain-budget-trial")]
+        scheduler_domain::attach(scheduler, epoch)?;
         Ok::<(), Error>(())
     })
     .ok_or(Error::Busy)??;
@@ -2806,7 +2811,10 @@ fn root_turn(
             None => return Ok(Cpu0Turn::Idle),
         }
     }
+    #[cfg(not(feature = "v0303-domain-budget-trial"))]
     let started = timer::cpu_ticks();
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    let mut started = 0;
     #[cfg(cyxia_completion_supply)]
     let mut paired_completion = None;
     let selected = try_scheduler(
@@ -2834,6 +2842,11 @@ fn root_turn(
         #[cfg(not(cyxia_business_realtime))]
         let guarded = cfg!(cyxia_mobile_roots);
         let maximum = if guarded { MAX_SLICE_NS * 2 } else { MAX_SLICE_NS };
+        #[cfg(feature = "v0303-domain-budget-trial")]
+        {
+            started = timer::cpu_ticks();
+            scheduler_domain::stage_start(scheduler, slot, epoch, started, now, maximum)?;
+        }
         #[cfg(cyxia_completion_supply)]
         let dispatch = completion_supply::dispatch(
             scheduler, slot, placement, now, maximum, HEADROOM_NS, &mut paired_completion,
@@ -2958,7 +2971,10 @@ fn root_turn(
     {
         request.periodic_sleep = periodic_sleep.filter(|wake| Some(*wake) == *sleeping);
     }
-    request.cost_ns = timer::cpu_elapsed_ns(started);
+    #[cfg(not(feature = "v0303-domain-budget-trial"))]
+    { request.cost_ns = timer::cpu_elapsed_ns(started); }
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    scheduler_domain::stop(&mut request, started)?;
     #[cfg(cyxia_completion_supply)]
     {
         request.completion = paired_completion;

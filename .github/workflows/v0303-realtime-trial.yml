@@ -711,6 +711,17 @@ jobs:
             --output "$RUNNER_TEMP/cpu-pool-evidence" \
             > artifacts/realtime-default-host/cpu-pool.json
           sha256sum -c artifacts/realtime-default-host/qemu.sha256
+      - name: Verify isolated GENERAL domain and recovery accounting on four CPUs
+        if: ${{ !cancelled() && steps.qemu.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/realtime-default-host/qemu.sha256
+          python3 -B tools/verify_v0303_cpu_pool.py run --domain-budget-trial \
+            --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
+            --qemu-source "$RUNNER_TEMP/rt-qemu" \
+            --output "$RUNNER_TEMP/domain-budget-evidence" \
+            > artifacts/realtime-default-host/domain-budget.json
+          sha256sum -c artifacts/realtime-default-host/qemu.sha256
       - name: Record the host-phase runner-speed proxy (diagnostic evidence only)
         if: always()
         continue-on-error: true
@@ -731,6 +742,9 @@ jobs:
             ${{ runner.temp }}/cpu-pool-evidence
             !${{ runner.temp }}/cpu-pool-evidence/**/target/**
             !${{ runner.temp }}/cpu-pool-evidence/**/*.raw
+            ${{ runner.temp }}/domain-budget-evidence
+            !${{ runner.temp }}/domain-budget-evidence/**/target/**
+            !${{ runner.temp }}/domain-budget-evidence/**/*.raw
           if-no-files-found: error
           retention-days: 14
   rt-soft-reference:

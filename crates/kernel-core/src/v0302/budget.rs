@@ -10,6 +10,10 @@
 // accounting.
 #[cfg(feature = "unified-cpu-pool")]
 pub mod domain_budget;
+#[cfg(feature = "unified-cpu-pool")]
+pub mod recovery_pool;
+#[cfg(feature = "unified-cpu-pool")]
+pub mod reference_profile;
 use super::{
     time::{ExecutionSample, ExecutionTime, Instant},
     topology::CpuRef,

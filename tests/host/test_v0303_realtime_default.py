@@ -1182,6 +1182,23 @@ class RealtimeDefaultTests(unittest.TestCase):
 
             write(records)
             self.assertEqual(checked_build(path, base, signed=True)["executable"], str(executable))
+            from tools.verify_v0303_realtime_default import DOMAIN_TRIAL, checked_catalog_build
+            trial = copy.deepcopy(records)
+            trial[1]["cfgs"].remove("cyxia_business_realtime")
+            trial[1]["cfgs"].append("cyxia_mobile_roots")
+            options = dict(signed=True, control_plane="off", realtime=False, domain_budget_trial=True)
+            write(trial)
+            with self.assertRaises(ValueError):
+                checked_catalog_build(path, base, **options)
+            trial[0]["features"].append(DOMAIN_TRIAL)
+            write(trial)
+            self.assertIn(DOMAIN_TRIAL, checked_catalog_build(path, base, **options)["features"])
+            with self.assertRaises(ValueError):
+                checked_catalog_build(path, base, signed=True, control_plane="off", realtime=False)
+            trial[1]["cfgs"].append("cyxia_completion_supply")
+            write(trial)
+            with self.assertRaises(ValueError):
+                checked_catalog_build(path, base, **options)
             for forbidden in ("v0303-realtime-selftest", "v0303-realtime-strict-selftest",
                               "v020-production-diagnostic", "v0303-linux-vm-trial"):
                 changed = copy.deepcopy(records)

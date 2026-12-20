@@ -211,6 +211,19 @@ jobs:
             tests.host.test_f02_gap_regressions \
             2>&1 | tee artifacts/v0302-host/f02-host.log
           grep -Eq '^Ran 27 tests in ' artifacts/v0302-host/f02-host.log
+      - name: Verify F02 parent and recovery accounting and G1-IF-01 candidate vectors
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-kernel-core --features unified-cpu-pool \
+            --lib --test a09_reference_profile 2>&1 | tee artifacts/v0302-host/f02-parent.log
+          cargo test --locked --offline -p cyxia-prototype --features unified-cpu-pool \
+            --test f02_domain_scheduler_integration --test f02_scheduler_recovery \
+            --test unified_cpu_owner_scheduler 2>&1 | tee artifacts/v0302-host/f02-scheduler.log
+          python3 -B tools/verify_f02_g1_if01_vectors.py > artifacts/v0302-host/f02-if01.json
+          python3 -B docs/implementation/f02-g1-if01-v1-closure/verify_vectors_supplement.py \
+            > artifacts/v0302-host/f02-if01-supplement.json
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
+            tests.host.test_f02_g1_if01_vectors tests.host.test_f02_g1_if01_vectors_supplement
       - name: Verify opt-in scheduler gate instrumentation (host evidence only)
         timeout-minutes: 10
         run: |

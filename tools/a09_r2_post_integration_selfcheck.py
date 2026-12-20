@@ -64,6 +64,7 @@ PYTHON_HOST_TESTS = (
 
 CANDIDATE_TEST_TARGETS = (
     "a09_domain_budget",
+    "a09_reference_profile",
     "domain_budget_wiring",
     "role_authority_candidate",
     "role_authority_wiring",
@@ -77,6 +78,7 @@ CANDIDATE_TEST_TARGETS = (
 )
 
 PROTOTYPE_CANDIDATE_TEST_TARGETS = (
+    "f02_domain_scheduler_integration",
     "unified_completion_supply",
     "unified_cpu_owner_scheduler",
 )
