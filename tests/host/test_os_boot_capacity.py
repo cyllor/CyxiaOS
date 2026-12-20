@@ -19,6 +19,6 @@ class OsBootCapacityTests(unittest.TestCase):
         self.assertEqual(command[command.index('-smp') + 1], 'cpus=2,sockets=1,cores=2,threads=1')
 
     def test_launcher_rejects_configurations_beyond_the_supported_hardware(self):
-        for limits in ({'cpus': 0}, {'cpus': 5}, {'ram_mib': 2048}):
+        for limits in ({'cpus': 0}, {'cpus': 9}, {'ram_mib': 2048}):
             with self.subTest(limits=limits), self.assertRaises(ValueError):
                 os_x86.launch_argv('qemu', 'boot.bin', **limits)

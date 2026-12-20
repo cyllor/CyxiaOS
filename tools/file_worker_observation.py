@@ -12,6 +12,8 @@ import struct
 
 
 UNOBSERVED = (1 << 64) - 1
+CPU_CAPACITY = 8
+CPU_MASK = (1 << CPU_CAPACITY) - 1
 MAGIC = 0x43595846574F4231
 WORKER_IDENTITIES = {
     "file-worker-observation": (3, MAGIC),
@@ -138,9 +140,9 @@ def decode_worker(raw, *, name="file-worker-observation"):
             f"invalid CPU{cpu} first-stop identity")
     require(row["raw_error"] == UNOBSERVED or row["raw_error"] < len(ERRORS),
             f"invalid CPU{cpu} first-stop raw error")
-    require(row["layout_healthy_mask"] <= 0b1111, f"invalid CPU{cpu} healthy mask")
+    require(row["layout_healthy_mask"] <= CPU_MASK, f"invalid CPU{cpu} healthy mask")
     for field in ("scheduler_active_mask", "scheduler_quarantine_mask"):
-        require(row[field] == UNOBSERVED or row[field] <= 0b1111,
+        require(row[field] == UNOBSERVED or row[field] <= CPU_MASK,
                 f"invalid CPU{cpu} scheduler mask")
     require(row["run_state"] in (1, 2, 3, UNOBSERVED)
             and row["entered"] in (0, 1, UNOBSERVED)

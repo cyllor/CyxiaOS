@@ -468,7 +468,7 @@ impl Drop for Guard {
     }
 }
 fn with<T>(f: impl FnOnce(&mut State) -> Result<T, Error>) -> Result<T, Error> {
-    if cyxia_arch_aarch64::cpu::slot() >= 4 {
+    if cyxia_arch_aarch64::cpu::slot() >= cyxia_contracts::CPU_CAPACITY {
         return Err(Error::Auth);
     }
     if CLAIMED

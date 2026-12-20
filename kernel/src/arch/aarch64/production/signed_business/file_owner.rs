@@ -2,7 +2,7 @@
 
 use super::{
     Backing, CPU_BUDGET_NS, Error, Identity, Layout, ObjectKey, PAGE, ROLE_STACK_BYTES, RunState,
-    ThreadSpec, VerifiedOfflineConfig, addr_of, addr_of_mut, clear_fixed_root, cpu, enter,
+    ThreadSpec, VerifiedOfflineConfig, addr_of, addr_of_mut, business_record, clear_fixed_root, cpu, enter,
     fixed_tables, high_leaf, layout, lifecycle_call, mmu, now_ns, pa, poll_later, signed_exec_trap,
     stage_isolated_pie, startup_catalog, try_scheduler, user,
 };
@@ -560,7 +560,8 @@ pub(super) fn drive(
                     break RunState::Runnable;
                 }
             }
-            let Some(returned) = enter(CPU - 1, &mut owner.context, owner.tables, exec, deadline)
+            let Some(returned) =
+                enter(business_record(CPU), &mut owner.context, owner.tables, exec, deadline)
             else {
                 break RunState::Runnable;
             };

@@ -45,6 +45,11 @@ def source():
     template = Path(__file__).with_name("native_legacy_recovery_harness.rs.in").read_text()
     replacements = {
         "// ACTUAL_SCHEDULER": scheduler_source(),
+        "// ACTUAL_UNIFIED_SLOTS": (
+            '#[path = "'
+            + str(ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs")
+            + '"]\nmod unified_slots;'
+        ),
         "ACTUAL_GATE_PATH": str(ROOT / "crates/kernel-core/src/control_plane/dispatch.rs"),
         "ACTUAL_CUSTODY_PATH": str(services_dir / "group_custody.rs"),
         "// ACTUAL_LEGACY_RETIREMENT": (services_dir / "parallel/legacy_retirement.rs").read_text(),

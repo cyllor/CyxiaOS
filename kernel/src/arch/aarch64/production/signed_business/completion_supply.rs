@@ -44,7 +44,7 @@
 //! the original CPU; richer completion/recovery work still needs its own
 //! bounded accounting.
 
-use super::BUSINESS_CORES;
+use super::BUSINESS_RECORDS;
 use cyxia_prototype::domains::tasks::{
     CPU_BUDGET_NS, CompletionReservation, CpuLayout, Dispatch, ExecutionStop, RunState, Scheduler,
 };
@@ -135,7 +135,7 @@ fn can_prepay(
     maximum_ns != 0
         && headroom_ns >= maximum_ns.saturating_add(reserve_ns)
         && WINDOW_NS - now % WINDOW_NS >= maximum_ns.saturating_add(reserve_ns)
-        && scheduler.thread_count() == BUSINESS_CORES
+        && scheduler.thread_count() == BUSINESS_RECORDS
         && scheduler.committed_ns(slot) == CPU_BUDGET_NS.saturating_sub(reserve_ns)
         && scheduler.cpu_spent_ns(slot).is_ok_and(|spent| {
             CPU_BUDGET_NS

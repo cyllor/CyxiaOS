@@ -213,9 +213,10 @@ impl Shootdown {
 // no wire bytes are defined.
 // ---------------------------------------------------------------------------
 
-/// Frozen prototype CPU count (主§13.7: 4 CPU EL1/IRQ/应急栈, 160 KiB usable).
-/// Per-CPU contracts below bind to `cpu < MAX_CPUS`.
-pub const MAX_CPUS: u8 = 4;
+/// Shared per-CPU storage capacity for the copy-window and emergency-stack
+/// contracts. This is a slot bound, not a runtime eligibility mask or a fixed
+/// role partition. Per-CPU contracts below bind to `cpu < MAX_CPUS`.
+pub const MAX_CPUS: u8 = cyxia_contracts::CPU_CAPACITY as u8;
 
 /// Contract bound for one per-CPU TTBR1 copy window. The baseline fixes the
 /// window discipline (单 CPU 专属、不可跨调度, 主§13.2 fixmap) but no page
@@ -1259,7 +1260,7 @@ mod tests {
         assert_eq!(s.emergency.len, EMERGENCY_STACK_BYTES);
         assert_eq!(
             CpuStacks::usable_bytes_per_cpu() * u64::from(MAX_CPUS),
-            160 * 1024
+            320 * 1024
         );
         // Overlapping reserved ranges (stack or guard) are rejected.
         assert_eq!(

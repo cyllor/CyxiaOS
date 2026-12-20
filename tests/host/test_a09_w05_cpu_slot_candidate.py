@@ -1,14 +1,15 @@
-"""A09 second-round W05: default-off business CPU-slot record map.
+"""A09/W05 (V0.30.3 C3 default): explicit four-record business table.
 
-The candidate feature `unified-cpu-pool` selects an explicit slot -> record
-table for the fixed signed-business tables instead of deriving an index with
-`slot - 1`. Slot zero and unknown slots have no record and fail closed. The
-table still contains only the legacy worker slots [1, 2, 3]: `BUSINESS_CORES`,
-`BUSINESS_MASK`, the worker assertion, the SMP entry and the default branches
-are unchanged.
+The default AArch64 signed path now has ``BUSINESS_RECORDS = 4`` with
+explicit record order ``RECORD_SLOTS = [1, 2, 3, 0]``: records 0..2 are the
+three fixed RT workers, record 3 is the CPU0 GENERAL record. ``BUSINESS_CORES
+= 3`` remains only the RT worker count; ``BUSINESS_MASK = 0b1110`` remains the
+historical worker mask and is never flipped. Record identity is 0x101..0x104
+for TIDs and 0xB1..0xB3, 0xB0 for ASIDs; 0xB4 child and 0xB5 FILE owner are
+unchanged. CPU0 GENERAL has a narrow, separate admission/turn/retire path.
 
-This is a host/source check only. It does not run the kernel, QEMU or a board
-and does not claim any G1/G2 gate. PREPARATION_ONLY, G1-IF-01 NOT_READY.
+These are host/source checks only. They do not run the kernel, QEMU or a board
+and do not claim any G1/G2 gate. PREPARATION_ONLY, G1-IF-01 NOT_READY.
 
 Run from the worktree root:
     git cyx-run python3 -B -m unittest \
@@ -23,12 +24,16 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_chromium_native_vm import ROOT, block  # noqa: E402
+from test_chromium_native_vm import ROOT  # noqa: E402
 
 BUSINESS = ROOT / "kernel/src/arch/aarch64/production/signed_business.rs"
 SLOTS = BUSINESS.with_suffix("") / "unified_slots.rs"
 FINISH = BUSINESS.with_suffix("") / "settlement_finish.rs"
+FIXED = BUSINESS.with_suffix("") / "fixed_tables.rs"
+SETTLEMENT = BUSINESS.with_suffix("") / "settlement.rs"
+RESIDENT = ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs"
 SMP = ROOT / "kernel/src/arch/aarch64/smp.rs"
+RECOVERY = ROOT / "kernel/src/arch/aarch64/production/recovery.rs"
 CPU0 = ROOT / "crates/kernel-core/src/control_plane/cpu0_v0199.rs"
 
 HARNESS = r'''
@@ -39,22 +44,18 @@ const BUSINESS_THREAD_ID_BASE: u64 = 256;
 mod unified_slots;
 
 #[test]
-fn slot_zero_has_no_record_and_never_underflows() {
-    assert_eq!(unified_slots::RECORD_COUNT, 3);
-    assert_eq!(unified_slots::RECORD_SLOTS, [1, 2, 3]);
-    assert_eq!(unified_slots::record_of(0), None);
-    assert_eq!(unified_slots::record_of(4), None);
-    assert_eq!(unified_slots::record_of(usize::MAX), None);
-    // No host-side subtraction is involved: the explicit table is the only
-    // relation between a dense CPU slot and a fixed record.
+fn explicit_four_record_table_resolves_cpu0_as_record_three() {
+    assert_eq!(unified_slots::RECORD_COUNT, 4);
+    assert_eq!(unified_slots::RECORD_SLOTS, [1, 2, 3, 0]);
+    assert_eq!(unified_slots::record_of(0), Some(3));
+    assert_eq!(unified_slots::slot_of(3), Some(0));
     assert_eq!(unified_slots::slot_of(0), Some(1));
     assert_eq!(unified_slots::slot_of(1), Some(2));
     assert_eq!(unified_slots::slot_of(2), Some(3));
-    assert_eq!(unified_slots::slot_of(3), None);
-}
+    assert_eq!(unified_slots::slot_of(4), None);
+    assert_eq!(unified_slots::record_of(4), None);
+    assert_eq!(unified_slots::record_of(usize::MAX), None);
 
-#[test]
-fn legacy_worker_slots_keep_their_exact_record_and_thread_id() {
     for (slot, record) in [(1usize, 0usize), (2, 1), (3, 2)] {
         assert_eq!(unified_slots::record_of(slot), Some(record));
         assert_eq!(unified_slots::slot_of(record), Some(slot));
@@ -62,23 +63,22 @@ fn legacy_worker_slots_keep_their_exact_record_and_thread_id() {
             unified_slots::thread_id(slot, BUSINESS_THREAD_ID_BASE),
             Some(BUSINESS_THREAD_ID_BASE + slot as u64),
         );
+        assert_eq!(unified_slots::asid(slot), Some(0xB0 + slot as u8));
     }
-    assert_eq!(unified_slots::thread_id(4, BUSINESS_THREAD_ID_BASE), None);
-    assert_eq!(unified_slots::thread_id(1, u64::MAX), None);
-}
 
-#[test]
-fn slot_zero_thread_id_cannot_alias_the_group_id() {
-    // An ordinary group thread is ObjectKey { id: BUSINESS_THREAD_ID_BASE }.
-    // Slot zero must not produce that same id as a "business worker".
+    // CPU0 is record 3 / TID 0x104 / ASID 0xB0, never the group TID 0x100.
     assert_eq!(
         unified_slots::thread_id(0, BUSINESS_THREAD_ID_BASE),
-        None,
+        Some(BUSINESS_THREAD_ID_BASE + 4),
     );
     assert_ne!(
         unified_slots::thread_id(0, BUSINESS_THREAD_ID_BASE),
         Some(BUSINESS_THREAD_ID_BASE),
     );
+    assert_eq!(unified_slots::asid(0), Some(0xB0));
+    assert_eq!(unified_slots::RECORD_MASK, 0b1111);
+    assert_eq!(unified_slots::thread_id(4, BUSINESS_THREAD_ID_BASE), None);
+    assert_eq!(unified_slots::thread_id(0, u64::MAX), None);
 }
 '''
 
@@ -89,66 +89,153 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
         cls.business = BUSINESS.read_text(encoding="utf-8")
         cls.slots = SLOTS.read_text(encoding="utf-8")
         cls.finish = FINISH.read_text(encoding="utf-8")
+        cls.fixed = FIXED.read_text(encoding="utf-8")
+        cls.settlement = SETTLEMENT.read_text(encoding="utf-8")
+        cls.resident = RESIDENT.read_text(encoding="utf-8")
         cls.smp = SMP.read_text(encoding="utf-8")
-        cls.cargo = (ROOT / "kernel/Cargo.toml").read_text(encoding="utf-8")
+        cls.recovery = RECOVERY.read_text(encoding="utf-8")
 
-    def test_candidate_is_default_off(self):
-        self.assertIn(
-            '\nunified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]\n', self.cargo
-        )
-        default = next(
-            line for line in self.cargo.splitlines() if line.startswith("default =")
-        )
-        self.assertNotIn("unified-cpu-pool", default)
-
-    def test_explicit_slot_map_is_gated_and_compiles_only_under_the_feature(self):
-        self.assertIn(
-            '#[cfg(feature = "unified-cpu-pool")]\n'
-            '#[path = "signed_business/unified_slots.rs"]\n'
-            "mod unified_slots;",
-            self.business,
-        )
-        self.assertIn("RECORD_COUNT == BUSINESS_CORES", self.business)
-        # The default branch is still the literal legacy arithmetic. Only the
-        # cfg-selected feature branch consults the explicit record table.
-        self.assertIn(
-            '#[cfg(not(feature = "unified-cpu-pool"))]\n'
-            "fn business_record(slot: usize) -> usize {\n"
-            "    slot - 1\n"
-            "}",
-            self.business,
-        )
-        self.assertIn(
-            '#[cfg(feature = "unified-cpu-pool")]\n'
-            "fn business_record(slot: usize) -> usize {\n"
-            "    unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT))\n"
-            "}",
-            self.business,
-        )
-        # The prior I05 checked settlement index stays intact for the default
-        # build (and its feature branch stays checked).
-        self.assertIn("    let index = slot - 1;", self.finish)
-        self.assertIn(
-            "let Some(index) = settlement::settlement_record_index(slot) else {",
-            self.finish,
-        )
-        self.assertIn("    let storage = backing(slot - 1);", self.business)
-
-    def test_fixed_cpu0_boundaries_and_default_semantics_are_not_moved(self):
+    def test_record_table_is_default_and_rt_worker_count_is_preserved(self):
         self.assertIn("pub(super) const BUSINESS_CORES: usize = 3;", self.business)
+        self.assertIn(
+            "pub(super) const BUSINESS_RECORDS: usize = unified_slots::RECORD_COUNT;",
+            self.business,
+        )
+        self.assertIn('#[path = "signed_business/unified_slots.rs"]\nmod unified_slots;',
+                      self.business)
+        self.assertNotIn(
+            '#[cfg(feature = "unified-cpu-pool")]\n'
+            '#[path = "signed_business/unified_slots.rs"]\nmod unified_slots;',
+            self.business,
+        )
+        self.assertIn("pub const BUSINESS_MASK: u64 = 0b1110;", CPU0.read_text())
+        # Legacy layout still uses the unflipped worker mask. Only the narrow
+        # CPU0 admission helper adds bit 0 for a validated turn.
         self.assertIn("        business_mask: BUSINESS_MASK,", self.business)
-        self.assertIn("    if !on_signed_cpu(0)", self.business)
+        self.assertIn("        business_mask: BUSINESS_MASK | 1,", self.business)
         self.assertIn(
             "    assert!((1..=BUSINESS_CORES).contains(&slot) && cpu::slot() == slot);",
             self.business,
         )
-        self.assertIn("pub const BUSINESS_MASK: u64 = 0b1110;", CPU0.read_text())
-        self.assertIn("production::signed_business::worker(slot);", self.smp)
-        self.assertNotIn("unified-cpu-pool", self.smp)
-        # No candidate path adds CPU0 to the business mask or prepares slot 0.
-        self.assertNotIn("unified_slots::record_of(0).is_some()", self.business)
+        # RT route/progress arrays keep the fixed worker count, not a record
+        # array length or slot derivation.
+        self.assertIn("fn realtime_routes() -> Result<[u8; BUSINESS_CORES], Error>", self.business)
+        self.assertIn("pub(super) fn progress() -> [u64; BUSINESS_CORES]", self.business)
+        # Cargo default feature set still must not select the unified pool.
+        cargo = (ROOT / "kernel/Cargo.toml").read_text(encoding="utf-8")
+        default = next(line for line in cargo.splitlines() if line.startswith("default ="))
+        self.assertNotIn("unified-cpu-pool", default)
 
-    def test_slot_map_behavior_with_the_feature_compiled(self):
+    def test_record_arrays_and_lookups_use_the_explicit_four_record_table(self):
+        for needle in (
+            "static mut BACKING: [Backing; BUSINESS_RECORDS]",
+            "static mut CONTEXTS: [user::Context; BUSINESS_RECORDS]",
+            "static mut ROOTS: [Option<fixed_tables::Root>; BUSINESS_RECORDS]",
+            "static ACTIVE: [AtomicU64; BUSINESS_RECORDS]",
+            "static STOPPED_ROOTS: [AtomicU64; BUSINESS_RECORDS]",
+            "static IDLE_ARMED: [AtomicBool; BUSINESS_RECORDS]",
+            "static TURNS: [AtomicU64; BUSINESS_RECORDS]",
+            "Gate; BUSINESS_RECORDS]",
+            "unified_slots::RECORD_MASK",
+            "pub(super) fn record_slot(record: usize) -> usize",
+            "fn business_asid(slot: usize) -> u8",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.business)
+        self.assertIn(
+            "    unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT))\n",
+            self.business,
+        )
+        self.assertIn(
+            "    unified_slots::slot_of(record).unwrap_or_else(|| fatal(BUSINESS_FAULT))\n",
+            self.business,
+        )
+        # No record index or storage lookup may still be derived from a slot.
+        for stale in (
+            "    let storage = backing(slot - 1);",
+            "    let record = slot - 1;",
+            "        .checked_sub(1)\n        .filter(|&index| index < BUSINESS_CORES)",
+            "    let slot = index\n        .checked_add(1)",
+        ):
+            with self.subTest(stale=stale):
+                self.assertNotIn(stale, self.business)
+        # Identity/table consumers use the same explicit record table.
+        self.assertIn("unified_slots::thread_id(slot, BUSINESS_THREAD_ID_BASE)", self.fixed)
+        self.assertIn("unified_slots::asid(slot)", self.fixed)
+        self.assertIn("record_slot(index)", self.fixed)
+        self.assertIn("super::unified_slots::record_of(slot)", self.settlement)
+        self.assertIn(
+            "let Some(index) = settlement::settlement_record_index(slot) else {",
+            self.finish,
+        )
+        self.assertIn("business_record(file_owner::CPU)", self.business)
+        self.assertIn("unified_slots::thread_id(cpu, BUSINESS_THREAD_ID_BASE)", self.business)
+
+    def test_cpu0_general_admission_turn_trap_and_retire_wiring(self):
+        for needle in (
+            "fn cpu0_general_facts(epoch: u64) -> bool",
+            "fn cpu0_general_layout(epoch: u64) -> Option<CpuLayout>",
+            "fn cpu0_general_prepublication_layout(epoch: u64) -> Option<CpuLayout>",
+            "fn cpu0_general_turn_layout(epoch: u64) -> Option<CpuLayout>",
+            "pub(super) fn cpu0_general_turn(",
+            "pub(super) fn cpu0_take(epoch: u64) -> Option<RunState>",
+            "pub(super) const CPU0_GENERAL_RECORD: usize",
+            "pub(super) fn cpu0_progress() -> [u64; 3]",
+            "pub(in super::super) fn cpu0_business_entry_active() -> bool",
+            "pub(super) fn retire_cpu0(",
+            "pub(super) fn cpu0_entry_quiescent() -> bool",
+            "pub(super) fn cpu0_dispatch_quiescent() -> bool",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.business)
+        # The CPU0 record is GENERAL-only: prepare refuses any RT contract for
+        # slot 0 and the turn accepts only the exact CPU0 record thread.
+        self.assertIn("if slot == 0 {\n            // The CPU0 record is GENERAL only", self.business)
+        self.assertIn("if package.realtime.contains_selector(0)", self.business)
+        self.assertIn("if dispatch.thread != task || dispatch.cpu != 0 || dispatch.core_generation != epoch", self.business)
+        # Blocker regressions caught in final review: live/CLOSED CPU0 root
+        # context, short-reservation cancellation before entry, and sleep
+        # deadline cleanup on retirement.
+        self.assertIn("self.binding.slot == 0", self.fixed)
+        self.assertIn("grant.reserved_ns <= EXIT_MARGIN_NS", self.business)
+        self.assertIn("clear_cpu0_sleep();", self.business)
+        # Resident loop is the only CPU0 GENERAL turn caller and drains the
+        # pending settlement receipt before dropping the retained permit.
+        self.assertIn("signed_business::cpu0_general_turn(", self.resident)
+        self.assertIn("signed_business::cpu0_take(", self.resident)
+        self.assertIn("fn cpu0_general_quiescent() -> bool", self.resident)
+        self.assertIn("budget.discard_cpu0_turn_gap()", self.resident)
+        # Trap routing: role capture defers to the ordinary business vector,
+        # whose smp path consumes record 3's ACTIVE/STOPPED_ROOTS.
+        self.assertIn("signed_business::cpu0_business_entry_active()", self.resident)
+        self.assertIn("production::signed_business::cpu0_business_entry_active()", self.smp)
+        self.assertIn("if (slot != 0 || tracked || cpu0_general) && matches!(kind, 8 | 9)", self.smp)
+        # The CPU0 settlement SGI may be its own source target when the
+        # immediate scheduler claim fails; other unregistered sources stay bad.
+        self.assertIn("let cpu0_source = WAKE_TARGETS.target(0) == Some(source);", self.business)
+        self.assertIn(
+            "slot == 0 && on_signed_cpu(0) && (worker_source || cpu0_source)",
+            self.business,
+        )
+        # Separate native evidence frame with explicit record index/slot.
+        self.assertIn("EvidenceFrame::Cpu0Business", self.resident)
+        self.assertIn("V0303_CPU0_GENERAL_PROGRESS", self.resident)
+        self.assertIn("signed_business::cpu0_progress()", self.resident)
+        # Whole-round boundary includes retired/credit and role-entry guards.
+        self.assertIn("signed_business::cpu0_general_retired()", self.resident)
+        self.assertIn("signed_business::cpu0_dispatch_quiescent()", self.resident)
+        self.assertIn("if signed_business::cpu0_business_entry_active()", self.resident)
+        # Settlement failure / exit uses the returning CPU0 retire and returns.
+        self.assertIn("if slot == 0 {", self.finish)
+        self.assertIn("retire_cpu0(", self.finish)
+        self.assertIn("pub(super) fn retire_cpu0(", self.business)
+        # Recovery keeps CPU0's own accumulator and never transfers a writer
+        # bit for slot zero.
+        self.assertIn("if i >= ACCUMULATOR_COUNT || !actor.valid() || !owned", self.recovery)
+        self.assertIn("assert!(i < ACCUMULATOR_COUNT && READY.load(Ordering::Acquire));", self.recovery)
+        self.assertIn("if i == 0 {\n        return;\n    }", self.recovery)
+
+    def test_slot_map_behavior_default_compiled(self):
         with tempfile.TemporaryDirectory(prefix="cyx-w05-slots-") as folder:
             folder = Path(folder)
             source = folder / "slots.rs"
@@ -162,8 +249,6 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
                     os.environ.get("RUSTC", "rustc"),
                     "--edition=2024",
                     "--test",
-                    "--cfg",
-                    'feature="unified-cpu-pool"',
                     str(source),
                     "-o",
                     str(binary),
@@ -180,8 +265,7 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("3 passed", ran.stdout)
-            print(ran.stdout, end="")
+            self.assertIn("1 passed", ran.stdout)
 
 
 if __name__ == "__main__":

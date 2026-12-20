@@ -156,6 +156,7 @@ mod production {
     use std::sync::atomic::AtomicBool;
     static IDLE_ARMED: [AtomicBool; 1] = [AtomicBool::new(false)];
     const BUSINESS_CORES: usize = 1;
+    // ACTUAL_UNIFIED_SLOTS
     // ACCOUNTING_WINDOW
     const BUSINESS_FAULT: u64 = 0;
     fn fatal(_: u64) -> ! { panic!("unexpected worker fault") }
@@ -190,7 +191,7 @@ mod production {
     // ACTUAL_SECONDARY
     // ACTUAL_WAIT
     fn run(deadline: u64, quiescent: bool) -> Result<bool, Error> {
-        let mut probe = budget_trace::WaitProbe;
+    let mut probe = budget_trace::WaitProbe;
         // ACTUAL_CALL
     }
     #[test]
@@ -360,9 +361,10 @@ fn fixed_profile_checks_the_controller_before_sharing_it() {
 const REQUIRED_ONLINE: u64 = 15;
 const BUSINESS_MASK: u64 = 14;
 const CLOSED: u64 = u64::MAX;
+mod unified_slots { pub const RECORD_MASK: u64 = 0b1111; }
 static AFFINITIES: [AtomicU64; 8] = [const { AtomicU64::new(u64::MAX) }; 8];
 static ONLINE: AtomicU64 = AtomicU64::new(0);
-static PREPARED: AtomicU64 = AtomicU64::new(BUSINESS_MASK);
+static PREPARED: AtomicU64 = AtomicU64::new(15);
 static STAGED_EPOCH: AtomicU64 = AtomicU64::new(0);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 static MPIDR: AtomicU64 = AtomicU64::new(7);
@@ -576,6 +578,15 @@ mod native {
         wait, call = wait_source()
         harness = HARNESS.replace("// ACTUAL_WAIT", wait).replace("// ACTUAL_CALL", call)
         harness = harness.replace("// ACTUAL_SECONDARY", secondary_source())
+        harness = harness.replace(
+            "// ACTUAL_UNIFIED_SLOTS",
+            '#[path = "'
+            + str(ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs")
+            + '"]\n    mod unified_slots;\n'
+            "    fn business_record(slot: usize) -> usize {\n"
+            "        unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT))\n"
+            "    }",
+        )
         with tempfile.TemporaryDirectory(prefix="cyx-startup-wait-") as temporary:
             source = Path(temporary) / "wait.rs"
             binary = Path(temporary) / "wait"

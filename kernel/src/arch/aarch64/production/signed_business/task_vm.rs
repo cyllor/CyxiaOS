@@ -94,7 +94,7 @@ const REGION_SLOTS: usize = CAPACITY_PROFILE.region_slots as usize;
 const REGION_CAP: u32 = 0x410;
 const RECEIPTS: usize = CAPACITY_PROFILE.receipt_slots as usize;
 const REPLY_BYTES: usize = 32;
-const VM_EXECUTION_CPUS: usize = 4;
+const VM_EXECUTION_CPUS: usize = cyxia_contracts::CPU_CAPACITY;
 // Internal bounded owner-storage profile, including all preallocated slots.
 const VM_METADATA_LIMIT_BYTES: u64 = CAPACITY_PROFILE.vm.metadata_bytes;
 #[cfg(feature = "v0303-linux-process-trial")]
@@ -718,7 +718,7 @@ mod unmap_diagnostic {
 
     const WORDS: usize = 40;
     pub(super) const BYTES: usize = WORDS * core::mem::size_of::<AtomicU64>();
-    const _: () = assert!(BYTES == 320 && VM_EXECUTION_CPUS == 4);
+    const _: () = assert!(BYTES == 320);
     #[used]
     #[unsafe(export_name = "V0303_LINUX_UNMAP_DIAGNOSTIC")]
     static TRACE: [AtomicU64; WORDS] = [const { AtomicU64::new(0) }; WORDS];
@@ -782,7 +782,9 @@ mod unmap_diagnostic {
                 vm.header.execution.pending_mask(),
             ];
             turn.words[..16].copy_from_slice(&header);
-            turn.words[16..20].copy_from_slice(&vm.header.execution.generations());
+            // Keep the frozen 40-word observation wire. The first four CPU
+            // generations remain recorded; the shared capacity can hold more.
+            turn.words[16..20].copy_from_slice(&vm.header.execution.generations()[..4]);
             let first = TRACE[2].load(Ordering::Relaxed) == 0;
             if !first
                 && (!(2..11).all(|i| TRACE[i].load(Ordering::Relaxed) == turn.words[i])

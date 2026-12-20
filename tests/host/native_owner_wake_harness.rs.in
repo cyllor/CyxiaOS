@@ -19,6 +19,7 @@ use domains::{Error,ObjectKey,tasks::{CpuLayout,Dispatch,RunState,Scheduler,Thre
 use std::cell::{Cell,RefCell};
 const GROUP_CPU:usize=2;
 const BUSINESS_FAULT:u32=1;
+// ACTUAL_UNIFIED_SLOTS
 // ACTUAL_THREAD
 thread_local! {
     static SCHEDULER:RefCell<Scheduler>=const{RefCell::new(Scheduler::new())};

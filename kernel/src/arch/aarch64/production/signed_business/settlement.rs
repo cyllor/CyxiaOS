@@ -16,12 +16,12 @@ use mailbox::{Applied, Key, Mailbox};
 
 // Execution slots in the admitted AArch64 profile, including bootstrap CPU0.
 // This is not BUSINESS_CORES (the number of signed root images).
-const CPUS: usize = 4;
+const CPUS: usize = cyxia_contracts::CPU_CAPACITY;
 // The existing profile's slots fit above the scheduler's held bit. These
 // bits are admission barriers, not receipts, CPU ownership or resource grants.
-const _: () = assert!(CPUS < u8::BITS as usize);
+const _: () = assert!(CPUS + 1 <= u16::BITS as usize);
 
-fn admission_bit(slot: usize) -> u8 {
+fn admission_bit(slot: usize) -> u16 {
     SCHEDULER_HELD << (slot + 1)
 }
 
@@ -95,12 +95,11 @@ pub(super) struct Receipt {
 
 static MAILBOXES: [Mailbox<Request, Receipt>; CPUS] = [const { Mailbox::new() }; CPUS];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
-/// Candidate record-index mapping for `settlement_finish`: CPU slot 0 owns
-/// the bootstrap mailbox but has no per-CPU settlement/worker record row.
-/// Returning `None` lets that slot fail closed instead of wrapping the index.
-#[cfg(feature = "unified-cpu-pool")]
+/// Explicit record-index mapping for `settlement_finish`. Every CPU in the
+/// record table (including CPU0, record 3) resolves through the same table as
+/// `CONTEXTS`/`ROOTS`/`TURNS`; unknown slots fail closed instead of wrapping.
 pub(super) const fn settlement_record_index(slot: usize) -> Option<usize> {
-    slot.checked_sub(1)
+    super::unified_slots::record_of(slot)
 }
 
 /// Host-harness publication seam for the mailbox identity/key mismatch
@@ -275,6 +274,13 @@ pub(super) fn pending() -> bool {
 
 pub(super) fn occupied() -> bool {
     MAILBOXES.iter().any(Mailbox::occupied)
+}
+
+/// True while one specific CPU slot retains a stopped/pending/completed
+/// settlement mailbox record. Used to keep a role entry out of CPU0 while
+/// its own GENERAL mailbox is still live.
+pub(super) fn slot_occupied(slot: usize) -> bool {
+    MAILBOXES.get(slot).is_some_and(Mailbox::occupied)
 }
 
 fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
@@ -547,7 +553,7 @@ pub(super) fn recover(
     checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
 ) -> Result<Option<Completion>, SvcError> {
     // The caller owns an actual independent Recovery grant. Its single
-    // foreground consumer visits at most four slots and applies at most one.
+    // foreground consumer visits every mailbox slot and applies at most one.
     if cpu::registered_slot() != Some(0) {
         return Err(SvcError::Unauthorized);
     }

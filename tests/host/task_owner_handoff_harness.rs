@@ -102,7 +102,7 @@ fn result_error_releases_the_gate_and_preserves_a_real_waiter() {
 #[test]
 fn invalid_cpu_does_not_execute_shared_state_body() {
     NOW.store(400, Ordering::Release);
-    CPU.store(4, Ordering::Release);
+    CPU.store(8, Ordering::Release);
     let mut called = false;
     assert_eq!(locked(|_| { called = true; Ok(()) }), Err(Error::Busy));
     assert!(!called);

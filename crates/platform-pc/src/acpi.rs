@@ -1,7 +1,7 @@
 //! Bounded firmware discovery. No pointer dereferences or allocation here.
 use cyxia_contracts::cpu::{CpuIds, IdError};
 
-pub const MAX_CPUS: usize = 4;
+pub const MAX_CPUS: usize = cyxia_contracts::CPU_CAPACITY;
 pub const MAX_TABLE_BYTES: usize = 65536;
 pub const MAX_ROOT_ENTRIES: usize = 256;
 

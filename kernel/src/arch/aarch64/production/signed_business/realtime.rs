@@ -135,8 +135,15 @@ pub(super) fn activate(
 }
 
 fn root_slot(key: ObjectKey) -> Option<usize> {
-    let slot = usize::try_from(key.id.checked_sub(BUSINESS_THREAD_ID_BASE)?).ok()?;
-    (1..=BUSINESS_CORES).contains(&slot).then_some(slot)
+    // Resolve the three fixed RT worker identities from the explicit record
+    // table. The CPU0 GENERAL record (record 3, TID base + 4) is never an RT
+    // root; no arithmetic stride over the legacy worker count is used.
+    super::unified_slots::RECORD_SLOTS
+        .into_iter()
+        .find(|&slot| {
+            slot != 0
+                && super::unified_slots::thread_id(slot, BUSINESS_THREAD_ID_BASE) == Some(key.id)
+        })
 }
 
 pub(super) fn dispatched(scheduler: &Scheduler, dispatch: Dispatch) {
@@ -181,6 +188,14 @@ pub(super) fn terminal(scheduler: &Scheduler, task: ObjectKey) -> bool {
     };
     stopped(slot, status);
     status.failure.is_some()
+}
+
+/// A failed RT owner is permanently fenced for this boot. The scheduler
+/// entry may already be removed by worker retirement, so CPU0 GENERAL
+/// quiescence must consult the retained stop bit rather than re-deriving
+/// terminal state from a possibly absent thread.
+pub(super) fn stopped_any() -> bool {
+    STOPPED.iter().any(|stopped| stopped.load(Ordering::Acquire))
 }
 
 /// Called after an unstarted grant was returned under the same scheduler

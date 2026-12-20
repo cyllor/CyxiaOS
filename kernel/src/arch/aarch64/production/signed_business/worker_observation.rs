@@ -34,7 +34,7 @@ pub(super) enum Origin {
 /// A deferred worker can publish them later on its own CPU without a new lock.
 pub(super) fn snapshot(scheduler: &Scheduler, slot: usize) -> [u64; 4] {
     let mut active = 0;
-    for cpu in 0..4 {
+    for cpu in 0..cyxia_contracts::CPU_CAPACITY {
         active |= u64::from(scheduler.active(cpu).is_some()) << cpu;
     }
     [

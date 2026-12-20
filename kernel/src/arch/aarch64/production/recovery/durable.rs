@@ -16,7 +16,10 @@ use cyxia_kernel_core::{
         epoch_redo_v0199::EpochBlockIo,
         file_index_v0199::BLOCK_BYTES,
         file_mount_v1::MountEvidence,
-        recovery_proof_store::{ProofPersistence, RecoveryLocator, RecoveryProofStore, Workspace},
+        recovery_proof_store::{
+            LegacyRecoveryProofStoreV2, ProofPersistence, RecoveryLocator, RecoveryProofStore,
+            Workspace,
+        },
         recovery_proof_v2::{ACCUMULATOR_COUNT, RecoveryProofV2},
     },
 };
@@ -53,13 +56,33 @@ pub(in super::super) fn open_durable(
     locator: RecoveryLocator,
     mounted: &MountEvidence,
     io: &mut impl EpochBlockIo,
-) -> Result<RecoveryProofStore, Error> {
+) -> Result<Option<RecoveryProofStore>, Error> {
     if cpu::slot() != 0 {
         return Err(Error::Unauthorized);
     }
     // SAFETY: one-shot CPU0 staging occurs before dispatch or installation.
     let work = unsafe { &mut *addr_of_mut!(WORK) };
-    RecoveryProofStore::open(locator, mounted, io, work)
+    match locator {
+        RecoveryLocator::V3(locator) => {
+            RecoveryProofStore::open_v3(locator, mounted, io, work).map(Some)
+        }
+        RecoveryLocator::LegacyV2(locator) => {
+            // Old CYXRPF01 carriers remain readable for validation and
+            // migration, but never become the live v3 writer. Do not trap
+            // the signed boot on an old locator: validate it read-only,
+            // report the retained inventory, then run without a durable
+            // audit store until the owner supplies a migrated v3 locator.
+            let store = LegacyRecoveryProofStoreV2::open(locator, mounted, io, work)?;
+            let (pending, retired) = store.inventory();
+            report(
+                "V020_SEC_S_RECOVERY_STORE_LEGACY_READONLY",
+                mounted.boot.boot_epoch,
+                pending,
+                retired,
+            );
+            Ok(None)
+        }
+    }
 }
 
 pub(in super::super) fn install_durable(

@@ -1,5 +1,6 @@
 #![allow(dead_code, unused_imports, unused_variables)]
 extern crate self as cyxia_kernel_core;
+pub const CPU_CAPACITY: usize = 8;
 // Host stand-in for the parts of the role budget ledger that the settlement
 // proof consumes. This is a model seam, not ledger evidence: the real
 // Cpu0BudgetLedger/Turn definitions are exercised separately by the
@@ -49,7 +50,7 @@ use super::domains::{Error as ScheduleError, ObjectKey, tasks::{Scheduler, Threa
 use super::control::{dispatch::{Gate, Token}, Plane};
 use super::control_plane::role_budget_v0199::{Class, Turn};
 use core::ptr::addr_of_mut;
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU64, Ordering};
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 thread_local! { static CPU: Cell<usize> = const { Cell::new(0) }; }
@@ -86,6 +87,7 @@ mod worker_observation {
     pub fn snapshot(_: &super::Scheduler, _: usize) -> [u64;4] { [0;4] }
 }
 // ACTUAL_GATE
+#[path = "ACTUAL_UNIFIED_SLOTS_PATH"] mod unified_slots;
 #[path = "ACTUAL_SETTLEMENT_PATH"] mod settlement;
 #[path = "ACTUAL_MAILBOX_PATH"] mod mailbox_under_test;
 
@@ -494,7 +496,7 @@ fn settlement_candidate_admitted(slot: usize) -> bool {
 #[test] fn metadata_charges_the_complete_preallocated_mailboxes() {
     type ActualMailbox = mailbox_under_test::Mailbox<settlement::Request, settlement::Receipt>;
     assert_eq!(settlement::METADATA_BYTES,
-        core::mem::size_of::<[ActualMailbox; 4]>() + core::mem::size_of::<core::sync::atomic::AtomicUsize>()
+        core::mem::size_of::<[ActualMailbox; crate::CPU_CAPACITY]>() + core::mem::size_of::<core::sync::atomic::AtomicUsize>()
         + 6 * core::mem::size_of::<AtomicU64>() + 92 * core::mem::size_of::<AtomicU64>());
     assert_eq!(core::mem::size_of_val(&settlement::V0303_SETTLEMENT_WAIT_ATTRIBUTION),
         92 * core::mem::size_of::<AtomicU64>());
@@ -861,13 +863,15 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
 }
 
 #[cfg(feature = "unified-cpu-pool")]
-#[test] fn unified_candidate_settlement_finish_index_fails_closed_for_slot0() {
-    // CPU0 owns a mailbox but no per-CPU settlement record row. The finish
-    // path must fail closed instead of wrapping usize::MAX into TURNS.
-    assert_eq!(settlement::settlement_record_index(0), None);
+#[test] fn unified_candidate_settlement_finish_index_uses_the_explicit_record_table() {
+    // CPU0 is the explicit record 3 (TID 0x104/ASID 0xB0), never a wrapping
+    // `slot - 1`; unknown slots still fail closed.
+    assert_eq!(settlement::settlement_record_index(0), Some(3));
     for slot in 1..4 {
         assert_eq!(settlement::settlement_record_index(slot), Some(slot - 1));
     }
+    assert_eq!(settlement::settlement_record_index(4), None);
+    assert_eq!(settlement::settlement_record_index(usize::MAX), None);
 }
 
 #[cfg(feature = "unified-cpu-pool")]

@@ -1046,7 +1046,7 @@ def probe_locations(kernel):
                 names.append(name.decode("ascii"))
     require(len(names) == 1, "missing or ambiguous signed business backing")
     backing = symbol(raw, names[0], [load for load in parsed["segments"] if load["type"] == 1])
-    require(backing["size"] == 3 * BACKING_BYTES, "normal business backing layout changed")
+    require(backing["size"] == 4 * BACKING_BYTES, "normal business backing layout changed")
     return {str(slot): {"pa": backing["pa"] + (slot - 1) * BACKING_BYTES + 65536 + 32768 - PROBE_BYTES,
                         "size": PROBE_BYTES} for slot in (1, 2, 3)}
 

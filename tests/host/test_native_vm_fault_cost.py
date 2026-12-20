@@ -407,9 +407,9 @@ def source(directory):
         pub(super) struct RootLease;
         impl RootLease {
             pub(super) fn unlink_root(&mut self, _: &mut Ledger<'_>, _: OwnerBinding,
-                _: &ExecutionSet<4>, _: u64) -> Result<(), SvcError> { Err(SvcError::Invalid) }
+                _: &ExecutionSet<8>, _: u64) -> Result<(), SvcError> { Err(SvcError::Invalid) }
             pub(super) fn reclaim_step(&mut self, _: &mut Ledger<'_>, _: OwnerBinding,
-                _: u64, _: &ExecutionSet<4>) -> Result<bool, SvcError> { Err(SvcError::Invalid) }
+                _: u64, _: &ExecutionSet<8>) -> Result<bool, SvcError> { Err(SvcError::Invalid) }
         }
     }
     mod owner_context {""", 1)

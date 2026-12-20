@@ -80,7 +80,7 @@ def probe_address(kernel: Path):
     require(len(backings) == 1, "missing signed business backing symbol")
     loads = [segment for segment in decode(elf)["segments"] if segment["type"] == 1]
     backing = symbol(elf, backings[0], loads)
-    require(backing["size"] == 3 * BACKING_BYTES, "unexpected business backing layout")
+    require(backing["size"] == 4 * BACKING_BYTES, "unexpected business backing layout")
     return (backing["pa"] + (PROBE_CPU - 1) * BACKING_BYTES + IMAGE_BYTES + STACK_BYTES
             - ENTRY_STACK_BYTES - PROBE_BYTES)
 

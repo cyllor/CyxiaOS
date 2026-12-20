@@ -695,7 +695,7 @@ impl<'a> AddressSpace<'a> {
     }
     #[cfg(all(feature = "runtime", target_arch = "x86_64", target_os = "none"))]
     pub(crate) fn enter_cpu(&self, slot: usize) -> Result<(), Error> {
-        if slot >= 4 {
+        if slot >= cyxia_contracts::CPU_CAPACITY {
             return Err(Error::Address);
         }
         self.residents

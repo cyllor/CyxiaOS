@@ -46,6 +46,11 @@ def source():
                 "pub(super) fn try_scheduler<T>(", "fn access_scheduler<T>(", "fn release_scheduler(")),
         )),
         "// ACTUAL_THREAD": block(business, "fn thread("),
+        "// ACTUAL_UNIFIED_SLOTS": (
+            '#[path = "'
+            + str(ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs")
+            + '"]\nmod unified_slots;'
+        ),
         "// ACTUAL_REMOVE_WORKER": block(business, "fn remove_retiring_worker("),
         "// ACTUAL_REPORT_ERROR": block((services_dir / "linux_process.rs").read_text(),
                                        "pub(super) fn retain_arena_exit_error("),

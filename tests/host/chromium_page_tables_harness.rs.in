@@ -135,6 +135,7 @@ mod production {
     use cyxia_platform_virt::{RAM_BASE, USER_RAM_END, KERNEL_POOL_END};
     use placement::{AnonymousGeometry, AnonymousRegion};
     // ACTUAL_PARENT_CONSTANTS
+    // ACTUAL_UNIFIED_SLOTS
     // ACTUAL_FRAME
     // ACTUAL_FRAME_FOR
     // ACTUAL_MANAGED
@@ -316,7 +317,7 @@ mod production {
     const CHILD_PA: u64 = RAM_BASE + 3 * 1024 * 1024;
     const FILE_PA: u64 = RAM_BASE + 4 * 1024 * 1024;
     fn backing(index: usize) -> *mut Backing {
-        assert!(index < BUSINESS_CORES);
+        assert!(index < BUSINESS_RECORDS);
         (crate::HIGH + BACKING_PA + (index * core::mem::size_of::<Backing>()) as u64) as *mut Backing
     }
     mod task_services {
@@ -477,7 +478,7 @@ mod production {
     thread_local! { static CONTROL_PAGES: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) }; }
     fn observe_control_pages(pages: &[u64]) { CONTROL_PAGES.with(|c| *c.borrow_mut() = pages.to_vec()); }
     fn tlbi() {
-        let mut aliases: Vec<(u64, u64, u64)> = (0..BUSINESS_CORES).map(backing)
+        let mut aliases: Vec<(u64, u64, u64)> = (0..BUSINESS_RECORDS).map(backing)
             .chain([addr_of_mut!(task_services::CHILD_BACKING), file_owner::backing()])
             .flat_map(table_addresses).map(|address| {
                 let pair = alias_pointers(address);
@@ -602,7 +603,7 @@ mod production {
             firmware.as_slice()).unwrap();
         if let Some(class) = class { ledger.register_arena_statics(&[
             StaticRegion { region: MemoryRegion { start: PhysAddr(BACKING_PA),
-                len: (BUSINESS_CORES * core::mem::size_of::<Backing>()) as u64, kind: RegionKind::Reserved }, class },
+                len: (BUSINESS_RECORDS * core::mem::size_of::<Backing>()) as u64, kind: RegionKind::Reserved }, class },
             StaticRegion { region: MemoryRegion { start: PhysAddr(CHILD_PA),
                 len: core::mem::size_of::<Backing>() as u64, kind: RegionKind::Reserved }, class },
             StaticRegion { region: MemoryRegion { start: PhysAddr(FILE_PA),

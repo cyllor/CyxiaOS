@@ -134,6 +134,10 @@ mod signed_business {
     pub fn progress() -> [u64; 3] {
         [1, 2, 3]
     }
+
+    pub fn cpu0_progress() -> [u64; 3] {
+        [4, 3, 0]
+    }
 }
 
 // ACTUAL_PRODUCTION
@@ -278,34 +282,42 @@ fn slow_cadence_drains_recovery_and_trace_without_starving_evidence() {
         let trace = labels(&TRACE_SET, 7);
         reset(&recovery, &trace);
         let mut replay = Replay::after_progress(1_000);
-        // 30 turns = five slow-cadence cycles: per cycle progress, CPU and
-        // business earn three drain slots, which drain turns consume (the
-        // ordering below). 8 recovery + 7 trace records exactly fill them.
-        let turns: Vec<Vec<String>> = (0..30).map(|_| replay.turn(spacing)).collect();
+        // 35 turns = five slow-cadence cycles: per cycle progress, CPU,
+        // business and the separate CPU0 GENERAL frame run, and the bounded
+        // three drain credits are consumed by drain turns (ordering below).
+        // 8 recovery + 7 trace records exactly fill those 15 drain turns.
+        let turns: Vec<Vec<String>> = (0..35).map(|_| replay.turn(spacing)).collect();
         assert!(turns.iter().all(|frames| frames.len() <= 1));
 
         let progress = positions(&turns, "V020_SIGNED_RESIDENT_PROGRESS");
         let cpu = positions(&turns, "V020_SIGNED_RESIDENT_CPU");
         let business = positions(&turns, "V020_SIGNED_BUSINESS_PROGRESS");
+        let cpu0 = positions(&turns, "V0303_CPU0_GENERAL_PROGRESS");
         assert_eq!(progress.len(), 5, "spacing {spacing}: progress starved or overrun");
         assert_eq!(cpu.len(), 5, "spacing {spacing}: CPU evidence starved");
         assert_eq!(business.len(), 5, "spacing {spacing}: business starved");
+        assert_eq!(cpu0.len(), 5, "spacing {spacing}: CPU0 GENERAL evidence starved");
         assert_eq!(
             cpu,
-            (0..5).map(|cycle| 6 * cycle).collect::<Vec<_>>(),
+            (0..5).map(|cycle| 7 * cycle).collect::<Vec<_>>(),
             "spacing {spacing}: CPU frame position changed"
         );
         assert_eq!(
             business,
-            (0..5).map(|cycle| 6 * cycle + 1).collect::<Vec<_>>(),
+            (0..5).map(|cycle| 7 * cycle + 1).collect::<Vec<_>>(),
             "spacing {spacing}: business frame position changed"
         );
         assert_eq!(
+            cpu0,
+            (0..5).map(|cycle| 7 * cycle + 2).collect::<Vec<_>>(),
+            "spacing {spacing}: CPU0 GENERAL frame position changed"
+        );
+        assert_eq!(
             progress,
-            (0..5).map(|cycle| 6 * cycle + 5).collect::<Vec<_>>(),
+            (0..5).map(|cycle| 7 * cycle + 6).collect::<Vec<_>>(),
             "spacing {spacing}: progress frame position changed"
         );
-        assert!(max_gap(&progress) <= 6, "spacing {spacing}: progress gap");
+        assert!(max_gap(&progress) <= 7, "spacing {spacing}: progress gap");
         // All 15 pending drain records fit exactly into the 15 drain turns.
         let drain_turns: Vec<usize> = turns
             .iter()
@@ -315,6 +327,7 @@ fn slow_cadence_drains_recovery_and_trace_without_starving_evidence() {
                     && frames[0] != "V020_SIGNED_RESIDENT_PROGRESS"
                     && frames[0] != "V020_SIGNED_RESIDENT_CPU"
                     && frames[0] != "V020_SIGNED_BUSINESS_PROGRESS"
+                    && frames[0] != "V0303_CPU0_GENERAL_PROGRESS"
             })
             .map(|(turn, _)| turn)
             .collect();
@@ -322,7 +335,7 @@ fn slow_cadence_drains_recovery_and_trace_without_starving_evidence() {
         assert_eq!(
             drain_turns,
             (0..5)
-                .flat_map(|cycle| (0..3).map(move |slot| 6 * cycle + 2 + slot))
+                .flat_map(|cycle| (0..3).map(move |slot| 7 * cycle + 3 + slot))
                 .collect::<Vec<_>>(),
             "spacing {spacing}: drain turns must follow the three earned slots"
         );
@@ -400,16 +413,18 @@ fn fresh_slow_cadence_still_reaches_progress_and_a_drain_turn() {
     );
     assert_eq!(turns[1], vec!["V020_SIGNED_RESIDENT_CPU".to_string()]);
     assert_eq!(turns[2], vec!["V020_SIGNED_BUSINESS_PROGRESS".to_string()]);
-    assert_eq!(turns[3], vec!["V020_SIGNED_CONTROL_FENCED".to_string()]);
-    assert_eq!(turns[4], vec!["RT_ADMIT".to_string()]);
-    assert_eq!(turns[5], vec!["V020_SIGNED_ROLE_STOP".to_string()]);
-    assert_eq!(turns[6], vec!["V020_SIGNED_RESIDENT_PROGRESS".to_string()]);
-    assert_eq!(turns[7], vec!["V020_SIGNED_RESIDENT_CPU".to_string()]);
-    assert_eq!(turns[8], vec!["V020_SIGNED_BUSINESS_PROGRESS".to_string()]);
-    assert_eq!(turns[9], vec!["RT_LIMIT".to_string()]);
-    assert_eq!(turns[10], vec!["V020_SEC_S_RECOVERY_BUDGET".to_string()]);
-    assert_eq!(turns[11], vec!["RT_ANCHOR".to_string()]);
-    assert_eq!(turns[12], vec!["V020_SIGNED_RESIDENT_PROGRESS".to_string()]);
+    assert_eq!(turns[3], vec!["V0303_CPU0_GENERAL_PROGRESS".to_string()]);
+    assert_eq!(turns[4], vec!["V020_SIGNED_CONTROL_FENCED".to_string()]);
+    assert_eq!(turns[5], vec!["RT_ADMIT".to_string()]);
+    assert_eq!(turns[6], vec!["V020_SIGNED_ROLE_STOP".to_string()]);
+    assert_eq!(turns[7], vec!["V020_SIGNED_RESIDENT_PROGRESS".to_string()]);
+    assert_eq!(turns[8], vec!["V020_SIGNED_RESIDENT_CPU".to_string()]);
+    assert_eq!(turns[9], vec!["V020_SIGNED_BUSINESS_PROGRESS".to_string()]);
+    assert_eq!(turns[10], vec!["V0303_CPU0_GENERAL_PROGRESS".to_string()]);
+    assert_eq!(turns[11], vec!["RT_LIMIT".to_string()]);
+    assert_eq!(turns[12], vec!["V020_SEC_S_RECOVERY_BUDGET".to_string()]);
+    assert_eq!(turns[13], vec!["RT_ANCHOR".to_string()]);
+    assert_eq!(turns[14], vec!["V020_SIGNED_RESIDENT_PROGRESS".to_string()]);
     assert_observed_in_order(&turns, &recovery);
     assert_observed_in_order(&turns, &trace);
     assert!(turns.iter().all(|frames| frames.len() <= 1));
@@ -425,11 +440,15 @@ fn slow_cadence_without_drain_work_never_blocks_progress() {
     // the pending progress/Budget/Business sequence.
     assert!(turns.iter().all(|frames| frames.len() == 1));
     let progress = positions(&turns, "V020_SIGNED_RESIDENT_PROGRESS");
-    assert_eq!(progress, vec![2, 5, 8, 11]);
-    assert_eq!(positions(&turns, "V020_SIGNED_RESIDENT_CPU"), vec![0, 3, 6, 9]);
+    assert_eq!(progress, vec![3, 7, 11]);
+    assert_eq!(positions(&turns, "V020_SIGNED_RESIDENT_CPU"), vec![0, 4, 8]);
     assert_eq!(
         positions(&turns, "V020_SIGNED_BUSINESS_PROGRESS"),
-        vec![1, 4, 7, 10]
+        vec![1, 5, 9]
+    );
+    assert_eq!(
+        positions(&turns, "V0303_CPU0_GENERAL_PROGRESS"),
+        vec![2, 6, 10]
     );
 }
 
@@ -440,8 +459,8 @@ fn fast_cadence_keeps_the_previous_evidence_schedule() {
     // next progress four turns later, spacing 1 after six turns. The credit
     // is spent on the natural Roles drain below proof_window and must not
     // insert any extra drain before progress.
-    let expected_first_progress = [(1u64, 5usize), (2, 3), (3, 3)];
-    let expected_period = [(1u64, 6usize), (2, 4), (3, 4)];
+    let expected_first_progress = [(1u64, 6usize), (2, 4), (3, 4)];
+    let expected_period = [(1u64, 7usize), (2, 5), (3, 5)];
     for ((spacing, first), (_, period)) in expected_first_progress
         .into_iter()
         .zip(expected_period)
@@ -450,7 +469,7 @@ fn fast_cadence_keeps_the_previous_evidence_schedule() {
         let trace = labels(&TRACE_SET, 5);
         reset(&recovery, &trace);
         let mut replay = Replay::after_progress(1_000);
-        let turns: Vec<Vec<String>> = (0..48).map(|_| replay.turn(spacing)).collect();
+        let turns: Vec<Vec<String>> = (0..60).map(|_| replay.turn(spacing)).collect();
         assert!(turns.iter().all(|frames| frames.len() <= 1));
         let progress = positions(&turns, "V020_SIGNED_RESIDENT_PROGRESS");
         assert!(!progress.is_empty(), "spacing {spacing}: no progress");
@@ -483,18 +502,23 @@ fn non_realtime_slow_cadence_keeps_the_original_progress_fixed_point() {
         assert!(turns.iter().all(|frames| frames.len() == 1));
         assert_eq!(
             positions(&turns, "V020_SIGNED_RESIDENT_PROGRESS"),
-            (0..10).map(|cycle| 3 * cycle + 2).collect::<Vec<_>>(),
+            (0..7).map(|cycle| 4 * cycle + 3).collect::<Vec<_>>(),
             "spacing {spacing}: non-RT progress moved"
         );
         assert_eq!(
             positions(&turns, "V020_SIGNED_RESIDENT_CPU"),
-            (0..10).map(|cycle| 3 * cycle).collect::<Vec<_>>(),
+            (0..8).map(|cycle| 4 * cycle).collect::<Vec<_>>(),
             "spacing {spacing}: non-RT CPU moved"
         );
         assert_eq!(
             positions(&turns, "V020_SIGNED_BUSINESS_PROGRESS"),
-            (0..10).map(|cycle| 3 * cycle + 1).collect::<Vec<_>>(),
+            (0..8).map(|cycle| 4 * cycle + 1).collect::<Vec<_>>(),
             "spacing {spacing}: non-RT business moved"
+        );
+        assert_eq!(
+            positions(&turns, "V0303_CPU0_GENERAL_PROGRESS"),
+            (0..7).map(|cycle| 4 * cycle + 2).collect::<Vec<_>>(),
+            "spacing {spacing}: non-RT CPU0 GENERAL evidence moved"
         );
         for label in RECOVERY_SET.iter().chain(TRACE_SET.iter()) {
             assert!(
@@ -508,12 +532,16 @@ fn non_realtime_slow_cadence_keeps_the_original_progress_fixed_point() {
         let turns: Vec<Vec<String>> = (0..12).map(|_| replay.turn(spacing)).collect();
         assert_eq!(
             positions(&turns, "V020_SIGNED_RESIDENT_PROGRESS"),
-            vec![0, 3, 6, 9]
+            vec![0, 4, 8]
         );
-        assert_eq!(positions(&turns, "V020_SIGNED_RESIDENT_CPU"), vec![1, 4, 7, 10]);
+        assert_eq!(positions(&turns, "V020_SIGNED_RESIDENT_CPU"), vec![1, 5, 9]);
         assert_eq!(
             positions(&turns, "V020_SIGNED_BUSINESS_PROGRESS"),
-            vec![2, 5, 8, 11]
+            vec![2, 6, 10]
+        );
+        assert_eq!(
+            positions(&turns, "V0303_CPU0_GENERAL_PROGRESS"),
+            vec![3, 7, 11]
         );
         for label in RECOVERY_SET.iter().chain(TRACE_SET.iter()) {
             assert!(positions(&turns, label).is_empty());
@@ -527,13 +555,13 @@ fn non_realtime_natural_drain_keeps_the_original_recovery_only_schedule() {
     // Fast cadence: natural Roles turns below proof_window still drain only
     // recovery reports through the original cfg(cyxia_startup_catalog) arm.
     // Realtime trace is not queued at all without cyxia_business_realtime.
-    let expected = [(1u64, 5usize, 6usize), (2, 3, 4), (3, 3, 4)];
+    let expected = [(1u64, 6usize, 7usize), (2, 4, 5), (3, 4, 5)];
     for (spacing, first_progress, period) in expected {
         let recovery = labels(&RECOVERY_SET, 6);
         let trace = labels(&TRACE_SET, 4);
         reset(&recovery, &trace);
         let mut replay = Replay::after_progress(1_000);
-        let turns: Vec<Vec<String>> = (0..30).map(|_| replay.turn(spacing)).collect();
+        let turns: Vec<Vec<String>> = (0..40).map(|_| replay.turn(spacing)).collect();
         assert!(turns.iter().all(|frames| frames.len() <= 1));
         let progress = positions(&turns, "V020_SIGNED_RESIDENT_PROGRESS");
         assert_eq!(

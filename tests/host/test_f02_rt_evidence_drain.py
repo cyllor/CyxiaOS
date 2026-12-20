@@ -186,16 +186,22 @@ class RtEvidenceDrainReplay(unittest.TestCase):
         source = resident_source()
         flat = re.sub(r"\s+", " ", source)
         refresh = "*proof_window = (*proof_window).max(window + EVIDENCE_WINDOWS);"
-        self.assertEqual(flat.count(refresh), 2,
-                         "Budget and Business must each refresh proof_window")
-        # Refresh is in the Budget arm, before next=Business; and in the
-        # Business arm, before next=Roles.
+        self.assertEqual(flat.count(refresh), 3,
+                         "Budget, Business and the CPU0 GENERAL frame must each refresh proof_window")
+        # Refresh is in the Budget arm, before next=Business; in the Business
+        # arm, before next=Cpu0Business; and in the CPU0 GENERAL arm before
+        # next=Roles.
         budget = flat[flat.index("EvidenceFrame::Budget => {"):flat.index("EvidenceFrame::Business => {")]
-        business = flat[flat.index("EvidenceFrame::Business => {"):flat.index("EvidenceFrame::Roles => {")]
+        business = flat[flat.index("EvidenceFrame::Business => {"):flat.index("EvidenceFrame::Cpu0Business => {")]
+        cpu0 = flat[flat.index("EvidenceFrame::Cpu0Business => {"):flat.index("EvidenceFrame::Roles => {")]
         self.assertIn(refresh, budget)
         self.assertIn("*next = EvidenceFrame::Business;", budget)
         self.assertIn(refresh, business)
-        self.assertIn("*next = EvidenceFrame::Roles;", business)
+        self.assertIn("*next = EvidenceFrame::Cpu0Business;", business)
+        self.assertIn(refresh, cpu0)
+        self.assertIn("*next = EvidenceFrame::Roles;", cpu0)
+        self.assertIn("signed_business::cpu0_progress()", cpu0)
+        self.assertIn("V0303_CPU0_GENERAL_PROGRESS", cpu0)
         # Both drains still share the existing bounded, CPU-accounted console
         # path through one fair-drain helper; no new writer or budget.
         drain = function(source, "fn queue_drain_frame(")
@@ -232,8 +238,8 @@ class RtEvidenceDrainReplay(unittest.TestCase):
             "if fairness.credit != 0 && queue_drain_frame(fairness, pending)? {",
             activity,
         )
-        self.assertEqual(activity.count("fairness.grant();"), 3,
-                         "progress, Budget and Business each replenish one credit")
+        self.assertEqual(activity.count("fairness.grant();"), 4,
+                         "progress, Budget, Business and CPU0 each replenish one credit")
         natural = activity[activity.index("EvidenceFrame::Roles => {"):]
         self.assertIn("queue_drain_frame(fairness, pending)?;", natural)
         self.assertIn("fairness.clear();", natural)
@@ -285,6 +291,7 @@ class RtEvidenceDrainReplay(unittest.TestCase):
         self.assertIn("*next = EvidenceFrame::Budget;", stripped)
         self.assertIn("budget.queue_evidence(pending)?;", stripped)
         self.assertIn("signed_business::progress()", stripped)
+        self.assertIn("signed_business::cpu0_progress()", stripped)
         self.assertIn("queue_recovery_report(pending)?;", stripped)
         self.assertIn(
             "#[cfg(all(not(cyxia_business_realtime), cyxia_startup_catalog))]",

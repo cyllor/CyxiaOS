@@ -3,11 +3,10 @@
 use super::{Error, PAGE_SIZE};
 
 pub const METADATA_BATCH_MAX: usize = 16;
-pub const BBM_TRANSITION_SLOTS: usize = 64;
-// This internal representation uses sixty-four 56-byte records and sixteen
-// shared four-CPU snapshots, fitting the existing 4 KiB protected contract
-// without dropping record or batch capacity.
-pub const BBM_TRANSITION_PAGE_BYTES: usize = 4096;
+pub const BBM_TRANSITION_SLOTS: usize = 128;
+// This internal representation uses 128 56-byte records and sixteen shared
+// eight-CPU snapshots, exactly filling the 8 KiB protected contract.
+pub const BBM_TRANSITION_PAGE_BYTES: usize = 8192;
 pub const BBM_TARGET_SET_SLOTS: usize = 16;
 const PER_CPU_SLOTS: usize = 16;
 pub const CPU_COUNT: usize = BBM_TRANSITION_SLOTS / PER_CPU_SLOTS;
@@ -706,7 +705,7 @@ mod tests {
     }
 
     #[test]
-    fn bbm_page_has_sixty_four_records_with_independent_cpu_capacity() {
+    fn bbm_page_has_capacity_records_with_independent_cpu_capacity() {
         let mut page = TransitionPage::new();
         assert_eq!(core::mem::size_of_val(&page), BBM_TRANSITION_PAGE_BYTES);
         assert_eq!(core::mem::align_of_val(&page), 4096);
@@ -719,12 +718,12 @@ mod tests {
         );
         assert_eq!(core::mem::offset_of!(TransitionRecord, state), 52);
         assert_eq!(core::mem::offset_of!(TransitionRecord, target_set), 54);
-        assert_eq!(core::mem::offset_of!(TransitionPage, target_sets), 3584);
+        assert_eq!(core::mem::offset_of!(TransitionPage, target_sets), 7168);
         assert_eq!(core::mem::size_of::<TransitionRecord>(), 56);
         assert_eq!(BBM_TARGET_SET_SLOTS, 16);
         let mut sequence = 0;
         let mut first = None;
-        for cpu in 0..4 {
+        for cpu in 0..CPU_COUNT {
             let requests: [Option<TransitionRequest>; 16] =
                 core::array::from_fn(|i| Some(request(cpu as u64 + 1, 0x1000 + i as u64 * 4096)));
             let tickets = page.begin(cpu, 7, &mut sequence, &requests).unwrap();
@@ -737,13 +736,13 @@ mod tests {
                 first = tickets[0];
             }
         }
-        assert_eq!(sequence, 64);
-        assert_eq!(page.occupied(), 64);
+        assert_eq!(sequence, BBM_TRANSITION_SLOTS as u64);
+        assert_eq!(page.occupied(), BBM_TRANSITION_SLOTS);
         let ticket = first.unwrap();
         page.wait_ack(ticket, 0).unwrap();
         page.acknowledge(ticket, 0, 7).unwrap();
         page.finish(ticket, request(1, 0x1000), 0).unwrap();
-        assert_eq!(page.occupied(), 63);
+        assert_eq!(page.occupied(), BBM_TRANSITION_SLOTS - 1);
         assert_eq!(
             page.begin(
                 0,
@@ -753,14 +752,14 @@ mod tests {
             ),
             Err(Error::Busy)
         );
-        assert_eq!(page.occupied(), 63);
-        assert_eq!(sequence, 64);
+        assert_eq!(page.occupied(), BBM_TRANSITION_SLOTS - 1);
+        assert_eq!(sequence, BBM_TRANSITION_SLOTS as u64);
         assert_eq!(
             page.begin(0, 7, &mut sequence, &[Some(request(19, 0x1000))])
                 .unwrap()[0]
                 .unwrap()
                 .generation,
-            65
+            BBM_TRANSITION_SLOTS as u64 + 1
         );
     }
 
@@ -820,7 +819,12 @@ mod tests {
         let transition = request(19, 0x4000);
         // Storage partition CPU2 does not imply CPU2 has executed this root.
         let key = page
-            .begin_for_targets(2, &mut sequence, &[Some(transition)], [3, 0, 0, 11])
+            .begin_for_targets(
+                2,
+                &mut sequence,
+                &[Some(transition)],
+                [3, 0, 0, 11, 0, 0, 0, 0],
+            )
             .unwrap()[0]
             .unwrap();
         assert_eq!(page.acknowledge(key, 0, 3), Err(Error::Busy));
@@ -846,7 +850,12 @@ mod tests {
         let first = request(19, 0x4000);
         let next = request(20, 0x4000);
         let old_key = page
-            .begin_for_targets(2, &mut first_sequence, &[Some(first)], [3, 0, 0, 11])
+            .begin_for_targets(
+                2,
+                &mut first_sequence,
+                &[Some(first)],
+                [3, 0, 0, 11, 0, 0, 0, 0],
+            )
             .unwrap()[0]
             .unwrap();
         page.wait_ack(old_key, 0).unwrap();
@@ -854,7 +863,12 @@ mod tests {
         page.acknowledge(old_key, 3, 11).unwrap();
         page.finish(old_key, first, 0).unwrap();
         let new_key = page
-            .begin_for_targets(2, &mut next_sequence, &[Some(next)], [3, 0, 0, 11])
+            .begin_for_targets(
+                2,
+                &mut next_sequence,
+                &[Some(next)],
+                [3, 0, 0, 11, 0, 0, 0, 0],
+            )
             .unwrap()[0]
             .unwrap();
         assert_eq!(old_key.slot, new_key.slot);
@@ -871,21 +885,25 @@ mod tests {
     }
 
     #[test]
-    fn bbm_shared_snapshots_preserve_all_sixty_four_records_for_sixteen_owners() {
+    fn bbm_shared_snapshots_preserve_all_capacity_records_for_sixteen_owners() {
         let mut page = TransitionPage::new();
         let mut sequences = [0; BBM_TARGET_SET_SLOTS];
-        let mut keys = [[None; 4]; BBM_TARGET_SET_SLOTS];
+        let mut keys = [[None; BBM_TRANSITION_SLOTS / BBM_TARGET_SET_SLOTS]; BBM_TARGET_SET_SLOTS];
         for owner in 0..BBM_TARGET_SET_SLOTS {
             let requests = core::array::from_fn(|i| {
                 Some(request(owner as u64 + 1, 0x1000 + i as u64 * PAGE_SIZE))
             });
             let targets = core::array::from_fn(|cpu| 1 + owner as u64 * 10 + cpu as u64);
             keys[owner] = page
-                .begin_for_targets(owner / 4, &mut sequences[owner], &requests, targets)
+                .begin_for_targets(owner % CPU_COUNT, &mut sequences[owner], &requests, targets)
                 .unwrap();
         }
         assert_eq!(page.occupied(), BBM_TRANSITION_SLOTS);
-        assert!(sequences.iter().all(|sequence| *sequence == 4));
+        assert!(
+            sequences
+                .iter()
+                .all(|sequence| *sequence == (BBM_TRANSITION_SLOTS / BBM_TARGET_SET_SLOTS) as u64)
+        );
         for (owner, tickets) in keys.into_iter().enumerate() {
             for (i, key) in tickets.into_iter().enumerate() {
                 let key = key.unwrap();
@@ -908,7 +926,7 @@ mod tests {
         let mut sequence = 0;
         let first = request(1, 0x1000);
         let second = request(1, 0x2000);
-        let targets = [u64::MAX, 5, 9, 42];
+        let targets = [u64::MAX, 5, 9, 42, 43, 44, 45, 46];
         let shared = page
             .begin_for_targets(0, &mut sequence, &[Some(first), Some(second)], targets)
             .unwrap();
@@ -925,7 +943,7 @@ mod tests {
         let original_sequence = sequence;
         let count = page.occupied();
         let next = request(99, 0x4000);
-        let next_targets = [101, 102, 103, 104];
+        let next_targets = [101, 102, 103, 104, 105, 106, 107, 108];
         assert_eq!(
             page.begin_for_targets(0, &mut sequence, &[Some(next)], next_targets),
             Err(Error::Busy)
@@ -980,14 +998,14 @@ mod tests {
         let mut sequence = u64::MAX;
         let change = request(1, 0x1000);
         assert_eq!(
-            page.begin_for_targets(0, &mut sequence, &[Some(change)], [7, 0, 0, 0]),
+            page.begin_for_targets(0, &mut sequence, &[Some(change)], [7, 0, 0, 0, 0, 0, 0, 0]),
             Err(Error::Exhausted)
         );
         assert_eq!(page.occupied(), 0);
         assert_eq!(page.target_sets, [[0; CPU_COUNT]; BBM_TARGET_SET_SLOTS]);
         sequence = 0;
         let key = page
-            .begin_for_targets(0, &mut sequence, &[Some(change)], [7, 0, 0, 0])
+            .begin_for_targets(0, &mut sequence, &[Some(change)], [7, 0, 0, 0, 0, 0, 0, 0])
             .unwrap()[0]
             .unwrap();
         page.records[key.slot].target_set = BBM_TARGET_SET_SLOTS as u16;
@@ -1029,7 +1047,7 @@ mod tests {
             ..request(8, 0x3000)
         };
         let key = page
-            .begin_for_targets(1, &mut sequence, &[Some(change)], [2, 5, 0, 0])
+            .begin_for_targets(1, &mut sequence, &[Some(change)], [2, 5, 0, 0, 0, 0, 0, 0])
             .unwrap()[0]
             .unwrap();
         page.wait_ack(key, 0).unwrap();

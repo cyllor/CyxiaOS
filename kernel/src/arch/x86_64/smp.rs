@@ -1,10 +1,11 @@
-//! Four-CPU mechanism validation. No production task/ownership claims are made.
+//! Eight-CPU mechanism validation. No production task/ownership claims are made.
 use super::*;
 use arch::apic::LocalApic;
 use core::sync::atomic::AtomicBool;
 use pc::acpi::CpuTopology;
 
-const CPUS: usize = 4;
+const CPUS: usize = cyxia_contracts::CPU_CAPACITY;
+const SMP_WORDS: usize = 16 + 28 * CPUS;
 const WORK_VECTOR: u8 = 240;
 const STOP_VECTOR: u8 = 241;
 const WAIT_STEPS: usize = 2000;
@@ -29,7 +30,7 @@ impl Stacks {
         ist: [0; 16384],
     };
 }
-static mut STACKS: [Stacks; 3] = [const { Stacks::EMPTY }; 3];
+static mut STACKS: [Stacks; CPUS - 1] = [const { Stacks::EMPTY }; CPUS - 1];
 
 #[derive(Clone, Copy)]
 struct StackLayout {
@@ -88,7 +89,7 @@ static FAILURE: AtomicU64 = AtomicU64::new(0);
 
 // Frozen by BSP only after all APs acknowledge final park generation 6.
 #[unsafe(no_mangle)]
-pub static mut X86_SMP_EVIDENCE: [u64; 128] = [0; 128];
+pub static mut X86_SMP_EVIDENCE: [u64; SMP_WORDS] = [0; SMP_WORDS];
 
 unsafe extern "C" {
     static __stack_top: u8;
@@ -186,7 +187,10 @@ pub unsafe fn prepare(
         }
     }
     let topology = topology.expect("MADT absent");
-    assert_eq!(topology.count, CPUS, "four enabled CPUs required");
+    assert_eq!(
+        topology.count, CPUS,
+        "enabled CPU count differs from shared capacity"
+    );
     // The memory parser reserves the entire low MiB from frame allocation.
     unsafe {
         arch::ap_boot::copy_trampoline();
@@ -382,12 +386,12 @@ pub fn run(topology: CpuTopology) {
     }
     let controller = unsafe { LocalApic::init(topology.lapic_base) }.expect("BSP xAPIC");
     assert_eq!(controller.id(), topology.apic_ids[0]);
-    let mut evidence = [0u64; 128];
+    let mut evidence = [0u64; SMP_WORDS];
     evidence[..10].copy_from_slice(&[
         0x003731565f504d53,
         1,
-        128,
-        4,
+        SMP_WORDS as u64,
+        CPUS as u64,
         topology.lapic_base,
         arch::ap_boot::TRAMPOLINE_PHYSICAL,
         arch::ap_boot::MAILBOX_PHYSICAL,

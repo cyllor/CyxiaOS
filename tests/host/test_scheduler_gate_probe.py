@@ -20,6 +20,8 @@ FEATURE = 'scheduler-gate-probe'
 
 HARNESS = r'''
 #![allow(dead_code, unused_variables)]
+extern crate self as cyxia_contracts;
+pub const CPU_CAPACITY: usize = 8;
 mod production {
     pub mod signed_business {
         use core::sync::atomic::Ordering;
@@ -53,7 +55,7 @@ use production::signed_business as sb;
 fn header_names_a_versioned_fixed_layout() {
     assert_eq!(sb::header(0), 0x4359_5833_5347_5031);
     assert_eq!(sb::header(1), 1);
-    assert_eq!(sb::header(2), 4);
+    assert_eq!(sb::header(2), 8);
     assert_eq!(sb::header(3), 16);
     for word in 4..8 {
         assert_eq!(sb::header(word), 0);
@@ -182,7 +184,7 @@ fn poll_later_is_counted_only_for_a_valid_registered_slot() {
 fn invalid_or_missing_slots_and_clock_regression_do_not_corrupt_counters() {
     sb::attempt(None, 10, false);
     sb::attempt(Some(99), 10, true);
-    for slot in 0..4 {
+    for slot in 0..8 {
         for word in 0..16 {
             assert_eq!(sb::word(slot, word), 0, "slot {slot} word {word}");
         }

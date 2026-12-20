@@ -88,7 +88,8 @@ def source(historical=False):
         route = route.replace("Some(Err(error)) if error != cyxia_prototype::domains::Error::Busy",
                               "Some(Err(_))")
     code = ("#![allow(dead_code,unreachable_code,unused_imports)]\n"
-            "extern crate self as cyxia_contracts;extern crate self as cyxia_prototype;\n" + window
+            "extern crate self as cyxia_contracts;extern crate self as cyxia_prototype;\n"
+            "pub const CPU_CAPACITY: usize = 8;\n" + window
             + '\n#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;\n'
             + "\nmod domains {\n" + types
             + "\npub mod tasks {use super::{Error,ObjectKey,PolicyStamp};\n" + support

@@ -115,6 +115,11 @@ def wake_source():
         "// ACTUAL_SCHEDULER_SUPPORT": "\n".join(declaration(tasks, name) for name in
             ("MAX_GROUPS", "MAX_THREADS", "UNSET", "EMPTY_KEY")) + "\n" + block(tasks, "fn valid_key("),
         "// ACTUAL_SCHEDULER": scheduler.split("#[cfg(test)]\nmod tests {", 1)[0],
+        "// ACTUAL_UNIFIED_SLOTS": (
+            '#[path = "'
+            + str(ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs")
+            + '"]\nmod unified_slots;'
+        ),
         "// ACTUAL_THREAD": declaration((ROOT / "crates/kernel-core/src/control_plane/cpu0_v0199.rs").read_text(),
                                        "BUSINESS_THREAD_ID_BASE")
             + "\n" + block(business, "fn thread("),

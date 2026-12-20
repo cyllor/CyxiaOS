@@ -308,7 +308,7 @@ impl IrqHardware for Hardware {
                         generation: 1,
                     })
                 || guard.allowed != IRQ_ALLOWED
-                || guard.target_cpu >= 4
+                || usize::from(guard.target_cpu) >= cyxia_contracts::CPU_CAPACITY
                 || DESIRED[i].load(Ordering::Acquire) != guard.desired_version
                 || IRQ_ALLOWED
                     & current.healthy_business

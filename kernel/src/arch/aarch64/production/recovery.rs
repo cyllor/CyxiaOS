@@ -259,7 +259,13 @@ pub(super) fn record_business_failure(actor: Identity, esr: u64, far: u64) -> Re
     let owned = owned || super::signed_business::is_group_child_identity(i, actor);
     #[cfg(cyxia_file_owner_package)]
     let owned = owned || super::signed_business::is_file_owner_identity(i, actor);
-    if i == 0 || i >= ACCUMULATOR_COUNT || !actor.valid() || !owned {
+    // CPU0 now has an explicit ordinary GENERAL record (record 3, TID
+    // 0x104). The existing ownership proof (`is_root_identity`, resolved
+    // through the explicit record table) is the sole authority; there is no
+    // separate CPU0 business exception. Slot 0 remains the recovery
+    // accumulator owner, so its own classified failure records locally and
+    // is never part of the transferred-writer mask.
+    if i >= ACCUMULATOR_COUNT || !actor.valid() || !owned {
         return Err(Error::Unauthorized);
     }
     record_event(i, Some(actor), esr, attributed_far(esr, far))
@@ -270,7 +276,13 @@ pub(super) fn record_business_failure(actor: Identity, esr: u64, far: u64) -> Re
 #[cfg(cyxia_business_package)]
 pub(super) fn stop_business_writer() {
     let i = cyxia_arch_aarch64::cpu::slot();
-    assert!((1..ACCUMULATOR_COUNT).contains(&i) && READY.load(Ordering::Acquire));
+    assert!(i < ACCUMULATOR_COUNT && READY.load(Ordering::Acquire));
+    // CPU0 owns the recovery foreground/accumulator 0; it has no separate
+    // transferred writer to stop. BUSINESS_MASK (0b1110) still covers only
+    // the three fixed worker writers.
+    if i == 0 {
+        return;
+    }
     STOPPED_WRITERS.fetch_or(1 << i, Ordering::Release);
 }
 

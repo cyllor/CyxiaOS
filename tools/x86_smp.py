@@ -2,8 +2,9 @@
 import re
 
 MAGIC = 0x003731565f504d53
-WORDS = 128
+CPU_CAPACITY = 8
 RECORD = 28
+WORDS = 16 + RECORD * CPU_CAPACITY
 MARKERS = ('SMP_DISCOVERY_OK', 'SMP_AP_ONLINE_OK', 'SMP_IPI_OK',
            'SMP_STOP_RESUME_OK', 'SMP_V17_OK')
 
@@ -16,7 +17,7 @@ def require(ok, message):
 def validate_words(words):
     require(len(words) == WORDS and all(type(w) is int and 0 <= w < 1 << 64 for w in words),
             'invalid SMP word bank')
-    require(words[:4] == [MAGIC, 1, WORDS, 4] and words[5:9] == [0x7000, 0x8000, 2, 0]
+    require(words[:4] == [MAGIC, 1, WORDS, CPU_CAPACITY] and words[5:9] == [0x7000, 0x8000, 2, 0]
             and not any(words[10:16]), 'unsupported or failed SMP observation')
     require(0x10000000 <= words[4] < 1 << 32 and words[4] % 4096 == 0, 'invalid LAPIC page')
     ranges, apics, records = [], [], []
@@ -27,7 +28,7 @@ def validate_words(words):
         require(all(end <= a or b <= start for a, b in ranges), 'shared or overlapping per-CPU memory')
         ranges.append((start, end))
 
-    for slot in range(4):
+    for slot in range(CPU_CAPACITY):
         r = words[16 + slot * RECORD:16 + (slot + 1) * RECORD]
         require(r[0] == slot and 0 <= r[1] < 255 and r[1] not in apics,
                 'missing or duplicate CPU identity')

@@ -1502,7 +1502,7 @@ impl Group {
         if !tables.bound_to(self.child.backing, self.child.actor, GROUP_CPU, CHILD_ASID) {
             fatal(BUSINESS_FAULT);
         }
-        let Some(returned) = enter(GROUP_CPU - 1, context, tables, exec, deadline) else {
+        let Some(returned) = enter(super::business_record(GROUP_CPU), context, tables, exec, deadline) else {
             return (RunState::Runnable, 0, false);
         };
         let exit = context.regs[0] as i32;

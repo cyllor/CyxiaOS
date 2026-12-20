@@ -5,6 +5,7 @@ mod boot {
     const BUSINESS_CORES:usize=3;
     const GROUP_CPU:usize=2;
     const CLOSED:u64=u64::MAX;
+    fn business_record(slot:usize)->usize { slot.saturating_sub(1) }
     #[derive(Clone, Copy, Debug, Eq, PartialEq)] enum Error { Invalid, Denied }
     #[derive(Clone, Copy, Debug, Eq, PartialEq)] struct Identity { id:u64,generation:u64 }
     impl Identity { fn valid(self)->bool { self.id!=0&&self.generation!=0 } }

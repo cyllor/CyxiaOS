@@ -27,7 +27,7 @@ fn madt(ids: &[(u8, u32)]) -> Vec<u8> {
 #[test]
 fn sparse_firmware_ids_keep_bsp_in_logical_slot_zero() {
     let topology = parse_madt(&madt(&[(17, 1), (3, 1), (29, 1), (8, 1)]), 29).unwrap();
-    assert_eq!(topology.apic_ids, [29, 17, 3, 8]);
+    assert_eq!(topology.apic_ids, [29, 17, 3, 8, 0, 0, 0, 0]);
     assert_eq!(topology.count, 4);
     assert_eq!(topology.lapic_base, 0xfee0_0000);
 }
@@ -42,7 +42,20 @@ fn duplicate_missing_bsp_and_cpu_capacity_fail_closed() {
     for (ids, bsp) in [
         (vec![(5, 1), (5, 1)], 5),
         (vec![(5, 1), (7, 1)], 9),
-        (vec![(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)], 1),
+        (
+            vec![
+                (1, 1),
+                (2, 1),
+                (3, 1),
+                (4, 1),
+                (5, 1),
+                (6, 1),
+                (7, 1),
+                (8, 1),
+                (9, 1),
+            ],
+            1,
+        ),
     ] {
         assert!(parse_madt(&madt(&ids), bsp).is_err());
     }

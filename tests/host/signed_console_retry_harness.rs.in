@@ -72,6 +72,7 @@ mod signed_business {
     }
     pub fn settlement_recovery_complete(_:()) {OWNERS.with(|o|o.borrow_mut().completed+=1);}
     pub fn progress()->[u64;3] {[1,2,3]}
+    pub fn cpu0_progress()->[u64;3] {[4,3,0]}
 }
 fn advance_control(_: &mut Budget,poll:&mut u64)->Result<(),Fault> {
     OWNERS.with(|o|o.borrow_mut().controls+=1);advance(100,100);

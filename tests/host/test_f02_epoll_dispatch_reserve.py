@@ -322,9 +322,10 @@ class TaskServiceDispatchReserveTests(unittest.TestCase):
         # realtime feature (2 ms for task services) and MAX_SLICE_NS without.
         self.assertEqual(flat.count("let maximum_ns = native_turn::DISPATCH_NS;"), 1)
         self.assertEqual(flat.count("let maximum_ns = MAX_SLICE_NS;"), 1)
-        # Both the parallel and the ordinary task-service deadline paths use
-        # the capped EL0 basis, so the extra reserve never extends the slice.
-        self.assertEqual(flat.count("task_service_el0_basis(dispatch.reserved_ns)"), 2)
+        # The parallel, ordinary task-service and CPU0 GENERAL deadline paths
+        # all use the capped EL0 basis, so the extra reserve never extends the
+        # slice.
+        self.assertEqual(flat.count("task_service_el0_basis(dispatch.reserved_ns)"), 3)
         self.assertIn("if reserved_ns < MAX_SLICE_NS { reserved_ns } else { MAX_SLICE_NS }", flat)
         # The fix must not be a timeout/assertion change.
         self.assertIn("const MAX_SLICE_NS: u64 = 2_000_000;", self.business)

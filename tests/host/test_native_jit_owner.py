@@ -62,7 +62,7 @@ pub(super) fn diagnostic() -> [u64; 9] {
     // Explicit test seams.""", 1)
     actual = actual.replace("    mod tlb_requests {", """    mod tlb_requests {
         pub(super) fn start_code(binding: super::OwnerBinding, fence: u64,
-            generations: [u64; 4]) -> Result<(), super::SvcError> {
+            generations: [u64; 8]) -> Result<(), super::SvcError> {
             super::EFFECTS.with(|e| e.borrow_mut().timeline.push("code-publication-round"));
             start(binding, fence, generations)
         }
@@ -109,7 +109,7 @@ STOP_TRANSPORT = r'''
     mod stop_requests {
         use super::*;
         #[derive(Clone, Copy)]
-        struct Request { binding: OwnerBinding, key: u64, generations: [u64; 4], ack: u64 }
+        struct Request { binding: OwnerBinding, key: u64, generations: [u64; 8], ack: u64 }
         thread_local! {
             static REQUEST: RefCell<Option<Request>> = const { RefCell::new(None) };
             static RUNNING: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
@@ -132,7 +132,7 @@ STOP_TRANSPORT = r'''
             RUNNING.with(|r| r.set(r.get() & !(1 << cpu)));
             service_current();
         }
-        pub(super) fn start(binding: OwnerBinding, key: u64, generations: [u64; 4]) -> Result<(), SvcError> {
+        pub(super) fn start(binding: OwnerBinding, key: u64, generations: [u64; 8]) -> Result<(), SvcError> {
             REQUEST.with(|r| {
                 let mut request = r.borrow_mut();
                 if let Some(old) = *request {
@@ -154,7 +154,7 @@ STOP_TRANSPORT = r'''
                 }
             });
         }
-        pub(super) fn completed(binding: OwnerBinding, key: u64, generations: [u64; 4]) -> Result<u64, SvcError> {
+        pub(super) fn completed(binding: OwnerBinding, key: u64, generations: [u64; 8]) -> Result<u64, SvcError> {
             REQUEST.with(|r| r.borrow().filter(|q| q.binding == binding && q.key == key && q.generations == generations)
                 .map(|q| q.ack).ok_or(SvcError::Stale))
         }

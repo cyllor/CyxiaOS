@@ -14,7 +14,7 @@ static SEND_FAIL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBoo
 pub struct Gic;
 impl Gic {
     pub fn discover_local_target(&self) -> Result<Option<u8>, PlatformError> {
-        Ok(Some([8, 2, 128, 32][native::cpu_slot()]))
+        Ok(Some([8, 2, 128, 32, 1, 4, 16, 64][native::cpu_slot()]))
     }
     pub fn enable(&self, irq: u32) -> Result<(), PlatformError> {
         EVENTS.lock().unwrap().push(Event::Enable(native::cpu_slot(), irq)); Ok(())
@@ -73,7 +73,7 @@ mod native {
                 first.actor, binding.frames(), first.root, u16::from(first.asid),
                 binding.asid_generation() + 1).unwrap();
             let root = first.root | (u64::from(first.asid) << 48);
-            for slot in 0..4 {
+            for slot in 0..8 {
                 cpu::SLOT.store(slot, Ordering::Relaxed);
                 stop_requests::register_cpu(&GIC, slot).unwrap();
             }
@@ -90,17 +90,17 @@ mod native {
             }
             cpu::SLOT.store(1, Ordering::Relaxed);
             let sender = activate(token).unwrap();
-            assert_eq!(stop_requests::start(binding, 9, [17, 17, 17, 0]), Err(SvcError::Stale),
+            assert_eq!(stop_requests::start(binding, 9, [17, 17, 17, 0, 0, 0, 0, 0]), Err(SvcError::Stale),
                 "online CPUs are not recorded execution targets");
             crate::EVENTS.lock().unwrap().clear();
             crate::SEND_FAIL.store(true, Ordering::Relaxed);
-            let targets = [17, 0, 17, 0];
+            let targets = [17, 0, 17, 0, 0, 0, 0, 0];
             assert_eq!(stop_requests::start(wrong_binding, 9, targets), Err(SvcError::Stale),
                 "ASID incarnation is part of the immutable owner identity");
             assert_eq!(stop_requests::start(binding, 9, targets), Err(SvcError::Busy));
             assert_eq!(stop_requests::start(binding, 10, targets), Err(SvcError::Busy),
                 "failed notification must retain its original key");
-            assert_eq!(stop_requests::start(binding, 9, [17, 0, 18, 0]), Err(SvcError::Conflict));
+            assert_eq!(stop_requests::start(binding, 9, [17, 0, 18, 0, 0, 0, 0, 0]), Err(SvcError::Conflict));
             assert_eq!(stop_requests::completed(binding, 9, targets), Ok(0));
             crate::SEND_FAIL.store(false, Ordering::Relaxed);
             stop_requests::start(binding, 9, targets).unwrap();

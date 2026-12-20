@@ -109,8 +109,8 @@ class DynamicWorkerObservationTests(unittest.TestCase):
     def test_identity_masks_and_origin_specific_fields_are_strict(self):
         for change in ({"expected_epoch": 0}, {"expected_epoch": UNOBSERVED},
                        {"retiring_thread_id": 257}, {"retiring_thread_generation": 8},
-                       {"layout_healthy_mask": 16}, {"scheduler_active_mask": 16},
-                       {"scheduler_quarantine_mask": 16}, {"raw_error": 21},
+                       {"layout_healthy_mask": 256}, {"scheduler_active_mask": 256},
+                       {"scheduler_quarantine_mask": 256}, {"raw_error": 21},
                        {"raw_error": UNOBSERVED}, {"raw_error": 9},
                        {"failed_dispatch_sequence": 1}):
             with self.subTest(change=change), self.assertRaises(ValueError):

@@ -23,7 +23,7 @@ struct Tss {
     reserved3: u16,
     iomap: u16,
 }
-pub const MAX_CPUS: usize = 4;
+pub const MAX_CPUS: usize = cyxia_contracts::CPU_CAPACITY;
 #[repr(C, align(16))]
 struct Tables {
     tss: Tss,
