@@ -152,3 +152,34 @@ pub(super) const fn asid(slot: usize) -> Option<u8> {
         None => None,
     }
 }
+
+/// One observation of the protected, pinned signed roster. The dispatch
+/// permit and scheduler credit are still required after selecting a CPU.
+pub(super) struct Qualification {
+    pub(super) online: u64,
+    pub(super) healthy: u64,
+    pub(super) prepared: u64,
+    pub(super) enabled: u64,
+    pub(super) published: u64,
+    pub(super) retired: u64,
+    pub(super) stopped: u64,
+}
+
+impl Qualification {
+    pub(super) fn admitted(&self, epoch: u64, general: bool) -> u64 {
+        if epoch == 0 || epoch == u64::MAX || self.published != epoch {
+            return 0;
+        }
+        let allowed = if general {
+            RECORD_MASK
+        } else {
+            RECORD_MASK & !1
+        };
+        self.online
+            & self.healthy
+            & self.prepared
+            & self.enabled
+            & allowed
+            & !(self.stopped | self.retired)
+    }
+}

@@ -54,7 +54,7 @@ static SCAN_CHECKS:AtomicUsize=AtomicUsize::new(0);
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] struct Token(usize);
 impl Token { fn slot(&self)->u8 {self.0 as u8} }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)] enum Operation {Read(u64),Write(u64)}
-#[derive(Clone,Copy)] struct Completion {token:Token,operation:Operation,latency_ns:u64}
+#[derive(Clone,Copy)] struct Completion {token:Token,submission:usize,operation:Operation,latency_ns:u64}
 struct Board;
 struct ScratchBlock {
  capacity:usize,sectors:u64,requests:Vec<Operation>,pending:[bool;8],returned:[bool;8],
@@ -109,7 +109,7 @@ impl ScratchBlock {
   self.returned[i]=true;
   let op=self.slot_op[i].unwrap();out.fill(0);
   if let Some((sector,offset))=self.dirty {if op==Operation::Read(sector) {out[offset]=self.dirty_byte;}}
-  let mut c=Completion{token:Token(i),operation:op,latency_ns:1};
+  let mut c=Completion{token:Token(i),submission:self.slot_seq[i],operation:op,latency_ns:1};
   if self.corrupt==1 {c.token=Token(999);}
   if self.corrupt==2 {c.operation=Operation::Write(0);}
   self.last=Some(c);checkpoint().map_err(PollError::Checkpoint)?;Ok(Some(c))
@@ -118,7 +118,10 @@ impl ScratchBlock {
   assert!(self.pending.iter().any(|v|*v));
   self.waits.push(self.polls);
  }
- fn acknowledge(&mut self,t:Token)->Result<(),DriverError> {
+ fn acknowledge_completion(&mut self,c:Completion)->Result<(),DriverError> {
+  let t=c.token;
+  assert_eq!(self.slot_op[t.0],Some(c.operation));
+  assert_eq!(self.slot_seq[t.0],c.submission);
   if self.fail_ack==self.acks.len()+1 {return Err(DriverError::Response);}
   self.scan_checks.push(SCAN_CHECKS.load(Ordering::Relaxed));SCANNING.store(false,Ordering::Relaxed);
   assert!(self.pending[t.0]&&self.returned[t.0]);self.pending[t.0]=false;self.slot_op[t.0]=None;self.acks.push(t);Ok(())

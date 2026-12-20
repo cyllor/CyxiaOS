@@ -330,6 +330,13 @@ impl SignedResidentBoot {
     }
 
     #[cfg(cyxia_startup_catalog)]
+    pub(super) fn restore_prefix(
+        &self,
+    ) -> cyxia_kernel_core::security::snapshot_restore_native_v1::RestartPrefix {
+        self.restarts.prefix
+    }
+
+    #[cfg(cyxia_startup_catalog)]
     pub(super) fn with_runtime_writer<T>(
         &mut self,
         checkpoint: &mut dyn FnMut() -> Result<(), SecurityError>,

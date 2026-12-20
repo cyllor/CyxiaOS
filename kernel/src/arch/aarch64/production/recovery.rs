@@ -43,14 +43,18 @@ use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_kernel_core::control_plane::Identity;
-#[cfg(cyxia_business_package)]
-use cyxia_kernel_core::control_plane::cpu0_v0199::BUSINESS_MASK;
 use cyxia_kernel_core::security::Error;
 #[cfg(cyxia_signed_resident)]
 use cyxia_kernel_core::security::durable_role_epoch_v0199::ConfirmedBootPolicy;
+// The diagnostic handoff and W11 evidence retain their v2 geometry. Only
+// the signed catalog writes v3 carriers, using the same v2 event payload.
+#[cfg(not(cyxia_startup_catalog))]
+use cyxia_kernel_core::security::recovery_proof_v2::ACCUMULATOR_COUNT;
 use cyxia_kernel_core::security::recovery_proof_v2::{
-    ACCUMULATOR_COUNT, DegradedEvent, DegradedEventKind, RecoveryAccumulator,
+    DegradedEvent, DegradedEventKind, RecoveryAccumulator,
 };
+#[cfg(cyxia_startup_catalog)]
+use cyxia_kernel_core::security::recovery_proof_v3::ACCUMULATOR_COUNT;
 #[cfg(feature = "v020-production-diagnostic")]
 use cyxia_kernel_core::security::recovery_proof_v2::{
     CheckpointPairFacts, RecoveryGate, RecoveryState,
@@ -88,6 +92,23 @@ const FATAL_TAKEOVER: u64 = 0x5731_1325;
 
 #[repr(C, align(64))]
 struct Slot(MaybeUninit<RecoveryAccumulator>);
+
+// A decoded accumulator is smaller than its 256-byte wire image. Charge
+// the aligned slots, event and persisted watermarks, both transfer masks
+// and initialization flags to the same protected allocation.
+#[cfg(cyxia_startup_catalog)]
+const _: () = {
+    use core::mem::size_of;
+    use cyxia_kernel_core::security::recovery_proof_v3::{AUDIT_SLOT_BYTES, POOL_BYTES};
+    let native = size_of::<[Slot; ACCUMULATOR_COUNT]>()
+        + size_of::<[AtomicU64; ACCUMULATOR_COUNT]>()
+        + size_of::<[u64; ACCUMULATOR_COUNT]>()
+        + size_of::<usize>()
+        + 2 * size_of::<AtomicU64>()
+        + 2 * size_of::<AtomicBool>();
+    assert!(native + AUDIT_SLOT_BYTES <= POOL_BYTES);
+    assert!(POOL_BYTES == cyxia_kernel_core::control_plane::control_pool_v0199::Row::AuditAndRecovery.limit_bytes());
+};
 
 #[cfg(feature = "v020-production-diagnostic")]
 struct StagedGate {
@@ -142,7 +163,7 @@ const fn staged_pair() -> CheckpointPairFacts {
     }
 }
 
-/// Build the four accumulators. CPU0, once, before running any EL0.
+/// Build the accumulators for this profile. CPU0, once, before running any EL0.
 fn init(
     boot_epoch: u64,
     #[cfg(feature = "v020-production-diagnostic")] gate: Option<StagedGate>,
@@ -278,8 +299,7 @@ pub(super) fn stop_business_writer() {
     let i = cyxia_arch_aarch64::cpu::slot();
     assert!(i < ACCUMULATOR_COUNT && READY.load(Ordering::Acquire));
     // CPU0 owns the recovery foreground/accumulator 0; it has no separate
-    // transferred writer to stop. BUSINESS_MASK (0b1110) still covers only
-    // the three fixed worker writers.
+    // transferred writer to stop. A writer may release only its own slot.
     if i == 0 {
         return;
     }
@@ -288,7 +308,8 @@ pub(super) fn stop_business_writer() {
 
 #[cfg(cyxia_business_package)]
 pub(super) fn business_writers_stopped() -> bool {
-    STOPPED_WRITERS.load(Ordering::Acquire) & BUSINESS_MASK == BUSINESS_MASK
+    let writers = super::signed_business::published_recovery_writers();
+    STOPPED_WRITERS.load(Ordering::Acquire) & writers == writers
 }
 
 /// Preserve the unclassified CPU0 syndrome before the terminal stop. It
@@ -301,7 +322,10 @@ pub(super) fn record_unattributed_sync(esr: u64, far: u64) {
 }
 
 fn record_event(i: usize, actor: Option<Identity>, esr: u64, far: u64) -> Result<(), Error> {
-    if !READY.load(Ordering::Acquire) || TAKEN.load(Ordering::Acquire) & (1 << i) != 0 {
+    if i >= ACCUMULATOR_COUNT
+        || !READY.load(Ordering::Acquire)
+        || TAKEN.load(Ordering::Acquire) & (1 << i) != 0
+    {
         return Err(Error::Unauthorized);
     }
     #[cfg(cyxia_startup_catalog)]

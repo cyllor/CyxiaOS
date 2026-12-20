@@ -650,6 +650,30 @@ impl<'a, I: EpochBlockIo> RedoWriter<'a, I> {
         self.check_extent(plan)
     }
 
+    /// Preflight the next transaction before publishing a dependent BOUND.
+    /// Each transaction keeps its own image limit. The combined span can
+    /// exceed MAX_REDO and must not be treated as one oversized append.
+    /// The actual appends recheck their extents against the current cursor.
+    pub(super) fn verify_following_append(
+        &mut self,
+        binding_images: usize,
+        effect_images: usize,
+    ) -> Result<(), Error> {
+        let bound = self.prepare(binding_images)?;
+        let mut effect = self.prepare(effect_images)?;
+        effect.first_log_block = bound.first_log_block + bound.log_blocks;
+        if effect.first_log_block + effect.log_blocks > END {
+            return Err(Error::Capacity);
+        }
+        effect.txid = bound.txid.checked_add(1).ok_or(Error::Exhausted)?;
+        effect.begin_lsn = bound.commit_lsn.checked_add(1).ok_or(Error::Exhausted)?;
+        effect.commit_lsn = effect
+            .begin_lsn
+            .checked_add(effect_images as u64 + 1)
+            .ok_or(Error::Exhausted)?;
+        self.check_extent(effect)
+    }
+
     pub(crate) fn has_current_after_image(&self, home: u32) -> bool {
         self.workspace.rows[..self.workspace.count]
             .iter()

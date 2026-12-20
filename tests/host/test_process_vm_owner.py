@@ -41,6 +41,15 @@ def owner_host_module(owner):
     return f'#[path = "{owner}"] mod owner_context;'
 
 
+def cpu_contracts(*, already_imported=False):
+    source = (ROOT / "crates/contracts/src/platform.rs").read_text()
+    return "\n".join([
+        "" if already_imported else "extern crate self as cyxia_contracts;",
+        *(re.search(rf"pub const {name}: usize = [^;]+;", source).group(0)
+          for name in ("BOOT_CPUS", "CPU_CAPACITY")),
+    ])
+
+
 def native_types(include_vm_layout=False):
     identity = (CORE / "control_plane/mod.rs").read_text()
     frame = (CORE / "frame_meta_v0199.rs").read_text()
@@ -68,7 +77,7 @@ def native_types(include_vm_layout=False):
             for name in ("table_budget", "vm_budget", "vm_capacity", "virtual_ranges", "mapped_backing"))
         vm_linux = f'#[path = "{CORE / "security/linux_vm.rs"}"] pub mod linux_vm;'
     return "\n".join((
-        "pub const CPU_CAPACITY: usize = 8;",
+        cpu_contracts(already_imported=include_vm_layout),
         "pub mod control_plane {",
         "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
         item(identity, "pub struct Identity {"), item(identity, "impl Identity {"),
@@ -512,6 +521,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
         error = (CORE / "security/mod.rs").read_text()
         source = "\n".join((
             "#![allow(dead_code)]",
+            cpu_contracts(),
             "mod control_plane {",
             "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
             item(identity, "pub struct Identity {"),

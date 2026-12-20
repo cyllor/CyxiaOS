@@ -159,6 +159,7 @@ pub(super) struct Trace {
     first_role_window: Option<u64>,
     opening_recovery: u64,
     sealed: bool,
+    general_recorded: bool,
     #[cfg(cyxia_startup_catalog)]
     role_window: u64,
     #[cfg(cyxia_startup_catalog)]
@@ -190,6 +191,7 @@ impl Trace {
             first_role_window: None,
             opening_recovery,
             sealed: false,
+            general_recorded: false,
             #[cfg(cyxia_startup_catalog)]
             role_window: origin.wall / WINDOW_NS,
             #[cfg(cyxia_startup_catalog)]
@@ -224,6 +226,15 @@ impl Trace {
     }
 
     pub(super) fn record(&mut self, end: Sample, grant: Option<Turn>, returned: u64) {
+        self.record_interval(end, grant, returned, 0);
+    }
+
+    #[cfg(cyxia_business_package)]
+    pub(super) fn record_general(&mut self, end: Sample, scheduler_ns: u64) {
+        self.record_interval(end, None, 0, scheduler_ns);
+    }
+
+    fn record_interval(&mut self, end: Sample, grant: Option<Turn>, returned: u64, scheduler_ns: u64) {
         if self.sealed {
             return;
         }
@@ -267,6 +278,16 @@ impl Trace {
                 generation,
             )
         });
+        // Signed catalog versions 4/5 retain the raw PMU endpoint. A
+        // GENERAL row carries the enclosed scheduler cost, no role grant,
+        // the C3 thread ID and the published boot generation.
+        let (quota, scope, id, generation) = if scheduler_ns != 0 {
+            self.general_recorded = true;
+            let epoch = V020_SIGNED_CPU_BUDGET_TRACE.header[6].load(Ordering::Relaxed);
+            (scheduler_ns, 0x80, 0x104, epoch)
+        } else {
+            (quota, scope, id, generation)
+        };
         for (cell, word) in row.iter().zip([
             end.wall,
             end.cpu_tick,
@@ -331,7 +352,8 @@ impl Trace {
             cell.store(debit, Ordering::Relaxed);
         }
         header[0].store(MAGIC, Ordering::Relaxed);
-        header[1].store(VERSION, Ordering::Relaxed);
+        let version = if self.general_recorded { VERSION + 2 } else { VERSION };
+        header[1].store(version, Ordering::Relaxed);
         header[2].store(self.next as u64, Ordering::Release);
         self.sealed = true;
         Some(self.next)

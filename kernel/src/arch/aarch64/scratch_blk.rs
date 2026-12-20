@@ -712,7 +712,7 @@ fn read_zero_range_pipeline(
         checkpoint()?;
         budget_observation::before(budget_observation::Work::Acknowledge, t as u64);
         let acknowledged = device
-            .acknowledge(completion.token)
+            .acknowledge_completion(completion)
             .map_err(driver(sector, KIND_READ, PHASE_ACK));
         budget_observation::after(budget_observation::Work::Acknowledge);
         acknowledged?;
@@ -886,7 +886,7 @@ fn read_zero_batch(
         checkpoint()?;
         budget_observation::before(budget_observation::Work::Acknowledge, i as u64);
         let acknowledged = device
-            .acknowledge(completion.token)
+            .acknowledge_completion(completion)
             .map_err(driver(sector, KIND_READ, PHASE_ACK));
         budget_observation::after(budget_observation::Work::Acknowledge);
         acknowledged?;
@@ -1130,7 +1130,7 @@ fn complete(
         }
         budget_observation::before(budget_observation::Work::Acknowledge, i as u64);
         let acknowledged = device
-            .acknowledge(c.token)
+            .acknowledge_completion(c)
             .map_err(driver(sector, kind, PHASE_ACK));
         budget_observation::after(budget_observation::Work::Acknowledge);
         acknowledged?;
@@ -1177,7 +1177,14 @@ fn issue_flush(
     checkpoint()?;
     budget_observation::before(budget_observation::Work::Begin, 0);
     let begun = device
-        .begin_with_checkpoint(Operation::Flush, &EMPTY_INPUT, true, true, &Board, checkpoint)
+        .begin_with_checkpoint(
+            Operation::Flush,
+            &EMPTY_INPUT,
+            true,
+            true,
+            &Board,
+            checkpoint,
+        )
         .map_err(|error| match error {
             PollError::Driver(error) => driver(0, KIND_FLUSH, PHASE_BEGIN)(error),
             PollError::Checkpoint(error) => error,
@@ -1210,7 +1217,7 @@ fn issue_flush(
                 observe(KIND_FLUSH, 0, c.latency_ns);
                 budget_observation::before(budget_observation::Work::Acknowledge, 0);
                 let acknowledged = device
-                    .acknowledge(c.token)
+                    .acknowledge_completion(c)
                     .map_err(driver(0, KIND_FLUSH, PHASE_ACK));
                 budget_observation::after(budget_observation::Work::Acknowledge);
                 acknowledged?;

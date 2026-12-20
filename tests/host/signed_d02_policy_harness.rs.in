@@ -82,15 +82,7 @@ fn fixture() -> Fixture {
     desired
         .bind_boot(BOOT, CONTROLLER, PUBLISHER, || Ok(()))
         .unwrap();
-    desired
-        .register_target(binding, |b| {
-            if b == binding && owner.version(GROUP)? == 0 {
-                Ok(())
-            } else {
-                Err(Error::Denied)
-            }
-        })
-        .unwrap();
+    signed_d02::register_origin(&owner, &mut desired, BOOT, GROUP, SAMPLE).unwrap();
     let payload = 4u16.to_le_bytes();
     let mut wire = [0u8; PLAN_LEN];
     let header = PlanHeaderV2 {
@@ -178,18 +170,7 @@ fn accept_fixture(f: &mut Fixture, now: u64) -> Result<(), Error> {
         scope,
     } = f;
     let work = ApplyWorkV1::decode(frame.bytes()).unwrap();
-    let scope = *scope;
-    desired.accept(&work, ReportOrigin::Kernel, now, |action| {
-        signed_d02::accept(
-            owner,
-            scope,
-            action,
-            work,
-            ReportOrigin::Kernel,
-            now,
-            || Ok(()),
-        )
-    })
+    signed_d02::accept_registered(owner, desired, *scope, work, now, || Ok(()))
 }
 
 /// Real D02 admission/constructor/receipt sequence for one queued request.
@@ -236,6 +217,43 @@ fn serve_one(
         now,
         |_, _| Ok(()),
     )
+}
+
+#[test]
+fn pre_open_origin_requires_the_live_boot_executor_and_unclaimed_group() {
+    let mut bank = DesiredBank::empty();
+    bank.bind_boot(BOOT, CONTROLLER, PUBLISHER, || Ok(()))
+        .unwrap();
+    for (boot, executor, generation) in [
+        (BOOT + 1, BOOT, BOOT),
+        (BOOT, BOOT + 1, BOOT),
+        (BOOT, BOOT, BOOT + 1),
+    ] {
+        let mut other = Owner::empty();
+        other.bind(boot, executor, || Ok(())).unwrap();
+        let group = Identity {
+            generation,
+            ..GROUP
+        };
+        other.register_group(group, || Ok(())).unwrap();
+        assert_eq!(
+            signed_d02::register_origin(&other, &mut bank, BOOT, group, SAMPLE),
+            Err(Error::Stale)
+        );
+    }
+    let mut busy = fixture();
+    accept_fixture(&mut busy, NOW).unwrap();
+    assert_eq!(
+        signed_d02::register_origin(&busy.owner, &mut bank, BOOT, GROUP, NOW),
+        Err(Error::Stale)
+    );
+    let fresh = fixture();
+    assert_eq!(
+        signed_d02::register_origin(&fresh.owner, &mut bank, BOOT, GROUP, 0),
+        Err(Error::Clock)
+    );
+    signed_d02::register_origin(&fresh.owner, &mut bank, BOOT, GROUP, SAMPLE).unwrap();
+    assert_eq!(fresh.owner.version(GROUP), Ok(0));
 }
 
 #[test]
@@ -573,8 +591,8 @@ fn stale_generation_wrong_target_and_wrong_executor_are_rejected() {
         Err(Error::Denied)
     );
 
-    // A stale executor generation that agrees across scope, binding and work
-    // passes the adapter checks and is denied by the owner's bound executor.
+    // The signed owner binds its executor to the same boot. A stale one
+    // cannot pass by agreeing across scope, binding and work.
     let mut old_executor = scope;
     old_executor.executor_generation = BOOT - 1;
     let mut old_binding = signed_d02::binding(scope);
@@ -892,21 +910,9 @@ fn accept_live(f: &mut Fixture, now: u64, called: &mut bool) -> Result<(), Error
         scope,
     } = f;
     let work = ApplyWorkV1::decode(frame.bytes()).unwrap();
-    let scope = *scope;
-    let called = &mut *called;
-    desired.accept(&work, ReportOrigin::Kernel, now, |action| {
-        signed_d02::accept(
-            owner,
-            scope,
-            action,
-            work,
-            ReportOrigin::Kernel,
-            now,
-            || {
-                *called = true;
-                Ok(())
-            },
-        )
+    signed_d02::accept_registered(owner, desired, *scope, work, now, || {
+        *called = true;
+        Ok(())
     })
 }
 
@@ -961,6 +967,108 @@ fn accepted_policy_is_not_replayed_against_the_stale_version() {
 }
 
 #[test]
+fn unrelated_expiry_cannot_consume_the_original_policy_obligation() {
+    let mut f = fixture();
+    accept_fixture(&mut f, NOW).unwrap();
+    let wrong = signed_d02::Scope {
+        controller_epoch: CONTROLLER + 1,
+        ..f.scope
+    };
+    let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+    let mut called = false;
+    assert!(
+        signed_d02::expire(&mut f.owner, &f.desired, wrong, work, UNTIL, || {
+            called = true;
+            Ok(())
+        })
+        .is_err()
+    );
+    assert!(!called);
+    let mut other = work;
+    other.key.plan_seq += 1;
+    assert_eq!(
+        f.owner.verify_policy_work(&other, NOW, UNTIL),
+        Err(Error::Stale)
+    );
+    assert_eq!(
+        signed_d02::expire(
+            &mut f.owner,
+            &f.desired,
+            f.scope,
+            other,
+            UNTIL,
+            || unreachable!()
+        ),
+        Err(Error::Denied)
+    );
+    assert_eq!(signed_d02::report(&f.owner, f.scope), Err(Error::NotReady));
+}
+
+#[test]
+fn terminal_custody_is_atomic_for_applied_and_expired_work() {
+    for applied in [false, true] {
+        let mut f = fixture();
+        accept_fixture(&mut f, NOW).unwrap();
+        if applied {
+            serve_one(&mut f, 1, NOW + 1_000, NOW + 2_000, NOW + 3_000).unwrap();
+        }
+        let work = ApplyWorkV1::decode(f.frame.bytes()).unwrap();
+        if !applied {
+            signed_d02::expire(&mut f.owner, &f.desired, f.scope, work, UNTIL, || Ok(())).unwrap();
+        }
+        let original = signed_d02::report(&f.owner, f.scope).unwrap();
+        let before = f.desired.pending(signed_d02::DOMAIN, GROUP).unwrap();
+        assert!(before.is_some());
+        assert_eq!(
+            signed_d02::finish_registered(
+                &mut f.owner,
+                &mut f.desired,
+                f.scope,
+                work,
+                UNTIL,
+                |actual| {
+                    assert_eq!(actual, &original);
+                    Err(Error::NotReady)
+                }
+            ),
+            Err(Error::NotReady)
+        );
+        assert_eq!(
+            f.desired.pending(signed_d02::DOMAIN, GROUP).unwrap(),
+            before
+        );
+        assert_eq!(signed_d02::report(&f.owner, f.scope), Ok(original));
+        let mut archived = None;
+        let returned = signed_d02::finish_registered(
+            &mut f.owner,
+            &mut f.desired,
+            f.scope,
+            work,
+            UNTIL + 1,
+            |receipt| {
+                archived = Some(*receipt);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((returned, archived), (original, Some(original)));
+        assert_eq!(f.desired.pending(signed_d02::DOMAIN, GROUP).unwrap(), None);
+        assert_eq!(signed_d02::report(&f.owner, f.scope), Err(Error::Stale));
+        assert_eq!(
+            signed_d02::finish_registered(
+                &mut f.owner,
+                &mut f.desired,
+                f.scope,
+                work,
+                UNTIL + 1,
+                |_| unreachable!(),
+            ),
+            Err(Error::Stale)
+        );
+    }
+}
+
+#[test]
 fn expiry_and_retirement_use_only_owner_receipts() {
     let mut f = fixture();
     accept_fixture(&mut f, NOW).unwrap();
@@ -969,12 +1077,12 @@ fn expiry_and_retirement_use_only_owner_receipts() {
 
     // The accepted window is still live: expiry cannot cancel it early.
     assert_eq!(
-        signed_d02::expire(&mut f.owner, scope, NOW, || Ok(())),
+        signed_d02::expire(&mut f.owner, &f.desired, scope, work, NOW, || Ok(())),
         Err(Error::Busy)
     );
 
     let mut no_effect_called = false;
-    let receipt = signed_d02::expire(&mut f.owner, scope, UNTIL, || {
+    let receipt = signed_d02::expire(&mut f.owner, &f.desired, scope, work, UNTIL, || {
         no_effect_called = true;
         Ok(())
     })

@@ -3,44 +3,23 @@
 
 #[cfg(cyxia_startup_catalog)]
 use super::{Disk, RuntimeJournal, authority, volume};
-use cyxia_kernel_core::control_plane::role_manifest_v0199::ROLE_COUNT;
-use cyxia_kernel_core::security::{Error, file_index_v0199::SecurityStateStoreV2};
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::security::{
+    Error,
     boot_epoch_v1::BootEpochAuthority,
     durable_role_epoch_v0199::{Outcome, RedoPlacement, StopEvidence},
     epoch_redo_v0199::{OneStateRedo, ServiceRestartAppend},
     file_index_v0199::BLOCK_BYTES,
+    file_index_v0199::SecurityStateStoreV2,
     file_media_v0199::{BITMAP_START, SuperblockV1},
     offline_config_v1::VerifiedOfflineConfig,
+    snapshot_restore_native_v1::RestartPrefix,
 };
 
 // Only the serialized CPU0 foreground owner borrows the encoder.
 #[cfg(cyxia_startup_catalog)]
 #[unsafe(link_section = ".bss.sec_n")]
 static mut LOG: OneStateRedo = OneStateRedo::zeroed();
-
-fn successor(old: SecurityStateStoreV2, slot: usize) -> Result<SecurityStateStoreV2, Error> {
-    let mut next = old;
-    next.state_generation = next
-        .state_generation
-        .checked_add(1)
-        .ok_or(Error::Exhausted)?;
-    next.service_generations[slot] = next.service_generations[slot]
-        .checked_add(1)
-        .ok_or(Error::Exhausted)?;
-    Ok(next)
-}
-
-pub(super) fn verify_successor(
-    old: SecurityStateStoreV2,
-    state: SecurityStateStoreV2,
-) -> Result<(), Error> {
-    (0..ROLE_COUNT)
-        .any(|slot| successor(old, slot) == Ok(state))
-        .then_some(())
-        .ok_or(Error::Conflict)
-}
 
 #[cfg(cyxia_startup_catalog)]
 fn placement(sb: SuperblockV1, index: u32) -> Result<RedoPlacement, Error> {
@@ -75,6 +54,7 @@ fn placement(sb: SuperblockV1, index: u32) -> Result<RedoPlacement, Error> {
 pub(super) struct RestartJournal {
     checkpoint: SuperblockV1,
     completed: u32,
+    pub(super) prefix: RestartPrefix,
     pending: Option<ServiceRestartAppend>,
 }
 
@@ -102,6 +82,7 @@ impl RestartJournal {
         Ok(Self {
             checkpoint,
             completed: 0,
+            prefix: RestartPrefix::default(),
             pending: None,
         })
     }
@@ -136,6 +117,7 @@ impl RestartJournal {
         unsafe { core::ptr::addr_of_mut!(CHECKPOINT).write(*selected_raw) };
         self.checkpoint = selected;
         self.completed = 0;
+        self.prefix = RestartPrefix::default();
         Ok(())
     }
 
@@ -203,10 +185,11 @@ impl RestartJournal {
         }
         if let Some(runtime) = runtime {
             let state = SecurityStateStoreV2::decode(log.image())?;
-            verify_successor(runtime.mounted.security, state)?;
+            let prefix = self.prefix.after_restart(runtime.mounted.security, state)?;
             let proof = append.verified_redo().ok_or(Error::Unknown)?;
             runtime.workspace.include_service_restart(proof)?;
             runtime.mounted.security = state;
+            self.prefix = prefix;
         }
         self.completed += 1;
         self.pending = None;

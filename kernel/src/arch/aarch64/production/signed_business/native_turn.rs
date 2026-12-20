@@ -16,6 +16,14 @@ pub(super) fn guarded(scheduler: &Scheduler, root: ObjectKey) -> bool {
         || (cfg!(cyxia_business_realtime) && matches!(scheduler.realtime_status(root), Ok(Some(_))))
 }
 
+/// A plain worker has exactly one root. A mixed service worker may have
+/// other runnable owners and must keep selecting them. A status error
+/// follows the normal scheduler error path, never an implicit grant.
+#[cfg(any(test, all(cyxia_business_realtime, cyxia_startup_catalog)))]
+pub(super) fn defer_general(scheduler: &Scheduler, root: ObjectKey, paused: bool) -> bool {
+    PLAIN_NATIVE && paused && matches!(scheduler.realtime_status(root), Ok(None))
+}
+
 // A timer assertion is not an EL0 stop. Prepay one extra slice for delayed
 // interrupt delivery on a native root. This is part of the original F12
 // and job limits, and the timer cannot use it as additional work time.

@@ -148,6 +148,56 @@ class SignedBudgetTraceTests(unittest.TestCase):
         self.assertEqual(result["boot_media_recovery_cpu_ns"], 300)
         self.assertEqual(result["budget_complete_eight_role_windows"], list(range(5, 13)))
 
+    def test_cpu0_general_is_conserved_once_and_separate_from_class_credit(self):
+        self.early_boot()
+        # Supply the split startup roster, entropy and three business
+        # package debits required for admission before the first role.
+        start = self.header[8] + 2
+        wall, tick = self.rows[start - 1][:2]
+        extra = []
+        for n in range(1, 13):
+            begin = (wall // WINDOW + n) * WINDOW + 32
+            extra.extend([(begin, tick + n - 1, 0, 0, 0, begin - 16, 0, 0),
+                          (begin + 100, tick + n, 8_000_000, begin + 50_000_000,
+                           5, begin + 84, 0, 0)])
+        shift = 12 * WINDOW
+        self.rows[start:] = extra + [(end + shift, t + 12, quota, deadline + shift if deadline else 0,
+                                      scope, lower + shift, actor, generation)
+                                     for end, t, quota, deadline, scope, lower, actor, generation
+                                     in self.rows[start:]]
+        self.header[2] += len(extra)
+        self.header[9] += shift
+        for field in (10, 11, 18):
+            self.header[field] += 12
+        self.header[12] -= 100
+        self.header[1] = 4
+        end, tick, _, _, _, before, _, _ = self.rows[-1]
+        self.rows[-1] = (end, tick + 35, 35, 0, 0x80, before, 0x104, 2)
+        self.header[10] += 35
+        self.header[11] += 35
+
+        def replay(entropy=(1, 1, 8_000_000)):
+            raw = self.evidence(SIGNED_EARLY_TRACE_BYTES)
+            total = self.header[11]
+            return verify_signed_trace(raw, 2, self.roles, (100, 200, 1_000) + (1,) * 11,
+                                       [(total, total, 500)], media_budget=(1, 300, 8_000_000),
+                                       business_entropy_budget=entropy)
+
+        with self.assertRaisesRegex(ValueError, "business admission"):
+            replay(None)
+        result = replay()
+        self.assertEqual(result["cpu0_general_cpu_ns"], 35)
+        self.assertEqual(result["budget_kernel_coordination_max_upper_ns"], 200)
+        for field, bad in ((2, 36), (2, 136), (3, 1), (6, 0x103), (7, 3)):
+            original = self.rows[-1]
+            self.rows[-1] = (*original[:field], bad, *original[field+1:])
+            with self.assertRaises(ValueError):
+                replay()
+            self.rows[-1] = original
+        self.header[1] = 2
+        with self.assertRaises(ValueError):
+            replay()
+
     def test_package_signature_turns_are_included_in_media_recovery(self):
         # The FILE profile verifies the roster, business ELF, owner ELF and
         # client grant before its first disk operation. Replay each settlement.

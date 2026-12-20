@@ -72,7 +72,17 @@ class NetworkWorkerPollingContractTests(unittest.TestCase):
             ROOT / "crates/driver-virtio/src/net/batched.rs"
         ).read_text())
 
-    def test_cpu0_is_still_excluded_by_the_frozen_cpu0_pool_mask(self):
+    def test_network_has_its_own_live_custody_after_root_retirement(self):
+        body = block(self.worker, "fn placement(epoch: u64)")
+        self.assertNotIn("BUSINESS_MASK", self.worker)
+        self.assertNotIn("authorize_business_core", self.worker)
+        for dependency in ("staged(epoch)", "view.enabled", "view.token", "registered_slot()",
+                           "cpu::affinity()", "PUBLISHED.load", "STOPPED.load", "ONLINE.load"):
+            self.assertIn(dependency, body)
+        self.assertIn("scheduler.stats().quarantine_mask", self.worker)
+        self.assertIn("placement.business_mask & placement.healthy_mask", self.worker)
+
+    def test_legacy_cpu0_pool_mask_remains_unchanged(self):
         pool = (ROOT / "crates/kernel-core/src/control_plane/cpu0_v0199.rs").read_text()
         self.assertIn("pub const BUSINESS_MASK: u64 =", pool)
         self.assertRegex(pool, r"pub const BUSINESS_MASK: u64 = 0b1110")

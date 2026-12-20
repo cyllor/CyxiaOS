@@ -44,6 +44,36 @@ const BUSINESS_THREAD_ID_BASE: u64 = 256;
 mod unified_slots;
 
 #[test]
+fn qualified_slots_require_current_gate_health_and_owner() {
+    use unified_slots::Qualification;
+    let mut q = Qualification {
+        online: 0xff, healthy: 0xff, prepared: 0xff, enabled: 0xff,
+        published: 7, retired: 0, stopped: 0,
+    };
+    assert_eq!(q.admitted(7, false), 0b1110);
+    assert_eq!(q.admitted(7, true), 0b1111);
+    assert_eq!(q.admitted(8, true), 0);
+    assert_eq!(q.admitted(0, true), 0);
+    q.published = u64::MAX;
+    assert_eq!(q.admitted(u64::MAX, true), 0);
+    q.published = 7;
+    q.enabled &= !1;
+    assert_eq!(q.admitted(7, true), 0b1110);
+    q.prepared &= !4;
+    q.healthy &= !2;
+    q.online &= !8;
+    assert_eq!(q.admitted(7, true), 0);
+    q.prepared = 0xf;
+    q.enabled = 0xf;
+    q.retired = 4;
+    q.stopped = 1;
+    assert_eq!(q.admitted(7, true), 0);
+    q.stopped = 0;
+    assert_eq!(q.admitted(7, true), 1);
+    assert_eq!(q.admitted(7, false), 0);
+}
+
+#[test]
 fn explicit_four_record_table_resolves_cpu0_as_record_three() {
     assert_eq!(unified_slots::RECORD_COUNT, 4);
     assert_eq!(unified_slots::RECORD_SLOTS, [1, 2, 3, 0]);
@@ -109,10 +139,11 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
             self.business,
         )
         self.assertIn("pub const BUSINESS_MASK: u64 = 0b1110;", CPU0.read_text())
-        # Legacy layout still uses the unflipped worker mask. Only the narrow
-        # CPU0 admission helper adds bit 0 for a validated turn.
-        self.assertIn("        business_mask: BUSINESS_MASK,", self.business)
-        self.assertIn("        business_mask: BUSINESS_MASK | 1,", self.business)
+        self.assertNotIn("BUSINESS_MASK", self.business)
+        self.assertNotIn("authorize_business_core(", self.business)
+        self.assertIn("facts.admitted(epoch, general)", self.business)
+        self.assertIn("view.enabled && view.token == Some(token)", self.business)
+        self.assertIn("online & !capacity != 0", self.business)
         self.assertIn(
             "    assert!((1..=BUSINESS_CORES).contains(&slot) && cpu::slot() == slot);",
             self.business,
@@ -204,7 +235,12 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
         self.assertIn("signed_business::cpu0_general_turn(", self.resident)
         self.assertIn("signed_business::cpu0_take(", self.resident)
         self.assertIn("fn cpu0_general_quiescent() -> bool", self.resident)
-        self.assertIn("budget.discard_cpu0_turn_gap()", self.resident)
+        self.assertNotIn("discard_cpu0_turn_gap", self.resident)
+        self.assertIn("budget.finish_cpu0_turn(scheduler_ns)?", self.resident)
+        self.assertIn("Cpu0Turn::Idle => 0", self.resident)
+        self.assertIn("Cpu0Turn::Settled(cost) => cost", self.resident)
+        self.assertIn("Cpu0Turn::Pending(turn, cost)", self.resident)
+        self.assertIn("let cost = request.cost_ns;", self.business)
         # Trap routing: role capture defers to the ordinary business vector,
         # whose smp path consumes record 3's ACTIVE/STOPPED_ROOTS.
         self.assertIn("signed_business::cpu0_business_entry_active()", self.resident)
@@ -265,7 +301,7 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("1 passed", ran.stdout)
+            self.assertIn("2 passed", ran.stdout)
 
 
 if __name__ == "__main__":

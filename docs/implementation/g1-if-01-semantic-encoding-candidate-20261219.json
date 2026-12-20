@@ -1,11 +1,11 @@
 {
   "candidate_id": "cyxia.v0303.g1-if-01.semantic-encoding",
-  "candidate_version": "0.1.0",
+  "candidate_version": "0.1.1",
   "status": "PROPOSED_NOT_FROZEN",
   "preparation_only": true,
   "not_an_approval": true,
-  "date": "2026-12-19",
-  "base_commit": "fb6e0482db6916b4b799490afd7df9b0ede4b096",
+  "date": "2026-12-20",
+  "base_commit": "ddfc7a40dd4bafba40f85558c9f427df06782e5c",
   "design_binding": {
     "version": "V0.30.3",
     "revision": "consolidated-r1",
@@ -19,17 +19,19 @@
       "G5-ARCH": "NOT_RUN"
     },
     "formal_MODEL_CHECK": "NOT_RUN",
+    "storage_slots": 8,
+    "deployment_cpu_count": null,
     "source_sha256": {
-      "docs/design/v0.30.3/01_总体架构设计.md": "d750435f2a558572036cc415bee6bcaa4a7c5c4f7089a195c051131a8d9abaa6",
+      "docs/design/v0.30.3/01_总体架构设计.md": "9c517d3226b004a2d5f3a449af6475496de6bdbcd2735b85611cb48fa973eccf",
       "docs/design/v0.30.3/02_架构决策与接口契约.md": "77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489",
-      "docs/design/v0.30.3/03_需求与验收追溯矩阵.md": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
-      "docs/design/v0.30.3/04_实施阶段与开放事项.md": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f",
-      "docs/design/v0.30.3/分册/F01_原生启动与平台HAL.md": "ce87de178b509d045ce9f1066456e54d15ae47d2f41a950caa52750d46dc5a19",
-      "docs/design/v0.30.3/分册/F02_CPU调度与进程管理.md": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
-      "docs/design/v0.30.3/分册/F12_并发机制与分片资源账本.md": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
-      "docs/design/v0.30.3/分册/F15_验证验收与工程交付.md": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f",
+      "docs/design/v0.30.3/03_需求与验收追溯矩阵.md": "12133b7678e2e504082bdd7a86dc100b5fc17890c69a823261041be686b46afc",
+      "docs/design/v0.30.3/04_实施阶段与开放事项.md": "4a3ca81cdc221f46d2ff31bbc975ea3ca377980f21c89bf70b1f9985d330e71a",
+      "docs/design/v0.30.3/分册/F01_原生启动与平台HAL.md": "49f7db1353681c4f1b860e957b6b6056702e538662bf31d264e14d980191efd7",
+      "docs/design/v0.30.3/分册/F02_CPU调度与进程管理.md": "0bfba09fa29521d01eb706319b42163edab16b96a197e0b1348b127c9277e195",
+      "docs/design/v0.30.3/分册/F12_并发机制与分片资源账本.md": "67f9d6b71f01b1377015ba6467e83d065093e97071868635cd3f798a2d2fa48b",
+      "docs/design/v0.30.3/分册/F15_验证验收与工程交付.md": "35523d38ad3ff39dc1003cbb185a68dacb1f858916c510974f86133890e6f549",
       "docs/design/v0.30.3/contracts/g1/freeze_register.json": "525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd",
-      "docs/design/v0.30.3/manifest.json": "612c8bef07d3b5bb7f99aaea1697bf048959d220d6933c9f102ccd10dd1137bc"
+      "docs/design/v0.30.3/manifest.json": "ce52dd89525c70954c7ca7398c0002541aae0e51ede64f681b8a151bcf3feefd"
     }
   },
   "scope": {
@@ -92,7 +94,7 @@
     "max_cpu_id_set_bytes": 528,
     "max_cpu_setref_bytes": 1040,
     "max_snapshot_bytes": 6192,
-    "deployment_binding": "format caps are not capacity grants; a concrete deployment must bind a finite N with DeploymentProfile.N <= ImplementationLimits.max_cpu_instances <= 64; missing, null, zero or unbounded values refuse admission",
+    "deployment_binding": "format caps are not capacity grants; a concrete deployment must bind a finite N with DeploymentProfile.N <= ImplementationLimits.max_cpu_instances <= storage_slots (8 on this implementation) <= 64; missing, null, zero or unbounded values refuse admission",
     "overflow_rule": "a generation or version counter at its maximum may not wrap; publication of the next value stops and admission closes for that affected object"
   },
   "records": {

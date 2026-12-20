@@ -2,8 +2,46 @@
 //! selector allocator supplies boot-scoped, strictly increasing endpoints.
 //! Nothing here owns a device, settles a request, or modifies an advisor epoch.
 
-use super::{Error, Identity};
+use super::{
+    Error, Identity,
+    role_manifest_v0199::{
+        AUDIT_READ, DECISION_REGISTER, PUBLISH_PLAN, READ_DECISIONS, ROLES, Role, SNAPSHOT,
+    },
+};
 use core::num::NonZeroU64;
+
+/// Capability requirements for the signed D01 owners. A local role never
+/// supplies an optional advisor session, even when both paths are enabled.
+pub const fn local_rights(role: Role) -> Option<u64> {
+    match role {
+        Role::DeterministicController => Some(SNAPSHOT | DECISION_REGISTER),
+        Role::Publisher => Some(READ_DECISIONS | PUBLISH_PLAN),
+        Role::Supervisor => Some(AUDIT_READ),
+        Role::Operations
+        | Role::Security
+        | Role::Validator
+        | Role::ModelManager
+        | Role::Learner => None,
+    }
+}
+
+pub const fn optional_source(role: Role) -> bool {
+    local_rights(role).is_none()
+}
+
+/// The caller reads only verified, roster-indexed deployment grants. Partial
+/// control grants cannot start a controller without a publisher or auditor.
+pub fn local_owners_granted(caps: impl Fn(usize) -> u64) -> bool {
+    ROLES.iter().enumerate().all(|(index, &role)| {
+        local_rights(role).is_none_or(|required| caps(index) & required == required)
+    })
+}
+
+/// Preserve the legacy lifecycle roster for enabled boots. OFF keeps the
+/// supervisor and only the separately authorized deterministic pair.
+pub const fn dispatch_enabled(role: Role, enabled: bool, local: bool) -> bool {
+    enabled || matches!(role, Role::Supervisor) || (local && !optional_source(role))
+}
 
 /// Captured from the live local endpoint at ingress. Kept in kernel memory
 /// across service turns, never reconstructed from an EL0 request.
@@ -115,6 +153,35 @@ impl Attachment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn off_requires_complete_local_owners_and_never_dispatches_advisors() {
+        assert!(!local_owners_granted(|_| 0));
+        let grants = ROLES.map(Role::allowed_caps);
+        assert!(local_owners_granted(|i| grants[i]));
+        for (index, role) in ROLES.into_iter().enumerate() {
+            let required = local_rights(role).unwrap_or_default();
+            for bit in 0..64 {
+                if required & (1 << bit) != 0 {
+                    assert!(!local_owners_granted(|i| if i == index {
+                        grants[i] & !(1 << bit)
+                    } else {
+                        grants[i]
+                    }));
+                }
+            }
+            assert_eq!(dispatch_enabled(role, false, false), role.id() == 11);
+            assert_eq!(
+                dispatch_enabled(role, false, true),
+                matches!(role.id(), 2 | 8 | 11)
+            );
+            assert!(dispatch_enabled(role, true, false));
+            assert_eq!(
+                optional_source(role),
+                matches!(role.id(), 3 | 6 | 7 | 9 | 10)
+            );
+        }
+    }
 
     #[test]
     fn recovery_requires_retirement_current_boot_fresh_selector_and_exact_successor() {

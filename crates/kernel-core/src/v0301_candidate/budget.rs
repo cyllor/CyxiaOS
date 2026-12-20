@@ -2,12 +2,14 @@
 use crate::control_plane::Error;
 
 const KIB: usize = 1024;
-pub const CANDIDATE_BYTES: usize = 256 * KIB;
-pub const REMAINING_BYTES: usize = 1027 * KIB;
-const LIMITS: [usize; 6] = [64 * KIB, 32 * KIB, 64 * KIB, 32 * KIB, 32 * KIB, 32 * KIB];
-const _: () = assert!(6857 * KIB + 52 * KIB + CANDIDATE_BYTES + REMAINING_BYTES == 8192 * KIB);
+use crate::control_plane::control_pool_v0199::{
+    CONTROL_POOL_BYTES, Row, SHARD_METER_KIB, SHARD_METER_RESERVE_KIB,
+};
+pub const CANDIDATE_BYTES: usize = SHARD_METER_RESERVE_KIB * KIB;
+pub const REMAINING_BYTES: usize = Row::Uncommitted.limit_bytes();
 const _: () = assert!(
-    LIMITS[0] + LIMITS[1] + LIMITS[2] + LIMITS[3] + LIMITS[4] + LIMITS[5] == CANDIDATE_BYTES
+    6862 * KIB + Row::SnapshotManagement.limit_bytes() + CANDIDATE_BYTES + REMAINING_BYTES
+        == CONTROL_POOL_BYTES
 );
 
 #[repr(usize)]
@@ -26,7 +28,7 @@ pub fn check_charges(charges: &[(Kind, usize)]) -> Result<(), Error> {
     for &(kind, bytes) in charges {
         let i = kind as usize;
         let n = used[i].checked_add(bytes).ok_or(Error::Exhausted)?;
-        if n > LIMITS[i] {
+        if n > SHARD_METER_KIB[i] * KIB {
             return Err(Error::Exhausted);
         }
         used[i] = n;

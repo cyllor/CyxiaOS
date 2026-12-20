@@ -4,7 +4,7 @@
 //! core. Publication hands each private context to exactly one secondary.
 //! Closing the shared epoch denies new turns without discarding live grants.
 //! Only a separately signed task group may create a child or map owned pages.
-use super::super::{AFFINITIES, GATES, ONLINE, Page, fatal, signed_exec_trap};
+use super::super::{AFFINITIES, GATES, ONLINE, Page, STOPPED, fatal, signed_exec_trap};
 use super::frames::with_static_table_ledger;
 #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
 use super::role_loader::high_leaf;
@@ -23,7 +23,7 @@ use cyxia_kernel_core::control_plane::cpu0_v0199::CONTROL_WINDOW_NS as WINDOW_NS
 use cyxia_kernel_core::{
     control_plane::{
         Error, Identity, Plane,
-        cpu0_v0199::{BUSINESS_MASK, BUSINESS_THREAD_ID_BASE, ONLINE as REQUIRED_ONLINE},
+        cpu0_v0199::BUSINESS_THREAD_ID_BASE,
         dispatch::Token,
         pie_image_v0199::{PieImage, ROLE_STACK_BYTES, placement},
     },
@@ -31,7 +31,6 @@ use cyxia_kernel_core::{
         Error as SvcError,
         durable_role_epoch_v0199::ConfirmedBootPolicy,
         offline_config_v1::VerifiedOfflineConfig,
-        process::authorize_business_core,
         syscall::Syscall,
         syscall_v3::{
             ABI_VERSION, decode_aarch64_lifecycle_svc_v3, preflight_errno, stage_spawn_args,
@@ -390,6 +389,11 @@ pub(super) const BUSINESS_CORES: usize = 3;
 pub(super) const BUSINESS_RECORDS: usize = unified_slots::RECORD_COUNT;
 const _: () = assert!(BUSINESS_RECORDS == 4);
 const _: () = assert!(unified_slots::RECORD_MASK == 0b1111);
+// Signed CPU0 budget trace versions 4/5 bind this exact GENERAL thread.
+const _: () = assert!(matches!(
+    unified_slots::thread_id(0, BUSINESS_THREAD_ID_BASE),
+    Some(0x104)
+));
 const PAGE: usize = 4096;
 const IMAGE_BYTES: usize = 64 * 1024;
 // The optional helper is owned by the same fixed/managed root, never a new
@@ -1069,55 +1073,78 @@ fn stage_pie_with_stack(
     result
 }
 
-fn layout(epoch: u64) -> CpuLayout {
-    CpuLayout {
-        business_mask: BUSINESS_MASK,
-        healthy_mask: ONLINE.load(Ordering::Acquire),
-        generation: epoch,
+// A signed boot has immutable dense-slot / MPIDR bindings. Only CPUs
+// with a registered affinity and a live gate of this generation can run.
+// Scheduler::dispatch additionally rejects quarantined CPUs and rechecks
+// task affinity, credit and ownership under its exclusive gate.
+fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
+    let live = EPOCH.load(Ordering::Acquire);
+    let online = ONLINE.load(Ordering::Acquire);
+    let capacity = (1u64 << cyxia_contracts::CPU_CAPACITY) - 1;
+    let denied = CpuLayout { business_mask: 0, healthy_mask: 0, generation: epoch };
+    if epoch == 0
+        || epoch > cyxia_kernel_core::control_plane::dispatch::MAX_GENERATION
+        || online & !capacity != 0
+        || cpu::exception_admission_closed()
+        || (live != 0 && live != epoch)
+    {
+        return denied;
     }
+    let mut healthy = 0;
+    let mut enabled = 0;
+    let token = Token { generation: epoch, plane: Plane::Business };
+    for slot in unified_slots::RECORD_SLOTS {
+        let bit = 1u64 << slot;
+        if online & bit != 0 && AFFINITIES[slot].load(Ordering::Acquire) != u64::MAX {
+            healthy |= bit;
+        }
+        let view = GATES[slot].view();
+        if view.enabled && view.token == Some(token) {
+            enabled |= bit;
+        }
+    }
+    let stopped = STOPPED.load(Ordering::Acquire);
+    let retired = RETIRED.load(Ordering::Acquire);
+    let healthy_mask = healthy & !(stopped | retired);
+    let business_mask = if live == 0 {
+        // Staging only validates proposed pinned placements. No dispatch
+        // can acquire a permit before publication. Never reuse this path
+        // during shutdown or from a worker.
+        if !on_signed_cpu(0) || PUBLISHED.load(Ordering::Acquire) != 0 {
+            return denied;
+        }
+        let records = if general { unified_slots::RECORD_MASK } else { unified_slots::RECORD_MASK & !1 };
+        healthy_mask & records
+    } else {
+        let facts = unified_slots::Qualification {
+            online, healthy, enabled, stopped, retired,
+            prepared: PREPARED.load(Ordering::Acquire),
+            published: PUBLISHED.load(Ordering::Acquire),
+        };
+        facts.admitted(epoch, general)
+    };
+    if EPOCH.load(Ordering::Acquire) != live {
+        return denied;
+    }
+    CpuLayout { business_mask, healthy_mask, generation: epoch }
 }
 
-/// Online/healthy/affinity/generation facts for the CPU0 GENERAL record.
-///
-/// The signed profile has one protected online/healthy set (`ONLINE`); the
-/// scheduler additionally rechecks its own per-CPU quarantine, recovery floor
-/// and budget on every admit/dispatch. `on_signed_cpu(0)` compares the full
-/// affinity, not just the dense slot. A zero or closed generation never
-/// qualifies.
+fn layout(epoch: u64) -> CpuLayout {
+    signed_layout(epoch, false)
+}
+
 fn cpu0_general_facts(epoch: u64) -> bool {
-    epoch != 0
-        && epoch != CLOSED
-        && REQUIRED_ONLINE & 1 != 0
-        && ONLINE.load(Ordering::Acquire) & 1 != 0
-        && on_signed_cpu(0)
+    epoch != 0 && epoch != CLOSED && on_signed_cpu(0)
 }
 
-/// Narrow explicit CPU0 GENERAL admission helper.
-///
-/// This is the only place that sets bit 0 in a `CpuLayout`. It deliberately
-/// does not change `permits_business`/`authorize_business_core`: the legacy
-/// profile refusal of CPU0 is historical behavior and stays untouched. The
-/// returned layout adds bit 0 to the legacy worker mask only for this
-/// validated CPU0 GENERAL record.
-///
-/// The task spec is pinned to CPU0 with `allowed_mask = 1 << 0`; that mask is
-/// affinity only, never authority.
-///
-/// CPU0 may only hold GENERAL. No RT/soft/strict contract, migration or
-/// CPU4..7 is reachable through this helper or its callers.
-///
-/// This helper validates the CPU facts only. Its two callers below add the
-/// phase-specific stop-boundary proof; bit 0 is never admitted from a bare
-/// mask write or from clearing the bit alone.
+/// The two callers supply the staging or whole-round stop proof. Bit 0
+/// cannot be selected for RT, migration or an ordinary worker turn.
 fn cpu0_general_layout(epoch: u64) -> Option<CpuLayout> {
     if !cpu0_general_facts(epoch) {
         return None;
     }
-    Some(CpuLayout {
-        business_mask: BUSINESS_MASK | 1,
-        healthy_mask: ONLINE.load(Ordering::Acquire),
-        generation: epoch,
-    })
+    let placement = signed_layout(epoch, true);
+    (placement.business_mask & 1 != 0).then_some(placement)
 }
 
 /// Temporary CPU0 layout for the pre-publication staging/validation phase.
@@ -1242,9 +1269,9 @@ fn scheduler_terminal_check() {
 // Only the dense slot indexes a mask. Compare the full affinity on this CPU.
 fn on_signed_cpu(slot: usize) -> bool {
     slot < AFFINITIES.len()
-        && REQUIRED_ONLINE & (1u64 << slot) != 0
+        && unified_slots::record_of(slot).is_some()
         && cpu::registered_slot() == Some(slot)
-        && ONLINE.load(Ordering::Acquire) == REQUIRED_ONLINE
+        && ONLINE.load(Ordering::Acquire) & (1u64 << slot) != 0
         && AFFINITIES[slot].load(Ordering::Acquire) == cpu::affinity()
 }
 
@@ -1265,23 +1292,13 @@ pub(super) fn prepare(
         return Err(Error::Denied);
     }
     let bit = 1 << slot;
-    // CPU0 GENERAL uses its own narrow admission helper; the legacy
-    // `authorize_business_core`/`permits_business` refusal stays intact for
-    // the historical fixed worker profile. Staging runs before publication,
-    // so no resident/control/recovery/settlement work can be in flight.
     let placement = if slot == 0 {
         cpu0_general_prepublication_layout(epoch).ok_or(Error::Denied)?
     } else {
         let placement = layout(epoch);
-        authorize_business_core(
-            slot as u16,
-            epoch,
-            placement.business_mask,
-            placement.healthy_mask,
-            0,
-            0,
-        )
-        .map_err(|_| Error::Denied)?;
+        if placement.business_mask & placement.healthy_mask & bit == 0 {
+            return Err(Error::Denied);
+        }
         placement
     };
     if PREPARED.load(Ordering::Acquire) & bit != 0 {
@@ -1620,6 +1637,15 @@ fn prepared_root(slot: usize, epoch: u64) -> Option<(fixed_tables::Root, ObjectK
     ))
 }
 
+/// The original publication outlives EPOCH closure. Do not shrink this
+/// handoff set because a gate closed, a worker retired or went offline.
+pub(super) fn published_recovery_writers() -> u64 {
+    if PUBLISHED.load(Ordering::Acquire) == 0 {
+        return 0;
+    }
+    PREPARED.load(Ordering::Acquire) & unified_slots::RECORD_MASK & !1
+}
+
 pub(super) fn is_root_identity(slot: usize, actor: Identity) -> bool {
     // A stopped turn can still be reporting after close. Use the original
     // publication, while refusing an old generation or a retired writer.
@@ -1634,9 +1660,35 @@ pub(super) fn is_root_identity(slot: usize, actor: Identity) -> bool {
         })
 }
 
+// Cold publication requires every proposed home to exist. Additional
+// online slots may have a boot identity but receive no record or authority.
+fn staging_inventory_valid() -> bool {
+    let online = ONLINE.load(Ordering::Acquire);
+    if online >> AFFINITIES.len() != 0
+        || online & unified_slots::RECORD_MASK != unified_slots::RECORD_MASK
+    {
+        return false;
+    }
+    for (i, slot) in AFFINITIES.iter().enumerate() {
+        if online & (1 << i) == 0 {
+            continue;
+        }
+        let affinity = slot.load(Ordering::Acquire);
+        if affinity == u64::MAX
+            || AFFINITIES[..i].iter().enumerate().any(|(j, prior)| {
+                online & (1 << j) != 0 && prior.load(Ordering::Acquire) == affinity
+            })
+        {
+            return false;
+        }
+    }
+    true
+}
+
 pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Error> {
     let epoch = policy.boot_epoch();
     if !on_signed_cpu(0)
+        || !staging_inventory_valid()
         || epoch == 0
         || epoch == CLOSED
         || PREPARED.load(Ordering::Acquire) != unified_slots::RECORD_MASK
@@ -1665,6 +1717,7 @@ pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Erro
 pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     let epoch = policy.boot_epoch();
     if !on_signed_cpu(0) || !is_staged_epoch(epoch)
+        || !staging_inventory_valid()
         || PREPARED.load(Ordering::Acquire) != unified_slots::RECORD_MASK
         || cpu::exception_admission_closed()
     {
@@ -1748,7 +1801,9 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     super::super::gic()
         .send_sgi(REALTIME_WAKE_IRQ as u8, wake)
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-    Ok(BUSINESS_MASK)
+    // Report the roster just published. A worker may already have retired
+    // by the time this call returns, so do not resample live eligibility.
+    Ok(published_recovery_writers())
 }
 
 #[cfg(cyxia_business_task_services)]
@@ -2489,11 +2544,11 @@ pub(super) enum Cpu0Turn {
     /// GENERAL work. No dispatch, permit or mailbox was created.
     Idle,
     /// The turn was submitted and settled synchronously.
-    Settled(RunState),
+    Settled(u64),
     /// The stopped dispatch is retained in the CPU0 settlement mailbox. The
     /// resident must keep this permit and call [`cpu0_take`] once the existing
     /// paid settlement path has applied and completed the mailbox.
-    Pending(Cpu0PendingTurn),
+    Pending(Cpu0PendingTurn, u64),
 }
 
 /// Gate permit retained across a Pending CPU0 settlement. Dropping it before
@@ -2562,9 +2617,9 @@ pub(super) fn cpu0_general_turn(
     }
     // Explicit record-table lookup; never a `slot - 1` / `index + 1` stride.
     let record = CPU0_GENERAL_RECORD;
-    let Some(placement) = cpu0_general_turn_layout(epoch) else {
+    if cpu0_general_turn_layout(epoch).is_none() {
         return Ok(Cpu0Turn::Idle);
-    };
+    }
     let Some((tables, task)) = prepared_root(0, epoch) else {
         return Ok(Cpu0Turn::Idle);
     };
@@ -2606,6 +2661,10 @@ pub(super) fn cpu0_general_turn(
         drop(permit);
         return Ok(Cpu0Turn::Idle);
     }
+    let Some(placement) = cpu0_general_layout(epoch) else {
+        drop(permit);
+        return Ok(Cpu0Turn::Idle);
+    };
     let started = timer::cpu_ticks();
     let dispatch = match try_scheduler(
         |scheduler|
@@ -2716,6 +2775,9 @@ pub(super) fn cpu0_general_turn(
     request.deadline_ns = deadline;
     #[cfg(cyxia_business_task_services)]
     let mut group: Option<&mut task_services::Group> = None;
+    // Forward the exact debit once, even when the scheduler must consume
+    // the stopped request later. Taking the receipt never reopens this span.
+    let cost = request.cost_ns;
     if let Some(receipt) = settlement::submit(request) {
         drop(permit);
         settlement_finish::finish(
@@ -2728,12 +2790,12 @@ pub(super) fn cpu0_general_turn(
             &mut group,
             receipt,
         );
-        Ok(Cpu0Turn::Settled(next))
+        Ok(Cpu0Turn::Settled(cost))
     } else {
-        Ok(Cpu0Turn::Pending(Cpu0PendingTurn {
-            _permit: permit,
-            state: next,
-        }))
+        Ok(Cpu0Turn::Pending(
+            Cpu0PendingTurn { _permit: permit, state: next },
+            cost,
+        ))
     }
 }
 
@@ -3028,6 +3090,11 @@ pub(crate) fn worker(slot: usize) -> ! {
             continue;
         }
         let placement = layout(epoch);
+        if !on_signed_cpu(slot) || placement.business_mask & (1 << slot) == 0 {
+            drop(permit);
+            poll_later();
+            continue;
+        }
         let started = timer::cpu_ticks();
         #[cfg(cyxia_completion_supply)]
         let mut paired_completion: Option<
@@ -3039,6 +3106,16 @@ pub(crate) fn worker(slot: usize) -> ! {
             #[cfg(any(feature = "v0303-dynamic-runtime-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"))))]
             let mut rejected_dispatch = None;
             let result = (|| {
+                // Classify under the scheduler gate, before taking credit.
+                // The existing no-selection path drops the permit and waits.
+                #[cfg(all(cyxia_business_realtime, cyxia_startup_catalog))]
+                if native_turn::defer_general(
+                    scheduler,
+                    thread,
+                    super::signed_resident::dynamic_dispatch_deferred(operation_now_ns),
+                ) {
+                    return Ok(None);
+                }
                 #[cfg(feature = "v0303-realtime")]
                 let maximum_ns = native_turn::DISPATCH_NS;
                 #[cfg(not(feature = "v0303-realtime"))]

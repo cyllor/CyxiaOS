@@ -231,6 +231,7 @@ impl<'a> Request<'a> {
 pub struct CopiedRequest<'a> {
     wire: &'a [u8],
     decoded: Request<'a>,
+    prepared_hash: Option<&'a [u8; 32]>,
 }
 
 impl<'a> CopiedRequest<'a> {
@@ -238,6 +239,7 @@ impl<'a> CopiedRequest<'a> {
         Ok(Self {
             wire,
             decoded: Request::decode(wire)?,
+            prepared_hash: None,
         })
     }
 
@@ -247,6 +249,36 @@ impl<'a> CopiedRequest<'a> {
 
     pub(super) fn bytes(&self) -> &'a [u8] {
         self.wire
+    }
+}
+
+/// A stopped publisher can pay the request digest during its input-copy
+/// turn. Only a byte-identical protected request may reuse this work. The
+/// resolving turn still authorizes the live caller, deadline and sequence.
+pub struct PreparedDecisionRead {
+    wire: [u8; HEADER_BYTES + Op::DecisionRead.request_len()],
+    hash: [u8; 32],
+}
+
+impl PreparedDecisionRead {
+    pub fn prepare(wire: &[u8]) -> Option<Self> {
+        let bytes = wire.try_into().ok()?;
+        if Request::decode(wire).ok()?.op != Op::DecisionRead {
+            return None;
+        }
+        Some(Self {
+            wire: bytes,
+            hash: Sha256::digest(wire).into(),
+        })
+    }
+
+    pub fn copied<'a>(&'a self, wire: &'a [u8]) -> Result<CopiedRequest<'a>, Error> {
+        if wire != self.wire {
+            return Err(Error::Conflict);
+        }
+        let mut copied = CopiedRequest::decode(wire)?;
+        copied.prepared_hash = Some(&self.hash);
+        Ok(copied)
     }
 }
 
@@ -491,7 +523,10 @@ impl Slot {
         let ticket = Ticket {
             caller,
             seq: r.seq,
-            request_hash: Sha256::digest(wire).into(),
+            request_hash: copied
+                .prepared_hash
+                .copied()
+                .unwrap_or_else(|| Sha256::digest(wire).into()),
         };
         if ack != 0 {
             self.retired = ack;
@@ -1021,6 +1056,81 @@ mod tests {
         assert_eq!(
             table.admit(caller, wire, FRAME_BYTES, 3, 1000, 7, |_| panic!()),
             Ok(replay)
+        );
+    }
+
+    #[test]
+    fn prepared_read_binds_exact_bytes_and_preserves_admission_and_retry() {
+        let publisher = Caller {
+            role: 8,
+            holder: Identity {
+                id: 8,
+                generation: 7,
+            },
+            ..caller()
+        };
+        let mut table = RpcTable::new();
+        table.bind(publisher, false).unwrap();
+        let (mut wire, len) = req(Op::DecisionRead, 1, 0);
+        for (offset, value) in [(48, 1), (56, 7), (64, 1)] {
+            put64(&mut wire, offset, value);
+        }
+        let wire = &wire[..len];
+        let (ack, ack_len) = req(Op::Ack, 1, 1);
+        assert!(PreparedDecisionRead::prepare(&ack[..ack_len]).is_none());
+        assert!(PreparedDecisionRead::prepare(&wire[..len - 1]).is_none());
+        let prepared = PreparedDecisionRead::prepare(wire).unwrap();
+        let mut other = prepared.wire;
+        put64(&mut other, 64, 2);
+        assert!(matches!(prepared.copied(&other), Err(Error::Conflict)));
+        let copied = prepared.copied(wire).unwrap();
+        let scope = |now| AdmissionScope {
+            reply_cap: Op::DecisionRead.max_reply_len(),
+            now,
+            parent_deadline: 1000,
+            observed_generation: 7,
+        };
+        assert_eq!(
+            table.read_decision(publisher, &copied, scope(1000), |_| panic!(), |_| panic!()),
+            Err::<(), _>(Error::Timeout)
+        );
+        assert!(table.slot(publisher).unwrap().entry.is_none());
+        assert_eq!(
+            table.read_decision(
+                publisher,
+                &copied,
+                scope(19),
+                |_| Err(Error::Stale),
+                |_| Err(Error::Fault),
+            ),
+            Err::<(), _>(Error::Fault)
+        );
+        let entry = table.slot(publisher).unwrap().entry.as_ref().unwrap();
+        assert_eq!(
+            entry.ticket.request_hash,
+            <[u8; 32]>::from(Sha256::digest(wire))
+        );
+        let original = entry.reply;
+        assert_eq!(
+            table.read_decision(
+                publisher,
+                &CopiedRequest::decode(wire).unwrap(),
+                scope(1001),
+                |_| panic!(),
+                |reply| Ok(*reply),
+            ),
+            Ok(original)
+        );
+        let changed = PreparedDecisionRead::prepare(&other).unwrap();
+        assert_eq!(
+            table.read_decision(
+                publisher,
+                &changed.copied(&other).unwrap(),
+                scope(20),
+                |_| panic!(),
+                |_| panic!(),
+            ),
+            Err::<(), _>(Error::Conflict)
         );
     }
 

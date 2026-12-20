@@ -1569,3 +1569,104 @@ fn v3_spill_retains_two_generations_for_each_of_eight_cpu_slots() {
     assert_eq!(status.saturated, ACCUMULATOR_COUNT as u64);
     assert_eq!(status.saturated_cpu_mask, (1u32 << ACCUMULATOR_COUNT) - 1);
 }
+
+#[test]
+fn v3_high_slot_requires_stop_matching_watermark_and_confirmed_reopen() {
+    use crate::security::recovery_proof_v3::pending_writer;
+    let mut saved = [0; ACCUMULATOR_COUNT];
+    let mut events = [0; ACCUMULATOR_COUNT];
+    events[7] = 1;
+    assert_eq!(pending_writer(0, 0, 0, &saved, |i| events[i]), None);
+    assert_eq!(pending_writer(8, 0, 0, &saved, |i| events[i]), None);
+    assert_eq!(pending_writer(0, 0x80, 0, &saved, |i| events[i]), Some(7));
+    events[0] = 1;
+    assert_eq!(pending_writer(0, 0x80, 1, &saved, |i| events[i]), Some(7));
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    let mut owner = bound(&mut disk, &mut work, 1, READER);
+    let proof = cpu_proof(1, 7, 1, 1, capacity_writer_object_id(7).unwrap(), 1);
+    let mut acc = RecoveryAccumulator::from_decoded(proof);
+    assert_eq!(
+        acc.takeover_stopped_writer(1, 7, 1, 0),
+        Err(Error::Conflict)
+    );
+    assert_eq!(acc.takeover_stopped_writer(1, 7, 2, 1), Err(Error::Stale));
+    acc.takeover_stopped_writer(1, 7, 1, events[7]).unwrap();
+    owner
+        .persist_proof(*acc.proof(), &mut disk, &mut work)
+        .unwrap();
+    saved[7] = acc.proof().total_count;
+    assert_eq!(pending_writer(0, 0x80, 1, &saved, |i| events[i]), Some(0));
+    saved[0] = 1;
+    assert_eq!(pending_writer(0, 0x80, 1, &saved, |i| events[i]), None);
+    let original = owner.read(READER, 0).unwrap();
+    disk.crash();
+    let reader = Identity {
+        generation: 5,
+        ..READER
+    };
+    let mut next = bound(&mut disk, &mut work, 2, reader);
+    assert!(next.read(READER, 0).is_err());
+    assert_eq!(next.read(reader, 0).unwrap(), original);
+    assert_eq!(ack_next(&mut next, reader, &mut disk, &mut work), 1);
+    disk.crash();
+    assert_eq!(bound(&mut disk, &mut work, 3, reader).inventory(), (0, 1));
+}
+
+/// Feed the independent page reader with actual post-FLUSH carrier bytes.
+/// The optional capture is confined to a fresh host-test fixture file.
+#[test]
+fn v3_durable_transitions_for_independent_replay() {
+    extern crate std;
+    use std::io::Write;
+
+    let mut capture = std::env::var_os("CYX_G1_V3_TEST_CAPTURE")
+        .map(|path| std::fs::File::create_new(path).unwrap());
+    let mut snapshot = |disk: &Disk| {
+        if let Some(out) = capture.as_mut() {
+            for block in &disk.durable[..CARRIER_BYTES / BLOCK] {
+                out.write_all(block).unwrap();
+            }
+        }
+    };
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    for boot in 1..=4 {
+        disk.crash();
+        let mut owner = bound(&mut disk, &mut work, boot, READER);
+        for cpu in 0..ACCUMULATOR_COUNT as u32 {
+            disk.clear_trace();
+            let proof = cpu_proof(
+                boot,
+                cpu,
+                1 + u64::from(cpu != 0),
+                1,
+                capacity_writer_object_id(cpu).unwrap(),
+                boot,
+            );
+            let result = owner.persist_proof(proof, &mut disk, &mut work).unwrap();
+            let expected = match boot {
+                1 => ProofPersistence::Queued {
+                    sequence: u64::from(cpu) + 1,
+                },
+                2 | 3 => ProofPersistence::Deferred,
+                _ => ProofPersistence::Saturated,
+            };
+            assert_eq!(result, expected);
+            snapshot(&disk);
+        }
+    }
+    disk.crash();
+    let mut owner = bound(&mut disk, &mut work, 5, READER);
+    for seq in 1..=24 {
+        disk.clear_trace();
+        assert_eq!(ack_next(&mut owner, READER, &mut disk, &mut work), seq);
+        snapshot(&disk);
+        if seq <= 16 {
+            assert_eq!(owner.promote(&mut disk, &mut work), Ok(Some(seq + 8)));
+            snapshot(&disk);
+        }
+    }
+    disk.crash();
+    let final_state = bound(&mut disk, &mut work, 6, READER);
+    assert_eq!(final_state.inventory(), (0, 24));
+    assert_eq!(final_state.audit_status().saturated_cpu_mask, 0xff);
+}

@@ -11,11 +11,18 @@ use core::num::NonZeroU64;
 
 use crate::{
     DiagnosticStage, Error, Platform, Transport,
-    queue::{BatchBacking, BatchMemory, BatchQueue, MAX_CHAINS, NotifyStats, PollError, Token},
+    queue::{
+        BatchBacking, BatchMemory, BatchQueue, MAX_CHAINS, NotifyStats, PollError, QueueBinding,
+        Token,
+    },
     reset::{BlockResetBackend, DeviceState, ResetProof},
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockCompletion {
+    pub(crate) binding: QueueBinding,
+    // Preserve the submission selected by the used ring independently of
+    // the public delivery fields, even for two identical operations.
+    submitted: Token,
     pub token: Token,
     pub operation: Operation,
     pub notify_version: u64,
@@ -239,8 +246,8 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
     pub fn capacity(&self) -> usize {
         self.queue.capacity()
     }
-    pub(crate) fn queue_instance(&self) -> crate::transport::InstanceId {
-        self.queue.instance_id()
+    pub(crate) fn binding(&self) -> QueueBinding {
+        self.queue.binding()
     }
 
     /// A checked read may be delivered again while its original DMA slot is retained.
@@ -427,6 +434,18 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             self.queue.fence();
             self.reset = Some(self.transport.observe_pci_block_reset(p));
         }
+    }
+
+    /// A clean session may stop only after all private, published and
+    /// completed chains have been released. Preserve the first observation,
+    /// including failure, across repeated shutdown queries.
+    pub(crate) fn stop_drained(&mut self, p: &impl Platform) -> Result<u64, Error> {
+        if self.pending.iter().any(Option::is_some) || self.queue.stats().descriptors != 0 {
+            return Err(Error::Busy);
+        }
+        self.fence_for_recovery();
+        self.stop_failed_block(p);
+        self.reset.ok_or(Error::Device)?
     }
 
     /// The caller owns the original operation record after transfer. Recheck
@@ -842,6 +861,8 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
             p.diagnostic_stage(DiagnosticStage::BlockResponseValidated as u64);
             checkpoint().map_err(PollError::Checkpoint)?;
             return Ok(Some(BlockCompletion {
+                binding: self.binding(),
+                submitted: token,
                 token,
                 operation,
                 notify_version: c.version,
@@ -856,6 +877,27 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         }
         Ok(None)
     }
+    /// Recheck both the device binding and the retained block operation at
+    /// delivery. Timing and notification statistics confer no release rights.
+    pub fn acknowledge_completion(&mut self, completion: BlockCompletion) -> Result<(), Error> {
+        if completion.token != completion.submitted {
+            return Err(Error::Response);
+        }
+        self.acknowledge_bound(completion.binding, completion.token, completion.operation)
+    }
+
+    pub(crate) fn acknowledge_bound(
+        &mut self,
+        binding: QueueBinding,
+        token: Token,
+        operation: Operation,
+    ) -> Result<(), Error> {
+        if binding != self.binding() || !self.retains_completion(token, operation) {
+            return Err(Error::Response);
+        }
+        self.acknowledge(token)
+    }
+
     pub fn acknowledge(&mut self, token: Token) -> Result<(), Error> {
         let at = usize::from(token.slot);
         // Fail closed on an early, stale or forged acknowledgment. Only the
@@ -872,6 +914,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         ) {
             return Err(Error::Device);
         }
+        self.queue.check_binding(&self.transport)?;
         self.queue.release(token)?;
         self.pending[at] = None;
         Ok(())
@@ -3421,6 +3464,142 @@ mod tests {
     }
 
     #[test]
+    fn block_receipt_must_match_the_original_binding_and_operation_until_ack() {
+        let (mut a, pa, ma) = fixture_with_width::<2048>();
+        let (mut b, pb, mb) = fixture_with_width::<2048>();
+        let op = Operation::Write(4);
+        let ta = a.begin(op, &[9; 2048], true, true, &pa).unwrap();
+        let tb = b.begin(op, &[9; 2048], true, true, &pb).unwrap();
+        assert_eq!((ta.slot(), ta.generation()), (tb.slot(), tb.generation()));
+        unsafe {
+            complete(ma, ta.slot(), false, 0);
+            complete(mb, tb.slot(), false, 0);
+        }
+        let ca = a.poll(&mut [0; 2048], &pa).unwrap().unwrap();
+        let cb = b.poll(&mut [0; 2048], &pb).unwrap().unwrap();
+        let mut wrong = ca;
+        wrong.operation = Operation::Flush;
+        assert_eq!(a.acknowledge_completion(wrong), Err(Error::Response));
+        wrong = cb;
+        wrong.token = ta;
+        assert_eq!(a.acknowledge_completion(wrong), Err(Error::Response));
+        assert_eq!(a.retained_requests(), (0, 1));
+        assert_eq!(b.retained_requests(), (0, 1));
+        a.acknowledge_completion(ca).unwrap();
+        assert_eq!(a.acknowledge_completion(ca), Err(Error::Response));
+        b.acknowledge_completion(cb).unwrap();
+        assert!(a.is_quiescent() && b.is_quiescent());
+    }
+
+    #[test]
+    fn a_delivery_cannot_switch_to_a_different_submission_of_the_same_operation() {
+        let (mut device, p, memory) = fixture();
+        let op = Operation::Flush;
+        let first = device.begin(op, &[0; 512], true, true, &p).unwrap();
+        let second = device.begin(op, &[0; 512], true, true, &p).unwrap();
+        unsafe {
+            complete(memory, first.slot(), false, 0);
+            complete(memory, second.slot(), false, 0);
+        }
+        let original = device.poll(&mut [0; 512], &p).unwrap().unwrap();
+        let other = device.poll(&mut [0; 512], &p).unwrap().unwrap();
+        let mut changed = original;
+        changed.token = other.token;
+        assert_eq!(device.acknowledge_completion(changed), Err(Error::Response));
+        assert_eq!(device.retained_requests(), (0, 2));
+        device.acknowledge_completion(other).unwrap();
+        device.acknowledge_completion(original).unwrap();
+        assert!(device.is_quiescent());
+    }
+
+    #[test]
+    fn cdi_close_keeps_a_late_read_until_delivery_then_observes_one_stop() {
+        use crate::cdi::{BlockSessionV1, BlockShutdownStatus, RequestStatus};
+        use cyxia_contracts::{Generation, RedemptionId, TaskId};
+        let (device, mut p, memory) = fixture();
+        p.complete_mmio_reset = true;
+        let mut s = BlockSessionV1::from_new_device(
+            device,
+            TaskId::new(1).unwrap(),
+            Generation::new(1).unwrap(),
+        );
+        let grant = RedemptionId::new(7).unwrap();
+        let key = s.next_key(grant).unwrap();
+        let op = Operation::Read(2);
+        assert_eq!(
+            s.submit(key, op, &[0; 512], 100, &p),
+            Ok(RequestStatus::Pending)
+        );
+        let close = s.begin_shutdown().unwrap();
+        assert_eq!(s.next_key(grant), Err(Error::Device));
+        assert_eq!(s.receipt(key), Err(Error::Busy));
+        p.clock.set(100);
+        assert_eq!(s.poll(key, &mut [0; 512], &p), Err(Error::Timeout));
+        assert_eq!(
+            s.poll_shutdown(close, &p),
+            Ok(BlockShutdownStatus::Draining)
+        );
+        assert_eq!(s.begin_shutdown(), Ok(close));
+        unsafe { complete(memory, 0, true, 0) };
+        let mut out = [0; 512];
+        assert_eq!(s.poll(key, &mut out, &p), Ok(Some(op)));
+        assert_eq!(out, [0x5a; 512]);
+        let receipt = s.receipt(key).unwrap();
+        assert_eq!(
+            (receipt.key, receipt.operation, receipt.deadline_ns),
+            (key, op, 100)
+        );
+        assert_eq!(
+            (receipt.submit_id.slot(), receipt.transferred_bytes),
+            (0, 512)
+        );
+        assert_eq!(
+            s.poll_shutdown(close, &p),
+            Ok(BlockShutdownStatus::Draining)
+        );
+        assert_eq!(s.receipt(key), Ok(receipt));
+        s.acknowledge(key).unwrap();
+        assert_eq!(s.receipt(key), Err(Error::Response));
+        let stopped = s.poll_shutdown(close, &p).unwrap();
+        assert!(matches!(stopped, BlockShutdownStatus::Stopped { .. }));
+        p.complete_mmio_reset = false;
+        p.clock.set(100_000);
+        assert_eq!(s.poll_shutdown(close, &p), Ok(stopped));
+        assert_eq!(s.next_key(grant), Err(Error::Device));
+    }
+
+    #[test]
+    fn cdi_close_rejects_prepared_submissions_and_never_exchanges_tickets() {
+        use crate::cdi::{BlockSessionV1, BlockShutdownStatus, RequestStatus};
+        use cyxia_contracts::{Generation, RedemptionId, TaskId};
+        let (a, mut pa, memory) = fixture();
+        let (b, _, _) = fixture();
+        let holder = TaskId::new(1).unwrap();
+        let generation = Generation::new(1).unwrap();
+        let mut a = BlockSessionV1::from_new_device(a, holder, generation);
+        let mut b = BlockSessionV1::from_new_device(b, holder, generation);
+        let key = a.next_key(RedemptionId::new(7).unwrap()).unwrap();
+        a.prepare(key, Operation::Flush, &[0; 512], 100).unwrap();
+        let close = a.begin_shutdown().unwrap();
+        let foreign = b.begin_shutdown().unwrap();
+        assert_eq!(a.poll_shutdown(foreign, &pa), Err(Error::Response));
+        assert_eq!(
+            a.publish(key, &pa),
+            Ok(RequestStatus::Rejected(Error::Device))
+        );
+        assert_eq!(unsafe { read_volatile((memory + 4098) as *const u16) }, 0);
+        assert_eq!(
+            a.poll_shutdown(close, &pa),
+            Ok(BlockShutdownStatus::Draining)
+        );
+        a.cancel(key).unwrap();
+        pa.clock_step_ns = 1_000_000;
+        assert_eq!(a.poll_shutdown(close, &pa), Err(Error::Timeout));
+        pa.complete_mmio_reset = true;
+        assert_eq!(a.poll_shutdown(close, &pa), Err(Error::Timeout));
+    }
+
+    #[test]
     fn cdi_original_write_occupies_one_slot_until_its_own_ack() {
         use crate::cdi::{BlockSessionV1, RequestStatus};
         use cyxia_contracts::{Generation, RedemptionId, TaskId};
@@ -3487,7 +3666,7 @@ mod tests {
 
     #[test]
     fn cdi_partial_submit_and_real_reset_never_certify_an_unknown_flush() {
-        use crate::cdi::{BlockSessionV1, RequestStatus};
+        use crate::cdi::{BlockSessionV1, BlockShutdownStatus, RequestStatus};
         use cyxia_contracts::{Generation, RedemptionId, TaskId};
         let (device, mut platform, _) = fixture();
         platform.complete_mmio_reset = true;
@@ -3503,6 +3682,11 @@ mod tests {
             session.submit(key, Operation::Flush, &[0; 512], 1_000_000, &platform),
             Ok(RequestStatus::Unknown(Error::Device))
         );
+        let close = session.begin_shutdown().unwrap();
+        assert_eq!(
+            session.poll_shutdown(close, &platform),
+            Ok(BlockShutdownStatus::Unknown(key))
+        );
         let recovery = session.recover_mmio(key, &platform).unwrap();
         assert_eq!(recovery.key, key);
         assert_eq!(recovery.operation, Operation::Flush);
@@ -3512,6 +3696,12 @@ mod tests {
             Ok(RequestStatus::Unknown(Error::Device))
         );
         assert_eq!(session.recover_mmio(key, &platform), Ok(recovery));
+        assert_eq!(
+            session.poll_shutdown(close, &platform),
+            Ok(BlockShutdownStatus::Unknown(key))
+        );
+        assert_eq!(session.rebind_for_reads(key, &platform), Err(Error::Device));
+        assert_eq!(session.receipt(key), Err(Error::Busy));
         assert_eq!(session.cancel(key), Err(Error::Busy));
         assert_eq!(session.acknowledge(key), Err(Error::Busy));
     }

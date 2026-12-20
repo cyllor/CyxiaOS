@@ -1,5 +1,7 @@
 # G1-IF-01 准备文档：semantic_fields 与 encoding_and_compatibility
 
+> 2026-12-20 增订。伴随 JSON 当前版本为 0.1.1，基线 ddfc7a40，SHA-256 为 9eda19eb26b502dd03d08a56a45a33ac3fd01768430eeabda07c28a50088b2e1。仅更新设计来源和实现上界。C1 的 8 个存储槽限制本实现，64 仍为格式上限，部署数未绑定。下文的 0.1.0、散列和行号保留为 12 月 19 日的历史记录。
+
 > 日期：2026-12-19。子任务：A09-01。工作树：`/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-a09-01-g1-schema-20261219`；分支：`work/a09-01-g1-schema-20261219`；起点：`fb6e0482db6916b4b799490afd7df9b0ede4b096`。
 >
 > **状态：PROPOSED / PREPARATION ONLY / NOT FROZEN。** 候选对象：`cyxia.v0303.g1-if-01.semantic-encoding` / `0.1.0`，见[伴随候选 JSON](g1-if-01-semantic-encoding-candidate-20261219.json)。该文件原始字节的 SHA-256 为 `47d35456e3122a1f195ef0d3468789e0bb9b69442415b55c14460c8032ec8660`（字节级散列；重排版也会改变该值）。

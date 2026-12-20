@@ -227,13 +227,17 @@ class CoordinationPacingReplay(unittest.TestCase):
         self.assertIn("let gap_high_water = budget.gap_high_water_ns;", flat)
         self.assertIn("self.note_gap(receipt.actual_ns, end.wall);", flat)
         self.assertIn("self.gap_high_water_ns = self.gap_high_water_ns.max(self.gap_window_ns);", flat)
-        # Both the setter call and the worker reader are compiled for every
-        # non-RT startup-catalog business profile, not only dynamic runtime.
-        self.assertRegex(flat, r"#\[cfg\(all\(cyxia_business_package, cyxia_startup_catalog, not\(cyxia_business_realtime\)\)\)\]\s*pace_dynamic_dispatch\(&budget\.ledger, now\)\?;")
+        # CPU0 publishes the same gate for both kinds of catalog. A mixed
+        # RT image must classify the root before withholding any work.
+        self.assertRegex(flat, r"#\[cfg\(all\(cyxia_business_package, cyxia_startup_catalog\)\)\]\s*pace_dynamic_dispatch\(&budget\.ledger, now\)\?;")
         self.assertRegex(business_flat, r"#\[cfg\(all\(cyxia_business_package, cyxia_startup_catalog, not\(cyxia_business_realtime\)\)\)\]\s*if super::signed_resident::dynamic_dispatch_deferred\(now_ns\(\)\)")
-        self.assertRegex(flat, r"#\[cfg\(all\(cyxia_business_package, cyxia_startup_catalog, not\(cyxia_business_realtime\)\)\)\] static DYNAMIC_DISPATCH_RESUME_NS")
-        # The resume word is charged in every startup-catalog non-RT business build.
-        self.assertIn("cyxia_startup_catalog, not(cyxia_business_realtime)))] let bytes = bytes + core::mem::size_of::<AtomicU64>()", flat)
+        self.assertRegex(flat, r"#\[cfg\(all\(cyxia_business_package, cyxia_startup_catalog\)\)\] static DYNAMIC_DISPATCH_RESUME_NS")
+        self.assertIn("native_turn::defer_general(", business_flat)
+        self.assertLess(business_flat.index("native_turn::defer_general("),
+                        business_flat.index("scheduler.dispatch_with_window_headroom(",
+                                            business_flat.index("pub(crate) fn worker(")))
+        # Every business catalog pays for the resume word.
+        self.assertIn("cyxia_business_package, cyxia_startup_catalog))] let bytes = bytes + core::mem::size_of::<AtomicU64>()", flat)
 
         # Pending retries no longer bypass the measured coordination backoff.
         self.assertNotIn("else if signed_business::settlement_pending()", resident)
