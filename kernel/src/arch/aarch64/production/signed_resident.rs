@@ -2931,7 +2931,10 @@ fn run_quantum(
         {
             (SIGNED_AUDIT_EXIT_NS, 4)
         }
-        Class::Coordination if member.role == Role::Supervisor => (250_000, 4),
+        // Preserve the 500,000 ns quota. With the prior 250,000 ns reserve
+        // this 2026-12-20 dynamic-sdk CI turn measured 523,012 ns and fenced;
+        // leave more of the same grant for the non-EL0 return path.
+        Class::Coordination if member.role == Role::Supervisor => (300_000, 4),
         // The load packages make frequent Clock calls during each turn.
         // Leave space for the next block and sample charged CPU at each return.
         Class::Operations | Class::Security if LOAD_EVIDENCE => (500_000, 32),
