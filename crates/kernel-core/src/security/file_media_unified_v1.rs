@@ -1503,7 +1503,10 @@ mod tests {
             52
         );
         assert_eq!(SNAP_MGMT_CONTROL_KIB + SNAP_SHARED_BITMAP_KIB, 68);
-        assert_eq!(1330 - SNAP_MGMT_CONTROL_KIB - 256, CONTROL_UNCOMMITTED_MARGIN_KIB);
+        assert_eq!(
+            1330 - SNAP_MGMT_CONTROL_KIB - 256,
+            CONTROL_UNCOMMITTED_MARGIN_KIB
+        );
         assert_eq!(CONTROL_UNCOMMITTED_MARGIN_KIB, 1022);
         assert_eq!(STAGING_SLOT_BYTES * STAGING_MAX_SLOTS, 544 * 1024);
         assert_eq!(SNAP_COW_VERSION_KIB, 128);
