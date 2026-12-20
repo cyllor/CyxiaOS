@@ -806,10 +806,25 @@ epoll_immediate_mask:
     expect -9
     phase 22
     readable 3
+    // FD 3 is nonblocking. A late copy can leave partial output on EAGAIN
+    // without consuming the stream byte or installing the two rights.
+    // Make at most three fresh receives after the single POLLIN proof.
+    mov w22,#3
+.Lrenderer_recv:
+    mov x9,#-1
+    str x9,[x20,#80]       // poison msg_flags until the header is published
+    str xzr,[x20,#112]
+    stp xzr,xzr,[x20,#128]
+    str x9,[x20,#144]      // neither FD number can survive a failed copy
     message_window 3
     with_right
     mov x2,#0x40000000
     call 212
+    cmn x0,#11
+    b.ne .Lrenderer_result
+    subs w22,w22,#1
+    b.ne .Lrenderer_recv
+.Lrenderer_result:
     expect 1
     phase 23
     ldrb w9,[x20,#112]
