@@ -857,3 +857,27 @@ fn not_entered_migration_rejects_ran_workload_before_mutating_placement() {
     assert_eq!(scheduler.active(0), None);
     assert_eq!(scheduler.cpu_spent_ns(0), Ok(0));
 }
+
+#[test]
+fn settled_owner_stays_bound_to_the_stop_proof_transition() {
+    use cyxia_prototype::domains::WINDOW_NS;
+    let mut s = scheduler();
+    admit_second(&mut s);
+    let owned = s
+        .dispatch_owned(0, layout(), 1, 20, 0, OwnerEpoch::FIRST)
+        .unwrap()
+        .unwrap();
+    let epoch = owned.owner();
+    let mut stopped = owned.stop(ExecutionStop::Returned);
+    s.settle_owned(&mut stopped, receipt(10, RunState::Runnable, 12, true))
+        .unwrap();
+    assert_eq!(
+        s.exchange_runnable(key(256), 0, key(257), 1, layout(), WINDOW_NS),
+        Err(Error::Unsupported)
+    );
+    let next = s
+        .dispatch_owned(0, layout(), WINDOW_NS, 20, 0, OwnerEpoch::FIRST)
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.owner(), epoch);
+}

@@ -197,6 +197,29 @@ class EpollWaitSignalFixtureTests(unittest.TestCase):
         self.assertTrue(all(row["graph"] == "EXACT_FINITE_INSTRUCTIONS_AND_RESOLVED_TARGETS"
                             for row in graphs.values()))
 
+    def test_renderer_retries_only_eagain_after_poll_and_still_requires_one_byte(self):
+        from native_owner_epoll_fixture import branch_target
+        words = struct.unpack(f"<{len(self.code) // 4}I", self.code)
+        begin = words.index(0xd2800013 | 22 << 5)  # phase 22
+        end = words.index(0xd2800013 | 23 << 5)
+        poll, recv = [i for i in range(begin, end) if words[i] == 0xd4000001]
+        self.assertEqual((words[poll - 1], words[recv - 1]), (0xd2800928, 0xd2801a88))
+        limit = words.index(0x52800076, poll + 1, recv)  # mov w22, #3
+        self.assertEqual(words[limit + 1:limit + 6], (
+            0x92800009, 0xf9002a89, 0xf9003a9f, 0xa9087e9f, 0xf9004a89,
+        ))  # reset flags, payload and rights before every attempt
+        self.assertEqual(end, recv + 7)
+        self.assertEqual((words[recv + 1], words[recv + 3], words[recv + 5]),
+                         (0xb1002c1f, 0x710006d6, 0xf100041f))  # cmn #11, subs #1, cmp #1
+        load = self.parsed["segments"][0]
+        start = symbol(self.raw, "_start", [load])["va"]
+        failed = symbol(self.raw, "epoll_failure", [load])["va"]
+        for pc, target in ((recv + 2, start + (recv + 5) * 4),
+                           (recv + 4, start + (limit + 1) * 4),
+                           (recv + 6, failed)):
+            self.assertEqual(words[pc] & 0xff00001f, 0x54000001)  # b.ne
+            self.assertEqual(branch_target(words[pc], start + pc * 4, 19, 5), target)
+
     def test_existing_storage_pages_profile_and_phases_are_preserved(self):
         self.assertEqual(self.workload.feature, "v0303-native-ipc-trial")
         self.assertEqual(self.workload.task_grant(), ipc.ArenaWorkload().task_grant())

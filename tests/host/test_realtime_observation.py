@@ -47,7 +47,7 @@ HARNESS = r'''
 #![allow(dead_code, unused_imports)]
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-const BUSINESS_CORES:usize=3;
+const BUSINESS_RECORDS:usize=4;
 #[derive(Debug,PartialEq)] enum Error {Denied,Invalid}
 mod cpu {
     use super::*;

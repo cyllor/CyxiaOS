@@ -19,6 +19,7 @@ def harness():
         *(re.search(r"const " + name + r":.*?;", src)[0] for name in
           ("CONSOLE_TURN_NS", "CONSOLE_GAP_HEADROOM_NS", "MIN_CONSOLE_TURN_NS")),
         function(src, "fn console_turn_quota("),
+        function(src, "fn local_turn_ready("),
         r"""
         use std::sync::atomic::{AtomicU64, Ordering};
         static WALL:AtomicU64=AtomicU64::new(0);
@@ -66,6 +67,17 @@ def harness():
             }),quiescent_boot:false,gap_window:0,gap_window_ns:0,gap_high_water_ns:0}
         }
         pub(super) fn verify() {
+            // A pending RT_RELEASE/RT_SETTLE is just diagnostic data.
+            // Waiting for UART drain here prevented the next Sleep, causing
+            // a deadline stop after only 227586 ns of a 30 ms job.
+            assert!(local_turn_ready(false,false,true));
+            assert!(local_turn_ready(false,true,false));
+            assert!(!local_turn_ready(false,false,false));
+            for console in [true,false] {
+                for timed in [true,false] {
+                    assert!(!local_turn_ready(true,console,timed));
+                }
+            }
             // PR 397, periodic-on, window 319. A one-time publication burst
             // followed by ordinary control work must leave room for the UART.
             let mut b=start();
@@ -143,3 +155,70 @@ class SignedHandoff(unittest.TestCase):
             binary = source.with_suffix("")
             subprocess.run(["rustc", "--edition=2024", str(source), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
+
+    def test_trace_uses_the_current_owner_without_changing_legacy_layouts(self):
+        production = ROOT / "kernel/src/arch/aarch64/production"
+        ledger = (ROOT / "crates/kernel-core/src/control_plane/role_budget_v0199.rs").read_text()
+        program = "\n".join([
+            ledger_source(),
+            "impl Cpu0BudgetLedger {" + function(ledger, "pub fn max_window_upper_ns(") + "}",
+            r"""
+            extern crate self as cyxia_kernel_core;
+            pub mod control_plane { pub mod role_budget_v0199 {
+                pub use crate::{Class, Cpu0BudgetLedger, Turn};
+            }}
+            extern crate self as cyxia_arch_aarch64;
+            pub mod user { pub struct Context {
+                pub kind:u64, pub esr:u64, pub pc:u64, pub regs:[u64;31],
+            }}
+            #[derive(Clone,Copy)] struct Sample { wall:u64, cpu_tick:u64, before:u64 }
+            #[cfg(cyxia_business_package)]
+            mod signed_business {
+                pub fn cpu0_trace_owner()->(u64,bool) {
+                    if cfg!(cyxia_business_realtime) { (0x104, true) } else { (0x102, false) }
+                }
+            }
+            mod budget_trace {
+            """,
+            (production / "signed_budget_trace.rs").read_text(),
+            r"""
+                pub(super) fn verify(version:u64) {
+                    let sample = |wall,cpu_tick| Sample { wall, cpu_tick, before:wall-1 };
+                    let mut trace=Trace::new(sample(10,1), 9, 0, 0);
+                    let raw=&V020_SIGNED_CPU_BUDGET_TRACE;
+                    let field=|index:usize| raw.header[index].load(Ordering::Acquire);
+                    assert_eq!(field(1), if version>=6 {version} else {0});
+                    assert_eq!(field(2), 0);
+                    trace.first_role_window=Some(0);
+                    let end=sample(10*WINDOW_NS+50, 40);
+                    #[cfg(cyxia_business_package)]
+                    {
+                        trace.record_general(end, 35);
+                        let (scope, tid)=if cfg!(cyxia_business_realtime) {(0x81,0x104)} else {(0x80,0x102)};
+                        assert_eq!(raw.rows[0].each_ref().map(|x|x.load(Ordering::Relaxed)),
+                                   [end.wall,40,35,0,scope,end.before,tid,9]);
+                    }
+                    #[cfg(not(cyxia_business_package))]
+                    trace.record(end,None,0);
+                    assert_eq!(trace.seal(end,&Cpu0BudgetLedger::new(),39,0),Some(1));
+                    assert_eq!((field(0),field(1),field(2)),(MAGIC,version,1));
+                }
+            }
+            fn main(){budget_trace::verify(std::env::args().nth(1).unwrap().parse().unwrap());}
+            """,
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "trace.rs"
+            source.write_text(program)
+            binary = source.with_suffix("")
+            for version in (1, 2, 3, 6, 7):
+                flags = ["--cfg", "cyxia_startup_catalog"] if version > 1 else []
+                if version in (3, 7):
+                    flags.extend(["--cfg", 'feature="prototype-memory"'])
+                if version in (6, 7):
+                    flags.extend(["--cfg", "cyxia_business_package"])
+                if version == 7:
+                    flags.extend(["--cfg", "cyxia_business_realtime"])
+                with self.subTest(version=version):
+                    subprocess.run(["rustc", "--edition=2024", *flags, str(source), "-o", str(binary)], check=True)
+                    subprocess.run([str(binary), str(version)], check=True)

@@ -1,12 +1,9 @@
 """A09/W05 (V0.30.3 C3 default): explicit four-record business table.
 
-The default AArch64 signed path now has ``BUSINESS_RECORDS = 4`` with
-explicit record order ``RECORD_SLOTS = [1, 2, 3, 0]``: records 0..2 are the
-three fixed RT workers, record 3 is the CPU0 GENERAL record. ``BUSINESS_CORES
-= 3`` remains only the RT worker count; ``BUSINESS_MASK = 0b1110`` remains the
-historical worker mask and is never flipped. Record identity is 0x101..0x104
-for TIDs and 0xB1..0xB3, 0xB0 for ASIDs; 0xB4 child and 0xB5 FILE owner are
-unchanged. CPU0 GENERAL has a narrow, separate admission/turn/retire path.
+The signed roster has four fixed identities in dense slot order [1, 2, 3, 0].
+The legacy three-worker count and mask describe the secondary CPUs. CPU0
+can host GENERAL or an explicitly authenticated v2 RT_SOFT binding. A
+mobile root keeps its sealed backing, actor, ASID and TID across handoffs.
 
 These are host/source checks only. They do not run the kernel, QEMU or a board
 and do not claim any G1/G2 gate. PREPARATION_ONLY, G1-IF-01 NOT_READY.
@@ -125,7 +122,7 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
         cls.smp = SMP.read_text(encoding="utf-8")
         cls.recovery = RECOVERY.read_text(encoding="utf-8")
 
-    def test_record_table_is_default_and_rt_worker_count_is_preserved(self):
+    def test_record_table_is_default_and_remote_worker_count_is_preserved(self):
         self.assertIn("pub(super) const BUSINESS_CORES: usize = 3;", self.business)
         self.assertIn(
             "pub(super) const BUSINESS_RECORDS: usize = unified_slots::RECORD_COUNT;",
@@ -148,11 +145,10 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
             "    assert!((1..=BUSINESS_CORES).contains(&slot) && cpu::slot() == slot);",
             self.business,
         )
-        # RT route/progress arrays keep the fixed worker count, not a record
-        # array length or slot derivation.
-        self.assertIn("fn realtime_routes() -> Result<[u8; BUSINESS_CORES], Error>", self.business)
+        # Activation checks every sealed root. Legacy progress remains three-wide.
+        self.assertIn("fn realtime_routes() -> Result<[u8; BUSINESS_RECORDS], Error>", self.business)
         self.assertIn("pub(super) fn progress() -> [u64; BUSINESS_CORES]", self.business)
-        # Cargo default feature set still must not select the unified pool.
+        # The separate experimental owner and wake adapters remain opt-in.
         cargo = (ROOT / "kernel/Cargo.toml").read_text(encoding="utf-8")
         default = next(line for line in cargo.splitlines() if line.startswith("default ="))
         self.assertNotIn("unified-cpu-pool", default)
@@ -209,7 +205,7 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
             "fn cpu0_general_prepublication_layout(epoch: u64) -> Option<CpuLayout>",
             "fn cpu0_general_turn_layout(epoch: u64) -> Option<CpuLayout>",
             "pub(super) fn cpu0_general_turn(",
-            "pub(super) fn cpu0_take(epoch: u64) -> Option<RunState>",
+            "pub(super) fn cpu0_take(turn: &mut Cpu0PendingTurn, epoch: u64) -> Option<RunState>",
             "pub(super) const CPU0_GENERAL_RECORD: usize",
             "pub(super) fn cpu0_progress() -> [u64; 3]",
             "pub(in super::super) fn cpu0_business_entry_active() -> bool",
@@ -219,21 +215,24 @@ class A09W05CpuSlotCandidateTests(unittest.TestCase):
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.business)
-        # The CPU0 record is GENERAL-only: prepare refuses any RT contract for
-        # slot 0 and the turn accepts only the exact CPU0 record thread.
-        self.assertIn("if slot == 0 {\n            // The CPU0 record is GENERAL only", self.business)
-        self.assertIn("if package.realtime.contains_selector(0)", self.business)
-        self.assertIn("if dispatch.thread != task || dispatch.cpu != 0 || dispatch.core_generation != epoch", self.business)
+        # V1 keeps the local root GENERAL. A v2 selection must follow
+        # the same signed contract and publication checks as every worker.
+        self.assertIn("if slot == 0 && !package.realtime.contains_selector(0)", self.business)
+        self.assertIn(".contract_for(slot as u16, digest, 0)", self.business)
+        self.assertIn("routes[business_record(slot)].1 = Some(task)", self.business)
+        self.assertIn("scheduler.stage_realtime(spec, contract, placement, now_ns())", self.business)
         # Blocker regressions caught in final review: live/CLOSED CPU0 root
         # context, short-reservation cancellation before entry, and sleep
         # deadline cleanup on retirement.
         self.assertIn("self.binding.slot == 0", self.fixed)
         self.assertIn("grant.reserved_ns <= EXIT_MARGIN_NS", self.business)
         self.assertIn("clear_cpu0_sleep();", self.business)
-        # Resident loop is the only CPU0 GENERAL turn caller and drains the
+        # The resident is the only CPU0 turn caller and drains the
         # pending settlement receipt before dropping the retained permit.
         self.assertIn("signed_business::cpu0_general_turn(", self.resident)
-        self.assertIn("signed_business::cpu0_take(", self.resident)
+        self.assertIn("signed_business::cpu0_take(turn, boot_epoch)", self.resident)
+        self.assertIn("take_root(turn, epoch)", self.business)
+        self.assertIn("fn context(&mut self) -> &mut user::Context", self.business)
         self.assertIn("fn cpu0_general_quiescent() -> bool", self.resident)
         self.assertNotIn("discard_cpu0_turn_gap", self.resident)
         self.assertIn("budget.finish_cpu0_turn(scheduler_ns)?", self.resident)

@@ -893,6 +893,15 @@ class OpenFixtureTests(unittest.TestCase):
             paths("g8.signed_control_single_domain"),
         )
 
+    def test_paired_exchange_is_reported_without_certifying_cpu_recovery(self):
+        path = self.fixture.root / CHECKER.PRODUCTION_DIR / "pool.rs"
+        path.write_text("// s.exchange_runnable(a, b)\nfn move_pair() { s.exchange_runnable(a, b); }\n")
+        rc, result = self._result()
+        entry = checks_by_id(result)["g7.no_production_relocation_calls"]
+        self.assertEqual(rc, 1)
+        self.assertEqual(entry["status"], "open")
+        self.assertEqual([row["line"] for row in entry["evidence"]], [2])
+
     def test_comments_are_stripped_and_do_not_count_as_wiring(self):
         # The fixture deliberately mentions these APIs only in comments; the
         # corresponding production-source checks must remain OPEN.

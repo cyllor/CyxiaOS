@@ -93,7 +93,8 @@ REQUIRED_CFGS = {"cyxia_startup_catalog", "cyxia_signed_resident", "cyxia_busine
 RT_LABELS = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR", "RT_RELEASE", "RT_SETTLE",
              "RT_COMPLETE", "RT_STOP", "RT_TAIL", "RT_TRACE_LOST"}
 BOOT_LABELS = {"SMP_BOOT_OK", "CYXIA_CONTROL_PLANE", "V020_SIGNED_BUSINESS_READY",
-               "V020_SIGNED_BUSINESS_PROGRESS", "V020_SIGNED_CONTROL_READY"}
+               "V020_SIGNED_BUSINESS_PROGRESS", "V020_SIGNED_CONTROL_READY",
+               "V0303_CPU0_GENERAL_PROGRESS", "V0303_CPU0_RT_PROGRESS"}
 # Terminal failure rows are never evidence of a passing observation: they must
 # fail closed even though they are neither RT_ profile rows nor boot markers.
 FAILURE_ROWS = {
@@ -740,7 +741,13 @@ def source_inputs():
 
 
 def checked_build(messages, target_dir, *, signed, control_plane="off"):
-    """Require the sole Cargo-identified default kernel and its own OUT_DIR."""
+    """Require the sole Cargo-identified default RT kernel and its own OUT_DIR."""
+    return checked_catalog_build(messages, target_dir, signed=signed,
+                                 control_plane=control_plane, realtime=True)
+
+
+def checked_catalog_build(messages, target_dir, *, signed, control_plane, realtime):
+    """Identify the signed root build, including presence or absence of an RT policy."""
     rows = [json.loads(line) for line in Path(messages).read_text().splitlines()]
     finished = [row for row in rows if row.get("reason") == "build-finished"]
     require(len(finished) == 1 and finished[0].get("success") is True,
@@ -768,7 +775,8 @@ def checked_build(messages, target_dir, *, signed, control_plane="off"):
     require(len(scripts) == 1, "kernel build-script identity is ambiguous")
     script = scripts[0]
     cfgs = set(script.get("cfgs", []))
-    require(control_plane in ("on", "off") and REQUIRED_CFGS <= cfgs
+    require(control_plane in ("on", "off") and REQUIRED_CFGS - {"cyxia_business_realtime"} <= cfgs
+            and ("cyxia_business_realtime" in cfgs) is realtime
             and ("cyxia_control_plane_disabled" in cfgs) == (control_plane == "off")
             and ("cyxia_role_services" in cfgs) == (signed and control_plane == "on")
             and "cyxia_business_task_services" not in cfgs
@@ -784,8 +792,11 @@ def checked_build(messages, target_dir, *, signed, control_plane="off"):
 
 
 def compile_business(rustc, output, case):
-    from v020_task_vm_fixture import LINKER
     require(case in CASES, "unknown fixed workload")
+    return compile_periodic_business(rustc, output, TERMS[case], PERIOD_NS)
+
+
+def compile_periodic_business(rustc, output, terms, period_ns):
     source = f'''#![no_std]
 core::arch::global_asm!(r#"
 .section .text
@@ -798,7 +809,7 @@ _start:
     mov x21, #0
     stp x21, x21, [x19, #8]
     str x21, [x19, #24]
-    ldr x22, ={TERMS[case]}
+    ldr x22, ={terms}
     str x22, [x19, #32]
     stp x21, x21, [x19, #40]
     str x21, [x19, #56]
@@ -822,7 +833,7 @@ _start:
     mov x5, #0
     mov x8, #4
     svc #0
-    ldr x25, ={PERIOD_NS}
+    ldr x25, ={period_ns}
     add x0, x0, x25
     str x0, [x19, #24]
     mov x8, #3
@@ -831,6 +842,11 @@ _start:
 .ltorg
 "#);
 '''
+    return assemble_business(rustc, output, source)
+
+
+def assemble_business(rustc, output, source):
+    from v020_task_vm_fixture import LINKER
     output.mkdir()
     assembly = output / "business.rs"
     assembly.write_text(source, encoding="ascii")
@@ -897,10 +913,21 @@ def control_rules():
 
 
 def prepare(output, rustc, case, control_plane="off"):
+    from v0303_realtime_catalog import write_fixture
+
+    def policy(catalog, package_digest):
+        return write_fixture(catalog, [{"selector": 2, "package_digest": package_digest,
+            "phase_ns": 0, "period_ns": PERIOD_NS, "deadline_ns": DEADLINE_NS,
+            "budget_ns": BUDGET_NS, "priority": ANCHOR_PRIORITY}])
+
+    return prepare_signed_fixture(output, rustc, case, control_plane, compile_business, policy)
+
+
+def prepare_signed_fixture(output, rustc, case, control_plane, workload, policy):
+    """Bind a disposable native root and optional signed RT policy to one test catalog."""
     from package_v020_file_volume import prepare as prepare_volume
     from test_v020_signed_scratch_vector import LABEL, sign_scratch_fixture, unsigned_bytes
     from v0303_linux_process_fixture import canonical_security
-    from v0303_realtime_catalog import write_fixture
     from verify_ed25519 import signature as verify_signature
     import v020_g1_genesis as genesis
 
@@ -935,13 +962,11 @@ def prepare(output, rustc, case, control_plane="off"):
         volume, message = prepare_volume(config, (2, 1))
         (catalog / "file-volume.bin").write_bytes(volume)
         (catalog / "file-volume.sig").write_bytes(sign("file-volume", message))
-        business, compiled = compile_business(rustc, output / "native", case)
+        business, compiled = workload(rustc, output / "native", case)
         (catalog / "business-package.elf").write_bytes(business)
         message = b"CYX/STARTUP-BUSINESS-PACKAGE/v1" + sha256(config).digest() + sha256(business).digest()
         (catalog / "business-package.sig").write_bytes(sign("business-package", message))
-    realtime = write_fixture(catalog, [{"selector": 2, "package_digest": sha256(business).digest(),
-        "phase_ns": 0, "period_ns": PERIOD_NS, "deadline_ns": DEADLINE_NS,
-        "budget_ns": BUDGET_NS, "priority": ANCHOR_PRIORITY}])
+    realtime = policy(catalog, sha256(business).digest()) if policy is not None else None
     control_roles = (compile_control_roles(rustc, output / "control-roles", catalog)
                      if control_plane == "on" else None)
     seed = genesis.generate_image(output / "seed.raw", catalog=catalog,
@@ -955,6 +980,10 @@ def prepare(output, rustc, case, control_plane="off"):
 
 
 def build(output, fixture, cargo, rustc, control_plane="off"):
+    return build_signed_fixture(output, fixture, cargo, rustc, control_plane, realtime=True)
+
+
+def build_signed_fixture(output, fixture, cargo, rustc, control_plane, *, realtime):
     from v0303_linux_process_fixture import sign_lifecycle
     target = output / "target"
     target.mkdir()
@@ -976,7 +1005,8 @@ def build(output, fixture, cargo, rustc, control_plane="off"):
         with messages.open("wb") as stdout, (output / (stage + "-build.log")).open("wb") as stderr:
             compiled = subprocess.run(command, cwd=ROOT, env=env, stdout=stdout, stderr=stderr, timeout=600)
         require(compiled.returncode == 0, "default production " + stage + " build failed; see build log")
-        record = checked_build(messages, target, signed=signed, control_plane=control_plane)
+        record = checked_catalog_build(messages, target, signed=signed,
+                                       control_plane=control_plane, realtime=realtime)
         records.append(record)
         if not signed:
             sign_lifecycle(fixture, Path(record["message"]))
@@ -1003,8 +1033,14 @@ def build(output, fixture, cargo, rustc, control_plane="off"):
             and before["features"] == after["features"] and before["package_id"] == after["package_id"]
             and before["elf_sha256"] != after["elf_sha256"] and len(signature) == 64
             and signature in image, "signed rebuild lost the exact compiled lifecycle binding")
-    require(all((fixture / "catalog" / name).read_bytes() in image for name in
-                ("business-package.elf", "business-package.sig", "business-realtime.bin", "business-realtime.sig")),
+    files = ("business-package.elf", "business-package.sig")
+    rt_files = ("business-realtime.bin", "business-realtime.sig")
+    if realtime:
+        files += rt_files
+    else:
+        require(not any((fixture / "catalog" / name).exists() for name in rt_files),
+                "unexpected RT policy on a GENERAL workload")
+    require(all((fixture / "catalog" / name).read_bytes() in image for name in files),
             "final kernel does not embed the exact signed workload and RT policy")
     if control_plane == "on":
         require(all((fixture / "catalog" / name).read_bytes() in image
@@ -1022,6 +1058,12 @@ def build(output, fixture, cargo, rustc, control_plane="off"):
 
 
 def probe_locations(kernel):
+    locations = root_probe_locations(kernel)
+    return {str(slot): locations[str(slot)] for slot in (1, 2, 3)}
+
+
+def root_probe_locations(kernel):
+    """The four fixed EL0 backing records remain bound to their root across migration."""
     raw = Path(kernel).read_bytes()
     parsed = decode_elf(raw)
     off, size, count = parsed["section_offset"], parsed["section_size"], parsed["section_count"]
@@ -1047,8 +1089,8 @@ def probe_locations(kernel):
     require(len(names) == 1, "missing or ambiguous signed business backing")
     backing = symbol(raw, names[0], [load for load in parsed["segments"] if load["type"] == 1])
     require(backing["size"] == 4 * BACKING_BYTES, "normal business backing layout changed")
-    return {str(slot): {"pa": backing["pa"] + (slot - 1) * BACKING_BYTES + 65536 + 32768 - PROBE_BYTES,
-                        "size": PROBE_BYTES} for slot in (1, 2, 3)}
+    return {str(slot): {"pa": backing["pa"] + record * BACKING_BYTES + 65536 + 32768 - PROBE_BYTES,
+                        "size": PROBE_BYTES} for record, slot in enumerate((1, 2, 3, 0))}
 
 
 STARTUP_WAIT = "V020_SIGNED_STARTUP_WAIT_TRACE"

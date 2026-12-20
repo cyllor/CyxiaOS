@@ -406,6 +406,33 @@ class D01VerifierTests(unittest.TestCase):
         self.assertEqual(read([9, 12, 0, 0], [9, 0, 0, 0], 12, first + later, phase=3), [9])
         self.assertEqual(read([9, 12, 0, 0], [9, 0, 0, 0], 12, first), [9])
 
+    def test_cpu0_scheduler_rows_preserve_decision_totals_and_require_exact_owner(self):
+        def replay(version, scope, tid, *, sealed=True, generation=2, cost=45):
+            raw = bytearray(SIGNED_EARLY_TRACE_BYTES)
+            magic = verify_v0301_d01_startup.SIGNED_MAGIC if sealed else 0
+            SIGNED_HEADER.pack_into(raw, 0, magic, version, 3 if sealed else 0, 2000, 100,
+                                    1990, 2, *([0] * 13))
+            start = SIGNED_HEADER.size + SIGNED_FRAME_SPAN.size
+            decision = (1 << 32) | (1 << 16) | (3 << 8) | 3
+            SIGNED_ROW.pack_into(raw, start, 3000, 145, NATIVE_DECISION_TURN, 5000, decision, 2990, 2, 1)
+            SIGNED_ROW.pack_into(raw, start + SIGNED_ROW.size, 4000, 190, cost, 0, scope, 3990, tid, generation)
+            SIGNED_ROW.pack_into(raw, start + 2 * SIGNED_ROW.size, 5000, 205, 0, 0, 0, 4990, 0, 0)
+            return budget_prefix(raw, {2: 1})
+
+        for version, scope, tid in [(5, 0x80, 0x104), (7, 0x80, 0x101), (7, 0x81, 0x104)]:
+            for sealed in (True, False):
+                result = replay(version, scope, tid, sealed=sealed)
+                self.assertEqual(result["complete_rows"], 3)
+                self.assertEqual(result["decision_violations"], [])
+                self.assertEqual(result["decision_turns"][2][0]["actual_ns"], 45)
+        for args in [(3, 0x80, 0x104), (5, 0x81, 0x104), (5, 0x80, 0x101),
+                     (7, 0x81, 0x103), (7, 0x80, 0x100), (7, 0x181, 0x104)]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                replay(*args)
+        for kwargs in [dict(cost=46), dict(cost=0), dict(generation=1)]:
+            with self.assertRaises(ValueError):
+                replay(7, 0x81, 0x104, **kwargs)
+
     def test_partial_budget_row_is_excluded_and_later_rows_cannot_be_skipped(self):
         trace = bytearray(SIGNED_EARLY_TRACE_BYTES)
         SIGNED_HEADER.pack_into(trace, 0, 0, 0, 0, 2000, 100, 1990, *([0] * 14))

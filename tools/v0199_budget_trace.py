@@ -27,6 +27,9 @@ SIGNED_TRACE_BYTES = ((SIGNED_HEADER.size + SIGNED_CAPACITY * SIGNED_ROW.size + 
 SIGNED_EARLY_TRACE_BYTES = ((SIGNED_HEADER.size + SIGNED_EARLY_CAPACITY * SIGNED_ROW.size + 4095) // 4096) * 4096
 SIGNED_MAGIC = 0x4359583253425544
 SIGNED_ROLES = (6, 7, 2, 8, 9, 3, 10, 11)
+CPU0_GENERAL = 0x80
+CPU0_RT_SOFT = 0x81
+CPU0_POOL_VERSIONS = (6, 7)
 SIGNED_ROLE_LIMIT = 2_000_000
 SEC_S_ROLE_LIMITS = CLASS_LIMITS[:2] + (SIGNED_ROLE_LIMIT,) * (len(SIGNED_ROLES) - 2)
 SEC_S_ROLE_TURNS = (15, 4, 1, 1, 1, 1, 1, 1)
@@ -42,6 +45,18 @@ STARTUP_DECISION_DOMAIN_QUOTA = 1_500_000
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def valid_cpu0_handoff(version, epoch, scope, tid, generation, quota, deadline, actual):
+    """Check a nested scheduler debit without interpreting it as role credit."""
+    if not (epoch == generation > 0 and deadline == 0 and 0 < quota <= actual):
+        return False
+    if version in (4, 5):
+        return scope == CPU0_GENERAL and tid == 0x104
+    if version in CPU0_POOL_VERSIONS:
+        return ((scope == CPU0_GENERAL and 0x101 <= tid <= 0x104)
+                or (scope == CPU0_RT_SOFT and tid == 0x104))
+    return False
 
 
 def verify_trace(raw, summary, replacement_roles=None, recovery_slices=None, *, boot_accounting=None):
@@ -71,8 +86,9 @@ def verify_trace(raw, summary, replacement_roles=None, recovery_slices=None, *, 
 def _replay_intervals(intervals, origin, summary, replacement_roles=None, recovery_slices=None,
                       *, boot_accounting=None, signed_roles=None, opening_recovery=None,
                       sec_s_load=False, native_d01=False, native_snapshot=False, supervisor_audit=False,
-                      ordinary_start=None, general_epoch=None):
-    general_ns = 0
+                      ordinary_start=None, signed_version=None, boot_epoch=None):
+    thread_cpu_ns = {}
+    scheduler_scope = None
     wall, counter, before = origin
     boot_intervals, boot_end, boot_cpu_ns = boot_accounting or (0, 0, 0)
     signed = signed_roles is not None
@@ -171,11 +187,16 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
         last_window = max(wall, end - 1) // WINDOW
         enter(start_window)
         role = None
-        if scope == 0x80 and general_epoch is not None:
-            require(signed and actor_id == 0x104 and generation == general_epoch
-                    and deadline == 0 and 0 < quota <= actual and any(all_role_returns),
-                    "invalid CPU0 GENERAL handoff")
-            general_ns += quota
+        if scope in (CPU0_GENERAL, CPU0_RT_SOFT):
+            require(signed and any(all_role_returns)
+                    and valid_cpu0_handoff(signed_version, boot_epoch, scope, actor_id, generation,
+                                           quota, deadline, actual),
+                    "invalid CPU0 scheduler handoff")
+            # CPU0's signed RT root is pinned. Only an all-GENERAL
+            # dispatch stream may change owners during this boot.
+            require(scheduler_scope in (None, scope), "CPU0 changed scheduling class within one boot")
+            scheduler_scope = scope
+            thread_cpu_ns[actor_id] = thread_cpu_ns.get(actor_id, 0) + quota
             actual -= quota
             scope = quota = actor_id = generation = 0
         if scope == 0:
@@ -301,7 +322,8 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
     finish_window()
     elapsed, accounted, upper, gaps, begin_ns, end_ns, *classes = summary
     require((begin_ns, end_ns) == (start_wall, wall), "trace wall endpoints differ from summary")
-    require(0 < elapsed == accounted == counter - start_counter == sum(lifetime) + general_ns
+    scheduler_ns = sum(thread_cpu_ns.values())
+    require(0 < elapsed == accounted == counter - start_counter == sum(lifetime) + scheduler_ns
             and lifetime == classes and peak == upper and (signed or gaps == crossing_gaps),
             "trace does not conserve the reported CPU0 charges")
     if replacement_roles is not None:
@@ -313,9 +335,15 @@ def _replay_intervals(intervals, origin, summary, replacement_roles=None, recove
                 "trace recovery slices differ from native evidence")
     result = {"budget_intervals_replayed": index, "budget_grants_replayed": grants,
               "budget_max_window_upper_ns": peak, "budget_accounting_replayed": True}
-    if general_epoch is not None:
-        require(general_ns > 0, "missing CPU0 GENERAL handoff")
-        result["cpu0_general_cpu_ns"] = general_ns
+    if signed_version in (4, 5):
+        require(thread_cpu_ns, "missing CPU0 GENERAL handoff")
+        result["cpu0_general_cpu_ns"] = thread_cpu_ns[0x104]
+    if signed_version in CPU0_POOL_VERSIONS:
+        # Root admission does not imply that any business work ran before
+        # this prefix sealed. Only observed debits enter these totals.
+        result.update(cpu0_thread_cpu_ns=thread_cpu_ns,
+                      cpu0_realtime_cpu_ns=scheduler_ns if scheduler_scope == CPU0_RT_SOFT else 0,
+                      cpu0_general_cpu_ns=scheduler_ns if scheduler_scope == CPU0_GENERAL else 0)
     if signed:
         complete = [w["window"] for w in windows if start_wall // WINDOW < w["window"] < wall // WINDOW
                     and all(w["role_returns"])]
@@ -342,12 +370,13 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
             "wrong signed CPU0 trace size")
     (magic, version, count, wall, tick, before, epoch, phase_start, phase_end,
      end_wall, end_tick, charged, peak, idle, *classes) = SIGNED_HEADER.unpack_from(raw)
-    # Catalog v4/v5 are the v2/v3 layouts with explicit GENERAL rows.
-    # Historical traces still reject the new scope and require the old totals.
-    general_epoch = boot_epoch if version in (4, 5) else None
-    if general_epoch is not None:
+    # Keep the authenticated boot generation and wire version for each
+    # nested debit. Normalize only the header geometry to v2/v3.
+    signed_version = version
+    pooled = signed_version in CPU0_POOL_VERSIONS
+    if pooled or signed_version in (4, 5):
         require(business_entropy_budget is not None, "missing CPU0 business admission")
-        version -= 2
+        version -= 4 if pooled else 2
     size, capacity = trace_sizes.get(version, (0, 0))
     require(magic == SIGNED_MAGIC and len(raw) == size and 0 < count < capacity,
             "unsealed signed CPU0 trace")
@@ -397,7 +426,7 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
     if native_d01 or native_snapshot or business_task_services or business_file_owner:
         require(business_entropy_budget is not None, "native backends require admitted business CPUs")
     expected_recovery_counts = ((3, 2 + split_startup) if business_entropy_budget is None
-                                else (2 + split_startup + 3 + int(native_d01 or native_snapshot)
+                                else (2 + split_startup + (4 if pooled else 3) + int(native_d01 or native_snapshot)
                                       + int(business_task_services) + int(business_file_owner),))
     require(media_budget is not None and len(recovery) in expected_recovery_counts
             and 0 < phase_start < phase_end < count,
@@ -465,7 +494,7 @@ def verify_signed_trace(raw, boot_epoch, roles, recovery, uart_budget, *,
         intervals, (wall, tick, before), replay, signed_roles=roles,
         recovery_slices=(len(all_recovery), max(all_recovery)), sec_s_load=sec_s_load,
         native_d01=native_d01, native_snapshot=native_snapshot, supervisor_audit=supervisor_audit,
-        ordinary_start=ordinary_start, general_epoch=general_epoch,
+        ordinary_start=ordinary_start, signed_version=signed_version, boot_epoch=boot_epoch,
     )
     if frame_budget is not None:
         result.update(boot_frame_meta_recovery_batches=len(frame_recovery),

@@ -11,6 +11,26 @@ def samples(*rows):
 
 
 class ResidentBudgetTests(unittest.TestCase):
+    def test_recovery_steps_require_complete_paid_rosters(self):
+        from verify_v020_signed_resident import (
+            RECOVERY_NS, SIGNED_EARLY_TRACE_BYTES, SIGNED_TRACE_BYTES, verify_startup_recovery,
+        )
+        rows = [(step, 1, RECOVERY_NS) for step in range(16)]
+        for total in (14, 15):
+            verify_startup_recovery(rows[:total], SIGNED_EARLY_TRACE_BYTES, True)
+        for total in (3, 11):
+            verify_startup_recovery(rows[:total], SIGNED_EARLY_TRACE_BYTES, False)
+            verify_startup_recovery(rows[1:total], SIGNED_TRACE_BYTES, False)
+        verify_startup_recovery(rows[1:14], SIGNED_TRACE_BYTES, True)
+        for malformed in (rows[:13], rows[:11] + rows[12:15], rows[:14] + rows[13:14],
+                          rows[:14] + [(14, RECOVERY_NS + 1, RECOVERY_NS)], rows):
+            with self.subTest(rows=malformed), self.assertRaises(ValueError):
+                verify_startup_recovery(malformed, SIGNED_EARLY_TRACE_BYTES, True)
+        with self.assertRaises(ValueError):
+            verify_startup_recovery(rows[:15], SIGNED_EARLY_TRACE_BYTES, False)
+        with self.assertRaises(ValueError):
+            verify_startup_recovery(rows[1:15], SIGNED_TRACE_BYTES, True)
+
     def test_valid_partial_and_fully_idle_intervals(self):
         for idle in (150, 200):
             with self.subTest(idle=idle):

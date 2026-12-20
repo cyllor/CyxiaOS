@@ -80,6 +80,12 @@ mod adapter {
     pub(super) fn reset() {
         for flag in &STOPPED {flag.store(false,Ordering::Release);}
     }
+    #[test]
+    fn resolves_cpu0_by_immutable_thread_identity() {
+        assert_eq!(root_slot(key(BUSINESS_THREAD_ID_BASE+4)),Some(0));
+        assert_eq!(root_slot(key(BUSINESS_THREAD_ID_BASE)),None);
+        assert_eq!(root_slot(key(BUSINESS_THREAD_ID_BASE+5)),None);
+    }
     // ACTUAL_SETTLEMENT_ADAPTER
 }
 fn key(id:u64)->ObjectKey {ObjectKey{id,generation:EPOCH}}

@@ -255,3 +255,115 @@ fn realtime_truncated_or_extended_objects_do_not_parse() {
         );
     });
 }
+
+fn manifest_v2(selectors: &[u16]) -> [u8; 416] {
+    let mut raw = [0; 416];
+    raw[..32].copy_from_slice(&manifest(&[])[..32]);
+    raw[..10].copy_from_slice(b"CYXRTS02\x02\0");
+    raw[12..14].copy_from_slice(&(selectors.len() as u16).to_le_bytes());
+    for (record, &selector) in raw[32..].chunks_exact_mut(96).zip(selectors) {
+        // Use one image across all four roots. The signed selector, not
+        // image equality, determines which roots may run in RT_SOFT.
+        record.copy_from_slice(&manifest(&[1])[32..128]);
+        record[..2].copy_from_slice(&selector.to_le_bytes());
+    }
+    raw
+}
+
+fn sign_v2(signer: &SigningKey, config: [u8; 32], raw: &[u8]) -> [u8; 64] {
+    let digest: [u8; 32] = Sha256::digest(raw).into();
+    signer
+        .sign(&[b"CYX/STARTUP-REALTIME-SOFT/v2".as_slice(), &config, &digest].concat())
+        .to_bytes()
+}
+
+#[test]
+fn realtime_v2_binds_cpu0_and_keeps_omitted_roots_general() {
+    with_catalog(|catalog, policy, signer| {
+        for selectors in [&[0][..], &[2][..], &[0, 1, 2, 3][..]] {
+            let raw = manifest_v2(selectors);
+            let grant = catalog
+                .qualify_realtime(policy, &raw, &sign_v2(signer, policy.digest(), &raw))
+                .unwrap();
+            assert_eq!(grant.len(), selectors.len());
+            for selector in 0..=3 {
+                let expected = selectors.contains(&selector);
+                assert_eq!(grant.contains_selector(selector), expected);
+                assert_eq!(
+                    grant
+                        .contract_for(selector, [1; 32], 1_000)
+                        .unwrap()
+                        .map(|c| c.anchor_ns),
+                    expected.then_some(1_005)
+                );
+            }
+            assert_eq!(grant.contract_for(4, [1; 32], 0), Err(Error::Invalid));
+            if selectors.contains(&0) {
+                assert_eq!(grant.contract_for(0, [2; 32], 0), Err(Error::Unauthorized));
+                assert_eq!(
+                    grant.contract_for(0, [1; 32], u64::MAX),
+                    Err(Error::Invalid)
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn realtime_v2_rejects_wrong_domain_tampering_and_noncanonical_profiles() {
+    with_catalog(|catalog, policy, signer| {
+        let raw = manifest_v2(&[0]);
+        for signature in [
+            sign(signer, policy.digest(), &raw),
+            sign_v2(signer, [0; 32], &raw),
+            sign_v2(signer, policy.digest(), &manifest_v2(&[1])),
+        ] {
+            assert_eq!(
+                catalog.qualify_realtime(policy, &raw, &signature),
+                Err(Error::Unauthorized)
+            );
+        }
+        let reject = |wire: &[u8]| {
+            let sig = sign_v2(signer, policy.digest(), wire);
+            assert_eq!(
+                catalog.qualify_realtime(policy, wire, &sig),
+                Err(Error::Invalid)
+            );
+        };
+        for selectors in [
+            &[][..],
+            &[0, 0][..],
+            &[2, 0][..],
+            &[4][..],
+            &[0, 1, 2, 3, 4][..],
+        ] {
+            reject(&manifest_v2(selectors));
+        }
+        for (index, value) in [
+            (7, b'1'),
+            (8, 1),
+            (24, 2),
+            (25, 1),
+            (34, 0),
+            (35, 1),
+            (104, 1),
+            (415, 1),
+        ] {
+            let mut malformed = raw;
+            malformed[index] = value;
+            reject(&malformed);
+        }
+        reject(&raw[..320]);
+        reject(&raw[..415]);
+        let mut extended = raw.to_vec();
+        extended.push(0);
+        reject(&extended);
+        // A v1 body with an actual nonzero package digest cannot select CPU0.
+        let mut legacy = manifest(&[1]);
+        legacy[32] = 0;
+        assert_eq!(
+            catalog.qualify_realtime(policy, &legacy, &sign(signer, policy.digest(), &legacy)),
+            Err(Error::Invalid)
+        );
+    });
+}

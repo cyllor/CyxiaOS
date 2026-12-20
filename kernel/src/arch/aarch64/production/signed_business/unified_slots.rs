@@ -1,18 +1,9 @@
-//! Explicit business CPU-slot record map (V0.30.3 C3 default slice).
-//!
-//! This module is the single place that resolves a dense CPU slot (the
-//! boot-order execution index reported by `cpu::slot()`) to a fixed
-//! business-table record. Every caller uses the explicit `BusinessRecord`
-//! table rather than `slot - 1` / `index + 1` arithmetic; a slot with no
-//! record returns `None` and fails closed.
-//!
-//! The default AArch64 signed path has four fixed records,
-//! `RECORD_SLOTS = [1, 2, 3, 0]`: records 0..2 are the three fixed RT worker
-//! CPUs and record 3 is the CPU0 GENERAL record. `BUSINESS_CORES = 3` remains
-//! only the fixed RT worker count; it is not a record count or a capacity.
-//! Record 3's TID is `base + 4 = 0x104` (never the ordinary group TID
-//! `0x100`) and its ASID is `0xB0` (outside the worker slot ASIDs
-//! `0xB1..0xB3`, the child `0xB4` and the FILE owner `0xB5`).
+//! The physical CPU slot indexes permits and completion mailboxes. Each
+//! sealed logical root has its own record, backing, actor, TID and ASID.
+//! They use the same initial order [1, 2, 3, 0]. The GENERAL pool changes
+//! which logical root a slot executes without changing either identity.
+//! CPU0 begins with record 3 (TID 0x104, ASID 0xB0). A v2 signed policy
+//! may bind it to RT_SOFT. The three secondary SGI targets stay distinct.
 //!
 //! The table is structure only. It grants no scheduling authority: every
 //! turn revalidates `A = online ∩ healthy ∩ admitted`, affinity, generation,
@@ -23,7 +14,7 @@
 ///
 /// `tid_offset` is added to `BUSINESS_THREAD_ID_BASE`; offset zero is the
 /// ordinary group thread id and is never a business-record identity.
-/// `asid` is the 16-bit ASID's low byte used by that record's pinned root.
+/// `asid` is the 16-bit ASID's low byte used by that record's sealed root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BusinessRecord {
     pub(super) slot: usize,
@@ -31,7 +22,7 @@ pub(super) struct BusinessRecord {
     pub(super) asid: u8,
 }
 
-/// Fixed record order: worker records first, the CPU0 GENERAL record last.
+/// Fixed record order with the original CPU0 identity last.
 pub(super) const RECORD_SLOTS: [usize; 4] = [1, 2, 3, 0];
 
 /// Number of fixed business records described by [`RECORD_SLOTS`].
@@ -53,7 +44,7 @@ pub(super) const RECORDS: [BusinessRecord; 4] = [
         tid_offset: 3,
         asid: 0xB3,
     },
-    // CPU0 is an ordinary GENERAL record with an explicit identity. Its TID
+    // CPU0 has its own record for GENERAL or signed RT_SOFT. Its TID
     // must not be the group/base id (offset zero); 0xB0 is not owned by a
     // worker, the group child, or the FILE owner.
     BusinessRecord {
@@ -153,7 +144,7 @@ pub(super) const fn asid(slot: usize) -> Option<u8> {
     }
 }
 
-/// One observation of the protected, pinned signed roster. The dispatch
+/// One observation of the protected signed roster. The dispatch
 /// permit and scheduler credit are still required after selecting a CPU.
 pub(super) struct Qualification {
     pub(super) online: u64,

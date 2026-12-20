@@ -8,14 +8,14 @@ use std::ops::Range;
 
 struct Memory {
     bytes: RefCell<[u8; 4096]>,
-    fail_write: Cell<u64>,
+    fail_write: Cell<Option<(u64, Errno)>>,
 }
 
 impl Memory {
     fn new() -> Self {
         Self {
             bytes: RefCell::new([0; 4096]),
-            fail_write: Cell::new(0),
+            fail_write: Cell::new(None),
         }
     }
     fn range(address: u64, length: usize) -> Result<Range<usize>, Errno> {
@@ -52,8 +52,8 @@ impl UserMemory for Memory {
         Self::range(address, count).map(|_| ())
     }
     fn write(&self, address: u64, bytes: &[u8]) -> Result<(), Errno> {
-        if self.fail_write.get() == address {
-            return Err(Errno::Fault);
+        if let Some((_, error)) = self.fail_write.get().filter(|(at, _)| *at == address) {
+            return Err(error);
         }
         self.bytes.borrow_mut()[Self::range(address, bytes.len())?].copy_from_slice(bytes);
         Ok(())
@@ -74,14 +74,14 @@ fn copyout_abort_does_not_publish_a_half_pair_or_lose_a_right() {
     let mut pipes = Pipes::new();
     let memory = Memory::new();
     let pair = regs(199, &[1, u64::from(1 | O_CLOEXEC | O_NONBLOCK), 0, 24]);
-    memory.fail_write.set(24);
+    memory.fail_write.set(Some((24, Errno::Fault)));
     assert_eq!(
         descriptors.local_ipc(&mut pipes, &memory, &pair),
         Err(Errno::Fault)
     );
     assert_eq!(pipes.free(), pipes.capacity());
     assert_eq!(objects.snapshot().live, 0);
-    memory.fail_write.set(0);
+    memory.fail_write.set(None);
     assert_eq!(descriptors.local_ipc(&mut pipes, &memory, &pair), Ok(0));
     assert_eq!(memory.get(24), 1 << 32);
     assert_eq!(descriptors.close_on_exec(0), Ok(true));
@@ -103,15 +103,25 @@ fn copyout_abort_does_not_publish_a_half_pair_or_lose_a_right() {
     memory.vector_pair(400, 416);
     memory.set(132, 512);
     let recv = regs(212, &[1, 100, 0x40000000]);
-    memory.fail_write.set(512);
+    // Even an EAGAIN after writing the payload or control must leave the
+    // message and its ticket available for a fresh userspace recvmsg.
     let before = objects.snapshot();
-    assert_eq!(
-        descriptors.local_ipc(&mut pipes, &memory, &recv),
-        Err(Errno::Fault)
-    );
-    assert_eq!(objects.snapshot(), before);
-    assert_eq!(descriptors.identity(w), Err(Errno::Badf));
-    memory.fail_write.set(0);
+    for (at, error) in [
+        (512, Errno::Fault),
+        (512, Errno::Again),
+        (140, Errno::Again),
+    ] {
+        memory.fail_write.set(Some((at, error)));
+        assert_eq!(
+            descriptors.local_ipc(&mut pipes, &memory, &recv),
+            Err(error)
+        );
+        assert_eq!(&memory.bytes.borrow()[400..402], b"ab");
+        assert_eq!(objects.snapshot(), before);
+        assert_eq!(descriptors.queued_rights(), 1);
+        assert_eq!(descriptors.identity(w), Err(Errno::Badf));
+    }
+    memory.fail_write.set(None);
     assert_eq!(descriptors.local_ipc(&mut pipes, &memory, &recv), Ok(5));
     assert_eq!(&memory.bytes.borrow()[400..402], b"ab");
     assert_eq!(&memory.bytes.borrow()[416..419], b"cde");
@@ -122,6 +132,11 @@ fn copyout_abort_does_not_publish_a_half_pair_or_lose_a_right() {
     assert_eq!(memory.get(148), 0);
     assert_eq!(descriptors.identity(w), Ok(identity));
     assert_eq!(descriptors.close_on_exec(w), Ok(true));
+    assert_eq!(descriptors.queued_rights(), 0);
+    assert_eq!(
+        descriptors.local_ipc(&mut pipes, &memory, &recv),
+        Err(Errno::Again)
+    );
     descriptors.close_all(&mut pipes).unwrap();
     assert_eq!(objects.snapshot().references, 0);
     assert_eq!(pipes.free(), pipes.capacity());

@@ -35,6 +35,7 @@ pub(super) fn build(default_catalog: bool) {
     let native_owner = env::var_os("CARGO_FEATURE_V0303_NATIVE_OWNER_TRIAL").is_some();
     let dynamic_runtime = env::var_os("CARGO_FEATURE_V0303_DYNAMIC_RUNTIME_TRIAL").is_some();
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_package)");
+    println!("cargo:rustc-check-cfg=cfg(cyxia_mobile_roots)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_task_services)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_owner_package)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_read_client)");
@@ -178,6 +179,17 @@ pub(super) fn build(default_catalog: bool) {
         fs::write(out.join(name), load(input, name, min, max)).expect(name);
     }
     println!("cargo:rustc-cfg=cyxia_business_package");
+    // Plain, individually sealed ABI3 roots have no CPU-local service
+    // dependencies. Never move an admitted periodic contract or an owner
+    // with an independent VM, device, or completion reservation.
+    if !has_realtime
+        && !has_grants
+        && owner_inputs == 0
+        && env::var_os("CARGO_FEATURE_V020_PRODUCTION_RESIDENT_NET").is_none()
+        && env::var("CYXIA_COMPLETION_SUPPLY").as_deref() != Ok("1")
+    {
+        println!("cargo:rustc-cfg=cyxia_mobile_roots");
+    }
     if has_realtime {
         realtime::stage(input, &out);
     }

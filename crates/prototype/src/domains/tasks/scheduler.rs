@@ -1997,6 +1997,112 @@ impl Scheduler {
             .spec
             .allowed_mask)
     }
+    /// Current home of this exact incarnation. A lookup is not a grant.
+    pub fn thread_cpu(&self, key: ObjectKey) -> Result<usize, Error> {
+        let t = self.threads[self.thread(key)?]
+            .as_ref()
+            .ok_or(Error::Stale)?;
+        Ok(usize::from(t.spec.cpu))
+    }
+
+    /// Exchange two stopped GENERAL roots under the same gate as dispatch.
+    /// The caller holds both execution contexts, proves their physical stop,
+    /// revalidates the live layout and publishes the new ownership before
+    /// releasing the gate. This operation only transfers scheduler placement.
+    ///
+    /// A pair of full-window promises cannot move one at a time. Require a
+    /// single root on each CPU and a clean aligned window on both sides.
+    /// That preserves every physical debit, including a late receipt, without
+    /// cloning a budget or rolling back a partially committed relocation.
+    pub fn exchange_runnable(
+        &mut self,
+        first: ObjectKey,
+        first_cpu: usize,
+        second: ObjectKey,
+        second_cpu: usize,
+        layout: CpuLayout,
+        now: u64,
+    ) -> Result<(), Error> {
+        if first == second || first_cpu == second_cpu {
+            return Err(Error::Conflict);
+        }
+        if !layout.permits(first_cpu) || !layout.permits(second_cpu) {
+            return Err(Error::Auth);
+        }
+        // Reject a stale proposal before advancing the clock or touching
+        // unrelated RT jobs, even when only the second placement is stale.
+        if now < self.last_now {
+            return Err(Error::Stale);
+        }
+        let period = self.profile.window_ns();
+        let window = now / period;
+        let remaining = period - now % period;
+        now.checked_add(remaining).ok_or(Error::Overflow)?;
+        let pair = (1u64 << first_cpu) | (1u64 << second_cpu);
+        let check = |key, cpu: usize| {
+            self.check_recovery_floor(cpu, layout.generation)?;
+            let i = self.thread(key)?;
+            let t = self.threads[i].as_ref().ok_or(Error::Stale)?;
+            let c = &self.cpus[cpu];
+            if usize::from(t.spec.cpu) != cpu || c.home_slots & (1 << i) == 0 {
+                return Err(Error::Stale);
+            }
+            if t.spec.allowed_mask & pair != pair {
+                return Err(Error::Auth);
+            }
+            if t.realtime.is_some() {
+                return Err(Error::Unsupported);
+            }
+            // A root with an independent stop token must use the owner
+            // transition that consumes it and advances the owner epoch.
+            #[cfg(feature = "unified-cpu-pool")]
+            if self.owners[i].as_ref().is_some_and(|owner| {
+                owner.thread().id == key.id && owner.thread().generation == key.generation
+            }) {
+                return Err(Error::Unsupported);
+            }
+            if c.home_slots != 1 << i
+                || c.credit.is_some()
+                || c.completion.is_some()
+                || self.completion_slots & (1 << i) != 0
+                || self.active_dispatches().any(|a| a.grant.thread == key)
+            {
+                return Err(Error::Busy);
+            }
+            if c.quarantine_generation != 0 || t.state != RunState::Runnable {
+                return Err(Error::NotReady);
+            }
+            // Project roll() without mutating either ledger. A broker may
+            // have charged a thread without spending any of its home CPU.
+            if (c.window == window && (c.spent != 0 || t.spent != 0))
+                || (c.carry_window == window && c.carry_spent != 0)
+                || (t.carry_window == window && t.carry_spent != 0)
+                || t.spec.minimum_ns > remaining
+            {
+                return Err(Error::Budget);
+            }
+            Ok(i)
+        };
+        let a = check(first, first_cpu)?;
+        let b = check(second, second_cpu)?;
+        // Both singleton sets are live, free of credit and have no remote
+        // service. Their existing promises fit the same immutable profile.
+        self.roll(first_cpu, now)?;
+        self.roll(second_cpu, now)?;
+        let [Some(left), Some(right)] = self
+            .threads
+            .get_disjoint_mut([a, b])
+            .map_err(|_| Error::Stale)?
+        else {
+            return Err(Error::Stale);
+        };
+        core::mem::swap(&mut left.spec.cpu, &mut right.spec.cpu);
+        self.cpus[first_cpu].home_slots = 1 << b;
+        self.cpus[second_cpu].home_slots = 1 << a;
+        self.last_now = now;
+        Ok(())
+    }
+
     pub fn relocate(
         &mut self,
         key: ObjectKey,

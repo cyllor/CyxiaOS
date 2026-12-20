@@ -56,6 +56,23 @@ def verify_cpu0_budget_samples(samples: list) -> None:
             "CPU0 idle delta exceeds the observed interval")
 
 
+def verify_startup_recovery(recovery: list, trace_size: int, expect_business: bool) -> None:
+    early = trace_size == SIGNED_EARLY_TRACE_BYTES
+    first = 0 if early else 1
+    roster_end = 3 + len(ROLES)
+    # UART precedes the stopped trace. Its replay below binds three versus
+    # four business preparations to the precise signed wire version.
+    if expect_business:
+        ends = (roster_end + 3, roster_end + 4) if early else (roster_end + 3,)
+    else:
+        ends = (3, roster_end)
+    steps = [step for step, _, _ in recovery]
+    require(trace_size in (SIGNED_TRACE_BYTES, SIGNED_EARLY_TRACE_BYTES)
+            and any(steps == list(range(first, end)) for end in ends)
+            and all(0 < used <= quota == RECOVERY_NS for _, used, quota in recovery),
+            "signed startup lacks a Recovery settlement")
+
+
 def verify_resident_budget(lines: list, progress: list) -> list:
     samples = rows(lines, "V020_SIGNED_RESIDENT_CPU")
     require(len(progress) - 1 <= len(samples) <= len(progress),
@@ -522,14 +539,7 @@ def boot(binary: str, elf: Path, output: Path, timeout: float, disk: Path | None
                             "unexpected business workload on a lifecycle-only image")
                 recovery = rows(lines, "V020_SIGNED_RESIDENT_RECOVERY")
                 media_budget = rows(lines, "V020_SIGNED_MEDIA_BUDGET")
-                first_step = 0 if early_boot else 1
-                steps = [step for step, _, _ in recovery]
-                complete_steps = list(range(first_step, 3 + len(ROLES) + (3 if expect_business else 0)))
-                require(trace_size in (SIGNED_TRACE_BYTES, SIGNED_EARLY_TRACE_BYTES)
-                        and (steps == complete_steps
-                             or (not expect_business and steps == list(range(first_step, 3))))
-                        and all(0 < used <= quota == RECOVERY_NS for _, used, quota in recovery),
-                        "signed startup lacks a Recovery settlement")
+                verify_startup_recovery(recovery, trace_size, expect_business)
                 ready = lines.index(f"V020_SIGNED_RESIDENT_BOOT a={epoch} b={len(ROLES)} c=0")
                 last_settlement = max(i for i, line in enumerate(lines)
                                       if line.startswith("V020_SIGNED_RESIDENT_RECOVERY "))
