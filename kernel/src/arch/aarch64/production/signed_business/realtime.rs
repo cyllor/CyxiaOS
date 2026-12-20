@@ -135,8 +135,15 @@ pub(super) fn activate(
 }
 
 fn root_slot(key: ObjectKey) -> Option<usize> {
-    let slot = usize::try_from(key.id.checked_sub(BUSINESS_THREAD_ID_BASE)?).ok()?;
-    (1..=BUSINESS_CORES).contains(&slot).then_some(slot)
+    // Resolve the three fixed RT worker identities from the explicit record
+    // table. The CPU0 GENERAL record (record 3, TID base + 4) is never an RT
+    // root; no arithmetic stride over the legacy worker count is used.
+    super::unified_slots::RECORD_SLOTS
+        .into_iter()
+        .find(|&slot| {
+            slot != 0
+                && super::unified_slots::thread_id(slot, BUSINESS_THREAD_ID_BASE) == Some(key.id)
+        })
 }
 
 pub(super) fn dispatched(scheduler: &Scheduler, dispatch: Dispatch) {

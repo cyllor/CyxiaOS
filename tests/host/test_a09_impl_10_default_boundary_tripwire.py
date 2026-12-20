@@ -341,16 +341,16 @@ BOUNDARY_SNIPPETS = {
             "pub(crate) fn worker(slot: usize) -> ! {",
         ),
         (
-            "business storage is slot-1 indexed",
+            "business storage uses the explicit four-record table",
             SIGNED_BUSINESS,
-            "    let storage = backing(slot - 1);",
+            "    let storage = backing(business_record(slot));",
         ),
         (
             "on_signed_cpu requires all REQUIRED_ONLINE slots",
             SIGNED_BUSINESS,
             "        && ONLINE.load(Ordering::Acquire) == REQUIRED_ONLINE",
         ),
-        ("settlement CPUS is four", SETTLEMENT, "const CPUS: usize = 4;"),
+        ("settlement CPUS is four", SETTLEMENT, "const CPUS: usize = cyxia_contracts::CPU_CAPACITY;"),
         (
             "settlement mailbox array is four slots",
             SETTLEMENT,
@@ -372,9 +372,9 @@ BOUNDARY_SNIPPETS = {
             "    let finished_ns = now_ns();",
         ),
         (
-            "settlement finish slot-1 underflow hazard remains",
+            "settlement finish resolves the explicit record table",
             SETTLEMENT_FINISH,
-            "    let index = slot - 1;",
+            "    let Some(index) = settlement::settlement_record_index(slot) else {",
         ),
     ),
     "scheduler_layout_has_no_per_cpu_lifecycle": (
@@ -538,12 +538,7 @@ class A09I10DefaultBoundaryTripwire(unittest.TestCase):
             ),
             (
                 SETTLEMENT_FINISH,
-                '#[cfg(feature = "unified-cpu-pool")]\n'
                 '    let Some(index) = settlement::settlement_record_index(slot) else {',
-            ),
-            (
-                SETTLEMENT_FINISH,
-                '#[cfg(not(feature = "unified-cpu-pool"))]\n    let index = slot - 1;',
             ),
         )
         for relative, snippet in entries:

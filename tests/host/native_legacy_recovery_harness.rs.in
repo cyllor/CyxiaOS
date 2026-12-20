@@ -6,7 +6,9 @@ use core::ptr::addr_of_mut;
 use core::mem::MaybeUninit;
 use std::cell::Cell;
 use std::sync::{Mutex, Condvar};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU64, Ordering};
+extern crate self as cyxia_contracts;
+pub const CPU_CAPACITY: usize = 8;
 use std::time::Duration;
 use crate::domains::{ObjectKey, Error as SchedulerError,
     tasks::{Scheduler, ThreadSpec, CpuLayout, RunState, Dispatch}};
@@ -112,6 +114,7 @@ fn poll_later(){
     POLL_PAUSE.point();std::thread::yield_now();
 }
 fn signal_scheduler_event(){} // architecture wake hint, never credit or stop proof
+// ACTUAL_UNIFIED_SLOTS
 // ACTUAL_THREAD
 // ACTUAL_SCHEDULER_LOCK
 fn with_scheduler<T>(f:impl FnOnce(&mut Scheduler)->T)->T{try_scheduler(f).expect("test owns scheduler")}

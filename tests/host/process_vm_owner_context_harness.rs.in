@@ -217,8 +217,8 @@ mod native {
             assert_eq!(authorize(first.actor).unwrap().1, 3);
             assert_eq!(authorize(first.actor).unwrap().0, owner);
             drop(migrated);
-            cpu::SLOT.store(4, Ordering::Relaxed);
-            assert!(activate(first_token).is_err(), "platform reserve CPU slots exceed this VM profile's four targets");
+            cpu::SLOT.store(8, Ordering::Relaxed);
+            assert!(activate(first_token).is_err(), "platform reserve CPU slots exceed shared CPU capacity");
             cpu::SLOT.store(2, Ordering::Relaxed);
             assert!(!ledger_context(), "CPU2 is not implicit owner authority");
             let meta_auth = probe(PAGE_GATE_PROBE_METADATA_AUTH_REJECTED);

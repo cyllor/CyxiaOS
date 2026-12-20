@@ -30,6 +30,7 @@ def source_program():
         "use native_turn::NATIVE_TURN_NS;",
         declaration((ROOT / "crates/kernel-core/src/control_plane/cpu0_v0199.rs").read_text(),
                     "BUSINESS_THREAD_ID_BASE"),
+        '#[path = "' + str(ADAPTER.with_name("unified_slots.rs")) + '"] mod unified_slots;',
     ))
     implementation = "\n".join(block(native, signature) for signature in (
         "pub(super) struct Turn {", "fn root_slot(", "fn stopped(", "pub(super) fn settle_dispatch(", "fn settled(",

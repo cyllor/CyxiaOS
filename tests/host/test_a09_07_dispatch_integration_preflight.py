@@ -180,7 +180,7 @@ class A0907DispatchIntegrationPreflight(unittest.TestCase):
         self.assert_boundary(
             business, "pub(crate) fn worker(slot: usize) -> ! {"
         )
-        self.assert_boundary(settlement, "const CPUS: usize = 4;")
+        self.assert_boundary(settlement, "const CPUS: usize = cyxia_contracts::CPU_CAPACITY;")
         self.assert_boundary(
             settlement,
             "static MAILBOXES: [Mailbox<Request, Receipt>; CPUS] = [const { Mailbox::new() }; CPUS];",
@@ -190,7 +190,7 @@ class A0907DispatchIntegrationPreflight(unittest.TestCase):
         self.assert_boundary(settlement, "    let finished_ns = now_ns();")
         self.assert_boundary(
             "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs",
-            "    let index = slot - 1;",
+            "    let Some(index) = settlement::settlement_record_index(slot) else {",
         )
         self.assert_boundary(
             "kernel/src/arch/aarch64/production/role_loader.rs",

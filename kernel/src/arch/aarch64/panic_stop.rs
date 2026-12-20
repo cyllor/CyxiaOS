@@ -18,7 +18,7 @@ use cyxia_arch_aarch64::{cpu, timer};
 use cyxia_driver_gicv2::{CpuTargets, Gic, IrqAck};
 
 #[cfg(feature = "v020-production")]
-pub(crate) const CPU_CAPACITY: usize = 4; // exception scratch and evidence format
+pub(crate) const CPU_CAPACITY: usize = cyxia_contracts::CPU_CAPACITY; // shared slot capacity
 #[cfg(feature = "v020-production")]
 const SUPPORTED_CPU_MASK: u64 = (1 << CPU_CAPACITY) - 1;
 #[cfg(feature = "v020-production")]
@@ -150,8 +150,8 @@ static CYXIA_STOP_EVIDENCE: StopRecord = StopRecord {
 const _: () = {
     assert!(core::mem::size_of::<StopRecord>() == 4096);
     assert!(core::mem::offset_of!(StopRecord, cpus) == 88);
-    assert!(core::mem::offset_of!(StopRecord, uart_began) == 280);
-    assert!(core::mem::offset_of!(StopRecord, uart_status) == 312);
+    assert!(core::mem::offset_of!(StopRecord, uart_began) == 472);
+    assert!(core::mem::offset_of!(StopRecord, uart_status) == 504);
     assert!(core::mem::size_of::<StopCpu>() == 48);
 };
 

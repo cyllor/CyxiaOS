@@ -52,20 +52,25 @@ pub(super) struct Root {
 }
 
 fn known_backing(storage: *mut Backing, binding: Binding) -> bool {
+    let Some(_) = unified_slots::record_of(binding.slot) else {
+        return false;
+    };
     if binding.epoch == 0
         || binding.epoch == CLOSED
         || binding.actor.generation == 0
-        || !(1..=BUSINESS_CORES).contains(&binding.slot)
     {
         return false;
     }
-    for index in 0..BUSINESS_CORES {
+    for index in 0..BUSINESS_RECORDS {
         if storage == backing(index) {
-            let slot = index + 1;
+            let slot = record_slot(index);
             return binding.slot == slot
-                && binding.actor.id == BUSINESS_THREAD_ID_BASE + slot as u64
+                && binding.actor.id
+                    == unified_slots::thread_id(slot, BUSINESS_THREAD_ID_BASE)
+                        .unwrap_or_else(|| fatal(BUSINESS_FAULT))
                 && binding.actor.generation == binding.epoch
-                && binding.asid == 0xB0 + slot as u8;
+                && binding.asid
+                    == unified_slots::asid(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT));
         }
     }
     #[cfg(cyxia_business_task_services)]
@@ -226,13 +231,10 @@ impl Root {
     /// Only the ordinary root for this exact backing can supply the worker
     /// identity. A child or FILE root may share the slot, never the backing.
     pub(super) fn business_actor(self, slot: usize, epoch: u64) -> Option<Identity> {
-        if !(1..=BUSINESS_CORES).contains(&slot) {
+        if unified_slots::record_of(slot).is_none() {
             return None;
         }
-        #[cfg(feature = "unified-cpu-pool")]
-        let record = unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT));
-        #[cfg(not(feature = "unified-cpu-pool"))]
-        let record = slot - 1;
+        let record = business_record(slot);
         if self.binding.slot != slot
             || self.binding.epoch != epoch
             || self.storage != backing(record)
@@ -299,8 +301,17 @@ impl Root {
             return Ok(());
         }
         let allowed = match cpu::registered_slot() {
-            // Admission close does not discard CPU0's existing cleanup debt.
-            Some(0) => published == 0 && (epoch == 0 || epoch == CLOSED),
+            // CPU0 is the staging owner before publication, and it now also
+            // owns the explicit GENERAL record 3 after publication. Keep the
+            // former staging rule and add the same exact binding/epoch rule
+            // used by the worker records for the live/CLOSED CPU0 root.
+            // Admission close does not discard cleanup debt.
+            Some(0) => {
+                published == 0 && (epoch == 0 || epoch == CLOSED)
+                    || (self.binding.slot == 0
+                        && published == self.binding.epoch
+                        && (epoch == self.binding.epoch || epoch == CLOSED))
+            }
             Some(slot) => {
                 slot == self.binding.slot
                     && published == self.binding.epoch

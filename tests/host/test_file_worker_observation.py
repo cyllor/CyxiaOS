@@ -191,7 +191,7 @@ class WorkerDecodeTests(unittest.TestCase):
     def test_malformed_or_wrong_identity_records_are_rejected(self):
         for changes in ({"state": 0}, {"state": 3}, {"magic": 0}, {"version": 2}, {"reserved": 1},
                         {"cpu": 2}, {"base_thread_id": 258}, {"base_thread_generation": 2},
-                        {"origin": 11}, {"raw_error": 21}, {"scheduler_active_mask": 16},
+                        {"origin": 11}, {"raw_error": 21}, {"scheduler_active_mask": 256},
                         {"entered": 2}, {"run_state": 0}, {"dispatch_sequence": 0}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 observer.decode_worker(worker_record(**changes))

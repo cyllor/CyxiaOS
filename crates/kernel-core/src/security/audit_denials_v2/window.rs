@@ -6,6 +6,7 @@
 //! establish an initial watermark; slot reuse must not expose old counts.
 //! This module does not implement native writer handoff or role11 delivery.
 use super::{DENY_REASON_COUNT, DenialCounters, Error};
+use cyxia_contracts::CPU_CAPACITY;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Subject {
@@ -32,7 +33,7 @@ pub fn sample(
     version: u64,
     subject: Subject,
 ) -> Result<Sample, Error> {
-    if cpu >= 4 || boot == 0 || version == 0 {
+    if cpu >= CPU_CAPACITY || boot == 0 || version == 0 {
         return Err(Error::Invalid);
     }
     let row = match subject {
@@ -75,10 +76,10 @@ impl Delta {
 
 /// The consumer retains the last four samples; aggregation never clears a
 /// producer. Exactly one sample from each fixed CPU is required.
-pub fn delta(old: &[Sample; 4], new: &[Sample; 4]) -> Result<Delta, Error> {
+pub fn delta(old: &[Sample; CPU_CAPACITY], new: &[Sample; CPU_CAPACITY]) -> Result<Delta, Error> {
     let mut total = [0u128; DENY_REASON_COUNT];
     let mut missing = 0u32;
-    for cpu in 0..4 {
+    for cpu in 0..CPU_CAPACITY {
         let a = &old[cpu];
         let b = &new[cpu];
         if a.cpu != cpu
@@ -113,8 +114,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn four_cpu_delta_uses_existing_reason_mapping_and_never_resets() {
-        let mut counters: [DenialCounters; 4] = core::array::from_fn(|_| DenialCounters::new());
+    fn capacity_cpu_delta_uses_existing_reason_mapping_and_never_resets() {
+        let mut counters: [DenialCounters; CPU_CAPACITY] =
+            core::array::from_fn(|_| DenialCounters::new());
         let old =
             core::array::from_fn(|cpu| sample(&counters[cpu], cpu, 1, 1, Subject::System).unwrap());
         for c in &mut counters {
@@ -125,8 +127,8 @@ mod tests {
         let new =
             core::array::from_fn(|cpu| sample(&counters[cpu], cpu, 1, 2, Subject::System).unwrap());
         let result = delta(&old, &new).unwrap();
-        assert_eq!(result.counts()[1], 4);
-        assert_eq!(result.counts()[31], 4);
+        assert_eq!(result.counts()[1], CPU_CAPACITY as u64);
+        assert_eq!(result.counts()[31], CPU_CAPACITY as u64);
         assert_eq!(result.missing(), 0);
         assert_eq!(counters[0].system().counters()[1], 1);
     }
@@ -151,7 +153,7 @@ mod tests {
         new[2].counts[1] = 1;
         assert_eq!(delta(&old, &new).err(), Some(Error::Stale));
         assert_eq!(
-            sample(&c, 4, 1, 1, Subject::System).err(),
+            sample(&c, CPU_CAPACITY, 1, 1, Subject::System).err(),
             Some(Error::Invalid)
         );
     }

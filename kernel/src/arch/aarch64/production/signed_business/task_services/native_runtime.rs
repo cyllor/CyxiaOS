@@ -2821,7 +2821,7 @@ impl Group {
         let returned=if shared {
             enter_tracked(GROUP_CPU,context,tables,exec,deadline,Some(self))
         }else{
-            enter(GROUP_CPU-1,context,tables,exec,deadline)
+            enter(super::super::business_record(GROUP_CPU),context,tables,exec,deadline)
         };
         let Some(returned)=returned else{return (RunState::Runnable,0,false);};
         count(6,1);

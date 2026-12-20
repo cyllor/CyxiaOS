@@ -24,6 +24,7 @@ BUILD = ROOT / "kernel/build.rs"
 
 HARNESS = r'''
 const BUSINESS_CORES: usize = 3;
+const BUSINESS_RECORDS: usize = 4;
 const BUSINESS_FAULT: u64 = 0x5342_0001;
 fn fatal(_: u64) -> ! { panic!("fatal") }
 #[path = "ACTUAL_COMPLETION_SUPPLY"]
@@ -45,6 +46,9 @@ const RESERVE: u64 = 1_000_000;
 fn layout() -> CpuLayout {
     CpuLayout { business_mask: 0b1110, healthy_mask: 0b1110, generation: 7 }
 }
+fn cpu0_layout() -> CpuLayout {
+    CpuLayout { business_mask: 0b1111, healthy_mask: 0b1111, generation: 7 }
+}
 fn key(id: u64) -> ObjectKey { ObjectKey { id, generation: 7 } }
 fn root_spec(cpu: u16, budget_ns: u64) -> ThreadSpec {
     ThreadSpec {
@@ -56,12 +60,23 @@ fn root_spec(cpu: u16, budget_ns: u64) -> ThreadSpec {
         budget_ns,
     }
 }
+fn cpu0_spec(budget_ns: u64) -> ThreadSpec {
+    ThreadSpec {
+        key: key(0x104),
+        group: key(0x100),
+        cpu: 0,
+        allowed_mask: 1,
+        minimum_ns: 0,
+        budget_ns,
+    }
+}
 fn candidate(budget_ns: u64) -> Scheduler {
     let mut s = Scheduler::new();
     s.register_group(key(0x100)).unwrap();
     for cpu in [1u16, 2, 3] {
         s.admit(root_spec(cpu, budget_ns), layout(), 1).unwrap();
     }
+    s.admit(cpu0_spec(budget_ns), cpu0_layout(), 1).unwrap();
     s
 }
 fn wall(cell: &Cell<u64>, step: u64) -> u64 {
@@ -84,7 +99,7 @@ fn candidate_profile_prepays_and_settles_business_then_measured_completion() {
     );
     let mut s = candidate(completion_supply::admission_budget_ns(CPU_BUDGET_NS));
     assert_eq!(s.committed_ns(CPU), CPU_BUDGET_NS - RESERVE);
-    assert_eq!(s.thread_count(), BUSINESS_CORES);
+    assert_eq!(s.thread_count(), BUSINESS_RECORDS);
     let mut paired: Option<CompletionReservation> = None;
     let d = completion_supply::dispatch(
         &mut s, CPU, layout(), 1, NATIVE, HEADROOM, &mut paired,
@@ -159,6 +174,11 @@ fn admitted_rt_contract_falls_back_and_never_uses_paired_supply() {
     for cpu in [1u16, 3] {
         s.admit(root_spec(cpu, CPU_BUDGET_NS - RESERVE), layout(), 1).unwrap();
     }
+    s.admit(
+        cpu0_spec(CPU_BUDGET_NS - RESERVE),
+        cpu0_layout(),
+        1,
+    ).unwrap();
     s.admit_realtime(
         root_spec(2, CPU_BUDGET_NS - RESERVE),
         PeriodicContract {
@@ -171,7 +191,7 @@ fn admitted_rt_contract_falls_back_and_never_uses_paired_supply() {
         layout(),
         1,
     ).unwrap();
-    assert_eq!(s.thread_count(), BUSINESS_CORES);
+    assert_eq!(s.thread_count(), BUSINESS_RECORDS);
     assert_eq!(s.committed_ns(CPU), CPU_BUDGET_NS - RESERVE);
     // The paired API itself refuses coexistence in the RT -> GENERAL order.
     assert_eq!(
@@ -314,9 +334,8 @@ class CompletionSupplyNativeTests(unittest.TestCase):
             'mod completion_supply;', business)
         self.assertIn("completion_supply::dispatch(", business)
         self.assertIn("completion_supply::settle(", business)
-        self.assertIn(
-            "let budget_ns = completion_supply::admission_budget_ns(budget_ns);",
-            business)
+        self.assertIn("completion_supply::admission_budget_ns(budget_ns)", business)
+        self.assertIn("let budget_ns = if slot == 0 {", business)
         self.assertIn("pub(super) const fn admission_budget_ns", module)
         self.assertIn("pub(super) const fn admission_reserve_ns", module)
         self.assertIn("dispatch_with_window_headroom(", business)

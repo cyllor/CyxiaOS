@@ -19,6 +19,7 @@ core::arch::global_asm!(
     options(att_syntax)
 );
 const RAM: u64 = arch::space::RUNTIME_RAM_BYTES;
+const CPUS: usize = cyxia_contracts::CPU_CAPACITY;
 const TIMER: u8 = 239;
 const WAKE: u8 = 240;
 const TLB: u8 = 241;
@@ -41,12 +42,12 @@ impl Stacks {
         ist: [0; 16384],
     };
 }
-static mut STACKS: [Stacks; 3] = [const { Stacks::EMPTY }; 3];
-static APIC_IDS: [AtomicU64; 4] = [const { AtomicU64::new(256) }; 4];
+static mut STACKS: [Stacks; CPUS - 1] = [const { Stacks::EMPTY }; CPUS - 1];
+static APIC_IDS: [AtomicU64; CPUS] = [const { AtomicU64::new(256) }; CPUS];
 static LAPIC: AtomicU64 = AtomicU64::new(0);
 static HPET: AtomicU64 = AtomicU64::new(0);
 static HPET_PERIOD: AtomicU64 = AtomicU64::new(0);
-static TIMER_HZ: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static TIMER_HZ: [AtomicU64; CPUS] = [const { AtomicU64::new(0) }; CPUS];
 static ONLINE: AtomicU64 = AtomicU64::new(0);
 static ENTRY: AtomicU64 = AtomicU64::new(0);
 static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
@@ -55,7 +56,7 @@ static BSP_ID: AtomicU64 = AtomicU64::new(256);
 static FAILURE: AtomicU64 = AtomicU64::new(0);
 static IRQ_HANDLER: AtomicU64 = AtomicU64::new(0);
 static TLB_EPOCH: AtomicU64 = AtomicU64::new(0);
-static TLB_ACK: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static TLB_ACK: [AtomicU64; CPUS] = [const { AtomicU64::new(0) }; CPUS];
 static TLB_GATE: AtomicBool = AtomicBool::new(false);
 // Two bits per physical page: writable, transition, or sealed after real fences.
 static CODE_PHASES: PhaseTable<{ (RAM / 4096 / 32) as usize }> = PhaseTable::new();
@@ -237,7 +238,7 @@ pub fn release_aps(entry: extern "C" fn(usize) -> !) -> Result<(), Error> {
             Ordering::Acquire,
         )
         .map_err(|_| Error::Conflict)?;
-    for slot in 1..4 {
+    for slot in 1..CPUS {
         if online & (1 << slot) != 0 {
             wake(slot)?;
         }
@@ -374,8 +375,8 @@ fn stack(slot: usize) -> (u64, u64, u64) {
         )
     }
 }
-fn guard_ranges() -> [(u64, u64); 12] {
-    let mut out = [(0, 0); 12];
+fn guard_ranges() -> [(u64, u64); 3 * CPUS] {
+    let mut out = [(0, 0); 3 * CPUS];
     for (index, address) in [
         core::ptr::addr_of!(__stack_guard_start) as u64,
         core::ptr::addr_of!(__trap_stack_guard) as u64,
@@ -386,7 +387,7 @@ fn guard_ranges() -> [(u64, u64); 12] {
     {
         out[index] = (pa(address), pa(address) + 4096);
     }
-    for slot in 1..4 {
+    for slot in 1..CPUS {
         let stacks = unsafe { core::ptr::addr_of!(STACKS).cast::<Stacks>().add(slot - 1) };
         let addresses = unsafe {
             [
@@ -703,7 +704,7 @@ pub fn synchronize_tlb() -> Result<(), Error> {
     }
     TLB_ACK[slot].store(epoch, Ordering::Release);
     let online = online_cpus();
-    for cpu in 0..4 {
+    for cpu in 0..CPUS {
         if cpu != slot && online & (1 << cpu) != 0 {
             local_apic()
                 .send_fixed(APIC_IDS[cpu].load(Ordering::Relaxed) as u8, TLB)
@@ -711,7 +712,7 @@ pub fn synchronize_tlb() -> Result<(), Error> {
         }
     }
     let end = now_ns().checked_add(100_000_000).ok_or(Error::Timeout)?;
-    while (0..4)
+    while (0..CPUS)
         .any(|cpu| online & (1 << cpu) != 0 && TLB_ACK[cpu].load(Ordering::Acquire) != epoch)
     {
         if now_ns() >= end {
@@ -787,7 +788,7 @@ fn mapping_change_locked(physical: u64, old: u64, new: u64) -> bool {
 #[unsafe(no_mangle)]
 extern "C" fn x86_runtime_mapping_batch_begin() -> u64 {
     let cpu = cpu_slot();
-    if cpu >= 4 {
+    if cpu >= CPUS {
         return 0;
     }
     let Ok(guard) = alias_guard() else {

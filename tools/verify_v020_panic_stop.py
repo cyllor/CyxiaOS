@@ -26,7 +26,8 @@ DMA_DEVICES = ((1, 3), (2, 1), (4, 1))  # (VirtIO device ID, registered queue ma
 SGI = 15
 HEADER = 11
 ROW = 6
-UART = HEADER + ROW * 4
+CPU_CAPACITY = 8
+UART = HEADER + ROW * CPU_CAPACITY
 UART_STATUS = {1: "queued", 2: "fifo_full", 3: "unavailable", 4: "deadline", 5: "console_unconfirmed"}
 SCRATCH_FATAL = 400
 SOFTWARE_STOP_KIND = 16
@@ -58,7 +59,7 @@ def validate_record(data, late_peer=False, cpus=4):
     require(cpus in RESIDENT_CPU_COUNTS and (cpus == 4 or not late_peer),
             "unsupported terminal-stop topology")
     require(len(data) == 4096, "incomplete protected stop record")
-    words = struct.unpack_from("<" + "Q" * (HEADER + ROW * 4), data)
+    words = struct.unpack_from("<" + "Q" * (HEADER + ROW * CPU_CAPACITY), data)
     magic, ready, token, expected, confirmed, unknown, result, began, ended, hz, sent = words[:HEADER]
     require((magic, ready) == (MAGIC, 1), "stop record was never armed after CPU registration")
     require(token == 0x101, "healthy CPU0 did not retain the first-owner generation")

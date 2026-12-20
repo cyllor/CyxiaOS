@@ -77,15 +77,16 @@ def linked_view(image):
 def business_mappings(addr, read):
     backing = addr("V020_SIGNED_BUSINESS_BACKING")
     role_bytes = 29 * PAGE
-    require(backing["size"] == 3 * role_bytes, "invalid signed business backing geometry")
+    require(backing["size"] == 4 * role_bytes, "invalid signed business backing geometry")
     start = backing["pa"]
     tables = struct.Struct("<512Q")
     rights = {}
     contexts = []
-    for slot in range(3):
-        base = start + slot * role_bytes
+    # Four explicit records in the fixed order [CPU1, CPU2, CPU3, CPU0].
+    for record, slot in enumerate((1, 2, 3, 0)):
+        base = start + record * role_bytes
         root_pa = base + (16 + 8) * PAGE
-        pages = read(f"business-{slot + 1}-tables.bin", root_pa, 5 * PAGE)
+        pages = read(f"business-{slot}-tables.bin", root_pa, 5 * PAGE)
         root, image_mid, stack_mid, image_l3, stack_l3 = tables.iter_unpack(pages)
         def single(entries, target):
             indices = [i for i, desc in enumerate(entries) if desc == (target | 3)]

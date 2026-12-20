@@ -145,7 +145,7 @@ message = signature_message(sha256(policy).digest(), manifest)
 ##### 调度和执行约束
 
 - 原有启动目录先验证操作系统配置和业务包，再独立验证实时合同。业务任务在原调度器暂存，全部根任务就绪并满足控制面启动条件后，以同一受保护时刻绑定相对相位。准备和启动等待不占用首个作业周期。
-- [共享时间计算](../../../../crates/contracts/src/realtime.rs) 从绝对起点计算名义释放点。错过的空闲周期直接跳过。未完成作业的阻塞或唤醒保留已用 CPU 和截止时间。已有最低份额、线程上限和每核每 100 毫秒最多 90 毫秒的承诺上限继续生效。
+- [共享时间计算](../../../../crates/contracts/src/realtime.rs) 从绝对起点计算名义释放点。错过的空闲周期直接跳过。未完成作业的阻塞或唤醒保留已用 CPU 和截止时间。已有最低份额、线程上限和每核每 100 毫秒最多 90 毫秒的承诺上限仅适用于明确绑定旧目录的兼容/复现配置，不构成当前默认值或每核额度；当前路径的周期、上限、并行度和时间单位由已冻结的 DeploymentProfile/Budget 声明，同一父域/预算授权的实际 CPU 消耗跨核相加并由 F12 唯一账本消费。
 - [任务调度器](../../../../crates/prototype/src/domains/tasks/scheduler/realtime.rs) 在同一张派发凭据上限制线程、物理 CPU 和作业额度。代办服务与调整派发也受这些限制。临近释放点或截止时间会缩短可用区间。调度器固定存储上限为 52,432 字节，启用实时目录时额外计入每 CPU 192 条的有界观测队列。观测丢失仍必须显式报告且不得删除；owner 于 2026-12-19 批准有界 trace-loss 语义，并按 OW07 follow-up 收敛为最终**交错有界 trace-loss** 口径：`RT_TRACE_LOST` 只记录证据，不重置已完成作业或当前链，完整 `RT_RELEASE→RT_SETTLE*→RT_COMPLETE→expected_release` 链跨 loss 逐条严格校验并累计 completed（此前完成的作业保留）。仅当 loss 后链实际出现 gap/mismatch 时才重同步：放弃当前在飞损坏作业，跳过残留 `RT_SETTLE`/`RT_COMPLETE` 直到下一 `RT_RELEASE`；重同步 release 须落周期网格、晚于此前最后 release 且 `c == b + DEADLINE_NS`，此前 completed 前缀保留；无 loss 时原 mismatch 仍抛原严格错误。`TRACE_LOSS_BOUND=4096` 是累计被抑制 push 数上限（`b` 为累计丢失计数，不是环容量 `RECORDS=192`；真实 artifact 达 540）；仅 periodic 用例（RT owner slot2）的 loss 在 `a==2`、`1 <= b <= 4096`、`c==0`（不饱和）、计数非递减时可容忍，越界/饱和/回退/budget loss 仍为 `TraceLossFailure`（分类 `TRACE_LOSS`）。PASS 要求 `completed_jobs >= 3` 且末尾 `current is None`，不要求全部 completed 都在最后一次 loss 之后；`RT_ANCHOR` 后 progress 仍须 ≥3。budget 用例、丢失超界/饱和、缺失/未闭合、STOP/TAIL、任何 fault 或报告 loss（`V020_SIGNED_REPORT_LOSS`）仍 FAIL；关键义务不得由丢失补足。第一版口径（最后一次 loss 后 ≥3、此前 completed 不计入、bound=192）及旧 native run `50485240118` 的 `TIMEOUT_INCONCLUSIVE` 作为历史保留，不篡改、不改判；详见[owner 决策记录](../../../implementation/f02-owner-decisions-20261219.md) §7.4。
 - [原生任务的停止余量](../../../../kernel/src/arch/aarch64/production/signed_business/native_turn.rs#L27) 在没有实时清单的普通原生目录中也默认生效。普通原生根任务和获准的周期任务在同一张派发凭据内预付 2 毫秒执行片和 2 毫秒停止余量，在可用执行时间过半时请求定时中断。实际收费包括入口、执行和退出开销。定时器触发不证明任务已经停下。任何测得的超支都完整保留，无法证明执行费用时保留原派发。
 - 短窗口和其他任务的临近事件只会退回未进入执行的派发。作业本身剩余不足 4 毫秒时，原生执行器停止该作业。超过退出余量的剩余值由 `RT_TAIL` 和 `RT_STOP` 原因 7 记录，回放要求未用额度加实际扣账恰好等于 Q。原因 1 的预算耗尽检查仍要求余额不超过退出余量。普通任务继续按窗口补充。已切分服务额度的目录中，未选中的根任务保留原有服务额度。
@@ -704,7 +704,7 @@ AI 建议伪造任务销毁、解除容量限制
 
 3. 构造独立 EL0 地址空间、只读代码与不可执行数据、初始化 FP/SIMD/FPCR/FPSR 与栈；只继承显式授予的最低能力。
 
-4. D01在统一合格CPU集合中确定性放置，依据保护预算、硬保证、维护开销和实际容量检查可实现性。REF-A53-QEMU-4原900milli单核承诺仅为旧容量参考，不得在共享控制/维护成本尚未扣除时照搬到每核。成功RUNNABLE为唯一发布点，CPU0无例外。
+4. D01在统一合格CPU集合中确定性放置，依据保护预算、硬保证、维护开销和实际容量检查可实现性。REF-A53-QEMU-4原900milli单核承诺仅为旧目录的历史容量参考，不是当前默认值、下限或每核可复制额度；当前预算由已冻结的 DeploymentProfile/Budget 声明并在 F12 单一父域账本中跨实际 CPU 守恒，CPU 数、CPU ID、业务掩码及是否将 CPU0 排除出普通业务均不产生额度乘数，也不产生免费的控制/维护容量。成功RUNNABLE为唯一发布点，CPU0无例外。
 
 5. task_exit：禁止新能力/调度→停止正在运行的所有者并确认→撤销/完成 IPC→完成 TLB/DMA 依赖→进入可回收；超时不能假装退出。
 
@@ -772,7 +772,7 @@ process_security_tests.rs：状态机/并发/非法创建/无 AI 验收
 
 资源域使用稳定ID+generation，可构成系统/租户/容器/VM/任务层次。CPU硬保证、最大上限、权重与优先级分别定义；硬保证先沿父域及实际CPU可实现性准入，权重不生成保证。运行时、镜像处理和VM设备后端按受保护工作归因计业务或有界共享服务预算，不能免费占用控制额度；容器特权不能修改系统预算、角色或epoch。
 
-CPU预算周期、额度、并行度约束与时间单位由DeploymentProfile和Budget契约声明，不绑定100ms/70ms。每个任务实际CPU区间唯一归账；域内多个任务在多核并行时相加计费。不可归因IRQ/维护进入独立有界系统账；vCPU未被宿主执行的steal不当作Guest执行CPU时间，缺证据标未知。墙钟期限与CPU消耗分开。 原生适配须标识计量来源及有效区间，按调度进入、退出、抢占和异常边界绑定任务、CPU代际与预算授权；仅有墙钟起止差或cpu_billing=false的观测，不得登记为已完成CPU预算扣账。
+CPU预算周期、额度、并行度约束与时间单位由DeploymentProfile和Budget契约声明，不绑定100ms/70ms。每个 BudgetGrant/父域只有一份可消费 Q；CPU 局部只能持有从该父域预扣的委托及派发/并行许可，不得复制 Q 或另设可消费余额。并行实际执行区间相加，按 F12 的 S+U+F=Q 与授权区间守恒；迁移、补额或父周期变更不重置累计消费、未决租约或债务。CPU 资格只决定可调度性，不改变预算。每个任务实际CPU区间唯一归账；域内多个任务在多核并行时相加计费。不可归因IRQ/维护进入独立有界系统账；vCPU未被宿主执行的steal不当作Guest执行CPU时间，缺证据标未知。墙钟期限与CPU消耗分开。 原生适配须标识计量来源及有效区间，按调度进入、退出、抢占和异常边界绑定任务、CPU代际与预算授权；仅有墙钟起止差或cpu_billing=false的观测，不得登记为已完成CPU预算扣账。
 
 迁移顺序为目标资格和交接额度预留→关闭源新增派发→取得源线程停止/上下文保存证明→原子变更任务运行所有者→目标可运行。交接预留不是第二份可消费业务预算；周期ID、累计消费、原资源域、原分片义务和request_id保持，释放按原登记键回账。源停止未知则不在目标执行；可证未使用的目标预留可撤回，不能借此释放源未知义务。
 
@@ -1038,3 +1038,11 @@ F02/F12 的一次准入事务同时消费串行、并行及服务集合的充分
 [静态 Bash 切片](../../../ports/bash-process-v1.md)复用这一生命周期。[终端与信号回归](../../../ports/posix-job-control-phase2.md)分别核对信号跳转、编辑和真实交互。LA-A03 还要求原始二进制与 coreutils 的管道、重定向、状态和前后台切换，不能以静态移植替代。
 
 [Native owner 续体](../../../implementation/v0303-native-owner-continuations.md)把主动停止、静态 TLS、相对重定位、线程槽与 pipe 等待接回同一任务代际。退出前核对 CPU 停止、JIT 写入责任和未决续体。Linux 进程与实时作业不得各自再持有一份可执行资格。
+
+## V0.30.3 CPU0 默认 GENERAL 记录与 resident turn（C3，2026-12-20 裁决）
+
+本版授权默认 AArch64 signed 路径实现一条 CPU0 的 GENERAL 业务记录；记录存在不等于 CPU 资格。固定业务记录为 `BUSINESS_RECORDS=4`，记录序 `RECORD_SLOTS=[1,2,3,0]`（record 0..2 对应 CPU1..3，record 3 对应 CPU0）。`BUSINESS_CORES=3` 只保留为固定 RT worker 数量，不得再作记录长度、容量或资格；`BACKING/CONTEXTS/ROOTS/ACTIVE/STOPPED_ROOTS/IDLE_ARMED/TURNS/GATES/Layout` 以 `BUSINESS_RECORDS` 为长度并以 record 索引，record 查找、身份与结算必须经同一 record 表，不得再由 `slot-1`、`index+1` 或 `1..=BUSINESS_CORES` 推导。记录身份为 `ObjectKey.id = BUSINESS_THREAD_ID_BASE + i + 1`（0x101..0x104）；record 3 的 CPU0 TID 为 0x104，不得别名普通组 0x100。ASID 按 CPU 槽位分配：CPU0 为 0xB0，CPU1..3 为 0xB1..0xB3，子线程 0xB4、file owner 0xB5 不变。CPU0 只持 GENERAL，不得取得 RT_SOFT/RT_STRICT、迁核或 CPU4–7 资格；`allowed_mask=1<<0` 只是任务亲和定位，不是授权；`PREPARED` 等状态掩码只表示记录成员，不是 cpu admitted 或资格。
+
+CPU0 GENERAL 记录只由 `signed_resident` 在同一 Scheduler 的常驻循环内执行有界前景轮次，与角色、console、recovery 和 settlement 工作互斥；不得新增第二 Scheduler、第二 CPU0 worker 路径或 `secondary_entry` 调度。每次 turn 仍重验 `A=online∩healthy∩admitted`、CPU generation、任务 affinity/feature/partition、唯一 owner 与预算；只有 CPU0 当前 online、healthy、代际有效，且其受保护常驻/控制/恢复/完成工作已到整轮静止边界、没有在途或未结预留时，bit0 才可进入动态 admitted 集。清 bit0 本身不是停止证据；进入受保护工作前须关闭新 GENERAL 派发并以不依赖任务自愿让出的强制有界返回/停止路径回收在途执行。CPU0 的 kind 8/9 捕获必须走普通 business capture 路由（record 3 的 ACTIVE/STOPPED_ROOTS），不得误入角色捕获；retire 完成清表、ASID 失效和调度移除后必须返回 CPU0 常驻循环，不得 `park()` 或进入 secondary worker 的停止等待路径。CPU0 观测/进度另定，不得改既有三元组 progress ABI。
+
+在此之前 `cpu0_v0199::BUSINESS_MASK=0b1110`、`permits_business`/`authorize_business_core` 的 CPU0 拒绝、`validate_partition` 的控制/业务互斥只可作历史复现 profile 语义，不得再作为默认路径依据；不得通过把 `BUSINESS_MASK` 翻为 0b1111 取得 CPU0 授权。CPU0 GENERAL 的实际区间只由默认 Scheduler 现有逐线程/逐 CPU 账记一次，不得再记 `Cpu0BudgetLedger` 或第二业务账；本过渡不接 DomainBudget、不启用 `unified-cpu-pool`，不把 LEGACY 窗口值升为规范默认，也不证明 F12 单一父域 Q / `S+U+F=Q` 已实现。统一资格、强制抢占、迁核、CPU0 RT 和 CPU4–7 仍为候选。本条是待撤销的实现边界，不是 CPU0 类型或永久豁免；门状态不变。

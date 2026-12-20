@@ -10,6 +10,9 @@ No command authorizes production or changes the existing static owner format.
 """
 from __future__ import annotations
 
+CPU_CAPACITY = 8
+CPU_MASK = (1 << CPU_CAPACITY) - 1
+
 import argparse
 from hashlib import sha256
 import json
@@ -1000,7 +1003,7 @@ def decode_worker_observation(raw):
             and row["retiring_thread_id"] == 258
             and row["retiring_thread_generation"] == row["expected_epoch"],
             "dynamic worker observation has an invalid CPU2 identity")
-    require(row["layout_healthy_mask"] <= 0b1111,
+    require(row["layout_healthy_mask"] <= CPU_MASK,
             "invalid dynamic worker layout observation")
     masks = (row["scheduler_active_mask"], row["scheduler_quarantine_mask"])
     scheduler = (*masks, row["scheduler_last_now_ns"], row["scheduler_recovery_generation_floor"])
@@ -1013,7 +1016,7 @@ def decode_worker_observation(raw):
         error = None
     else:
         require(row["raw_error"] < len(WORKER_OBSERVATION_ERRORS)
-                and all(mask <= 0b1111 for mask in masks),
+                and all(mask <= CPU_MASK for mask in masks),
                 "invalid dynamic worker scheduler observation")
         error = WORKER_OBSERVATION_ERRORS[row["raw_error"]]
         if origin == 4:

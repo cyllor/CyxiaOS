@@ -480,7 +480,15 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
         let tracked = false;
         #[cfg(cyxia_business_task_services)]
         let tracked = production::signed_business::tracked_entry_active(slot);
-        if (slot != 0 || tracked) && matches!(kind, 8 | 9) {
+        // V0.30.3 C3: CPU0 has an explicit GENERAL business record. A kind
+        // 8/9 capture from that active record is an ordinary business capture
+        // (record 3's ACTIVE/STOPPED_ROOTS), not a role capture.
+        #[cfg(cyxia_business_package)]
+        let cpu0_general = slot == 0
+            && production::signed_business::cpu0_business_entry_active();
+        #[cfg(not(cyxia_business_package))]
+        let cpu0_general = false;
+        if (slot != 0 || tracked || cpu0_general) && matches!(kind, 8 | 9) {
             verify_business_trap(slot, frame, kind);
         }
     }

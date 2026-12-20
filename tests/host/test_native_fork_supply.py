@@ -27,7 +27,11 @@ def source():
         block(parallel, "pub(in super::super) fn clear_parent_root(")
         + "\npub(in super::super) mod fork_observation {\n" + observation + "\n}")
     extra = TEMPLATE.read_text().replace("// ACTUAL_RETIREMENT",
-        block(business, "fn observe_fork_retirement(") + "\n" + block(business, "fn retire("))
+        block(business, "fn observe_fork_retirement(") + "\n"
+        + block(business, "fn retire(") + "\n"
+        + block(business, "fn retire_common(") + "\n"
+        + block(business, "fn business_record(") + "\n"
+        + block(business, "fn business_asid("))
     before, closing = code.rsplit("\n}", 1)
     return before + "\n" + extra + "\n}" + closing
 

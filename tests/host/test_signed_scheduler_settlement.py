@@ -62,6 +62,7 @@ def source_program(*, admission_negative=False):
     return (TEMPLATE.read_text().replace("// ACTUAL_SCHEDULER", scheduler_source())
             .replace("// ACTUAL_GATE", gate)
             .replace("ACTUAL_SETTLEMENT_PATH", str(SETTLEMENT))
+            .replace("ACTUAL_UNIFIED_SLOTS_PATH", str(BUSINESS.with_suffix("") / "unified_slots.rs"))
             .replace("ACTUAL_MAILBOX_PATH", str(SETTLEMENT.with_suffix("") / "mailbox.rs"))
             .replace("ACTUAL_PERMIT_PATH", str(ROOT / "crates/kernel-core/src/control_plane/dispatch.rs"))
             .replace("// ACTUAL_STOPPED_REQUEST", stopped)
@@ -137,8 +138,13 @@ def supply_program():
         block(settlement, "pub(super) struct ServiceSupply {", attributes=True),
         block(settlement, "impl ServiceSupply {", attributes=True),
     ))
+    ledger = ledger_source().replace(
+        "#![allow(dead_code)]\n",
+        "#![allow(dead_code)]\nextern crate self as cyxia_contracts;\npub const CPU_CAPACITY: usize = 8;\n",
+        1,
+    )
     return "\n".join((
-        ledger_source(),
+        ledger,
         "mod production { pub mod candidate {",
         "use crate::{Class, Cpu0BudgetLedger, Turn};",
         "mod cpu { pub fn registered_slot() -> Option<usize> { Some(0) } }",
@@ -150,7 +156,7 @@ def supply_program():
 
 
 POLL_CASES = r'''
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 static SLOT: mailbox::Mailbox<u64, u64> = mailbox::Mailbox::new();
 static WAKE_READY: AtomicBool = AtomicBool::new(false);
 mod settlement {
@@ -596,13 +602,12 @@ fn only_fresh_general_dispatches_wait_for_refill() {
                           block(settlement, signature))
         finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
         self.assertIn(
-            '#[cfg(feature = "unified-cpu-pool")]\n'
             '    let Some(index) = settlement::settlement_record_index(slot) else {',
             finish)
         index_fn = block(settlement, "pub(super) const fn settlement_record_index(")
         self.assertIn("slot: usize) -> Option<usize>", index_fn)
-        self.assertIn("slot.checked_sub(1)", index_fn)
-        self.assertIn("let index = slot - 1;", finish)
+        self.assertIn("super::unified_slots::record_of(slot)", index_fn)
+        self.assertIn("retire_cpu0(", finish)
         # W06: the default path has no candidate call. The feature-gated seam
         # sits at the existing settlement boundary, and the wrapper derives
         # both the executing CPU and its paid supply from the actual context.
@@ -680,17 +685,13 @@ fn only_fresh_general_dispatches_wait_for_refill() {
                     self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
                     print(ran.stdout, end="")
 
-    def test_settlement_finish_slot_guard_fails_closed_for_slot_zero(self):
+    def test_settlement_finish_record_guard_resolves_cpu0_and_rejects_unknown(self):
         finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
         start = finish.index(
-            '    #[cfg(feature = "unified-cpu-pool")]\n'
             "    let Some(index) = settlement::settlement_record_index(slot) else {"
         )
-        end_marker = (
-            '    #[cfg(not(feature = "unified-cpu-pool"))]\n'
-            "    let index = slot - 1;"
-        )
-        end = finish.index(end_marker) + len(end_marker)
+        end_marker = "    };"
+        end = finish.index(end_marker, start) + len(end_marker)
         guard = finish[start:end].replace(
             "settlement::settlement_record_index(",
             "settlement_record_index(",
@@ -699,8 +700,10 @@ fn only_fresh_general_dispatches_wait_for_refill() {
             "#![allow(dead_code, unused_variables)]",
             "const BUSINESS_FAULT: u64 = 7;",
             'fn fatal(reason: u64) -> ! { panic!("fatal {reason}") }',
+            '#[path = "ACTUAL_SLOTS"]',
+            "mod unified_slots;",
             "fn settlement_record_index(slot: usize) -> Option<usize> {",
-            "    slot.checked_sub(1)",
+            "    unified_slots::record_of(slot)",
             "}",
             "fn slot_index(slot: usize) -> usize {",
             guard,
@@ -708,20 +711,23 @@ fn only_fresh_general_dispatches_wait_for_refill() {
             "}",
             r'''
 #[test]
-fn slot_zero_fails_closed_while_legacy_slots_keep_their_record() {
+fn cpu0_resolves_to_record_three_and_unknown_slots_fail_closed() {
+    assert_eq!(slot_index(0), 3);
     assert_eq!(slot_index(1), 0);
     assert_eq!(slot_index(2), 1);
     assert_eq!(slot_index(3), 2);
-    // Run with overflow checks off (below) so a bare `slot - 1` would wrap
-    // to usize::MAX instead of panicking like the checked candidate guard.
-    assert!(std::panic::catch_unwind(|| slot_index(0)).is_err());
+    assert!(std::panic::catch_unwind(|| slot_index(4)).is_err());
+    assert!(std::panic::catch_unwind(|| slot_index(usize::MAX)).is_err());
 }
 ''',
-        ))
+        )).replace(
+            "ACTUAL_SLOTS",
+            str(BUSINESS.with_suffix("") / "unified_slots.rs"),
+        )
         self.run_cases(
             program,
             1,
-            ("-C", "overflow-checks=off", "--cfg", 'feature="unified-cpu-pool"'),
+            ("-C", "overflow-checks=off"),
         )
 
     def test_worker_yields_without_a_masked_wait_and_keeps_its_permit(self):
@@ -743,7 +749,7 @@ fn slot_zero_fails_closed_while_legacy_slots_keep_their_record() {
         self.assertEqual(submit.count("notify_settlement();"), 1)
         self.assertNotIn("timer::cpu_elapsed_ns", settlement)
         self.assertNotIn("loop {", settlement)
-        self.assertIn("const CPUS: usize = 4;", settlement)
+        self.assertIn("const CPUS: usize = cyxia_contracts::CPU_CAPACITY;", settlement)
         resident = RESIDENT.read_text()
         paid = block(resident, "fn settle_pending_business(")
         self.assertLess(paid.index("budget.settle(grant, start, 0)?"),

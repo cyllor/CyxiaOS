@@ -48,7 +48,7 @@ const MAGIC: u64 = 0x4359_5833_5347_5031;
 const VERSION: u64 = 1;
 const HEADER_WORDS: usize = 8;
 const SLOT_WORDS: usize = 16;
-const SLOTS: usize = super::BUSINESS_CORES + 1;
+const SLOTS: usize = cyxia_contracts::CPU_CAPACITY;
 
 const ATTEMPTS: usize = 0;
 const ACQUIRED: usize = 1;

@@ -16,15 +16,10 @@ pub(super) fn finish(
     let settled = receipt.result;
     let cost = request.cost_ns;
     let finished = receipt.finished_ns;
-    // Candidate guard: CPU0 now has a mailbox, but its CPU-object settlement
-    // index is not part of this lane. Fail closed instead of wrapping slot 0.
-    // The default build keeps the original expression unchanged.
-    #[cfg(feature = "unified-cpu-pool")]
+    // Explicit record table: CPU0 is record 3, never `slot - 1`.
     let Some(index) = settlement::settlement_record_index(slot) else {
         fatal(BUSINESS_FAULT)
     };
-    #[cfg(not(feature = "unified-cpu-pool"))]
-    let index = slot - 1;
     #[cfg(feature = "v0303-group-parallel-trial")]
     if request.origin == settlement::Origin::Parallel {
         let turn = task_services::parallel::Turn {
@@ -226,6 +221,18 @@ pub(super) fn finish(
         );
     }
     if settled.is_err() {
+        if slot == 0 {
+            // A CPU0 GENERAL root must never enter the parking worker retire.
+            retire_cpu0(
+                slot,
+                thread,
+                storage,
+                context,
+                #[cfg(cyxia_business_task_services)]
+                group,
+            );
+            return;
+        }
         retire(
             slot,
             thread,
@@ -312,6 +319,17 @@ pub(super) fn finish(
                 Some([context.esr, context.far, context.pc]),
                 TURNS[index].load(Ordering::Acquire),
             );
+        }
+        if slot == 0 {
+            retire_cpu0(
+                slot,
+                thread,
+                storage,
+                context,
+                #[cfg(cyxia_business_task_services)]
+                group,
+            );
+            return;
         }
         retire(
             slot,

@@ -819,7 +819,7 @@ fn run_chain(
     #[cfg(cyxia_startup_catalog)]
     if let Some(locator) = recovery_locator {
         match super::recovery::open_durable(locator, &mounted, disk) {
-            Ok(store) => {
+            Ok(Some(store)) => {
                 disk.checkpoint().ok()?;
                 let (pending, retired) = store.inventory();
                 report(
@@ -829,6 +829,13 @@ fn run_chain(
                     retired,
                 );
                 out.recovery_proof = Some(store);
+            }
+            // A verified legacy carrier was read-only checked inside
+            // open_durable and reported there. Keep booting without an
+            // active writer; migration to a new signed v3 locator is an
+            // explicit owner step.
+            Ok(None) => {
+                disk.checkpoint().ok()?;
             }
             Err(error) => {
                 report(

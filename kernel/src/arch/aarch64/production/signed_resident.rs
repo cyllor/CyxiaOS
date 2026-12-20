@@ -379,14 +379,46 @@ fn suspend_finding_role(member: NativeRole) -> Result<(), Error> {
 
 const _: () = assert!(core::mem::size_of::<ExecutorBindingV1>() <= BINDING_BYTES);
 
-#[cfg(cyxia_business_task_services)]
 pub(super) fn role_entry_pending() -> bool {
     ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) != 0
+}
+
+/// Whole-round quiescent boundary for a CPU0 GENERAL resident turn (C3).
+///
+/// Only the single CPU0 foreground loop calls the turn, after role,
+/// console, control, recovery and settlement work. This predicate proves no
+/// role capture/EL0 entry is in flight, no tracked process entry/stop is
+/// pending and the CPU0 business entry/settlement mailboxes are empty. It is
+/// rechecked after the turn acquires the dispatch gate.
+#[cfg(cyxia_business_package)]
+pub(super) fn cpu0_general_quiescent() -> bool {
+    if ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) != 0 {
+        return false;
+    }
+    if signed_business::cpu0_general_retired() {
+        return false;
+    }
+    #[cfg(cyxia_business_task_services)]
+    if signed_business::tracked_entry_active(0) || signed_business::tracked_cpu0_stop_pending() {
+        return false;
+    }
+    signed_business::cpu0_entry_quiescent()
+        && signed_business::cpu0_settlement_quiescent()
+        && signed_business::cpu0_dispatch_quiescent()
 }
 
 fn claim_role_entry(ttbr0: u64) -> bool {
     // CPU0 alone publishes both kinds of entry, before unmasking for EL0.
     // Do not start a role while a process still owns either side of its trap.
+    // A CPU0 GENERAL turn (active, stopped-and-unconsumed or pending
+    // settlement) is likewise mutually exclusive with a role capture.
+    #[cfg(cyxia_business_package)]
+    if signed_business::cpu0_business_entry_active()
+        || !signed_business::cpu0_entry_quiescent()
+        || signed_business::cpu0_settlement_busy()
+    {
+        return false;
+    }
     #[cfg(cyxia_business_task_services)]
     if signed_business::tracked_entry_active(0) || signed_business::tracked_cpu0_stop_pending() {
         return false;
@@ -421,6 +453,18 @@ pub(super) fn verify_captured_role(frame: &ExceptionFrame, kind: u64) {
                 // vector for the exact root/ASID and lower-EL checks.
                 return;
             }
+        }
+        // V0.30.3 C3: a CPU0 GENERAL business capture is an ordinary business
+        // capture, never a role capture. It has no ACTIVE_ROLE_TTBR0 marker;
+        // the SMP vector verifies the exact captured root/ASID and the lower-EL
+        // state against record 3's ACTIVE/STOPPED_ROOTS mailboxes. Deferring
+        // here keeps kind 8/9 from being fatal as a role-context mismatch.
+        #[cfg(cyxia_business_package)]
+        if signed_business::cpu0_business_entry_active() {
+            if role_entry_pending() {
+                super::fatal(FATAL_ROLE_CONTEXT);
+            }
+            return;
         }
         let captured = trapped_ttbr0();
         if captured == 0
@@ -928,6 +972,8 @@ enum EvidenceFrame {
     Budget,
     #[cfg(cyxia_business_package)]
     Business,
+    #[cfg(cyxia_business_package)]
+    Cpu0Business,
 }
 
 #[cfg(cyxia_startup_catalog)]
@@ -1360,6 +1406,19 @@ impl Budget {
             });
         }
         Ok(end)
+    }
+
+    /// CPU0 GENERAL turn accounting seam (C3). The turn's actual CPU interval
+    /// is charged exactly once by the default Scheduler's per-thread/per-CPU
+    /// ledger (`settle_dispatch`). The continuous Coordination gap sampler
+    /// must not charge the same interval a second time, so after the turn it
+    /// advances only its cursor to the turn's return point.
+    #[cfg(cyxia_business_package)]
+    fn discard_cpu0_turn_gap(&mut self) -> Result<(), Fault> {
+        if let Some(continuous) = self.continuous.as_mut() {
+            continuous.cursor = Sample::now()?;
+        }
+        Ok(())
     }
 
     fn note_gap(&mut self, actual_ns: u64, wall_ns: u64) {
@@ -2082,7 +2141,7 @@ fn business_layouts(
     budget: &mut Budget,
     policy: &ConfirmedBootPolicy<'_>,
     #[cfg(cyxia_resident_net)] network_entropy: Option<&mut Entropy>,
-) -> Result<[signed_business::Layout; 3], Fault> {
+) -> Result<[signed_business::Layout; signed_business::BUSINESS_RECORDS], Fault> {
     let mut entropy = RecoveryBatches::new(budget);
     let layouts = signed_business::addresses(
         info,
@@ -2105,11 +2164,11 @@ fn prepare_business(
     budget: &mut Budget,
     policy: &ConfirmedBootPolicy<'_>,
     package: &signed_business::ApprovedPackage,
-    layouts: [signed_business::Layout; 3],
+    layouts: [signed_business::Layout; signed_business::BUSINESS_RECORDS],
 ) -> Result<(), Fault> {
     for (index, layout) in layouts.into_iter().enumerate() {
         startup_work(budget, (3 + ROLE_COUNT + index) as u64, || {
-            signed_business::prepare(policy, package, index + 1, layout)
+            signed_business::prepare(policy, package, signed_business::record_slot(index), layout)
         })??;
     }
     #[cfg(cyxia_business_task_services)]
@@ -3562,6 +3621,11 @@ fn run_tasks(
     #[cfg(not(cyxia_business_package))]
     let control_open = false;
     let mut ready_record = Some(0);
+    // V0.30.3 C3: a Pending CPU0 GENERAL turn keeps its dispatch gate permit
+    // here until the existing resident settlement path has applied and
+    // completed its mailbox and `cpu0_take` has finished the receipt.
+    #[cfg(cyxia_business_package)]
+    let mut cpu0_pending: Option<signed_business::Cpu0PendingTurn> = None;
     loop {
         let now = now_ns();
         let window = now / WINDOW_NS;
@@ -4031,6 +4095,77 @@ fn run_tasks(
                 }
             }
         }
+        // V0.30.3 C3 CPU0 GENERAL foreground turn. Roles, console, control,
+        // recovery and the settlement mailbox above have each had their turn;
+        // the next statement would sleep. The turn itself revalidates the
+        // narrow CPU0 GENERAL admission and rechecks the quiescent boundary
+        // after acquiring the dispatch gate.
+        #[cfg(cyxia_business_package)]
+        {
+            // A retained Pending request owns the CPU0 mailbox and its gate
+            // permit. The paid settlement path above applies/completes it; take
+            // the finished receipt exactly once and only then release the permit.
+            if cpu0_pending.is_some() && signed_business::cpu0_take(boot_epoch).is_some() {
+                cpu0_pending = None;
+            }
+            if cpu0_pending.is_none() && roster_reported {
+                // Protected resident work must be at a whole-round stopped
+                // boundary: no console/report output pending, no recovery
+                // election/durable/snapshot work outstanding, no control
+                // request and no scheduler credit. Only then may bit 0 enter
+                // the dynamic admitted layout.
+                let console_quiescent = pending.pending() == 0
+                    && ready_record.is_none()
+                    && !console_reports_pending()
+                    && matches!(next_evidence, EvidenceFrame::Roles);
+                #[cfg(cyxia_startup_catalog)]
+                let role_recovery_pending = tasks.iter().any(|task| task.recovery.pending())
+                    || recovery::has_pending_persistence()
+                    || services
+                        .snapshots
+                        .as_mut()
+                        .is_some_and(|snapshots| snapshots.pending(boot, now_ns()));
+                #[cfg(not(cyxia_startup_catalog))]
+                let role_recovery_pending = false;
+                #[cfg(cyxia_file_read_client)]
+                let file_pending = signed_business::file_runtime_pending();
+                #[cfg(not(cyxia_file_read_client))]
+                let file_pending = false;
+                #[cfg(feature = "v0303-group-parallel-trial")]
+                let arena_pending = signed_business::arena_recovery_pending();
+                #[cfg(not(feature = "v0303-group-parallel-trial"))]
+                let arena_pending = false;
+                let control_pending = control_open && signed_control::native_pending();
+                let protected_pending = role_recovery_pending
+                    || file_pending
+                    || arena_pending
+                    || control_pending;
+                // Not at the stopped boundary: bit 0 stays out of the dynamic
+                // admitted layout and no dispatch is attempted.
+                if console_quiescent && !protected_pending && cpu0_general_quiescent() {
+                // Account the elapsed resident gap first. The turn's real CPU
+                // interval is then charged once by the default Scheduler; do
+                // not debit the same interval again as a Coordination gap.
+                let _start = budget.sample_gap()?;
+                let turn = signed_business::cpu0_general_turn(boot_epoch, *execution);
+                budget.discard_cpu0_turn_gap()?;
+                match turn {
+                    Ok(signed_business::Cpu0Turn::Idle) => {}
+                    Ok(signed_business::Cpu0Turn::Settled(_)) => {}
+                    Ok(signed_business::Cpu0Turn::Pending(turn)) => cpu0_pending = Some(turn),
+                    Err(error) => return Err(error.into()),
+                }
+                }
+            }
+            // A blocking Sleep on the CPU0 GENERAL thread must not be rounded
+            // up to the next role/console boundary; let this iteration's wait
+            // (masked IRQ handshake included) wake for the exact deadline.
+            if !signed_business::cpu0_general_retired()
+                && let Some(deadline) = signed_business::cpu0_sleep_deadline(boot_epoch)
+            {
+                wake = wake.min(deadline);
+            }
+        }
         // Role dispatch and new console polls are once per aligned window.
         // Pending frames and accepted actions have bounded retry intervals.
         budget.idle_until(wake)?;
@@ -4216,6 +4351,26 @@ fn queue_activity(
             let mut text = [0; 112];
             let payload =
                 report_payload(&mut text, "V020_SIGNED_BUSINESS_PROGRESS", one, two, three);
+            enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)?;
+            *proof_window = (*proof_window).max(window + EVIDENCE_WINDOWS);
+            *next = EvidenceFrame::Cpu0Business;
+            #[cfg(cyxia_business_realtime)]
+            fairness.grant();
+        }
+        #[cfg(cyxia_business_package)]
+        EvidenceFrame::Cpu0Business => {
+            // Separate CPU0 GENERAL evidence: the legacy V020 business frame
+            // above keeps its three worker counters; this frame reports the
+            // CPU0 record's settled turns, explicit record index (3) and slot.
+            let [turns, record, slot] = signed_business::cpu0_progress();
+            let mut text = [0; 112];
+            let payload = report_payload(
+                &mut text,
+                "V0303_CPU0_GENERAL_PROGRESS",
+                turns,
+                record,
+                slot,
+            );
             enqueue_resident_frame(pending, payload).map_err(|_| Error::Denied)?;
             *proof_window = (*proof_window).max(window + EVIDENCE_WINDOWS);
             *next = EvidenceFrame::Roles;

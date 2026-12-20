@@ -50,6 +50,7 @@ def feature_scheduler_source():
 
 HARNESS = r'''
 const BUSINESS_CORES: usize = 3;
+const BUSINESS_RECORDS: usize = 4;
 const BUSINESS_FAULT: u64 = 0x5342_0001;
 fn fatal(_: u64) -> ! { panic!("fatal") }
 #[path = "ACTUAL_COMPLETION_SUPPLY"]

@@ -73,7 +73,7 @@
     "design_sources": [
       {
         "path": "docs/design/v0.30.3/分册/F01_原生启动与平台HAL.md",
-        "sha256": "ce87de178b509d045ce9f1066456e54d15ae47d2f41a950caa52750d46dc5a19",
+        "sha256": "49f7db1353681c4f1b860e957b6b6056702e538662bf31d264e14d980191efd7",
         "anchors": [
           "CPU0只是一种参考命名，实际启动CPU的opaque ID可不为0。任何CPU在满足任务ISA/ABI、代码发布代际ACK、时钟/保护机制、设备安全亲和及健康状态后都可承载普通业务。",
           "Hypervisor可报告steal、暂停与路由能力，缺失时标UNKNOWN，不填零伪造保证",
@@ -83,7 +83,7 @@
       },
       {
         "path": "docs/design/v0.30.3/分册/F02_CPU调度与进程管理.md",
-        "sha256": "98a4a2aa43d1170c9b0b016b4e38e6e7bc7421bb252e1d590f34b45c0b48ac08",
+        "sha256": "0bfba09fa29521d01eb706319b42163edab16b96a197e0b1348b127c9277e195",
         "anchors": [
           "定义 A=online∩healthy∩admitted 的可调度 CPU 集合，CPU ID 是不透明定位标识，不要求连续或从 0 开始。每个任务的 Eligible(t)=A∩affinity(t)∩feature_compatible(t)∩partition_allowed(t)。",
           "执行资格由HardwareCapabilities、代码代际ACK、健康状态和通用安全亲和约束决定；可选affinity不赋予权限，也不产生C/B类型。",
@@ -96,7 +96,7 @@
       },
       {
         "path": "docs/design/v0.30.3/分册/F12_并发机制与分片资源账本.md",
-        "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+        "sha256": "67f9d6b71f01b1377015ba6467e83d065093e97071868635cd3f798a2d2fa48b",
         "anchors": [
           "任一已冻结代际空间耗尽均停用对应槽/实例，不回绕、不复活旧键。",
           "派发前在权威门预扣本次额度和并行许可，生成绑定任务/CPU代际、grant及周期的唯一执行凭据；正常退出、抢占、异常与迁移按实际执行计量结算，跨核消耗在同一授权下相加。墙钟等待与执行时间分列；未知计量保留相应义务并停止不安全新承诺，不能当作零消费释放或重发许可。",
@@ -113,7 +113,7 @@
     ],
     "design_manifest": {
       "path": "docs/design/v0.30.3/manifest.json",
-      "sha256": "5f739a2aa743968a03760702cb04d781e2745968c09b13554a840e1f3c4d7a62",
+      "sha256": "538a9add94bbdc16837aaa1e28f48be3625c1467a89d03d7bd85ccc459f5ad3f",
       "expected": {
         "version": "V0.30.3",
         "revision": "consolidated-r1",

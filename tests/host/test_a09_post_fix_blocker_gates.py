@@ -131,12 +131,12 @@ class A09PostFixBlockerGates(unittest.TestCase):
             "let Some(index) = settlement::settlement_record_index(slot) else {",
             finish,
         )
-        self.assertIn("let index = slot - 1;", finish)
+        self.assertIn("retire_cpu0(", finish)
         settlement = (
             WORKTREE
             / "kernel/src/arch/aarch64/production/signed_business/settlement.rs"
         ).read_text(encoding="utf-8")
-        self.assertIn("slot.checked_sub(1)", settlement)
+        self.assertIn("unified_slots::record_of(slot)", settlement)
         # REV-24 is a host-test fix only: it must not rewrite the production
         # file (which would also invalidate the bound Chromium source digests).
         self.assertNotIn("settlement_record(", finish)
@@ -151,7 +151,7 @@ class A09PostFixBlockerGates(unittest.TestCase):
             WORKTREE / "tests/host/test_signed_scheduler_settlement.py"
         ).read_text(encoding="utf-8")
         for token in (
-            "def test_settlement_finish_slot_guard_fails_closed_for_slot_zero(",
+            "def test_settlement_finish_record_guard_resolves_cpu0_and_rejects_unknown(",
             "def test_unified_cpu_pool_candidate_claim_key_mismatch_is_rejected(",
             "TEST_PUBLISH_HELPER = r\'\'\'",
             "MISMATCH_CASES = r\'\'\'",

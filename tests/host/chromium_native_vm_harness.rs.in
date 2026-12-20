@@ -5,6 +5,8 @@
 //! FrameMeta lifecycle, PTE formats, TLBI and window instructions are counted seams.
 #![allow(dead_code)]
 extern crate self as cyxia_kernel_core;
+extern crate self as cyxia_contracts;
+pub const CPU_CAPACITY: usize = 8;
 
 mod control_plane {
     // ACTUAL_IDENTITY
@@ -417,11 +419,12 @@ mod production {
     // it never turns a broadcast into acknowledgements from absent CPUs.
     mod tlb_requests {
         use super::*;
+        const CAPACITY: usize = cyxia_contracts::CPU_CAPACITY;
         #[derive(Clone, Copy)]
-        struct Request { binding: OwnerBinding, fence: u64, generations: [u64; 4], ack: u64 }
+        struct Request { binding: OwnerBinding, fence: u64, generations: [u64; CAPACITY], ack: u64 }
         thread_local! { static REQUEST: RefCell<Option<Request>> = const { RefCell::new(None) }; }
         pub(super) fn reset() { REQUEST.with(|r| *r.borrow_mut() = None); }
-        pub(super) fn start(binding: OwnerBinding, fence: u64, generations: [u64; 4]) -> Result<(), SvcError> {
+        pub(super) fn start(binding: OwnerBinding, fence: u64, generations: [u64; CAPACITY]) -> Result<(), SvcError> {
             if owner_context::authorize(binding.subject())?.0 != binding { return Err(SvcError::Stale); }
             REQUEST.with(|r| {
                 let mut request = r.borrow_mut();
@@ -445,7 +448,7 @@ mod production {
                 }
             });
         }
-        pub(super) fn completed(binding: OwnerBinding, fence: u64, generations: [u64; 4]) -> Result<u64, SvcError> {
+        pub(super) fn completed(binding: OwnerBinding, fence: u64, generations: [u64; CAPACITY]) -> Result<u64, SvcError> {
             REQUEST.with(|r| r.borrow().filter(|q| q.binding == binding && q.fence == fence && q.generations == generations)
                 .map(|q| q.ack).ok_or(SvcError::Stale))
         }

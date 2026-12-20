@@ -35,6 +35,7 @@ def program():
         start = smp.index(case.replace("REALTIME_WAKE_IRQ", "SETTLEMENT_WAKE_IRQ"))
         irq += smp[start:smp.index("#[cfg", start)]
     return (HARNESS.replace("// DRIVER", gic).replace("// WAKE", wake)
+            .replace("ACTUAL_UNIFIED_SLOTS", str(ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs"))
             .replace("// REGISTER", register).replace("// ACTUAL_IRQ", irq)
             .replace("// ACTIVATE", function(rt, "pub(super) fn activate("))
             .replace("// IDENTITY", function(business, "fn on_signed_cpu("))
@@ -61,6 +62,7 @@ mod cyxia_driver_gicv2 {
 }
 use cyxia_driver_gicv2::{Gic,IrqAck};
 const BUSINESS_CORES:usize=3;
+const BUSINESS_RECORDS:usize=4;
 const BUSINESS_MASK:u64=14;
 const REQUIRED_ONLINE:u64=15;
 const BUSINESS_FAULT:u64=1;
@@ -75,13 +77,13 @@ static SLOT:AtomicU64=AtomicU64::new(0);
 static ACTIVATE:AtomicU64=AtomicU64::new(4);
 static SENT:AtomicU64=AtomicU64::new(0);
 static OPEN:AtomicU64=AtomicU64::new(0);
-static REJECT:AtomicU64=AtomicU64::new(0);
-static PREPARED:AtomicU64=AtomicU64::new(BUSINESS_MASK);
+static REJECT:AtomicU64=AtomicU64::new(u64::MAX);
+static PREPARED:AtomicU64=AtomicU64::new(0b1111);
 static BINDINGS_READ:AtomicU64=AtomicU64::new(0);
 static CHECKED:AtomicU64=AtomicU64::new(0);
 static OPEN_ATTEMPTS:AtomicU64=AtomicU64::new(0);
 static ACTIVATIONS:AtomicU64=AtomicU64::new(0);
-static MISSING:AtomicU64=AtomicU64::new(0);
+static MISSING:AtomicU64=AtomicU64::new(u64::MAX);
 static RETIRED:AtomicU64=AtomicU64::new(0);
 use std::ptr::addr_of;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -98,17 +100,23 @@ mod fixed_tables {
         }
     }
 }
-static ROOTS:[Option<fixed_tables::Root>;3]=[Some(fixed_tables::Root(1)),Some(fixed_tables::Root(2)),Some(fixed_tables::Root(3))];
+static ROOTS:[Option<fixed_tables::Root>;4]=[Some(fixed_tables::Root(1)),Some(fixed_tables::Root(2)),Some(fixed_tables::Root(3)),Some(fixed_tables::Root(0))];
 fn layout(epoch:u64)->u64{epoch}
 static CONTROLLER:OnceLock<Gic>=OnceLock::new();
 fn gic()->&'static Gic{CONTROLLER.get().unwrap()}
 fn on_send(){
-    assert_eq!((EPOCH.load(Acquire),PUBLISHED.load(Acquire),OPEN.load(Acquire)),(47,47,3));
+    assert_eq!((EPOCH.load(Acquire),PUBLISHED.load(Acquire),OPEN.load(Acquire)),(47,47,4));
     if SENT.load(Acquire) == 0 { assert_eq!(SLOT.load(Acquire),0); }
     else { assert!((1..=3).contains(&SLOT.load(Acquire))); }
     SENT.fetch_add(1,Relaxed);
 }
 fn fatal(code:u64)->!{ panic!("rejected {code}") }
+#[path = "ACTUAL_UNIFIED_SLOTS"]
+mod unified_slots;
+fn business_record(slot:usize)->usize { unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT)) }
+type CpuLayout = u64;
+fn cpu0_general_prepublication_layout(epoch:u64)->Option<CpuLayout> { Some(epoch) }
+fn business_gates()->[&'static Gate;BUSINESS_RECORDS] { [&GATES[1], &GATES[2], &GATES[3], &GATES[0]] }
 fn now_ns()->u64{17}
 mod cpu{
     pub fn registered_slot()->Option<usize>{Some(super::SLOT.load(super::Acquire) as usize)}
@@ -203,7 +211,7 @@ fn setup(mask:u8)->Vec<Gic>{
 fn wake_only_admitted_hardware_targets_after_publication(){
     let ctls=setup(15);
     assert_eq!(publish(),Ok(14));
-    assert_eq!(BINDINGS_READ.load(Acquire),3,"one immutable seal per checked root");
+    assert_eq!(BINDINGS_READ.load(Acquire),4,"one immutable seal per checked root");
     assert_eq!(SENT.load(Acquire),1,"RT worker still awaits the 100ms startup timer");
     assert_eq!(cyxia_driver_gicv2::word(gic(),false,0xf00),128<<16|12);
     for ctl in &ctls{
@@ -244,10 +252,10 @@ fn stale_general_or_rt_assignment_blocks_the_whole_publication(){
         assert_eq!((OPEN_ATTEMPTS.load(Acquire),ACTIVATIONS.load(Acquire)),(0,0));
     }
     CHECKED.store(0,Release);
-    REJECT.store(0,Release);
+    REJECT.store(u64::MAX,Release);
     assert_eq!(publish(),Ok(14));
-    assert_eq!(CHECKED.load(Acquire),BUSINESS_MASK);
-    assert_eq!((OPEN_ATTEMPTS.load(Acquire),ACTIVATIONS.load(Acquire)),(3,1));
+    assert_eq!(CHECKED.load(Acquire),BUSINESS_MASK | 1);
+    assert_eq!((OPEN_ATTEMPTS.load(Acquire),ACTIVATIONS.load(Acquire)),(4,1));
 }
 #[test]
 fn failure_requires_the_published_root_and_an_unretired_writer(){
@@ -306,7 +314,8 @@ fn stopped_worker_wakes_only_the_registered_consumer() {
             assert_eq!(cyxia_driver_gicv2::word(gic(),true,0x10),token);
         }
     }
-    for bad in [5<<10|11, 3<<10|11, 7<<10|12] {
+    // 4<<10|11 is an unregistered source (5<<10|11 is now CPU0's own target).
+    for bad in [4<<10|11, 3<<10|11, 7<<10|12] {
         assert!(std::panic::catch_unwind(||receive(gic(),0,5,bad)).is_err());
     }
     assert_eq!((SENT.load(Acquire),ACTIVATIONS.load(Acquire)),(4,1));
