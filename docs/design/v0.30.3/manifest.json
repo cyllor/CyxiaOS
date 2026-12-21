@@ -92,7 +92,7 @@
     {
       "path": "verification/browser/profile_binding_candidates.json",
       "bytes": 296975,
-      "sha256": "28e8402d6743ebc344eb4dfa833b1b215c7ac35b93bb69db4b8759e011a6e2cb"
+      "sha256": "cbe281b768d47a827546de34ed249c5d9ed02bc0105cb73e82eb9fc1f6f04bd1"
     },
     {
       "path": "verification/browser/verification_plan.json",
@@ -216,8 +216,8 @@
     },
     {
       "path": "分册/F11_AI控制平面与策略闭环.md",
-      "bytes": 129292,
-      "sha256": "168abe27c35542de212f96159608036b6b692d29437ec3a98cee9350509e7efb"
+      "bytes": 129582,
+      "sha256": "a0f07b4e6390a4db29fd3818c6a43c0bb81a49ac8f7fcf8d96c6af439f996705"
     },
     {
       "path": "分册/F12_并发机制与分片资源账本.md",

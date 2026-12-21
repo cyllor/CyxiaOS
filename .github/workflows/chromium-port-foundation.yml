@@ -323,6 +323,7 @@ jobs:
           git rev-parse HEAD HEAD^{tree} > artifacts/chromium-ci/source.txt
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_chromium_port tests.host.test_chromium_browser_profile \
+            tests.host.test_chromium_metadata_gate \
             tests.host.test_chromium_browser_image tests.host.test_range_download tests.host.test_chromium_va_layout \
             tests.host.test_chromium_compile_receipt tests.host.test_chromium_content_shell_ci \
             tests.host.test_chromium_content_shell_build tests.host.test_chromium_macos_host \

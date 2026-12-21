@@ -91,7 +91,7 @@ def bound_layout(dimensions, records):
             and private + owned <= ceiling and (tables, paths) == (123, 118),
             "Browser grant or physical/table capacity mismatch")
     ident, version, total, limit = metadata
-    require((ident, version, limit) == (0x4359584D45544131, 1, 512 * 1024)
+    require((ident, version, limit) == (0x4359584D45544131, 1, 576 * 1024)
             and vm_limit == 448 * 1024 and fork == 0 and min(pool_bytes, page_states, continuation) > 0
             and used == pool_bytes + page_states + continuation <= vm_limit and used < total <= limit,
             "Invalid browser VM or aggregate metadata charge")

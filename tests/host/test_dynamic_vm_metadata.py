@@ -306,7 +306,7 @@ class DynamicVmMetadataTests(unittest.TestCase):
         report = report_from_elf(elf)
         vm_report = report_from_elf(elf, "V0303_VM_CAPACITY_REPORT", 13)
         self.assertEqual(report[:2], (0x4359584D45544131, 1))
-        self.assertEqual(report[3], 512 * 1024)
+        self.assertEqual(report[3], 576 * 1024)
         owner = (CORE / "control_plane/mod.rs").read_text()
         pool = (CORE / "control_plane/control_pool_v0199.rs").read_text().split("#[cfg(test)]", 1)[0]
         media = (CORE / "security/file_media_unified_v1.rs").read_text()

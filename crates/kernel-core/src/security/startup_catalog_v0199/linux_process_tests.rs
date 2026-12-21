@@ -262,6 +262,15 @@ fn authenticated_linux_dispatch_reaches_vm_and_single_thread_exit() {
                     length: 4096,
                 },
             ),
+            (25, [4, 1034, 0, 0, 0, 0], Call::Seal { fd: 4, seals: None }),
+            (
+                25,
+                [4, 1033, 0x0f, 0, 0, 0],
+                Call::Seal {
+                    fd: 4,
+                    seals: Some(0x0f),
+                },
+            ),
         ];
         for (number, args, expected) in vm_cases {
             assert_eq!(
@@ -280,6 +289,17 @@ fn authenticated_linux_dispatch_reaches_vm_and_single_thread_exit() {
                 |_, _| panic!("Linux reached native authority")
             ),
             Ok(Dispatch::Return(-38))
+        );
+        // A recognized fcntl number with an unsupported command is an
+        // explicit refusal, never a fallback to native or historical ABIs.
+        assert_eq!(
+            binding.dispatch_aarch64(
+                binding,
+                SVC,
+                &registers(25, [4, 0, 0, 0, 0, 0]),
+                |_, _| panic!("Linux fcntl reached native authority"),
+            ),
+            Ok(Dispatch::Return(-95))
         );
         use crate::security::syscall_binding::LinuxThreadCall;
         for (number, call) in [

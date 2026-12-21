@@ -120,6 +120,7 @@ const fn kernel_metadata_charge() -> usize {
 #[cfg(all(
     cyxia_business_task_services,
     any(
+        feature = "v0303-browser-profile",
         feature = "v0303-group-arena-trial",
         all(
             feature = "v0303-browser-capacity-trial",

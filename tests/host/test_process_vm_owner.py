@@ -309,7 +309,7 @@ def native_startup_charge_check():
             let executor_bytes = MAX_BINDINGS * BINDING_BYTES;
             let rpc_bytes = CONTROL_RPC_POOL_BYTES;
             assert_eq!(Contract::Bbm.limit_bytes(), 8192, "frozen BBM contract");
-            assert_eq!(Row::KernelMetadata.limit_bytes(), 512 * 1024, "frozen metadata row");
+            assert_eq!(Row::KernelMetadata.limit_bytes(), 576 * 1024, "owner-approved metadata row");
             assert_eq!(bbm_bytes, BBM_TRANSITION_PAGE_BYTES);
             let check = |actual_bbm, actual_metadata| {
                 if [(Contract::Bbm, actual_bbm), (Contract::ExecutorBindings, executor_bytes),

@@ -87,6 +87,7 @@ on:
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
       - 'tests/host/test_metadata_gate.py'
+      - 'tests/host/test_chromium_metadata_gate.py'
       - '.github/workflows/native-owner-executors.yml'
   pull_request:
     paths:
@@ -173,6 +174,7 @@ on:
       - 'tests/host/test_process_vm_owner.py'
       - 'tests/host/process_vm_*harness.rs.in'
       - 'tests/host/test_metadata_gate.py'
+      - 'tests/host/test_chromium_metadata_gate.py'
       - '.github/workflows/native-owner-executors.yml'
   workflow_dispatch:
 
@@ -296,6 +298,7 @@ jobs:
               tests.host.test_native_arena_retired tests.host.test_native_root_metadata \
               tests.host.test_native_owner_build_input tests.host.test_native_owner_arena_fixture \
               tests.host.test_metadata_gate \
+              tests.host.test_chromium_metadata_gate \
             2>&1 | tee artifacts/native-owner-host/native-methods.log
       - name: Execute R402 signal restart and IPC custody host regressions
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}

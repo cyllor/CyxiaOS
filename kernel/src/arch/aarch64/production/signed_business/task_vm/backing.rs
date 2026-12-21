@@ -55,6 +55,7 @@ pub(super) fn native(error: BackingError) -> SvcError {
         BackingError::Access | BackingError::Permission => SvcError::Unauthorized,
         BackingError::Stale => SvcError::Stale,
         BackingError::Again => SvcError::Busy,
+        BackingError::Busy => SvcError::Busy,
         BackingError::NoMemory => SvcError::Capacity,
         BackingError::Exists => SvcError::Conflict,
         BackingError::Io => SvcError::Unknown,
@@ -472,6 +473,29 @@ impl NativeBackings {
 
     pub(super) fn seal_write(&mut self, object: Identity) -> Result<(), BackingError> {
         self.registry.seal_write(object)
+    }
+
+    /// fcntl F_ADD_SEALS on an imported shared descriptor. The registry keeps
+    /// the fd lookup, holder/authority check and atomic seal change together;
+    /// no caller-supplied object identity can bypass the descriptor binding.
+    pub(super) fn add_seals(
+        &mut self,
+        holder: Identity,
+        fd: u32,
+        authority: u64,
+        seals: u32,
+    ) -> Result<u32, BackingError> {
+        self.registry.add_seals(holder, fd, authority, seals)
+    }
+
+    /// fcntl F_GET_SEALS on the same protected descriptor key.
+    pub(super) fn seals(
+        &self,
+        holder: Identity,
+        fd: u32,
+        authority: u64,
+    ) -> Result<u32, BackingError> {
+        self.registry.seals(holder, fd, authority)
     }
 
     /// Registry closure is not physical completion. If FrameMeta still finds

@@ -79,7 +79,7 @@ def sample_kernel(*, flags=4, wrong_source=False, bss=False):
         "V0303_BROWSER_REGIONS": pack("<39Q", *regions),
         "V0303_VM_CAPACITY_REPORT": pack("<13Q", 0x435958564D434150, 6, 8, 3584, 64, 128,
             32, 101864, 172032, 1728, 458752, 118, 0),
-        "V0303_KERNEL_METADATA_REPORT": pack("<4Q", 0x4359584D45544131, 1, 510605, 524288),
+        "V0303_KERNEL_METADATA_REPORT": pack("<4Q", 0x4359584D45544131, 1, 510605, 589824),
     }
     names, symbols, data = b"\0", bytes(24), b""
     for name, record in records.items():
@@ -146,7 +146,7 @@ class LinkedProfileTests(unittest.TestCase):
                 changed[index][field] ^= 1
                 with self.assertRaises(ValueError):
                     linked.bound_layout(self.dims, tuple(map(tuple, changed)))
-        for index, field, value in ((0, 16, 3585), (0, 17, 0), (3, 2, 524289)):
+        for index, field, value in ((0, 16, 3585), (0, 17, 0), (3, 2, 589825)):
             changed = [list(row) for row in records]
             changed[index][field] = value
             with self.assertRaises(ValueError):
