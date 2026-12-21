@@ -3405,20 +3405,23 @@ fn refresh_control_snapshot_if_due(budget: &mut Budget, window: u64) -> Result<(
         if now / WINDOW_NS != window {
             break;
         }
-        let Some(phase) = signed_control::snapshot_phase(now) else {
+        if signed_control::snapshot_phase(now).is_none() {
             break;
-        };
+        }
         // Denial cannot replenish this window. Leave the private stage
         // intact and let the next dispatch re-evaluate its freshness.
         match control_turn(budget, Some(window), signed_control::refresh_snapshot) {
             Ok(true) => {}
             Ok(false) => break,
-            Err(fault) => {
-                if let Fault::Budget { used, prepaid, .. } = fault {
-                    report("V0301_SIGNED_SNAPSHOT_PHASE", phase, used, prepaid);
-                }
-                return Err(fault);
-            }
+            // Do not call report() from this error path. report() enters the
+            // direct emergency UART writer, while a console turn can leave a
+            // partially drained queued frame in `pending`. Interleaving the two
+            // writers corrupts the framed trace (observed in run 50901450923:
+            // seq-105 CPU frame interrupted by seq-106 snapshot phase report).
+            // Return the Fault instead: fence() drains the retained queue and
+            // emits the V020_SIGNED_RESIDENT_OVERRUN witness through the owned
+            // console path.
+            Err(fault) => return Err(fault),
         }
     }
     Ok(())
