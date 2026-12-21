@@ -428,8 +428,9 @@ fn publication_is_atomic_and_live_plans_protect_their_original_evidence() {
     assert_eq!(phases(&mut budget,now), [1,2,3]);
     verify_row(START,1);
     SCOPE.set(Ok(()));
-    assert_eq!(phases(&mut budget,now+1_000_000), [1,2,3]);
-    verify_row(now+1_000_000,2);
+    let next = now + 3 * CONTROL_TURN_NS;
+    assert_eq!(phases(&mut budget,next), [1,2,3]);
+    verify_row(next,2);
 }
 
 #[test]
