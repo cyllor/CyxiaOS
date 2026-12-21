@@ -705,7 +705,9 @@ fn recover_current(
     }
     // Slot selection and gate acquisition are charged to this same turn.
     // Check again before taking custody: apply cannot be partially retried.
-    #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+    // This pre-claim checkpoint is required for every build. It previously
+    // ran only for the dynamic non-realtime profile; realtime and ordinary
+    // paths could cross their remaining grant while waiting for the gate.
     if let Err(error) = checkpoint() {
         release_scheduler();
         return Err(error);
