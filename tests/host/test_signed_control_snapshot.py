@@ -428,7 +428,10 @@ fn publication_is_atomic_and_live_plans_protect_their_original_evidence() {
     assert_eq!(phases(&mut budget,now), [1,2,3]);
     verify_row(START,1);
     SCOPE.set(Ok(()));
-    let next = now + 3 * CONTROL_TURN_NS;
+    // A 400_000 ns turn leaves only two of three phases in this window's
+    // remaining 800_000 ns Coordination credit; a new capture needs the
+    // next full window instead of reusing an exhausted one.
+    let next = now + WINDOW_NS;
     assert_eq!(phases(&mut budget,next), [1,2,3]);
     verify_row(next,2);
 }
