@@ -21,7 +21,12 @@ pub struct HardwareCapabilities {
 pub struct ImplementationLimits {
     pub vm: Limits,
     pub region_slots: u16,
-    pub sparse_pages: u16,
+    /// Aggregate sparse page-state slots present in a build.
+    /// Widened from u16 on 2026-12-22 (T13 option-A prerequisite): a V4 entry
+    /// span of 86,987 pages (and a full startup span of 93,803) does not fit
+    /// u16::MAX = 65,535. This is a representation change only; the compiled
+    /// slot count is still the selected profile value.
+    pub sparse_pages: u32,
     pub receipt_slots: u16,
     pub transition_pages: u16,
     pub backing_objects: u16,
@@ -33,7 +38,8 @@ pub struct DeploymentProfile {
     pub revision: u32,
     pub vm: Limits,
     pub region_slots: u16,
-    pub sparse_pages: u16,
+    /// Requested sparse page-state slots; see `ImplementationLimits::sparse_pages`.
+    pub sparse_pages: u32,
     pub receipt_slots: u16,
     /// Physically preallocated receipt slots unavailable to ordinary admission.
     /// Existing per-obligation completion checks remain necessary as well.
@@ -208,7 +214,7 @@ impl BoundVmCapacity {
             || profile.sparse_pages > implementation.sparse_pages
             || profile.receipt_slots > implementation.receipt_slots
             || profile.transition_pages > implementation.transition_pages
-            || profile.transition_pages > profile.sparse_pages
+            || u32::from(profile.transition_pages) > profile.sparse_pages
             || profile.backing_objects > implementation.backing_objects
             || profile.mapping_references > implementation.mapping_references
             || profile.mapping_references < profile.backing_objects
@@ -345,6 +351,76 @@ mod tests {
                 _ => p.mapping_references += 1,
             }
             assert_eq!(bind(p), Err(Error::Capacity));
+        }
+    }
+
+    #[test]
+    fn wide_sparse_page_counts_are_representable_without_changing_current_profiles() {
+        // 2026-12-22 T13 option-A prerequisite. The measured V4 `content_shell`
+        // entry ELF alone spans 86,987 pages, the startup closure 93,803 and
+        // all ELF objects at most 99,218. u16::MAX (65,535) could not name any
+        // of those budgets. Widening to u32 is representation only: the
+        // selected profiles, their arrays and the hard aggregate metadata gate
+        // are intentionally unchanged.
+        let current = DeploymentProfile::browser_image_v6();
+        assert_eq!(current.sparse_pages, 3584);
+        assert_eq!(current.vm.committed_pages, 3592);
+        assert_eq!(
+            DeploymentProfile::browser_resident_trial_v5().sparse_pages,
+            2304
+        );
+        assert_eq!(
+            DeploymentProfile::browser_capacity_trial_v2().sparse_pages,
+            2048
+        );
+        assert_eq!(DeploymentProfile::bounded_trial_v1().sparse_pages, 8);
+
+        for pages in [65_536u32, 86_987, 93_803, 99_152, 99_218] {
+            let implementation = ImplementationLimits {
+                // A build that actually declares this many slots would carry a
+                // matching committed-page ceiling; admission still rejects a
+                // deployment that asks for more than the build storage.
+                vm: Limits {
+                    committed_pages: u64::from(pages) + 8,
+                    ..current.vm
+                },
+                region_slots: current.region_slots,
+                sparse_pages: pages,
+                receipt_slots: current.receipt_slots,
+                transition_pages: current.transition_pages,
+                backing_objects: current.backing_objects,
+                mapping_references: current.mapping_references,
+            };
+            let mut requested = current;
+            requested.sparse_pages = pages;
+            requested.vm.committed_pages = u64::from(pages) + 8;
+            let hardware = HardwareCapabilities {
+                user_va_bits: 39,
+                page_bytes: PAGE_SIZE,
+                pool_pages: requested.vm.committed_pages + requested.vm.page_table_pages,
+            };
+            let bound =
+                BoundVmCapacity::bind(hardware, implementation, requested, 48 * 1024).unwrap();
+            assert_eq!(bound.profile().sparse_pages, pages);
+            assert_eq!(bound.vm_limits().committed_pages, u64::from(pages) + 8);
+
+            // The wider type does not weaken admission: a deployment that asks
+            // for one page more than the build's slot storage is still refused.
+            let mut over = requested;
+            over.sparse_pages = pages + 1;
+            assert_eq!(
+                BoundVmCapacity::bind(hardware, implementation, over, 48 * 1024),
+                Err(Error::Capacity)
+            );
+            // Nor does it bypass the hardware data+table supply bound.
+            let tight = HardwareCapabilities {
+                pool_pages: hardware.pool_pages - 1,
+                ..hardware
+            };
+            assert_eq!(
+                BoundVmCapacity::bind(tight, implementation, requested, 48 * 1024),
+                Err(Error::Capacity)
+            );
         }
     }
 

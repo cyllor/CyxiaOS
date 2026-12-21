@@ -240,3 +240,16 @@ a reviewed metadata representation and resource allocation policy, larger
 actual signed grants and physical supply, process/context scaling, and target
 evidence for the intended browser workload. It cannot be established by a
 small source fixture, host tests or a successful link.
+
+## 2026-12-22 T13 addendum: sparse_pages representation widened to u32
+
+`DeploymentProfile::sparse_pages` and `ImplementationLimits::sparse_pages` are
+now `u32` (the Python mirror in `tools/chromium_va_layout.py` matches). This is
+a representation prerequisite for the V4 capacity revision: the measured
+`content_shell` V4 entry span is 86,987 pages and the startup span sum 93,803,
+both above `u16::MAX` (65,535). The widening changes no selected profile: the
+compiled browser-image profile still declares 3,584 slots, `PageStates` is
+still 157,696 B, the V4 manifest budget is still 3,584 pages and the aggregate
+kernel metadata report is still 576,613 / 589,824 B. Raising the actual slot
+count remains blocked on the metadata budget decision documented in
+[v0303-browser-v4-capacity-revision.md](v0303-browser-v4-capacity-revision.md).

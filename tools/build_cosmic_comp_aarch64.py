@@ -16,7 +16,7 @@ PORT = base.ROOT / "ports/cosmic/native-comp-aarch64"
 TARGET = "aarch64-unknown-linux-musl"
 TREES = {
     "comp": "bb2be7cb0cf09bb524f988e5d6577217a6bcd388f49dd59946688802e13fba9e",
-    "comp-shm": "214c58126c115703091966c73f56e3e20d358c1945d5a9c8327e0ec8b6bc62b1",
+    "comp-shm": "255fbd7e1fa97fa1b3c8d821f17c55777b353f1f938643ace04025bb67f9f8a2",
 }
 ASSETS = "47a4f77c86bb58d4a9e06d83c0078f32ceb0a95196c912356facec5bdb67a4ca"
 
