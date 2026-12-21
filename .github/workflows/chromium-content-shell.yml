@@ -31,7 +31,7 @@ jobs:
       PYTHONDONTWRITEBYTECODE: '1'
       BUILD_RECORDS: build/wayland
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -108,7 +108,7 @@ jobs:
           PY
       - name: Download the selected checkpoint
         if: steps.checkpoint.outputs.artifact_id != ''
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           artifact-ids: ${{ steps.checkpoint.outputs.artifact_id }}
           run-id: ${{ steps.checkpoint.outputs.run_id }}
@@ -178,7 +178,7 @@ jobs:
           print('Observed native Wayland build:', summary['source'], cmd)
           PY
       - name: Publish the observed COSMIC Wayland compile start
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: content-shell-wayland-start-${{ github.sha }}-${{ github.run_attempt }}
           retention-days: 14
@@ -198,7 +198,7 @@ jobs:
           exit "$(cat "$RUNNER_TEMP/driver.rc")"
       - name: Retain exact target bytes, package and failure evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: content-shell-wayland-aarch64-${{ github.sha }}-${{ github.run_attempt }}
           retention-days: 14
@@ -215,7 +215,7 @@ jobs:
             artifacts/content-shell/content-shell-package.tar.gz
       - name: Retain only incremental GN outputs for an exact-source retry
         if: ${{ always() && hashFiles('artifacts/content-shell/checkpoint/checkpoint.json') != '' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: content-shell-wayland-incremental-${{ github.sha }}-${{ github.run_attempt }}
           retention-days: 7

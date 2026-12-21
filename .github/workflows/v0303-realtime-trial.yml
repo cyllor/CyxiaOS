@@ -321,7 +321,7 @@ jobs:
       production_manifest: ${{ steps.production.outputs.manifest }}
       attempt: ${{ steps.source.outputs.attempt }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Bind the exact source and producer attempt
@@ -415,7 +415,7 @@ jobs:
           manifest=$(python3 -B tools/realtime_ci_inputs.py verify --variant production --source "$q" --dist "$dist" \
             --evidence artifacts/realtime-inputs/tools)
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: ${{ always() && steps.pmu.outcome == 'success' }}
         with:
           name: ${{ steps.source.outputs.pmu_artifact }}
@@ -423,7 +423,7 @@ jobs:
           compression-level: 1
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: ${{ always() && steps.production.outcome == 'success' }}
         with:
           name: ${{ steps.source.outputs.production_artifact }}
@@ -431,7 +431,7 @@ jobs:
           compression-level: 1
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0303-rt-input-preparation-${{ github.sha }}-${{ github.run_attempt }}
@@ -450,7 +450,7 @@ jobs:
       RT_QEMU_MANIFEST_SHA256: ${{ needs.rt-inputs.outputs.pmu_manifest }}
       RT_INPUTS_ATTEMPT: ${{ needs.rt-inputs.outputs.attempt }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - uses: ./.github/actions/cargo-cache
@@ -464,7 +464,7 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat
           rustc -vV > artifacts/realtime-trial/tools/rustc.txt
           cargo fetch --locked
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.rt-inputs.outputs.pmu_artifact }}
           path: ${{ runner.temp }}/rt-qemu-inputs/pmu/
@@ -529,7 +529,7 @@ jobs:
             --json artifacts/realtime-trial/control-plane-runtime-summary.json \
             --markdown artifacts/realtime-trial/control-plane-runtime-summary.md
           cat artifacts/realtime-trial/control-plane-runtime-summary.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0303-rt-soft-${{ github.sha }}-${{ github.run_attempt }}
@@ -545,7 +545,7 @@ jobs:
       RT_QEMU_MANIFEST_SHA256: ${{ needs.rt-inputs.outputs.pmu_manifest }}
       RT_INPUTS_ATTEMPT: ${{ needs.rt-inputs.outputs.attempt }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - uses: ./.github/actions/cargo-cache
@@ -559,7 +559,7 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat
           rustc -vV > artifacts/realtime-strict/rustc.txt
           cargo fetch --locked
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.rt-inputs.outputs.pmu_artifact }}
           path: ${{ runner.temp }}/rt-qemu-inputs/pmu/
@@ -605,7 +605,7 @@ jobs:
           sha256sum -c "$out/elf.sha256"
           sha256sum -c "$out/qemu.sha256"
           test "$failed" = 0
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0303-rt-strict-trial-${{ github.sha }}-${{ github.run_attempt }}
@@ -621,7 +621,7 @@ jobs:
       RT_QEMU_MANIFEST_SHA256: ${{ needs.rt-inputs.outputs.production_manifest }}
       RT_INPUTS_ATTEMPT: ${{ needs.rt-inputs.outputs.attempt }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - uses: ./.github/actions/cargo-cache
@@ -635,7 +635,7 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal --no-self-update --target aarch64-unknown-none-softfloat
           rustc -vV > artifacts/realtime-default-host/rustc.txt
           cargo fetch --locked
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.rt-inputs.outputs.production_artifact }}
           path: ${{ runner.temp }}/rt-qemu-inputs/production/
@@ -731,7 +731,7 @@ jobs:
             --host-log artifacts/realtime-default-host/host.log \
             --output artifacts/realtime-default-host/runner-speed.json \
             --phase-file artifacts/realtime-default-host/host-phase.unix
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0303-rt-default-${{ github.sha }}-${{ github.run_attempt }}

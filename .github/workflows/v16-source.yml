@@ -15,7 +15,7 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -169,7 +169,7 @@ jobs:
           (cd "$RUNNER_TEMP/v016-source" && sha256sum CyxiaOS-V0.16-source.zip source-manifest.json > SHA256SUMS)
       - name: Preserve source archive, identity and failures
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: CyxiaOS-V0.16-source-${{ github.sha }}-${{ github.run_attempt }}
           retention-days: 30

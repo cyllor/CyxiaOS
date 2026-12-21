@@ -28,7 +28,7 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Record exact source and exercise failure paths
@@ -44,7 +44,7 @@ jobs:
           printf '%s\n' 'Host-only diagnostics/provenance regression; not native A01 acceptance.' > "$RUNNER_TEMP/a01-focused/scope.txt"
       - name: Retain successes and failures
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: a01-focused-${{ github.sha }}-${{ github.run_attempt }}
           retention-days: 30

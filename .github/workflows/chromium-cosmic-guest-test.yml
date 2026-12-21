@@ -28,7 +28,7 @@ jobs:
     outputs:
       shell_sha: ${{ steps.verify.outputs.shell_sha }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
@@ -63,7 +63,7 @@ jobs:
           Path('evidence/build-provenance.json').write_text(json.dumps({'source':e['SOURCE_SHA'],'run_id':run['id'],'artifact_id':artifact['id'],'digest':artifact['digest'],'bytes':artifact['size_in_bytes']}, indent=2))
           PY
       - name: Download completed build without invoking Ninja
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           run-id: ${{ env.BUILD_RUN }}
           artifact-ids: ${{ env.BUILD_ARTIFACT }}
@@ -138,7 +138,7 @@ jobs:
             tests.host.test_chromium_wayland_session 2>&1 | tee evidence/host-tests.log
       - name: Publish package and host test evidence (not Guest execution)
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: chromium-cosmic-verified-input-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/
@@ -156,11 +156,11 @@ jobs:
       GUEST_ROOT: ${{ vars.CYXIA_COSMIC_GUEST_ROOT }}
       EXPECTED_SHELL: ${{ needs.artifact-and-host-tests.outputs.shell_sha }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: chromium-cosmic-verified-input-${{ github.run_id }}-${{ github.run_attempt }}
           path: verified-build
@@ -222,7 +222,7 @@ jobs:
           PY
       - name: Preserve Guest serial, QMP, screenshots and per-run verdicts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: chromium-cosmic-guest-result-${{ github.run_id }}-${{ github.run_attempt }}
           path: guest-evidence/

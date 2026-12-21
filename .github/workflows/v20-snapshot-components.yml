@@ -62,7 +62,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Install pinned toolchain and dependencies
@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=tools:tests/host python3 -B -m unittest tests.host.test_background_maintenance_progress tools.test_a09_file_backpressure tools.test_a10_write_backpressure -v 2>&1 | tee artifacts/snapshot-host/broker-regression.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: snapshot-host-${{ github.sha }}
@@ -105,7 +105,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Install pinned toolchain and dependencies
@@ -141,7 +141,7 @@ jobs:
           cargo test --locked --offline -p cyxia-kernel-core --test g1_shared_resources 2>&1 | tee artifacts/snapshot-media/g1-shared-resources.log
           cargo test --locked --offline -p cyxia-kernel-core --lib g1_control_window_retains_full_recovery_debit 2>&1 | tee artifacts/snapshot-media/g1-control-window-saturation.log
           cargo test --locked --offline -p cyxia-kernel-core d5_workspace_bytes_fit_the_ledger --lib -- --nocapture 2>&1 | tee artifacts/snapshot-media/d5-workspace.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: snapshot-media-${{ github.sha }}

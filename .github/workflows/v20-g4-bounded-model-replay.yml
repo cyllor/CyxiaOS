@@ -53,7 +53,7 @@ jobs:
       CASE: ${{ matrix.case }}
       CARGO_TARGET_DIR: target/g4-bounded-model
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Build and independently replay bounded model (not a formal Verdict)
@@ -94,7 +94,7 @@ jobs:
           if [ -f "$dir/checker.stderr" ]; then cat "$dir/checker.stderr" >&2; fi
           if [ "$harness_rc" -ne 0 ]; then exit "$harness_rc"; fi
           exit "$checker_rc"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-g4-bounded-${{ matrix.case }}-${{ github.sha }}

@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Install pinned QEMU build dependencies
@@ -56,7 +56,7 @@ jobs:
             > "$GITHUB_WORKSPACE/artifacts/v020-qemu-role/binary.sha256"
           tar -C "$RUNNER_TEMP" -czf "$GITHUB_WORKSPACE/artifacts/v020-qemu-role/qemu-bin.tar.gz" qemu-bin
           (cd "$GITHUB_WORKSPACE/artifacts/v020-qemu-role" && sha256sum qemu-bin.tar.gz > archive.sha256)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-cpu0-role-qemu-${{ github.sha }}
@@ -69,7 +69,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Pin freestanding ARM Rust toolchain
@@ -85,7 +85,7 @@ jobs:
             2>&1 | tee artifacts/v020-cpu0-native/build.log
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/v020-cpu0-native/kernel.elf
           sha256sum artifacts/v020-cpu0-native/kernel.elf > artifacts/v020-cpu0-native/kernel.sha256
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-cpu0-role-elf-${{ github.sha }}
@@ -97,14 +97,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-cpu0-role-qemu-${{ github.sha }}
           path: qemu-evidence
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-cpu0-role-elf-${{ github.sha }}
           path: artifacts/v020-cpu0-native
@@ -121,7 +121,7 @@ jobs:
             --elf artifacts/v020-cpu0-native/kernel.elf \
             --output artifacts/v020-cpu0-native/capture --timeout 45 \
             2>&1 | tee artifacts/v020-cpu0-native/verification.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-cpu0-roles-native-${{ github.sha }}
