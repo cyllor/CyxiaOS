@@ -3104,7 +3104,8 @@ pub(crate) fn worker(slot: usize) -> ! {
     };
     let observed_epoch = EPOCH.load(Ordering::Acquire);
     if observed_epoch != epoch {
-    super::RETIRE_REASON[slot].store(0x3001, core::sync::atomic::Ordering::Release);
+    #[cfg(target_os = "none")]
+    RETIRE_REASON[slot].store(0x3001, core::sync::atomic::Ordering::Release);
         #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
         observe_fork_retirement(slot,
             task_services::parallel::fork_observation::Origin::AfterTakeEpoch, None,
@@ -3168,12 +3169,14 @@ pub(crate) fn worker(slot: usize) -> ! {
         if (slot == GROUP_CPU || slot == GROUP_CPU + 1)
             && task_services::parallel::retirement_requested(epoch)
         {
-            super::RETIRE_REASON[slot].store(0x3002, core::sync::atomic::Ordering::Release);
+            #[cfg(target_os = "none")]
+            RETIRE_REASON[slot].store(0x3002, core::sync::atomic::Ordering::Release);
             retire(slot, thread, storage, context, &mut group);
         }
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
-        super::RETIRE_REASON[slot].store(0x3003, core::sync::atomic::Ordering::Release);
+        #[cfg(target_os = "none")]
+        RETIRE_REASON[slot].store(0x3003, core::sync::atomic::Ordering::Release);
             #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
             observe_fork_retirement(slot,
                 task_services::parallel::fork_observation::Origin::LoopEpoch, None,
@@ -3259,7 +3262,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         };
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
-        super::RETIRE_REASON[slot].store(0x3004, core::sync::atomic::Ordering::Release);
+        #[cfg(target_os = "none")]
+        RETIRE_REASON[slot].store(0x3004, core::sync::atomic::Ordering::Release);
             drop(permit);
             #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
             observe_fork_retirement(slot,
@@ -3540,7 +3544,8 @@ pub(crate) fn worker(slot: usize) -> ! {
                     cyxia_prototype::domains::Error::Auth => 2,
                     _ => 0,
                 };
-                super::RETIRE_REASON[slot].store(0x4000 | code, core::sync::atomic::Ordering::Release);
+                #[cfg(target_os = "none")]
+                RETIRE_REASON[slot].store(0x4000 | code, core::sync::atomic::Ordering::Release);
             }
             if matches!(dispatched, Some(Err(error)) if error != cyxia_prototype::domains::Error::Busy)
             {

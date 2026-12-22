@@ -248,6 +248,7 @@ pub(super) fn finish(
             },
             None => 0,
         };
+        #[cfg(target_os = "none")]
         super::RETIRE_REASON[slot].store(0x1000 | code, core::sync::atomic::Ordering::Release);
         if slot == 0 {
             // A CPU0 GENERAL root must never enter the parking worker retire.
@@ -281,6 +282,7 @@ pub(super) fn finish(
         });
     }
     if next == RunState::Exited {
+        #[cfg(target_os = "none")]
         super::RETIRE_REASON[slot].store(0x2000, core::sync::atomic::Ordering::Release);
         #[cfg(cyxia_file_owner_package)]
         if owner_turn {
