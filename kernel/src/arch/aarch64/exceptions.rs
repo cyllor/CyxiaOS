@@ -8,6 +8,10 @@ static EXPECTED_FAR: AtomicU64 = AtomicU64::new(0);
 #[cfg(all(feature = "legacy-desktop", not(feature = "smp-selftest")))]
 pub(super) static FAULT_COUNT: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(target_os = "none")]
+#[used]
+static LAST_TIMER_IRQ_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+
 #[repr(C)]
 pub struct ExceptionFrame {
     pub(crate) regs: [u64; 31],
@@ -35,6 +39,15 @@ extern "C" fn exception_dispatch(
     #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_token: u32,
     #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_acknowledged: u64,
 ) {
+    #[cfg(target_os = "none")]
+    if kind == 9
+        && let Some(cell) = LAST_TIMER_IRQ_TICK.get(cyxia_arch_aarch64::cpu::slot() as usize)
+    {
+        cell.store(
+            cyxia_arch_aarch64::timer::ticks(),
+            core::sync::atomic::Ordering::Release,
+        );
+    }
     // The diagnostic build adds the ABI3 trap path and per-CPU EL0 fault
     // evidence. The resident startup profile services its architectural IRQs.
     #[cfg(feature = "smp-selftest")]

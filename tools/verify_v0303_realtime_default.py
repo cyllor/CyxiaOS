@@ -1385,6 +1385,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     scheduler_budget_error_location = None
     scheduler_budget_context_location = None
     general_budget_detail_location = None
+    last_timer_irq_tick_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
@@ -1399,6 +1400,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             raw_kernel, b"SCHEDULER_BUDGET_CONTEXT")
         general_budget_detail_location = symbol_containing(
             raw_kernel, b"GENERAL_BUDGET_RECEIPT_DETAIL")
+        last_timer_irq_tick_location = symbol_containing(
+            raw_kernel, b"LAST_TIMER_IRQ_TICK")
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -1513,6 +1516,15 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                         detail_path.read_bytes())
                     sample["general_budget_detail"] = [
                         list(words[index:index + 8]) for index in range(0, len(words), 8)]
+                    irq_tick_path = output / "liveness-last-timer-irq-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_timer_irq_tick_location["pa"],
+                        "size": last_timer_irq_tick_location["size"],
+                        "filename": str(irq_tick_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (last_timer_irq_tick_location["size"] // 8),
+                        irq_tick_path.read_bytes())
+                    sample["last_timer_irq_tick"] = list(words)
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():
