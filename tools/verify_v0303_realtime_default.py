@@ -31,6 +31,10 @@ try:
 except ImportError:
     from elf64 import decode as decode_elf, require, symbol
     from transport import FrameDecoder
+try:
+    from .v0303_host_sched_samples import HostSchedSamples
+except ImportError:
+    from v0303_host_sched_samples import HostSchedSamples
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1486,6 +1490,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     raw_serial, serial, events, probes = bytearray(), bytearray(), [], {}
     decoder = FrameDecoder()
     proc = transport = qmp = pid = None
+    host_sched = None
 
     def serial_read():
         chunk = base64.b64decode(qmp.execute("ringbuf-read", {
@@ -1519,6 +1524,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                                     stderr=stderr, bufsize=0)
             pid = getattr(proc, "pid", None)
             result["qemu_popen_monotonic"] = time.monotonic()
+            if pid is not None and Path("/proc").is_dir():
+                try:
+                    host_sched = HostSchedSamples(pid)
+                    host_sched.observe(phase="start")
+                except Exception as error:  # diagnostic only; never changes the verdict
+                    host_sched = None
+                    result["host_sched_error"] = type(error).__name__
             deadline = time.monotonic() + TIMEOUT_SECONDS
             transport = PipeTransport(proc)
             qmp = Qmp(transport, deadline=deadline)
@@ -1646,6 +1658,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                             qmp, serial_read, decoder, events, snapshot, deadline)
                     else:
                         freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+                    if host_sched is not None:
+                        host_sched.observe(phase="stopped")
                     # Read after the final stop to keep the guest observation window unchanged.
                     qmp.execute("query-status")
                     qmp.execute("query-cpus-fast")
@@ -1659,6 +1673,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     result.update(status="PASS", verdict=verdict, probes=probe_results)
                     break
                 require(proc.poll() is None, "QEMU exited before the registered outcome")
+                if host_sched is not None:
+                    host_sched.observe(phase="poll")
                 time.sleep(0.05)
             else:
                 raise TimeoutError("fixed native run did not reach the registered outcome")
@@ -1681,6 +1697,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 qmp.deadline = None
             if pid is not None and proc is not None and proc.poll() is None:
                 result["qemu_thread_nice_before_shutdown"] = thread_nice_snapshot(pid)
+            if host_sched is not None:
+                host_sched.observe(phase="shutdown")
             if proc:
                 shutdown(proc, qmp)
                 result["qemu_exit"] = proc.returncode
@@ -1698,6 +1716,20 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
         result.update(status="FAIL", error="QEMU shutdown or final UART extent differs",
                       failure_class=EVIDENCE_INCONCLUSIVE)
+    if host_sched is not None:
+        try:
+            (output / "host-sched-samples.jsonl").write_text("".join(
+                json.dumps(row) + "\n" for row in host_sched.samples))
+            (output / "host-sched-meta.json").write_text(
+                json.dumps(host_sched.evidence()) + "\n")
+            result["host_sched_samples"] = {
+                "file": "host-sched-samples.jsonl", "meta_file": "host-sched-meta.json",
+                "count": len(host_sched.samples),
+                "limit_reached": host_sched.limit_reached,
+                "total_sample_cost_ns": host_sched.evidence()["total_sample_cost_ns"],
+                "diagnostic_only": True}
+        except (OSError, TypeError, ValueError) as error:
+            result["host_sched_samples"] = {"unavailable": type(error).__name__}
     annotate_startup_wait(output, result)
     write_json(output / "run.json", result)
     return result
