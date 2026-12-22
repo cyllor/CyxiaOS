@@ -410,7 +410,7 @@ def capture(qemu, source, kernel, fixture, directory, case):
     result = {"status": "FAIL", "case": case, "command": command, "probe_locations": locations,
               "kernel_sha256": rt.digest(kernel), "qemu_sha256": rt.digest(qemu),
               "guest_execution": False, "formal_verdict": False, "hardware_qualification": False}
-    proc = qmp = transport = None
+    proc = qmp = transport = pid = None
     try:
         with (directory / "qemu-stderr.log").open("wb") as log:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -427,7 +427,11 @@ def capture(qemu, source, kernel, fixture, directory, case):
         transport = PipeTransport(proc)
         qmp = Qmp(transport, deadline=deadline)
         require("QMP" in qmp.receive(deadline), "missing QMP greeting")
+        if pid is not None:
+            result["qemu_thread_nice_after_greeting"] = rt.thread_nice_snapshot(pid)
         qmp.execute("qmp_capabilities")
+        if pid is not None:
+            result["qemu_thread_nice_after_capabilities"] = rt.thread_nice_snapshot(pid)
         result["guest_execution"] = True
         samples = observe(qmp, directory, locations, case, deadline)
         qmp.execute("query-status")
@@ -452,6 +456,8 @@ def capture(qemu, source, kernel, fixture, directory, case):
     finally:
         if qmp is not None:
             qmp.deadline = None
+        if pid is not None and proc is not None and proc.poll() is None:
+            result["qemu_thread_nice_before_shutdown"] = rt.thread_nice_snapshot(pid)
         if proc is not None:
             shutdown(proc, qmp)
             result["qemu_exit"] = proc.returncode
