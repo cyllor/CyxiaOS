@@ -1349,6 +1349,12 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
 
     output.mkdir()
     locations = probe_locations(kernel)
+    retired_location = None
+    if case == "budget" and locations:
+        raw_kernel = Path(kernel).read_bytes()
+        retired_location = symbol(
+            raw_kernel, "V020_SIGNED_BUSINESS_RETIRED",
+            [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -1411,16 +1417,22 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 # is running is not authoritative evidence, but it separates
                 # "EL0 still executing" (progress advances) from "no dispatch"
                 # (progress also frozen). It is never read by check().
-                if case == "budget" and time.monotonic() >= liveness_next:
+                if case == "budget" and locations and time.monotonic() >= liveness_next:
                     current = snapshot()
-                    result.setdefault("liveness_samples", []).append({
+                    retired_path = output / "liveness-retired.bin"
+                    qmp.execute("pmemsave", {
+                        "val": retired_location["pa"], "size": retired_location["size"],
+                        "filename": str(retired_path)})
+                    sample = {
                         "elapsed_ms": round((time.monotonic() - liveness_started) * 1000),
+                        "retired_mask": struct.unpack("<Q", retired_path.read_bytes())[0],
                         "probes": {slot: {
                             "completed": values[1], "wake_ns": values[3],
                             "progress": values[5]}
                             for slot, raw in current.items()
                             for values in (struct.unpack("<8Q", raw),)},
-                    })
+                    }
+                    result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():
                     if case == "periodic":
