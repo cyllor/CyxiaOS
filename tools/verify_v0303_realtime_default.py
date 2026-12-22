@@ -1350,10 +1350,14 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     output.mkdir()
     locations = probe_locations(kernel)
     retired_location = None
+    retire_reason_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
             raw_kernel, "V020_SIGNED_BUSINESS_RETIRED",
+            [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
+        retire_reason_location = symbol(
+            raw_kernel, "V020_SIGNED_BUSINESS_RETIRE_REASON",
             [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
@@ -1432,6 +1436,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                             for slot, raw in current.items()
                             for values in (struct.unpack("<8Q", raw),)},
                     }
+                    reason_path = output / "liveness-retire-reason.bin"
+                    qmp.execute("pmemsave", {
+                        "val": retire_reason_location["pa"], "size": retire_reason_location["size"],
+                        "filename": str(reason_path)})
+                    sample["retire_reason"] = list(struct.unpack(
+                        "<%dQ" % (retire_reason_location["size"] // 8),
+                        reason_path.read_bytes()))
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():

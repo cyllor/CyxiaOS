@@ -221,6 +221,34 @@ pub(super) fn finish(
         );
     }
     if settled.is_err() {
+        // Diagnostic only: keep the ScheduleError kind for a later stopped read.
+        let code = match settled.err() {
+            Some(error) => match error {
+                cyxia_prototype::domains::Error::Format => 1,
+                cyxia_prototype::domains::Error::Auth => 2,
+                cyxia_prototype::domains::Error::Schema => 3,
+                cyxia_prototype::domains::Error::Stale => 4,
+                cyxia_prototype::domains::Error::Capacity => 5,
+                cyxia_prototype::domains::Error::Budget => 6,
+                cyxia_prototype::domains::Error::Conflict => 7,
+                cyxia_prototype::domains::Error::Expired => 8,
+                cyxia_prototype::domains::Error::Unsupported => 9,
+                cyxia_prototype::domains::Error::Busy => 10,
+                cyxia_prototype::domains::Error::Again => 11,
+                cyxia_prototype::domains::Error::NotFound => 12,
+                cyxia_prototype::domains::Error::Exists => 13,
+                cyxia_prototype::domains::Error::NotDirectory => 14,
+                cyxia_prototype::domains::Error::IsDirectory => 15,
+                cyxia_prototype::domains::Error::NotEmpty => 16,
+                cyxia_prototype::domains::Error::Range => 17,
+                cyxia_prototype::domains::Error::Io => 18,
+                cyxia_prototype::domains::Error::Overflow => 19,
+                cyxia_prototype::domains::Error::NotReady => 20,
+                cyxia_prototype::domains::Error::ReadOnly => 21,
+            },
+            None => 0,
+        };
+        super::RETIRE_REASON[slot].store(0x1000 | code, core::sync::atomic::Ordering::Release);
         if slot == 0 {
             // A CPU0 GENERAL root must never enter the parking worker retire.
             retire_cpu0(
@@ -253,6 +281,7 @@ pub(super) fn finish(
         });
     }
     if next == RunState::Exited {
+        super::RETIRE_REASON[slot].store(0x2000, core::sync::atomic::Ordering::Release);
         #[cfg(cyxia_file_owner_package)]
         if owner_turn {
             file_owner::retire(slot, epoch);

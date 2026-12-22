@@ -584,6 +584,9 @@ static EPOCH: AtomicU64 = AtomicU64::new(0);
 #[used]
 #[unsafe(export_name = "V020_SIGNED_BUSINESS_RETIRED")]
 static RETIRED: AtomicU64 = AtomicU64::new(0);
+#[used]
+#[unsafe(export_name = "V020_SIGNED_BUSINESS_RETIRE_REASON")]
+static RETIRE_REASON: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
 static ACTIVE: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
 // The vector captures this while its scratch root is still valid. The exact
 // enter call consumes it after user.S has saved the complete user context.
