@@ -2554,31 +2554,13 @@ fn turn(
             );
         }
     });
-    if matches!(settlement, Err(Fault::Budget { .. })) {
-        report(
-            "V020_SIGNED_TURN_PHASE_NS",
-            member.actor.id,
-            timer::cpu_ns(charge.enter_and_return_ticks),
-            timer::cpu_ns(charge.syscall_ticks),
-        );
-        if charge.slowest_syscall_ticks != 0 {
-            report(
-                "V020_SIGNED_SLOWEST_SVC_NS",
-                member.actor.id,
-                charge.slowest_syscall,
-                timer::cpu_ns(charge.slowest_syscall_ticks),
-            );
-            #[cfg(cyxia_business_package)]
-            if charge.service_phase != 0 {
-                report(
-                    "V0301_SIGNED_SERVICE_PHASE",
-                    member.actor.id,
-                    charge.service_phase,
-                    timer::cpu_ns(charge.slowest_syscall_ticks),
-                );
-            }
-        }
-    }
+    // Do not report these per-turn details from the settlement error path.
+    // report() enters the direct UART writer while the console turn may still
+    // have a partially drained queued frame in pending, which interleaves and
+    // corrupts both frames (domain-budget run 50930765061: frame a2 CPU was cut
+    // by V020_SIGNED_TURN_PHASE_NS). The fault returned below reaches fence(),
+    // whose queue drain and V020_SIGNED_RESIDENT_OVERRUN witness remain on the
+    // owned console path. The QuantumCharge timing fields stay in the ledger.
     let used = settlement?;
     if let Some(stop) = result? {
         let member = *member;
