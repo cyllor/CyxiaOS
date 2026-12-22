@@ -1351,6 +1351,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     locations = probe_locations(kernel)
     retired_location = None
     retire_reason_location = None
+    scheduler_budget_error_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
@@ -1358,6 +1359,9 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
         retire_reason_location = symbol(
             raw_kernel, "V020_SIGNED_BUSINESS_RETIRE_REASON",
+            [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
+        scheduler_budget_error_location = symbol(
+            raw_kernel, "V020_SIGNED_SCHEDULER_BUDGET_ERROR",
             [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
@@ -1443,6 +1447,16 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     sample["retire_reason"] = list(struct.unpack(
                         "<%dQ" % (retire_reason_location["size"] // 8),
                         reason_path.read_bytes()))
+                    budget_error_path = output / "liveness-scheduler-budget-error.bin"
+                    qmp.execute("pmemsave", {
+                        "val": scheduler_budget_error_location["pa"],
+                        "size": scheduler_budget_error_location["size"],
+                        "filename": str(budget_error_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (scheduler_budget_error_location["size"] // 8),
+                        budget_error_path.read_bytes())
+                    sample["scheduler_budget_error"] = [
+                        list(words[index:index + 4]) for index in range(0, len(words), 4)]
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():

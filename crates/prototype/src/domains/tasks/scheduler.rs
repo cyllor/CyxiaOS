@@ -35,6 +35,23 @@ pub use recovery_accounting::{
     RecoveryReservation, SCHEDULER_RECOVERY_TURNS, SchedulerRecoveryPool,
 };
 use telemetry::GroupTelemetry;
+#[cfg(target_os = "none")]
+#[used]
+#[unsafe(export_name = "V020_SIGNED_SCHEDULER_BUDGET_ERROR")]
+static SCHEDULER_BUDGET_ERROR: [[core::sync::atomic::AtomicU64; 4]; 8] =
+    [const { [const { core::sync::atomic::AtomicU64::new(0) }; 4] }; 8];
+// Bounded kernel-only diagnostic: one row per CPU, four words.
+// [reserved_ns, actual_ns, flags, finished_ns]; flags bit 1/2/4
+// mean overrun/carry_failed/parent_closed respectively.
+#[cfg(target_os = "none")]
+fn record_budget_error(cpu: usize, reserved: u64, actual: u64, flags: u64, at: u64) {
+    if let Some(row) = SCHEDULER_BUDGET_ERROR.get(cpu) {
+        row[0].store(reserved, core::sync::atomic::Ordering::Release);
+        row[1].store(actual, core::sync::atomic::Ordering::Release);
+        row[2].store(flags, core::sync::atomic::Ordering::Release);
+        row[3].store(at, core::sync::atomic::Ordering::Release);
+    }
+}
 pub use telemetry::{
     D01_OBSERVATION_PROFILE, D01_WAIT_SAMPLE_CAPACITY, D01ObservationProfile,
     GroupSchedulingObservation, GroupSchedulingSnapshot,
@@ -2067,6 +2084,10 @@ impl Scheduler {
             }
         }
         if overrun || carry_failed {
+            #[cfg(target_os = "none")]
+            record_budget_error(
+                cpu, d.reserved_ns, actual_ns,
+                u64::from(overrun) | (u64::from(carry_failed) << 1), finished_ns);
             self.cpus[cpu].quarantine_generation = d.core_generation;
             self.cpus[cpu].recovery_after = if finished_ns > end
                 && !finished_ns.is_multiple_of(profile.window_ns())
@@ -2081,6 +2102,8 @@ impl Scheduler {
         }
         #[cfg(feature = "unified-cpu-pool")]
         if parent_closed {
+            #[cfg(target_os = "none")]
+            record_budget_error(cpu, d.reserved_ns, actual_ns, 4, finished_ns);
             return Err(Error::Budget);
         }
         // Mandatory minimums and deterministic fairness recovery are not
