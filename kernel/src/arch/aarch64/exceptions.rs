@@ -26,6 +26,9 @@ static LAST_EXCEPTION_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 #[cfg(target_os = "none")]
 #[used]
 static LAST_SYNC_EXCEPTION_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+#[cfg(target_os = "none")]
+#[used]
+static LAST_TIMER_IRQ_SPSR: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 
 #[repr(C)]
 pub struct ExceptionFrame {
@@ -92,6 +95,14 @@ extern "C" fn exception_dispatch(
             cyxia_arch_aarch64::timer::ticks(),
             core::sync::atomic::Ordering::Release,
         );
+    }
+    #[cfg(target_os = "none")]
+    if kind == 9
+        && let Some(cell) = LAST_TIMER_IRQ_SPSR.get(cyxia_arch_aarch64::cpu::slot() as usize)
+    {
+        // Read f.spsr before smp::exception/user::capture rewrites frame.spsr
+        // to 0x3c5 (EL1h + DAIF masked); reading after dispatch is invalid.
+        cell.store(f.spsr, core::sync::atomic::Ordering::Release);
     }
     // The diagnostic build adds the ABI3 trap path and per-CPU EL0 fault
     // evidence. The resident startup profile services its architectural IRQs.

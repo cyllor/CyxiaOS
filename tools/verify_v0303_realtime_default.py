@@ -1390,6 +1390,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     last_exception_kind_location = None
     last_exception_tick_location = None
     last_sync_exception_tick_location = None
+    last_timer_irq_spsr_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
@@ -1408,6 +1409,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             raw_kernel, b"LAST_TIMER_IRQ_TICK")
         last_timer_irq_entry_tick_location = symbol_containing(
             raw_kernel, b"LAST_TIMER_IRQ_ENTRY_TICK")
+        last_timer_irq_spsr_location = symbol_containing(
+            raw_kernel, b"LAST_TIMER_IRQ_SPSR")
         last_exception_kind_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_KIND")
         last_exception_tick_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_TICK")
         last_sync_exception_tick_location = symbol_containing(raw_kernel, b"LAST_SYNC_EXCEPTION_TICK")
@@ -1575,6 +1578,20 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     sample["last_sync_exception_tick"] = list(struct.unpack(
                         "<%dQ" % (last_sync_exception_tick_location["size"] // 8),
                         sync_tick_path.read_bytes()))
+                    irq_spsr_path = output / "liveness-last-timer-irq-spsr.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_timer_irq_spsr_location["pa"],
+                        "size": last_timer_irq_spsr_location["size"],
+                        "filename": str(irq_spsr_path)})
+                    sample["last_timer_irq_spsr"] = list(struct.unpack(
+                        "<%dQ" % (last_timer_irq_spsr_location["size"] // 8),
+                        irq_spsr_path.read_bytes()))
+                    # The static starts at zero, and a clean EL0 PSTATE can also
+                    # be zero. Only a nonzero vector-entry tick proves that this
+                    # slot took a kind9 entry; never read the raw word as
+                    # evidence of I=0 without this gate.
+                    sample["last_timer_irq_spsr_valid"] = [
+                        entry != 0 for entry in sample["last_timer_irq_entry_tick"]]
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():
