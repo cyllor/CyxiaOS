@@ -564,8 +564,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/native_turn.rs",
-        "sha256": "1630c14f5d2de9a2fe531ccdabd6c94b52f76a1fe1bfc4d244d9f67626d5c694",
-        "drift_reason": "2026-12-13 RT_SOFT default integration binds the normal signed task catalog, shared scheduler and native execution path. Chromium profile values and qualification gates remain unchanged. 2026-12-15 RT settlement notification and dispatch accounting. Previous digest 24ae880bb5037653b5cb7c26439f6f1c9ca0598885eca520f2d289a1e70522f9. 2026-12-20 G1 candidate source update from 69b9a42547728e88d27cb9c091fa45ad94c449f448401e009f4fd175fc68c8e4. Existing profile, limits and verification scope retained. 2026-12-22 timer interval quarter-slice rebind: cap the realtime/native timer window at a quarter of the slice (1ms -> 500us) for timer wake-up latency headroom; reservation unchanged. No profile value, capacity or acceptance gate change."
+        "sha256": "350916e09d8a7d3b531f8d12775444385b4360ed8c85aab4a4c5d0735b257e36",
+        "drift_reason": "2026-12-13 RT_SOFT default integration binds the normal signed task catalog, shared scheduler and native execution path. Chromium profile values and qualification gates remain unchanged. 2026-12-15 RT settlement notification and dispatch accounting. Previous digest 24ae880bb5037653b5cb7c26439f6f1c9ca0598885eca520f2d289a1e70522f9. 2026-12-20 G1 candidate source update from 69b9a42547728e88d27cb9c091fa45ad94c449f448401e009f4fd175fc68c8e4. Existing profile, limits and verification scope retained."
       },
       {
         "path": "kernel/src/arch/aarch64/production/signed_business/realtime.rs",
