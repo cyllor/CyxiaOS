@@ -478,6 +478,26 @@ def periodic_job_boundary(events):
     return chain["current"] is None
 
 
+def budget_capture_ready(events):
+    """Wait until the budget case can satisfy its post-stop GENERAL check.
+
+    The GENERAL roots each execute a 500 ms Sleep after a completed job, so
+    either turn counter can legitimately stand still across the first two
+    progress frames after RT_STOP.  Freezing on that early pair turned a
+    sleeping root into the fixed "RT stop did not preserve GENERAL progress"
+    failure (a8dc/a8be evidence: one counter moved, the other held at 6000).
+    Keep the deadline and the exact check() predicate: resume the same VM
+    until both GENERAL counters have grown while the RT counter stays fixed.
+    """
+    stops = [index for index, row in enumerate(events) if row[0] == "RT_STOP"]
+    if len(stops) != 1:
+        return False
+    after = [row[1:] for index, row in enumerate(events)
+             if index > stops[0] and row[0] == "V020_SIGNED_BUSINESS_PROGRESS"]
+    return (len(after) >= 2 and after[-1][0] > after[0][0]
+            and after[-1][2] > after[0][2] and after[-1][1] == after[0][1])
+
+
 def stop_periodic_observation(qmp, serial_read, decoder, events, snapshot, deadline):
     """Stop at a complete UART frame and a closed periodic job boundary.
 
@@ -1370,9 +1390,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             return False
         if case == "periodic":
             return periodic_capture_ready(events)
-        stops = [index for index, row in enumerate(events) if row[0] == "RT_STOP"]
-        return len(stops) == 1 and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS"
-                                      for row in events[stops[0] + 1:]) >= 2
+        return budget_capture_ready(events)
 
     with (output / "qemu-stderr.log").open("wb") as stderr:
         try:
