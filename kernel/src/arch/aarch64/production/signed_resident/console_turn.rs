@@ -10,9 +10,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use cyxia_kernel_core::control_plane::role_budget_v0199::{Settlement, Turn};
 
 pub(super) const METADATA_BYTES: usize = 32 * core::mem::size_of::<u64>();
-// At 125–140 us the quarter-grant margin shrinks to 31–35 us. The
-// remaining UART and settlement work does not shrink with the grant.
-// Keep at least 50 us inside the original turn, including its wall limit.
+// A single prepaid turn can cover one EL0 entry or an indivisible UART
+// operation after the last checkpoint. The observed 291_198 ns / 341_088 ns
+// Coordination grants still overran (297_745 / 417_922 ns actual) with a
+// quarter-turn margin. Keep half of every grant, including its wall limit,
+// for that in-flight tail; the dynamic workload already used this margin.
 const STOP_MARGIN_NS: u64 = 50_000;
 #[cfg(feature = "v0303-group-parallel-trial")]
 #[unsafe(export_name = "V0303_CONSOLE_TURN_OBSERVATION")]
@@ -89,13 +91,11 @@ impl ConsoleTurn {
         self.point(wall, tick, next);
         self.words[22] = self.words[22].saturating_add(1);
         // Cover the final indivisible UART operation, queue accounting and
-        // settlement inside this same grant. The dynamic workload keeps a
-        // larger stop margin. Neither margin is a worst-case time bound.
-        let margin = if cfg!(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime))) {
-            self.words[17] / 2
-        } else {
-            (self.words[17] / 4).max(STOP_MARGIN_NS)
-        };
+        // settlement inside this same grant. Half of the original grant is
+        // the stop margin in every profile; neither the quarter-grant nor a
+        // fixed 50 us floor absorbed the observed late checkpoint. This is
+        // not a worst-case time bound.
+        let margin = (self.words[17] / 2).max(STOP_MARGIN_NS);
         let allowed = tick
             .checked_sub(self.words[10])
             .map(timer::cpu_ns)

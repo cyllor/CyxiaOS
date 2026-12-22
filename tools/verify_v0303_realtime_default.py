@@ -478,6 +478,26 @@ def periodic_job_boundary(events):
     return chain["current"] is None
 
 
+def budget_capture_ready(events):
+    """Wait until the budget case can satisfy its post-stop GENERAL check.
+
+    The GENERAL roots each execute a 500 ms Sleep after a completed job, so
+    either turn counter can legitimately stand still across the first two
+    progress frames after RT_STOP.  Freezing on that early pair turned a
+    sleeping root into the fixed "RT stop did not preserve GENERAL progress"
+    failure (a8dc/a8be evidence: one counter moved, the other held at 6000).
+    Keep the deadline and the exact check() predicate: resume the same VM
+    until both GENERAL counters have grown while the RT counter stays fixed.
+    """
+    stops = [index for index, row in enumerate(events) if row[0] == "RT_STOP"]
+    if len(stops) != 1:
+        return False
+    after = [row[1:] for index, row in enumerate(events)
+             if index > stops[0] and row[0] == "V020_SIGNED_BUSINESS_PROGRESS"]
+    return (len(after) >= 2 and after[-1][0] > after[0][0]
+            and after[-1][2] > after[0][2] and after[-1][1] == after[0][1])
+
+
 def stop_periodic_observation(qmp, serial_read, decoder, events, snapshot, deadline):
     """Stop at a complete UART frame and a closed periodic job boundary.
 
@@ -1071,6 +1091,37 @@ def build_signed_fixture(output, fixture, cargo, rustc, control_plane, *, realti
     return final, result
 
 
+
+def symbol_containing(raw, fragment):
+    """Resolve a uniquely named internal symbol (for example a Rust mangled static)."""
+    parsed = decode_elf(raw)
+    off, size, count = parsed["section_offset"], parsed["section_size"], parsed["section_count"]
+    require(size == 64 and 0 < count <= 1024 and off + size * count <= len(raw),
+            "bad kernel sections")
+    sections = [struct.unpack_from("<IIQQQQIIQQ", raw, off + size * index)
+                for index in range(count)]
+    names = []
+    for section in sections:
+        if section[1] != 2:
+            continue
+        require(section[6] < count and section[9] == 24 and section[5] % 24 == 0
+                and section[4] + section[5] <= len(raw), "bad kernel symbol table")
+        strings = sections[section[6]]
+        require(strings[1] == 3 and strings[4] + strings[5] <= len(raw),
+                "bad kernel symbol strings")
+        table = raw[strings[4]:strings[4] + strings[5]]
+        for position in range(section[4], section[4] + section[5], 24):
+            index = struct.unpack_from("<I", raw, position)[0]
+            require(index < len(table), "bad symbol name offset")
+            end = table.find(b"\0", index)
+            require(end >= 0, "unterminated kernel symbol")
+            name = table[index:end]
+            if fragment in name:
+                names.append(name.decode("ascii"))
+    require(len(names) == 1, "missing or ambiguous kernel symbol fragment")
+    return symbol(raw, names[0], [load for load in parsed["segments"] if load["type"] == 1])
+
+
 def probe_locations(kernel):
     locations = root_probe_locations(kernel)
     return {str(slot): locations[str(slot)] for slot in (1, 2, 3)}
@@ -1329,6 +1380,19 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
 
     output.mkdir()
     locations = probe_locations(kernel)
+    retired_location = None
+    retire_reason_location = None
+    scheduler_budget_error_location = None
+    if case == "budget" and locations:
+        raw_kernel = Path(kernel).read_bytes()
+        retired_location = symbol(
+            raw_kernel, "V020_SIGNED_BUSINESS_RETIRED",
+            [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
+        retire_reason_location = symbol(
+            raw_kernel, "V020_SIGNED_BUSINESS_RETIRE_REASON",
+            [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
+        scheduler_budget_error_location = symbol_containing(
+            raw_kernel, b"SCHEDULER_BUDGET_ERROR")
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -1370,9 +1434,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             return False
         if case == "periodic":
             return periodic_capture_ready(events)
-        stops = [index for index, row in enumerate(events) if row[0] == "RT_STOP"]
-        return len(stops) == 1 and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS"
-                                      for row in events[stops[0] + 1:]) >= 2
+        return budget_capture_ready(events)
 
     with (output / "qemu-stderr.log").open("wb") as stderr:
         try:
@@ -1384,8 +1446,49 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
             qmp.execute("qmp_capabilities")
             result["guest_execution"] = True
+            liveness_started = time.monotonic()
+            liveness_next = liveness_started
             while time.monotonic() < deadline:
                 serial_read()
+                # Read-only diagnostic for a frozen V020_SIGNED_BUSINESS_PROGRESS
+                # counter in the budget case. A raw probe read while the vCPU
+                # is running is not authoritative evidence, but it separates
+                # "EL0 still executing" (progress advances) from "no dispatch"
+                # (progress also frozen). It is never read by check().
+                if case == "budget" and locations and time.monotonic() >= liveness_next:
+                    current = snapshot()
+                    retired_path = output / "liveness-retired.bin"
+                    qmp.execute("pmemsave", {
+                        "val": retired_location["pa"], "size": retired_location["size"],
+                        "filename": str(retired_path)})
+                    sample = {
+                        "elapsed_ms": round((time.monotonic() - liveness_started) * 1000),
+                        "retired_mask": struct.unpack("<Q", retired_path.read_bytes())[0],
+                        "probes": {slot: {
+                            "completed": values[1], "wake_ns": values[3],
+                            "progress": values[5]}
+                            for slot, raw in current.items()
+                            for values in (struct.unpack("<8Q", raw),)},
+                    }
+                    reason_path = output / "liveness-retire-reason.bin"
+                    qmp.execute("pmemsave", {
+                        "val": retire_reason_location["pa"], "size": retire_reason_location["size"],
+                        "filename": str(reason_path)})
+                    sample["retire_reason"] = list(struct.unpack(
+                        "<%dQ" % (retire_reason_location["size"] // 8),
+                        reason_path.read_bytes()))
+                    budget_error_path = output / "liveness-scheduler-budget-error.bin"
+                    qmp.execute("pmemsave", {
+                        "val": scheduler_budget_error_location["pa"],
+                        "size": scheduler_budget_error_location["size"],
+                        "filename": str(budget_error_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (scheduler_budget_error_location["size"] // 8),
+                        budget_error_path.read_bytes())
+                    sample["scheduler_budget_error"] = [
+                        list(words[index:index + 4]) for index in range(0, len(words), 4)]
+                    result.setdefault("liveness_samples", []).append(sample)
+                    liveness_next = time.monotonic() + 1.0
                 if candidate():
                     if case == "periodic":
                         # Stop only at a complete UART frame and a closed

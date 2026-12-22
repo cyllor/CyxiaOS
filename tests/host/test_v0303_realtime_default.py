@@ -19,7 +19,7 @@ from tools.verify_v0303_realtime_default import (
     MINIMUM_JOBS, TIMEOUT_INCONCLUSIVE, TIMEOUT_SECONDS, TRACE_LOSS, TRACE_LOSS_BOUND,
     EvidenceFailure, GuestContractFailure, TraceLossFailure, attest_production_qemu,
     capture_failure_observations, check, checked_build, classify_failure, decode,
-    execution_plan, judge_guest_contract, payload_row, periodic_capture_ready,
+    budget_capture_ready, execution_plan, judge_guest_contract, payload_row, periodic_capture_ready,
     periodic_job_boundary, replay, summarize_failure_classes, verify_probe,
 )
 
@@ -627,6 +627,35 @@ class RealtimeDefaultTests(unittest.TestCase):
         self.assertEqual(stopped["stop_reason"], "Budget")
         self.assertEqual(stopped["stopped_cpu_ns"], BUDGET_NS - EXIT_MARGIN_NS)
         self.assertEqual(decode(uart(rows())), rows())
+
+    def test_budget_capture_waits_for_both_general_counters_after_stop(self):
+        good = rows("budget")
+        self.assertTrue(budget_capture_ready(good))
+        # A GENERAL root may be between jobs in its 500 ms Sleep.  The first
+        # post-stop pair can therefore have one counter flat while the RT
+        # counter is already fixed; resuming the same VM must be allowed, and
+        # the readiness predicate must become true only after a later sample
+        # shows both GENERAL counters growing.
+        sleeping = good[:-2] + [
+            ("V020_SIGNED_BUSINESS_PROGRESS", 5, 5, 5),
+            ("V020_SIGNED_BUSINESS_PROGRESS", 8, 5, 5),
+        ]
+        self.assertFalse(budget_capture_ready(sleeping))
+        resumed = sleeping + [("V020_SIGNED_BUSINESS_PROGRESS", 8, 5, 8)]
+        self.assertTrue(budget_capture_ready(resumed))
+        self.assertEqual(check(resumed, "budget")["status"], "PASS")
+        final = good[:-2] + [
+            ("V020_SIGNED_BUSINESS_PROGRESS", 5, 5, 5),
+            ("V020_SIGNED_BUSINESS_PROGRESS", 8, 5, 5),
+        ]
+        with self.assertRaises(ValueError):
+            check(final, "budget")
+        # The RT counter must stay fixed after RT_STOP; a moving third field
+        # cannot become readiness evidence.
+        self.assertFalse(budget_capture_ready(good[:-2] + [
+            ("V020_SIGNED_BUSINESS_PROGRESS", 5, 5, 5),
+            ("V020_SIGNED_BUSINESS_PROGRESS", 8, 6, 8),
+        ]))
 
     def test_reject_changed_identity_policy_clock_and_accounting(self):
         mutations = [
