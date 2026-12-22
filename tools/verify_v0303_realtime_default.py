@@ -1410,8 +1410,6 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     disk = output / "disposable.raw"
     copy_sparse(fixture / "seed.raw", disk)
     command = qemu_args(str(qemu_binary), "", kernel, 0, scratch=disk, nic=False, rng=True, qmp_stdio=True)
-    if "-accel" in command:
-        command[command.index("-accel") + 1] = "tcg,thread=single"
     command[command.index("-m") + 1] = str(boot_ram_mib(kernel.read_bytes())) + "M"
     command += ["-L", str(qemu_source / "pc-bios")]
     result = {"status": "FAIL", "case": case, "guest_execution": False,
