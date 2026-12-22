@@ -1387,6 +1387,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     general_budget_detail_location = None
     last_timer_irq_tick_location = None
     last_timer_irq_entry_tick_location = None
+    last_exception_kind_location = None
+    last_exception_tick_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
@@ -1405,6 +1407,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             raw_kernel, b"LAST_TIMER_IRQ_TICK")
         last_timer_irq_entry_tick_location = symbol_containing(
             raw_kernel, b"LAST_TIMER_IRQ_ENTRY_TICK")
+        last_exception_kind_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_KIND")
+        last_exception_tick_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_TICK")
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -1537,6 +1541,22 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                         "<%dQ" % (last_timer_irq_entry_tick_location["size"] // 8),
                         irq_entry_path.read_bytes())
                     sample["last_timer_irq_entry_tick"] = list(words)
+                    exception_kind_path = output / "liveness-last-exception-kind.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_exception_kind_location["pa"],
+                        "size": last_exception_kind_location["size"],
+                        "filename": str(exception_kind_path)})
+                    sample["last_exception_kind"] = list(struct.unpack(
+                        "<%dQ" % (last_exception_kind_location["size"] // 8),
+                        exception_kind_path.read_bytes()))
+                    exception_tick_path = output / "liveness-last-exception-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_exception_tick_location["pa"],
+                        "size": last_exception_tick_location["size"],
+                        "filename": str(exception_tick_path)})
+                    sample["last_exception_tick"] = list(struct.unpack(
+                        "<%dQ" % (last_exception_tick_location["size"] // 8),
+                        exception_tick_path.read_bytes()))
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():
