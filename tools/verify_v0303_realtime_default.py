@@ -1386,6 +1386,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     scheduler_budget_context_location = None
     general_budget_detail_location = None
     last_timer_irq_tick_location = None
+    last_timer_irq_entry_tick_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
@@ -1402,6 +1403,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             raw_kernel, b"GENERAL_BUDGET_RECEIPT_DETAIL")
         last_timer_irq_tick_location = symbol_containing(
             raw_kernel, b"LAST_TIMER_IRQ_TICK")
+        last_timer_irq_entry_tick_location = symbol_containing(
+            raw_kernel, b"LAST_TIMER_IRQ_ENTRY_TICK")
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -1525,6 +1528,15 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                         "<%dQ" % (last_timer_irq_tick_location["size"] // 8),
                         irq_tick_path.read_bytes())
                     sample["last_timer_irq_tick"] = list(words)
+                    irq_entry_path = output / "liveness-last-timer-irq-entry-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_timer_irq_entry_tick_location["pa"],
+                        "size": last_timer_irq_entry_tick_location["size"],
+                        "filename": str(irq_entry_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (last_timer_irq_entry_tick_location["size"] // 8),
+                        irq_entry_path.read_bytes())
+                    sample["last_timer_irq_entry_tick"] = list(words)
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():

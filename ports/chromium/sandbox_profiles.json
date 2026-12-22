@@ -500,8 +500,8 @@
       },
       {
         "path": "kernel/src/arch/aarch64/mod.rs",
-        "sha256": "c2a16144f47f358f1dafc4e2b22e9afcf73ad19879fd4cb06fcc178e14f10cac",
-        "drift_reason": "2026-12-14: Integrate the signed V4 browser root with R1 FILE and mapping storage, preserving the default grants and unverified runtime gates. Previous digest c7d46538ec059795bad20ff04d4a022a3dc0f3a86ef12759f2c13083a5e74806."
+        "sha256": "317e80432ae5c8db88dc61fa0883deb67ddebb6172cf567e6820452ba32aca0f",
+        "drift_reason": "2026-12-14: Integrate the signed V4 browser root with R1 FILE and mapping storage, preserving the default grants and unverified runtime gates. Previous digest c7d46538ec059795bad20ff04d4a022a3dc0f3a86ef12759f2c13083a5e74806. 2026-12-22 irq entry timing rebind: enable the existing SCRATCH_IRQ_ENTRY_TICKS vector-entry timing for v0303-realtime as well as smp-selftest. No profile value, capacity or acceptance gate change."
       },
       {
         "path": "kernel/src/arch/aarch64/production/frames.rs",

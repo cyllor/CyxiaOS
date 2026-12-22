@@ -11,6 +11,12 @@ pub(super) static FAULT_COUNT: AtomicU64 = AtomicU64::new(0);
 #[cfg(target_os = "none")]
 #[used]
 static LAST_TIMER_IRQ_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+#[cfg(all(
+    target_os = "none",
+    any(feature = "smp-selftest", feature = "v0303-realtime")
+))]
+#[used]
+static LAST_TIMER_IRQ_ENTRY_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 
 #[repr(C)]
 pub struct ExceptionFrame {
@@ -34,11 +40,20 @@ const _: () = {
 extern "C" fn exception_dispatch(
     f: &mut ExceptionFrame,
     kind: u64,
-    #[cfg(feature = "smp-selftest")] irq_entry_ticks: u64,
+    #[cfg(any(feature = "smp-selftest", feature = "v0303-realtime"))] irq_entry_ticks: u64,
     #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_before_iar: u64,
     #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_token: u32,
     #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_acknowledged: u64,
 ) {
+    #[cfg(all(
+        target_os = "none",
+        any(feature = "smp-selftest", feature = "v0303-realtime")
+    ))]
+    if kind == 9
+        && let Some(cell) = LAST_TIMER_IRQ_ENTRY_TICK.get(cyxia_arch_aarch64::cpu::slot() as usize)
+    {
+        cell.store(irq_entry_ticks, core::sync::atomic::Ordering::Release);
+    }
     #[cfg(target_os = "none")]
     if kind == 9
         && let Some(cell) = LAST_TIMER_IRQ_TICK.get(cyxia_arch_aarch64::cpu::slot() as usize)
