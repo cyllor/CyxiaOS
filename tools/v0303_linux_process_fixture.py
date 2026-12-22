@@ -59,6 +59,8 @@ UNMAP_DIAGNOSTIC_SELECTION = "FIRST_LINUX_MUNMAP_MAX_CPU_RETURNED_TURN"
 # Existing vectors.S scratch records and panic_stop.rs StopRecord; these are
 # observations only, never a second workload or terminal-ACK success oracle.
 TERMINAL_CPUS = 4
+# StopRecord reserves eight ABI slots, independent of this four-vCPU fixture.
+TERMINAL_STOP_CPU_CAPACITY = 8
 TERMINAL_PAGE_BYTES = 4096
 TERMINAL_SCRATCH_OFFSET = 400
 TERMINAL_FAULT_FIELDS = ("state", "kind", "sp", "elr", "esr", "far", "reason")
@@ -70,6 +72,8 @@ TERMINAL_STOP_FIELDS = ("magic", "ready", "owner_token", "expected_mask", "confi
                         "unknown_mask", "result", "began", "ended", "frequency", "sent_targets")
 TERMINAL_STOP_CPU_FIELDS = ("affinity", "target", "ack_token", "ack_affinity", "ack_ticks", "irq_token")
 TERMINAL_STOP_UART_FIELDS = ("began", "ended", "sequence", "written", "status")
+TERMINAL_STOP_UART_WORD = (len(TERMINAL_STOP_FIELDS)
+                           + TERMINAL_STOP_CPU_CAPACITY * len(TERMINAL_STOP_CPU_FIELDS))
 FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
 FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
 FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
@@ -503,7 +507,8 @@ def decode_terminal_fault(raw, cpu):
 
 def decode_terminal_stop(raw):
     require(len(raw) == TERMINAL_PAGE_BYTES, "incomplete terminal stop evidence")
-    values = struct.unpack_from("<40Q", raw)
+    words = TERMINAL_STOP_UART_WORD + len(TERMINAL_STOP_UART_FIELDS)
+    values = struct.unpack_from(f"<{words}Q", raw)
     result = {"authoritative": False, "recorded": any(values)}
     if not any(values):
         return result
@@ -511,7 +516,8 @@ def decode_terminal_stop(raw):
     result.update(zip(TERMINAL_STOP_FIELDS, values[:11], strict=True))
     result["cpus"] = [{"cpu": cpu, **dict(zip(TERMINAL_STOP_CPU_FIELDS,
         values[11 + cpu * 6:17 + cpu * 6], strict=True))} for cpu in range(TERMINAL_CPUS)]
-    result["uart"] = dict(zip(TERMINAL_STOP_UART_FIELDS, values[35:40], strict=True))
+    result["uart"] = dict(zip(TERMINAL_STOP_UART_FIELDS,
+                              values[TERMINAL_STOP_UART_WORD:], strict=True))
     return result
 
 

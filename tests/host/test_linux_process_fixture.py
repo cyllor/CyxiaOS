@@ -298,8 +298,10 @@ class TerminalDiagnosticTests(unittest.TestCase):
         values = [fixture.TERMINAL_STOP_MAGIC, 1, 0x101, 15, 15, 0, 1, 100, 110, 1000, 14]
         for cpu in range(4):
             values.extend((cpu, 1 << cpu, 0x101, cpu, 105, 15))
+        # The four inactive slots still occupy six u64 words each in StopRecord.
+        values.extend((0,) * 24)
         values.extend((110, 115, 2, 44, 1))
-        return struct.pack("<40Q", *values) + bytes(4096 - 320)
+        return struct.pack("<64Q", *values) + bytes(4096 - 512)
 
     def test_per_cpu_offsets_and_zero_size_linker_boundary_are_resolved(self):
         parsed, symbols = self.layout()
@@ -347,6 +349,8 @@ class TerminalDiagnosticTests(unittest.TestCase):
         self.assertEqual(fixture.TERMINAL_STOP_MAGIC, stop_verifier.MAGIC)
         self.assertEqual(len(fixture.TERMINAL_STOP_FIELDS), stop_verifier.HEADER)
         self.assertEqual(len(fixture.TERMINAL_STOP_CPU_FIELDS), stop_verifier.ROW)
+        self.assertEqual(fixture.TERMINAL_STOP_CPU_CAPACITY, stop_verifier.CPU_CAPACITY)
+        self.assertEqual(fixture.TERMINAL_STOP_UART_WORD, stop_verifier.UART)
         for cpu in range(4):
             row = fixture.decode_terminal_fault(self.fault(cpu), cpu)
             self.assertEqual(row["cpu"], cpu)
@@ -359,6 +363,17 @@ class TerminalDiagnosticTests(unittest.TestCase):
         self.assertEqual(stop["confirmed_mask"], 15)
         self.assertEqual(stop["cpus"][3]["ack_token"], 0x101)
         self.assertEqual(stop["uart"]["written"], 44)
+        self.assertFalse(stop["authoritative"])
+        self.assertNotIn("status", stop)
+
+    def test_terminal_uart_does_not_alias_unused_cpu_slot(self):
+        raw = bytearray(self.stop())
+        # Deliberately nonzero slot 4 data at the old, incorrect UART offset.
+        struct.pack_into("<5Q", raw, 280, 11, 22, 33, 44, 55)
+        stop = fixture.decode_terminal_stop(raw)
+        self.assertEqual(len(stop["cpus"]), 4)
+        self.assertEqual(stop["uart"], {"began": 110, "ended": 115,
+                                       "sequence": 2, "written": 44, "status": 1})
         self.assertFalse(stop["authoritative"])
         self.assertNotIn("status", stop)
 
