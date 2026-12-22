@@ -139,7 +139,7 @@ fn stop_reserve_comes_from_the_same_ledger_and_never_extends_the_timer() {
     assert_eq!(enlarged.reserved_ns,4*MS);
     assert_eq!(s.active(SLOT),Some(enlarged));
     assert_eq!(s.cpu_spent_ns(SLOT),Ok(4*MS));
-    assert_eq!(native_turn::timer_interval(4*MS-MS/10),MS);
+    assert_eq!(native_turn::timer_interval(4*MS-MS/10),MS/2);
     s.complete(enlarged,3*MS,RunState::Runnable,3*MS).unwrap();
     assert_eq!(s.cpu_spent_ns(SLOT),Ok(3*MS));
     assert_eq!(s.realtime_status(task()).unwrap().unwrap().consumed_ns,3*MS);
@@ -212,7 +212,7 @@ fn delayed_cancellation_is_a_deadline_failure_without_a_budget_tail() {
 fn short_job_tail_is_cancelled_without_debit_and_an_early_alarm_does_not_close_a_job() {
     let(mut s,d)=setup(true);
     let margin=MS/10;
-    assert_eq!(native_turn::timer_interval(MAX_SLICE_NS-margin),950_000);
+    assert_eq!(native_turn::timer_interval(MAX_SLICE_NS-margin),475_000);
     s.cancel_unstarted(d,0).unwrap();
     assert!(!adapter::unusable(&mut s,d,margin,0).unwrap());
     assert!(events().is_empty());

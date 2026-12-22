@@ -65,7 +65,11 @@ pub(super) fn reserve_stop(
 
 pub(super) fn timer_interval(usable_ns: u64) -> u64 {
     if PLAIN_NATIVE || cfg!(cyxia_business_realtime) {
-        usable_ns.min(MAX_SLICE_NS).div_ceil(2)
+        // rt-default GENERAL overruns showed a 1ms timer event arriving
+        // ~3.09ms after its armed deadline, consuming the whole 4ms
+        // reservation. Keep the same reservation but cap each armed window
+        // at a quarter of the 2ms slice so wake-up latency has headroom.
+        usable_ns.min(MAX_SLICE_NS).div_ceil(4)
     } else {
         usable_ns
     }
