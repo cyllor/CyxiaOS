@@ -51,6 +51,37 @@ fn record_budget_error(cpu: usize, reserved: u64, actual: u64, flags: u64, at: u
         row[3].store(at, core::sync::atomic::Ordering::Release);
     }
 }
+#[cfg(target_os = "none")]
+#[used]
+static SCHEDULER_BUDGET_CONTEXT: [[core::sync::atomic::AtomicU64; 8]; 8] =
+    [const { [const { core::sync::atomic::AtomicU64::new(0) }; 8] }; 8];
+// Kernel-only context for the same failing settlement:
+// [started_ns, stop_at_ns, window, reason_code, sequence, waited_ns,
+//  core_generation, policy_version].
+#[cfg(target_os = "none")]
+fn record_budget_context(cpu: usize, d: Dispatch) {
+    if let Some(row) = SCHEDULER_BUDGET_CONTEXT.get(cpu) {
+        let reason = match d.reason {
+            DispatchReason::Minimum => 0,
+            DispatchReason::Weighted => 1,
+            DispatchReason::FairRecovery => 2,
+            DispatchReason::Service => 3,
+            DispatchReason::Realtime => 4,
+        };
+        for (cell, word) in row.iter().zip([
+            d.started_ns,
+            d.stop_at_ns,
+            d.window,
+            reason,
+            d.sequence,
+            d.waited_ns,
+            d.core_generation,
+            d.policy_version,
+        ]) {
+            cell.store(word, core::sync::atomic::Ordering::Release);
+        }
+    }
+}
 pub use telemetry::{
     D01_OBSERVATION_PROFILE, D01_WAIT_SAMPLE_CAPACITY, D01ObservationProfile,
     GroupSchedulingObservation, GroupSchedulingSnapshot,
@@ -2091,6 +2122,8 @@ impl Scheduler {
                 u64::from(overrun) | (u64::from(carry_failed) << 1),
                 finished_ns,
             );
+            #[cfg(target_os = "none")]
+            record_budget_context(cpu, d);
             self.cpus[cpu].quarantine_generation = d.core_generation;
             self.cpus[cpu].recovery_after = if finished_ns > end
                 && !finished_ns.is_multiple_of(profile.window_ns())
@@ -2107,6 +2140,8 @@ impl Scheduler {
         if parent_closed {
             #[cfg(target_os = "none")]
             record_budget_error(cpu, d.reserved_ns, actual_ns, 4, finished_ns);
+            #[cfg(target_os = "none")]
+            record_budget_context(cpu, d);
             return Err(Error::Budget);
         }
         // Mandatory minimums and deterministic fairness recovery are not

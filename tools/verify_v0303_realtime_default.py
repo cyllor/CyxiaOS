@@ -1383,6 +1383,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     retired_location = None
     retire_reason_location = None
     scheduler_budget_error_location = None
+    scheduler_budget_context_location = None
+    general_budget_detail_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
@@ -1393,6 +1395,10 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
         scheduler_budget_error_location = symbol_containing(
             raw_kernel, b"SCHEDULER_BUDGET_ERROR")
+        scheduler_budget_context_location = symbol_containing(
+            raw_kernel, b"SCHEDULER_BUDGET_CONTEXT")
+        general_budget_detail_location = symbol_containing(
+            raw_kernel, b"GENERAL_BUDGET_RECEIPT_DETAIL")
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -1487,6 +1493,26 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                         budget_error_path.read_bytes())
                     sample["scheduler_budget_error"] = [
                         list(words[index:index + 4]) for index in range(0, len(words), 4)]
+                    context_path = output / "liveness-scheduler-budget-context.bin"
+                    qmp.execute("pmemsave", {
+                        "val": scheduler_budget_context_location["pa"],
+                        "size": scheduler_budget_context_location["size"],
+                        "filename": str(context_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (scheduler_budget_context_location["size"] // 8),
+                        context_path.read_bytes())
+                    sample["scheduler_budget_context"] = [
+                        list(words[index:index + 8]) for index in range(0, len(words), 8)]
+                    detail_path = output / "liveness-general-budget-detail.bin"
+                    qmp.execute("pmemsave", {
+                        "val": general_budget_detail_location["pa"],
+                        "size": general_budget_detail_location["size"],
+                        "filename": str(detail_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (general_budget_detail_location["size"] // 8),
+                        detail_path.read_bytes())
+                    sample["general_budget_detail"] = [
+                        list(words[index:index + 8]) for index in range(0, len(words), 8)]
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():
