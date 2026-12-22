@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+from calendar import timegm
+from datetime import datetime
 from hashlib import sha256
 import json
 import math
@@ -1369,6 +1371,159 @@ def capture_failure_observations(qmp, kernel, output):
     return result
 
 
+# Diagnostic QEMU timer trace for the budget-off case only.  These four
+# events exist in QEMU 10.2.2's default log backend (verified with
+# `qemu-system-aarch64 -trace help`); no wildcard or unlisted event is used.
+# The patch is for the diagnostic worktree: it is not a verdict input and
+# must not become the default production run profile.
+QEMU_TIMER_TRACE_EVENTS = ("arm_gt_recalc", "arm_gt_update_irq",
+                           "gic_update_bestirq", "gic_update_set_irq")
+QEMU_TIMER_TRACE = "qemu-trace.log"
+QEMU_TIMER_TRACE_ANALYSIS = "qemu-trace-analysis.json"
+TRACE_ARM = re.compile(
+    r"^(\S+Z) arm_gt_recalc gt recalc: timer (\d+) next tick 0x([0-9a-f]+)$")
+TRACE_UPDATE = re.compile(
+    r"^(\S+Z) arm_gt_update_irq gt_update_irq: timer (\d+) irqstate (\d+)$")
+TRACE_BESTIRQ = re.compile(
+    r"^(\S+Z) gic_update_bestirq (cpu|vcpu) (\d+) irq (\d+) priority (\d+) "
+    r"cpu priority mask (\d+) cpu running priority (\d+)$")
+TRACE_SETIRQ = re.compile(
+    r"^(\S+Z) gic_update_set_irq cpu\[(\d+)\]: (irq|fiq) = (\d+)$")
+
+
+def trace_timestamp_us(stamp):
+    """Turn a QEMU -msg timestamp=on UTC prefix into integer microseconds."""
+    moment = datetime.fromisoformat(stamp[:-1] + "+00:00")
+    return timegm(moment.timetuple()) * 1_000_000 + moment.microsecond
+
+
+def summarize_qemu_timer_trace(path, result):
+    """Summarize the budget-off trace without touching the verdict.
+
+    arm_gt_recalc's nexttick is the guest counter value passed to timer_mod,
+    so it can be compared directly with the recorded deadline tick.  The
+    event carries no CPU field: a paired interval is marked ambiguous when
+    several recorded deadlines are awaiting their first expiry at once.
+    """
+    path = Path(path)
+    samples = result.get("liveness_samples") or []
+    sample = samples[-1] if samples else {}
+    detail = sample.get("general_budget_detail") or []
+    entries = sample.get("last_timer_irq_entry_tick") or []
+    records = {}
+    for slot, words in enumerate(detail):
+        if not (isinstance(words, list) and len(words) >= 3
+                and isinstance(words[2], int) and words[2] > 0):
+            continue
+        entry = entries[slot] if slot < len(entries) else None
+        records[words[2]] = {
+            "slot": slot, "deadline_tick": words[2], "deadline_hex": hex(words[2]),
+            "guest_deadline_to_vector_ns":
+                (entry - words[2]) * 16 if isinstance(entry, int) and entry >= words[2] else None,
+            "arm_timestamp": None, "recalc_host_ns": None,
+            "expiry_timestamp": None, "gic_bestirq_cpu": None,
+            "gic_bestirq_timestamp": None, "gic_set_irq_timestamp": None,
+            "arm_gt_update_irq_timestamp": None, "ambiguity": 0,
+        }
+    state = {tick: {"arm_us": None, "expiry_us": None, "bestirq_cpu": None,
+                    "bestirq_us": None} for tick in records}
+    counts = {name: 0 for name in QEMU_TIMER_TRACE_EVENTS}
+    summary = {"kind": "CYXIA_QEMU_TIMER_TRACE", "file": path.name,
+               "bytes": path.stat().st_size, "lines": 0, "event_counts": counts,
+               "expiry_markers": 0, "first_timestamp": None, "last_timestamp": None,
+               "deadlines": [],
+               "note": "post-verdict diagnostic; host timestamps use the trace UTC prefix "
+                       "and all intervals are within-trace differences"}
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            summary["lines"] += 1
+            line = line.rstrip("\n")
+            match = TRACE_ARM.match(line)
+            if match:
+                counts["arm_gt_recalc"] += 1
+                stamp = match.group(1)
+                timer, ticks = int(match.group(2)), int(match.group(3), 16)
+                summary["first_timestamp"] = summary["first_timestamp"] or stamp
+                summary["last_timestamp"] = stamp
+                if timer == 0 and ticks in records:
+                    records[ticks]["arm_timestamp"] = stamp
+                    state[ticks]["arm_us"] = trace_timestamp_us(stamp)
+                elif timer == 0 and ticks == 0xFFFFFFFFFFFFFFFF:
+                    summary["expiry_markers"] += 1
+                    waiting = [tick for tick, value in state.items()
+                               if value["arm_us"] is not None and value["expiry_us"] is None]
+                    now = trace_timestamp_us(stamp)
+                    for tick in waiting:
+                        record, current = records[tick], state[tick]
+                        current["expiry_us"] = now
+                        record["expiry_timestamp"] = stamp
+                        record["recalc_host_ns"] = (now - current["arm_us"]) * 1000
+                        record["ambiguity"] += int(len(waiting) > 1)
+                continue
+            match = TRACE_UPDATE.match(line)
+            if match:
+                counts["arm_gt_update_irq"] += 1
+                stamp = match.group(1)
+                summary["first_timestamp"] = summary["first_timestamp"] or stamp
+                summary["last_timestamp"] = stamp
+                if int(match.group(2)) == 0 and int(match.group(3)) == 1:
+                    now = trace_timestamp_us(stamp)
+                    for tick, value in state.items():
+                        if (value["expiry_us"] is not None and now >= value["expiry_us"]
+                                and records[tick]["arm_gt_update_irq_timestamp"] is None):
+                            records[tick]["arm_gt_update_irq_timestamp"] = stamp
+                continue
+            match = TRACE_BESTIRQ.match(line)
+            if match:
+                counts["gic_update_bestirq"] += 1
+                stamp = match.group(1)
+                summary["first_timestamp"] = summary["first_timestamp"] or stamp
+                summary["last_timestamp"] = stamp
+                if int(match.group(4)) == 30:
+                    now = trace_timestamp_us(stamp)
+                    waiting = [tick for tick, value in state.items()
+                               if value["expiry_us"] is not None and now >= value["expiry_us"]
+                               and records[tick]["gic_bestirq_timestamp"] is None]
+                    for tick in waiting:
+                        records[tick]["gic_bestirq_cpu"] = int(match.group(3))
+                        records[tick]["gic_bestirq_timestamp"] = stamp
+                        state[tick]["bestirq_cpu"] = int(match.group(3))
+                        state[tick]["bestirq_us"] = now
+                        records[tick]["ambiguity"] += int(len(waiting) > 1)
+                continue
+            match = TRACE_SETIRQ.match(line)
+            if match:
+                counts["gic_update_set_irq"] += 1
+                stamp = match.group(1)
+                summary["first_timestamp"] = summary["first_timestamp"] or stamp
+                summary["last_timestamp"] = stamp
+                if match.group(3) == "irq" and int(match.group(4)) == 1:
+                    now = trace_timestamp_us(stamp)
+                    for tick, value in state.items():
+                        if (value["bestirq_us"] is not None and now >= value["bestirq_us"]
+                                and value["bestirq_cpu"] == int(match.group(2))
+                                and records[tick]["gic_set_irq_timestamp"] is None):
+                            records[tick]["gic_set_irq_timestamp"] = stamp
+                continue
+    summary["deadlines"] = sorted(records.values(), key=lambda item: item["slot"])
+    return summary
+
+
+def record_qemu_timer_trace(path, result, output):
+    """Always record trace presence; analyze only a FAIL with a nonempty trace."""
+    path = Path(path)
+    info = {"enabled": True, "file": path.name,
+            "bytes": path.stat().st_size if path.exists() else 0}
+    if result.get("status") != "FAIL" or info["bytes"] == 0:
+        return info
+    analysis_path = output / QEMU_TIMER_TRACE_ANALYSIS
+    analysis_path.write_text(json.dumps(summarize_qemu_timer_trace(path, result),
+                                        indent=2) + "\n")
+    info["analysis"] = analysis_path.name
+    info["analysis_bytes"] = analysis_path.stat().st_size
+    return info
+
+
 def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_plane="off"):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
@@ -1418,6 +1573,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     command = qemu_args(str(qemu_binary), "", kernel, 0, scratch=disk, nic=False, rng=True, qmp_stdio=True)
     command[command.index("-m") + 1] = str(boot_ram_mib(kernel.read_bytes())) + "M"
     command += ["-L", str(qemu_source / "pc-bios")]
+    trace_path = None
+    if (case, control_plane) == ("budget", "off"):
+        trace_path = output / QEMU_TIMER_TRACE
+        command += ["-msg", "timestamp=on"]
+        for event in QEMU_TIMER_TRACE_EVENTS:
+            command += ["-trace", "enable=" + event]
+        command += ["-D", str(trace_path)]
     result = {"status": "FAIL", "case": case, "guest_execution": False,
               "control_plane_contract": control_plane,
               "command": command, "timeout_seconds": TIMEOUT_SECONDS,
@@ -1639,6 +1801,12 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         result.update(status="FAIL", error="QEMU shutdown or final UART extent differs",
                       failure_class=EVIDENCE_INCONCLUSIVE)
     annotate_startup_wait(output, result)
+    if trace_path is not None:
+        try:
+            result["qemu_trace"] = record_qemu_timer_trace(trace_path, result, output)
+        except Exception as error:  # diagnostic only: it must not change a verdict
+            result["qemu_trace"] = {"enabled": True, "file": trace_path.name,
+                                    "error": str(error)}
     write_json(output / "run.json", result)
     return result
 
