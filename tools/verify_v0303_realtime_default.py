@@ -1402,8 +1402,26 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
             qmp.execute("qmp_capabilities")
             result["guest_execution"] = True
+            liveness_started = time.monotonic()
+            liveness_next = liveness_started
             while time.monotonic() < deadline:
                 serial_read()
+                # Read-only diagnostic for a frozen V020_SIGNED_BUSINESS_PROGRESS
+                # counter in the budget case. A raw probe read while the vCPU
+                # is running is not authoritative evidence, but it separates
+                # "EL0 still executing" (progress advances) from "no dispatch"
+                # (progress also frozen). It is never read by check().
+                if case == "budget" and time.monotonic() >= liveness_next:
+                    current = snapshot()
+                    result.setdefault("liveness_samples", []).append({
+                        "elapsed_ms": round((time.monotonic() - liveness_started) * 1000),
+                        "probes": {slot: {
+                            "completed": values[1], "wake_ns": values[3],
+                            "progress": values[5]}
+                            for slot, raw in current.items()
+                            for values in (struct.unpack("<8Q", raw),)},
+                    })
+                    liveness_next = time.monotonic() + 1.0
                 if candidate():
                     if case == "periodic":
                         # Stop only at a complete UART frame and a closed
