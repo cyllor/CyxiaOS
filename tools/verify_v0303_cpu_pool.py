@@ -415,6 +415,14 @@ def capture(qemu, source, kernel, fixture, directory, case):
         with (directory / "qemu-stderr.log").open("wb") as log:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=log, bufsize=0)
+            pid = getattr(proc, "pid", None)
+            if pid is not None:
+                try:
+                    result["qemu_main_renice_rc"] = subprocess.run(
+                        ["sudo", "-n", "renice", "-n", "-10", "-p", str(pid)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode
+                except (OSError, subprocess.TimeoutExpired):
+                    result["qemu_main_renice_rc"] = None
         deadline = time.monotonic() + rt.TIMEOUT_SECONDS
         transport = PipeTransport(proc)
         qmp = Qmp(transport, deadline=deadline)

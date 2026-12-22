@@ -1458,6 +1458,14 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         try:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=stderr, bufsize=0)
+            pid = getattr(proc, "pid", None)
+            if pid is not None:
+                try:
+                    result["qemu_main_renice_rc"] = subprocess.run(
+                        ["sudo", "-n", "renice", "-n", "-10", "-p", str(pid)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode
+                except (OSError, subprocess.TimeoutExpired):
+                    result["qemu_main_renice_rc"] = None
             deadline = time.monotonic() + TIMEOUT_SECONDS
             transport = PipeTransport(proc)
             qmp = Qmp(transport, deadline=deadline)
