@@ -405,6 +405,8 @@ def capture(qemu, source, kernel, fixture, directory, case):
     disk = directory / "disposable.raw"
     copy_sparse(seed, disk)
     command = qemu_args(str(qemu), "", kernel, 0, scratch=disk, nic=False, rng=True, qmp_stdio=True)
+    if "-accel" in command:
+        command[command.index("-accel") + 1] = "tcg,thread=single"
     command[command.index("-m") + 1] = str(boot_ram_mib(kernel.read_bytes())) + "M"
     command += ["-L", str(source / "pc-bios")]
     result = {"status": "FAIL", "case": case, "command": command, "probe_locations": locations,
