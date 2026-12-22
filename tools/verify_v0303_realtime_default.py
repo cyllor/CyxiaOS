@@ -189,6 +189,65 @@ def write_json(path, value):
     Path(path).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
+def thread_nice_snapshot(pid):
+    """Read only whitelisted scheduler fields for each QEMU host thread."""
+    try:
+        tids = sorted(int(name) for name in os.listdir(f"/proc/{pid}/task"))
+    except OSError:
+        return {"pid": pid, "available": False, "threads": []}
+    threads = []
+    for tid in tids:
+        try:
+            stat = Path(f"/proc/{pid}/task/{tid}/stat").read_bytes()
+            comm = Path(f"/proc/{pid}/task/{tid}/comm").read_text().strip()
+            fields = stat.rsplit(b")", 1)[1].split()
+        except (OSError, IndexError, ValueError):
+            continue
+        threads.append({"tid": tid, "comm": comm, "state": fields[0].decode("ascii"),
+                        "priority": int(fields[15]), "nice": int(fields[16]),
+                        "num_threads": int(fields[17]), "starttime": int(fields[19])})
+    return {"pid": pid, "available": True, "at_monotonic": time.monotonic(),
+            "threads": threads}
+
+
+def vcpu_threads(snapshot):
+    """The mttcg vCPU threads this run's -smp 4 must have created."""
+    return [row for row in snapshot["threads"]
+            if re.fullmatch(r"CPU \d+/TCG", row["comm"])]
+
+
+def renice_main_after_vcpu_ready(pid, result, timeout=10.0):
+    """Raise only tid==pid, after the four vCPU threads already exist."""
+    limit = time.monotonic() + timeout
+    before = thread_nice_snapshot(pid)
+    while len(vcpu_threads(before)) != 4 and time.monotonic() < limit:
+        time.sleep(0.01)
+        before = thread_nice_snapshot(pid)
+    result["qemu_thread_nice_before_renice"] = before
+    main_before = next((row for row in before["threads"] if row["tid"] == pid), None)
+    vcpus_before = vcpu_threads(before)
+    if (main_before is None or main_before["nice"] != 0 or len(vcpus_before) != 4
+            or any(row["nice"] != 0 for row in vcpus_before)):
+        result["qemu_main_only"] = False
+        result["qemu_main_renice_rc"] = None
+        return False
+    try:
+        result["qemu_main_renice_rc"] = subprocess.run(
+            ["sudo", "-n", "renice", "-n", "-10", "-p", str(pid)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        result["qemu_main_renice_rc"] = None
+    after = thread_nice_snapshot(pid)
+    result["qemu_thread_nice_after_renice"] = after
+    main_after = next((row for row in after["threads"] if row["tid"] == pid), None)
+    vcpus_after = vcpu_threads(after)
+    result["qemu_main_only"] = (
+        result["qemu_main_renice_rc"] == 0 and main_after is not None
+        and main_after["nice"] == -10 and len(vcpus_after) == 4
+        and all(row["nice"] == 0 for row in vcpus_after))
+    return result["qemu_main_only"]
+
+
 def payload_row(payload):
     guest_require(not any(marker in payload for marker in (b"PANIC_STOP", b"SECURE_DEGRADED", b"FAIL")),
                   "guest reported failure")
@@ -1426,7 +1485,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
               "host_telemetry": dict(HOST_TELEMETRY)}
     raw_serial, serial, events, probes = bytearray(), bytearray(), [], {}
     decoder = FrameDecoder()
-    proc = transport = qmp = None
+    proc = transport = qmp = pid = None
 
     def serial_read():
         chunk = base64.b64decode(qmp.execute("ringbuf-read", {
@@ -1459,18 +1518,17 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=stderr, bufsize=0)
             pid = getattr(proc, "pid", None)
-            if pid is not None:
-                try:
-                    result["qemu_main_renice_rc"] = subprocess.run(
-                        ["sudo", "-n", "renice", "-n", "-10", "-p", str(pid)],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode
-                except (OSError, subprocess.TimeoutExpired):
-                    result["qemu_main_renice_rc"] = None
+            result["qemu_popen_monotonic"] = time.monotonic()
             deadline = time.monotonic() + TIMEOUT_SECONDS
             transport = PipeTransport(proc)
             qmp = Qmp(transport, deadline=deadline)
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
+            if pid is not None:
+                result["qemu_thread_nice_after_greeting"] = thread_nice_snapshot(pid)
             qmp.execute("qmp_capabilities")
+            if pid is not None:
+                require(renice_main_after_vcpu_ready(pid, result),
+                        "main-only renice was not verified")
             result["guest_execution"] = True
             liveness_started = time.monotonic()
             liveness_next = liveness_started
@@ -1621,6 +1679,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         finally:
             if qmp:
                 qmp.deadline = None
+            if pid is not None and proc is not None and proc.poll() is None:
+                result["qemu_thread_nice_before_shutdown"] = thread_nice_snapshot(pid)
             if proc:
                 shutdown(proc, qmp)
                 result["qemu_exit"] = proc.returncode

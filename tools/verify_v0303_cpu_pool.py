@@ -410,24 +410,23 @@ def capture(qemu, source, kernel, fixture, directory, case):
     result = {"status": "FAIL", "case": case, "command": command, "probe_locations": locations,
               "kernel_sha256": rt.digest(kernel), "qemu_sha256": rt.digest(qemu),
               "guest_execution": False, "formal_verdict": False, "hardware_qualification": False}
-    proc = qmp = transport = None
+    proc = qmp = transport = pid = None
     try:
         with (directory / "qemu-stderr.log").open("wb") as log:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=log, bufsize=0)
             pid = getattr(proc, "pid", None)
-            if pid is not None:
-                try:
-                    result["qemu_main_renice_rc"] = subprocess.run(
-                        ["sudo", "-n", "renice", "-n", "-10", "-p", str(pid)],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode
-                except (OSError, subprocess.TimeoutExpired):
-                    result["qemu_main_renice_rc"] = None
+            result["qemu_popen_monotonic"] = time.monotonic()
         deadline = time.monotonic() + rt.TIMEOUT_SECONDS
         transport = PipeTransport(proc)
         qmp = Qmp(transport, deadline=deadline)
         require("QMP" in qmp.receive(deadline), "missing QMP greeting")
+        if pid is not None:
+            result["qemu_thread_nice_after_greeting"] = rt.thread_nice_snapshot(pid)
         qmp.execute("qmp_capabilities")
+        if pid is not None:
+            require(rt.renice_main_after_vcpu_ready(pid, result),
+                    "main-only renice was not verified")
         result["guest_execution"] = True
         samples = observe(qmp, directory, locations, case, deadline)
         qmp.execute("query-status")
@@ -452,6 +451,8 @@ def capture(qemu, source, kernel, fixture, directory, case):
     finally:
         if qmp is not None:
             qmp.deadline = None
+        if pid is not None and proc is not None and proc.poll() is None:
+            result["qemu_thread_nice_before_shutdown"] = rt.thread_nice_snapshot(pid)
         if proc is not None:
             shutdown(proc, qmp)
             result["qemu_exit"] = proc.returncode
