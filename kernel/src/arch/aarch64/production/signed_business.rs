@@ -3839,6 +3839,10 @@ pub(crate) fn worker(slot: usize) -> ! {
         request.failed = failed;
         request.wall_ns = wall;
         request.exit_margin_ns = exit_margin;
+        #[cfg(target_os = "none")]
+        {
+            request.deadline_ns = u64::try_from(deadline).unwrap_or(u64::MAX);
+        }
         #[cfg(cyxia_business_realtime)]
         {
             request.periodic_sleep = periodic_sleep.filter(|wake| Some(*wake) == sleeping_until);
