@@ -1091,6 +1091,37 @@ def build_signed_fixture(output, fixture, cargo, rustc, control_plane, *, realti
     return final, result
 
 
+
+def symbol_containing(raw, fragment):
+    """Resolve a uniquely named internal symbol (for example a Rust mangled static)."""
+    parsed = decode_elf(raw)
+    off, size, count = parsed["section_offset"], parsed["section_size"], parsed["section_count"]
+    require(size == 64 and 0 < count <= 1024 and off + size * count <= len(raw),
+            "bad kernel sections")
+    sections = [struct.unpack_from("<IIQQQQIIQQ", raw, off + size * index)
+                for index in range(count)]
+    names = []
+    for section in sections:
+        if section[1] != 2:
+            continue
+        require(section[6] < count and section[9] == 24 and section[5] % 24 == 0
+                and section[4] + section[5] <= len(raw), "bad kernel symbol table")
+        strings = sections[section[6]]
+        require(strings[1] == 3 and strings[4] + strings[5] <= len(raw),
+                "bad kernel symbol strings")
+        table = raw[strings[4]:strings[4] + strings[5]]
+        for position in range(section[4], section[4] + section[5], 24):
+            index = struct.unpack_from("<I", raw, position)[0]
+            require(index < len(table), "bad symbol name offset")
+            end = table.find(b"\0", index)
+            require(end >= 0, "unterminated kernel symbol")
+            name = table[index:end]
+            if fragment in name:
+                names.append(name.decode("ascii"))
+    require(len(names) == 1, "missing or ambiguous kernel symbol fragment")
+    return symbol(raw, names[0], [load for load in parsed["segments"] if load["type"] == 1])
+
+
 def probe_locations(kernel):
     locations = root_probe_locations(kernel)
     return {str(slot): locations[str(slot)] for slot in (1, 2, 3)}
@@ -1360,9 +1391,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         retire_reason_location = symbol(
             raw_kernel, "V020_SIGNED_BUSINESS_RETIRE_REASON",
             [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
-        scheduler_budget_error_location = symbol(
-            raw_kernel, "V020_SIGNED_SCHEDULER_BUDGET_ERROR",
-            [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
+        scheduler_budget_error_location = symbol_containing(
+            raw_kernel, b"SCHEDULER_BUDGET_ERROR")
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"

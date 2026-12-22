@@ -37,7 +37,6 @@ pub use recovery_accounting::{
 use telemetry::GroupTelemetry;
 #[cfg(target_os = "none")]
 #[used]
-#[unsafe(export_name = "V020_SIGNED_SCHEDULER_BUDGET_ERROR")]
 static SCHEDULER_BUDGET_ERROR: [[core::sync::atomic::AtomicU64; 4]; 8] =
     [const { [const { core::sync::atomic::AtomicU64::new(0) }; 4] }; 8];
 // Bounded kernel-only diagnostic: one row per CPU, four words.
