@@ -169,3 +169,40 @@ class LinkedProfileTests(unittest.TestCase):
             (source / "rootfs/app/icudtl.dat").write_bytes(b"fake")
             with self.assertRaises(ValueError):
                 linked.package_requirements(source, digest)
+
+    def test_chrome_entry_is_accepted_for_v4_measurement(self):
+        from tests.host.test_chromium_sdk import image
+        from tools import chromium_runtime_package as package
+        loader = "/lib/ld-linux-aarch64.so.1"
+
+        def make_package(root, entry):
+            app, runtime, source = (root / n for n in ("app", "sys", "package"))
+            (runtime / loader[1:]).parent.mkdir(parents=True)
+            (runtime / loader[1:]).write_bytes(image())
+            lib = runtime / "lib/aarch64-linux-gnu"
+            lib.mkdir(parents=True)
+            names = [f"lib{i}.so" for i in range(6)]
+            for name in names:
+                (lib / name).write_bytes(image(soname=name, entry=0))
+            executable = app / entry[5:]
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(image(interp=loader, needed=names))
+            executable.chmod(0o755)
+            (app / "resources.pak").write_bytes(b"data")
+            graph = package.package(app, runtime, source, entry, assets=["/app/resources.pak"])
+            return source, graph["closure_sha256"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source, digest = make_package(Path(tmp), "/app/out/CyxiaOSArm64/chrome")
+            result = linked.package_requirements(source, digest)
+            self.assertEqual(result["target"], "chrome")
+            self.assertEqual(result["entry"], "/app/out/CyxiaOSArm64/chrome")
+            self.assertEqual(set(result["v4_bounds"]), {
+                "non_elf_assets", "distinct_startup_elf", "distinct_startup_bytes",
+                "entry_load_span_pages"})
+            self.assertIn("non_elf_assets", result["rejected_by"])
+            self.assertFalse(result["rss_measured"])
+        with tempfile.TemporaryDirectory() as tmp:
+            source, digest = make_package(Path(tmp), "/app/out/CyxiaOSArm64/chrome_renderer")
+            with self.assertRaisesRegex(ValueError, "content_shell or chrome"):
+                linked.package_requirements(source, digest)

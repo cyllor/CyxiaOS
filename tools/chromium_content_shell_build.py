@@ -1,4 +1,4 @@
-"""Build the locked Linux/arm64 content_shell with the CyxiaOS trial adapters."""
+"""Build the locked AArch64 content_shell or chrome with the CyxiaOS trial adapters."""
 
 from contextlib import nullcontext
 import fcntl
@@ -126,9 +126,9 @@ def port_identity(contract, adapters, originals, verified):
                          if originals.get(name) != digest]}
 
 
-def apply_port(contract, tree, scratch):
+def apply_port(contract, tree, scratch, *, target="content_shell"):
     adapters = [runtime.load_adapter(contract.path.parent / Path(f).name, contract)
-                for f in runtime.DEFAULT_ADAPTERS]
+                for f in runtime.adapters_for(target)]
     rows = runtime.source_rows(contract, adapters)
     originals = {}
     for key, row in rows.items():
@@ -207,7 +207,7 @@ def check_version_and_deps(contract, root):
                  "Checkout DEPS differs from lock")
 
 
-def resume_source(contract, root, receipt, *, prepared_lock=None):
+def resume_source(contract, root, receipt, *, prepared_lock=None, target="content_shell"):
     previous = sdk.document(receipt)
     expected = contract.lock_sha256
     if prepared_lock is not None:
@@ -230,7 +230,7 @@ def resume_source(contract, root, receipt, *, prepared_lock=None):
                      "Prepared gclient source identity changed")
     check_version_and_deps(contract, root)
     adapters = [runtime.load_adapter(contract.path.parent / Path(f).name, contract)
-                for f in runtime.DEFAULT_ADAPTERS]
+                for f in runtime.adapters_for(target)]
     inputs = runtime.source_rows(contract, adapters)
     originals = {runtime.flat_path(row): row["sha256"] for row in inputs.values()}
     rows = {runtime.flat_path(row): contract.postimages.get(key, row) for key, row in inputs.items()}
@@ -267,14 +267,16 @@ def select_host(system, machine, mac_host):
     return "linux-x64"
 
 
-def check_gn_sysroots(gn, root, out_path, sdk_root, snapshot_label, mac_sdk=None):
+def check_gn_sysroots(gn, root, out_path, sdk_root, snapshot_label, mac_sdk=None,
+                      target="content_shell"):
+    sysroot_label = target_spec(target)["sysroot_label"]
     host = mac_sdk
     if host is None:
         manifest = sdk.document(root / "build/linux/sysroot_scripts/sysroots.json")
         host = root / "build/linux" / str(port.relative_path(manifest["bullseye_amd64"]["SysrootDir"]))
     checks = []
     for label, expected, triple in (
-        ("//content/shell:content_shell", sdk_root / "sysroot", "aarch64-linux-gnu"),
+        (sysroot_label, sdk_root / "sysroot", "aarch64-linux-gnu"),
         ("//v8:mksnapshot(" + snapshot_label + ")", host, "arm64-apple-macos"),
     ):
         # Darwin puts -isysroot in cflags. Linux places --sysroot in cflags_cc.
@@ -323,6 +325,36 @@ def check_gn_sysroots(gn, root, out_path, sdk_root, snapshot_label, mac_sdk=None
 
 WAYLAND_OUT = "out/CyxiaOSWaylandArm64"
 
+# The product executable is `chrome` (output of upstream `//chrome:chrome_initial`).
+# `//chrome:chrome` is the installer-facing group; GN emits <output_name>.runtime_deps
+# only for the executable target, so the executable drives generation/runtime deps.
+TARGETS = {
+    "content_shell": {
+        "gn_label": "//content/shell:content_shell",
+        "sysroot_label": "//content/shell:content_shell",
+        "wayland_label": "//content/shell:content_shell",
+        "ninja_target": "content_shell",
+        "binary": "content_shell",
+        "runtime_deps": "content_shell.runtime_deps",
+        "status": "CONTENT_SHELL_BUILT",
+    },
+    "chrome": {
+        "gn_label": "//chrome:chrome_initial",
+        "sysroot_label": "//chrome:chrome_initial",
+        "wayland_label": "//chrome:chrome",
+        "ninja_target": "chrome",
+        "binary": "chrome",
+        "runtime_deps": "chrome.runtime_deps",
+        "status": "CHROME_BUILT",
+        "product_helpers": ("chrome_crashpad_handler",),
+    },
+}
+
+
+def target_spec(target):
+    port.require(target in TARGETS, "Unknown Chromium build target: " + str(target))
+    return TARGETS[target]
+
 
 def configure_ozone(args, *, apple, wayland):
     if apple:
@@ -344,12 +376,13 @@ def configure_ozone(args, *, apple, wayland):
         args.update(use_qt5=False, use_qt6=False)
 
 
-def check_wayland(gn, root, out_path, env):
-    cmd = [gn, "desc", str(out_path), "//content/shell:content_shell", "deps", "--all"]
+def check_wayland(gn, root, out_path, env, target="content_shell"):
+    label = target_spec(target)["wayland_label"]
+    cmd = [gn, "desc", str(out_path), label, "deps", "--all"]
     deps = subprocess.check_output(cmd, cwd=root, env=env, text=True)
     labels = {line.strip().split("(", 1)[0] for line in deps.splitlines()}
     native = "//ui/ozone/platform/wayland:wayland"
-    port.require(native in labels, "content_shell does not depend on native Ozone Wayland")
+    port.require(native in labels, label + " does not depend on native Ozone Wayland")
     port.require("//ui/ozone/platform/headless:headless" not in labels, "Unexpected headless Ozone backend")
     port.require(not any(label == "//ui/qt" or label.startswith(("//ui/qt:", "//ui/qt/"))
                          for label in labels), "Unexpected Qt UI dependency in the COSMIC Wayland target")
@@ -357,7 +390,8 @@ def check_wayland(gn, root, out_path, env):
 
 
 def compile_target(contract, report, root, output, out_path, sdk_root, gn, ninja, profile_args, jobs,
-                   mac_host=None, generate_only=False, wayland=False):
+                   mac_host=None, generate_only=False, wayland=False, target="content_shell"):
+    spec = target_spec(target)
     report["stage"] = "toolchain"
     sdk_root = Path(sdk_root).resolve(strict=True)
     sdk_receipt = sdk.verify_sdk(sdk_root, contract.path)
@@ -398,9 +432,9 @@ def compile_target(contract, report, root, output, out_path, sdk_root, gn, ninja
         args_file.write_text(contents)
     ninja_jobs = ["-j", str(jobs)] if jobs is not None else []
     targets = output / "runtime-deps-targets.txt"
-    targets.write_text("//content/shell:content_shell\n")
+    targets.write_text(spec["gn_label"] + "\n")
     gen = [gn, "gen", str(out_path), "--fail-on-unused-args", "--runtime-deps-list-file=" + str(targets)]
-    link = [ninja, "-C", str(out_path), *ninja_jobs, "content_shell"]
+    link = [ninja, "-C", str(out_path), *ninja_jobs, spec["ninja_target"]]
     report.update(gn_args=args, gn_sha256=gn_hash, ninja_sha256=ninja_hash,
                   commands=[gen] if generate_only else [gen, link], stage="gn")
     # Keep the verified host Python tree immutable across incremental builds.
@@ -414,15 +448,15 @@ def compile_target(contract, report, root, output, out_path, sdk_root, gn, ninja
                "GOMODCACHE": str(output / "go-path/pkg/mod")}
     write_receipt(output / "build-receipt.json", report)
     run_logged(gen, root, output / "gn.log", env=env)
-    runtime_deps = build_dir / "content_shell.runtime_deps"
+    runtime_deps = build_dir / spec["runtime_deps"]
     port.require(runtime_deps.is_file() and not runtime_deps.is_symlink() and runtime_deps.stat().st_size,
-                 "GN did not produce the content_shell runtime dependency manifest")
+                 "GN did not produce the " + spec["runtime_deps"] + " runtime dependency manifest")
     report["runtime_deps"] = {"path": str(runtime_deps), **sdk.digest(runtime_deps)}
     report["stage"] = "gn-sysroots"
     report["gn_compiler_sysroots"] = check_gn_sysroots(gn, root, out_path, sdk_root,
-                                                        snapshot, apple_sdk)
+                                                        snapshot, apple_sdk, target)
     if wayland:
-        report["ozone_wayland"] = check_wayland(gn, root, out_path, env)
+        report["ozone_wayland"] = check_wayland(gn, root, out_path, env, target)
     if generate_only:
         report.update(status="GN_GRAPH_VERIFIED_NOT_BUILT", stage="gn-sysroots")
         return
@@ -430,20 +464,30 @@ def compile_target(contract, report, root, output, out_path, sdk_root, gn, ninja
     write_receipt(output / "build-receipt.json", report)
     run_logged(link, root, output / "ninja.log", env=env)
     report["stage"] = "elf"
-    binary = build_dir / "content_shell"
-    port.require(binary.is_file() and not binary.is_symlink(), "Ninja produced no regular content_shell executable")
+    binary = build_dir / spec["binary"]
+    port.require(binary.is_file() and not binary.is_symlink(),
+                 "Ninja produced no regular " + spec["binary"] + " executable")
     with binary.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as raw:
         executable = elf.inspect_elf(raw, allow_rpath=True)
         port.require(executable["entry"] and executable["interpreter"] == "/lib/ld-linux-aarch64.so.1",
-                     "Expected a dynamically linked AArch64 content_shell executable")
+                     "Expected a dynamically linked AArch64 " + spec["binary"] + " executable")
         report["binary"] = {"path": str(binary), "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
                             "machine": executable["machine"], "interpreter": executable["interpreter"]}
-    report.update(status="CONTENT_SHELL_BUILT", stage="complete", target_built=True)
+    helpers = {}
+    for name in spec.get("product_helpers", ()):
+        helper = build_dir / name
+        if helper.is_file() and not helper.is_symlink():
+            helpers[name] = {"path": str(helper), **sdk.digest(helper)}
+    if helpers:
+        report["product_helpers"] = helpers
+    report.update(status=spec["status"], stage="complete", target_built=True)
 
 
 def build(contract, *, source, archive, target_sdk, output, gn, ninja, out_dir, sandbox_profile,
           prepare_only=False, resume=False, jobs=None, host_inputs=None, shell_inputs=None,
-          mac_host=None, generate_only=False, wayland=False, prepared_lock=None):
+          mac_host=None, generate_only=False, wayland=False, prepared_lock=None,
+          target="content_shell"):
+    target_spec(target)
     port.require((resume and source is None and archive is None) or
                  (not resume and ((source is None) != (archive is None))),
                  "Specify one of --chromium-src, --source-archive, or --resume")
@@ -480,7 +524,8 @@ def build(contract, *, source, archive, target_sdk, output, gn, ninja, out_dir, 
     receipt = records / "build-receipt.json"
     source_receipt = output / "source-receipt.json"
     report = {**port.base_report(contract, "BUILD_IN_PROGRESS"), "stage": "sources",
-              "sandbox_profile": selected, "runtime_authorized": False, "source_tree": str(root)}
+              "target": target, "sandbox_profile": selected, "runtime_authorized": False,
+              "source_tree": str(root)}
     with (output / ".build.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -493,7 +538,8 @@ def build(contract, *, source, archive, target_sdk, output, gn, ninja, out_dir, 
                     port.require(not os.path.lexists(output / mac.MARKER),
                                  "Use a separate prepared source tree for Linux")
             if resume:
-                report.update(resume_source(contract, root, source_receipt, prepared_lock=prepared_lock))
+                report.update(resume_source(contract, root, source_receipt, prepared_lock=prepared_lock,
+                                            target=target))
                 if prepared_lock is not None:
                     report["prepared_lock_sha256"] = sdk.document(source_receipt)["source_lock_sha256"]
             else:
@@ -501,7 +547,7 @@ def build(contract, *, source, archive, target_sdk, output, gn, ninja, out_dir, 
                 check_version_and_deps(contract, root)
                 report["stage"] = "overlay"
                 with tempfile.TemporaryDirectory(dir=output, prefix="port-inputs-") as tmp:
-                    overlay = apply_port(contract, root, Path(tmp))
+                    overlay = apply_port(contract, root, Path(tmp), target=target)
                 prepared = {"source": identity, "port": overlay, "source_lock_sha256": contract.lock_sha256,
                             "full_chromium_checkout": source is not None, "full_source_materialized": True}
                 write_receipt(source_receipt, prepared)
@@ -526,7 +572,7 @@ def build(contract, *, source, archive, target_sdk, output, gn, ninja, out_dir, 
                     if applied:
                         report["resource_policy"] = applied
                     compile_target(contract, report, root, records, out_path, target_sdk, gn, ninja, profile_args,
-                                   jobs, mac_host, generate_only, wayland)
+                                   jobs, mac_host, generate_only, wayland, target)
             return report
         except (ValueError, OSError, subprocess.SubprocessError, tarfile.TarError, KeyError, ImportError) as error:
             report.update(status="BUILD_FAILED", error=str(error))
