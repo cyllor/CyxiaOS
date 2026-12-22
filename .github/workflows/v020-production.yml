@@ -95,7 +95,7 @@ jobs:
       feature_present: ${{ steps.detect.outputs.feature_present }}
       verifier_present: ${{ steps.detect.outputs.verifier_present }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Detect production wiring state and record honest skeleton scope
@@ -140,7 +140,7 @@ jobs:
           set -euo pipefail
           openssl version
           python3 -m unittest -v tools/test_verify_v020_production.py tools/test_v020_production_host_samples.py tools/test_v020_tls_peer.py tools/test_v020_signed_scratch_vector.py tools/test_v020_snapshot_envelopes.py tools/test_qmp_stdio.py 2>&1 | tee artifacts/v020-production/unit-tests.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-production-scope-${{ github.sha }}
@@ -154,7 +154,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Build guest + v020-production profiles (build evidence only, NOT a QEMU pass)
@@ -234,7 +234,7 @@ jobs:
           readelf -h artifacts/v020-production/kernel.elf > artifacts/v020-production/elf.txt
           readelf -h artifacts/v020-production/kernel-staging.elf > artifacts/v020-production/elf-staging.txt
           (cd artifacts/v020-production && sha256sum kernel*.elf > image.sha256)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-production-build-${{ github.sha }}
@@ -246,7 +246,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       # Use the eight-role lane's QEMU commit and per-vCPU accounting patch.
@@ -278,7 +278,7 @@ jobs:
           bin/qemu-system-aarch64 --version > version.txt
           sha256sum bin/qemu-system-aarch64 > binary.sha256
           bash "$GITHUB_WORKSPACE/tools/v020_qemu_host_evidence.sh" bin/qemu-system-aarch64 host-evidence
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-production-qemu-${{ github.sha }}
@@ -290,14 +290,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-production-build-${{ github.sha }}
           path: artifacts/v020-production
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-production-qemu-${{ github.sha }}
           path: artifacts/v020-production-qemu
@@ -362,7 +362,7 @@ jobs:
             exit 1
           fi
           grep -q '"error": "ValueError: V020_W12_NET_ENTROPY_UNAVAILABLE:' artifacts/v020-production/run-no-rng/summary.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-production-run-${{ github.sha }}
@@ -374,14 +374,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-production-build-${{ github.sha }}
           path: artifacts/v020-production
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-production-qemu-${{ github.sha }}
           path: artifacts/v020-production-qemu
@@ -431,7 +431,7 @@ jobs:
             --output artifacts/v020-production/run-media-unified \
             --timeout 240 --media-reopen --signed-media --media-unified \
             --frame-pool --authenticated-net --live-control
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-production-media-core-staging-run-${{ github.sha }}
@@ -449,14 +449,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-production-build-${{ github.sha }}
           path: artifacts/v020-production
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-production-qemu-${{ github.sha }}
           path: artifacts/v020-production-qemu
@@ -508,7 +508,7 @@ jobs:
             --output artifacts/v020-production/run-file-volatile-write \
             --timeout 240 --media-reopen --file-volatile-write --file-sessions --snapshot-read \
             --frame-pool --authenticated-net
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-production-media-files-staging-run-${{ github.sha }}

@@ -30,7 +30,7 @@ jobs:
     outputs:
       catalog_id: ${{ steps.catalog.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
@@ -324,7 +324,7 @@ jobs:
           (out/'build-report.json').write_text(json.dumps(report,indent=2)); print(json.dumps(report,indent=2))
           PYTHON
       - name: Retain genuine static AArch64 compositor binaries
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: cosmic-aarch64-static-elf-${{ github.run_id }}-${{ github.run_attempt }}
           path: compositor-output/
@@ -392,7 +392,7 @@ jobs:
           Path('accepted-seed').mkdir(); shutil.copytree(seed,Path('accepted-seed/rootfs'))
           PYTHON
       - name: Publish exact rootfs seed only if historical tree matches
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: cosmic-aarch64-verified-rootfs-seed-${{ github.run_id }}-${{ github.run_attempt }}
           path: accepted-seed/
@@ -414,7 +414,7 @@ jobs:
           PYTHON
       - name: Publish static compositor and exact accepted catalog
         id: catalog
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: cosmic-aarch64-verified-catalog-${{ github.run_id }}-${{ github.run_attempt }}
           path: cosmic-catalog/
@@ -429,7 +429,7 @@ jobs:
           key: cosmic-sdk-archives-v1-${{ env.SOURCE_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain build and asset reconstruction diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: cosmic-aarch64-build-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: compositor-evidence/

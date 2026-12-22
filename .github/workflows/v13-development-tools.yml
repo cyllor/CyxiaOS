@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Freeze compiler, public dependencies and emulator source
@@ -46,7 +46,7 @@ jobs:
           mv "$RUNNER_TEMP/tool-files.sha256" .
           tar -czf "$RUNNER_TEMP/fixed-tools.tar.gz" .
           sha256sum "$RUNNER_TEMP/fixed-tools.tar.gz" > "$RUNNER_TEMP/fixed-tools.sha256"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: v13-fixed-tools-${{ github.sha }}
           retention-days: 7
