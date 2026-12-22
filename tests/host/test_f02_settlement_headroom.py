@@ -3,12 +3,12 @@
 The runtime-arena trial failed with ``V020_SIGNED_RESIDENT_OVERRUN a=0
 b=119381 c=100000`` (cc8 attempt 1) and ``a=0 b=111724 c=100000`` (e8 attempt
 1) while ``settle_pending_business`` served pending work under the old
-100_000 ns Recovery grant.  This suite pins the raised 250_000 ns grant and
+100_000 ns Recovery grant.  This suite pins the raised 500_000 ns grant and
 executes the actual ``settle_pending_business`` and ``Cpu0BudgetLedger``
 against a deterministic clock seam:
 
 * the two measured actuals (111_724 / 119_381 ns) are admitted;
-* the exact 250_000 ns grant is admitted and 250_001 ns still faults closed;
+* the exact 500_000 ns grant is admitted and a further nanosecond still faults closed;
 * the old 100_000 ns grant still rejects both measured actuals;
 * the half-grant checkpoint and the 2 ms wall margin keep their boundaries.
 
@@ -179,14 +179,14 @@ impl Budget {
 // ACTUAL_BOUNDARY
 
 #[test]
-fn measured_runtime_arena_settlements_are_admitted_by_the_250us_grant() {
-    assert_eq!(SETTLEMENT_CPU_NS, 250_000);
+fn measured_runtime_arena_settlements_are_admitted_by_the_500us_grant() {
+    assert_eq!(SETTLEMENT_CPU_NS, 500_000);
     assert_eq!(SETTLEMENT_WALL_NS, 2_000_000);
-    assert_eq!(SETTLEMENT_CPU_NS / 2, 125_000);
+    assert_eq!(SETTLEMENT_CPU_NS / 2, 250_000);
     assert_eq!(CLASS_LIMITS[Class::Recovery.index()], 8_000_000);
-    // 250 us is 3.125% of the Recovery class and the half-grant checkpoint is
+    // 500 us is 6.25% of the Recovery class and the half-grant checkpoint is
     // still above the measured maximum.
-    assert!(SETTLEMENT_CPU_NS * 32 <= CLASS_LIMITS[Class::Recovery.index()]);
+    assert!(SETTLEMENT_CPU_NS * 16 <= CLASS_LIMITS[Class::Recovery.index()]);
     assert!(SETTLEMENT_CPU_NS / 2 > *MEASURED.iter().max().unwrap());
     for used in MEASURED {
         reset_service(used, false, 0);
@@ -327,15 +327,15 @@ fn wall_margin_guard_and_single_grant_per_turn_are_unchanged() {
 
 
 class SettlementHeadroomTests(unittest.TestCase):
-    def test_production_grant_is_250us_with_measured_rationale(self):
+    def test_production_grant_is_500us_with_measured_rationale(self):
         resident = RESIDENT.read_text()
-        self.assertEqual(production_constant(resident, "SETTLEMENT_CPU_NS"), 250_000)
+        self.assertEqual(production_constant(resident, "SETTLEMENT_CPU_NS"), 500_000)
         self.assertEqual(production_constant(resident, "SETTLEMENT_WALL_NS"), 2_000_000)
         # cc8 attempt 1: 119_381 > 100_000; e8 attempt 1: 111_724 > 100_000.
         self.assertGreater(119_381, 100_000)
         self.assertGreater(111_724, 100_000)
-        self.assertGreaterEqual(250_000 / 119_381, 2.09)
-        self.assertGreater(250_000 // 2, 119_381)
+        self.assertGreaterEqual(500_000 / 119_381, 4.18)
+        self.assertGreater(500_000 // 2, 119_381)
         before = resident[
             resident.rindex("// One stopped dispatch per turn", 0,
                             resident.index("const SETTLEMENT_CPU_NS")):resident.index("const SETTLEMENT_CPU_NS")]
@@ -344,6 +344,8 @@ class SettlementHeadroomTests(unittest.TestCase):
         self.assertIn("119_381", before)
         self.assertIn("100_000", before)
         self.assertIn("250_000", before)
+        self.assertIn("500_000", before)
+        self.assertIn("b=330896", before)
         self.assertIn("2.09x", before)
         self.assertIn("half-grant checkpoint", before)
         self.assertNotIn("const SETTLEMENT_CPU_NS: u64 = 100_000;", resident)
