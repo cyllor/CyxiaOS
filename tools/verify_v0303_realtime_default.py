@@ -1389,6 +1389,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     last_timer_irq_entry_tick_location = None
     last_exception_kind_location = None
     last_exception_tick_location = None
+    last_sync_exception_tick_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
@@ -1409,6 +1410,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             raw_kernel, b"LAST_TIMER_IRQ_ENTRY_TICK")
         last_exception_kind_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_KIND")
         last_exception_tick_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_TICK")
+        last_sync_exception_tick_location = symbol_containing(raw_kernel, b"LAST_SYNC_EXCEPTION_TICK")
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -1557,6 +1559,14 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     sample["last_exception_tick"] = list(struct.unpack(
                         "<%dQ" % (last_exception_tick_location["size"] // 8),
                         exception_tick_path.read_bytes()))
+                    sync_tick_path = output / "liveness-last-sync-exception-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_sync_exception_tick_location["pa"],
+                        "size": last_sync_exception_tick_location["size"],
+                        "filename": str(sync_tick_path)})
+                    sample["last_sync_exception_tick"] = list(struct.unpack(
+                        "<%dQ" % (last_sync_exception_tick_location["size"] // 8),
+                        sync_tick_path.read_bytes()))
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():

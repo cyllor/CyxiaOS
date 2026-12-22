@@ -23,6 +23,9 @@ static LAST_EXCEPTION_KIND: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 #[cfg(target_os = "none")]
 #[used]
 static LAST_EXCEPTION_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+#[cfg(target_os = "none")]
+#[used]
+static LAST_SYNC_EXCEPTION_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 
 #[repr(C)]
 pub struct ExceptionFrame {
@@ -59,6 +62,14 @@ extern "C" fn exception_dispatch(
         {
             kind_cell.store(kind, core::sync::atomic::Ordering::Release);
             tick_cell.store(
+                cyxia_arch_aarch64::timer::ticks(),
+                core::sync::atomic::Ordering::Release,
+            );
+        }
+        if kind == 8
+            && let Some(sync_tick) = LAST_SYNC_EXCEPTION_TICK.get(slot)
+        {
+            sync_tick.store(
                 cyxia_arch_aarch64::timer::ticks(),
                 core::sync::atomic::Ordering::Release,
             );
