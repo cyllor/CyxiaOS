@@ -2086,8 +2086,12 @@ impl Scheduler {
         if overrun || carry_failed {
             #[cfg(target_os = "none")]
             record_budget_error(
-                cpu, d.reserved_ns, actual_ns,
-                u64::from(overrun) | (u64::from(carry_failed) << 1), finished_ns);
+                cpu,
+                d.reserved_ns,
+                actual_ns,
+                u64::from(overrun) | (u64::from(carry_failed) << 1),
+                finished_ns,
+            );
             self.cpus[cpu].quarantine_generation = d.core_generation;
             self.cpus[cpu].recovery_after = if finished_ns > end
                 && !finished_ns.is_multiple_of(profile.window_ns())
