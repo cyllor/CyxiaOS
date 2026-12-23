@@ -131,6 +131,17 @@ class NetworkShimBuild(unittest.TestCase):
             with self.assertRaises(subject.base.CosmicBuildError):
                 subject.validate_source(root)
 
+    def test_default_source_is_the_versioned_port_tree(self):
+        expected = subject.ROOT / 'ports/cosmic/native-network-applet-v1/nm-shim'
+        self.assertEqual(subject.DEFAULT_SOURCE, expected)
+        self.assertTrue(expected.is_dir())
+        self.assertNotIn('artifacts', expected.relative_to(subject.ROOT).parts)
+        self.assertEqual(subject.validate_source(subject.DEFAULT_SOURCE), expected.resolve())
+        for relative in ('Cargo.toml', 'Cargo.lock', 'README.md', 'src/main.rs',
+                         'fixtures/state-absent.txt', 'fixtures/state-wired-down.txt',
+                         'fixtures/state-wired-up.txt'):
+            self.assertTrue((expected / relative).is_file(), relative)
+
     def test_existing_output_is_refused_before_any_build(self):
         with tempfile.TemporaryDirectory(prefix='cyxia-network-shim-output-', dir='/private/tmp') as temporary:
             with self.assertRaises(subject.base.CosmicBuildError) as raised:

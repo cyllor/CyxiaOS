@@ -9,11 +9,11 @@ const MAX_DEPTH: usize = 5;
 pub(crate) struct Topology {
     pub(super) order: [usize; EPOLLS],
     pub(super) count: usize,
-    children: [usize; EPOLLS],
+    children: [u128; EPOLLS],
 }
 impl Topology {
-    pub(super) fn reachable(&self, root: usize) -> usize {
-        let mut reachable = 1 << root;
+    pub(super) fn reachable(&self, root: usize) -> u128 {
+        let mut reachable: u128 = 1 << root;
         for &index in self.order[..self.count].iter().rev() {
             if reachable & (1 << index) != 0 {
                 reachable |= self.children[index];
@@ -65,7 +65,7 @@ impl Table {
         if let Some((parent, child)) = extra {
             topology.children[parent] |= 1 << child;
         }
-        let mut done = 0usize;
+        let mut done: u128 = 0;
         let mut depths = [0; EPOLLS];
         let wanted = self.epolls.iter().filter(|e| e.used).count();
         for _ in 0..EPOLLS {
@@ -130,7 +130,7 @@ impl Table {
         notified
     }
 
-    pub(crate) fn propagate_nested(&mut self, mut wakes: usize) {
+    pub(crate) fn propagate_nested(&mut self, mut wakes: u128) {
         let mut dirty = core::mem::take(&mut self.epoll_dirty) | wakes;
         if dirty == 0 {
             return;
@@ -155,4 +155,4 @@ impl Table {
     }
 }
 
-const _: () = assert!(EPOLLS <= usize::BITS as usize);
+const _: () = assert!(EPOLLS <= u128::BITS as usize);

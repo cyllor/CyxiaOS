@@ -184,7 +184,7 @@ impl Table {
         handle: Handle,
         readiness: u32,
         notifications: u32,
-    ) -> usize {
+    ) -> u128 {
         let mut link = self.watch_heads[handle.slot()];
         if link.is_none() || self.entry(handle).is_err() {
             return 0;
@@ -707,7 +707,7 @@ impl Process<'_> {
         // Observe every watch before applying maxevents, retaining candidates
         // beyond the returned prefix. No loss and no allocation under pressure.
         let mut readiness = *readiness;
-        let wakes = (table.observe_epoll(index, &mut readiness) as usize) << index;
+        let wakes = (table.observe_epoll(index, &mut readiness) as u128) << index;
         let instance = &mut table.epolls[index];
         let was_readable = instance.readable();
         let start = instance.cursor;
@@ -763,7 +763,7 @@ impl Process<'_> {
     ) -> Result<bool, Errno> {
         let mut table = self.objects.inner.borrow_mut();
         let mut readiness = *readiness;
-        let wakes = (table.observe_epoll(index, &mut readiness) as usize) << index;
+        let wakes = (table.observe_epoll(index, &mut readiness) as u128) << index;
         let readable = table.epolls[index].readable();
         table.propagate_nested(wakes);
         Ok(readable)
@@ -2383,6 +2383,59 @@ mod tests {
         assert!(extra.epoll_create(0).is_ok());
         extra.close_all(&mut fs).unwrap();
         assert_eq!(objects.snapshot().references, 0);
+    }
+
+    /// The v3 applet object profile admits 80 instances.  Every wake/reachability
+    /// mask is therefore wider than the old 64-bit usize bitmap.
+    #[cfg(feature = "cosmic-applets-v1")]
+    #[test]
+    fn epoll_masks_cover_instances_above_63() {
+        let objects = crate::OpenDescriptions::new();
+        let limits = objects.limits();
+        let per_owner = limits.epolls_per_owner;
+        let instances = limits.epoll_instances;
+        assert!(instances > 64, "this regression needs the 80-instance pool");
+        let owners = instances.div_ceil(per_owner);
+        let mut procs: [Process<'_>; 16] =
+            core::array::from_fn(|i| Process::empty(&objects, i as u32 + 1));
+        let mut created = 0usize;
+        for p in procs.iter_mut().take(owners) {
+            for _ in 0..per_owner {
+                if created == instances {
+                    break;
+                }
+                p.epoll_create(0).unwrap();
+                created += 1;
+            }
+        }
+        assert_eq!(created, instances);
+        let high = instances - 1;
+        {
+            let topology = objects.inner.borrow().epoll_topology(None).unwrap();
+            assert_eq!(topology.count, instances);
+            assert_eq!(topology.reachable(high), 1u128 << high);
+        }
+        let mut fs = FileSystem::new();
+        let last = &mut procs[owners - 1];
+        let ep = 0; // the last owner's first epoll is the highest-index instance
+        let event = last.eventfd(1, 0).unwrap();
+        last.epoll_ctl(
+            ep,
+            1,
+            event,
+            Event {
+                events: IN,
+                data: high as u64,
+            },
+        )
+        .unwrap();
+        last.write(&mut fs, &mut Sink, event, &1u64.to_le_bytes())
+            .unwrap();
+        assert_eq!(ready(last, ep, 1)[0].data, high as u64);
+        for p in procs.iter_mut().take(owners) {
+            p.close_all(&mut fs).unwrap();
+        }
+        assert_eq!(objects.snapshot().epolls, 0);
     }
 
     /// Stable input boundary: a parked wait captures (identity, epoch); FD integer

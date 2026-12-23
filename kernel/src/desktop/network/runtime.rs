@@ -3,9 +3,11 @@ use super::{NativeNetAuthority, SLOTS, Service, Status};
 use crate::virtio_platform::Board;
 use core::sync::atomic::{AtomicBool, Ordering};
 use cyxia_driver_virtio::{Platform, QueueMemory, Transport, net::Net};
+#[cfg(not(feature = "v0303-cosmic-net-dhcp"))]
+use cyxia_net_transport::tcp_set::NetConfig;
 use cyxia_net_transport::{
     device::{self, MTU, Port, VirtioPort},
-    tcp_set::{AddressSource, Link, NetConfig, SLOT_BUFFER_SIZE, SocketStorage, TcpSet},
+    tcp_set::{AddressSource, Link, SLOT_BUFFER_SIZE, SocketStorage, TcpSet},
 };
 use cyxia_posix::{Errno, inet::Endpoint};
 
@@ -71,6 +73,8 @@ impl Port for RuntimePort {
 /// A single boot-time attach. The explicit compatibility profile uses the
 /// QEMU user-network static address 10.0.2.15/24, router 10.0.2.2. With no NIC,
 /// only 127.0.0.1 exists. No DHCP lease, external reset or DMA reclaim is forged.
+/// With `v0303-cosmic-net-dhcp` a NIC starts the bounded smoltcp DHCP client
+/// instead; its lease state is published as `source=dhcp dhcp=...`.
 pub fn init_transport(transport: Option<Transport>) -> Result<(), Errno> {
     let _guard = acquire()?;
     if STARTED.swap(true, Ordering::AcqRel) {
@@ -104,6 +108,19 @@ pub fn init_transport(transport: Option<Transport>) -> Result<(), Errno> {
                 .as_mut()
                 .ok_or(Errno::Nodev)?
         };
+        let source = {
+            #[cfg(feature = "v0303-cosmic-net-dhcp")]
+            {
+                AddressSource::Dhcp
+            }
+            #[cfg(not(feature = "v0303-cosmic-net-dhcp"))]
+            {
+                AddressSource::Static(
+                    NetConfig::checked([10, 0, 2, 15], 24, [10, 0, 2, 2])
+                        .map_err(|_| Errno::Inval)?,
+                )
+            }
+        };
         (
             mac,
             RuntimePort {
@@ -112,9 +129,7 @@ pub fn init_transport(transport: Option<Transport>) -> Result<(), Errno> {
                     platform: &PLATFORM,
                 }),
             },
-            AddressSource::Static(
-                NetConfig::checked([10, 0, 2, 15], 24, [10, 0, 2, 2]).map_err(|_| Errno::Inval)?,
-            ),
+            source,
         )
     } else {
         // This MAC identifies only the internal packet loopback medium.
