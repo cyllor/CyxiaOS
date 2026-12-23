@@ -12,13 +12,17 @@
 //! user-supplied arguments are never consulted. A process without that value
 //! can read the proposal but every write is `EACCES`.
 //!
-//! Storage is a fixed set of atomics (no heap, no allocation, no lock): a
-//! seqlock publishes a complete `ConfigSnapshotV1` so any CPU can read a
-//! coherent proposal. It is RAM-only boot state, not durable storage.
+//! The live proposal is a fixed set of atomics (no heap, no allocation, no
+//! lock): a seqlock publishes a complete `ConfigSnapshotV1` so any CPU can
+//! read a coherent proposal. An accepted write additionally mirrors only the
+//! canonical record into the protected RAMFS shadow inode and starts the
+//! existing storage checkpoint; a successful write itself is not a durability
+//! acknowledgement.
 
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 
+use cyxia_ai_fs::{FileSystem, Path as FsPath};
 use cyxia_net_transport::tcp_set::NetConfig;
 use cyxia_posix::Errno;
 
@@ -236,6 +240,62 @@ pub fn encode_v1(config: Option<NetworkConfigV1>, out: &mut [u8; V1_MAX_BYTES]) 
     encoder.len
 }
 
+/// The trusted boot copy lives in the RAMFS shadow inode of the already
+/// virtual network-config pathname. Ordinary lookups hit the virtual control
+/// file first; only these kernel helpers reach this inode through FileSystem.
+/// The path is in `is_protected_netstatus_path`, so rename/unlink/symlink and
+/// the other pathname mutations refuse it.
+pub const BOOT_RECORD_PATH: &str = "/proc/cyxia/network-config";
+
+/// Result of reading the persisted boot record. `Config(None)` is an explicit
+/// `mode=none` clear and is different from `Absent` (no record was ever saved).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BootRecordV1 {
+    Absent,
+    Config(Option<NetworkConfigV1>),
+    Invalid,
+}
+
+fn boot_record_path() -> Result<FsPath, cyxia_ai_fs::Error> {
+    FsPath::resolve(FsPath::ROOT, BOOT_RECORD_PATH)
+}
+
+/// Read only the kernel-written shadow inode; never a user-controlled path.
+pub fn read_boot_record(fs: &mut FileSystem) -> BootRecordV1 {
+    let Ok(path) = boot_record_path() else {
+        return BootRecordV1::Invalid;
+    };
+    let entry = match fs.stat(path) {
+        Ok(entry) => entry,
+        Err(cyxia_ai_fs::Error::NotFound) => return BootRecordV1::Absent,
+        Err(_) => return BootRecordV1::Invalid,
+    };
+    if entry.kind != cyxia_ai_fs::Kind::File || entry.len > V1_MAX_BYTES {
+        return BootRecordV1::Invalid;
+    }
+    let mut bytes = [0u8; V1_MAX_BYTES];
+    if fs.read(path, &mut bytes[..entry.len]).ok() != Some(entry.len) {
+        return BootRecordV1::Invalid;
+    }
+    match parse_write_v1(&bytes[..entry.len]) {
+        Ok(config) => BootRecordV1::Config(config),
+        Err(_) => BootRecordV1::Invalid,
+    }
+}
+
+/// Replace the trusted boot copy with the canonical encoding of one accepted
+/// proposal. The caller invokes this only after `write_v1` succeeded with the
+/// immutable NmShim authority; this helper itself is not a syscall surface.
+pub fn write_boot_record(
+    fs: &mut FileSystem,
+    config: Option<NetworkConfigV1>,
+) -> Result<(), Errno> {
+    let path = boot_record_path().map_err(|_| Errno::Inval)?;
+    let mut bytes = [0u8; V1_MAX_BYTES];
+    let len = encode_v1(config, &mut bytes);
+    fs.write(path, &bytes[..len], false).map_err(|_| Errno::Io)
+}
+
 const MODE_EMPTY: u64 = 0;
 const MODE_STATIC: u64 = 1;
 const MODE_DHCP: u64 = 2;
@@ -361,6 +421,14 @@ impl Store {
             Err(_) => Err(Errno::Inval),
         }
     }
+
+    /// Publish one validated boot record. This is the only non-syscall writer
+    /// of the store; callers run after storage recovery and before the first
+    /// network poll so no DHCP frame precedes the restored selection.
+    pub fn install_boot(&self, config: Option<NetworkConfigV1>) -> ConfigSnapshotV1 {
+        self.cell.publish(config);
+        self.snapshot()
+    }
 }
 
 static CONFIG: Store = Store::new();
@@ -373,6 +441,23 @@ pub fn snapshot_v1() -> ConfigSnapshotV1 {
 /// The only write entry for the `/proc/cyxia/network-config` control path.
 pub fn write_v1(authority: ConfigAuthority, request: &[u8]) -> Result<usize, Errno> {
     CONFIG.write(authority, request)
+}
+
+/// Read the RAMFS shadow record and install it before network start. Invalid
+/// records fail closed to an explicit `mode=none` (never to feature DHCP).
+/// Returns the record so the boot caller can log the distinction.
+pub fn restore_boot(fs: &mut FileSystem) -> BootRecordV1 {
+    let record = read_boot_record(fs);
+    match record {
+        BootRecordV1::Absent => {}
+        BootRecordV1::Config(config) => {
+            let _ = CONFIG.install_boot(config);
+        }
+        BootRecordV1::Invalid => {
+            let _ = CONFIG.install_boot(None);
+        }
+    }
+    record
 }
 
 #[cfg(test)]
@@ -547,6 +632,50 @@ mod tests {
         assert_eq!(store.snapshot(), cleared);
 
         // After a clear, a new static/dhcp proposal is accepted again.
+        assert_eq!(
+            store.write(ConfigAuthority::NmShim, DHCP_LINE.as_bytes()),
+            Ok(DHCP_LINE.len())
+        );
+        assert_eq!(store.snapshot().config, Some(NetworkConfigV1::Dhcp));
+    }
+
+    #[test]
+    fn boot_record_distinguishes_absent_from_explicit_none() {
+        let mut fs = FileSystem::new();
+        assert_eq!(read_boot_record(&mut fs), BootRecordV1::Absent);
+        fs.mkdir(FsPath::resolve(FsPath::ROOT, "/proc").unwrap())
+            .unwrap();
+        fs.mkdir(FsPath::resolve(FsPath::ROOT, "/proc/cyxia").unwrap())
+            .unwrap();
+        write_boot_record(&mut fs, None).unwrap();
+        assert_eq!(read_boot_record(&mut fs), BootRecordV1::Config(None));
+        write_boot_record(&mut fs, Some(static_config())).unwrap();
+        assert_eq!(
+            read_boot_record(&mut fs),
+            BootRecordV1::Config(Some(static_config()))
+        );
+        write_boot_record(&mut fs, Some(NetworkConfigV1::Dhcp)).unwrap();
+        assert_eq!(
+            read_boot_record(&mut fs),
+            BootRecordV1::Config(Some(NetworkConfigV1::Dhcp))
+        );
+        // Corrupt shadow bytes are not a proposal; the boot caller fails closed.
+        let path = FsPath::resolve(FsPath::ROOT, BOOT_RECORD_PATH).unwrap();
+        fs.write(path, b"CYXIA_NETCFG v1 mode=dhcp\n\nextra", false)
+            .unwrap();
+        assert_eq!(read_boot_record(&mut fs), BootRecordV1::Invalid);
+    }
+
+    #[test]
+    fn install_boot_publishes_a_generation_so_none_is_not_empty() {
+        let store = Store::new();
+        let installed = store.install_boot(None);
+        assert_ne!(installed, ConfigSnapshotV1::EMPTY);
+        assert_eq!(installed.generation, 1);
+        assert_eq!(installed.config, None);
+        let replaced = store.install_boot(Some(static_config()));
+        assert_eq!(replaced.generation, 2);
+        assert_eq!(replaced.config, Some(static_config()));
         assert_eq!(
             store.write(ConfigAuthority::NmShim, DHCP_LINE.as_bytes()),
             Ok(DHCP_LINE.len())

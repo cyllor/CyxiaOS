@@ -320,7 +320,23 @@ impl Runner {
         // authority (inside config::write_v1), never uid/file mode.
         #[cfg(all(feature = "full-os", feature = "v0303-cosmic-net-config"))]
         if self.process.snapshot_inode(descriptor)? == Some(super::netstatus::CONFIG_INODE) {
-            return crate::network::config::write_v1(self.net_config_authority, bytes);
+            let result = crate::network::config::write_v1(self.net_config_authority, bytes);
+            if result.is_ok() {
+                // Mirror only the accepted canonical proposal into the
+                // protected RAMFS shadow inode. The ordinary config pathname
+                // is virtual and never reaches this record.
+                let config = crate::network::config::snapshot_v1().config;
+                if crate::network::config::write_boot_record(fs, config).is_err() {
+                    crate::log(b"NETCFG_BOOT_RECORD_WRITE_ERROR\n");
+                }
+                // Start the existing trusted checkpoint; storage progress is
+                // driven by the foreground loop. No durability is claimed by
+                // this write's successful byte count.
+                if super::super::storage::start_checkpoint(fs).is_err() {
+                    crate::log(b"NETCFG_PERSIST_UNAVAILABLE\n");
+                }
+            }
+            return result;
         }
         #[cfg(feature = "full-os")]
         if self.process.is_snapshot(descriptor)? {
