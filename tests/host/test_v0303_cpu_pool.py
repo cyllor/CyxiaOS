@@ -2,8 +2,11 @@
 
 import base64
 import copy
+from pathlib import Path
 import struct
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from tools import verify_v0303_cpu_pool as pool
 from tools import verify_v0303_realtime_default as rt
@@ -164,6 +167,91 @@ class CpuPoolEvidence(unittest.TestCase):
         records[-1]["message"]["return"][1]["thread-id"] = 100
         with self.assertRaisesRegex(ValueError, "duplicate CPU"):
             pool.stopped_inventory(records, b"serial", general(), loc, "migration")
+
+
+class CpuPoolTreatmentValidityTests(unittest.TestCase):
+    """The cpu-pool capture uses the same main-only treatment gate as rt-default."""
+
+    def test_capture_treatment_invalid_is_fail_with_treatment_invalid_class(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "capture"
+            kernel = root / "kernel.elf"
+            kernel.write_bytes(b"kernel")
+            qemu = root / "qemu"
+            qemu.write_bytes(b"qemu")
+            source = root / "source"
+            (source / "pc-bios").mkdir(parents=True)
+            fixture = root / "fixture"
+            fixture.mkdir()
+
+            class Qmp:
+                def __init__(self, transport, deadline=None):
+                    self.transcript = []
+                    self.deadline = deadline
+
+                def receive(self, deadline):
+                    return "QMP greeting"
+
+                def execute(self, command, args=None):
+                    self.transcript.append(
+                        {"direction": "send",
+                         "message": {"execute": command, "id": len(self.transcript) // 2 + 1}})
+                    self.transcript.append(
+                        {"direction": "receive",
+                         "message": {"return": {}, "id": len(self.transcript) // 2}})
+                    return {}
+
+            class Proc:
+                returncode = 0
+                pid = 4242
+
+                def poll(self):
+                    return None
+
+            class Transport:
+                def close(self):
+                    pass
+
+            clock = [0.0]
+            partial = {"pid": 4242, "available": True, "at_monotonic": 0.0,
+                       "threads": [{"tid": 4242, "comm": "qemu-system-aar", "state": "S",
+                                    "priority": 120, "nice": 0, "num_threads": 5,
+                                    "starttime": 1}],
+                       "unreadable": 0}
+
+            def sleep(seconds):
+                clock[0] += 0.25
+
+            with patch("v020_g1_genesis.verify_image"), \
+                    patch("verify_v13_storage_faults.copy_sparse"), \
+                    patch("v020_production_qemu.qemu_args",
+                          return_value=["qemu", "-m", "128M"]), \
+                    patch("v020_production_qemu.shutdown"), \
+                    patch("verify_smp.boot_ram_mib", return_value=256), \
+                    patch("qmp_stdio.PipeTransport", return_value=Transport()), \
+                    patch("run_qemu.Qmp",
+                          side_effect=lambda transport, deadline=None: Qmp(transport, deadline)), \
+                    patch.object(pool.subprocess, "Popen", return_value=Proc()), \
+                    patch.object(pool, "probe_locations", return_value={}), \
+                    patch.object(pool.rt, "thread_nice_snapshot", return_value=partial), \
+                    patch.object(pool.rt, "capture_failure_observations", return_value={}), \
+                    patch.object(pool.rt.time, "monotonic", side_effect=lambda: clock[0]), \
+                    patch.object(pool.rt.time, "sleep", side_effect=sleep):
+                result = pool.capture(qemu, source, kernel, fixture, directory, "cpu0-rt")
+
+            self.assertEqual(result["status"], "FAIL")
+            self.assertEqual(result["failure_class"], rt.TREATMENT_INVALID)
+            self.assertEqual(result["error"], "main-only renice was not verified")
+            self.assertFalse(result["qemu_treatment_valid"])
+            self.assertFalse(result["qemu_main_only"])
+            self.assertIn("vCPU threads", result["qemu_treatment_invalid_reason"])
+            self.assertEqual(result["qemu_main_renice_wait_ms"], 1000.0)
+            self.assertNotIn("verdict", result)
+            self.assertNotIn("observations", result)
+            self.assertTrue(result["guest_execution"])
+            self.assertEqual(result["command"][result["command"].index("-name"):][:2],
+                             ["-name", "debug-threads=on"])
 
 
 if __name__ == "__main__":

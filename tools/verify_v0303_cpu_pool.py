@@ -405,6 +405,9 @@ def capture(qemu, source, kernel, fixture, directory, case):
     disk = directory / "disposable.raw"
     copy_sparse(seed, disk)
     command = qemu_args(str(qemu), "", kernel, 0, scratch=disk, nic=False, rng=True, qmp_stdio=True)
+    # QEMU 10.2.2 names per-thread comm only when debug-threads is enabled;
+    # without it every /proc/<pid>/task/*/comm is the truncated process name.
+    command += ["-name", "debug-threads=on"]
     command[command.index("-m") + 1] = str(boot_ram_mib(kernel.read_bytes())) + "M"
     command += ["-L", str(source / "pc-bios")]
     result = {"status": "FAIL", "case": case, "command": command, "probe_locations": locations,
@@ -424,10 +427,13 @@ def capture(qemu, source, kernel, fixture, directory, case):
         if pid is not None:
             result["qemu_thread_nice_after_greeting"] = rt.thread_nice_snapshot(pid)
         qmp.execute("qmp_capabilities")
-        if pid is not None:
-            require(rt.renice_main_after_vcpu_ready(pid, result),
-                    "main-only renice was not verified")
+        # From here on the vCPUs exist and the guest has been running; the
+        # flag means the registered observation window was entered.
         result["guest_execution"] = True
+        if pid is not None:
+            result["qemu_capabilities_monotonic"] = time.monotonic()
+            if not rt.renice_main_after_vcpu_ready(pid, result):
+                raise rt.TreatmentInvalidFailure("main-only renice was not verified")
         samples = observe(qmp, directory, locations, case, deadline)
         qmp.execute("query-status")
         qmp.execute("query-cpus-fast")
@@ -438,6 +444,7 @@ def capture(qemu, source, kernel, fixture, directory, case):
         result["status"] = "PASS"
     except (OSError, RuntimeError, ValueError) as error:
         result["error"] = str(error)
+        result["failure_class"] = rt.classify_failure(error)
         if qmp is not None and "observations" not in result:
             try:
                 qmp.deadline = time.monotonic() + 5
@@ -549,6 +556,7 @@ def run(args):
         result["status"] = "PASS"
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
+        result["failure_class"] = rt.run_failure_class(result, error)
     rt.write_json(output / "result.json", result)
     return result
 

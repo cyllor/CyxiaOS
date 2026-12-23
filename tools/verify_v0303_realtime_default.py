@@ -61,6 +61,10 @@ TRACE_LOSS_BOUND = 4096
 # samples can fall within one 500 ms Sleep. Three span a full period.
 PERIODIC_PROGRESS_SAMPLES = 3
 TIMEOUT_SECONDS = 90
+# Upper bound for the "four vCPU threads exist" readiness poll before the
+# main-only renice.  The wait is charged to the TIMEOUT_SECONDS deadline,
+# which started at Popen; it never extends that deadline.
+RENICE_VCPU_WAIT_SECONDS = 1.0
 # Structured non-PASS failure labels. They are diagnostic only: the verdict
 # stays FAIL with the original error text, timeout, failed evidence and one
 # cold boot per case. None of these labels is a PASS, retry, or relaxed gate.
@@ -70,9 +74,10 @@ GUEST_CONTRACT = "GUEST_CONTRACT"
 EVIDENCE_INCONCLUSIVE = "EVIDENCE_INCONCLUSIVE"
 HOST_OR_VERIFIER_FAILURE = "HOST_OR_VERIFIER_FAILURE"
 MULTIPLE_NON_PASS_CAUSES = "MULTIPLE_NON_PASS_CAUSES"
+TREATMENT_INVALID = "TREATMENT_INVALID"
 FAILURE_CLASSES = frozenset({TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT,
                              EVIDENCE_INCONCLUSIVE, HOST_OR_VERIFIER_FAILURE,
-                             MULTIPLE_NON_PASS_CAUSES})
+                             MULTIPLE_NON_PASS_CAUSES, TREATMENT_INVALID})
 # Entry to the existing workflow host-phase telemetry. The proxy is recorded
 # separately by tools/realtime_ci_inputs.py host-phase and is never an RT
 # verdict input, threshold, or retry signal.
@@ -139,6 +144,14 @@ class EvidenceFailure(ValueError):
     """UART/QMP evidence is incomplete, corrupt or unusable (a ValueError)."""
 
 
+class TreatmentInvalidFailure(ValueError):
+    """The main-only renice treatment could not be verified (never a PASS).
+
+    This is a treatment-validity failure, not an efficacy or guest-contract
+    verdict: the case stays FAIL with failure_class TREATMENT_INVALID.
+    """
+
+
 def guest_require(condition, message):
     if not condition:
         raise GuestContractFailure(message)
@@ -152,6 +165,8 @@ def evidence_require(condition, message):
 def classify_failure(error, *, default=EVIDENCE_INCONCLUSIVE):
     """Explain an existing non-PASS error; never change the verdict or error text."""
     message = str(error)
+    if isinstance(error, TreatmentInvalidFailure):
+        return TREATMENT_INVALID
     if isinstance(error, TraceLossFailure) or "bounded real-time trace overflow" in message:
         return TRACE_LOSS
     if isinstance(error, TimeoutError):
@@ -196,24 +211,37 @@ def write_json(path, value):
 
 
 def thread_nice_snapshot(pid):
-    """Read only whitelisted scheduler fields for each QEMU host thread."""
+    """Read only whitelisted scheduler fields for each QEMU host thread.
+
+    A bad or truncated per-thread record skips that thread only; the count of
+    skipped entries is kept.  An unreadable /proc is not fatal here.
+    """
     try:
-        tids = sorted(int(name) for name in os.listdir(f"/proc/{pid}/task"))
+        names = os.listdir(f"/proc/{pid}/task")
     except OSError:
-        return {"pid": pid, "available": False, "threads": []}
+        return {"pid": pid, "available": False, "at_monotonic": time.monotonic(),
+                "threads": [], "unreadable": 0}
+    tids = []
+    unreadable = 0
+    for name in names:
+        try:
+            tids.append(int(name))
+        except (TypeError, ValueError):
+            unreadable += 1
     threads = []
-    for tid in tids:
+    for tid in sorted(tids):
         try:
             stat = Path(f"/proc/{pid}/task/{tid}/stat").read_bytes()
             comm = Path(f"/proc/{pid}/task/{tid}/comm").read_text().strip()
             fields = stat.rsplit(b")", 1)[1].split()
+            threads.append({"tid": tid, "comm": comm, "state": fields[0].decode("ascii"),
+                            "priority": int(fields[15]), "nice": int(fields[16]),
+                            "num_threads": int(fields[17]), "starttime": int(fields[19])})
         except (OSError, IndexError, ValueError):
+            unreadable += 1
             continue
-        threads.append({"tid": tid, "comm": comm, "state": fields[0].decode("ascii"),
-                        "priority": int(fields[15]), "nice": int(fields[16]),
-                        "num_threads": int(fields[17]), "starttime": int(fields[19])})
     return {"pid": pid, "available": True, "at_monotonic": time.monotonic(),
-            "threads": threads}
+            "threads": threads, "unreadable": unreadable}
 
 
 def vcpu_threads(snapshot):
@@ -222,36 +250,84 @@ def vcpu_threads(snapshot):
             if re.fullmatch(r"CPU \d+/TCG", row["comm"])]
 
 
-def renice_main_after_vcpu_ready(pid, result, timeout=10.0):
-    """Raise only tid==pid, after the four vCPU threads already exist."""
-    limit = time.monotonic() + timeout
+def mark_treatment_invalid(result, reason):
+    """Record a fail-closed treatment-validity failure (never a PASS)."""
+    result["qemu_main_only"] = False
+    result["qemu_treatment_valid"] = False
+    result["qemu_treatment_invalid_reason"] = reason
+    result.setdefault("qemu_main_renice_rc", None)
+    return False
+
+
+def renice_main_after_vcpu_ready(pid, result, timeout=RENICE_VCPU_WAIT_SECONDS):
+    """Raise only tid==pid, after the four vCPU threads already exist.
+
+    The readiness wait is capped at RENICE_VCPU_WAIT_SECONDS and charged to
+    the already-running TIMEOUT_SECONDS deadline (which is never extended).
+    Any missing precondition or failed readback is recorded as a
+    treatment-validity failure, not an efficacy verdict.
+    """
+    timeout = min(max(float(timeout), 0.0), RENICE_VCPU_WAIT_SECONDS)
+    started = time.monotonic()
+    limit = started + timeout
     before = thread_nice_snapshot(pid)
-    while len(vcpu_threads(before)) != 4 and time.monotonic() < limit:
+    while (before.get("available") and len(vcpu_threads(before)) != 4
+           and time.monotonic() < limit):
         time.sleep(0.01)
         before = thread_nice_snapshot(pid)
     result["qemu_thread_nice_before_renice"] = before
+    result["qemu_main_renice_wait_ms"] = round(
+        max(time.monotonic() - started, 0.0) * 1000.0, 3)
     main_before = next((row for row in before["threads"] if row["tid"] == pid), None)
     vcpus_before = vcpu_threads(before)
-    if (main_before is None or main_before["nice"] != 0 or len(vcpus_before) != 4
-            or any(row["nice"] != 0 for row in vcpus_before)):
-        result["qemu_main_only"] = False
-        result["qemu_main_renice_rc"] = None
-        return False
+    if not before.get("available"):
+        return mark_treatment_invalid(result, "thread nice snapshot unavailable")
+    if main_before is None:
+        return mark_treatment_invalid(result, "main thread missing from snapshot")
+    if main_before["nice"] != 0:
+        return mark_treatment_invalid(result, "main thread nice is not 0 before renice")
+    if len(vcpus_before) != 4:
+        return mark_treatment_invalid(
+            result, "expected 4 vCPU threads, found %d" % len(vcpus_before))
+    if any(row["nice"] != 0 for row in vcpus_before):
+        return mark_treatment_invalid(result, "a vCPU thread has non-zero nice before renice")
+    result["qemu_main_renice_requested_nice"] = -10
+    result["qemu_renice_monotonic"] = time.monotonic()
+    command_started = time.monotonic()
     try:
         result["qemu_main_renice_rc"] = subprocess.run(
             ["sudo", "-n", "renice", "-n", "-10", "-p", str(pid)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError as error:
         result["qemu_main_renice_rc"] = None
+        result["qemu_main_renice_error"] = type(error).__name__
+    except subprocess.TimeoutExpired as error:
+        result["qemu_main_renice_rc"] = None
+        result["qemu_main_renice_error"] = type(error).__name__
+    result["qemu_main_renice_command_ms"] = round(
+        max(time.monotonic() - command_started, 0.0) * 1000.0, 3)
     after = thread_nice_snapshot(pid)
     result["qemu_thread_nice_after_renice"] = after
+    if result.get("qemu_main_renice_rc") != 0:
+        return mark_treatment_invalid(
+            result, "sudo -n renice failed (rc=%r)" % (result.get("qemu_main_renice_rc"),))
+    if not after.get("available"):
+        return mark_treatment_invalid(result, "thread nice snapshot unavailable after renice")
     main_after = next((row for row in after["threads"] if row["tid"] == pid), None)
     vcpus_after = vcpu_threads(after)
-    result["qemu_main_only"] = (
-        result["qemu_main_renice_rc"] == 0 and main_after is not None
-        and main_after["nice"] == -10 and len(vcpus_after) == 4
-        and all(row["nice"] == 0 for row in vcpus_after))
-    return result["qemu_main_only"]
+    if main_after is None:
+        return mark_treatment_invalid(result, "main thread missing after renice")
+    if main_after["nice"] != -10:
+        return mark_treatment_invalid(
+            result, "main thread nice after renice is %d, not -10" % main_after["nice"])
+    if len(vcpus_after) != 4:
+        return mark_treatment_invalid(
+            result, "expected 4 vCPU threads after renice, found %d" % len(vcpus_after))
+    if any(row["nice"] != 0 for row in vcpus_after):
+        return mark_treatment_invalid(result, "a vCPU thread has non-zero nice after renice")
+    result["qemu_main_only"] = True
+    result["qemu_treatment_valid"] = True
+    return True
 
 
 def payload_row(payload):
@@ -1637,6 +1713,9 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     disk = output / "disposable.raw"
     copy_sparse(fixture / "seed.raw", disk)
     command = qemu_args(str(qemu_binary), "", kernel, 0, scratch=disk, nic=False, rng=True, qmp_stdio=True)
+    # QEMU 10.2.2 names per-thread comm only when debug-threads is enabled;
+    # without it every /proc/<pid>/task/*/comm is the truncated process name.
+    command += ["-name", "debug-threads=on"]
     command[command.index("-m") + 1] = str(boot_ram_mib(kernel.read_bytes())) + "M"
     command += ["-L", str(qemu_source / "pc-bios")]
     trace_path = None
@@ -1703,10 +1782,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             if pid is not None:
                 result["qemu_thread_nice_after_greeting"] = thread_nice_snapshot(pid)
             qmp.execute("qmp_capabilities")
-            if pid is not None:
-                require(renice_main_after_vcpu_ready(pid, result),
-                        "main-only renice was not verified")
+            # From here on the vCPUs exist and the guest has been running; the
+            # flag means the registered observation window was entered.
             result["guest_execution"] = True
+            if pid is not None:
+                result["qemu_capabilities_monotonic"] = time.monotonic()
+                if not renice_main_after_vcpu_ready(pid, result):
+                    raise TreatmentInvalidFailure("main-only renice was not verified")
             liveness_started = time.monotonic()
             liveness_next = liveness_started
             while time.monotonic() < deadline:
