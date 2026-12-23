@@ -8,6 +8,25 @@ static EXPECTED_FAR: AtomicU64 = AtomicU64::new(0);
 #[cfg(all(feature = "legacy-desktop", not(feature = "smp-selftest")))]
 pub(super) static FAULT_COUNT: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(target_os = "none")]
+#[used]
+static LAST_TIMER_IRQ_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+#[cfg(all(
+    target_os = "none",
+    any(feature = "smp-selftest", feature = "v0303-realtime")
+))]
+#[used]
+static LAST_TIMER_IRQ_ENTRY_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+#[cfg(target_os = "none")]
+#[used]
+static LAST_EXCEPTION_KIND: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+#[cfg(target_os = "none")]
+#[used]
+static LAST_EXCEPTION_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+#[cfg(target_os = "none")]
+#[used]
+static LAST_SYNC_EXCEPTION_TICK: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+
 #[repr(C)]
 pub struct ExceptionFrame {
     pub(crate) regs: [u64; 31],
@@ -30,11 +49,50 @@ const _: () = {
 extern "C" fn exception_dispatch(
     f: &mut ExceptionFrame,
     kind: u64,
-    #[cfg(feature = "smp-selftest")] irq_entry_ticks: u64,
+    #[cfg(any(feature = "smp-selftest", feature = "v0303-realtime"))] irq_entry_ticks: u64,
     #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_before_iar: u64,
     #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_token: u32,
     #[cfg(all(feature = "smp-selftest", not(feature = "prototype-runtime")))] irq_acknowledged: u64,
 ) {
+    #[cfg(target_os = "none")]
+    {
+        let slot = cyxia_arch_aarch64::cpu::slot() as usize;
+        if let (Some(kind_cell), Some(tick_cell)) =
+            (LAST_EXCEPTION_KIND.get(slot), LAST_EXCEPTION_TICK.get(slot))
+        {
+            kind_cell.store(kind, core::sync::atomic::Ordering::Release);
+            tick_cell.store(
+                cyxia_arch_aarch64::timer::ticks(),
+                core::sync::atomic::Ordering::Release,
+            );
+        }
+        if kind == 8
+            && let Some(sync_tick) = LAST_SYNC_EXCEPTION_TICK.get(slot)
+        {
+            sync_tick.store(
+                cyxia_arch_aarch64::timer::ticks(),
+                core::sync::atomic::Ordering::Release,
+            );
+        }
+    }
+    #[cfg(all(
+        target_os = "none",
+        any(feature = "smp-selftest", feature = "v0303-realtime")
+    ))]
+    if kind == 9
+        && let Some(cell) = LAST_TIMER_IRQ_ENTRY_TICK.get(cyxia_arch_aarch64::cpu::slot() as usize)
+    {
+        cell.store(irq_entry_ticks, core::sync::atomic::Ordering::Release);
+    }
+    #[cfg(target_os = "none")]
+    if kind == 9
+        && let Some(cell) = LAST_TIMER_IRQ_TICK.get(cyxia_arch_aarch64::cpu::slot() as usize)
+    {
+        cell.store(
+            cyxia_arch_aarch64::timer::ticks(),
+            core::sync::atomic::Ordering::Release,
+        );
+    }
     // The diagnostic build adds the ABI3 trap path and per-CPU EL0 fault
     // evidence. The resident startup profile services its architectural IRQs.
     #[cfg(feature = "smp-selftest")]

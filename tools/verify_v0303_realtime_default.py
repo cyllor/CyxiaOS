@@ -31,6 +31,10 @@ try:
 except ImportError:
     from elf64 import decode as decode_elf, require, symbol
     from transport import FrameDecoder
+try:
+    from .v0303_host_sched_samples import HostSchedSamples
+except ImportError:
+    from v0303_host_sched_samples import HostSchedSamples
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1383,6 +1387,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     retired_location = None
     retire_reason_location = None
     scheduler_budget_error_location = None
+    scheduler_budget_context_location = None
+    general_budget_detail_location = None
+    last_timer_irq_tick_location = None
+    last_timer_irq_entry_tick_location = None
+    last_exception_kind_location = None
+    last_exception_tick_location = None
+    last_sync_exception_tick_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
@@ -1393,6 +1404,17 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
         scheduler_budget_error_location = symbol_containing(
             raw_kernel, b"SCHEDULER_BUDGET_ERROR")
+        scheduler_budget_context_location = symbol_containing(
+            raw_kernel, b"SCHEDULER_BUDGET_CONTEXT")
+        general_budget_detail_location = symbol_containing(
+            raw_kernel, b"GENERAL_BUDGET_RECEIPT_DETAIL")
+        last_timer_irq_tick_location = symbol_containing(
+            raw_kernel, b"LAST_TIMER_IRQ_TICK")
+        last_timer_irq_entry_tick_location = symbol_containing(
+            raw_kernel, b"LAST_TIMER_IRQ_ENTRY_TICK")
+        last_exception_kind_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_KIND")
+        last_exception_tick_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_TICK")
+        last_sync_exception_tick_location = symbol_containing(raw_kernel, b"LAST_SYNC_EXCEPTION_TICK")
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
@@ -1409,6 +1431,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     raw_serial, serial, events, probes = bytearray(), bytearray(), [], {}
     decoder = FrameDecoder()
     proc = transport = qmp = None
+    host_sched = None
 
     def serial_read():
         chunk = base64.b64decode(qmp.execute("ringbuf-read", {
@@ -1440,6 +1463,21 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         try:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=stderr, bufsize=0)
+            pid = getattr(proc, "pid", None)
+            if pid is not None:
+                try:
+                    result["qemu_main_renice_rc"] = subprocess.run(
+                        ["sudo", "-n", "renice", "-n", "-10", "-p", str(pid)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode
+                except (OSError, subprocess.TimeoutExpired):
+                    result["qemu_main_renice_rc"] = None
+            if pid is not None and Path("/proc").is_dir():
+                try:
+                    host_sched = HostSchedSamples(pid)
+                    host_sched.observe(phase="start")
+                except Exception as error:  # diagnostic only; never changes the verdict
+                    host_sched = None
+                    result["host_sched_error"] = type(error).__name__
             deadline = time.monotonic() + TIMEOUT_SECONDS
             transport = PipeTransport(proc)
             qmp = Qmp(transport, deadline=deadline)
@@ -1487,6 +1525,68 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                         budget_error_path.read_bytes())
                     sample["scheduler_budget_error"] = [
                         list(words[index:index + 4]) for index in range(0, len(words), 4)]
+                    context_path = output / "liveness-scheduler-budget-context.bin"
+                    qmp.execute("pmemsave", {
+                        "val": scheduler_budget_context_location["pa"],
+                        "size": scheduler_budget_context_location["size"],
+                        "filename": str(context_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (scheduler_budget_context_location["size"] // 8),
+                        context_path.read_bytes())
+                    sample["scheduler_budget_context"] = [
+                        list(words[index:index + 8]) for index in range(0, len(words), 8)]
+                    detail_path = output / "liveness-general-budget-detail.bin"
+                    qmp.execute("pmemsave", {
+                        "val": general_budget_detail_location["pa"],
+                        "size": general_budget_detail_location["size"],
+                        "filename": str(detail_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (general_budget_detail_location["size"] // 8),
+                        detail_path.read_bytes())
+                    sample["general_budget_detail"] = [
+                        list(words[index:index + 8]) for index in range(0, len(words), 8)]
+                    irq_tick_path = output / "liveness-last-timer-irq-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_timer_irq_tick_location["pa"],
+                        "size": last_timer_irq_tick_location["size"],
+                        "filename": str(irq_tick_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (last_timer_irq_tick_location["size"] // 8),
+                        irq_tick_path.read_bytes())
+                    sample["last_timer_irq_tick"] = list(words)
+                    irq_entry_path = output / "liveness-last-timer-irq-entry-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_timer_irq_entry_tick_location["pa"],
+                        "size": last_timer_irq_entry_tick_location["size"],
+                        "filename": str(irq_entry_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (last_timer_irq_entry_tick_location["size"] // 8),
+                        irq_entry_path.read_bytes())
+                    sample["last_timer_irq_entry_tick"] = list(words)
+                    exception_kind_path = output / "liveness-last-exception-kind.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_exception_kind_location["pa"],
+                        "size": last_exception_kind_location["size"],
+                        "filename": str(exception_kind_path)})
+                    sample["last_exception_kind"] = list(struct.unpack(
+                        "<%dQ" % (last_exception_kind_location["size"] // 8),
+                        exception_kind_path.read_bytes()))
+                    exception_tick_path = output / "liveness-last-exception-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_exception_tick_location["pa"],
+                        "size": last_exception_tick_location["size"],
+                        "filename": str(exception_tick_path)})
+                    sample["last_exception_tick"] = list(struct.unpack(
+                        "<%dQ" % (last_exception_tick_location["size"] // 8),
+                        exception_tick_path.read_bytes()))
+                    sync_tick_path = output / "liveness-last-sync-exception-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_sync_exception_tick_location["pa"],
+                        "size": last_sync_exception_tick_location["size"],
+                        "filename": str(sync_tick_path)})
+                    sample["last_sync_exception_tick"] = list(struct.unpack(
+                        "<%dQ" % (last_sync_exception_tick_location["size"] // 8),
+                        sync_tick_path.read_bytes()))
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():
@@ -1500,6 +1600,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                             qmp, serial_read, decoder, events, snapshot, deadline)
                     else:
                         freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+                    if host_sched is not None:
+                        host_sched.observe(phase="stopped")
                     # Read after the final stop to keep the guest observation window unchanged.
                     qmp.execute("query-status")
                     qmp.execute("query-cpus-fast")
@@ -1513,6 +1615,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     result.update(status="PASS", verdict=verdict, probes=probe_results)
                     break
                 require(proc.poll() is None, "QEMU exited before the registered outcome")
+                if host_sched is not None:
+                    host_sched.observe(phase="poll")
                 time.sleep(0.05)
             else:
                 raise TimeoutError("fixed native run did not reach the registered outcome")
@@ -1533,6 +1637,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         finally:
             if qmp:
                 qmp.deadline = None
+            if host_sched is not None:
+                host_sched.observe(phase="shutdown")
             if proc:
                 shutdown(proc, qmp)
                 result["qemu_exit"] = proc.returncode
@@ -1550,6 +1656,20 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
         result.update(status="FAIL", error="QEMU shutdown or final UART extent differs",
                       failure_class=EVIDENCE_INCONCLUSIVE)
+    if host_sched is not None:
+        try:
+            (output / "host-sched-samples.jsonl").write_text("".join(
+                json.dumps(row) + "\n" for row in host_sched.samples))
+            (output / "host-sched-meta.json").write_text(
+                json.dumps(host_sched.evidence()) + "\n")
+            result["host_sched_samples"] = {
+                "file": "host-sched-samples.jsonl", "meta_file": "host-sched-meta.json",
+                "count": len(host_sched.samples),
+                "limit_reached": host_sched.limit_reached,
+                "total_sample_cost_ns": host_sched.evidence()["total_sample_cost_ns"],
+                "diagnostic_only": True}
+        except (OSError, TypeError, ValueError) as error:
+            result["host_sched_samples"] = {"unavailable": type(error).__name__}
     annotate_startup_wait(output, result)
     write_json(output / "run.json", result)
     return result

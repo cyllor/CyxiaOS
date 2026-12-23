@@ -221,6 +221,22 @@ pub(super) fn finish(
         );
     }
     if settled.is_err() {
+        #[cfg(target_os = "none")]
+        {
+            let row = &super::GENERAL_BUDGET_RECEIPT_DETAIL[slot];
+            for (cell, word) in row.iter().zip([
+                request.wall_ns,
+                request.exit_margin_ns,
+                request.deadline_ns,
+                request.cost_ns,
+                request.setup_ns,
+                request.before_settle_ns,
+                u64::from(request.entered),
+                u64::from(request.failed),
+            ]) {
+                cell.store(word, core::sync::atomic::Ordering::Release);
+            }
+        }
         // Diagnostic only: keep the ScheduleError kind for a later stopped read.
         let code = match settled.err() {
             Some(error) => match error {
