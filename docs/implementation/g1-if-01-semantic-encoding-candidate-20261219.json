@@ -25,13 +25,13 @@
       "docs/design/v0.30.3/01_总体架构设计.md": "9c517d3226b004a2d5f3a449af6475496de6bdbcd2735b85611cb48fa973eccf",
       "docs/design/v0.30.3/02_架构决策与接口契约.md": "77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489",
       "docs/design/v0.30.3/03_需求与验收追溯矩阵.md": "12133b7678e2e504082bdd7a86dc100b5fc17890c69a823261041be686b46afc",
-      "docs/design/v0.30.3/04_实施阶段与开放事项.md": "a41210889c69b0a658a4782280fc7ef0eb4a561dffec6fa6c23c415d17d3040d",
+      "docs/design/v0.30.3/04_实施阶段与开放事项.md": "0b49cef0927676c0173c655c7f7be312376e2e313f15b1e871d521b86c9d4a3b",
       "docs/design/v0.30.3/分册/F01_原生启动与平台HAL.md": "49f7db1353681c4f1b860e957b6b6056702e538662bf31d264e14d980191efd7",
       "docs/design/v0.30.3/分册/F02_CPU调度与进程管理.md": "0bfba09fa29521d01eb706319b42163edab16b96a197e0b1348b127c9277e195",
       "docs/design/v0.30.3/分册/F12_并发机制与分片资源账本.md": "67f9d6b71f01b1377015ba6467e83d065093e97071868635cd3f798a2d2fa48b",
       "docs/design/v0.30.3/分册/F15_验证验收与工程交付.md": "fd4cd7c1bff61cf142b6165d8d84bfeb3a64c065de97c4869f338a577787636c",
       "docs/design/v0.30.3/contracts/g1/freeze_register.json": "525a4407f6425a4450241a6ca0c373edc96997b4e980550e01932fd8400a66cd",
-      "docs/design/v0.30.3/manifest.json": "e56fff810f4b06bdfd8a435e839c95c5ac21bdab1a290abea222fb68ffac27f3"
+      "docs/design/v0.30.3/manifest.json": "98452705d412ed0353206de14c0d024749e6da1aeb16b698459b394fbe0fdf7c"
     }
   },
   "scope": {
