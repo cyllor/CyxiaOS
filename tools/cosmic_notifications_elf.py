@@ -64,7 +64,7 @@ _REVIEWED_LOADER_CONTRACT = (
     ('crates/contracts/src/image.rs',
      '8344a288a3af4a68105688d938d91269d1e8002623763ab2702d2d9d6ae9706a'),
     ('crates/posix/src/executable.rs',
-     'eec4b005d73c735f135ec44c67cc4a96f1e9fcce0bbee1beaf4a73cd0d875116'),
+     '2e4962496a40ff149b534f5ef9dabbd5ed7e4ef60c33816ba679694b83aacbab'),
     ('kernel/src/desktop/memory/exec_memory.rs',
      'ff6bc6247390c400f4fb22cff24457178042213f8097defa4afc8855b0c1d650'),
 )

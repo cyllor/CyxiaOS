@@ -172,6 +172,15 @@
     ],
     "v0303-app-net-passive-probe": [
       "v0303-app-net"
+    ],
+    "v0303-cosmic-net-state": [
+      "dep:cyxia-net-transport",
+      "cyxia-net-transport/smoltcp",
+      "cyxia-posix/inet-sockets"
+    ],
+    "v0303-cosmic-net-dhcp": [
+      "v0303-cosmic-net-state",
+      "cyxia-net-transport/dhcpv4"
     ]
   },
   "crates/kernel-core/Cargo.toml": {

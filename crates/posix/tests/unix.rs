@@ -358,14 +358,15 @@ fn binding_pool_exhaustion_requires_explicit_unlink_and_accepts_byte_names() {
     let mut sockets = UnixSockets::new();
     for byte in 0..ENDPOINTS {
         let handle = sockets.socket(1).unwrap();
-        sockets.bind(1, handle, &[b'/', b'a' + byte as u8]).unwrap();
+        let path = [b'/', b'a' + (byte / 64) as u8, b'a' + (byte % 64) as u8];
+        sockets.bind(1, handle, &path).unwrap();
         sockets.close(1, handle).unwrap();
     }
     let handle = sockets.socket(1).unwrap();
     let before = sockets.capacity();
     assert_eq!(sockets.bind(1, handle, b"/full"), Err(Errno::Nospc));
     assert_eq!(sockets.capacity(), before);
-    sockets.unlink(b"/a").unwrap();
+    sockets.unlink(b"/aa").unwrap();
     let mut path = [255; 107];
     path[0] = b'/';
     sockets.bind(1, handle, &path).unwrap();

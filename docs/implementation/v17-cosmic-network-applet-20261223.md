@@ -80,12 +80,12 @@ NOT_VERIFIED（网络功能未验证）。需要 `--network-x` 实测像素中�
 serial 的 start 日志与 nmrs 报错自 v4 起不再是判据（v3 的两个 soft check
 为何不可观测见文末“第 2 阶段”）。
 
-### 模型/设计（artifacts，未进 git）
+### 模型/设计（第 5 阶段：nm-shim 源码/设计已移入 ports 受版本控制路径）
 - `artifacts/cosmic-network-v1/backend-state-design.md`：推荐只读虚拟文件
   `/proc/cyxia/network` v1（单行 `CYXIA_NET v1 ...`），数据只来自 F07 原生栈；
   无栈必须 `stack=absent`。当前 x86 COSMIC 不编译 network 模块且 `-nic none`。
   实现需约 6–9 文件，本轮没有改源码。
-- `artifacts/cosmic-network-v1/nm-shim-design.md` + `nm-shim/`（zbus 5.19 原型
+- `ports/cosmic/native-network-applet-v1/nm-shim-design.md` + `nm-shim/`（zbus 5.19 原型
   817 行）：snapshot 最小 2 对象/2 接口/7 成员；有线状态 5 对象/5 接口/35 成员；
   读取 `/proc/cyxia/network` v1 的 stack/device/ipv4/prefix/gateway；绝不伪造
   connected。host cargo check/test 12 passed；未 release/musl、未接入。

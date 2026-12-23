@@ -89,7 +89,7 @@ pub(crate) struct Table {
     pub epolls: [epoll::Instance; EPOLLS],
     // Each live OFD slot heads its weak watches, including registered FD aliases.
     pub(crate) watch_heads: [Option<core::num::NonZeroU16>; CAPACITY],
-    pub(crate) epoll_dirty: usize,
+    pub(crate) epoll_dirty: u128,
     pub(crate) epoll_invalidation_epoch: u64,
     pub(crate) poll_readiness_epoch: u64,
     pub(crate) timer_deadlines: super::timerfd::Deadlines,

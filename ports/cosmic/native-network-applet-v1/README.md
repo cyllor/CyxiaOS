@@ -109,3 +109,13 @@ names from the retained `cosmic-applet-network/src/app.rs`, revalidates every
 SVG against the policy, adds them under
 `rootfs/usr/share/icons/hicolor/scalable/{status,actions}/`, and writes an
 `icons` provenance block into the catalog origin receipt.
+
+## NetworkManager D-Bus shim (prototype source, tracked)
+
+`nm-shim/` is the standalone zbus 5.19 prototype crate (`cyxia-nm-shim`,
+`Cargo.toml`+`Cargo.lock`+`src/main.rs`+fixtures) that serves the minimal
+read-only `org.freedesktop.NetworkManager` read surface for the applet. Its
+design is `nm-shim-design.md` in this port directory. The static musl build
+driver is `tools/build_cosmic_network_shim_v1.py`
+(`DEFAULT_SOURCE = ports/cosmic/native-network-applet-v1/nm-shim`). The crate
+is standalone (`[workspace]`) and is not a member of the CyxiaOS workspace.
