@@ -41,7 +41,11 @@ fn cosmic_unix_domain_is_bounded_and_keeps_original_admission_scores() {
             );
         }
     }
-    for (free, requested) in [(129, 1), (128, 0), (128, 3)] {
+    for (free, requested) in [
+        (COSMIC_UNIX_MODEL_CAPACITY + 1, 1),
+        (COSMIC_UNIX_MODEL_CAPACITY, 0),
+        (COSMIC_UNIX_MODEL_CAPACITY, 3),
+    ] {
         assert_eq!(cosmic_unix_policy(free, requested), Err(Error::Invalid));
     }
     assert_eq!(user_memory_policy(65, 1), Err(Error::Invalid));

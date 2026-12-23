@@ -326,6 +326,8 @@ impl Shell {
                         "cosmic-applet-time" => "cosmic-applet-time",
                         "cosmic-applet-workspaces" => "cosmic-applet-workspaces",
                         "cosmic-applet-tiling" => "cosmic-applet-tiling",
+                        "netstate-probe" => "netstate-probe",
+                        "cyxia-nm-shim" => "cyxia-nm-shim",
                         "workspace-state-probe" => "workspace-state-probe",
                         "workspace-window-probe" => "workspace-window-probe",
                         "env-probe" => "env-probe",
