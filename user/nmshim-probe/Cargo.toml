@@ -1,0 +1,26 @@
+# Standalone guest probe crate; not a member of the CyxiaOS workspace.
+[workspace]
+
+[package]
+name = "cyxia-nmshim-probe"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "nmshim-probe"
+path = "src/main.rs"
+
+[dependencies]
+nmrs = "3.5.5"
+tokio = { version = "1.53.2", features = ["macros", "rt", "time"] }
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
+futures-util = "0.3.34"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

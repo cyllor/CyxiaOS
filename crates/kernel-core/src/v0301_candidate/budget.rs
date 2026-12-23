@@ -7,8 +7,9 @@ use crate::control_plane::control_pool_v0199::{
 };
 pub const CANDIDATE_BYTES: usize = SHARD_METER_RESERVE_KIB * KIB;
 pub const REMAINING_BYTES: usize = Row::Uncommitted.limit_bytes();
+// Fixed rows include the 576 KiB kernel metadata reservation.
 const _: () = assert!(
-    6862 * KIB + Row::SnapshotManagement.limit_bytes() + CANDIDATE_BYTES + REMAINING_BYTES
+    6926 * KIB + Row::SnapshotManagement.limit_bytes() + CANDIDATE_BYTES + REMAINING_BYTES
         == CONTROL_POOL_BYTES
 );
 

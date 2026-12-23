@@ -91,6 +91,29 @@ pub trait InetBackend {
     fn set_tcp_options(&mut self, _id: ConnId, _options: TcpOptions) -> Result<(), Errno> {
         Err(Errno::Opnotsupp)
     }
+
+    /// Allocate a bound datagram endpoint for SOCK_DGRAM. The caller has
+    /// already checked owner/address/port authority before reaching the
+    /// semantic layer; default is a real Opnotsupp for stream-only backends.
+    fn datagram_bind(&mut self, _address: [u8; 4], _port: u16) -> Result<ConnId, Errno> {
+        Err(Errno::Opnotsupp)
+    }
+    fn datagram_send_to(
+        &mut self,
+        _id: ConnId,
+        _remote: [u8; 4],
+        _port: u16,
+        _bytes: &[u8],
+    ) -> Result<usize, Errno> {
+        Err(Errno::Opnotsupp)
+    }
+    fn datagram_recv_from(
+        &mut self,
+        _id: ConnId,
+        _buf: &mut [u8],
+    ) -> Result<(usize, [u8; 4], u16), Errno> {
+        Err(Errno::Opnotsupp)
+    }
 }
 
 /// Opaque handle: low byte is the slot, upper bits a nonzero generation.
@@ -115,11 +138,13 @@ enum Phase {
     },
     Listening(ConnId),
     Connected(ConnId),
+    Datagram(ConnId),
 }
 
 #[derive(Clone, Copy)]
 struct Entry {
     owner: u32,
+    kind: u32,
     phase: Phase,
     bound: Option<u16>,
     bound_address: [u8; 4],
@@ -161,6 +186,12 @@ impl<B: InetBackend> InetSockets<B> {
         self.entries.iter().flatten().count()
     }
 
+    pub fn socket_kind(&self, owner: u32, handle: Handle) -> Result<u32, Errno> {
+        Ok(self.entries[self.validate(owner, handle)?]
+            .ok_or(Errno::Badf)?
+            .kind)
+    }
+
     pub fn backend(&self) -> &B {
         &self.backend
     }
@@ -171,11 +202,11 @@ impl<B: InetBackend> InetSockets<B> {
 
     pub fn socket(&mut self, owner: u32, kind: u32) -> Result<Handle, Errno> {
         match kind {
-            SOCK_STREAM => {}
-            SOCK_DGRAM | SOCK_RAW => return Err(Errno::Protonosupport),
+            SOCK_STREAM | SOCK_DGRAM => {}
+            SOCK_RAW => return Err(Errno::Protonosupport),
             _ => return Err(Errno::Inval),
         }
-        self.allocate(owner, Phase::Fresh)
+        self.allocate(owner, Phase::Fresh, kind)
     }
 
     pub fn bind(&mut self, owner: u32, handle: Handle, port: u16) -> Result<(), Errno> {
@@ -194,10 +225,13 @@ impl<B: InetBackend> InetSockets<B> {
         address: [u8; 4],
         mut port: u16,
     ) -> Result<(), Errno> {
-        let entry = self.entry_mut(owner, handle)?;
-        if entry.phase != Phase::Fresh || entry.bound.is_some() {
-            return Err(Errno::Inval);
-        }
+        let dgram = {
+            let entry = self.entry_mut(owner, handle)?;
+            if entry.phase != Phase::Fresh || entry.bound.is_some() {
+                return Err(Errno::Inval);
+            }
+            entry.kind == SOCK_DGRAM
+        };
         if !self.backend.local_address(address) {
             return Err(Errno::Addrnotavail);
         }
@@ -208,6 +242,14 @@ impl<B: InetBackend> InetSockets<B> {
             || self.backend.port_in_use(port)
         {
             return Err(Errno::Addrinuse);
+        }
+        if dgram {
+            let id = self.backend.datagram_bind(address, port)?;
+            let entry = self.entry_mut(owner, handle)?;
+            entry.bound = Some(port);
+            entry.bound_address = address;
+            entry.phase = Phase::Datagram(id);
+            return Ok(());
         }
         let entry = self.entry_mut(owner, handle)?;
         entry.bound = Some(port);
@@ -226,6 +268,9 @@ impl<B: InetBackend> InetSockets<B> {
         backlog: usize,
     ) -> Result<(), Errno> {
         let entry = *self.entry_mut(owner, handle)?;
+        if entry.kind == SOCK_DGRAM {
+            return Err(Errno::Opnotsupp);
+        }
         let (Phase::Fresh, Some(port)) = (entry.phase, entry.bound) else {
             return Err(Errno::Inval);
         };
@@ -248,6 +293,9 @@ impl<B: InetBackend> InetSockets<B> {
         port: u16,
     ) -> Result<(), Errno> {
         let entry = *self.entry_mut(owner, handle)?;
+        if entry.kind == SOCK_DGRAM {
+            return Err(Errno::Opnotsupp);
+        }
         let id = match entry.phase {
             Phase::Fresh => {
                 let entries = &self.entries;
@@ -273,7 +321,9 @@ impl<B: InetBackend> InetSockets<B> {
                 port: p,
             } if ip == remote && p == port => id,
             Phase::Connected(_) => return Err(Errno::Isconn),
-            Phase::Listening(_) | Phase::Connecting { .. } => return Err(Errno::Inval),
+            Phase::Listening(_) | Phase::Connecting { .. } | Phase::Datagram(_) => {
+                return Err(Errno::Inval);
+            }
         };
         match self.backend.connect_status(id) {
             Ok(()) => {
@@ -320,7 +370,7 @@ impl<B: InetBackend> InetSockets<B> {
             return Err(Errno::Mfile);
         }
         let id = self.backend.accept(listener)?.ok_or(Errno::Again)?;
-        let accepted = self.allocate(caller_owner, Phase::Connected(id))?;
+        let accepted = self.allocate(caller_owner, Phase::Connected(id), SOCK_STREAM)?;
         self.entry_mut(caller_owner, accepted)?.options = listener_entry.options;
         Ok(accepted)
     }
@@ -333,6 +383,42 @@ impl<B: InetBackend> InetSockets<B> {
     pub fn recv(&mut self, owner: u32, handle: Handle, buf: &mut [u8]) -> Result<usize, Errno> {
         let id = self.connected(owner, handle)?;
         self.backend.recv(id, buf)
+    }
+
+    /// SOCK_DGRAM sendto: the endpoint is explicit, so no connect phase or
+    /// remembered peer state is involved.
+    pub fn send_to(
+        &mut self,
+        owner: u32,
+        handle: Handle,
+        remote: [u8; 4],
+        port: u16,
+        bytes: &[u8],
+    ) -> Result<usize, Errno> {
+        let entry = *self.entry_mut(owner, handle)?;
+        if entry.kind == SOCK_DGRAM && entry.phase == Phase::Fresh {
+            // A normal DNS client calls sendto without an explicit bind. Give
+            // it a real ephemeral local port through the same strict bind path.
+            self.bind_addr(owner, handle, [0; 4], 0)?;
+        }
+        match self.entry_mut(owner, handle)?.phase {
+            Phase::Datagram(id) => self.backend.datagram_send_to(id, remote, port, bytes),
+            Phase::Connected(_) => Err(Errno::Isconn),
+            _ => Err(Errno::Notconn),
+        }
+    }
+
+    /// SOCK_DGRAM recvfrom: dequeue one datagram with its source endpoint.
+    pub fn recv_from(
+        &mut self,
+        owner: u32,
+        handle: Handle,
+        buf: &mut [u8],
+    ) -> Result<(usize, [u8; 4], u16), Errno> {
+        match self.entry_mut(owner, handle)?.phase {
+            Phase::Datagram(id) => self.backend.datagram_recv_from(id, buf),
+            _ => Err(Errno::Notconn),
+        }
     }
 
     pub fn shutdown_write(&mut self, owner: u32, handle: Handle) -> Result<(), Errno> {
@@ -357,7 +443,7 @@ impl<B: InetBackend> InetSockets<B> {
     pub fn name(&self, owner: u32, handle: Handle, peer: bool) -> Result<Endpoint, Errno> {
         let entry = self.entries[self.validate(owner, handle)?].ok_or(Errno::Badf)?;
         match entry.phase {
-            Phase::Fresh | Phase::Listening(_) if !peer => {
+            Phase::Fresh | Phase::Listening(_) | Phase::Datagram(_) if !peer => {
                 Ok((entry.bound_address, entry.bound.unwrap_or(0)))
             }
             Phase::Connected(id) | Phase::Connecting { id, .. } => self.backend.name(id, peer),
@@ -369,18 +455,20 @@ impl<B: InetBackend> InetSockets<B> {
         let entry = self.entries[self.validate(owner, handle)?].ok_or(Errno::Badf)?;
         match entry.phase {
             Phase::Fresh => Ok(0),
-            Phase::Listening(id) | Phase::Connected(id) | Phase::Connecting { id, .. } => {
-                self.backend.poll_nonconsuming(id)
-            }
+            Phase::Listening(id)
+            | Phase::Connected(id)
+            | Phase::Connecting { id, .. }
+            | Phase::Datagram(id) => self.backend.poll_nonconsuming(id),
         }
     }
 
     pub fn so_error(&mut self, owner: u32, handle: Handle) -> Result<u32, Errno> {
         match self.entry_mut(owner, handle)?.phase {
             Phase::Fresh => Ok(0),
-            Phase::Listening(id) | Phase::Connected(id) | Phase::Connecting { id, .. } => {
-                self.backend.so_error(id)
-            }
+            Phase::Listening(id)
+            | Phase::Connected(id)
+            | Phase::Connecting { id, .. }
+            | Phase::Datagram(id) => self.backend.so_error(id),
         }
     }
 
@@ -388,9 +476,10 @@ impl<B: InetBackend> InetSockets<B> {
         let entry = self.entries[self.validate(owner, handle)?].ok_or(Errno::Badf)?;
         match entry.phase {
             Phase::Fresh => Ok(0),
-            Phase::Listening(id) | Phase::Connected(id) | Phase::Connecting { id, .. } => {
-                self.backend.wake_mask(id)
-            }
+            Phase::Listening(id)
+            | Phase::Connected(id)
+            | Phase::Connecting { id, .. }
+            | Phase::Datagram(id) => self.backend.wake_mask(id),
         }
     }
 
@@ -418,6 +507,7 @@ impl<B: InetBackend> InetSockets<B> {
             Phase::Listening(id) | Phase::Connected(id) | Phase::Connecting { id, .. } => {
                 self.backend.set_tcp_options(id, options)?
             }
+            Phase::Datagram(_) => return Err(Errno::Opnotsupp),
         }
         self.entry_mut(owner, handle)?.options = options;
         Ok(())
@@ -454,8 +544,10 @@ impl<B: InetBackend> InetSockets<B> {
 
     fn release(&mut self, slot: usize) {
         if let Some(entry) = self.entries[slot].take()
-            && let Phase::Listening(id) | Phase::Connected(id) | Phase::Connecting { id, .. } =
-                entry.phase
+            && let Phase::Listening(id)
+            | Phase::Connected(id)
+            | Phase::Connecting { id, .. }
+            | Phase::Datagram(id) = entry.phase
         {
             self.backend.close(id);
         }
@@ -468,10 +560,11 @@ impl<B: InetBackend> InetSockets<B> {
             .find(|&slot| self.entries[slot].is_none() && self.generations[slot] <= GEN_MAX)
     }
 
-    fn allocate(&mut self, owner: u32, phase: Phase) -> Result<Handle, Errno> {
+    fn allocate(&mut self, owner: u32, phase: Phase, kind: u32) -> Result<Handle, Errno> {
         let slot = self.free_slot().ok_or(Errno::Mfile)?;
         self.entries[slot] = Some(Entry {
             owner,
+            kind,
             phase,
             bound: None,
             bound_address: [0; 4],

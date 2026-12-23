@@ -1,26 +1,43 @@
+use super::config::{self, NetworkConfigV1};
 use super::state;
 use super::{NativeNetAuthority, SLOTS, Service, Status};
 use crate::virtio_platform::Board;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_driver_virtio::{Platform, QueueMemory, Transport, net::Net};
 #[cfg(not(feature = "v0303-cosmic-net-dhcp"))]
 use cyxia_net_transport::tcp_set::NetConfig;
+#[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
+use cyxia_net_transport::tcp_set::{UDP_BUFFER_SIZE, UDP_METADATA_SLOTS, UdpPacketMetadata};
 use cyxia_net_transport::{
     device::{self, MTU, Port, VirtioPort},
-    tcp_set::{AddressSource, Link, SLOT_BUFFER_SIZE, SocketStorage, TcpSet},
+    tcp_set::{AddressSource, Link, SLOT_BUFFER_SIZE, SocketStorage, TcpSet, UDP_SLOTS},
 };
 use cyxia_posix::{Errno, inet::Endpoint};
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
+/// Last `CYXIA_NETCFG v1` proposal generation handled by this CPU0 owner.
+/// Recorded before the checked apply, so a rejected proposal is not retried
+/// on every turn; only a newer write creates another attempt.
+static HANDLED_CONFIG_GENERATION: AtomicU64 = AtomicU64::new(0);
 static PLATFORM: Board = Board;
 // These bootstrap pools are never released/reused, including attach failure.
 static mut RX_QUEUE: QueueMemory = QueueMemory::zeroed();
 static mut TX_QUEUE: QueueMemory = QueueMemory::zeroed();
 static mut RX: [[u8; SLOT_BUFFER_SIZE]; SLOTS] = [[0; SLOT_BUFFER_SIZE]; SLOTS];
 static mut TX: [[u8; SLOT_BUFFER_SIZE]; SLOTS] = [[0; SLOT_BUFFER_SIZE]; SLOTS];
-static mut STORAGE: [SocketStorage<'static>; SLOTS + 1] =
-    [const { SocketStorage::EMPTY }; SLOTS + 1];
+static mut STORAGE: [SocketStorage<'static>; SLOTS + 1 + UDP_SLOTS] =
+    [const { SocketStorage::EMPTY }; SLOTS + 1 + UDP_SLOTS];
+#[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
+static mut UDP_RX: [[u8; UDP_BUFFER_SIZE]; UDP_SLOTS] = [[0; UDP_BUFFER_SIZE]; UDP_SLOTS];
+#[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
+static mut UDP_TX: [[u8; UDP_BUFFER_SIZE]; UDP_SLOTS] = [[0; UDP_BUFFER_SIZE]; UDP_SLOTS];
+#[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
+static mut UDP_RX_META: [[UdpPacketMetadata; UDP_METADATA_SLOTS]; UDP_SLOTS] =
+    [[const { UdpPacketMetadata::EMPTY }; UDP_METADATA_SLOTS]; UDP_SLOTS];
+#[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
+static mut UDP_TX_META: [[UdpPacketMetadata; UDP_METADATA_SLOTS]; UDP_SLOTS] =
+    [[const { UdpPacketMetadata::EMPTY }; UDP_METADATA_SLOTS]; UDP_SLOTS];
 static mut NET: Option<Net> = None;
 static mut SERVICE: Option<Service<'static, RuntimePort>> = None;
 
@@ -139,7 +156,7 @@ pub fn init_transport(transport: Option<Transport>) -> Result<(), Errno> {
             AddressSource::Loopback,
         )
     };
-    let set = unsafe {
+    let mut set = unsafe {
         TcpSet::new(
             port,
             Link { mac, random_seed },
@@ -151,10 +168,28 @@ pub fn init_transport(transport: Option<Transport>) -> Result<(), Errno> {
         )
     }
     .map_err(|_| Errno::Io)?;
+    // The datagram slots exist only in the OpenSSH-enabled candidate closure,
+    // where the existing AF_INET syscall path is compiled. They reserve the
+    // configured sockets up front; no authority is granted by this setup.
+    #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
+    for i in 0..UDP_SLOTS {
+        let (rx_meta, rx, tx_meta, tx) = unsafe {
+            (
+                &mut (*core::ptr::addr_of_mut!(UDP_RX_META))[i],
+                &mut (*core::ptr::addr_of_mut!(UDP_RX))[i],
+                &mut (*core::ptr::addr_of_mut!(UDP_TX_META))[i],
+                &mut (*core::ptr::addr_of_mut!(UDP_TX))[i],
+            )
+        };
+        set.add_udp_socket(rx_meta, rx, tx_meta, tx)
+            .map_err(|_| Errno::Io)?;
+    }
     let service = Service::new(set, physical);
     // Publish the initial state before any other CPU can observe the service.
     // This runs under the same CPU0 guard that owns the builder.
-    state::publish_v1(&service.status().snapshot_v1());
+    let status = service.status();
+    state::publish_v1(&status.snapshot_v1());
+    state::publish_dns_v1(&status.dns);
     unsafe {
         *core::ptr::addr_of_mut!(SERVICE) = Some(service);
     }
@@ -176,11 +211,31 @@ fn with<T>(
     // CPU0 is the only writer. Publish after every attempt: an error result
     // does not prove the service state was unchanged, and readers on other
     // CPUs acquire this seqlock mirror without ever taking the CPU0 guard.
-    state::publish_v1(&service.status().snapshot_v1());
+    let status = service.status();
+    state::publish_v1(&status.snapshot_v1());
+    state::publish_dns_v1(&status.dns);
     result
 }
 pub fn socket(owner: u32, authority: NativeNetAuthority) -> Result<u64, Errno> {
     with(|s| s.socket(owner, authority))
+}
+pub fn datagram_socket(owner: u32, authority: NativeNetAuthority) -> Result<u64, Errno> {
+    with(|s| s.datagram_socket(owner, authority))
+}
+pub fn send_to(
+    owner: u32,
+    raw: u64,
+    ipv4: [u8; 4],
+    port: u16,
+    bytes: &[u8],
+) -> Result<usize, Errno> {
+    with(|s| s.send_to(owner, raw, ipv4, port, bytes))
+}
+pub fn recv_from(owner: u32, raw: u64, out: &mut [u8]) -> Result<(usize, [u8; 4], u16), Errno> {
+    with(|s| s.recv_from(owner, raw, out))
+}
+pub fn socket_kind(owner: u32, raw: u64) -> Result<u32, Errno> {
+    with(|s| s.socket_kind(owner, raw))
 }
 pub fn bind(owner: u32, raw: u64, ipv4: [u8; 4], port: u16) -> Result<(), Errno> {
     with(|s| s.bind(owner, raw, ipv4, port))
@@ -239,8 +294,48 @@ pub fn clear_wakes() {
 pub fn close(owner: u32, raw: u64) -> Result<(), Errno> {
     with(|s| s.close(owner, raw))
 }
+
+/// Consume a proposal from the bounded configuration store. The proposal is
+/// only desired state: `apply_config` performs the checked transition and the
+/// snapshot is republished by `with`; failure leaves the service down with
+/// `last_error`, never an invented address.
+fn apply_pending_config(service: &mut Service<'static, RuntimePort>, now_ms: u64) {
+    let proposal = config::snapshot_v1();
+    if proposal.generation == 0
+        || HANDLED_CONFIG_GENERATION.load(Ordering::Relaxed) == proposal.generation
+    {
+        return;
+    }
+    HANDLED_CONFIG_GENERATION.store(proposal.generation, Ordering::Relaxed);
+    if let Some(config) = proposal.config {
+        let _ = service.apply_config(config, now_ms);
+    } else {
+        // A generation-bearing `mode=none` proposal is an explicit clear/down
+        // request (the initial empty store has generation 0 and returned
+        // above). It is the only user path to lane2's disconnect entry.
+        let _ = service.disconnect(now_ms);
+    }
+}
+
+/// Kernel-internal control entry (trusted CPU0 callers only; not a user
+/// syscall or new Linux ABI). Returns the new link-state generation.
+pub fn apply_config(config: NetworkConfigV1) -> Result<u64, Errno> {
+    let now_ms = PLATFORM.now_ms();
+    with(|s| s.apply_config(config, now_ms))
+}
+
+/// Kernel-internal administrator disconnect. Returns the link-state epoch.
+pub fn disconnect() -> Result<u64, Errno> {
+    let now_ms = PLATFORM.now_ms();
+    with(|s| s.disconnect(now_ms))
+}
+
 pub fn poll_turn(now_ms: u64) -> bool {
-    with(|s| Ok(s.poll_turn(now_ms))).unwrap_or(false)
+    with(|s| {
+        apply_pending_config(s, now_ms);
+        Ok(s.poll_turn(now_ms))
+    })
+    .unwrap_or(false)
 }
 pub fn status() -> Result<Status, Errno> {
     with(|s| Ok(s.status()))

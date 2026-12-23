@@ -201,6 +201,7 @@ dependencies = [
 name = "cyxia-net-transport"
 version = "0.1.0"
 dependencies = [
+ "cyxia-ai-fs",
  "cyxia-contracts",
  "cyxia-driver-virtio",
  "cyxia-kernel-core",
@@ -213,6 +214,10 @@ dependencies = [
 
 [[package]]
 name = "cyxia-net-user"
+version = "0.1.0"
+
+[[package]]
+name = "cyxia-net-vpn"
 version = "0.1.0"
 
 [[package]]

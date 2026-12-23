@@ -64,6 +64,28 @@ python3 -B tools/chromium_runtime_package.py --application "$cyx_build/src" \
 
 准备步骤核对整个官方归档的 SHA-256、DEPS 和补丁。编译启用实验 provider `//cyxia:native_owner`，GN 分别检查目标和宿主快照工具的 sysroot，并生成相对构建目录的 `content_shell.runtime_deps`。修复 GN 或 Ninja 报错后可重复上面的 `--resume` 命令，沿用源码和增量对象。续编会核对已登记文件，并用核验后的适配器和补丁摘要刷新 `source-receipt.json`。`build-receipt.json` 记录编译阶段与成功产物摘要，打包生成 `rootfs/` 和 `closure.json`。客体启动结果由独立的 CyxiaOS 运行记录给出。
 
+### 完整 `chrome` 目标构建（`--target chrome`）
+
+`build-content-shell` 与 `build-plan` 接受 `--target chrome`（默认仍为 `content_shell`，既有路径不变）。`chrome` 目标额外加载 `ports/chromium/chrome_adapter.json` 与 `ports/chromium/patches/chromium/0004-cyxiaos-chrome-native-runtime.patch`：把 `//cyxia:runtime_bridge` 链接进上游 `//chrome:chrome_initial`，并在 `ChromeMainDelegate::BasicStartupComplete` 与 `ChromeMainDelegate::ZygoteForked` 两个入口调用 `cyxia::EnterContentProcess`。共享的 content/zygote/sandbox 补丁继续由 `content_shell_adapter.json` 提供；上表两个适配器文件都未改动，因此已有 `content_shell` 源码与 checkpoint 的 port identity 不受影响。
+
+实测 GN 只为可执行目标生成 `<output_name>.runtime_deps`；`//chrome:chrome` 是 installer 面向的 group，用它作为 `--runtime-deps-list-file` 目标不会产生 `chrome.runtime_deps`。因此 `chrome` 目标用可执行目标 `//chrome:chrome_initial` 驱动 GN 生成、sysroot 检查与 runtime deps 清单；`--wayland` 的 deps 检查使用 group `//chrome:chrome`（传递依赖与可执行目标相同，另含 `packed_resources`）。Ninja 目标为 `chrome`，产生产物 `chrome`、`chrome.runtime_deps`，成功状态为 `CHROME_BUILT`（receipt 新增 `target` 字段并记录存在的 `chrome_crashpad_handler` 摘要）。`chrome` 应在全新的 `--output` 目录准备，不能复用 `content_shell` 的 prepared source/checkpoint。Mac 宿主 X11 路线示例（`--wayland` 时改用 `--out-dir out/CyxiaOSWaylandArm64`）：
+
+```sh
+cyx_target=chrome
+python3 -B tools/chromium_port.py build-content-shell --prepare-only --target "$cyx_target" \
+  --source-archive "$cyx_work/$cyx_release" --output "$cyx_build"
+python3 -B tools/chromium_port.py build-content-shell --resume --target "$cyx_target" \
+  --output "$cyx_build" --target-sdk "$cyx_sdk" --mac-host "$cyx_host" \
+  --shell-inputs "$cyx_work/shell-inputs" --sandbox-profile cyxiaos-arm64-small-va \
+  --jobs 10 --generate-only   # 先核对 GN 图；确认后去掉 --generate-only
+python3 -B tools/chromium_runtime_package.py --application "$cyx_build/src" \
+  --entrypoint "/app/out/CyxiaOSMacArm64/$cyx_target" --runtime-root "$cyx_runtime" \
+  --runtime-deps "$cyx_build/src/out/CyxiaOSMacArm64/$cyx_target.runtime_deps" \
+  --output "$cyx_work/chrome-package" > "$cyx_work/chrome-package-receipt.json"
+```
+
+`chromium_browser_profile.package_requirements()` 接受入口 basename 为 `content_shell` 或 `chrome` 的运行包并记录 `target`，因此可以直接用真实 `chrome` 包重测 V4 四项。`chrome` 的容量（非 ELF 资产、ELF 对象/字节、入口页跨度）实测仍须等 V4 容量设计裁决；`chromium_browser_image` 的导出路径与 `chromium_wayland_image`/V5 绑定仍只针对 `content_shell`，构建成功也不代表可启动或通过任何 NATIVE blocker。
+
 生成 COSMIC Wayland 离线测试镜像时，`tools/chromium_wayland_image.py` 按本次构建的 `content_shell.runtime_deps` 选择 V8 启动快照。清单含 `v8_context_snapshot.bin` 时只打包这一份，即使同时列出了 `snapshot_blob.bin`。仅声明默认快照的构建继续使用 `snapshot_blob.bin`。所选文件缺失或为空时，打包失败。切换构建后应从同一份构建包重新生成镜像和测试内核绑定，子进程的共享文件参数必须与镜像中的快照一致。
 
 打包器在发布前回读落盘的 ELF 和数据文件。复制运行包后，可以用单独保存的打包回执核对接收端的文件清单、大小和 SHA-256。

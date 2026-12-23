@@ -44,6 +44,8 @@ class LinuxVmCoreTests(unittest.TestCase):
                 "shared_validate_mappings_are_declined",
                 "destructive_map_fixed_is_declined",
                 "executable_protection_is_declined_for_mmap_and_mprotect",
+                "fcntl_seals_are_a_bounded_shared_descriptor_control",
+                "fcntl_seals_reject_unsupported_commands_seals_and_descriptor_widths",
             ):
                 self.assertIn(name + " ... ok", run.stdout)
 

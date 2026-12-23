@@ -50,6 +50,11 @@ impl Supervisor {
         runner.linux = true;
         runner.identity = None;
         runner.tee_stderr = false;
+        // An exec must not inherit a spare slot's previous occupant authority.
+        #[cfg(feature = "v0303-cosmic-net-config")]
+        {
+            runner.net_config_authority = crate::network::config::ConfigAuthority::None;
+        }
         runner.process = Process::empty(objects::table(), pid);
         runner.thread.tid = pid;
         runner.status = UserStatus {
@@ -102,7 +107,9 @@ impl Supervisor {
             self.runners[candidate].status.pid
         );
         let mut status = self.runners[origin].status;
-        let identity = self.runners[origin].identity.expect("exec process identity");
+        let identity = self.runners[origin]
+            .identity
+            .expect("exec process identity");
         assert_eq!(identity.pid(), status.pid);
         let prepared = self.runners[candidate].status;
         let lease = self.runners[origin]

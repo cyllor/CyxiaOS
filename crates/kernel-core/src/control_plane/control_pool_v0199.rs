@@ -49,9 +49,9 @@ pub const CONTROL_POOL_KIB_ROWS: [usize; 18] = [
     256,
     512,
     512,
-    512,
+    576,
     256,
-    1330,
+    1266,
     NEW_CONTRACTS_KIB,
 ];
 
@@ -134,12 +134,12 @@ mod tests {
         assert_eq!(
             CONTROL_POOL_KIB_ROWS,
             [
-                1536, 256, 160, 384, 512, 1024, 256, 32, 64, 512, 10, 256, 512, 512, 512, 256,
-                1330, 68
+                1536, 256, 160, 384, 512, 1024, 256, 32, 64, 512, 10, 256, 512, 512, 576, 256,
+                1266, 68
             ],
         );
         assert_eq!(CONTROL_POOL_BYTES, 8_388_608);
-        assert_eq!(Row::Uncommitted.limit_bytes(), 1022 * 1024);
+        assert_eq!(Row::Uncommitted.limit_bytes(), 958 * 1024);
         assert_eq!(Row::SnapshotManagement.limit_bytes(), 52 * 1024);
         assert_eq!(Row::ProtectedContracts.limit_bytes(), 68 * 1024);
         assert_eq!(CONTRACT_KIB_ROWS, [8, 12, 8, 32, 8]);
@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn uncommitted_cannot_consume_the_shard_and_meter_reserve() {
         let free = Row::Uncommitted.limit_bytes();
-        assert_eq!(free, 1022 * KIB);
+        assert_eq!(free, 958 * KIB);
         assert_eq!(check_charges(&[(Row::Uncommitted, free)]), Ok(()));
         assert_eq!(
             check_charges(&[(Row::Uncommitted, free), (Row::Uncommitted, 1)]),

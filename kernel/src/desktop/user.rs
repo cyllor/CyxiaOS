@@ -39,7 +39,7 @@ mod itimer;
 #[cfg(feature = "ported")]
 #[path = "user/linux.rs"]
 mod linux;
-#[cfg(feature = "openssh-server")]
+#[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
 #[path = "user/linux_inet.rs"]
 mod linux_inet;
 #[cfg(feature = "full-os")]
@@ -220,8 +220,10 @@ struct Runner {
     real_timer: cyxia_posix::itimer::Timer,
     #[cfg(feature = "ported")]
     tee_stderr: bool,
-    #[cfg(feature = "openssh-server")]
+    #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
     network_authority: crate::network::NativeNetAuthority,
+    #[cfg(feature = "v0303-cosmic-net-config")]
+    net_config_authority: crate::network::config::ConfigAuthority,
     thread: Thread,
     #[cfg(feature = "ported")]
     threads: threads::Group,
@@ -260,8 +262,10 @@ impl Runner {
             real_timer: cyxia_posix::itimer::Timer::new(),
             #[cfg(feature = "ported")]
             tee_stderr: false,
-            #[cfg(feature = "openssh-server")]
+            #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
             network_authority: crate::network::NativeNetAuthority::None,
+            #[cfg(feature = "v0303-cosmic-net-config")]
+            net_config_authority: crate::network::config::ConfigAuthority::None,
             thread: Thread::new(),
             #[cfg(feature = "ported")]
             threads: threads::Group::new(),
@@ -357,9 +361,13 @@ impl Runner {
             self.threads.reset();
             self.real_timer = cyxia_posix::itimer::Timer::new();
         }
-        #[cfg(feature = "openssh-server")]
+        #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
         {
             self.network_authority = crate::network::NativeNetAuthority::None;
+        }
+        #[cfg(feature = "v0303-cosmic-net-config")]
+        {
+            self.net_config_authority = crate::network::config::ConfigAuthority::None;
         }
         self.thread.reset();
         let objects = objects::table().snapshot();
@@ -1875,14 +1883,31 @@ impl Supervisor {
         runner.thread.context = Context::initialize(plan.entry, sp, true)?;
         runner.process.enable_linux_credentials();
         runner.linux = true;
-        #[cfg(feature = "openssh-server")]
+        #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
         {
             // Only this trusted immutable-image entry grants network authority.
             // Linux UID 0 and subsequent user-selected exec paths cannot grant it.
             runner.network_authority = match name {
                 "openssh-probe-tcp-listen" => crate::network::NativeNetAuthority::LoopbackProbe,
                 "sshd-foreground" => crate::network::NativeNetAuthority::SshServer,
+                "udp-loopback-probe" => crate::network::NativeNetAuthority::LoopbackDatagram,
+                "net-web-probe" => crate::network::NativeNetAuthority::InternetClient,
+                "resolv-probe" => crate::network::NativeNetAuthority::InternetClient,
+                "net-tls-probe" => crate::network::NativeNetAuthority::InternetClient,
+                "netcfg-probe" => crate::network::NativeNetAuthority::InternetClient,
                 _ => crate::network::NativeNetAuthority::None,
+            };
+        }
+        #[cfg(feature = "v0303-cosmic-net-config")]
+        {
+            // The writable network-config proposal authority is granted only by
+            // this trusted immutable-image entry. UID 0, file modes, argv and
+            // user-selected exec paths cannot grant or transfer it; fork/exec
+            // reuse a Runner reset by start() and therefore hold None.
+            runner.net_config_authority = match name {
+                "cyxia-nm-shim" => crate::network::config::ConfigAuthority::NmShim,
+                "netcfg-probe" => crate::network::config::ConfigAuthority::NmShim,
+                _ => crate::network::config::ConfigAuthority::None,
             };
         }
         // Observability: tee cosmic-comp stderr to serial so session-child blocks
@@ -2241,7 +2266,7 @@ pub fn poll(shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
         feature = "v0303-browser-wayland-selftest"
     ))]
     browser_unix::drain(shell.fs_mut()).expect("browser socket rights cleanup");
-    #[cfg(feature = "openssh-server")]
+    #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
     inet::turn();
     // CPU0 owns all process services and backing. Only owned architectural
     // Context+ProcessSpace jobs cross to APs, and the whole phase is drained
@@ -2302,7 +2327,7 @@ pub fn object_status(out: &mut impl Write) {
         )
         .unwrap();
     }
-    #[cfg(feature = "openssh-server")]
+    #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
     match crate::network::status() {
         Ok(net) => writeln!(out,
             "OPENSSH_NETWORK initialized={} physical={} endpoints={} active={} pending={} draining={} denied={} turns={} frames={} owner=COMPAT_FOREGROUND\r",

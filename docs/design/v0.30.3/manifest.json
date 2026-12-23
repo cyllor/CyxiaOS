@@ -31,8 +31,8 @@
     },
     {
       "path": "04_实施阶段与开放事项.md",
-      "bytes": 39379,
-      "sha256": "a41210889c69b0a658a4782280fc7ef0eb4a561dffec6fa6c23c415d17d3040d"
+      "bytes": 40390,
+      "sha256": "217be5116aa76bc32cee508e93986516d6736964d64062e14605c45f71c783cc"
     },
     {
       "path": "README.md",
@@ -46,8 +46,8 @@
     },
     {
       "path": "contracts/build_features.json",
-      "bytes": 5990,
-      "sha256": "3e48b3b4f2fe8b5ac5f7c98ca848cbfce87f7fe4a0cd87b3282232d17b36a94a"
+      "bytes": 6183,
+      "sha256": "165065d6fe2b91dda2d0a0cbef6ef52bf57412b6fe725c1d54b499412e2edd6a"
     },
     {
       "path": "contracts/g1/auxiliary_record_template.json",
@@ -91,8 +91,8 @@
     },
     {
       "path": "verification/browser/profile_binding_candidates.json",
-      "bytes": 312587,
-      "sha256": "4d26970a633910f0cd43d3a60999fd832e64e5931d271cd80721c50b3a6953fc"
+      "bytes": 315019,
+      "sha256": "ccea9caf069a59c2c1de5f0d6c193a6362f05f77aa452540551526d0f7207c10"
     },
     {
       "path": "verification/browser/verification_plan.json",
@@ -216,8 +216,8 @@
     },
     {
       "path": "分册/F11_AI控制平面与策略闭环.md",
-      "bytes": 129292,
-      "sha256": "168abe27c35542de212f96159608036b6b692d29437ec3a98cee9350509e7efb"
+      "bytes": 129582,
+      "sha256": "a0f07b4e6390a4db29fd3818c6a43c0bb81a49ac8f7fcf8d96c6af439f996705"
     },
     {
       "path": "分册/F12_并发机制与分片资源账本.md",

@@ -1,6 +1,6 @@
 use cyxia_net_transport::{
     device::Port,
-    tcp_set::{self, Readiness, SlotState, TcpSet},
+    tcp_set::{self, Readiness, SlotState, TcpSet, UDP_SLOTS},
 };
 use cyxia_posix::{
     Errno,
@@ -53,9 +53,28 @@ pub(super) struct Backend<'a, P: Port> {
     peer_fin: [bool; SLOTS],
     read_shutdown: [bool; SLOTS],
     failed: bool,
+    #[cfg(any(
+        feature = "openssh-server",
+        feature = "v0303-cosmic-net-internet",
+        feature = "udp"
+    ))]
+    udp_used: [bool; UDP_SLOTS],
+    #[cfg(any(
+        feature = "openssh-server",
+        feature = "v0303-cosmic-net-internet",
+        feature = "udp"
+    ))]
+    udp_wakes: [u32; UDP_SLOTS],
     pub(super) turns: u64,
     pub(super) frames: u64,
 }
+
+#[cfg(any(
+    feature = "openssh-server",
+    feature = "v0303-cosmic-net-internet",
+    feature = "udp"
+))]
+const UDP_ID_BASE: u32 = 0x4000_0000;
 
 fn errno(e: tcp_set::Error) -> Errno {
     match e {
@@ -84,9 +103,76 @@ impl<'a, P: Port> Backend<'a, P> {
             peer_fin: [false; SLOTS],
             read_shutdown: [false; SLOTS],
             failed: false,
+            #[cfg(any(
+                feature = "openssh-server",
+                feature = "v0303-cosmic-net-internet",
+                feature = "udp"
+            ))]
+            udp_used: [false; UDP_SLOTS],
+            #[cfg(any(
+                feature = "openssh-server",
+                feature = "v0303-cosmic-net-internet",
+                feature = "udp"
+            ))]
+            udp_wakes: [0; UDP_SLOTS],
             turns: 0,
             frames: 0,
         }
+    }
+    /// Drop every per-slot charge/listener observation while the link is
+    /// administratively down. The lifetime turn/frame counters are kept. The
+    /// caller has already invalidated all user handles and closes the set
+    /// through `TcpSet::disconnect` in the same CPU0 critical section.
+    pub(super) fn reset_after_disconnect(&mut self) {
+        self.charges = [Charge::Free; SLOTS];
+        self.listeners = [None; LISTENERS];
+        self.observations = [Observation::default(); SLOTS];
+        self.wakes = [0; SLOTS];
+        self.errors = [None; SLOTS];
+        self.established = [false; SLOTS];
+        self.terminal_seen = [false; SLOTS];
+        self.peer_fin = [false; SLOTS];
+        self.read_shutdown = [false; SLOTS];
+        #[cfg(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        ))]
+        for slot in 0..UDP_SLOTS {
+            if self.udp_used[slot] {
+                self.set.udp_close(slot);
+                self.udp_used[slot] = false;
+                self.udp_wakes[slot] = 0;
+            }
+        }
+    }
+    #[cfg(any(
+        feature = "openssh-server",
+        feature = "v0303-cosmic-net-internet",
+        feature = "udp"
+    ))]
+    fn udp_index(&self, id: ConnId) -> Option<usize> {
+        let index = id.0.checked_sub(UDP_ID_BASE)? as usize;
+        (index < UDP_SLOTS && self.udp_used[index]).then_some(index)
+    }
+    #[cfg(any(
+        feature = "openssh-server",
+        feature = "v0303-cosmic-net-internet",
+        feature = "udp"
+    ))]
+    fn udp_ready(&self, index: usize) -> Result<u32, Errno> {
+        let readiness = self.set.udp_readiness(index).map_err(errno)?;
+        let mut ready = 0;
+        if readiness.readable {
+            ready |= POLLIN;
+        }
+        if readiness.writable {
+            ready |= POLLOUT;
+        }
+        if self.failed {
+            ready |= POLLERR | POLLHUP;
+        }
+        Ok(ready)
     }
     fn active(&self, id: ConnId) -> Result<usize, Errno> {
         let slot = id.0 as usize;
@@ -115,6 +201,40 @@ impl<'a, P: Port> Backend<'a, P> {
             })
             .count()
     }
+    /// Reserve one unbound UDP slot for the kernel resolver. The slot stays
+    /// marked used until `release_resolver_udp` so ordinary `datagram_socket`
+    /// allocation cannot race it.
+    #[cfg(any(
+        feature = "openssh-server",
+        feature = "v0303-cosmic-net-internet",
+        feature = "udp"
+    ))]
+    pub(super) fn reserve_resolver_udp(&mut self) -> Option<usize> {
+        let index = self
+            .udp_used
+            .iter()
+            .enumerate()
+            .position(|(index, used)| !*used && self.set.udp_present(index))?;
+        self.udp_used[index] = true;
+        self.udp_wakes[index] = 0;
+        Some(index)
+    }
+
+    /// Release a resolver slot without retiring its fixed socket handle so a
+    /// later resolve or ordinary datagram socket can bind it again.
+    #[cfg(any(
+        feature = "openssh-server",
+        feature = "v0303-cosmic-net-internet",
+        feature = "udp"
+    ))]
+    pub(super) fn release_resolver_udp(&mut self, index: usize) {
+        if self.udp_used.get(index) == Some(&true) {
+            self.set.udp_reset(index);
+            self.udp_used[index] = false;
+            self.udp_wakes[index] = 0;
+        }
+    }
+
     pub(super) fn counts(&self) -> (usize, usize, usize) {
         (
             self.charged(Charge::Active, Charge::ClosingActive),
@@ -467,6 +587,17 @@ impl<P: Port> InetBackend for Backend<'_, P> {
         Ok(())
     }
     fn close(&mut self, id: ConnId) {
+        #[cfg(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        ))]
+        if let Some(index) = self.udp_index(id) {
+            self.set.udp_close(index);
+            self.udp_used[index] = false;
+            self.udp_wakes[index] = 0;
+            return;
+        }
         if let Ok(index) = self.listener(id) {
             let l = self.listeners[index].take().unwrap();
             for slot in l.slots.into_iter().flatten() {
@@ -477,6 +608,18 @@ impl<P: Port> InetBackend for Backend<'_, P> {
         }
     }
     fn name(&self, id: ConnId, peer: bool) -> Result<Endpoint, Errno> {
+        #[cfg(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        ))]
+        if let Some(index) = self.udp_index(id) {
+            return if peer {
+                Err(Errno::Notconn)
+            } else {
+                self.set.udp_local_endpoint(index).map_err(errno)
+            };
+        }
         if let Ok(i) = self.listener(id) {
             return if peer {
                 Err(Errno::Notconn)
@@ -489,6 +632,14 @@ impl<P: Port> InetBackend for Backend<'_, P> {
             .ok_or(Errno::Notconn)
     }
     fn poll_nonconsuming(&self, id: ConnId) -> Result<u32, Errno> {
+        #[cfg(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        ))]
+        if let Some(index) = self.udp_index(id) {
+            return self.udp_ready(index);
+        }
         if let Ok(i) = self.listener(id) {
             return if self.failed {
                 Ok(POLLERR | POLLHUP)
@@ -503,6 +654,14 @@ impl<P: Port> InetBackend for Backend<'_, P> {
         self.ready(self.active(id)?)
     }
     fn so_error(&mut self, id: ConnId) -> Result<u32, Errno> {
+        #[cfg(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        ))]
+        if self.udp_index(id).is_some() {
+            return Ok(if self.failed { Errno::Io as u32 } else { 0 });
+        }
         if self.listener(id).is_ok() {
             return Ok(if self.failed { Errno::Io as u32 } else { 0 });
         }
@@ -512,12 +671,105 @@ impl<P: Port> InetBackend for Backend<'_, P> {
         Ok(e)
     }
     fn wake_mask(&self, id: ConnId) -> Result<u32, Errno> {
+        #[cfg(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        ))]
+        if let Some(index) = self.udp_index(id) {
+            return Ok(self.udp_wakes[index]);
+        }
         if let Ok(i) = self.listener(id) {
             return Ok(self.listeners[i].unwrap().wakes);
         }
         Ok(self.wakes[self.active(id)?])
     }
 
+    fn datagram_bind(&mut self, address: [u8; 4], port: u16) -> Result<ConnId, Errno> {
+        #[cfg(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        ))]
+        {
+            if self.failed {
+                return Err(Errno::Io);
+            }
+            let index = self
+                .udp_used
+                .iter()
+                .position(|used| !used)
+                .ok_or(Errno::Nobufs)?;
+            self.set.udp_bind(index, address, port).map_err(errno)?;
+            self.udp_used[index] = true;
+            self.udp_wakes[index] = 0;
+            Ok(ConnId(UDP_ID_BASE + index as u32))
+        }
+        #[cfg(not(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        )))]
+        {
+            let _ = (address, port);
+            Err(Errno::Opnotsupp)
+        }
+    }
+    fn datagram_send_to(
+        &mut self,
+        id: ConnId,
+        remote: [u8; 4],
+        port: u16,
+        bytes: &[u8],
+    ) -> Result<usize, Errno> {
+        #[cfg(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        ))]
+        {
+            let index = self.udp_index(id).ok_or(Errno::Badf)?;
+            self.set
+                .udp_send_to(index, remote, port, bytes)
+                .map_err(errno)
+        }
+        #[cfg(not(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        )))]
+        {
+            let _ = (id, remote, port, bytes);
+            Err(Errno::Opnotsupp)
+        }
+    }
+    fn datagram_recv_from(
+        &mut self,
+        id: ConnId,
+        buf: &mut [u8],
+    ) -> Result<(usize, [u8; 4], u16), Errno> {
+        #[cfg(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        ))]
+        {
+            let index = self.udp_index(id).ok_or(Errno::Badf)?;
+            self.set
+                .udp_recv_from(index, buf)
+                .map(|(n, (address, port))| (n, address, port))
+                .map_err(errno)
+        }
+        #[cfg(not(any(
+            feature = "openssh-server",
+            feature = "v0303-cosmic-net-internet",
+            feature = "udp"
+        )))]
+        {
+            let _ = (id, buf);
+            Err(Errno::Opnotsupp)
+        }
+    }
     fn supports_tcp_options(&self) -> bool {
         true
     }
