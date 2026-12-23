@@ -7,6 +7,10 @@ on:
       - '.github/workflows/chromium-cosmic-asset-recovery.yml'
       - 'tools/shell.py'
       - 'tools/test_shell_qmp.py'
+  pull_request:
+    branches: ['ci/resume-content-shell-3d694279-j10']
+    paths:
+      - '.github/workflows/chromium-cosmic-asset-recovery.yml'
   workflow_dispatch:
 
 permissions:
@@ -26,9 +30,11 @@ env:
   STATIC_DIGEST: 'sha256:4a6f363fabe610b5cbbd00cf79247cce58138f6907b080e635a637519511cc40'
   EVIDENCE_ARTIFACT: '16867169259'
   EVIDENCE_DIGEST: 'sha256:fb3e3c94512cb9d1b8fea83747a022eedfa4eaa43b948d76444446cfb57ef362'
-  HOSTED_RUN: '49437831604'
-  QEMU_ARTIFACT: '16832337226'
-  QEMU_DIGEST: 'sha256:647658de5a30181923831ab5925e121dffc8e6c60901c6157f21c3d0a0a995f3'
+  # New diagnostic input, not the expired historical artifact 16832337226.
+  HOSTED_RUN: '51416366825'
+  QEMU_PRODUCER_SHA: 'bfabb103af8b36bef140ea4efffad46dfe99a12e'
+  QEMU_ARTIFACT: '17697488626'
+  QEMU_DIGEST: 'sha256:f41e1ae5de8042f90ce0a80e1dfe3590a94dab0ec261d8c6b78961abb26b3156'
   DIAGNOSTIC_ASSETS: '82aa8daf315832c21617c7a774b4dcef746f6e9a53016928069486d4d1b753c8'
   HISTORICAL_ASSETS: '47a4f77c86bb58d4a9e06d83c0078f32ceb0a95196c912356facec5bdb67a4ca'
   EXPECTED_SHELL: '7fcb9a5fd40fc5c98388870405370f90d1ea4a45e0dbf020e7eaeb67dfd937bd'
@@ -71,6 +77,16 @@ jobs:
           steps={s['name']:s['conclusion'] for job in j for s in job['steps']}
           assert steps['Compile static native COSMIC and client independently of historical assets']=='success'
           assert steps['Retain genuine static AArch64 compositor binaries']=='success'
+          qr=get('runs/'+e['HOSTED_RUN'])
+          assert str(qr['id'])==e['HOSTED_RUN'] and qr['head_sha']==e['QEMU_PRODUCER_SHA']
+          assert qr['status']=='completed' and qr['conclusion']=='success'
+          qjobs=[job for job in get('runs/'+e['HOSTED_RUN']+'/jobs')['jobs'] if job['name']=='prepare-emulator']
+          assert len(qjobs)==1 and qjobs[0]['conclusion']=='success'
+          qsteps={s['name']:s['conclusion'] for s in qjobs[0]['steps']}
+          assert qsteps['Build pinned Linux AArch64 QEMU from reviewed source']=='success'
+          assert qsteps['Retain emulator and source provenance']=='success'
+          rows['QEMU']['producer_sha']=qr['head_sha']
+          rows['QEMU']['producer_job']=qjobs[0]['id']
           Path('compositor-evidence/artifact-provenance.json').write_text(json.dumps(rows,indent=2))
           PYTHON
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
