@@ -23,6 +23,13 @@ mod process;
 mod scratch;
 #[path = "browser_start/shm.rs"]
 mod shm;
+#[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+#[path = "browser_start/profile_store.rs"]
+mod profile_store;
+#[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+const PROFILE_BASE: u64 = shm::START - profile_store::BYTES as u64;
+#[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
+const PROFILE_BASE: u64 = shm::START;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 #[path = "browser_start/v8_snapshot.rs"]
 mod v8_snapshot;
@@ -56,13 +63,22 @@ const _: () = assert!(PRIVATE < shm::START);
 #[cfg(feature = "v0303-browser-x11-selftest")]
 const _: () = assert!(PRIVATE == 0x4640_0000);
 #[cfg(feature = "v0303-browser-wayland-selftest")]
-const _: () = assert!(PRIVATE == 0x5200_0000);
-#[cfg(feature = "v0303-browser-wayland-selftest")]
+const _: () = assert!(PRIVATE == if cfg!(feature = "v0303-desktop-chrome-selftest") { 0x7200_0000 } else { 0x5200_0000 });
+#[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+const MEDIA: u64 = if cfg!(feature = "v0303-desktop-chrome-selftest") { 0x8200_0000 } else { 0x6200_0000 };
+#[cfg(all(feature = "v0303-browser-wayland-selftest", not(feature = "v0303-browser-wayland-chrome-selftest")))]
 const MEDIA: u64 = 0x5880_0000;
 #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
 const MEDIA: u64 = 0x4b00_0000;
 const ENTROPY: u64 = MEDIA - 65536;
 const END: u64 = cyxia_platform_virt::USER_RAM_END;
+#[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+const _: () = if cfg!(feature = "v0303-desktop-chrome-selftest") {
+    assert!(END == 0xc000_0000 && cyxia_platform_virt::KERNEL_POOL_END == 0x5400_0000);
+} else {
+    assert!(END == 0xa000_0000 && cyxia_platform_virt::KERNEL_POOL_END == 0x4400_0000);
+};
+#[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
 const _: () = assert!(END == 0x8000_0000 && cyxia_platform_virt::KERNEL_POOL_END == 0x4400_0000);
 type Result<T> = core::result::Result<T, i64>;
 
@@ -162,9 +178,9 @@ pub(super) fn run(
     }
     unsafe {
         ptr::write_bytes(
-            (HIGH + shm::START) as *mut u8,
+            (HIGH + PROFILE_BASE) as *mut u8,
             0,
-            shm::SIZE as usize + 65536,
+            (MEDIA - PROFILE_BASE) as usize,
         )
     }
     match result {

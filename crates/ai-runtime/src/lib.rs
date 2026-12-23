@@ -755,7 +755,12 @@ pub fn cosmic_unix_policy(free: u32, requested: u32) -> Result<(bool, u64), Erro
 /// Metadata-only shared object admission. Creating an empty memfd consumes one
 /// preallocated slot and no physical pages. Resize retains its separate page
 /// policy and ledger; the backing table still enforces its actual capacity.
-const SHARED_OBJECT_MODEL: (u64, u32) = if cfg!(any(
+const SHARED_OBJECT_MODEL: (u64, u32) = if cfg!(all(
+    feature = "browser-wayland-session",
+    feature = "cosmic-notifications-applet-v1"
+)) {
+    (0x200d, 96)
+} else if cfg!(any(
     feature = "cosmic-notifications-applet-v1",
     feature = "browser-wayland-session"
 )) {

@@ -128,6 +128,18 @@ _start:
  subs x7, x7, #1
  b.ne .Linit_window_maintenance
 .endif
+.if {ram_l2_high}
+ // The 1.5 GiB and 2 GiB Chromium guests need the second direct-map L1
+ // slot (HIGH+0x80000000) to point at the continuation L2 table embedded in
+ // ram_l2 after its first 512 entries. Apply this after the window setup:
+ // that path is not compiled for v0303-browser-wayland-selftest, and its
+ // copy-window L1 slot 258 is free for the direct map in this test kernel.
+ ldr x0, =high_l1
+ ldr x2, =ram_l2
+ add x2, x2, #4096
+ orr x2, x2, #3
+ str x2, [x0, #2064]
+.endif
  // Device blocks, PXN + UXN, AF, AttrIndx 1. No normal-memory alias.
  ldr x0, =dev_l2
  ldr x1, ={gic_base}
@@ -298,7 +310,7 @@ __window_maintenance_l3_end:
 __window_tables_ro_end:
 .endif
 dev_l2: .skip 4096
-ram_l2: .skip 4096
+ram_l2: .skip {ram_l2_bytes}
 .global ram_l3
 ram_l3: .skip {ram_tables_bytes}
 

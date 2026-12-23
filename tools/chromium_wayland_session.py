@@ -21,6 +21,8 @@ DEAD = (b"EL0 pid=1 Exited", b"EL0 pid=1 Fault", b"panicked at", b"PANIC", b"res
 
 
 class Session(Guest):
+    media_base = media.BASE
+
     def __init__(self, kernel, output, image, display="none"):
         super().__init__(kernel, output, graphics=True, rng=True, display=display)
         self.image = image
@@ -29,8 +31,8 @@ class Session(Guest):
         seed = Path(self.temp.name) / "seed"
         with seed.open("xb") as stream:
             stream.write(os.urandom(65536))
-        return ["-device", f"loader,file={self.image},addr={media.BASE:#x},force-raw=on",
-                "-device", f"loader,file={seed},addr={media.BASE - 65536:#x},force-raw=on"]
+        return ["-device", f"loader,file={self.image},addr={self.media_base:#x},force-raw=on",
+                "-device", f"loader,file={seed},addr={self.media_base - 65536:#x},force-raw=on"]
 
     def poll(self):
         data = super().poll()

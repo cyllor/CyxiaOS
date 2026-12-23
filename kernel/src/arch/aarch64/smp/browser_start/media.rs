@@ -5,7 +5,8 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 #[cfg(feature = "v0303-browser-wayland-selftest")]
-#[path = "wayland_medium.rs"]
+#[cfg_attr(feature="v0303-browser-wayland-chrome-selftest",path="chrome_medium.rs")]
+#[cfg_attr(not(feature="v0303-browser-wayland-chrome-selftest"),path="wayland_medium.rs")]
 mod profile;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 pub(super) use profile::{ELFS, FILES, PAGES};

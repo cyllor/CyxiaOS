@@ -6,6 +6,9 @@ edition.workspace = true
 [features]
 large-memory = []
 prototype-memory = []
+# TEST-ONLY: 1.5 GiB AArch64 guest for the full unstripped Chrome V5 trial.
+browser-chrome-1g5 = []
+desktop-chrome-2g = []
 
 [dependencies]
 cyxia-contracts = { path = "../contracts" }

@@ -17,7 +17,7 @@ use cyxia_posix::{
 pub const PROFILE: ImageProfile = ImageProfile::FullOsV3;
 // The ARM Wayland trial reuses the checked 64 MiB ELF and 2 MiB stack
 // contract. It has its own heap and does not select the x86 full-os kernel.
-#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[cfg(all(feature = "v0303-browser-wayland-selftest", not(feature = "full-os")))]
 pub const PROFILE: ImageProfile = ImageProfile::FullOsV1;
 #[cfg(not(any(feature = "full-os", feature = "v0303-browser-wayland-selftest")))]
 pub const PROFILE: ImageProfile = ImageProfile::Legacy;
@@ -47,7 +47,11 @@ pub const RESERVED_BYTES: u64 = BYTES * MAX_PROCESSES as u64;
     feature = "v0303-browser-wayland-selftest"
 ))]
 const _: () = {
-    assert!(MAX_PROCESSES == 3 && cyxia_posix::usermem::PROCESS_RESERVE_PAGES == 1);
+    if cfg!(feature = "v0303-desktop-chrome-selftest") {
+        assert!(MAX_PROCESSES == 40 && cyxia_posix::usermem::PROCESS_RESERVE_PAGES == 0);
+    } else {
+        assert!(MAX_PROCESSES == 3 && cyxia_posix::usermem::PROCESS_RESERVE_PAGES == 1);
+    }
     #[cfg(feature = "v0303-browser-x11-selftest")]
     {
         assert!(super::user_heap::RESERVED_BYTES == 24 << 20);
@@ -55,8 +59,9 @@ const _: () = {
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     {
-        assert!(RESERVED_BYTES == 64 << 20);
-        assert!(super::user_heap::RESERVED_BYTES == 144 << 20);
+        let session = cfg!(feature = "v0303-desktop-chrome-selftest");
+        assert!(RESERVED_BYTES == if session { 256 } else { 64 } << 20);
+        assert!(super::user_heap::RESERVED_BYTES == if session { 192 } else { 144 } << 20);
         assert!(LAYOUT.stack_base + LAYOUT.stack_pages as u64 * 4096 <= cyxia_posix::vm::BASE);
         assert!(cyxia_posix::vm::END <= 1 << 30);
         assert!(LAYOUT.image_end <= cyxia_posix::shared_memory::BASE);
@@ -79,7 +84,8 @@ static POOL: AtomicU64 = AtomicU64::new(0);
 
 fn admission_pages() -> Result<u32, Errno> {
     #[cfg(feature = "v0303-browser-wayland-selftest")]
-    return arena::free_pages();
+    // Both the individual address-space limit and the free physical pool apply.
+    return Ok(arena::free_pages()?.min(PAGES as u32));
     #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
     Ok(PAGES as u32)
 }

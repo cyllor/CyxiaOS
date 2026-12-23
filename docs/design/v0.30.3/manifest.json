@@ -31,8 +31,8 @@
     },
     {
       "path": "04_实施阶段与开放事项.md",
-      "bytes": 40390,
-      "sha256": "217be5116aa76bc32cee508e93986516d6736964d64062e14605c45f71c783cc"
+      "bytes": 40693,
+      "sha256": "5bc21bbb913e2b4a19de443e19c567dcc7a81c16dd0c2c976fb791ddb9c7a8e0"
     },
     {
       "path": "README.md",
@@ -46,8 +46,8 @@
     },
     {
       "path": "contracts/build_features.json",
-      "bytes": 6183,
-      "sha256": "165065d6fe2b91dda2d0a0cbef6ef52bf57412b6fe725c1d54b499412e2edd6a"
+      "bytes": 6528,
+      "sha256": "5202b7c1516633dfc4e885c3053e2dfbb73f8bcd0b6b22baeaaa941f4c005770"
     },
     {
       "path": "contracts/g1/auxiliary_record_template.json",
@@ -91,8 +91,8 @@
     },
     {
       "path": "verification/browser/profile_binding_candidates.json",
-      "bytes": 315019,
-      "sha256": "ccea9caf069a59c2c1de5f0d6c193a6362f05f77aa452540551526d0f7207c10"
+      "bytes": 316246,
+      "sha256": "5007a0d0afd2c4f87c258366561103118d2c619c0a9e74ce0a3cfd5b93ce0a56"
     },
     {
       "path": "verification/browser/verification_plan.json",

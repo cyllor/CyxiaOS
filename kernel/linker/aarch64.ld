@@ -79,7 +79,7 @@ SECTIONS {
  . = ALIGN(4096);
  .test_progress (NOLOAD) : AT(ADDR(.test_progress)-HIGH) { KEEP(*(.test_progress)) . = ALIGN(4096); } :data
  __kernel_end = .;
- ASSERT(__kernel_end - HIGH <= 0x44000000, "kernel exceeds boot/DMA arena")
+ ASSERT(__kernel_end - HIGH <= (DEFINED(__desktop_trial) ? 0x54000000 : 0x44000000), "kernel exceeds boot/DMA arena")
  __bss_phys_start = __bss_start-HIGH;
  __bss_phys_end = __bss_end-HIGH;
  __text_phys_start = __text_start-HIGH;

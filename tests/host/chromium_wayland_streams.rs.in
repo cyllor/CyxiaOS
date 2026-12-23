@@ -45,7 +45,7 @@ struct Fd {
 }
 struct Data {
     owner: owner::Registration,
-    broker: Option<wstream::Broker>,
+    broker: [Option<wstream::Broker>; 1],
     introductions: wstream::Introductions,
     gpu_mapping: Option<(u64, u64, u64)>,
     fd: [Option<Fd>; FDS],
@@ -324,7 +324,7 @@ mod user {
         shared_memory::host_ram(vec![0; cyxia_posix::shared_memory::PAGES * 4096].leak());
         let mut d = Data {
             owner: owner::Registration::install(4096, [1; 32], 42, owner::PID).unwrap(),
-            broker: None,
+            broker: Default::default(),
             introductions: wstream::Introductions::new(),
             gpu_mapping: None,
             fd: [None; FDS],
@@ -500,7 +500,7 @@ mod user {
             };
             Data {
                 owner: registration,
-                broker: None,
+                broker: Default::default(),
                 introductions: wstream::Introductions::new(),
                 gpu_mapping: None,
                 fd: [None; FDS],

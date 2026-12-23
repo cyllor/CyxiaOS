@@ -13,7 +13,7 @@ use cyxia_posix::{Errno, usermem::MAX_PROCESSES};
 /// fixed shared capacity. Aggregate executable demand of the ported session
 /// components must be re-verified against this window when applets land; it is
 /// a versioned constant, not a silent enlargement of any existing pool.
-pub const PAGES: usize = if cfg!(feature = "v0303-browser-wayland-selftest") {
+pub const PAGES: usize = if cfg!(feature = "v0303-browser-wayland-selftest") && !cfg!(feature = "cosmic-session") {
     16384
 } else {
     65536

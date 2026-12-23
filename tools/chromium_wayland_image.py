@@ -17,6 +17,18 @@ else:
 
 require = v5.require
 BASE = 0x58800000
+# TEST-ONLY T14: the v0303-browser-wayland-chrome-selftest kernel raises the
+# guest from 1 GiB to 1.5 GiB (RAM_MIB = 1536) so the complete, unstripped
+# chrome closure fits above MEDIA. Historical content_shell media stay 1 GiB.
+END = 0xA000_0000
+# T14 review: move MEDIA up to grow the private pool from 100.6 to 256 MiB
+# (PRIVATE 0x52000000 .. shm::START 0x61FF0000). The chrome image still fits
+# with 22.26 MB headroom. Historical content_shell media stays at BASE.
+CHROME_BASE = 0x6200_0000
+CHROME_ENTRY = "/app/out/CyxiaOSArm64/chrome"
+# The combined desktop reserves an additional 512 MiB below the same image.
+DESKTOP_BASE = 0x8200_0000
+DESKTOP_END = 0xC000_0000
 GUEST = Path("out/CyxiaOSArm64")
 # Only the offline page, ANGLE/SwiftShader, ICU, V8, fontconfig and Latin
 # fonts are used. Exclude inspector sources, test runner, mock Vulkan ICD,
@@ -81,10 +93,11 @@ def check_build(receipt):
     return out, build["binary"]["sha256"]
 
 def rust_pin(pin, result):
-    require(pin.base == BASE and 2 <= pin.elfs <= pin.files <= 6000 and
+    windows = {(BASE, 0x8000_0000), (CHROME_BASE, END), (DESKTOP_BASE, DESKTOP_END)}
+    require((pin.base, pin.end) in windows and 2 <= pin.elfs <= pin.files <= 6000 and
             result["root"] == pin.root and result["elf"] == pin.elfs and
             result["assets"] == pin.files - pin.elfs and result["closure"] == pin.closure and
-            result["bytes"] <= 0x80000000 - BASE, "inconsistent Wayland binding")
+            result["bytes"] <= pin.end - pin.base, "inconsistent Wayland binding")
     root = bytes.fromhex(pin.root)
     require(len(root) == 32 and any(root), "invalid Wayland root")
     return (f'//! Offline COSMIC trial. Only this exact public test image is admitted.\n'
@@ -108,6 +121,32 @@ def propose(receipt, runtime_root, work, checker):
     require(not staged["errors"], "Wayland loader rejected an object")
     result = v5._pack(work / "package", work / "extents", checker, work / "browser.v5",
                       pin, propose=True)
+    pin = replace(pin, root=result["root"])
+    (work / "wayland_medium.rs").write_text(rust_pin(pin, result))
+    (work / "binding.json").write_text(json.dumps(asdict(pin), indent=2) + "\n")
+    return result
+
+
+def propose_chrome(package, closure, work, checker):
+    """TEST-ONLY: pack the complete, unstripped chrome closure as one V5 medium.
+
+    Unlike the content_shell path above, this admits every object and asset
+    from an already verified package (no symbol stripping, no asset pruning).
+    The 1.5 GiB guest is a local test profile only; the public fixture key
+    grants no production authority and the EL1 pin still binds this exact image.
+    """
+    package = package.resolve(strict=True)
+    work.mkdir(exist_ok=False)
+    graph = rp.sdk.document(package / "closure.json")
+    require(graph.get("closure_sha256") == closure and graph["entrypoints"] == [CHROME_ENTRY],
+            "invalid chrome package")
+    count = len(graph["objects"])
+    pin = v5.Binding("", closure, graph["objects"][CHROME_ENTRY]["sha256"],
+                     count + len(graph["assets"]), count, CHROME_BASE, END)
+    staged = segmented.stage(package, closure, work / "extents", checker)
+    require(not staged["errors"], "Wayland loader rejected an object")
+    result = v5._pack(package, work / "extents", checker, work / "browser.v5",
+                      pin, propose=True, entry=CHROME_ENTRY)
     pin = replace(pin, root=result["root"])
     (work / "wayland_medium.rs").write_text(rust_pin(pin, result))
     (work / "binding.json").write_text(json.dumps(asdict(pin), indent=2) + "\n")

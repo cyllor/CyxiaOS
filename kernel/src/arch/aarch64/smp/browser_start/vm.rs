@@ -13,10 +13,10 @@ mod native_memory;
 #[path = "publication.rs"]
 mod publication;
 const TABLES: usize = 768;
-const AREAS: usize = 1536;
+const AREAS: usize = 4096; // TEST-ONLY T14: Chrome VMA count exceeds content_shell (1536); 8192 exceeds boot arena
 const PA: u64 = 0x0000_ffff_ffff_f000;
 const ROOTS: usize = owner::ACTORS.len();
-const TOTAL: usize = ((shm::START - PRIVATE) / PAGE) as usize;
+const TOTAL: usize = ((PROFILE_BASE - PRIVATE) / PAGE) as usize;
 #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
 const LIMITS: [usize; ROOTS] = [TOTAL / 2; ROOTS];
 // Disjoint physical reservations in ACTORS order. Nothing in the socket or
@@ -24,8 +24,12 @@ const LIMITS: [usize; ROOTS] = [TOTAL / 2; ROOTS];
 // Leave the renderer the remainder after 22/12/15/15 MiB for the browser,
 // zygote, GPU and network. The context snapshot build needs more private
 // pages during the first interactive paint than the default snapshot build.
-#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[cfg(all(feature = "v0303-browser-wayland-selftest", not(feature = "v0303-browser-wayland-chrome-selftest")))]
 const LIMITS: [usize; ROOTS] = [5632, 3072, 3840, 3840, TOTAL - 16384];
+// The full Chrome trial carves 16 MiB out of the otherwise idle network
+// reservation for the browser's private profile. No VM maps this region.
+#[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+const LIMITS: [usize; ROOTS] = [20480, 6144, 6144, 4096, TOTAL - 36864];
 const FRAMES: usize = {
     let mut i = 0;
     let mut reserved = 0;
@@ -205,6 +209,7 @@ impl Vm {
                     return Ok(None);
                 }
                 if self.tables >= TABLES {
+                    report("V5_VM_FAIL", 1, self.tables as u64, va);
                     return Err(-12);
                 }
                 table = root + self.tables as u64 * PAGE;
@@ -262,6 +267,7 @@ impl Vm {
             p = v.hi;
         }
         if p + len > HIGH_MAP {
+            report("V5_VM_FAIL", 2, p, len);
             return Err(-12);
         }
         Ok(p)
@@ -278,6 +284,12 @@ impl Vm {
             return Err(-13);
         }
         if self.count == AREAS || !self.vacant(a.lo, a.hi) {
+            report(
+                "V5_VM_FAIL",
+                3,
+                self.count as u64,
+                u64::from(!self.vacant(a.lo, a.hi)),
+            );
             return Err(-12);
         }
         let i = self.view[..self.count].partition_point(|v| v.lo < a.lo);
@@ -336,7 +348,20 @@ impl Vm {
         let hi = lo.checked_add(up(length)?).ok_or(-22i64)?;
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if self.overlaps_native(lo, hi) {
-            return Err(-13);
+            report("V5_DISCARD_NATIVE", lo, hi, 0);
+            // TEST-ONLY T14: PartitionAlloc decommits its own Private-kind
+            // native reservation via madvise(MADV_DONTNEED).
+            if cfg!(feature = "v0303-browser-wayland-chrome-selftest") {
+                let private_only = self.view[..self.count]
+                    .iter()
+                    .filter(|a| a.native != publication::Kind::Ordinary && a.lo < hi && lo < a.hi)
+                    .all(|a| a.native == publication::Kind::Private);
+                if !private_only {
+                    return Err(-13);
+                }
+            } else {
+                return Err(-13);
+            }
         }
         let mut cursor = lo;
         while cursor < hi {
@@ -359,6 +384,24 @@ impl Vm {
     pub(super) fn change(&mut self, lo: u64, hi: u64, protection: Option<u64>) -> Result<()> {
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if self.overlaps_native(lo, hi) {
+            report(
+                "V5_MPROTECT_NATIVE",
+                lo,
+                hi,
+                protection.unwrap_or(u64::MAX),
+            );
+            // TEST-ONLY T14: Chrome 158's PartitionAlloc calls mprotect on
+            // its own Private-kind native reservation (0x2400000000).
+            // Keep the native bookkeeping, just apply the requested access.
+            if cfg!(feature = "v0303-browser-wayland-chrome-selftest") {
+                let private_only = self.view[..self.count]
+                    .iter()
+                    .filter(|a| a.native != publication::Kind::Ordinary && a.lo < hi && lo < a.hi)
+                    .all(|a| a.native == publication::Kind::Private);
+                if private_only {
+                    return self.change_range(lo, hi, protection);
+                }
+            }
             return Err(-13);
         }
         self.change_range(lo, hi, protection)
@@ -372,6 +415,7 @@ impl Vm {
             return Err(-22);
         }
         if self.count + 3 > AREAS {
+            report("V5_VM_FAIL", 4, self.count as u64, 0);
             return Err(-12);
         }
         if let Some(p) = protection {
@@ -383,6 +427,7 @@ impl Vm {
             while cursor < hi {
                 let a = self.view[self.slot(cursor).ok_or(-12i64)?];
                 if p & 4 != 0 && !a.exec || p & 2 != 0 && (a.exec || a.readonly) {
+                    report("V5_MPROTECT_RANGE", cursor, a.hi, p);
                     return Err(-13);
                 }
                 cursor = a.hi;
@@ -440,10 +485,14 @@ impl Vm {
         }
         let slot = self.pte(va, true)?.unwrap();
         let old = unsafe { slot.read_volatile() };
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        if a.native == publication::Kind::Managed && self.writer_parked() && (old == 0 || access != 1) {
+            return Err(-13);
+        }
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if a.native == publication::Kind::Managed
             && ((self.writer().is_none()
-                && (old == 0 || (access == 4 && !self.publication.overlaps(va, va + PAGE))))
+                && (old == 0 || (access == 4 && !self.publication.executable(va, va + PAGE))))
                 || access == 4 && self.writer().is_some())
         {
             return Err(-13);

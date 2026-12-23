@@ -51,6 +51,11 @@ impl Scratch {
             return Err(-17);
         }
         let pos = name.iter().rposition(|&b| b == b'/').ok_or(-22i64)?;
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        if name == b"/tmp/.config/chromium" && self.lookup(b"/tmp/.config").is_none() {
+            // GPU and utility roots have their own temporary configuration directory.
+            self.mkdir(b"/tmp/.config", 0o700)?;
+        }
         self.lookup(&name[..pos]).ok_or(-2i64)?;
         let dir = self
             .dirs

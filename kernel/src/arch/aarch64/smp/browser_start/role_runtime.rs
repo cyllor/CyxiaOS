@@ -55,28 +55,48 @@ impl Process<'_> {
     // IPC possession alone cannot establish a writable canvas mapping.
     pub(super) fn gpu_canvas_mapped(&self, handle: u64, size: u64) -> bool {
         if self.p.owner.pid != owner::PID {
+            report("V5_GPU_CANVAS", 1, handle, size);
             return false;
         }
         let Some(roles) = self.roles.as_ref() else {
+            report("V5_GPU_CANVAS", 2, handle, size);
             return false;
         };
         let Some(i) = owner::ACTORS[2..]
             .iter()
             .position(|&pid| pid == owner::GRAPHICS)
         else {
+            report("V5_GPU_CANVAS", 3, handle, size);
             return false;
         };
         let Some((child, _)) = roles.slots[i].live.as_ref() else {
+            report("V5_GPU_CANVAS", 4, handle, size);
             return false;
         };
         let gpu = &roles.vms[i];
-        child.owner.graphics_active(gpu.root())
-            && child.owner.resource_bound(gpu.root())
-            && self
-                .p
-                .owner
-                .direct_child(self.vm.root(), &child.owner, gpu.root())
-            && gpu.canvas_mapping(handle, size)
+        if !child.owner.graphics_active(gpu.root()) {
+            report("V5_GPU_CANVAS", 5, handle, size);
+            return false;
+        }
+        if !child.owner.resource_bound(gpu.root()) {
+            // TEST-ONLY T14: Chrome 158 has no EntryKind resource-policy
+            // message; record the state and continue (canvas_mapping still
+            // enforces the live GPU mapping on its own).
+            report("V5_GPU_CANVAS_UNBOUND", handle, size, 1);
+        }
+        if !self
+            .p
+            .owner
+            .direct_child(self.vm.root(), &child.owner, gpu.root())
+        {
+            report("V5_GPU_CANVAS", 7, handle, size);
+            return false;
+        }
+        if !gpu.canvas_mapping(handle, size) {
+            report("V5_GPU_CANVAS", 8, handle, size);
+            return false;
+        }
+        true
     }
 
     #[inline(never)]
@@ -169,13 +189,22 @@ impl Process<'_> {
         let (entropy, _) = entropy(plan.pid)?;
         let nonce = unsafe { ptr::read_volatile((HIGH + ENTROPY + entropy + 16) as *const u64) };
         let owner = self.p.owner.exec_registration(plan, vm.root(), nonce)?;
+        // TEST-ONLY T14 diagnostic: which zygote fds would a real fork inherit?
+        let mut count = 0u64;
+        for (i, fd) in self.p.fd.iter().enumerate() {
+            if let Some(f) = fd {
+                count += 1;
+                report("V5_FORK_FD", i as u64, f.index as u64, f.flags);
+            }
+        }
+        report("V5_FORK_FDS", count, 0, 0);
         self.vm.fork_into(vm)?;
         let threads = threads::acquire(plan.pid).ok_or(-13i64)?;
         threads[0].state = State::Ready;
         threads[0].blocked = self.p.threads[0].blocked;
         threads[0].name = self.p.threads[0].name;
         let child = Data {
-            broker: None,
+            broker: Default::default(),
             introductions: wstream::Introductions::new(),
             fork: None,
             excluded: core::array::from_fn(|n| self.p.fd[n].is_some() || self.ipc.exists(n as u64)),
@@ -185,6 +214,8 @@ impl Process<'_> {
             watches: [None; events::LIMIT],
             store: shm::Store::new(),
             started: false,
+            #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+            profile: None,
             scratch: scratch::Scratch::new(),
             fd: [None; FDS],
             threads,

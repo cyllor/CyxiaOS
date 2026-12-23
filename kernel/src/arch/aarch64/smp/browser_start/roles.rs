@@ -36,7 +36,7 @@ impl Registration {
             || word(buf, 0) != MAGIC
             || word(buf, 1) != 1
             || word(buf, 2) != 3
-            || word(buf, 3) <= self.last
+            || !self.sequence.fresh(word(buf, 3))
             || buf[32..104] != self.identity
             || word(buf, 13) | word(buf, 14) != 0
             || buf[128..176] != [0; 48]
@@ -52,8 +52,33 @@ impl Registration {
         let argc = word(buf, 22) as usize;
         let count = match role {
             2 => 8,
-            3 => 5,
-            4 => 3,
+            // TEST-ONLY T14: Chrome adds a metrics-shmem descriptor to its
+            // GPU and NetworkService launches (role 3 count 6). The
+            // StorageService utility launches with the original 5 descriptors.
+            3 => {
+                let n = word(buf, 23) as usize;
+                if cfg!(feature = "v0303-browser-wayland-chrome-selftest") {
+                    if !matches!(n, 5 | 6) {
+                        return Err(-22);
+                    }
+                } else if n != 5 {
+                    return Err(-22);
+                }
+                n
+            }
+            4 => {
+                let n = word(buf, 23) as usize;
+                if cfg!(feature = "v0303-browser-wayland-chrome-selftest") {
+                    // TEST-ONLY T14: disabling PassHistogramSharedMemoryOnLaunch
+                    // drops the histogram descriptor -> 3 (mojo, field, salt).
+                    if !matches!(n, 3 | 4) {
+                        return Err(-22);
+                    }
+                } else if n != 3 {
+                    return Err(-22);
+                }
+                n
+            }
             _ => return Err(-13),
         };
         if word(buf, 23) != count as u64
@@ -73,11 +98,27 @@ impl Registration {
             let packed = word(buf, j);
             let fd = packed & 0xffff_ffff;
             let (kind, dest) = if role == 4 {
-                (0, [5, 6, 10][i])
+                #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+                {
+                    (0, if count == 4 { [5, 7, 6, 10][i] } else { [5, 6, 10][i] })
+                }
+                #[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
+                { (0, [5, 6, 10][i]) }
             } else if role == 3 {
                 // The sandbox directory pipe owns key 100, so the V8
                 // snapshot shifts to key 101 only for NetworkService.
-                (0, [5, 103, 104, 6, 10][i])
+                #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+                {
+                    if count == 6 {
+                        (0, [5, 103, 104, 7, 6, 10][i])
+                    } else {
+                        // StorageService: mojo=5, backchannel=103,
+                        // snapshot/file=7, field=6, salt=10.
+                        (0, [5, 103, 7, 6, 10][i])
+                    }
+                }
+                #[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
+                { (0, [5, 103, 104, 6, 10][i]) }
             } else if i < 4 {
                 (
                     u64::from(fork),
@@ -110,13 +151,35 @@ impl Registration {
             role,
             arguments,
             files: if role == 4 {
-                [fds[0], 0, fds[1], fds[2]]
+                #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+                {
+                    if count == 4 {
+                        [fds[0], 0, fds[2], fds[3]]
+                    } else {
+                        [fds[0], 0, fds[1], fds[2]]
+                    }
+                }
+                #[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
+                { [fds[0], 0, fds[1], fds[2]] }
             } else if role == 3 {
-                [fds[0], fds[2], fds[3], fds[4]]
+                #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+                {
+                    if count == 6 {
+                        [fds[0], fds[2], fds[4], fds[5]]
+                    } else {
+                        [fds[0], fds[2], fds[3], fds[4]]
+                    }
+                }
+                #[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
+                { [fds[0], fds[2], fds[3], fds[4]] }
             } else {
                 [fds[0], fds[1], fds[2], fds[3]]
             },
-            handshake: [fds[5], fds[6], fds[7]],
+            handshake: if cfg!(feature = "v0303-browser-wayland-chrome-selftest") && role != 2 {
+                [0; 3]  // Chrome's extra metrics descriptor used slot 5 for role 3.
+            } else {
+                [fds[5], fds[6], fds[7]]
+            },
             network_pipe: (role == 3).then_some(fds[1]),
         })
     }
@@ -160,6 +223,18 @@ pub(in super::super) fn check_arguments<'a>(
             b"service-sandbox-type" if role == 3 && !sandbox && value == Some(b"network") => {
                 sandbox = true
             }
+            #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+            b"utility-sub-type" if role==3 && !network && value==Some(b"storage.mojom.StorageService") => network=true,
+            #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+            b"service-sandbox-type" if role==3 && !sandbox && matches!(value,Some(b"utility"|b"none")) => sandbox=true,
+            // TEST-ONLY T14: Chrome's embedder appends --enable-crash-reporter
+            // to every child command line; bound it to the empty unbranded value.
+            #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+            b"enable-crash-reporter" if value.is_none_or(|v| v == b",".as_slice()) => {}
+            // TEST-ONLY T14: injected on the browser command line and
+            // propagated by Chrome; V5 has no fork for the syscall broker.
+            #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+            b"no-sandbox" | b"disable-gpu-sandbox" if value.is_none() => {}
             b""
             | b"service-sandbox-type"
             | b"type"
@@ -214,9 +289,32 @@ impl<'a> Pickle<'a> {
 // HOME=/tmp, XDG_CONFIG_HOME is absent, and there is no data-dir override.
 pub(in super::super) fn network_directories(message: &[u8]) -> bool {
     let mut p = Pickle(message);
-    p.integer().map(|n| n as usize) == Some(p.0.len())
-        && p.string(1) == Some(b"/tmp/.config/content_shell")
-        && p.0.is_empty()
+    if p.integer().map(|n| n as usize) != Some(p.0.len()) {
+        return false;
+    }
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    {
+        // Chrome passes DIR_USER_DATA plus its cache dir (~/.cache/chromium);
+        // V5 must accept the bounded list, still rooted at /tmp only.
+        let mut count = 0usize;
+        while let Some(dir) = p.string(1) {
+            if count == 0 && dir != b"/tmp/.config/chromium" {
+                return false;
+            }
+            if count > 0 && !(dir.starts_with(b"/tmp/") && !dir.windows(3).any(|w| w == b"..")) {
+                return false;
+            }
+            count += 1;
+            if count > 4 {
+                return false;
+            }
+        }
+        count >= 1 && p.0.is_empty()
+    }
+    #[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
+    {
+        p.string(1) == Some(b"/tmp/.config/content_shell") && p.0.is_empty()
+    }
 }
 
 pub(in super::super) fn check_fork_packet(
@@ -392,7 +490,7 @@ impl Registration {
         }
         // The forked native owner's request sequence was cloned with its
         // address space. A fresh child session replaces only its identity.
-        self.last = binding.sequence;
+        self.sequence.inherit(binding.sequence);
         reply[32..104].copy_from_slice(&self.identity);
         binding.fork_prepared = true;
         Ok(())
@@ -435,7 +533,7 @@ impl Registration {
         {
             return Err(-13);
         }
-        self.last = binding.sequence;
+        self.sequence.record(binding.sequence);
         self.launched |= 1 << binding.role;
         binding.committed = true;
         reply[168..176].copy_from_slice(&child.pid.to_le_bytes());

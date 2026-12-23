@@ -99,6 +99,9 @@ const PROCESS_LABEL: &str = "USER";
 const FAULT_LABEL: &str = "esr";
 #[cfg(target_arch = "x86_64")]
 const FAULT_LABEL: &str = "fault";
+#[cfg(feature = "v0303-desktop-chrome-selftest")]
+pub(crate) static BROWSER_REQUEST: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
 const SLOTS: usize = MAX_PROCESSES;
 const _: () = assert!(SLOTS <= u64::BITS as usize);
 const USER_POOL: u32 = POOL_PAGES;
@@ -109,7 +112,9 @@ const _: () = assert!(
         && cyxia_posix::unix::ENDPOINTS == 160
         && cyxia_posix::unix::CONNECTIONS == 80
         && cyxia_posix::shared_memory::OBJECTS
-            == if cfg!(feature = "cosmic-notifications-applet-v1") {
+            == if cfg!(feature = "v0303-desktop-chrome-selftest") {
+                96
+            } else if cfg!(feature = "cosmic-notifications-applet-v1") {
                 48
             } else {
                 32
@@ -220,6 +225,8 @@ struct Runner {
     real_timer: cyxia_posix::itimer::Timer,
     #[cfg(feature = "ported")]
     tee_stderr: bool,
+    #[cfg(feature = "v0303-desktop-chrome-selftest")]
+    browser_button: bool,
     #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
     network_authority: crate::network::NativeNetAuthority,
     #[cfg(feature = "v0303-cosmic-net-config")]
@@ -262,6 +269,8 @@ impl Runner {
             real_timer: cyxia_posix::itimer::Timer::new(),
             #[cfg(feature = "ported")]
             tee_stderr: false,
+            #[cfg(feature = "v0303-desktop-chrome-selftest")]
+            browser_button: false,
             #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
             network_authority: crate::network::NativeNetAuthority::None,
             #[cfg(feature = "v0303-cosmic-net-config")]
@@ -356,6 +365,11 @@ impl Runner {
         #[cfg(feature = "ported")]
         {
             self.linux = false;
+            self.tee_stderr = false;
+            #[cfg(feature = "v0303-desktop-chrome-selftest")]
+            {
+                self.browser_button = false;
+            }
             self.pending_spawn = None;
             self.pending_signal = None;
             self.threads.reset();
@@ -1728,6 +1742,7 @@ impl Supervisor {
             path.as_bytes(),
             b"--nofork",
             b"--nopidfile",
+            #[cfg(not(feature = "v0303-desktop-chrome-selftest"))]
             b"--print-address",
             b"--config-file=/etc/dbus-1/session.conf",
         ];

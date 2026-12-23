@@ -235,6 +235,12 @@ impl Process<'_> {
         len: u64,
     ) -> Result<u64> {
         if !self.p.owner.can_offer(self.vm.root()) || len != 36 || ctl == 0 {
+            report(
+                "V5_FORK_REJECT",
+                len,
+                u64::from(self.p.owner.can_offer(self.vm.root())),
+                ctl,
+            );
             return Err(-95);
         }
         let mut control = [0; 36];
