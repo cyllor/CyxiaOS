@@ -17,11 +17,40 @@ no connection: nmrs still derives `wifi.present`/`wwan.present` from the device 
 `org.freedesktop.DBus.Error.NotSupported`. The action matrix and the missing kernel
 pieces for a real connection path are in `../nm-shim-actions.md`.
 
+**Phase 8 (write wiring):** `NM.ActivateConnection`, `AddAndActivateConnection`,
+`DeactivateConnection` and `Device.Disconnect` now forward through the
+`ControlClient` trait (`src/control.rs`) to the not-yet-existing kernel config store /
+connect state machine boundary. The default `UnavailableControl` returns
+`ControlError::Unavailable` → `org.freedesktop.DBus.Error.NotSupported`; an accepted
+control reply never changes the `/proc/cyxia/network`-derived snapshot. The interface
+proposal (for lane1/lane2) is `../nm-shim-control-api.md`.
+
+**Stage 7 (real config transport):** `Source::new()` uses `NetcfgControl`: it writes
+one canonical `CYXIA_NETCFG v1` line to `/proc/cyxia/network-config` — `mode=dhcp\n`
+for wired `ActivateConnection` / ethernet `AddAndActivateConnection`, and
+`mode=none\n` (clear → lane2 disconnect) for `DeactivateConnection` / `Device.Disconnect`.
+The kernel only accepts the write from the `cyxia-nm-shim` Runner
+(ConfigAuthority::NmShim). Accepted is only a proposal: state/IP still come from
+`/proc/cyxia/network`. See `../nm-shim-control-api.md` §7.
+
+**Stage 8 (wired Settings.Connection + StateChanged/poll):** Settings now serves one
+synthetic wired profile at `/org/freedesktop/NetworkManager/Settings/1`
+(`uuid=CONNECTION_UUID`, `type=802-3-ethernet`, `ipv4.method=auto`):
+`ListConnections`, `GetConnectionByUuid`, `GetSettings` / Unsaved / Filename / Flags
+work; `ActiveConnection.Connection` points to it. A volatile activating hint makes
+`ActiveConnection.State` 2 only from /proc (ipv4+prefix), 1 while a control request was
+accepted or `dhcp=pending`, else 4; the pending object is deliberately not listed in
+`NM.ActiveConnections` (the applet Wired row has no state field and would say
+"connected"). A 250 ms poll loop emits Device.StateChanged, Connection.Active.StateChanged,
+ActiveConnections PropertiesChanged and DeviceAdded/Removed from the `/proc` state.
+See `../nm-shim-control-api.md` §8.
+
 ## Files
 
 | path | purpose |
 |---|---|
 | `src/main.rs` | the shim (zbus interfaces + CYXIA_NET v1 parser + tests) |
+| `src/control.rs` | `ControlClient` trait, request/reply types, error classes, `UnavailableControl`, file-backed `NetcfgControl` |
 | `Cargo.toml` | standalone crate (`[workspace]` prevents attachment to the CyxiaOS workspace) |
 | `Cargo.lock` | copied from the applet 406d1b7 lock + appended `cyxia-nm-shim` root; needed offline because the registry now yanks `pin-project-lite 0.2.17` |
 | `fixtures/state-absent.txt` | no stack |
@@ -42,9 +71,10 @@ CARGO_HOME=/tmp/nm-shim-cargo CARGO_TARGET_DIR=/tmp/nm-shim-target \
   cargo test  --offline
 ```
 
-Observed: `cargo check` OK; **15 tests pass** (7 parser + 8 interface/mapping/
-introspection; re-run from this tracked path, 2026-12-23). No release build, no
-guest/QEMU run, no dbus-daemon (host has none).
+Observed: `cargo check` OK; **34 tests pass** (7 parser + 8 interface/mapping/
+introspection + 1 control module + 4 netcfg + 5 control_tests + 3 netcfg_transport +
+6 wired_profile; 2026-12-23). No release build, no guest/QEMU run, no dbus-daemon
+(host has none).
 
 ## Run (on a host/guest that has a D-Bus bus)
 
@@ -123,10 +153,13 @@ settings object); nmrs classifies it Wired by `DeviceType=1` instead.
 
 ## Known limits
 
-- The shim emits no device/state signals of its own; the only signal traffic is the
-  automatic `PropertiesChanged` from a successful `WirelessEnabled`/`WwanEnabled`
-  setter. A fresh `snapshot()` (the applet takes one when its popup opens) re-reads
-  the state file; there is no push for state-file changes.
+- The write path reaches `/proc/cyxia/network-config` via `NetcfgControl`; lane2 applies
+  the proposal and `/proc/cyxia/network` remains the only state/IP source. Accepted is
+  not connected: State=1 until /proc says connected (2).
+- A 250 ms poll loop now emits StateChanged/PropertiesChanged/DeviceAdded/Removed when
+  the observed /proc state changes. WiFi/VPN remain absent; the applet still has no
+  wired connect/disconnect button, so these paths are reachable only via the nmrs API
+  (e.g. `connect_by_uuid(CONNECTION_UUID)`, `connect_wired`), not the UI.
 - A device with no IPv4 is `State=30` (disconnected), `ActiveConnections=[]`.
 - No MAC, driver, speed, IPv6, DNS, route, or connectivity probing.
 - `DeviceType=1` (Ethernet) is a presentation mapping for the backend's

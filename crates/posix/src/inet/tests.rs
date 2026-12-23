@@ -66,6 +66,27 @@ impl InetBackend for Mock {
     fn close(&mut self, id: ConnId) {
         self.0.borrow_mut().closed.push(id);
     }
+    fn datagram_bind(&mut self, _: [u8; 4], _: u16) -> Result<ConnId, Errno> {
+        Ok(self.fresh())
+    }
+    fn datagram_send_to(
+        &mut self,
+        _: ConnId,
+        _: [u8; 4],
+        _: u16,
+        bytes: &[u8],
+    ) -> Result<usize, Errno> {
+        Ok(bytes.len())
+    }
+    fn datagram_recv_from(
+        &mut self,
+        _: ConnId,
+        buf: &mut [u8],
+    ) -> Result<(usize, [u8; 4], u16), Errno> {
+        let n = buf.len().min(3);
+        buf[..n].fill(0x5a);
+        Ok((n, [127, 0, 0, 1], 9999))
+    }
 }
 
 fn sockets(endpoints: usize) -> (InetSockets<Mock>, Mock) {
@@ -74,12 +95,48 @@ fn sockets(endpoints: usize) -> (InetSockets<Mock>, Mock) {
 }
 
 #[test]
-fn dgram_and_raw_fail_real() {
+fn dgram_is_admitted_and_raw_fails_real() {
     let (mut s, _) = sockets(4);
-    assert_eq!(s.socket(1, SOCK_DGRAM), Err(Errno::Protonosupport));
+    assert!(s.socket(1, SOCK_DGRAM).is_ok());
     assert_eq!(s.socket(1, SOCK_RAW), Err(Errno::Protonosupport));
     assert_eq!(s.socket(1, 99), Err(Errno::Inval));
     assert!(s.socket(1, SOCK_STREAM).is_ok());
+}
+
+#[test]
+fn datagram_bind_send_to_recv_from_and_close() {
+    let (mut s, mock) = sockets(4);
+    let h = s.socket(1, SOCK_DGRAM).unwrap();
+    assert_eq!(s.connect(1, h, [127, 0, 0, 1], 9), Err(Errno::Opnotsupp));
+    assert_eq!(s.listen(1, h), Err(Errno::Opnotsupp));
+    assert_eq!(s.send(1, h, b"x"), Err(Errno::Notconn));
+    s.bind(1, h, 44444).unwrap();
+    assert_eq!(s.name(1, h, false), Ok(([0, 0, 0, 0], 44444)));
+    assert_eq!(s.name(1, h, true), Err(Errno::Notconn));
+    assert_eq!(
+        s.send_to(2, h, [127, 0, 0, 1], 44444, b"abc"),
+        Err(Errno::Badf)
+    );
+    assert_eq!(s.send_to(1, h, [127, 0, 0, 1], 44444, b"abc"), Ok(3));
+    let mut buf = [0u8; 8];
+    assert_eq!(s.recv_from(1, h, &mut buf), Ok((3, [127, 0, 0, 1], 9999)));
+    assert_eq!(&buf[..3], &[0x5a; 3]);
+    s.close(1, h).unwrap();
+    assert_eq!(mock.0.borrow().closed, [ConnId(1)]);
+    assert_eq!(
+        s.send_to(1, h, [127, 0, 0, 1], 44444, b"x"),
+        Err(Errno::Badf)
+    );
+}
+
+#[test]
+fn datagram_send_to_auto_binds_an_ephemeral_port() {
+    let (mut s, _) = sockets(4);
+    let h = s.socket(1, SOCK_DGRAM).unwrap();
+    assert_eq!(s.send_to(1, h, [10, 0, 2, 3], 53, b"q"), Ok(1));
+    let (address, port) = s.name(1, h, false).unwrap();
+    assert_eq!(address, [0, 0, 0, 0]);
+    assert!(port >= 49152);
 }
 
 #[test]

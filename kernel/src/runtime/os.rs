@@ -192,9 +192,9 @@ pub fn run(info: &PcBootInfo) -> ! {
     // ip_sockets reports the openssh-server socket capacity. The read-only
     // network-state slice initializes the stack but exposes no socket service,
     // so its reported capacity stays zero, consistent with the closed gates.
-    #[cfg(feature = "openssh-server")]
+    #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
     let ip_sockets = crate::network::SLOTS;
-    #[cfg(not(feature = "openssh-server"))]
+    #[cfg(not(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet")))]
     let ip_sockets = 0;
     let _ = writeln!(
         out,
@@ -242,10 +242,15 @@ pub fn run(info: &PcBootInfo) -> ! {
             }
         }
         let now = crate::machine::runtime::now_ns() / 1_000_000;
-        // The opt-in x86 DHCPv4 client has no user socket path to drive it.
-        // One bounded CPU0 protocol turn per OS loop advances DISCOVER/REQUEST
-        // and lets runtime::with republish the read-only state snapshot.
-        #[cfg(feature = "v0303-cosmic-net-dhcp")]
+        // The opt-in x86 stack has no user socket path to drive it. One
+        // bounded CPU0 protocol turn per OS loop advances DHCP DISCOVER/REQUEST
+        // and lets the network owner consume a new CYXIA_NETCFG generation
+        // (apply/reconnect) and republish the read-only state snapshot.
+        #[cfg(any(
+            feature = "v0303-cosmic-net-dhcp",
+            feature = "v0303-cosmic-net-config",
+            feature = "v0303-cosmic-net-internet"
+        ))]
         let _ = crate::network::poll_turn(now);
         shell
             .runtime_mut()

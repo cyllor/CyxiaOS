@@ -13,6 +13,13 @@ smoltcp = ["dep:smoltcp", "dep:cyxia-driver-virtio"]
 # slice only. Adds smoltcp's dedicated DHCP dispatch path (UDP 67/68); never the
 # general UDP socket. The SEC-N closure above stays unchanged.
 dhcpv4 = ["smoltcp", "smoltcp/socket-dhcpv4"]
+# Candidate 802.11 capability gate only. No driver or control operation is
+# implemented; see src/wifi_control.rs and the Wi-Fi slice report.
+wifi-control = []
+# Opt-in bounded AF_INET/SOCK_DGRAM diagnostic datapath (loopback first).
+# Not part of the SEC-N/TLS or base smoltcp closure; keeps UDP unavailable
+# unless this explicit feature is selected.
+udp = ["smoltcp", "smoltcp/socket-udp"]
 
 [[test]]
 name = "virtio_custody"
@@ -26,6 +33,10 @@ required-features = ["smoltcp"]
 name = "app_net_pending"
 required-features = ["smoltcp"]
 
+[[test]]
+name = "udp_contract"
+required-features = ["udp"]
+
 [dependencies]
 cyxia-contracts = { path = "../contracts", optional = true }
 cyxia-driver-virtio = { path = "../driver-virtio", optional = true }
@@ -37,3 +48,7 @@ getrandom = { version = "=0.2.17", default-features = false, features = ["custom
 [dev-dependencies]
 cyxia-posix = { path = "../posix", features = ["inet-sockets"] }
 cyxia-kernel-core = { path = "../kernel-core" }
+# Host-only Web PKI handshake test (`tests/webpki_host.rs`). The `std` feature
+# enables the buffered ClientConnection/ServerConnection API for this test
+# target only; it must not be added to the optional TLS guest dependency.
+rustls = { version = "=0.23.45", default-features = false, features = ["ring", "std"] }

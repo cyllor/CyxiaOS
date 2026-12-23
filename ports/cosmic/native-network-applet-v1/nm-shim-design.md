@@ -491,3 +491,37 @@ B 留作被契约冻结时的退路。没有其它更小改动路径（在 proce
   未改 Cargo.toml/Cargo.lock，未 commit。
 - **未重建静态 ELF**：`nm-shim-build-v1` 与 catalog-v4/v5 内的 ELF 还是旧只读源码，
   不含本轮 preference 改动；需要下一轮重编/重装配。
+
+## 11. 第 8 阶段（lane 8）：配置/连接动作的控制面接线
+
+详见 `nm-shim-control-api.md`（接口提案 + lane1/lane2 需要的具体 operations）。
+本轮在 shim 侧新增 `src/control.rs`（`ControlClient` trait + `ControlError` +
+`UnavailableControl`）并把 `NM.ActivateConnection` / `NM.AddAndActivateConnection` /
+`NM.DeactivateConnection` / `Device.Disconnect` 接到 `Source.control`。默认仍
+`UnavailableControl` → `org.freedesktop.DBus.Error.NotSupported`；没有 transport、
+没有 config store、没有 activation state machine、没有新信号。成功 reply 只意味着
+控制面 admitted；snapshot 状态仍只读 `/proc/cyxia/network`（有 wired-down 测试）。
+host `cargo check` OK、`cargo test` 21 passed。未改 kernel/Cargo.*；未 commit。
+
+## 12. 第 7 阶段（lane 8）：NetcfgControl 接入 `/proc/cyxia/network-config`
+
+`control.rs` 的 `NetcfgControl` 充当 ControlClient：wired `ActivateConnection` /
+ethernet `AddAndActivateConnection` 写 `CYXIA_NETCFG v1 mode=dhcp\n`；Deactivate /
+Device.Disconnect 写 `CYXIA_NETCFG v1 mode=none\n`。`Source::new()` 默认用它
+（路径 `/proc/cyxia/network-config`，仅 CyxiaOS 的 ConfigAuthority::NmShim Runner
+可写）。为 clear 做了小改：`kernel/src/desktop/network/config.rs` 新 `parse_write_v1`
+接受 canonical `mode=none\n`，且 `kernel/src/desktop/network/runtime.rs` 的
+`apply_pending_config` 在新 generation 的 None proposal 上调 `service.disconnect`。
+仅 proposal：snapshot/state 仍来自 `/proc/cyxia/network`，accepted 不派生 connected；
+没有 Settings profile/对象、信号发射或 UI 入口。host `cargo test` 28 passed。
+详见 `nm-shim-control-api.md` §7。
+
+## 13. 第 8 阶段（lane 4 续）：wired Settings.Connection + 轮询/StateChanged
+
+新增 `/Settings/1` 的 `Settings.Connection`（uuid CONNECTION_UUID，802-3-ethernet,
+ipv4 auto），Settings ListConnections/GetConnectionByUuid 返回它，ActiveConnection.Connection
+=它。Source.activation 易失 hint：accepted→AC.State 1；/proc connected→2；dhcp failed→4；
+pending 不列入 ActiveConnections（applet 的 Wired 行没 state，会错显 connected）。
+250ms poll loop 比照 /proc state 发 Device.StateChanged（3 参数）/ AC.StateChanged（2 参数）
++ 对应 PropertiesChanged、ActiveConnections changed、DeviceAdded/Removed。host test 34 passed。
+UI 无 wired connect/disconnect 按钮；仍不可达；WiFi/VPN 仍无。详见 control-api §8。

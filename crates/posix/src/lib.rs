@@ -148,6 +148,11 @@ pub fn is_protected_netstatus_path(path: &str) -> bool {
         || path
             .strip_prefix("/proc/cyxia/network")
             .is_some_and(|suffix| suffix.starts_with('/'))
+        // Sibling writable proposal path (netconfig feature): a RAMFS node
+        // must not shadow or unlink the virtual control file either.
+        || path == "/proc/cyxia/network-config"
+        // Sibling read-only DHCPv4 DNS observation line (network-dns).
+        || path == "/proc/cyxia/network-dns"
 }
 
 #[derive(Clone, Copy)]
@@ -509,6 +514,37 @@ impl<'a> Process<'a> {
         if flags & !(O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW) != 0 {
             return Err(Errno::Inval);
         }
+        self.open_snapshot_inner(inode, bytes, flags)
+    }
+    /// Open the writable network-config proposal path. It keeps the same
+    /// immutable per-open text snapshot representation for reads, but a
+    /// write-capable open (O_WRONLY/O_RDWR) is permitted: the kernel Runner
+    /// intercepts `write` and enforces its launch authority, because posix has
+    /// no such authority. O_TRUNC/O_CREAT/O_EXCL/O_APPEND are refused: one
+    /// write must be one complete canonical line, never an append or truncate.
+    #[cfg(feature = "full-os")]
+    pub fn open_config_snapshot(
+        &mut self,
+        inode: u64,
+        bytes: &[u8],
+        flags: u32,
+    ) -> Result<i32, Errno> {
+        if bytes.len() > NETSTATUS_V1_BYTES {
+            return Err(Errno::Inval);
+        }
+        if flags & (O_TRUNC | O_CREAT | O_EXCL | O_APPEND) != 0 {
+            return Err(Errno::Access);
+        }
+        if flags & O_DIRECTORY != 0 {
+            return Err(Errno::Notdir);
+        }
+        if flags & !(3 | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW) != 0 {
+            return Err(Errno::Inval);
+        }
+        self.open_snapshot_inner(inode, bytes, flags)
+    }
+    #[cfg(feature = "full-os")]
+    fn open_snapshot_inner(&mut self, inode: u64, bytes: &[u8], flags: u32) -> Result<i32, Errno> {
         let length = u16::try_from(bytes.len()).map_err(|_| Errno::Inval)?;
         let mut data = [0u8; NETSTATUS_V1_BYTES];
         data[..bytes.len()].copy_from_slice(bytes);
@@ -535,6 +571,16 @@ impl<'a> Process<'a> {
             self.objects.get(self.description(fd)?)?.object,
             Object::Snapshot(..)
         ))
+    }
+    /// Which virtual snapshot inode this description carries (`None` for any
+    /// other object). Used by the kernel control-write hook to distinguish the
+    /// writable config proposal from the read-only status file.
+    #[cfg(feature = "full-os")]
+    pub fn snapshot_inode(&self, fd: i32) -> Result<Option<u64>, Errno> {
+        Ok(match self.objects.get(self.description(fd)?)?.object {
+            Object::Snapshot(inode, ..) => Some(inode),
+            _ => None,
+        })
     }
     pub const fn empty(objects: &'a OpenDescriptions, owner: u32) -> Self {
         Self {

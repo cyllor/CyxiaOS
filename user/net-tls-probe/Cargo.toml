@@ -1,0 +1,18 @@
+# Standalone guest probe crate; not a member of the CyxiaOS workspace.
+[workspace]
+
+[package]
+name = "cyxia-net-tls-probe"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "net-tls-probe"
+path = "src/main.rs"
+
+[dependencies]
+cyxia-net-transport = { path = "../../crates/net-transport", features = ["tls"] }
+rustls = { version = "=0.23.45", default-features = false, features = ["ring", "std"] }
+ring = "=0.17.14"

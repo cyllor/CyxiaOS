@@ -81,6 +81,99 @@ pub(super) fn is_status(path: &str) -> bool {
     path == STATUS_PATH
 }
 
+/// Sibling read-only DHCPv4 DNS-server observation (`CYXIA_NETDNS v1`). This
+/// is a separate schema/file so the frozen `/proc/cyxia/network` v1 bytes are
+/// untouched. It reports only the DNS list carried by an accepted DHCP lease;
+/// it is not a connectivity or resolution-success claim.
+pub(super) const DNS_PATH: &str = "/proc/cyxia/network-dns";
+pub(super) const DNS_INODE: u64 = 0x3_0002;
+
+/// Same absent fallback policy as the state line: no compiled F07 network
+/// module means there is no learned DNS list (count=0), never a fake server.
+const DNS_EMPTY_V1: &[u8] = b"CYXIA_NETDNS v1 count=0\n";
+const _: () = assert!(DNS_EMPTY_V1.len() <= V1_MAX);
+
+#[cfg(any(
+    feature = "openssh-server",
+    all(feature = "v0303-cosmic-net-state", target_arch = "x86_64")
+))]
+fn encode_dns(out: &mut [u8; V1_MAX]) -> usize {
+    crate::network::state::dns_snapshot_v1().encode_v1(out)
+}
+
+#[cfg(not(any(
+    feature = "openssh-server",
+    all(feature = "v0303-cosmic-net-state", target_arch = "x86_64")
+)))]
+fn encode_dns(out: &mut [u8; V1_MAX]) -> usize {
+    out[..DNS_EMPTY_V1.len()].copy_from_slice(DNS_EMPTY_V1);
+    DNS_EMPTY_V1.len()
+}
+
+pub(super) fn dns_snapshot() -> Snapshot {
+    let mut bytes = [0u8; V1_MAX];
+    let len = encode_dns(&mut bytes).min(V1_MAX);
+    Snapshot { bytes, len }
+}
+
+pub(super) fn dns_path_info() -> FileInfo {
+    let snapshot = dns_snapshot();
+    FileInfo {
+        inode: DNS_INODE,
+        size: snapshot.len as u64,
+        mode: 0o100444,
+        links: 1,
+        uid: 0,
+        gid: 0,
+    }
+}
+
+pub(super) fn is_dns(path: &str) -> bool {
+    path == DNS_PATH
+}
+
+/// Writable proposal path next to the read-only status line. It is a sibling
+/// (not a child): `/proc/cyxia/network` is virtual and the path walker never
+/// stats it, so a nested name could not resolve. Reading returns the last
+/// accepted proposal (`mode=none` before any write); writing is accepted only
+/// with the kernel `ConfigAuthority`, never by file mode.
+#[cfg(feature = "v0303-cosmic-net-config")]
+pub(super) const CONFIG_PATH: &str = "/proc/cyxia/network-config";
+#[cfg(feature = "v0303-cosmic-net-config")]
+pub(super) const CONFIG_INODE: u64 = 0x3_0001;
+
+#[cfg(feature = "v0303-cosmic-net-config")]
+pub(super) fn is_config(path: &str) -> bool {
+    path == CONFIG_PATH
+}
+
+/// A fresh bounded snapshot of the stored proposal, in the same immutable
+/// per-open form as the status line. `config` owns the text spelling.
+#[cfg(feature = "v0303-cosmic-net-config")]
+pub(super) fn config_snapshot() -> Snapshot {
+    let config = crate::network::config::snapshot_v1().config;
+    let mut encoded = [0u8; crate::network::config::V1_MAX_BYTES];
+    let len = crate::network::config::encode_v1(config, &mut encoded);
+    let mut bytes = [0u8; V1_MAX];
+    bytes[..len].copy_from_slice(&encoded[..len]);
+    Snapshot { bytes, len }
+}
+
+#[cfg(feature = "v0303-cosmic-net-config")]
+pub(super) fn config_path_info() -> FileInfo {
+    let snapshot = config_snapshot();
+    FileInfo {
+        inode: CONFIG_INODE,
+        size: snapshot.len as u64,
+        // Informational only: the write gate is the Runner authority check,
+        // not this mode. The numeric file is never matched as a RAMFS asset.
+        mode: 0o100600,
+        links: 1,
+        uid: 0,
+        gid: 0,
+    }
+}
+
 /// Creation/removal must not destroy the virtual path or its directory chain.
 /// Only these exact names (and descendants of the virtual file) are reserved;
 /// unrelated `/proc` names keep their ordinary RAMFS semantics.

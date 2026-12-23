@@ -97,6 +97,15 @@ impl Runner {
         if super::netstatus::is_status(path.as_str()) {
             return Ok(super::netstatus::path_info());
         }
+        // Separate read-only DHCPv4 DNS observation schema (not CYXIA_NET v1).
+        #[cfg(feature = "full-os")]
+        if super::netstatus::is_dns(path.as_str()) {
+            return Ok(super::netstatus::dns_path_info());
+        }
+        #[cfg(all(feature = "full-os", feature = "v0303-cosmic-net-config"))]
+        if super::netstatus::is_config(path.as_str()) {
+            return Ok(super::netstatus::config_path_info());
+        }
         if let Some((inode, bytes)) = self.readonly_asset(path) {
             return Ok(cyxia_posix::FileInfo {
                 inode,
@@ -263,7 +272,7 @@ impl Runner {
         bytes: &mut [u8],
     ) -> Result<usize, Errno> {
         let owner = self.process.backend_owner(descriptor)?;
-        #[cfg(feature = "openssh-server")]
+        #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
         if let Some(raw) = self.process.inet_socket(descriptor)? {
             let result = crate::network::read(owner, raw, bytes);
             super::inet::observe();
@@ -305,6 +314,14 @@ impl Runner {
         // The network state snapshot is read-only at every layer. Keep the
         // documented EACCES; the generic file_write_offset check would report
         // EBADF first for this never-writable O_RDONLY description.
+        //
+        // The config proposal path shares the snapshot object type but accepts
+        // one complete canonical line. Its gate is the Runner's kernel launch
+        // authority (inside config::write_v1), never uid/file mode.
+        #[cfg(all(feature = "full-os", feature = "v0303-cosmic-net-config"))]
+        if self.process.snapshot_inode(descriptor)? == Some(super::netstatus::CONFIG_INODE) {
+            return crate::network::config::write_v1(self.net_config_authority, bytes);
+        }
         #[cfg(feature = "full-os")]
         if self.process.is_snapshot(descriptor)? {
             return Err(Errno::Access);
@@ -314,7 +331,7 @@ impl Runner {
             super::super::log(bytes);
         }
         let owner = self.process.backend_owner(descriptor)?;
-        #[cfg(feature = "openssh-server")]
+        #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
         if let Some(raw) = self.process.inet_socket(descriptor)? {
             let result = crate::network::write(owner, raw, bytes);
             super::inet::observe();
@@ -706,7 +723,7 @@ impl Runner {
         if let Some(result) = self.linux_credentials(fs, call, invocation.args) {
             return result;
         }
-        #[cfg(feature = "openssh-server")]
+        #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
         if let Some(result) = self.inet_syscall(call, invocation.args) {
             return result;
         }
@@ -1360,6 +1377,32 @@ impl Runner {
                         .process
                         .open_snapshot(
                             super::netstatus::STATUS_INODE,
+                            &snapshot.bytes[..snapshot.len],
+                            flags,
+                        )
+                        .map(|fd| fd as u64);
+                }
+                #[cfg(feature = "full-os")]
+                if super::netstatus::is_dns(resolved.as_str()) {
+                    let snapshot = super::netstatus::dns_snapshot();
+                    return self
+                        .process
+                        .open_snapshot(
+                            super::netstatus::DNS_INODE,
+                            &snapshot.bytes[..snapshot.len],
+                            flags,
+                        )
+                        .map(|fd| fd as u64);
+                }
+                // Same per-open immutable bytes, but a write-capable open is
+                // allowed; the write hook above enforces the launch authority.
+                #[cfg(all(feature = "full-os", feature = "v0303-cosmic-net-config"))]
+                if super::netstatus::is_config(resolved.as_str()) {
+                    let snapshot = super::netstatus::config_snapshot();
+                    return self
+                        .process
+                        .open_config_snapshot(
+                            super::netstatus::CONFIG_INODE,
                             &snapshot.bytes[..snapshot.len],
                             flags,
                         )

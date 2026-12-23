@@ -10,7 +10,7 @@ use cyxia_kernel_core::security::network::profile::ADDRESS_MODE_DHCP;
 use cyxia_net_transport::device::Port;
 use cyxia_net_transport::tcp_set::DhcpState;
 use cyxia_posix::Errno;
-use cyxia_posix::inet::{Handle, InetSockets};
+use cyxia_posix::inet::{Handle, InetSockets, SOCK_STREAM};
 
 /// The authorized netconfig run's owner id.
 pub(super) const OWNER: u32 = 1;
@@ -168,6 +168,13 @@ impl<P: Port> Session<'_, '_, '_, P> {
                     u32::try_from(r.a).map_err(|_| Errno::Inval)?,
                 )?;
                 let kind = u32::try_from(r.b).map_err(|_| Errno::Inval)?;
+                // The app-net broker is a TCP-only guest ABI. Keep the
+                // historical SOCK_DGRAM rejection even though the shared
+                // InetSockets layer can allocate datagram endpoints for the
+                // separately gated Linux InternetClient path.
+                if kind != SOCK_STREAM {
+                    return Err(Errno::Protonosupport);
+                }
                 let handle = self.sockets.socket(OWNER, kind)?;
                 self.descriptor(handle)
             }

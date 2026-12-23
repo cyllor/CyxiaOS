@@ -13,6 +13,11 @@ pub use service::{NativeNetAuthority, Service, Status};
 #[path = "network/state.rs"]
 pub mod state;
 
+// Bounded writable configuration proposal. Storage only: it does not touch
+// the live stack, whose owner consumes `snapshot_v1()` separately.
+#[path = "network/config.rs"]
+pub mod config;
+
 #[cfg(not(test))]
 #[path = "network/runtime.rs"]
 mod runtime;

@@ -418,3 +418,50 @@ Host 测试：23 通过（新增 accent 开关/bbox/source drift/负例分类）
   审计报告）。旧 artifacts 仍不被宣称能 strict validate。
 - **仍缺**：真实配置写/连接、Wi‑Fi/VPN（无 802.11/驱动/控制 ABI/UDP/DNS/TLS）、
   可写策略存储、polkit/secret 授权；`wifi-vpn-gap.md` 分层列明，不应伪造 UI 状态。
+
+## 第 6 阶段（8 路实施：写配置/连接/Wi‑Fi/VPN/UDP/DNS/TLS）
+
+工作树 `work-cosmic-network-write-v1`，分支同名，起点 `345b8dbc`（CI L1）。本轮
+8 路全部落工作树但 **未 commit**；新能力尚无 QEMU 实机验证（仅 host/cargo check）。
+
+- **可写配置 (lane1)**：`kernel/src/desktop/network/config.rs` 的 `NetworkConfigV1`
+  (Dhcp/Static)、`ConfigAuthority::NmShim`、seqlock store；路径是 sibling
+  **`/proc/cyxia/network-config`**（不是 /network/config）。新 feature
+  `v0303-cosmic-net-config`。只有 trusted image `cyxia-nm-shim` 获 NmShim；普通
+  uid0 也不可写。写为单次整行 ≤128 B，非法 EINVAL 不改 store；读初始 `mode=none`。
+  RAM-only proposal，generation 递增，尚未有用户态 transport 调用它。
+- **connect/disconnect (lane2)**：`TcpSet::disconnect/reconnect` 停 DHCP / abort TCP /
+  清地址等；`Service::disconnect/apply/apply_config` + `LinkState`/generation/
+  last_error；`runtime::poll_turn` 消费 config generation 一次；down 时 socket→
+  ENETUNREACH、旧 handle BADF；`CYXIA_NET v1` schema 不变（down: source=none）。
+  未 QEMU / 未镜像 build。
+- **UDP (lane3)**：opt-in feather `udp` (smoltcp socket-udp)；`TcpSet` UDP 槽
+  (2 槽、1200B、8 metadata)，posix `SOCK_DGRAM` datagram Phase；x86 只授予可信
+  image `udp-loopback-probe` 的 `LoopbackDatagram`，仅 127.0.0.1（普通 None→EACCES，
+  link down→ENETUNREACH），在既有 `openssh-server` feature 内。仅 loopback；
+  无 connect/sendmsg/recvmsg/IPv6/raw；不接 DNS/10.0.2.2。没有 probe ELF，QEMU NOT_RUN。
+- **DNS (lane4)**：`crates/net-transport/src/dns.rs` A/AAAA 查询编解码、响应校验、
+  有界 CNAME、安全偏移压缩指针（≤8 跳/回环检测/≤255 名）、重试/源与 ID 匹配、
+  `DatagramTransport` 钩子；23 tests 通过（含压缩），no_std / udp feature check 过。
+  512B/no EDNS0/TCP fallback/TTL cache；与 UDP 的 adapter 尚未写。
+- **TLS (lane5)**：host-only WebPKI 原型 5 tests（rustls ring + RootCertStore，
+  SAN/时间/root 校验、TLS1.3 握手）；`docs/implementation/v17-cosmic-network-webpki-lane5-20261223.md`
+  明确现有 tls 只是 SEC-N 固定钉扎，缺 CA/可信时钟/通用 TCP；未接 guest。
+- **Wi‑Fi (lane6)**：新 `crates/net-transport/src/wifi_control.rs` 的
+  `WifiAvailability::{Absent,Unavailable,Ready}` 能力门；QEMU 10.2.2 无 802.11
+  模型，当前正确值只能是 `Unavailable`；未接 scan/connect。
+- **VPN (lane7)**：`crates/net-vpn` WireGuard v1 报文/键/profile 解析 slice，15 tests；
+  明确缺 UDP/TUN/路由/DNS/Crypto 状态机/密钥存储；不能算 VPN 完成。
+- **nm-shim (lane8)**：`ControlClient` trait 与 `ActivateConnection/
+  AddAndActivateConnection/DeactivateConnection/Device.Disconnect` 从 NotSupported
+  改调用 control（默认 Unavailable）；错误映射、accepted 不伪造 connected；21 tests。
+  transport 未实现（仍是 Unavailable）。
+
+集成检查：`git diff --check` rc0；`cargo fmt --all -- --check` rc0；
+`verify_v0303_consolidated.py --self-test` rc0；合并 feature 的 x86 cargo check
+(os-runtime,graphics,ported,cosmic-app-library-v1,cosmic-network-applet-v1,full-os,
+v0303-cosmic-net-state,v0303-cosmic-net-dhcp,v0303-cosmic-net-config,openssh-server)
+rc0；整合后 `cargo test -p cyxia-net-transport --features udp,tls --lib` 99 passed、
+`--test udp_contract --test webpki_host` 5 passed。
+**未运行**：任何新 QEMU 实机/镜像 build；真实配置 transport；WiFi/VPN 数据面。
+旧 `wifi-control`/`webpki`/`net-vpn` 等报告路径见 docs/implementation/ 下新增名。

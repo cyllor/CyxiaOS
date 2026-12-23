@@ -260,6 +260,22 @@ fn catalog(root: &Path, out: &Path) {
         // cannot see a virtual file.
         names.push("netstate-probe");
         names.push("cyxia-nm-shim");
+        // Guest D-Bus probe for the nm-shim Settings.Connection/StateChanged path.
+        names.push("nmshim-probe");
+    }
+    if feature("v0303-cosmic-net-config") && feature("v0303-cosmic-net-internet") {
+        // Trusted NetworkConfigV1 static/dhcp/clear QEMU probe. It needs the
+        // config authority and (for the post-clear socket refusal) the
+        // internet-client authority granted by user.rs for this exact name.
+        names.push("netcfg-probe");
+    }
+    if feature("v0303-cosmic-net-internet") {
+        // The only trusted entry granted NativeNetAuthority::InternetClient.
+        // It is an ELF probe, not a Desktop/rootfs asset; the feature is a
+        // prerequisite for its immutable-image authority in user.rs.
+        names.push("net-web-probe");
+        // The TLS probe gets the same trusted immutable-image authority below.
+        names.push("net-tls-probe");
     }
     if feature("cosmic-core-services-v1") || feature("cosmic-time-applet-v1") {
         // Missing genuine services must fail at the embedding boundary, rather
@@ -511,7 +527,17 @@ fn catalog(root: &Path, out: &Path) {
         files.sort();
         // Full COSMIC light/dark defaults contribute 78 immutable key files.
         // They occupy ROM catalog entries, not mutable RAMFS file nodes.
-        let catalog_limit = if feature("full-os") { 256 } else { 128 };
+        // v0303-cosmic-net-config adds the trusted netcfg-probe ELF (the
+        // catalog reached 256 without it), so only that explicit opt-in
+        // profile selects the small versioned 260-entry bound. The existing
+        // full-os 256 / non-full-os 128 budgets and their receipts do not move.
+        let catalog_limit = if feature("v0303-cosmic-net-config") {
+            260
+        } else if feature("full-os") {
+            256
+        } else {
+            128
+        };
         assert!(
             files.len() + paths.len() <= catalog_limit,
             "rootfs catalog count"

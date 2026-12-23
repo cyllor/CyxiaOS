@@ -216,6 +216,10 @@ name = "cyxia-net-user"
 version = "0.1.0"
 
 [[package]]
+name = "cyxia-net-vpn"
+version = "0.1.0"
+
+[[package]]
 name = "cyxia-platform-pc"
 version = "0.1.0"
 dependencies = [

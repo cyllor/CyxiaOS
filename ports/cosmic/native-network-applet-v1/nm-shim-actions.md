@@ -231,3 +231,62 @@ connect/disconnect/forget/VPN 路径**存在但当前无 UI 入口**（没有 AP
   没有改 Cargo.toml/Cargo.lock；没有 commit/push。
 - 已重建静态 ELF：`nm-shim-build-v2`（sha `ca0d7cb9…44b1`，3,112,144 B，含本轮 mutable 偏好改动）；
   `network-catalog-v6` / `os-network-dhcp-v1` 使用该新 ELF。旧 v1 ELF 与 v4/v5 catalog 仅作历史。
+
+## 5. 第 8 阶段（lane 8）：真实配置/连接动作的接线层（接口提案）
+
+接口规范全文：`nm-shim-control-api.md`。本轮只做 shim 侧边界与接线（kernel 未改、
+lane1/lane2 未提交任何东西）：
+
+- 新 `nm-shim/src/control.rs`：`ControlClient` trait（`activate_connection` /
+  `add_and_activate_connection` / `deactivate_connection` / `disconnect_device`）、
+  `ActivationRequest` / `AddActivationRequest` / `ActivationReply`、`ControlError`
+  六类、默认 `UnavailableControl`。
+- `nm-shim/src/main.rs`：上面四个 D-Bus 方法从硬编码 NotSupported 改为调
+  `Source.control`；默认 `UnavailableControl` → 仍 `NotSupported`。成功只用控制面
+  返回的 path；**绝不用 reply 改 /proc 派生的 Device.State / ActiveConnections /
+  ActiveConnection.State / IP**（有 wired-down + mock accepted 的测试锁住）。错误映射：
+  Unavailable→NotSupported, Denied→AccessDenied, NotFound→UnknownObject,
+  Invalid→InvalidArgs, Busy/Failed→Failed。
+- Settings 的 `ListConnections`/`GetConnectionByUuid` 仍空/NotSupported：等 lane1 的
+  config store；没有它 nmrs `connect_by_uuid` 仍先 `SavedConnectionNotFound`。
+- lane2 的 activation state machine、`CYXIA_NET v2` 状态字段、shim 的信号发射都还没有；
+  即使控制面 admitted，nmrs 也要等 `StateChanged`（默认 30s 超时）。见 control-api §4.1。
+- 未改 kernel/Cargo.*；host `cargo check` OK，`cargo test` **21 passed**
+  （原 15 + control.rs 1 + control_tests 5）。没 commit/push。
+- **lane1 对齐（在途 `CYXIA_NETCFG v1`）**：写文档时 lane1 已出现
+  `kernel/src/desktop/network/config.rs` + `/proc/cyxia/network/config`。它是“单一
+  desired-config 提案”（dhcp 或 static，`ConfigAuthority::NmShim` 才可写，generation），
+  没有 profile store/uuid、没有可写的 down/clear。对应映射与缺口见
+  `nm-shim-control-api.md` §2.1b；本 lane 未写该文件、未把该提案当 activated。
+
+## 6. 第 7 阶段（lane 8）：ControlClient 真正接到 `/proc/cyxia/network-config`
+
+- `nm-shim/src/control.rs` 新增 `NetcfgControl`（ControlClient 实装）：
+  `ActivateConnection`/ethernet `AddAndActivateConnection` → 写
+  `CYXIA_NETCFG v1 mode=dhcp\n`；`DeactivateConnection`/`Device.Disconnect` → 写
+  `CYXIA_NETCFG v1 mode=none\n`（clear）；`Source::new()` 默认改用它。
+  device 只接受 Device/1 或 `/`，specific 只接受 `/`；AddAndActivate 只接受
+  connection.type=802-3-ethernet 且 ipv4.method 缺省/auto（Wi-Fi/manual → Invalid）。
+  打开只带 write（无 O_CREAT/O_TRUNC/O_APPEND），一次写完整行；NotFound→Unavailable、
+  EACCES→Denied、EINVAL→Invalid。
+- 为 clear 做的小改：`kernel/src/desktop/network/config.rs` 新 `parse_write_v1` 接受
+  精确 `mode=none\n`（Ok(None) 且 generation+1），`runtime.rs` 的 `apply_pending_config`
+  在 config=None 的新 generation 上调 `service.disconnect(now_ms)`。仅此二文件小改；
+  status v1 schema 不变（down = source=none ipv4=none）。
+- accepted 仍不是 activated：snapshot 仍由 `/proc/cyxia/network` 决定（测试锁住）；
+  没有 Settings.Connection / GetConnectionByUuid / 信号发射 / UI 入口 → applet 仍
+  触达不到；成功后 nmrs 等 StateChanged 30s 超时。host `cargo test` 28 passed。
+
+## 7. 第 8 阶段（lane 4 续）：Settings.Connection + StateChanged/poll
+
+- 新增 Settings.Connection wired profile（/Settings/1，uuid=CONNECTION_UUID，
+  802-3-ethernet、ipv4 auto）+ GetSettings/Unsaved/Filename/Flags；
+  ListConnections/GetConnectionByUuid 现在可用；ActiveConnection.Connection 指向它。
+- Source 新增 volatile activating hint：控制面 accepted 后 AC.State=1，
+  /proc connected→2，dhcp failed→4；pending 不列入 NM.ActiveConnections（applet Wired
+  行无 state 会显 connected）。devices 在 state1/2 给 [Device]。
+- 新 250ms poll loop 发 Device.StateChanged/PropertiesChanged、AC.StateChanged、
+  NM.ActiveConnections PropertiesChanged、DeviceAdded/Removed；全部由 /proc observe。
+  host cargo test 34 passed。
+- UI 仍不可达（applet wired 无按钮；saved ethernet 不显示）；nmrs 直接
+  connect_by_uuid/connect_wired 可完成 1→2 等待。无 fake。
