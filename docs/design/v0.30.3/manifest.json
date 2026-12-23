@@ -31,8 +31,8 @@
     },
     {
       "path": "04_实施阶段与开放事项.md",
-      "bytes": 39544,
-      "sha256": "0b49cef0927676c0173c655c7f7be312376e2e313f15b1e871d521b86c9d4a3b"
+      "bytes": 40390,
+      "sha256": "217be5116aa76bc32cee508e93986516d6736964d64062e14605c45f71c783cc"
     },
     {
       "path": "README.md",
@@ -91,8 +91,8 @@
     },
     {
       "path": "verification/browser/profile_binding_candidates.json",
-      "bytes": 312587,
-      "sha256": "32f08015b147647788c7945f02bc5c1abe836d6265e12b47629ee495891fa982"
+      "bytes": 315019,
+      "sha256": "ccea9caf069a59c2c1de5f0d6c193a6362f05f77aa452540551526d0f7207c10"
     },
     {
       "path": "verification/browser/verification_plan.json",
@@ -216,8 +216,8 @@
     },
     {
       "path": "分册/F11_AI控制平面与策略闭环.md",
-      "bytes": 129292,
-      "sha256": "168abe27c35542de212f96159608036b6b692d29437ec3a98cee9350509e7efb"
+      "bytes": 129582,
+      "sha256": "a0f07b4e6390a4db29fd3818c6a43c0bb81a49ac8f7fcf8d96c6af439f996705"
     },
     {
       "path": "分册/F12_并发机制与分片资源账本.md",

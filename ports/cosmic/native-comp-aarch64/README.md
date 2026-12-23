@@ -87,7 +87,17 @@ The matching standalone client ELF SHA-256 was
 An optional `--shm` build applies the repository’s pinned
 `native-compositor-performance-v1` and Smithay patches in a separate
 tree, with identity
-`214c58126c115703091966c73f56e3e20d358c1945d5a9c8327e0ec8b6bc62b1`.
+`255fbd7e1fa97fa1b3c8d821f17c55777b353f1f938643ace04025bb67f9f8a2`.
+The `--shm` tree is the only one that compiles
+`src/backend/cyxia/software.rs`; the plain `comp` tree (the one used by
+the 2026-12-15 V5 Chromium image) renders every frame through GLES.
+T12 adds the reject-reason counters and lets a window frame stay on the
+pixman path: `alpha != 1.0` is composited by Pixman instead of rejected,
+`ClippedSurfaceRenderElement` exposes the inner surface storage on the
+Cyxia backend, and shader-only decoration layers with no sampleable
+storage (COSMIC focus indicator, window border and shadow) are skipped
+on SHM frames rather than forcing the whole frame back to GLES. GLES
+frames still draw them; the first frame always uses GLES.
 Use the report generated in your own build directory to identify binaries
 since Rust can include build paths in the output.
 

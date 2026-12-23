@@ -153,12 +153,20 @@ def ipc(events):
     return delivered
 
 
-def viewport(raw, phase, region=None):
-    """Find a contiguous page-sized area, then require the same area on input."""
+def diagnose(raw, phase, region=None):
+    """Return the viewport criteria and measured values without hiding a failure.
+
+    Same geometry, thresholds and return value as viewport(); viewport() is
+    exactly diagnose()["view"]. A failed sample reports which criterion
+    stopped it and the numbers behind that decision.
+    """
     if not raw.startswith(HEADER) or len(raw) != len(HEADER) + 1024 * 768 * 3:
         raise ValueError("unexpected scanout geometry")
     data = memoryview(raw)[len(HEADER):]
     color = COLORS[phase]
+    report = dict(phase=phase, region=region, candidate_rows=None, matches=0,
+                  tested=0, foreground=0, columns=0, lines=0, failed=None,
+                  passed=False, view=None)
     if region is None:
         # Require 160x120 pixels of the page background. Exclude isolated
         # toolbar and cursor colors. Only sample the interior on later scans.
@@ -170,22 +178,28 @@ def viewport(raw, phase, region=None):
             cols = [x for x in range(8, 1024, 8) if line[3*x:3*x+3] == color]
             if len(cols) >= 20:
                 rows.append((y, cols[0], cols[-1]))
+        report["candidate_rows"] = len(rows)
         if len(rows) < 15:
-            return None
+            report["failed"] = "background_rows"
+            return report
         region = (max(0, min(r[1] for r in rows)), rows[0][0],
                   max(r[2] for r in rows), rows[-1][0])
+        report["region"] = region
     left, top, right, bottom = region
     if (not (0 <= left < right < 1024 and 0 <= top < bottom < 768)
             or right - left < 152 or bottom - top < 112):
-        return None
+        report["failed"] = "region_geometry"
+        return report
     matches = total = 0
     for y in range(top, bottom+1, 8):
         for x in range(left, right+1, 8):
             at = (y * 1024 + x) * 3
             total += 1
             matches += data[at:at+3] == color
+    report.update(matches=matches, tested=total)
     if matches * 100 < total * 85:
-        return None
+        report["failed"] = "background_coverage"
+        return report
     # The background may be submitted before the web font arrives. The
     # pinned page centers white text on each solid color. A cursor alone
     # cannot cover 44 columns in the middle of the viewport.
@@ -199,10 +213,20 @@ def viewport(raw, phase, region=None):
                 columns.add(x)
                 lines.add(y)
                 foreground += 1
+    report.update(foreground=foreground, columns=len(columns),
+                  lines=len(lines))
     if foreground < 160 or len(columns) < 44 or len(lines) < 10:
-        return None
-    return dict(region=region, matches=matches, tested=total, foreground=foreground,
-                sha256=sha256(raw).hexdigest())
+        report["failed"] = "foreground"
+        return report
+    report.update(passed=True, view=dict(
+        region=region, matches=matches, tested=total, foreground=foreground,
+        sha256=sha256(raw).hexdigest()))
+    return report
+
+
+def viewport(raw, phase, region=None):
+    """Find a contiguous page-sized area, then require the same area on input."""
+    return diagnose(raw, phase, region)["view"]
 
 
 def check_qmp(rows, files):

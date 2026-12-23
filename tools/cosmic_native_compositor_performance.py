@@ -7,7 +7,7 @@ import cosmic_native_pointer_motion_v1 as motion
 
 PORT = parent.ROOT / 'ports/cosmic/native-compositor-performance-v1'
 FILES = tuple(PORT / name for name in (
-    'native.patch', 'native-scanout.patch', 'software.rs', 'smithay-damage.patch', 'stacking_tests.rs', 'source-policy.json',
+    'native.patch', 'native-scanout.patch', 'clipped-surface.patch', 'software.rs', 'smithay-damage.patch', 'stacking_tests.rs', 'source-policy.json',
 ))
 
 
@@ -28,6 +28,17 @@ def apply(stage, cache):
     motion.apply_patch(stage, scanout)
     for name, hashes in policy['scanout_sources'].items():
         parent.require(parent.base.digest(stage / name) == hashes['after'], f'Unexpected scanout source: {name}')
+    # T12: expose the inner SHM buffer of a rounded-corner clipped surface to the
+    # Cyxia pixman path (backend-cyxia only; other backends keep storage=None).
+    clipped = PORT / 'clipped-surface.patch'
+    parent.require(parent.base.digest(clipped) == policy['clipped_patch_sha256'],
+                   'Clipped surface patch changed')
+    module = policy['clipped_surface_module']
+    parent.require(parent.base.digest(stage / module) == policy['clipped_surface_before'],
+                   'Unexpected clipped surface preimage')
+    motion.apply_patch(stage, clipped)
+    parent.require(parent.base.digest(stage / module) == policy['clipped_surface_after'],
+                   'Unexpected clipped surface postimage')
     for name, target in (
         ('software.rs', 'src/backend/cyxia/software.rs'),
         ('stacking_tests.rs', 'tests/cyxia_damage_stacking.rs'),

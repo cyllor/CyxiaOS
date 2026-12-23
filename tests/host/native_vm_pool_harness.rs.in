@@ -187,7 +187,7 @@ mod native_pool_tests {
             layout: Layout { image: 0x1000, stack_top: 0x200000, child: None, anonymous: Some(0x400000) },
             tables: Some(MetadataRoot { key, binding, epoch: 7 }) }
     }
-    fn fixture(physical_limit: u64, page_slots: u16) -> VmPool {
+    fn fixture(physical_limit: u64, page_slots: u32) -> VmPool {
         let p = CAPACITY_PROFILE;
         let mut profile = p;
         profile.vm.committed_pages = physical_limit;

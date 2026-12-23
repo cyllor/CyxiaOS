@@ -73,7 +73,7 @@ fn plan_lock_fanout_is_deduplicated_and_sorted() {
 fn budget_no_borrow_and_exact_carve_out() {
     use budget::{Kind, check_charges};
     assert_eq!(budget::CANDIDATE_BYTES, 256 * 1024);
-    assert_eq!(budget::REMAINING_BYTES, 1022 * 1024);
+    assert_eq!(budget::REMAINING_BYTES, 958 * 1024);
     assert_eq!(check_charges(&[(Kind::PageIndex, 64 * 1024)]), Ok(()));
     assert!(check_charges(&[(Kind::PageIndex, 64 * 1024), (Kind::PageIndex, 1)]).is_err());
     assert!(check_charges(&[(Kind::Audit, usize::MAX), (Kind::Audit, 1)]).is_err());

@@ -73,12 +73,15 @@ class ContentShellBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(port.PortError, "SHA-256 mismatch"):
             build.build_tool("ninja", "ninja", tool, build.NINJA_PIN[2])
 
-    def simulate_build_tools(self, binary, fail=False):
+    def simulate_build_tools(self, binary, fail=False, target="content_shell"):
         gn = Path(sys.executable).resolve()
         if not shutil.which("ninja"):
             self.skipTest("Ninja is needed for the miniature build graph")
         ninja = Path(shutil.which("ninja")).resolve()
         self.args.update(gn=str(gn), ninja=str(ninja))
+        spec = build.target_spec(target)
+        name, label = spec["binary"], spec["gn_label"]
+        deps = spec["runtime_deps"]
         pins = self.contract.lock["tools"]
         pins["gn"]["binary_sha256"] = port.sha256(gn.read_bytes())
         self.patches.enter_context(patch.object(build, "NINJA_PIN", (*build.NINJA_PIN[:2], port.sha256(ninja.read_bytes()))))
@@ -86,7 +89,9 @@ class ContentShellBuildTests(unittest.TestCase):
         self.patches.enter_context(patch.object(build.platform, "machine", return_value="x86_64"))
         self.patches.enter_context(patch.object(build.sdk, "verify_sdk", return_value={"inputs_sha256": "test"}))
 
-        def overlay(_contract, tree, _scratch):
+        def overlay(_contract, tree, _scratch, target="content_shell"):
+            chosen = build.target_spec(target)
+            self.assertEqual(chosen, spec)
             (tree / "fixture.elf").write_bytes(binary)
             linux = tree / "build/linux"
             (linux / "sysroot_scripts").mkdir(parents=True)
@@ -94,19 +99,26 @@ class ContentShellBuildTests(unittest.TestCase):
             (self.root / "sysroot/usr/include").mkdir(parents=True, exist_ok=True)
             (linux / "sysroot_scripts/sysroots.json").write_text(
                 json.dumps({"bullseye_amd64": {"SysrootDir": "test-amd64"}}))
-            command = "cp ../../fixture.elf content_shell" + (" && false" if fail else "")
-            graph = "rule fixture\n  command = " + command + "\nbuild content_shell: fixture ../../fixture.elf\n"
+            command = "cp ../../fixture.elf " + name + (" && false" if fail else "")
+            graph = "rule fixture\n  command = " + command + "\nbuild " + name + ": fixture ../../fixture.elf\n"
             (tree / "gen").write_text("from pathlib import Path\nimport sys\n"
                                       "out = Path(sys.argv[1])\nassert (out / 'args.gn').is_file()\n"
                                       "assert Path(sys.argv[3].split('=', 1)[1]).read_text().strip() "
-                                      "== '//content/shell:content_shell'\n"
-                                      "(out / 'content_shell.runtime_deps').write_text('content_shell\\n')\n"
+                                      "== " + repr(label) + "\n"
+                                      "(out / " + repr(deps) + ").write_text(" + repr(name + "\n") + ")\n"
                                       "(out / 'build.ninja').write_text(" + repr(graph) + ")\n")
             (tree / "desc").write_text("import json, sys\nfrom pathlib import Path\n"
                                        "label = sys.argv[2]\n"
+                                       "rest = sys.argv[3:]\n"
                                        "root = Path(" + repr(str(self.root / "sysroot")) + ")\n"
-                                       "if 'mksnapshot' in label: root = Path.cwd() / 'build/linux/test-amd64'\n"
-                                       "print(json.dumps({label: {'cflags_cc': ['--sysroot=' + str(root)]}}))\n")
+                                       "if rest[:1] == ['deps']:\n"
+                                       "    print('//ui/ozone/platform/wayland:wayland')\n"
+                                       "else:\n"
+                                       "    if 'mksnapshot' in label:\n"
+                                       "        root = Path.cwd() / 'build/linux/test-amd64'\n"
+                                       "    else:\n"
+                                       "        assert label == " + repr(spec["sysroot_label"]) + ", label\n"
+                                       "    print(json.dumps({label: {'cflags_cc': ['--sysroot=' + str(root)]}}))\n")
             return {"fixture": True}
 
         self.patches.enter_context(patch.object(build, "apply_port", side_effect=overlay))
@@ -139,6 +151,39 @@ class ContentShellBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(port.PortError, "machine mismatch"):
             build.build(self.contract, **self.args)
         self.assertFalse(json.loads((self.output / "build-receipt.json").read_text())["target_built"])
+
+    def test_chrome_target_builds_product_label_status_and_runtime_deps(self):
+        binary = with_rpath("$ORIGIN", interp="/lib/ld-linux-aarch64.so.1")
+        self.simulate_build_tools(binary, target="chrome")
+        report = build.build(self.contract, **{**self.args, "target": "chrome"}, jobs=2)
+        self.assertEqual(report["target"], "chrome")
+        self.assertEqual(report["status"], "CHROME_BUILT")
+        self.assertTrue(report["target_built"])
+        self.assertFalse(report["runtime_authorized"])
+        self.assertEqual(report["commands"][0][0], str(Path(sys.executable).resolve()))
+        self.assertEqual(report["commands"][1][-3:], ["-j", "2", "chrome"])
+        self.assertEqual(report["gn_compiler_sysroots"][0]["label"], "//chrome:chrome_initial")
+        self.assertEqual(report["binary"]["path"], str(self.output / "src/out/CyxiaOSArm64/chrome"))
+        self.assertEqual(report["runtime_deps"]["sha256"], port.sha256(b"chrome\n"))
+        self.assertTrue((self.output / "gn.log").exists())
+        self.assertTrue((self.output / "ninja.log").exists())
+        self.assertIn("//chrome:chrome_initial", (self.output / "runtime-deps-targets.txt").read_text())
+
+    def test_chrome_wayland_target_checks_product_group_deps(self):
+        binary = with_rpath("$ORIGIN", interp="/lib/ld-linux-aarch64.so.1")
+        self.simulate_build_tools(binary, target="chrome")
+        with patch.object(build.policy, "installed", return_value=contextlib.nullcontext()):
+            report = build.build(self.contract, **{**self.args, "target": "chrome", "wayland": True,
+                                                   "out_dir": build.WAYLAND_OUT})
+        self.assertEqual(report["status"], "CHROME_BUILT")
+        self.assertEqual(report["target"], "chrome")
+        self.assertEqual(report["ozone_wayland"]["target"], "//ui/ozone/platform/wayland:wayland")
+        self.assertTrue((self.output / "src" / build.WAYLAND_OUT / "chrome").is_file())
+
+    def test_unknown_target_is_rejected_before_preparation(self):
+        with self.assertRaisesRegex(port.PortError, "Unknown Chromium build target"):
+            build.build(self.contract, **self.args, target="chrome_renderer", prepare_only=True)
+        self.assertFalse(self.output.exists())
 
     def test_failed_ninja_cannot_publish_an_elf(self):
         self.simulate_build_tools(image(interp="/lib/ld-linux-aarch64.so.1"), fail=True)
@@ -191,7 +236,7 @@ class ContentShellBuildTests(unittest.TestCase):
                    "_overlays": [overlay]}
         deps = {"repository": "chromium", "path": "DEPS", "bytes": len(self.deps), "sha256": port.sha256(self.deps)}
         args = {**self.args, "archive": None, "resume": True, "prepare_only": True}
-        with patch.object(build.runtime, "DEFAULT_ADAPTERS", ["shell.json"]), \
+        with patch.object(build.runtime, "adapters_for", return_value=["shell.json"]), \
              patch.object(build.runtime, "load_adapter", return_value=adapter), \
              patch.object(build.runtime, "source_rows", return_value={"chromium/DEPS": deps}):
             with self.assertRaisesRegex(port.PortError, "Prepared port input changed"):

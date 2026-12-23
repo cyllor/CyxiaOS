@@ -363,7 +363,11 @@ def evaluate_capacity(value, *, hardware_pool_pages=None, actual_metadata_bytes=
             if key != "metadata_bytes":
                 require(vm[key] * page < 1 << 64, "VM dimension byte conversion overflow")
         for key in slots:
-            uint(entry.get(key), name + "." + key, positive=True, maximum=65535)
+            # sparse_pages was widened to u32 on 2026-12-22 (T13 option-A
+            # prerequisite): a V4 entry span of 86,987 pages does not fit
+            # u16::MAX. The remaining structural counters stay u16.
+            uint(entry.get(key), name + "." + key, positive=True,
+                 maximum=(1 << 32) - 1 if key == "sparse_pages" else 65535)
     uint(deployment.get("revision"), "deployment.revision", positive=True, maximum=(1 << 32) - 1)
     for key in dimensions:
         require(deployment["vm"][key] <= implementation["vm"][key], "Deployment exceeds build VM limit: " + key)
