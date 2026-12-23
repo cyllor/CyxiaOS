@@ -1,0 +1,61 @@
+name: Build the pinned COSMIC guest emulator
+on:
+  workflow_call:
+    outputs:
+      emulator_id:
+        value: ${{ jobs.prepare-emulator.outputs.emulator_id }}
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_SHA: e408a41f61053db804996c070c41145980d0a15e
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  prepare-emulator:
+    outputs:
+      emulator_id: ${{ steps.upload.outputs.artifact-id }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Install emulator build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends git python3-venv ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev
+      - name: Build pinned Linux AArch64 QEMU from reviewed source
+        run: |
+          set -euo pipefail
+          mkdir -p emulator-evidence
+          git clone --depth=1 --branch v10.2.2 --single-branch https://github.com/qemu/qemu.git "$RUNNER_TEMP/qemu"
+          test "$(git -C "$RUNNER_TEMP/qemu" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
+          for patch in cyxia-per-vcpu-pmu.patch cyxia-mttcg-cntpct.patch; do
+            git -C "$RUNNER_TEMP/qemu" apply --check "$GITHUB_WORKSPACE/tools/qemu/$patch"
+            git -C "$RUNNER_TEMP/qemu" apply "$GITHUB_WORKSPACE/tools/qemu/$patch"
+          done
+          (cd "$RUNNER_TEMP/qemu" && ./configure --target-list=aarch64-softmmu --without-default-features --enable-tcg --enable-pixman --enable-fdt --disable-docs --disable-werror) 2>&1 | tee emulator-evidence/configure.log
+          ninja -C "$RUNNER_TEMP/qemu/build" -j4 qemu-system-aarch64 2>&1 | tee emulator-evidence/build.log
+          python3 - <<'PYTHON'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0,str(Path('tools').resolve()))
+          import linux_process_native_ci as ci
+          source=Path(os.environ['RUNNER_TEMP'])/'qemu'; binary=source/'build/qemu-system-aarch64'
+          identity=ci.qemu_identity(source,binary)
+          Path('emulator-evidence/identity.json').write_text(json.dumps(identity,indent=2))
+          PYTHON
+          "$RUNNER_TEMP/qemu/build/qemu-system-aarch64" --version | tee emulator-evidence/version.txt
+          cp "$RUNNER_TEMP/qemu/build/qemu-system-aarch64" emulator-evidence/qemu-system-aarch64
+      - name: Retain emulator and source provenance
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: chromium-hosted-qemu-${{ github.run_id }}-${{ github.run_attempt }}
+          path: emulator-evidence/
+          if-no-files-found: error
+          retention-days: 7

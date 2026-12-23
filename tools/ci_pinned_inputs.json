@@ -1,0 +1,64 @@
+{
+  "shell": {
+    "artifact_id": 16812534391,
+    "name": "content-shell-wayland-aarch64-e408a41f61053db804996c070c41145980d0a15e-4",
+    "bytes": 824543082,
+    "digest": "sha256:5747e8c47beeff83ded4fcc09a60eea2783b59b9bc61db9796b3291c3b12dc03",
+    "producer": {
+      "conclusion": "success",
+      "head_branch": "ci/resume-content-shell-3d694279-j10",
+      "head_sha": "e408a41f61053db804996c070c41145980d0a15e",
+      "id": 49185589944,
+      "path": ".github/workflows/chromium-content-shell.yml",
+      "status": "completed"
+    }
+  },
+  "static": {
+    "artifact_id": 16867472785,
+    "name": "cosmic-aarch64-static-elf-49517874758-1",
+    "bytes": 10351392,
+    "digest": "sha256:4a6f363fabe610b5cbbd00cf79247cce58138f6907b080e635a637519511cc40",
+    "producer": {
+      "conclusion": "failure",
+      "head_branch": "ci/resume-content-shell-3d694279-j10",
+      "head_sha": "e51c39d0d888875b8859502a37d95655c88f8583",
+      "id": 49517874758,
+      "path": ".github/workflows/chromium-cosmic-compositor.yml",
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Compile static native COSMIC and client independently of historical assets"
+        },
+        {
+          "conclusion": "success",
+          "name": "Retain genuine static AArch64 compositor binaries"
+        }
+      ]
+    }
+  },
+  "evidence": {
+    "artifact_id": 16867169259,
+    "name": "cosmic-aarch64-build-evidence-49517874758-1",
+    "bytes": 72844,
+    "digest": "sha256:fb3e3c94512cb9d1b8fea83747a022eedfa4eaa43b948d76444446cfb57ef362",
+    "producer": {
+      "conclusion": "failure",
+      "head_branch": "ci/resume-content-shell-3d694279-j10",
+      "head_sha": "e51c39d0d888875b8859502a37d95655c88f8583",
+      "id": 49517874758,
+      "path": ".github/workflows/chromium-cosmic-compositor.yml",
+      "status": "completed",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Compile static native COSMIC and client independently of historical assets"
+        },
+        {
+          "conclusion": "success",
+          "name": "Retain genuine static AArch64 compositor binaries"
+        }
+      ]
+    }
+  }
+}
