@@ -33,7 +33,7 @@
    连接需同步抬高这个数（建议先做一次运行期 `ListNames` 普查再定）。**推荐 A（复用 session bus
    + 把上限从 32 抬到 ≥40），B（第二 dbus-daemon）作为隔离备选**；两方案比较见 §5。
 4. **语言/落点**：Rust + zbus 5.19.0（与 applet 锁里的 zbus 版本一致），tokio 1.53。
-   原型已在本机（host，非目标机）`cargo check` 通过、**12 个单测全过**；包含
+   原型已在本机（host，非目标机）`cargo check` 通过、**12 个单测全过**（第 5 阶段前数字；当前 15 个见 §10）；包含
    introspection 断言，确认信号名 `StateChanged` 与属性类型。**没有**共享库可依赖的
    Python D-Bus 栈，Python 原型不现实。
 5. **数据源**：与 network-backend-state lane 已对齐：读内核只读文件
@@ -395,11 +395,11 @@ B 留作被契约冻结时的退路。没有其它更小改动路径（在 proce
    - `GetDevices` → `[]`（无设备）；`Settings.ListConnections` → `[]`；
    - 有 wired-up fixture：`GetDevices` → `['/org/.../Devices/1']`、`ActiveConnections` 1 项、
      `Device.State=100`、`IP4Config.AddressData` 含 `{address,prefix}`；
-   - `Properties.Set WirelessEnabled true` → `org.freedesktop.DBus.Error.NotSupported`；
+   - （第 5 阶段前）`Properties.Set WirelessEnabled true` → `org.freedesktop.DBus.Error.NotSupported`；第 5 阶段起改为进程内易失偏好，见 §10；
    - `AgentManager.RegisterWithCapabilities("x",1)` → NotSupported。
 3. 正式接入后，拉起 applet：日志无 `snapshot:`/`nmrs init:` 报错，图标为
    `network-wired-disconnected-symbolic`（无设备）或 wired（有状态），弹窗可开；
-   点 Wi-Fi/飞行模式开关 → 只有 NotSupported 被 log，app 不崩、UI 回到 snapshot 的值；
+   点 Wi-Fi/飞行模式开关 → （第 5 阶段前）只有 NotSupported 被 log，app 不崩、UI 回到 snapshot 的值；第 5 阶段见 §10；
    `network_events` 不打印 “network events:” 错误（说明事件流建立成功）。
 4. 状态变化（backend-state 上线后）：fixture 从 down → up，重开弹窗应看到 wired 图标与 IP。
 5. 计数：运行期 `ListNames` 确认总连接数在抬后的 limit 以下（并记录到报告）。

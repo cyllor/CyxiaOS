@@ -229,6 +229,5 @@ connect/disconnect/forget/VPN 路径**存在但当前无 UI 入口**（没有 AP
     handle 看到同一偏好；连接动作仍然 NotSupported。
 - `cargo check --offline` OK；`cargo test --offline` **15 passed**（原 12 + 新 3）。
   没有改 Cargo.toml/Cargo.lock；没有 commit/push。
-- 没有重建静态 ELF：`nm-shim-build-v1`（sha 1f55ea9f…）和 v4/v5 catalog 里的 ELF 还是
-  旧只读源码（**不含本轮 mutable 改动**）。本 lane 未重建（磁盘只剩约 1.1 GiB，且
-  rebuild 不是本阶段要求）。要使用本轮改动需要下一步重编 + 重新装配。
+- 已重建静态 ELF：`nm-shim-build-v2`（sha `ca0d7cb9…44b1`，3,112,144 B，含本轮 mutable 偏好改动）；
+  `network-catalog-v6` / `os-network-dhcp-v1` 使用该新 ELF。旧 v1 ELF 与 v4/v5 catalog 仅作历史。
