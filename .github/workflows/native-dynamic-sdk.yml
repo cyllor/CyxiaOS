@@ -242,7 +242,8 @@ jobs:
           - case: dynamic-epoll
             output: epoll
             artifact: native-dynamic-epoll
-    runs-on: ubuntu-24.04
+    # Never execute pull-request code on the dedicated timing host.
+    runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10' && vars.CYXIA_TIMING_READY == 'true' && 'cyxia-timing-ubuntu24' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}
@@ -253,6 +254,10 @@ jobs:
         with:
           ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
+      - name: Record actual CPU affinity and quota before the native run
+        env:
+          TIMING_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 -B tools/ci_native_observations.py --output artifacts/native-dynamic-sdk/host-capacity.json
       - uses: ./.github/actions/cargo-cache
       - name: Bind the exact source and install pinned Rust
         run: |
@@ -403,6 +408,10 @@ jobs:
           if not disks:
               (root / 'failure-disks.json').write_text('{"schema_version": 1, "disks": []}\n')
           PY
+      - name: Summarize timing and retirement witnesses separately from the verdict
+        if: always()
+        continue-on-error: true
+        run: python3 -B tools/ci_native_observations.py --output artifacts/native-dynamic-sdk/observations.json artifacts/native-dynamic-sdk
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:

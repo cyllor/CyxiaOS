@@ -6,6 +6,7 @@ on:
       - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-realtime-trial.yml'
       - 'tools/realtime_ci_inputs.py'
+      - 'tools/ci_native_observations.py'
       - 'tests/host/test_realtime_parallel_ci.py'
       - 'tools/native_owner_qemu_deps.sh'
       - 'crates/kernel-core/src/v0302/scheduling/**'
@@ -127,6 +128,7 @@ on:
       - 'tests/host/test_f02_rt_evidence_drain.py'
       - 'tests/host/test_f02_coordination_pacing.py'
       - 'tests/host/test_f02_rt_media_topup_recovery.py'
+      - 'tests/host/test_signed_runtime_recovery.py'
       - 'tests/host/test_f02_startup_decision_budget.py'
       - 'tests/host/test_signed_console_retry.py'
       - 'tests/host/test_signed_console_turn.py'
@@ -153,6 +155,7 @@ on:
       - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-realtime-trial.yml'
       - 'tools/realtime_ci_inputs.py'
+      - 'tools/ci_native_observations.py'
       - 'tests/host/test_realtime_parallel_ci.py'
       - 'tools/native_owner_qemu_deps.sh'
       - 'crates/kernel-core/src/v0302/scheduling/**'
@@ -274,6 +277,7 @@ on:
       - 'tests/host/test_f02_rt_evidence_drain.py'
       - 'tests/host/test_f02_coordination_pacing.py'
       - 'tests/host/test_f02_rt_media_topup_recovery.py'
+      - 'tests/host/test_signed_runtime_recovery.py'
       - 'tests/host/test_f02_startup_decision_budget.py'
       - 'tests/host/test_signed_console_retry.py'
       - 'tests/host/test_signed_console_turn.py'
@@ -615,7 +619,8 @@ jobs:
   rt-default:
     needs: rt-inputs
     if: ${{ always() && !cancelled() && needs.rt-inputs.outputs.production_manifest != '' }}
-    runs-on: ubuntu-24.04
+    # Never execute pull-request code on the dedicated timing host.
+    runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10' && vars.CYXIA_TIMING_READY == 'true' && 'cyxia-timing-ubuntu24' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       RT_QEMU_MANIFEST_SHA256: ${{ needs.rt-inputs.outputs.production_manifest }}
@@ -624,6 +629,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
+      - name: Record actual CPU affinity and quota before the native run
+        env:
+          TIMING_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 -B tools/ci_native_observations.py --output artifacts/realtime-default-host/host-capacity.json
       - uses: ./.github/actions/cargo-cache
       - name: Bind exact source and locked toolchain
         run: |
@@ -684,6 +693,7 @@ jobs:
             tests.host.test_f02_rt_default_capture_replay \
             tests.host.test_f02_rt_evidence_drain \
             tests.host.test_f02_coordination_pacing \
+            tests.host.test_signed_runtime_recovery.SignedRuntimeRecoveryTests.test_migration_startup_replays_l1_partial_grants \
             tests.host.test_f02_rt_media_topup_recovery \
             tests.host.test_f02_startup_decision_budget \
             tests.host.test_signed_worker_dispatch \
@@ -731,6 +741,10 @@ jobs:
             --host-log artifacts/realtime-default-host/host.log \
             --output artifacts/realtime-default-host/runner-speed.json \
             --phase-file artifacts/realtime-default-host/host-phase.unix
+      - name: Summarize timing and retirement witnesses separately from the verdict
+        if: always()
+        continue-on-error: true
+        run: python3 -B tools/ci_native_observations.py --output artifacts/realtime-default-host/observations.json "$RUNNER_TEMP/rt-default-evidence" "$RUNNER_TEMP/cpu-pool-evidence" "$RUNNER_TEMP/domain-budget-evidence"
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
