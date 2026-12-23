@@ -21,9 +21,9 @@ python3 tools/ci_pinned_inputs.py evidence --local "$ARCHIVES/16867169259.zip" -
 
 ## 实时与动态 SDK
 
-默认使用 GitHub 托管 Ubuntu 24.04。若仓库已接入隔离的 Ubuntu 24.04 x86_64 运行机，可配置唯一标签 `cyxia-timing-ubuntu24` 和仓库变量 `CYXIA_TIMING_READY=true`。为每个作业分配独占的临时实例，预装工作流所需的 GitHub 托管机工具与依赖。专用机需提供 cgroup v2、至少 6 个可用逻辑 CPU 及等量配额，供四个 vCPU、主线程和采集程序使用。专用机只接收 L1 的 push，PR 继续使用托管机。
+默认使用 GitHub 托管 Ubuntu 24.04。若仓库已接入隔离的 Ubuntu 24.04 x86_64 运行机，可配置唯一标签 `cyxia-timing-ubuntu24` 和仓库变量 `CYXIA_TIMING_READY=true`。为每个作业分配独占的临时实例，预装工作流所需的 GitHub 托管机工具与依赖。专用机需提供 cgroup v2、至少 6 个可用的独立物理核心及等量配额，供四个 vCPU、主线程和采集程序使用。专用机只接收 L1 的 push，PR 继续使用托管机。在专用机上，实时测试等四个 TCG 线程就绪后将主线程和各 vCPU 分别绑定到不同的物理核心，逐项读回验证。沿用主线程的 nice -10 和各 vCPU 的 nice 0，绑定或优先级校验失败时直接报告环境无效。
 
-`host-capacity.json` 记录运行环境。`observations.json` 只用于诊断，保留原判定、内核和 QEMU 摘要、可用的 vCPU 等待时间、限流次数变化、首个释放相对锚点的偏移、RT 丢失水位、预算差额和停止后的普通任务进度。没有足够样本时不推断停滞。扩展采集无法替代失败的标准采集。离线重读已解压的记录可执行
+`host-capacity.json` 记录运行环境。`observations.json` 只用于诊断，保留原判定、内核和 QEMU 摘要、可用的 vCPU 等待时间、限流次数变化、首个释放相对锚点的偏移、RT 丢失水位、预算差额和停止后的普通任务进度。在 budget-off 中，只有退出掩码、预算错误码、调度结算和普通任务计费一致才归为超支退出。按槽位和截止时刻关联客体定时器记录。宿主侧配对有歧义时不报告宿主间隔。没有足够样本时不推断停滞。扩展采集无法替代失败的标准采集。离线重读已解压的记录可执行
 
 ```sh
 python3 tools/ci_native_observations.py --output timing.json "$RT/rt-default-evidence" "$RT/cpu-pool-evidence" "$RT/domain-budget-evidence" "$SDK"

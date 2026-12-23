@@ -36,3 +36,59 @@ class NativeObservations(unittest.TestCase):
         self.assertFalse(obs.capacity(6, '400000 100000'))
         self.assertFalse(obs.capacity(4, 'max 100000'))
         self.assertFalse(obs.capacity(8, ''))
+
+    def test_budget_off_correlates_only_a_retired_general_slot(self):
+        sample = {'elapsed_ms': 37374, 'retired_mask': 6, 'retire_reason': [0, 0x1006, 0x4006, 0],
+                  'scheduler_budget_error': [[], [4000000, 4136467, 1, 37141859632], [], []],
+                  'general_budget_detail': [[], [1000000, 100000, 2321164931, 4136467, 0, 0, 1, 0], [], []]}
+        timer = {'slot': 1, 'deadline_tick': 2321164931, 'guest_deadline_to_vector_ns': 3094336,
+                 'recalc_host_ns': 3984000, 'ambiguity': 0}
+        actual = obs.retired_general([sample, sample], [timer])
+        self.assertEqual(len(actual), 1)
+        self.assertEqual(actual[0]['excess_ns'], 136467)
+        self.assertEqual(actual[0]['guest_deadline_to_vector_ns'], 3094336)
+        self.assertEqual(actual[0]['recalc_host_ns'], 3984000)
+        ambiguous = obs.retired_general([sample], [dict(timer, ambiguity=2)])[0]
+        self.assertNotIn('recalc_host_ns', ambiguous)
+        missing = obs.retired_general([sample], [dict(timer, deadline_tick=1)])[0]
+        self.assertNotIn('guest_deadline_to_vector_ns', missing)
+        self.assertEqual(obs.retired_general([dict(sample, retired_mask=4)], []), [])
+        self.assertEqual(obs.retired_general([dict(sample, scheduler_budget_error=[])], []), [])
+
+    def test_dedicated_host_separates_main_and_all_vcpus_and_verifies_readback(self):
+        from tools import verify_v0303_realtime_default as rt
+        from unittest.mock import patch
+        rows = [dict(tid=i+20, comm=f'CPU {i}/TCG') for i in (3, 0, 2, 1)]
+        masks = {10: {0, 1, 2, 3, 4, 5, 6}}
+        def assign(tid, mask):
+            masks[tid] = mask
+        with patch.object(rt.os, 'sched_getaffinity', side_effect=masks.__getitem__, create=True), \
+                patch.object(rt.os, 'sched_setaffinity', side_effect=assign, create=True), \
+                patch.object(rt, 'core_siblings', side_effect=lambda cpu: (0 if cpu == 1 else cpu)):
+            self.assertEqual(rt.pin_timing_threads(10, rows), {'main': 0, 'vcpu0': 2, 'vcpu1': 3,
+                                                             'vcpu2': 4, 'vcpu3': 5})
+            with self.assertRaises(ValueError):
+                rt.pin_timing_threads(10, rows)
+        with patch.object(rt.os, 'sched_getaffinity', return_value=set(range(6)), create=True), \
+                patch.object(rt.os, 'sched_setaffinity', create=True), \
+                patch.object(rt, 'core_siblings', side_effect=lambda cpu: cpu):
+            with self.assertRaises(ValueError):
+                rt.pin_timing_threads(10, rows)
+
+    def test_failed_binding_invalidates_only_the_dedicated_treatment(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools import verify_v0303_realtime_default as rt
+        vcpus = [dict(comm=f'CPU {i}/TCG', tid=20+i, nice=0) for i in range(4)]
+        def snapshot(nice):
+            return dict(available=True, threads=[dict(tid=10, comm='qemu', nice=nice), *vcpus])
+        for runner, valid in [('self-hosted', False), ('github-hosted', True)]:
+            result = {}
+            with patch.dict(rt.os.environ, CYXIA_RT_RUNNER=runner), \
+                    patch.object(rt, 'thread_nice_snapshot', side_effect=[snapshot(0), snapshot(-10)]), \
+                    patch.object(rt, 'pin_timing_threads', side_effect=OSError('no affinity')) as pin, \
+                    patch.object(rt.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as renice:
+                self.assertEqual(rt.renice_main_after_vcpu_ready(10, result), valid)
+            self.assertEqual(result['qemu_treatment_valid'], valid)
+            self.assertEqual(pin.called, not valid)
+            self.assertEqual(renice.called, valid)

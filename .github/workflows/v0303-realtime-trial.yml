@@ -704,7 +704,7 @@ jobs:
           host_phase_finished=$(date +%s)
           printf '%s\n%s\n' "$host_phase_started" "$host_phase_finished" \
             > artifacts/realtime-default-host/host-phase.unix
-          python3 -B tools/verify_v0303_realtime_default.py run \
+          CYXIA_RT_RUNNER="${{ runner.environment }}" python3 -B tools/verify_v0303_realtime_default.py run \
             --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
             --qemu-source "$RUNNER_TEMP/rt-qemu" \
             --output "$RUNNER_TEMP/rt-default-evidence" \
@@ -715,7 +715,7 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c artifacts/realtime-default-host/qemu.sha256
-          python3 -B tools/verify_v0303_cpu_pool.py run \
+          CYXIA_RT_RUNNER="${{ runner.environment }}" python3 -B tools/verify_v0303_cpu_pool.py run \
             --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
             --qemu-source "$RUNNER_TEMP/rt-qemu" \
             --output "$RUNNER_TEMP/cpu-pool-evidence" \
@@ -726,7 +726,7 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c artifacts/realtime-default-host/qemu.sha256
-          python3 -B tools/verify_v0303_cpu_pool.py run --domain-budget-trial \
+          CYXIA_RT_RUNNER="${{ runner.environment }}" python3 -B tools/verify_v0303_cpu_pool.py run --domain-budget-trial \
             --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
             --qemu-source "$RUNNER_TEMP/rt-qemu" \
             --output "$RUNNER_TEMP/domain-budget-evidence" \

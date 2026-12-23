@@ -259,6 +259,36 @@ def mark_treatment_invalid(result, reason):
     return False
 
 
+def core_siblings(cpu):
+    topology = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")
+    siblings = topology.read_text().strip()
+    if not siblings:
+        raise ValueError("empty CPU topology")
+    return siblings
+
+
+def pin_timing_threads(pid, vcpus):
+    """Dedicated runner only. Use distinct cores and leave one for collection."""
+    cores = {}
+    for cpu in sorted(os.sched_getaffinity(pid)):
+        cores.setdefault(core_siblings(cpu), cpu)
+        if len(cores) == 6:
+            break
+    if len(cores) < 6:
+        raise ValueError("six independent cores required on the dedicated timing host")
+    ids = {row["comm"]: row["tid"] for row in vcpus}
+    expected = [f"CPU {n}/TCG" for n in range(4)]
+    if set(ids) != set(expected) or len({pid, *ids.values()}) != 5:
+        raise ValueError("unexpected TCG thread identities")
+    threads = {"main": pid, **{f"vcpu{n}": ids[name] for n, name in enumerate(expected)}}
+    assigned = dict(zip(threads, cores.values()))
+    for role, tid in threads.items():
+        os.sched_setaffinity(tid, {assigned[role]})
+        if os.sched_getaffinity(tid) != {assigned[role]}:
+            raise ValueError(f"failed affinity readback for {role}")
+    return assigned
+
+
 def renice_main_after_vcpu_ready(pid, result, timeout=RENICE_VCPU_WAIT_SECONDS):
     """Raise only tid==pid, after the four vCPU threads already exist.
 
@@ -291,6 +321,11 @@ def renice_main_after_vcpu_ready(pid, result, timeout=RENICE_VCPU_WAIT_SECONDS):
             result, "expected 4 vCPU threads, found %d" % len(vcpus_before))
     if any(row["nice"] != 0 for row in vcpus_before):
         return mark_treatment_invalid(result, "a vCPU thread has non-zero nice before renice")
+    if os.environ.get("CYXIA_RT_RUNNER") == "self-hosted":
+        try:
+            result["qemu_thread_affinity"] = pin_timing_threads(pid, vcpus_before)
+        except (OSError, ValueError) as exc:
+            return mark_treatment_invalid(result, f"dedicated runner affinity failure: {exc}")
     result["qemu_main_renice_requested_nice"] = -10
     result["qemu_renice_monotonic"] = time.monotonic()
     command_started = time.monotonic()

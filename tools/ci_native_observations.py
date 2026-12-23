@@ -59,9 +59,43 @@ def realtime(text):
     return result
 
 
+def retired_general(samples, deadlines):
+    """Join the scheduler overrun and the same slot's exit, never the RT stop.
+
+    The live probe rows are asynchronous. Require agreement on the charged
+    interval and match timer evidence by both slot and exact deadline.
+    """
+    failures = {}
+    for sample in samples:
+        reasons = sample.get('retire_reason') or []
+        errors = sample.get('scheduler_budget_error') or []
+        details = sample.get('general_budget_detail') or []
+        for slot, (reason, err, info) in enumerate(zip(reasons, errors, details)):
+            # settlement_finish.rs records 0x1000 | ScheduleError::Budget.
+            if (slot not in (1, 3) or slot in failures or reason != 0x1006
+                    or not (sample.get('retired_mask', 0) & (1 << slot))
+                    or len(err) != 4 or len(info) != 8):
+                continue
+            reserved, actual, flags, finished = err
+            if not (flags & 1 and actual > reserved > 0 and info[3] == actual):
+                continue
+            row = failures[slot] = dict(slot=slot, reason=hex(reason), flags=flags,
+                                        first_observed_ms=sample.get('elapsed_ms'), finished_ns=finished,
+                                        reserved_ns=reserved, actual_ns=actual, excess_ns=actual-reserved,
+                                        wall_ns=info[0], exit_margin_ns=info[1], deadline_tick=info[2])
+            matches = [d for d in deadlines if d['slot'] == slot and d['deadline_tick'] == info[2]]
+            if len(matches) == 1:
+                timer = matches[0]
+                row['guest_deadline_to_vector_ns'] = timer.get('guest_deadline_to_vector_ns')
+                row['timer_ambiguity'] = timer.get('ambiguity')
+                if timer.get('ambiguity') == 0:
+                    row['recalc_host_ns'] = timer.get('recalc_host_ns')
+    return list(failures.values())
+
+
 def detail(run):
     result = {k: run[k] for k in ('status', 'failure_class', 'timeout_seconds', 'kernel_sha256',
-                                  'qemu_sha256', 'diagnostic_only', 'qemu_treatment_valid') if k in run}
+                                  'qemu_sha256', 'diagnostic_only', 'qemu_treatment_valid', 'qemu_thread_affinity') if k in run}
     diag = run.get('diagnostic') or {}
     if 'actual_ns' in diag and 'reserved_ns' in diag:
         result['excess_ns'] = max(0, diag['actual_ns'] - diag['reserved_ns'])
@@ -99,7 +133,12 @@ def summarize(roots):
                 key = str(path.relative_to(root.parent))
                 row = rows[key] = {}
                 try:
-                    row.update(detail(json.loads(path.read_text())))
+                    run = json.loads(path.read_text())
+                    row.update(detail(run))
+                    if run.get('liveness_samples') and run.get('case') == 'budget':
+                        timer = path.parent / 'qemu-trace-analysis.json'
+                        deadlines = json.loads(timer.read_text())['deadlines'] if timer.is_file() else []
+                        row['general_overruns'] = retired_general(run['liveness_samples'], deadlines)
                     if path.parent.name == 'capture':
                         row.update(realtime((path.parent / 'serial.txt').read_text(errors='replace')))
                     samples = path.parent / 'host-sched-samples.jsonl'
