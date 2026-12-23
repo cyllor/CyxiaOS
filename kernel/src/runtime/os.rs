@@ -242,6 +242,11 @@ pub fn run(info: &PcBootInfo) -> ! {
             }
         }
         let now = crate::machine::runtime::now_ns() / 1_000_000;
+        // The opt-in x86 DHCPv4 client has no user socket path to drive it.
+        // One bounded CPU0 protocol turn per OS loop advances DISCOVER/REQUEST
+        // and lets runtime::with republish the read-only state snapshot.
+        #[cfg(feature = "v0303-cosmic-net-dhcp")]
+        let _ = crate::network::poll_turn(now);
         shell
             .runtime_mut()
             .tick(now, &mut io)

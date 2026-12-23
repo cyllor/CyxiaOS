@@ -80,12 +80,12 @@ NOT_VERIFIED（网络功能未验证）。需要 `--network-x` 实测像素中�
 serial 的 start 日志与 nmrs 报错自 v4 起不再是判据（v3 的两个 soft check
 为何不可观测见文末“第 2 阶段”）。
 
-### 模型/设计（artifacts，未进 git）
+### 模型/设计（第 5 阶段：nm-shim 源码/设计已移入 ports 受版本控制路径）
 - `artifacts/cosmic-network-v1/backend-state-design.md`：推荐只读虚拟文件
   `/proc/cyxia/network` v1（单行 `CYXIA_NET v1 ...`），数据只来自 F07 原生栈；
   无栈必须 `stack=absent`。当前 x86 COSMIC 不编译 network 模块且 `-nic none`。
   实现需约 6–9 文件，本轮没有改源码。
-- `artifacts/cosmic-network-v1/nm-shim-design.md` + `nm-shim/`（zbus 5.19 原型
+- `ports/cosmic/native-network-applet-v1/nm-shim-design.md` + `nm-shim/`（zbus 5.19 原型
   817 行）：snapshot 最小 2 对象/2 接口/7 成员；有线状态 5 对象/5 接口/35 成员；
   读取 `/proc/cyxia/network` v1 的 stack/device/ipv4/prefix/gateway；绝不伪造
   connected。host cargo check/test 12 passed；未 release/musl、未接入。
@@ -362,3 +362,59 @@ Host 测试：23 通过（新增 accent 开关/bbox/source drift/负例分类）
   这是 shim 状态生效后的合理 UI 变化，不是 regressions；仍无网络连接功能验收。
 - 新增 `--nm-shim` 后相关 CLI 修正：network probe argparse 加 allow_abbrev=False
   以避免 `--net` 与 `--network-x` 歧义。
+
+## 第 5 阶段（10 路并行；CI L1 合入后）
+
+- PR #414 已合入 CI L1 `ci/resume-content-shell-3d694279-j10`（merge commit
+  `ed8212ce`）；本轮分支 `work/cosmic-network-v2-20261223`，提交 `8808f134`。
+- **epoll 上限真正到 80**：`crates/posix/src/epoll/nesting.rs` / `epoll.rs` /
+  `open_description.rs` 的 topology/observe/ready 位图 usize→u128，`limits.rs`
+  的 cosmic-applets `epoll_instances: 80`。新增 index 79 的 reachable 与真实
+  eventfd 回归测试；posix lib 392 + integration 601 tests 通过。QEMU serial 出现
+  `USER_OBJECT_PROFILE ... epolls=80`。
+- **x86 DHCPv4（opt-in）**：新 feature `v0303-cosmic-net-dhcp`（= state +
+  `cyxia-net-transport/dhcpv4`），启用时 x86 `runtime.rs` 用 `AddressSource::Dhcp`，
+  未启用时原 static 10.0.2.15/24 不变；x86 主循环每轮 `network::poll_turn(now)`
+  驱动租约；`os_x86.py` 增加该 feature。host check/test（20 os_x86 tests）通过。
+- 新 `network-catalog-v6`：在 v5 上刷新 `cyxia-nm-shim.elf` 为新源码构建的
+  `nm-shim-build-v2`（sha `ca0d7cb9…44b1`, 3,112,144 B；v5 旧 ELF sha
+  `1f55ea9f…`）。v6 inputs 254 / raw_bytes 243,342,142；object profile v3
+  (48/160/80) validate OK。
+- 新 `os-network-dhcp-v1`：sysroot v6，features 为
+  os-runtime/graphics/ported/cosmic-app-library-v1/cosmic-network-applet-v1/
+  full-os/v0303-cosmic-net-state/v0303-cosmic-net-dhcp。
+  build-manifest sha `f6a602ba…24cc`，kernel sha `2ea27f9e…eed1`，boot sha
+  `ceb4eb22…7f82`；`os_x86.validate_build` PASS。
+- **QEMU DHCP PASS**（`netstate-session-dhcp-v1`，`--net user --nm-shim`）：
+  fstat size=162；read
+  `CYXIA_NET v1 stack=ready device=virtio-net ipv4=10.0.2.15 prefix=24 gateway=10.0.2.2
+  source=dhcp dhcp=assigned endpoints=0 active=0 pending=0 draining=0 denied=0`；
+  write EACCES 13 / unlink EROFS 30；serial sha `16dbf2bb…6ef8`；image sha
+  `ceb4eb22…7f82`；shim own name 仍出现，无 code 134；测试仍标
+  `network_function_verified=false`（状态面验的是租约，不是 socket 连通功能）。
+- **nm-shim 源码入仓**：原 `artifacts/cosmic-network-v1/nm-shim/` 移入
+  `ports/cosmic/native-network-applet-v1/nm-shim/`（Cargo.toml/lock/src/README/
+  fixtures，原 artifacts 副本已移除）；builder `DEFAULT_SOURCE` 改到该目录并加
+  测试。`WirelessEnabled`/`WwanEnabled` 变成进程内易失软件偏好（不创建设备/
+  连接；其余动作 NotSupported）；action 矩阵与真实连接缺件见
+  `ports/cosmic/native-network-applet-v1/nm-shim-actions.md`。
+- **env 影响面实测**（`env-scope.md`）：session bus established 25→33，locker
+  free 15/48；UNIX conn 63/80、endpoints 128/160、epoll 62/64→80（新构建）。
+  全局 DBUS_SYSTEM 的 source 候选包括 cosmic-comp、nm-shim、nmrs、settings-daemon、
+  time；仅删 session_environment 一行会断 shim/panel 继承路径，缩 env 需 user.rs +
+  cosmic-session + panel 三处联动且不能替代 epoll 80。本轮未做缩 env 代码。
+- **CI 漂移**：`docs/design/v0.30.3/contracts/build_features.json` 与
+  `04_实施阶段与开放事项.md` 同步新增的两个 feature；manifest/SHA256SUMS 与
+  g1-if01 引用重绑；`ports/chromium/sandbox_profiles.json` 6 条 source_evidence
+  更新，`upstream.lock`、两份 profile_binding_candidates 连带重绑
+  （`verify_v0303_consolidated.py --self-test` 通过）。`tools/cosmic_notifications_elf.py`
+  的 loader pin `crates/posix/src/executable.rs` 重新钉到 `2e496249…`，
+  `test_cosmic_notifications_elf` 24 tests 通过。
+- **旧回执边界（`evidence-audit.md`）**：当前（本轮改源之前）没有旧
+  catalog/build strict validate 能通过，原因均为 source/producer/loader 漂移；
+  v4/v7 等只能标为历史。最新可引用证据链变为本次 `os-network-dhcp-v1` +
+  `netstate-session-dhcp-v1`。为腾磁盘已删除旧 network-catalog-v1..v4、旧
+  os-network-applet-v2/os-network-state-v2 与 network-build-v1/target（历史哈希见
+  审计报告）。旧 artifacts 仍不被宣称能 strict validate。
+- **仍缺**：真实配置写/连接、Wi‑Fi/VPN（无 802.11/驱动/控制 ABI/UDP/DNS/TLS）、
+  可写策略存储、polkit/secret 授权；`wifi-vpn-gap.md` 分层列明，不应伪造 UI 状态。

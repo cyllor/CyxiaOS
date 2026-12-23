@@ -1,0 +1,17 @@
+# Standalone: do not attach to the surrounding CyxiaOS cargo workspace.
+[workspace]
+
+[package]
+name = "cyxia-nm-shim"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "PROTOTYPE: read-only NetworkManager D-Bus subset for cosmic-applet-network on CyxiaOS"
+publish = false
+
+# This is a standalone prototype crate, NOT a workspace member and NOT wired
+# into any CyxiaOS image or build. Versions line up with the cosmic-applets
+# 406d1b7 lockfile (zbus 5.19.0 in the applet lock, rustc 1.95 here).
+[dependencies]
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
+tokio = { version = "1.52.3", features = ["macros", "rt-multi-thread"] }

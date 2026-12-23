@@ -32,7 +32,7 @@ pub const PROFILE: ObjectProfile = if cfg!(feature = "cosmic-applets-v1") {
         fds_per_process: 128,
         open_descriptions: 512,
         epolls_per_owner: 16,
-        epoll_instances: 64,
+        epoll_instances: 80,
         inotify_per_owner: 8,
         inotify_instances: 32,
     }

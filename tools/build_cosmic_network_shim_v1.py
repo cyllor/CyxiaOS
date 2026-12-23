@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Cross-build the CyxiaOS read-only NetworkManager shim as a static musl ELF.
 
-The shim source is the zbus prototype under
-`artifacts/cosmic-network-v1/nm-shim/`. This driver uses the same pinned
+The shim source is the tracked zbus prototype under
+`ports/cosmic/native-network-applet-v1/nm-shim/`. This driver uses the same pinned
 x86_64-unknown-linux-musl SDK, rustc, musl CRT and link flags as the network
 applet build (build_cosmic_time_applet_v2 / base.cargo_environment) but only
 compiles this small standalone crate; it does not build the network applet.
@@ -36,7 +36,7 @@ BINARY = 'cyxia-nm-shim'
 TARGET = 'x86_64-unknown-linux-musl'
 MACHINE = 62  # EM_X86_64
 MAX_ELF_BYTES = 67108864
-DEFAULT_SOURCE = ROOT / 'artifacts/cosmic-network-v1/nm-shim'
+DEFAULT_SOURCE = ROOT / 'ports/cosmic/native-network-applet-v1/nm-shim'
 DEFAULT_SYSROOT = Path('/Volumes/VirtualHost/CyxiaOS-V0.30/artifacts/sysroot/x86_64-musl')
 DEFAULT_CARGO_CACHE = Path('/Volumes/MacData/CyxiaOS/v0.30.3/tmp/cosmic-network-clean-cache')
 DEFAULT_RUST_ROOT = Path('/Users/robin/.rustup/toolchains/stable-aarch64-apple-darwin')
