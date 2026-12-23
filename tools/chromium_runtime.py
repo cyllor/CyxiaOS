@@ -24,7 +24,16 @@ sha256 = port.sha256
 require = port.require
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ADAPTERS = ('ports/chromium/jit_adapter.json', 'ports/chromium/content_shell_adapter.json')
+CHROME_ADAPTERS = (*DEFAULT_ADAPTERS, 'ports/chromium/chrome_adapter.json')
+TARGET_ADAPTERS = {'content_shell': DEFAULT_ADAPTERS, 'chrome': CHROME_ADAPTERS}
+ADAPTER_ORDER = ('v8_jit', 'content_shell', 'chrome')
 MAX_ADAPTER_FILES = 256
+
+
+def adapters_for(target='content_shell'):
+    """Return the ordered adapter manifests for one Chromium build target."""
+    require(target in TARGET_ADAPTERS, 'Unknown Chromium build target: ' + str(target))
+    return TARGET_ADAPTERS[target]
 
 
 def flat_path(entry):
@@ -80,7 +89,7 @@ def load_adapter(path, contract):
     data, raw = port.read_json(path.parent, path.name)
     require(data.get('schema_version') == 1 and data.get('kind') == 'cyxiaos.chromium_runtime_adapter',
             'Unsupported runtime adapter manifest')
-    require(data.get('adapter') in ('v8_jit', 'content_shell'), 'Unknown runtime adapter')
+    require(data.get('adapter') in ADAPTER_ORDER, 'Unknown runtime adapter')
     for repo in ('chromium', 'v8'):
         require(data.get(repo + '_commit') == contract.lock[repo]['commit'], 'Adapter upstream mismatch')
     inputs, postimages = {}, {}
@@ -267,8 +276,8 @@ def main(argv=None):
         contract = port.load_contract(args.lock)
         adapters = [load_adapter(p, contract) for p in (args.adapter or [ROOT / p for p in DEFAULT_ADAPTERS])]
         require(len(adapters) == len({a['adapter'] for a in adapters}), 'Repeated adapter')
-        require([a['adapter'] for a in adapters] == sorted([a['adapter'] for a in adapters],
-                key=lambda x: ('v8_jit', 'content_shell').index(x)), 'Adapter order must be V8 then content_shell')
+        require([a['adapter'] for a in adapters] == list(ADAPTER_ORDER[:len(adapters)]),
+                'Adapter order must be V8, content_shell then chrome')
         if args.command == 'inventory':
             report = {**port.base_report(contract, 'RUNTIME_ADAPTER_INPUTS_VERIFIED'),
                       'adapters': identities(adapters), 'file_count': len(source_rows(contract, adapters)),

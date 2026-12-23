@@ -17,7 +17,7 @@ const REPLY_HEADER:usize=128;const REQUEST_MAGIC:u32=0x43594651;const REQUEST_VE
 const READ:u16=3;const FILE_READ:u64=1<<8;
 const EAGAIN:i64=-13;const E_STALE:i64=-4;const E_CONFLICT:i64=-5;const E_FORMAT:i64=-2;const E_AUTH:i64=-1;
 const CPU:usize=3;
-#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Stale,Unknown,Busy,Invalid,Conflict}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)] enum SecurityError {Stale,Unknown,Busy,Invalid,Conflict,Unauthorized}
 fn errno(e:SecurityError)->i64 {match e {SecurityError::Stale=>E_STALE,SecurityError::Invalid=>E_FORMAT,_=>EAGAIN}}
 fn word(b:&[u8],at:usize)->u64 {u64::from_le_bytes(b[at..at+8].try_into().unwrap())}
 thread_local! {static LIVE_EPOCH:Cell<u64>=const{Cell::new(9)};}
@@ -47,9 +47,10 @@ mod durable {
  use super::*;
  use core::{mem::MaybeUninit,ptr::addr_of_mut,sync::atomic::{AtomicBool,AtomicU8,Ordering}};
  type Error=SecurityError;
- pub enum Command {Fetch{version:FileVersion,source:Fetch,bytes:[u8;BLOCK]}}
+ // The ordinary fetch path must reject mutations before inspecting their bodies.
+ pub enum Command {Fetch{version:FileVersion,source:Fetch,bytes:[u8;BLOCK]},Fsync(()),Namespace(())}
  pub enum ResultBody {Fetched,Synced{}}
- const IDLE:u8=0;const QUEUED:u8=1;const DONE:u8=2;
+ const IDLE:u8=0;const QUEUED:u8=1;const DONE:u8=2;const PREPARED:u8=3;
  static PHASE:AtomicU8=AtomicU8::new(IDLE);static FENCED:AtomicBool=AtomicBool::new(false);
  static mut COMMAND:MaybeUninit<Command>=MaybeUninit::uninit();
  static mut RESULT:MaybeUninit<Result<ResultBody,Error>>=MaybeUninit::uninit();
@@ -63,11 +64,27 @@ mod durable {
     fault:None,version_change:None,checkpoints:Vec::new(),versions:Vec::new(),pages:Vec::new()}));
  }
  pub fn send(command:Command)->Result<(),SecurityError> {
-  let Command::Fetch{source,..}=command;
+  let Command::Fetch{source,..}=command else {return send_actual(command);};
   send_actual(command)?;
   BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().sent.push(source));Ok(())
  }
+ #[test] fn mutations_require_credit_and_prepared_mailboxes_survive_view_change() {
+  crate::cpu::set(CPU);
+  PHASE.store(IDLE,Ordering::Release);
+  FENCED.store(false,Ordering::Release);
+  for command in [Command::Fsync(()),Command::Namespace(())] {
+   assert_eq!(send(command),Err(Error::Unauthorized));
+   assert!(available());
+  }
+  PHASE.store(PREPARED,Ordering::Release);
+  crate::cpu::set(0);
+  assert_eq!(retire_before_view_change(),Err(Error::Busy));
+  assert_eq!(PHASE.load(Ordering::Acquire),PREPARED);
+  PHASE.store(IDLE,Ordering::Release);
+  crate::cpu::set(CPU);
+ }
  pub fn fail_operation(operation:usize,error:Error){BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().fault=Some((operation,error)));}
+ pub fn clear_fault(){BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().fault=None);}
  pub fn change_version_at(operation:usize){BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().version_change=Some(operation));}
  pub fn complete(error:Option<SecurityError>) {
   if PHASE.load(Ordering::Acquire)!=QUEUED{return;}
@@ -78,6 +95,7 @@ mod durable {
   let result=if let Some(error)=error {Err(error)} else {
    let result:Result<Option<ResultBody>,Error>=match command {
     // ACTUAL_FETCH_DISPATCH
+    Command::Fsync(_)|Command::Namespace(_)=>panic!("unreserved mutation reached fetch dispatcher"),
    };
    result.and_then(|body|body.ok_or(Error::Busy))
   };
@@ -218,7 +236,7 @@ fn sequential_open_overlaps_both_cold_runs_and_preserves_every_ack() {
 }
 
 #[test]
-fn failed_overlapped_fetch_never_installs_bytes_or_reissues_unknown() {
+fn failed_overlapped_fetch_never_installs_bytes_and_unknown_retries_same_cursor() {
     for error in [SecurityError::Stale, SecurityError::Unknown] {
         let (mut state, binding, verifier, data) = fixture(0, 4 * BLOCK);
         let mut id = None;
@@ -236,12 +254,30 @@ fn failed_overlapped_fetch_never_installs_bytes_or_reissues_unknown() {
         assert_eq!(state.view.cache, original);
         assert_eq!(state.owner_counts, [16; 4]);
         assert!(state.job.is_none() && id.is_none());
-        assert_eq!(state.fetching.is_some(), error == SecurityError::Unknown);
-        if error == SecurityError::Unknown {
-            assert!(durable::receive_fetch().is_none() && !durable::available());
-            assert_eq!(state.execution.cancel(&verifier, binding, true), Err(LeaseError::Pending));
-        }
+        // Both failures are consumed: a read-only UNKNOWN must not leave
+        // fetching set after its DONE terminal has been handed to CPU3.
+        assert!(state.fetching.is_none(), "an unknown read-only fetch was retained instead of consumed");
+        assert!(durable::available());
         assert_eq!(durable::sent().len(), 1);
+        if error == SecurityError::Stale {
+            assert!(state.execution.cancel(&verifier, binding, false).is_ok());
+        } else {
+            // The cursor did not advance: the retry issues the identical
+            // prefetch for the original page and then reads its exact bytes.
+            assert_eq!((state.execution.cursor(&verifier, binding).unwrap().offset,
+                        state.execution.cursor(&verifier, binding).unwrap().len),
+                       (BLOCK as u64, READ_BYTES));
+            assert_eq!(read(&mut state, binding, BLOCK, READ_BYTES), data[BLOCK..BLOCK + READ_BYTES]);
+            assert_eq!(durable::sent(), [
+                Fetch::ExecutionPages { first: 1, count: 3 },
+                Fetch::ExecutionPages { first: 1, count: 3 },
+            ]);
+            assert_eq!(state.owner_counts, [17; 4]);
+            assert!(state.fetching.is_none() && durable::available());
+            assert_eq!(state.execution.cursor(&verifier, binding).unwrap().offset,
+                       (BLOCK + READ_BYTES) as u64);
+            assert!(state.execution.cancel(&verifier, binding, false).is_ok());
+        }
     }
 }
 
@@ -401,17 +437,30 @@ fn overlap_needs_live_immutable_contiguous_range_and_a_real_job() {
  assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(E_STALE));
  assert!(state.view.cached(1).is_none()&&state.job.is_none()&&id.is_none());assert_eq!(state.owner_counts,[0;4]);
 }
-#[test] fn unknown_fetch_keeps_pin_and_pending_custody_without_cache_or_retry() {
- let (mut state,binding,verifier,_)=fixture(BLOCK,256);let mut id=None;
- let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);durable::complete(Some(SecurityError::Unknown));
- for _ in 0..4 {
-  assert!(matches!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Ok(None)|Err(EAGAIN)));
-  assert_eq!(state.fetching,Some(Fetch::ExecutionPages{first:1,count:3}),"UNKNOWN fetch responsibility was discarded");
-  assert!(state.view.cached(1).is_none()&&state.job.is_none());
- }
- assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:3}]);assert_eq!(state.owner_counts,[0;4]);
- assert_eq!(state.execution.cancel(&verifier,binding,state.fetching.is_some()),Err(LeaseError::Pending));
- assert!(!state.execution.mutation_allowed(binding.inode,binding.inode_generation));
+#[test] fn unknown_execution_pages_fetch_is_consumed_and_retried_on_same_cursor() {
+ let (mut state,binding,verifier,data)=fixture(BLOCK,256);let mut id=None;
+ let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);
+ assert_eq!(state.fetching,Some(Fetch::ExecutionPages{first:1,count:3}));
+ let cursor=state.execution.cursor(&verifier,binding).unwrap();
+ assert_eq!((cursor.offset,cursor.len),(BLOCK as u64,256));
+ durable::complete(Some(SecurityError::Unknown));
+ // The terminal is consumed exactly once, clears the pending prefetch and
+ // installs no bytes or READ job; the retry stays at the same cursor.
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(EAGAIN));
+ assert!(state.fetching.is_none()&&durable::available());
+ assert!(state.view.cached(1).is_none()&&state.job.is_none()&&id.is_none());
+ assert_eq!(state.owner_counts,[0;4]);
+ assert!(durable::receive().is_none()&&durable::receive_fetch().is_none());
+ let cursor=state.execution.cursor(&verifier,binding).unwrap();
+ assert_eq!((cursor.offset,cursor.len),(BLOCK as u64,256));
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:3}]);
+ // The next attempt reissues the identical prefetch, then completes real bytes.
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(EAGAIN));
+ assert_eq!(state.fetching,Some(Fetch::ExecutionPages{first:1,count:3}));
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:3};2]);
+ assert_eq!(read(&mut state,binding,BLOCK,256),data[BLOCK..BLOCK+256]);
+ assert_eq!(state.owner_counts,[1;4]);
+ assert!(state.execution.finish(&verifier,binding).is_ok());
 }
 #[test] fn cross_page_miss_preserves_its_already_cached_first_page() {
  let offset=BLOCK-128;let(mut state,binding,_,data)=fixture(offset,256);
@@ -450,23 +499,29 @@ fn overlap_needs_live_immutable_contiguous_range_and_a_real_job() {
   assert_eq!(state.execution.cancel(&verifier,binding,state.fetching.is_some()),Err(LeaseError::Pending));
  }
 }
-#[test] fn second_or_third_page_unknown_retains_mailbox_pin_and_all_cleanup_paths() {
+#[test] fn second_or_third_page_unknown_is_consumed_and_retried_without_partial_pages() {
  for at in [4,6] {
- let(mut state,binding,verifier,_)=fixture(BLOCK,3*BLOCK);let mut id=None;
+ let(mut state,binding,verifier,data)=fixture(BLOCK,3*BLOCK);let mut id=None;
  let original=state.view.cache;
  let _=drive_read(&mut state,binding,BLOCK as u64,256,&mut id);
  durable::fail_operation(at,SecurityError::Unknown);durable::complete(None);
  assert_eq!(durable::pages(),&[1,2][..at/2-1]);
- for _ in 0..4 {
-  assert!(matches!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Ok(None)|Err(EAGAIN)));
-  assert!(durable::receive().is_none()&&durable::receive_fetch().is_none());
-  assert!(!durable::available());assert_eq!(state.view.cache,original);assert!(state.lookahead.key.is_none());
- }
- crate::cpu::set(0);assert_eq!(durable::retire_before_view_change(),Err(SecurityError::Unknown));crate::cpu::set(CPU);
- assert_eq!(durable::send(durable::Command::Fetch{version:state.view.committed,source:Fetch::Page(3),bytes:[0;BLOCK]}),Err(SecurityError::Busy));
- assert_eq!(durable::sent().len(),1);assert_eq!(state.owner_counts,[0;4]);
- assert_eq!(state.execution.cancel(&verifier,binding,state.fetching.is_some()),Err(LeaseError::Pending));
+ // A UNKNOWN after a partial multi-page fetch is a completed terminal:
+ // consume it once, publish no cache bytes or owner job, and retry the
+ // identical request from the original cursor on the next turn.
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(EAGAIN));
+ assert!(state.fetching.is_none()&&durable::available());
+ assert!(durable::receive().is_none()&&durable::receive_fetch().is_none());
+ assert_eq!(state.view.cache,original);assert!(state.lookahead.key.is_none());
+ assert!(state.job.is_none()&&id.is_none());assert_eq!(state.owner_counts,[0;4]);
+ crate::cpu::set(0);assert_eq!(durable::retire_before_view_change(),Ok(()));crate::cpu::set(CPU);
+ assert_eq!(state.execution.cursor(&verifier,binding).unwrap().offset,BLOCK as u64);
+ durable::clear_fault();
+ assert_eq!(read(&mut state,binding,BLOCK,256),data[BLOCK..BLOCK+256]);
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:3};2]);
+ assert_eq!(state.owner_counts,[1;4]);
  assert!(!state.execution.mutation_allowed(binding.inode,binding.inode_generation));
+ assert!(state.execution.cancel(&verifier,binding,false).is_ok());
  }
 }
 #[test] fn invalid_internal_page_spans_refuse_before_media_or_copyout() {
@@ -498,5 +553,62 @@ fn overlap_needs_live_immutable_contiguous_range_and_a_real_job() {
   durable::complete(None);assert_eq!(state.read(offset,&mut out),Ok(()));assert_eq!(out,data[offset..offset+READ_BYTES]);
  }
  assert_eq!(durable::sent().len(),16);assert!(durable::sent().iter().all(|f|matches!(f,Fetch::Range{len:256,..})));
+}
+#[test] fn mismatched_prefetch_terminal_is_drained_and_cursor_source_reissued() {
+ let (mut state,binding,verifier,data)=fixture(BLOCK,3*BLOCK);
+ let stale=Fetch::ExecutionPages{first:2,count:2};
+ let original=state.view.cache;
+ durable::send(durable::Command::Fetch{version:state.view.committed,source:stale,bytes:[0;BLOCK]}).unwrap();
+ state.fetching=Some(stale);
+ durable::complete(None);
+ assert_eq!(durable::pages(),vec![2,3]);
+ let mut id=None;
+ // Old behavior: fetching != source returns EAGAIN forever and never
+ // consumes the DONE terminal; the cursor never reaches its own source.
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(EAGAIN));
+ let correct=Fetch::ExecutionPages{first:1,count:3};
+ assert_eq!(state.fetching,Some(correct),"stale prefetch token must be drained and replaced");
+ assert!(!durable::available());
+ assert_eq!(state.view.cache,original,"stale bytes must not be published");
+ assert_eq!(state.owner_counts,[0;4]);
+ assert_eq!(durable::sent(),vec![stale,correct]);
+ assert_eq!(state.execution.cursor(&verifier,binding).unwrap().offset,BLOCK as u64);
+ assert_eq!(read(&mut state,binding,BLOCK,256),data[BLOCK..BLOCK+256]);
+ assert_eq!(state.owner_counts,[1;4]);
+ assert!(state.execution.cancel(&verifier,binding,false).is_ok());
+}
+#[test] fn orphaned_prefetch_token_with_idle_mailbox_is_cleared_and_reissued() {
+ let (mut state,binding,verifier,data)=fixture(BLOCK,3*BLOCK);
+ let original=state.view.cache;
+ state.fetching=Some(Fetch::ExecutionPages{first:1,count:3});
+ let mut id=None;
+ // The recorded token has no queued command, no terminal and no owner to
+ // deliver one: it can never succeed while retained.
+ assert_eq!(drive_read(&mut state,binding,BLOCK as u64,256,&mut id),Err(EAGAIN));
+ assert!(state.fetching.is_none()&&durable::available());
+ assert_eq!(state.view.cache,original);
+ assert!(durable::sent().is_empty());
+ assert_eq!(read(&mut state,binding,BLOCK,256),data[BLOCK..BLOCK+256]);
+ assert_eq!(durable::sent(),vec![Fetch::ExecutionPages{first:1,count:3}]);
+ assert_eq!(state.owner_counts,[1;4]);
+ assert!(state.execution.cancel(&verifier,binding,false).is_ok());
+}
+#[test] fn execution_range_fetch_unknown_is_consumed_and_retried() {
+ let (mut state,_,_,data)=fixture(BLOCK,256);
+ assert_eq!(state.fetch(Fetch::Page(1)),Err(EAGAIN));
+ assert_eq!(state.fetching,Some(Fetch::Page(1)));
+ assert_eq!(durable::sent(),vec![Fetch::Page(1)]);
+ durable::complete(Some(SecurityError::Unknown));
+ // Old behavior: receive_fetch consumed DONE but returned EAGAIN before
+ // clearing fetching; every later fetch of the same page returned EAGAIN.
+ assert_eq!(state.fetch(Fetch::Page(1)),Err(EAGAIN));
+ assert!(state.fetching.is_none()&&durable::available());
+ assert_eq!(durable::sent(),vec![Fetch::Page(1)]);
+ assert_eq!(state.fetch(Fetch::Page(1)),Err(EAGAIN));
+ assert_eq!(state.fetching,Some(Fetch::Page(1)));
+ assert_eq!(durable::sent(),vec![Fetch::Page(1);2]);
+ durable::complete(None);
+ assert_eq!(&state.fetch(Fetch::Page(1)).unwrap()[..],&data[BLOCK..2*BLOCK]);
+ assert!(state.fetching.is_none()&&durable::available());
 }
 }}

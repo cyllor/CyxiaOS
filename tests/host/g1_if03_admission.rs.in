@@ -1,0 +1,186 @@
+//! Host adapter. The grants, resident storage and executor callback are fixtures.
+//! The extracted service methods and kernel-core admission owners run unchanged.
+#![allow(dead_code)]
+use cyxia_kernel_core::{
+    control_plane::{
+        Error, Identity, attachment::{Attachment, Session},
+        control_rpc_v1::{Admission, Caller, Op, RpcTable, State},
+        decision_record_v3::DECISION_BYTES,
+        registered_gate_v3::{FrozenAction, RegisteredDecisionGate, TrustedRegistrationScope},
+        role_manifest_v0199::*, rule_profile_v2::Profile,
+        svc_bridge_v3::{FrozenNativePlan, SvcV3Bridge, VerifiedNativeCaller},
+    },
+    security::syscall::Syscall,
+};
+
+const CONTROL_PLANE_ENABLED: bool = false;
+#[derive(Clone, Copy)]
+struct RoleServices([u64; ROLE_COUNT]);
+impl RoleServices {
+    fn control_caps(&self, index: usize) -> u64 { self.0[index] }
+}
+mod signed_control {
+    use super::*;
+    pub use cyxia_kernel_core::control_plane::attachment::optional_source;
+    const AUDIT_RIGHTS: u64 = AUDIT_READ | AUDIT_ACK;
+    fn publications_fenced() -> bool { false }
+    pub struct DecisionServiceInput;
+    impl DecisionServiceInput { pub const fn empty() -> Self { Self } }
+    pub type PublisherReply = DecisionServiceInput;
+    // AUTHORIZATION
+}
+mod snapshots {
+    pub struct SnapshotEndpoint;
+    impl SnapshotEndpoint {
+        pub fn recognizes(_: u64) -> bool { false }
+    }
+}
+struct Objects;
+impl Objects {
+    fn permits(&self, _: usize, _: Syscall, _: u64) -> bool { unreachable!() }
+}
+struct SignedCaller {
+    index: usize,
+    member: NativeRole,
+    root_asid: u64,
+    session: Option<Session>,
+    advice_session: Option<Session>,
+}
+struct Services {
+    grants: RoleServices,
+    selectors: [u64; ROLE_COUNT],
+    next_selector: u32,
+    attachments: [Option<Attachment>; ROLE_COUNT],
+    objects: Option<Objects>,
+    snapshots: Option<snapshots::SnapshotEndpoint>,
+    decision_inputs: [signed_control::DecisionServiceInput; 2],
+    publisher_reply: signed_control::PublisherReply,
+}
+// RESIDENT
+impl Services {
+    // METHODS
+}
+// WIRE_FIXTURES
+
+fn member(role: Role) -> NativeRole {
+    NativeRole {
+        role, actor: Identity { id: role.id() as u64, generation: 1 },
+        ttbr0_root: 4096 * u64::from(role.id()),
+        private_rw: PrivateRegion { base: 0x20000 + 4096 * u64::from(role.id()), bytes: 4096 },
+        caps: 0, control_ns_per_100ms: 1, cpu_mask: CONTROL_MASK, thread_count: 1,
+        endpoint_id: 0,
+    }
+}
+fn hex(b: &[u8]) -> String { b.iter().map(|v| format!("{v:02x}")).collect() }
+
+fn main() {
+    let grants = RoleServices([3,5,17,96,256,512,4096,8192]);
+    let services = Services::new(grants, 1).unwrap();
+    println!("boot 1 {} {}", CONTROL_PLANE_ENABLED,
+             services.optional_session_mask(&ROLES.map(member)));
+    let mut partial = grants;
+    partial.0[3] &= !PUBLISH_PLAN;
+    let reduced = Services::new(partial, 1).unwrap();
+    println!("partial {} {} {} {}", partial.control_caps(3), reduced.selector(2),
+             reduced.selector(3), reduced.selector(7));
+    for (slot, role) in ROLES.into_iter().enumerate() {
+        let m = member(role);
+        let asid = role.id() as u8;
+        let root = m.ttbr0_root | (u64::from(asid) << 48);
+        let installed = LifecycleBinding::new(m, asid, 3).unwrap();
+        let selector = services.selector(slot);
+        let op = match role {
+            Role::Publisher => Syscall::SubmitPlan,
+            Role::Operations | Role::Security => Syscall::ReadSnapshot,
+            _ => Syscall::ServiceCall,
+        };
+        let first = if role == Role::Publisher { 4096 } else { selector };
+        for (case, actor, arg) in [
+            ("new", m.actor, first),
+            ("generation", Identity { generation: 2, ..m.actor }, first),
+            ("source", Identity { id: 99, ..m.actor }, first),
+        ] {
+            let current = NativeRole { actor, ..m };
+            let caller = services.caller(slot, &current, root);
+            let live = installed.authenticate_binding(current, root, 0).is_some();
+            let turn = role_dispatch_enabled(role, selector != 0);
+            let admitted = live && turn && services.permits(&caller, op, arg);
+            println!("gate {case} {} {} {} {} {selector} {op:?} {arg} {live} {turn} {admitted}",
+                     role.id(), actor.id, actor.generation, grants.control_caps(slot));
+        }
+        if selector == 0 {
+            // A delayed optional capability must fail independently of the
+            // absence of a startup selector in the new deployment.
+            let retired = 0x1c000 + slot as u64;
+            let accepted = signed_control::authorized(&m, grants.control_caps(slot),
+                                                      retired, op, retired);
+            println!("old_endpoint {} {retired} {accepted}", role.id());
+        } else {
+            let caller = services.caller(slot, &m, root);
+            println!("query_gate {} {selector} {}", role.id(),
+                     services.permits(&caller, Syscall::QueryPlan, 4096));
+        }
+    }
+    let native = |slot: usize| VerifiedNativeCaller {
+        identity: member(ROLES[slot]).actor, package_abi: 3,
+        endpoint_cap: services.selector(slot), cpu: 0,
+    };
+    let (r2, r8, r11) = (native(2), native(3), native(7));
+    // PLAN_FIXTURE
+    let mut gate = RegisteredDecisionGate::new_with_terminal_owner(
+        r2.identity, r8.identity, r11.identity, 1, 2,
+    ).unwrap();
+    let mut bridge = SvcV3Bridge {
+        gate: &mut gate, decision_endpoint_cap: r2.endpoint_cap, publisher_cap: r8.endpoint_cap,
+    };
+    let args = [r2.endpoint_cap, 4096, 256, 0, 8192, 8];
+    println!("register {} {:?}", r2.endpoint_cap,
+             bridge.register_rule_only(r2, args, &sidecars[0], &frozen));
+    let args = [4096, 212, 8192, 1, 0, 0];
+    let mut calls = 0;
+    for who in [r2, r8, r8] {
+        let result = bridge.publish_plan(who, args, &plan, &sidecars, &frozen,
+            || { calls += 1; Ok(()) });
+        println!("publish {} {} {result:?} {calls}", who.identity.id, who.endpoint_cap);
+    }
+    // Role11 owns the RPC. A separate optional endpoint closes between
+    // admission and completion. No global runtime OFF transition is simulated.
+    let caller = Caller { boot_epoch: 1, holder: r11.identity, role: 11,
+                          endpoint: r11.endpoint_cap, cap: r11.endpoint_cap };
+    let mut rpc = RpcTable::new();
+    rpc.bind(caller, false).unwrap();
+    let mut read = [0u8; 64];
+    read[..16].copy_from_slice(&[81,67,89,67,1,0,48,0,1,0,0,0,16,0,0,0]);
+    for (at, v) in [(16,1u64),(32,1),(40,200),(48,1)] {
+        read[at..at+8].copy_from_slice(&v.to_le_bytes());
+    }
+    let mut ack = [0u8;48];
+    ack.copy_from_slice(&read[..48]);
+    ack[8] = Op::Ack as u8;
+    ack[12] = 0;
+    ack[24] = 1;
+    let Admission::Execute(ticket) = rpc.admit(caller, &read, 192, 150, 200, 1, |_| Ok(())).unwrap()
+        else { panic!("missing initial claim") };
+    println!("read {} {}", caller.cap, hex(&read));
+    let old = member(Role::Operations).actor;
+    let next = Identity { generation: 2, ..old };
+    let mut endpoint = Attachment::bind(1, old, 0x1c000).unwrap();
+    let prior = endpoint.capture(old, 0x1c000).unwrap();
+    endpoint.detach(old, 0x1c000).unwrap();
+    println!("detach {} {} {} {}", old.id, old.generation, 0x1c000, endpoint.validate(prior).is_ok());
+    println!("pending_ack {} {:?}", hex(&ack), rpc.admit(caller, &ack, 48, 151, 200, 1, |_| Ok(())).err());
+    // Empty audit payload is a fixture for the durable owner callback.
+    let result = rpc.complete(ticket, State::Done, 0, 1, &[0;144], || Ok(())).unwrap();
+    println!("terminal {}", hex(result.bytes()));
+    let Admission::Replay(reply) = rpc.admit(caller, &read, 192, 201, 300, 1, |_| panic!()).unwrap()
+        else { panic!("query did not retain the receipt") };
+    println!("query {} {}", hex(&read), hex(reply.bytes()));
+    let Admission::Acknowledged(done) = rpc.admit(caller, &ack, 48, 202, 300, 1, |_| panic!()).unwrap()
+        else { panic!("missing terminal ACK") };
+    println!("ack {} {}", hex(&ack), hex(done.bytes()));
+    println!("retired {:?}", rpc.admit(caller, &read, 192, 203, 300, 1, |_| panic!()).err());
+    endpoint.restore(1, old, next, 0x1c008).unwrap();
+    println!("rebind {} {} {} {} {} {}", next.id, next.generation, 0x1c008,
+             endpoint.validate(prior).is_ok(), endpoint.capture(old, 0x1c008).is_ok(),
+             endpoint.capture(next, 0x1c008).is_ok());
+}

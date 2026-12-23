@@ -1,11 +1,16 @@
-//! CPU0 owns the registered control transaction and D01 target view.
+//! CPU0 serializes the registered transaction and its signed D01 or D02 view.
 //! The native business scheduler owns observations and policy effects.
 
 #[path = "native/apply.rs"]
 mod apply;
+#[path = "native/observation.rs"]
+mod observation;
+use observation::Observation;
 #[path = "native/policy_lock.rs"]
 mod policy_lock;
 
+#[cfg(cyxia_business_task_services)]
+use super::super::signed_d02;
 use super::super::{
     signed_business,
     signed_d01::{self, D01Observation},
@@ -39,9 +44,7 @@ use cyxia_kernel_core::{
             Publication, RegisteredDecisionGate, TERMINAL_HISTORY, TrustedRegistrationScope,
         },
         role_budget_v0199::WINDOW_NS,
-        role_manifest_v0199::{
-            AUDIT_READ, DECISION_REGISTER, PUBLISH_PLAN, READ_DECISIONS, ROLE_COUNT, SnapshotView,
-        },
+        role_manifest_v0199::{AUDIT_READ, ROLE_COUNT, SnapshotView},
         rule_profile_v2::Profile,
         snapshot_store_v3::{PreparedSnapshot, SnapshotStore, Target, ViewGrant},
         svc_bridge_v3::{
@@ -58,7 +61,6 @@ use cyxia_kernel_core::{
 };
 use sha2::{Digest, Sha256};
 
-const DOMAIN: u16 = 1;
 const PLAN_BYTES: usize = PLAN_HEADER_BYTES + POLICY_ENVELOPE_BYTES + 4;
 const REPORT_BYTES: usize = APPLY_HEADER_BYTES + 2;
 const APPLY_DEADLINE_NS: u64 = 50_000_000;
@@ -90,12 +92,12 @@ struct Sample {
     seq: u64,
     at: u64,
     base_version: u64,
-    observation: D01Observation,
+    observation: Observation,
 }
 
 struct PreparedSample {
     stage: PreparedSampleStage,
-    observation: D01Observation,
+    observation: Observation,
     controller_epoch: u64,
     base_version: u64,
     weight_hold: bool,
@@ -121,7 +123,7 @@ struct Plan {
     decision_seq: u64,
     sampled_ns: u64,
     expires_ns: u64,
-    weight_before: u16,
+    prior_action: ActionV2,
     stage: Stage,
 }
 
@@ -238,6 +240,13 @@ impl NativeControl {
         if caps & SNAPSHOT == 0 {
             return Ok(());
         }
+        // Existing optional-source grants were provisioned for the original
+        // group. A scoped rule cannot silently redirect those snapshots.
+        if target != signed_d01::default_target(boot_epoch)
+            && member.role != Role::DeterministicController
+        {
+            return Err(Error::Denied);
+        }
         if let Some(bound) = self.views[index] {
             return if bound.cap_id == selector && bound.holder == member.actor {
                 Ok(())
@@ -300,8 +309,18 @@ pub(crate) fn install_native(
         if state.setup.is_some() || catalog_digest == [0; 32] || controller_epoch == 0 {
             return Err(Error::Denied);
         }
-        let target = signed_d01::target(boot_epoch);
-        let owner = |role, rights| {
+        #[cfg(cyxia_business_task_services)]
+        let service = Some(signed_business::d02_target(boot_epoch)?);
+        #[cfg(not(cyxia_business_task_services))]
+        let service = None;
+        let rule = if deterministic {
+            rules.single_rule_target()?
+        } else {
+            None
+        };
+        let target = observation::select(boot_epoch, rule, service)?;
+        let owner = |role| {
+            let rights = cyxia_kernel_core::control_plane::attachment::local_rights(role)?;
             let (i, member) = members.iter().enumerate().find(|(_, m)| m.role == role)?;
             let selector = selectors[i];
             (selector != 0 && grants.control_caps(i) & rights == rights).then_some(Caller {
@@ -314,11 +333,9 @@ pub(crate) fn install_native(
         };
         let owners = if deterministic {
             Some(Owners {
-                controller: owner(Role::DeterministicController, SNAPSHOT | DECISION_REGISTER)
-                    .ok_or(Error::Denied)?,
-                publisher: owner(Role::Publisher, PUBLISH_PLAN | READ_DECISIONS)
-                    .ok_or(Error::Denied)?,
-                supervisor: owner(Role::Supervisor, AUDIT_READ).ok_or(Error::Denied)?,
+                controller: owner(Role::DeterministicController).ok_or(Error::Denied)?,
+                publisher: owner(Role::Publisher).ok_or(Error::Denied)?,
+                supervisor: owner(Role::Supervisor).ok_or(Error::Denied)?,
             })
         } else {
             None
@@ -328,13 +345,16 @@ pub(crate) fn install_native(
         // each sample, publication and application boundary.
         state.snapshots.bind_boot(boot_epoch, || Ok(()))?;
         state.snapshots.register_target(target, |t| {
-            if t == signed_d01::target(boot_epoch) {
+            if t == observation::select(boot_epoch, rule, service)? {
                 Ok(())
             } else {
                 Err(Error::Denied)
             }
         })?;
         for (index, &member) in members.iter().enumerate() {
+            if !crate::CONTROL_PLANE_ENABLED && super::optional_source(member.role) {
+                continue;
+            }
             state.bind_view(
                 index,
                 member,
@@ -359,7 +379,24 @@ pub(crate) fn install_native(
                 owners.publisher.holder,
                 || Ok(()),
             )?;
-            state.desired.register_target(binding(target), |_| Ok(()))?;
+            if target.domain == signed_d01::DOMAIN {
+                state.desired.register_target(binding(target), |_| Ok(()))?;
+            }
+            // The task-services owner registers the exact token binding once.
+            // A matching rule is still required for sampling and publication.
+            #[cfg(cyxia_business_task_services)]
+            {
+                let d02_group = signed_business::d02_target(boot_epoch)?;
+                signed_business::with_d02(boot_epoch, d02_group, |owner, _| {
+                    signed_d02::register_origin(
+                        owner,
+                        &mut state.desired,
+                        boot_epoch,
+                        d02_group,
+                        now_ns(),
+                    )
+                })?;
+            }
             with_rpc(|table| table.bind(owners.publisher, false)).map_err(|_| Error::Denied)?;
             state.owners = Some(owners);
         }
@@ -571,7 +608,7 @@ pub(crate) fn refresh_snapshot(now: u64) -> Result<(), Error> {
             || state
                 .prepared_sample
                 .as_ref()
-                .is_some_and(|p| now < p.observation.sampled_ns)
+                .is_some_and(|p| now < p.observation.sampled_ns())
         {
             return Err(Error::Clock);
         }
@@ -624,7 +661,7 @@ impl NativeControl {
         Some(match self.prepared_sample.as_ref() {
             Some(p)
                 if p.controller_epoch == setup.controller_epoch
-                    && current(p.observation.sampled_ns, p.base_version) =>
+                    && current(p.observation.sampled_ns(), p.base_version) =>
             {
                 match p.stage {
                     PreparedSampleStage::Captured(_) => SnapshotPhase::Derive,
@@ -635,14 +672,15 @@ impl NativeControl {
         })
     }
 
-    fn prepare_snapshot(&mut self, o: D01Observation) -> Result<(), Error> {
+    fn prepare_snapshot(&mut self, o: Observation) -> Result<(), Error> {
         let setup = self.setup.as_ref().ok_or(Error::NotReady)?;
+        let (ledger, cores) = o.generations();
         let snapshot = self.snapshots.prepare_single_capture(
-            o.ledger_generation,
-            o.core_generation,
-            o.sampled_ns,
+            ledger,
+            cores,
+            o.sampled_ns(),
             [None; 8],
-            &o.domain,
+            o.domain(),
             |row| {
                 if row.target != setup.target {
                     return Err(Error::Stale);
@@ -663,20 +701,20 @@ impl NativeControl {
             base_version,
             weight_hold: self
                 .last_weight_change_ns
-                .is_some_and(|at| o.sampled_ns.saturating_sub(at) < MAX_AGE_NS),
+                .is_some_and(|at| o.sampled_ns().saturating_sub(at) < MAX_AGE_NS),
         });
         Ok(())
     }
 
     fn advance_snapshot(&mut self, prepared: PreparedSample, now: u64) -> Result<(), Error> {
         let setup = self.setup.as_ref().ok_or(Error::NotReady)?;
-        let sampled_ns = prepared.observation.sampled_ns;
+        let sampled_ns = prepared.observation.sampled_ns();
         match prepared.stage {
             PreparedSampleStage::Captured(snapshot) => {
                 let candidates = derive_candidates(
                     setup,
                     snapshot,
-                    prepared.observation.current_weight,
+                    &prepared.observation,
                     prepared.weight_hold,
                 )?;
                 self.prepared_sample = Some(PreparedSample {
@@ -687,7 +725,9 @@ impl NativeControl {
             }
             PreparedSampleStage::Derived(candidates) => {
                 let (snapshot, frozen) = candidates.finish();
-                signed_d01::check_scope(setup.boot_epoch)?;
+                prepared
+                    .observation
+                    .check_scope(setup.boot_epoch, setup.target)?;
                 let finished = now_ns();
                 if finished < now {
                     return Err(Error::Clock);
@@ -710,14 +750,14 @@ impl NativeControl {
     fn commit_snapshot(
         &mut self,
         snapshot: PreparedSnapshot,
-        observation: D01Observation,
+        observation: Observation,
         base_version: u64,
         frozen: Option<FrozenCandidates>,
     ) -> Result<(), Error> {
         let seq = self.snapshots.publish_single_capture(snapshot)?;
         self.sample = Some(Sample {
             seq,
-            at: observation.sampled_ns,
+            at: observation.sampled_ns(),
             base_version,
             observation,
         });
@@ -775,16 +815,8 @@ impl Setup {
         self.boot_epoch
     }
 
-    fn observe(
-        &self,
-        _now: u64,
-        previous: Option<&D01Observation>,
-    ) -> Result<D01Observation, Error> {
-        let o = signed_d01::observe(self.boot_epoch(), previous)?;
-        if o.domain.target != self.target {
-            return Err(Error::Stale);
-        }
-        Ok(o)
+    fn observe(&self, _now: u64, previous: Option<&Observation>) -> Result<Observation, Error> {
+        Observation::capture(self.boot_epoch(), self.target, previous)
     }
 
     fn key(&self, record: &DecisionRecordV3) -> Result<PlanKey, Error> {
@@ -809,8 +841,8 @@ impl Sample {
             rules_generation: setup.rules.generation,
             rules_hash: setup.rules.digest(),
             base_plan_version: self.base_version,
-            ledger_generation: self.observation.ledger_generation,
-            core_generation: self.observation.core_generation,
+            ledger_generation: self.observation.generations().0,
+            core_generation: self.observation.generations().1,
             snapshot_seq: self.seq,
             sampled_ns: self.at,
             now_ns: now,
@@ -845,11 +877,11 @@ pub(super) fn read_snapshot(
         let output = VerifiedSpan::verify_signed(caller, args[3], args[4] as usize, true)
             .map_err(|_| RpcError::Fault)?;
         let sample = state.sample.as_ref().ok_or(RpcError::Again)?;
-        signed_d01::check_scope(setup.boot_epoch).map_err(rpc_error)?;
-        let (ledger, cores) = (
-            sample.observation.ledger_generation,
-            sample.observation.core_generation,
-        );
+        sample
+            .observation
+            .check_scope(setup.boot_epoch, setup.target)
+            .map_err(rpc_error)?;
+        let (ledger, cores) = sample.observation.generations();
         let now = now_ns();
         state
             .snapshots
@@ -884,11 +916,22 @@ pub(super) fn read_snapshot(
 fn derive_candidates(
     setup: &Setup,
     snapshot: PreparedSnapshot,
-    weight: u16,
+    observation: &Observation,
     weight_hold: bool,
 ) -> Result<PreparedCandidates, Error> {
-    let current = ActionV2::GroupWeight(weight);
-    let values = ActionV2::values(DOMAIN)?;
+    if observation.domain().target != setup.target {
+        return Err(Error::Stale);
+    }
+    let current = observation.current();
+    let (used, healthy) = match observation {
+        Observation::Weight(_) => (None, Some(true)),
+        #[cfg(cyxia_business_task_services)]
+        Observation::Tokens { origin, .. } => (origin.used(), origin.healthy()),
+    };
+    let values = ActionV2::values(setup.target.domain)?;
+    if values.len() != 4 {
+        return Err(Error::Invalid);
+    }
     let current_index = values
         .iter()
         .position(|v| *v == current)
@@ -904,8 +947,8 @@ fn derive_candidates(
         &catalog,
         setup.catalog_digest,
         current,
-        None,
-        Some(true),
+        used,
+        healthy,
         false,
         |entries, digest| {
             if entries == catalog && digest == setup.catalog_digest {
@@ -915,6 +958,10 @@ fn derive_candidates(
             }
         },
         |value| {
+            #[cfg(cyxia_business_task_services)]
+            if let Observation::Tokens { origin, .. } = observation {
+                return Ok(origin.permits(value));
+            }
             Ok(values.iter().position(|v| *v == value).is_some_and(|i| {
                 i == current_index || (!weight_hold && current_index.abs_diff(i) == 1)
             }))
@@ -1024,15 +1071,15 @@ fn register_prepared(
     if record.decision_expires_ns > expires_ns || record.decision_expires_ns <= now {
         return Err(Error::Expired);
     }
-    signed_d01::recheck(setup.boot_epoch, setup.target, &sample.observation)?;
+    sample.observation.recheck(setup.boot_epoch, setup.target)?;
     let observation = &sample.observation;
     let snapshot = state.snapshots.frozen_for_owner_ref(
         setup.target,
-        observation.ledger_generation,
-        observation.core_generation,
+        observation.generations().0,
+        observation.generations().1,
         now,
         |target| {
-            if target == observation.domain.target {
+            if target == observation.domain().target {
                 Ok(())
             } else {
                 Err(Error::Stale)
@@ -1048,10 +1095,10 @@ fn register_prepared(
     // The proposed index only selects bytes from the locally frozen set.
     // The registration gate independently derives the rule and fallback.
     let local = view.selected(record.selected_index)?;
-    let selected = ActionV2::decode(DOMAIN, 1, local.action_payload)?;
+    let selected = ActionV2::decode(setup.target.domain, 1, local.action_payload)?;
     let reason_valid = match record.reason_code {
-        1 => selected == ActionV2::GroupWeight(sample.observation.current_weight),
-        2 => selected == ActionV2::GroupWeight(1),
+        1 => selected == sample.observation.current(),
+        2 => selected == ActionV2::GroupWeight(1) || selected == ActionV2::SpawnTokens(1),
         3 => true,
         _ => false,
     };
@@ -1072,7 +1119,7 @@ fn register_prepared(
             flags: 0,
         },
         PolicyActionV2 {
-            domain_id: DOMAIN,
+            domain_id: setup.target.domain,
             action_kind: 1,
             controller_epoch: context.controller_epoch,
             decision_seq: record.decision_seq,
@@ -1115,7 +1162,7 @@ fn register_prepared(
         decision_seq: record.decision_seq,
         sampled_ns: sample.at,
         expires_ns: record.decision_expires_ns,
-        weight_before: sample.observation.current_weight,
+        prior_action: sample.observation.current(),
         stage: Stage::Prepared,
     });
     Ok(())
@@ -1294,7 +1341,9 @@ pub(super) fn publish(
         if sample.seq != record.snapshot_seq || sample.base_version != state.desired.version() {
             return Err(RpcError::Stale);
         }
-        signed_d01::recheck(setup.boot_epoch, setup.target, &sample.observation)
+        sample
+            .observation
+            .recheck(setup.boot_epoch, setup.target)
             .map_err(rpc_error)?;
         // The checked sample and candidates were committed together. The
         // exact retained plan also binds the candidate digest from its
@@ -1431,7 +1480,10 @@ impl NativeControl {
             }
             Stage::Cancelled(_) => 5,
         };
-        if let Some(a) = self.desired.pending(DOMAIN, setup.target.object)? {
+        if let Some(a) = self
+            .desired
+            .pending(setup.target.domain, setup.target.object)?
+        {
             if a.key != key {
                 return Err(Error::Stale);
             }

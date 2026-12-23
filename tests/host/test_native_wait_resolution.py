@@ -98,7 +98,7 @@ class NativeWaitResolutionTests(unittest.TestCase):
             compiled = subprocess.run(
                 [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", str(path),
                  "-o", str(binary), "--cfg", 'feature="v0303-native-owner-trial"',
-                 "--cfg", 'feature="v0303-linux-process-trial"'],
+                 "--cfg", "cyxia_linux_process", "--cfg", 'feature="v0303-linux-process-trial"'],
                 capture_output=True, text=True, timeout=60)
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             ran = subprocess.run([str(binary), "refactor_wait_", "--test-threads=1"],

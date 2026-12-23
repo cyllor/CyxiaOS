@@ -244,7 +244,7 @@ def nic_argv(nic):
 def launch_argv(qemu, image, *, accel='tcg', display='none', disk=None, qmp=None,
                 cpus=4, ram_mib=1024, nic='none'):
     pc.require(display in ('none', 'cocoa', 'gtk', 'sdl'), 'unsupported display')
-    pc.require(type(cpus) is int and 1 <= cpus <= 4, 'PC runtime supports 1–4 CPUs')
+    pc.require(type(cpus) is int and 1 <= cpus <= 8, 'PC runtime supports 1–8 CPUs')
     pc.require(type(ram_mib) is int and 256 <= ram_mib <= 1024, 'PC runtime supports 256–1024 MiB')
     nic_args = nic_argv(nic)
     firmware = pc.pinned_qemu_firmware()

@@ -140,7 +140,16 @@ impl ScratchBlock {
         checkpoint().map_err(PollError::Checkpoint)?;
         self.poll(out, p).map_err(PollError::Driver)
     }
-    fn acknowledge(&mut self, _: Token) -> Result<(), DriverError> {
+    fn acknowledge_completion(&mut self, completion: Completion) -> Result<(), DriverError> {
+        let index = self.acknowledgments;
+        let expected = self.operations[index].unwrap_or(if self.flush {
+            Operation::Flush
+        } else {
+            Operation::Read(index as u64 * SECTORS_PER_TRANSFER)
+        });
+        if completion.token != Token(index as u8) || completion.operation != expected {
+            return Err(DriverError::Response);
+        }
         self.acknowledgments += 1; Ok(())
     }
     fn fence_for_recovery(&mut self) { self.fenced = true; }

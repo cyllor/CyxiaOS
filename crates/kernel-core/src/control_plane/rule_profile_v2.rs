@@ -156,6 +156,22 @@ impl<'a> Profile<'a> {
         })
     }
 
+    /// A boot profile may explicitly name a single deterministic scope.
+    /// This never grants an object or a candidate. The native owner still
+    /// checks its signed roster, live incarnation, rule and hard limits.
+    /// Wildcard, composite, trial and assisted profiles cannot redirect a
+    /// previously bound view to a different group.
+    pub fn single_rule_target(&self) -> Result<Option<(u16, u64)>, Error> {
+        if self.rule_count != 1 || get16(self.bytes, HEADER + 16)? != 0 {
+            return Ok(None);
+        }
+        let object = get64(self.bytes, HEADER + 8)?;
+        if matches!(object, 0 | u64::MAX) {
+            return Ok(None);
+        }
+        Ok(Some((get16(self.bytes, HEADER + 4)?, object)))
+    }
+
     /// Independent template catalog check. The rule ID names an exact
     /// trial-only rule; every template ordinal must occur in its list.
     /// Repeated ordinals in the template are intentional cycle entries.
@@ -378,6 +394,40 @@ mod tests {
         b[88..90].copy_from_slice(&3u16.to_le_bytes());
         b // second rank is zero, completing the canonical rank permutation.
     }
+    #[test]
+    fn explicit_scope_never_derives_target_authority_from_a_wildcard_or_trial() {
+        let mut b = sample();
+        b[36..38].copy_from_slice(&2u16.to_le_bytes());
+        for (policy, id, scope) in [
+            (0u16, 0x2000u64, Some((2, 0x2000))),
+            (0, 0, None),
+            (0, u64::MAX, None),
+            (1, 0x2000, None),
+            (2, 0x2000, None),
+        ] {
+            b[40..48].copy_from_slice(&id.to_le_bytes());
+            b[48..50].copy_from_slice(&policy.to_le_bytes());
+            assert_eq!(
+                Profile::parse(&b).unwrap().single_rule_target().unwrap(),
+                scope
+            );
+        }
+        b[48..50].copy_from_slice(&0u16.to_le_bytes());
+        let mut multiple = [0u8; 160];
+        multiple[..96].copy_from_slice(&b);
+        multiple[96..].copy_from_slice(&b[32..]);
+        multiple[16..20].copy_from_slice(&2u32.to_le_bytes());
+        multiple[20..24].copy_from_slice(&160u32.to_le_bytes());
+        multiple[96..100].copy_from_slice(&6u32.to_le_bytes());
+        assert_eq!(
+            Profile::parse(&multiple)
+                .unwrap()
+                .single_rule_target()
+                .unwrap(),
+            None
+        );
+    }
+
     #[test]
     fn profile_intersects_current_candidates_without_granting_execution() {
         let b = sample();

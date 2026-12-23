@@ -1,4 +1,5 @@
 """Adversarial replay tests; synthetic records are never native evidence."""
+import base64
 import copy
 from hashlib import sha256
 import json
@@ -6,14 +7,20 @@ from pathlib import Path
 import struct
 import time
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zlib
 
 from tools.verify_v0303_realtime_default import (
-    ANCHOR_PRIORITY, BUDGET_NS, DEADLINE_NS, EXIT_MARGIN_NS, PERIOD_NS,
-    PROBE_MAGIC, ROOT, TARGET, attest_production_qemu, capture_failure_observations,
-    check, checked_build, decode, verify_probe,
+    ANCHOR_PRIORITY, BUDGET_NS, DEADLINE_NS, EXIT_MARGIN_NS, NATIVE_TURN_NS, PERIOD_NS,
+    PROBE_MAGIC, ROOT, TARGET, EVIDENCE_INCONCLUSIVE, FAILURE_CLASSES, GUEST_CONTRACT,
+    HOST_OR_VERIFIER_FAILURE, HOST_TELEMETRY, MULTIPLE_NON_PASS_CAUSES, RT_LABELS, RUN_CASES,
+    MINIMUM_JOBS, TIMEOUT_INCONCLUSIVE, TIMEOUT_SECONDS, TRACE_LOSS, TRACE_LOSS_BOUND,
+    EvidenceFailure, GuestContractFailure, TraceLossFailure, attest_production_qemu,
+    capture_failure_observations, check, checked_build, classify_failure, decode,
+    execution_plan, judge_guest_contract, payload_row, periodic_capture_ready,
+    periodic_job_boundary, replay, summarize_failure_classes, verify_probe,
 )
 
 
@@ -51,9 +58,92 @@ def rows(case="periodic"):
     return result
 
 
-def uart(events):
+def uart(events, start=1):
     return b"".join(frame(i, f"{name} a={a} b={b} c={c}\n".encode())
-                    for i, (name, a, b, c) in enumerate(events, 1))
+                    for i, (name, a, b, c) in enumerate(events, start))
+
+
+def lossy(events=None, *, lost=1, position=None):
+    """Insert one bounded RT_TRACE_LOST record into a periodic event list."""
+    events = list(rows() if events is None else events)
+    if position is None:
+        position = next(index for index, row in enumerate(events)
+                        if row[0] == "RT_ANCHOR") + 1
+    events.insert(position, ("RT_TRACE_LOST", 2, lost, 0))
+    return events
+
+
+def periodic_tail(release, jobs=1):
+    """Fully observed closed periodic jobs starting at ``release``."""
+    events = []
+    for job in range(jobs):
+        start = release + job * PERIOD_NS
+        events += [("RT_RELEASE", 2, start, start + DEADLINE_NS),
+                   ("RT_SETTLE", 2, 2_000_000, 2_000_000),
+                   ("RT_SETTLE", 2, 1_000_000, 3_000_000),
+                   ("RT_COMPLETE", 2, start + 4_000_000, start + PERIOD_NS)]
+    return events
+
+
+def stop_periodic(*chunks, deadline=1.0, previous_deadline=None):
+    """Drive stop_periodic_observation with real framing over scripted chunks.
+
+    ``serial_read`` mirrors capture(): it appends every observed byte, decodes
+    frames and rejects failure rows through payload_row.  No byte is ever
+    removed from the captured stream by the harness or the verifier.
+    """
+    from tools.transport import FrameDecoder
+    from tools.verify_v0303_realtime_default import payload_row, stop_periodic_observation
+    now, commands, snapshots = [0.0], [], []
+    raw, events = bytearray(), []
+    decoder = FrameDecoder()
+    chunks = iter(chunks)
+
+    class Qmp:
+        running = False
+
+        def __init__(self):
+            self.deadline = previous_deadline
+
+        def execute(self, command):
+            commands.append((command, self.deadline))
+            self.running = command == "cont"
+
+    qmp = Qmp()
+
+    def serial_read():
+        if qmp.running:
+            raise AssertionError("UART must be drained while all CPUs are stopped")
+        chunk = next(chunks, b"")
+        raw.extend(chunk)
+        for payload in decoder.feed(chunk):
+            row = payload_row(payload)
+            if row is not None:
+                events.append(row)
+        if decoder.loss or decoder.corrupt:
+            raise ValueError("corrupt UART trace")
+
+    def snapshot():
+        if qmp.running:
+            raise AssertionError("snapshot must be taken while all CPUs are stopped")
+        snapshots.append(qmp.running)
+        return b""
+
+    def sleep(seconds):
+        assert seconds > 0
+        now[0] += seconds
+
+    error = None
+    with patch("tools.verify_v0303_realtime_default.time.monotonic", side_effect=lambda: now[0]), \
+         patch("tools.verify_v0303_realtime_default.time.sleep", side_effect=sleep):
+        try:
+            resumes = stop_periodic_observation(qmp, serial_read, decoder, events,
+                                                snapshot, deadline)
+        except (ValueError, TimeoutError) as caught:
+            error, resumes = caught, None
+    return {"resumes": resumes, "error": error, "commands": commands, "snapshots": snapshots,
+            "raw": bytes(raw), "events": events, "decoder": decoder, "qmp": qmp,
+            "now": now[0]}
 
 
 def reference_qmp():
@@ -66,6 +156,17 @@ def reference_qmp():
         records += [{"direction": "send", "message": {"execute": name, "id": seq}},
                     {"direction": "receive", "message": {"return": value, "id": seq}}]
     return records
+
+
+# D4 a4 attempt4 budget-off probe-1/2/3.bin as
+# (completed, total, wake, terms, progress). Start at a4f7d2b3.
+D4_BUDGET_TERMS = 1 << 32
+D4_BUDGET_SUM = 9_223_372_039_002_259_456
+D4_BUDGET_PROBES = {
+    "1": (2, D4_BUDGET_SUM, 50_549_769_504, D4_BUDGET_TERMS, 68_891_462),
+    "2": (0, 0, 0, D4_BUDGET_TERMS, 10_836_612),
+    "3": (2, D4_BUDGET_SUM, 50_535_987_168, D4_BUDGET_TERMS, 74_340_505),
+}
 
 
 class StartupWaitDiagnostics(unittest.TestCase):
@@ -551,9 +652,16 @@ class RealtimeDefaultTests(unittest.TestCase):
         good = rows()
         for bad in (good[1:], good + [good[3]], good[:8] + good[9:],
                     good[:10] + [good[10]] + good[10:],
-                    good + [("RT_TRACE_LOST", 2, 1, 0)],
+                    # A bounded loss after closed jobs is tolerated by OW07;
+                    # a saturated loss record is not.
+                    good + [("RT_TRACE_LOST", 2, 1, 1)],
                     good + [("RT_PROFILE", 1, 2, 3)],
-                    good + [("RT_RELEASE", 2, 2_500_000_000, 2_900_000_000)]):
+                    good + [("RT_RELEASE", 2, 2_500_000_000, 2_900_000_000),
+                            ("RT_RELEASE", 2, 3_000_000_000, 3_400_000_000)],
+                    good + [("RT_SETTLE", 2, 1_000_000, 1_000_000)],
+                    good + [("RT_RELEASE", 2, 2_500_000_000, 2_900_000_000),
+                            ("RT_SETTLE", 2, 1_000_000, 1_000_000),
+                            ("RT_SETTLE", 2, 30_000_000, 31_000_000)]):
             with self.subTest(bad=bad[-1]):
                 with self.assertRaises(ValueError):
                     check(bad, "periodic")
@@ -604,10 +712,13 @@ class RealtimeDefaultTests(unittest.TestCase):
             check(stopped_general, "budget")
 
     def test_per_cpu_trace_interleaving_does_not_change_job_order(self):
+        # Progress is published by CPU0's console path and can interleave with
+        # the single per-slot RT FIFO.  RT_ANCHOR still precedes the jobs it
+        # activates, so post-anchor progress evidence stays intact.
         interleaved = rows()
-        limit, anchor = interleaved.pop(4), interleaved.pop(4)
-        interleaved.insert(8, limit)
-        interleaved.insert(10, anchor)
+        first = interleaved.pop(6)
+        interleaved.insert(10, first)
+        interleaved.insert(5, interleaved.pop(4))
         self.assertEqual(check(interleaved, "periodic")["completed_jobs"], 3)
 
     def test_initial_zero_progress_is_not_execution_evidence(self):
@@ -630,13 +741,324 @@ class RealtimeDefaultTests(unittest.TestCase):
             check(two, "periodic")
         self.assertTrue(periodic_capture_ready(complete))
         release = 1_000_000_000 + 3 * PERIOD_NS
-        self.assertFalse(periodic_capture_ready(complete + [
-            ("RT_RELEASE", 2, release, release + DEADLINE_NS)]))
+        # Readiness is monotone, so a following release still triggers the
+        # bounded stop attempt; it is not itself a passing boundary because
+        # the next job is still open until RT_COMPLETE closes it.
+        ready = complete + [("RT_RELEASE", 2, release, release + DEADLINE_NS)]
+        self.assertTrue(periodic_capture_ready(ready))
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(ready, "periodic")
         stalled = [(name, 1, b, c) if name == "V020_SIGNED_BUSINESS_PROGRESS"
                    else (name, a, b, c) for name, a, b, c in complete]
         self.assertTrue(periodic_capture_ready(stalled))
         with self.assertRaises(ValueError):
             check(stalled, "periodic")
+        # Progress observed before RT_ANCHOR cannot stand in for post-anchor
+        # coexistence samples.
+        stale = two[:3] + [("V020_SIGNED_BUSINESS_PROGRESS", 7, 7, 7)] + two[3:]
+        self.assertFalse(periodic_capture_ready(stale))
+        with self.assertRaisesRegex(ValueError, "ordinary and periodic native tasks did not coexist"):
+            check(stale, "periodic")
+
+    def test_periodic_open_job_tail_is_not_a_pass(self):
+        complete = rows()
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        started = complete + [("RT_RELEASE", 2, release, release + DEADLINE_NS)]
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(started, "periodic")
+        # Release-only and release+settle tails are both an open in-flight job;
+        # validating their records does not make the trace a complete one.
+        settled = started + [("RT_SETTLE", 2, 2_000_000, 2_000_000),
+                             ("RT_SETTLE", 2, 1_000_000, 3_000_000)]
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(settled, "periodic")
+        exact = started + [("RT_SETTLE", 2, NATIVE_TURN_NS, (index + 1) * NATIVE_TURN_NS)
+                           for index in range(7)] + [
+            ("RT_SETTLE", 2, BUDGET_NS - 7 * NATIVE_TURN_NS, BUDGET_NS)]
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+            check(exact, "periodic")
+        # The same observed job is accepted only once RT_COMPLETE closes it.
+        closed = settled + [("RT_COMPLETE", 2, release + 4_000_000, release + PERIOD_NS)]
+        verdict = check(closed, "periodic")
+        self.assertEqual(verdict["completed_jobs"], 4)
+        self.assertEqual([job["next_release_ns"] for job in verdict["jobs"]],
+                         [1_500_000_000, 2_000_000_000, release, 3_000_000_000])
+        for bad in (closed + [("RT_RELEASE", 2, release + PERIOD_NS,
+                               release + PERIOD_NS + DEADLINE_NS)],
+                    started + [("RT_SETTLE", 2, 31_000_000, 31_000_000)],
+                    started + [("RT_SETTLE", 2, 1_000_000, 1_000_000),
+                               ("RT_SETTLE", 2, 30_000_000, 31_000_000)],
+                    complete + [("RT_SETTLE", 2, 1_000_000, 1_000_000)],
+                    complete + [("RT_STOP", 2, 1, 0)],
+                    complete + [("RT_TAIL", 2, 1_000_000, 1_100_000_000)]):
+            with self.subTest(bad=bad[-1]), self.assertRaises(ValueError):
+                check(bad, "periodic")
+
+    def test_stop_periodic_observation_resumes_to_a_complete_job_boundary(self):
+        from tools.verify_v0303_realtime_default import periodic_job_boundary
+        complete = rows()
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        tail = [("RT_RELEASE", 2, release, release + DEADLINE_NS),
+                ("RT_SETTLE", 2, 2_000_000, 2_000_000),
+                ("RT_SETTLE", 2, 1_000_000, 3_000_000),
+                ("RT_COMPLETE", 2, release + 4_000_000, release + PERIOD_NS)]
+        self.assertTrue(periodic_job_boundary(complete))
+        self.assertFalse(periodic_job_boundary(complete + tail[:1]))
+        self.assertFalse(periodic_job_boundary(complete + tail[:3]))
+        self.assertTrue(periodic_job_boundary(complete + tail))
+        tail_uart = uart(tail, len(complete) + 1)
+        cases = [(uart(complete) + tail_uart[:cut], tail_uart[cut:], uart(complete) + tail_uart)
+                 for cut in (2, 17, len(tail_uart) - 2)]
+        # No partial frame at all: the observed job is simply still open and
+        # the stop loop must resume until its RT_COMPLETE is read.
+        open_only = uart(complete) + uart(tail[:1], len(complete) + 1)
+        rest = uart(tail[1:], len(complete) + 2)
+        cases.append((open_only, rest, open_only + rest))
+        for first, second, observed in cases:
+            with self.subTest(first=len(first), second=len(second)):
+                result = stop_periodic(first, second)
+                self.assertIsNone(result["error"])
+                self.assertEqual(result["resumes"], 1)
+                self.assertEqual(result["commands"],
+                                 [("stop", 1.0), ("cont", 1.0), ("stop", 1.0)])
+                self.assertEqual(result["snapshots"], [False, False])
+                self.assertEqual(result["raw"], observed)
+                self.assertEqual(result["decoder"].frames, len(complete) + len(tail))
+                self.assertEqual((result["decoder"].buffer, result["decoder"].loss,
+                                  result["decoder"].corrupt), (b"", 0, 0))
+                self.assertEqual(check(result["events"], "periodic")["completed_jobs"], 4)
+                self.assertIsNone(result["qmp"].deadline)
+
+    def test_stop_periodic_observation_resumes_gap_to_resync_preserving_completed(self):
+        complete = rows()
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        open_job = [("RT_RELEASE", 2, release, release + DEADLINE_NS),
+                    ("RT_SETTLE", 2, 2_000_000, 2_000_000)]
+        loss = ("RT_TRACE_LOST", 2, 1, 0)
+        resync = release + PERIOD_NS
+        first = complete + open_job
+        second = [loss]
+        third = periodic_tail(resync, 1)
+        fourth = periodic_tail(resync + PERIOD_NS, 2)
+        chunks = [uart(first), uart(second, len(first) + 1),
+                  uart(third, len(first) + len(second) + 1),
+                  uart(fourth, len(first) + len(second) + len(third) + 1)]
+        result = stop_periodic(*chunks)
+        self.assertIsNone(result["error"])
+        # The loss does not reset the three completed jobs; the damaged open
+        # job is abandoned and the loop resumes until the next release
+        # resynchronises and closes its own job.
+        self.assertEqual(result["resumes"], 2)
+        self.assertEqual(result["commands"], [
+            ("stop", 1.0), ("cont", 1.0), ("stop", 1.0), ("cont", 1.0),
+            ("stop", 1.0)])
+        verdict = check(result["events"], "periodic")
+        self.assertEqual(verdict["status"], "PASS")
+        self.assertEqual(verdict["completed_jobs"], 4)
+        self.assertEqual([job["release"] for job in verdict["jobs"]],
+                         [1_000_000_000, 1_000_000_000 + PERIOD_NS,
+                          1_000_000_000 + 2 * PERIOD_NS, resync])
+        self.assertEqual(verdict["trace_loss"]["last_loss_position"], len(first))
+        self.assertEqual(verdict["trace_loss"]["resyncs"], [
+            {"position": len(first) + 1, "release_ns": resync, "lost": 1}])
+        self.assertEqual(verdict["trace_loss"]["resync_release_ns"], resync)
+        self.assertEqual(verdict["trace_loss"]["tolerated"], True)
+
+    def test_stop_periodic_observation_never_trims_partial_terminal_markers(self):
+        complete = rows()
+        base = uart(complete)
+        markers = (
+            (b"RT_STOP a=2 b=1 c=0\n", "stop without matching job debit"),
+            (b"RT_TAIL a=2 b=1000000 c=1100000000\n",
+             "cancelled grant does not match the unspent native job tail"),
+            (b"V020_SIGNED_RESIDENT_OVERRUN a=2 b=1 c=0\n",
+             "signed resident budget overrun"),
+            (b"V020_SIGNED_REPORT_LOSS a=1 b=0 c=0\n", "signed deferred report loss"),
+            (b"V020_STARTUP state=SECURE_DEGRADED reason=missing_startup_authority "
+             b"command=status\n", "guest reported failure"),
+        )
+        for payload, message in markers:
+            marker = frame(len(complete) + 1, payload)
+            for cut in (2, 17, len(marker) - 2):
+                with self.subTest(marker=payload[:30], cut=cut):
+                    first = base + marker[:cut]
+                    result = stop_periodic(first, marker[cut:])
+                    # The partial bytes are still in the raw evidence and the
+                    # resumed same-VM stop completed the frame; nothing was
+                    # deleted or rewritten to turn the failure into a PASS.
+                    self.assertEqual(result["raw"], base + marker)
+                    self.assertEqual(result["decoder"].frames, len(complete) + 1)
+                    self.assertEqual((result["decoder"].buffer, result["decoder"].loss,
+                                      result["decoder"].corrupt), (b"", 0, 0))
+                    self.assertEqual(result["commands"],
+                                     [("stop", 1.0), ("cont", 1.0), ("stop", 1.0)])
+                    if result["error"] is not None:
+                        self.assertEqual(result["resumes"], None)
+                        self.assertIsInstance(result["error"], ValueError)
+                        self.assertRegex(str(result["error"]), message)
+                    else:
+                        self.assertEqual(result["resumes"], 1)
+                    try:
+                        events = decode(result["raw"])
+                    except ValueError as error:
+                        self.assertRegex(str(error), message)
+                    else:
+                        with self.assertRaisesRegex(ValueError, message):
+                            check(events, "periodic")
+        # A bounded RT_TRACE_LOST is not a terminal marker, and it no longer
+        # resets the three completed jobs.  The partial bytes are still never
+        # trimmed: the stop loop resumes to finish the frame and then passes
+        # with the loss recorded, while a partial frame alone would still fail.
+        payload = b"RT_TRACE_LOST a=2 b=1 c=0\n"
+        marker = frame(len(complete) + 1, payload)
+        for cut in (2, 17, len(marker) - 2):
+            with self.subTest(marker="RT_TRACE_LOST", cut=cut):
+                first = base + marker[:cut]
+                result = stop_periodic(first, marker[cut:])
+                self.assertEqual(result["raw"], base + marker)
+                self.assertEqual(result["decoder"].frames, len(complete) + 1)
+                self.assertEqual((result["decoder"].buffer, result["decoder"].loss,
+                                  result["decoder"].corrupt), (b"", 0, 0))
+                self.assertIsNone(result["error"])
+                self.assertEqual(result["resumes"], 1)
+                self.assertEqual(result["commands"],
+                                 [("stop", 1.0), ("cont", 1.0), ("stop", 1.0)])
+                events = decode(result["raw"])
+                self.assertEqual(events[-1], ("RT_TRACE_LOST", 2, 1, 0))
+                verdict = check(events, "periodic")
+                self.assertEqual(verdict["completed_jobs"], MINIMUM_JOBS)
+                self.assertEqual(verdict["trace_loss"], {
+                    "observed": True, "lost": 1, "bound": TRACE_LOSS_BOUND,
+                    "reports": 1, "last_loss_position": len(complete),
+                    "resyncs": [], "resync_release_ns": None, "tolerated": True})
+
+    def test_stop_periodic_observation_resumes_bounded_loss_to_post_loss_closure(self):
+        complete = rows()
+        loss = ("RT_TRACE_LOST", 2, 1, 0)
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        post = periodic_tail(release, MINIMUM_JOBS)
+        first = uart(complete + [loss])
+        rest = uart(post, len(complete) + 2)
+        split = 17  # stop resumes inside the next frame after the loss
+        result = stop_periodic(first + rest[:split], rest[split:])
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["resumes"], 1)
+        self.assertEqual(result["commands"],
+                         [("stop", 1.0), ("cont", 1.0), ("stop", 1.0)])
+        self.assertEqual(result["raw"], first + rest)
+        self.assertEqual(result["decoder"].frames,
+                         len(complete) + 1 + len(post))
+        self.assertEqual((result["decoder"].buffer, result["decoder"].loss,
+                          result["decoder"].corrupt), (b"", 0, 0))
+        verdict = check(result["events"], "periodic")
+        self.assertEqual(verdict["status"], "PASS")
+        # Completed jobs are preserved across the interleaved loss and the
+        # intact chain continues: all six closed jobs remain valid evidence.
+        self.assertEqual(verdict["completed_jobs"], 2 * MINIMUM_JOBS)
+        self.assertEqual([job["release"] for job in verdict["jobs"]],
+                         [1_000_000_000 + job * PERIOD_NS for job in range(6)])
+        self.assertEqual(verdict["trace_loss"], {
+            "observed": True, "lost": 1, "bound": TRACE_LOSS_BOUND, "reports": 1,
+            "last_loss_position": len(complete),
+            "resyncs": [], "resync_release_ns": None, "tolerated": True})
+
+    def test_stop_periodic_observation_fails_closed_at_the_deadline(self):
+        complete = rows()
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        release_frame = frame(len(complete) + 1,
+                              f"RT_RELEASE a=2 b={release} c={release + DEADLINE_NS}\n".encode())
+        observed = uart(complete) + release_frame
+        result = stop_periodic(observed, deadline=0.12, previous_deadline=2.0)
+        self.assertIsInstance(result["error"], TimeoutError)
+        self.assertRegex(str(result["error"]), "complete job boundary")
+        self.assertIsNone(result["resumes"])
+        self.assertEqual(result["raw"], observed)
+        self.assertEqual(result["decoder"].buffer, b"")
+        self.assertEqual(result["events"][-1][0], "RT_RELEASE")
+        self.assertEqual({limit for _, limit in result["commands"]}, {0.12})
+        self.assertEqual(result["qmp"].deadline, 2.0)
+        self.assertEqual(result["now"], 0.12)
+        # An already expired allowance never runs a command or renews itself.
+        expired = stop_periodic(deadline=0.0)
+        self.assertIsInstance(expired["error"], TimeoutError)
+        self.assertEqual(expired["commands"], [])
+        # A shorter existing QMP deadline bounds the stop loop too.
+        bounded = stop_periodic(observed, deadline=1.0, previous_deadline=0.06)
+        self.assertIsInstance(bounded["error"], TimeoutError)
+        self.assertEqual({limit for _, limit in bounded["commands"]}, {0.06})
+        self.assertEqual(bounded["qmp"].deadline, 0.06)
+
+    def test_signed_report_loss_and_resident_failure_rows_fail_closed(self):
+        complete = rows()
+        failures = (
+            (("V020_SIGNED_REPORT_LOSS", 1, 0, 0), "signed deferred report loss"),
+            (("V020_SIGNED_RECOVERY_REPORT_LOSS", 1, 0, 0), "signed recovery report loss"),
+            (("V020_SIGNED_RESIDENT_OVERRUN", 2, 1, 0), "signed resident budget overrun"),
+            (("V020_SIGNED_RESIDENT_FAULT", 9, 0, 0), "signed resident fault"),
+            (("V020_SIGNED_RESIDENT_DEADLINE", 2, 1, 0), "signed resident deadline overrun"),
+            (("V020_SIGNED_RESIDENT_COORD_OVERRUN", 1, 2, 0),
+             "signed resident coordination overrun"),
+            (("V020_SIGNED_RESIDENT_ROLE_FAULT", 2, 1, 0), "signed resident role fault"),
+            (("V020_SIGNED_RESIDENT_EXIT", 2, 1, 0), "signed resident exit"),
+            (("SMP_ERROR", 1, 2, 3), "secondary CPU failure"),
+            (("SMP_ERROR_FAR", 1, 2, 3), "secondary CPU failure"),
+        )
+        for row, message in failures:
+            with self.subTest(row=row[0]):
+                with self.assertRaisesRegex(ValueError, message):
+                    check(complete + [row], "periodic")
+                with self.assertRaisesRegex(ValueError, message):
+                    decode(uart(complete + [row]))
+        # A malformed failure row is still a required marker, not ignorable text.
+        malformed = frame(len(complete) + 1, b"V020_SIGNED_REPORT_LOSS broken\n")
+        with self.assertRaisesRegex(ValueError, "malformed required UART marker"):
+            decode(uart(complete) + malformed)
+        degraded = frame(len(complete) + 1,
+                         b"V020_STARTUP state=SECURE_DEGRADED reason=roles_fenced command=status\n")
+        with self.assertRaisesRegex(ValueError, "guest reported failure"):
+            decode(uart(complete) + degraded)
+
+    def test_replay_rejects_in_flight_periodic_tail(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            complete = rows()
+            release = 1_000_000_000 + 3 * PERIOD_NS
+            events = complete + [("RT_RELEASE", 2, release, release + DEADLINE_NS),
+                                 ("RT_SETTLE", 2, 1_000_000, 1_000_000)]
+            (root / "serial.bin").write_bytes(uart(events))
+            terms = 1_000_000
+
+            def probes(completed):
+                for slot in range(1, 4):
+                    (root / f"probe-{slot}.bin").write_bytes(struct.pack(
+                        "<8Q", PROBE_MAGIC, completed, terms * (terms + 1) // 2,
+                        1, terms, terms, 0, 0))
+
+            probes(3)
+            with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+                replay(root, "periodic")
+            # Only RT_COMPLETE closes the next job; then the replay passes with
+            # the real four-job count, not three.
+            closed = events + [("RT_COMPLETE", 2, release + 4_000_000, release + PERIOD_NS)]
+            (root / "serial.bin").write_bytes(uart(closed))
+            probes(4)
+            replayed = replay(root, "periodic")
+            self.assertEqual(replayed["verdict"]["completed_jobs"], 4)
+            # A trailing bounded loss no longer resets the completed jobs: the
+            # four closed jobs stay valid evidence and the loss is recorded.
+            (root / "serial.bin").write_bytes(uart(closed + [("RT_TRACE_LOST", 2, 1, 0)]))
+            replayed = replay(root, "periodic")
+            self.assertEqual(replayed["verdict"]["completed_jobs"], 4)
+            self.assertEqual(replayed["verdict"]["trace_loss"]["lost"], 1)
+            self.assertTrue(replayed["verdict"]["trace_loss"]["tolerated"])
+            # A loss followed by an open in-flight job is still not a PASS.
+            next_release = release + PERIOD_NS
+            (root / "serial.bin").write_bytes(uart(
+                closed + [("RT_TRACE_LOST", 2, 1, 0),
+                          ("RT_RELEASE", 2, next_release,
+                           next_release + DEADLINE_NS)]))
+            with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary"):
+                replay(root, "periodic")
 
     def test_default_on_requires_real_attachment_and_a_decision(self):
         enabled = rows()
@@ -654,16 +1076,81 @@ class RealtimeDefaultTests(unittest.TestCase):
         terms = 1_000_000
         raw = struct.pack("<8Q", PROBE_MAGIC, 3, terms * (terms + 1) // 2,
                           2_500_000_000, terms, terms, 0, 0)
-        self.assertEqual(verify_probe(raw, "periodic", 3)["completed"], 3)
+        self.assertEqual(verify_probe(raw, "periodic", 3, slot="2")["completed"], 3)
         for index in (0, 2, 4, 6):
             altered = bytearray(raw)
             altered[index * 8] ^= 1
             with self.assertRaises(ValueError):
-                verify_probe(altered, "periodic", 3)
+                verify_probe(altered, "periodic", 3, slot="2")
         with self.assertRaises(ValueError):
-            verify_probe(raw, "budget", 0)
+            verify_probe(raw, "budget", 0, slot="2")
         with self.assertRaises(ValueError):
-            verify_probe(raw, "periodic", 4)
+            verify_probe(raw, "periodic", 4, slot="2")
+
+    def test_probe_scope_allows_general_completion_on_budget_off(self):
+        terms = D4_BUDGET_TERMS
+        self.assertEqual(D4_BUDGET_SUM, terms * (terms + 1) // 2)
+        raw = {slot: struct.pack("<8Q", PROBE_MAGIC, *values, 0, 0)
+               for slot, values in D4_BUDGET_PROBES.items()}
+        rt = verify_probe(raw["2"], "budget", 0, slot="2")
+        self.assertEqual((rt["completed"], rt["sum"], rt["sleep_until_ns"], rt["last_iteration"]),
+                         (0, 0, 0, 10_836_612))
+        for slot in ("1", "3"):
+            completed, total, wake, _, progress = D4_BUDGET_PROBES[slot]
+            general = verify_probe(raw[slot], "budget", 1, slot=slot)
+            self.assertEqual((general["completed"], general["sum"], general["sleep_until_ns"],
+                              general["terms"], general["last_iteration"]),
+                             (completed, total, wake, terms, progress))
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "serial.bin").write_bytes(uart(rows("budget")))
+            for slot, value in raw.items():
+                (root / f"probe-{slot}.bin").write_bytes(value)
+            replayed = replay(root, "budget", "off")
+            self.assertEqual(replayed["verdict"]["status"], "PASS")
+            self.assertEqual([replayed["probes"][slot]["completed"] for slot in ("1", "2", "3")],
+                             [2, 0, 2])
+            # The GENERAL probe fix does not turn a lost RT trace into a PASS.
+            (root / "serial.bin").write_bytes(uart(
+                rows("budget") + [("RT_TRACE_LOST", 2, 1, 0)]))
+            with self.assertRaises(ValueError):
+                replay(root, "budget", "off")
+
+    def test_probe_slot_scope_rejects_zero_and_malformed_structures(self):
+        fields = ("magic", "completed", "total", "wake", "terms", "progress",
+                  "reserved0", "reserved1")
+        general, rt = D4_BUDGET_PROBES["1"], D4_BUDGET_PROBES["2"]
+
+        def probe(values):
+            return struct.pack("<8Q", PROBE_MAGIC, *values, 0, 0)
+
+        def alter(values, **changes):
+            words = dict(zip(fields, (PROBE_MAGIC, *values, 0, 0)))
+            words.update(changes)
+            return struct.pack("<8Q", *(words[field] for field in fields))
+
+        self.assertEqual(probe(general), alter(general))
+        self.assertEqual(probe(rt), alter(rt))
+        self.assertEqual(verify_probe(probe(general), "budget", 1, slot="1")["completed"], 2)
+        self.assertEqual(verify_probe(probe(rt), "budget", 0, slot="2")["completed"], 0)
+        for bad in (b"\0" * 64, alter(general, magic=0), alter(general, magic=PROBE_MAGIC ^ 1),
+                    alter(general, terms=1_000_000), alter(general, reserved0=1),
+                    alter(general, reserved1=1), alter(general, progress=0),
+                    alter(general, progress=1), alter(general, progress=D4_BUDGET_TERMS + 2),
+                    alter(general, completed=0), alter(general, completed=0, total=0),
+                    alter(general, total=0), alter(general, total=D4_BUDGET_TERMS),
+                    alter(general, total=D4_BUDGET_SUM + 1), alter(general, wake=0),
+                    alter(general, completed=2, wake=0)):
+            with self.subTest(scope="general", bad=bad.hex()), self.assertRaises(ValueError):
+                verify_probe(bad, "budget", 1, slot="1")
+        for bad in (alter(rt, magic=0), alter(rt, terms=1_000_000), alter(rt, progress=0),
+                    alter(rt, progress=D4_BUDGET_TERMS), alter(rt, progress=D4_BUDGET_TERMS + 2),
+                    alter(rt, completed=1), alter(rt, completed=1, total=D4_BUDGET_SUM, wake=1),
+                    alter(rt, total=D4_BUDGET_SUM), alter(rt, wake=1)):
+            with self.subTest(scope="rt", bad=bad.hex()), self.assertRaises(ValueError):
+                verify_probe(bad, "budget", 0, slot="2")
+        with self.assertRaises(ValueError):
+            verify_probe(probe(general), "budget", 1, slot="4")
 
     def test_build_profile_rejects_selftest_and_unsigned_production(self):
         with TemporaryDirectory() as temporary:
@@ -681,7 +1168,7 @@ class RealtimeDefaultTests(unittest.TestCase):
                  "target": {"name": "cyxia-kernel", "kind": ["bin"]},
                  "profile": {"test": False}, "executable": str(executable),
                  "features": ["default", "v0199-local-native", "v020-production", "v0303-realtime",
-                              "legacy-desktop", "selftest", "smp-selftest"]},
+                              "legacy-desktop", "selftest", "smp-selftest", "v0303-linux-process-trial"]},
                 {"reason": "build-script-executed", "package_id": "kernel-id", "out_dir": str(out),
                  "cfgs": ["cyxia_startup_catalog", "cyxia_signed_resident", "cyxia_business_package",
                           "cyxia_business_realtime", "cyxia_control_plane_disabled",
@@ -695,13 +1182,40 @@ class RealtimeDefaultTests(unittest.TestCase):
 
             write(records)
             self.assertEqual(checked_build(path, base, signed=True)["executable"], str(executable))
+            from tools.verify_v0303_realtime_default import DOMAIN_TRIAL, checked_catalog_build
+            trial = copy.deepcopy(records)
+            trial[1]["cfgs"].remove("cyxia_business_realtime")
+            trial[1]["cfgs"].append("cyxia_mobile_roots")
+            options = dict(signed=True, control_plane="off", realtime=False, domain_budget_trial=True)
+            write(trial)
+            with self.assertRaises(ValueError):
+                checked_catalog_build(path, base, **options)
+            trial[0]["features"].append(DOMAIN_TRIAL)
+            write(trial)
+            self.assertIn(DOMAIN_TRIAL, checked_catalog_build(path, base, **options)["features"])
+            with self.assertRaises(ValueError):
+                checked_catalog_build(path, base, signed=True, control_plane="off", realtime=False)
+            trial[1]["cfgs"].append("cyxia_completion_supply")
+            write(trial)
+            with self.assertRaises(ValueError):
+                checked_catalog_build(path, base, **options)
             for forbidden in ("v0303-realtime-selftest", "v0303-realtime-strict-selftest",
-                              "v020-production-diagnostic", "v0303-linux-process-trial"):
+                              "v020-production-diagnostic", "v0303-linux-vm-trial"):
                 changed = copy.deepcopy(records)
                 changed[0]["features"].append(forbidden)
                 write(changed)
                 with self.assertRaises(ValueError):
                     checked_build(path, base, signed=True)
+            mixed = copy.deepcopy(records)
+            mixed[1]["cfgs"].append("cyxia_linux_process")
+            write(mixed)
+            with self.assertRaises(ValueError):
+                checked_build(path, base, signed=True)
+            missing = copy.deepcopy(records)
+            missing[0]["features"].remove("v0303-linux-process-trial")
+            write(missing)
+            with self.assertRaises(ValueError):
+                checked_build(path, base, signed=True)
             write(records)
             with self.assertRaises(ValueError):
                 checked_build(path, base, signed=False)
@@ -713,6 +1227,607 @@ class RealtimeDefaultTests(unittest.TestCase):
             write(enabled)
             self.assertEqual(checked_build(path, base, signed=True, control_plane="on")["executable"],
                              str(executable))
+
+
+class BoundedTraceLossTests(unittest.TestCase):
+    """OW07 follow-up: interleaved loss keeps valid completed jobs and chain."""
+
+    ANCHOR = 1_000_000_000
+
+    def test_bounded_loss_does_not_reset_three_completed_jobs(self):
+        events = lossy()
+        position = events.index(("RT_TRACE_LOST", 2, 1, 0))
+        verdict = check(events, "periodic")
+        self.assertEqual(verdict["status"], "PASS")
+        self.assertEqual(verdict["completed_jobs"], 3)
+        self.assertEqual(verdict["trace_loss"], {
+            "observed": True, "lost": 1, "bound": TRACE_LOSS_BOUND, "reports": 1,
+            "last_loss_position": position, "resyncs": [],
+            "resync_release_ns": None, "tolerated": True})
+        self.assertEqual([job["release"] for job in verdict["jobs"]],
+                         [self.ANCHOR, self.ANCHOR + PERIOD_NS,
+                          self.ANCHOR + 2 * PERIOD_NS])
+        self.assertEqual(decode(uart(events)), events)
+        # A bounded loss after the three closed jobs preserves them too.
+        after = rows() + [("RT_TRACE_LOST", 2, 1, 0)]
+        after_verdict = check(after, "periodic")
+        self.assertEqual(after_verdict["completed_jobs"], 3)
+        self.assertTrue(after_verdict["trace_loss"]["tolerated"])
+
+    def test_no_loss_verdict_keeps_old_fields_and_appends_empty_trace_loss(self):
+        verdict = check(rows(), "periodic")
+        self.assertEqual(verdict["trace_loss"], {
+            "observed": False, "lost": 0, "bound": TRACE_LOSS_BOUND, "reports": 0,
+            "last_loss_position": None, "resyncs": [], "resync_release_ns": None,
+            "tolerated": False})
+        self.assertEqual(set(verdict), {
+            "status", "case", "mode", "control_plane", "epoch", "completed_jobs", "jobs",
+            "cpu_ns", "response_ns", "anchor_ns", "stopped_cpu_ns", "stop_reason",
+            "cancelled_tail_ns", "ordinary_progress", "trace_loss",
+            "hardware_qualification", "formal_verdict"})
+        self.assertFalse(check(rows("budget"), "budget")["trace_loss"]["observed"])
+
+    def test_loss_bound_is_cumulative_not_ring_size_and_inclusive(self):
+        self.assertEqual(TRACE_LOSS_BOUND, 4096)
+        realtime = (ROOT / "kernel/src/arch/aarch64/production/signed_business/realtime.rs"
+                    ).read_text(encoding="utf-8")
+        self.assertIn("const RECORDS: usize = 192;", realtime)
+        self.assertEqual(check(lossy(lost=TRACE_LOSS_BOUND), "periodic")["trace_loss"]["lost"],
+                         TRACE_LOSS_BOUND)
+        for lost in (0, TRACE_LOSS_BOUND + 1, 1 << 32):
+            with self.subTest(lost=lost), self.assertRaisesRegex(
+                    TraceLossFailure, "bounded real-time trace overflow") as caught:
+                check(lossy(lost=lost), "periodic")
+            self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
+        for lost in (1, TRACE_LOSS_BOUND):
+            events = lossy(lost=lost)
+            events[events.index(("RT_TRACE_LOST", 2, lost, 0))] = (
+                "RT_TRACE_LOST", 2, lost, 1)
+            with self.subTest(saturated=lost), self.assertRaisesRegex(
+                    TraceLossFailure, "bounded real-time trace overflow") as caught:
+                check(events, "periodic")
+            self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
+
+    def test_loss_owner_and_nondecreasing_count_are_required(self):
+        for owner in (0, 1, 3):
+            events = lossy()
+            events[events.index(("RT_TRACE_LOST", 2, 1, 0))] = (
+                "RT_TRACE_LOST", owner, 1, 0)
+            with self.subTest(owner=owner), self.assertRaisesRegex(
+                    TraceLossFailure, "bounded real-time trace overflow"):
+                check(events, "periodic")
+        position = next(index for index, row in enumerate(rows())
+                        if row[0] == "RT_ANCHOR") + 1
+        events = rows()
+        events.insert(position, ("RT_TRACE_LOST", 2, 5, 0))
+        events.insert(position + 1, ("RT_TRACE_LOST", 2, 4, 0))
+        with self.assertRaisesRegex(TraceLossFailure,
+                                    "bounded real-time trace overflow"):
+            check(events, "periodic")
+        events = rows()
+        events.insert(position, ("RT_TRACE_LOST", 2, 2, 0))
+        events.insert(position + 1, ("RT_TRACE_LOST", 2, 5, 0))
+        verdict = check(events, "periodic")
+        self.assertEqual(verdict["completed_jobs"], 3)
+        self.assertEqual(verdict["trace_loss"]["reports"], 2)
+        self.assertEqual(verdict["trace_loss"]["lost"], 5)
+        self.assertEqual(verdict["trace_loss"]["last_loss_position"], position + 1)
+        self.assertEqual(verdict["trace_loss"]["resyncs"], [])
+
+    def test_bounded_loss_does_not_cover_three_missing_jobs(self):
+        two = rows()
+        releases = [index for index, row in enumerate(two) if row[0] == "RT_RELEASE"]
+        two = two[:releases[2]] + two[releases[2] + 4:]
+        self.assertEqual(sum(row[0] == "RT_COMPLETE" for row in two), 2)
+        with self.assertRaisesRegex(ValueError,
+                                    "insufficient complete periodic jobs"):
+            check(two, "periodic")
+        with self.assertRaisesRegex(TraceLossFailure,
+                                    "insufficient complete periodic jobs"):
+            check(lossy(two, lost=3), "periodic")
+        with self.assertRaisesRegex(TraceLossFailure,
+                                    "insufficient complete periodic jobs"):
+            check(two + [("RT_TRACE_LOST", 2, 1, 0)], "periodic")
+
+    def test_bounded_loss_does_not_reset_an_open_chain_or_allow_stop_tail(self):
+        opened = lossy()
+        last_complete = max(index for index, row in enumerate(opened)
+                            if row[0] == "RT_COMPLETE")
+        opened = opened[:last_complete] + opened[last_complete + 1:]
+        with self.assertRaisesRegex(TraceLossFailure,
+                                    "does not end at a completed job boundary"):
+            check(opened, "periodic")
+        release = self.ANCHOR + 3 * PERIOD_NS
+        with self.assertRaisesRegex(TraceLossFailure,
+                                    "does not end at a completed job boundary"):
+            check(lossy() + [("RT_RELEASE", 2, release, release + DEADLINE_NS)],
+                  "periodic")
+        loss_position = next(index for index, row in enumerate(lossy())
+                             if row[0] == "RT_TRACE_LOST")
+        for row, message in (
+                (("RT_STOP", 2, 1, 0), "stop without matching job debit"),
+                (("RT_TAIL", 2, 1_000_000, 1_100_000_000),
+                 "cancelled grant does not match the unspent native job tail")):
+            events = lossy()
+            events.insert(loss_position + 1, row)
+            with self.subTest(row=row[0]), self.assertRaisesRegex(
+                    ValueError, message) as caught:
+                check(events, "periodic")
+            self.assertNotIsInstance(caught.exception, TraceLossFailure)
+            with self.subTest(row=row[0], where="after-closed-chain"), \
+                    self.assertRaisesRegex(ValueError, message):
+                check(lossy() + [row], "periodic")
+
+    def test_budget_trace_loss_fails_with_the_original_trace_loss_text(self):
+        for events in (rows("budget") + [("RT_TRACE_LOST", 2, 1, 0)],
+                       lossy(rows("budget"), lost=1)):
+            with self.subTest(events=len(events)), self.assertRaisesRegex(
+                    TraceLossFailure, "bounded real-time trace overflow") as caught:
+                check(events, "budget")
+            self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
+
+    def test_loss_explained_gap_resyncs_at_next_release_preserving_completed(self):
+        # Four jobs: drop the first settle of job 2 and insert a loss after
+        # job 1's complete.  The open job is damaged; the walk abandons it and
+        # resynchronises at job 3's release.  Jobs 1, 3 and 4 remain valid.
+        events = rows() + periodic_tail(self.ANCHOR + 3 * PERIOD_NS, 1)
+        settles = [index for index, row in enumerate(events) if row[0] == "RT_SETTLE"]
+        del events[settles[2]]
+        completes = [index for index, row in enumerate(events) if row[0] == "RT_COMPLETE"]
+        events.insert(completes[0] + 1, ("RT_TRACE_LOST", 2, 1, 0))
+        verdict = check(events, "periodic")
+        self.assertEqual(verdict["completed_jobs"], 3)
+        self.assertEqual([job["release"] for job in verdict["jobs"]],
+                         [self.ANCHOR, self.ANCHOR + 2 * PERIOD_NS,
+                          self.ANCHOR + 3 * PERIOD_NS])
+        resync = self.ANCHOR + 2 * PERIOD_NS
+        resync_position = next(index for index, row in enumerate(events)
+                               if row[0] == "RT_RELEASE" and row[2] == resync)
+        self.assertEqual(verdict["trace_loss"], {
+            "observed": True, "lost": 1, "bound": TRACE_LOSS_BOUND, "reports": 1,
+            "last_loss_position": completes[0] + 1,
+            "resyncs": [{"position": resync_position, "release_ns": resync, "lost": 1}],
+            "resync_release_ns": resync, "tolerated": True})
+        # Without any loss the same missing settle is the original hard error.
+        strict = [row for row in events if row[0] != "RT_TRACE_LOST"]
+        with self.assertRaisesRegex(ValueError,
+                                    "actual CPU does not reconcile with job budget"):
+            check(strict, "periodic")
+
+    def test_gap_resync_requires_a_later_scheduled_release(self):
+        events = rows() + periodic_tail(self.ANCHOR + 3 * PERIOD_NS, 1)
+        settles = [index for index, row in enumerate(events) if row[0] == "RT_SETTLE"]
+        del events[settles[2]]
+        completes = [index for index, row in enumerate(events) if row[0] == "RT_COMPLETE"]
+        events.insert(completes[0] + 1, ("RT_TRACE_LOST", 2, 1, 0))
+        release = next(index for index, row in enumerate(events)
+                       if row[0] == "RT_RELEASE"
+                       and row[2] == self.ANCHOR + 2 * PERIOD_NS)
+        row = events[release]
+        events[release] = ("RT_RELEASE", 2, row[2] + 1, row[3] + 1)
+        with self.assertRaisesRegex(
+                ValueError, "trace loss did not resynchronise at a later periodic obligation"):
+            check(events, "periodic")
+
+    def test_periodic_readiness_and_boundary_preserve_completed_across_loss(self):
+        self.assertTrue(periodic_capture_ready(lossy()))
+        self.assertTrue(periodic_capture_ready(rows() + [("RT_TRACE_LOST", 2, 1, 0)]))
+        self.assertTrue(periodic_job_boundary(rows() + [("RT_TRACE_LOST", 2, 1, 0)]))
+        two = rows()
+        releases = [index for index, row in enumerate(two) if row[0] == "RT_RELEASE"]
+        two = two[:releases[2]] + two[releases[2] + 4:]
+        self.assertFalse(periodic_capture_ready(two))
+        self.assertFalse(periodic_capture_ready(two + [("RT_TRACE_LOST", 2, 1, 0)]))
+        # A bounded loss is not terminal; a trailing valid release keeps the
+        # boundary open until RT_COMPLETE closes it.
+        release = self.ANCHOR + 3 * PERIOD_NS
+        self.assertFalse(periodic_job_boundary(
+            lossy() + [("RT_RELEASE", 2, release, release + DEADLINE_NS)]))
+        self.assertTrue(periodic_job_boundary(lossy() + periodic_tail(release)))
+        self.assertTrue(periodic_job_boundary(lossy() + [("RT_STOP", 2, 1, 0)]))
+        # After a loss-explained gap the damaged job is abandoned: the walk is
+        # closed for the boundary but not ready until the next release closes
+        # and the preserved jobs plus the resynchronised job reach three.
+        gap = rows() + periodic_tail(self.ANCHOR + 3 * PERIOD_NS, 1)
+        settles = [index for index, row in enumerate(gap) if row[0] == "RT_SETTLE"]
+        del gap[settles[2]]
+        completes = [index for index, row in enumerate(gap) if row[0] == "RT_COMPLETE"]
+        gap.insert(completes[0] + 1, ("RT_TRACE_LOST", 2, 1, 0))
+        resync_position = next(index for index, row in enumerate(gap)
+                               if row[0] == "RT_RELEASE"
+                               and row[2] == self.ANCHOR + 2 * PERIOD_NS)
+        before_resync = gap[:resync_position]
+        self.assertFalse(periodic_capture_ready(before_resync))
+        self.assertTrue(periodic_job_boundary(before_resync))
+        self.assertTrue(periodic_capture_ready(gap))
+        self.assertTrue(periodic_job_boundary(gap))
+
+
+class NonPassFailurePolicyTests(unittest.TestCase):
+    """O3/O4: structured non-PASS classes without changing PASS or the plan."""
+
+    def test_plan_still_pins_90s_and_one_run_per_case(self):
+        self.assertEqual(TIMEOUT_SECONDS, 90)
+        plan = execution_plan(tuple(RUN_CASES))
+        self.assertEqual(plan["runs_per_case"], 1)
+        self.assertEqual(plan["timeout_seconds"], 90)
+        self.assertEqual(plan["cases"], list(RUN_CASES))
+        self.assertEqual(plan["profiles"], {
+            "periodic-on": {"workload": "periodic", "control_plane": "on"},
+            "periodic-off": {"workload": "periodic", "control_plane": "off"},
+            "budget-off": {"workload": "budget", "control_plane": "off"}})
+        self.assertNotIn("host_telemetry", plan)
+        self.assertNotIn("failure_class", plan)
+        self.assertEqual(plan["trace_loss_bound"], TRACE_LOSS_BOUND)
+        self.assertEqual(plan["trace_loss_bound"], 4096)
+
+    def test_classifier_distinguishes_timeout_guest_evidence_trace_and_host(self):
+        timeout = TimeoutError("fixed native run did not reach the registered outcome")
+        guest = GuestContractFailure("guest reported failure")
+        trace = TraceLossFailure("bounded real-time trace overflow")
+        evidence = EvidenceFailure("corrupt UART trace")
+        host = OSError("Popen failed")
+        for error, expected in ((timeout, TIMEOUT_INCONCLUSIVE), (guest, GUEST_CONTRACT),
+                                (trace, TRACE_LOSS), (evidence, EVIDENCE_INCONCLUSIVE),
+                                (host, HOST_OR_VERIFIER_FAILURE)):
+            with self.subTest(expected=expected):
+                message = str(error)
+                self.assertEqual(classify_failure(error), expected)
+                self.assertIn(expected, FAILURE_CLASSES)
+                self.assertEqual(str(error), message)
+        # Exception compatibility: the new classes are still ValueError.
+        self.assertIsInstance(trace, ValueError)
+        self.assertIsInstance(guest, ValueError)
+        self.assertIsInstance(evidence, ValueError)
+        # A trace-loss gate error stays TRACE_LOSS even without the marker class.
+        self.assertEqual(classify_failure(ValueError("bounded real-time trace overflow")), TRACE_LOSS)
+        self.assertEqual(classify_failure(ValueError("unexpected raw error")), EVIDENCE_INCONCLUSIVE)
+        self.assertEqual(classify_failure(ValueError("source changed"),
+                                         default=HOST_OR_VERIFIER_FAILURE),
+                         HOST_OR_VERIFIER_FAILURE)
+        self.assertEqual(summarize_failure_classes([TIMEOUT_INCONCLUSIVE] * 3), TIMEOUT_INCONCLUSIVE)
+        self.assertEqual(summarize_failure_classes([TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT]),
+                         MULTIPLE_NON_PASS_CAUSES)
+
+    def test_rt_trace_lost_stays_fail_closed_and_classified_as_trace_loss(self):
+        self.assertIn("RT_TRACE_LOST", RT_LABELS)
+        # Decode retains the loss record; it no longer aborts capture at read time.
+        self.assertEqual(payload_row(b"RT_TRACE_LOST a=2 b=1 c=0\n"),
+                         ("RT_TRACE_LOST", 2, 1, 0))
+        self.assertEqual(decode(uart(rows() + [("RT_TRACE_LOST", 2, 1, 0)]))[-1],
+                         ("RT_TRACE_LOST", 2, 1, 0))
+        # A bounded loss after three closed jobs no longer resets them: it is
+        # tolerated, recorded and still does not manufacture extra jobs.
+        loss = rows() + [("RT_TRACE_LOST", 2, 1, 0)]
+        verdict = check(loss, "periodic")
+        self.assertEqual(verdict["completed_jobs"], 3)
+        self.assertEqual(verdict["trace_loss"]["lost"], 1)
+        self.assertTrue(verdict["trace_loss"]["tolerated"])
+        # Out-of-bound, saturated and budget losses keep the original exact
+        # trace-loss text and O3 TRACE_LOSS class.
+        saturated = lossy()
+        saturated[saturated.index(("RT_TRACE_LOST", 2, 1, 0))] = ("RT_TRACE_LOST", 2, 1, 1)
+        for events, case in ((lossy(lost=TRACE_LOSS_BOUND + 1), "periodic"),
+                             (saturated, "periodic"),
+                             (rows("budget") + [("RT_TRACE_LOST", 2, 1, 0)], "budget")):
+            with self.subTest(case=case), self.assertRaisesRegex(
+                    TraceLossFailure, "bounded real-time trace overflow") as caught:
+                check(events, case)
+            self.assertEqual(classify_failure(caught.exception), TRACE_LOSS)
+        # Passing verdicts never acquire a failure class.
+        self.assertNotIn("failure_class", check(rows(), "periodic"))
+        self.assertNotIn("failure_class", check(rows("budget"), "budget"))
+
+    def test_contract_judge_errors_are_tagged_as_guest_contract(self):
+        release = 1_000_000_000 + 3 * PERIOD_NS
+        started = rows() + [("RT_RELEASE", 2, release, release + DEADLINE_NS)]
+        with self.assertRaisesRegex(ValueError, "does not end at a completed job boundary") as caught:
+            judge_guest_contract(check, started, "periodic")
+        self.assertIsInstance(caught.exception, GuestContractFailure)
+        self.assertEqual(classify_failure(caught.exception), GUEST_CONTRACT)
+
+    def test_host_telemetry_entry_is_the_existing_runner_speed_proxy(self):
+        self.assertEqual(HOST_TELEMETRY["runner_speed_proxy"],
+                         "artifacts/realtime-default-host/runner-speed.json")
+        self.assertEqual(HOST_TELEMETRY["producer"], "tools/realtime_ci_inputs.py host-phase")
+        self.assertIn("never an RT verdict input", HOST_TELEMETRY["purpose"])
+        workflow = (ROOT / ".github/workflows/v0303-realtime-trial.yml").read_text(encoding="utf-8")
+        self.assertIn(HOST_TELEMETRY["runner_speed_proxy"], workflow)
+        self.assertIn("realtime_ci_inputs.py host-phase", workflow)
+
+
+class CaptureFailureClassificationTests(unittest.TestCase):
+    """Drive capture() with scripted QMP/ringbuf failures; no QEMU is started."""
+
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.kernel = self.root / "kernel.elf"
+        self.kernel.write_bytes(b"kernel")
+        self.qemu = self.root / "qemu-system-aarch64"
+        self.qemu.write_bytes(b"qemu")
+        self.source = self.root / "qemu-source"
+        (self.source / "pc-bios").mkdir(parents=True)
+        self.fixture = self.root / "fixture"
+        self.fixture.mkdir()
+
+    def capture(self, payload=b"", *, early_exit=False, control_plane="on",
+                case="periodic"):
+        from tools import verify_v0303_realtime_default as verifier
+        clock = [0.0]
+        cpus = [{"cpu-index": i, "thread-id": 100 + i, "target": "aarch64",
+                 "qom-type": "cortex-a53-arm-cpu"} for i in range(4)]
+
+        class Qmp:
+            def __init__(self, transport, deadline=None):
+                self.transcript = []
+                self.deadline = deadline
+                self.reads = 0
+                self.sequence = 0
+
+            def receive(self, deadline):
+                return "QMP greeting"
+
+            def execute(self, command, args=None):
+                self.sequence += 1
+                self.transcript.append({"direction": "send",
+                                        "message": {"execute": command,
+                                                    "id": self.sequence}})
+                if command == "ringbuf-read":
+                    self.reads += 1
+                    value = base64.b64encode(
+                        payload if self.reads == 1 else b"").decode("ascii")
+                elif command == "query-status":
+                    value = {"running": False, "status": "paused"}
+                elif command == "query-cpus-fast":
+                    value = cpus
+                else:
+                    value = {}
+                self.transcript.append({"direction": "receive",
+                                        "message": {"return": value,
+                                                    "id": self.sequence}})
+                return value
+
+        class Proc:
+            returncode = 0
+
+            def poll(self):
+                return 1 if early_exit else None
+
+        class Transport:
+            def close(self):
+                pass
+
+        def sleep(seconds):
+            clock[0] += max(seconds, 1000.0)
+
+        with patch.object(verifier, "probe_locations", return_value={}), \
+                patch("v020_g1_genesis.verify_image"), \
+                patch("verify_v13_storage_faults.copy_sparse"), \
+                patch("v020_production_qemu.qemu_args",
+                      return_value=["qemu-system-aarch64", "-m", "128M"]), \
+                patch("v020_production_qemu.shutdown"), \
+                patch("verify_smp.boot_ram_mib", return_value=256), \
+                patch("qmp_stdio.PipeTransport", return_value=Transport()), \
+                patch("run_qemu.Qmp",
+                      side_effect=lambda transport, deadline=None: Qmp(transport, deadline)), \
+                patch.object(verifier, "capture_failure_observations",
+                             return_value={"authoritative": False, "reports": {}, "errors": {}}), \
+                patch.object(verifier.subprocess, "Popen", return_value=Proc()), \
+                patch("tools.verify_v0303_realtime_default.time.monotonic",
+                      side_effect=lambda: clock[0]), \
+                patch("tools.verify_v0303_realtime_default.time.sleep", side_effect=sleep):
+            return verifier.capture(self.qemu, self.source, self.kernel, self.fixture,
+                                    self.root / "capture", case, control_plane)
+
+    def test_timeout_capture_is_fail_with_timeout_inconclusive_class(self):
+        result = self.capture()
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], TIMEOUT_INCONCLUSIVE)
+        self.assertEqual(result["error"],
+                         "fixed native run did not reach the registered outcome")
+        self.assertEqual(result["timeout_seconds"], 90)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        self.assertIn("failure_observations", result)
+        self.assertTrue(result["guest_execution"])
+        self.assertNotIn("verdict", result)
+        self.assertNotIn("probes", result)
+
+    def test_trace_loss_capture_is_fail_with_trace_loss_class(self):
+        # The loss no longer aborts serial_read.  The observation reaches the
+        # guest-contract judge, which rejects an out-of-bound loss as TRACE_LOSS.
+        result = self.capture(uart(lossy(lost=TRACE_LOSS_BOUND + 1)),
+                              control_plane="off")
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], TRACE_LOSS)
+        self.assertEqual(result["error"], "bounded real-time trace overflow")
+        self.assertEqual(result["timeout_seconds"], 90)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        self.assertIn("failure_observations", result)
+        self.assertNotIn("verdict", result)
+
+    def test_bounded_trace_loss_capture_passes_and_records_trace_loss(self):
+        events = lossy(lost=2)
+        result = self.capture(uart(events), control_plane="off")
+        self.assertEqual(result["status"], "PASS")
+        self.assertNotIn("failure_class", result)
+        self.assertEqual(result["verdict"]["status"], "PASS")
+        self.assertEqual(result["verdict"]["completed_jobs"], MINIMUM_JOBS)
+        self.assertEqual(result["verdict"]["trace_loss"], {
+            "observed": True, "lost": 2, "bound": TRACE_LOSS_BOUND, "reports": 1,
+            "last_loss_position": events.index(("RT_TRACE_LOST", 2, 2, 0)),
+            "resyncs": [], "resync_release_ns": None, "tolerated": True})
+        self.assertEqual(result["transport"]["frames"], len(events))
+        self.assertEqual(result["topology"]["online_mask"], 15)
+        self.assertEqual(result["topology"]["business_mask"], 14)
+
+    def test_interleaved_loss_artifact_capture_passes_via_scripted_qmp(self):
+        raw = (ROOT / "tests/fixtures/f02-rt-default-ow8-interleaved-loss/serial.bin"
+               ).read_bytes()
+        result = self.capture(raw, control_plane="on")
+        self.assertEqual(result["status"], "PASS")
+        self.assertNotIn("failure_class", result)
+        self.assertEqual(result["verdict"]["completed_jobs"], 7)
+        self.assertEqual(result["verdict"]["trace_loss"]["lost"], 540)
+        self.assertEqual(result["verdict"]["trace_loss"]["reports"], 30)
+        self.assertEqual(result["verdict"]["trace_loss"]["resyncs"], [])
+        self.assertEqual(result["verdict"]["trace_loss"]["resync_release_ns"], None)
+        self.assertTrue(result["verdict"]["trace_loss"]["tolerated"])
+        self.assertEqual(result["transport"]["frames"], 343)
+        self.assertEqual(result["topology"]["online_mask"], 15)
+
+    def test_budget_trace_loss_capture_fails_with_trace_loss_class(self):
+        result = self.capture(uart(lossy(rows("budget"), lost=3)),
+                              control_plane="off", case="budget")
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], TRACE_LOSS)
+        self.assertEqual(result["error"], "bounded real-time trace overflow")
+        self.assertEqual(result["timeout_seconds"], 90)
+        self.assertNotIn("verdict", result)
+
+    def test_guest_contract_capture_is_fail_with_guest_contract_class(self):
+        result = self.capture(uart([("V020_SIGNED_RESIDENT_OVERRUN", 2, 1, 0)]))
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], GUEST_CONTRACT)
+        self.assertEqual(result["error"], "signed resident budget overrun")
+        self.assertEqual(result["timeout_seconds"], 90)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        self.assertNotIn("verdict", result)
+
+    def test_corrupt_uart_is_evidence_not_guest_contract(self):
+        corrupt = bytearray(uart([("SMP_BOOT_OK", 4, 15, 0)]))
+        corrupt[-1] ^= 0x01
+        result = self.capture(bytes(corrupt))
+        self.assertEqual((result["status"], result["failure_class"]),
+                         ("FAIL", EVIDENCE_INCONCLUSIVE))
+        self.assertEqual(result["error"], "corrupt UART trace")
+
+    def test_early_qemu_exit_is_evidence_not_guest_contract(self):
+        result = self.capture(early_exit=True)
+        self.assertEqual((result["status"], result["failure_class"]),
+                         ("FAIL", EVIDENCE_INCONCLUSIVE))
+        self.assertEqual(result["error"], "QEMU exited before the registered outcome")
+
+
+class RunFailurePolicyTests(unittest.TestCase):
+    """run() keeps the frozen plan and exposes failure_class at the top level."""
+
+    @staticmethod
+    def passed(case):
+        return {"status": "PASS", "guest_execution": True,
+                "topology": {"profile": "REF-A53-QEMU-4", "case": case},
+                "qmp_sha256": "qmp-" + case, "verdict": {"status": "PASS", "case": case},
+                "probes": {"1": {"completed": 2, "last_iteration": 3}}}
+
+    @staticmethod
+    def failed(failure_class, error, timeout_seconds=90):
+        return {"status": "FAIL", "guest_execution": True, "failure_class": failure_class,
+                "error": error, "timeout_seconds": timeout_seconds}
+
+    def run_with(self, captures, *, capture_error=None, attest_error=None):
+        from tools import verify_v0303_realtime_default as verifier
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        output = root / "out"
+        args = SimpleNamespace(output=output, qemu=root / "qemu",
+                               qemu_source=root / "qemu-source", cargo=root / "cargo",
+                               rustc=root / "rustc", case="all")
+        results = iter(captures)
+        captured = {}
+
+        def fake_capture(qemu, source, kernel, fixture, out, case, control_plane):
+            if capture_error is not None:
+                raise capture_error
+            value = next(results)
+            captured[out.parent.name] = value
+            return value
+
+        def fake_replay(directory, case, control_plane):
+            value = captured[directory.parent.name]
+            return {"topology": value["topology"], "qmp_sha256": value["qmp_sha256"],
+                    "verdict": value["verdict"], "probes": value["probes"]}
+
+        def fake_attest(binary, source):
+            if attest_error is not None:
+                raise attest_error
+            return {"qemu_pmu_patch_attested": True, "upstream": "qemu", "patches": []}
+
+        with patch.object(verifier, "source_inputs", return_value={"tools/x": "abc"}), \
+                patch.object(verifier.subprocess, "check_output",
+                             side_effect=["deadbeef\n", ""]), \
+                patch.object(verifier, "attest_production_qemu", side_effect=fake_attest), \
+                patch.object(verifier, "prepare",
+                             return_value={"catalog_sha256": {}, "control_roles": None}), \
+                patch.object(verifier, "build",
+                             return_value=(root / "kernel", {"executable": "x"})), \
+                patch.object(verifier, "capture", side_effect=fake_capture), \
+                patch.object(verifier, "replay", side_effect=fake_replay):
+            result = verifier.run(args)
+        return result, output
+
+    def test_pass_path_keeps_pass_and_writes_the_frozen_plan(self):
+        result, output = self.run_with([self.passed("periodic"), self.passed("periodic"),
+                                        self.passed("budget")])
+        plan = json.loads((output / "plan.json").read_text(encoding="utf-8"))
+        self.assertEqual(plan, execution_plan(tuple(RUN_CASES)))
+        self.assertEqual((plan["runs_per_case"], plan["timeout_seconds"]), (1, 90))
+        self.assertEqual(result["status"], "PASS")
+        self.assertNotIn("failure_class", result)
+        self.assertNotIn("error", result)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        self.assertEqual([case["run"]["status"] for case in result["cases"].values()],
+                         ["PASS", "PASS", "PASS"])
+        self.assertNotIn("failure_class", plan)
+        self.assertNotIn("host_telemetry", plan)
+        self.assertEqual(json.loads((output / "result.json").read_text(encoding="utf-8")), result)
+
+    def test_timeout_result_stays_fail_and_keeps_original_error_and_timeout(self):
+        timeout = self.failed(TIMEOUT_INCONCLUSIVE,
+                              "fixed native run did not reach the registered outcome")
+        result, output = self.run_with([timeout, dict(timeout), dict(timeout)])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], TIMEOUT_INCONCLUSIVE)
+        self.assertEqual(result["error"], "a preregistered native case failed")
+        self.assertEqual(result["plan"]["runs_per_case"], 1)
+        self.assertEqual(result["plan"]["timeout_seconds"], TIMEOUT_SECONDS)
+        self.assertEqual(result["host_telemetry"], HOST_TELEMETRY)
+        for case in result["cases"].values():
+            self.assertEqual(case["run"]["status"], "FAIL")
+            self.assertEqual(case["run"]["failure_class"], TIMEOUT_INCONCLUSIVE)
+            self.assertEqual(case["run"]["error"], timeout["error"])
+            self.assertEqual(case["run"]["timeout_seconds"], 90)
+        saved = json.loads((output / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual((saved["status"], saved["failure_class"]), ("FAIL", TIMEOUT_INCONCLUSIVE))
+
+    def test_mixed_case_causes_keep_per_case_classes(self):
+        captures = [
+            self.failed(TIMEOUT_INCONCLUSIVE,
+                        "fixed native run did not reach the registered outcome"),
+            self.failed(TRACE_LOSS, "bounded real-time trace overflow"),
+            self.failed(GUEST_CONTRACT, "signed resident budget overrun"),
+        ]
+        result, _ = self.run_with(captures)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], MULTIPLE_NON_PASS_CAUSES)
+        self.assertEqual([case["run"]["failure_class"] for case in result["cases"].values()],
+                         [TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT])
+        self.assertEqual(result["error"], "a preregistered native case failed")
+
+    def test_host_or_verifier_error_is_not_reported_as_guest_contract(self):
+        for options, message in (
+                ({"capture_error": OSError("Popen failed")}, "Popen failed"),
+                ({"attest_error": ValueError("normal production QEMU source qualification differs")},
+                 "normal production QEMU source qualification differs")):
+            with self.subTest(message=message):
+                result, output = self.run_with([], **options)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertEqual(result["failure_class"], HOST_OR_VERIFIER_FAILURE)
+                self.assertEqual(result["error"], message)
+                self.assertEqual(result["cases"], {})
+                self.assertEqual(result["plan"]["runs_per_case"], 1)
+                self.assertTrue((output / "result.json").is_file())
 
 
 if __name__ == "__main__":

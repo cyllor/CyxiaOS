@@ -39,6 +39,7 @@ LINUX_ENOSYS = -38       # internal Linux branch refusal, no backend enrolled
 
 MAX_PLAN_BYTES = 1 << 20
 MAX_EVIDENCE_BYTES = 262144
+MAX_WP_INPUT_BYTES = 1 << 20  # candidate documents, not per-case judge evidence
 MAX_SERIAL_LINES = 4096
 MAX_LINE_CHARS = 512
 MAX_RECORDS = 64
@@ -208,7 +209,7 @@ def consume_wp02(root, plan):
         return {"state": "PENDING_PARALLEL_LANE", "path": str(WP02_REL),
                 "expected_keys": 38,
                 "note": "WP-02 profile_binding_candidates.json not present; interface defined against gap register §4.6"}
-    document, _ = read_bounded_json(path, MAX_EVIDENCE_BYTES, "WP-02 binding candidates")
+    document, _ = read_bounded_json(path, MAX_WP_INPUT_BYTES, "WP-02 binding candidates")
     bindings = document.get("bindings")
     require(isinstance(bindings, dict) and set(bindings) == frozen_keys,
             "WP-02 binding candidates must cover exactly the 38 frozen keys")
@@ -246,7 +247,7 @@ def consume_wp03(root):
     inventory_path = Path(root) / WP03_INVENTORY_REL
     state = {"source_inventory": "MISSING", "jit_write_inventory": "PENDING_PARALLEL_LANE"}
     if inventory_path.exists():
-        document, _ = read_bounded_json(inventory_path, MAX_EVIDENCE_BYTES, "WP-03 source inventory")
+        document, _ = read_bounded_json(inventory_path, MAX_WP_INPUT_BYTES, "WP-03 source inventory")
         entries = document.get("entries")
         require(isinstance(entries, list) and entries, "WP-03 source inventory lacks entries")
         state["source_inventory"] = "PRESENT"
@@ -270,7 +271,7 @@ def load_bindings(root=ROOT, plan=None, *, document=None):
     if plan is None:
         plan = load_frozen_plan(root)
     if document is None:
-        document, _ = read_bounded_json(Path(root) / BINDINGS_REL, MAX_EVIDENCE_BYTES,
+        document, _ = read_bounded_json(Path(root) / BINDINGS_REL, MAX_WP_INPUT_BYTES,
                                         "B1 case bindings")
     require(document.get("schema_version") == 1
             and document.get("artifact_kind") == "b1_case_binding_candidates_not_group_verdict"

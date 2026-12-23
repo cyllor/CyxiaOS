@@ -134,7 +134,7 @@ EL1 16 个 AArch64 异常向量逐入口处置矩阵（当前 EL SP0/SPx、低 E
 #### 专项融合要点
 
 **增量**
-- **VA 后端事实是浏览器的输入**：参考后端 REF-A53-QEMU-4 为 39-bit EL0 VA，总范围 512 GiB，匿名 VMA 候选窗 `[0x0000001000000000, 0x0000004000000000)`（192 GiB）；这些常数不泛化为所有 AArch64 后端。BR 路径 A 要求 HAL 提供一个包含 256 GiB 专属预留区 `[64, 320)` GiB 的浏览器选址窗；无空间、熵不足、对齐失败时 fail-closed。
+- **VA 后端事实是浏览器的输入**：参考后端 REF-A53-QEMU-4 为 39-bit EL0 VA，总范围 512 GiB，匿名 VMA 候选窗 `[0x0000001000000000, 0x0000004000000000)`（192 GiB）；这些常数不泛化为所有 AArch64 后端。BR 路径 A 要求 HAL 提供 352 GiB 的浏览器 VM/aperture `[32, 384)` GiB，其中包含 256 GiB 专属预留区 `[64, 320)` GiB；无空间、熵不足、对齐失败时 fail-closed。
 - **页大小与 CPU 特性**：LAC 首轮固定 4 KiB 小端 AArch64；HWCAP、SVE/SME/MTE/PAC/BTI 以实际保存恢复与安全支持为准，不能靠 auxv 或版本串冒充。
 - **平台操作作为 JIT 发布输入**：代码发布消费 W^X、缓存、页表与目标 CPU 确认；A53 的代码发布与缓存要求须有实体证据，模拟器不替代。
 - **计量**：RT 的逐核 CPU 计费依赖 QEMU 每 vCPU PMU 补丁与 MTTCG 的 CNTPCT 补丁；计量结果只对该模拟环境成立。
@@ -175,7 +175,7 @@ EL1采用每CPU预留执行/IRQ/应急栈及guard，不为每个任务复制EL1�
 
 BBM中间态：对每个要改的(address_space_id,address_space_gen,VA/PTE)先在地址空间锁内取得唯一TRANSITION记录及新旧页pin、分配单调transition_gen，标记关闭同VA新映射/缺页准入，再写invalid和DSB ISHST；锁外执行TLBI、DSB ISH、各目标CPU ISB/代际ACK。缺页/并发unmap/map/ASID复用看到TRANSITION只能EAGAIN或有界等待，不另写该PTE、不回收原页/页表。收齐ACK后重取同锁，核验transition_gen、旧/新PTE、对象/页代际及权限，才安装新PTE（或完成unmap）并执行发布屏障；如失配不得盲写新PTE，保留invalid及pin进入确定性取消/隔离。超时TRANSITION保留、不复用VA或页；恢复仅依据真实ACK/可靠停核及权威账本对账，不能重新分配序号来绕过。
 
-LEGACY-V0301-WIRE的TransitionRecord v1保留64B布局：0 address_space_id:u64，8 address_space_gen:u64，16 va:u64，24 transition_gen:u64，32 old_pte:u64，40 proposed_pte:u64，48 pending_cpu_mask:u32，52 state:u16，54 reserved:u16=0，56 owner_cpu_generation:u64；仅限能够无损表达目标CPU集合的兼容档。REF-A53-QEMU-4的每CPU16条/全局64条及4KiB是参考容量。通用路径以版本化CpuSetRef及逐项CpuRef+generation登记ACK集合，过渡记录容量来自部署预算；完整新布局与编码未冻结前不得启用超出旧表示的路径，禁止截断位图或把CPU编号作位位置。协议记录所有者不是控制核归属。页pin/对象引用仍由原权威账本持有，未知记录不清，真实完成后才退休。
+LEGACY-V0301-WIRE的TransitionRecord v1保留64B布局：0 address_space_id:u64，8 address_space_gen:u64，16 va:u64，24 transition_gen:u64，32 old_pte:u64，40 proposed_pte:u64，48 pending_cpu_mask:u32，52 state:u16，54 reserved:u16=0，56 owner_cpu_generation:u64；仅限能够无损表达目标CPU集合的兼容档。REF-A53-QEMU-4的每CPU16条/全局128条及8KiB是当前参考容量（TransitionPage v2）；旧64条/4KiB仅作为历史容量参考。通用路径以版本化CpuSetRef及逐项CpuRef+generation登记ACK集合，过渡记录容量来自部署预算；完整新布局与编码未冻结前不得启用超出旧表示的路径，禁止截断位图或把CPU编号作位位置。协议记录所有者不是控制核归属。页pin/对象引用仍由原权威账本持有，未知记录不清，真实完成后才退休。
 
 代码发布：先在不可执行私有RW别名写入/清零/重定位；按CTR_EL0/MIDR裁决DC CVAU或DC CIVAC逐行清理→DSB ISH→IC IALLUIS→DSB ISH→ISB；撤销RW别名并完成必要TLBI后才发布RX。每个可能执行新代码的CPU在进入新generation前执行ISB并回传代际ACK，未确认核不得调度该代码。禁止仅IC IVAU或以QEMU TCG替代ARCH_A53。
 

@@ -1,6 +1,6 @@
 //! Default AArch64 startup with a build-pinned external catalog. Admission
 //! reopens an existing compatible volume and launches the verified roster.
-//! An independently signed workload may run on the fixed business CPUs.
+//! An independently signed workload may run on its admitted CPU set.
 
 use super::*;
 use crate::ExceptionFrame;
@@ -20,17 +20,23 @@ mod net_entropy;
 pub(super) mod net_resident;
 #[cfg(cyxia_resident_net)]
 pub(super) mod network_worker;
+#[cfg(cyxia_resident_net)]
+pub(crate) use network_worker::owns_slot as owns_network_slot;
 #[path = "recovery.rs"]
 mod recovery;
 #[path = "resident.rs"]
 mod resident;
 #[path = "role_loader.rs"]
 mod role_loader;
+#[cfg(any(cyxia_business_task_services, cyxia_resident_net))]
+mod service_placement;
 #[cfg(cyxia_business_package)]
 pub(super) mod signed_business;
 mod signed_control;
 #[cfg(cyxia_business_package)]
 mod signed_d01;
+#[cfg(cyxia_business_task_services)]
+mod signed_d02;
 #[path = "signed_resident.rs"]
 mod signed_resident;
 pub(super) use signed_resident::pause_scratch_read;

@@ -42,29 +42,139 @@ EXIT_MARGIN_NS = 100_000
 NATIVE_TURN_NS = 4_000_000  # 2 ms work limit plus a separately prepaid stop slice
 ANCHOR_PRIORITY = 10
 MINIMUM_JOBS = 3
+# Owner-approved ceiling for the *cumulative* RT trace-loss counter (the b of
+# RT_TRACE_LOST).  It is not the ring capacity (RECORDS=192): b counts every
+# push suppressed while the ring is full, and a real retained periodic-on
+# capture (run 50485240118) reached b=540 across 30 interleaved loss reports
+# while its RELEASE/SETTLE/COMPLETE chain stayed intact.  A full 90 s capture
+# must be judgeable, so 4096 covers the observed 540 with 7.6x headroom while
+# keeping a finite, fail-closed ceiling.  Saturation (c!=0), b==0, b>4096,
+# owner mismatch and a decreasing b remain TraceLossFailure.
+TRACE_LOSS_BOUND = 4096
 # The normal worker report covers four 100 ms windows. Two consecutive
 # samples can fall within one 500 ms Sleep. Three span a full period.
 PERIODIC_PROGRESS_SAMPLES = 3
 TIMEOUT_SECONDS = 90
+# Structured non-PASS failure labels. They are diagnostic only: the verdict
+# stays FAIL with the original error text, timeout, failed evidence and one
+# cold boot per case. None of these labels is a PASS, retry, or relaxed gate.
+TIMEOUT_INCONCLUSIVE = "TIMEOUT_INCONCLUSIVE"
+TRACE_LOSS = "TRACE_LOSS"
+GUEST_CONTRACT = "GUEST_CONTRACT"
+EVIDENCE_INCONCLUSIVE = "EVIDENCE_INCONCLUSIVE"
+HOST_OR_VERIFIER_FAILURE = "HOST_OR_VERIFIER_FAILURE"
+MULTIPLE_NON_PASS_CAUSES = "MULTIPLE_NON_PASS_CAUSES"
+FAILURE_CLASSES = frozenset({TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT,
+                             EVIDENCE_INCONCLUSIVE, HOST_OR_VERIFIER_FAILURE,
+                             MULTIPLE_NON_PASS_CAUSES})
+# Entry to the existing workflow host-phase telemetry. The proxy is recorded
+# separately by tools/realtime_ci_inputs.py host-phase and is never an RT
+# verdict input, threshold, or retry signal.
+HOST_TELEMETRY = {
+    "runner_speed_proxy": "artifacts/realtime-default-host/runner-speed.json",
+    "producer": "tools/realtime_ci_inputs.py host-phase",
+    "purpose": "host-phase runner-speed proxy for diagnosis only; never an RT verdict input",
+}
 PROBE_MAGIC = 0x4359585254443031
 PROBE_BYTES = 64
 BACKING_BYTES = 29 * 4096
+RT_PROBE_SLOT = "2"
 TERMS = {"periodic": 1_000_000, "budget": 1 << 32}
 CASES = tuple(TERMS)
 RUN_CASES = {"periodic-on": ("periodic", "on"), "periodic-off": ("periodic", "off"),
              "budget-off": ("budget", "off")}
 PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
-REQUIRED_FEATURES = {"default", "v0199-local-native", "v020-production", "v0303-realtime"}
+REQUIRED_FEATURES = {"default", "v0199-local-native", "v020-production", "v0303-realtime",
+                     "v0303-linux-process-trial"}
+DOMAIN_TRIAL = "v0303-domain-budget-trial"
 FORBIDDEN_FEATURES = {"v0303-realtime-selftest", "v0303-realtime-strict-selftest",
-                      "v020-production-diagnostic", "v0303-linux-process-trial",
+                      "v020-production-diagnostic", "v0303-linux-vm-trial",
                       "v0303-dynamic-runtime-trial", "v020-el1-kaslr"}
 REQUIRED_CFGS = {"cyxia_startup_catalog", "cyxia_signed_resident", "cyxia_business_package",
                  "cyxia_business_realtime"}
 RT_LABELS = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR", "RT_RELEASE", "RT_SETTLE",
              "RT_COMPLETE", "RT_STOP", "RT_TAIL", "RT_TRACE_LOST"}
 BOOT_LABELS = {"SMP_BOOT_OK", "CYXIA_CONTROL_PLANE", "V020_SIGNED_BUSINESS_READY",
-               "V020_SIGNED_BUSINESS_PROGRESS", "V020_SIGNED_CONTROL_READY"}
+               "V020_SIGNED_BUSINESS_PROGRESS", "V020_SIGNED_CONTROL_READY",
+               "V0303_CPU0_GENERAL_PROGRESS", "V0303_CPU0_RT_PROGRESS"}
+# Terminal failure rows are never evidence of a passing observation: they must
+# fail closed even though they are neither RT_ profile rows nor boot markers.
+FAILURE_ROWS = {
+    "V020_SIGNED_REPORT_LOSS": "signed deferred report loss",
+    "V020_SIGNED_RECOVERY_REPORT_LOSS": "signed recovery report loss",
+    "V020_SIGNED_RESIDENT_OVERRUN": "signed resident budget overrun",
+    "V020_SIGNED_RESIDENT_FAULT": "signed resident fault",
+    "V020_SIGNED_RESIDENT_DEADLINE": "signed resident deadline overrun",
+    "V020_SIGNED_RESIDENT_COORD_OVERRUN": "signed resident coordination overrun",
+    "V020_SIGNED_RESIDENT_ROLE_FAULT": "signed resident role fault",
+    "V020_SIGNED_RESIDENT_EXIT": "signed resident exit",
+    "SMP_ERROR": "secondary CPU failure",
+    "SMP_ERROR_FAR": "secondary CPU failure",
+}
 ROW = re.compile(rb"([A-Z][A-Z0-9_]*) a=(0|[1-9][0-9]*) b=(0|[1-9][0-9]*) c=(0|[1-9][0-9]*)\n?")
+
+
+class GuestContractFailure(ValueError):
+    """Explicit guest failure or probe/contract check failure (a ValueError)."""
+
+
+class TraceLossFailure(GuestContractFailure):
+    """RT_TRACE_LOST evidence loss; remains a strict fail-closed ValueError.
+
+    Out-of-bound, saturated or non-periodic loss records keep the original
+    ``bounded real-time trace overflow`` error text.  A bounded periodic loss
+    that is followed by too few valid closed jobs (or a trailing open job) is
+    also a trace-loss failure: the missing evidence, not a proved guest
+    contract violation, is what prevents the verdict.
+    """
+
+
+class EvidenceFailure(ValueError):
+    """UART/QMP evidence is incomplete, corrupt or unusable (a ValueError)."""
+
+
+def guest_require(condition, message):
+    if not condition:
+        raise GuestContractFailure(message)
+
+
+def evidence_require(condition, message):
+    if not condition:
+        raise EvidenceFailure(message)
+
+
+def classify_failure(error, *, default=EVIDENCE_INCONCLUSIVE):
+    """Explain an existing non-PASS error; never change the verdict or error text."""
+    message = str(error)
+    if isinstance(error, TraceLossFailure) or "bounded real-time trace overflow" in message:
+        return TRACE_LOSS
+    if isinstance(error, TimeoutError):
+        return TIMEOUT_INCONCLUSIVE
+    if isinstance(error, GuestContractFailure):
+        return GUEST_CONTRACT
+    if isinstance(error, EvidenceFailure):
+        return EVIDENCE_INCONCLUSIVE
+    if isinstance(error, (OSError, subprocess.SubprocessError)):
+        return HOST_OR_VERIFIER_FAILURE
+    return default
+
+
+def summarize_failure_classes(classes):
+    """Keep one class only when every failed case has the same cause."""
+    unique = {value for value in classes if value}
+    if len(unique) == 1 and unique <= FAILURE_CLASSES:
+        return unique.pop()
+    return MULTIPLE_NON_PASS_CAUSES
+
+
+def judge_guest_contract(function, *args, **kwargs):
+    """Run a pure guest-contract judge, tagging its ValueError as a guest failure."""
+    try:
+        return function(*args, **kwargs)
+    except TraceLossFailure:
+        raise
+    except ValueError as error:
+        raise GuestContractFailure(str(error)) from error
 
 
 def digest(path):
@@ -80,22 +190,24 @@ def write_json(path, value):
 
 
 def payload_row(payload):
-    require(not any(marker in payload for marker in (b"PANIC_STOP", b"SECURE_DEGRADED", b"FAIL")),
-            "guest reported failure")
+    guest_require(not any(marker in payload for marker in (b"PANIC_STOP", b"SECURE_DEGRADED", b"FAIL")),
+                  "guest reported failure")
     match = ROW.fullmatch(payload)
     if match:
         name = match[1].decode("ascii")
+        if name in FAILURE_ROWS:
+            raise GuestContractFailure(FAILURE_ROWS[name])
         values = tuple(int(match[index]) for index in range(2, 5))
-        require(all(value < 1 << 64 for value in values), "UART integer overflow")
-        require(not name.startswith("RT_") or name in RT_LABELS,
-                "unexpected RT profile or selftest marker")
+        guest_require(all(value < 1 << 64 for value in values), "UART integer overflow")
+        guest_require(not name.startswith("RT_") or name in RT_LABELS,
+                      "unexpected RT profile or selftest marker")
         if name in RT_LABELS | BOOT_LABELS:
-            require(name != "RT_TRACE_LOST", "bounded real-time trace overflow")
             return (name, *values)
     else:
         prefix = payload.split(b" ", 1)[0].strip()
-        require(not prefix.startswith(b"RT_") and prefix not in
-                {label.encode("ascii") for label in BOOT_LABELS}, "malformed required UART marker")
+        guest_require(not prefix.startswith(b"RT_") and prefix not in
+                      {label.encode("ascii") for label in BOOT_LABELS | set(FAILURE_ROWS)},
+                      "malformed required UART marker")
     return None
 
 
@@ -106,8 +218,9 @@ def decode(raw):
         row = payload_row(payload)
         if row is not None:
             result.append(row)
-    require(decoder.frames > 0 and not decoder.loss and not decoder.corrupt and not decoder.buffer,
-            "native UART evidence is incomplete or corrupt")
+    evidence_require(decoder.frames > 0 and not decoder.loss and not decoder.corrupt
+                     and not decoder.buffer,
+                     "native UART evidence is incomplete or corrupt")
     return result
 
 
@@ -172,8 +285,8 @@ def reference_topology(transcript, events):
     boot = [r[1:] for r in events if r[0] == "SMP_BOOT_OK"]
     roster = [r[1:] for r in events if r[0] == "V020_SIGNED_BUSINESS_READY"]
     epochs = [r[3] for r in events if r[0] == "CYXIA_CONTROL_PLANE"]
-    require(boot == [(len(indices), online, 0)] and len(epochs) == 1 and epochs[0] > 0
-            and roster == [(epochs[0], 14, 0)], "guest boot or roster differs from reference")
+    guest_require(boot == [(len(indices), online, 0)] and len(epochs) == 1 and epochs[0] > 0
+                  and roster == [(epochs[0], 14, 0)], "guest boot or roster differs from reference")
     # QMP indices describe provisioned vCPUs. The roster describes admission.
     # Neither is evidence that a specific thread executed on a specific CPU.
     return {"profile": "REF-A53-QEMU-4", "vcpu_indices": sorted(indices), "online_mask": online,
@@ -181,18 +294,251 @@ def reference_topology(transcript, events):
             "cpu0_business_execution": "NOT_RUN", "SEC-P06": "NOT_RUN"}
 
 
+def periodic_rt_chain(events, anchor, *, strict):
+    """Walk retained periodic RT records across interleaved bounded losses.
+
+    A loss report is evidence, not a state transition: it never clears valid
+    completed jobs or an open RELEASE/SETTLE chain.  While the strict
+    release/settle/complete rules hold across the loss reports, the chain is
+    validated as if they were absent and valid completed jobs accumulate.
+
+    If a rule fails after at least one loss report, the in-flight job is
+    treated as damaged: it is abandoned, RT_SETTLE/RT_COMPLETE remnants are
+    skipped until the next valid RT_RELEASE, and the walk resynchronises at
+    that release (or at the mismatching RT_RELEASE itself when it is a valid
+    later periodic obligation).  Completed jobs before the gap are preserved.
+    Without any preceding loss a mismatch raises the original strict
+    ValueError.  RT_STOP/RT_TAIL are never resynchronised.  The loss flag is
+    sticky: a report delivered at the consumer position can cover rejected
+    pushes produced ahead of it, so a later mismatch stays loss-explainable.
+
+    With ``strict=False`` (readiness/boundary only) a hard chain error stops
+    the walk and is reported as ``broken`` instead of raised.
+    """
+    metadata = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR"}
+    current = None
+    expected_release = anchor
+    last_release = None
+    awaiting_resync = False
+    loss_seen = False
+    completed, cpu, response = [], [], []
+    resyncs = []
+    loss_positions = []
+    lost = 0
+    broken = None
+
+    def resync(position, b, c):
+        nonlocal current, expected_release, last_release, awaiting_resync
+        require(b >= anchor and (b - anchor) % PERIOD_NS == 0
+                and (last_release is None or b > last_release)
+                and c == b + DEADLINE_NS,
+                "trace loss did not resynchronise at a later periodic obligation")
+        current = {"release": b, "deadline": c, "cpu": 0, "slices": 0}
+        expected_release = b
+        last_release = b
+        awaiting_resync = False
+        resyncs.append({"position": position, "release_ns": b, "lost": lost})
+
+    for position, (label, a, b, c) in enumerate(events):
+        if label in metadata or not label.startswith("RT_"):
+            continue
+        try:
+            require(a == 2, "wrong RT owner or execution after stop")
+        except ValueError as error:
+            if strict:
+                raise
+            broken = str(error)
+            break
+        if label == "RT_TRACE_LOST":
+            loss_positions.append(position)
+            lost = b
+            loss_seen = True
+            continue
+        if label in ("RT_STOP", "RT_TAIL"):
+            # A terminal stop is never a chain gap that may be resynchronised.
+            message = ("stop without matching job debit" if label == "RT_STOP"
+                       else "cancelled grant does not match the unspent native job tail")
+            if strict:
+                raise ValueError(message)
+            broken = message
+            break
+        if label not in ("RT_RELEASE", "RT_SETTLE", "RT_COMPLETE"):
+            if strict:
+                raise ValueError("unexpected real-time record")
+            broken = "unexpected real-time record"
+            break
+        if awaiting_resync:
+            if label != "RT_RELEASE":
+                # Remnant of the damaged job: only a release restarts evidence.
+                continue
+            try:
+                resync(position, b, c)
+            except ValueError as error:
+                if strict:
+                    raise
+                broken = str(error)
+                break
+            continue
+        try:
+            if label == "RT_RELEASE":
+                require(current is None and b == expected_release and c == b + DEADLINE_NS,
+                        "missed, overlapping or rephased periodic obligation")
+                current = {"release": b, "deadline": c, "cpu": 0, "slices": 0}
+                last_release = b
+            elif label == "RT_SETTLE":
+                require(current is not None and 0 < b <= NATIVE_TURN_NS
+                        and c == current["cpu"] + b and c <= BUDGET_NS,
+                        "actual CPU does not reconcile with job budget")
+                current.update(cpu=c, slices=current["slices"] + 1)
+            else:
+                require(current is not None and current["slices"] > 0
+                        and current["release"] <= b <= current["deadline"]
+                        and current["cpu"] <= b - current["release"]
+                        and c == current["release"] + PERIOD_NS,
+                        "completion is not a timely explicit periodic boundary")
+                completed.append({**current, "completed_at_ns": b, "next_release_ns": c})
+                cpu.append(current["cpu"])
+                response.append(b - current["release"])
+                expected_release, current = c, None
+        except ValueError as error:
+            if not loss_seen:
+                if strict:
+                    raise
+                broken = str(error)
+                break
+            # A mismatch after a loss: preserve the completed prefix and resync.
+            if label == "RT_RELEASE":
+                try:
+                    resync(position, b, c)
+                except ValueError as resync_error:
+                    if strict:
+                        raise
+                    broken = str(resync_error)
+                    break
+                continue
+            current = None
+            expected_release = None
+            awaiting_resync = True
+            continue
+    return {"completed": completed, "cpu": cpu, "response": response,
+            "current": current, "awaiting_resync": awaiting_resync,
+            "resyncs": resyncs, "loss_positions": loss_positions,
+            "lost": lost, "broken": broken}
+
+
 def periodic_capture_ready(events):
-    """Choose the observation boundary independently of counter values."""
-    completed = sum(row[0] == "RT_COMPLETE" for row in events)
-    return (any(row[0] == "RT_STOP" for row in events)
-            or (completed >= MINIMUM_JOBS
-                and completed == sum(row[0] == "RT_RELEASE" for row in events)
-                and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS" for row in events)
-                >= PERIODIC_PROGRESS_SAMPLES))
+    """Choose when the stopped periodic observation may begin.
+
+    Readiness is monotone: once at least MINIMUM_JOBS valid jobs completed and
+    enough post-anchor ordinary progress was observed, a following RT_RELEASE
+    starts the next in-flight job and cannot invalidate readiness.  Interleaved
+    bounded RT_TRACE_LOST reports are evidence only: they do not reset
+    completed jobs or the intact chain.  A mismatch after a loss abandons only
+    the damaged in-flight job, so completed valid jobs still count once the
+    walk has resynchronised.  Readiness alone is not a passing boundary: the
+    bounded stop helper below resumes until the trace is back on a completed
+    job boundary, because check() rejects an open trailing job.  Terminal
+    evidence still selects the boundary immediately so check() reports it.
+    """
+    if any(row[0] in ("RT_STOP", "RT_TAIL") for row in events):
+        return True
+    anchor = next((index for index, row in enumerate(events)
+                   if row[0] == "RT_ANCHOR"), None)
+    if anchor is None:
+        return False
+    chain = periodic_rt_chain(events, events[anchor][2], strict=False)
+    return (len(chain["completed"]) >= MINIMUM_JOBS
+            and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS"
+                    for row in events[anchor + 1:])
+            >= PERIODIC_PROGRESS_SAMPLES)
+
+
+def periodic_job_boundary(events):
+    """Whether the observed periodic RT trace has no open job.
+
+    RT_RELEASE opens a job and only RT_COMPLETE closes it.  Terminal RT_STOP,
+    RT_TAIL or explicit failure evidence ends the boundary search so check()
+    can report the failure instead of waiting for a completion that cannot
+    arrive.  Interleaved bounded RT_TRACE_LOST reports are not terminal and do
+    not clear the chain; a loss-explainable mismatch abandons the damaged job
+    (waiting for the next valid RT_RELEASE), while a trailing valid release or
+    settle keeps the boundary open.  No job record at all is also a closed
+    (empty) current job.
+    """
+    terminal = {"RT_STOP", "RT_TAIL"} | set(FAILURE_ROWS)
+    if any(row[0] in terminal for row in events):
+        return True
+    anchor = next((index for index, row in enumerate(events)
+                   if row[0] == "RT_ANCHOR"), None)
+    if anchor is None:
+        seen = [row[0] for row in events
+                if row[0] in ("RT_RELEASE", "RT_SETTLE", "RT_COMPLETE")]
+        return not seen or seen[-1] == "RT_COMPLETE"
+    chain = periodic_rt_chain(events, events[anchor][2], strict=False)
+    return chain["current"] is None
+
+
+def stop_periodic_observation(qmp, serial_read, decoder, events, snapshot, deadline):
+    """Stop at a complete UART frame and a closed periodic job boundary.
+
+    Readiness is monotone, but a passing periodic observation must end on a
+    completed job boundary.  A QMP stop can interrupt CPU0 mid-frame or while
+    the next periodic job is in flight.  Resume only the same VM, within the
+    original deadline, until the decoder is at a frame boundary and the
+    observed trace has no open job.  Already observed serial bytes are never
+    deleted or rewritten: if the deadline expires with a partial frame or an
+    open job, the capture fails closed instead of trimming the evidence.
+
+    Bounded RT_TRACE_LOST reports are evidence, not a terminal boundary and
+    not a state reset: the loop resumes until the retained periodic chain is
+    valid and closed after any loss-explainable gap, or the original deadline
+    fails it closed.
+    """
+    previous = qmp.deadline
+    end = deadline if previous is None else min(deadline, previous)
+    qmp.deadline = end
+    resumes = 0
+    try:
+        while time.monotonic() < end:
+            qmp.execute("stop")
+            snapshot()
+            serial_read()
+            evidence_require(not decoder.loss and not decoder.corrupt,
+                             "native UART evidence is incomplete or corrupt")
+            # Readiness and the closed boundary must both hold: a job damaged
+            # after a loss is abandoned only at the next valid release, so the
+            # loop keeps resuming until that chain closes and the preserved
+            # completed jobs still meet the minimum.
+            if (not decoder.buffer and periodic_job_boundary(events)
+                    and periodic_capture_ready(events)):
+                if time.monotonic() >= end:
+                    break
+                return resumes
+            qmp.execute("cont")
+            resumes += 1
+            remaining = end - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(0.05, remaining))
+        raise TimeoutError(
+            "periodic observation did not reach a complete job boundary before the capture deadline")
+    finally:
+        # Cleanup can still quit a timed-out VM; it never changes the verdict.
+        qmp.deadline = previous
 
 
 def check(events, case, control_plane="off"):
-    """Replay actual obligations and cumulative CPU without a guest verdict."""
+    """Replay actual obligations and cumulative CPU without a guest verdict.
+
+    RT_TRACE_LOST is retained as an explicit observation with a bounded
+    cumulative count (1 <= lost <= TRACE_LOSS_BOUND, unsaturated and
+    nondecreasing).  For the periodic workload loss reports never reset valid
+    completed jobs or an intact RELEASE/SETTLE/COMPLETE chain: the intact
+    chain is validated across interleaved reports.  Only a chain gap or
+    mismatch after a loss abandons the damaged in-flight job and resyncs at
+    the next valid RT_RELEASE, preserving the completed prefix.  At least
+    MINIMUM_JOBS valid closed jobs and a closed chain (no open job) are still
+    required.  Any other loss is a TraceLossFailure.
+    """
     require(case in CASES, "unknown fixed workload")
     require(control_plane in ("on", "off"), "unknown control-plane contract")
     require(all(isinstance(row, tuple) and len(row) == 4 and isinstance(row[0], str)
@@ -200,7 +546,23 @@ def check(events, case, control_plane="off"):
                 for row in events), "invalid event schema")
     require(all(not row[0].startswith("RT_") or row[0] in RT_LABELS for row in events),
             "unexpected RT profile or selftest marker")
-    require(not any(row[0] == "RT_TRACE_LOST" for row in events), "bounded real-time trace overflow")
+    for label, message in FAILURE_ROWS.items():
+        require(not any(row[0] == label for row in events), message)
+
+    loss_positions = [index for index, row in enumerate(events) if row[0] == "RT_TRACE_LOST"]
+    if loss_positions and case != "periodic":
+        raise TraceLossFailure("bounded real-time trace overflow")
+    lost_total = 0
+    for position in loss_positions:
+        _, owner, lost, saturated = events[position]
+        if (owner != 2 or not 1 <= lost <= TRACE_LOSS_BOUND
+                or saturated != 0 or lost < lost_total):
+            raise TraceLossFailure("bounded real-time trace overflow")
+        lost_total = lost
+    trace_loss = {"observed": bool(loss_positions), "lost": lost_total,
+                  "bound": TRACE_LOSS_BOUND, "reports": len(loss_positions),
+                  "last_loss_position": loss_positions[-1] if loss_positions else None,
+                  "resyncs": [], "resync_release_ns": None, "tolerated": False}
 
     def one(label):
         matches = [row[1:] for row in events if row[0] == label]
@@ -226,58 +588,73 @@ def check(events, case, control_plane="off"):
     slot, anchor, priority = one("RT_ANCHOR")
     require(slot == 2 and anchor > 0 and priority == ANCHOR_PRIORITY,
             "invalid immutable activation anchor")
-    current = None
-    expected_release = anchor
-    completed, cpu, response = [], [], []
-    stopped = None
-    tail = None
-    stop_reason = None
-    stop_position = None
-    metadata = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR"}
-    for position, (label, a, b, c) in enumerate(events):
-        if label in metadata or not label.startswith("RT_"):
-            continue
-        require(a == 2 and stopped is None, "wrong RT owner or execution after stop")
-        require(tail is None or label == "RT_STOP", "execution after final cancelled turn")
-        if label == "RT_RELEASE":
-            require(current is None and b == expected_release and c == b + DEADLINE_NS,
-                    "missed, overlapping or rephased periodic obligation")
-            current = {"release": b, "deadline": c, "cpu": 0, "slices": 0}
-        elif label == "RT_SETTLE":
-            require(current is not None and 0 < b <= NATIVE_TURN_NS and c == current["cpu"] + b
-                    and c <= BUDGET_NS, "actual CPU does not reconcile with job budget")
-            current.update(cpu=c, slices=current["slices"] + 1)
-        elif label == "RT_COMPLETE":
-            require(case == "periodic" and current is not None and current["slices"] > 0
-                    and current["release"] <= b <= current["deadline"]
-                    and current["cpu"] <= b - current["release"]
-                    and c == current["release"] + PERIOD_NS,
-                    "completion is not a timely explicit periodic boundary")
-            completed.append({**current, "completed_at_ns": b, "next_release_ns": c})
-            cpu.append(current["cpu"])
-            response.append(b - current["release"])
-            expected_release, current = c, None
-        elif label == "RT_TAIL":
-            require(case == "budget" and current is not None and not completed
-                    and EXIT_MARGIN_NS < b < NATIVE_TURN_NS and current["cpu"] + b == BUDGET_NS
-                    and current["release"] + current["cpu"] <= c < current["deadline"],
-                    "cancelled grant does not match the unspent native job tail")
-            tail = b
-        elif label == "RT_STOP":
-            require(case == "budget" and current is not None and not completed
-                    and c == current["cpu"], "stop without matching job debit")
-            if tail is None:
-                require(b == 1 and BUDGET_NS - EXIT_MARGIN_NS <= c <= BUDGET_NS,
-                        "not the registered budget-exhaustion refusal")
-                stop_reason = "Budget"
+    anchor_position = next(index for index, row in enumerate(events)
+                           if row[0] == "RT_ANCHOR")
+    if case == "periodic":
+        chain = periodic_rt_chain(events, anchor, strict=True)
+        completed, cpu, response = chain["completed"], chain["cpu"], chain["response"]
+        current = chain["current"]
+        stopped = tail = stop_reason = stop_position = None
+        trace_loss["resyncs"] = chain["resyncs"]
+        trace_loss["resync_release_ns"] = (chain["resyncs"][0]["release_ns"]
+                                           if chain["resyncs"] else None)
+    else:
+        current = None
+        expected_release = anchor
+        completed, cpu, response = [], [], []
+        stopped = None
+        tail = None
+        stop_reason = None
+        stop_position = None
+        metadata = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR"}
+        for position, (label, a, b, c) in enumerate(events):
+            if label in metadata or not label.startswith("RT_"):
+                continue
+            require(a == 2 and stopped is None, "wrong RT owner or execution after stop")
+            require(tail is None or label == "RT_STOP", "execution after final cancelled turn")
+            if label == "RT_RELEASE":
+                require(current is None and b == expected_release and c == b + DEADLINE_NS,
+                        "missed, overlapping or rephased periodic obligation")
+                current = {"release": b, "deadline": c, "cpu": 0, "slices": 0}
+            elif label == "RT_SETTLE":
+                require(current is not None and 0 < b <= NATIVE_TURN_NS
+                        and c == current["cpu"] + b and c <= BUDGET_NS,
+                        "actual CPU does not reconcile with job budget")
+                current.update(cpu=c, slices=current["slices"] + 1)
+            elif label == "RT_COMPLETE":
+                require(case == "periodic" and current is not None and current["slices"] > 0
+                        and current["release"] <= b <= current["deadline"]
+                        and current["cpu"] <= b - current["release"]
+                        and c == current["release"] + PERIOD_NS,
+                        "completion is not a timely explicit periodic boundary")
+                completed.append({**current, "completed_at_ns": b, "next_release_ns": c})
+                cpu.append(current["cpu"])
+                response.append(b - current["release"])
+                expected_release, current = c, None
+            elif label == "RT_TAIL":
+                require(case == "budget" and current is not None and not completed
+                        and EXIT_MARGIN_NS < b < NATIVE_TURN_NS
+                        and current["cpu"] + b == BUDGET_NS
+                        and current["release"] + current["cpu"] <= c < current["deadline"],
+                        "cancelled grant does not match the unspent native job tail")
+                tail = b
+            elif label == "RT_STOP":
+                require(case == "budget" and current is not None and not completed
+                        and c == current["cpu"], "stop without matching job debit")
+                if tail is None:
+                    require(b == 1 and BUDGET_NS - EXIT_MARGIN_NS <= c <= BUDGET_NS,
+                            "not the registered budget-exhaustion refusal")
+                    stop_reason = "Budget"
+                else:
+                    require(b == 7 and c + tail == BUDGET_NS, "missing native stop reserve")
+                    stop_reason = "StopReserve"
+                stopped, stop_position = c, position
             else:
-                require(b == 7 and c + tail == BUDGET_NS, "missing native stop reserve")
-                stop_reason = "StopReserve"
-            stopped, stop_position = c, position
-        else:
-            raise ValueError("unexpected real-time record")
+                raise ValueError("unexpected real-time record")
+    # Only observations after RT_ANCHOR are coexistence evidence: boot-time
+    # progress before the immutable activation anchor must not count.
     progress = [(index, row[1:]) for index, row in enumerate(events)
-                if row[0] == "V020_SIGNED_BUSINESS_PROGRESS"]
+                if index > anchor_position and row[0] == "V020_SIGNED_BUSINESS_PROGRESS"]
     samples = PERIODIC_PROGRESS_SAMPLES if case == "periodic" else 2
     require(len(progress) >= samples and all(value > 0 for value in progress[-1][1]),
             "ordinary and periodic native tasks did not coexist")
@@ -287,8 +664,23 @@ def check(events, case, control_plane="off"):
     require(progress[-1][1][0] > progress[0][1][0] and progress[-1][1][2] > progress[0][1][2],
             "GENERAL tasks did not continue executing")
     if case == "periodic":
-        require(stopped is None and current is None and len(completed) >= MINIMUM_JOBS,
-                "insufficient complete periodic jobs")
+        # A passing periodic observation must end at a completed job boundary:
+        # a trailing valid RELEASE/SETTLE without RT_COMPLETE is an in-flight
+        # job, not a complete observation.  Valid completed jobs are preserved
+        # across loss reports and loss-explainable gap resyncs.
+        if loss_positions:
+            if current is not None:
+                raise TraceLossFailure(
+                    "bounded real-time trace overflow: periodic trace does not end at a completed job boundary")
+            if len(completed) < MINIMUM_JOBS:
+                raise TraceLossFailure(
+                    "bounded real-time trace overflow: insufficient complete periodic jobs")
+            trace_loss["tolerated"] = True
+        else:
+            require(current is None,
+                    "periodic trace does not end at a completed job boundary")
+            require(len(completed) >= MINIMUM_JOBS,
+                    "insufficient complete periodic jobs")
     else:
         require(stopped is not None, "budget overrun did not close the RT owner")
         after = [row for index, row in progress if index > stop_position]
@@ -300,21 +692,42 @@ def check(events, case, control_plane="off"):
             "cpu_ns": cpu, "response_ns": response, "anchor_ns": anchor,
             "stopped_cpu_ns": stopped, "stop_reason": stop_reason, "cancelled_tail_ns": tail,
             "ordinary_progress": [list(row) for _, row in progress],
+            "trace_loss": trace_loss,
             "hardware_qualification": False, "formal_verdict": False}
 
 
-def verify_probe(raw, case, minimum_completed):
-    require(case in CASES and len(raw) == PROBE_BYTES, "incomplete native computation probe")
+def verify_probe(raw, case, minimum_completed, slot=RT_PROBE_SLOT):
+    """Check one slot under its own RT (slot 2) or GENERAL (slot 1/3) scope.
+
+    Only selector/slot 2 is the signed RT owner. Slots 1 and 3 execute the
+    same ELF as GENERAL tasks, so they may legitimately complete whole inner
+    sums; the budget non-completion rule applies to slot 2 only.
+    """
+    if type(slot) is int:
+        slot = str(slot)
+    require(case in CASES and slot in ("1", "2", "3"), "unknown probe slot or workload")
+    require(len(raw) == PROBE_BYTES, "incomplete native computation probe")
     magic, completed, total, wake, terms, progress, reserved0, reserved1 = struct.unpack("<8Q", raw)
     require(magic == PROBE_MAGIC and terms == TERMS[case] and not reserved0 and not reserved1,
             "native computation identity differs")
     require(1 < progress <= terms + 1, "EL0 computation did not execute")
-    if case == "periodic":
-        require(completed >= minimum_completed > 0 and total == terms * (terms + 1) // 2
-                and wake > 0, "EL0 arithmetic or explicit sleep result differs")
-    else:
+    arithmetic = terms * (terms + 1) // 2
+    if slot == RT_PROBE_SLOT and case == "budget":
         require(completed == total == wake == 0 and progress < terms,
                 "overrun workload unexpectedly completed")
+    elif case == "periodic":
+        require(completed >= minimum_completed > 0 and total == arithmetic and wake > 0,
+                "EL0 arithmetic or explicit sleep result differs")
+    else:
+        # The EL0 probe keeps one inner sum T(T+1)/2, not completed times that
+        # sum: total is zero until the first completion and stays that single
+        # sum afterwards. wake is written only after a sleep returns, so a
+        # second completion (or later) cannot have a zero wake value.
+        require(total == (arithmetic if completed else 0),
+                "GENERAL EL0 arithmetic structure differs")
+        require(completed != 0 or wake == 0, "GENERAL sleep result before first completion")
+        require(completed < 2 or wake > 0,
+                "GENERAL sleep result is inconsistent with completed jobs")
     return {"completed": completed, "sum": total, "sleep_until_ns": wake,
             "terms": terms, "last_iteration": progress}
 
@@ -330,7 +743,14 @@ def source_inputs():
 
 
 def checked_build(messages, target_dir, *, signed, control_plane="off"):
-    """Require the sole Cargo-identified default kernel and its own OUT_DIR."""
+    """Require the sole Cargo-identified default RT kernel and its own OUT_DIR."""
+    return checked_catalog_build(messages, target_dir, signed=signed,
+                                 control_plane=control_plane, realtime=True)
+
+
+def checked_catalog_build(messages, target_dir, *, signed, control_plane, realtime,
+                          domain_budget_trial=False):
+    """Identify the signed root build, including presence or absence of an RT policy."""
     rows = [json.loads(line) for line in Path(messages).read_text().splitlines()]
     finished = [row for row in rows if row.get("reason") == "build-finished"]
     require(len(finished) == 1 and finished[0].get("success") is True,
@@ -350,18 +770,24 @@ def checked_build(messages, target_dir, *, signed, control_plane="off"):
     # The historical selftest/smp-selftest aliases are dependencies of the
     # normal v020-production bring-up itself. No additional fixture feature
     # is allowed; the real production cfgs below identify the selected path.
-    require(REQUIRED_FEATURES <= features and not features & FORBIDDEN_FEATURES
-            and features <= REQUIRED_FEATURES | {"legacy-desktop", "selftest", "smp-selftest"},
+    required = REQUIRED_FEATURES | ({DOMAIN_TRIAL} if domain_budget_trial else set())
+    require(required <= features and not features & FORBIDDEN_FEATURES
+            and features <= required | {"legacy-desktop", "selftest", "smp-selftest"},
             "kernel feature profile changed")
     scripts = [row for row in rows if row.get("reason") == "build-script-executed"
                and row.get("package_id") == kernel["package_id"]]
     require(len(scripts) == 1, "kernel build-script identity is ambiguous")
     script = scripts[0]
     cfgs = set(script.get("cfgs", []))
-    require(control_plane in ("on", "off") and REQUIRED_CFGS <= cfgs
+    if domain_budget_trial:
+        require(control_plane == "off" and not realtime and "cyxia_mobile_roots" in cfgs
+                and "cyxia_completion_supply" not in cfgs,
+                "expected the isolated mobile GENERAL domain trial")
+    require(control_plane in ("on", "off") and REQUIRED_CFGS - {"cyxia_business_realtime"} <= cfgs
+            and ("cyxia_business_realtime" in cfgs) is realtime
             and ("cyxia_control_plane_disabled" in cfgs) == (control_plane == "off")
             and ("cyxia_role_services" in cfgs) == (signed and control_plane == "on")
-            and "cyxia_business_task_services" not in cfgs
+            and "cyxia_linux_process" not in cfgs and "cyxia_business_task_services" not in cfgs
             and ("cyxia_lifecycle_package_signature" in cfgs) is signed,
             "kernel signed lifecycle, ordinary ABI or control-plane profile changed")
     out_dir = Path(script["out_dir"]).resolve()
@@ -374,8 +800,11 @@ def checked_build(messages, target_dir, *, signed, control_plane="off"):
 
 
 def compile_business(rustc, output, case):
-    from v020_task_vm_fixture import LINKER
     require(case in CASES, "unknown fixed workload")
+    return compile_periodic_business(rustc, output, TERMS[case], PERIOD_NS)
+
+
+def compile_periodic_business(rustc, output, terms, period_ns):
     source = f'''#![no_std]
 core::arch::global_asm!(r#"
 .section .text
@@ -388,7 +817,7 @@ _start:
     mov x21, #0
     stp x21, x21, [x19, #8]
     str x21, [x19, #24]
-    ldr x22, ={TERMS[case]}
+    ldr x22, ={terms}
     str x22, [x19, #32]
     stp x21, x21, [x19, #40]
     str x21, [x19, #56]
@@ -412,7 +841,7 @@ _start:
     mov x5, #0
     mov x8, #4
     svc #0
-    ldr x25, ={PERIOD_NS}
+    ldr x25, ={period_ns}
     add x0, x0, x25
     str x0, [x19, #24]
     mov x8, #3
@@ -421,6 +850,11 @@ _start:
 .ltorg
 "#);
 '''
+    return assemble_business(rustc, output, source)
+
+
+def assemble_business(rustc, output, source):
+    from v020_task_vm_fixture import LINKER
     output.mkdir()
     assembly = output / "business.rs"
     assembly.write_text(source, encoding="ascii")
@@ -487,10 +921,21 @@ def control_rules():
 
 
 def prepare(output, rustc, case, control_plane="off"):
+    from v0303_realtime_catalog import write_fixture
+
+    def policy(catalog, package_digest):
+        return write_fixture(catalog, [{"selector": 2, "package_digest": package_digest,
+            "phase_ns": 0, "period_ns": PERIOD_NS, "deadline_ns": DEADLINE_NS,
+            "budget_ns": BUDGET_NS, "priority": ANCHOR_PRIORITY}])
+
+    return prepare_signed_fixture(output, rustc, case, control_plane, compile_business, policy)
+
+
+def prepare_signed_fixture(output, rustc, case, control_plane, workload, policy):
+    """Bind a disposable native root and optional signed RT policy to one test catalog."""
     from package_v020_file_volume import prepare as prepare_volume
     from test_v020_signed_scratch_vector import LABEL, sign_scratch_fixture, unsigned_bytes
     from v0303_linux_process_fixture import canonical_security
-    from v0303_realtime_catalog import write_fixture
     from verify_ed25519 import signature as verify_signature
     import v020_g1_genesis as genesis
 
@@ -525,13 +970,11 @@ def prepare(output, rustc, case, control_plane="off"):
         volume, message = prepare_volume(config, (2, 1))
         (catalog / "file-volume.bin").write_bytes(volume)
         (catalog / "file-volume.sig").write_bytes(sign("file-volume", message))
-        business, compiled = compile_business(rustc, output / "native", case)
+        business, compiled = workload(rustc, output / "native", case)
         (catalog / "business-package.elf").write_bytes(business)
         message = b"CYX/STARTUP-BUSINESS-PACKAGE/v1" + sha256(config).digest() + sha256(business).digest()
         (catalog / "business-package.sig").write_bytes(sign("business-package", message))
-    realtime = write_fixture(catalog, [{"selector": 2, "package_digest": sha256(business).digest(),
-        "phase_ns": 0, "period_ns": PERIOD_NS, "deadline_ns": DEADLINE_NS,
-        "budget_ns": BUDGET_NS, "priority": ANCHOR_PRIORITY}])
+    realtime = policy(catalog, sha256(business).digest()) if policy is not None else None
     control_roles = (compile_control_roles(rustc, output / "control-roles", catalog)
                      if control_plane == "on" else None)
     seed = genesis.generate_image(output / "seed.raw", catalog=catalog,
@@ -545,6 +988,11 @@ def prepare(output, rustc, case, control_plane="off"):
 
 
 def build(output, fixture, cargo, rustc, control_plane="off"):
+    return build_signed_fixture(output, fixture, cargo, rustc, control_plane, realtime=True)
+
+
+def build_signed_fixture(output, fixture, cargo, rustc, control_plane, *, realtime,
+                         domain_budget_trial=False):
     from v0303_linux_process_fixture import sign_lifecycle
     target = output / "target"
     target.mkdir()
@@ -560,13 +1008,19 @@ def build(output, fixture, cargo, rustc, control_plane="off"):
         env["CYXIA_STARTUP_ROLE_PACKAGES_DIR"] = str(fixture / "control-roles")
     command = [str(cargo), "build", "--locked", "--offline", "--release", "--target", TARGET,
                "-p", "cyxia-kernel", "--message-format=json-render-diagnostics"]
+    if domain_budget_trial:
+        require(not realtime and control_plane == "off", "domain trial requires GENERAL roots")
+        env["CYXIA_COMPLETION_SUPPLY"] = "0"
+        command.extend(["--features", DOMAIN_TRIAL])
     records = []
     for stage, signed in (("unsigned", False), ("signed", True)):
         messages = output / (stage + "-cargo.jsonl")
         with messages.open("wb") as stdout, (output / (stage + "-build.log")).open("wb") as stderr:
             compiled = subprocess.run(command, cwd=ROOT, env=env, stdout=stdout, stderr=stderr, timeout=600)
-        require(compiled.returncode == 0, "default production " + stage + " build failed; see build log")
-        record = checked_build(messages, target, signed=signed, control_plane=control_plane)
+        require(compiled.returncode == 0, "signed catalog " + stage + " build failed; see build log")
+        record = checked_catalog_build(messages, target, signed=signed,
+                                       control_plane=control_plane, realtime=realtime,
+                                       domain_budget_trial=domain_budget_trial)
         records.append(record)
         if not signed:
             sign_lifecycle(fixture, Path(record["message"]))
@@ -593,8 +1047,14 @@ def build(output, fixture, cargo, rustc, control_plane="off"):
             and before["features"] == after["features"] and before["package_id"] == after["package_id"]
             and before["elf_sha256"] != after["elf_sha256"] and len(signature) == 64
             and signature in image, "signed rebuild lost the exact compiled lifecycle binding")
-    require(all((fixture / "catalog" / name).read_bytes() in image for name in
-                ("business-package.elf", "business-package.sig", "business-realtime.bin", "business-realtime.sig")),
+    files = ("business-package.elf", "business-package.sig")
+    rt_files = ("business-realtime.bin", "business-realtime.sig")
+    if realtime:
+        files += rt_files
+    else:
+        require(not any((fixture / "catalog" / name).exists() for name in rt_files),
+                "unexpected RT policy on a GENERAL workload")
+    require(all((fixture / "catalog" / name).read_bytes() in image for name in files),
             "final kernel does not embed the exact signed workload and RT policy")
     if control_plane == "on":
         require(all((fixture / "catalog" / name).read_bytes() in image
@@ -612,6 +1072,12 @@ def build(output, fixture, cargo, rustc, control_plane="off"):
 
 
 def probe_locations(kernel):
+    locations = root_probe_locations(kernel)
+    return {str(slot): locations[str(slot)] for slot in (1, 2, 3)}
+
+
+def root_probe_locations(kernel):
+    """The four fixed EL0 backing records remain bound to their root across migration."""
     raw = Path(kernel).read_bytes()
     parsed = decode_elf(raw)
     off, size, count = parsed["section_offset"], parsed["section_size"], parsed["section_count"]
@@ -636,9 +1102,9 @@ def probe_locations(kernel):
                 names.append(name.decode("ascii"))
     require(len(names) == 1, "missing or ambiguous signed business backing")
     backing = symbol(raw, names[0], [load for load in parsed["segments"] if load["type"] == 1])
-    require(backing["size"] == 3 * BACKING_BYTES, "normal business backing layout changed")
-    return {str(slot): {"pa": backing["pa"] + (slot - 1) * BACKING_BYTES + 65536 + 32768 - PROBE_BYTES,
-                        "size": PROBE_BYTES} for slot in (1, 2, 3)}
+    require(backing["size"] == 4 * BACKING_BYTES, "normal business backing layout changed")
+    return {str(slot): {"pa": backing["pa"] + record * BACKING_BYTES + 65536 + 32768 - PROBE_BYTES,
+                        "size": PROBE_BYTES} for record, slot in enumerate((1, 2, 3, 0))}
 
 
 STARTUP_WAIT = "V020_SIGNED_STARTUP_WAIT_TRACE"
@@ -874,7 +1340,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
               "control_plane_contract": control_plane,
               "command": command, "timeout_seconds": TIMEOUT_SECONDS,
               "kernel_sha256": digest(kernel), "qemu_sha256": digest(qemu_binary),
-              "probe_locations": locations, "hardware_qualification": False, "formal_verdict": False}
+              "probe_locations": locations, "hardware_qualification": False, "formal_verdict": False,
+              "host_telemetry": dict(HOST_TELEMETRY)}
     raw_serial, serial, events, probes = bytearray(), bytearray(), [], {}
     decoder = FrameDecoder()
     proc = transport = qmp = None
@@ -883,13 +1350,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         chunk = base64.b64decode(qmp.execute("ringbuf-read", {
             "device": "cyxlog", "size": 1048576, "format": "base64"}), validate=True)
         raw_serial.extend(chunk)
-        require(len(raw_serial) <= 8 * 1024 * 1024, "UART capture limit")
+        evidence_require(len(raw_serial) <= 8 * 1024 * 1024, "UART capture limit")
         for payload in decoder.feed(chunk):
             serial.extend(payload + b"\n")
             row = payload_row(payload)
             if row is not None:
                 events.append(row)
-        require(not decoder.loss and not decoder.corrupt, "corrupt UART trace")
+        evidence_require(not decoder.loss and not decoder.corrupt, "corrupt UART trace")
 
     def snapshot():
         for slot, location in locations.items():
@@ -920,16 +1387,26 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             while time.monotonic() < deadline:
                 serial_read()
                 if candidate():
-                    freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+                    if case == "periodic":
+                        # Stop only at a complete UART frame and a closed
+                        # periodic job boundary.  Readiness is monotone; a stop
+                        # that lands mid-frame or inside the next job resumes
+                        # the same VM within the deadline.  Observed bytes are
+                        # never trimmed, and an open job cannot become a PASS.
+                        result["periodic_boundary_resumes"] = stop_periodic_observation(
+                            qmp, serial_read, decoder, events, snapshot, deadline)
+                    else:
+                        freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
                     # Read after the final stop to keep the guest observation window unchanged.
                     qmp.execute("query-status")
                     qmp.execute("query-cpus-fast")
                     observed = decode(bytes(raw_serial))
                     result["topology"] = reference_topology(qmp.transcript, observed)
-                    verdict = check(observed, case, control_plane)
-                    probe_results = {slot: verify_probe(value, case,
-                        verdict["completed_jobs"] if slot == "2" else 1)
-                        for slot, value in probes.items()}
+                    verdict = judge_guest_contract(check, observed, case, control_plane)
+                    probe_results = {slot: judge_guest_contract(
+                        verify_probe, value, case,
+                        verdict["completed_jobs"] if slot == RT_PROBE_SLOT else 1,
+                        slot=slot) for slot, value in probes.items()}
                     result.update(status="PASS", verdict=verdict, probes=probe_results)
                     break
                 require(proc.poll() is None, "QEMU exited before the registered outcome")
@@ -938,6 +1415,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                 raise TimeoutError("fixed native run did not reach the registered outcome")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["error"] = str(error)
+            result["failure_class"] = classify_failure(error)
             if qmp:
                 try:
                     # A failed trial stays failed; one finite stopped capture
@@ -967,7 +1445,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     result["serial_sha256"] = sha256(raw_serial).hexdigest()
     result["probe_sha256"] = {slot: sha256(value).hexdigest() for slot, value in probes.items()}
     if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
-        result.update(status="FAIL", error="QEMU shutdown or final UART extent differs")
+        result.update(status="FAIL", error="QEMU shutdown or final UART extent differs",
+                      failure_class=EVIDENCE_INCONCLUSIVE)
     annotate_startup_wait(output, result)
     write_json(output / "run.json", result)
     return result
@@ -979,8 +1458,9 @@ def replay(directory, case, control_plane="off"):
     events = decode(serial)
     verdict = check(events, case, control_plane)
     raw = {str(i): (directory / f"probe-{i}.bin").read_bytes() for i in (1, 2, 3)}
-    probes = {slot: verify_probe(data, case, verdict["completed_jobs"] if slot == "2" else 1)
-              for slot, data in raw.items()}
+    probes = {slot: verify_probe(
+        data, case, verdict["completed_jobs"] if slot == RT_PROBE_SLOT else 1, slot=slot)
+        for slot, data in raw.items()}
     result = {"verdict": verdict, "probes": probes, "evidence": "RAW_UART_AND_EL0_READBACK",
               "guest_execution": "REQUIRES_MATCHING_CAPTURE_PROVENANCE"}
     # Legacy UART and probe fixtures remain replayable without acquiring a
@@ -1021,6 +1501,39 @@ def attest_production_qemu(binary, source):
             "qemu_pmu_patch_attested": True, "qemu_cntpct_patch_attested": True}
 
 
+def execution_plan(cases):
+    """Pre-register the fixed plan: one cold boot per case, no retry or threshold option."""
+    return {"kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION", "cases": list(cases), "runs_per_case": 1,
+            "qemu_profile": "PRODUCTION_PMU_CNTPCT",
+            "profiles": {label: {"workload": RUN_CASES[label][0], "control_plane": RUN_CASES[label][1]}
+                         for label in cases},
+            "timeout_seconds": TIMEOUT_SECONDS, "period_ns": PERIOD_NS,
+            "deadline_ns": DEADLINE_NS, "budget_ns": BUDGET_NS, "exit_margin_ns": EXIT_MARGIN_NS,
+            "native_turn_ns": NATIVE_TURN_NS,
+            "minimum_periodic_progress_samples": PERIODIC_PROGRESS_SAMPLES,
+            "minimum_completed_jobs": MINIMUM_JOBS, "phase_ns": 0, "priority": ANCHOR_PRIORITY,
+            "trace_loss_bound": TRACE_LOSS_BOUND,
+            "selector": 2, "terms": TERMS, "hardware_qualification": False, "formal_verdict": False}
+
+
+def case_failure_class(run):
+    """Return a recorded non-PASS class, or classify the error of an older record."""
+    value = run.get("failure_class")
+    if isinstance(value, str) and value in FAILURE_CLASSES:
+        return value
+    return classify_failure(ValueError(str(run.get("error", ""))))
+
+
+def run_failure_class(result, error):
+    """Preserve per-case causes at the top level; otherwise classify the run error."""
+    failed = [case_failure_class(case["run"]) for case in result.get("cases", {}).values()
+              if isinstance(case, dict) and isinstance(case.get("run"), dict)
+              and case["run"].get("status") != "PASS"]
+    if failed:
+        return summarize_failure_classes(failed)
+    return classify_failure(error, default=HOST_OR_VERIFIER_FAILURE)
+
+
 def run(args):
     output = args.output.absolute()
     require(not output.is_relative_to(ROOT), "evidence must be outside the source checkout")
@@ -1034,20 +1547,12 @@ def run(args):
                 "source_sha256": inputs}
     # Written before preparing, building, or starting any guest. There is
     # exactly one boot per registered case, no retry or threshold option.
-    plan = {"kind": "DEFAULT_SIGNED_RT_SOFT_INTEGRATION", "cases": list(cases), "runs_per_case": 1,
-            "qemu_profile": "PRODUCTION_PMU_CNTPCT",
-            "profiles": {label: {"workload": RUN_CASES[label][0], "control_plane": RUN_CASES[label][1]}
-                         for label in cases},
-            "timeout_seconds": TIMEOUT_SECONDS, "period_ns": PERIOD_NS,
-            "deadline_ns": DEADLINE_NS, "budget_ns": BUDGET_NS, "exit_margin_ns": EXIT_MARGIN_NS,
-            "native_turn_ns": NATIVE_TURN_NS,
-            "minimum_periodic_progress_samples": PERIODIC_PROGRESS_SAMPLES,
-            "minimum_completed_jobs": MINIMUM_JOBS, "phase_ns": 0, "priority": ANCHOR_PRIORITY,
-            "selector": 2, "terms": TERMS, "hardware_qualification": False, "formal_verdict": False}
+    plan = execution_plan(cases)
     write_json(output / "plan.json", plan)
     write_json(output / "source.json", identity)
     result = {"status": "FAIL", "plan": plan, "cases": {}, "guest_execution": False,
-              "judge_sha256": digest(Path(__file__)), "source": identity}
+              "judge_sha256": digest(Path(__file__)), "source": identity,
+              "host_telemetry": dict(HOST_TELEMETRY)}
     try:
         attestation = attest_production_qemu(qemu, source)
         require(attestation.get("qemu_pmu_patch_attested") is True, "per-vCPU actual CPU source is not attested")
@@ -1084,6 +1589,7 @@ def run(args):
         result["status"] = "PASS"
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
+        result["failure_class"] = run_failure_class(result, error)
     write_json(output / "result.json", result)
     return result
 

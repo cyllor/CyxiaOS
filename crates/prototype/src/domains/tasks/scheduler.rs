@@ -1,29 +1,65 @@
 use super::{EMPTY_KEY, MAX_GROUPS, MAX_THREADS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
+use cyxia_contracts::task_capacity::TaskCapacity;
 mod completion_supply;
+#[cfg(feature = "unified-cpu-pool")]
+mod domain_accounting;
 mod observation;
+#[cfg(feature = "unified-cpu-pool")]
+mod owner_stop;
+#[cfg(feature = "unified-cpu-pool")]
+use owner_stop::OwnerState;
+mod profile;
 mod realtime;
+#[cfg(feature = "unified-cpu-pool")]
+mod recovery_accounting;
 mod telemetry;
+#[cfg(feature = "unified-cpu-pool")]
+mod unified_completion_supply;
 pub use completion_supply::{BusinessReceipt, CompletionReceipt, CompletionSupply};
+#[cfg(feature = "unified-cpu-pool")]
+pub use domain_accounting::{
+    DOMAIN_SCHEDULER_CPUS, DOMAIN_SCHEDULER_SUBJECTS, DOMAIN_SCHEDULER_TURNS, SchedulerDomainBudget,
+};
 pub use observation::GroupResourceObservation;
+#[cfg(feature = "unified-cpu-pool")]
+pub use owner_stop::{
+    OwnedDispatch, OwnerWiringError, SettledDispatch, SettledMigration, StopReceipt,
+    StoppedDispatch,
+};
+pub use profile::{BudgetProfile, SchedulingProfile};
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
+#[cfg(feature = "unified-cpu-pool")]
+pub use recovery_accounting::{
+    RecoveryReservation, SCHEDULER_RECOVERY_TURNS, SchedulerRecoveryPool,
+};
 use telemetry::GroupTelemetry;
 pub use telemetry::{
     D01_OBSERVATION_PROFILE, D01_WAIT_SAMPLE_CAPACITY, D01ObservationProfile,
     GroupSchedulingObservation, GroupSchedulingSnapshot,
 };
+#[cfg(feature = "unified-cpu-pool")]
+pub use unified_completion_supply::{
+    PlacementDenial, ProtectedCompletionAdmission, UnifiedCompletionBinding,
+    UnifiedCompletionError, UnifiedCompletionSupply,
+};
 
 /// Per-business-core reserve for IRQ / unattributed kernel work / necessary
 /// maintenance. Design rule (V0.20 §3): 每业务核 100 ms 窗内硬承诺 ≤90 ms，
 /// 另留 10 ms 供 IRQ/未归属内核工作/必要维护；借用协议尚未实现.
-pub const IRQ_MAINTENANCE_RESERVE_NS: u64 = WINDOW_NS / 10;
+/// This legacy constant is the `SchedulingProfile::LEGACY` reserve; a
+/// scheduler built with a custom validated profile uses that profile's value.
+pub const IRQ_MAINTENANCE_RESERVE_NS: u64 = SchedulingProfile::LEGACY.irq_maintenance_reserve_ns();
 /// Hard per-window business commitment ceiling: the window minus the explicit
-/// IRQ/maintenance reserve (90 ms of each 100 ms window).
-pub const CPU_BUDGET_NS: u64 = WINDOW_NS - IRQ_MAINTENANCE_RESERVE_NS;
+/// IRQ/maintenance reserve (90 ms of each 100 ms window). Legacy value of the
+/// profile-driven `SchedulingProfile::business_budget_ns`.
+pub const CPU_BUDGET_NS: u64 = SchedulingProfile::LEGACY.business_budget_ns();
 const _: () = assert!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS == WINDOW_NS);
-pub const CONTROL_BUDGET_NS: u64 = WINDOW_NS * 7 / 10;
-pub const FAIR_WAIT_NS: u64 = WINDOW_NS;
+/// Legacy control ceiling (70 ms of the 100 ms window).
+pub const CONTROL_BUDGET_NS: u64 = SchedulingProfile::LEGACY.control_budget_ns();
+/// Legacy fairness-recovery age (one aligned window).
+pub const FAIR_WAIT_NS: u64 = SchedulingProfile::LEGACY.fair_wait_ns();
 /// Fixed default scheduler storage cap, independent of admitted RT count.
 /// The 64-bit baseline is 41,680 bytes. RT adds 64 x 136-byte job slots,
 /// 64 x 24-byte retained identity slots and 64 x 8-byte dispatch stop times:
@@ -32,11 +68,26 @@ pub const FAIR_WAIT_NS: u64 = WINDOW_NS;
 /// D01 observation records below add a separately bounded, non-spendable
 /// history for each of the sixteen registered group incarnations. Paired
 /// completion custody adds one fixed record per CPU and one thread-slot index;
-/// it does not increase either physical or control CPU-time capacity.
+/// it does not increase either physical or control CPU-time capacity. The
+/// validated `SchedulingProfile` is part of this fixed layout and adds no
+/// per-thread or per-CPU variable storage.
+#[cfg(not(feature = "unified-cpu-pool"))]
 pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
     + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
     + core::mem::size_of::<Option<CompletionDebt>>() * 64
     + core::mem::size_of::<u64>();
+/// The default-off owner candidate stores one stopped/in-flight owner custody
+/// per admitted thread slot so its sequence and epoch survive across dispatch.
+/// That storage is compiled and charged only with the explicit feature; the
+/// default scheduler layout and its limit above stay byte-for-byte unchanged.
+#[cfg(feature = "unified-cpu-pool")]
+pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
+    + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
+    + core::mem::size_of::<Option<CompletionDebt>>() * 64
+    + core::mem::size_of::<u64>()
+    + core::mem::size_of::<Option<OwnerState>>() * MAX_THREADS
+    + core::mem::size_of::<Option<domain_accounting::DomainAccounting>>()
+    + core::mem::size_of::<Option<recovery_accounting::RecoveryAccounting>>();
 // CPU execution and shared monotonic time are independent native clocks. Only
 // the wall-clock order is comparable here; the separately prepaid CPU
 // reservation below remains the hard execution limit for `actual_ns`.
@@ -190,6 +241,9 @@ struct CompletionDebt {
     thread: ObjectKey,
     slot: u8,
     started_ns: Option<u64>,
+    // The business debit is final, but only the service's own receipt can
+    // publish an RT result. The slot stays immutable until that receipt.
+    realtime_entered: bool,
 }
 #[derive(Clone, Copy)]
 struct Group {
@@ -299,6 +353,22 @@ pub struct GroupObservation {
 }
 const _: () = assert!(MAX_THREADS <= u64::BITS as usize);
 
+/// Two open-addressing slots per possible thread. This is a derived index,
+/// maintained only under the scheduler's exclusive owner; the thread table
+/// remains authoritative and every hit is checked against its full key.
+const THREAD_INDEX_SLOTS: usize = MAX_THREADS * 2;
+const THREAD_INDEX_EMPTY: u8 = u8::MAX;
+
+fn thread_index_hash(key: ObjectKey) -> usize {
+    let mut mixed = key.id ^ key.generation.rotate_left(32);
+    mixed ^= mixed >> 30;
+    mixed = mixed.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    mixed ^= mixed >> 27;
+    mixed = mixed.wrapping_mul(0x94d0_49bb_1331_11eb);
+    mixed ^= mixed >> 31;
+    (mixed as usize) & (THREAD_INDEX_SLOTS - 1)
+}
+
 /// Visit set bits in the same order as a forward table scan.
 fn indices(mut mask: u64) -> impl Iterator<Item = usize> {
     core::iter::from_fn(move || {
@@ -312,12 +382,16 @@ fn indices(mut mask: u64) -> impl Iterator<Item = usize> {
 }
 
 pub struct Scheduler {
+    // Immutable after construction: every window roll and budget comparison
+    // below reads this one validated relationship.
+    profile: SchedulingProfile,
     groups: [Option<Group>; MAX_GROUPS],
     // Groups are append-only. Keep their identities contiguous so control
     // projection does not stride through the much larger policy records for
     // current and exact-lookahead target queries.
     group_keys: [ObjectKey; MAX_GROUPS],
     group_count: u8,
+    capacity: TaskCapacity,
     // Observations belong to the original group incarnation, so removing a
     // thread or moving it between CPUs cannot erase completed usage/history.
     telemetry: [GroupTelemetry; MAX_GROUPS],
@@ -326,6 +400,10 @@ pub struct Scheduler {
     // includes outstanding business grants on brokers outside later layouts.
     occupied: u64,
     dispatch_cpus: u64,
+    // Fixed-size open-addressing index for the thread table. Entries are
+    // hints only: thread() always checks the full key and incarnation and
+    // returns Stale on a miss.
+    thread_index: [u8; THREAD_INDEX_SLOTS],
     // Includes paired threads whose business result is already settled but
     // whose completion work still owns the slot and its original identity.
     completion_slots: u64,
@@ -339,9 +417,18 @@ pub struct Scheduler {
     // Startup staging is a one-time phase binding, never a rearm operation.
     realtime_activation_committed: bool,
     cpus: [Cpu; 64],
+    // Sticky set of physical ledgers ever opened. Never derive it from a
+    // caller's current layout, which may exclude a charged or draining CPU.
+    ledger_cpus: u64,
     sequence: u64,
     last_now: u64,
     stats: SchedulerStats,
+    #[cfg(feature = "unified-cpu-pool")]
+    owners: [Option<OwnerState>; MAX_THREADS],
+    #[cfg(feature = "unified-cpu-pool")]
+    domain: Option<domain_accounting::DomainAccounting>,
+    #[cfg(feature = "unified-cpu-pool")]
+    recovery: Option<recovery_accounting::RecoveryAccounting>,
 }
 const _: () = assert!(core::mem::size_of::<Scheduler>() <= SCHEDULER_METADATA_LIMIT_BYTES);
 impl Default for Scheduler {
@@ -350,14 +437,30 @@ impl Default for Scheduler {
     }
 }
 impl Scheduler {
+    /// Construct a scheduler with the legacy 100 ms window, 90 ms business
+    /// ceiling (+10 ms IRQ/maintenance reserve) and 70 ms control ceiling.
     pub const fn new() -> Self {
+        Self::new_with_profile(SchedulingProfile::LEGACY)
+    }
+    /// Construct a scheduler with an explicitly validated window/budget
+    /// profile. The profile is fixed for the scheduler's lifetime and drives
+    /// every aligned window and budget comparison; there is no setter.
+    pub const fn new_with_profile(profile: SchedulingProfile) -> Self {
+        Self::new_with_capacity(profile, TaskCapacity::REFERENCE)
+    }
+    /// Both profiles are fixed for this owner incarnation. All CPUs, including
+    /// real-time callers, admit into the same active group and thread tables.
+    pub const fn new_with_capacity(profile: SchedulingProfile, capacity: TaskCapacity) -> Self {
         Self {
+            profile,
+            capacity,
             groups: [None; MAX_GROUPS],
             group_keys: [EMPTY_KEY; MAX_GROUPS],
             group_count: 0,
             telemetry: [GroupTelemetry::EMPTY; MAX_GROUPS],
             occupied: 0,
             dispatch_cpus: 0,
+            thread_index: [THREAD_INDEX_EMPTY; THREAD_INDEX_SLOTS],
             completion_slots: 0,
             carry_slots: 0,
             threads: [None; MAX_THREADS],
@@ -365,6 +468,7 @@ impl Scheduler {
             realtime_live: 0,
             realtime_activation_committed: false,
             cpus: [Cpu::EMPTY; 64],
+            ledger_cpus: 0,
             sequence: 0,
             last_now: 0,
             stats: SchedulerStats {
@@ -376,7 +480,53 @@ impl Scheduler {
                 quarantine_mask: 0,
                 maximum_wait_ns: 0,
             },
+            #[cfg(feature = "unified-cpu-pool")]
+            owners: [const { None }; MAX_THREADS],
+            #[cfg(feature = "unified-cpu-pool")]
+            domain: None,
+            #[cfg(feature = "unified-cpu-pool")]
+            recovery: None,
         }
+    }
+    /// Candidate-only accounting snapshot used to preflight an owner-bound
+    /// transition without touching this scheduler. The copied owner custody
+    /// table is deliberately empty: the preflight runs only the ordinary
+    /// settle/relocate accounting transitions, which never inspect owners.
+    #[cfg(feature = "unified-cpu-pool")]
+    fn accounting_snapshot(&self) -> Self {
+        Self {
+            profile: self.profile,
+            capacity: self.capacity,
+            groups: self.groups,
+            group_keys: self.group_keys,
+            group_count: self.group_count,
+            telemetry: self.telemetry,
+            occupied: self.occupied,
+            dispatch_cpus: self.dispatch_cpus,
+            thread_index: self.thread_index,
+            completion_slots: self.completion_slots,
+            carry_slots: self.carry_slots,
+            threads: self.threads,
+            realtime_bindings: self.realtime_bindings,
+            realtime_live: self.realtime_live,
+            realtime_activation_committed: self.realtime_activation_committed,
+            cpus: self.cpus,
+            ledger_cpus: self.ledger_cpus,
+            sequence: self.sequence,
+            last_now: self.last_now,
+            stats: self.stats,
+            owners: [const { None }; MAX_THREADS],
+            // Preflight only local changes. Parent grants must remain unique.
+            domain: None,
+            recovery: None,
+        }
+    }
+    /// The validated window/budget profile in force for this scheduler.
+    pub const fn profile(&self) -> SchedulingProfile {
+        self.profile
+    }
+    pub const fn capacity(&self) -> TaskCapacity {
+        self.capacity
     }
     fn active_dispatches(&self) -> impl Iterator<Item = &ActiveDispatch> {
         indices(self.dispatch_cpus).filter_map(|cpu| match &self.cpus[cpu].credit {
@@ -462,6 +612,44 @@ impl Scheduler {
         }
         Ok(())
     }
+    /// Relinquish a provably unused local service interval. The trusted
+    /// owner must already hold another paid recovery grant or cancel the
+    /// unentered dispatch in the same gate. Never return a started turn.
+    /// The stopped business credit, including its immutable stop fact,
+    /// remains fenced until independently accounted or cancelled.
+    pub fn release_unused_completion(
+        &mut self,
+        dispatch: Dispatch,
+        reservation: CompletionReservation,
+    ) -> Result<(), Error> {
+        let (cpu, debt) = self.completion_debt(reservation)?;
+        if self.active_slot(&dispatch)? != usize::from(debt.slot)
+            || dispatch.sequence != reservation.dispatch_sequence
+            || usize::from(dispatch.cpu) != cpu
+        {
+            return Err(Error::Stale);
+        }
+        if !self.dispatch_stopped(dispatch)? {
+            return Err(Error::NotReady);
+        }
+        if debt.started_ns.is_some() {
+            return Err(Error::Busy);
+        }
+        let c = &mut self.cpus[cpu];
+        let spent = c
+            .spent
+            .checked_sub(reservation.reserved_ns)
+            .ok_or(Error::Conflict)?;
+        let control = c
+            .control_spent
+            .checked_sub(reservation.reserved_ns)
+            .ok_or(Error::Conflict)?;
+        c.spent = spent;
+        c.control_spent = control;
+        c.completion = None;
+        self.completion_slots &= !(1 << debt.slot);
+        Ok(())
+    }
     /// A read-only distinction between execution custody and accounting debt.
     /// `active()` deliberately continues to expose the original unpaid grant.
     pub fn dispatch_stopped(&self, dispatch: Dispatch) -> Result<bool, Error> {
@@ -520,6 +708,7 @@ impl Scheduler {
         actual_ns: u64,
         finished_ns: u64,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         let reservation = turn.reservation;
         let (cpu, debt) = self.completion_debt(reservation)?;
         if execution_cpu != cpu {
@@ -540,7 +729,7 @@ impl Scheduler {
         let end = reservation
             .window
             .checked_add(1)
-            .and_then(|window| window.checked_mul(WINDOW_NS))
+            .and_then(|window| window.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         let c = &mut self.cpus[cpu];
         c.spent = c
@@ -552,8 +741,8 @@ impl Scheduler {
             .saturating_sub(reservation.reserved_ns)
             .saturating_add(actual_ns);
         let overrun = actual_ns > reservation.reserved_ns
-            || c.spent > CPU_BUDGET_NS
-            || c.control_spent > CONTROL_BUDGET_NS;
+            || c.spent > profile.business_budget_ns()
+            || c.control_spent > profile.control_budget_ns();
         c.completion = None;
         self.completion_slots &= !(1 << debt.slot);
         self.last_now = self.last_now.max(finished_ns);
@@ -567,13 +756,24 @@ impl Scheduler {
             && self
                 .carry_control_completion(cpu, actual_ns, charged_through)
                 .is_err();
+        // A physical stop, an invalid service sample, or an unfinished
+        // service can never acknowledge an RT Sleep or successful exit.
+        let t = self.threads[usize::from(debt.slot)]
+            .as_mut()
+            .ok_or(Error::Stale)?;
+        if let Some(rt) = &mut t.realtime {
+            if overrun || carry_failed {
+                rt.close(RealtimeFailure::Budget);
+            }
+            rt.publish(t.state, finished_ns, debt.realtime_entered);
+        }
         if overrun || carry_failed {
             let c = &mut self.cpus[cpu];
             c.quarantine_generation = c.quarantine_generation.max(reservation.core_generation);
-            c.recovery_after = if finished_ns.is_multiple_of(WINDOW_NS) {
+            c.recovery_after = if finished_ns.is_multiple_of(profile.window_ns()) {
                 finished_ns
             } else {
-                finished_ns.saturating_add(WINDOW_NS - finished_ns % WINDOW_NS)
+                finished_ns.saturating_add(profile.window_ns() - finished_ns % profile.window_ns())
             };
             self.stats.quarantine_mask |= 1 << cpu;
             self.stats.overruns = self.stats.overruns.saturating_add(1);
@@ -609,26 +809,73 @@ impl Scheduler {
             .ok_or(Error::Stale)
     }
     fn thread(&self, key: ObjectKey) -> Result<usize, Error> {
-        indices(self.occupied)
-            .find(|&i| self.threads[i].is_some_and(|t| t.spec.key == key))
-            .ok_or(Error::Stale)
+        let mut at = thread_index_hash(key);
+        for _ in 0..THREAD_INDEX_SLOTS {
+            let slot = self.thread_index[at];
+            if slot == THREAD_INDEX_EMPTY {
+                return Err(Error::Stale);
+            }
+            let slot = usize::from(slot);
+            if self.threads[slot].is_some_and(|t| t.spec.key == key) {
+                return Ok(slot);
+            }
+            at = (at + 1) & (THREAD_INDEX_SLOTS - 1);
+        }
+        Err(Error::Stale)
+    }
+    fn thread_index_insert(&mut self, key: ObjectKey, slot: usize) {
+        let mut at = thread_index_hash(key);
+        loop {
+            if self.thread_index[at] == THREAD_INDEX_EMPTY {
+                self.thread_index[at] = slot as u8;
+                return;
+            }
+            at = (at + 1) & (THREAD_INDEX_SLOTS - 1);
+        }
+    }
+    /// Remove one live slot from the open-addressing cluster. Entries in the
+    /// following cluster are shifted only when their probe path would
+    /// otherwise cross the new hole, so lookup and insert work stay bounded
+    /// by the load factor instead of rebuilding the whole index on every
+    /// task exit.
+    fn thread_index_remove(&mut self, slot: usize) {
+        let Some(thread) = self.threads[slot] else {
+            return;
+        };
+        let mask = THREAD_INDEX_SLOTS - 1;
+        let mut hole = thread_index_hash(thread.spec.key);
+        loop {
+            if self.thread_index[hole] == slot as u8 {
+                break;
+            }
+            if self.thread_index[hole] == THREAD_INDEX_EMPTY {
+                return;
+            }
+            hole = (hole + 1) & mask;
+        }
+        let mut probe = (hole + 1) & mask;
+        loop {
+            let entry = self.thread_index[probe];
+            if entry == THREAD_INDEX_EMPTY {
+                self.thread_index[hole] = THREAD_INDEX_EMPTY;
+                return;
+            }
+            let other = usize::from(entry);
+            if let Some(other_thread) = self.threads[other] {
+                let home = thread_index_hash(other_thread.spec.key);
+                if (hole.wrapping_sub(home) & mask) < (probe.wrapping_sub(home) & mask) {
+                    self.thread_index[hole] = entry;
+                    hole = probe;
+                }
+            }
+            probe = (probe + 1) & mask;
+        }
     }
     fn threads_in(&self, mask: u64) -> impl Iterator<Item = &Thread> {
         indices(mask).filter_map(|i| self.threads[i].as_ref())
     }
     fn home_threads(&self, cpu: usize) -> impl Iterator<Item = &Thread> {
         self.threads_in(self.cpus.get(cpu).map_or(0, |c| c.home_slots))
-    }
-    /// Fixed GENERAL-only / RT mutual-exclusion boundary (F02-01, ADR-303-001).
-    /// A CPU carrying *any* admitted RT contract is ineligible for the paired
-    /// stopped-completion supply, even if that contract is staged, blocked,
-    /// revoked-but-retained, or otherwise not yet released: the supply's earlier
-    /// physical-stop timestamp must never replace an RT result-publication
-    /// deadline. The converse fence lives in the admission paths, which defer
-    /// while a paired business credit or completion debt occupies the CPU, so
-    /// the two supplies can never coexist on one physical CPU in either order.
-    fn cpu_has_admitted_realtime(&self, cpu: usize) -> bool {
-        self.home_threads(cpu).any(|thread| thread.realtime.is_some())
     }
     /// Unspent home-CPU promises, including any still-refundable service
     /// grant executing on another CPU. The latter debits the caller's thread
@@ -660,8 +907,43 @@ impl Scheduler {
         }
         (budget, minimum)
     }
+    /// Read the existing physical accounts under the scheduler gate. Each
+    /// spent amount already includes its pending grants. A remote service
+    /// charges the executing CPU once, even if its home CPU leaves the roster.
+    pub fn pool_remaining_ns(&self, now: u64) -> Result<u64, Error> {
+        if now < self.last_now {
+            return Err(Error::Stale);
+        }
+        let mut free = self.profile.pool_budget_ns();
+        for cpu in indices(self.ledger_cpus) {
+            let (actual, reserved) = self.cpu_window_usage(cpu, now)?;
+            free = free.saturating_sub(actual).saturating_sub(reserved);
+        }
+        Ok(free)
+    }
+
+    /// Protect unspent promises before admitting *additional* work. For a
+    /// broker grant the executing ledger already holds the refundable debit.
+    /// Project pending rollovers without changing any credit or receipt.
+    fn pool_unpromised_ns(&self, now: u64) -> Result<u64, Error> {
+        let window = now / self.profile.window_ns();
+        let mut free = self.pool_remaining_ns(now)?;
+        for t in self.threads_in(self.occupied) {
+            let mut spent = if self.cpus[usize::from(t.spec.cpu)].window == window {
+                t.spent
+            } else {
+                0
+            };
+            if t.carry_window == window {
+                spent = spent.saturating_add(t.carry_spent);
+            }
+            free = free.saturating_sub(t.spec.budget_ns.saturating_sub(spent));
+        }
+        Ok(free)
+    }
+
     fn roll(&mut self, cpu: usize, now: u64) -> Result<(), Error> {
-        let window = now / WINDOW_NS;
+        let window = now / self.profile.window_ns();
         if self.cpus[cpu].window == window {
             let c = &mut self.cpus[cpu];
             if c.carry_window == window {
@@ -694,6 +976,7 @@ impl Scheduler {
         {
             return Err(Error::Busy);
         }
+        self.ledger_cpus |= 1u64 << cpu;
         let c = &mut self.cpus[cpu];
         c.window = window;
         if c.carry_window == window {
@@ -737,7 +1020,8 @@ impl Scheduler {
         actual_ns: u64,
         finished_ns: u64,
     ) -> Result<(), Error> {
-        let window = finished_ns / WINDOW_NS;
+        let profile = self.profile;
+        let window = finished_ns / profile.window_ns();
         let (source, group, minimum_ns, budget_ns, old_thread_carry, new_thread_carry) = {
             let t = self.threads[thread].as_mut().ok_or(Error::Stale)?;
             if t.carry_window != window {
@@ -768,7 +1052,7 @@ impl Scheduler {
         }
         c.carry_spent = c.carry_spent.saturating_add(actual_ns);
         c.carry_groups[group] = c.carry_groups[group].saturating_add(extra);
-        if c.carry_spent > CPU_BUDGET_NS || new_thread_carry > budget_ns {
+        if c.carry_spent > profile.business_budget_ns() || new_thread_carry > budget_ns {
             return Err(Error::Budget);
         }
         // Applying may be temporarily blocked by another old-window service
@@ -787,7 +1071,8 @@ impl Scheduler {
         actual_ns: u64,
         finished_ns: u64,
     ) -> Result<(), Error> {
-        let window = finished_ns / WINDOW_NS;
+        let profile = self.profile;
+        let window = finished_ns / profile.window_ns();
         let c = &mut self.cpus[cpu];
         if c.carry_window != window {
             c.carry_window = window;
@@ -797,7 +1082,9 @@ impl Scheduler {
         }
         c.carry_spent = c.carry_spent.saturating_add(actual_ns);
         c.carry_control_spent = c.carry_control_spent.saturating_add(actual_ns);
-        if c.carry_spent > CPU_BUDGET_NS || c.carry_control_spent > CONTROL_BUDGET_NS {
+        if c.carry_spent > profile.business_budget_ns()
+            || c.carry_control_spent > profile.control_budget_ns()
+        {
             return Err(Error::Budget);
         }
         let _ = self.roll(cpu, finished_ns);
@@ -812,7 +1099,7 @@ impl Scheduler {
         {
             return Err(Error::Exists);
         }
-        if count == MAX_GROUPS {
+        if count >= self.capacity.groups() {
             return Err(Error::Capacity);
         }
         self.groups[count] = Some(Group {
@@ -900,6 +1187,7 @@ impl Scheduler {
         layout: CpuLayout,
         now: u64,
     ) -> Result<Admission, Error> {
+        let profile = self.profile;
         self.time(now)?;
         valid_key(spec.key)?;
         if self
@@ -918,7 +1206,10 @@ impl Scheduler {
         self.check_recovery_floor(cpu, layout.generation)?;
         // Permanent request/identity failures cannot be hidden by temporary
         // pressure on an otherwise usable CPU.
-        if spec.budget_ns == 0 || spec.budget_ns > CPU_BUDGET_NS || spec.minimum_ns > spec.budget_ns
+        if spec.budget_ns == 0
+            || spec.budget_ns > profile.business_budget_ns()
+            || spec.budget_ns > profile.pool_budget_ns()
+            || spec.minimum_ns > spec.budget_ns
         {
             return Err(Error::Budget);
         }
@@ -940,17 +1231,27 @@ impl Scheduler {
             Err(Error::Busy) => return Ok(Admission::Deferred(Error::Busy)),
             Err(error) => return Err(error),
         }
-        if self.committed_ns(cpu) > CPU_BUDGET_NS - spec.budget_ns {
+        let pool_available = self
+            .threads_in(self.occupied)
+            .fold(profile.pool_budget_ns(), |free, t| {
+                free.saturating_sub(t.spec.budget_ns)
+            });
+        if spec.budget_ns > pool_available
+            || self.committed_ns(cpu) > profile.business_budget_ns() - spec.budget_ns
+        {
             // Live thread promises are released only by real removal. Unlike
             // the retained spawn receipt table, this occupancy can clear.
             return Ok(Admission::Deferred(Error::Capacity));
+        }
+        if spec.budget_ns > self.pool_unpromised_ns(now)? {
+            return Ok(Admission::Deferred(Error::Budget));
         }
         let (remaining, minimum) = self.remaining_promises(cpu, None);
         if self.cpus[cpu]
             .spent
             .saturating_add(remaining)
             .saturating_add(spec.budget_ns)
-            > CPU_BUDGET_NS
+            > profile.business_budget_ns()
         {
             return Ok(Admission::Deferred(Error::Budget));
         }
@@ -960,14 +1261,15 @@ impl Scheduler {
         if active
             .saturating_add(minimum)
             .saturating_add(spec.minimum_ns)
-            > WINDOW_NS - now % WINDOW_NS
+            > profile.window_ns() - now % profile.window_ns()
         {
             return Ok(Admission::Deferred(Error::Budget));
         }
         let i = self.occupied.trailing_ones() as usize;
-        if i >= MAX_THREADS {
+        if i >= self.capacity.threads() {
             return Ok(Admission::Deferred(Error::Capacity));
         }
+        let admitted_key = spec.key;
         self.threads[i] = Some(Thread {
             spec,
             group,
@@ -982,6 +1284,7 @@ impl Scheduler {
         });
         self.occupied |= 1 << i;
         self.cpus[cpu].home_slots |= 1 << i;
+        self.thread_index_insert(admitted_key, i);
         Ok(Admission::Reserved(ThreadReservation {
             key: spec.key,
             cpu: spec.cpu,
@@ -1023,6 +1326,7 @@ impl Scheduler {
             return Err(Error::Busy);
         }
         // CPU/group spending survives slot reuse. Exit never creates free credit.
+        self.thread_index_remove(i);
         let t = self.threads[i].take().ok_or(Error::Stale)?;
         self.cpus[usize::from(t.spec.cpu)].home_slots &= !(1 << i);
         self.occupied &= !(1 << i);
@@ -1065,9 +1369,8 @@ impl Scheduler {
     /// business stop bound additionally leaves `completion_ns` before the
     /// window end. Native timer/stop proof and measured CPU intervals remain
     /// the trusted executor's duties; this API does not itself run a task.
-    /// This first step supports GENERAL-only CPUs. Any admitted RT contract
-    /// on the CPU is explicitly unsupported: its result-publication deadline
-    /// must not be replaced by the earlier physical-stop timestamp.
+    /// An earlier RT event also bounds the pair. The RT receipt is published
+    /// at service settlement, never at the earlier architectural stop.
     pub fn dispatch_with_completion_reserve(
         &mut self,
         cpu: usize,
@@ -1077,7 +1380,11 @@ impl Scheduler {
         headroom_ns: u64,
         completion_ns: u64,
     ) -> Result<Option<CompletionDispatch>, Error> {
-        if completion_ns == 0 || completion_ns > CONTROL_BUDGET_NS {
+        // The paired business grant must have at least one nanosecond.
+        if completion_ns == 0
+            || completion_ns > self.profile.control_budget_ns()
+            || completion_ns >= self.profile.pool_budget_ns()
+        {
             return Err(Error::Range);
         }
         self.dispatch_inner(cpu, layout, now, maximum_ns, headroom_ns, completion_ns)
@@ -1098,12 +1405,13 @@ impl Scheduler {
         headroom_ns: u64,
         completion_ns: u64,
     ) -> Result<Option<Dispatch>, Error> {
+        let profile = self.profile;
         self.time(now)?;
         if !layout.permits(cpu) {
             return Err(Error::Auth);
         }
         self.check_recovery_floor(cpu, layout.generation)?;
-        if maximum_ns == 0 || headroom_ns > WINDOW_NS {
+        if maximum_ns == 0 || headroom_ns > profile.window_ns() {
             return Err(Error::Range);
         }
         if self.cpus[cpu].quarantine_generation != 0 {
@@ -1112,26 +1420,43 @@ impl Scheduler {
         if self.cpus[cpu].credit.is_some() || self.cpus[cpu].completion.is_some() {
             return Err(Error::Busy);
         }
-        if completion_ns != 0 && self.cpu_has_admitted_realtime(cpu) {
-            return Err(Error::Unsupported);
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.recovery_cpu_blocked(cpu) {
+            return Err(Error::Busy);
         }
+        #[cfg(feature = "unified-cpu-pool")]
+        if let Some(domain) = self.domain.as_ref() {
+            if completion_ns != 0 || self.home_threads(cpu).any(|t| t.realtime.is_some()) {
+                return Err(Error::Unsupported);
+            }
+            domain.preflight_dispatch(cpu, layout.generation)?;
+            if self.recovery_holds_other_window(now) {
+                return Err(Error::Busy);
+            }
+        }
+        #[cfg(feature = "unified-cpu-pool")]
+        let stats_before_attach = self.stats;
         self.roll(cpu, now)?;
         self.refresh_realtime(cpu, layout.generation, now);
         let realtime_event = self.realtime_event(cpu);
-        if WINDOW_NS - now % WINDOW_NS < headroom_ns {
+        if profile.window_ns() - now % profile.window_ns() < headroom_ns {
             return Ok(None);
         }
-        if self.cpus[cpu].spent >= CPU_BUDGET_NS {
+        if self.cpus[cpu].spent >= profile.business_budget_ns() {
             return Ok(None);
         }
         if completion_ns != 0 {
+            if completion_ns > self.pool_unpromised_ns(now)? {
+                return Ok(None);
+            }
             let (promised, _) = self.remaining_promises(cpu, None);
             if self.cpus[cpu]
                 .spent
                 .saturating_add(promised)
                 .saturating_add(completion_ns)
-                > CPU_BUDGET_NS
-                || self.cpus[cpu].control_spent.saturating_add(completion_ns) > CONTROL_BUDGET_NS
+                > profile.business_budget_ns()
+                || self.cpus[cpu].control_spent.saturating_add(completion_ns)
+                    > profile.control_budget_ns()
             {
                 return Ok(None);
             }
@@ -1141,9 +1466,11 @@ impl Scheduler {
         } else {
             self.remaining_promises(cpu, None).1
         };
-        let wall_remaining = (WINDOW_NS - now % WINDOW_NS).saturating_sub(completion_ns);
-        let physical_remaining =
-            (CPU_BUDGET_NS - self.cpus[cpu].spent).saturating_sub(completion_ns);
+        let wall_remaining =
+            (profile.window_ns() - now % profile.window_ns()).saturating_sub(completion_ns);
+        let physical_remaining = (profile.business_budget_ns() - self.cpus[cpu].spent)
+            .min(self.pool_remaining_ns(now)?)
+            .saturating_sub(completion_ns);
         // Preserve the same strict tiers and tie breaks without separate
         // scans to discover whether any minimum or overdue thread exists.
         let mut chosen: Option<(usize, u8)> = None;
@@ -1173,7 +1500,7 @@ impl Scheduler {
                 0
             } else if t.spent < t.spec.minimum_ns {
                 1
-            } else if now.saturating_sub(t.ready_since) >= FAIR_WAIT_NS {
+            } else if now.saturating_sub(t.ready_since) >= profile.fair_wait_ns() {
                 2
             } else {
                 3
@@ -1222,11 +1549,11 @@ impl Scheduler {
         let minimum = rank == 1;
         let guard = rank == 2;
         let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
-        let end = (now / WINDOW_NS)
+        let end = (now / profile.window_ns())
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
-        let stop_at_ns = end.saturating_sub(completion_ns).min(realtime_event);
+        let stop_at_ns = end.min(realtime_event).saturating_sub(completion_ns);
         let mut reserved = maximum_ns
             .min(stop_at_ns.saturating_sub(now))
             .min(physical_remaining)
@@ -1256,7 +1583,7 @@ impl Scheduler {
             group: t.spec.group,
             cpu: t.spec.cpu,
             core_generation: layout.generation,
-            window: now / WINDOW_NS,
+            window: now / profile.window_ns(),
             started_ns: now,
             reserved_ns: reserved,
             stop_at_ns,
@@ -1299,6 +1626,7 @@ impl Scheduler {
                 thread: dispatch.thread,
                 slot: i as u8,
                 started_ns: None,
+                realtime_entered: false,
             });
             self.completion_slots |= 1 << i;
         }
@@ -1307,6 +1635,16 @@ impl Scheduler {
         self.stats.dispatches = self.stats.dispatches.saturating_add(1);
         if guard {
             self.stats.fair_recoveries = self.stats.fair_recoveries.saturating_add(1);
+        }
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.domain.is_some()
+            && let Err(error) = self.attach_parent_turn(dispatch, now)
+        {
+            // The task has not run. Return its local reservation before
+            // reporting that the parent could not grant this dispatch.
+            self.cancel_unstarted_local(dispatch, now)?;
+            self.stats = stats_before_attach;
+            return Err(error);
         }
         Ok(Some(dispatch))
     }
@@ -1322,6 +1660,11 @@ impl Scheduler {
         now: u64,
         maximum_ns: u64,
     ) -> Result<Option<Dispatch>, Error> {
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.domain.is_some() {
+            return Err(Error::Unsupported);
+        }
+        let profile = self.profile;
         self.time(now)?;
         let i = self.thread(caller)?;
         let t = self.threads[i].ok_or(Error::Stale)?;
@@ -1355,13 +1698,15 @@ impl Scheduler {
         }
         let realtime_event = self.realtime_event(cpu).min(self.realtime_event(source));
         let (protected, minimum) = self.remaining_promises(cpu, Some(caller));
-        let physical = CPU_BUDGET_NS
+        let physical = profile
+            .business_budget_ns()
             .saturating_sub(self.cpus[cpu].spent)
-            .saturating_sub(protected);
+            .saturating_sub(protected)
+            .min(self.pool_remaining_ns(now)?);
         let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
-        let end = (now / WINDOW_NS)
+        let end = (now / profile.window_ns())
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         let stop_at_ns = end.min(realtime_event);
         let reserved = maximum_ns
@@ -1383,7 +1728,7 @@ impl Scheduler {
             group: t.spec.group,
             cpu: cpu as u16,
             core_generation: layout.generation,
-            window: now / WINDOW_NS,
+            window: now / profile.window_ns(),
             started_ns: now,
             reserved_ns: reserved,
             stop_at_ns,
@@ -1429,13 +1774,29 @@ impl Scheduler {
         Ok(Some(d))
     }
     pub fn resize_dispatch(&mut self, d: Dispatch, reserved_ns: u64) -> Result<Dispatch, Error> {
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.domain.is_some() {
+            return Err(Error::Unsupported);
+        }
+        let profile = self.profile;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
-        if self.cpus[cpu].completion.is_some() {
+        if self.cpus[cpu].completion.is_some()
+            || matches!(
+                self.cpus[cpu].credit,
+                Some(CpuCredit::Business(ActiveDispatch { stop: Some(_), .. }))
+            )
+        {
             return Err(Error::Busy);
         }
         if reserved_ns == 0 {
             return Err(Error::Range);
+        }
+        if reserved_ns > d.reserved_ns
+            && (self.last_now / profile.window_ns() != d.window
+                || reserved_ns - d.reserved_ns > self.pool_remaining_ns(self.last_now)?)
+        {
+            return Err(Error::Budget);
         }
         let (peer_budget, peer_minimum) = self.remaining_promises(cpu, Some(d.thread));
         let protected = if d.reason == DispatchReason::Service {
@@ -1452,7 +1813,7 @@ impl Scheduler {
         let end = d
             .window
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         if reserved_ns > t.spec.budget_ns.saturating_sub(base)
             || reserved_ns
@@ -1460,7 +1821,8 @@ impl Scheduler {
                     .as_ref()
                     .map_or(u64::MAX, RealtimeState::remaining)
             || reserved_ns
-                > CPU_BUDGET_NS
+                > profile
+                    .business_budget_ns()
                     .saturating_sub(cpu_base)
                     .saturating_sub(protected)
             || reserved_ns > end.saturating_sub(d.started_ns)
@@ -1484,7 +1846,8 @@ impl Scheduler {
             if reserved_ns.saturating_add(minimum)
                 > end.saturating_sub(d.started_ns.max(self.last_now))
                 || (d.reason != DispatchReason::Service
-                    && cpu_base.saturating_add(reserved_ns).saturating_add(minimum) > CPU_BUDGET_NS)
+                    && cpu_base.saturating_add(reserved_ns).saturating_add(minimum)
+                        > profile.business_budget_ns())
             {
                 return Err(Error::Budget);
             }
@@ -1513,10 +1876,26 @@ impl Scheduler {
     /// across its aligned window. The caller must still own the exact active
     /// dispatch and prove that no task body ran before using this operation.
     pub fn cancel_unstarted(&mut self, d: Dispatch, now: u64) -> Result<(), Error> {
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.domain.is_some() {
+            return self.rollback_unstarted_dispatch(d, now);
+        }
+        self.cancel_unstarted_local(d, now)
+    }
+
+    fn cancel_unstarted_local(&mut self, d: Dispatch, now: u64) -> Result<(), Error> {
         self.time(now)?;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
-        if self.cpus[cpu].completion.is_some() {
+        if self.cpus[cpu].completion.is_some()
+            || matches!(
+                self.cpus[cpu].credit,
+                Some(CpuCredit::Business(ActiveDispatch {
+                    stop: Some(ExecutionStop::Returned),
+                    ..
+                }))
+            )
+        {
             return Err(Error::Busy);
         }
         if now < d.started_ns {
@@ -1560,21 +1939,22 @@ impl Scheduler {
         finished_ns: u64,
         ran_workload: bool,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         let cpu = usize::from(d.cpu);
         let i = self.active_slot(&d)?;
-        let (completion_started, stop) = if let Some(debt) = self.cpus[cpu].completion {
-            let Some(CpuCredit::Business(active)) = self.cpus[cpu].credit else {
-                return Err(Error::Stale);
-            };
-            let stop = active.stop.ok_or(Error::NotReady)?;
-            let started = debt.started_ns.ok_or(Error::NotReady)?;
-            if stop == ExecutionStop::NotEntered && ran_workload {
-                return Err(Error::Conflict);
-            }
-            (Some(started), Some(stop))
-        } else {
-            (None, None)
+        let Some(CpuCredit::Business(active)) = self.cpus[cpu].credit else {
+            return Err(Error::Stale);
         };
+        let stop = active.stop;
+        let completion_started = if let Some(debt) = self.cpus[cpu].completion {
+            stop.ok_or(Error::NotReady)?;
+            Some(debt.started_ns.ok_or(Error::NotReady)?)
+        } else {
+            None
+        };
+        if stop == Some(ExecutionStop::NotEntered) && ran_workload {
+            return Err(Error::Conflict);
+        }
         let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
         if !completion_time_valid(d.started_ns, finished_ns)
             || completion_started.is_some_and(|start| finished_ns > start)
@@ -1598,8 +1978,15 @@ impl Scheduler {
         let end = d
             .window
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
+        // No native stack copy of Scheduler: once all rejection checks
+        // above pass, a real charge must be recorded even on overrun.
+        #[cfg(feature = "unified-cpu-pool")]
+        let parent_closed = match self.domain.as_mut() {
+            Some(domain) => domain.settle(d, actual_ns, finished_ns)?,
+            None => false,
+        };
         self.last_now = self.last_now.max(finished_ns);
         let base = t.spent.saturating_sub(d.reserved_ns);
         let extra = t
@@ -1672,18 +2059,28 @@ impl Scheduler {
                 rt.close(RealtimeFailure::Budget);
             }
             let entered = ran_workload && actual_ns != 0 && d.reason == DispatchReason::Realtime;
-            rt.settle(actual_ns, state, finished_ns, entered);
+            rt.charge(actual_ns);
+            if let Some(debt) = &mut self.cpus[cpu].completion {
+                debt.realtime_entered = entered;
+            } else {
+                rt.publish(state, finished_ns, entered);
+            }
         }
         if overrun || carry_failed {
             self.cpus[cpu].quarantine_generation = d.core_generation;
-            self.cpus[cpu].recovery_after =
-                if finished_ns > end && !finished_ns.is_multiple_of(WINDOW_NS) {
-                    finished_ns.saturating_add(WINDOW_NS - finished_ns % WINDOW_NS)
-                } else {
-                    finished_ns
-                };
+            self.cpus[cpu].recovery_after = if finished_ns > end
+                && !finished_ns.is_multiple_of(profile.window_ns())
+            {
+                finished_ns.saturating_add(profile.window_ns() - finished_ns % profile.window_ns())
+            } else {
+                finished_ns
+            };
             self.stats.overruns = self.stats.overruns.saturating_add(1);
             self.stats.quarantine_mask |= 1u64 << cpu;
+            return Err(Error::Budget);
+        }
+        #[cfg(feature = "unified-cpu-pool")]
+        if parent_closed {
             return Err(Error::Budget);
         }
         // Mandatory minimums and deterministic fairness recovery are not
@@ -1717,7 +2114,7 @@ impl Scheduler {
         if now < c.recovery_after {
             return Err(Error::Busy);
         }
-        if self.committed_ns(cpu) > CPU_BUDGET_NS {
+        if self.committed_ns(cpu) > self.profile.business_budget_ns() {
             return Err(Error::Capacity);
         }
         self.cpus[cpu].recovery_generation_floor = layout.generation;
@@ -1812,6 +2209,112 @@ impl Scheduler {
             .spec
             .allowed_mask)
     }
+    /// Current home of this exact incarnation. A lookup is not a grant.
+    pub fn thread_cpu(&self, key: ObjectKey) -> Result<usize, Error> {
+        let t = self.threads[self.thread(key)?]
+            .as_ref()
+            .ok_or(Error::Stale)?;
+        Ok(usize::from(t.spec.cpu))
+    }
+
+    /// Exchange two stopped GENERAL roots under the same gate as dispatch.
+    /// The caller holds both execution contexts, proves their physical stop,
+    /// revalidates the live layout and publishes the new ownership before
+    /// releasing the gate. This operation only transfers scheduler placement.
+    ///
+    /// A pair of full-window promises cannot move one at a time. Require a
+    /// single root on each CPU and a clean aligned window on both sides.
+    /// That preserves every physical debit, including a late receipt, without
+    /// cloning a budget or rolling back a partially committed relocation.
+    pub fn exchange_runnable(
+        &mut self,
+        first: ObjectKey,
+        first_cpu: usize,
+        second: ObjectKey,
+        second_cpu: usize,
+        layout: CpuLayout,
+        now: u64,
+    ) -> Result<(), Error> {
+        if first == second || first_cpu == second_cpu {
+            return Err(Error::Conflict);
+        }
+        if !layout.permits(first_cpu) || !layout.permits(second_cpu) {
+            return Err(Error::Auth);
+        }
+        // Reject a stale proposal before advancing the clock or touching
+        // unrelated RT jobs, even when only the second placement is stale.
+        if now < self.last_now {
+            return Err(Error::Stale);
+        }
+        let period = self.profile.window_ns();
+        let window = now / period;
+        let remaining = period - now % period;
+        now.checked_add(remaining).ok_or(Error::Overflow)?;
+        let pair = (1u64 << first_cpu) | (1u64 << second_cpu);
+        let check = |key, cpu: usize| {
+            self.check_recovery_floor(cpu, layout.generation)?;
+            let i = self.thread(key)?;
+            let t = self.threads[i].as_ref().ok_or(Error::Stale)?;
+            let c = &self.cpus[cpu];
+            if usize::from(t.spec.cpu) != cpu || c.home_slots & (1 << i) == 0 {
+                return Err(Error::Stale);
+            }
+            if t.spec.allowed_mask & pair != pair {
+                return Err(Error::Auth);
+            }
+            if t.realtime.is_some() {
+                return Err(Error::Unsupported);
+            }
+            // A root with an independent stop token must use the owner
+            // transition that consumes it and advances the owner epoch.
+            #[cfg(feature = "unified-cpu-pool")]
+            if self.owners[i].as_ref().is_some_and(|owner| {
+                owner.thread().id == key.id && owner.thread().generation == key.generation
+            }) {
+                return Err(Error::Unsupported);
+            }
+            if c.home_slots != 1 << i
+                || c.credit.is_some()
+                || c.completion.is_some()
+                || self.completion_slots & (1 << i) != 0
+                || self.active_dispatches().any(|a| a.grant.thread == key)
+            {
+                return Err(Error::Busy);
+            }
+            if c.quarantine_generation != 0 || t.state != RunState::Runnable {
+                return Err(Error::NotReady);
+            }
+            // Project roll() without mutating either ledger. A broker may
+            // have charged a thread without spending any of its home CPU.
+            if (c.window == window && (c.spent != 0 || t.spent != 0))
+                || (c.carry_window == window && c.carry_spent != 0)
+                || (t.carry_window == window && t.carry_spent != 0)
+                || t.spec.minimum_ns > remaining
+            {
+                return Err(Error::Budget);
+            }
+            Ok(i)
+        };
+        let a = check(first, first_cpu)?;
+        let b = check(second, second_cpu)?;
+        // Both singleton sets are live, free of credit and have no remote
+        // service. Their existing promises fit the same immutable profile.
+        self.roll(first_cpu, now)?;
+        self.roll(second_cpu, now)?;
+        let [Some(left), Some(right)] = self
+            .threads
+            .get_disjoint_mut([a, b])
+            .map_err(|_| Error::Stale)?
+        else {
+            return Err(Error::Stale);
+        };
+        core::mem::swap(&mut left.spec.cpu, &mut right.spec.cpu);
+        self.cpus[first_cpu].home_slots = 1 << b;
+        self.cpus[second_cpu].home_slots = 1 << a;
+        self.last_now = now;
+        Ok(())
+    }
+
     pub fn relocate(
         &mut self,
         key: ObjectKey,
@@ -1819,6 +2322,7 @@ impl Scheduler {
         layout: CpuLayout,
         now: u64,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         self.time(now)?;
         let i = self.thread(key)?;
         let initial = self.threads[i].ok_or(Error::Stale)?;
@@ -1855,7 +2359,7 @@ impl Scheduler {
         self.roll(old, now)?;
         self.roll(cpu, now)?;
         let t = self.threads[i].ok_or(Error::Stale)?;
-        if self.committed_ns(cpu).saturating_add(t.spec.budget_ns) > CPU_BUDGET_NS {
+        if self.committed_ns(cpu).saturating_add(t.spec.budget_ns) > profile.business_budget_ns() {
             return Err(Error::Capacity);
         }
         let (outstanding, destination_minimum) = self.remaining_promises(cpu, None);
@@ -1867,7 +2371,7 @@ impl Scheduler {
             .spent
             .saturating_add(outstanding)
             .saturating_add(incoming)
-            > CPU_BUDGET_NS
+            > profile.business_budget_ns()
         {
             return Err(Error::Budget);
         }
@@ -1879,7 +2383,9 @@ impl Scheduler {
         } else {
             0
         };
-        if destination_minimum.saturating_add(incoming_minimum) > WINDOW_NS - now % WINDOW_NS {
+        if destination_minimum.saturating_add(incoming_minimum)
+            > profile.window_ns() - now % profile.window_ns()
+        {
             return Err(Error::Budget);
         }
         // Destination accounts carried consumption; source debits are retained
@@ -2014,11 +2520,12 @@ impl Scheduler {
     /// Pending control and business credits remain visible after a clock roll
     /// or ownership change until their exact completion has been accounted.
     pub fn cpu_window_usage(&self, cpu: usize, now: u64) -> Result<(u64, u64), Error> {
+        let window_ns = self.profile.window_ns();
         let c = self.cpus.get(cpu).ok_or(Error::Range)?;
         if c.window == u64::MAX {
             return Ok((0, 0));
         }
-        if now / WINDOW_NS < c.window {
+        if now / window_ns < c.window {
             return Err(Error::Stale);
         }
         let reserved = match &c.credit {
@@ -2026,10 +2533,10 @@ impl Scheduler {
             Some(CpuCredit::Control(d)) => d.reserved_ns,
             None => 0,
         } + c.completion.map_or(0, |debt| debt.reservation.reserved_ns);
-        if now / WINDOW_NS > c.window && now / WINDOW_NS == c.carry_window {
+        if now / window_ns > c.window && now / window_ns == c.carry_window {
             return Ok((c.carry_spent, reserved));
         }
-        if now / WINDOW_NS > c.window
+        if now / window_ns > c.window
             && c.credit.is_none()
             && c.completion.is_none()
             && now >= c.recovery_after
@@ -2062,6 +2569,7 @@ impl Scheduler {
         required_ns: u64,
         headroom_ns: u64,
     ) -> Result<Option<ControlCredit>, Error> {
+        let profile = self.profile;
         if cpu >= 64
             || layout.generation == 0
             || layout.healthy_mask & (1u64 << cpu) == 0
@@ -2070,18 +2578,26 @@ impl Scheduler {
             return Err(Error::Auth);
         }
         self.check_recovery_floor(cpu, layout.generation)?;
-        if required_ns == 0 || required_ns > CONTROL_BUDGET_NS || headroom_ns > WINDOW_NS {
+        if required_ns == 0
+            || required_ns > profile.control_budget_ns()
+            || required_ns > profile.pool_budget_ns()
+            || headroom_ns > profile.window_ns()
+        {
             return Err(Error::Range);
         }
         self.time(now)?;
         // A credit is not issuable unless the exact aligned expiry is
         // representable. Otherwise complete_control cannot settle its key.
-        let end = (now / WINDOW_NS)
+        let end = (now / profile.window_ns())
             .checked_add(1)
-            .and_then(|window| window.checked_mul(WINDOW_NS))
+            .and_then(|window| window.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         let remaining_ns = end - now;
         if self.cpus[cpu].credit.is_some() || self.cpus[cpu].completion.is_some() {
+            return Err(Error::Busy);
+        }
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.recovery_cpu_blocked(cpu) {
             return Err(Error::Busy);
         }
         if self.cpus[cpu].quarantine_generation != 0 {
@@ -2096,10 +2612,12 @@ impl Scheduler {
         let envelope = required_ns.max(headroom_ns);
         let c = self.cpus[cpu];
         if required_ns
-            > CPU_BUDGET_NS
+            > profile
+                .business_budget_ns()
                 .saturating_sub(c.spent)
                 .saturating_sub(promised)
-            || required_ns > CONTROL_BUDGET_NS.saturating_sub(c.control_spent)
+            || required_ns > self.pool_unpromised_ns(now)?
+            || required_ns > profile.control_budget_ns().saturating_sub(c.control_spent)
             || envelope > remaining_ns.saturating_sub(minimum)
             || envelope > self.realtime_event(cpu).saturating_sub(now)
             || (self.realtime_live != 0
@@ -2115,7 +2633,7 @@ impl Scheduler {
             sequence,
             cpu: cpu as u16,
             core_generation: layout.generation,
-            window: now / WINDOW_NS,
+            window: now / profile.window_ns(),
             started_ns: now,
             reserved_ns: required_ns,
             control_total_ns: c.control_spent + required_ns,
@@ -2137,6 +2655,7 @@ impl Scheduler {
         actual_ns: u64,
         finished_ns: u64,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         let cpu = usize::from(credit.cpu);
         let c = self.cpus.get(cpu).ok_or(Error::Range)?;
         if !matches!(c.credit, Some(CpuCredit::Control(current)) if current == credit) {
@@ -2148,7 +2667,7 @@ impl Scheduler {
         let end = credit
             .window
             .checked_add(1)
-            .and_then(|w| w.checked_mul(WINDOW_NS))
+            .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         let c = &mut self.cpus[cpu];
         c.spent = c
@@ -2165,8 +2684,8 @@ impl Scheduler {
         // ledger. Known failed work still owes its full late-window charge;
         // quarantine alone must not let a later metered roll erase that cost.
         let overrun = actual_ns > credit.reserved_ns
-            || c.spent > CPU_BUDGET_NS
-            || c.control_spent > CONTROL_BUDGET_NS;
+            || c.spent > profile.business_budget_ns()
+            || c.control_spent > profile.control_budget_ns();
         // Equal wall samples can contain positive CPU cost. Otherwise an
         // exact end boundary belongs to the preceding occupied window.
         let charged_through = finished_ns.saturating_sub(1).max(credit.started_ns);
@@ -2177,10 +2696,10 @@ impl Scheduler {
         if overrun || carry_failed {
             let c = &mut self.cpus[cpu];
             c.quarantine_generation = c.quarantine_generation.max(credit.core_generation);
-            c.recovery_after = if finished_ns.is_multiple_of(WINDOW_NS) {
+            c.recovery_after = if finished_ns.is_multiple_of(profile.window_ns()) {
                 finished_ns
             } else {
-                finished_ns.saturating_add(WINDOW_NS - finished_ns % WINDOW_NS)
+                finished_ns.saturating_add(profile.window_ns() - finished_ns % profile.window_ns())
             };
             self.stats.quarantine_mask |= 1u64 << cpu;
             self.stats.overruns = self.stats.overruns.saturating_add(1);
@@ -2205,26 +2724,33 @@ impl Scheduler {
         finished: u64,
         generation: u64,
     ) -> Result<(), Error> {
+        let profile = self.profile;
         if cpu >= 64 || generation == 0 || actual > finished {
             return Err(Error::Range);
         }
         if self.cpus[cpu].credit.is_some() || self.cpus[cpu].completion.is_some() {
             return Err(Error::Busy);
         }
+        #[cfg(feature = "unified-cpu-pool")]
+        if self.recovery_cpu_blocked(cpu) {
+            return Err(Error::Busy);
+        }
         let started = finished - actual;
-        if self.cpus[cpu].window != u64::MAX && self.cpus[cpu].window > started / WINDOW_NS {
+        if self.cpus[cpu].window != u64::MAX
+            && self.cpus[cpu].window > started / profile.window_ns()
+        {
             return Err(Error::Stale);
         }
-        let end = (started / WINDOW_NS)
+        let end = (started / profile.window_ns())
             .checked_add(1)
-            .and_then(|window| window.checked_mul(WINDOW_NS))
+            .and_then(|window| window.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
         self.roll(cpu, started)?;
         self.last_now = self.last_now.max(finished);
         self.cpus[cpu].spent = self.cpus[cpu].spent.saturating_add(actual);
         self.cpus[cpu].control_spent = self.cpus[cpu].control_spent.saturating_add(actual);
-        let overrun = self.cpus[cpu].spent > CPU_BUDGET_NS
-            || self.cpus[cpu].control_spent > CONTROL_BUDGET_NS
+        let overrun = self.cpus[cpu].spent > profile.business_budget_ns()
+            || self.cpus[cpu].control_spent > profile.control_budget_ns()
             || finished > end;
         // Preserve the same conservative occupied-window debit used by
         // complete_control; this does not authorize any replacement work.
@@ -2236,10 +2762,10 @@ impl Scheduler {
         if overrun || carry_failed {
             self.cpus[cpu].quarantine_generation =
                 self.cpus[cpu].quarantine_generation.max(generation);
-            self.cpus[cpu].recovery_after = if finished.is_multiple_of(WINDOW_NS) {
+            self.cpus[cpu].recovery_after = if finished.is_multiple_of(profile.window_ns()) {
                 finished
             } else {
-                finished.saturating_add(WINDOW_NS - finished % WINDOW_NS)
+                finished.saturating_add(profile.window_ns() - finished % profile.window_ns())
             };
             self.stats.quarantine_mask |= 1u64 << cpu;
             self.stats.overruns = self.stats.overruns.saturating_add(1);
@@ -2286,6 +2812,18 @@ mod tests {
             }
         }
         assert_eq!(s.dispatch_cpus, active);
+        let mut indexed = 0usize;
+        for index in s.thread_index.iter() {
+            if *index == THREAD_INDEX_EMPTY {
+                continue;
+            }
+            indexed += 1;
+            let i = usize::from(*index);
+            assert!(occupied & (1 << i) != 0);
+            let t = s.threads[i].unwrap();
+            assert_eq!(s.thread(t.spec.key).unwrap(), i);
+        }
+        assert_eq!(indexed, occupied.count_ones() as usize);
     }
 
     #[test]
@@ -2467,7 +3005,7 @@ mod tests {
 
     #[test]
     fn window_splits_into_ninety_ms_business_and_ten_ms_reserve() {
-        assert_eq!(WINDOW_NS, 100_000_000);
+        assert_eq!(WINDOW_NS, SchedulingProfile::REFERENCE.window_ns());
         assert_eq!(CPU_BUDGET_NS, 90_000_000);
         assert_eq!(IRQ_MAINTENANCE_RESERVE_NS, 10_000_000);
         assert_eq!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS, WINDOW_NS);

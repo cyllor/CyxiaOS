@@ -6,9 +6,10 @@ use std::{env, fs, path::Path};
 
 const MANIFEST: &str = "business-realtime.bin";
 const SIGNATURE: &str = "business-realtime.sig";
-// Bounded copy only. The guest independently verifies the entire versioned
-// 32 + 3*96 byte schema and its actual signature before task admission.
-const BYTES: usize = 320;
+// Only the signed envelope size and version are selected at build time.
+// The guest independently verifies every binding and the actual signature.
+const V1_BYTES: usize = 32 + 3 * 96;
+const V2_BYTES: usize = 32 + 4 * 96;
 
 pub(super) fn discover(default_catalog: bool) -> bool {
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_realtime)");
@@ -44,9 +45,14 @@ pub(super) fn discover(default_catalog: bool) -> bool {
 }
 
 pub(super) fn stage(input: &Path, output: &Path) {
-    for (name, bytes) in [(MANIFEST, BYTES), (SIGNATURE, 64)] {
-        fs::write(output.join(name), load(input, name, bytes, bytes))
-            .expect("copy realtime task catalog input");
-    }
+    let manifest = load(input, MANIFEST, V1_BYTES, V2_BYTES);
+    assert!(
+        (manifest.len() == V1_BYTES && manifest.starts_with(b"CYXRTS01\x01\0"))
+            || (manifest.len() == V2_BYTES && manifest.starts_with(b"CYXRTS02\x02\0")),
+        "unsupported realtime task manifest version or length"
+    );
+    let signature = load(input, SIGNATURE, 64, 64);
+    fs::write(output.join(MANIFEST), manifest).expect("copy realtime task policy");
+    fs::write(output.join(SIGNATURE), signature).expect("copy realtime task signature");
     println!("cargo:rustc-cfg=cyxia_business_realtime");
 }

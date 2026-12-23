@@ -1,0 +1,422 @@
+#![allow(dead_code, unused_imports)]
+use cyxia_kernel_core::control_plane::{
+    apply_report_v1::ActionStatus,
+    control_rpc_v1::{Caller, Error as RpcError},
+    d02_owner_v0199::{Completion, GroupKey, Outcome, Owner, Request, State},
+};
+use cyxia_prototype::domains::{
+    ObjectKey,
+    tasks::{CpuLayout, Scheduler, ThreadSpec},
+};
+use std::cell::{Cell, RefCell};
+
+#[path = "ACTUAL_PRODUCTION/signed_d01.rs"]
+mod signed_d01;
+#[path = "ACTUAL_PRODUCTION/signed_d02.rs"]
+mod signed_d02;
+use signed_d01::D01Observation;
+#[path = "ACTUAL_PRODUCTION/signed_control/native/observation.rs"]
+mod observation;
+use observation::Observation;
+#[path = "ACTUAL_PRODUCTION/signed_control/native/apply.rs"]
+mod apply;
+
+/*FIXTURE*/
+/*NATIVE*/
+
+const BOOT: u64 = 7;
+const SAMPLE: u64 = 20_055_000_000;
+const fn identity(id: u64) -> Identity {
+    Identity {
+        id,
+        generation: BOOT,
+    }
+}
+const GROUP: Identity = identity(0xd0201);
+const KEY: GroupKey = GroupKey {
+    boot: BOOT,
+    executor: BOOT,
+    group: GROUP,
+};
+const LAYOUT: CpuLayout = CpuLayout {
+    generation: BOOT,
+    business_mask: 14,
+    healthy_mask: 15,
+};
+
+thread_local! {
+    static CLOCK: Cell<u64> = Cell::new(SAMPLE);
+    static CONTROL: RefCell<NativeControl> = RefCell::new(NativeControl::empty());
+    static SCHEDULER: RefCell<Scheduler> = RefCell::new(Scheduler::new());
+    static ADMISSION: RefCell<Owner> = RefCell::new(Owner::empty());
+    static LIVE: Cell<bool> = Cell::new(false);
+    static FENCED: Cell<bool> = Cell::new(false);
+}
+fn with_control<T>(call: impl FnOnce(&mut NativeControl) -> T) -> T {
+    CONTROL.with_borrow_mut(call)
+}
+fn publications_fenced() -> bool {
+    FENCED.get()
+}
+fn now_ns() -> u64 {
+    CLOCK.get()
+}
+mod role_loader {
+    pub(super) use super::now_ns;
+}
+mod cpu {
+    pub(super) fn slot() -> usize {
+        0
+    }
+}
+mod recovery {
+    pub(super) fn audit_degraded() -> bool {
+        false
+    }
+}
+mod signed_business {
+    use super::*;
+    pub(super) const GROUP_CPU: usize = 1;
+    pub(super) fn try_scheduler<T>(call: impl FnOnce(&mut Scheduler) -> T) -> Option<T> {
+        SCHEDULER.with(|s| {
+            let mut owner = s.try_borrow_mut().ok()?;
+            Some(call(&mut owner))
+        })
+    }
+    pub(super) fn with_d02<T>(
+        epoch: u64,
+        group: Identity,
+        call: impl FnOnce(&mut Owner, &Scheduler) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if epoch != BOOT || group != GROUP {
+            return Err(Error::Denied);
+        }
+        try_scheduler(|scheduler| ADMISSION.with_borrow_mut(|owner| call(owner, scheduler)))
+            .ok_or(Error::Busy)?
+    }
+    pub(super) fn is_staged_epoch(epoch: u64) -> bool {
+        epoch == BOOT && !LIVE.get()
+    }
+    pub(super) fn is_live_epoch(epoch: u64) -> bool {
+        epoch == BOOT && LIVE.get()
+    }
+    pub(super) fn signed_layout(epoch: u64, _: bool) -> CpuLayout {
+        assert_eq!(epoch, BOOT);
+        assert!(SCHEDULER.with(|s| s.try_borrow_mut().is_err()));
+        LAYOUT
+    }
+}
+mod policy_lock {
+    use super::*;
+    pub(super) fn admission_closed() -> bool {
+        false
+    }
+    pub(super) fn held() -> bool {
+        false
+    }
+    pub(super) fn replace(
+        root: &mut Option<PublishedAction>,
+        action: PublishedAction,
+    ) -> Result<(), Error> {
+        *root = Some(action);
+        Ok(())
+    }
+    pub(super) fn copy(root: &Option<PublishedAction>) -> Result<Option<PublishedAction>, Error> {
+        Ok(*root)
+    }
+}
+
+struct Member {
+    actor: Identity,
+}
+struct SignedCaller {
+    member: Member,
+    wire: [u8; 212],
+    decision: [u8; 256],
+}
+struct VerifiedSpan<'a>(&'a [u8]);
+impl<'a> VerifiedSpan<'a> {
+    fn verify_signed(
+        caller: &'a SignedCaller,
+        addr: u64,
+        n: usize,
+        write: bool,
+    ) -> Result<Self, Error> {
+        match (addr, n, write) {
+            (0x1000, 212, false) => Ok(Self(&caller.wire)),
+            (0x2000, 256, false) => Ok(Self(&caller.decision)),
+            _ => Err(Error::Denied),
+        }
+    }
+    fn copy_in(&self, out: &mut [u8]) -> Result<(), Error> {
+        out.copy_from_slice(self.0);
+        Ok(())
+    }
+}
+fn role(id: u16) -> Caller {
+    let cap = 0x7c000 + u64::from(id);
+    Caller {
+        holder: identity(u64::from(id)),
+        role: id,
+        endpoint: cap,
+        cap,
+        boot_epoch: BOOT,
+    }
+}
+fn actor(id: u16) -> SignedCaller {
+    SignedCaller {
+        member: Member {
+            actor: role(id).holder,
+        },
+        wire: WIRE,
+        decision: RECORD,
+    }
+}
+fn prepare() {
+    prepare_at(SAMPLE);
+}
+fn prepare_at(resolve_at: u64) {
+    CLOCK.set(SAMPLE);
+    LIVE.set(false);
+    FENCED.set(false);
+    let group = ObjectKey {
+        id: GROUP.id,
+        generation: BOOT,
+    };
+    SCHEDULER.with_borrow_mut(|s| {
+        *s = Scheduler::new();
+        s.register_group(group).unwrap();
+        s.admit(
+            ThreadSpec {
+                key: ObjectKey {
+                    id: 100,
+                    generation: BOOT,
+                },
+                group,
+                cpu: 1,
+                allowed_mask: 2,
+                minimum_ns: 0,
+                budget_ns: 20_000_000,
+            },
+            LAYOUT,
+            SAMPLE,
+        )
+        .unwrap();
+    });
+    with_control(|c| {
+        *c = NativeControl::empty();
+        let rules = Profile::parse(&PROFILE).unwrap();
+        let target =
+            observation::select(BOOT, rules.single_rule_target().unwrap(), Some(GROUP)).unwrap();
+        let setup = Setup {
+            boot_epoch: BOOT,
+            controller_epoch: 1,
+            target,
+            rules,
+            catalog_digest: CATALOG,
+        };
+        c.snapshots.bind_boot(BOOT, || Ok(())).unwrap();
+        c.snapshots.register_target(target, |_| Ok(())).unwrap();
+        c.gate
+            .bind_terminal_owner(role(2).holder, role(8).holder, role(1).holder, BOOT, 1)
+            .unwrap();
+        c.desired
+            .bind_boot(BOOT, 1, role(8).holder, || Ok(()))
+            .unwrap();
+        c.setup = Some(setup);
+        c.owners = Some(Owners {
+            controller: role(2),
+            publisher: role(8),
+            supervisor: role(1),
+        });
+        ADMISSION.with_borrow_mut(|owner| {
+            *owner = Owner::empty();
+            owner.bind(BOOT, BOOT, || Ok(())).unwrap();
+            owner.register_group(GROUP, || Ok(())).unwrap();
+            signed_d02::register_origin(owner, &mut c.desired, BOOT, GROUP, SAMPLE).unwrap();
+        });
+        let observed = setup.observe(SAMPLE, None).unwrap();
+        assert_eq!(observed.domain().fields, [None, Some(1), None, Some(0)]);
+        c.prepare_snapshot(observed).unwrap();
+        for _ in 0..2 {
+            let p = c.prepared_sample.take().unwrap();
+            c.advance_snapshot(p, SAMPLE).unwrap();
+        }
+        assert_eq!(
+            c.sample_candidates.as_ref().unwrap().ordinals(),
+            &[0, 1, 2, 3]
+        );
+        assert_eq!(
+            c.sample_candidates.as_ref().unwrap().digest(),
+            RECORD[224..]
+        );
+        let record = DecisionRecordV3::decode(&RECORD).unwrap();
+        let key = setup.key(&record).unwrap();
+        let args = [role(2).cap, 0x2000, 256, 0, 0x3000, 8];
+        CLOCK.set(resolve_at);
+        register_prepared(c, &record, key, &RECORD, &actor(2), args, resolve_at).unwrap();
+        assert_eq!(c.plan.as_ref().unwrap().wire, WIRE);
+    });
+}
+fn submit(id: u64) {
+    ADMISSION.with_borrow_mut(|owner| {
+        let request = Request {
+            caller: identity(90),
+            request_id: id,
+            package: identity(91),
+            group: GROUP,
+            digest: [id as u8; 32],
+        };
+        assert_eq!(
+            owner.submit(request, now_ns(), |_| Ok(())),
+            Ok(State::Queued)
+        );
+    });
+}
+fn publish_once(actor: &SignedCaller) -> Result<(), RpcError> {
+    publish(actor, role(8).cap, [0x1000, 212, 0x2000, 1, 0, 0])
+}
+fn tick(at: u64) {
+    CLOCK.set(at);
+    apply::tick_native(at).unwrap();
+}
+fn check_terminal(status: ActionStatus) {
+    with_control(|c| {
+        assert!(c.plan.is_none());
+        assert!(c.desired.pending(2, GROUP).unwrap().is_none());
+        assert!(c.last_weight_change_ns.is_none());
+        assert_eq!(c.terminal_history().count(), 1);
+        let t = c.terminal_history().next().unwrap();
+        let r = ApplyReportV1::decode(&t.report).unwrap();
+        assert_eq!(
+            (r.domain_id, r.target, r.state, r.action),
+            (2, GROUP, status, &[1, 0][..])
+        );
+        let q = c.query_plan(c.setup.unwrap(), t.key, now_ns()).unwrap();
+        assert_eq!((q.state, q.terminal_count, q.result), (4, 1, r.result));
+    });
+    assert_eq!(publish_once(&actor(8)), Ok(()));
+    let mut forged = actor(8);
+    forged.wire[210] ^= 1;
+    assert_eq!(publish_once(&forged), Err(RpcError::Conflict));
+}
+#[test]
+fn scoped_rule_needs_the_same_grant_and_generation() {
+    let rule = Some((2, GROUP.id));
+    for denied in [
+        None,
+        Some(identity(GROUP.id + 1)),
+        Some(Identity {
+            generation: 6,
+            ..GROUP
+        }),
+    ] {
+        assert_eq!(observation::select(BOOT, rule, denied), Err(Error::Denied));
+    }
+    assert_eq!(
+        observation::select(BOOT, None, Some(GROUP)),
+        Ok(signed_d01::default_target(BOOT))
+    );
+    assert_eq!(
+        observation::select(BOOT, Some((1, GROUP.id)), Some(GROUP)),
+        Ok(signed_d01::target(BOOT, GROUP))
+    );
+    assert_eq!(
+        observation::select(BOOT, Some((6, GROUP.id)), Some(GROUP)),
+        Err(Error::Denied)
+    );
+}
+#[test]
+fn staged_transfer_rechecks_the_exact_queue_and_publisher() {
+    prepare();
+    assert_eq!(publish_once(&actor(8)), Err(RpcError::Again));
+    LIVE.set(true);
+    assert_eq!(publish_once(&actor(2)), Err(RpcError::Auth));
+    submit(1);
+    assert_eq!(publish_once(&actor(8)), Err(RpcError::Stale));
+    ADMISSION.with_borrow(|owner| assert_eq!(owner.version(GROUP), Ok(0)));
+}
+#[test]
+fn real_creation_spends_the_only_token_and_the_gate_keeps_the_exact_receipt() {
+    prepare();
+    LIVE.set(true);
+    assert_eq!(publish_once(&actor(8)), Ok(()));
+    SCHEDULER.with_borrow_mut(|_| tick(SAMPLE + 1));
+    ADMISSION.with_borrow(|owner| assert_eq!(owner.version(GROUP), Ok(0)));
+    tick(SAMPLE + 2);
+    tick(SAMPLE + 3);
+    with_control(|c| assert!(c.terminal_history().next().is_none()));
+    submit(1);
+    submit(2);
+    ADMISSION.with_borrow_mut(|owner| {
+        let observed = owner.observe_group(KEY, now_ns()).unwrap();
+        assert_eq!((observed.limit, observed.policy_version), (1, 1));
+        let ticket = owner.start_one(SAMPLE + 4, 0, |_| Ok(())).unwrap().unwrap();
+        let completion = Completion {
+            outcome: Outcome::Created(identity(92)),
+            completed_ns: SAMPLE + 5,
+        };
+        owner
+            .complete_started(ticket, completion, SAMPLE + 6, |_, _| Ok(()))
+            .unwrap();
+        assert!(
+            owner
+                .start_one(SAMPLE + 6, 0, |_| Ok(()))
+                .unwrap()
+                .is_none()
+        );
+        let group = owner.observe_group(KEY, SAMPLE + 6).unwrap();
+        assert_eq!((group.used, group.live, group.queued), (1, 1, 1));
+    });
+    SCHEDULER.with_borrow_mut(|_| tick(SAMPLE + 7));
+    tick(SAMPLE + 8);
+    check_terminal(ActionStatus::Applied);
+    ADMISSION.with_borrow(|owner| {
+        let group = owner.observe_group(KEY, now_ns()).unwrap();
+        assert!(!group.policy_pending);
+        assert_eq!((group.live, group.queued), (1, 1));
+    });
+}
+#[test]
+fn fenced_publication_and_accepted_no_effect_use_distinct_expiry_paths() {
+    for accepted in [false, true] {
+        prepare();
+        LIVE.set(true);
+        publish_once(&actor(8)).unwrap();
+        if accepted {
+            tick(SAMPLE + 1);
+        }
+        FENCED.set(true);
+        tick(SAMPLE + LEASE_NS);
+        check_terminal(ActionStatus::Cancelled);
+        ADMISSION.with_borrow(|owner| {
+            assert_eq!(owner.version(GROUP).unwrap(), u64::from(accepted));
+            assert!(!owner.observe_group(KEY, now_ns()).unwrap().policy_pending);
+        });
+    }
+}
+
+#[test]
+fn staged_resolve_in_the_next_paid_window_requires_an_untouched_owner() {
+    let boundary = SAMPLE + 45_000_000;
+    prepare_at(boundary);
+    LIVE.set(true);
+    assert_eq!(publish_once(&actor(8)), Ok(()));
+
+    prepare_at(boundary);
+    LIVE.set(true);
+    submit(1);
+    // Even a cancellation that restores the same instantaneous queue
+    // depth cannot recover the proof that the owner never started work.
+    ADMISSION.with_borrow_mut(|owner| {
+        owner
+            .cancel_queued(identity(90), 1, boundary, |_| Ok(()))
+            .unwrap();
+        assert_eq!(owner.observe_group(KEY, boundary).unwrap().queued, 0);
+    });
+    assert_eq!(publish_once(&actor(8)), Err(RpcError::Stale));
+    prepare_at(boundary);
+    LIVE.set(true);
+    CLOCK.set(SAMPLE + MAX_AGE_NS);
+    assert_eq!(publish_once(&actor(8)), Err(RpcError::Expired));
+}

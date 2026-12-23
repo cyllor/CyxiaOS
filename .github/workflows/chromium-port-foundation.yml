@@ -132,6 +132,8 @@ on:
       - 'tools/qmp_host_timing.py'
       - 'tools/test_qmp_stdio.py'
       - 'tools/run_qemu.py'
+      - 'tools/shell.py'
+      - 'tools/test_shell_qmp.py'
       - 'tools/v020_production_qemu.py'
       - 'tools/verify_v020_panic_stop.py'
       - 'tools/verify_smp.py'
@@ -275,6 +277,8 @@ on:
       - 'tools/qmp_host_timing.py'
       - 'tools/test_qmp_stdio.py'
       - 'tools/run_qemu.py'
+      - 'tools/shell.py'
+      - 'tools/test_shell_qmp.py'
       - 'tools/v020_production_qemu.py'
       - 'tools/verify_v020_panic_stop.py'
       - 'tools/verify_smp.py'
@@ -319,6 +323,7 @@ jobs:
           git rev-parse HEAD HEAD^{tree} > artifacts/chromium-ci/source.txt
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_chromium_port tests.host.test_chromium_browser_profile \
+            tests.host.test_chromium_metadata_gate \
             tests.host.test_chromium_browser_image tests.host.test_range_download tests.host.test_chromium_va_layout \
             tests.host.test_chromium_compile_receipt tests.host.test_chromium_content_shell_ci \
             tests.host.test_chromium_content_shell_build tests.host.test_chromium_macos_host \
@@ -415,8 +420,13 @@ jobs:
             tests.host.test_chromium_wayland_build \
             tests.host.test_chromium_wayland_policy tests.host.test_chromium_wayland_desktop \
             tests.host.test_chromium_wayland_roles tests.host.test_chromium_wayland_streams \
-            tests.host.test_chromium_wayland_session \
+            tests.host.test_chromium_wayland_session tests.host.test_chromium_runtime_package \
             2>&1 | tee artifacts/chromium-ci/chromium-wayland-host.log
+      - name: Check QMP UART backpressure and reply identity on the host
+        run: |
+          set -euo pipefail
+          python3 -B tools/test_shell_qmp.py -v \
+            2>&1 | tee artifacts/chromium-ci/shell-qmp-host.log
       - name: Run Linux process feature security regressions
         run: |
           set -euo pipefail
@@ -892,7 +902,7 @@ jobs:
             > "$process_output/prepare.json" 2> "$process_output/prepare.log"
           CYXIA_CONTROL_PLANE=off CYXIA_STARTUP_CATALOG_DIR="$process_output/fixture/catalog" \
             cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat \
-              --features v0303-linux-process-trial --message-format=json-render-diagnostics \
+              --features v0303-linux-process-trial,v0303-linux-vm-trial --message-format=json-render-diagnostics \
               > "$process_output/build.jsonl" 2> "$process_output/build.log"
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel "$process_output/kernel.elf"
           python3 -B - <<'PY_CHECK_PROCESS'

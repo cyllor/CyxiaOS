@@ -1,0 +1,492 @@
+{
+ "description": "Decoded V020_SIGNED_CPU_BUDGET_TRACE and serial evidence for the a4 rt-default periodic-on cold-start 500us Decision-domain overruns (run 50442654053, attempts 1/3/4) and the startup-passing attempt 2 baseline. Every row is [row, end_wall, end_cpu_tick, quota, deadline, scope, actor_id, generation]; scope low byte is class+1 (Decision=3), bits 8..15 are role slot index+1, bits 32.. are EL0 returns. Rows are the last row of the preceding window plus every row of the failing window, so actual = cpu_tick - previous cpu_tick and the window contains only that slice. startup_decision_turns are [row, end_wall, used_ns, quota, el0_returns, slot, actor_id] for the attempt-2 baseline (quota 400000 marks the first runtime turn).",
+ "run": 50442654053,
+ "candidate_head": "a4f7d2b33e00ac3e6e343edfcd0f656639f75eaa",
+ "source_merge_head": "749769d76bfe1fe70753a3e429276be4d0bacec4",
+ "kernel_sha256": "c4c4bdd8eaeccef93d909d5ceb3dbdbb3cf2600f24dd685a7b77f46d18d441ed",
+ "decision_domain_limit_ns": 500000,
+ "max_wall_ns": 50000000,
+ "captures": {
+  "att1": {
+   "attempt": 1,
+   "run_status": "FAIL",
+   "error": "guest reported failure",
+   "kernel_sha256": "c4c4bdd8eaeccef93d909d5ceb3dbdbb3cf2600f24dd685a7b77f46d18d441ed",
+   "qemu_sha256": "8d168e11f3f5991a1cfd150f493fbe38c197afc41dc4c99cf394d31ad15c340a",
+   "serial_sha256": "376d186d97a9d0215a2a5f5f2fe42f37fc97f966622b8c5a506dd8ff138ac50a",
+   "trace_sha256": "d35445977c0f35c3f4eb8a1ebac4b23acbea0f87439a83a1331b0cd44c6a44ca",
+   "serial": {
+    "turn_phase": {
+     "actor": 2,
+     "enter_and_return_ns": 0,
+     "syscall_ns": 650778
+    },
+    "slowest_svc": {
+     "actor": 2,
+     "number": 80,
+     "ns": 650778
+    },
+    "service_phase": {
+     "actor": 2,
+     "phase": 2,
+     "ns": 650778
+    },
+    "overrun": {
+     "actor": 2,
+     "used_ns": 685344,
+     "prepaid_ns": 500000
+    },
+    "degraded": true,
+    "rt_trace_lost": false,
+    "rt_admit": false,
+    "rt_limit": false,
+    "rt_complete": false,
+    "deadline_fault": false,
+    "coord_overrun": false,
+    "control_unready": true
+   },
+   "rows": [
+    [
+     2357,
+     33451533488,
+     1410308932,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2358,
+     33500150608,
+     1410322758,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2359,
+     33500292960,
+     1410424063,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2360,
+     33500367632,
+     1410490556,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2361,
+     33506430704,
+     1411175900,
+     500000,
+     33550367632,
+     66307,
+     2,
+     1
+    ]
+   ],
+   "window_start_row": 2358,
+   "failure_row": 2361
+  },
+  "att2": {
+   "attempt": 2,
+   "run_status": "FAIL",
+   "error": "bounded real-time trace overflow",
+   "kernel_sha256": "c4c4bdd8eaeccef93d909d5ceb3dbdbb3cf2600f24dd685a7b77f46d18d441ed",
+   "qemu_sha256": "8d168e11f3f5991a1cfd150f493fbe38c197afc41dc4c99cf394d31ad15c340a",
+   "serial_sha256": "84b9e77f3eabb654a5b9ea0f6a009e874c1271f99eea4cf37ec8996af9b17192",
+   "trace_sha256": "9c43a99d5091574c0faa006cc8856381dd77b533d787f326c56f9d189c9e69a1",
+   "serial": {
+    "degraded": false,
+    "rt_trace_lost": true,
+    "rt_admit": true,
+    "rt_limit": true,
+    "rt_complete": true,
+    "deadline_fault": false,
+    "coord_overrun": false,
+    "control_unready": false
+   },
+   "startup_decision_turns": [
+    [
+     926,
+     13205446016,
+     147924,
+     500000,
+     1,
+     4,
+     8
+    ],
+    [
+     928,
+     13206071360,
+     66079,
+     352076,
+     1,
+     4,
+     8
+    ],
+    [
+     934,
+     13301521344,
+     142218,
+     500000,
+     2,
+     4,
+     8
+    ],
+    [
+     940,
+     13402949456,
+     222282,
+     500000,
+     0,
+     4,
+     8
+    ],
+    [
+     946,
+     13502065392,
+     156579,
+     500000,
+     0,
+     4,
+     8
+    ],
+    [
+     952,
+     13601250640,
+     131783,
+     500000,
+     0,
+     4,
+     8
+    ],
+    [
+     958,
+     13700641040,
+     68334,
+     500000,
+     1,
+     3,
+     2
+    ],
+    [
+     960,
+     13700938096,
+     54298,
+     431666,
+     1,
+     3,
+     2
+    ],
+    [
+     962,
+     13701291808,
+     41546,
+     377368,
+     1,
+     3,
+     2
+    ],
+    [
+     964,
+     13701491648,
+     41911,
+     335822,
+     1,
+     3,
+     2
+    ],
+    [
+     970,
+     13800940192,
+     93530,
+     500000,
+     1,
+     3,
+     2
+    ],
+    [
+     984,
+     13955223728,
+     224256,
+     500000,
+     1,
+     3,
+     2
+    ],
+    [
+     990,
+     14000709168,
+     77894,
+     500000,
+     1,
+     3,
+     2
+    ],
+    [
+     992,
+     14000982704,
+     70368,
+     422106,
+     1,
+     3,
+     2
+    ],
+    [
+     998,
+     14100329792,
+     93516,
+     500000,
+     0,
+     3,
+     2
+    ],
+    [
+     1004,
+     14201427312,
+     101874,
+     500000,
+     0,
+     3,
+     2
+    ],
+    [
+     1006,
+     14201579600,
+     65595,
+     398126,
+     1,
+     3,
+     2
+    ],
+    [
+     1020,
+     14350806816,
+     176577,
+     500000,
+     1,
+     3,
+     2
+    ],
+    [
+     1022,
+     14350924128,
+     54189,
+     323423,
+     0,
+     3,
+     2
+    ],
+    [
+     1028,
+     14404575728,
+     352256,
+     500000,
+     0,
+     3,
+     2
+    ]
+   ],
+   "runtime_start_row": 1059
+  },
+  "att3": {
+   "attempt": 3,
+   "run_status": "FAIL",
+   "error": "guest reported failure",
+   "kernel_sha256": "c4c4bdd8eaeccef93d909d5ceb3dbdbb3cf2600f24dd685a7b77f46d18d441ed",
+   "qemu_sha256": "8d168e11f3f5991a1cfd150f493fbe38c197afc41dc4c99cf394d31ad15c340a",
+   "serial_sha256": "ec725bb9cf3cb67ed7f208b32fdc1b9b500ff152340abb1c6d9761e9d93d592d",
+   "trace_sha256": "1f01c22bdabb056eb2cabdbbf265443c73bd7ff9ebe3316f1cef11e9fcdcf7b1",
+   "serial": {
+    "turn_phase": {
+     "actor": 8,
+     "enter_and_return_ns": 0,
+     "syscall_ns": 470634
+    },
+    "slowest_svc": {
+     "actor": 8,
+     "number": 80,
+     "ns": 470634
+    },
+    "service_phase": {
+     "actor": 8,
+     "phase": 1,
+     "ns": 470634
+    },
+    "overrun": {
+     "actor": 8,
+     "used_ns": 510963,
+     "prepaid_ns": 500000
+    },
+    "degraded": true,
+    "rt_trace_lost": false,
+    "rt_admit": false,
+    "rt_limit": false,
+    "rt_complete": false,
+    "deadline_fault": false,
+    "coord_overrun": false,
+    "control_unready": true
+   },
+   "rows": [
+    [
+     2411,
+     34400945696,
+     1527822871,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2412,
+     34500114896,
+     1527837904,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2413,
+     34500323984,
+     1527982886,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2414,
+     34500401808,
+     1528015305,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2415,
+     34504213728,
+     1528526268,
+     500000,
+     34550401808,
+     66563,
+     8,
+     1
+    ]
+   ],
+   "window_start_row": 2412,
+   "failure_row": 2415
+  },
+  "att4": {
+   "attempt": 4,
+   "run_status": "FAIL",
+   "error": "guest reported failure",
+   "kernel_sha256": "c4c4bdd8eaeccef93d909d5ceb3dbdbb3cf2600f24dd685a7b77f46d18d441ed",
+   "qemu_sha256": "db4f16730c746113fb33c58d636bca0265db7b8e80a29d60bf0f9c0dbd1a1be3",
+   "serial_sha256": "a01440d96e2b885f8155089806355d761d9510bb3ed096c839b6be8aa18acb08",
+   "trace_sha256": "06c2a5ce0ff55c783a415f16b50eeef3b108996363f11376332538f8d9ad34e5",
+   "serial": {
+    "turn_phase": {
+     "actor": 2,
+     "enter_and_return_ns": 0,
+     "syscall_ns": 532669
+    },
+    "slowest_svc": {
+     "actor": 2,
+     "number": 80,
+     "ns": 532669
+    },
+    "service_phase": {
+     "actor": 2,
+     "phase": 2,
+     "ns": 532669
+    },
+    "overrun": {
+     "actor": 2,
+     "used_ns": 546721,
+     "prepaid_ns": 500000
+    },
+    "degraded": true,
+    "rt_trace_lost": false,
+    "rt_admit": false,
+    "rt_limit": false,
+    "rt_complete": false,
+    "deadline_fault": false,
+    "coord_overrun": false,
+    "control_unready": true
+   },
+   "rows": [
+    [
+     1964,
+     27850952096,
+     1147885985,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     1965,
+     27900117488,
+     1147896172,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     1966,
+     27900220800,
+     1147964193,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     1967,
+     27900239168,
+     1147977372,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     1968,
+     27904849248,
+     1148524093,
+     500000,
+     27950239168,
+     66307,
+     2,
+     1
+    ]
+   ],
+   "window_start_row": 1965,
+   "failure_row": 1968
+  }
+ }
+}

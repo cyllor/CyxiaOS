@@ -45,6 +45,11 @@ def source():
     template = Path(__file__).with_name("native_legacy_recovery_harness.rs.in").read_text()
     replacements = {
         "// ACTUAL_SCHEDULER": scheduler_source(),
+        "// ACTUAL_UNIFIED_SLOTS": (
+            '#[path = "'
+            + str(ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs")
+            + '"]\nmod unified_slots;'
+        ),
         "ACTUAL_GATE_PATH": str(ROOT / "crates/kernel-core/src/control_plane/dispatch.rs"),
         "ACTUAL_CUSTODY_PATH": str(services_dir / "group_custody.rs"),
         "// ACTUAL_LEGACY_RETIREMENT": (services_dir / "parallel/legacy_retirement.rs").read_text(),
@@ -105,6 +110,8 @@ CASES = (
     "publication_debit_failure_preserves_physical_receipt_without_retry",
     "group_publication_ready_state_is_not_a_settled_tombstone",
     "interrupted_publication_is_retained_without_repeating_finish",
+    "interrupted_after_finish_before_publication_is_retained_without_repeating_finish",
+    "interrupted_before_finish_is_retained_without_publication",
     "worker_acknowledgement_requires_original_cpu_epoch_and_physical_receipt",
     "publication_never_waits_with_metadata_held",
     "child_finalizer_releases_metadata_and_keeps_parent_progress",
@@ -122,6 +129,10 @@ CASES = (
     "wrong_generation_cpu_registration_and_deadline_keep_request",
     "original_request_cannot_be_replaced_by_another_code",
     "ordinary_exhaustion_does_not_create_unpaid_cleanup",
+    "natural_cpu3_retirement_keeps_accepted_exit_zero",
+    "failed_dispatch_still_latches_conservative_exit_125",
+    "failed_dispatch_before_exit_zero_keeps_conservative_exit_125",
+    "failed_child_dispatch_before_exit_zero_keeps_conservative_exit_125",
 )
 
 
@@ -134,7 +145,7 @@ class NativeLegacyRecoveryTests(unittest.TestCase):
             built = subprocess.run([
                 os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                 "--cfg", 'feature="v0303-group-parallel-trial"',
-                "--cfg", 'feature="v0303-linux-process-trial"',
+                "--cfg", 'feature="v0303-linux-process-trial"', "--cfg", "cyxia_linux_process",
                 str(rust), "-o", str(binary),
             ], capture_output=True, text=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

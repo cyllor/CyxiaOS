@@ -8,7 +8,10 @@ use core::{
     sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
 };
 
-const CPUS: usize = 4;
+// Shared CPU_CAPACITY value; kept literal here because host harnesses embed
+// this module without the contracts crate.
+const CPUS: usize = 8;
+const _: () = assert!(CPUS <= u64::BITS as usize);
 const NONE: usize = CPUS;
 
 #[repr(align(64))]

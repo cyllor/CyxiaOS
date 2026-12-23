@@ -4,6 +4,7 @@ EL0 entry, syscall inputs, handlers and clocks are host seams. The real owner
 decides whether to resume on the original dispatch and when to block. These
 checks do not measure native execution time.
 """
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -22,6 +23,8 @@ def source_program():
     drive = block(owner, "pub(super) fn drive(")
     worker = BUSINESS.with_suffix(".rs").read_text()
     return (HARNESS.replace("// SCHEDULER", scheduler_source())
+            .replace("ACTUAL_SLOTS", json.dumps(str(BUSINESS / "unified_slots.rs")))
+            .replace("// RECORD", block(worker, "fn business_record("))
             .replace("// SLICE", declaration(worker, "MAX_SLICE_NS"))
             .replace("// MARGIN", declaration(owner, "EXIT_MARGIN_NS"))
             .replace("// DRIVE", drive)
@@ -51,6 +54,9 @@ class FileOwnerTurnTests(unittest.TestCase):
 
 HARNESS = r'''
 #![allow(dead_code)]
+#[path = ACTUAL_SLOTS]
+mod unified_slots;
+// RECORD
 // SCHEDULER
 use domains::{Error, ObjectKey, tasks::{Dispatch, Scheduler, CpuLayout, ThreadSpec, RunState}};
 use std::cell::{Cell,RefCell};
@@ -111,10 +117,12 @@ fn lifecycle_call(_: &mut Context, sleep:&mut Option<u64>, call:Call)->RunState 
     if call.operation==Syscall::Sleep { *sleep=Some(40); RunState::Blocked }
     else { RunState::Runnable }
 }
-fn enter(_:usize,context:&mut Context,_:Root,_:(),deadline:u64)->Option<Returned>{
+fn enter(record:usize,context:&mut Context,_:Root,_:(),deadline:u64)->Option<Returned>{
+    assert_eq!(unified_slots::slot_of(record), Some(3));
     use signed_exec_trap::Return;
     let op=CALLS.with_borrow_mut(|queue|queue.pop_front().expect("unexpected extra EL0 entry"));
-    assert_eq!(deadline,92_000);
+    // A resumed ACK still uses the earlier absolute stop, never a fresh timer.
+    assert_eq!(deadline, if cfg!(feature="v0303-dynamic-runtime-trial") { 46_875 } else { 92_000 });
     PAID.set(PAID.get()+1);
     context.regs=[0;31];
     PMU.set(PMU.get()+if matches!(op,Event::Slow){1_100_000}else{80_000});
@@ -124,7 +132,8 @@ fn enter(_:usize,context:&mut Context,_:Root,_:(),deadline:u64)->Option<Returned
     match op {
         Event::Busy=>return None,
         Event::Timer=>return Some(Returned{event:Return::Timer}),
-        Event::Ack|Event::Slow=>(),
+        Event::Ack => WALL.set(WALL.get()+1_000),
+        Event::Slow=>(),
         Event::Receive=>context.regs[4]=1,
         Event::BadAck=>context.regs[5]=9,
         Event::Auth=>context.regs[8]=0x50,
@@ -186,6 +195,18 @@ fn run(dispatch:Dispatch,events:&[Event])->(RunState,bool) {
     owner::drive(3,1,(),92_000,
         // GRANT
     )
+}
+#[test]
+#[cfg(feature="v0303-dynamic-runtime-trial")]
+fn earlier_caller_deadline_still_refuses_entry() {
+    let d=fresh().dispatch(3,layout(),1,MAX_SLICE_NS).unwrap().unwrap();
+    PMU.set(7+4_875);
+    WALL.set(0);
+    PAID.set(0);
+    CALLS.with_borrow_mut(|queue|queue.clear());
+    // The caller has less than the original 500 us exit margin.
+    assert_eq!(owner::drive(3,1,(),31_249,(7,&d)), (RunState::Runnable,false));
+    assert_eq!(PAID.get(),0);
 }
 #[test]
 fn grant_reused_at_most_once_after_successful_ack_or_clock() {

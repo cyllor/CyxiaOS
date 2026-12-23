@@ -330,6 +330,13 @@ impl SignedResidentBoot {
     }
 
     #[cfg(cyxia_startup_catalog)]
+    pub(super) fn restore_prefix(
+        &self,
+    ) -> cyxia_kernel_core::security::snapshot_restore_native_v1::RestartPrefix {
+        self.restarts.prefix
+    }
+
+    #[cfg(cyxia_startup_catalog)]
     pub(super) fn with_runtime_writer<T>(
         &mut self,
         checkpoint: &mut dyn FnMut() -> Result<(), SecurityError>,
@@ -819,7 +826,7 @@ fn run_chain(
     #[cfg(cyxia_startup_catalog)]
     if let Some(locator) = recovery_locator {
         match super::recovery::open_durable(locator, &mounted, disk) {
-            Ok(store) => {
+            Ok(Some(store)) => {
                 disk.checkpoint().ok()?;
                 let (pending, retired) = store.inventory();
                 report(
@@ -829,6 +836,13 @@ fn run_chain(
                     retired,
                 );
                 out.recovery_proof = Some(store);
+            }
+            // A verified legacy carrier was read-only checked inside
+            // open_durable and reported there. Keep booting without an
+            // active writer; migration to a new signed v3 locator is an
+            // explicit owner step.
+            Ok(None) => {
+                disk.checkpoint().ok()?;
             }
             Err(error) => {
                 report(

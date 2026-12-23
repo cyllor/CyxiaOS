@@ -133,7 +133,7 @@ def harness_source():
             # Extract that build's zero continuation charge, not a host guess
             # about the production Process/Context layout or allocation.
             cfg_declaration(native, "CONTINUATION_BYTES",
-                            'not(feature = "v0303-linux-process-trial")'),
+                            'not(cyxia_linux_process)'),
             cfg_declaration(native, "FORK_METADATA_BYTES",
                             'not(feature = "v0303-native-fork-vm-trial")'),
         ]),
@@ -369,6 +369,13 @@ class ChromiumNativeVmTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("accepted protect must yield before ACK or settlement in its first turn",
                       result.stdout + result.stderr)
+
+    def test_paid_dynamic_exit_separates_leaf_validation_from_release(self):
+        result = execute(harness_source(), "dynamic-paid-exit",
+                         ("dynamic_exit_defers_ack", "paid_exit_"),
+                         features=("v0303-dynamic-runtime-trial",))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("dynamic_exit_defers_ack_and_release_after_breaking_a_leaf ... ok", result.stdout)
 
     def test_negative_control_paid_exit_cannot_reuse_recovery_batch(self):
         source = harness_source()

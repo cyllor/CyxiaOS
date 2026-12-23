@@ -41,6 +41,15 @@ def owner_host_module(owner):
     return f'#[path = "{owner}"] mod owner_context;'
 
 
+def cpu_contracts(*, already_imported=False):
+    source = (ROOT / "crates/contracts/src/platform.rs").read_text()
+    return "\n".join([
+        "" if already_imported else "extern crate self as cyxia_contracts;",
+        *(re.search(rf"pub const {name}: usize = [^;]+;", source).group(0)
+          for name in ("BOOT_CPUS", "CPU_CAPACITY")),
+    ])
+
+
 def native_types(include_vm_layout=False):
     identity = (CORE / "control_plane/mod.rs").read_text()
     frame = (CORE / "frame_meta_v0199.rs").read_text()
@@ -68,6 +77,7 @@ def native_types(include_vm_layout=False):
             for name in ("table_budget", "vm_budget", "vm_capacity", "virtual_ranges", "mapped_backing"))
         vm_linux = f'#[path = "{CORE / "security/linux_vm.rs"}"] pub mod linux_vm;'
     return "\n".join((
+        cpu_contracts(already_imported=include_vm_layout),
         "pub mod control_plane {",
         "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
         item(identity, "pub struct Identity {"), item(identity, "impl Identity {"),
@@ -128,7 +138,7 @@ def native_vm_layout():
         *(declaration(vm, name) for name in (
             "MAX_PAGES", "CAPACITY_PROFILE", "SPARSE_PAGE_SLOTS", "TABLE_PATH_SLOTS", "REGION_SLOTS", "RECEIPTS",
             "VM_EXECUTION_CPUS", "VM_METADATA_LIMIT_BYTES", "PAGE_STATE_BYTES", "METADATA_BYTES")),
-        cfg_declaration(vm, "CONTINUATION_BYTES", 'not(feature = "v0303-linux-process-trial")'),
+        cfg_declaration(vm, "CONTINUATION_BYTES", 'not(cyxia_linux_process)'),
         cfg_declaration(vm, "FORK_METADATA_BYTES", 'not(feature = "v0303-native-fork-vm-trial")'),
         declaration(business, "IMAGE_BYTES"), declaration(pie, "ROLE_STACK_BYTES"),
         re.search(r"#\[repr\(C, align\(4096\)\)\]\nstruct Page\(\[u64; 512\]\);", smp).group(0),
@@ -204,16 +214,22 @@ def native_d02_layout():
     """
     from tests.host.test_chromium_native_vm import block, declaration
     source = (CORE / "control_plane/d02_owner_v0199.rs").read_text()
+    profile = (CORE / "control_plane/d02_profile.rs").read_text()
     report = (CORE / "control_plane/apply_report_v1.rs").read_text()
-    history_start = source.index("pub const HISTORY_METADATA_BYTES:")
+    history_start = source.index("pub const CALLER_HISTORY_ROW_BYTES:")
     # Array type syntax contains inner semicolons; retain the whole actual
     # declaration through the following item instead of truncating that type.
     history_charge = source[history_start:source.index("\n#[derive", history_start)]
     return "\n".join((
         "mod d02 { use crate::control_plane::Identity;",
+        # Only physical array bounds enter this layout. Activation policy
+        # comes from D02Profile and cannot shrink its metadata charge.
+        "use cyxia_contracts::task_capacity::TaskCapacity;",
         *(declaration(source, name) for name in (
-            "MAX_THREADS", "GROUPS", "MAX_RETAINED_RECEIPTS", "RECEIPTS",
+            "MAX_GROUPS", "MAX_RETAINED_RECEIPTS", "RECEIPTS",
             "MAX_HISTORY_CALLERS", "MAX_RETIRED_TASK_IDENTITIES")),
+        block(profile, "pub struct D02Limits {", True),
+        declaration(profile, "D02Profile", "struct"),
         *(block(report, signature, True) for signature in (
             "pub struct PlanKey {", "pub enum ActionStatus {")),
         *(block(source, signature, True) for signature in (
@@ -292,8 +308,8 @@ def native_startup_charge_check():
             let metadata_bytes = actual_kernel_metadata_charge();
             let executor_bytes = MAX_BINDINGS * BINDING_BYTES;
             let rpc_bytes = CONTROL_RPC_POOL_BYTES;
-            assert_eq!(Contract::Bbm.limit_bytes(), 4096, "frozen BBM contract");
-            assert_eq!(Row::KernelMetadata.limit_bytes(), 512 * 1024, "frozen metadata row");
+            assert_eq!(Contract::Bbm.limit_bytes(), 8192, "frozen BBM contract");
+            assert_eq!(Row::KernelMetadata.limit_bytes(), 576 * 1024, "owner-approved metadata row");
             assert_eq!(bbm_bytes, BBM_TRANSITION_PAGE_BYTES);
             let check = |actual_bbm, actual_metadata| {
                 if [(Contract::Bbm, actual_bbm), (Contract::ExecutorBindings, executor_bytes),
@@ -304,19 +320,23 @@ def native_startup_charge_check():
                                (Row::KernelMetadata, actual_metadata)])
             };
             let d02_bytes = core::mem::size_of::<d02::Owner>();
+            let d02_profile_bytes = core::mem::size_of::<d02::D02Profile>();
             assert_eq!(d02::HISTORY_METADATA_BYTES, 3456);
-            assert_eq!(d02_bytes, 24608, "complete original owner plus history arrays");
-            assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES - d02_bytes, 3494);
+            assert_eq!(core::mem::size_of::<d02::D02Limits>(), d02_profile_bytes);
+            assert_eq!(d02_profile_bytes, 72, "validated D02Limits/D02Profile payload");
+            assert_eq!(d02_bytes, 24608 + d02_profile_bytes,
+                       "complete original owner plus history arrays plus validated D02Profile");
+            assert_eq!(OWNER_CONTEXT_METADATA_BYTES - vm::METADATA_BYTES - d02_bytes, 5266);
             assert_eq!(metadata_bytes - vm::METADATA_BYTES
                 - core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
-                - SETTLEMENT_METADATA_BYTES - d02_bytes, 13_862);
+                - SETTLEMENT_METADATA_BYTES - d02_bytes, 15_634);
             assert!(SETTLEMENT_METADATA_BYTES > 0, "actual retained settlement storage is always charged");
             assert!(vm::METADATA_BYTES > 0, "actual preallocated VM storage is always charged");
             println!("actual Vm bytes={} owner bytes={} settlement bytes={} kernel metadata bytes={}",
                      vm::METADATA_BYTES, OWNER_CONTEXT_METADATA_BYTES, SETTLEMENT_METADATA_BYTES, metadata_bytes);
-            assert_eq!(4096 + executor_bytes + rpc_bytes, 43_008);
-            assert_eq!(check(8192, metadata_bytes), Err(Error::Exhausted));
-            assert_eq!(check(4096, Row::KernelMetadata.limit_bytes() + 1), Err(Error::Exhausted));
+            assert_eq!(8192 + executor_bytes + rpc_bytes, 47_104);
+            assert_eq!(check(16_384, metadata_bytes), Err(Error::Exhausted));
+            assert_eq!(check(8192, Row::KernelMetadata.limit_bytes() + 1), Err(Error::Exhausted));
             assert_eq!(check(bbm_bytes, metadata_bytes), Ok(()),
                        "actual TransitionPage and complete native KernelMetadata must fit frozen limits");
         }
@@ -365,8 +385,8 @@ class ProcessVmOwnerTests(unittest.TestCase):
                 if variant == "oversized-self-consistent-layout":
                     transitions = CORE / "security/memory/transitions.rs"
                     actual = transitions.read_text()
-                    changed = actual.replace("BBM_TRANSITION_PAGE_BYTES: usize = 4096;", "BBM_TRANSITION_PAGE_BYTES: usize = 8192;").replace(
-                        "#[repr(C, align(4096))]", "#[repr(C, align(8192))]")
+                    changed = actual.replace("BBM_TRANSITION_PAGE_BYTES: usize = 8192;", "BBM_TRANSITION_PAGE_BYTES: usize = 16384;").replace(
+                        "#[repr(C, align(4096))]", "#[repr(C, align(16384))]")
                     self.assertNotEqual(changed, actual)
                     (path / "transitions.rs").write_text(changed)
                     selected = selected.replace(str(transitions), str(path / "transitions.rs"))
@@ -503,6 +523,7 @@ class ProcessVmOwnerTests(unittest.TestCase):
         error = (CORE / "security/mod.rs").read_text()
         source = "\n".join((
             "#![allow(dead_code)]",
+            cpu_contracts(),
             "mod control_plane {",
             "#[derive(Clone, Copy, Debug, Eq, PartialEq)]",
             item(identity, "pub struct Identity {"),

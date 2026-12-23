@@ -1,7 +1,7 @@
 //! Explicit internal Linux VM trial using the existing native VM owner.
 //!
-//! This module is reachable only with v0303-linux-vm-trial. The separately
-//! enabled linux-process-trial connects its authenticated package owner.
+//! The signed Linux package owner uses this module in the default build.
+//! The isolated Linux VM trial can also exercise it without a package.
 //! That trusted process owner must keep the kernel-generated request_id and
 //! stopped context when Pending is returned. It must not expose Pending as a
 //! Linux errno, execute a later syscall, or replace the original request key.
@@ -24,7 +24,8 @@ fn errno(error: Errno) -> LinuxError {
         Errno::Stale => LinuxError::Stale,
         Errno::Conflict => LinuxError::Exists,
         Errno::Capacity | Errno::NoMemory | Errno::Budget | Errno::NoSpace => LinuxError::NoMemory,
-        Errno::Again | Errno::Busy => LinuxError::Again,
+        Errno::Again => LinuxError::Again,
+        Errno::Busy => LinuxError::Busy,
         Errno::Fault => LinuxError::Fault,
         Errno::Unsupported => LinuxError::NotSupported,
         Errno::Io => LinuxError::Io,
@@ -36,6 +37,7 @@ fn backing_errno(error: LinuxError) -> Errno {
     match error {
         LinuxError::Access | LinuxError::Permission => Errno::Auth,
         LinuxError::Again => Errno::Again,
+        LinuxError::Busy => Errno::Busy,
         LinuxError::NoMemory => Errno::NoMemory,
         LinuxError::Fault => Errno::Fault,
         LinuxError::Exists => Errno::Conflict,
@@ -193,6 +195,8 @@ impl Vm<'_> {
                 linux_vm::Call::Mmap { .. } => {
                     self.header.base + self.regions[slot].unwrap().start() * PAGE as u64
                 }
+                // A completed F_GET_SEALS receipt stores the reported mask.
+                linux_vm::Call::Seal { seals: None, .. } => slot as u64,
                 _ => 0,
             }));
         }
@@ -497,6 +501,55 @@ impl Vm<'_> {
                     Err(Errno::Again) if self.header.pending_protect.is_some() => {
                         Ok(Outcome::Pending)
                     }
+                    Err(error) => Err(errno(error)),
+                }
+            }
+            linux_vm::Call::Seal { fd, seals } => {
+                let holder = self.subject();
+                let authority = self.header.mapping_authority;
+                // The receipt obligation is checked before any seal bit can
+                // change. `record` below cannot fail after this preflight.
+                self.reserve_completion(self.active_pages(), self.completion_runs())
+                    .map_err(errno)?;
+                // The native backing registry yields a typed error (EPERM for
+                // F_SEAL_SEAL, EBUSY for a live writer, EINVAL for a non-memfd
+                // descriptor, EACCES for an unknown/closed FD). Preserve that
+                // exact class across the metadata gate instead of collapsing
+                // it into the retryable EAGAIN used for pending BBM.
+                let mut backing_error = None;
+                let value = try_metadata(space.actor, deadline_ns, || {
+                    let value = match seals {
+                        None => match self.header.backings.seals(holder, fd, authority) {
+                            Ok(value) => u64::from(value),
+                            Err(error) => {
+                                backing_error = Some(error);
+                                return Err(Errno::Auth);
+                            }
+                        },
+                        Some(mask) => {
+                            match self.header.backings.add_seals(holder, fd, authority, mask) {
+                                Ok(_) => 0,
+                                Err(error) => {
+                                    backing_error = Some(error);
+                                    return Err(Errno::Auth);
+                                }
+                            }
+                        }
+                    };
+                    // F_GET_SEALS replays its reported mask; F_ADD_SEALS is a
+                    // zero-result mutation. Both keep the original request
+                    // key so a duplicate call cannot add a second seal.
+                    let region = if seals.is_none() {
+                        usize::try_from(value).unwrap_or(usize::MAX)
+                    } else {
+                        usize::MAX
+                    };
+                    self.record(request_id, operation, region);
+                    Ok(value)
+                });
+                match value {
+                    Ok(value) => Ok(Outcome::Complete(value)),
+                    Err(_) if backing_error.is_some() => Err(backing_error.unwrap()),
                     Err(error) => Err(errno(error)),
                 }
             }

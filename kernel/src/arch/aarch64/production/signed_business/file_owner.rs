@@ -2,7 +2,7 @@
 
 use super::{
     Backing, CPU_BUDGET_NS, Error, Identity, Layout, ObjectKey, PAGE, ROLE_STACK_BYTES, RunState,
-    ThreadSpec, VerifiedOfflineConfig, addr_of, addr_of_mut, clear_fixed_root, cpu, enter,
+    ThreadSpec, VerifiedOfflineConfig, addr_of, addr_of_mut, business_record, clear_fixed_root, cpu, enter,
     fixed_tables, high_leaf, layout, lifecycle_call, mmu, now_ns, pa, poll_later, signed_exec_trap,
     stage_isolated_pie, startup_catalog, try_scheduler, user,
 };
@@ -515,6 +515,15 @@ pub(super) fn drive(
 ) -> (RunState, bool) {
     let mut fault = None;
     let mut entered = false;
+    // Timer assertion can precede the actual EL0 stop substantially. Keep
+    // the original grant and earlier caller deadline. One absolute timer
+    // covers both entries, including a resumed ACK on this dispatch.
+    #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+    let deadline = {
+        let stop_ns = (super::MAX_SLICE_NS - EXIT_MARGIN_NS) / 2;
+        let ticks = (stop_ns * super::timer::frequency()).div_ceil(1_000_000_000);
+        deadline.min(super::timer::ticks().saturating_add(ticks))
+    };
     let state = with_owner(slot, epoch, |owner| {
         if !owner.tables.bound_to(backing(), owner.actor, CPU, ASID) {
             super::fatal(super::BUSINESS_FAULT);
@@ -551,7 +560,8 @@ pub(super) fn drive(
                     break RunState::Runnable;
                 }
             }
-            let Some(returned) = enter(CPU - 1, &mut owner.context, owner.tables, exec, deadline)
+            let Some(returned) =
+                enter(business_record(CPU), &mut owner.context, owner.tables, exec, deadline)
             else {
                 break RunState::Runnable;
             };

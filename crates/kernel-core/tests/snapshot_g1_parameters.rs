@@ -166,7 +166,7 @@ fn d5_reserves_fit_the_existing_resource_owner_units() {
             unified::SNAP_COW_VERSION_KIB,
             unified::SNAP_GC_WORKSPACE_KIB,
         ],
-        [16, 24, 8, 4, 52, 1283, 128, 48]
+        [16, 24, 8, 4, 52, 958, 128, 48]
     );
 }
 

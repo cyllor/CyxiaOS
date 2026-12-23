@@ -1,0 +1,204 @@
+//! Prepaid local settlement for individually signed ABI3 roots. A service
+//! turn belongs to one physical dispatch, not to the movable root. No turn
+//! waits for the scheduler gate: the existing paid Recovery mailbox takes
+//! over on contention, without charging recovery to the stopped worker.
+
+use cyxia_prototype::domains::Error as ScheduleError;
+use cyxia_prototype::domains::tasks::{
+    CompletionReceipt, CompletionReservation, CpuLayout, Dispatch, ExecutionStop, RunState,
+    Scheduler,
+};
+
+// Mixed packages divide a root promise with other owners and have no
+// corresponding protected completion allocation. Refuse an explicit override.
+#[cfg(any(
+    cyxia_business_task_services,
+    cyxia_file_owner_package,
+    cyxia_resident_net
+))]
+compile_error!("CYXIA_COMPLETION_SUPPLY requires plain signed ABI3 roots");
+
+// The signed reference deployment leaves 1 ms per window outside each
+// root's promise. Each bounded service reserves the resident settlement
+// envelope. Its actual PMU debit remains in the ledger after settlement.
+// When the remaining supply is too small, defer new work until replenished.
+const WINDOW_RESERVE_NS: u64 = 1_000_000;
+const TURN_NS: u64 = 250_000;
+const _: () = assert!(TURN_NS <= WINDOW_RESERVE_NS);
+
+pub(super) const fn admission_reserve_ns() -> u64 {
+    if cfg!(feature = "unified-cpu-pool") {
+        0
+    } else {
+        WINDOW_RESERVE_NS
+    }
+}
+
+pub(super) const fn admission_budget_ns(budget_ns: u64) -> u64 {
+    budget_ns.saturating_sub(admission_reserve_ns())
+}
+
+// The optional CpuRef candidate still lacks protected inventory. Its
+// explicit feature does not authorize this local adapter by itself.
+#[cfg(feature = "unified-cpu-pool")]
+fn unified_qualification_allows(_slot: usize, _placement: CpuLayout) -> bool {
+    false
+}
+
+#[cfg(not(feature = "unified-cpu-pool"))]
+fn unified_qualification_allows(_slot: usize, _placement: CpuLayout) -> bool {
+    true
+}
+
+pub(super) fn dispatch(
+    scheduler: &mut Scheduler,
+    slot: usize,
+    placement: CpuLayout,
+    now: u64,
+    maximum_ns: u64,
+    headroom_ns: u64,
+    out: &mut Option<CompletionReservation>,
+) -> Result<Option<Dispatch>, ScheduleError> {
+    if out.is_some() {
+        return Err(ScheduleError::Busy);
+    }
+    if !unified_qualification_allows(slot, placement) {
+        return scheduler.dispatch_with_window_headroom(
+            slot,
+            placement,
+            now,
+            maximum_ns,
+            headroom_ns,
+        );
+    }
+    let Some(pair) = scheduler.dispatch_with_completion_reserve(
+        slot,
+        placement,
+        now,
+        maximum_ns,
+        headroom_ns,
+        TURN_NS,
+    )?
+    else {
+        return Ok(None);
+    };
+    *out = Some(pair.completion());
+    Ok(Some(pair.dispatch()))
+}
+
+fn confirm(
+    scheduler: &mut Scheduler,
+    dispatch: Dispatch,
+    reservation: CompletionReservation,
+    stop: ExecutionStop,
+) -> Result<(), ScheduleError> {
+    if scheduler.active(usize::from(dispatch.cpu)) != Some(dispatch) {
+        return Err(ScheduleError::Stale);
+    }
+    scheduler.confirm_dispatch_stopped(reservation, |observed| {
+        if observed == dispatch {
+            Ok(stop)
+        } else {
+            Err(ScheduleError::Stale)
+        }
+    })
+}
+
+/// Only under the original selection gate, before the dispatch is handed
+/// out. The caller must cancel the exact unentered business grant next.
+pub(super) fn cancel_prepayment(
+    scheduler: &mut Scheduler,
+    grant: Dispatch,
+    reservation: Option<CompletionReservation>,
+) -> Result<(), ScheduleError> {
+    if let Some(reservation) = reservation {
+        confirm(scheduler, grant, reservation, ExecutionStop::NotEntered)?;
+        scheduler.release_unused_completion(grant, reservation)?;
+    }
+    Ok(())
+}
+
+/// The paid mailbox consumer owns the original stopped record and a
+/// different, already reserved Recovery turn. It cannot spend the worker's
+/// local service allowance. Keep the business debt for the normal RT-aware
+/// apply path, including the original stop fact and unknown-cost fence.
+pub(super) fn recover(
+    scheduler: &mut Scheduler,
+    dispatch: Dispatch,
+    reservation: CompletionReservation,
+    entered: bool,
+    stopped_ns: u64,
+    finished_ns: u64,
+) -> Result<(), ScheduleError> {
+    if stopped_ns < dispatch.started_ns || finished_ns < stopped_ns {
+        return Err(ScheduleError::Range);
+    }
+    let stop = if entered {
+        ExecutionStop::Returned
+    } else {
+        ExecutionStop::NotEntered
+    };
+    confirm(scheduler, dispatch, reservation, stop)?;
+    scheduler.release_unused_completion(dispatch, reservation)
+}
+
+/// Frozen on the original CPU after the architectural return or a
+/// proven no-entry. No live execution context crosses a mailbox boundary.
+pub(super) struct Stopped {
+    pub dispatch: Dispatch,
+    pub reservation: CompletionReservation,
+    pub state: RunState,
+    pub entered: bool,
+    pub failed: bool,
+    pub cost_ns: u64,
+    pub stopped_ns: u64,
+}
+
+/// The trusted original CPU has returned from enter_tracked or proved no
+/// entry. Only this CPU can spend the allowance. A failed gate acquisition
+/// never calls this function. finish is sampled after charging the business
+/// interval, so a late result cannot backdate its deadline to stopped_ns.
+pub(super) fn settle(
+    scheduler: &mut Scheduler,
+    stopped: Stopped,
+    placement: CpuLayout,
+    mut wall_now: impl FnMut() -> u64,
+    mut cpu_now: impl FnMut() -> u64,
+    service: &mut CompletionReceipt,
+) -> Result<(), ScheduleError> {
+    let Stopped {
+        dispatch,
+        reservation,
+        state,
+        entered,
+        failed,
+        cost_ns,
+        stopped_ns,
+    } = stopped;
+    let cpu = usize::from(dispatch.cpu);
+    let cpu_before = cpu_now();
+    let stop = if entered {
+        ExecutionStop::Returned
+    } else {
+        ExecutionStop::NotEntered
+    };
+    confirm(scheduler, dispatch, reservation, stop)?;
+    let begin_ns = wall_now();
+    if begin_ns < stopped_ns {
+        return Err(ScheduleError::Range);
+    }
+    let turn = scheduler.begin_completion(cpu, reservation, placement, begin_ns)?;
+    if failed && scheduler.active_is_realtime(&dispatch)? && !(entered && cost_ns == 0) {
+        scheduler.revoke_realtime(dispatch.thread)?;
+    }
+    let result =
+        scheduler.settle_dispatch(dispatch, cost_ns, state, stopped_ns, entered && !failed);
+    if result.is_ok() || result == Err(ScheduleError::Budget) {
+        service.actual_ns = cpu_now()
+            .checked_sub(cpu_before)
+            .ok_or(ScheduleError::Range)?;
+        service.finished_ns = wall_now();
+        scheduler.complete_completion(cpu, turn, service.actual_ns, service.finished_ns)?;
+    }
+    result
+}

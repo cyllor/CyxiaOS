@@ -24,7 +24,8 @@ def ledger_source():
     control = (ROOT / "crates/kernel-core/src/control_plane/mod.rs").read_text()
     resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
     constants = []
-    for name in ("LIMIT_NS", "DECISION_DOMAIN_LIMIT_NS", "KERNEL_COORDINATION_LIMIT_NS", "CLASS_LIMITS"):
+    for name in ("LIMIT_NS", "DECISION_DOMAIN_LIMIT_NS", "STARTUP_DECISION_DOMAIN_LIMIT_NS",
+                 "KERNEL_COORDINATION_LIMIT_NS", "CLASS_LIMITS"):
         constants.append(re.search(r"pub const " + name + r":[^=]*=.*?;", ledger, re.S)[0])
     for name in ("CONTROL_CPU", "ROLE_COUNT"):
         constants.append(re.search(r"pub const " + name + r":.*?;", manifest, re.S)[0])
@@ -40,7 +41,9 @@ def ledger_source():
     definitions.extend(function(ledger, signature) for signature in
                        ("impl Class {", "impl Turn {", "pub struct Cpu0BudgetLedger {"))
     methods = ["pub const fn new(", "pub fn start_continuous(", "fn bind_continuous_origin(",
-               "pub fn spent(", "pub fn aligned_window(", "pub fn decision_credit(",
+               "pub fn spent(", "pub fn aligned_window(", "pub fn decision_limit_ns(",
+               "pub fn startup_decision_headroom(", "pub fn set_startup_decision_headroom(",
+               "pub fn decision_credit(",
                "pub fn ordinary_closed(", "pub fn total_spent(", "pub fn lifetime_spent(",
                "pub fn account_coordination_gap(", "fn time(", "fn enter_window(",
                "pub fn reserve_kernel_with_wall(", "fn reserve(", "pub fn settle("]
@@ -51,7 +54,7 @@ def ledger_source():
 def source_program():
     resident = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
     native = function(resident, "fn reserve_recovery(")
-    boundary = function(resident, "fn next_boundary(")
+    boundary = function(resident, "fn next_boundary(") + function(resident, "fn align_realtime_publication(")
     return ledger_source() + SEAM.replace("// NATIVE_RESERVE", native).replace("// NATIVE_BOUNDARY", boundary) + CASES
 
 
@@ -110,6 +113,31 @@ impl Budget {
 '''
 
 CASES = r'''
+#[test] fn align_only_before_the_first_release_with_startup_debt_and_no_live_control() {
+    for (spent,control,now,wait) in [
+        (521_588,false,4_911_000,true),
+        (521_588,true,4_911_000,false),
+        (0,false,4_911_000,false),
+        (521_588,false,WINDOW_NS,false),
+    ] {
+        let mut b=Budget::seeded(Class::Recovery,spent,true);
+        b.now=now;
+        b.gap_costs.push_back(116_749);
+        align_realtime_publication(&mut b,control,now).unwrap();
+        assert_eq!(b.idle_entries,usize::from(wait));
+        assert_eq!(b.ledger.attempts,0);
+        if wait {
+            assert_eq!(b.waits,vec![WINDOW_NS]);
+            assert_eq!(b.ledger.lifetime_spent(Class::Recovery),spent);
+            assert_eq!(b.ledger.lifetime_spent(Class::Coordination),116_749);
+            // The interval ending exactly at the edge belongs to window 0.
+            assert_eq!(b.ledger.aligned_window(),Some(0));
+            b.now+=1;
+            b.sample_gap().unwrap();
+            assert_eq!(b.ledger.aligned_window(),Some(1));
+        }
+    }
+}
 #[test] fn positive_recovery_debit_waits_without_a_futile_full_quota_request() {
     for spent in [1,4_507_114,RECOVERY_NS] {
         let mut b=Budget::seeded(Class::Recovery,spent,true);

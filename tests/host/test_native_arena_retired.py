@@ -32,7 +32,17 @@ def actual_parts():
     # Keep the real arena cfg: static fork has an earlier same-name wrapper.
     wrapper=block(parallel,'#[cfg(feature = "v0303-group-arena-trial")]\n'
         'pub(in super::super) fn root_retirement_complete(')
-    remove=block(business,'fn remove_retiring_worker(')
+    # Compile the real gate. CPU0 must be able to retire while a peer holds
+    # an admission reservation, without admitting ordinary scheduler work.
+    remove='\n'.join((
+        declaration(business,'SCHEDULER_HELD'),
+        declaration(business,'SCHEDULER_GATE','static'),
+        block((directory/'settlement.rs').read_text(),'fn admission_bit('),
+        *(block(business,marker) for marker in (
+            'fn try_claim_scheduler(', 'fn try_claim_settlement_scheduler(',
+            'pub(super) fn try_scheduler<T>(', 'fn access_scheduler<T>(',
+            'fn release_scheduler(', 'fn remove_retiring_worker(')),
+    ))
     return [text.replace('pub(in super::super)','pub').replace('pub(super)','pub')
             for text in (records,proof,wrapper,remove)]
 
@@ -40,7 +50,8 @@ def actual_parts():
 HARNESS=r'''
 #![allow(dead_code)]
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool,AtomicU64,Ordering};
+use std::ptr::addr_of_mut;
+use std::sync::atomic::{AtomicBool,AtomicU16,AtomicU64,Ordering};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct Identity{id:u64,generation:u64}
 impl Identity{fn valid(self)->bool{self.id!=0&&self.generation!=0}}
@@ -71,7 +82,7 @@ thread_local!{
     static GROUP:RefCell<Option<Group>>=const{RefCell::new(None)};
     static SCHED_REPLY:RefCell<Result<(),SchedulerError>>=const{RefCell::new(Err(SchedulerError::Stale))};
 }
-static SCHED_LOCK:AtomicBool=AtomicBool::new(true);
+static mut SCHEDULER:Scheduler=Scheduler;
 static SCHED_CALLS:AtomicU64=AtomicU64::new(0);
 static REG_OK:AtomicBool=AtomicBool::new(true);
 static ACT_OK:AtomicBool=AtomicBool::new(true);
@@ -81,9 +92,12 @@ struct Scheduler;
 impl Scheduler{fn remove(&mut self,_:ObjectKey)->Result<(),SchedulerError>{
     SCHED_CALLS.fetch_add(1,Ordering::AcqRel);SCHED_REPLY.with(|cell|*cell.borrow())
 }}
-fn try_scheduler<T>(operation:impl FnOnce(&mut Scheduler)->T)->Option<T>{
-    SCHED_LOCK.load(Ordering::Acquire).then(||operation(&mut Scheduler))
+// Exercise the interval between peer reservation and mailbox publication.
+mod settlement{
+    pub fn occupied()->bool{false}
+    pub fn pending()->bool{false}
 }
+fn signal_scheduler_event(){unreachable!()}
 mod owner_context{
     use super::*;
     pub fn registration(actor:Identity)->Result<Identity,SvcError>{
@@ -156,7 +170,7 @@ fn terminal_group()->Group{
 fn reset(){
     GROUP.with(|value|*value.borrow_mut()=Some(terminal_group()));
     SCHED_REPLY.with(|value|*value.borrow_mut()=Err(SchedulerError::Stale));
-    SCHED_LOCK.store(true,Ordering::Release);SCHED_CALLS.store(0,Ordering::Release);
+    SCHEDULER_GATE.store(0,Ordering::Release);SCHED_CALLS.store(0,Ordering::Release);
     REG_OK.store(true,Ordering::Release);ACT_OK.store(true,Ordering::Release);
     ACTIVE.store(false,Ordering::Release);META_CALLS.store(0,Ordering::Release);
     task_services::parallel::CUSTODY.closed.store(true,Ordering::Release);
@@ -200,9 +214,28 @@ fn missing_proof_preserves_stale_busy_and_lock_contention(){
     assert_eq!(remove_retiring_worker(GROUP_CPU,task()),Some(Err(SchedulerError::Stale)));
     SCHED_REPLY.with(|reply|*reply.borrow_mut()=Err(SchedulerError::Busy));
     assert_eq!(remove_retiring_worker(GROUP_CPU,task()),Some(Err(SchedulerError::Busy)));
-    SCHED_LOCK.store(false,Ordering::Release);
+    SCHEDULER_GATE.store(SCHEDULER_HELD,Ordering::Release);
     assert_eq!(remove_retiring_worker(GROUP_CPU,task()),None);
     assert_eq!(SCHED_CALLS.load(Ordering::Acquire),2);
+}
+#[test]
+fn cpu0_retirement_preserves_peer_reservation_and_respects_held_gate(){
+    reset();
+    let root=ObjectKey{id:256,generation:7};
+    let peer=admission_bit(GROUP_CPU);
+    SCHEDULER_GATE.store(peer|SCHEDULER_HELD,Ordering::Release);
+    assert_eq!(remove_retiring_worker(0,root),None);
+    assert_eq!(SCHEDULER_GATE.load(Ordering::Acquire),peer|SCHEDULER_HELD);
+    release_scheduler();
+    assert_eq!(remove_retiring_worker(3,ObjectKey{id:259,generation:7}),None);
+    assert_eq!(SCHED_CALLS.load(Ordering::Acquire),0);
+    assert_eq!(remove_retiring_worker(0,root),Some(Err(SchedulerError::Stale)));
+    assert_eq!(SCHEDULER_GATE.load(Ordering::Acquire),peer);
+    SCHED_REPLY.with(|reply|*reply.borrow_mut()=Ok(()));
+    assert_eq!(remove_retiring_worker(0,root),Some(Ok(())));
+    assert_eq!(SCHEDULER_GATE.load(Ordering::Acquire),peer);
+    assert_eq!(SCHED_CALLS.load(Ordering::Acquire),2);
+    assert_eq!(META_CALLS.load(Ordering::Acquire),0);
 }
 #[test]
 fn other_workers_always_take_the_real_scheduler_path(){
@@ -255,7 +288,7 @@ class ArenaRetiredTests(unittest.TestCase):
                 if case:command+=['--exact',case]
                 ran=subprocess.run(command,capture_output=True,text=True,timeout=30)
                 self.assertEqual(ran.returncode,expected,ran.stdout+ran.stderr)
-                self.assertIn('6 passed' if not case else '1 failed',ran.stdout)
+                self.assertIn('7 passed' if not case else '1 failed',ran.stdout)
 
 
 if __name__=='__main__':unittest.main()

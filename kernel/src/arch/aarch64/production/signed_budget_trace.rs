@@ -13,12 +13,15 @@ const CAPACITY: usize = if cfg!(cyxia_startup_catalog) {
     1024
 };
 const DENSE_FRAMES: bool = cfg!(all(cyxia_startup_catalog, feature = "prototype-memory"));
-const VERSION: u64 = if DENSE_FRAMES {
-    3
-} else if cfg!(cyxia_startup_catalog) {
-    2
-} else {
+// v4/v5 used a fixed GENERAL thread. The four-root catalog always emits
+// v6/v7, even if the prefix seals before CPU0's first dispatch. As in v2/v3,
+// only the dense layout includes the two frame-accounting words.
+const VERSION: u64 = if !cfg!(cyxia_startup_catalog) {
     1
+} else if cfg!(cyxia_business_package) {
+    6 + DENSE_FRAMES as u64
+} else {
+    2 + DENSE_FRAMES as u64
 };
 const MAGIC: u64 = 0x4359_5832_5342_5544;
 const HEADER_WORDS: usize = if DENSE_FRAMES { 22 } else { 20 };
@@ -175,6 +178,10 @@ impl Trace {
         opening_recovery: u64,
     ) -> Self {
         let header = &V020_SIGNED_CPU_BUDGET_TRACE.header;
+        // A stopped diagnostic prefix may contain scheduling rows before
+        // seal(). The published count remains zero until the whole seal.
+        #[cfg(cyxia_business_package)]
+        header[1].store(VERSION, Ordering::Relaxed);
         for (cell, word) in header[3..9].iter().zip([
             origin.wall,
             origin.cpu_tick,
@@ -224,6 +231,27 @@ impl Trace {
     }
 
     pub(super) fn record(&mut self, end: Sample, grant: Option<Turn>, returned: u64) {
+        self.record_interval(end, grant, returned, None);
+    }
+
+    #[cfg(cyxia_business_package)]
+    pub(super) fn record_general(&mut self, end: Sample, scheduler_ns: u64) {
+        if self.sealed {
+            return;
+        }
+        // The resident still owns this dispatch's binding. Only its next
+        // turn can exchange the assignment with another physical CPU.
+        let (tid, realtime) = super::signed_business::cpu0_trace_owner();
+        self.record_interval(end, None, 0, Some((scheduler_ns, tid, realtime)));
+    }
+
+    fn record_interval(
+        &mut self,
+        end: Sample,
+        grant: Option<Turn>,
+        returned: u64,
+        scheduler: Option<(u64, u64, bool)>,
+    ) {
         if self.sealed {
             return;
         }
@@ -267,6 +295,14 @@ impl Trace {
                 generation,
             )
         });
+        // Keep the raw PMU endpoint. The nested F02 debit has no role
+        // grant. Its scope identifies GENERAL (0x80) or RT_SOFT (0x81).
+        let (quota, scope, id, generation) = if let Some((cost, tid, realtime)) = scheduler {
+            let epoch = V020_SIGNED_CPU_BUDGET_TRACE.header[6].load(Ordering::Relaxed);
+            (cost, 0x80 | u64::from(realtime), tid, epoch)
+        } else {
+            (quota, scope, id, generation)
+        };
         for (cell, word) in row.iter().zip([
             end.wall,
             end.cpu_tick,

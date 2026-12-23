@@ -24,6 +24,7 @@ use std::sync::atomic::{AtomicU64,Ordering};
 use cyxia_kernel_core::control_plane::{Error,Identity,d02_owner_v0199 as d02};
 use cyxia_prototype::domains::{Error as SchedulerError,ObjectKey,WINDOW_NS,
     tasks::{Scheduler,ThreadSpec,CpuLayout,RunState,CPU_BUDGET_NS,IRQ_MAINTENANCE_RESERVE_NS}};
+const SIGNED_PROFILE: cyxia_prototype::domains::tasks::SchedulingProfile=cyxia_prototype::domains::tasks::SchedulingProfile::REFERENCE;
 const GROUP_CPU:usize=2;
 const BUSINESS_FAULT:u32=1;
 const CHILD_BUDGET_NS:u64=ACTUAL_CHILD_BUDGET;
@@ -225,7 +226,7 @@ class NativeArenaAdmissionTests(unittest.TestCase):
         self.assertEqual(set(libraries), {"cyxia_kernel_core", "cyxia_prototype"})
         directory = ROOT / "kernel/src/arch/aarch64/production/signed_business"
         business = directory.with_suffix(".rs").read_text()
-        start = business.index("    let budget_ns = CPU_BUDGET_NS;")
+        start = business.index("    let budget_ns = SIGNED_PROFILE.business_budget_ns();")
         end = business.index('    #[cfg(cyxia_file_owner_package)]\n    let budget_ns', start)
         runtime = (directory / "task_services/native_runtime.rs").read_text()
         arena = (directory / "task_services/native_runtime/arena.rs").read_text()

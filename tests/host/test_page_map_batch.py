@@ -50,7 +50,7 @@ def digest(text):
 
 
 def runtime_declaration(source, symbol):
-    starts = list(re.finditer(r"(?m)^(?:const|static) " + re.escape(symbol) + r": ", source))
+    starts = list(re.finditer(r"(?m)^(?:pub )?(?:const|static) " + re.escape(symbol) + r": ", source))
     if len(starts) != 1:
         raise ValueError("Ambiguous runtime fixture declaration: " + symbol)
     start = starts[0].start()
@@ -63,18 +63,25 @@ def runtime_declaration(source, symbol):
     raise ValueError("Unterminated runtime fixture declaration: " + symbol)
 
 
+def cpu_capacity_declarations(platform):
+    return "\n".join(runtime_declaration(platform, symbol)
+                     for symbol in ("BOOT_CPUS", "CPU_CAPACITY"))
+
+
 def production_files(address_source=None, *, source_root=None):
     """Pure source extraction; no subprocess, compiler, lease or guest access."""
     names = ("crates/arch-x86_64/src/space.rs", "kernel/src/arch/x86_64/runtime.rs",
              "kernel/src/desktop/address_space.rs", "kernel/src/desktop/process_arch.rs",
-             "crates/posix/src/usermem.rs")
+             "crates/posix/src/usermem.rs", "crates/contracts/src/platform.rs")
     selected_root = Path(source_root) if source_root is not None else ROOT
     sources = {name: (selected_root / name).read_text() for name in names}
     # Private candidates may explicitly select their address_space source;
     # installed portable tests always read the production checkout by default.
     if address_source is not None:
         sources["kernel/src/desktop/address_space.rs"] = Path(address_source).read_text()
-    space, runtime, address, arch, usermem = (sources[name] for name in names)
+    space, runtime, address, arch, usermem, platform = (sources[name] for name in names)
+    capacity = cpu_capacity_declarations(platform)
+    runtime_cpus = runtime_declaration(runtime, "CPUS")
     limits = usermem[usermem.index('#[cfg(feature = "cosmic-session")]'):
                      usermem.index('pub const POOL_PAGES:')]
     selector = 'all(feature = "runtime", target_arch = "x86_64", target_os = "none")'
@@ -104,7 +111,8 @@ def production_files(address_source=None, *, source_root=None):
     if 'extern "C" fn x86_runtime_mapping_batch_run(' in runtime:
         signatures.append('extern "C" fn x86_runtime_mapping_batch_run(')
     parts = [guard]
-    extracted = {"alias_guard_and_drop": guard}
+    extracted = {"alias_guard_and_drop": guard,
+                 "cpu_capacity_declarations": capacity, "runtime_cpus": runtime_cpus}
     for signature in signatures:
         body = function(runtime, signature)
         extracted[signature] = body
@@ -121,11 +129,44 @@ def production_files(address_source=None, *, source_root=None):
     wrappers = wrappers.replace('target_arch = "aarch64"', 'any()').replace('target_arch = "x86_64"', 'all()')
     extracted["permission_wrappers"] = wrappers
     fixture = (HERE / "page_map_batch_runtime_fixture.rs").read_text()
+    fixture_cpus = "const CPUS: usize = crate::CPU_CAPACITY;"
+    if fixture.count(fixture_cpus) != 1:
+        raise ValueError("Ambiguous fixture CPU capacity alias")
+    fixture = fixture.replace(fixture_cpus, runtime_cpus)
     substitutions = {"@PRODUCTION_ALIAS_RUNTIME@": "\n".join(parts),
                      "@PRODUCTION_CODE_RUNTIME@": "\n".join(code_runtime)}
     for symbol in ("RAM", "CODE_PHASES", "USER_ALIASES", "ALIAS_GATE", "ALIAS_BATCH_OWNER"):
         declaration = runtime_declaration(runtime, symbol)
         substitutions["@" + symbol + "@"] = ("pub " if symbol == "RAM" else "") + declaration
+    # Use the production pure coverage helper with a synthetic boot map.
+    # Publication, actual CR3 and PTE/TLB effects remain host fixtures.
+    if "contains_direct_range" in runtime:
+        direct_map_path = selected_root / "crates/arch-x86_64/src/direct_map.rs"
+        direct_map_source = direct_map_path.read_text()
+        sources["crates/arch-x86_64/src/direct_map.rs"] = direct_map_source
+        files["direct-map.rs"] = direct_map_source
+        substitutions["@DIRECT_MAP_COVERAGE@"] = """        pub fn contains_direct_range(physical: u64, length: u64) -> bool {
+            use crate::{MemoryRegion, PhysAddr, RegionKind};
+            use crate::direct_map::Coverage;
+            static COVERAGE: std::sync::OnceLock<Coverage> = std::sync::OnceLock::new();
+            let coverage = COVERAGE.get_or_init(|| {
+                // Synthetic full-capacity host map with one explicit hole.
+                // Not the captured reference RAM map or an allocation ledger.
+                let hole = 0x2000_0000;
+                Coverage::from_boot_regions(
+                    &[
+                        MemoryRegion { start: PhysAddr(0), len: hole, kind: RegionKind::Ram },
+                        MemoryRegion { start: PhysAddr(hole + 4096), len: super::super::RAM - hole - 4096, kind: RegionKind::Ram },
+                    ],
+                    &[],
+                    super::super::RAM,
+                ).expect("valid fixture RAM coverage")
+            });
+            coverage.contains(physical, length)
+        }
+"""
+    else:
+        substitutions["@DIRECT_MAP_COVERAGE@"] = ""
     for marker, value in substitutions.items():
         if fixture.count(marker) != 1:
             raise ValueError("Ambiguous fixture marker: " + marker)
@@ -209,6 +250,7 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
 extern crate self as cyxia_arch_x86_64;
 extern crate self as cyxia_posix;
 extern crate self as cyxia_contracts;
+''' + capacity + '''
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Errno { Inval, Nodev, Io, Fault, Busy, Nomem, Access, Badf, Mfile, Overflow, Perm, Exist, Again }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -275,7 +317,38 @@ mod production_process_arch {
 ''' + wrappers + '''
 }
 '''
+    if "contains_direct_range" in runtime:
+        files["transactions.rs"] += '\n#[path = "direct-map.rs"]\nmod direct_map;\n'
+    files["transactions.rs"] += "\nconst DIRECT_MAP_COVERAGE_ENABLED: bool = " + (
+        "true" if "contains_direct_range" in runtime else "false"
+    ) + ";\n"
     files["cases.rs"] = (HERE / "page_map_batch_cases.rs").read_text()
+    if "contains_direct_range" in runtime:
+        files["cases.rs"] += """
+#[test]
+fn runtime_batch_direct_map_hole_denies_new_admission_without_losing_old_removal() {
+    let _lock = runtime::TEST.lock().unwrap();
+    runtime::reset();
+    let hole = 0x2000_0000;
+    let saved_phase = runtime::stored_phase(hole);
+    runtime::phase(hole, Phase::StableWritable);
+    runtime::set_count(hole, 0);
+    assert!(!runtime::is_user_code_writable(0));
+    assert!(!runtime::is_user_code_writable(hole));
+    assert!(!runtime::single_change(hole, 0, 3));
+    assert_eq!(runtime::count(hole), 0);
+    runtime::set_count(hole, 1 | (1 << 20));
+    assert!(runtime::single_change(hole, 3, 0));
+    assert_eq!(runtime::count(hole), 0);
+    assert_eq!(runtime::stored_phase(hole), Phase::StableWritable);
+    runtime::clear_observations();
+    assert_eq!(unsafe { runtime::seal_user_code(hole - 4096, 8192) }, Err(Error::Address));
+    assert_eq!(unsafe { runtime::unseal_user_code(hole - 4096, 8192) }, Err(Error::Address));
+    assert_eq!(runtime::operations(), (0, 0));
+    assert_eq!(runtime::locks(), (0, 0));
+    runtime::phase(hole, saved_phase);
+}
+"""
     if 'pub fn map_table_run(' in space:
         files['cases.rs'] += '\n' + (HERE / 'page_map_run_cases.rs').read_text()
     files['cases.rs'] += '\n' + (HERE / 'page_retire_cases.rs').read_text()
@@ -327,6 +400,32 @@ def assert_exact_runtime_batch_result(output, expected):
 
 
 class RuntimeBatchResultTests(unittest.TestCase):
+    def test_capacity_declarations_follow_production_and_reject_ambiguous_input(self):
+        for n in (7, 8, 9):
+            source = (f"pub const BOOT_CPUS: usize = {n};\n"
+                      "pub const CPU_CAPACITY: usize = BOOT_CPUS;")
+            self.assertEqual(cpu_capacity_declarations(source), source)
+            with self.assertRaises(ValueError):
+                cpu_capacity_declarations(source + "\n" + source)
+            with self.assertRaises(ValueError):
+                cpu_capacity_declarations(source.splitlines()[0])
+        self.assertEqual(runtime_declaration(
+            "const CPUS: usize = cyxia_contracts::CPU_CAPACITY;", "CPUS"),
+            "const CPUS: usize = cyxia_contracts::CPU_CAPACITY;")
+
+    def test_capacity_projection_binds_actual_source(self):
+        files, identity = production_files()
+        path = "crates/contracts/src/platform.rs"
+        platform = (ROOT / path).read_text()
+        capacity = cpu_capacity_declarations(platform)
+        runtime = (ROOT / "kernel/src/arch/x86_64/runtime.rs").read_text()
+        alias = runtime_declaration(runtime, "CPUS")
+        self.assertEqual(identity["source_sha256"][path], digest(platform))
+        self.assertEqual(identity["extracted_sha256"]["cpu_capacity_declarations"], digest(capacity))
+        self.assertEqual(identity["extracted_sha256"]["runtime_cpus"], digest(alias))
+        self.assertIn(capacity, files["transactions.rs"])
+        self.assertIn(alias, files["runtime-fixture.rs"])
+
     def test_exact_count_rejects_partial_extra_and_ambiguous_results(self):
         good = ("running 72 tests\n"
                 "test result: ok. 72 passed; 0 failed; 0 ignored; "

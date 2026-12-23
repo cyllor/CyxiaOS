@@ -12,12 +12,18 @@ use super::{
 pub use cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS as WINDOW_NS;
 pub const LIMIT_NS: u64 = 70_000_000;
 pub const DECISION_DOMAIN_LIMIT_NS: u64 = 500_000;
+/// Owner-approved startup-only Decision headroom. It applies only while the
+/// staged cold-start control await is in progress; steady state keeps
+/// `DECISION_DOMAIN_LIMIT_NS`, and no other class, role or window changes.
+pub const STARTUP_DECISION_DOMAIN_LIMIT_NS: u64 = 1_500_000;
 // 6ms of the 8ms coordination class belongs to model manager/supervisor.
 // EL1 coordination and dispatch overhead must not borrow those role slots.
 pub const KERNEL_COORDINATION_LIMIT_NS: u64 = 2_000_000;
 pub const CLASS_LIMITS: [u64; 6] = [
     30_000_000, 8_000_000, 7_500_000, 8_000_000, 8_000_000, 8_500_000,
 ];
+#[cfg(feature = "unified-cpu-pool")]
+pub mod domain_candidate;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Class {
     Operations,
@@ -128,7 +134,17 @@ impl MeasuredSegment {
             && cursor / WINDOW_NS == (self.end_ns - 1) / WINDOW_NS
     }
 }
-#[derive(Clone)]
+/// One linear accounting ledger. It is deliberately not `Clone`: a second
+/// consumable copy would shadow the same budget. Transactional staging inside
+/// this module uses a private copy; handing custody to the default-off A09
+/// domain candidate requires consuming this value and is refused with the
+/// ledger returned when any state is live.
+///
+/// ```compile_fail,E0599
+/// use cyxia_kernel_core::control_plane::role_budget_v0199::Cpu0BudgetLedger;
+/// let ledger = Cpu0BudgetLedger::new();
+/// let _shadow = ledger.clone();
+/// ```
 pub struct Cpu0BudgetLedger {
     window: Option<u64>,
     last_ns: u64,
@@ -143,6 +159,7 @@ pub struct Cpu0BudgetLedger {
     operations_seen: u16,
     security_count: u8,
     decision_spent: [u64; 15],
+    startup_decision_headroom: bool,
     ordinary_closed: bool,
     continuous: bool,
 }
@@ -167,8 +184,33 @@ impl Cpu0BudgetLedger {
             operations_seen: 0,
             security_count: 0,
             decision_spent: [0; 15],
+            startup_decision_headroom: false,
             ordinary_closed: false,
             continuous: false,
+        }
+    }
+
+    /// Private staging copy for the transactional settlement paths. This is
+    /// not a public `Clone`: the staged value is only ever installed back over
+    /// the same ledger after the whole trace validates.
+    fn staged_copy(&self) -> Self {
+        Self {
+            window: self.window,
+            last_ns: self.last_ns,
+            serial: self.serial,
+            active: self.active,
+            active_start_ns: self.active_start_ns,
+            spent: self.spent,
+            role_spent: self.role_spent,
+            kernel_coordination_spent: self.kernel_coordination_spent,
+            lifetime_spent: self.lifetime_spent,
+            max_window_upper_ns: self.max_window_upper_ns,
+            operations_seen: self.operations_seen,
+            security_count: self.security_count,
+            decision_spent: self.decision_spent,
+            startup_decision_headroom: self.startup_decision_headroom,
+            ordinary_closed: self.ordinary_closed,
+            continuous: self.continuous,
         }
     }
     /// Native interval accounting starts at an authenticated observation
@@ -237,6 +279,26 @@ impl Cpu0BudgetLedger {
     pub fn aligned_window(&self) -> Option<u64> {
         self.window
     }
+    /// Current Decision-domain cap for the active phase. Only the scoped
+    /// cold-start await enables the startup headroom; steady state always
+    /// returns `DECISION_DOMAIN_LIMIT_NS`.
+    pub fn decision_limit_ns(&self) -> u64 {
+        if self.startup_decision_headroom {
+            STARTUP_DECISION_DOMAIN_LIMIT_NS
+        } else {
+            DECISION_DOMAIN_LIMIT_NS
+        }
+    }
+    pub fn startup_decision_headroom(&self) -> bool {
+        self.startup_decision_headroom
+    }
+    /// Enter or leave the owner-approved startup-only Decision headroom.
+    /// The sole caller is the cold-start await scope, which restores the
+    /// prior state on every return path. Steady-state admission never sets
+    /// this flag; no other class, role or window limit changes.
+    pub fn set_startup_decision_headroom(&mut self, active: bool) {
+        self.startup_decision_headroom = active;
+    }
     pub fn decision_credit(&self, domain: u16, now: u64) -> Result<u64, Error> {
         if !(1..=15).contains(&domain) {
             return Err(Error::Invalid);
@@ -249,7 +311,7 @@ impl Cpu0BudgetLedger {
         } else {
             0
         };
-        Ok(DECISION_DOMAIN_LIMIT_NS.saturating_sub(spent))
+        Ok(self.decision_limit_ns().saturating_sub(spent))
     }
     pub fn ordinary_closed(&self) -> bool {
         self.ordinary_closed
@@ -407,7 +469,7 @@ impl Cpu0BudgetLedger {
         verify_native(segments, total)?;
         // Stage accounting to prevent invalid later rows from consuming
         // a partial trace. The ledger is small and lives in protected EL1.
-        let mut next = self.clone();
+        let mut next = self.staged_copy();
         let idx = Class::Coordination.index();
         let mut overrun = false;
         for segment in segments {
@@ -800,7 +862,7 @@ impl Cpu0BudgetLedger {
             return Err(Error::Denied);
         }
         verify_native(segments, total)?;
-        let mut next = self.clone();
+        let mut next = self.staged_copy();
         next.active = None;
         next.active_start_ns = 0;
         let idx = turn.class.index();
@@ -835,7 +897,7 @@ impl Cpu0BudgetLedger {
             if turn.class == Class::Decision {
                 let d = &mut next.decision_spent[usize::from(turn.domain - 1)];
                 *d = d.checked_add(s.cpu_ns).ok_or(Error::Exhausted)?;
-                overrun |= *d > DECISION_DOMAIN_LIMIT_NS;
+                overrun |= *d > next.decision_limit_ns();
             }
             if kernel_coord {
                 next.kernel_coordination_spent = next
@@ -883,7 +945,7 @@ impl Cpu0BudgetLedger {
         let ending_ns = now.saturating_sub(1).max(self.active_start_ns);
         let ending_window = ending_ns / WINDOW_NS;
         let crossed = ending_window != turn.window;
-        let overrun = actual > turn.reserved_ns || now > turn.deadline_ns;
+        let mut overrun = actual > turn.reserved_ns || now > turn.deadline_ns;
         let idx = turn.class.index();
         let total = self.spent[idx]
             .checked_add(actual)
@@ -904,6 +966,13 @@ impl Cpu0BudgetLedger {
         } else {
             None
         };
+        if let Some(spent) = decision {
+            // Mirror the actual per-window charge: a crossing turn leaves
+            // only its tail in the ending window. Startup headroom, when
+            // active, is the limit checked here and by `decision_credit`.
+            let charged = if crossed { actual } else { spent };
+            overrun |= charged > self.decision_limit_ns();
+        }
         let role_total = match turn.role_index {
             Some(index) => Some((
                 index,
@@ -1929,5 +1998,430 @@ mod tests {
             .reserve_kernel(0, Class::Recovery, 100, 2 * WINDOW_NS)
             .unwrap();
         q.settle(0, recovery, 100, 2 * WINDOW_NS + 100).unwrap();
+    }
+
+    #[test]
+    fn recovery_reservation_rejects_every_non_cpu0_and_keeps_the_cpu0_control() {
+        let mut q = Cpu0BudgetLedger::new();
+        for cpu in [1usize, 2, 3, usize::MAX] {
+            assert_eq!(
+                q.reserve_kernel_with_wall(cpu, Class::Recovery, 100, 1_000, 130),
+                Err(Error::Denied)
+            );
+        }
+        assert_eq!(q.spent(Class::Recovery), 0);
+        assert_eq!(q.lifetime_total(), Ok(0));
+        let grant = q
+            .reserve_kernel_with_wall(0, Class::Recovery, 100, 1_000, 130)
+            .unwrap();
+        assert_eq!(grant.reserved_ns(), 100);
+    }
+
+    #[test]
+    fn startup_decision_headroom_allows_600us_and_1500us_then_restores_500us() {
+        let start = WINDOW_NS;
+        let mut ledger = Cpu0BudgetLedger::new();
+        ledger.start_continuous(0, start, || Ok(())).unwrap();
+        assert!(!ledger.startup_decision_headroom());
+        assert_eq!(ledger.decision_limit_ns(), DECISION_DOMAIN_LIMIT_NS);
+        assert_eq!(
+            ledger.decision_credit(1, start),
+            Ok(DECISION_DOMAIN_LIMIT_NS)
+        );
+        // Steady state refuses one nanosecond above the 500us domain cap.
+        assert_eq!(
+            ledger.reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                DECISION_DOMAIN_LIMIT_NS + 1,
+                50_000_000,
+                start,
+                false,
+            ),
+            Err(Error::Exhausted)
+        );
+
+        // The staged cold-start await enables the approved 1.5ms headroom.
+        ledger.set_startup_decision_headroom(true);
+        assert!(ledger.startup_decision_headroom());
+        assert_eq!(ledger.decision_limit_ns(), STARTUP_DECISION_DOMAIN_LIMIT_NS);
+        assert_eq!(
+            ledger.decision_credit(1, start),
+            Ok(STARTUP_DECISION_DOMAIN_LIMIT_NS)
+        );
+        assert_eq!(
+            ledger.reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS + 1,
+                50_000_000,
+                start,
+                false,
+            ),
+            Err(Error::Exhausted)
+        );
+
+        // A 600us startup turn is admitted and does not close ordinary work.
+        let grant = ledger
+            .reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                600_000,
+                1_000_000,
+                start,
+                false,
+            )
+            .unwrap();
+        assert_eq!(grant.reserved_ns(), 600_000);
+        let receipt = ledger.settle(0, grant, 600_000, start + 600_000).unwrap();
+        assert!(!receipt.overrun && !receipt.crossed_window);
+        assert!(!ledger.ordinary_closed());
+        assert_eq!(ledger.decision_credit(1, start + 600_000), Ok(900_000));
+        assert_eq!(
+            ledger.reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                900_001,
+                50_000_000,
+                start + 600_000,
+                false,
+            ),
+            Err(Error::Exhausted)
+        );
+
+        // The remaining 900us reaches the exact 1.5ms startup domain cap.
+        let grant = ledger
+            .reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                900_000,
+                900_000,
+                start + 600_000,
+                false,
+            )
+            .unwrap();
+        let receipt = ledger.settle(0, grant, 900_000, start + 1_500_000).unwrap();
+        assert!(!receipt.overrun && !receipt.crossed_window);
+        assert!(!ledger.ordinary_closed());
+        assert_eq!(
+            ledger.spent(Class::Decision),
+            STARTUP_DECISION_DOMAIN_LIMIT_NS
+        );
+        assert_eq!(ledger.decision_credit(1, start + 1_500_000), Ok(0));
+
+        // Leaving the startup scope restores the steady 500us cap.
+        ledger.set_startup_decision_headroom(false);
+        assert!(!ledger.startup_decision_headroom());
+        assert_eq!(ledger.decision_limit_ns(), DECISION_DOMAIN_LIMIT_NS);
+        assert_eq!(ledger.decision_credit(1, start + 1_500_000), Ok(0));
+        ledger
+            .account_coordination_gap(0, start + 1_500_000, 2 * WINDOW_NS, 0)
+            .unwrap();
+        assert_eq!(
+            ledger.decision_credit(1, 2 * WINDOW_NS),
+            Ok(DECISION_DOMAIN_LIMIT_NS)
+        );
+        assert_eq!(
+            ledger.reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                DECISION_DOMAIN_LIMIT_NS + 1,
+                50_000_000,
+                2 * WINDOW_NS,
+                false,
+            ),
+            Err(Error::Exhausted)
+        );
+
+        // Re-entering startup in a fresh window admits the full 1.5ms grant.
+        ledger.set_startup_decision_headroom(true);
+        assert_eq!(
+            ledger.decision_credit(1, 2 * WINDOW_NS),
+            Ok(STARTUP_DECISION_DOMAIN_LIMIT_NS)
+        );
+        let grant = ledger
+            .reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS,
+                2 * WINDOW_NS,
+                false,
+            )
+            .unwrap();
+        let receipt = ledger
+            .settle(
+                0,
+                grant,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS,
+                2 * WINDOW_NS + STARTUP_DECISION_DOMAIN_LIMIT_NS,
+            )
+            .unwrap();
+        assert!(!receipt.overrun && !receipt.crossed_window);
+        assert!(!ledger.ordinary_closed());
+        assert_eq!(
+            ledger.spent(Class::Decision),
+            STARTUP_DECISION_DOMAIN_LIMIT_NS
+        );
+    }
+
+    #[test]
+    fn startup_decision_headroom_settlement_keeps_captured_overruns_and_uses_active_limit() {
+        // The three observed a4 cold-start failures stay real overruns under
+        // the unchanged steady-state limit.
+        for used in [685_344u64, 510_963, 546_721] {
+            let start = WINDOW_NS;
+            let mut ledger = Cpu0BudgetLedger::new();
+            ledger.start_continuous(0, start, || Ok(())).unwrap();
+            assert_eq!(ledger.decision_limit_ns(), DECISION_DOMAIN_LIMIT_NS);
+            let grant = ledger
+                .reserve(
+                    None,
+                    None,
+                    Class::Decision,
+                    1,
+                    DECISION_DOMAIN_LIMIT_NS,
+                    50_000_000,
+                    start,
+                    false,
+                )
+                .unwrap();
+            let receipt = ledger.settle(0, grant, used, start + used).unwrap();
+            assert!(receipt.overrun);
+            assert!(!receipt.crossed_window);
+            assert_eq!(ledger.spent(Class::Decision), used);
+            assert!(ledger.ordinary_closed());
+            assert_eq!(
+                ledger.reserve(
+                    None,
+                    None,
+                    Class::Decision,
+                    1,
+                    1,
+                    50_000_000,
+                    start + used,
+                    false,
+                ),
+                Err(Error::Denied)
+            );
+        }
+
+        // The same 685,344ns turn fits inside the 1.5ms startup headroom and
+        // the exact startup cap remains non-overrun.
+        let start = WINDOW_NS;
+        let mut ledger = Cpu0BudgetLedger::new();
+        ledger.start_continuous(0, start, || Ok(())).unwrap();
+        ledger.set_startup_decision_headroom(true);
+        let grant = ledger
+            .reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS,
+                50_000_000,
+                start,
+                false,
+            )
+            .unwrap();
+        let receipt = ledger.settle(0, grant, 685_344, start + 685_344).unwrap();
+        assert!(!receipt.overrun && !receipt.crossed_window);
+        assert!(!ledger.ordinary_closed());
+        assert_eq!(
+            ledger.decision_credit(1, start + 685_344),
+            Ok(STARTUP_DECISION_DOMAIN_LIMIT_NS - 685_344)
+        );
+        let remaining = STARTUP_DECISION_DOMAIN_LIMIT_NS - 685_344;
+        let grant = ledger
+            .reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                remaining,
+                remaining,
+                start + 685_344,
+                false,
+            )
+            .unwrap();
+        let receipt = ledger
+            .settle(
+                0,
+                grant,
+                remaining,
+                start + STARTUP_DECISION_DOMAIN_LIMIT_NS,
+            )
+            .unwrap();
+        assert!(!receipt.overrun && !receipt.crossed_window);
+        assert!(!ledger.ordinary_closed());
+        assert_eq!(
+            ledger.spent(Class::Decision),
+            STARTUP_DECISION_DOMAIN_LIMIT_NS
+        );
+        assert_eq!(
+            ledger.decision_credit(1, start + STARTUP_DECISION_DOMAIN_LIMIT_NS),
+            Ok(0)
+        );
+
+        // One nanosecond above the active startup limit is still refused;
+        // an actual overrun is charged in full and closes ordinary work.
+        let mut ledger = Cpu0BudgetLedger::new();
+        ledger.start_continuous(0, start, || Ok(())).unwrap();
+        ledger.set_startup_decision_headroom(true);
+        assert_eq!(
+            ledger.reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS + 1,
+                50_000_000,
+                start,
+                false,
+            ),
+            Err(Error::Exhausted)
+        );
+        let grant = ledger
+            .reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS,
+                start,
+                false,
+            )
+            .unwrap();
+        let receipt = ledger
+            .settle(
+                0,
+                grant,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS + 1,
+                start + STARTUP_DECISION_DOMAIN_LIMIT_NS + 1,
+            )
+            .unwrap();
+        assert!(receipt.overrun);
+        assert_eq!(
+            ledger.spent(Class::Decision),
+            STARTUP_DECISION_DOMAIN_LIMIT_NS + 1
+        );
+        assert!(ledger.ordinary_closed());
+        ledger.set_startup_decision_headroom(false);
+        assert_eq!(ledger.decision_limit_ns(), DECISION_DOMAIN_LIMIT_NS);
+        assert_eq!(
+            ledger.reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                1,
+                50_000_000,
+                start + STARTUP_DECISION_DOMAIN_LIMIT_NS + 1,
+                false,
+            ),
+            Err(Error::Denied)
+        );
+    }
+
+    #[test]
+    fn startup_decision_headroom_settle_measured_uses_active_limit() {
+        let start = WINDOW_NS;
+        let mut ledger = Cpu0BudgetLedger::new();
+        ledger.start_continuous(0, start, || Ok(())).unwrap();
+        ledger.set_startup_decision_headroom(true);
+        let grant = ledger
+            .reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS,
+                start,
+                false,
+            )
+            .unwrap();
+        let segments = [
+            MeasuredSegment {
+                start_ns: start,
+                end_ns: start + 750_000,
+                cpu_ns: 750_000,
+            },
+            MeasuredSegment {
+                start_ns: start + 750_000,
+                end_ns: start + 1_500_000,
+                cpu_ns: 750_000,
+            },
+        ];
+        let receipt = ledger
+            .settle_measured(
+                0,
+                grant,
+                &segments,
+                STARTUP_DECISION_DOMAIN_LIMIT_NS,
+                |_, _| Ok(()),
+            )
+            .unwrap();
+        assert!(!receipt.overrun && !receipt.crossed_window);
+        assert!(!ledger.ordinary_closed());
+        assert_eq!(receipt.actual_ns, STARTUP_DECISION_DOMAIN_LIMIT_NS);
+        assert_eq!(
+            ledger.spent(Class::Decision),
+            STARTUP_DECISION_DOMAIN_LIMIT_NS
+        );
+        assert_eq!(ledger.decision_credit(1, start + 1_500_000), Ok(0));
+
+        // Once the startup scope has ended, the steady 500us limit applies to
+        // measured settlement again too: 500,001ns is a real overrun.
+        let start = 2 * WINDOW_NS;
+        let mut ledger = Cpu0BudgetLedger::new();
+        ledger.start_continuous(0, start, || Ok(())).unwrap();
+        assert_eq!(ledger.decision_limit_ns(), DECISION_DOMAIN_LIMIT_NS);
+        let grant = ledger
+            .reserve(
+                None,
+                None,
+                Class::Decision,
+                1,
+                DECISION_DOMAIN_LIMIT_NS,
+                DECISION_DOMAIN_LIMIT_NS,
+                start,
+                false,
+            )
+            .unwrap();
+        let segments = [
+            MeasuredSegment {
+                start_ns: start,
+                end_ns: start + 250_000,
+                cpu_ns: 250_000,
+            },
+            MeasuredSegment {
+                start_ns: start + 250_000,
+                end_ns: start + 500_001,
+                cpu_ns: 250_001,
+            },
+        ];
+        let receipt = ledger
+            .settle_measured(0, grant, &segments, 500_001, |_, _| Ok(()))
+            .unwrap();
+        assert!(receipt.overrun);
+        assert_eq!(receipt.actual_ns, 500_001);
+        assert!(ledger.ordinary_closed());
+        assert_eq!(ledger.decision_credit(1, start + 500_001), Ok(0));
     }
 }

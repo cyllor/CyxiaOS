@@ -108,18 +108,20 @@ impl Completion {
             .map_err(|_| PlacementError::Unproven)
     }
 }
+const AP_SLOTS: usize = cyxia_contracts::CPU_CAPACITY - 1;
+
 pub(crate) struct Drained {
     /// Index = AP logical CPU slot minus one. Every requested job is returned;
     /// unused CPUs are None. Caller verifies all roots stopped before services;
     /// mapping owners revoke affected PTEs before releasing backing.
-    pub completions: [Option<Completion>; 3],
+    pub completions: [Option<Completion>; AP_SLOTS],
 }
 struct PublishedJob {
     job: Job,
     #[cfg(feature = "v0302-candidate")]
     target: TargetCpu,
 }
-static SLOTS: [Handoff<PublishedJob, ExitRecord>; 3] = [const { Handoff::new() }; 3];
+static SLOTS: [Handoff<PublishedJob, ExitRecord>; AP_SLOTS] = [const { Handoff::new() }; AP_SLOTS];
 #[cfg(all(feature = "cosmic-session", not(feature = "abi-trace")))]
 static CPU0_SERVICE_PENDING: AtomicBool = AtomicBool::new(false);
 
@@ -139,7 +141,9 @@ pub(crate) fn begin_phase() {
 }
 
 fn slot(cpu: usize) -> Result<&'static Handoff<PublishedJob, ExitRecord>, Error> {
-    if !(1..4).contains(&cpu) || runtime::online_cpus() & (1 << cpu) == 0 {
+    if !(1..cyxia_contracts::CPU_CAPACITY).contains(&cpu)
+        || runtime::online_cpus() & (1 << cpu) == 0
+    {
         return Err(Error::Cpu);
     }
     Ok(&SLOTS[cpu - 1])
@@ -236,16 +240,16 @@ pub(crate) fn is_complete(ticket: Ticket) -> Result<bool, Error> {
 /// error every uncollected slot remains owned/pinned; timeout is never a release.
 pub(crate) fn drain(tickets: &[Ticket], deadline_ns: u64) -> Result<Drained, Error> {
     owner()?;
-    if tickets.len() > 3 {
+    if tickets.len() > AP_SLOTS {
         return Err(Error::Ticket);
     }
-    let mut mask = 0u8;
+    let mut mask = 0u64;
     for &ticket in tickets {
         let handoff = ticket_slot(ticket)?;
-        if mask & (1 << ticket.cpu()) != 0 {
+        if mask & (1u64 << ticket.cpu()) != 0 {
             return Err(Error::Ticket);
         }
-        mask |= 1 << ticket.cpu();
+        mask |= 1u64 << ticket.cpu();
         handoff.is_done(ticket.generation).map_err(ticket_error)?;
     }
     // Try every peer even if one delivery fails. Real completion below is the

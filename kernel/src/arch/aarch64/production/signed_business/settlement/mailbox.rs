@@ -115,6 +115,13 @@ impl<'a, Q: Copy, R: Copy> Claim<'a, Q, R> {
             .request
     }
 
+    /// Candidate recovery checks the key against the request's original
+    /// dispatch (CPU slot, generation, sequence) before applying.
+    #[cfg(any(feature = "unified-cpu-pool", feature = "v0303-domain-budget-trial"))]
+    pub fn key(&self) -> Key {
+        self.key
+    }
+
     pub fn applied(self, receipt: R) -> Applied<'a, Q, R> {
         // SAFETY: this non-clonable Claim is the exclusive owner of CLAIMED.
         let value = unsafe { &mut *self.mailbox.payload.get() }

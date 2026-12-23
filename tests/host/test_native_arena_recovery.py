@@ -17,6 +17,14 @@ from tests.host.test_chromium_native_vm import ROOT, block, declaration
 def scheduler_source():
     tasks = (ROOT / "crates/prototype/src/domains/tasks.rs").read_text()
     scheduler = (ROOT / "crates/prototype/src/domains/tasks/scheduler.rs").read_text()
+    # Optional validated scheduler profile; historical trees do not have it.
+    profile = ROOT / "crates/prototype/src/domains/tasks/scheduler/profile.rs"
+    if profile.is_file():
+        scheduler = scheduler.replace("mod profile;", '#[path = "'
+            + str(profile) + '"] mod profile;', 1)
+    scheduler = scheduler.replace("mod completion_supply;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs")
+        + '"] mod completion_supply;', 1)
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
@@ -26,8 +34,24 @@ def scheduler_source():
     scheduler = scheduler.replace("mod telemetry;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/telemetry.rs")
         + '"] mod telemetry;', 1)
+    # Round-2 feature-gated scheduler extensions are not part of the host
+    # harness: the standalone probe has neither cyxia-kernel-core nor those
+    # module files. Remove their cfg'd declarations and re-exports so the
+    # explicit --cfg feature run still compiles only the base scheduler.
+    scheduler = re.sub(
+        r'#\[cfg\(feature = "unified-cpu-pool"\)\]\n'
+        r'(?:mod (?:owner_stop|unified_completion_supply);\n|'
+        r'pub use (?:owner_stop|unified_completion_supply)::\{[^}]*\};\n)',
+        '', scheduler)
+    # Cargo scopes the kernel and prototype features independently. The
+    # standalone probe compiles both sources in one crate. Keep the kernel
+    # adapter's feature separate from the prototype's, including the latter's
+    # inline owner checks, fields, and accounting snapshot.
+    scheduler = scheduler.replace(
+        'feature = "unified-cpu-pool"', 'feature = "prototype-unified-cpu-pool"')
     return "\n".join((
         "extern crate self as cyxia_contracts; extern crate self as cyxia_prototype;",
+        '#[path = "' + str(ROOT / "crates/contracts/src/task_capacity.rs") + '"] pub mod task_capacity;',
         '#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;',
         declaration((ROOT / "crates/contracts/src/resource.rs").read_text(), "CPU_ACCOUNTING_WINDOW_NS"),
         "mod domains {", (ROOT / "crates/prototype/src/domains/types.rs").read_text(),
@@ -169,6 +193,7 @@ class NativeArenaRecoveryTests(unittest.TestCase):
             path, binary = folder / "recovery.rs", folder / "recovery"
             path.write_text(source)
             built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                "--cfg", 'feature="v0303-native-owner-trial"',
                 "--cfg", 'feature="v0303-group-arena-trial"',
                 "--cfg", 'feature="v0303-group-parallel-trial"', str(path), "-o", str(binary)],
                 capture_output=True, text=True, timeout=60)

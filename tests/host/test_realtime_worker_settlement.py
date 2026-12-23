@@ -30,6 +30,7 @@ def source_program():
         "use native_turn::NATIVE_TURN_NS;",
         declaration((ROOT / "crates/kernel-core/src/control_plane/cpu0_v0199.rs").read_text(),
                     "BUSINESS_THREAD_ID_BASE"),
+        '#[path = "' + str(ADAPTER.with_name("unified_slots.rs")) + '"] mod unified_slots;',
     ))
     implementation = "\n".join(block(native, signature) for signature in (
         "pub(super) struct Turn {", "fn root_slot(", "fn stopped(", "pub(super) fn settle_dispatch(", "fn settled(",
@@ -79,6 +80,12 @@ mod adapter {
     pub(super) fn reset() {
         for flag in &STOPPED {flag.store(false,Ordering::Release);}
     }
+    #[test]
+    fn resolves_cpu0_by_immutable_thread_identity() {
+        assert_eq!(root_slot(key(BUSINESS_THREAD_ID_BASE+4)),Some(0));
+        assert_eq!(root_slot(key(BUSINESS_THREAD_ID_BASE)),None);
+        assert_eq!(root_slot(key(BUSINESS_THREAD_ID_BASE+5)),None);
+    }
     // ACTUAL_SETTLEMENT_ADAPTER
 }
 fn key(id:u64)->ObjectKey {ObjectKey{id,generation:EPOCH}}
@@ -104,6 +111,22 @@ fn setup(rt:bool)->(Scheduler,Dispatch) {
     } else {s.admit(spec,layout(),0).unwrap();}
     let d=s.dispatch(SLOT,layout(),0,MS).unwrap().unwrap();
     (s,d)
+}
+
+#[test]
+fn coordination_pressure_defers_only_a_new_plain_general_selection() {
+    for rt in [false,true] {
+        let (mut s,grant)=setup(rt);
+        s.cancel_unstarted(grant,0).unwrap();
+        let before=s.realtime_status(task()).unwrap();
+        assert!(!native_turn::defer_general(&s,task(),false));
+        assert_eq!(native_turn::defer_general(&s,task(),true),!rt);
+        assert_eq!(s.active(SLOT),None);
+        assert_eq!(s.cpu_spent_ns(SLOT),Ok(0));
+        assert_eq!(s.realtime_status(task()).unwrap(),before);
+        let next=s.dispatch(SLOT,layout(),1,MS).unwrap().unwrap();
+        assert_eq!(s.active_is_realtime(&next),Ok(rt));
+    }
 }
 
 #[test]

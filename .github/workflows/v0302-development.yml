@@ -1,4 +1,4 @@
-name: V0.30.2 development checks
+name: V0.30.3 development checks
 
 on:
   push:
@@ -56,6 +56,7 @@ jobs:
             tests.host.test_native_build_parallel_ci tests.host.test_native_dynamic_parallel_ci \
             tests.host.test_realtime_parallel_ci \
             tools.test_os_signal_restart tools.test_os_x86 tools.test_verify_v0302_x86 tools.test_verify_v020_resident \
+            tools.test_capture_x86_multiboot \
             tools.test_verify_v0302_control_attachment \
             tools.test_v0199_local_link_graph tools.test_v19_native_security_source \
             tools.test_boot_disk_consumers test_prototype_entrypoints test_prototype_validation_lanes \
@@ -182,15 +183,67 @@ jobs:
           python3 -B tools/check_kernel_layout.py > artifacts/v0302-host/kernel-layout.json
           python3 -B tools/verify_v0302_design_custody.py > artifacts/v0302-host/design-custody.json
           python3 -B -m tools.reconcile_v0302_proof_review > artifacts/v0302-host/proof-review.json
+      - name: Verify control settlement receipt identity (host evidence only)
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_control_settlement_evidence \
+            2>&1 | tee artifacts/v0302-host/control-settlement-evidence.log
+          cargo test --locked --offline -p cyxia-prototype --test native_control_settlement \
+            -- --nocapture --test-threads=1 \
+            2>&1 | tee artifacts/v0302-host/control-settlement-producer.log
+          PYTHONPATH=tools:tests/host:. python3 -B tools/test_control_settlement_evidence.py \
+            --producer-log artifacts/v0302-host/control-settlement-producer.log \
+            2>&1 | tee artifacts/v0302-host/control-settlement-cross-language.log
+      - name: Verify stopped scheduler custody and ordinary admission (host evidence only)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_signed_scheduler_settlement \
+            2>&1 | tee artifacts/v0302-host/signed-scheduler-settlement.log
+          grep -Eq '^Ran 13 tests in ' artifacts/v0302-host/signed-scheduler-settlement.log
+      - name: Verify F02 completion, Linux thread reports and gap evidence
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_f02_completion_supply_native tests.host.test_linux_thread_fixture \
+            tests.host.test_f02_gap_regressions \
+            2>&1 | tee artifacts/v0302-host/f02-host.log
+          grep -Eq '^Ran 27 tests in ' artifacts/v0302-host/f02-host.log
+      - name: Verify F02 parent and recovery accounting and G1-IF-01 candidate vectors
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p cyxia-kernel-core --features unified-cpu-pool \
+            --lib --test a09_reference_profile 2>&1 | tee artifacts/v0302-host/f02-parent.log
+          cargo test --locked --offline -p cyxia-prototype --features unified-cpu-pool \
+            --test f02_domain_scheduler_integration --test f02_scheduler_recovery \
+            --test unified_cpu_owner_scheduler 2>&1 | tee artifacts/v0302-host/f02-scheduler.log
+          python3 -B tools/verify_f02_g1_if01_vectors.py > artifacts/v0302-host/f02-if01.json
+          python3 -B docs/implementation/f02-g1-if01-v1-closure/verify_vectors_supplement.py \
+            > artifacts/v0302-host/f02-if01-supplement.json
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
+            tests.host.test_f02_g1_if01_vectors tests.host.test_f02_g1_if01_vectors_supplement
+      - name: Verify opt-in scheduler gate instrumentation (host evidence only)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          # This verifies measurement plumbing and feature isolation, not native timing or CPU capacity.
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_scheduler_gate_probe \
+            2>&1 | tee artifacts/v0302-host/scheduler-gate-probe.log
+          grep -Eq '^Ran 5 tests in ' artifacts/v0302-host/scheduler-gate-probe.log
       - name: Verify staged control snapshot and decision records (host evidence only)
         timeout-minutes: 10
         run: |
           set -euo pipefail
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_signed_control_snapshot tests.host.test_signed_controller_record \
+            tests.host.test_signed_control_token_route \
             2>&1 | tee artifacts/v0302-host/staged-control-records.log
-          grep -Eq '^Ran 4 tests in ' artifacts/v0302-host/staged-control-records.log
-          grep -Eq '^test result: ok\. 18 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
+          grep -Eq '^Ran 6 tests in ' artifacts/v0302-host/staged-control-records.log
+          grep -Eq '^test result: ok\. 19 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
+          grep -Eq '^test result: ok\. 5 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
           grep -Eq '^test result: ok\. 6 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
           grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -655,6 +708,18 @@ jobs:
           require(physical_summary([(0,4096,False,True,False),(0,4096,False,True,False)])["physical_wx_units"] == 0, "read-only alias")
           require(physical_summary([(0,1<<30,True,False,False),(4096,4096,False,True,False)])["physical_wx_units"] == 1, "mixed leaf sizes")
           PY
+      - name: Capture early Multiboot input for R409 (separate diagnostic boot)
+        if: github.base_ref == 'ci/resume-content-shell-3d694279-j10' || github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c artifacts/v0302-registers/qemu-x86.sha256
+          export CYXIA_PINNED_QEMU_FIRMWARE="$RUNNER_TEMP/qemu-source/pc-bios"
+          python3 -B tools/capture_x86_multiboot.py \
+            --build artifacts/v0302-registers/cdcf/x86-off/build \
+            --qemu "$RUNNER_TEMP/qemu-source/build/qemu-system-x86_64" \
+            --output artifacts/v0302-registers/r409-early-multiboot
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && steps.artifact-identity.outcome == 'success'
         with:

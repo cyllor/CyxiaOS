@@ -46,13 +46,15 @@ class NativeOwnerWorkflowTests(unittest.TestCase):
 
         jobs = self.jobs
         matrix = jobs["native-executors"]
-        # Keep each original case when adding the independent epoll trial;
-        # a count alone would miss an accidental replacement or duplicate.
+        # Check exact membership so new cases cannot replace earlier coverage.
         expected = {
             "jit": ("v0303-native-owner-trial", "v0303-native-jit.S"),
             "jit-tombstone": ("v0303-jit-tombstone-trial", "v0303-native-jit-tombstone.S"),
             "runtime-fork": ("v0303-native-owner-trial", "v0303-native-runtime-fork.S"),
             "runtime-fork-vm": ("v0303-native-fork-vm-trial", "v0303-native-runtime-fork-vm.S"),
+            "runtime-linux-fork": ("v0303-native-owner-trial", "v0303-native-runtime-linux-derivation.S"),
+            "runtime-vfork": ("v0303-native-owner-trial", "v0303-native-runtime-linux-derivation.S"),
+            "runtime-vfork-exec": ("v0303-native-owner-trial", "v0303-native-runtime-linux-derivation.S"),
             "runtime-arena": ("v0303-group-arena-trial", "v0303-native-arena.S"),
             "runtime-epoll": ("v0303-native-ipc-trial", "v0303-native-epoll.S"),
             "runtime-thread": ("v0303-native-owner-trial", "v0303-native-runtime-thread.S"),

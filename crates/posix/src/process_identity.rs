@@ -438,8 +438,8 @@ pub enum CloneClass {
     /// same kind of thread; the exact sharing set is preserved.
     Thread,
     /// vfork-class: `CLONE_VM | CLONE_VFORK`, real VM sharing with the caller
-    /// suspended until the child execs or exits. Recognized so the workflow
-    /// can be blocked honestly; never substituted by an ordinary fork.
+    /// suspended until the child execs or exits. Requires independent signed
+    /// admission, never substituted by an ordinary fork.
     Vfork,
 }
 
@@ -487,6 +487,11 @@ pub fn classify_clone(flags: u64) -> Result<CloneClass, Errno> {
         if signal != SIGCHLD {
             return Err(Errno::Inval);
         }
+        // The signed static slice lends the VM alone. In particular, the
+        // new process has its own FD and signal tables and no TID writes.
+        if share != CLONE_VM | CLONE_VFORK {
+            return Err(Errno::Opnotsupp);
+        }
         return Ok(CloneClass::Vfork);
     }
     if share & CLONE_VM != 0 {
@@ -505,6 +510,44 @@ pub fn classify_clone(flags: u64) -> Result<CloneClass, Errno> {
         // No SIGCHLD notification: not the admitted fork-class composition.
         Err(Errno::Opnotsupp)
     }
+}
+
+/// Operations dispatched to the protected process, signal and FD owners.
+/// The caller authenticates the stopped root, Linux ABI and sandbox first.
+/// Classification itself grants no authority to create or address a child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessCall {
+    Clone,
+    Fork,
+    Vfork,
+    Execve,
+    Wait4,
+    Kill,
+    RtSigaction,
+    Futex,
+    Read,
+    Write,
+}
+
+/// Route AArch64 syscall numbers. Only clone(2) interprets the first argument
+/// here. Other calls keep their original registers for the selected owner.
+/// None leaves VM, lifecycle and remaining syscalls to their existing decoders.
+pub fn decode_process_call(nr: u64, first: u64) -> Result<Option<ProcessCall>, Errno> {
+    Ok(Some(match nr {
+        220 => match classify_clone(first)? {
+            CloneClass::Thread => ProcessCall::Clone,
+            CloneClass::Fork => ProcessCall::Fork,
+            CloneClass::Vfork => ProcessCall::Vfork,
+        },
+        221 => ProcessCall::Execve,
+        260 => ProcessCall::Wait4,
+        129..=131 => ProcessCall::Kill, // kill, tkill, tgkill
+        134 => ProcessCall::RtSigaction,
+        98 => ProcessCall::Futex,
+        63 => ProcessCall::Read,
+        64 => ProcessCall::Write,
+        _ => return Ok(None),
+    }))
 }
 
 /// Linux wait status word (the raw value waitpid/waitid report). Encodes exit

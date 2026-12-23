@@ -21,6 +21,10 @@ use cyxia_posix::{Errno as PosixError, OpenDescriptions};
 use cyxia_posix::native_process::{Descriptors, Mapping, PipeLease};
 use cyxia_posix::pipe::Pipes;
 use cyxia_posix::signal::{self, Action, Actions, AltStack, Signals};
+#[path = "native_runtime/linux_fork.rs"]
+mod linux_fork;
+#[path = "native_runtime/vfork.rs"]
+mod vfork;
 #[path = "native_runtime/observation.rs"]
 mod observation;
 #[path = "native_runtime/signal_restart.rs"]
@@ -297,7 +301,7 @@ pub(super) struct Descriptor {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum Mode { Fork, Exec, Thread }
+enum Mode { Fork, Vfork, Exec, Thread }
 
 /// A finite native policy installed by the protected loader/constructor. Its
 /// identities and template come only from the verified manifest. This is the
@@ -480,6 +484,9 @@ struct ProcessRuntime {
     descriptors: Option<Descriptors<'static>>,
     session: u64,
     actions: Actions,
+    // Preserve the actual fatal disposition separately from the native
+    // terminal receipt. An explicit exit(128 + signal) is a normal exit.
+    exit_signal: Option<u32>,
 }
 impl ProcessRuntime {
     const fn empty(session: u64) -> Self {
@@ -496,7 +503,7 @@ impl ProcessRuntime {
             scheduler_removed: false,
             #[cfg(feature = "v0303-group-arena-trial")]
             d02_exited: false,
-            descriptors: None, session, actions: Actions::new(),
+            descriptors: None, session, actions: Actions::new(), exit_signal: None,
         }
     }
 }
@@ -788,7 +795,7 @@ impl Group {
         if self.runtime.constructor.is_some(){return Err(RuntimeError::Rejected(-16));}
         let space=self.runtime_current_space();let table=self.runtime_table();let index=self.runtime.current;
         if self.runtime.exec_in_progress.is_some() || self.runtime.prepared_exec.is_some() || self.runtime.launch.is_some()
-            || !self.runtime_exec_allowed(space) || self.runtime_linux().pending()
+            || !self.runtime_exec_source_allowed(space) || self.runtime_linux().pending()
             || self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&c.released)
             || self.runtime.parent_exited || !is_live_epoch(space.actor.generation) || recovery::audit_degraded()
         {return Err(RuntimeError::Rejected(-16));}
@@ -864,6 +871,9 @@ impl Group {
             || !self.runtime_authenticate(preparation.root_asid) || recovery::audit_degraded(){
             self.runtime.exec=Some(preparation);return Some(RunState::Blocked);
         }
+        let Some(target) = self.runtime_exec_destination(space) else {
+            self.runtime.exec=Some(preparation);return Some(RunState::Blocked);
+        };
         match preparation.phase {
             ExecPhase::Snapshot=>{
                 self.runtime_linux().observe_native_runtime(0x110,221);
@@ -872,7 +882,7 @@ impl Group {
             },
             ExecPhase::Memory=>{
                 self.runtime_linux().observe_native_runtime(0x111,221);
-                let _=self.runtime_exec_memory_step(space,&mut preparation);
+                let _=self.runtime_exec_memory_step(target,&mut preparation);
             },
             ExecPhase::Arguments=>{
                 self.runtime_linux().observe_native_runtime(0x112,221);
@@ -885,12 +895,12 @@ impl Group {
                     .zip(&preparation.offsets[MAX_ARGUMENTS..MAX_ARGUMENTS+preparation.envc]){
                     *target=&preparation.strings[usize::from(*offset)..usize::from(*offset)+usize::from(*length)];
                 }
-                let entry=space.layout.image+self.runtime.image.unwrap().entry;
-                if let Ok(sp)=self.runtime_environment_stack(space,entry,&arguments[..preparation.argc],&environment[..preparation.envc]){
+                let entry=target.layout.image+self.runtime.image.unwrap().entry;
+                if let Ok(sp)=self.runtime_environment_stack(target,entry,&arguments[..preparation.argc],&environment[..preparation.envc]){
                     preparation.sp=sp;preparation.phase=ExecPhase::Commit;
                 }
             },
-            ExecPhase::Commit=>return Some(self.runtime_commit_exec(preparation,context)),
+            ExecPhase::Commit=>return Some(self.runtime_commit_exec(preparation,context,target)),
             ExecPhase::Abort(error)=>{
                 self.runtime_linux().observe_native_runtime(0x114,221);
                 if self.runtime.prepared_exec.as_mut().unwrap().close_all(&mut self.runtime.pipes).is_ok(){
@@ -903,8 +913,11 @@ impl Group {
         Some(RunState::Blocked)
     }
 
-    fn runtime_commit_exec(&mut self,preparation:ExecPreparation,context:&mut user::Context)->RunState{
+    fn runtime_commit_exec(&mut self,preparation:ExecPreparation,context:&mut user::Context,target:Space)->RunState{
         self.runtime_linux().observe_native_runtime(0x113,221);
+        let Ok(replacement) = self.runtime_prepare_vfork_exec(target) else {
+            self.runtime.exec=Some(preparation);return RunState::Blocked;
+        };
         // A failed precondition keeps the same stopped caller and candidate.
         // Resetting this caller's endpoint counter is safe before publication:
         // the entry gate stays closed and no other same-root thread is alive.
@@ -913,9 +926,8 @@ impl Group {
             self.runtime.exec=Some(preparation);return RunState::Blocked;
         }
         let index=preparation.caller;let table=preparation.table;
-        let space=self.runtime_current_space();
         let mut fresh=clone_context(&self.runtime.initial_child);
-        fresh.pc=space.layout.image+self.runtime.image.unwrap().entry;
+        fresh.pc=target.layout.image+self.runtime.image.unwrap().entry;
         fresh.sp=preparation.sp;fresh.tpidr_el0=preparation.tls;
         self.runtime.processes[table].descriptors=self.runtime.prepared_exec.take();
         self.runtime.contexts[index].clear_tid=0;self.runtime.contexts[index].robust_list=0;
@@ -925,7 +937,11 @@ impl Group {
         self.runtime.contexts[index].signals=self.runtime.contexts[index].signals.for_exec();
         self.runtime.contexts[index].altstack=AltStack::DISABLED;
         self.runtime.processes[table].session=preparation.session;self.runtime.next_session=preparation.next_session;
-        *context=fresh;self.runtime.exec_in_progress=None;count(5,1);
+        *context=fresh;self.runtime.exec_in_progress=None;
+        if let Some((registration,sandbox)) = replacement {
+            self.runtime_commit_vfork_exec(registration,sandbox);
+        }
+        count(5,1);
         RunState::Runnable
     }
 
@@ -952,7 +968,7 @@ impl Group {
             return self.vm.space(self.runtime_selected_process().record.space()
                 .unwrap_or_else(||fatal(BUSINESS_FAULT))).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
         }
-        if self.runtime.current == 0 || self.runtime.child.as_ref().is_some_and(|c| c.mode == Mode::Thread) {
+        if self.runtime.current == 0 || self.runtime.child.as_ref().is_some_and(|c| matches!(c.mode,Mode::Thread|Mode::Vfork)) {
             self.owner
         } else { self.child }
     }
@@ -1705,7 +1721,7 @@ impl Group {
             let key=self.runtime.processes[process.slot()].record.space().unwrap_or_else(||fatal(BUSINESS_FAULT));
             return self.vm.space(key).unwrap_or_else(|_|fatal(BUSINESS_FAULT));
         }
-        if index==0 || self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread) {self.owner}else{self.child}
+        if index==0 || self.runtime.child.as_ref().is_some_and(|c|matches!(c.mode,Mode::Thread|Mode::Vfork)) {self.owner}else{self.child}
     }
     fn runtime_futex_key(&mut self, space:Space, address:u64, private:bool)->Result<FutexKey,RuntimeError> {
         if address & 3 != 0 {return Err(RuntimeError::Rejected(-22));}
@@ -1921,19 +1937,14 @@ impl Group {
         if self.runtime.contexts[index].pipe_operation.is_none(){
             let fd=i32::try_from(regs[0]).map_err(|_|RuntimeError::Rejected(-9))?;
             let requested=usize::try_from(regs[2]).unwrap_or(usize::MAX);
-            let length=requested.min(PAGE);let mut bytes=[0u8;PAGE];
-            // IPC claims the OFD before the first fallible user access.
-            // A busy VM window can then yield with a resumable operation.
-            // The older trials retain their original preflight order.
-            let ipc = cfg!(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"));
-            if length!=0 && !ipc {
-                if write{self.runtime_user_read(space,regs[1],&mut bytes[..length])?;}
-                else{self.runtime_validate_write(space,regs[1],length)?;}
-            }
+            let length=requested.min(PAGE);
+            // Check descriptor rights and pin the original open description
+            // before the first fallible VM access. Busy copy windows retain
+            // this exact request, even when local IPC is disabled.
             let lease=self.runtime.processes[self.runtime_table()].descriptors.as_ref().unwrap().lease_pipe(fd,write)?;
             self.runtime.contexts[index].pipe_operation=Some(PipeOperation{
-                actor:self.runtime_current_actor(),lease,address:regs[1],requested,length,bytes,write,
-                phase:if ipc && write && length!=0 { PipePhase::CopyInput } else { PipePhase::Waiting },
+                actor:self.runtime_current_actor(),lease,address:regs[1],requested,length,bytes:[0;PAGE],write,
+                phase:if write && length!=0 { PipePhase::CopyInput } else { PipePhase::Waiting },
             });
         }
         let mut operation=self.runtime.contexts[index].pipe_operation.take().unwrap();
@@ -2162,6 +2173,7 @@ impl Group {
                     return Some(RunState::Blocked);
                 },
                 signal::Delivery::Terminate(signal)=>{
+                    self.runtime.processes[table].exit_signal=Some(signal);
                     context.regs[0]=u64::from(128+signal);context.regs[8]=94;context.esr=0x5600_0000;
                     return Some(self.runtime_finish_exit(context,now_ns()));
                 },
@@ -2204,6 +2216,16 @@ impl Group {
         Some(RunState::Blocked)
     }
 
+    /// A native shutdown or a failed cleanup can supersede a signal before
+    /// terminal publication. Only translate the matching, recorded cause.
+    fn runtime_wait_word(&self, table: usize, code: i32) -> [u8; 4] {
+        let status = match self.runtime.processes[table].exit_signal {
+            Some(signal @ 1..=64) if code == 128 + signal as i32 => signal,
+            _ => (code as u8 as u32) << 8,
+        };
+        status.to_le_bytes()
+    }
+
     fn runtime_wait4(&mut self,regs:&[u64;31])->Result<Option<i64>,RuntimeError> {
         #[cfg(feature="v0303-group-arena-trial")]
         if self.runtime_arena(){return self.runtime_arena_wait4(regs);}
@@ -2220,7 +2242,7 @@ impl Group {
         if options & !1 !=0 || regs[3]!=0 {return Err(RuntimeError::Rejected(-38));}
         if let Some((code,_))=self.receipt.and_then(|r|r.terminal) {
             if regs[1]!=0 {
-                let copied=self.runtime_user_write(self.owner,regs[1],&((code&255)<<8).to_le_bytes());
+                let copied=self.runtime_user_write(self.owner,regs[1],&self.runtime_wait_word(1,code));
                 wait_diagnostic::probe(2,copied);
                 match copied {
                     Ok(())=>(),
@@ -2292,7 +2314,12 @@ impl Group {
             },
             136=>{
                 if regs[1]!=8{return Err(RuntimeError::Rejected(-22));}
-                self.runtime_user_write(space,regs[0],&self.runtime.contexts[index].signals.pending().to_le_bytes())?;Ok(0)
+                // This owner routes signals to the selected context. Only
+                // blocked pending signals belong in its rt_sigpending view.
+                let signals = &self.runtime.contexts[index].signals;
+                let blocked = signals.pending() & signals.mask();
+                self.runtime_user_write(space, regs[0], &blocked.to_le_bytes())?;
+                Ok(0)
             },
             139=>{
                 let mut bytes=[0u8;signal::FRAME_BYTES];self.runtime_user_read(space,context.sp,&mut bytes)?;
@@ -2428,37 +2455,61 @@ impl Group {
             if nr==199 && self.runtime_arena() && self.runtime_role()==2 {ipc::renderer_pair_denied();}
             context.regs[0]=(-38i64) as u64;return Some(RunState::Runnable);
         }
-        let mut blocked=false;
-        let result:Result<i64,RuntimeError>=match nr {
-            172=>Ok(self.runtime_process_identity().id as i64),
-            173=>Ok(self.runtime_parent_pid()),
-            178=>Ok(self.runtime_current_actor().id as i64),
-            96=>{self.runtime.contexts[index].clear_tid=regs[0];Ok(self.runtime_current_actor().id as i64)},
-            99=>{
-                if regs[1]!=24 || regs[0] & 7!=0 {Err(RuntimeError::Rejected(-22))}
-                else {self.runtime.contexts[index].robust_list=regs[0];Ok(0)}
+        use cyxia_posix::process_identity::{ProcessCall, decode_process_call};
+        let mut blocked = false;
+        let complete_or_block = |value: Option<i64>| match value {
+            Some(value) => value,
+            None => { blocked = true; 0 }
+        };
+        let operation = decode_process_call(nr, regs[0]);
+        let result: Result<i64, RuntimeError> = match operation {
+            Err(error) => Err(error.into()),
+            Ok(Some(ProcessCall::Clone)) => self.runtime_clone(context).map(|value| value as i64),
+            Ok(Some(ProcessCall::Fork)) => self.runtime_linux_fork(context, false).map(|pid| pid as i64),
+            Ok(Some(ProcessCall::Vfork)) => match self.runtime_linux_fork(context, true) {
+                // In this serial profile the stopped parent still owns the
+                // Group. The child cannot enter before this turn settles.
+                Ok(_) => {
+                    self.runtime.contexts[index].retained=true;
+                    return Some(RunState::Blocked);
+                }
+                Err(error) => Err(error),
             },
-            98=>match self.runtime_futex(&regs) {Ok(Some(value))=>Ok(value),Ok(None)=>{blocked=true;Ok(0)},Err(e)=>Err(e)},
-            124=>Ok(0),
-            220=>self.runtime_clone(context).map(|value|value as i64),
-            221=>self.runtime_exec(context),
-            132|134|135|136|139=>self.runtime_signal_state(context),
-            129|130|131=>self.runtime_send_signal(&regs),
-            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
-            20|21|22|73|199|211|212=>return Some(self.runtime_ipc_call(context,captured_root)),
-            #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
-            63|64 if self.runtime_socket_io(regs[0])=>return Some(self.runtime_ipc_call(context,captured_root)),
-            59=>self.runtime_pipe2(regs[0],regs[1]),
-            57=>match i32::try_from(regs[0]) {
-                Ok(fd)=>self.runtime.processes[table].descriptors.as_mut().unwrap().close(&mut self.runtime.pipes,fd).map(|()|0).map_err(Into::into),
-                Err(_)=>Err(RuntimeError::Rejected(-9)),
+            Ok(Some(ProcessCall::Execve)) => self.runtime_exec(context),
+            Ok(Some(ProcessCall::Kill)) => self.runtime_send_signal(&regs),
+            Ok(Some(ProcessCall::RtSigaction)) => self.runtime_signal_state(context),
+            Ok(Some(ProcessCall::Wait4)) => self.runtime_wait4(&regs).map(complete_or_block),
+            Ok(Some(ProcessCall::Futex)) => self.runtime_futex(&regs).map(complete_or_block),
+            Ok(Some(call @ (ProcessCall::Read | ProcessCall::Write))) => {
+                #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+                if self.runtime_socket_io(regs[0]) {
+                    return Some(self.runtime_ipc_call(context, captured_root));
+                }
+                self.runtime_pipe_io(&regs, call == ProcessCall::Write).map(complete_or_block)
+            }
+            Ok(None) => match nr {
+                172=>Ok(self.runtime_process_identity().id as i64),
+                173=>Ok(self.runtime_parent_pid()),
+                178=>Ok(self.runtime_current_actor().id as i64),
+                96=>{self.runtime.contexts[index].clear_tid=regs[0];Ok(self.runtime_current_actor().id as i64)},
+                99=>{
+                    if regs[1]!=24 || regs[0] & 7!=0 {Err(RuntimeError::Rejected(-22))}
+                    else {self.runtime.contexts[index].robust_list=regs[0];Ok(0)}
+                },
+                124=>Ok(0),
+                132|135|136|139=>self.runtime_signal_state(context),
+                #[cfg(any(feature="v0303-native-ipc-trial", feature="v0303-dynamic-channel-trial"))]
+                20|21|22|73|199|211|212=>return Some(self.runtime_ipc_call(context,captured_root)),
+                59=>self.runtime_pipe2(regs[0],regs[1]),
+                57=>match i32::try_from(regs[0]) {
+                    Ok(fd)=>self.runtime.processes[table].descriptors.as_mut().unwrap().close(&mut self.runtime.pipes,fd).map(|()|0).map_err(Into::into),
+                    Err(_)=>Err(RuntimeError::Rejected(-9)),
+                },
+                25=>self.runtime_fcntl(&regs),
+                93|94=>return Some(self.runtime_finish_exit(context,_deadline)),
+                _ if index==1 && !self.runtime_is_ordinary_arena()=>Err(RuntimeError::Rejected(-38)),
+                _=>return None,
             },
-            25=>self.runtime_fcntl(&regs),
-            63|64=>match self.runtime_pipe_io(&regs,nr==64) {Ok(Some(n))=>Ok(n),Ok(None)=>{blocked=true;Ok(0)},Err(e)=>Err(e)},
-            260=>match self.runtime_wait4(&regs) {Ok(Some(n))=>Ok(n),Ok(None)=>{blocked=true;Ok(0)},Err(e)=>Err(e)},
-            93|94=>return Some(self.runtime_finish_exit(context,_deadline)),
-            _ if index==1 && !self.runtime_is_ordinary_arena()=>Err(RuntimeError::Rejected(-38)),
-            _=>return None,
         };
         match result {
             Ok(_) if blocked=>{
@@ -2473,7 +2524,7 @@ impl Group {
             Ok(value)=>{
                 context.regs[0]=value as u64;
                 #[cfg(feature="v0303-group-arena-trial")]
-                if nr==260&&value>0{self.runtime_commit_arena_wait(context,value);}
+                if operation == Ok(Some(ProcessCall::Wait4)) && value > 0 { self.runtime_commit_arena_wait(context,value); }
                 Some(RunState::Runnable)
             },
             Err(RuntimeError::Rejected(-11)) if nr==139=>{
@@ -2493,7 +2544,12 @@ impl Group {
             },
             Err(RuntimeError::Rejected(error))=>{context.regs[0]=error as u64;Some(RunState::Runnable)},
             Err(RuntimeError::Retained)=>{
-                if nr!=220 && !(nr==221 && self.runtime.exec.as_ref().is_some_and(|p|p.caller==index)) {
+                if matches!(operation, Ok(Some(ProcessCall::Fork | ProcessCall::Vfork))) {
+                    // Re-enter the same stopped SVC on a fresh charged turn.
+                    // No PID is returned while the snapshot or admission is pending.
+                    self.runtime.contexts[index].wake_result=Some(i64::MIN);
+                } else if operation != Ok(Some(ProcessCall::Clone)) && !(operation == Ok(Some(ProcessCall::Execve))
+                    && self.runtime.exec.as_ref().is_some_and(|p|p.caller==index)) {
                     self.runtime.contexts[index].retained=true;
                 }
                 Some(RunState::Blocked)
@@ -2632,7 +2688,7 @@ impl Group {
                 },
                 Wait::Child{status}=>self.receipt.and_then(|r|r.terminal).and_then(|(code,_)| {
                     if status!=0 {
-                        let copied=self.runtime_user_write(space,status,&((code&255)<<8).to_le_bytes());
+                        let copied=self.runtime_user_write(space,status,&self.runtime_wait_word(1,code));
                         wait_diagnostic::probe(3,copied);
                         match copied {
                             Ok(())=>(),
@@ -2654,6 +2710,13 @@ impl Group {
             }
         }
         for index in 0..2 {
+            // Leave caller signals queued while the child still borrows its
+            // root. Even a pending signal must not spend D01 caller credits.
+            if index == 0 && self.runtime.child.as_ref()
+                .is_some_and(|child| child.mode == Mode::Vfork && child.released)
+            {
+                continue;
+            }
             let continuation=index==0 && (self.runtime.parent_exited && !self.has_child()
                 || self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread&&!c.released)
                     && self.receipt.is_none_or(|r|r.terminal.is_none()));
@@ -2690,6 +2753,7 @@ impl Group {
             // Catchable handlers keep the committed pipe delivery obligation.
             match self.runtime.contexts[index].signals.next(&self.runtime.processes[table].actions) {
                 Some(signal::Delivery::Terminate(signal))=>{
+                    self.runtime.processes[table].exit_signal=Some(signal);
                     context.regs[0]=u64::from(128+signal);context.regs[8]=94;context.esr=0x5600_0000;
                     return Some(self.runtime_finish_exit(context,deadline));
                 },
@@ -2785,17 +2849,18 @@ impl Group {
 
 impl Group {
     pub(super) fn runtime_thread_context(&self, context:&user::Context)->bool {
-        self.runtime.current==1 && self.runtime.child.as_ref().is_some_and(|c|c.mode==Mode::Thread)
+        // The tracked entry path must recognize the actual borrowed root.
+        self.runtime.current==1 && self.runtime.child.as_ref().is_some_and(|c|matches!(c.mode,Mode::Thread|Mode::Vfork))
             && self.runtime.entering == core::ptr::from_ref(context) as usize
     }
 
     pub(super) fn runtime_drive_child(&mut self,exec:signed_exec_trap::Execution,deadline:u64)->(RunState,i32,bool) {
         let Some(child)=self.runtime.child.as_ref() else {return (RunState::Blocked,0,false);};
         if !child.released {return (RunState::Blocked,0,false);}
-        let thread=child.mode==Mode::Thread;
+        let shared=matches!(child.mode,Mode::Thread|Mode::Vfork);
         self.runtime.current=1;
         let mut context=core::mem::replace(&mut self.child_context,user::Context::empty());
-        let result=self.runtime_drive_child_context(&mut context,exec,deadline,thread);
+        let result=self.runtime_drive_child_context(&mut context,exec,deadline,shared);
         self.child_context=context;
         self.runtime.entering=0;
         self.runtime.current=0;
@@ -2821,7 +2886,7 @@ impl Group {
         let returned=if shared {
             enter_tracked(GROUP_CPU,context,tables,exec,deadline,Some(self))
         }else{
-            enter(GROUP_CPU-1,context,tables,exec,deadline)
+            enter(super::super::business_record(GROUP_CPU),context,tables,exec,deadline)
         };
         let Some(returned)=returned else{return (RunState::Runnable,0,false);};
         count(6,1);

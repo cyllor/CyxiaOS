@@ -1,0 +1,47 @@
+{
+  "kind": "F02_RT_DEFAULT_OW8_INTERLEAVED_LOSS_SERIAL",
+  "date": "2026-12-19",
+  "description": "Raw UART serial bytes from the native rt-default periodic-on capture on candidate 805d0210 that timed out under the OW07 reset-on-every-loss rule. The retained RELEASE/SETTLE/COMPLETE chain is intact across 30 interleaved RT_TRACE_LOST reports whose cumulative b reaches 540. Self-contained: tests never read /tmp.",
+  "candidate_head": "805d0210749019cb0ec69358a6e6cdf43d54fde0",
+  "artifact_source_head": "3de4ae3b47bee8688b80b8208d6f9d5a1fbb6347",
+  "workflow_run": 50485240118,
+  "workflow_attempt": 1,
+  "artifact_path": "/Volumes/MacData/CyxiaOS/v0.30.3/tmp/ow8_rt_art/_temp/rt-default-evidence/periodic-on/capture/serial.bin",
+  "artifact_error": "fixed native run did not reach the registered outcome",
+  "artifact_failure_class": "TIMEOUT_INCONCLUSIVE",
+  "artifact_timeout_seconds": 90,
+  "kernel_sha256": "8066cc56d1610189a9ad3674b093a3a1c3bdfa48c077aae80818d3032599af19",
+  "qemu_sha256": "0203e09b3db903a33af2ff6d0d2cda8073a5acb446fb37adef886f9d68a18a78",
+  "qemu_upstream": "f8ed81651e61d9c2166df6121ce2af0f44f06b3e",
+  "serial": {
+    "file": "serial.bin",
+    "bytes": 25689,
+    "sha256": "e73761cd110bf85447a4e99db6834c79e6d8ec3083c9b5d06195d91214bdb6b6",
+    "transport": {
+      "frames": 343,
+      "lost": 0,
+      "corrupt": 0,
+      "pending_bytes": 0
+    }
+  },
+  "decoded": {
+    "events": 147,
+    "rt_release": 7,
+    "rt_settle": 25,
+    "rt_complete": 7,
+    "rt_trace_lost": 30,
+    "loss_b": [7, 22, 45, 66, 86, 101, 121, 141, 160, 174, 188, 207, 223, 242, 263, 282, 303, 318, 323, 341, 361, 382, 397, 419, 439, 459, 478, 504, 524, 540],
+    "anchor_ns": 17806424752,
+    "completed_releases_ns": [17806424752, 18306424752, 18806424752, 19306424752, 19806424752, 20306424752, 20806424752]
+  },
+  "first_ready_prefix": {
+    "frames": 172,
+    "bytes": 12725,
+    "sha256": "99ecc5312f7d53a5d5ae77ec1a3167d9ee5fe23930aa3a6117dd3f7076e23a35",
+    "events": 60,
+    "last_event": ["RT_COMPLETE", 2, 18819106576, 19306424752],
+    "last_loss_position": 57,
+    "last_loss_b": 121,
+    "loss_reports": 7
+  }
+}

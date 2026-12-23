@@ -59,6 +59,7 @@ def actual_items():
         "impl Group {", *(block(arena, method) for method in methods),
         block(runtime, "fn runtime_futex_wait_result("),
         block(runtime, "fn runtime_pipe_wait_result("),
+        block(runtime, "fn runtime_wait_word("),
         block(runtime, "fn runtime_publish_wait("),
         block(runtime, "fn runtime_complete_wait("),
         block(runtime, "pub(super) fn runtime_linux("),

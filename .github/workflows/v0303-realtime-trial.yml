@@ -14,6 +14,10 @@ on:
       - 'crates/kernel-core/src/v0302/budget.rs'
       - 'crates/kernel-core/tests/realtime.rs'
       - 'crates/kernel-core/tests/realtime_strict.rs'
+      - 'crates/kernel-core/tests/v0303_rt_strict_production_admission.rs'
+      - 'kernel/src/arch/aarch64/production/strict_realtime.rs'
+      - 'kernel/src/arch/aarch64/production/realtime_policy.rs'
+      - 'crates/kernel-core/tests/v0303_rt_strict_production_admission/**'
       - 'kernel/src/arch/aarch64/smp/realtime.rs'
       - 'kernel/src/arch/aarch64/smp/realtime/**'
       - 'kernel/src/arch/aarch64/smp.rs'
@@ -34,19 +38,33 @@ on:
       - 'crates/prototype/src/domains/tasks/scheduler.rs'
       - 'crates/prototype/src/domains/tasks/scheduler/**'
       - 'crates/prototype/tests/realtime_scheduler.rs'
+      - 'crates/prototype/tests/cpu_pool_exchange.rs'
       - 'crates/kernel-core/src/security/realtime.rs'
       - 'crates/kernel-core/src/control_plane/plan_wire_v2.rs'
       - 'crates/kernel-core/src/control_plane/svc_bridge_v3.rs'
       - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
       - 'crates/kernel-core/src/security/startup_catalog_v0199/realtime_tests.rs'
       - 'kernel/build/business_package.rs'
+      - 'kernel/build.rs'
       - 'kernel/build/business_realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/native_turn.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/pool.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/pool/**'
+      - 'kernel/src/arch/aarch64/production/signed_business/completion_supply.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/settlement.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime/**'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/resident.rs'
+      - 'crates/kernel-core/src/console.rs'
       - 'kernel/src/arch/aarch64/production/signed_control/native.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control/native/**'
+      - 'crates/kernel-core/src/control_plane/d02_policy_origin.rs'
+      - 'crates/kernel-core/src/control_plane/rule_profile_v2.rs'
+      - 'user/v0199-control/sec_s_control.rs'
       - 'kernel/src/arch/aarch64/production/signed_d01.rs'
       - 'kernel/src/arch/aarch64/window_path.rs'
       - 'tests/host/test_chromium_window_maintenance.py'
@@ -55,12 +73,67 @@ on:
       - 'kernel/src/arch/aarch64/production/network_worker.rs'
       - 'tools/v0303_realtime_catalog.py'
       - 'tools/verify_v0303_realtime_default.py'
+      - 'tools/verify_v0303_cpu_pool.py'
       - 'tests/host/test_realtime_catalog_inputs.py'
       - 'tests/host/test_realtime_worker_settlement.py'
       - 'tests/host/test_realtime_publication.py'
       - 'tests/host/test_signed_startup_wait.py'
+      - 'tests/host/test_signed_cpu0_handoff.py'
+      - 'tests/host/f02_evidence_fairness_harness.rs.in'
+      - 'tests/host/signed_console_retry_harness.rs.in'
+      - 'tests/host/test_a09_w05_cpu_slot_candidate.py'
+      - 'tests/host/test_signed_control_off.py'
+      - 'tests/host/test_signed_d02_policy.py'
+      - 'tests/host/test_cpu_capacity_contract.py'
+      - 'tests/host/test_network_worker_polling.py'
+      - 'tests/host/test_file_owner_copy.py'
+      - 'tests/host/test_file_owner_turns.py'
+      - 'tests/host/test_g1_if03_admission.py'
+      - 'tests/host/test_g1_if04_finding_replay.py'
+      - 'tests/host/test_g1_if06_custody.py'
+      - 'tests/host/test_signed_control_snapshot.py'
+      - 'tests/host/g1_if06_queue_fixture.rs'
+      - 'crates/driver-virtio/src/cdi.rs'
+      - 'crates/driver-virtio/src/block/batched.rs'
+      - 'crates/kernel-core/src/control_plane/security_finding.rs'
+      - 'crates/kernel-core/src/control_plane/attachment.rs'
+      - 'crates/kernel-core/src/control_plane/control_rpc_v1.rs'
+      - 'tests/host/test_g1_if08_timer_oracle.py'
+      - 'tests/host/test_g1_if09_recovery_replay.py'
+      - 'tests/host/test_file_owner_cold_ack.py'
+      - 'tests/host/test_signed_recovery_admission.py'
+      - 'tests/host/g1_if03_admission.rs.in'
+      - 'tests/host/g1_if08_timer_trace.rs'
+      - 'tests/host/file_owner_cold_ack_harness.rs.in'
+      - 'tools/g1_if03_admission_oracle.py'
+      - 'tools/g1_if08_timer_oracle.py'
+      - 'tools/g1_if09_recovery_replay.py'
+      - 'crates/kernel-core/src/security/recovery_proof_store_tests.rs'
+      - 'crates/kernel-core/src/security/recovery_proof_store.rs'
+      - 'tests/host/signed_d02_policy_harness.rs.in'
+      - 'tools/test_v020_signed_budget.py'
+      - 'tools/v0199_budget_trace.py'
+      - 'kernel/src/arch/aarch64/production/signed_business/unified_slots.rs'
+      - 'kernel/src/arch/aarch64/production/signed_budget_trace.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control.rs'
+      - 'kernel/src/arch/aarch64/production/signed_d02.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/file_owner/**'
+      - 'kernel/src/arch/aarch64/production/recovery.rs'
+      - 'kernel/src/arch/aarch64/production/recovery/durable.rs'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
+      - 'tests/host/test_v0303_cpu_pool.py'
+      - 'tests/host/test_f02_rt_default_capture_replay.py'
+      - 'tests/host/test_f02_rt_evidence_drain.py'
+      - 'tests/host/test_f02_coordination_pacing.py'
+      - 'tests/host/test_f02_rt_media_topup_recovery.py'
+      - 'tests/host/test_f02_startup_decision_budget.py'
+      - 'tests/host/test_signed_console_retry.py'
+      - 'tests/host/test_signed_console_turn.py'
+      - 'tests/host/signed_console_retry_harness.rs.in'
+      - 'tests/host/signed_console_turn_harness.rs.in'
+      - 'tests/fixtures/f02-rt-default-diagnosis/**'
+      - 'tests/host/f02_startup_decision_budget_20261219.json'
       - 'crates/kernel-core/src/lib.rs'
       - 'crates/kernel-core/src/v0302/mod.rs'
       - 'crates/kernel-core/src/security/mod.rs'
@@ -88,6 +161,10 @@ on:
       - 'crates/kernel-core/src/v0302/budget.rs'
       - 'crates/kernel-core/tests/realtime.rs'
       - 'crates/kernel-core/tests/realtime_strict.rs'
+      - 'crates/kernel-core/tests/v0303_rt_strict_production_admission.rs'
+      - 'kernel/src/arch/aarch64/production/strict_realtime.rs'
+      - 'kernel/src/arch/aarch64/production/realtime_policy.rs'
+      - 'crates/kernel-core/tests/v0303_rt_strict_production_admission/**'
       - 'kernel/src/arch/aarch64/smp/realtime.rs'
       - 'kernel/src/arch/aarch64/smp/realtime/**'
       - 'kernel/src/arch/aarch64/smp.rs'
@@ -108,19 +185,33 @@ on:
       - 'crates/prototype/src/domains/tasks/scheduler.rs'
       - 'crates/prototype/src/domains/tasks/scheduler/**'
       - 'crates/prototype/tests/realtime_scheduler.rs'
+      - 'crates/prototype/tests/cpu_pool_exchange.rs'
       - 'crates/kernel-core/src/security/realtime.rs'
       - 'crates/kernel-core/src/control_plane/plan_wire_v2.rs'
       - 'crates/kernel-core/src/control_plane/svc_bridge_v3.rs'
       - 'crates/kernel-core/src/security/startup_catalog_v0199.rs'
       - 'crates/kernel-core/src/security/startup_catalog_v0199/realtime_tests.rs'
       - 'kernel/build/business_package.rs'
+      - 'kernel/build.rs'
       - 'kernel/build/business_realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/native_turn.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/pool.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/pool/**'
+      - 'kernel/src/arch/aarch64/production/signed_business/completion_supply.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/settlement.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/fixed_tables.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime.rs'
       - 'kernel/src/arch/aarch64/production/signed_business/realtime/**'
       - 'kernel/src/arch/aarch64/production/signed_resident.rs'
+      - 'kernel/src/arch/aarch64/production/resident.rs'
+      - 'crates/kernel-core/src/console.rs'
       - 'kernel/src/arch/aarch64/production/signed_control/native.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control/native/**'
+      - 'crates/kernel-core/src/control_plane/d02_policy_origin.rs'
+      - 'crates/kernel-core/src/control_plane/rule_profile_v2.rs'
+      - 'user/v0199-control/sec_s_control.rs'
       - 'kernel/src/arch/aarch64/production/signed_d01.rs'
       - 'kernel/src/arch/aarch64/window_path.rs'
       - 'tests/host/test_chromium_window_maintenance.py'
@@ -129,12 +220,67 @@ on:
       - 'kernel/src/arch/aarch64/production/network_worker.rs'
       - 'tools/v0303_realtime_catalog.py'
       - 'tools/verify_v0303_realtime_default.py'
+      - 'tools/verify_v0303_cpu_pool.py'
       - 'tests/host/test_realtime_catalog_inputs.py'
       - 'tests/host/test_realtime_worker_settlement.py'
       - 'tests/host/test_realtime_publication.py'
       - 'tests/host/test_signed_startup_wait.py'
+      - 'tests/host/test_signed_cpu0_handoff.py'
+      - 'tests/host/f02_evidence_fairness_harness.rs.in'
+      - 'tests/host/signed_console_retry_harness.rs.in'
+      - 'tests/host/test_a09_w05_cpu_slot_candidate.py'
+      - 'tests/host/test_signed_control_off.py'
+      - 'tests/host/test_signed_d02_policy.py'
+      - 'tests/host/test_cpu_capacity_contract.py'
+      - 'tests/host/test_network_worker_polling.py'
+      - 'tests/host/test_file_owner_copy.py'
+      - 'tests/host/test_file_owner_turns.py'
+      - 'tests/host/test_g1_if03_admission.py'
+      - 'tests/host/test_g1_if04_finding_replay.py'
+      - 'tests/host/test_g1_if06_custody.py'
+      - 'tests/host/test_signed_control_snapshot.py'
+      - 'tests/host/g1_if06_queue_fixture.rs'
+      - 'crates/driver-virtio/src/cdi.rs'
+      - 'crates/driver-virtio/src/block/batched.rs'
+      - 'crates/kernel-core/src/control_plane/security_finding.rs'
+      - 'crates/kernel-core/src/control_plane/attachment.rs'
+      - 'crates/kernel-core/src/control_plane/control_rpc_v1.rs'
+      - 'tests/host/test_g1_if08_timer_oracle.py'
+      - 'tests/host/test_g1_if09_recovery_replay.py'
+      - 'tests/host/test_file_owner_cold_ack.py'
+      - 'tests/host/test_signed_recovery_admission.py'
+      - 'tests/host/g1_if03_admission.rs.in'
+      - 'tests/host/g1_if08_timer_trace.rs'
+      - 'tests/host/file_owner_cold_ack_harness.rs.in'
+      - 'tools/g1_if03_admission_oracle.py'
+      - 'tools/g1_if08_timer_oracle.py'
+      - 'tools/g1_if09_recovery_replay.py'
+      - 'crates/kernel-core/src/security/recovery_proof_store_tests.rs'
+      - 'crates/kernel-core/src/security/recovery_proof_store.rs'
+      - 'tests/host/signed_d02_policy_harness.rs.in'
+      - 'tools/test_v020_signed_budget.py'
+      - 'tools/v0199_budget_trace.py'
+      - 'kernel/src/arch/aarch64/production/signed_business/unified_slots.rs'
+      - 'kernel/src/arch/aarch64/production/signed_budget_trace.rs'
+      - 'kernel/src/arch/aarch64/production/signed_control.rs'
+      - 'kernel/src/arch/aarch64/production/signed_d02.rs'
+      - 'kernel/src/arch/aarch64/production/signed_business/file_owner/**'
+      - 'kernel/src/arch/aarch64/production/recovery.rs'
+      - 'kernel/src/arch/aarch64/production/recovery/durable.rs'
       - 'tests/host/test_realtime_observation.py'
       - 'tests/host/test_v0303_realtime_default.py'
+      - 'tests/host/test_v0303_cpu_pool.py'
+      - 'tests/host/test_f02_rt_default_capture_replay.py'
+      - 'tests/host/test_f02_rt_evidence_drain.py'
+      - 'tests/host/test_f02_coordination_pacing.py'
+      - 'tests/host/test_f02_rt_media_topup_recovery.py'
+      - 'tests/host/test_f02_startup_decision_budget.py'
+      - 'tests/host/test_signed_console_retry.py'
+      - 'tests/host/test_signed_console_turn.py'
+      - 'tests/host/signed_console_retry_harness.rs.in'
+      - 'tests/host/signed_console_turn_harness.rs.in'
+      - 'tests/fixtures/f02-rt-default-diagnosis/**'
+      - 'tests/host/f02_startup_decision_budget_20261219.json'
       - 'crates/kernel-core/src/lib.rs'
       - 'crates/kernel-core/src/v0302/mod.rs'
       - 'crates/kernel-core/src/security/mod.rs'
@@ -233,17 +379,19 @@ jobs:
           q="$RUNNER_TEMP/rt-qemu-build"
           dist="$RUNNER_TEMP/rt-qemu-inputs/pmu"
           mkdir -p "$dist"
-          git clone --depth=1 --single-branch --branch v10.2.2 https://github.com/qemu/qemu.git "$q"
+          # Bounded, audited clone retries; each attempt is kept in artifacts/realtime-inputs/tools/qemu-fetch.log.
+          python3 -B tools/realtime_ci_inputs.py fetch --source "$q" --evidence artifacts/realtime-inputs/tools
           test "$(git -C "$q" rev-parse HEAD)" = f8ed81651e61d9c2166df6121ce2af0f44f06b3e
           git -C "$q" apply --check "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
           git -C "$q" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-per-vcpu-pmu.patch"
           git -C "$q" diff --check
-          (
-            cd "$q"
-            ./configure --target-list=aarch64-softmmu --disable-docs --disable-gtk --disable-sdl --disable-opengl --disable-werror \
-              2>&1 | tee "$dist/qemu-configure.log"
-            ninja -C build qemu-system-aarch64 2>&1 | tee "$dist/qemu-build.log"
-          )
+          # QEMU_BUILD_ENV (PYTHONHASHSEED=0, LC_ALL=C, TZ=UTC) is applied to
+          # configure and ninja inside the helper: meson's decodetree custom
+          # target inherits it, so decode-*.c.inc layout and the binary SHA no
+          # longer depend on Python hash randomisation.  Phase wall times and
+          # the exact environment go to artifacts/realtime-inputs/tools/.
+          python3 -B tools/realtime_ci_inputs.py build --variant pmu --source "$q" --dist "$dist" \
+            --evidence artifacts/realtime-inputs/tools
           python3 -B tools/realtime_ci_inputs.py package --variant pmu --source "$q" --dist "$dist" \
             --evidence artifacts/realtime-inputs/tools
           manifest=$(python3 -B tools/realtime_ci_inputs.py verify --variant pmu --source "$q" --dist "$dist" \
@@ -260,7 +408,8 @@ jobs:
           git -C "$q" apply --check "$GITHUB_WORKSPACE/tools/qemu/cyxia-mttcg-cntpct.patch"
           git -C "$q" apply "$GITHUB_WORKSPACE/tools/qemu/cyxia-mttcg-cntpct.patch"
           git -C "$q" diff --check
-          ninja -C "$q/build" qemu-system-aarch64 2>&1 | tee "$dist/qemu-build.log"
+          python3 -B tools/realtime_ci_inputs.py build --variant production --source "$q" --dist "$dist" \
+            --evidence artifacts/realtime-inputs/tools
           python3 -B tools/realtime_ci_inputs.py package --variant production --source "$q" --dist "$dist" \
             --evidence artifacts/realtime-inputs/tools
           manifest=$(python3 -B tools/realtime_ci_inputs.py verify --variant production --source "$q" --dist "$dist" \
@@ -430,6 +579,9 @@ jobs:
           cargo test --locked --offline -p cyxia-kernel-core --features v0303-realtime-trial --test realtime_strict \
             2>&1 | tee "$out/rust.log"
           grep -Eq 'test result: ok\. [1-9][0-9]* passed;' "$out/rust.log"
+          cargo test --locked --offline -p cyxia-kernel-core --features v0303-realtime-trial \
+            --test v0303_rt_strict_production_admission 2>&1 | tee "$out/production-admission.log"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed;' "$out/production-admission.log"
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tests.host.test_v0303_realtime_strict \
             2>&1 | tee "$out/verifier-tests.log"
           CARGO_TARGET_DIR="$RUNNER_TEMP/rt-target" cargo build --locked --offline --release \
@@ -500,6 +652,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/realtime-default-host
+          host_phase_started=$(date +%s)
           cargo test --locked --offline -p cyxia-kernel-core -p cyxia-prototype -p cyxia-contracts \
             2>&1 | tee artifacts/realtime-default-host/rust.log
           RUSTC="$(rustup which rustc)" PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
@@ -508,19 +661,76 @@ jobs:
             tests.host.test_realtime_worker_settlement \
             tests.host.test_realtime_publication \
             tests.host.test_signed_startup_wait \
+            tests.host.test_signed_cpu0_handoff \
+            tests.host.test_signed_console_retry \
+            tests.host.test_signed_control_off \
+            tests.host.test_signed_d02_policy \
+            tests.host.test_cpu_capacity_contract \
+            tests.host.test_network_worker_polling \
+            tests.host.test_file_owner_copy \
+            tests.host.test_file_owner_turns \
+            tests.host.test_g1_if03_admission \
+            tests.host.test_g1_if04_finding_replay \
+            tests.host.test_g1_if06_custody \
+            tests.host.test_signed_control_snapshot \
+            tests.host.test_g1_if08_timer_oracle \
+            tests.host.test_g1_if09_recovery_replay \
+            tests.host.test_file_owner_cold_ack \
+            tests.host.test_signed_recovery_admission \
+            tools.test_v020_signed_budget \
             tests.host.test_realtime_observation \
             tests.host.test_v0303_realtime_default \
+            tests.host.test_v0303_cpu_pool \
+            tests.host.test_f02_rt_default_capture_replay \
+            tests.host.test_f02_rt_evidence_drain \
+            tests.host.test_f02_coordination_pacing \
+            tests.host.test_f02_rt_media_topup_recovery \
+            tests.host.test_f02_startup_decision_budget \
             tests.host.test_signed_worker_dispatch \
             tests.host.test_signed_scheduler_settlement \
             tests.host.test_native_arena_recovery \
             tests.host.test_signed_startup_packages \
             2>&1 | tee artifacts/realtime-default-host/host.log
+          host_phase_finished=$(date +%s)
+          printf '%s\n%s\n' "$host_phase_started" "$host_phase_finished" \
+            > artifacts/realtime-default-host/host-phase.unix
           python3 -B tools/verify_v0303_realtime_default.py run \
             --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
             --qemu-source "$RUNNER_TEMP/rt-qemu" \
             --output "$RUNNER_TEMP/rt-default-evidence" \
             > artifacts/realtime-default-host/native-run.json
           sha256sum -c artifacts/realtime-default-host/qemu.sha256
+      - name: Verify CPU0 soft real-time jobs and four-way GENERAL migration
+        if: ${{ !cancelled() && steps.qemu.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/realtime-default-host/qemu.sha256
+          python3 -B tools/verify_v0303_cpu_pool.py run \
+            --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
+            --qemu-source "$RUNNER_TEMP/rt-qemu" \
+            --output "$RUNNER_TEMP/cpu-pool-evidence" \
+            > artifacts/realtime-default-host/cpu-pool.json
+          sha256sum -c artifacts/realtime-default-host/qemu.sha256
+      - name: Verify isolated GENERAL domain and recovery accounting on four CPUs
+        if: ${{ !cancelled() && steps.qemu.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          sha256sum -c artifacts/realtime-default-host/qemu.sha256
+          python3 -B tools/verify_v0303_cpu_pool.py run --domain-budget-trial \
+            --qemu "$RUNNER_TEMP/rt-qemu/build/qemu-system-aarch64" \
+            --qemu-source "$RUNNER_TEMP/rt-qemu" \
+            --output "$RUNNER_TEMP/domain-budget-evidence" \
+            > artifacts/realtime-default-host/domain-budget.json
+          sha256sum -c artifacts/realtime-default-host/qemu.sha256
+      - name: Record the host-phase runner-speed proxy (diagnostic evidence only)
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python3 -B tools/realtime_ci_inputs.py host-phase \
+            --host-log artifacts/realtime-default-host/host.log \
+            --output artifacts/realtime-default-host/runner-speed.json \
+            --phase-file artifacts/realtime-default-host/host-phase.unix
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -529,6 +739,12 @@ jobs:
             artifacts/realtime-default-host
             ${{ runner.temp }}/rt-default-evidence
             !${{ runner.temp }}/rt-default-evidence/**/target/**
+            ${{ runner.temp }}/cpu-pool-evidence
+            !${{ runner.temp }}/cpu-pool-evidence/**/target/**
+            !${{ runner.temp }}/cpu-pool-evidence/**/*.raw
+            ${{ runner.temp }}/domain-budget-evidence
+            !${{ runner.temp }}/domain-budget-evidence/**/target/**
+            !${{ runner.temp }}/domain-budget-evidence/**/*.raw
           if-no-files-found: error
           retention-days: 14
   rt-soft-reference:

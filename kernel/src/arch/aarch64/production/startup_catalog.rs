@@ -199,14 +199,33 @@ pub(super) fn recovery_store(
                 "/startup-catalog/predecessor/recovery-store.sig"
             )),
         )?;
-        if previous.is_some_and(|prior| !current.is_some_and(|now| now.same_carrier(prior))) {
-            return Err(Error::Conflict);
+        match (previous, current) {
+            // Same-version successor: the signed carrier identity must stay
+            // pinned to the same protected file.
+            (Some(prior), Some(now)) if now.same_carrier(prior) => {}
+            // The only allowed cross-version transition is legacy v2 ->
+            // v3 migration. It requires a fresh, disjoint four-block
+            // carrier; the migration itself must already have sealed and
+            // verified that carrier before this signed locator switch.
+            // Downgrades and other mixed versions fail closed.
+            (
+                Some(RecoveryLocator::LegacyV2(prior)),
+                Some(RecoveryLocator::V3(now)),
+            ) if prior.inode_slot() != now.inode_slot()
+                && !ranges_overlap(prior.physical_blocks(), now.physical_blocks()) => {}
+            (None, _) => {}
+            _ => return Err(Error::Conflict),
         }
     }
     #[cfg(not(cyxia_network_predecessor))]
     let _ = predecessor;
     checkpoint()?;
     Ok(current)
+}
+
+#[cfg(all(cyxia_startup_catalog, cyxia_network_predecessor))]
+fn ranges_overlap(left: core::ops::Range<u32>, right: core::ops::Range<u32>) -> bool {
+    left.start < right.end && right.start < left.end
 }
 
 #[cfg(cyxia_startup_catalog)]
@@ -379,7 +398,7 @@ pub(super) fn qualify_realtime(
     CATALOG.qualify_realtime(config, manifest, signature)
 }
 
-#[cfg(all(cyxia_business_package, feature = "v0303-linux-process-trial"))]
+#[cfg(all(cyxia_business_package, cyxia_linux_process))]
 pub(super) fn qualify_linux_package(
     config: &VerifiedOfflineConfig<'_>,
     package_digest: [u8; 32],
@@ -482,7 +501,7 @@ pub(super) fn qualify_file_client(
 {
     use cyxia_kernel_core::security::startup_catalog_v0199::file_owner::FileClientGrant;
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
-    let verify = FileClientGrant::verify_dynamic_sdk;
+    let verify = FileClientGrant::verify_dynamic_sdk_for_slot;
     #[cfg(not(feature = "v0303-dynamic-runtime-trial"))]
     let verify = FileClientGrant::verify;
     #[cfg(not(feature = "v0303-segmented-runtime-trial"))]
@@ -502,6 +521,8 @@ pub(super) fn qualify_file_client(
         owner,
         grant.try_into().unwrap(),
         sig.try_into().unwrap(),
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        super::signed_business::GROUP_CPU,
     )
 }
 

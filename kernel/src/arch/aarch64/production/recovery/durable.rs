@@ -2,7 +2,8 @@
 
 use super::super::signed_resident::report_recovery as report;
 use super::{
-    ConfirmedBootPolicy, EVENTS, Error, INITIAL_WRITER_GENERATION, SLOTS, STOPPED_WRITERS, TAKEN,
+    ACCUMULATOR_COUNT, ConfirmedBootPolicy, EVENTS, Error, INITIAL_WRITER_GENERATION, SLOTS,
+    STOPPED_WRITERS, TAKEN,
     contain_terminal_block, scratch_blk,
 };
 use core::{
@@ -16,8 +17,12 @@ use cyxia_kernel_core::{
         epoch_redo_v0199::EpochBlockIo,
         file_index_v0199::BLOCK_BYTES,
         file_mount_v1::MountEvidence,
-        recovery_proof_store::{ProofPersistence, RecoveryLocator, RecoveryProofStore, Workspace},
-        recovery_proof_v2::{ACCUMULATOR_COUNT, RecoveryProofV2},
+        recovery_proof_store::{
+            LegacyRecoveryProofStoreV2, ProofPersistence, RecoveryLocator, RecoveryProofStore,
+            Workspace,
+        },
+        recovery_proof_v2::RecoveryProofV2,
+        recovery_proof_v3::pending_writer,
     },
 };
 
@@ -30,6 +35,7 @@ struct AuditCustody {
     store: RecoveryProofStore,
     epoch: u64,
     persisted_count: [u64; ACCUMULATOR_COUNT],
+    next_writer: usize,
     reader_online: bool,
     reported_pressure: u64,
     reported_saturation: u64,
@@ -53,13 +59,33 @@ pub(in super::super) fn open_durable(
     locator: RecoveryLocator,
     mounted: &MountEvidence,
     io: &mut impl EpochBlockIo,
-) -> Result<RecoveryProofStore, Error> {
+) -> Result<Option<RecoveryProofStore>, Error> {
     if cpu::slot() != 0 {
         return Err(Error::Unauthorized);
     }
     // SAFETY: one-shot CPU0 staging occurs before dispatch or installation.
     let work = unsafe { &mut *addr_of_mut!(WORK) };
-    RecoveryProofStore::open(locator, mounted, io, work)
+    match locator {
+        RecoveryLocator::V3(locator) => {
+            RecoveryProofStore::open_v3(locator, mounted, io, work).map(Some)
+        }
+        RecoveryLocator::LegacyV2(locator) => {
+            // Old CYXRPF01 carriers remain readable for validation and
+            // migration, but never become the live v3 writer. Do not trap
+            // the signed boot on an old locator: validate it read-only,
+            // report the retained inventory, then run without a durable
+            // audit store until the owner supplies a migrated v3 locator.
+            let store = LegacyRecoveryProofStoreV2::open(locator, mounted, io, work)?;
+            let (pending, retired) = store.inventory();
+            report(
+                "V020_SEC_S_RECOVERY_STORE_LEGACY_READONLY",
+                mounted.boot.boot_epoch,
+                pending,
+                retired,
+            );
+            Ok(None)
+        }
+    }
 }
 
 pub(in super::super) fn install_durable(
@@ -77,6 +103,7 @@ pub(in super::super) fn install_durable(
             store,
             epoch: 0,
             persisted_count: [0; ACCUMULATOR_COUNT],
+            next_writer: 0,
             reader_online: false,
             reported_pressure: 0,
             reported_saturation: 0,
@@ -267,13 +294,19 @@ fn pending_proof(hold: &AuditCustody) -> Option<usize> {
     if !hold.store.can_persist_proof() {
         return None;
     }
-    let available = 1 | STOPPED_WRITERS.load(Ordering::Acquire);
-    (0..ACCUMULATOR_COUNT).find(|&i| {
-        available & (1 << i) != 0 && EVENTS[i].load(Ordering::Acquire) > hold.persisted_count[i]
-    })
+    pending_writer(
+        cpu::registered_slot()?,
+        STOPPED_WRITERS.load(Ordering::Acquire),
+        hold.next_writer,
+        &hold.persisted_count,
+        |i| EVENTS[i].load(Ordering::Acquire),
+    )
 }
 
 fn take_proof(i: usize, epoch: u64) -> Result<RecoveryProofV2, Error> {
+    if i >= ACCUMULATOR_COUNT || cpu::registered_slot() != Some(0) {
+        return Err(Error::Unauthorized);
+    }
     let bit = 1 << i;
     if i != 0 && STOPPED_WRITERS.load(Ordering::Acquire) & bit == 0 {
         return Err(Error::Busy);
@@ -401,7 +434,10 @@ fn persist(
     let cpu = proof_cpu.ok_or(Error::Conflict)?;
     let proof = take_proof(cpu, hold.epoch)?;
     let outcome = hold.store.persist_proof(proof, &mut disk, work)?;
+    // Advance only after durable confirmation. A continuously active local
+    // slot must not starve the last stopped producer.
     hold.persisted_count[cpu] = proof.total_count;
+    hold.next_writer = (cpu + 1) % ACCUMULATOR_COUNT;
     (disk.checkpoint)()?;
     match outcome {
         ProofPersistence::Queued { .. } if cpu == 0 => report(

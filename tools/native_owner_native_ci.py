@@ -39,7 +39,8 @@ APPLICATION_REPORTS = {
                                     native_application_observation.CPU_BYTES),
 }
 LEGACY_CASES = ("jit", "jit-tombstone", "runtime-fork", "runtime-fork-vm", "runtime-thread", "runtime-continuation", "runtime-parallel", "provider", "provider-dynamic")
-CASES = (*LEGACY_CASES, "runtime-arena", "runtime-epoll")
+DERIVATION_CASES = ("runtime-linux-fork", "runtime-vfork", "runtime-vfork-exec")
+CASES = (*LEGACY_CASES, "runtime-arena", "runtime-epoll", *DERIVATION_CASES)
 JIT_CASES = ("jit", "jit-tombstone")
 FORK_CASES = ("runtime-fork", "runtime-fork-vm")
 PROVIDER_CASES = ("provider", "provider-dynamic")
@@ -49,6 +50,7 @@ PROVIDER_CASES = ("provider", "provider-dynamic")
 TASK_VM_PAGES = {
     "jit": 4, "jit-tombstone": 10,
     "runtime-fork": 4, "runtime-fork-vm": 5,
+    "runtime-linux-fork": 4, "runtime-vfork": 4, "runtime-vfork-exec": 4,
     "runtime-arena": 56,
     "runtime-epoll": 56,
     "runtime-thread": 4, "runtime-continuation": 4, "runtime-parallel": 4,
@@ -60,6 +62,26 @@ JIT_FIELDS = ("magic", "version", "begin_completed", "end_completed", "registere
               "last_publication_ack_mask", "content_generation", "pending_request",
               "last_completed_request", "retained_retire_request", "live_explicit_refs",
               "vm_physically_retired")
+# Diagnostic labels for the frozen control_rpc_v1::Error discriminants.
+# These are native RPC values, not Linux errno and not verdicts.
+NATIVE_RPC_ERRNO_NAMES = {
+    -1: "Auth",
+    -2: "Format",
+    -3: "Schema",
+    -4: "Stale",
+    -5: "Conflict",
+    -6: "Timeout",
+    -7: "Expired",
+    -8: "Capacity",
+    -9: "Budget",
+    -10: "Busy",
+    -11: "Unsupported",
+    -12: "Fault",
+    -13: "Again",
+    -14: "NoMemory",
+    -15: "NoSpace",
+    -16: "Io",
+}
 JIT_DIAGNOSTIC_MAGIC = 0x4359584A44473131
 JIT_DIAGNOSTIC_FIELDS = ("magic", "request_id", "session_id", "wire_command", "stage",
                          "native_errno", "started_ns", "finished_ns", "deadline_ns")
@@ -104,6 +126,20 @@ PARALLEL_MAGIC = 0x4359585041524131
 PARALLEL_FIELDS = ("magic", "version", "entered_cpu_mask", "max_contexts", "overlaps",
                    "returned_cpu_mask", "metadata_contentions", "outstanding_after_retirement",
                    "reserved_0", "reserved_1", "reserved_2", "reserved_3")
+PARALLEL_SETTLEMENT_MAGIC = 0x4359585053455431
+PARALLEL_SETTLEMENT_FIELDS = (
+    "state", "magic", "version", "cpu", "thread_id", "thread_generation",
+    "sequence", "window", "reserved_ns", "actual_ns", "error", "settled",
+    "reserved_0", "reserved_1", "reserved_2", "reserved_3",
+)
+# Fieldless cyxia_prototype::domains::Error discriminants, in enum order.
+TASKS_ERROR_NAMES = {
+    0: "Format", 1: "Auth", 2: "Schema", 3: "Stale", 4: "Capacity", 5: "Budget",
+    6: "Conflict", 7: "Expired", 8: "Unsupported", 9: "Busy", 10: "Again",
+    11: "NotFound", 12: "Exists", 13: "NotDirectory", 14: "IsDirectory",
+    15: "NotEmpty", 16: "Range", 17: "Io", 18: "Overflow", 19: "NotReady",
+    20: "ReadOnly",
+}
 FORK_SVCS = (29, 29, 59, 59, 25, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 FORK_VM_SVCS = (29, 29, 59, 59, 25, 222, 226, 29, 64, 260, 25, 94, 29, 25, 25, 25, 25, 63, 93)
 THREAD_SIGNAL_ROUND_SVCS = (135, 130, 136, 135, 135, 136)
@@ -258,6 +294,41 @@ def decode_parallel_progress(raw):
     return result
 
 
+def decode_parallel_settlement_diagnostic(raw):
+    """First failed non-IPC parallel dispatch settlement; never a verdict.
+
+    The record is published before request_failed_dispatch / request_retirement
+    selects the retained finalizer. It preserves the rejected dispatch
+    identity, reservation/actual pair and scheduler error that would otherwise
+    be visible only as the conservative exit code 125. Missing or torn samples
+    do not change any protected result.
+    """
+    require(len(raw) == 128, "unexpected parallel settlement diagnostic extent")
+    values = struct.unpack("<16Q", raw)
+    result = {"recorded": any(values), "authoritative": False, "static_bytes": 128,
+              "selection": "FIRST_NON_IPC_PARALLEL_SETTLEMENT_FAILURE",
+              "atomic_snapshot": False}
+    if not any(values):
+        return result
+    row = dict(zip(PARALLEL_SETTLEMENT_FIELDS, values, strict=True))
+    require(row["state"] == 2, "unpublished parallel settlement diagnostic")
+    require(row["magic"] == PARALLEL_SETTLEMENT_MAGIC and row["version"] == 1,
+            "unrecognized parallel settlement diagnostic header")
+    require(row["settled"] == 2, "parallel settlement diagnostic is not a rejected settlement")
+    require(0 <= row["cpu"] < 4, "unexpected parallel settlement diagnostic CPU")
+    require(row["thread_generation"] != 0, "missing parallel settlement thread generation")
+    result.update(raw_fields=row, published_sample_complete=True,
+                  identity={"cpu": row["cpu"], "thread_id": row["thread_id"],
+                            "thread_generation": row["thread_generation"]},
+                  dispatch={"sequence": row["sequence"], "window": row["window"],
+                            "reserved_ns": row["reserved_ns"], "actual_ns": row["actual_ns"],
+                            "excess_cpu_ns": max(0, row["actual_ns"] - row["reserved_ns"])},
+                  error=row["error"],
+                  error_name=TASKS_ERROR_NAMES.get(row["error"], "Unknown"),
+                  settled=False, settlement="rejected")
+    return result
+
+
 def decode_jit_diagnostic(raw):
     """Read the last Vm::jit error without making an execution verdict.
 
@@ -276,6 +347,7 @@ def decode_jit_diagnostic(raw):
     if row["native_errno"] >= 1 << 63:
         row["native_errno"] -= 1 << 64
     result.update(row)
+    result["native_errno_name"] = NATIVE_RPC_ERRNO_NAMES.get(row["native_errno"], "UNKNOWN")
     result["elapsed_ns"] = row["finished_ns"] - row["started_ns"]
     result["counter_regressed"] = row["finished_ns"] < row["started_ns"]
     result["stage_name"] = {
@@ -414,7 +486,7 @@ class NativeWorkload:
                                             *APPLICATION_REPORTS))
 
     def __init__(self, case, *, target_sdk=None, cxx_sources=None):
-        require(case in LEGACY_CASES, "unsupported native owner trial case")
+        require(case in (*LEGACY_CASES, *DERIVATION_CASES), "unsupported native owner trial case")
         self.case = case
         self.target_sdk, self.cxx_sources = target_sdk, cxx_sources
         self.source = ROOT / "tools/fixtures" / ("v0303-native-" + case + ".S")
@@ -435,7 +507,17 @@ class NativeWorkload:
             self.profile["max_contexts"] = 2
             self.svcs, self.phases = (FORK_SVCS if case in FORK_CASES else THREAD_SVCS), 14
             self.base_syscalls, self.base_request, self.minimum_faults = 1, int(case == "runtime-thread"), 0
-            if case in FORK_CASES:
+            if case in DERIVATION_CASES:
+                self.source = ROOT / "tools/fixtures/v0303-native-runtime-linux-derivation.S"
+                shared = case != "runtime-linux-fork"
+                self.profile.update(max_processes=2, linux_derivations=(
+                    runtime_input.LINUX_VFORK if shared else runtime_input.LINUX_FORK))
+                self.base_request, self.phases = 1, 11
+                parent_io, child_io = (63, 64) if case == "runtime-vfork" else (64, 63)
+                self.svcs = (172, 59, 220, 220, parent_io, 260, 260, 25, 25, 94,
+                             172, 173, *((221, 124) if shared else ()),
+                             *((221,) if case == "runtime-vfork-exec" else ()), child_io, 25, 25, 93)
+            elif case in FORK_CASES:
                 self.profile.update(role=1, allowed_child_roles=1 << 2, max_processes=2)
             else:
                 self.profile["max_threads_per_process"] = 2
@@ -468,6 +550,13 @@ class NativeWorkload:
             # neither optional observation may change the protected verdict.
             self.extra_reports["child-failure-diagnostic"] = ("V0303_NATIVE_CHILD_FAILURE_DIAGNOSTIC", 256)
             self.optional_observation_reports = self.optional_observation_reports | {"child-failure-diagnostic"}
+            # Only non-IPC group-parallel kernels compile this record. It
+            # preserves the rejected settlement cause that used to surface
+            # only as the conservative exit code 125.
+            self.extra_reports["parallel-settlement-diagnostic"] = (
+                "V0303_NATIVE_PARALLEL_SETTLEMENT_DIAGNOSTIC", 128)
+            self.optional_observation_reports = self.optional_observation_reports | {
+                "parallel-settlement-diagnostic"}
         if case in PROVIDER_CASES:
             self.source = ROOT / "tools/fixtures/v0303-native-provider.cc"
             self.extra_sources = tuple(dict.fromkeys((*self.extra_sources, *provider_input.INPUTS)))
@@ -534,7 +623,18 @@ class NativeWorkload:
                           child_entries_minimum=1, max_live_children=1,
                           initial_role=runtime_input.ROLES[self.profile["role"]],
                           execution_model="STATIC_SELF_CONTAINED")
-            if self.case in FORK_CASES:
+            if self.case in DERIVATION_CASES:
+                shared = self.case != "runtime-linux-fork"
+                result.update(expected_launches=1, expected_clones=0,
+                              expected_execs=int(self.case == "runtime-vfork-exec"),
+                              pipe_bytes_read=1, pipe_bytes_written=1,
+                              linux_derivations=self.profile["linux_derivations"],
+                              shared_vm_until=("exec" if self.case == "runtime-vfork-exec"
+                                               else "exit" if shared else None),
+                              checks=["separate signed rights", "parent and child PID returns",
+                                      "private FD flags and shared OFD", "single wait4 exit(37)",
+                                      "shared writes after failed exec" if shared else "private child writes"])
+            elif self.case in FORK_CASES:
                 result.update(expected_launches=1, expected_clones=0, expected_execs=0,
                               pipe_bytes_read=1, pipe_bytes_written=1,
                               checks=["protected child session", "Renderer sandbox before entry",
@@ -710,8 +810,12 @@ class NativeWorkload:
             obj, script = temporary / "owner.o", temporary / "owner.ld"
             script.write_text(process_fixture.native_fixture.LINKER if self.case in JIT_CASES
                               else RUNTIME_LINKER, encoding="ascii")
+            defines = []
+            if self.case in DERIVATION_CASES:
+                defines = [f"-DVFORK={int(self.case != 'runtime-linux-fork')}",
+                           f"-DEXEC={int(self.case == 'runtime-vfork-exec')}"]
             commands = [
-                [str(clang), "--target=aarch64-none-elf", "-c", str(self.source), "-o", str(obj)],
+                [str(clang), "--target=aarch64-none-elf", *defines, "-c", str(self.source), "-o", str(obj)],
                 [str(linker), "-flavor", "gnu", "-m", "aarch64elf", "-pie", "-z",
                  "max-page-size=4096", "-T", str(script), str(obj), "-o", str(output)],
             ]
@@ -778,7 +882,9 @@ class NativeWorkload:
                 "kernel does not embed the exact task-service grant and signature")
         require(manifest == runtime_input.encode_manifest(elf_digest, **self.profile),
                 "signed runtime manifest is not this case's exact finite profile")
-        message = runtime_input.SIGNATURE_LABEL + config_digest + elf_digest + sha256(manifest).digest()
+        domain = (runtime_input.LINUX_DERIVATION_LABEL if self.case in DERIVATION_CASES
+                  else runtime_input.SIGNATURE_LABEL)
+        message = domain + config_digest + elf_digest + sha256(manifest).digest()
         verify_signature(runtime_input.PUBLIC_KEY, message, signature)
         require(manifest in kernel and signature in kernel,
                 "kernel does not embed the exact runtime manifest and signature")
@@ -802,6 +908,8 @@ class NativeWorkload:
             "closure": [{"path": "linux-process.elf", "sha256": elf_digest.hex(), "bytes": len(elf),
                          "interpreter": None, "dynamic_dependencies": []}],
         }
+        if self.case in DERIVATION_CASES:
+            expected["linux_derivations"] = self.profile["linux_derivations"]
         require(prepared.get("native_inputs") == expected, "native manifest receipt differs from actual bytes")
 
     def verify_report(self, raw):
@@ -899,6 +1007,13 @@ class NativeWorkload:
             except ValueError as error:
                 child_failure = {"authoritative": False, "decode_error": str(error)}
             result["child_failure"] = child_failure
+        if "parallel-settlement-diagnostic" in self.extra_reports:
+            try:
+                settlement = decode_parallel_settlement_diagnostic(
+                    captures.get("parallel-settlement-diagnostic", b""))
+            except ValueError as error:
+                settlement = {"authoritative": False, "decode_error": str(error)}
+            result["parallel_settlement_failure"] = settlement
         if "fork-retirement-observation" in self.extra_reports:
             try:
                 fork_retirement = decode_fork_retirement_observation(
@@ -946,7 +1061,9 @@ class NativeWorkload:
                     "bytes_read": int(not threaded), "bytes_written": int(not threaded),
                     "retired_children": 1, "live_ofd_refs": 0, "pending_waits": 0,
                     "clear_tid_stores": int(threaded), "identity_rejects": 0}
-        if self.case == "runtime-continuation":
+        if self.case == "runtime-vfork-exec":
+            expected.update(execs=1)
+        elif self.case == "runtime-continuation":
             expected.update(launches=0, clones=2, execs=0, bytes_read=1, bytes_written=1,
                             retired_children=2, clear_tid_stores=2)
         elif self.case in PROVIDER_CASES:

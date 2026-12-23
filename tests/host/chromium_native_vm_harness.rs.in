@@ -5,6 +5,8 @@
 //! FrameMeta lifecycle, PTE formats, TLBI and window instructions are counted seams.
 #![allow(dead_code)]
 extern crate self as cyxia_kernel_core;
+extern crate self as cyxia_contracts;
+pub const CPU_CAPACITY: usize = 8;
 
 mod control_plane {
     // ACTUAL_IDENTITY
@@ -417,11 +419,12 @@ mod production {
     // it never turns a broadcast into acknowledgements from absent CPUs.
     mod tlb_requests {
         use super::*;
+        const CAPACITY: usize = cyxia_contracts::CPU_CAPACITY;
         #[derive(Clone, Copy)]
-        struct Request { binding: OwnerBinding, fence: u64, generations: [u64; 4], ack: u64 }
+        struct Request { binding: OwnerBinding, fence: u64, generations: [u64; CAPACITY], ack: u64 }
         thread_local! { static REQUEST: RefCell<Option<Request>> = const { RefCell::new(None) }; }
         pub(super) fn reset() { REQUEST.with(|r| *r.borrow_mut() = None); }
-        pub(super) fn start(binding: OwnerBinding, fence: u64, generations: [u64; 4]) -> Result<(), SvcError> {
+        pub(super) fn start(binding: OwnerBinding, fence: u64, generations: [u64; CAPACITY]) -> Result<(), SvcError> {
             if owner_context::authorize(binding.subject())?.0 != binding { return Err(SvcError::Stale); }
             REQUEST.with(|r| {
                 let mut request = r.borrow_mut();
@@ -445,7 +448,7 @@ mod production {
                 }
             });
         }
-        pub(super) fn completed(binding: OwnerBinding, fence: u64, generations: [u64; 4]) -> Result<u64, SvcError> {
+        pub(super) fn completed(binding: OwnerBinding, fence: u64, generations: [u64; CAPACITY]) -> Result<u64, SvcError> {
             REQUEST.with(|r| r.borrow().filter(|q| q.binding == binding && q.fence == fence && q.generations == generations)
                 .map(|q| q.ack).ok_or(SvcError::Stale))
         }
@@ -738,7 +741,7 @@ mod production {
             let capacity = BoundVmCapacity::bind(HardwareCapabilities {
                 user_va_bits: 39, page_bytes: PAGE as u64, pool_pages: 8192,
             }, ImplementationLimits {
-                vm: profile.vm, region_slots: REGION_SLOTS as u16, sparse_pages: SPARSE_PAGE_SLOTS as u16,
+                vm: profile.vm, region_slots: REGION_SLOTS as u16, sparse_pages: SPARSE_PAGE_SLOTS as u32,
                 receipt_slots: RECEIPTS as u16, transition_pages: MAX_PAGES as u16,
                 backing_objects: 4, mapping_references: 32,
             }, profile, core::mem::size_of::<Vm>() as u64 + PAGE_STATE_BYTES).unwrap();
@@ -2423,6 +2426,22 @@ mod production {
             assert!(v.owned.iter().all(Option::is_none));
             assert!(v.tables.paths.is_empty());
             LEDGER.with(|l| { let l = l.borrow(); assert!(l.pins.is_empty() && l.retained.is_empty() && l.shares.is_empty()); });
+        }
+
+        #[cfg(feature = "v0303-dynamic-runtime-trial")]
+        #[test]
+        fn dynamic_exit_defers_ack_and_release_after_breaking_a_leaf() {
+            let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
+            let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, 1, Protection::ReadWrite, false)));
+            finish_anonymous_fault(&mut v, address, true);
+            let before = exit_step_snapshot(&v);
+            assert_eq!(v.try_retire_step(), Err(Errno::Again));
+            assert!(v.retiring && v.retirement_invalidated && !v.retired);
+            assert!(v.retirement_key.is_some());
+            assert_eq!(exit_step_snapshot(&v), before, "do not reclaim in the validation turn");
+            assert!(v.states.get(0, 0).unwrap().retirement_pin);
+            assert_eq!(v.retirement_batch[0], Some((0, 0)));
+            finish_paid_exit(&mut v);
         }
 
         #[test]

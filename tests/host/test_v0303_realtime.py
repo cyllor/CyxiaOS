@@ -1,11 +1,12 @@
 """Independent R1.2 trace checks. Synthetic rows never count as guest runs."""
+import json
 import struct
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 import zlib
 
-from tools.verify_v0303_realtime import check, decode, replay
+from tools.verify_v0303_realtime import check, decode, identity, replay
 
 
 def frame(seq, payload):
@@ -103,6 +104,15 @@ class RealtimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(bad)
 
+    def test_separate_trial_backend_is_part_of_the_capture_identity(self):
+        proof = identity()
+        sources = proof["capture_sources_sha256"]
+        backend = "kernel/src/arch/aarch64/smp/realtime/trial.rs"
+        self.assertIn("kernel/src/arch/aarch64/smp/realtime.rs", sources)
+        self.assertIn(backend, sources)
+        self.assertEqual(proof["execution_source"], backend)
+        self.assertNotIn("kernel/src/arch/aarch64/smp/realtime/strict.rs", sources)
+
     def test_raw_replay_cannot_substitute_for_matching_capture_records(self):
         with TemporaryDirectory() as temp:
             path = Path(temp)
@@ -112,6 +122,11 @@ class RealtimeTests(unittest.TestCase):
                 raw += frame(i, f"{name} a={a} b={b} c={c}\n".encode())
             uart.write_bytes(raw)
             self.assertEqual(replay(uart), check(events()))
+            archived = identity()
+            archived["capture_sources_sha256"].pop("kernel/src/arch/aarch64/smp/realtime/trial.rs")
+            (path / 'inputs.json').write_text(json.dumps(archived))
+            with self.assertRaisesRegex(ValueError, "archived trial"):
+                replay(path)
             (path / 'inputs.json').write_text('{"scope":"SERIAL_V1"}')
             (path / 'result.json').write_text('{"formal_verdict":true}')
             with self.assertRaises(ValueError):

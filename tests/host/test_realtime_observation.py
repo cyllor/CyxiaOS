@@ -32,14 +32,22 @@ def source_program():
     consumer = "\n".join(block(source, signature) for signature in (
         "pub(super) fn trace_pending(", "pub(super) fn queue_trace(",
     ))
-    return HARNESS.replace("// ACTUAL_QUEUE", queue + consumer)
+    # Host layout pins read the actual production constants/structs. No
+    # shadow capacity, event layout or trace byte total is declared below.
+    capacity = (
+        "\npub(super) const CAPACITY: usize = RECORDS;"
+        "\npub(super) const EVENT_BYTES: usize = core::mem::size_of::<Event>();"
+        "\npub(super) const RECORD_BYTES: usize = core::mem::size_of::<Trace<RECORDS>>();"
+        "\npub(super) const RING_BYTES: usize = core::mem::size_of::<[Trace<RECORDS>; CPUS]>();"
+    )
+    return HARNESS.replace("// ACTUAL_QUEUE", queue + consumer + capacity)
 
 
 HARNESS = r'''
 #![allow(dead_code, unused_imports)]
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-const BUSINESS_CORES:usize=3;
+const BUSINESS_RECORDS:usize=4;
 #[derive(Debug,PartialEq)] enum Error {Denied,Invalid}
 mod cpu {
     use super::*;
@@ -89,9 +97,9 @@ mod production {
     #[test]
     fn persistent_overflow_cannot_starve_already_recorded_events() {
         let mut out=OutputQueue::<128>::new();
-        for value in 0..128 {adapter::publish(1,value);}
+        for value in 0..adapter::CAPACITY as u64 {adapter::publish(1,value);}
         let mut records=Vec::new();
-        for value in 128..144 {
+        for value in adapter::CAPACITY as u64..adapter::CAPACITY as u64+16 {
             adapter::publish(1,value); // keep adding loss while full
             if let Some(row)=adapter::consume(&mut out).unwrap() {
                 if row.starts_with("RT_SETTLE") {records.push(row);}
@@ -99,6 +107,59 @@ mod production {
         }
         assert!(!records.is_empty(),"loss reporting starved all retained events");
         assert_eq!(records[0],"RT_SETTLE a=1 b=0 c=0");
+    }
+    #[test]
+    fn capacity_pins_192_records_and_24812_trace_bytes() {
+        // The owner-approved capacity is a real layout change, not a rename.
+        // Each Event stays 4x u64; Trace<192> adds the four atomic counters,
+        // the loss flag and alignment: 6,144 + 33 -> 6,184 B. Four CPUs are
+        // 24,736 B; the adapter atomics add 76 B for 24,812 B total.
+        assert_eq!(adapter::EVENT_BYTES,32);
+        assert_eq!(adapter::CAPACITY,192);
+        assert_eq!(adapter::RECORD_BYTES,6184);
+        assert_eq!(adapter::RING_BYTES,24736);
+        assert_eq!(adapter::TRACE_BYTES,24812);
+        assert_eq!(adapter::TRACE_BYTES-adapter::RING_BYTES,76);
+    }
+    #[test]
+    fn exactly_192_events_are_retained_without_loss() {
+        let mut out=OutputQueue::<128>::new();
+        for value in 0..adapter::CAPACITY as u64 {adapter::publish(1,value);}
+        let mut records=Vec::new();
+        while let Some(row)=adapter::consume(&mut out).unwrap() {
+            assert!(!row.starts_with("RT_TRACE_LOST"),"capacity records must stay loss-free: {row}");
+            records.push(row);
+        }
+        assert_eq!(records.len(),192);
+        assert_eq!(records[0],"RT_SETTLE a=1 b=0 c=0");
+        assert_eq!(records[191],"RT_SETTLE a=1 b=191 c=191");
+        assert!(!adapter::is_pending());
+    }
+    #[test]
+    fn the_193rd_event_reports_loss_and_retained_records_stay_ordered() {
+        let mut out=OutputQueue::<128>::new();
+        for value in 0..adapter::CAPACITY as u64 {adapter::publish(1,value);}
+        adapter::publish(1,999); // 193rd event cannot be retained
+        let mut rows=Vec::new();
+        while let Some(row)=adapter::consume(&mut out).unwrap() {rows.push(row);}
+        assert_eq!(rows.len(),193);
+        // Loss is reported (never silently dropped) before the retained prefix.
+        assert_eq!(rows[0],"RT_TRACE_LOST a=1 b=1 c=0");
+        assert_eq!(rows[1],"RT_SETTLE a=1 b=0 c=0");
+        assert_eq!(rows[192],"RT_SETTLE a=1 b=191 c=191");
+        assert!(!rows.iter().any(|row|row.contains("b=999")),"the overflowing event is not retained");
+        assert!(!adapter::is_pending(),"loss report and all retained records must retire");
+    }
+    #[test]
+    fn overflow_beyond_capacity_keeps_an_exact_sticky_loss_count() {
+        let mut out=OutputQueue::<128>::new();
+        for value in 0..adapter::CAPACITY as u64+8 {adapter::publish(1,value);}
+        let rows=(0..adapter::CAPACITY+8).filter_map(|_|adapter::consume(&mut out).unwrap()).collect::<Vec<_>>();
+        assert_eq!(rows.len(),193);
+        assert_eq!(rows[0],"RT_TRACE_LOST a=1 b=8 c=0");
+        assert_eq!(rows[1],"RT_SETTLE a=1 b=0 c=0");
+        assert_eq!(rows[192],"RT_SETTLE a=1 b=191 c=191");
+        assert!(!adapter::is_pending());
     }
     #[test]
     fn output_rejection_preserves_the_exact_front_record() {
@@ -142,7 +203,7 @@ mod production {
     #[test]
     fn full_cpu_does_not_starve_another_producer() {
         let mut out=OutputQueue::<128>::new();
-        for value in 0..129 {adapter::publish(0,value);}
+        for value in 0..adapter::CAPACITY as u64+1 {adapter::publish(0,value);}
         adapter::publish(1,999);
         let rows=(0..3).filter_map(|_|adapter::consume(&mut out).unwrap()).collect::<Vec<_>>();
         assert!(rows.iter().any(|r|r=="RT_SETTLE a=1 b=999 c=999"));
@@ -169,6 +230,10 @@ class RealtimeObservation(unittest.TestCase):
         # Each case is a separate process because the native buffers are static.
         for case in (
             "persistent_overflow_cannot_starve_already_recorded_events",
+            "capacity_pins_192_records_and_24812_trace_bytes",
+            "exactly_192_events_are_retained_without_loss",
+            "the_193rd_event_reports_loss_and_retained_records_stay_ordered",
+            "overflow_beyond_capacity_keeps_an_exact_sticky_loss_count",
             "output_rejection_preserves_the_exact_front_record",
             "busy_output_does_not_retire_or_replace_an_observation",
             "full_cpu_does_not_starve_another_producer",

@@ -349,7 +349,8 @@ def input_hashes():
     files = [TABLES, WINDOW, WINDOW_PATH, MAINTENANCE, MAINTENANCE_ARCH, MAINTENANCE_ASM,
              COPY_WINDOW, ALIASES, SMP, FIXED, FILE_OWNER, TRAP, RESIDENT,
              NATIVE, TABLES.parent / "pool.rs", NATIVE.parent / "task_services/root_provenance.rs",
-             SERVICES, BUSINESS, TEMPLATE, SHARED_PROBE, NATIVE_BACKING, Path(__file__),
+             SERVICES, BUSINESS, BUSINESS.with_name("service_placement.rs"),
+             TEMPLATE, SHARED_PROBE, NATIVE_BACKING, Path(__file__),
              Path(__file__).with_name("test_chromium_native_vm.py"), ROOT / "Cargo.toml",
              ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml",
              ROOT / "crates/arch-aarch64/src/entry.S", ROOT / "crates/arch-aarch64/src/vectors.S"]
@@ -376,14 +377,29 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             "pub(crate) unsafe fn read(self)", "pub(crate) unsafe fn write(self,")),
         "// ACTUAL_PARENT_CONSTANTS": "\n".join([
             *(declaration(business, name) for name in (
-                "PAGE", "IMAGE_BYTES", "BUSINESS_CORES", "CLOSED", "BUSINESS_FAULT")),
-            # Only the enclosing host module depth differs for this constant.
+                "PAGE", "IMAGE_BYTES", "BUSINESS_CORES", "BUSINESS_RECORDS", "CLOSED",
+                "BUSINESS_FAULT")),
+            block(business, "fn business_record("),
+            block(business, "pub(super) fn record_slot("),
+            # Only the signed grant bytes and enclosing module depth are fixtures.
+            "#[path = " + json.dumps(str(BUSINESS.with_name("service_placement.rs")))
+            + "] mod service_placement;",
+            "const GRANTS: &[u8; 32] = &{ let mut grant = [0; 32]; grant[24] = 2; grant };",
+            declaration(services, "GROUP_SLOT").replace("super::super::service_placement::",
+                                                         "service_placement::"),
             *(declaration(services, name).replace("pub(in super::super) ", "")
               for name in ("GROUP_CPU", "OWNER_ASID")),
             *(declaration(native, name) for name in ("DIRECT_FLAGS", "MAX_PAGES")),
             declaration(native, "TABLE_PATH_SLOTS"),
             declaration(native, "CAPACITY_PROFILE"), declaration(native, "REGION_SLOTS"),
+            "mod settlement { pub(super) fn slot_occupied(_: usize) -> bool { false } }",
+            block(business, "pub(super) fn cpu0_settlement_busy("),
         ]),
+        "// ACTUAL_UNIFIED_SLOTS": (
+            "#[path = "
+            + json.dumps(str(BUSINESS.with_suffix("") / "unified_slots.rs"))
+            + "]\n    mod unified_slots;"
+        ),
         "// ACTUAL_PARENT_LAYOUTS": "\n".join([
             page, block(smp, "impl Page {"),
             block(business, "struct Backing {", True), block(business, "impl Backing {"),
@@ -400,6 +416,7 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
         "// ACTUAL_EXECUTION_ROUTINES": "\n".join([
             re.search(r"(?m)^static ACTIVE:.*;$", business).group(0),
             re.search(r"(?m)^static STOPPED_ROOTS:.*;$", business).group(0),
+            declaration(business, "CPU0_GENERAL_RECORD"),
             declaration(business, "TRACKED_CPUS"),
             re.search(r"(?m)^static TRACKED_ACTIVE:.*;$", business).group(0),
             re.search(r"(?m)^static TRACKED_STOPPED:.*;$", business).group(0),
@@ -411,6 +428,9 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             block(business, "fn entry_mailboxes("),
             block(business, "pub(in super::super) fn tracked_entry_active(").replace("pub(in super::super)", "pub(crate)"),
             block(business, "pub(in super::super) fn verify_tracked_capture(").replace("pub(in super::super)", "pub(crate)"),
+            block(business, "pub(in super::super) fn cpu0_business_entry_active(").replace(
+                "pub(in super::super)", "pub(crate)"),
+            block(business, "pub(super) fn cpu0_entry_quiescent("),
             block(business, "fn with_fixed_table_ledger<T>("),
             block(business, "fn enter("),
             block(business, "fn entry_fault("),

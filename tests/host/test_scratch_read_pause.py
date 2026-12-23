@@ -26,6 +26,15 @@ def source(boot, dynamic=True):
     timer = timer.replace("// ACTUAL_WAIT", wait + "\n" + pause)
     timer = timer.replace("// ACTUAL_CALL", call)
     timer = timer.replace("// ACTUAL_SECONDARY", waits.secondary_source())
+    timer = timer.replace(
+        "// ACTUAL_UNIFIED_SLOTS",
+        '#[path = "'
+        + str(block.ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs")
+        + '"]\n    mod unified_slots;\n'
+        "    fn business_record(slot: usize) -> usize {\n"
+        "        unified_slots::record_of(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT))\n"
+        "    }",
+    )
     # READ pauses run on CPU0. The shared worker cases move to CPU1 only
     # after the host has explicitly selected its secondary timer model.
     timer = timer.replace("pub fn slot() -> usize { 1 }",

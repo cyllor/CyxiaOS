@@ -13,6 +13,29 @@ from pathlib import Path
 
 REFERENCE_SOURCES = frozenset((
     "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
+    "crates/contracts/src/task_capacity.rs",
+    "crates/kernel-core/src/control_plane/cpu0_v0199.rs",
+    "crates/kernel-core/src/control_plane/d02_profile.rs",
+    "crates/kernel-core/src/security/process.rs",
+    "crates/kernel-core/src/security/startup_catalog_v0199/file_owner.rs",
+    "crates/prototype/src/domains/tasks.rs",
+    "crates/prototype/src/domains/tasks/scheduler/profile.rs",
+    "crates/prototype/src/domains/tasks/spawn.rs",
+    "kernel/src/arch/aarch64/production/authorized.rs",
+    "kernel/src/arch/aarch64/production/service_placement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/pool.rs",
+    "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs",
+    # The signed group, its creation policy and stopped execution remain
+    # live across scheduler turns. Bind the implementations as well as the
+    # parent modules declaring them.
+    "crates/kernel-core/src/control_plane/d02_policy_origin.rs",
+    "crates/kernel-core/src/control_plane/rule_profile_v2.rs",
+    "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs",
+    "kernel/src/arch/aarch64/production/signed_business/completion_supply.rs",
+    "kernel/src/arch/aarch64/production/signed_business/pool/affinity.rs",
+    "kernel/src/arch/aarch64/production/signed_control/native/apply.rs",
+    "kernel/src/arch/aarch64/production/signed_control/native/observation.rs",
+    "kernel/src/arch/aarch64/production/signed_d02.rs",
     # Include the concrete owner state and its embedded metadata types. A
     # changed child module must invalidate the binding even when its parent's
     # module declaration and size_of expression remain byte-identical.
@@ -61,6 +84,9 @@ REFERENCE_SOURCES = frozenset((
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/fork_retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/linux_fork.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/vfork.rs",
+    "crates/kernel-core/src/security/inheritance_matrix.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/runtime_registry.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/managed_roots.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/root_provenance.rs",
@@ -77,6 +103,7 @@ REFERENCE_SOURCES = frozenset((
     "crates/driver-gicv2/src/lib.rs",
     "crates/posix/src/lib.rs",
     "crates/posix/src/executable.rs",
+    "crates/posix/src/process_identity.rs",
     "crates/posix/src/executable/paged.rs",
     "crates/posix/src/auxv.rs",
     "crates/posix/src/limits.rs",
@@ -134,6 +161,10 @@ REFERENCE_SOURCES = frozenset((
     "kernel/build/business_realtime.rs",
     "kernel/build/startup_catalog.rs",
     "kernel/src/arch/aarch64/production/signed_business.rs",
+    "kernel/src/arch/aarch64/production/signed_business/linux_static.rs",
+    "kernel/src/arch/aarch64/production/realtime_policy.rs",
+    "kernel/src/arch/aarch64/production/strict_realtime.rs",
+    "kernel/src/arch/aarch64/smp/realtime.rs",
     "kernel/src/arch/aarch64/production/signed_business/settlement.rs",
     "kernel/src/arch/aarch64/production/signed_business/settlement/mailbox.rs",
     "kernel/src/arch/aarch64/production/signed_business/settlement_finish.rs",
@@ -332,7 +363,11 @@ def evaluate_capacity(value, *, hardware_pool_pages=None, actual_metadata_bytes=
             if key != "metadata_bytes":
                 require(vm[key] * page < 1 << 64, "VM dimension byte conversion overflow")
         for key in slots:
-            uint(entry.get(key), name + "." + key, positive=True, maximum=65535)
+            # sparse_pages was widened to u32 on 2026-12-22 (T13 option-A
+            # prerequisite): a V4 entry span of 86,987 pages does not fit
+            # u16::MAX. The remaining structural counters stay u16.
+            uint(entry.get(key), name + "." + key, positive=True,
+                 maximum=(1 << 32) - 1 if key == "sparse_pages" else 65535)
     uint(deployment.get("revision"), "deployment.revision", positive=True, maximum=(1 << 32) - 1)
     for key in dimensions:
         require(deployment["vm"][key] <= implementation["vm"][key], "Deployment exceeds build VM limit: " + key)

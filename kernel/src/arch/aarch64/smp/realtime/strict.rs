@@ -1,9 +1,13 @@
 //! Ten distinct, pre-mapped EL0 roots. All work is local to CPU0. Keep UART
 //! and heap activity outside the measured dispatch loop. No hardware issuer.
 use super::*;
+use crate::smp::strict_realtime::{Executor, Measured, Step, StrictBoot, drive_serial, install};
 use core::num::NonZeroU16;
-use cyxia_kernel_core::v0302::scheduling::realtime::strict::{
-    Action, Approval, Demand, Epochs, Fault, Mode, Periodic, Profile, Schedule, Supply,
+use cyxia_kernel_core::v0302::scheduling::{
+    Error as OwnerError, Execution,
+    realtime::strict::{
+        Approval, Demand, Dispatch, Epochs, Fault, Mode, Periodic, Profile, Schedule, Supply,
+    },
 };
 
 const N: usize = 10;
@@ -22,7 +26,7 @@ const LIVE: Epochs = Epochs {
     platform: ONE,
     counter: ONE,
 };
-const _: () = assert!(super::super::PRIVATE_SPACES > N);
+const _: () = assert!(crate::smp::PRIVATE_SPACES > N);
 type Set = Schedule<N, JOBS>;
 
 fn terms(i: usize) -> u64 {
@@ -131,21 +135,67 @@ impl Trace {
     }
 }
 
-fn interval(cpu: CpuRef, cap: &Capture) -> Interval {
-    let sample = |ticks| ExecutionSample {
-        cpu,
-        counter_generation: ONE,
-        ticks,
-    };
-    Interval {
-        start: instant(cap.start),
-        end: instant(cap.end),
-        execution: ExecutionTime::measure(
-            sample(cap.before),
-            sample(cap.after),
-            Nz::new(timer::cpu_frequency()).unwrap(),
-        )
-        .ok(),
+/// Only the fixture's context mapping and injected workload live here.
+/// The admission mode is Trial. Alarm selection, counter checks, exact
+/// settlement and per-job publication run through the native driver.
+struct TrialExecutor<'a> {
+    cpu: CpuRef,
+    contexts: &'a mut [user::Context; N],
+    returned: Option<(Dispatch, Capture)>,
+    confirmed: bool,
+}
+
+impl Executor for TrialExecutor<'_> {
+    fn enter(&mut self, dispatch: Dispatch) -> Option<Measured> {
+        let i = dispatch.index();
+        let owner = dispatch.run().execution().owner();
+        assert_eq!(owner.cpu, self.cpu);
+        assert_eq!(owner.task, TaskId::new((i + 1) as u32).unwrap());
+        assert_eq!(cpu::slot(), 0);
+        assert!(self.returned.is_none());
+        let ticket = dispatch.run().ticket();
+        let seq = ticket.job().sequence.get();
+        let injection = i == LAST && seq == 3;
+        let initial = i as u64 + (seq - 1) * N as u64;
+        if ticket.serial() == 1 {
+            self.contexts[i] = computation(i, if injection { u64::MAX } else { terms(i) }, initial);
+        }
+        let expected = initial + terms(i) * (terms(i) + 1) / 2;
+        let cap = execute_checked(&mut self.contexts[i], i, dispatch.alarm().time.0, expected);
+        let sample = |ticks| ExecutionSample {
+            cpu: self.cpu,
+            counter_generation: ONE,
+            ticks,
+        };
+        let measured = Measured {
+            start: instant(cap.start),
+            end: instant(cap.end),
+            before: sample(cap.before),
+            after: sample(cap.after),
+            exit: if cap.kind == 9 {
+                Exit::Preempted
+            } else {
+                Exit::Published(cap.result)
+            },
+        };
+        // execute_checked returns after leaving the private root and saving
+        // its exact context. The timer interrupt alone never sets this slot.
+        self.returned = Some((dispatch, cap));
+        Some(measured)
+    }
+
+    fn confirm_stop(&mut self, execution: Execution) -> Result<(), OwnerError> {
+        let (dispatch, cap) = self.returned.as_ref().ok_or(OwnerError::Unproven)?;
+        if self.confirmed
+            || dispatch.run().execution() != execution
+            || cpu::slot() != 0
+            || self.contexts[dispatch.index()].kind != cap.kind
+            || !matches!(cap.kind, 8 | 9)
+        {
+            return Err(OwnerError::Unproven);
+        }
+        self.confirmed = true;
+        Ok(())
     }
 }
 
@@ -168,6 +218,20 @@ pub(super) fn run() -> ! {
     let mut trace = [Trace::default(); JOBS * (LEASES as usize + 1)];
     let anchor = now().time.0 + 100 * MS;
     let p = profile(cpu, anchor);
+    // Exercise the same native production gate with this board's actual
+    // absence of a direct-supply reservation and a hardware issuer. A failed
+    // attempt must leave the original registry free for the isolated trial.
+    assert!(matches!(
+        install::<N, JOBS, 1>(Some(StrictBoot {
+            profile: p.clone(),
+            topology: &top,
+            registry: &mut registry,
+            now: now(),
+            live: None,
+            qualification: None,
+        })),
+        Err(Fault::Unqualified)
+    ));
     // The embedded fixture is trusted only for trial requests. A strict
     // request with the same profile and no hardware evidence must fail.
     let denied = matches!(
@@ -201,10 +265,30 @@ pub(super) fn run() -> ! {
     let mut filled = 0;
     let mut interrupted = 0;
     for row in &mut trace {
+        let mut owner = TrialExecutor {
+            cpu,
+            contexts: &mut contexts,
+            returned: None,
+            confirmed: false,
+        };
+        let mut seal = 0;
         let selected = now();
-        match set.dispatch(&top, LIVE, selected).unwrap() {
-            Action::Finished => panic!("overrun escaped"),
-            Action::IdleUntil(until) => {
+        let result = drive_serial(
+            &mut set,
+            &top,
+            LIVE,
+            selected,
+            Nz::new(timer::cpu_frequency()).unwrap(),
+            &mut owner,
+            || {
+                let high = now();
+                seal = high.time.0;
+                Ok((high, LIVE))
+            },
+        );
+        match result {
+            Ok(Step::Finished) => panic!("overrun escaped"),
+            Ok(Step::IdleUntil(until)) => {
                 let cap = execute(&mut context(N), N, until.time.0);
                 assert_eq!(cap.kind, 9);
                 *row = Trace {
@@ -216,42 +300,13 @@ pub(super) fn run() -> ! {
                 };
                 filled += 1;
             }
-            Action::Enter(d) => {
+            Ok(Step::Settled) | Err(Fault::Budget) => {
+                assert!(owner.confirmed);
+                let (d, cap) = owner.returned.unwrap();
                 let i = d.index();
                 let ticket = d.run().ticket();
                 let seq = ticket.job().sequence.get();
                 let injection = i == LAST && seq == 3;
-                let initial = i as u64 + (seq - 1) * N as u64;
-                if ticket.serial() == 1 {
-                    contexts[i] =
-                        computation(i, if injection { u64::MAX } else { terms(i) }, initial);
-                }
-                let expected = initial + terms(i) * (terms(i) + 1) / 2;
-                let cap = execute_checked(&mut contexts[i], i, d.alarm().time.0, expected);
-                let exit = if cap.kind == 9 {
-                    Exit::Preempted
-                } else {
-                    Exit::Published(cap.result)
-                };
-                let mut seal = 0;
-                let result = set.settle(
-                    &top,
-                    d,
-                    interval(cpu, &cap),
-                    exit,
-                    |run| {
-                        // execute_checked returned only after this CPU left
-                        // the exact private root and saved its EL0 context.
-                        assert_eq!(run, d.run().execution());
-                        assert_eq!(run.owner().task, TaskId::new((i + 1) as u32).unwrap());
-                        Ok(())
-                    },
-                    || {
-                        let high = now();
-                        seal = high.time.0;
-                        (high, LIVE)
-                    },
-                );
                 let b = set.budget(i).unwrap();
                 *row = Trace {
                     index: i as u64,
@@ -277,11 +332,12 @@ pub(super) fn run() -> ! {
                     assert_eq!(set.dispatch(&top, LIVE, now()), Err(Fault::Budget));
                     break;
                 }
-                result.unwrap();
+                assert_eq!(result, Ok(Step::Settled));
                 if cap.kind == 9 && i == LAST {
                     interrupted += 1;
                 }
             }
+            Err(fault) => panic!("strict trial failed: {fault:?}"),
         }
     }
     assert_eq!(set.fault(), Some(Fault::Budget));
@@ -339,5 +395,5 @@ pub(super) fn run() -> ! {
         set.receipts().count() as u64,
         u64::from(set.mode().is_some()),
     );
-    super::super::super::halt()
+    crate::halt()
 }

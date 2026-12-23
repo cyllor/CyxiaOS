@@ -8,13 +8,13 @@ use super::*;
 use core::sync::atomic::AtomicUsize;
 use cyxia_contracts::realtime::PeriodicContract;
 use cyxia_kernel_core::console::OutputQueue;
-use cyxia_kernel_core::security::realtime::{REALTIME_BYTES, VerifiedRealtime};
+use cyxia_kernel_core::security::realtime::VerifiedRealtime;
 use cyxia_prototype::domains::{
     Error as ScheduleError,
     tasks::{Dispatch, RealtimeFailure, RealtimeStatus},
 };
 
-const MANIFEST: &[u8; REALTIME_BYTES] = include_bytes!(concat!(
+const MANIFEST: &[u8] = include_bytes!(concat!(
     env!("OUT_DIR"),
     "/startup-catalog/business-realtime.bin"
 ));
@@ -22,8 +22,8 @@ const SIGNATURE: &[u8; 64] = include_bytes!(concat!(
     env!("OUT_DIR"),
     "/startup-catalog/business-realtime.sig"
 ));
-const CPUS: usize = BUSINESS_CORES + 1;
-const RECORDS: usize = 128;
+const CPUS: usize = BUSINESS_RECORDS;
+const RECORDS: usize = 192;
 
 #[path = "realtime/observation.rs"]
 mod observation;
@@ -31,6 +31,7 @@ use observation::{Event, Trace};
 
 #[unsafe(link_section = ".bss.sec_n")]
 static TRACES: [Trace<RECORDS>; CPUS] = [const { Trace::new() }; CPUS];
+static LOCAL_RT: AtomicBool = AtomicBool::new(false);
 static NEXT_QUEUE: AtomicUsize = AtomicUsize::new(0);
 static LAST_RELEASE: [AtomicU64; CPUS] = [const { AtomicU64::new(u64::MAX) }; CPUS];
 static STOPPED: [AtomicBool; CPUS] = [const { AtomicBool::new(false) }; CPUS];
@@ -99,7 +100,22 @@ pub(super) fn authorize(config: &VerifiedOfflineConfig<'_>) -> Result<VerifiedRe
     startup_catalog::qualify_realtime(config, MANIFEST, SIGNATURE).map_err(|_| Error::Denied)
 }
 
+pub(super) fn local_due(now: u64) -> bool {
+    now >= NEXT_EVENT[0].load(Ordering::Acquire)
+}
+
+pub(super) fn local_contract() -> bool {
+    LOCAL_RT.load(Ordering::Acquire)
+}
+
+pub(super) fn local_active() -> bool {
+    local_contract() && !STOPPED[0].load(Ordering::Acquire)
+}
+
 pub(super) fn admitted(slot: usize, task: ObjectKey, contract: PeriodicContract) {
+    if slot == 0 {
+        LOCAL_RT.store(true, Ordering::Release);
+    }
     emit("RT_ADMIT", slot, task.id, contract.period_ns);
     emit("RT_LIMIT", slot, contract.budget_ns, contract.deadline_ns);
     emit(
@@ -117,26 +133,34 @@ pub(super) fn activate(
     scheduler: &mut Scheduler,
     epoch: u64,
     activation_ns: u64,
-    routes: [(u8, Option<ObjectKey>); BUSINESS_CORES],
+    routes: [(u8, Option<ObjectKey>); BUSINESS_RECORDS],
 ) -> Result<u8, ScheduleError> {
-    scheduler.activate_staged_realtime(epoch, activation_ns)?;
+    let count = scheduler.activate_staged_realtime(epoch, activation_ns)?;
     let mut wake = 0;
-    for (slot, (target, task)) in (1..=BUSINESS_CORES).zip(routes) {
+    let mut admitted_count = 0;
+    for (slot, (target, task)) in unified_slots::RECORD_SLOTS.into_iter().zip(routes) {
         // The key came from the boot owner's sealed root. The scheduler
         // still provides the live contract after the common activation.
         let task = task.ok_or(ScheduleError::Stale)?;
         if let Some(status) = scheduler.realtime_status(task)? {
-            wake |= target;
+            // Only remote workers need a wake SGI. The resident observes
+            // the local release through the same scheduler's alarm.
+            if slot != 0 {
+                wake |= target;
+            }
+            admitted_count += 1;
             admitted(slot, task, status.contract);
         }
         update_alarm(scheduler, slot);
     }
-    (wake != 0).then_some(wake).ok_or(ScheduleError::Stale)
+    (count != 0 && count == admitted_count).then_some(wake).ok_or(ScheduleError::Stale)
 }
 
 fn root_slot(key: ObjectKey) -> Option<usize> {
-    let slot = usize::try_from(key.id.checked_sub(BUSINESS_THREAD_ID_BASE)?).ok()?;
-    (1..=BUSINESS_CORES).contains(&slot).then_some(slot)
+    // The group ID is not a root. Slot zero has the fourth sealed TID.
+    super::unified_slots::RECORD_SLOTS.into_iter().find(|&slot| {
+        super::unified_slots::thread_id(slot, BUSINESS_THREAD_ID_BASE) == Some(key.id)
+    })
 }
 
 pub(super) fn dispatched(scheduler: &Scheduler, dispatch: Dispatch) {
@@ -181,6 +205,14 @@ pub(super) fn terminal(scheduler: &Scheduler, task: ObjectKey) -> bool {
     };
     stopped(slot, status);
     status.failure.is_some()
+}
+
+/// A failed RT owner is permanently fenced for this boot. The scheduler
+/// entry may already be removed by worker retirement, so CPU0 GENERAL
+/// quiescence must consult the retained stop bit rather than re-deriving
+/// terminal state from a possibly absent thread.
+pub(super) fn stopped_any() -> bool {
+    STOPPED.iter().any(|stopped| stopped.load(Ordering::Acquire))
 }
 
 /// Called after an unstarted grant was returned under the same scheduler
@@ -284,7 +316,7 @@ pub(super) fn settle_dispatch(
     )
 }
 
-fn settled(
+pub(super) fn settled(
     scheduler: &mut Scheduler,
     dispatch: Dispatch,
     actual_ns: u64,

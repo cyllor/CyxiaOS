@@ -22,6 +22,8 @@ from verify_ed25519 import signature as verify_signature
 PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 LINUX_LABEL = b"CYX/STARTUP-LINUX-PROCESS-TRIAL/v1"
 SIGNATURE_LABEL = b"CYX/STARTUP-NATIVE-OWNER-TRIAL/v1"
+LINUX_DERIVATION_LABEL = b"CYX/STARTUP-NATIVE-OWNER-TRIAL/v2"
+LINUX_FORK, LINUX_VFORK = 1, 2
 MANIFEST_BYTES = 128
 MAX_IMAGE_BYTES = 128 * 1024
 ROLES = ("browser", "zygote", "renderer", "network", "graphics")
@@ -69,11 +71,11 @@ def check_static_elf(raw, execution_model=1):
 def encode_manifest(elf_digest, *, generation=1, template_generation=1, role=1,
                     allowed_child_roles=1 << 2, max_processes=2,
                     max_threads_per_process=2, max_fds=16, max_ipc=8,
-                    max_contexts=2, execution_model=1):
+                    max_contexts=2, execution_model=1, linux_derivations=0):
     require(len(elf_digest) == 32 and elf_digest != bytes(32), "invalid ELF digest")
     require(type(execution_model) is int and execution_model in (1, 2, 3), "unknown native execution model")
     values = (generation, template_generation, role, allowed_child_roles, max_processes,
-              max_threads_per_process, max_fds, max_ipc, max_contexts)
+              max_threads_per_process, max_fds, max_ipc, max_contexts, linux_derivations)
     require(all(type(value) is int for value in values), "profile values must be integers")
     require(0 < generation < 1 << 64 and 0 < template_generation < 1 << 64,
             "runtime/template generation must be nonzero u64")
@@ -81,15 +83,21 @@ def encode_manifest(elf_digest, *, generation=1, template_generation=1, role=1,
             "invalid role or child mask")
     require(allowed_child_roles & ~CHILD_MASKS[role] == 0,
             "child template is outside the declared direct derivation graph")
+    if linux_derivations:
+        require(linux_derivations & ~(LINUX_FORK | LINUX_VFORK) == 0
+                and allowed_child_roles == 0 and execution_model == 1
+                and (max_processes, max_threads_per_process, max_contexts) == (2, 1, 2),
+                "Linux derivation needs a dedicated static two-process profile")
     require(1 <= max_processes <= 2 and 1 <= max_threads_per_process <= 2
             and 1 <= max_contexts <= 2 and 3 <= max_fds <= 16 and 1 <= max_ipc <= 8
             and max_processes <= max_contexts and max_threads_per_process <= max_contexts
             and (allowed_child_roles == 0 or max_processes == 2),
             "runtime profile exceeds actual bounded owner capacities")
     raw = bytearray(MANIFEST_BYTES)
-    raw[:8] = b"CYXOWNR1"
-    struct.pack_into("<HHIQIIHHHHQ", raw, 8, 1, MANIFEST_BYTES, execution_model, generation,
-                     role, allowed_child_roles, max_processes, max_threads_per_process,
+    raw[:8] = b"CYXOWNR2" if linux_derivations else b"CYXOWNR1"
+    version = 2 if linux_derivations else 1
+    struct.pack_into("<HHIQIIHHHHQ", raw, 8, version, MANIFEST_BYTES, execution_model, generation,
+                     role, linux_derivations or allowed_child_roles, max_processes, max_threads_per_process,
                      max_fds, max_ipc, template_generation)
     raw[48:80] = elf_digest
     struct.pack_into("<H", raw, 80, max_contexts)
@@ -116,7 +124,9 @@ def prepare(catalog, **profile):
     check_static_elf(elf, profile.get("execution_model", 1))
     manifest = encode_manifest(elf_digest, **profile)
     manifest_digest = sha256(manifest).digest()
-    message = SIGNATURE_LABEL + config_digest + elf_digest + manifest_digest
+    derivations = profile.get("linux_derivations", 0)
+    domain = LINUX_DERIVATION_LABEL if derivations else SIGNATURE_LABEL
+    message = domain + config_digest + elf_digest + manifest_digest
     with tempfile.TemporaryDirectory(prefix="cyx-native-owner-sign-") as temporary:
         signed = sign_scratch_fixture(Path(temporary), message)
     verify_signature(PUBLIC_KEY, message, signed)
@@ -138,7 +148,8 @@ def prepare(catalog, **profile):
         "signed_message_sha256": sha256(message).hexdigest(),
         "generation": struct.unpack_from("<Q", manifest, 16)[0],
         "initial_role": ROLES[struct.unpack_from("<I", manifest, 24)[0]],
-        "allowed_child_roles": struct.unpack_from("<I", manifest, 28)[0],
+        "allowed_child_roles": 0 if derivations else struct.unpack_from("<I", manifest, 28)[0],
+        **({"linux_derivations": derivations} if derivations else {}),
         "template_generation": struct.unpack_from("<Q", manifest, 40)[0],
         "limits": dict(zip(("processes", "threads_per_process", "fds", "ipc_endpoints"),
                            struct.unpack_from("<HHHH", manifest, 32), strict=True),
@@ -154,11 +165,18 @@ def main():
     parser.add_argument("--role", choices=ROLES, default="zygote")
     parser.add_argument("--generation", type=int, default=1)
     parser.add_argument("--template-generation", type=int, default=1)
+    parser.add_argument("--linux-derivation", choices=("fork", "vfork", "both"),
+                        help="issue a dedicated same-role profile with no launcher edges")
     parser.add_argument("--receipt", type=Path)
     args = parser.parse_args()
     role = ROLES.index(args.role)
-    result = prepare(args.catalog, role=role, allowed_child_roles=CHILD_MASKS[role],
-                     generation=args.generation, template_generation=args.template_generation)
+    profile = {"allowed_child_roles": CHILD_MASKS[role]}
+    if args.linux_derivation:
+        rights = {"fork": LINUX_FORK, "vfork": LINUX_VFORK, "both": LINUX_FORK | LINUX_VFORK}
+        profile.update(allowed_child_roles=0, max_threads_per_process=1,
+                       linux_derivations=rights[args.linux_derivation])
+    result = prepare(args.catalog, role=role, generation=args.generation,
+                     template_generation=args.template_generation, **profile)
     encoded = json.dumps(result, indent=2) + "\n"
     if args.receipt:
         with args.receipt.open("x", encoding="utf-8") as stream:

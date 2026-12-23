@@ -8,7 +8,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 #[unsafe(no_mangle)]
 static EXCEPTION_ADMISSION_CLOSED: AtomicU64 = AtomicU64::new(0);
 
-pub const MAX_CPUS: usize = cyxia_contracts::BOOT_CPUS;
+pub const MAX_CPUS: usize = cyxia_contracts::CPU_CAPACITY;
 pub fn exception_admission_closed() -> bool {
     EXCEPTION_ADMISSION_CLOSED.load(Ordering::Acquire) != 0
 }

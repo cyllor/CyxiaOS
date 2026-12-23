@@ -1,6 +1,6 @@
-//! Explicit Linux-process trial admission, independent of native ABI3 signing.
+//! Default Linux process support, independent of native ABI3 signing.
 //!
-//! The build must opt into the bounded trial and supply a distinct package and
+//! Every Linux deployment still has to supply a distinct package and
 //! signature. Neither an ELF OSABI tag nor a native business-package signature
 //! can select the Linux personality. This domain does not revise an existing
 //! package ABI number, wire format, permission bit or reserved field.

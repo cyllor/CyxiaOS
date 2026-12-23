@@ -144,6 +144,36 @@ class SessionProof(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.viewport(frame(0)[:-1],0)
 
+    def test_diagnose_reports_the_criterion_that_stopped_the_sample(self):
+        def frame(phase=0, text=True, dx=0):
+            raw = bytearray(s.HEADER + bytes(1024*768*3))
+            for y in range(122, 275):
+                at = len(s.HEADER) + (1024*y+130+dx)*3
+                raw[at:at+180*3] = s.COLORS[phase]*180
+            if text:
+                for y in range(190, 206):
+                    at = len(s.HEADER) + (1024*y+190+dx)*3
+                    raw[at:at+56*3] = bytes([255]) * 56*3
+            return bytes(raw)
+        # The blue background is perfect but no glyph is near white.
+        empty = s.diagnose(frame(0, text=False), 0)
+        self.assertFalse(empty["passed"])
+        self.assertEqual(empty["failed"], "foreground")
+        self.assertEqual((empty["foreground"], empty["columns"], empty["lines"]), (0, 0, 0))
+        self.assertGreaterEqual(empty["matches"] * 100, empty["tested"] * 85)
+        self.assertIsNone(s.viewport(frame(0, text=False), 0))
+        # The white page before the body background paints stops earlier.
+        white = s.diagnose(s.HEADER + bytes(1024*768*3), 0)
+        self.assertEqual(white["failed"], "background_rows")
+        self.assertEqual(white["candidate_rows"], 0)
+        # The same blue frame for the orange phase is a coverage failure.
+        wrong = s.diagnose(frame(0), 1, s.diagnose(frame(0), 0)["region"])
+        self.assertEqual(wrong["failed"], "background_coverage")
+        # A passing sample reports the same view object viewport() returns.
+        good = s.diagnose(frame(0), 0)
+        self.assertTrue(good["passed"])
+        self.assertEqual(good["view"], s.viewport(frame(0), 0))
+
     def test_build_and_image_pins_are_separate(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"receipt.json"

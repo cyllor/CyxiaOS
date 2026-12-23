@@ -108,7 +108,9 @@ class ArenaExitTests(unittest.TestCase):
                 if case:self.assertNotEqual(actual,source,'negative control must mutate the source gate')
                 directory=Path(directory);path=directory/'exit.rs';binary=directory/'exit'
                 path.write_text(HARNESS.replace('// ACTUAL_SOURCE',source))
-                built=subprocess.run([os.environ.get('RUSTC','rustc'),'--edition=2024','--test',str(path),'-o',str(binary)],capture_output=True,text=True,timeout=60)
+                # The child constructor belongs to the native-owner profile.
+                built=subprocess.run([os.environ.get('RUSTC','rustc'),'--edition=2024',
+                    '--cfg','feature="v0303-native-owner-trial"','--test',str(path),'-o',str(binary)],capture_output=True,text=True,timeout=60)
                 self.assertEqual(built.returncode,0,built.stdout+built.stderr)
                 command=[str(binary),'--test-threads=1','--nocapture']
                 if case:command+=['--exact',case]

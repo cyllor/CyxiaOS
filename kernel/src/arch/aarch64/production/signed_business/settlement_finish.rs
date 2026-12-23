@@ -16,7 +16,10 @@ pub(super) fn finish(
     let settled = receipt.result;
     let cost = request.cost_ns;
     let finished = receipt.finished_ns;
-    let index = slot - 1;
+    // Explicit record table: CPU0 is record 3, never `slot - 1`.
+    let Some(index) = settlement::settlement_record_index(slot) else {
+        fatal(BUSINESS_FAULT)
+    };
     #[cfg(feature = "v0303-group-parallel-trial")]
     if request.origin == settlement::Origin::Parallel {
         let turn = task_services::parallel::Turn {
@@ -110,11 +113,11 @@ pub(super) fn finish(
     let failed = request.failed;
     let _cost = cost;
     let _finished_ns = finished;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let linux_setup_ns = request.setup_ns;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let linux_before_settle_ns = request.before_settle_ns;
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     let linux_continued = request.continued;
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
     let turn_path = request.turn_path;
@@ -201,7 +204,7 @@ pub(super) fn finish(
     }
     #[cfg(cyxia_file_owner_package)]
     file_owner_budget::observe(slot, dispatch, _cost, _finished_ns, settled.is_ok());
-    #[cfg(feature = "v0303-linux-process-trial")]
+    #[cfg(cyxia_linux_process)]
     if dispatch.thread == thread
         && let Some(group) = group.as_ref()
     {
@@ -218,6 +221,23 @@ pub(super) fn finish(
         );
     }
     if settled.is_err() {
+        if slot == 0 {
+            // A CPU0 GENERAL root must never enter the parking worker retire.
+            retire_cpu0(
+                slot,
+                thread,
+                storage,
+                context,
+                #[cfg(cyxia_business_task_services)]
+                group,
+            );
+            return;
+        }
+        // A mobile worker still owns its physical permit through finish.
+        // Return it before parking, including on a terminal settlement.
+        #[cfg(cyxia_mobile_roots)]
+        return retire_common(slot, thread, storage, context);
+        #[cfg(not(cyxia_mobile_roots))]
         retire(
             slot,
             thread,
@@ -305,6 +325,22 @@ pub(super) fn finish(
                 TURNS[index].load(Ordering::Acquire),
             );
         }
+        if slot == 0 {
+            retire_cpu0(
+                slot,
+                thread,
+                storage,
+                context,
+                #[cfg(cyxia_business_task_services)]
+                group,
+            );
+            return;
+        }
+        // A mobile worker still owns its physical permit through finish.
+        // Return it before parking, including on a terminal settlement.
+        #[cfg(cyxia_mobile_roots)]
+        return retire_common(slot, thread, storage, context);
+        #[cfg(not(cyxia_mobile_roots))]
         retire(
             slot,
             thread,

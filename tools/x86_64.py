@@ -440,7 +440,7 @@ def qemu_identity(path):
 
 def launch_argv(qemu, image, accel, mechanism='bsp'):
     mechanism_features(mechanism)
-    cpus = 'cpus=4,sockets=1,cores=4,threads=1' if mechanism == 'smp' else '1'
+    cpus = 'cpus=8,sockets=1,cores=8,threads=1' if mechanism == 'smp' else '1'
     firmware = pinned_qemu_firmware()
     return ([str(qemu)] + (['-L', str(firmware)] if firmware is not None else [])
             + ['-machine', 'pc-i440fx-10.2', '-cpu', 'qemu64', '-smp', cpus, '-m', '256M',

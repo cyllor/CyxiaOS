@@ -6,7 +6,9 @@ use core::ptr::addr_of_mut;
 use core::mem::MaybeUninit;
 use std::cell::Cell;
 use std::sync::{Mutex, Condvar};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU64, Ordering};
+extern crate self as cyxia_contracts;
+pub const CPU_CAPACITY: usize = 8;
 use std::time::Duration;
 use crate::domains::{ObjectKey, Error as SchedulerError,
     tasks::{Scheduler, ThreadSpec, CpuLayout, RunState, Dispatch}};
@@ -62,6 +64,8 @@ static NORMAL_CALLS:AtomicU64=AtomicU64::new(0);
 static TERMINAL_CALLS:AtomicU64=AtomicU64::new(0);
 static FINISH_CALLS:AtomicU64=AtomicU64::new(0);
 static INTERRUPT_FINISH:AtomicBool=AtomicBool::new(false);
+static INTERRUPT_PUBLICATION:AtomicBool=AtomicBool::new(false);
+static INTERRUPT_AFTER_PUBLICATION:AtomicBool=AtomicBool::new(false);
 static SETTLEMENTS:AtomicU64=AtomicU64::new(0);
 static RESERVE_CPU_ADVANCE:AtomicU64=AtomicU64::new(0);
 static RESERVE_WALL_ADVANCE:AtomicU64=AtomicU64::new(0);
@@ -110,6 +114,7 @@ fn poll_later(){
     POLL_PAUSE.point();std::thread::yield_now();
 }
 fn signal_scheduler_event(){} // architecture wake hint, never credit or stop proof
+// ACTUAL_UNIFIED_SLOTS
 // ACTUAL_THREAD
 // ACTUAL_SCHEDULER_LOCK
 fn with_scheduler<T>(f:impl FnOnce(&mut Scheduler)->T)->T{try_scheduler(f).expect("test owns scheduler")}
@@ -177,17 +182,24 @@ impl Group{
     fn runtime_legacy_publish_retirement(&mut self){
         assert!(PAID.get(),"terminal publication must spend its own Recovery grant");
         assert!(self.child_done&&SETTLEMENTS.load(Ordering::Acquire)>0);
+        // The PUBLISHING turn verifies dynamic responsibility first and stores
+        // the terminal second (L6 93ed8810). INTERRUPT_PUBLICATION faults after
+        // that verification, before any terminal store; INTERRUPT_AFTER_PUBLICATION
+        // faults once the terminal store happened, before the turn returns for
+        // its debit. Both are explicit host interruption seams.
+        assert!(!INTERRUPT_PUBLICATION.load(Ordering::Acquire),"interrupted after finish before publication");
         let (group,_,code)=self.pending.take().unwrap();
         if !group{self.child_live=false;self.child_code=Some(code);}
         else{assert!(task_services::parallel::retirement_settled(epoch()));}
         TERMINAL_CALLS.fetch_add(1,Ordering::AcqRel);
+        assert!(!INTERRUPT_AFTER_PUBLICATION.load(Ordering::Acquire),"interrupted after publication before the turn returns");
     }
     fn finish_linux_retirement(&mut self){
         assert!(PAID.get(),"Linux finish must spend the publication Recovery grant");
         assert!(ROOT_CLEARED.load(Ordering::Acquire)&&CONTEXT_CLEARED.load(Ordering::Acquire),
             "the original worker must first return its physical root and local Context");
         assert!(self.effects_retired);
-        assert!(!INTERRUPT_FINISH.load(Ordering::Acquire),"interrupted after publication before finish");
+        assert!(!INTERRUPT_FINISH.load(Ordering::Acquire),"interrupted before finish and publication");
         FINISH_CALLS.fetch_add(1,Ordering::AcqRel);task_services::linux_process::normal_zero();
     }
     fn release_foreground(&mut self){panic!("parallel worker must not hold a permanent Group reference")}
@@ -224,6 +236,7 @@ pub mod parallel{
         request_retirement,retirement_requested,retirement_settled,retirement_settlement_failed,
         request_failed_dispatch,retire_child,root_retirement_complete,fixed_child_finalizer};
     // ACTUAL_PARALLEL
+    pub fn record_settlement_failure(_:Dispatch,_:SchedulerError,_:u64){}
     pub fn owns(key:ObjectKey)->bool{prepared(key.generation)&&(key.id==258||key.id==288)}
     pub fn metadata_available()->bool{CUSTODY.try_metadata().is_some()}
     pub fn child_closing(key:ObjectKey)->bool{legacy_retirement::child_closing(key)}
@@ -426,18 +439,53 @@ fn child_request(code:i32){CPU.set(3);task_services::parallel::retire_child(key(
     SETTLEMENTS.fetch_add(1,Ordering::AcqRel);task_services::parallel::complete_retirement(epoch());
     assert!(task_services::parallel::published());
 }
+// The PUBLISHING turn runs finish (dynamic responsibility + Linux/VM gate)
+// before the terminal publication (L6 93ed8810). Every interruption window of
+// that turn must retain the phase and the physical receipt: no final tombstone,
+// no new Recovery grant, and no repetition of the non-idempotent finish or
+// publication. The three cases fault before finish, between finish and
+// publication, and after publication respectively.
 #[test]fn interrupted_publication_is_retained_without_repeating_finish(){
+    setup();request();let mut budget=fixture_budget();paid_turn(&mut budget).unwrap();acknowledge_outer_owner();
+    INTERRUPT_AFTER_PUBLICATION.store(true,Ordering::Release);
+    assert!(std::panic::catch_unwind(||manual_step(40_000_000)).is_err());
+    assert!(PAID.replace(false)); // restore only the host clock/ledger seam
+    assert!(task_services::parallel::metadata_available());assert!(!ACTIVE_OWNER.get());
+    assert!(task_services::parallel::retirement_settled(epoch()));assert!(!task_services::parallel::published());
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);
+    assert!(!arena_recovery_pending());let issued=budget.ledger.issued;
+    INTERRUPT_AFTER_PUBLICATION.store(false,Ordering::Release);paid_turn(&mut budget).unwrap();
+    assert_eq!(budget.ledger.issued,issued);assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);
+    assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);assert_eq!(calls(),1);
+    assert!(!task_services::parallel::published());
+}
+#[test]fn interrupted_after_finish_before_publication_is_retained_without_repeating_finish(){
+    setup();request();let mut budget=fixture_budget();paid_turn(&mut budget).unwrap();acknowledge_outer_owner();
+    INTERRUPT_PUBLICATION.store(true,Ordering::Release);
+    assert!(std::panic::catch_unwind(||manual_step(40_000_000)).is_err());
+    assert!(PAID.replace(false)); // restore only the host clock/ledger seam
+    assert!(task_services::parallel::metadata_available());assert!(!ACTIVE_OWNER.get());
+    assert!(task_services::parallel::retirement_settled(epoch()));assert!(!task_services::parallel::published());
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);
+    assert!(!arena_recovery_pending());let issued=budget.ledger.issued;
+    INTERRUPT_PUBLICATION.store(false,Ordering::Release);paid_turn(&mut budget).unwrap();
+    assert_eq!(budget.ledger.issued,issued);assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);
+    assert_eq!(FINISH_CALLS.load(Ordering::Acquire),1);assert_eq!(calls(),1);
+    assert!(!task_services::parallel::published());
+}
+#[test]fn interrupted_before_finish_is_retained_without_publication(){
     setup();request();let mut budget=fixture_budget();paid_turn(&mut budget).unwrap();acknowledge_outer_owner();
     INTERRUPT_FINISH.store(true,Ordering::Release);
     assert!(std::panic::catch_unwind(||manual_step(40_000_000)).is_err());
     assert!(PAID.replace(false)); // restore only the host clock/ledger seam
     assert!(task_services::parallel::metadata_available());assert!(!ACTIVE_OWNER.get());
     assert!(task_services::parallel::retirement_settled(epoch()));assert!(!task_services::parallel::published());
-    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),0);
+    assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);assert_eq!(FINISH_CALLS.load(Ordering::Acquire),0);
     assert!(!arena_recovery_pending());let issued=budget.ledger.issued;
     INTERRUPT_FINISH.store(false,Ordering::Release);paid_turn(&mut budget).unwrap();
-    assert_eq!(budget.ledger.issued,issued);assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),1);
+    assert_eq!(budget.ledger.issued,issued);assert_eq!(TERMINAL_CALLS.load(Ordering::Acquire),0);
     assert_eq!(FINISH_CALLS.load(Ordering::Acquire),0);assert_eq!(calls(),1);
+    assert!(!task_services::parallel::published());
 }
 #[test]fn worker_acknowledgement_requires_original_cpu_epoch_and_physical_receipt(){
     setup();CPU.set(2);
@@ -576,6 +624,44 @@ fn child_request(code:i32){CPU.set(3);task_services::parallel::retire_child(key(
     setup();child_request(9);let mut budget=fixture_budget();budget.ledger.exhausted=true;
     assert_eq!(paid_turn(&mut budget),Ok(()));assert_eq!(calls(),0);assert_eq!(budget.settlements,0);
     assert!(arena_recovery_pending());budget.ledger.exhausted=false;paid_turn(&mut budget).unwrap();assert_eq!(calls(),1);
+}
+#[test]fn natural_cpu3_retirement_keeps_accepted_exit_zero(){
+    setup();
+    task_services::linux_process::normal_zero();
+    assert_eq!(task_services::linux_process::outcome(),0);
+    // CPU2 parallel::retire -> request_owner_retirement, then the CPU3 worker
+    // tail calls what worker retire(slot=GROUP_CPU+1) requests.
+    task_services::parallel::owner_request();
+    assert!(task_services::parallel::retirement_requested(epoch()));
+    request();
+    assert_eq!(task_services::linux_process::outcome(),0,
+        "natural legacy retirement must not latch 125 over accepted exit(0)");
+}
+#[test]fn failed_dispatch_still_latches_conservative_exit_125(){
+    setup();
+    task_services::linux_process::normal_zero();
+    task_services::parallel::request_failed_dispatch(key(258));
+    assert!(task_services::parallel::retirement_requested(epoch()));
+    assert_eq!(task_services::linux_process::outcome(),125,
+        "a rejected original dispatch still publishes conservative 125");
+}
+#[test]fn failed_dispatch_before_exit_zero_keeps_conservative_exit_125(){
+    setup();
+    assert_eq!(task_services::linux_process::outcome(),u64::MAX);
+    task_services::parallel::request_failed_dispatch(key(258));
+    assert_eq!(task_services::linux_process::outcome(),125);
+    // A later normal-close zero must not overwrite the accepted failure.
+    task_services::linux_process::normal_zero();
+    assert_eq!(task_services::linux_process::outcome(),125,
+        "a real failed dispatch published before exit(0) must stay 125");
+}
+#[test]fn failed_child_dispatch_before_exit_zero_keeps_conservative_exit_125(){
+    setup();
+    assert_eq!(task_services::linux_process::outcome(),u64::MAX);
+    task_services::parallel::request_failed_dispatch(key(288));
+    assert_eq!(task_services::linux_process::outcome(),125);
+    task_services::linux_process::normal_zero();
+    assert_eq!(task_services::linux_process::outcome(),125);
 }
 }
 }

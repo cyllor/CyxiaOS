@@ -482,6 +482,8 @@ Linux Kernel Documentation: The Linux Kernel Driver Interface（https://docs.ker
 
 ## COSMIC 与原生 Wayland
 
+状态：OBSERVED_AT_COMMIT（离线、局部）；非 NORMATIVE 路线，不关闭 B2 的 `graphics.backend_and_surface`。
+
 [Chromium 158 离线试验](../../../handoffs/2026-12-13-chromium158-cosmic-wayland/README.md)在 AArch64 使用 `v0303-browser-wayland-selftest`，直接启动 [cosmic-comp](../../../../ports/cosmic/native-comp-aarch64/README.md)。content_shell 使用相同用户的 wayland-1，禁用 XWayland，不依赖 DISPLAY。图形路径核对缓冲所有者、格式和边界、提交与释放回执、输入焦点及共享映射的关闭次序。
 
 同时检查协议、窗口标题、像素变化、鼠标点击和按键响应，并分开记录 Browser、Renderer、GPU 与 Network 存活及清退。该路径不覆盖面板、壁纸、完整 D-Bus 会话、Chrome 产品界面、联网浏览或签名生产启动。

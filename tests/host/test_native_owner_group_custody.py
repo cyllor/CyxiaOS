@@ -57,7 +57,7 @@ class GroupCustodyTests(unittest.TestCase):
             build = subprocess.run([
                 rustc, "--edition=2024", "--test", str(source), "-o", str(binary),
                 "--cfg", 'feature="v0303-native-owner-trial"',
-                "--cfg", 'feature="v0303-linux-process-trial"',
+                "--cfg", "cyxia_linux_process", "--cfg", 'feature="v0303-linux-process-trial"',
                 "--cfg", 'feature="v0303-group-parallel-trial"',
             ], capture_output=True, text=True, timeout=90)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)

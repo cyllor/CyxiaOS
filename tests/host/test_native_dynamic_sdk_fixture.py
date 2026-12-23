@@ -85,6 +85,15 @@ def file_custody_report():
 
 
 class NativeDynamicSdkFixtureTests(unittest.TestCase):
+    def test_owner_budget_is_the_approved_slow_runner_pacing_candidate(self):
+        # F02-L14 candidate B: give the dynamic FILE owner room for ~52
+        # reads/window while retaining 60 ms of the 90 ms window for its peer.
+        # The native file-owner admission bound is 2 ms .. 90 ms - 2 ms.
+        self.assertEqual(fixture.OWNER_BUDGET_NS, 30_000_000)
+        self.assertGreater(fixture.OWNER_BUDGET_NS, 2_000_000)
+        self.assertLessEqual(fixture.OWNER_BUDGET_NS, 90_000_000 - 2_000_000)
+        self.assertEqual(90_000_000 - fixture.OWNER_BUDGET_NS, 60_000_000)
+
     def test_manifest_has_exact_offsets_paths_and_finite_geometry(self):
         raw = manifest()
         self.assertEqual(len(raw), 608)

@@ -48,7 +48,7 @@ impl Group {
     fn runtime_current_actor(&self) -> Identity { self.space.actor }
     fn runtime_table(&self) -> usize { 0 }
     fn runtime_session_id(&self) -> u64 { 7 }
-    fn runtime_exec_allowed(&self, _: Space) -> bool { true }
+    fn runtime_exec_source_allowed(&self, _: Space) -> bool { true }
     fn runtime_linux(&mut self) -> &mut Linux { &mut self.linux }
     fn runtime_user_read(&mut self, _: Space, address: u64, bytes: &mut [u8]) -> Result<(), RuntimeError> {
         if self.fail.is_some_and(|(at, _)| at >= address && at < address.saturating_add(bytes.len() as u64)) {

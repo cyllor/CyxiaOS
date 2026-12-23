@@ -41,9 +41,23 @@ use cyxia_kernel_core::control_plane::{
 mod controller;
 #[path = "smp/irq_timing.rs"]
 mod irq_timing;
-#[cfg(feature = "v0303-realtime-selftest")]
+#[cfg(any(
+    all(feature = "v020-production", feature = "v0303-realtime"),
+    feature = "v0303-realtime-selftest"
+))]
 #[path = "smp/realtime.rs"]
-mod realtime;
+pub(crate) mod realtime;
+// The native gate is also built independently of the isolated trial. The
+// reference board has no qualified strict supply to install at startup.
+#[cfg(any(
+    all(feature = "v020-production", feature = "v0303-realtime"),
+    feature = "v0303-realtime-strict-selftest"
+))]
+#[path = "production/strict_realtime.rs"]
+pub(crate) mod strict_realtime;
+#[cfg(all(feature = "v020-production", feature = "v0303-realtime"))]
+#[path = "production/realtime_policy.rs"]
+pub(crate) mod realtime_policy;
 pub(super) use irq_timing::Arrival as IrqArrival;
 #[cfg(cyxia_signed_resident)]
 pub(super) const IRQ_TIMING_BYTES: usize = irq_timing::PROTECTED_BYTES;
@@ -480,7 +494,15 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
         let tracked = false;
         #[cfg(cyxia_business_task_services)]
         let tracked = production::signed_business::tracked_entry_active(slot);
-        if (slot != 0 || tracked) && matches!(kind, 8 | 9) {
+        // V0.30.3 C3: CPU0 has an explicit GENERAL business record. A kind
+        // 8/9 capture from that active record is an ordinary business capture
+        // (record 3's ACTIVE/STOPPED_ROOTS), not a role capture.
+        #[cfg(cyxia_business_package)]
+        let cpu0_general = slot == 0
+            && production::signed_business::cpu0_business_entry_active();
+        #[cfg(not(cyxia_business_package))]
+        let cpu0_general = false;
+        if (slot != 0 || tracked || cpu0_general) && matches!(kind, 8 | 9) {
             verify_business_trap(slot, frame, kind);
         }
     }
@@ -984,9 +1006,7 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     #[cfg(cyxia_business_package)]
     production::signed_business::worker(slot);
     #[cfg(all(cyxia_resident_net, not(cyxia_business_package)))]
-    if slot == production::network_worker::CPU {
-        production::network_worker::worker(slot);
-    }
+    production::network_worker::worker(slot);
     #[cfg(all(
         not(cyxia_business_package),
         any(

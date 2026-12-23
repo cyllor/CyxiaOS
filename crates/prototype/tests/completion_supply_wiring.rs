@@ -7,8 +7,8 @@
 use cyxia_prototype::domains::{
     Error, ObjectKey, WINDOW_NS,
     tasks::{
-        BusinessReceipt, CompletionReceipt, CompletionSupply, CpuLayout, ExecutionStop,
-        PeriodicContract, RunState, Scheduler, ThreadSpec, CPU_BUDGET_NS,
+        BusinessReceipt, CPU_BUDGET_NS, CompletionReceipt, CompletionSupply, CpuLayout,
+        ExecutionStop, PeriodicContract, RunState, Scheduler, ThreadSpec,
     },
 };
 
@@ -47,9 +47,10 @@ fn scheduler(budget: u64) -> Scheduler {
 #[test]
 fn driver_wires_supply_through_real_dispatch_and_settle_on_the_original_cpu() {
     let mut s = scheduler(50_000_000);
-    let supply = CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
-        .unwrap()
-        .unwrap();
+    let supply =
+        CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
+            .unwrap()
+            .unwrap();
     let dispatch = supply.dispatch();
     assert_eq!(dispatch.reserved_ns, JOB_NS);
     assert_eq!(dispatch.core_generation, layout().generation);
@@ -69,13 +70,18 @@ fn driver_wires_supply_through_real_dispatch_and_settle_on_the_original_cpu() {
 
     // During the unsettled-receipt window the independent completion work still
     // obtains supply on the ORIGINAL CPU, without any new debit or quota.
-    let turn = supply.begin_completion(&mut s, 0, layout(), 10_001).unwrap();
+    let turn = supply
+        .begin_completion(&mut s, 0, layout(), 10_001)
+        .unwrap();
     assert_eq!(turn.reserved_ns(), COMPLETION_NS);
     assert_eq!(s.cpu_spent_ns(0), Ok(JOB_NS + COMPLETION_NS));
     assert_eq!(s.active(0), Some(dispatch));
     // Normal dispatch / control / relocation remain fenced by the unpaid debt.
     assert_eq!(s.dispatch(0, layout(), 10_002, JOB_NS), Err(Error::Busy));
-    assert_eq!(s.relocate(dispatch.thread, 1, layout(), 10_003), Err(Error::Busy));
+    assert_eq!(
+        s.relocate(dispatch.thread, 1, layout(), 10_003),
+        Err(Error::Busy)
+    );
     // The supply cannot be consumed on a different CPU, and a second turn on
     // the original CPU is refused (one prepaid interval, no re-issue).
     assert_eq!(
@@ -136,9 +142,10 @@ fn driver_wires_supply_through_real_dispatch_and_settle_on_the_original_cpu() {
 #[test]
 fn driver_settle_enforces_completion_started_then_business_before_service() {
     let mut s = scheduler(50_000_000);
-    let supply = CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
-        .unwrap()
-        .unwrap();
+    let supply =
+        CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
+            .unwrap()
+            .unwrap();
     supply
         .confirm_stop(&mut s, |_| Ok(ExecutionStop::Returned))
         .unwrap();
@@ -149,7 +156,10 @@ fn driver_settle_enforces_completion_started_then_business_before_service() {
         ran_workload: true,
     };
     // Business cannot settle before the completion turn has started.
-    assert_eq!(supply.settle_business(&mut s, business), Err(Error::NotReady));
+    assert_eq!(
+        supply.settle_business(&mut s, business),
+        Err(Error::NotReady)
+    );
     let turn = supply.begin_completion(&mut s, 0, layout(), 12).unwrap();
     // Service cannot settle while the business credit is still outstanding.
     assert_eq!(
@@ -183,9 +193,10 @@ fn driver_settle_enforces_completion_started_then_business_before_service() {
 #[test]
 fn driver_proven_no_entry_settles_zero_business_then_paid_completion() {
     let mut s = scheduler(50_000_000);
-    let supply = CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
-        .unwrap()
-        .unwrap();
+    let supply =
+        CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
+            .unwrap()
+            .unwrap();
     let dispatch = supply.dispatch();
     supply
         .confirm_stop(&mut s, |exact| {
@@ -230,7 +241,7 @@ fn driver_proven_no_entry_settles_zero_business_then_paid_completion() {
 }
 
 #[test]
-fn driver_reserve_is_general_only_and_refuses_any_admitted_rt_cpu() {
+fn driver_reserves_an_admitted_rt_pair_without_renewing_the_job() {
     let mut s = scheduler(50_000_000);
     s.admit_realtime(
         ThreadSpec {
@@ -252,13 +263,20 @@ fn driver_reserve_is_general_only_and_refuses_any_admitted_rt_cpu() {
         1,
     )
     .unwrap();
+    let supply =
+        CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
+            .unwrap()
+            .unwrap();
+    assert_eq!(s.active(0), Some(supply.dispatch()));
+    assert_eq!(supply.dispatch().thread, key(257));
+    assert_eq!(s.cpu_spent_ns(0), Ok(JOB_NS + COMPLETION_NS));
+    assert_eq!(s.stats().dispatches, 1);
+    let before = s.realtime_status(key(257)).unwrap();
     assert_eq!(
-        CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS),
-        Err(Error::Unsupported)
+        CompletionSupply::reserve(&mut s, 0, layout(), 2, JOB_NS, 5_000_000, COMPLETION_NS),
+        Err(Error::Busy)
     );
-    assert_eq!(s.active(0), None);
-    assert_eq!(s.cpu_spent_ns(0), Ok(0));
-    assert_eq!(s.stats().dispatches, 0);
+    assert_eq!(s.realtime_status(key(257)).unwrap(), before);
 }
 
 #[test]
@@ -291,9 +309,10 @@ fn driver_preserves_generation_identity_and_cumulative_debt_anchors() {
         .unwrap();
     // A second paired cycle on the same identity keeps the cumulative anchors:
     // sequence advances, generation is unchanged, thread consumption accumulates.
-    let second = CompletionSupply::reserve(&mut s, 0, layout(), 33, JOB_NS, 5_000_000, COMPLETION_NS)
-        .unwrap()
-        .unwrap();
+    let second =
+        CompletionSupply::reserve(&mut s, 0, layout(), 33, JOB_NS, 5_000_000, COMPLETION_NS)
+            .unwrap()
+            .unwrap();
     let d2 = second.dispatch();
     assert!(d2.sequence > d1.sequence);
     assert_eq!(d2.core_generation, d1.core_generation);
@@ -339,14 +358,17 @@ fn driver_preserves_generation_identity_and_cumulative_debt_anchors() {
 #[test]
 fn driver_supply_survives_a_cross_window_unsettled_receipt_without_refresh() {
     let mut s = scheduler(50_000_000);
-    let supply = CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
-        .unwrap()
-        .unwrap();
+    let supply =
+        CompletionSupply::reserve(&mut s, 0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
+            .unwrap()
+            .unwrap();
     supply
         .confirm_stop(&mut s, |_| Ok(ExecutionStop::Returned))
         .unwrap();
     let later = 2 * WINDOW_NS + 1;
-    let turn = supply.begin_completion(&mut s, 0, layout(), later + 10).unwrap();
+    let turn = supply
+        .begin_completion(&mut s, 0, layout(), later + 10)
+        .unwrap();
     // The prepaid allowance is retained, not replenished, across windows.
     assert_eq!(turn.reserved_ns(), COMPLETION_NS);
     assert_eq!(s.cpu_spent_ns(0), Ok(JOB_NS + COMPLETION_NS));

@@ -33,6 +33,7 @@ def source_parts():
         "super::super::super::super::frames::with_business_ledger", "with_business_ledger")
     harness = Path(__file__).with_name("native_arena_dispatch_harness.rs.in").read_text()
     harness = harness.replace("ACTUAL_CUSTODY_PATH", str(services / "group_custody.rs"))
+    harness = harness.replace("ACTUAL_SLOTS_PATH", str(services.parent / "unified_slots.rs"))
     harness = harness.replace("// ACTUAL_CONTEXT", block(context, "pub struct Context {", True)
                               + "\n" + block(context, "impl Context {"))
     return items, harness

@@ -1,5 +1,5 @@
 //! Authorized, polling SEC-N service. CPU0 prepares it under Recovery and
-//! transfers the stopped owner exclusively to the fixed business CPU.
+//! transfers the stopped owner exclusively to the selected business worker.
 use super::{
     super::sec_n_broker::{
         self, BootIdentity,
@@ -27,7 +27,6 @@ use cyxia_net_transport::{
     tcp::{self, BUFFER_SIZE, Config, State, Storage, Tcp},
 };
 
-pub(crate) const CPU: usize = sec_n_broker::resident::CPU;
 const DEPART_MARGIN_NS: u64 = 500_000;
 const RESET_DRAIN_NS: u64 = 1_000_000_000;
 
@@ -282,7 +281,7 @@ impl Resident {
 
     /// One prepaid device or private-EL0 turn, bounded by the owner deadline.
     pub(super) fn step(&mut self, deadline_ns: u64) -> Result<(), Error> {
-        if cpu::registered_slot() != Some(CPU) {
+        if !cpu::registered_slot().is_some_and(super::network_worker::owns_slot) {
             return Err(Error::Response);
         }
         if sec_n_broker::now_ns() >= deadline_ns.saturating_sub(DEPART_MARGIN_NS) {

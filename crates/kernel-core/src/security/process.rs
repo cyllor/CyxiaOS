@@ -1,6 +1,44 @@
 //! SEC-P: bounded spawn idempotency, local CPU admission and exit fencing.
 //! A VerifiedSpawn is built only from the protected task/package registry.
 use super::Error;
+use crate::control_plane::{cpu0_v0199, dispatch::MAX_GENERATION};
+
+/// One protected dense-slot observation from the signed roster. The native
+/// adapter resolves hardware identifiers and supplies only slots prepared
+/// for the applicable ISA, partition and execution class in `admitted`.
+/// This value is an observation, never a dispatch token or reservation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BusinessAdmission {
+    pub generation: u64,
+    pub online: u64,
+    pub healthy: u64,
+    pub admitted: u64,
+    pub draining: u64,
+    pub quarantined: u64,
+}
+
+impl BusinessAdmission {
+    /// Compute the scheduler projection at its protected generation boundary.
+    /// A stopped or retired CPU may already be offline. Check all input masks
+    /// before intersection so a bad high bit cannot hide in an excluded slot.
+    pub const fn eligible_mask(self, current_generation: u64, affinity: u64) -> u64 {
+        if self.generation == 0
+            || self.generation > MAX_GENERATION
+            || self.generation != current_generation
+            || (self.online | affinity) & !cpu0_v0199::SLOT_MASK != 0
+        {
+            return 0;
+        }
+        self.online
+            & affinity
+            & cpu0_v0199::eligible_business_mask(
+                self.admitted,
+                self.healthy,
+                self.draining,
+                self.quarantined,
+            )
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Request {
@@ -23,7 +61,8 @@ pub struct VerifiedSpawn {
 impl VerifiedSpawn {
     /// Only the privileged registry adapter may turn a capability and live
     /// ledger observation into this value; AI fields cannot construct one.
-    /// Both registry constructors share the single V0.20 fixed CPU0 boundary.
+    /// Supply the protected online/admission and workload eligibility
+    /// intersection, refreshed again for runnable publication.
     #[allow(dead_code)] // Constructed by the native authority adapter once integrated.
     pub(crate) const fn from_registry(
         owner: u64,
@@ -44,8 +83,7 @@ impl VerifiedSpawn {
             suspect,
         }
     }
-    /// Retained constructor name for the V0.19.9 protected registry adapter;
-    /// identical to from_registry now that CPU0 is the only control core.
+    /// The V0.19.9 registry's B field remains restricted to its own profile.
     #[allow(dead_code)]
     pub(crate) const fn from_registry_v0199(
         owner: u64,
@@ -56,35 +94,32 @@ impl VerifiedSpawn {
         draining: u64,
         suspect: u64,
     ) -> Self {
-        Self {
-            owner,
-            group,
-            package,
-            business,
-            healthy,
-            draining,
-            suspect,
-        }
+        let eligible = if cpu0_v0199::valid_v0199_masks(business, healthy, draining, suspect) {
+            business
+        } else {
+            0
+        };
+        Self::from_registry(owner, group, package, eligible, healthy, draining, suspect)
     }
+
     fn permits(&self, request: Request) -> bool {
-        let cpu = 1u64.checked_shl(request.cpu as u32).unwrap_or(0);
         self.owner != 0
             && self.owner == request.caller
             && self.group == request.group
             && self.package == request.package
-            && cpu != 0
-            // Standalone SEC-P ledger shares the same V0.20 native role
-            // boundary as authorize_business_core: CPU0 is the only control
-            // CPU and may not be an ordinary business CPU; CPU1-3 are business.
-            && crate::control_plane::cpu0_v0199::permits_business(
-                u16::from(request.cpu), self.business, self.healthy, self.draining, self.suspect,
+            && cpu0_v0199::permits_business(
+                u16::from(request.cpu),
+                self.business,
+                self.healthy,
+                self.draining,
+                self.suspect,
             )
     }
 }
 
-/// Gate for the actual native business-core placement. A snapshot is supplied
-/// by the protected scheduler/ownership adapter, never by the AI or a task.
-/// It is checked again at creation publication; it does not reserve a CPU.
+/// Recheck one placement after the protected caller has projected its online
+/// and workload constraints into `business_mask` for this dispatch generation.
+/// A role manifest or task-supplied raw mask is never an admission source.
 pub fn authorize_business_core(
     cpu: u16,
     core_generation: u64,
@@ -93,34 +128,9 @@ pub fn authorize_business_core(
     draining_mask: u64,
     quarantined_mask: u64,
 ) -> Result<(), Error> {
-    // V0.20 native four-core layout: CPU0 is the only control CPU and can never
-    // run ordinary business; CPU1-3 are the business cores. A damaged mask that
-    // claims CPU0 (or any core outside CPU1-3) is healthy business fails closed.
-    if cpu == 0 {
-        return Err(Error::Unauthorized);
-    }
-    authorize_business_core_v0199(
-        cpu,
-        core_generation,
-        business_mask,
-        healthy_mask,
-        draining_mask,
-        quarantined_mask,
-    )
-}
-
-/// V0.19.9 native placement gate; the single authoritative CPU0 business
-/// boundary that authorize_business_core now delegates to. Recheck at publication.
-pub fn authorize_business_core_v0199(
-    cpu: u16,
-    core_generation: u64,
-    business_mask: u64,
-    healthy_mask: u64,
-    draining_mask: u64,
-    quarantined_mask: u64,
-) -> Result<(), Error> {
     if core_generation == 0
-        || !crate::control_plane::cpu0_v0199::permits_business(
+        || core_generation > MAX_GENERATION
+        || !cpu0_v0199::permits_business(
             cpu,
             business_mask,
             healthy_mask,
@@ -131,6 +141,60 @@ pub fn authorize_business_core_v0199(
         return Err(Error::Unauthorized);
     }
     Ok(())
+}
+
+/// Validate the frozen V0.19.9 / V0.20 registry and launch mask format.
+pub fn authorize_business_core_v0199(
+    cpu: u16,
+    core_generation: u64,
+    business_mask: u64,
+    healthy_mask: u64,
+    draining_mask: u64,
+    quarantined_mask: u64,
+) -> Result<(), Error> {
+    if core_generation == 0
+        || !cpu0_v0199::permits_business_v0199(
+            cpu,
+            business_mask,
+            healthy_mask,
+            draining_mask,
+            quarantined_mask,
+        )
+    {
+        return Err(Error::Unauthorized);
+    }
+    Ok(())
+}
+
+/// Default-off candidate business admission gate over a unified eligibility
+/// snapshot (A09-W01).
+///
+/// Compiled only with the non-default `unified-cpu-pool` feature. The
+/// production dense-slot path uses [`BusinessAdmission`]. This adapter evaluates
+/// one `CpuEligibilityRequest` against a protected observation snapshot
+/// using the A09-02 `online ∩ healthy ∩ admitted` plus affinity, ISA and
+/// partition gates. CPU 0 and sparse locators are ordinary opaque `CpuId`
+/// values and pass or fail through exactly the same code path; the locator
+/// number grants no role or authority.
+///
+/// The snapshot is a `ProtectedEligibilitySnapshot`: its crate-private
+/// constructor models the protected adapter boundary, so a task, wire record
+/// or AI decision cannot supply a fabricated snapshot. This function is a
+/// candidate call point only: it reserves nothing and grants no dispatch or
+/// capability, and it is not called by the default scheduler,
+/// `signed_business`, role manifest or spawn ledger. Missing evidence,
+/// unknown states, stale epochs/generations and an empty snapshot all fail
+/// closed through `ObservationDenial`.
+#[cfg(feature = "unified-cpu-pool")]
+pub fn authorize_business_core_with_snapshot(
+    snapshot: crate::security::unified_cpu_observation::ProtectedEligibilitySnapshot<'_>,
+    current_epochs: crate::security::unified_cpu_observation::ObservationEpochs,
+    request: crate::security::unified_cpu::CpuEligibilityRequest<'_>,
+) -> Result<
+    crate::security::unified_cpu::EligibleCpu,
+    crate::security::unified_cpu_observation::ObservationDenial,
+> {
+    snapshot.authorize(current_epochs, request)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -676,6 +740,25 @@ mod tests {
         l.mark_reapable(t).unwrap();
     }
     #[test]
+    fn cpu0_spawn_rechecks_placement_at_publication_and_keeps_legacy_isolated() {
+        let mut ledger = SpawnLedger::<1>::new();
+        let mut input = req(1);
+        input.cpu = 0;
+        let old = VerifiedSpawn::from_registry_v0199(7, 2, [5; 32], 15, 15, 0, 0);
+        assert_eq!(ledger.admit(input, old), Err(Error::Unauthorized));
+        assert_eq!(ledger.admit(req(2), old), Err(Error::Unauthorized));
+        let live = VerifiedSpawn::from_registry(7, 2, [5; 32], 15, 15, 0, 0);
+        let ticket = ledger.admit(input, live).unwrap();
+        let stopped = VerifiedSpawn::from_registry(7, 2, [5; 32], 15, 15, 1, 0);
+        assert_eq!(
+            ledger.publish_runnable(ticket, stopped),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(ledger.state(ticket), Ok(State::Reserved));
+        ledger.publish_runnable(ticket, live).unwrap();
+        assert_eq!(ledger.state(ticket), Ok(State::Runnable));
+    }
+    #[test]
     fn sec_p06_no_control_or_draining_cpu() {
         let mut l = SpawnLedger::<1>::new();
         let denied = VerifiedSpawn::from_registry(7, 2, [5; 32], 0b0001, 0b1111, 0, 0);
@@ -687,14 +770,14 @@ mod tests {
     fn v020_sec_p06_bad_registry_cannot_make_cpu0_business() {
         let mut l = SpawnLedger::<2>::new();
         let misclassified = VerifiedSpawn::from_registry(7, 2, [5; 32], u64::MAX, u64::MAX, 0, 0);
-        // CPU0 is the control core; even an all-ones mask cannot make it business.
+        // The all-ones mask exceeds dense-slot capacity, including on CPU0.
         let mut input = req(1);
         input.cpu = 0;
         assert_eq!(l.admit(input, misclassified), Err(Error::Unauthorized));
-        // A business mask with bits outside CPU1-3 fails closed on every core.
+        // An invalid observation denies placement on every core.
         assert_eq!(l.admit(req(7), misclassified), Err(Error::Unauthorized));
         assert_eq!(l.rows.iter().flatten().count(), 0);
-        // CPU1 is now legal business with a correct CPU1-3 mask.
+        // CPU1 remains eligible with a well-formed CPU1-3 mask.
         let good = VerifiedSpawn::from_registry(7, 2, [5; 32], 0b1110, 0b1110, 0, 0);
         let mut cpu1 = req(2);
         cpu1.cpu = 1;
@@ -1109,5 +1192,235 @@ mod tests {
             0,
         );
         assert_eq!(next, TrapDecision::Syscall);
+    }
+}
+
+/// Host tests for the A09-W01 default-off unified business admission gate.
+#[cfg(all(test, feature = "unified-cpu-pool"))]
+mod unified_business_admission_tests {
+    use super::*;
+    use crate::security::unified_cpu::{
+        CpuAdmissionState, CpuAffinity, CpuEligibilityDenial, CpuEligibilityRequest,
+        CpuHealthState, CpuId, CpuIsaCapability, CpuOnlineState, IsaFeatures, PartitionAccess,
+        PartitionId, UNIFIED_CPU_PROFILE_VERSION, UnifiedCpuRecord,
+    };
+    use crate::security::unified_cpu_observation::{
+        EligibilityObservation, ObservationDenial, ObservationEpochField, ObservationEpochs,
+        ProtectedEligibilitySnapshot,
+    };
+
+    const PROFILE_GENERATION: u64 = 41;
+    const EPOCHS: ObservationEpochs = ObservationEpochs {
+        topology_epoch: 11,
+        config_epoch: 12,
+        snapshot_seq: 13,
+    };
+    const PARTITION: PartitionId = PartitionId::new(3);
+    const FEATURES: IsaFeatures = IsaFeatures::BASE.union(IsaFeatures::FP);
+
+    fn cpu_generation(id: CpuId) -> u64 {
+        500 + u64::from(id.raw())
+    }
+
+    fn record(id: CpuId) -> UnifiedCpuRecord {
+        UnifiedCpuRecord {
+            cpu: id,
+            generation: cpu_generation(id),
+            online: CpuOnlineState::Online,
+            health: CpuHealthState::Healthy,
+            admission: CpuAdmissionState::Admitted,
+            isa: CpuIsaCapability::Known(FEATURES),
+            partition: PARTITION,
+        }
+    }
+
+    fn request(id: CpuId) -> CpuEligibilityRequest<'static> {
+        CpuEligibilityRequest {
+            cpu: id,
+            profile_generation: PROFILE_GENERATION,
+            cpu_generation: cpu_generation(id),
+            required_features: IsaFeatures::FP,
+            affinity: CpuAffinity::Any,
+            partitions: PartitionAccess::Any,
+        }
+    }
+
+    fn snapshot<'a>(records: &'a [UnifiedCpuRecord]) -> ProtectedEligibilitySnapshot<'a> {
+        ProtectedEligibilitySnapshot::from_protected_adapter(
+            EligibilityObservation::new(PROFILE_GENERATION, EPOCHS, records)
+                .expect("valid observation"),
+        )
+    }
+
+    #[test]
+    fn w01_cpu0_and_sparse_cpu_pass_the_same_unified_business_gate() {
+        let cpu0 = CpuId::new(0);
+        let sparse = CpuId::new(7);
+        let records = [record(cpu0), record(sparse)];
+        let view = snapshot(&records);
+        assert_eq!(view.epochs(), EPOCHS);
+        assert_eq!(view.profile_generation(), PROFILE_GENERATION);
+        for id in [cpu0, sparse] {
+            let eligible =
+                authorize_business_core_with_snapshot(view, EPOCHS, request(id)).unwrap();
+            assert_eq!(eligible.cpu(), id);
+            assert_eq!(eligible.version(), UNIFIED_CPU_PROFILE_VERSION);
+            assert_eq!(eligible.profile_generation(), PROFILE_GENERATION);
+            assert_eq!(eligible.cpu_generation(), cpu_generation(id));
+        }
+    }
+
+    #[test]
+    fn w01_unknown_states_and_missing_evidence_fail_closed() {
+        let cpu0 = CpuId::new(0);
+        let denied = |mutate: fn(&mut UnifiedCpuRecord), expected: CpuEligibilityDenial| {
+            let mut changed = record(cpu0);
+            mutate(&mut changed);
+            let records = [changed];
+            assert_eq!(
+                authorize_business_core_with_snapshot(snapshot(&records), EPOCHS, request(cpu0)),
+                Err(ObservationDenial::Model(expected))
+            );
+        };
+        denied(
+            |entry| entry.online = CpuOnlineState::Unknown,
+            CpuEligibilityDenial::OnlineUnknown,
+        );
+        denied(
+            |entry| entry.online = CpuOnlineState::Offline,
+            CpuEligibilityDenial::Offline,
+        );
+        denied(
+            |entry| entry.health = CpuHealthState::Unknown,
+            CpuEligibilityDenial::HealthUnknown,
+        );
+        denied(
+            |entry| entry.health = CpuHealthState::Draining,
+            CpuEligibilityDenial::Draining,
+        );
+        denied(
+            |entry| entry.health = CpuHealthState::Suspect,
+            CpuEligibilityDenial::Suspect,
+        );
+        denied(
+            |entry| entry.admission = CpuAdmissionState::Unknown,
+            CpuEligibilityDenial::AdmissionUnknown,
+        );
+        denied(
+            |entry| entry.admission = CpuAdmissionState::NotAdmitted,
+            CpuEligibilityDenial::NotAdmitted,
+        );
+        denied(
+            |entry| entry.isa = CpuIsaCapability::Unknown,
+            CpuEligibilityDenial::CapabilityUnknown,
+        );
+    }
+
+    #[test]
+    fn w01_stale_epochs_and_generations_fail_closed() {
+        let cpu0 = CpuId::new(0);
+        let records = [record(cpu0)];
+        let view = snapshot(&records);
+        for (current, field) in [
+            (
+                ObservationEpochs {
+                    topology_epoch: EPOCHS.topology_epoch - 1,
+                    ..EPOCHS
+                },
+                ObservationEpochField::Topology,
+            ),
+            (
+                ObservationEpochs {
+                    config_epoch: EPOCHS.config_epoch + 1,
+                    ..EPOCHS
+                },
+                ObservationEpochField::Config,
+            ),
+            (
+                ObservationEpochs {
+                    snapshot_seq: EPOCHS.snapshot_seq + 1,
+                    ..EPOCHS
+                },
+                ObservationEpochField::SnapshotSequence,
+            ),
+        ] {
+            assert_eq!(
+                authorize_business_core_with_snapshot(view, current, request(cpu0)),
+                Err(ObservationDenial::Stale(field))
+            );
+        }
+
+        let mut stale_profile = request(cpu0);
+        stale_profile.profile_generation -= 1;
+        assert_eq!(
+            authorize_business_core_with_snapshot(view, EPOCHS, stale_profile),
+            Err(ObservationDenial::Model(
+                CpuEligibilityDenial::StaleProfileGeneration
+            ))
+        );
+
+        let mut stale_cpu = request(cpu0);
+        stale_cpu.cpu_generation -= 1;
+        assert_eq!(
+            authorize_business_core_with_snapshot(view, EPOCHS, stale_cpu),
+            Err(ObservationDenial::Model(
+                CpuEligibilityDenial::StaleCpuGeneration
+            ))
+        );
+
+        let mut zero_cpu = request(cpu0);
+        zero_cpu.cpu_generation = 0;
+        assert_eq!(
+            authorize_business_core_with_snapshot(view, EPOCHS, zero_cpu),
+            Err(ObservationDenial::Model(
+                CpuEligibilityDenial::ZeroCpuGeneration
+            ))
+        );
+    }
+
+    #[test]
+    fn w01_empty_and_undeclared_snapshots_are_never_an_allow() {
+        let cpu0 = CpuId::new(0);
+        let none: [UnifiedCpuRecord; 0] = [];
+        let empty = snapshot(&none);
+        assert!(empty.is_empty());
+        assert_eq!(
+            authorize_business_core_with_snapshot(empty, EPOCHS, request(cpu0)),
+            Err(ObservationDenial::NoCandidate)
+        );
+
+        let records = [record(CpuId::new(7))];
+        assert_eq!(
+            authorize_business_core_with_snapshot(snapshot(&records), EPOCHS, request(cpu0)),
+            Err(ObservationDenial::NotDeclared)
+        );
+    }
+
+    #[test]
+    fn w01_fixed_role_profile_and_invalid_mask_rejection_are_unchanged() {
+        let cpu0 = CpuId::new(0);
+        let records = [record(cpu0)];
+        assert!(
+            authorize_business_core_with_snapshot(snapshot(&records), EPOCHS, request(cpu0))
+                .is_ok()
+        );
+
+        assert_eq!(crate::control_plane::cpu0_v0199::BUSINESS_MASK, 0b1110);
+        assert!(!crate::control_plane::cpu0_v0199::permits_business(
+            0,
+            u64::MAX,
+            u64::MAX,
+            0,
+            0
+        ));
+        assert_eq!(
+            authorize_business_core(0, 1, u64::MAX, u64::MAX, 0, 0),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(
+            authorize_business_core_v0199(0, 1, u64::MAX, u64::MAX, 0, 0),
+            Err(Error::Unauthorized)
+        );
+        assert_eq!(authorize_business_core(1, 1, 0b1110, 0b1110, 0, 0), Ok(()));
     }
 }

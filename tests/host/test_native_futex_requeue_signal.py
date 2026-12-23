@@ -33,6 +33,9 @@ def source(mutation=None):
     helpers = original_tests.split("\n#[test]", 1)[0]
     common = restart.replace_once(common, "fn now_ns()->u64{1}",
         "fn now_ns()->u64{CLOCK.get()}")
+    read = "fn runtime_user_read(&self,_:Space,address:u64,out:&mut[u8])->Result<(),RuntimeError>{"
+    common = restart.replace_once(common, read, read +
+        "if address==192 && PIPE_INPUT_BUSY.get(){out[0]=b'!';return Err(RuntimeError::Rejected(-11));}")
     validate = "fn runtime_validate_write(&self,_:Space,address:u64,count:usize)->Result<(),RuntimeError>{"
     common = restart.replace_once(common, validate,
         validate + "if address==32 && PIPE_OUTPUT_BUSY.get(){return Err(RuntimeError::Rejected(-11));}")
@@ -46,11 +49,13 @@ def source(mutation=None):
     common = restart.replace_once(common,
         "struct Child{mode:Mode,released:bool}",
         "struct Child{mode:Mode,released:bool,reaped:bool}")
-    common = restart.replace_once(common, block(common, "fn runtime_send_signal("),
-        block(runtime, "fn runtime_send_signal("))
+    for method in ("runtime_send_signal", "runtime_wait4", "runtime_table", "runtime_space_for",
+                   "runtime_current_space", "runtime_process_identity"):
+        anchor = "fn " + method + "("
+        common = restart.replace_once(common, block(common, anchor), block(runtime, anchor))
     methods = "\n".join(block(runtime, name) for name in (
         "fn runtime_signal_target(", "fn runtime_futex_wait_result(",
-        "fn runtime_pipe_wait_result(", "pub(super) fn runtime_wake("))
+        "fn runtime_pipe_wait_result(", "fn runtime_wait_word(", "pub(super) fn runtime_wake("))
     combined = common + "\nimpl Group {\n" + methods.replace("pub(super)", "pub") + "\n}\n" + helpers + TEMPLATE.read_text()
     if mutation == "remove-terminal-guard":
         combined = restart.replace_once(combined,
@@ -62,6 +67,17 @@ def source(mutation=None):
     elif mutation == "accept-remapped-frame":
         combined = restart.replace_once(combined,
             "Ok(current) if current==key=>", "Ok(_)=>")
+    elif mutation == "lose-pipe-input-retry":
+        combined = restart.replace_once(combined,
+            "operation.bytes[..operation.length].fill(0);",
+            "return Err(RuntimeError::Rejected(-11));")
+    elif mutation == "drop-wait-signal":
+        combined = restart.replace_once(combined,
+            "match self.runtime.processes[table].exit_signal {", "match None::<u32> {")
+    elif mutation == "reverse-pipe-direction":
+        combined = restart.replace_once(combined,
+            "self.runtime_pipe_io(&regs, call == ProcessCall::Write)",
+            "self.runtime_pipe_io(&regs, call == ProcessCall::Read)")
     elif mutation is not None:
         raise AssertionError(mutation)
     return combined
@@ -105,11 +121,14 @@ class NativeFutexRequeueSignalTests(unittest.TestCase):
     def test_actual_requeue_signal_timeout_and_mapping_lifecycle(self):
         result = execute(self.output / "actual", self.libraries)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("7 passed", result.stdout)
+        self.assertIn("10 passed", result.stdout)
         print(result.stdout)
 
     def test_terminal_deadline_and_mapping_negative_controls(self):
         for mutation, case in (
+            ("lose-pipe-input-retry", "busy_first_write_keeps_the_original_description_after_close"),
+            ("drop-wait-signal", "kill_and_wait4_keep_signal_cause_across_real_dispatch"),
+            ("reverse-pipe-direction", "dispatch_preserves_pipe_direction_and_descriptor_ownership"),
             ("remove-terminal-guard", "requeued_first_terminal_rejects_late_publications"),
             ("drop-requeued-deadline", "requeued_timeout_publishes_once_and_survives_late_signal"),
             ("accept-remapped-frame", "remapped_target_cannot_wake_old_key_and_resumes_efault_once"),

@@ -91,7 +91,12 @@ def source(mutant=None):
         "// ACTUAL_LINUX_FINISH": block((BUSINESS / "task_services/linux_process.rs").read_text(),
                                        "pub(super) fn finish_retirement("),
         "// ACTUAL_METHODS": methods.replace("pub(super)", "pub"),
-        "// ACTUAL_SYSCALL_ARM": block(business, "signed_exec_trap::Return::Syscall => {"),
+        # The CPU0 GENERAL turn now has the first Syscall arm in the file;
+        # this harness targets the later worker/lifecycle arm with next/epoch.
+        "// ACTUAL_SYSCALL_ARM": block(
+            business[business.rindex("signed_exec_trap::Return::Syscall => {"):],
+            "signed_exec_trap::Return::Syscall => {",
+        ),
         "// ACTUAL_RESUME_BRANCH": block(business, "if let Some(group) = group.as_mut()\n                && let Some(state) = group.resume_linux(context, now.saturating_add(wall))"),
     }
     for marker, actual in replacements.items():
@@ -107,6 +112,7 @@ def execute(mutant=None, selected=()):
         code.write_text(source(mutant))
         command = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", str(code),
                    "--cfg", "cyxia_business_task_services", "-o", str(binary), *link_args(library())]
+        command += ["--cfg", "cyxia_linux_process"]
         for feature in ("v0303-native-owner-trial", "v0303-linux-process-trial",
                         "v0303-browser-capacity-trial", "v0303-dynamic-runtime-trial", "v0303-dynamic-channel-trial"):
             command += ["--cfg", f'feature="{feature}"']

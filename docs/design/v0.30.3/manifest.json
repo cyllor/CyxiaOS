@@ -16,8 +16,8 @@
   "files": [
     {
       "path": "01_总体架构设计.md",
-      "bytes": 115063,
-      "sha256": "d750435f2a558572036cc415bee6bcaa4a7c5c4f7089a195c051131a8d9abaa6"
+      "bytes": 115224,
+      "sha256": "9c517d3226b004a2d5f3a449af6475496de6bdbcd2735b85611cb48fa973eccf"
     },
     {
       "path": "02_架构决策与接口契约.md",
@@ -26,13 +26,13 @@
     },
     {
       "path": "03_需求与验收追溯矩阵.md",
-      "bytes": 214067,
-      "sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00"
+      "bytes": 216927,
+      "sha256": "12133b7678e2e504082bdd7a86dc100b5fc17890c69a823261041be686b46afc"
     },
     {
       "path": "04_实施阶段与开放事项.md",
-      "bytes": 33200,
-      "sha256": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f"
+      "bytes": 40013,
+      "sha256": "d4c064898e5c6a7c319958e23a2a2be8822a447499608f0e21c456a2435e0717"
     },
     {
       "path": "README.md",
@@ -46,8 +46,8 @@
     },
     {
       "path": "contracts/build_features.json",
-      "bytes": 5551,
-      "sha256": "460aead2df47b17c97db6bbcc0225904542c7d429ebca61f8231ba0081df0571"
+      "bytes": 5743,
+      "sha256": "27f6b41a1ece9956dce1ce30fa97a4a09ed91e09a36af66897ef139013972ff6"
     },
     {
       "path": "contracts/g1/auxiliary_record_template.json",
@@ -91,8 +91,8 @@
     },
     {
       "path": "verification/browser/profile_binding_candidates.json",
-      "bytes": 261113,
-      "sha256": "2cf9991da8dcce1048d19e6689d98ba0c56a6f2d50023f2b7c895dbde2ab56c8"
+      "bytes": 297974,
+      "sha256": "5223d3c7519c756c968b596ecb59cbbc99a76cacd7e500e9f75864e89851a6a3"
     },
     {
       "path": "verification/browser/verification_plan.json",
@@ -166,23 +166,23 @@
     },
     {
       "path": "分册/F01_原生启动与平台HAL.md",
-      "bytes": 56539,
-      "sha256": "ce87de178b509d045ce9f1066456e54d15ae47d2f41a950caa52750d46dc5a19"
+      "bytes": 56642,
+      "sha256": "49f7db1353681c4f1b860e957b6b6056702e538662bf31d264e14d980191efd7"
     },
     {
       "path": "分册/F02_CPU调度与进程管理.md",
-      "bytes": 118887,
-      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b"
+      "bytes": 125173,
+      "sha256": "0bfba09fa29521d01eb706319b42163edab16b96a197e0b1348b127c9277e195"
     },
     {
       "path": "分册/F03_内存管理与地址空间.md",
-      "bytes": 43935,
-      "sha256": "bb375688deaa14d4a3df113ad8242bb4e8e7b3feb8be27333c2a00f2d49bd4b1"
+      "bytes": 44234,
+      "sha256": "7accccea2f964513fd2bfa168a3a36d8cd1a37eac7212034b4d98f2e428fd022"
     },
     {
       "path": "分册/F04_系统调用与IPC.md",
-      "bytes": 66293,
-      "sha256": "e3c85316842c59bba6166d2be801dff2fc223e073f2799079ce6eef616c6250b"
+      "bytes": 66473,
+      "sha256": "e2869cbb069c33644e07fc582617a8bb138e28c49420a7ea4be0895f0efd1b1c"
     },
     {
       "path": "分册/F05_文件系统与持久事务.md",
@@ -191,18 +191,18 @@
     },
     {
       "path": "分册/F06_不可变快照与可信恢复.md",
-      "bytes": 36239,
-      "sha256": "230515757020633550b86b03cdab6b90fde7a4b1088897c076ec3d369ad07e27"
+      "bytes": 36569,
+      "sha256": "2885ce250b3179c7b62db543f5c74fb8ca07bc904ec5212c5b921dc8df281473"
     },
     {
       "path": "分册/F07_原生网络与认证隔离.md",
-      "bytes": 46268,
-      "sha256": "6c323a86e2d919af61cbe3d542bf7f24e82dafb0111734f53c15db51118a0990"
+      "bytes": 46469,
+      "sha256": "1d96dab8d7d203b45d9c8786fa545d1c0485189b7d29fd705f44b2c753af683a"
     },
     {
       "path": "分册/F08_设备驱动中断与IO.md",
-      "bytes": 64396,
-      "sha256": "2f4bf6af086fdb4477dafd79da01d810f4431421120cd980054bbf52e29e35f7"
+      "bytes": 64522,
+      "sha256": "ca6b2c8ffb3d99f272cecad6836c5bc2e3102919e3476a96caf4a87a7babd3f9"
     },
     {
       "path": "分册/F09_时钟与定时器.md",
@@ -211,23 +211,23 @@
     },
     {
       "path": "分册/F10_能耗代理与后台预算.md",
-      "bytes": 12123,
-      "sha256": "692c560aaa539e500b87d57e128d7258ab91c2bb0b2f0526e98afd210a6361d3"
+      "bytes": 12216,
+      "sha256": "cae77499fa1fc264bb5a33140cac77503a14c1e688f3ff4066ae21a465c24073"
     },
     {
       "path": "分册/F11_AI控制平面与策略闭环.md",
-      "bytes": 129063,
-      "sha256": "0a0b976e911929966748543d83637ab168cfcb496e725bac52ead041fc7c70c0"
+      "bytes": 129582,
+      "sha256": "a0f07b4e6390a4db29fd3818c6a43c0bb81a49ac8f7fcf8d96c6af439f996705"
     },
     {
       "path": "分册/F12_并发机制与分片资源账本.md",
-      "bytes": 76682,
-      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725"
+      "bytes": 77552,
+      "sha256": "67f9d6b71f01b1377015ba6467e83d065093e97071868635cd3f798a2d2fa48b"
     },
     {
       "path": "分册/F13_统一安全底座与审计.md",
-      "bytes": 112255,
-      "sha256": "fa086d865bceb030958123669f6347b6fec45c72792ab4ebf20a62b126bb6d8c"
+      "bytes": 114391,
+      "sha256": "8f7f6fbca6ea10cec7004f1bedac2d178c1bceea0b13b1c233e3d4174082a933"
     },
     {
       "path": "分册/F14_诊断故障恢复与安全执行.md",
@@ -236,8 +236,8 @@
     },
     {
       "path": "分册/F15_验证验收与工程交付.md",
-      "bytes": 208874,
-      "sha256": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f"
+      "bytes": 211780,
+      "sha256": "fd4cd7c1bff61cf142b6165d8d84bfeb3a64c065de97c4869f338a577787636c"
     }
   ]
 }

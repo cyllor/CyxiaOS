@@ -31,6 +31,9 @@ def program():
     d01 = (PRODUCTION / "signed_d01.rs").read_text()
     observation = function(d01, "pub(super) struct D01Observation {")
     previous = function(d01, "impl D01Observation {")
+    router = (PRODUCTION / "signed_control/native/observation.rs").read_text()
+    routes = [function(router, "pub(super) fn " + name + "(").replace("pub(super) ", "")
+              for name in ("check_scope", "domain", "sampled_ns", "current", "generations")]
     # Stop just before entry ownership changes. The page table harness
     # checks claim_role_entry against the process and role trap owners.
     # Supply the syscall result and two counter readings as host inputs.
@@ -46,6 +49,9 @@ def program():
     return "\n".join([HARNESS, *constants,
                       "#[derive(Clone, Copy)]", observation.replace("pub(super) ", ""),
                       previous.replace("pub(super) ", ""),
+                      "#[derive(Clone, Copy)]", function(router, "pub(super) enum Observation {")
+                          .replace("pub(super) ", ""),
+                      "impl Observation {", *routes, "}",
                       "#[derive(Clone,Copy)]", function(control, "struct Sample {"),
                       function(control, "struct PreparedSample {"),
                       function(control, "enum PreparedSampleStage {"), methods,
@@ -83,9 +89,10 @@ use cyxia_prototype::domains::{
 #[derive(Clone, Copy)]
 struct Setup { boot_epoch: u64, controller_epoch: u64, target: Target, catalog_digest: [u8; 32] }
 impl Setup {
-    fn observe(&self, now: u64, previous: Option<&D01Observation>) -> Result<D01Observation, Error> {
+    fn observe(&self, now: u64, previous: Option<&Observation>) -> Result<Observation, Error> {
         OBSERVATIONS.set(OBSERVATIONS.get() + 1);
-        Ok(D01Observation {
+        let previous = previous.map(|Observation::Weight(old)| old);
+        Ok(Observation::Weight(D01Observation {
             domain: DomainObservation { target: self.target, fields: [None; 4] },
             capacity_cpu_mask: 0b1110,
             scheduling: GroupSchedulingObservation {
@@ -100,7 +107,7 @@ impl Setup {
                 wait_samples_recorded: Some(0), wait_samples_unavailable: Some(0),
             },
             current_weight: 1, sampled_ns: now, ledger_generation: BOOT, core_generation: BOOT,
-        }.with_previous(previous))
+        }.with_previous(previous)))
     }
 }
 
@@ -151,7 +158,8 @@ struct RegisterImage { regs: [u64; 9] }
 struct Task { decision_svc: Option<StoppedDecisionSvc>, context: RegisterImage }
 mod signed_business { pub fn is_staged_epoch(epoch:u64) -> bool {epoch == super::BOOT} }
 mod signed_d01 {
-    pub fn check_scope(epoch:u64) -> Result<(),super::Error> {
+    pub fn check_scope(epoch:u64, expected:super::Target) -> Result<(),super::Error> {
+        assert_eq!(expected, super::TARGET);
         assert_eq!(epoch, super::BOOT);
         super::SCOPE.get()
     }
@@ -240,7 +248,7 @@ mod reentry {
             assert_eq!(task.context.regs,REQUEST);
             let svc=task.decision_svc.unwrap();
             assert!(svc.snapshot_read && svc.phase==DecisionServicePhase::Ingress);
-            assert_eq!(minimum_decision_grant(BOOT,role,&Task{decision_svc:Some(svc),..Task::default()}),
+            assert_eq!(minimum_decision_grant(BOOT,role,&Task{decision_svc:Some(svc),..Task::default()},DECISION_DOMAIN_LIMIT_NS),
                        DECISION_DOMAIN_LIMIT_NS);
             assert_eq!(dispatch(&mut task,true,role,0x40,0,195919,500000,false).unwrap(),
                        Some(RoleStop::Arm(104081)));
@@ -399,7 +407,7 @@ fn new_staged_read_needs_the_next_decision_window_but_existing_read_stays_valid(
     assert_eq!(phases(&mut budget, boundary + WINDOW_NS/2), [1,2,3]);
     verify_row(START+WINDOW_NS,2);
     with_control(|state| {
-        assert_eq!(state.sample.unwrap().observation.domain.fields,
+        assert_eq!(state.sample.unwrap().observation.domain().fields,
                    [Some(2), None, Some(0), Some(0)]);
     });
 }
@@ -462,12 +470,12 @@ fn stopped_read_cannot_start_the_sample_clock_on_a_partial_grant() {
     }), ..Task::default() };
     // The initial trap used 80,912 ns in the failed native trace. Starting
     // a read on the 419,088 ns tail left no room to reach registration.
-    let floor = minimum_decision_grant(BOOT,Role::DeterministicController,&task);
+    let floor = minimum_decision_grant(BOOT,Role::DeterministicController,&task,DECISION_DOMAIN_LIMIT_NS);
     assert!(DECISION_DOMAIN_LIMIT_NS - 80_912 < floor);
     assert_eq!(floor,DECISION_DOMAIN_LIMIT_NS);
     // A runtime read was admitted on a 279,504 ns tail and ran over.
     // It must wait for its full ordinary turn, without taking startup credit.
-    let runtime = minimum_decision_grant(BOOT+1,Role::DeterministicController,&task);
+    let runtime = minimum_decision_grant(BOOT+1,Role::DeterministicController,&task,DECISION_DOMAIN_LIMIT_NS);
     assert!(runtime > 279_504);
     assert_eq!(runtime, CONTROL_DECISION_TURN_NS);
     assert!(runtime < DECISION_DOMAIN_LIMIT_NS);
@@ -480,8 +488,8 @@ fn publisher_input_rejects_the_observed_short_grant() {
         phase:DecisionServicePhase::Ingress, startup_register:false, snapshot_read:false,
     });
     task.context.regs[8] = 0x50;
-    let floor = |task:&Task| minimum_decision_grant(BOOT+1,Role::Publisher,task);
-    assert_eq!(minimum_decision_grant(BOOT,Role::Publisher,&task),DECISION_DOMAIN_LIMIT_NS);
+    let floor = |task:&Task| minimum_decision_grant(BOOT+1,Role::Publisher,task,DECISION_DOMAIN_LIMIT_NS);
+    assert_eq!(minimum_decision_grant(BOOT,Role::Publisher,&task,DECISION_DOMAIN_LIMIT_NS),DECISION_DOMAIN_LIMIT_NS);
     // The controller spent 156,335 ns before the 425,458 ns Publisher turn.
     assert!(DECISION_DOMAIN_LIMIT_NS - 156_335 < floor(&task));
     assert_eq!(floor(&task), CONTROL_DECISION_TURN_NS);
@@ -520,19 +528,19 @@ fn waiting_publisher_and_controller_each_get_first_access_to_shared_credit() {
         // After a 156,335 ns debit only the first request can be admitted.
         let first = order[controller];
         let second = order[publisher];
-        assert!(DECISION_DOMAIN_LIMIT_NS >= minimum_decision_grant(BOOT+1,ROLES[first],&tasks[first]));
+        assert!(DECISION_DOMAIN_LIMIT_NS >= minimum_decision_grant(BOOT+1,ROLES[first],&tasks[first],DECISION_DOMAIN_LIMIT_NS));
         assert!(DECISION_DOMAIN_LIMIT_NS - 156_335
-                < minimum_decision_grant(BOOT+1,ROLES[second],&tasks[second]));
+                < minimum_decision_grant(BOOT+1,ROLES[second],&tasks[second],DECISION_DOMAIN_LIMIT_NS));
     }
     // Clock and input fit. Interleaving a 150 us controller leg would
     // leave only 240 us for Resolve. Finish this admitted RPC first.
     let mut resume = [true; ROLE_COUNT];
     let after_clock = DECISION_DOMAIN_LIMIT_NS - 40_000;
     assert!(publisher_rpc_continues(&tasks, &resume));
-    assert!(after_clock >= minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher]));
+    assert!(after_clock >= minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher],DECISION_DOMAIN_LIMIT_NS));
     tasks[publisher].decision_svc.as_mut().unwrap().phase = DecisionServicePhase::Resolve;
     let after_input = after_clock - 110_000;
-    let resolve = minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher]);
+    let resolve = minimum_decision_grant(BOOT+1,Role::Publisher,&tasks[publisher],DECISION_DOMAIN_LIMIT_NS);
     assert!(after_input >= resolve && after_input - 150_000 < resolve);
     assert!(publisher_rpc_continues(&tasks, &resume));
     resume[publisher] = false;
@@ -546,13 +554,33 @@ fn waiting_publisher_and_controller_each_get_first_access_to_shared_credit() {
 }
 
 #[test]
+fn controller_resolve_keeps_the_captured_request_until_a_full_turn() {
+    let mut task = Task::default();
+    task.decision_svc = Some(StoppedDecisionSvc {
+        phase:DecisionServicePhase::Resolve, startup_register:false, snapshot_read:false,
+    });
+    task.context.regs[8] = 0x50;
+    let floor = |task:&Task| minimum_decision_grant(
+        BOOT+1,Role::DeterministicController,task,DECISION_DOMAIN_LIMIT_NS);
+    // The 349,917 ns turn observed on a 273,956 ns tail must be deferred.
+    assert!(273_956 < floor(&task));
+    assert_eq!(floor(&task), CONTROL_DECISION_TURN_NS);
+    assert!(floor(&task) <= DECISION_DOMAIN_LIMIT_NS);
+    task.decision_svc.as_mut().unwrap().phase = DecisionServicePhase::Ingress;
+    assert_eq!(floor(&task), DECISION_ROLE_QUANTUM_NS);
+    task.decision_svc.as_mut().unwrap().phase = DecisionServicePhase::Resolve;
+    task.context.regs[8] = 0x41;
+    assert_eq!(floor(&task), DECISION_ROLE_QUANTUM_NS);
+}
+
+#[test]
 fn late_registration_cannot_spend_a_partial_window_on_an_unusable_row() {
     let mut budget = Cpu0BudgetLedger::new();
     assert_eq!(phases(&mut budget,START), [1,2,3]);
     let floor = |epoch,phase| minimum_decision_grant(epoch,Role::DeterministicController,
         &Task {decision_svc:Some(StoppedDecisionSvc {
             phase, startup_register:true, snapshot_read:false,
-        }),..Task::default()});
+        }),..Task::default()},DECISION_DOMAIN_LIMIT_NS);
     use DecisionServicePhase::{Ingress,Resolve};
     assert_eq!(floor(BOOT,Ingress),CONTROL_STARTUP_REGISTER_INGRESS_NS);
     assert_eq!(floor(BOOT,Resolve),DECISION_DOMAIN_LIMIT_NS);
@@ -638,5 +666,5 @@ class SignedControlSnapshot(unittest.TestCase):
                 cwd=ROOT, text=True, capture_output=True, timeout=180,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("18 passed; 0 failed", result.stdout)
+            self.assertIn("19 passed; 0 failed", result.stdout)
             print(result.stdout)

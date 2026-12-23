@@ -583,26 +583,36 @@ fn paired_supply_cannot_replace_rt_completion_deadlines_with_a_stop_timestamp() 
                 1,
             )
             .unwrap();
-        assert_eq!(
-            scheduler.dispatch_with_completion_reserve(
-                0,
-                layout(),
-                1,
-                JOB_NS,
-                5_000_000,
-                COMPLETION_NS,
-            ),
-            Err(Error::Unsupported)
-        );
-        assert_eq!(scheduler.active(0), None);
-        assert_eq!(scheduler.cpu_spent_ns(0), Ok(0));
-        assert_eq!(scheduler.stats().dispatches, 0);
-        let dispatch = scheduler.dispatch(0, layout(), 1, JOB_NS).unwrap().unwrap();
+        let pair = scheduler
+            .dispatch_with_completion_reserve(0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
+            .unwrap()
+            .unwrap();
+        let dispatch = pair.dispatch();
         assert_eq!(dispatch.reason, DispatchReason::Realtime);
         let finished = contract.anchor_ns + contract.deadline_ns + u64::from(late);
+        let next = contract.anchor_ns + contract.period_ns;
         scheduler
-            .complete(dispatch, 1_000_000, RunState::Blocked, finished)
+            .confirm_dispatch_stopped(pair.completion(), |_| Ok(ExecutionStop::Returned))
             .unwrap();
+        let turn = scheduler
+            .begin_completion(0, pair.completion(), layout(), 1_000_002)
+            .unwrap();
+        scheduler
+            .complete(dispatch, 1_000_000, RunState::Blocked, 1_000_001)
+            .unwrap();
+        assert_eq!(
+            scheduler.finish_realtime_job(key(257), next, 1_000_003),
+            Err(Error::Busy)
+        );
+        scheduler
+            .complete_completion(0, turn, 1_000, finished)
+            .unwrap();
+        if !late {
+            assert_eq!(
+                scheduler.finish_realtime_job(key(257), next, finished - 1),
+                Err(Error::Range)
+            );
+        }
         let result = scheduler.finish_realtime_job(
             key(257),
             contract.anchor_ns + contract.period_ns,
@@ -638,25 +648,13 @@ fn paired_supply_cannot_replace_rt_completion_deadlines_with_a_stop_timestamp() 
             1,
         )
         .unwrap();
-    assert_eq!(
-        scheduler.dispatch_with_completion_reserve(
-            0,
-            layout(),
-            1,
-            JOB_NS,
-            5_000_000,
-            COMPLETION_NS,
-        ),
-        Err(Error::Unsupported)
-    );
-    assert_eq!(
-        scheduler
-            .dispatch(0, layout(), 1, JOB_NS)
-            .unwrap()
-            .unwrap()
-            .thread,
-        key(256)
-    );
+    let general = scheduler
+        .dispatch_with_completion_reserve(0, layout(), 1, JOB_NS, 5_000_000, COMPLETION_NS)
+        .unwrap()
+        .unwrap();
+    assert_eq!(general.dispatch().thread, key(256));
+    assert_eq!(general.dispatch().stop_at_ns, 10_000_000 - COMPLETION_NS);
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(JOB_NS + COMPLETION_NS));
 }
 
 #[test]

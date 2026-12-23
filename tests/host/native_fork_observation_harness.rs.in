@@ -17,6 +17,9 @@ mod user{
         pub pc:u64,pub esr:u64,pub regs:[u64;31],pub kind:u64,
     }
 }
+const BUSINESS_FAULT: u64 = 0x5342_0001;
+fn fatal(_: u64) -> ! { panic!("fatal") }
+// ACTUAL_UNIFIED_SLOTS
 // ACTUAL_THREAD
 mod task_services{
 use super::*;

@@ -1,7 +1,9 @@
 use super::*;
 use crate::security::{
+    file_media_v0199::crc32c_zeroed,
     offline_config_v1::{CatalogBindings, SIGNATURE_LABEL},
     recovery_proof_v2::{DegradedEvent, DegradedEventKind, RecoveryAccumulator},
+    recovery_proof_v3::{AUDIT_SLOT_BYTES, POOL_BYTES},
 };
 use ed25519_dalek::{Signer, SigningKey};
 
@@ -10,9 +12,10 @@ const READER: Identity = Identity {
     id: 11,
     generation: 4,
 };
+const DISK_BLOCKS: usize = 8;
 
-fn locator() -> RecoveryLocator {
-    RecoveryLocator {
+fn locator() -> RecoveryLocatorV3 {
+    RecoveryLocatorV3 {
         fs_uuid: [5; 16],
         config_digest: [6; 32],
         inode: 1,
@@ -31,9 +34,9 @@ enum Io {
 }
 
 struct Disk {
-    pending: [[u8; BLOCK]; 2],
-    durable: [[u8; BLOCK]; 2],
-    trace: [Option<Io>; 24],
+    pending: [[u8; BLOCK]; DISK_BLOCKS],
+    durable: [[u8; BLOCK]; DISK_BLOCKS],
+    trace: [Option<Io>; 64],
     operations: usize,
     fail: Option<Io>,
     persist_failed_flush: bool,
@@ -42,9 +45,9 @@ struct Disk {
 impl Disk {
     fn new() -> Self {
         Self {
-            pending: [[0; BLOCK]; 2],
-            durable: [[0; BLOCK]; 2],
-            trace: [None; 24],
+            pending: [[0; BLOCK]; DISK_BLOCKS],
+            durable: [[0; BLOCK]; DISK_BLOCKS],
+            trace: [None; 64],
             operations: 0,
             fail: None,
             persist_failed_flush: false,
@@ -96,6 +99,25 @@ impl EpochBlockIo for Disk {
     }
 }
 
+fn page_at(blocks: &[[u8; BLOCK]; DISK_BLOCKS], first_block: u32, slot: u32) -> [u8; PAGE_BYTES] {
+    let start = (first_block - HOME) as usize + slot as usize * (PAGE_BYTES / BLOCK);
+    let mut page = [0u8; PAGE_BYTES];
+    page[..BLOCK].copy_from_slice(&blocks[start]);
+    page[BLOCK..].copy_from_slice(&blocks[start + 1]);
+    page
+}
+
+fn put_page(
+    blocks: &mut [[u8; BLOCK]; DISK_BLOCKS],
+    first_block: u32,
+    slot: u32,
+    page: &[u8; PAGE_BYTES],
+) {
+    let start = (first_block - HOME) as usize + slot as usize * (PAGE_BYTES / BLOCK);
+    blocks[start].copy_from_slice(&page[..BLOCK]);
+    blocks[start + 1].copy_from_slice(&page[BLOCK..]);
+}
+
 fn bound(disk: &mut Disk, work: &mut Workspace, boot: u64, reader: Identity) -> RecoveryProofStore {
     let mut store = RecoveryProofStore::open_pages(locator(), boot - 1, disk, work).unwrap();
     store.boot = boot;
@@ -134,8 +156,14 @@ fn delivery_ack_and_boot_takeover_keep_exact_identity() {
     disk.clear_trace();
     store.append(proof, &mut disk, &mut work).unwrap();
     assert_eq!(
-        disk.trace[..3],
-        [Some(Io::Write(HOME)), Some(Io::Flush), Some(Io::Read(HOME))]
+        disk.trace[..5],
+        [
+            Some(Io::Write(HOME)),
+            Some(Io::Write(HOME + 1)),
+            Some(Io::Flush),
+            Some(Io::Read(HOME)),
+            Some(Io::Read(HOME + 1))
+        ]
     );
     assert_eq!(store.inventory(), (1, 0));
 
@@ -147,12 +175,15 @@ fn delivery_ack_and_boot_takeover_keep_exact_identity() {
     };
     let mut store = bound(&mut disk, &mut work, 2, reader);
     assert_eq!(
-        disk.trace[..4],
+        disk.trace[..7],
         [
             Some(Io::Read(HOME)),
             Some(Io::Read(HOME + 1)),
+            Some(Io::Read(HOME + 2)),
+            Some(Io::Read(HOME + 3)),
             Some(Io::Flush),
-            Some(Io::Read(HOME))
+            Some(Io::Read(HOME)),
+            Some(Io::Read(HOME + 1))
         ]
     );
     assert_eq!(store.read(prior_reader, 0), Err(Error::Unauthorized));
@@ -297,7 +328,7 @@ fn completed_flush_without_runtime_readback_is_confirmed_only_after_reopen() {
     let (seq, digest) = decode_read(owner.read(READER, 0).unwrap());
     owner.confirm_delivery(READER, seq, digest).unwrap();
     assert_eq!(owner.ack(READER, seq, digest), Err(Error::Busy));
-    disk.fail = Some(Io::Read(HOME + 1));
+    disk.fail = Some(Io::Read(HOME + 2));
     assert_eq!(owner.persist_ack(&mut disk, &mut work), Err(Error::Unknown));
     assert_eq!(owner.ack(READER, seq, digest), Err(Error::Unknown));
 
@@ -406,9 +437,10 @@ fn full_spill_survives_consumer_takeover_and_cold_reopen_in_order() {
         owner.persist_proof(first, &mut disk, &mut work),
         Ok(ProofPersistence::Deferred)
     );
-    assert_eq!(&disk.durable[0][..8], SPILL_PAGE_MAGIC);
-    assert_eq!(u64at(&disk.durable[0], WRITER_END), 1);
-    assert_eq!(u64at(&disk.durable[0], SPILL_START), 9);
+    let spill_page = page_at(&disk.durable, HOME, 0);
+    assert_eq!(&spill_page[..8], &SPILL_PAGE_MAGIC[..]);
+    assert_eq!(u64at(&spill_page, WRITER_END), 1);
+    assert_eq!(u64at(&spill_page, SPILL_START), 9);
     let business = record_stopped_cpu(1, 2);
     assert_eq!(
         owner.persist_proof(business, &mut disk, &mut work),
@@ -633,15 +665,18 @@ fn a_sealed_page_cannot_mount_with_a_reordered_promotion() {
 
     // Each proof and the sealed page can decode independently. The paired
     // transition must still enforce the oldest unseen receipt's custody.
-    let prior = Page::decode(&disk.durable[0], locator().carrier, 0, 1).unwrap();
+    let prior_bytes = page_at(&disk.durable, HOME, 0);
+    let prior = Page::decode(&prior_bytes, locator().carrier, 0, 1).unwrap();
     let mut wrong = prior;
     wrong.generation += 1;
     wrong.prior_digest = prior.seal;
     wrong.proofs[wrong.count] = Some(second);
     wrong.count += 1;
     wrong.spill.deferred[2 * SPILL_PER_CPU] = None;
-    wrong.encode(locator().carrier, &mut disk.pending[1]);
-    assert!(Page::decode(&disk.pending[1], locator().carrier, 1, 1).is_ok());
+    let mut wrong_bytes = [0u8; PAGE_BYTES];
+    wrong.encode(locator().carrier, &mut wrong_bytes);
+    put_page(&mut disk.pending, HOME, 1, &wrong_bytes);
+    assert!(Page::decode(&wrong_bytes, locator().carrier, 1, 1).is_ok());
     assert!(matches!(
         RecoveryProofStore::open_pages(locator(), 1, &mut disk, &mut work),
         Err(Error::Conflict)
@@ -656,8 +691,9 @@ fn stopped_business_writer_can_be_replayed_without_displacing_cpu0() {
     owner
         .append(record(&mut cpu0, 1), &mut disk, &mut work)
         .unwrap();
+    let cpu0_page = page_at(&disk.durable, HOME, 0);
     assert!(
-        disk.durable[0][WRITER_START + WRITER_BYTES..PAGE_SEAL]
+        cpu0_page[WRITER_START + WRITER_BYTES..PAGE_SEAL]
             .iter()
             .all(|&byte| byte == 0)
     );
@@ -741,9 +777,12 @@ fn refuses_torn_mirrors_future_writer_and_impossible_pairs() {
     ));
     disk.crash();
     // Even a freshly sealed page has to link to its actual predecessor.
-    let mut invalid = Page::decode(&disk.pending[1], locator().carrier, 1, 1).unwrap();
+    let valid_bytes = page_at(&disk.pending, HOME, 1);
+    let mut invalid = Page::decode(&valid_bytes, locator().carrier, 1, 1).unwrap();
     invalid.prior_digest = [11; 32];
-    invalid.encode(locator().carrier, &mut disk.pending[1]);
+    let mut invalid_bytes = [0u8; PAGE_BYTES];
+    invalid.encode(locator().carrier, &mut invalid_bytes);
+    put_page(&mut disk.pending, HOME, 1, &invalid_bytes);
     assert!(matches!(
         RecoveryProofStore::open_pages(locator(), 1, &mut disk, &mut work),
         Err(Error::Conflict)
@@ -781,6 +820,22 @@ fn signed_config(key: &SigningKey, generation: u64) -> ([u8; 576], CatalogBindin
     (wire, catalog)
 }
 
+fn locator_raw(
+    config: &VerifiedOfflineConfig<'_>,
+    magic: &[u8; 8],
+    locator: &RecoveryLocatorV3,
+) -> [u8; LOCATOR_BYTES] {
+    let mut raw = [0; LOCATOR_BYTES];
+    raw[..8].copy_from_slice(magic);
+    raw[8..24].copy_from_slice(&config.header().fs_uuid);
+    raw[24..56].copy_from_slice(&config.digest());
+    raw[56..60].copy_from_slice(&locator.inode.to_le_bytes());
+    raw[60..64].copy_from_slice(&locator.first_block.to_le_bytes());
+    put64(&mut raw, 64, locator.inode_generation);
+    raw[72..104].copy_from_slice(&locator.metadata_digest);
+    raw
+}
+
 #[test]
 fn rotated_locator_requires_current_signature_and_preserves_carrier_binding() {
     let key = SigningKey::from_bytes(&[8; 32]);
@@ -793,22 +848,16 @@ fn rotated_locator_requires_current_signature_and_preserves_carrier_binding() {
     };
     let previous = verify_config(&previous, &mut scratch);
     let current = verify_config(&current, &mut scratch);
-    let mut raw = [0; LOCATOR_BYTES];
-    raw[..8].copy_from_slice(b"CYXRPF01");
-    raw[8..24].copy_from_slice(&previous.header().fs_uuid);
-    raw[24..56].copy_from_slice(&previous.digest());
-    raw[56..60].copy_from_slice(&locator().inode.to_le_bytes());
-    raw[60..64].copy_from_slice(&HOME.to_le_bytes());
-    put64(&mut raw, 64, locator().inode_generation);
-    raw[72..104].copy_from_slice(&locator().metadata_digest);
-    let sign = |raw: &[u8]| {
-        key.sign(&[LOCATOR_DOMAIN.as_slice(), raw].concat())
-            .to_bytes()
-    };
-    let sig = sign(&raw);
+    let mut raw = locator_raw(&previous, &LOCATOR_MAGIC, &locator());
+    let sign = |domain: &[u8], raw: &[u8]| key.sign(&[domain, raw].concat()).to_bytes();
+    let sig = sign(LOCATOR_DOMAIN, &raw);
     let prior = RecoveryLocator::verify(&previous, &public, &raw, &sig)
         .unwrap()
         .unwrap();
+    assert_eq!(prior.version(), 3);
+    assert_eq!(prior.physical_blocks(), HOME..HOME + 4);
+    assert_eq!(prior.inode_slot(), locator().inode);
+    assert!(prior.as_legacy_v2().is_none());
     assert!(matches!(
         RecoveryLocator::verify(&current, &public, &raw, &sig),
         Err(Error::Conflict)
@@ -818,13 +867,806 @@ fn rotated_locator_requires_current_signature_and_preserves_carrier_binding() {
         RecoveryLocator::verify(&current, &public, &raw, &sig),
         Err(Error::Unauthorized)
     ));
-    let now = RecoveryLocator::verify(&current, &public, &raw, &sign(&raw))
+    let now = RecoveryLocator::verify(&current, &public, &raw, &sign(LOCATOR_DOMAIN, &raw))
         .unwrap()
         .unwrap();
     assert!(now.same_carrier(prior));
     raw[60..64].copy_from_slice(&(HOME + 1).to_le_bytes());
-    let moved = RecoveryLocator::verify(&current, &public, &raw, &sign(&raw))
+    let moved = RecoveryLocator::verify(&current, &public, &raw, &sign(LOCATOR_DOMAIN, &raw))
         .unwrap()
         .unwrap();
     assert!(!moved.same_carrier(prior));
+
+    // Legacy magic/domain selects the read-only v2 locator, never v3.
+    let legacy_raw = locator_raw(&previous, &LEGACY_LOCATOR_MAGIC, &locator());
+    let legacy_sig = sign(LEGACY_LOCATOR_DOMAIN, &legacy_raw);
+    assert!(matches!(
+        RecoveryLocatorV3::verify(&previous, &public, &legacy_raw, &legacy_sig),
+        Err(Error::Invalid)
+    ));
+    assert!(matches!(
+        LegacyRecoveryLocatorV2::verify(
+            &previous,
+            &public,
+            &legacy_raw,
+            &sign(LOCATOR_DOMAIN, &legacy_raw)
+        ),
+        Err(Error::Unauthorized)
+    ));
+    let legacy = RecoveryLocator::verify(&previous, &public, &legacy_raw, &legacy_sig)
+        .unwrap()
+        .unwrap();
+    assert_eq!(legacy.version(), 2);
+    assert_eq!(legacy.physical_blocks(), HOME..HOME + 2);
+    assert!(legacy.as_v3().is_none());
+    assert!(matches!(legacy.writable_v3(), Err(Error::Conflict)));
+}
+
+#[test]
+fn v3_locator_rejects_bad_magic_length_signature_and_geometry() {
+    let key = SigningKey::from_bytes(&[8; 32]);
+    let public = key.verifying_key().to_bytes();
+    let (wire, bindings) = signed_config(&key, 1);
+    let mut scratch = [0; 1024];
+    let config =
+        VerifiedOfflineConfig::verify(&wire, &public, bindings, &mut scratch, |_, _, _| Ok(()))
+            .unwrap();
+    let base = locator_raw(&config, &LOCATOR_MAGIC, &locator());
+    let sign = |raw: &[u8]| key.sign(&[LOCATOR_DOMAIN, raw].concat()).to_bytes();
+    let sig = sign(&base);
+    assert!(matches!(
+        RecoveryLocator::verify(&config, &public, &base, &sig),
+        Ok(Some(RecoveryLocator::V3(_)))
+    ));
+    assert!(matches!(
+        RecoveryLocator::verify(&config, &public, &[], &[]),
+        Ok(None)
+    ));
+    assert!(matches!(
+        RecoveryLocator::verify(&config, &public, &base[..LOCATOR_BYTES - 1], &sig),
+        Err(Error::Invalid)
+    ));
+    let mut raw = base;
+    raw[..8].copy_from_slice(b"CYXRPF09");
+    assert!(matches!(
+        RecoveryLocatorV3::verify(&config, &public, &raw, &sign(&raw)),
+        Err(Error::Invalid)
+    ));
+    let mut bad_sig = sig;
+    bad_sig[0] ^= 1;
+    assert!(matches!(
+        RecoveryLocator::verify(&config, &public, &base, &bad_sig),
+        Err(Error::Unauthorized)
+    ));
+    assert!(matches!(
+        RecoveryLocator::verify(&config, &public, &base, &sig[..63]),
+        Err(Error::Invalid)
+    ));
+    let check = |raw: &[u8]| RecoveryLocator::verify(&config, &public, raw, &sign(raw));
+    for mutate in [
+        (56usize, 60usize, 0u64),
+        (56, 60, u64::from(BUSINESS_INODES)),
+        (60, 64, u64::from(CANONICAL_BUSINESS_START - 1)),
+        (60, 64, u64::from(BLOCK_COUNT - 3)),
+        (64, 72, 0),
+    ] {
+        let mut raw = base;
+        raw[mutate.0..mutate.1].copy_from_slice(&mutate.2.to_le_bytes()[..mutate.1 - mutate.0]);
+        assert!(matches!(check(&raw), Err(Error::Conflict)));
+    }
+    // Config binding mismatches are conflicts even with a fresh signature.
+    let mut raw = base;
+    raw[8] ^= 1;
+    assert!(matches!(check(&raw), Err(Error::Conflict)));
+    let mut raw = base;
+    raw[24] ^= 1;
+    assert!(matches!(check(&raw), Err(Error::Conflict)));
+    // An old v2 magic is never accepted by the v3 verifier, even with a v3
+    // signature; the versioned dispatcher would select LegacyV2 instead.
+    let mut old_magic = base;
+    old_magic[..8].copy_from_slice(&LEGACY_LOCATOR_MAGIC[..]);
+    assert!(matches!(check(&old_magic), Err(Error::Unauthorized)));
+    assert!(matches!(
+        RecoveryLocatorV3::verify(&config, &public, &old_magic, &sign(&old_magic)),
+        Err(Error::Invalid)
+    ));
+}
+
+fn inode_bytes(inode_generation: u64, first_block: u32, blocks: u32) -> [u8; INODE_BYTES] {
+    let mut raw = [0u8; INODE_BYTES];
+    raw[0..4].copy_from_slice(&0x4359_494eu32.to_le_bytes());
+    raw[4..6].copy_from_slice(&1u16.to_le_bytes());
+    raw[8..16].copy_from_slice(&inode_generation.to_le_bytes());
+    raw[16..24].copy_from_slice(&(u64::from(blocks) * BLOCK as u64).to_le_bytes());
+    raw[32..34].copy_from_slice(&1u16.to_le_bytes());
+    raw[36..40].copy_from_slice(&1u32.to_le_bytes());
+    raw[40..48].copy_from_slice(&1u64.to_le_bytes());
+    raw[52..56].copy_from_slice(&first_block.to_le_bytes());
+    raw[56..60].copy_from_slice(&blocks.to_le_bytes());
+    let crc = crc32c_zeroed(&raw, 252).unwrap();
+    raw[252..256].copy_from_slice(&crc.to_le_bytes());
+    raw
+}
+
+fn acl_bytes(inode: u32, inode_generation: u64) -> [u8; ACL_BYTES] {
+    let mut raw = [0u8; ACL_BYTES];
+    raw[0..4].copy_from_slice(&inode.to_le_bytes());
+    raw[4..8].copy_from_slice(&1u32.to_le_bytes());
+    raw[8..16].copy_from_slice(&inode_generation.to_le_bytes());
+    raw[48..52].copy_from_slice(&1u32.to_le_bytes());
+    let crc = crc32c_zeroed(&raw, 60).unwrap();
+    raw[60..64].copy_from_slice(&crc.to_le_bytes());
+    raw
+}
+
+#[test]
+fn v3_locator_file_metadata_requires_the_four_block_extent_and_legacy_keeps_two() {
+    let v3_inode = inode_bytes(1, HOME, 4);
+    let acl = acl_bytes(1, 1);
+    let mut v3 = locator();
+    v3.metadata_digest = hash(&[&v3_inode, &acl]);
+    v3.verify_file_metadata(&v3_inode, &acl).unwrap();
+
+    let old_inode = inode_bytes(1, HOME, 2);
+    let old_digest = hash(&[&old_inode, &acl]);
+    let two_block_v3 = RecoveryLocatorV3 {
+        metadata_digest: old_digest,
+        ..v3
+    };
+    assert!(two_block_v3.verify_file_metadata(&old_inode, &acl).is_err());
+    let legacy = LegacyRecoveryLocatorV2 {
+        fs_uuid: v3.fs_uuid,
+        config_digest: v3.config_digest,
+        inode: v3.inode,
+        first_block: v3.first_block,
+        inode_generation: v3.inode_generation,
+        metadata_digest: old_digest,
+        carrier: v3.carrier,
+    };
+    legacy.verify_file_metadata(&old_inode, &acl).unwrap();
+    assert!(legacy.verify_file_metadata(&v3_inode, &acl).is_err());
+}
+
+fn cpu_proof(
+    boot: u64,
+    cpu: u32,
+    cpu_generation: u64,
+    event_id: u64,
+    object_id: u64,
+    object_generation: u64,
+) -> RecoveryProofV2 {
+    let mut acc = RecoveryAccumulator::new(boot, cpu, cpu_generation).unwrap();
+    acc.record(&DegradedEvent {
+        kind: DegradedEventKind::OtherCritical,
+        event_id,
+        event_digest: hash(&[
+            b"cpu-proof",
+            &boot.to_le_bytes(),
+            &cpu.to_le_bytes(),
+            &event_id.to_le_bytes(),
+        ]),
+        object_id,
+        object_generation,
+        failure_code: 0x24,
+    })
+    .unwrap();
+    *acc.proof()
+}
+
+#[test]
+fn v3_accepts_eight_cpu_slots_and_rejects_out_of_range_or_foreign_identity() {
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    let mut store = bound(&mut disk, &mut work, 1, READER);
+    for cpu in 0..ACCUMULATOR_COUNT as u32 {
+        let object_id = capacity_writer_object_id(cpu).unwrap();
+        let generation = if cpu == 0 { 1 } else { 2 };
+        store
+            .append(
+                cpu_proof(1, cpu, generation, 1, object_id, 1),
+                &mut disk,
+                &mut work,
+            )
+            .unwrap();
+    }
+    assert_eq!(store.inventory(), (ACCUMULATOR_COUNT as u64, 0));
+    assert_eq!(store.page.writers[0].boot, 1);
+    assert_eq!(store.page.writers[7].boot, 1);
+    // CPU4..7 are capacity-only writers and must not reuse the CPU0 record's
+    // 0x104 identity. Their interim storage IDs are unique 0x105..0x108.
+    let ids: [u64; ACCUMULATOR_COUNT] =
+        core::array::from_fn(|cpu| capacity_writer_object_id(cpu as u32).unwrap());
+    assert_eq!(
+        ids,
+        [
+            BUSINESS_THREAD_ID_BASE + 4,
+            BUSINESS_THREAD_ID_BASE + 1,
+            BUSINESS_THREAD_ID_BASE + 2,
+            BUSINESS_THREAD_ID_BASE + 3,
+            BUSINESS_THREAD_ID_BASE + 5,
+            BUSINESS_THREAD_ID_BASE + 6,
+            BUSINESS_THREAD_ID_BASE + 7,
+            BUSINESS_THREAD_ID_BASE + 8,
+        ]
+    );
+
+    // CPU index 8 is rejected, never truncated/modulo or substituted by CPU0.
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    let mut store = bound(&mut disk, &mut work, 1, READER);
+    assert_eq!(
+        store.append(
+            cpu_proof(1, 8, 2, 1, BUSINESS_THREAD_ID_BASE + 8, 1),
+            &mut disk,
+            &mut work
+        ),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        store.append(
+            cpu_proof(1, 0, 1, 1, BUSINESS_THREAD_ID_BASE + 1, 1),
+            &mut disk,
+            &mut work
+        ),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        store.append(
+            cpu_proof(1, 4, 2, 1, BUSINESS_THREAD_ID_BASE + 4, 1),
+            &mut disk,
+            &mut work,
+        ),
+        Err(Error::Conflict),
+        "CPU4 must not alias the CPU0 GENERAL record TID 0x104",
+    );
+    assert_eq!(
+        store.append(
+            cpu_proof(1, 2, 1, 1, BUSINESS_THREAD_ID_BASE + 2, 1),
+            &mut disk,
+            &mut work
+        ),
+        Err(Error::Stale)
+    );
+    assert_eq!(
+        store.append(
+            cpu_proof(1, 2, 2, 1, BUSINESS_THREAD_ID_BASE + 3, 1),
+            &mut disk,
+            &mut work
+        ),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        store.append(
+            cpu_proof(1, 2, 2, 1, BUSINESS_THREAD_ID_BASE + 2, 0),
+            &mut disk,
+            &mut work
+        ),
+        Err(Error::Conflict)
+    );
+    assert_eq!(store.inventory(), (0, 0));
+}
+
+#[test]
+fn cpu0_general_tid_is_a_worker_only_for_cpu0_and_legacy_roles_still_work() {
+    assert!(
+        ROLES
+            .iter()
+            .all(|role| u64::from(role.id()) != BUSINESS_THREAD_ID_BASE + 4)
+    );
+    for object_id in [BUSINESS_THREAD_ID_BASE + 4, u64::from(ROLES[0].id())] {
+        let (mut disk, mut work) = (Disk::new(), Workspace::new());
+        let mut store = bound(&mut disk, &mut work, 1, READER);
+        store
+            .append(cpu_proof(1, 0, 1, 1, object_id, 1), &mut disk, &mut work)
+            .unwrap();
+        assert_eq!(store.inventory(), (1, 0));
+    }
+    // 0x104 with the wrong object generation is not a proof identity.
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    let mut store = bound(&mut disk, &mut work, 1, READER);
+    assert_eq!(
+        store.append(
+            cpu_proof(1, 0, 1, 1, BUSINESS_THREAD_ID_BASE + 4, 0),
+            &mut disk,
+            &mut work
+        ),
+        Err(Error::Conflict)
+    );
+}
+
+#[test]
+fn v3_geometry_uses_two_alternating_eight_kib_pages_inside_the_four_block_carrier() {
+    assert_eq!(ACCUMULATOR_COUNT, 8);
+    assert_eq!(PAGE_BYTES, 8192);
+    assert_eq!(CARRIER_BYTES, 16384);
+    assert_eq!(AUDIT_SLOT_BYTES, 8192);
+    assert_eq!(POOL_BYTES, 10240);
+    assert_eq!(PAGE_MAGIC, *b"CYXRPR03");
+    assert_eq!(SPILL_PAGE_MAGIC, *b"CYXRPR04");
+    assert_eq!(LOCATOR_MAGIC, *b"CYXRPF03");
+    assert_eq!(PAGE_DOMAIN, b"CYX/RECOVERY-PROOF-PAGE/v3");
+    assert_eq!(CARRIER_DOMAIN, b"CYX/RECOVERY-CARRIER/v3");
+    assert_eq!(LOCATOR_DOMAIN, b"CYX/RECOVERY-STORE/v3");
+
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    let mut store = bound(&mut disk, &mut work, 1, READER);
+    let mut acc = RecoveryAccumulator::new(1, 0, 1).unwrap();
+    disk.clear_trace();
+    store
+        .append(record(&mut acc, 1), &mut disk, &mut work)
+        .unwrap();
+    assert_eq!(
+        disk.trace[..5],
+        [
+            Some(Io::Write(HOME)),
+            Some(Io::Write(HOME + 1)),
+            Some(Io::Flush),
+            Some(Io::Read(HOME)),
+            Some(Io::Read(HOME + 1))
+        ]
+    );
+    let low = page_at(&disk.durable, HOME, 0);
+    assert_eq!(&low[..8], &PAGE_MAGIC[..]);
+    assert_eq!(&low[8..40], &locator().carrier);
+    assert_eq!(
+        &hash(&[PAGE_DOMAIN, &low[..PAGE_SEAL]])[..],
+        &low[PAGE_SEAL..]
+    );
+    assert!(Page::decode(&low, locator().carrier, 0, 1).is_ok());
+    assert!(page_at(&disk.durable, HOME, 1).iter().all(|&b| b == 0));
+
+    disk.clear_trace();
+    store
+        .append(record(&mut acc, 2), &mut disk, &mut work)
+        .unwrap();
+    assert_eq!(
+        disk.trace[..5],
+        [
+            Some(Io::Write(HOME + 2)),
+            Some(Io::Write(HOME + 3)),
+            Some(Io::Flush),
+            Some(Io::Read(HOME + 2)),
+            Some(Io::Read(HOME + 3))
+        ]
+    );
+    let high = page_at(&disk.durable, HOME, 1);
+    assert_eq!(&high[..8], &PAGE_MAGIC[..]);
+    assert_eq!(
+        &hash(&[PAGE_DOMAIN, &high[..PAGE_SEAL]])[..],
+        &high[PAGE_SEAL..]
+    );
+    assert!(Page::decode(&high, locator().carrier, 1, 1).is_ok());
+    assert_eq!(locator().physical_blocks(), HOME..HOME + 4);
+}
+
+const LEGACY_CARRIER: Hash = [10; 32];
+const TARGET_CARRIER: Hash = [12; 32];
+
+fn legacy_locator() -> LegacyRecoveryLocatorV2 {
+    LegacyRecoveryLocatorV2 {
+        fs_uuid: [5; 16],
+        config_digest: [6; 32],
+        inode: 1,
+        first_block: HOME,
+        inode_generation: 1,
+        metadata_digest: [7; 32],
+        carrier: LEGACY_CARRIER,
+    }
+}
+
+fn migration_target_locator() -> RecoveryLocatorV3 {
+    RecoveryLocatorV3 {
+        fs_uuid: [5; 16],
+        config_digest: [6; 32],
+        inode: 3,
+        first_block: HOME + 4,
+        inode_generation: 1,
+        metadata_digest: [7; 32],
+        carrier: TARGET_CARRIER,
+    }
+}
+
+fn legacy_commit(disk: &mut Disk, page: &mut LegacyPage, proof: RecoveryProofV2) {
+    let boot = if page.generation == 0 {
+        proof.boot_epoch
+    } else {
+        page.boot
+    };
+    assert_eq!(proof.boot_epoch, boot);
+    assert!(page.count < RECORDS);
+    let mut next = *page;
+    next.generation = page.generation.checked_add(1).unwrap();
+    next.prior_digest = page.seal;
+    next.boot = boot;
+    advance_writer_legacy(&proof, boot, &mut next.writers).unwrap();
+    next.proofs[page.count] = Some(proof);
+    next.count = page.count + 1;
+    let mut raw = [0u8; BLOCK];
+    next.encode(LEGACY_CARRIER, &mut raw);
+    let block = (HOME - HOME) as usize + next.home_offset() as usize;
+    disk.pending[block] = raw;
+    disk.durable[block] = raw;
+    *page = next;
+}
+
+fn legacy_fixture(disk: &mut Disk) -> LegacyPage {
+    let mut page = LegacyPage::EMPTY;
+    let mut cpu0 = RecoveryAccumulator::new(1, 0, 1).unwrap();
+    legacy_commit(disk, &mut page, record(&mut cpu0, 1));
+    for cpu in 1..LEGACY_ACCUMULATOR_COUNT as u32 {
+        legacy_commit(
+            disk,
+            &mut page,
+            cpu_proof(1, cpu, 2, 1, BUSINESS_THREAD_ID_BASE + u64::from(cpu), 1),
+        );
+    }
+    page
+}
+
+#[test]
+fn legacy_v2_reader_verifies_old_pages_and_never_reinterprets_them_as_v3() {
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    let built = legacy_fixture(&mut disk);
+    let legacy =
+        LegacyRecoveryProofStoreV2::open_pages(legacy_locator(), 1, &mut disk, &mut work).unwrap();
+    assert_eq!(legacy.inventory(), (4, 0));
+    assert_eq!(legacy.accumulator_capacity(), 4);
+    assert_eq!(legacy.pending_proofs().count(), 4);
+    assert_eq!(legacy.deferred_proofs().count(), 0);
+    assert!(legacy.saturated_proof().is_none());
+    assert!(!legacy.audit_status().reader_available);
+    assert_eq!(legacy.page.proofs, built.proofs);
+    assert_eq!(legacy.page.writers, built.writers);
+
+    // Old page bytes do not decode as a v3 page, even with the old carrier
+    // hash; opening the old carrier as the default v3 store is a conflict.
+    let mut eight_kib = [0u8; PAGE_BYTES];
+    eight_kib[..BLOCK].copy_from_slice(&disk.durable[1]);
+    assert!(matches!(
+        Page::decode(&eight_kib, legacy_locator().carrier, 1, 1),
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        RecoveryProofStoreV3::open_pages(locator(), 1, &mut disk, &mut work),
+        Err(Error::Conflict)
+    ));
+    // The legacy locator has no write authority in the versioned API.
+    assert!(
+        RecoveryLocator::LegacyV2(legacy_locator())
+            .writable_v3()
+            .is_err()
+    );
+}
+
+#[test]
+fn legacy_v2_torn_page_is_rejected_by_the_read_only_decoder() {
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    legacy_fixture(&mut disk);
+    disk.durable[1][100] ^= 1;
+    disk.pending[1][100] ^= 1;
+    assert!(matches!(
+        LegacyRecoveryProofStoreV2::open_pages(legacy_locator(), 1, &mut disk, &mut work),
+        Err(Error::Conflict)
+    ));
+}
+
+#[test]
+fn migration_seals_the_v3_pair_copies_only_existing_slots_and_switches_once() {
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    legacy_fixture(&mut disk);
+    let old_low = disk.durable[0];
+    let old_high = disk.durable[1];
+    let legacy =
+        LegacyRecoveryProofStoreV2::open_pages(legacy_locator(), 1, &mut disk, &mut work).unwrap();
+    let expected_writers = legacy.page.writers;
+    let expected_proofs = legacy.page.proofs;
+    disk.clear_trace();
+    let target = migration_target_locator();
+    let migration =
+        RecoveryProofStoreV3::migrate_validated_legacy(&legacy, target, &mut disk, &mut work)
+            .unwrap();
+    assert_eq!(migration.locator.physical_blocks(), HOME + 4..HOME + 8);
+    assert_eq!(migration.legacy_cpu_mask, LEGACY_CPU_MASK);
+    assert_eq!(migration.unknown_cpu_mask, UNKNOWN_CPU_MASK);
+    assert_eq!(migration.legacy_cpu_mask | migration.unknown_cpu_mask, 0xff);
+    assert_eq!(migration.store.inventory(), (4, 0));
+    assert_eq!(migration.store.page.generation, 4);
+    assert_eq!(migration.store.page.proofs, expected_proofs);
+    assert_eq!(migration.store.page.writers[..4], expected_writers[..]);
+    assert_eq!(
+        migration.store.page.writers[4..],
+        [Writer::EMPTY; ACCUMULATOR_COUNT - LEGACY_ACCUMULATOR_COUNT]
+    );
+    assert!(
+        migration
+            .store
+            .page
+            .proofs
+            .iter()
+            .flatten()
+            .all(|proof| proof.cpu_id < LEGACY_ACCUMULATOR_COUNT as u32)
+    );
+    // Every write went to the 4-block target; the old 2-block carrier is
+    // byte-for-byte unchanged and still readable.
+    assert_eq!(disk.durable[0], old_low);
+    assert_eq!(disk.durable[1], old_high);
+    for operation in disk.trace.iter().flatten() {
+        if let Io::Write(block) = operation {
+            assert!((HOME + 4..HOME + 8).contains(block));
+        }
+    }
+    let after_legacy =
+        LegacyRecoveryProofStoreV2::open_pages(legacy_locator(), 1, &mut disk, &mut work).unwrap();
+    assert_eq!(after_legacy.inventory(), (4, 0));
+    assert_eq!(after_legacy.page.proofs, expected_proofs);
+    for slot in 0..2u32 {
+        let raw = page_at(&disk.durable, HOME + 4, slot);
+        assert_eq!(&raw[..8], &PAGE_MAGIC[..]);
+        assert_eq!(
+            &hash(&[PAGE_DOMAIN, &raw[..PAGE_SEAL]])[..],
+            &raw[PAGE_SEAL..]
+        );
+        assert!(Page::decode(&raw, target.carrier, slot as u64, 1).is_ok());
+    }
+
+    // The returned store is the single writer. CPU4..7 were absent in the
+    // legacy history and may accept a fresh post-migration segment only.
+    let mut store = migration.into_store();
+    store.boot = 2;
+    store.writer_generation = 1;
+    store.reader = Some(READER);
+    store
+        .append(
+            cpu_proof(2, 4, 2, 1, capacity_writer_object_id(4).unwrap(), 2),
+            &mut disk,
+            &mut work,
+        )
+        .unwrap();
+    assert_eq!(store.inventory(), (5, 0));
+    assert_eq!(store.page.proofs[4].unwrap().cpu_id, 4);
+    let old_again =
+        LegacyRecoveryProofStoreV2::open_pages(legacy_locator(), 1, &mut disk, &mut work).unwrap();
+    assert_eq!(old_again.inventory(), (4, 0));
+}
+
+#[test]
+fn migration_failure_leaves_legacy_untouched_and_target_not_active() {
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    legacy_fixture(&mut disk);
+    let old_low = disk.durable[0];
+    let old_high = disk.durable[1];
+    let legacy =
+        LegacyRecoveryProofStoreV2::open_pages(legacy_locator(), 1, &mut disk, &mut work).unwrap();
+    let target = migration_target_locator();
+    disk.fail = Some(Io::Write(HOME + 5));
+    assert!(
+        RecoveryProofStoreV3::migrate_validated_legacy(&legacy, target, &mut disk, &mut work)
+            .is_err()
+    );
+    disk.fail = None;
+    assert_eq!(disk.durable[0], old_low);
+    assert_eq!(disk.durable[1], old_high);
+    disk.crash();
+    let immutable =
+        LegacyRecoveryProofStoreV2::open_pages(legacy_locator(), 1, &mut disk, &mut work).unwrap();
+    assert_eq!(immutable.inventory(), (4, 0));
+    // No migrated state is reachable at the target after the failed write:
+    // the carrier is either rejected or still the empty v3 state.
+    if let Ok(unfinished) = RecoveryProofStoreV3::open_pages(target, 1, &mut disk, &mut work) {
+        assert_eq!(unfinished.inventory(), (0, 0));
+    }
+    assert!(
+        RecoveryProofStoreV3::migrate_validated_legacy(
+            &immutable,
+            RecoveryLocatorV3 {
+                first_block: HOME,
+                ..target
+            },
+            &mut disk,
+            &mut work
+        )
+        .is_err()
+    );
+    let retry =
+        RecoveryProofStoreV3::migrate_validated_legacy(&immutable, target, &mut disk, &mut work)
+            .unwrap();
+    assert_eq!(retry.store.inventory(), (4, 0));
+    // A second migration cannot overwrite the now-active v3 carrier.
+    assert!(matches!(
+        RecoveryProofStoreV3::migrate_validated_legacy(&immutable, target, &mut disk, &mut work),
+        Err(Error::Conflict)
+    ));
+}
+
+#[test]
+fn migration_of_an_empty_legacy_carrier_leaves_cpu4_to_7_absent() {
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    let legacy =
+        LegacyRecoveryProofStoreV2::open_pages(legacy_locator(), 1, &mut disk, &mut work).unwrap();
+    assert_eq!(legacy.inventory(), (0, 0));
+    let migration = RecoveryProofStoreV3::migrate_validated_legacy(
+        &legacy,
+        migration_target_locator(),
+        &mut disk,
+        &mut work,
+    )
+    .unwrap();
+    assert_eq!(migration.store.inventory(), (0, 0));
+    assert!(
+        migration
+            .store
+            .page
+            .writers
+            .iter()
+            .all(|writer| *writer == Writer::EMPTY)
+    );
+    assert_eq!(migration.legacy_cpu_mask, LEGACY_CPU_MASK);
+    assert_eq!(migration.unknown_cpu_mask, UNKNOWN_CPU_MASK);
+    assert!(
+        disk.durable[4..8]
+            .iter()
+            .all(|block| block.iter().all(|&byte| byte == 0))
+    );
+}
+
+#[test]
+fn v3_spill_retains_two_generations_for_each_of_eight_cpu_slots() {
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    let (mut owner, mut acc0) = full_store(&mut disk, &mut work);
+    assert_eq!(
+        owner.persist_proof(record(&mut acc0, 9), &mut disk, &mut work),
+        Ok(ProofPersistence::Deferred)
+    );
+    for cpu in 1..ACCUMULATOR_COUNT as u32 {
+        assert_eq!(
+            owner.persist_proof(
+                cpu_proof(1, cpu, 2, 1, capacity_writer_object_id(cpu).unwrap(), 1),
+                &mut disk,
+                &mut work
+            ),
+            Ok(ProofPersistence::Deferred)
+        );
+    }
+    assert_eq!(owner.audit_status().deferred, ACCUMULATOR_COUNT as u64);
+
+    disk.crash();
+    let mut owner = bound(&mut disk, &mut work, 2, READER);
+    for cpu in 0..ACCUMULATOR_COUNT as u32 {
+        let object = capacity_writer_object_id(cpu).unwrap();
+        assert_eq!(
+            owner.persist_proof(
+                cpu_proof(2, cpu, if cpu == 0 { 1 } else { 2 }, 1, object, 2),
+                &mut disk,
+                &mut work
+            ),
+            Ok(ProofPersistence::Deferred)
+        );
+    }
+    assert_eq!(owner.audit_status().deferred, 2 * ACCUMULATOR_COUNT as u64);
+    assert_eq!(owner.audit_status().saturated, 0);
+
+    disk.crash();
+    let mut owner = bound(&mut disk, &mut work, 3, READER);
+    for cpu in 0..ACCUMULATOR_COUNT as u32 {
+        let object = capacity_writer_object_id(cpu).unwrap();
+        assert_eq!(
+            owner.persist_proof(
+                cpu_proof(3, cpu, if cpu == 0 { 1 } else { 2 }, 1, object, 3),
+                &mut disk,
+                &mut work
+            ),
+            Ok(ProofPersistence::Saturated)
+        );
+    }
+    let status = owner.audit_status();
+    assert_eq!(status.deferred, 2 * ACCUMULATOR_COUNT as u64);
+    assert_eq!(status.saturated, ACCUMULATOR_COUNT as u64);
+    assert_eq!(status.saturated_cpu_mask, (1u32 << ACCUMULATOR_COUNT) - 1);
+    assert_eq!(status.first_saturated_boot, 3);
+    assert_eq!(status.last_saturated_boot, 3);
+    disk.crash();
+    let owner = bound(&mut disk, &mut work, 4, READER);
+    let status = owner.audit_status();
+    assert_eq!(status.deferred, 2 * ACCUMULATOR_COUNT as u64);
+    assert_eq!(status.saturated, ACCUMULATOR_COUNT as u64);
+    assert_eq!(status.saturated_cpu_mask, (1u32 << ACCUMULATOR_COUNT) - 1);
+}
+
+#[test]
+fn v3_high_slot_requires_stop_matching_watermark_and_confirmed_reopen() {
+    use crate::security::recovery_proof_v3::pending_writer;
+    let mut saved = [0; ACCUMULATOR_COUNT];
+    let mut events = [0; ACCUMULATOR_COUNT];
+    events[7] = 1;
+    assert_eq!(pending_writer(0, 0, 0, &saved, |i| events[i]), None);
+    assert_eq!(pending_writer(8, 0, 0, &saved, |i| events[i]), None);
+    assert_eq!(pending_writer(0, 0x80, 0, &saved, |i| events[i]), Some(7));
+    events[0] = 1;
+    assert_eq!(pending_writer(0, 0x80, 1, &saved, |i| events[i]), Some(7));
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    let mut owner = bound(&mut disk, &mut work, 1, READER);
+    let proof = cpu_proof(1, 7, 1, 1, capacity_writer_object_id(7).unwrap(), 1);
+    let mut acc = RecoveryAccumulator::from_decoded(proof);
+    assert_eq!(
+        acc.takeover_stopped_writer(1, 7, 1, 0),
+        Err(Error::Conflict)
+    );
+    assert_eq!(acc.takeover_stopped_writer(1, 7, 2, 1), Err(Error::Stale));
+    acc.takeover_stopped_writer(1, 7, 1, events[7]).unwrap();
+    owner
+        .persist_proof(*acc.proof(), &mut disk, &mut work)
+        .unwrap();
+    saved[7] = acc.proof().total_count;
+    assert_eq!(pending_writer(0, 0x80, 1, &saved, |i| events[i]), Some(0));
+    saved[0] = 1;
+    assert_eq!(pending_writer(0, 0x80, 1, &saved, |i| events[i]), None);
+    let original = owner.read(READER, 0).unwrap();
+    disk.crash();
+    let reader = Identity {
+        generation: 5,
+        ..READER
+    };
+    let mut next = bound(&mut disk, &mut work, 2, reader);
+    assert!(next.read(READER, 0).is_err());
+    assert_eq!(next.read(reader, 0).unwrap(), original);
+    assert_eq!(ack_next(&mut next, reader, &mut disk, &mut work), 1);
+    disk.crash();
+    assert_eq!(bound(&mut disk, &mut work, 3, reader).inventory(), (0, 1));
+}
+
+/// Feed the independent page reader with actual post-FLUSH carrier bytes.
+/// The optional capture is confined to a fresh host-test fixture file.
+#[test]
+fn v3_durable_transitions_for_independent_replay() {
+    extern crate std;
+    use std::io::Write;
+
+    let mut capture = std::env::var_os("CYX_G1_V3_TEST_CAPTURE")
+        .map(|path| std::fs::File::create_new(path).unwrap());
+    let mut snapshot = |disk: &Disk| {
+        if let Some(out) = capture.as_mut() {
+            for block in &disk.durable[..CARRIER_BYTES / BLOCK] {
+                out.write_all(block).unwrap();
+            }
+        }
+    };
+    let (mut disk, mut work) = (Disk::new(), Workspace::new());
+    for boot in 1..=4 {
+        disk.crash();
+        let mut owner = bound(&mut disk, &mut work, boot, READER);
+        for cpu in 0..ACCUMULATOR_COUNT as u32 {
+            disk.clear_trace();
+            let proof = cpu_proof(
+                boot,
+                cpu,
+                1 + u64::from(cpu != 0),
+                1,
+                capacity_writer_object_id(cpu).unwrap(),
+                boot,
+            );
+            let result = owner.persist_proof(proof, &mut disk, &mut work).unwrap();
+            let expected = match boot {
+                1 => ProofPersistence::Queued {
+                    sequence: u64::from(cpu) + 1,
+                },
+                2 | 3 => ProofPersistence::Deferred,
+                _ => ProofPersistence::Saturated,
+            };
+            assert_eq!(result, expected);
+            snapshot(&disk);
+        }
+    }
+    disk.crash();
+    let mut owner = bound(&mut disk, &mut work, 5, READER);
+    for seq in 1..=24 {
+        disk.clear_trace();
+        assert_eq!(ack_next(&mut owner, READER, &mut disk, &mut work), seq);
+        snapshot(&disk);
+        if seq <= 16 {
+            assert_eq!(owner.promote(&mut disk, &mut work), Ok(Some(seq + 8)));
+            snapshot(&disk);
+        }
+    }
+    disk.crash();
+    let final_state = bound(&mut disk, &mut work, 6, READER);
+    assert_eq!(final_state.inventory(), (0, 24));
+    assert_eq!(final_state.audit_status().saturated_cpu_mask, 0xff);
 }

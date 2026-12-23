@@ -68,6 +68,7 @@ impl ReliableReset {
 pub struct Queue<const N: usize> {
     slots: [Option<Lease>; N],
     generations: [u64; N],
+    last_submit_id: u64,
     device_generation: u64,
     queue_generation: u64,
 }
@@ -76,10 +77,13 @@ impl<const N: usize> Queue<N> {
         Self {
             slots: [None; N],
             generations: [0; N],
+            last_submit_id: 0,
             device_generation,
             queue_generation,
         }
     }
+    /// New submissions use increasing IDs within the binding. A live lease
+    /// can still be queried by exact ID after a higher submission completes.
     pub fn prepare(
         &mut self,
         submit_id: u64,
@@ -108,6 +112,9 @@ impl<const N: usize> Queue<N> {
             } else {
                 Err(Error::Conflict)
             };
+        }
+        if submit_id <= self.last_submit_id {
+            return Err(Error::Stale);
         }
         // Count all reserved/published/UNKNOWN chains, not only occupied
         // request slots. A queue of eight descriptors cannot admit eight
@@ -142,6 +149,7 @@ impl<const N: usize> Queue<N> {
             queue_generation: self.queue_generation,
         };
         self.generations[at] = next;
+        self.last_submit_id = submit_id;
         self.slots[at] = Some(Lease {
             token,
             descriptors,
@@ -221,6 +229,7 @@ impl<const N: usize> Queue<N> {
             .checked_add(1)
             .ok_or(Error::Exhausted)?;
         self.slots.fill(None);
+        self.last_submit_id = 0;
         self.device_generation = next_device;
         self.queue_generation = next_queue;
         Ok(())
@@ -272,7 +281,7 @@ pub fn validate_irq_route_v0199(
     if kind != IrqKind::VirtioSpi
         || !source_quiesced
         || core_generation == 0
-        || !crate::control_plane::cpu0_v0199::permits_business(
+        || !crate::control_plane::cpu0_v0199::permits_business_v0199(
             u16::from(target_cpu),
             crate::control_plane::cpu0_v0199::BUSINESS_MASK,
             healthy_business,
@@ -551,7 +560,7 @@ impl<const N: usize> SpiStormGate<N> {
         if !(SPI_ORDINARY_MIN..=SPI_ORDINARY_MAX).contains(&irq_id) {
             return Err(Error::Invalid);
         }
-        if !crate::control_plane::cpu0_v0199::permits_business(
+        if !crate::control_plane::cpu0_v0199::permits_business_v0199(
             u16::from(target_cpu),
             crate::control_plane::cpu0_v0199::BUSINESS_MASK,
             crate::control_plane::cpu0_v0199::ONLINE,
@@ -706,6 +715,37 @@ mod tests {
         assert!(q.has_inflight());
         assert_eq!(q.state(t), Ok(State::Unknown));
     }
+    #[test]
+    fn retired_submissions_do_not_reopen_after_later_or_out_of_order_ack() {
+        let mut queue = Queue::<2>::new(1, 1);
+        let early = queue.prepare(3, 1, 1, true).unwrap();
+        let late = queue.prepare(4, 1, 1, true).unwrap();
+        queue.publish(early).unwrap();
+        queue.publish(late).unwrap();
+        queue.timeout(early).unwrap();
+        queue
+            .complete(late, CompletionProof::from_driver(late))
+            .unwrap();
+        assert_eq!(queue.prepare(4, 1, 1, true), Err(Error::Stale));
+        assert_eq!(queue.prepare(3, 1, 1, true), Ok(early));
+        assert_eq!(queue.state(early), Ok(State::Unknown));
+        queue
+            .complete(early, CompletionProof::from_driver(early))
+            .unwrap();
+        assert_eq!(queue.prepare(3, 1, 1, true), Err(Error::Stale));
+        let last = queue.prepare(u64::MAX, 1, 1, true).unwrap();
+        queue.publish(last).unwrap();
+        queue
+            .complete(last, CompletionProof::from_driver(last))
+            .unwrap();
+        assert_eq!(queue.prepare(1, 1, 1, true), Err(Error::Stale));
+        queue
+            .reset(ReliableReset::from_driver(1, 1, true, true, true))
+            .unwrap();
+        let fresh = queue.prepare(1, 1, 1, true).unwrap();
+        assert_ne!(fresh.queue_generation, last.queue_generation);
+    }
+
     #[test]
     fn sec_d05_reset_needs_reliable_proof() {
         let mut q = Queue::<1>::new(1, 1);

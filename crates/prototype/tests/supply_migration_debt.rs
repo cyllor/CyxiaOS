@@ -51,13 +51,19 @@ fn paired_supply_fences_relocation_until_both_receipts_settle() {
         .unwrap();
     let dispatch = supply.dispatch();
     // Active business grant fences relocation.
-    assert_eq!(s.relocate(dispatch.thread, 1, layout(), 2), Err(Error::Busy));
+    assert_eq!(
+        s.relocate(dispatch.thread, 1, layout(), 2),
+        Err(Error::Busy)
+    );
     supply
         .confirm_stop(&mut s, |_| Ok(ExecutionStop::Returned))
         .unwrap();
     let turn = supply.begin_completion(&mut s, 0, layout(), 12).unwrap();
     // Stopped but unsettled: still fenced.
-    assert_eq!(s.relocate(dispatch.thread, 1, layout(), 13), Err(Error::Busy));
+    assert_eq!(
+        s.relocate(dispatch.thread, 1, layout(), 13),
+        Err(Error::Busy)
+    );
     supply
         .settle_business(
             &mut s,
@@ -70,7 +76,10 @@ fn paired_supply_fences_relocation_until_both_receipts_settle() {
         )
         .unwrap();
     // Business settled but completion debt retained: still fenced.
-    assert_eq!(s.relocate(dispatch.thread, 1, layout(), 14), Err(Error::Busy));
+    assert_eq!(
+        s.relocate(dispatch.thread, 1, layout(), 14),
+        Err(Error::Busy)
+    );
     supply
         .settle_completion(
             &mut s,

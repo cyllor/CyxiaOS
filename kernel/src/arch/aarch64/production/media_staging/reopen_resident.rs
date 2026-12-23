@@ -1,6 +1,5 @@
 //! Authenticate each resident redo scope before replay or retirement.
 
-use super::super::role_restart;
 use super::{
     BootLogRecovery, BootPolicy, Disk, Policies, authority, verify_replay_homes, volume, workspace,
 };
@@ -29,6 +28,7 @@ use cyxia_kernel_core::security::{
         },
     },
     snapshot_online_age_v1::OnlineAgeReplay,
+    snapshot_restore_native_v1::RestartPrefix,
     startup_catalog_v0199::snapshot_authority::SnapshotAuthority,
 };
 
@@ -546,6 +546,7 @@ struct Chain<'a, 'p> {
     file_changed: bool,
     file_changed_before_protection: bool,
     snapshot_replay: ProtectionReplay,
+    restarts: RestartPrefix,
     bulk: BulkSnapshotReplay,
     age: OnlineAgeReplay,
     snapshot_authority: Option<SnapshotAuthority>,
@@ -579,6 +580,7 @@ impl<'a, 'p> Chain<'a, 'p> {
             file_changed: false,
             file_changed_before_protection: false,
             snapshot_replay: ProtectionReplay::default(),
+            restarts: RestartPrefix::default(),
             bulk: BulkSnapshotReplay::default(),
             age: OnlineAgeReplay::default(),
             snapshot_authority,
@@ -633,7 +635,9 @@ impl<'a, 'p> Chain<'a, 'p> {
                             carrier.authorize(home, contents)?;
                         }
                         if matches!(&self.bulk, BulkSnapshotReplay::None) {
-                            self.bulk = BulkSnapshotReplay::Restore(RestoreReplay::default());
+                            self.bulk = BulkSnapshotReplay::Restore(RestoreReplay::after_restarts(
+                                self.restarts,
+                            ));
                         }
                         let BulkSnapshotReplay::Restore(replay) = &mut self.bulk else {
                             return Err(Error::Unauthorized);
@@ -683,7 +687,8 @@ impl<'a, 'p> Chain<'a, 'p> {
                             && !self.snapshot_replay.in_progress() =>
                     {
                         let next = SecurityStateStoreV2::decode(contents)?;
-                        role_restart::verify_successor(current, next)?;
+                        // An incomplete tail cannot have a following witness.
+                        self.restarts = self.restarts.after_restart(current, next)?;
                         self.snapshot_replay.role_restart()?;
                         self.state = Some(next);
                     }

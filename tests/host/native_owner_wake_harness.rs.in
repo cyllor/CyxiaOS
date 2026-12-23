@@ -19,6 +19,7 @@ use domains::{Error,ObjectKey,tasks::{CpuLayout,Dispatch,RunState,Scheduler,Thre
 use std::cell::{Cell,RefCell};
 const GROUP_CPU:usize=2;
 const BUSINESS_FAULT:u32=1;
+// ACTUAL_UNIFIED_SLOTS
 // ACTUAL_THREAD
 thread_local! {
     static SCHEDULER:RefCell<Scheduler>=const{RefCell::new(Scheduler::new())};
@@ -104,7 +105,9 @@ struct ContextRuntime{
     wait:Option<Wait>,wake_result:Option<i64>,pipe_operation:Option<Operation>,signal_resume:bool,
     signals:Signals,signal_stopped:bool,exit_pending:bool,
 }
+struct ProcessRuntime{actions:(),exit_signal:Option<u32>}
 struct Runtime{
+    processes:[ProcessRuntime;2],
     contexts:[ContextRuntime;2],child:Option<Child>,pipes:Pipes,parent_exited:bool,exec:Option<Exec>,
 }
 struct Group{
@@ -140,6 +143,7 @@ fn setup()->Group{
         child_sleep:None,join:None,
         runtime:Runtime{contexts:std::array::from_fn(|_|ContextRuntime{wait:None,wake_result:None,
             pipe_operation:None,signal_resume:false,signals:Signals{ready:false},signal_stopped:false,exit_pending:false}),
+            processes:std::array::from_fn(|_|ProcessRuntime{actions:(),exit_signal:None}),
             child:Some(Child{mode:Mode::Thread,released:true,reaped:false}),pipes:Pipes,parent_exited:false,exec:None},
     }
 }
@@ -274,4 +278,34 @@ fn no_intent_or_unexpired_wait_cannot_make_a_thread_runnable(){
     let mut g=setup();g.child_sleep=Some(100);let mut wait=join();wait.deadline_ns=100;g.join=Some(wait);
     g.wake();assert_eq!(CALLS.get(),0);assert_eq!(g.child_sleep,Some(100));
     assert!(!g.join.unwrap().ready);assert!(dispatch(0).is_none()&&dispatch(1).is_none());
+}
+
+#[test]
+fn vfork_signal_cannot_spend_a_parent_dispatch_before_the_loan_ends(){
+    for exec in [true,false] {
+        let mut g=setup();
+        g.runtime.child.as_mut().unwrap().mode=Mode::Vfork;
+        g.runtime.contexts[0].signals.ready=true;
+        g.runtime.contexts[0].signal_resume=true;
+        g.runtime.exec=Some(Exec{caller:1});
+        for _ in 0..3 {
+            g.wake();
+            assert!(dispatch(0).is_none());
+            let child=dispatch(1).expect("the vfork child still has its own paid continuation");
+            settle(child,RunState::Blocked);
+        }
+        assert!(g.runtime.contexts[0].signals.ready());
+        g.runtime.exec=None;
+        if exec {
+            g.runtime.child.as_mut().unwrap().mode=Mode::Exec;
+        } else {
+            g.runtime.child.as_mut().unwrap().released=false;
+            g.receipt.as_mut().unwrap().terminal=Some((7,now_ns()));
+        }
+        g.runtime.contexts[0].wake_result=Some(g.child.actor.id as i64);
+        LOCK.set(false);g.wake();assert!(dispatch(0).is_none());
+        LOCK.set(true);g.wake();assert_eq!(dispatch(0).unwrap().thread,actor_key(0));
+        assert_eq!(g.runtime.contexts[0].wake_result,Some(g.child.actor.id as i64));
+        assert!(g.runtime.contexts[0].signals.ready());
+    }
 }

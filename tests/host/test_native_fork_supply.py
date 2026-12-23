@@ -27,7 +27,11 @@ def source():
         block(parallel, "pub(in super::super) fn clear_parent_root(")
         + "\npub(in super::super) mod fork_observation {\n" + observation + "\n}")
     extra = TEMPLATE.read_text().replace("// ACTUAL_RETIREMENT",
-        block(business, "fn observe_fork_retirement(") + "\n" + block(business, "fn retire("))
+        block(business, "fn observe_fork_retirement(") + "\n"
+        + block(business, "fn retire(") + "\n"
+        + block(business, "fn retire_common(") + "\n"
+        + block(business, "fn business_record(") + "\n"
+        + block(business, "fn business_asid("))
     before, closing = code.rsplit("\n}", 1)
     return before + "\n" + extra + "\n}" + closing
 
@@ -42,7 +46,7 @@ class NativeForkSupplyTests(unittest.TestCase):
                 os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                 "--cfg", 'feature="v0303-group-parallel-trial"',
                 "--cfg", 'feature="v0303-native-fork-vm-trial"',
-                "--cfg", 'feature="v0303-linux-process-trial"',
+                "--cfg", 'feature="v0303-linux-process-trial"', "--cfg", "cyxia_linux_process",
                 "--cfg", "cyxia_business_task_services",
                 str(rust), "-o", str(binary),
             ], capture_output=True, text=True, timeout=60)

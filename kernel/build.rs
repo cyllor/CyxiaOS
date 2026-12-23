@@ -77,6 +77,16 @@ fn main() {
         Ok(mode) if mode == "off" => println!("cargo:rustc-cfg=cyxia_control_plane_disabled"),
         _ => panic!("{CONTROL_PLANE} must be on or off"),
     }
+    // Explicit opt-out restores the prior path. The catalog builder enables
+    // prepaid settlement for plain ABI3 roots only (including signed RT_SOFT).
+    const COMPLETION_SUPPLY: &str = "CYXIA_COMPLETION_SUPPLY";
+    println!("cargo:rustc-check-cfg=cfg(cyxia_completion_supply)");
+    println!("cargo:rerun-if-env-changed={COMPLETION_SUPPLY}");
+    match std::env::var(COMPLETION_SUPPLY).as_deref() {
+        Ok("1") => println!("cargo:rustc-cfg=cyxia_completion_supply"),
+        Ok("0") | Err(std::env::VarError::NotPresent) => (),
+        _ => panic!("{COMPLETION_SUPPLY} must be 0 or 1"),
+    }
     // Also included by the standalone native user-service compilation.
     println!("cargo:rerun-if-changed=../crates/contracts/src/user_layout.rs");
     build_driver_manifest();

@@ -19,7 +19,7 @@ use cyxia_kernel_core::{
         snapshot_online_age_v1::ONLINE_AGE_QUANTUM_NS,
         snapshot_protection_tx_v1::{freeze_set, open_writes},
         snapshot_request_store_v1::RequestRecord,
-        snapshot_restore_native_v1,
+        snapshot_restore_native_v1::{self, StartupRestore},
         snapshot_service_v4::{FILE_REQ_KEY_BYTES, Operation, SnapshotRequest, encode_reply},
         startup_catalog_v0199::snapshot_authority::SnapshotAuthority,
     },
@@ -49,7 +49,7 @@ pub(super) struct SnapshotEndpoint {
     reported: bool,
     pending: Option<QueuedProtection>,
     completion: Option<Completion>,
-    restore_pending: bool,
+    restore: StartupRestore,
     age_origin_ns: Option<u64>,
     maintenance_after_ns: u64,
     expiration_after_ns: u64,
@@ -74,9 +74,14 @@ impl SnapshotEndpoint {
             reported: false,
             pending: None,
             completion: None,
-            restore_pending: grant
+            restore: if grant
                 .restore_intent()
-                .is_some_and(|intent| intent.boot_epoch() == policy.boot_epoch()),
+                .is_some_and(|intent| intent.boot_epoch() == policy.boot_epoch())
+            {
+                StartupRestore::Pending
+            } else {
+                StartupRestore::Inactive
+            },
             age_origin_ns: None,
             maintenance_after_ns: 0,
             expiration_after_ns: 0,
@@ -209,7 +214,7 @@ impl SnapshotEndpoint {
         if self.publish_write_gate.is_some() {
             return true;
         }
-        self.restore_pending || self.pending.is_some()
+        self.restore == StartupRestore::Pending || self.pending.is_some()
     }
 
     pub(super) fn pending(&mut self, boot: &media_staging::SignedResidentBoot, now: u64) -> bool {
@@ -244,9 +249,8 @@ impl SnapshotEndpoint {
             checkpoint()?;
             return self.publish_writes(boot, checkpoint);
         }
-        if self.restore_pending {
+        if self.restore == StartupRestore::Pending {
             checkpoint()?;
-            self.restore_pending = false;
             return self.advance_restore(boot, checkpoint);
         }
         let Some(call) = self.pending.take() else {
@@ -391,42 +395,47 @@ impl SnapshotEndpoint {
         boot: &mut media_staging::SignedResidentBoot,
         checkpoint: &mut dyn FnMut() -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let intent = self.grant.restore_intent().ok_or(Error::Unauthorized)?;
-        let request = intent.request()?;
-        let policy = boot.policy()?;
-        if intent.boot_epoch() != policy.boot_epoch() {
-            return Err(Error::Stale);
-        }
-        let (binding, grant) =
-            self.grant
-                .authorize_restore(&policy, boot.current_runtime_mount()?, &request)?;
-        let audit_inode = boot.audit_inode();
-        let receipt = boot.with_runtime_writer(checkpoint, |writer, mount, _| {
-            let mounted = *mount;
-            snapshot_restore_native_v1::restore(
-                writer,
-                mount,
-                binding,
-                grant,
-                &request,
-                intent.protection_generation(),
-                audit_inode,
-                &mut snapshot_restore_native_v1::RestoreWorkspace::new(),
-                |home| media_staging::runtime_history_owns(&mounted, home),
-                || {
-                    #[cfg(cyxia_file_read_client)]
-                    super::super::signed_business::file_snapshot_fence()?;
-                    Ok(())
-                },
-            )
+        let authority = self.grant;
+        let receipt = self.restore.advance(|| {
+            let intent = authority.restore_intent().ok_or(Error::Unauthorized)?;
+            let request = intent.request()?;
+            let policy = boot.policy()?;
+            if intent.boot_epoch() != policy.boot_epoch() {
+                return Err(Error::Stale);
+            }
+            let (binding, grant) =
+                authority.authorize_restore(&policy, boot.current_runtime_mount()?, &request)?;
+            let audit_inode = boot.audit_inode();
+            let prefix = boot.restore_prefix();
+            boot.with_runtime_writer(checkpoint, |writer, mount, _| {
+                let mounted = *mount;
+                // Keep acquisition Busy separate from all operation errors.
+                Ok(snapshot_restore_native_v1::restore_after_restarts(
+                    writer,
+                    mount,
+                    binding,
+                    grant,
+                    &request,
+                    intent.protection_generation(),
+                    audit_inode,
+                    &mut snapshot_restore_native_v1::RestoreWorkspace::new(),
+                    |home| media_staging::runtime_history_owns(&mounted, home),
+                    || {
+                        #[cfg(cyxia_file_read_client)]
+                        super::super::signed_business::file_snapshot_fence()?;
+                        Ok(())
+                    },
+                    prefix,
+                )
+                .map(|result| result.map(|receipt| (binding.boot_epoch, receipt))))
+            })
         })?;
-        let Some(receipt) = receipt else {
-            self.restore_pending = true;
+        let Some((epoch, receipt)) = receipt else {
             return Ok(());
         };
         report_recovery(
             "V020_G1_SNAPSHOT_RESTORED_FROZEN",
-            binding.boot_epoch,
+            epoch,
             receipt.new_live_view_epoch,
             receipt.commit_lsn,
         );

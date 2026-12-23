@@ -137,7 +137,7 @@ impl Creator<'_> {
         // Recheck current native business ownership before any task/PTE side
         // effects. The held task gate prevents a concurrent core handoff
         // between this check and the final runnable publication.
-        cyxia_kernel_core::security::process::authorize_business_core(
+        cyxia_kernel_core::security::process::authorize_business_core_v0199(
             launch.cpu,
             self.layout.generation,
             self.layout.business_mask,
@@ -426,7 +426,7 @@ impl TaskBackend for Creator<'_> {
             return Err(Error::Auth);
         }
         if !(2..=3).contains(&launch.cpu)
-            || cyxia_kernel_core::security::process::authorize_business_core(
+            || cyxia_kernel_core::security::process::authorize_business_core_v0199(
                 launch.cpu,
                 self.layout.generation,
                 self.layout.business_mask,

@@ -1,11 +1,6 @@
-//! V0.20 fixed one-core control role (CPU0 on the native four-core profile).
-//!
-//! The authoritative topology constants live in [`super::cpu0_v0199`]
-//! (C={CPU0}, B={CPU1,CPU2,CPU3}); this module re-exports them so the fixed
-//! admission path and the V0.19.9 contract can never disagree. EL1 trusted
-//! mechanisms remain shared on every vCPU. CPU0 runs only control-plane EL0
-//! roles; ordinary business runs only on CPU1-3. A fault never reallocates the
-//! control role to a business core.
+//! V0.20 fixed role compatibility. The frozen eight-role manifest owns
+//! these constants. They constrain the old control protocol and never
+//! establish a CPU's eligibility for a signed business task.
 //! The two advisory brains have separate bounded mailboxes; neither may
 //! publish policy, allocate a resource, revoke a capability, or execute work.
 use super::{
@@ -16,11 +11,9 @@ use super::{
     security_finding::{FrozenObservation, SecurityFinding},
 };
 
-pub const CONTROL_CPU: usize = super::cpu0_v0199::CONTROL_CPU;
-pub const CONTROL_MASK: u64 = super::cpu0_v0199::CONTROL_MASK;
-pub const CONTROL_CORES: u32 = 1;
-/// CPU1-3 are the only ordinary business CPUs; CPU0 is control, never business.
-pub const BUSINESS_MASK: u64 = super::cpu0_v0199::BUSINESS_MASK;
+pub use super::role_manifest_v0199::{BUSINESS_MASK, CONTROL_CPU, CONTROL_MASK};
+pub const CONTROL_CORES: u32 = CONTROL_MASK.count_ones();
+pub const ALL_BUSINESS_COUNT: u32 = BUSINESS_MASK.count_ones();
 
 /// A trusted native topology snapshot must retain precisely the one dedicated
 /// CPU0 control core and at least one distinct business CPU (CPU1-3). An

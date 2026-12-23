@@ -10,6 +10,10 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use cyxia_kernel_core::control_plane::role_budget_v0199::{Settlement, Turn};
 
 pub(super) const METADATA_BYTES: usize = 32 * core::mem::size_of::<u64>();
+// At 125–140 us the quarter-grant margin shrinks to 31–35 us. The
+// remaining UART and settlement work does not shrink with the grant.
+// Keep at least 50 us inside the original turn, including its wall limit.
+const STOP_MARGIN_NS: u64 = 50_000;
 #[cfg(feature = "v0303-group-parallel-trial")]
 #[unsafe(export_name = "V0303_CONSOLE_TURN_OBSERVATION")]
 static REPORT: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
@@ -84,9 +88,14 @@ impl ConsoleTurn {
         let wall = now_ns();
         self.point(wall, tick, next);
         self.words[22] = self.words[22].saturating_add(1);
-        // Reserve a quarter of the SAME grant for one in-flight primitive,
-        // queue accounting and settlement. This is headroom, not WCET proof.
-        let margin = self.words[17] / 4;
+        // Cover the final indivisible UART operation, queue accounting and
+        // settlement inside this same grant. The dynamic workload keeps a
+        // larger stop margin. Neither margin is a worst-case time bound.
+        let margin = if cfg!(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime))) {
+            self.words[17] / 2
+        } else {
+            (self.words[17] / 4).max(STOP_MARGIN_NS)
+        };
         let allowed = tick
             .checked_sub(self.words[10])
             .map(timer::cpu_ns)

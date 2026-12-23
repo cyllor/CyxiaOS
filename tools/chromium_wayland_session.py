@@ -70,10 +70,12 @@ class Session(Guest):
         first, repaint = (360, 180) if self.display == "cocoa" else (260, 115)
         deadline = time.monotonic() + (repaint if stage else first)
         attempt = 0
+        last = None
         while time.monotonic() < deadline:
             self.check_running()
             raw = self.frame("sample.ppm")
-            view = check.viewport(raw, stage, region)
+            last = check.diagnose(raw, stage, region)
+            view = last["view"]
             if view:
                 attempt += 1
                 filename = f"page-{stage}-{attempt}.ppm"
@@ -81,7 +83,10 @@ class Session(Guest):
                 if measured:
                     return dict(measured, filename=filename)
             pump(self, 1.75)
-        raise TimeoutError("page scanout phase " + str(stage))
+        detail = "" if last is None else " " + json.dumps({
+            k: last[k] for k in ("region", "candidate_rows", "matches", "tested",
+                                 "foreground", "columns", "lines", "failed")})
+        raise TimeoutError("page scanout phase " + str(stage) + detail)
 
 
 def observe(guest, views):

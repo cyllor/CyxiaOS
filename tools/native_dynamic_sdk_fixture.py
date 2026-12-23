@@ -10,6 +10,9 @@ No command authorizes production or changes the existing static owner format.
 """
 from __future__ import annotations
 
+CPU_CAPACITY = 8
+CPU_MASK = (1 << CPU_CAPACITY) - 1
+
 import argparse
 from hashlib import sha256
 import json
@@ -65,7 +68,13 @@ OUTPUT_NAMES = ("dynamic-sdk-manifest.bin", "dynamic-sdk-manifest.sig", "sdk-run
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tools/fixtures/v0303-linux-process.S"
 OWNER_SOURCE = ROOT / "tools/fixtures/native_dynamic_file_owner.rs"
-OWNER_BUDGET_NS = 12_000_000
+# Owner-approved pacing candidate B (F02-L14, 2026-12-19): the former 12 ms
+# file-owner grant saturated at 17-21 reads/window on the slow CI runner.  A
+# 30 ms owner grant leaves 60 ms of the 90 ms business window for the peer and
+# is within file_owner::qualify's [MAX_SLICE_NS, CPU_BUDGET_NS-MAX_SLICE_NS]
+# bound.  This changes fixture pacing only; workload, read size, deadlines and
+# acceptance assertions are unchanged.
+OWNER_BUDGET_NS = 30_000_000
 FILE_PRINCIPAL_SLOT = 1
 FILE_INODE = 1
 FILE_GENERATION = 1
@@ -994,7 +1003,7 @@ def decode_worker_observation(raw):
             and row["retiring_thread_id"] == 258
             and row["retiring_thread_generation"] == row["expected_epoch"],
             "dynamic worker observation has an invalid CPU2 identity")
-    require(row["layout_healthy_mask"] <= 0b1111,
+    require(row["layout_healthy_mask"] <= CPU_MASK,
             "invalid dynamic worker layout observation")
     masks = (row["scheduler_active_mask"], row["scheduler_quarantine_mask"])
     scheduler = (*masks, row["scheduler_last_now_ns"], row["scheduler_recovery_generation_floor"])
@@ -1007,7 +1016,7 @@ def decode_worker_observation(raw):
         error = None
     else:
         require(row["raw_error"] < len(WORKER_OBSERVATION_ERRORS)
-                and all(mask <= 0b1111 for mask in masks),
+                and all(mask <= CPU_MASK for mask in masks),
                 "invalid dynamic worker scheduler observation")
         error = WORKER_OBSERVATION_ERRORS[row["raw_error"]]
         if origin == 4:

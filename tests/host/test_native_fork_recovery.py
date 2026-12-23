@@ -46,6 +46,11 @@ def source():
                 "pub(super) fn try_scheduler<T>(", "fn access_scheduler<T>(", "fn release_scheduler(")),
         )),
         "// ACTUAL_THREAD": block(business, "fn thread("),
+        "// ACTUAL_UNIFIED_SLOTS": (
+            '#[path = "'
+            + str(ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs")
+            + '"]\nmod unified_slots;'
+        ),
         "// ACTUAL_REMOVE_WORKER": block(business, "fn remove_retiring_worker("),
         "// ACTUAL_REPORT_ERROR": block((services_dir / "linux_process.rs").read_text(),
                                        "pub(super) fn retain_arena_exit_error("),
@@ -96,7 +101,7 @@ class NativeForkRecoveryTests(unittest.TestCase):
                 os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                 "--cfg", 'feature="v0303-native-fork-vm-trial"',
                 "--cfg", 'feature="v0303-group-parallel-trial"',
-                "--cfg", 'feature="v0303-linux-process-trial"',
+                "--cfg", 'feature="v0303-linux-process-trial"', "--cfg", "cyxia_linux_process",
                 str(rust), "-o", str(binary),
             ], capture_output=True, text=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

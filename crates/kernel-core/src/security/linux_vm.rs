@@ -1,8 +1,8 @@
 //! Bounded AArch64 Linux VM candidate, not process or object authorization.
 //!
 //! The protected process binding must select Linux before calling this decoder.
-//! The separately signed Linux-process trial may install that binding only
-//! through its native loader/registration owner; default builds do not enroll it.
+//! Default builds provide this decoder. Only the registration owner of a
+//! separately signed Linux package can install the required binding.
 //! A validated call grants no native capability, physical page or executable
 //! mapping: the native VM owner rechecks its space, admission and budgets.
 //! Anonymous/private, anonymous/shared and descriptor-backed requests retain
@@ -19,6 +19,7 @@ use core::ops::Range;
 
 pub const PAGE_BYTES: u64 = 4096;
 const SVC64: u64 = 0x5600_0000;
+const FCNTL: u64 = 25;
 const MMAP: u64 = 222;
 const MPROTECT: u64 = 226;
 const MUNMAP: u64 = 215;
@@ -41,6 +42,20 @@ const MAP_STACK: u64 = 0x20000;
 const MAP_HUGETLB: u64 = 0x40000;
 const MAP_SYNC: u64 = 0x80000;
 const MAP_FIXED_NOREPLACE: u64 = 0x10_0000;
+
+/// Linux arm64 `fcntl(2)` commands and memfd seal bits recognized by this
+/// bounded shared-descriptor control slice. Other fcntl commands are not
+/// decoded here and never become native operations.
+pub const F_ADD_SEALS: u64 = 1033;
+pub const F_GET_SEALS: u64 = 1034;
+pub const F_SEAL_SEAL: u32 = 0x0001;
+pub const F_SEAL_SHRINK: u32 = 0x0002;
+pub const F_SEAL_GROW: u32 = 0x0004;
+pub const F_SEAL_WRITE: u32 = 0x0008;
+/// Seals with reachable meaning in this VM. Shrink/grow have no size mutation
+/// path here; they are recorded and reported, while a writable shared mapping
+/// is the only current writer that F_SEAL_WRITE must exclude.
+pub const F_SEAL_KNOWN: u32 = F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE;
 
 /// Every flag bit the frozen Linux mmap(2) surface recognizes. Bits outside
 /// this set are "unknown": ignored for MAP_SHARED/MAP_PRIVATE, refused for
@@ -71,6 +86,7 @@ pub enum Error {
     NoMemory = -12,
     Access = -13,
     Fault = -14,
+    Busy = -16,
     Exists = -17,
     Invalid = -22,
     NoSys = -38,
@@ -207,6 +223,14 @@ pub enum Call {
         length: u64,
         protection: Protection,
     },
+    /// Bounded `fcntl(2)` seal subcommand over an imported shared object.
+    /// `None` is F_GET_SEALS; `Some(mask)` adds seals with F_ADD_SEALS. The
+    /// descriptor is only a lookup key: holder, authority, object kind and
+    /// outstanding writers are re-checked by the protected native owner.
+    Seal {
+        fd: u32,
+        seals: Option<u32>,
+    },
     /// Drop private backing but retain the reservation. Only the native
     /// Memory endpoint can request decommit and revoke access as well.
     #[cfg(feature = "v0303-browser-image-trial")]
@@ -300,6 +324,31 @@ pub fn decode_aarch64(esr: u64, regs: &[u64; 31]) -> Result<Call, Error> {
             address: regs[0],
             length: range(regs[0], regs[1])?,
         }),
+        FCNTL => {
+            if regs[0] > i32::MAX as u64 {
+                return Err(Error::Invalid);
+            }
+            let fd = regs[0] as u32;
+            match regs[1] {
+                F_GET_SEALS => Ok(Call::Seal { fd, seals: None }),
+                F_ADD_SEALS => {
+                    if regs[2] > u32::MAX as u64 {
+                        return Err(Error::Invalid);
+                    }
+                    let seals = regs[2] as u32;
+                    if seals & !F_SEAL_KNOWN != 0 {
+                        // F_SEAL_FUTURE_WRITE/F_SEAL_EXEC and unknown bits are
+                        // not silently treated as a classic seal request.
+                        return Err(Error::NotSupported);
+                    }
+                    Ok(Call::Seal {
+                        fd,
+                        seals: Some(seals),
+                    })
+                }
+                _ => Err(Error::NotSupported),
+            }
+        }
         #[cfg(feature = "v0303-browser-image-trial")]
         MADVISE => {
             if regs[2] != MADV_DONTNEED {
@@ -953,6 +1002,66 @@ mod tests {
         ));
         regs[0] = 1;
         assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Invalid));
+    }
+
+    fn fcntl_seal() -> [u64; 31] {
+        let mut regs = [0; 31];
+        regs[0] = 4;
+        regs[1] = F_GET_SEALS;
+        regs[8] = FCNTL;
+        regs
+    }
+
+    #[test]
+    fn fcntl_seals_are_a_bounded_shared_descriptor_control() {
+        let mut regs = fcntl_seal();
+        // F_GET_SEALS ignores the unused third argument, like Linux.
+        regs[2] = 0x1234;
+        assert_eq!(
+            decode_aarch64(SVC64, &regs),
+            Ok(Call::Seal { fd: 4, seals: None })
+        );
+        regs[1] = F_ADD_SEALS;
+        regs[2] = u64::from(F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE);
+        assert_eq!(
+            decode_aarch64(SVC64, &regs),
+            Ok(Call::Seal {
+                fd: 4,
+                seals: Some(0x0f)
+            })
+        );
+        regs[2] = 0;
+        assert_eq!(
+            decode_aarch64(SVC64, &regs),
+            Ok(Call::Seal {
+                fd: 4,
+                seals: Some(0)
+            })
+        );
+    }
+
+    #[test]
+    fn fcntl_seals_reject_unsupported_commands_seals_and_descriptor_widths() {
+        let mut regs = fcntl_seal();
+        regs[1] = 0; // F_DUPFD: not part of this bounded descriptor slice.
+        assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+        regs[1] = F_ADD_SEALS;
+        regs[2] = 0x10; // Linux F_SEAL_FUTURE_WRITE is not honored here.
+        assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+        regs[2] = 0x20; // Linux F_SEAL_EXEC is not honored here.
+        assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::NotSupported));
+        regs[2] = 1 << 32;
+        assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Invalid));
+        regs[2] = u64::from(F_SEAL_WRITE);
+        regs[0] = i32::MAX as u64 + 1;
+        assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Invalid));
+        regs[0] = u64::MAX;
+        assert_eq!(decode_aarch64(SVC64, &regs), Err(Error::Invalid));
+        // A recognized fcntl number with an unsupported command must not fall
+        // through to a native or historical dispatcher.
+        let mut foreign = fcntl_seal();
+        foreign[1] = 1030; // F_DUPFD_CLOEXEC
+        assert_eq!(decode_aarch64(SVC64, &foreign), Err(Error::NotSupported));
     }
 
     #[test]

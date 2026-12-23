@@ -1,14 +1,6 @@
-//! Scheduler/model-side wiring of the F02-01 stopped-completion supply into the
-//! real dispatch/settle flow (ADR-303-001 unified CPU pool, F02 §8.1).
-//!
-//! F02-01 delivered the paired primitives on the production `Scheduler` but no
-//! caller exercised them. This module is that caller on the host/model side: a
-//! trusted owner drives one GENERAL-only business dispatch together with its
-//! independently prepaid completion service through the *same* physical ledger.
-//! It is also the reference sequence the native resident loop (L1,
-//! `kernel/.../signed_resident.rs`) must mirror when CPU0 business admission is
-//! wired; this module does not itself run a task body, capture a hardware stop,
-//! or certify native execution.
+//! Trusted owner wrapper for paired GENERAL and RT_SOFT dispatches. The
+//! native signed adapter uses the same scheduler primitives. A hardware
+//! stop remains the responsibility of the actual context owner.
 //!
 //! Conservation contract (delegated entirely to the scheduler, no new quota):
 //! * the original business debt stays `active()` until its exact receipt settles;
@@ -55,7 +47,7 @@ pub struct CompletionSupply {
 impl CompletionSupply {
     /// Prepay business and completion together at the original dispatch gate.
     /// `None` leaves no reservation and no debit (capacity/headroom/RT refusal).
-    /// A CPU with any admitted RT contract returns `Unsupported` (GENERAL-only).
+    /// Both intervals must fit before the next RT release or deadline.
     pub fn reserve(
         scheduler: &mut Scheduler,
         cpu: usize,
@@ -139,12 +131,7 @@ impl CompletionSupply {
         turn: CompletionTurn,
         receipt: CompletionReceipt,
     ) -> Result<(), Error> {
-        scheduler.complete_completion(
-            execution_cpu,
-            turn,
-            receipt.actual_ns,
-            receipt.finished_ns,
-        )
+        scheduler.complete_completion(execution_cpu, turn, receipt.actual_ns, receipt.finished_ns)
     }
 
     /// The wired settle path: charge the original business interval first, then
@@ -152,9 +139,8 @@ impl CompletionSupply {
     /// the scheduler refuses completion settlement while the business credit is
     /// still outstanding, and refuses business settlement before the completion
     /// turn has started. Both measurements are kept separate so neither debt is
-    /// lost nor the same physical CPU time sold twice. A `Budget`/`Range`/
-    /// `NotReady`/identity error from either step leaves the real obligations
-    /// retained; it never refunds a prepaid allowance.
+    /// lost nor the same physical CPU time sold twice. Unknown receipts
+    /// retain custody. A measured overrun is fully charged and quarantined.
     pub fn settle(
         &self,
         scheduler: &mut Scheduler,
@@ -163,7 +149,11 @@ impl CompletionSupply {
         business: BusinessReceipt,
         completion: CompletionReceipt,
     ) -> Result<(), Error> {
-        self.settle_business(scheduler, business)?;
-        self.settle_completion(scheduler, execution_cpu, turn, completion)
+        let result = self.settle_business(scheduler, business);
+        // Only a measured overrun retires the original credit on error.
+        if result.is_ok() || result == Err(Error::Budget) {
+            self.settle_completion(scheduler, execution_cpu, turn, completion)?;
+        }
+        result
     }
 }

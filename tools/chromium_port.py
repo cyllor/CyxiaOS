@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the pinned Chromium/V8 source port and build its native content_shell.
+"""Prepare the pinned Chromium/V8 source port and build its native content_shell or chrome.
 
 build-plan emits reviewable GN/Ninja commands without executing them.
 build-content-shell consumes a full release archive or synchronized gclient
@@ -715,8 +715,13 @@ def selected_profile(contract, requested, kernel):
 def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="ninja",
                out_dir="out/CyxiaOSArm64", sandbox_profile=None, target_sdk=None, native_runtime=False,
                browser_kernel=None, browser_fixture=None, browser_capture=None,
-               browser_package=None, closure_sha256=None):
+               browser_package=None, closure_sha256=None, target="content_shell"):
     """Emit real commands and explicit unmet prerequisites, without a build claim."""
+    if __package__:
+        from . import chromium_content_shell_build as shell_build
+    else:
+        import chromium_content_shell_build as shell_build
+    spec = shell_build.target_spec(target)
     missing = []
     source = Path(chromium_src).absolute() if chromium_src else None
     sdk = Path(sysroot).absolute() if sysroot else None
@@ -785,8 +790,8 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
             from . import chromium_runtime
         else:
             import chromium_runtime
-        adapter_paths = [contract.path.parent / "jit_adapter.json",
-                         contract.path.parent / "content_shell_adapter.json"]
+        adapter_paths = [contract.path.parent / Path(f).name
+                         for f in chromium_runtime.adapters_for(target)]
         adapters = [chromium_runtime.load_adapter(p, contract) for p in adapter_paths]
         runtime_adapters = chromium_runtime.identities(adapters)
         args["cyxia_native_runtime"] = True
@@ -810,9 +815,9 @@ def build_plan(contract, *, chromium_src=None, sysroot=None, gn="gn", ninja="nin
     return {**base_report(contract, "BUILD_PLAN_NOT_EXECUTED"),
             "cwd": str(source) if source else "/REQUIRED/FULL_CHROMIUM_CHECKOUT",
             "gn_args": gn_args, "commands": [[gn, "gen", out_dir, "--args=" + gn_args],
-                                               [ninja, "-C", out_dir, "content_shell"]],
+                                               [ninja, "-C", out_dir, spec["ninja_target"]]],
             "commands_executed": False, "ready_to_build": not missing,
-            "sandbox_profile": selected, "layout_check": layout,
+            "target": target, "sandbox_profile": selected, "layout_check": layout,
             "target_sdk": ({"status": sdk_receipt["status"],
                             "inputs_sha256": sdk_receipt["inputs_sha256"],
                             "path": str(Path(target_sdk).absolute()),
@@ -845,12 +850,14 @@ def main(argv=None):
     parser.add_argument("--generate-only", action="store_true", help="Generate and check GN without running Ninja")
     parser.add_argument("--host-inputs", type=Path, help="Cache of pinned build-host dependencies for full builds")
     parser.add_argument("--shell-inputs", type=Path, help="Cache of DEPS-pinned data required by content_shell")
+    parser.add_argument("--target", choices=("content_shell", "chrome"), default="content_shell",
+                        help="Chromium product target for build-content-shell/build-plan")
     parser.add_argument("--sysroot", type=Path, help="Target sysroot root containing usr/include and usr/lib")
     parser.add_argument("--target-sdk", type=Path, help="Materialized, byte-verified SDK; does not authorize native runtime")
     parser.add_argument("--native-runtime", action="store_true", help="Select the explicit native JIT/launcher source adapters")
     parser.add_argument("--gn", default="gn")
     parser.add_argument("--ninja", default="ninja")
-    parser.add_argument("--wayland", action="store_true", help="Build content_shell with native Ozone Wayland")
+    parser.add_argument("--wayland", action="store_true", help="Build the selected target with native Ozone Wayland")
     parser.add_argument("--prepared-lock", type=Path, help="Original source lock before a kernel evidence refresh")
     parser.add_argument("--out-dir")
     parser.add_argument("--sandbox-profile", help="Explicit source configuration; defaults to the locked upstream layout")
@@ -870,6 +877,8 @@ def main(argv=None):
                 "--mac-host and --generate-only are only valid for build-content-shell")
         require(args.command == "build-content-shell" or not (args.wayland or args.prepared_lock),
                 "--wayland and --prepared-lock are only valid for build-content-shell")
+        require(args.command in ("build-content-shell", "build-plan") or args.target == "content_shell",
+                "--target applies only to build-content-shell and build-plan")
         if args.out_dir is None and args.wayland:
             args.out_dir = "out/CyxiaOSWaylandArm64"
         if args.out_dir is None:
@@ -909,12 +918,12 @@ def main(argv=None):
                 sandbox_profile=args.sandbox_profile, prepare_only=args.prepare_only,
                 resume=args.resume, jobs=args.jobs, host_inputs=args.host_inputs, shell_inputs=args.shell_inputs,
                 mac_host=args.mac_host, generate_only=args.generate_only, wayland=args.wayland,
-                prepared_lock=args.prepared_lock)
+                prepared_lock=args.prepared_lock, target=args.target)
         else:
             report = build_plan(contract, chromium_src=args.chromium_src, sysroot=args.sysroot,
                                 gn=args.gn, ninja=args.ninja, out_dir=args.out_dir,
                                 sandbox_profile=args.sandbox_profile, target_sdk=args.target_sdk,
-                                native_runtime=args.native_runtime, **browser)
+                                native_runtime=args.native_runtime, target=args.target, **browser)
         print(json.dumps(report, indent=2, sort_keys=True))
         if args.command == "layout-check" and not report["native_ready"]:
             return 2

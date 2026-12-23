@@ -25,9 +25,9 @@ TEMPLATE = Path(__file__).with_name("native_file_worker_observation_harness.rs.i
 def source(mutation=None):
     business = BUSINESS.read_text()
     finish = FINISH.read_text()
-    setup_sample = ('        #[cfg(feature = "v0303-linux-process-trial")]\n'
+    setup_sample = ('        #[cfg(cyxia_linux_process)]\n'
                     '        let linux_setup_ns = timer::cpu_elapsed_ns(started);\n')
-    before_sample = ('        #[cfg(feature = "v0303-linux-process-trial")]\n'
+    before_sample = ('        #[cfg(cyxia_linux_process)]\n'
                      '        let linux_before_settle_ns = timer::cpu_elapsed_ns(started);\n')
     if mutation == "swap_timing_fields":
         finish = finish.replace("setup_cpu_ns: linux_setup_ns,", "setup_cpu_ns: linux_before_settle_ns,")
@@ -70,7 +70,7 @@ mod file_owner {
     wake = business[business.index("        file_owner::wake(slot, epoch);"):
                     business.index("        let Ok(permit) = GATES[slot].try_enter(token)")]
     exit_route = block(finish, "if next == RunState::Exited {").replace("return;", "continue;")
-    retirement = block(business, "fn retire(")
+    retirement = block(business, "fn retire_common(")
     # Keep the real observation guard and its complete body. The next cleanup
     # branch has configuration-specific gates (arena and static fork), so it
     # cannot delimit this independent FILE/worker observation slice.
@@ -89,6 +89,16 @@ mod file_owner {
     elif mutation == "misclassify_owner_exit":
         exit_route = exit_route.replace("if owner_turn {", "if false && owner_turn {", 1)
     harness = TEMPLATE.read_text()
+    harness = harness.replace(
+        "mod cpu3_cases {\nuse super::*;",
+        "mod cpu3_cases {\nuse super::*;\n"
+        # The shared retirement body now resolves its record through the
+        # explicit helper. This CPU3-only harness keeps the same mapping, and
+        # stubs the CPU0-only returning path that is compiled but never taken.
+        "fn business_record(slot:usize)->usize{slot.saturating_sub(1)}\n"
+        "fn retire_cpu0<T,U>(_:usize,_:ObjectKey,_:*mut T,_:&mut U){unreachable!()}",
+        1,
+    )
     harness = harness.replace("// ACTUAL_DISPATCH", dispatch.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1))
     harness = harness.replace("// ACTUAL_SETTLEMENT", settle.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1))
     harness = harness.replace("// ACTUAL_SAMPLED_TURN", sampling)
@@ -129,7 +139,7 @@ def execute(mutation=None, selected="cpu3_cases"):
         path.write_text(source(mutation))
         built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
                                 "--cfg", 'feature="v0303-dynamic-runtime-trial"',
-                                "--cfg", 'feature="v0303-linux-process-trial"',
+                                "--cfg", 'cyxia_linux_process',
                                 "--cfg", 'feature="host_turn_services"',
                                 "--cfg", "cyxia_file_owner_package", str(path), "-o", str(binary)],
                                text=True, capture_output=True, timeout=60)

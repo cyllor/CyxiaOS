@@ -55,6 +55,7 @@ pub(super) fn native(error: BackingError) -> SvcError {
         BackingError::Access | BackingError::Permission => SvcError::Unauthorized,
         BackingError::Stale => SvcError::Stale,
         BackingError::Again => SvcError::Busy,
+        BackingError::Busy => SvcError::Busy,
         BackingError::NoMemory => SvcError::Capacity,
         BackingError::Exists => SvcError::Conflict,
         BackingError::Io => SvcError::Unknown,
@@ -474,6 +475,29 @@ impl NativeBackings {
         self.registry.seal_write(object)
     }
 
+    /// fcntl F_ADD_SEALS on an imported shared descriptor. The registry keeps
+    /// the fd lookup, holder/authority check and atomic seal change together;
+    /// no caller-supplied object identity can bypass the descriptor binding.
+    pub(super) fn add_seals(
+        &mut self,
+        holder: Identity,
+        fd: u32,
+        authority: u64,
+        seals: u32,
+    ) -> Result<u32, BackingError> {
+        self.registry.add_seals(holder, fd, authority, seals)
+    }
+
+    /// fcntl F_GET_SEALS on the same protected descriptor key.
+    pub(super) fn seals(
+        &self,
+        holder: Identity,
+        fd: u32,
+        authority: u64,
+    ) -> Result<u32, BackingError> {
+        self.registry.seals(holder, fd, authority)
+    }
+
     /// Registry closure is not physical completion. If FrameMeta still finds
     /// another Mapping/Pin/DMA/Share reference, retain the allocated frame and
     /// remember whether Share was already released for a later retry.
@@ -667,13 +691,14 @@ impl Vm<'_> {
     /// its full owner binding. No syscall register can supply these handles.
     /// Physical custody is a bounded Share under the source's original owner;
     /// this VM never adopts or later reclaims the imported frames.
+    /// Ok(false) means the ledger was unavailable before any import.
     pub(in super::super) fn import_existing_shared(
         &mut self,
         fd: u32,
         binding: ObjectBinding,
         source_owner: OwnerBinding,
         handles: &[Handle],
-    ) -> Result<(), SvcError> {
+    ) -> Result<bool, SvcError> {
         self.backing_import_gate().map_err(native)?;
         if binding.holder() != self.subject() || binding.owner() != source_owner.subject() {
             return Err(SvcError::Unauthorized);
@@ -694,21 +719,28 @@ impl Vm<'_> {
         {
             return Err(SvcError::Unauthorized);
         }
-        with_business_ledger(|ledger| {
+        // The outer result is gate acquisition only. A Busy from retain
+        // inside import_shared_frames can follow partial custody and must
+        // reach the abort path, even when rollback succeeds.
+        match with_business_ledger(|ledger| {
             let mut frames = [frame_for(ledger, handles[0]); MAX_BACKING_PAGES];
             for (index, handle) in handles.iter().copied().enumerate() {
                 frames[index] = frame_for(ledger, handle);
             }
             // retain validates table/frame/owner generations under this same
             // canonical borrow before any source record can authorize a PTE.
-            self.header.backings.import_shared_frames(
+            Ok(self.header.backings.import_shared_frames(
                 ledger,
                 fd,
                 binding,
                 source_owner.frames(),
                 &frames[..handles.len()],
-            )
-        })
+            ))
+        }) {
+            Err(SvcError::Busy) => Ok(false),
+            Err(error) => Err(error),
+            Ok(imported) => imported.map(|()| true),
+        }
     }
 
     /// Trusted trial bootstrap only. The loader has authenticated these exact
@@ -839,7 +871,7 @@ impl Vm<'_> {
         &mut self,
         fd: u32,
         grant: IpcPage,
-    ) -> Result<(), SvcError> {
+    ) -> Result<bool, SvcError> {
         if grant.owner.subject() == self.subject()
             || grant.object.generation != self.subject().generation
         {

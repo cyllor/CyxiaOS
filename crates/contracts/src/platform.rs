@@ -46,6 +46,10 @@ impl VirtioMmioResource {
 }
 /// Maximum CPU descriptions in this bounded boot ABI, not a fixed AI core count.
 pub const BOOT_CPUS: usize = 8;
+/// Shared per-CPU storage capacity for this revision. It bounds slot-indexed
+/// tables only; runtime eligibility remains online ∩ healthy ∩ admitted and
+/// is independent of any CPU ID, role mask or boot-description count.
+pub const CPU_CAPACITY: usize = BOOT_CPUS;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PsciConduit {
     Hvc,

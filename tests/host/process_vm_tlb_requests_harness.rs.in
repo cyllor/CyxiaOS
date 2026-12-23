@@ -14,7 +14,7 @@ static SEND_FAIL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBoo
 pub struct Gic;
 impl Gic {
     pub fn discover_local_target(&self) -> Result<Option<u8>, PlatformError> {
-        Ok(Some([8, 2, 128, 32][native::cpu_slot()]))
+        Ok(Some([8, 2, 128, 32, 1, 4, 16, 64][native::cpu_slot()]))
     }
     pub fn enable(&self, irq: u32) -> Result<(), PlatformError> {
         EVENTS.lock().unwrap().push(Event::Enable(native::cpu_slot(), irq)); Ok(())
@@ -77,22 +77,22 @@ mod native {
             let second_token = register(second, Owner { slot: 28, generation: 4 }, 17).unwrap();
             let first_binding = binding(first).unwrap();
             let second_binding = binding(second).unwrap();
-            tlb_requests::start(first_binding, 1, [0; 4]).unwrap();
-            assert_eq!(tlb_requests::completed(first_binding, 1, [0; 4]), Ok(0));
+            tlb_requests::start(first_binding, 1, [0; 8]).unwrap();
+            assert_eq!(tlb_requests::completed(first_binding, 1, [0; 8]), Ok(0));
             tlb_requests::finish(first_binding, 1).unwrap();
-            assert_eq!(tlb_requests::start(first_binding, 2, [17, 0, 0, 0]), Err(SvcError::Unauthorized),
+            assert_eq!(tlb_requests::start(first_binding, 2, [17, 0, 0, 0, 0, 0, 0, 0]), Err(SvcError::Unauthorized),
                 "unpublished staging cannot invent prior execution");
-            for slot in 0..4 {
+            for slot in 0..8 {
                 cpu::SLOT.store(slot, Ordering::Relaxed);
                 tlb_requests::register_cpu(&GIC, slot).unwrap();
             }
-            cpu::SLOT.store(4, Ordering::Relaxed);
-            assert_eq!(tlb_requests::register_cpu(&GIC, 4), Err(SvcError::Unauthorized));
+            cpu::SLOT.store(8, Ordering::Relaxed);
+            assert_eq!(tlb_requests::register_cpu(&GIC, 8), Err(SvcError::Unauthorized));
             cpu::SLOT.store(0, Ordering::Relaxed);
             PUBLISHED.store(17, Ordering::Release); EPOCH.store(17, Ordering::Release);
             let foreground = activate(first_token).unwrap();
             crate::EVENTS.lock().unwrap().clear();
-            let targets = [17, 0, 17, 0];
+            let targets = [17, 0, 17, 0, 0, 0, 0, 0];
             tlb_requests::start(first_binding, 4, targets).unwrap();
             assert_eq!(crate::EVENTS.lock().unwrap().as_slice(), &[crate::Event::Send(0, 14, 128)],
                 "route through actual hardware target bits, never logical CPU bit positions");
@@ -114,7 +114,7 @@ mod native {
             assert_eq!(crate::EVENTS.lock().unwrap().last(), Some(&crate::Event::Invalidate(2, first.asid as u16)));
             cpu::SLOT.store(0, Ordering::Relaxed);
             assert_eq!(tlb_requests::completed(first_binding, 4, targets).unwrap(), 5);
-            assert_eq!(tlb_requests::completed(first_binding, 4, [17, 0, 18, 0]), Err(SvcError::Conflict));
+            assert_eq!(tlb_requests::completed(first_binding, 4, [17, 0, 18, 0, 0, 0, 0, 0]), Err(SvcError::Conflict));
             tlb_requests::finish(first_binding, 4).unwrap();
             assert_eq!(tlb_requests::start(first_binding, 4, targets), Err(SvcError::Stale), "completed key cannot be reused");
             let changed = OwnerBinding::new(first.actor, first_binding.frames(), first.root,
@@ -122,11 +122,11 @@ mod native {
             assert!(tlb_requests::start(changed, 5, targets).is_err(), "entire owner binding is immutable");
 
             crate::SEND_FAIL.store(true, Ordering::Relaxed);
-            let remote = [0, 0, 0, 17];
+            let remote = [0, 0, 0, 17, 0, 0, 0, 0];
             assert_eq!(tlb_requests::start(first_binding, 5, remote), Err(SvcError::Busy));
             assert_eq!(tlb_requests::completed(first_binding, 5, remote).unwrap(), 0);
             assert_eq!(tlb_requests::start(first_binding, 6, remote), Err(SvcError::Busy), "failed send retains original custody");
-            assert_eq!(tlb_requests::start(first_binding, 5, [0, 17, 0, 0]), Err(SvcError::Conflict));
+            assert_eq!(tlb_requests::start(first_binding, 5, [0, 17, 0, 0, 0, 0, 0, 0]), Err(SvcError::Conflict));
             crate::SEND_FAIL.store(false, Ordering::Relaxed);
             tlb_requests::start(first_binding, 5, remote).unwrap();
             drop(foreground);
@@ -148,7 +148,7 @@ mod native {
             cpu::SLOT.store(3, Ordering::Relaxed); tlb_requests::service_current();
             cpu::SLOT.store(0, Ordering::Relaxed); tlb_requests::finish(first_binding, 6).unwrap();
             let before = crate::EVENTS.lock().unwrap().len();
-            tlb_requests::start(first_binding, 7, [0; 4]).unwrap();
+            tlb_requests::start(first_binding, 7, [0; 8]).unwrap();
             tlb_requests::service_current(); tlb_requests::finish(first_binding, 7).unwrap();
             assert_eq!(crate::EVENTS.lock().unwrap().len(), before, "never executed address space has no invented CPU target");
             crate::EVENTS.lock().unwrap().clear();

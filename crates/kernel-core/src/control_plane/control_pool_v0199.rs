@@ -29,7 +29,11 @@ pub enum Row {
     SnapshotManagement,
 }
 
-pub const NEW_CONTRACTS_KIB: usize = 64;
+// F11 §13.7.1. Withhold the complete candidate envelope from general
+// allocation. This does not enable a shard or authorize a runtime profile.
+pub const SHARD_METER_KIB: [usize; 6] = [64, 32, 64, 32, 32, 32];
+pub const SHARD_METER_RESERVE_KIB: usize = sum(&SHARD_METER_KIB);
+pub const NEW_CONTRACTS_KIB: usize = 68;
 pub const CONTROL_POOL_KIB_ROWS: [usize; 18] = [
     1536,
     256,
@@ -41,13 +45,13 @@ pub const CONTROL_POOL_KIB_ROWS: [usize; 18] = [
     32,
     64,
     512,
-    9,
+    10,
     256,
     512,
     512,
-    512,
+    576,
     256,
-    1335,
+    1266,
     NEW_CONTRACTS_KIB,
 ];
 
@@ -61,7 +65,7 @@ pub enum Contract {
     ProtectedIndexes,
 }
 
-const CONTRACT_KIB_ROWS: [usize; 5] = [4, 12, 8, 32, 8];
+const CONTRACT_KIB_ROWS: [usize; 5] = [8, 12, 8, 32, 8];
 
 const fn sum(rows: &[usize]) -> usize {
     let mut total = 0;
@@ -83,13 +87,23 @@ impl Row {
         let value = match self {
             Self::SnapshotManagement => SNAP_MGMT_CONTROL_KIB as usize,
             Self::Uncommitted => {
-                CONTROL_POOL_KIB_ROWS[self as usize] - SNAP_MGMT_CONTROL_KIB as usize
+                CONTROL_POOL_KIB_ROWS[self as usize]
+                    - SNAP_MGMT_CONTROL_KIB as usize
+                    - SHARD_METER_RESERVE_KIB
             }
             _ => CONTROL_POOL_KIB_ROWS[self as usize],
         };
         value * KIB
     }
 }
+
+const _: () = assert!(SHARD_METER_RESERVE_KIB == 256);
+const _: () = assert!(
+    Row::Uncommitted.limit_bytes()
+        + Row::SnapshotManagement.limit_bytes()
+        + SHARD_METER_RESERVE_KIB * KIB
+        == CONTROL_POOL_KIB_ROWS[Row::Uncommitted as usize] * KIB
+);
 
 impl Contract {
     pub const fn limit_bytes(self) -> usize {
@@ -120,15 +134,26 @@ mod tests {
         assert_eq!(
             CONTROL_POOL_KIB_ROWS,
             [
-                1536, 256, 160, 384, 512, 1024, 256, 32, 64, 512, 9, 256, 512, 512, 512, 256, 1335,
-                64
+                1536, 256, 160, 384, 512, 1024, 256, 32, 64, 512, 10, 256, 512, 512, 576, 256,
+                1266, 68
             ],
         );
         assert_eq!(CONTROL_POOL_BYTES, 8_388_608);
-        assert_eq!(Row::Uncommitted.limit_bytes(), 1283 * 1024);
+        assert_eq!(Row::Uncommitted.limit_bytes(), 958 * 1024);
         assert_eq!(Row::SnapshotManagement.limit_bytes(), 52 * 1024);
-        assert_eq!(Row::ProtectedContracts.limit_bytes(), 64 * 1024);
-        assert_eq!(CONTRACT_KIB_ROWS, [4, 12, 8, 32, 8]);
+        assert_eq!(Row::ProtectedContracts.limit_bytes(), 68 * 1024);
+        assert_eq!(CONTRACT_KIB_ROWS, [8, 12, 8, 32, 8]);
+    }
+
+    #[test]
+    fn uncommitted_cannot_consume_the_shard_and_meter_reserve() {
+        let free = Row::Uncommitted.limit_bytes();
+        assert_eq!(free, 958 * KIB);
+        assert_eq!(check_charges(&[(Row::Uncommitted, free)]), Ok(()));
+        assert_eq!(
+            check_charges(&[(Row::Uncommitted, free), (Row::Uncommitted, 1)]),
+            Err(Error::Exhausted)
+        );
     }
 
     #[test]
@@ -147,7 +172,7 @@ mod tests {
         ];
         assert_eq!(check_charges(over), Err(Error::Exhausted));
         assert_eq!(
-            check_charges(&[(ProtectedContracts, 64 * 1024 + 1)]),
+            check_charges(&[(ProtectedContracts, 68 * 1024 + 1)]),
             Err(Error::Exhausted)
         );
     }

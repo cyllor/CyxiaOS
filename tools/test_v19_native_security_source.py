@@ -19,7 +19,7 @@ def source(path: Path) -> str:
 class NativeSecurityWiring(unittest.TestCase):
     def test_process_spawn_has_independent_business_core_gate(self):
         src = source(ARM / "execution.rs")
-        self.assertGreaterEqual(src.count("security::process::authorize_business_core("), 2)
+        self.assertGreaterEqual(src.count("security::process::authorize_business_core_v0199("), 2)
         self.assertIn("self.layout.business_mask", src)
         self.assertIn("self.layout.healthy_mask", src)
         self.assertIn("self.layout.generation", src)
@@ -115,12 +115,16 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertNotIn("self.poll_secondary(now);", native)
         self.assertNotIn("self.propose(target, accepted_at);", native)
         self.assertNotIn("core_candidates(input[15])", model)
-        # Single authoritative topology: the cpu0_v0199 contract fixes C={CPU0},
-        # B={CPU1,CPU2,CPU3}, and fixed.rs re-exports it (no dual truth).
-        self.assertIn("pub const CONTROL_CPU: usize = 0;", contract)
-        self.assertIn("pub const BUSINESS_MASK: u64 = 0b1110;", contract)
-        self.assertIn("pub const CONTROL_CPU: usize = super::cpu0_v0199::CONTROL_CPU;", role)
-        self.assertIn("pub const CONTROL_MASK: u64 = super::cpu0_v0199::CONTROL_MASK;", role)
+        # Fixed launch and IRQ checks share the original role mask; signed
+        # business qualification now comes from the protected scheduler view.
+        manifest = source(ROOT / "crates/kernel-core/src/control_plane/role_manifest_v0199.rs")
+        self.assertIn("pub const CONTROL_CPU: usize = 0;", manifest)
+        self.assertIn("pub const CONTROL_MASK: u64 = 1u64 << CONTROL_CPU;", manifest)
+        self.assertIn("pub const BUSINESS_MASK: u64 = 0b1110;", manifest)
+        self.assertIn("pub const REQUIRED_ONLINE_MASK: u64 = 0b1111;", manifest)
+        self.assertRegex(contract, r"pub use super::role_manifest_v0199::\{\s*BUSINESS_MASK, "
+                                   r"CONTROL_CPU, CONTROL_MASK, REQUIRED_ONLINE_MASK as ONLINE,\s*\};")
+        self.assertIn("pub use super::role_manifest_v0199::{BUSINESS_MASK, CONTROL_CPU, CONTROL_MASK};", role)
         self.assertIn("pub fn review", role)
         self.assertIn("pub fn new_fixed(online: CoreSet)", cores)
         self.assertIn("CoreSet::from_bits(0b0001)", cores)
@@ -201,12 +205,15 @@ class NativeSecurityWiring(unittest.TestCase):
         device = source(CORE / "device.rs")
         syscall = source(CORE / "syscall.rs")
         manager = source(ROOT / "crates/kernel-core/src/control_plane/manager.rs")
-        # CPU0 is the only control core; CPU1-3 are the business cores. The
-        # legacy SEC-P gate delegates to the single authoritative cpu0_v0199
-        # business boundary instead of the old CPU0+CPU1 rejection.
-        self.assertIn("if cpu == 0 {\n        return Err(Error::Unauthorized);\n    }", process)
-        self.assertIn("authorize_business_core_v0199(", process)
+        # Legacy CPU0 protection is explicit and independent of signed tasks.
+        topology = source(ROOT / "crates/kernel-core/src/control_plane/cpu0_v0199.rs")
+        self.assertIn("business & !BUSINESS_MASK == 0", topology)
+        self.assertIn("(healthy | draining | suspect) & !ONLINE == 0", topology)
+        self.assertIn("pub fn authorize_business_core_v0199(", process)
+        self.assertIn("|| !cpu0_v0199::permits_business_v0199(", process)
+        self.assertIn("cpu0_v0199::valid_v0199_masks(business, healthy, draining, suspect)", process)
         self.assertIn("cpu0_v0199::permits_business(", process)
+        self.assertEqual(device.count("cpu0_v0199::permits_business_v0199("), 2)
         self.assertNotIn("request.cpu >= 2", process)
         self.assertIn("if target_cpu == 0\n        || kind != IrqKind::VirtioSpi", device)
         self.assertIn("protected_inode: u16,\n        protected_generation: u64,", file)
@@ -392,10 +399,77 @@ class NativeSecurityWiring(unittest.TestCase):
     def test_v020_wave_structural_pins_irq_maintenance_reserve(self):
         # Wave 1: each 100 ms business window hard-commits at most 90 ms; the
         # explicit 10 ms IRQ/maintenance reserve is compile-time accounted.
+        # F02 G2: SchedulingProfile::LEGACY and scheduler/profile.rs now own
+        # that legacy relationship. The public scheduler constants must stay
+        # derived from the checked profile instead of duplicating literals.
         scheduler = source(ROOT / "crates/prototype/src/domains/tasks/scheduler.rs")
-        self.assertIn("pub const IRQ_MAINTENANCE_RESERVE_NS: u64 = WINDOW_NS / 10;", scheduler)
-        self.assertIn("pub const CPU_BUDGET_NS: u64 = WINDOW_NS - IRQ_MAINTENANCE_RESERVE_NS;", scheduler)
-        self.assertIn("const _: () = assert!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS == WINDOW_NS);", scheduler)
+        profile = source(ROOT / "crates/prototype/src/domains/tasks/scheduler/profile.rs")
+        resource = source(ROOT / "crates/contracts/src/resource.rs")
+        types = source(ROOT / "crates/prototype/src/domains/types.rs")
+        self.assertIn("pub const CPU_ACCOUNTING_WINDOW_NS: u64 = 100_000_000;", resource)
+        self.assertIn("pub use cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS as WINDOW_NS;", types)
+        # Legacy 1:10 reserve and 7:10 control ratios stay in profile.rs, and
+        # the 100 ms window / budget pair are the literal profile default.
+        self.assertIn("const LEGACY_IRQ_MAINTENANCE_RESERVE_NS: u64 = WINDOW_NS / 10;", profile)
+        self.assertIn("const LEGACY_CONTROL_BUDGET_NS: u64 = WINDOW_NS * 7 / 10;", profile)
+        self.assertIn(
+            "    pub const LEGACY: Self = Self {\n"
+            "        irq_maintenance_reserve_ns: LEGACY_IRQ_MAINTENANCE_RESERVE_NS,\n"
+            "        control_budget_ns: LEGACY_CONTROL_BUDGET_NS,\n"
+            "    };",
+            profile,
+        )
+        self.assertIn(
+            "    pub const LEGACY: Self = Self {\n"
+            "        window_ns: WINDOW_NS,\n"
+            "        budget: BudgetProfile::LEGACY,\n",
+            profile,
+        )
+        self.assertIn(
+            "pool_budget_ns: (WINDOW_NS - LEGACY_IRQ_MAINTENANCE_RESERVE_NS).saturating_mul(64),",
+            profile,
+        )
+        self.assertIn("BudgetProfile::new(10_000_000, 70_000_000)", profile)
+        self.assertIn("profile.with_pool_budget_ns(360_000_000)", profile)
+        self.assertIn("let mut free = self.profile.pool_budget_ns();", scheduler)
+        self.assertIn(
+            "    pub const fn business_budget_ns(self) -> u64 {\n"
+            "        self.window_ns - self.budget.irq_maintenance_reserve_ns\n"
+            "    }",
+            profile,
+        )
+        self.assertIn(
+            "    pub const fn fair_wait_ns(self) -> u64 {\n        self.window_ns\n    }",
+            profile,
+        )
+        # Public scheduler constants must remain profile-derived.
+        self.assertIn(
+            "pub const IRQ_MAINTENANCE_RESERVE_NS: u64 = SchedulingProfile::LEGACY.irq_maintenance_reserve_ns();",
+            scheduler,
+        )
+        self.assertIn(
+            "pub const CPU_BUDGET_NS: u64 = SchedulingProfile::LEGACY.business_budget_ns();",
+            scheduler,
+        )
+        self.assertIn(
+            "pub const CONTROL_BUDGET_NS: u64 = SchedulingProfile::LEGACY.control_budget_ns();",
+            scheduler,
+        )
+        self.assertIn(
+            "pub const FAIR_WAIT_NS: u64 = SchedulingProfile::LEGACY.fair_wait_ns();",
+            scheduler,
+        )
+        self.assertIn(
+            "const _: () = assert!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS == WINDOW_NS);",
+            scheduler,
+        )
+        # The executable legacy checks continue to pin the concrete values:
+        # 100 ms window, 90 ms business ceiling, 10 ms reserve.
+        self.assertIn("assert_eq!(WINDOW_NS, SchedulingProfile::REFERENCE.window_ns());", scheduler)
+        self.assertIn("assert_eq!(CPU_BUDGET_NS, 90_000_000);", scheduler)
+        self.assertIn("assert_eq!(IRQ_MAINTENANCE_RESERVE_NS, 10_000_000);", scheduler)
+        self.assertIn("assert_eq!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS, WINDOW_NS);", scheduler)
+        self.assertIn("assert_eq!(CPU_BUDGET_NS, WINDOW_NS * 9 / 10);", scheduler)
 
     def test_v020_wave6_structural_pins_policy_lock_budget_baseline(self):
         # Wave 6: the G1 lock-chain scaffold keeps the frozen baseline budget
@@ -532,7 +606,8 @@ class NativeSecurityWiring(unittest.TestCase):
         manifest = source(ROOT / "kernel/Cargo.toml")
         features = tomllib.loads(manifest)["features"]
         self.assertEqual(features["default"],
-                         ["v0199-local-native", "v020-production", "v0303-realtime"])
+                         ["v0199-local-native", "v020-production", "v0303-realtime",
+                          "v0303-linux-process-trial"])
         enabled = set()
         pending = list(features["default"])
         while pending:
@@ -544,8 +619,12 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertNotIn("v0303-realtime-strict-selftest", enabled)
         self.assertIn("cyxia-kernel-core/v0303-realtime", enabled)
         self.assertNotIn("v0302-candidate", enabled)
+        self.assertTrue({"cyxia-kernel-core/v0303-linux-process-trial", "cyxia-posix/linux-static",
+                         "cyxia-posix/linux-elf"} <= enabled)
+        self.assertFalse({"v0303-linux-vm-trial", "v0303-native-owner-trial",
+                          "v0303-browser-vm-trial", "prototype-memory"} & enabled)
         core = tomllib.loads(source(ROOT / "crates/kernel-core/Cargo.toml"))["features"]
-        self.assertEqual(core["default"], ["v0303-realtime"])
+        self.assertEqual(core["default"], ["v0303-realtime", "v0303-linux-process-trial"])
         self.assertEqual(core["v0303-realtime"], [])
         cases = (
             ("ai-control-native", 3),
@@ -832,7 +911,11 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertLess(dispatch.index("if self != current"), dispatch.index("match self.personality"))
         self.assertLess(dispatch.index("match self.personality"),
                         dispatch.index("match decode_aarch64_authorized_svc_v3("))
-        self.assertIn("Personality::LinuxAarch64 => Ok(Dispatch::Return(-38))", binding)
+        self.assertIn("Personality::LinuxAarch64 => Ok(Self::dispatch_linux(esr, registers))", dispatch)
+        self.assertIn("Personality::LinuxCandidateAarch64 => Ok(Dispatch::Return(-38))", dispatch)
+        self.assertIn("startup_catalog_v0199::VerifiedLinuxPackage", binding)
+        self.assertRegex(signed, r"Dispatch::Return\(result\) => \{[^}]*self\.record_rejection\(result\);"
+                                 r"[^}]*\}\s*(?:[^{}]*?)_ => return Err\(Error::Denied\)")
         adapter = signed.split("impl Task {", 1)[1].split("fn reservation(", 1)[0]
         self.assertLess(adapter.index("registered_role_binding(index, member, captured_ttbr0)"),
                         adapter.index("binding.dispatch_aarch64("))
@@ -910,7 +993,7 @@ class NativeSecurityWiring(unittest.TestCase):
         )
         self.assertRegex(capture, r"binding\s*\.dispatch_aarch64\(\s*current_binding,")
         self.assertIn("Dispatch::Native(call) => Some(call)", capture)
-        self.assertIn("Dispatch::Return(_) => None", capture)
+        self.assertRegex(capture, r"Dispatch::Native\(call\) => Some\(call\),\s*_ => None,")
         self.assertIn("services.permits(&caller, operation, first)", capture)
         self.assertRegex(
             capture,
@@ -920,13 +1003,26 @@ class NativeSecurityWiring(unittest.TestCase):
         )
         self.assertIn("CONTROL_STARTUP_REGISTER_INGRESS_NS: u64 = 200_000", signed)
         minimum = signed.split("fn minimum_decision_grant(", 1)[1].split("fn startup_work", 1)[0]
-        self.assertIn("Some(_) if staged && role == Role::Publisher => DECISION_DOMAIN_LIMIT_NS",
+        self.assertIn("decision_limit_ns: u64", minimum)
+        self.assertNotIn("DECISION_DOMAIN_LIMIT_NS", minimum)
+        self.assertIn("Some(_) if staged && role == Role::Publisher => decision_limit_ns",
                       minimum)
         self.assertNotIn("startup_publisher_sample", minimum)
-        self.assertIn("minimum_decision_grant(policy.boot_epoch(), member.role, task)", signed)
-        self.assertIn("minimum_decision_grant(policy.boot_epoch(), role, &tasks[index])", signed)
+        self.assertIn(
+            "minimum_decision_grant(policy.boot_epoch(), member.role, task, decision_limit_ns)",
+            signed,
+        )
+        self.assertIn(
+            "minimum_decision_grant(\n"
+            "                    policy.boot_epoch(),\n"
+            "                    role,\n"
+            "                    &tasks[index],\n"
+            "                    budget.ledger.decision_limit_ns(),\n"
+            "                )",
+            signed,
+        )
         for phase, floor in (("Ingress", "CONTROL_STARTUP_REGISTER_INGRESS_NS"),
-                             ("Resolve", "DECISION_DOMAIN_LIMIT_NS")):
+                             ("Resolve", "decision_limit_ns")):
             self.assertRegex(
                 minimum,
                 r"if staged && svc.startup_register && svc.phase == DecisionServicePhase::"
@@ -942,9 +1038,30 @@ class NativeSecurityWiring(unittest.TestCase):
         startup = signed.split("pub(super) fn run(info:", 1)[1]
         self.assertLess(startup.index("boot.policy()"), startup.index("stage_resident_network("))
         worker = source(arm / "production/network_worker.rs")
-        self.assertIn("pub(crate) const CPU: usize = 1;", worker)
-        self.assertIn("Plane::Business", worker)
-        self.assertIn("authorize_business_core(", worker)
+        self.assertNotRegex(worker, r"const CPU: usize = \d+;")
+        # CPU0 selects one eligible worker before publishing the engine.
+        # Guest entry and return must agree on that boot's immutable owner.
+        self.assertIn("service_placement::network_slot(eligible, registered, reserved)", worker)
+        stage = worker.split("pub(super) fn stage(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(stage.index("select_worker(epoch)"), stage.index("OWNER_SLOT"))
+        self.assertLess(stage.index("OWNER_SLOT"), stage.index("PREPARED.store("))
+        broker = source(arm / "sec_n_broker/resident.rs")
+        self.assertIn("cpu::registered_slot().is_some_and(owns_network_slot)", broker)
+        self.assertIn("!owns_network_slot(slot)", broker)
+        admit = worker.split("pub(super) fn admit(", 1)[1].split("\n}", 1)[0]
+        for check in ("!staged(epoch)", "PUBLISHED.load(Ordering::Acquire) != 0",
+                      "placement.business_mask & placement.healthy_mask & bit == 0",
+                      "scheduler.stats().quarantine_mask & bit != 0",
+                      "cpu::exception_admission_closed()"):
+            self.assertLess(admit.index(check), admit.index("scheduler.register_group("))
+        layout = worker.split("fn placement(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("published == epoch", layout)
+        self.assertIn("view.token == Some(Token { generation: epoch, plane: Plane::Business })", layout)
+        self.assertIn("if healthy && staged(epoch) && authorized { bit } else { 0 }", layout)
+        run = worker.split("fn run(epoch: u64)", 1)[1].split("\n}", 1)[0]
+        self.assertLess(run.index("GATES[slot].try_enter(token)"),
+                        run.index("scheduler.dispatch_with_window_headroom("))
+        self.assertIn("placement(epoch)", run)
         self.assertIn("network_worker::worker(slot)", source(arm / "smp.rs"))
 
     def test_resident_ingress_retains_one_frame_across_preemption(self):

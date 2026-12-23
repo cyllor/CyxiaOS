@@ -207,6 +207,9 @@ impl BackgroundBudgets {
         if g.status.overrun {
             return Err(Error::Budget);
         }
+        if g.status.freeze_admission && g.status.committed_milli == 0 {
+            return Err(Error::Busy);
+        }
         let total = g
             .status
             .spent_ns

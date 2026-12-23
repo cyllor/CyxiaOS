@@ -52,20 +52,25 @@ pub(super) struct Root {
 }
 
 fn known_backing(storage: *mut Backing, binding: Binding) -> bool {
+    let Some(_) = unified_slots::record_of(binding.slot) else {
+        return false;
+    };
     if binding.epoch == 0
         || binding.epoch == CLOSED
         || binding.actor.generation == 0
-        || !(1..=BUSINESS_CORES).contains(&binding.slot)
     {
         return false;
     }
-    for index in 0..BUSINESS_CORES {
+    for index in 0..BUSINESS_RECORDS {
         if storage == backing(index) {
-            let slot = index + 1;
+            let slot = record_slot(index);
             return binding.slot == slot
-                && binding.actor.id == BUSINESS_THREAD_ID_BASE + slot as u64
+                && binding.actor.id
+                    == unified_slots::thread_id(slot, BUSINESS_THREAD_ID_BASE)
+                        .unwrap_or_else(|| fatal(BUSINESS_FAULT))
                 && binding.actor.generation == binding.epoch
-                && binding.asid == 0xB0 + slot as u8;
+                && binding.asid
+                    == unified_slots::asid(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT));
         }
     }
     #[cfg(cyxia_business_task_services)]
@@ -226,10 +231,13 @@ impl Root {
     /// Only the ordinary root for this exact backing can supply the worker
     /// identity. A child or FILE root may share the slot, never the backing.
     pub(super) fn business_actor(self, slot: usize, epoch: u64) -> Option<Identity> {
-        if !(1..=BUSINESS_CORES).contains(&slot)
-            || self.binding.slot != slot
+        if unified_slots::record_of(slot).is_none() {
+            return None;
+        }
+        let record = business_record(slot);
+        if self.binding.slot != slot
             || self.binding.epoch != epoch
-            || self.storage != backing(slot - 1)
+            || self.storage != backing(record)
             || !known_backing(self.storage, self.binding)
         {
             return None;
@@ -292,9 +300,32 @@ impl Root {
             self.binding.slot, self.binding.asid) {
             return Ok(());
         }
+        // A live pool root is authorized by the current assignment, not by
+        // a stale copy of its original construction slot. Close keeps this
+        // exact assignment for clearing the retired translation root.
+        #[cfg(cyxia_mobile_roots)]
+        if published != 0 {
+            let slot = cpu::registered_slot().ok_or(SvcError::Unauthorized)?;
+            return (unified_slots::record_of(slot).is_some()
+                && pool::home(slot) == self.binding.slot
+                && published == self.binding.epoch
+                && (epoch == published || epoch == CLOSED)
+                && self.business_actor(self.binding.slot, published) == Some(self.binding.actor))
+                .then_some(())
+                .ok_or(SvcError::Unauthorized);
+        }
         let allowed = match cpu::registered_slot() {
-            // Admission close does not discard CPU0's existing cleanup debt.
-            Some(0) => published == 0 && (epoch == 0 || epoch == CLOSED),
+            // CPU0 is the staging owner before publication, and it now also
+            // owns the explicit business record 3 after publication. Keep the
+            // former staging rule and add the same exact binding/epoch rule
+            // used by the worker records for the live/CLOSED CPU0 root.
+            // Admission close does not discard cleanup debt.
+            Some(0) => {
+                published == 0 && (epoch == 0 || epoch == CLOSED)
+                    || (self.binding.slot == 0
+                        && published == self.binding.epoch
+                        && (epoch == self.binding.epoch || epoch == CLOSED))
+            }
             Some(slot) => {
                 slot == self.binding.slot
                     && published == self.binding.epoch

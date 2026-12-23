@@ -6,6 +6,8 @@
 //! work and settles that grant before publishing the result to the worker.
 use super::*;
 use core::sync::atomic::AtomicUsize;
+#[cfg(feature = "unified-cpu-pool")]
+use cyxia_kernel_core::control_plane::role_budget_v0199::{Class, Turn};
 use cyxia_prototype::domains::{Error as ScheduleError, tasks::Dispatch};
 
 #[path = "settlement/mailbox.rs"]
@@ -14,7 +16,14 @@ use mailbox::{Applied, Key, Mailbox};
 
 // Execution slots in the admitted AArch64 profile, including bootstrap CPU0.
 // This is not BUSINESS_CORES (the number of signed root images).
-const CPUS: usize = 4;
+const CPUS: usize = cyxia_contracts::CPU_CAPACITY;
+// The existing profile's slots fit above the scheduler's held bit. These
+// bits are admission barriers, not receipts, CPU ownership or resource grants.
+const _: () = assert!(CPUS + 1 <= u16::BITS as usize);
+
+fn admission_bit(slot: usize) -> u16 {
+    SCHEDULER_HELD << (slot + 1)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Origin {
@@ -29,6 +38,12 @@ pub(super) enum Origin {
 pub(super) struct Request {
     pub dispatch: Dispatch,
     pub cost_ns: u64,
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    pub domain_stop: Option<(u64, u64, u64)>,
+    #[cfg(cyxia_completion_supply)]
+    pub completion: Option<cyxia_prototype::domains::tasks::CompletionReservation>,
+    #[cfg(cyxia_completion_supply)]
+    pub stopped_ns: u64,
     pub state: RunState,
     pub entered: bool,
     pub failed: bool,
@@ -53,6 +68,12 @@ impl Request {
         Self {
             dispatch,
             cost_ns: 0,
+            #[cfg(feature = "v0303-domain-budget-trial")]
+            domain_stop: None,
+            #[cfg(cyxia_completion_supply)]
+            completion: None,
+            #[cfg(cyxia_completion_supply)]
+            stopped_ns: 0,
             state,
             entered,
             failed: false,
@@ -78,6 +99,8 @@ impl Request {
 pub(super) struct Receipt {
     pub request: Request,
     pub result: Result<(), ScheduleError>,
+    #[cfg(cyxia_completion_supply)]
+    pub completion_ns: u64,
     pub finished_ns: u64,
     pub observed_epoch: u64,
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -86,6 +109,35 @@ pub(super) struct Receipt {
 
 static MAILBOXES: [Mailbox<Request, Receipt>; CPUS] = [const { Mailbox::new() }; CPUS];
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+/// Explicit record-index mapping for `settlement_finish`. Every CPU in the
+/// record table (including CPU0, record 3) resolves through the same table as
+/// `CONTEXTS`/`ROOTS`/`TURNS`; unknown slots fail closed instead of wrapping.
+pub(super) const fn settlement_record_index(slot: usize) -> Option<usize> {
+    super::unified_slots::record_of(slot)
+}
+
+/// Host-harness publication seam for the mailbox identity/key mismatch
+/// guards. The real producer always derives `Key` from the same dispatch;
+/// this constructor lets the bounded harness exercise the fail-closed branch.
+#[cfg(all(test, feature = "unified-cpu-pool"))]
+#[allow(dead_code)]
+pub(super) fn publish_mismatch_for_test(
+    slot: usize,
+    request: Request,
+    key_generation: u64,
+    key_sequence: u64,
+) -> bool {
+    slot < CPUS
+        && MAILBOXES[slot]
+            .publish(
+                Key {
+                    generation: key_generation,
+                    sequence: key_sequence,
+                },
+                request,
+            )
+            .is_ok()
+}
 // One preallocated charge covers the mailboxes, the five reliable-wake
 // handshake words owned by signed_business (producer sequence, observed
 // sequence, wake count, waiter armed flag, waiter snapshot), the single-word
@@ -224,8 +276,11 @@ impl WaitAttribution {
 
 /// A linear, already-applied completion. Failure to settle its service grant
 /// retains APPLIED custody; neither another recovery turn nor the worker can
-/// repeat application or release its dispatch permit.
-pub(in super::super) struct Completion(Applied<'static, Request, Receipt>);
+/// repeat application or release its dispatch permit. The remaining fields
+/// retain the original mailbox slot and the pre-settlement realtime
+/// classification for an opt-in completion hint; neither is authority or used
+/// to claim or apply a record.
+pub(in super::super) struct Completion(Applied<'static, Request, Receipt>, usize, bool);
 
 pub(super) fn pending() -> bool {
     MAILBOXES.iter().any(Mailbox::pending)
@@ -235,8 +290,85 @@ pub(super) fn occupied() -> bool {
     MAILBOXES.iter().any(Mailbox::occupied)
 }
 
+/// True while one specific CPU slot retains a stopped/pending/completed
+/// settlement mailbox record. Used to keep a role entry out of CPU0 while
+/// its own GENERAL mailbox is still live.
+pub(super) fn slot_occupied(slot: usize) -> bool {
+    MAILBOXES.get(slot).is_some_and(Mailbox::occupied)
+}
+
+/// Only submit on the authenticated original CPU can enter this path.
+/// Its single successful gate attempt covers both independent settlements.
+#[cfg(cyxia_completion_supply)]
+fn apply_local(
+    scheduler: &mut Scheduler,
+    request: Request,
+    reservation: cyxia_prototype::domains::tasks::CompletionReservation,
+) -> Receipt {
+    let dispatch = request.dispatch;
+    let mut service = cyxia_prototype::domains::tasks::CompletionReceipt {
+        actual_ns: 0,
+        finished_ns: now_ns(),
+    };
+    let result = completion_supply::settle(
+        scheduler,
+        completion_supply::Stopped {
+            dispatch,
+            reservation,
+            state: request.state,
+            entered: request.entered,
+            failed: request.failed,
+            cost_ns: request.cost_ns,
+            stopped_ns: request.stopped_ns,
+        },
+        signed_layout(dispatch.core_generation, dispatch.cpu == 0),
+        now_ns,
+        || timer::cpu_ns(timer::cpu_ticks()),
+        &mut service,
+    );
+    let finished_ns = service.finished_ns;
+    #[cfg(cyxia_business_realtime)]
+    let result = if dispatch.reason == cyxia_prototype::domains::tasks::DispatchReason::Realtime {
+        realtime::settled(
+            scheduler, dispatch, request.cost_ns, finished_ns, request.state,
+            if request.entered && !request.failed { request.periodic_sleep } else { None },
+            result,
+        )
+    } else {
+        result
+    };
+    Receipt {
+        request,
+        result,
+        completion_ns: service.actual_ns,
+        finished_ns,
+        observed_epoch: EPOCH.load(Ordering::Acquire),
+    }
+}
+
 fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
+    // submit routes every paired inline turn through apply_local. Here a
+    // paired request can only come from recover_current with a paid grant.
+    #[cfg(not(feature = "v0303-domain-budget-trial"))]
     let finished_ns = now_ns();
+    // The original execution CPU captured the wall stop after the PMU stop.
+    // Waiting in the mailbox is outside that execution interval.
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    let finished_ns = request.domain_stop.unwrap_or_else(|| fatal(BUSINESS_FAULT)).2;
+    #[cfg(cyxia_completion_supply)]
+    if let Some(reservation) = request.completion
+        && let Err(error) = completion_supply::recover(
+            scheduler, request.dispatch, reservation, request.entered, request.stopped_ns, finished_ns,
+        )
+    {
+        return Receipt {
+            request,
+            result: Err(error),
+            completion_ns: 0,
+            finished_ns,
+            observed_epoch: EPOCH.load(Ordering::Acquire),
+        };
+    }
     #[cfg(cyxia_resident_net)]
     if request.origin == Origin::Network {
         return Receipt {
@@ -252,6 +384,11 @@ fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             observation: worker_observation::snapshot(scheduler, usize::from(request.dispatch.cpu)),
         };
+    }
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    if scheduler_domain::measure(scheduler, &request, finished_ns).is_err() {
+        // Never turn an unmeasured stopped grant into a refund.
+        fatal(BUSINESS_FAULT);
     }
     #[cfg(not(cyxia_business_realtime))]
     let result = scheduler.settle_dispatch(
@@ -281,6 +418,17 @@ fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
     if request.origin == Origin::Parallel && result.is_err() {
         // As before, close the shared group's custody before releasing the
         // scheduler. This handoff is scalar atomic publication, not a drain.
+        // Non-IPC trials have no first-stop record, so retain the rejected
+        // dispatch and scheduler error before that custody transition. The
+        // sample is fixed-size atomics only and returns the original error.
+        #[cfg(not(feature = "v0303-group-arena-trial"))]
+        if let Err(error) = result {
+            task_services::parallel::record_settlement_failure(
+                request.dispatch,
+                error,
+                request.cost_ns,
+            );
+        }
         #[cfg(feature = "v0303-native-ipc-trial")]
         if let Err(error) = result {
             task_services::native_runtime::ipc::settlement_failed(
@@ -305,6 +453,8 @@ fn apply(scheduler: &mut Scheduler, request: Request) -> Receipt {
     Receipt {
         request,
         result,
+        #[cfg(cyxia_completion_supply)]
+        completion_ns: 0,
         finished_ns,
         observed_epoch,
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -327,7 +477,20 @@ pub(super) fn submit(request: Request) -> Option<Receipt> {
     // No new work can start past that mailbox, so at most the other active
     // slots can compete here, once each. Never touch another slot's custody.
     if try_claim_settlement_scheduler() {
-        return Some(access_scheduler(|scheduler| apply(scheduler, request)));
+        return Some(access_scheduler(|scheduler| {
+            #[cfg(cyxia_completion_supply)]
+            if let Some(reservation) = request.completion {
+                return apply_local(scheduler, request, reservation);
+            }
+            apply(scheduler, request)
+        }));
+    }
+    // Reserve before mailbox publication, in the same atomic word used
+    // by ordinary admission. Failure keeps the barrier closed; only taking
+    // the paid receipt on the original CPU releases this slot's bit.
+    let bit = admission_bit(slot);
+    if SCHEDULER_GATE.fetch_or(bit, Ordering::AcqRel) & bit != 0 {
+        fatal(BUSINESS_FAULT);
     }
     mailbox
         .publish(
@@ -350,20 +513,187 @@ pub(super) fn take(slot: usize) -> Option<Receipt> {
     if cpu::registered_slot() != Some(slot) {
         fatal(BUSINESS_FAULT);
     }
-    MAILBOXES.get(slot).and_then(Mailbox::take)
+    let receipt = MAILBOXES.get(slot).and_then(Mailbox::take)?;
+    let bit = admission_bit(slot);
+    if SCHEDULER_GATE.fetch_and(!bit, Ordering::AcqRel) & bit == 0 {
+        fatal(BUSINESS_FAULT);
+    }
+    Some(receipt)
+}
+
+/// A09 candidate-only supply class for an admitted recovery attempt. The
+/// class is derived from the paid ledger turn, never from a caller-supplied
+/// label. `Cpu0BudgetLedger` has no Completion class (the paired completion
+/// reserve belongs to the scheduler's separate physical ledger), so only a
+/// real Recovery turn can produce a supply and the admitted entry stays
+/// fail-closed for Completion.
+#[cfg(feature = "unified-cpu-pool")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) enum ServiceClass {
+    Recovery,
+}
+
+/// Minimum quota one paid Recovery service turn must carry. This equals the
+/// resident's existing `SETTLEMENT_CPU_NS` reservation (100 us); a token-sized
+/// or otherwise underfunded turn must never authorize mailbox recovery.
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) const MIN_RECOVERY_RESERVED_NS: u64 = 100_000;
+
+#[cfg(feature = "unified-cpu-pool")]
+impl ServiceClass {
+    /// Only the ledger's Recovery class maps to a service turn. Every other
+    /// class (including Coordination) is refused instead of being accepted
+    /// through an empty match.
+    fn from_ledger(class: Class) -> Option<Self> {
+        match class {
+            Class::Recovery => Some(Self::Recovery),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn minimum_reserved_ns(self) -> u64 {
+        match self {
+            Self::Recovery => MIN_RECOVERY_RESERVED_NS,
+        }
+    }
+}
+
+/// A09 candidate-only claim of a paid service turn. It is constructible only
+/// from an opaque ledger `Turn` (issued by `reserve_kernel_with_wall`) and the
+/// current registered execution CPU. The class, quota and deadline are copied
+/// from that turn, so a caller cannot invent a paid amount, relabel a grant as
+/// Completion, or move the supply to another CPU. `recover_admitted` rejects
+/// an expired, wrong-class, under-quota or foreign supply before touching a
+/// mailbox; `checkpoint` remains the liveness gate. Not Copy: one paid attempt
+/// consumes the supply token.
+/// An ineligible executing CPU consumes nothing and returns `Ok(None)`, leaving
+/// the original mailbox PENDING. An expired, wrong-class, under-quota, foreign,
+/// missing or invalid supply remains `Unauthorized`.
+#[cfg(feature = "unified-cpu-pool")]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ServiceSupply {
+    cpu: usize,
+    class: ServiceClass,
+    turn: Turn,
+    reserved_ns: u64,
+    deadline_ns: u64,
+}
+
+#[cfg(feature = "unified-cpu-pool")]
+impl ServiceSupply {
+    /// Build a supply proof from the ledger turn that actually paid for this
+    /// service attempt. The CPU is read from the registered execution slot,
+    /// never from a mailbox record or a caller argument.
+    pub(super) fn from_grant(turn: Turn) -> Option<Self> {
+        let cpu = cpu::registered_slot()?;
+        if cpu >= CPUS {
+            return None;
+        }
+        let (ledger_class, role, domain) = turn.accounting_scope();
+        if role.is_some() || domain != 0 {
+            return None;
+        }
+        let class = ServiceClass::from_ledger(ledger_class)?;
+        let reserved_ns = turn.reserved_ns();
+        let deadline_ns = turn.deadline_ns();
+        if reserved_ns < class.minimum_reserved_ns() || deadline_ns == 0 {
+            return None;
+        }
+        Some(Self {
+            cpu,
+            class,
+            turn,
+            reserved_ns,
+            deadline_ns,
+        })
+    }
+
+    pub(super) fn class(&self) -> ServiceClass {
+        self.class
+    }
+
+    pub(super) fn cpu(&self) -> usize {
+        self.cpu
+    }
+
+    pub(super) fn reserved_ns(&self) -> u64 {
+        self.reserved_ns
+    }
+
+    pub(super) fn deadline_ns(&self) -> u64 {
+        self.deadline_ns
+    }
+
+    pub(super) fn turn(&self) -> Turn {
+        self.turn
+    }
+
+    /// Re-check the carried proof against the current execution CPU and wall
+    /// clock. The fields are immutable after construction, but the binding is
+    /// still revalidated on every admission attempt rather than cached.
+    pub(super) fn is_current(&self, executing: usize, now: u64) -> bool {
+        let (ledger_class, role, domain) = self.turn.accounting_scope();
+        executing < CPUS
+            && self.cpu == executing
+            && self.class == ServiceClass::Recovery
+            && ledger_class == Class::Recovery
+            && role.is_none()
+            && domain == 0
+            && self.turn.reserved_ns() == self.reserved_ns
+            && self.turn.deadline_ns() == self.deadline_ns
+            && self.reserved_ns >= self.class.minimum_reserved_ns()
+            && now < self.deadline_ns
+    }
 }
 
 pub(super) fn recover(
     checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
 ) -> Result<Option<Completion>, SvcError> {
     // The caller owns an actual independent Recovery grant. Its single
-    // foreground consumer visits at most four slots and applies at most one.
+    // foreground consumer visits every mailbox slot and applies at most one.
     if cpu::registered_slot() != Some(0) {
         return Err(SvcError::Unauthorized);
     }
+    recover_current(checkpoint)
+}
+
+/// A09 candidate: a CPU admitted by the frozen eligibility predicate may
+/// consume a mailbox with its own already-paid Recovery turn.
+/// `admitted` is re-evaluated on every attempt (never a cached allow) and is
+/// supplied by the eventual G1 eligibility owner; this module defines no
+/// eligibility encoding. An ineligible CPU consumes nothing and returns
+/// `Ok(None)` so the original record stays PENDING for a later qualified
+/// consumer; only a missing execution slot, a forged/foreign/zero supply or a
+/// mailbox identity mismatch remains `Unauthorized`. `submit`/`take` remain
+/// bound to the original CPU.
+#[cfg(feature = "unified-cpu-pool")]
+pub(super) fn recover_admitted(
+    admitted: &mut dyn FnMut(usize) -> bool,
+    supply: ServiceSupply,
+    checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<Option<Completion>, SvcError> {
+    let Some(executing) = cpu::registered_slot() else {
+        return Err(SvcError::Unauthorized);
+    };
+    if !supply.is_current(executing, now_ns()) {
+        return Err(SvcError::Unauthorized);
+    }
+    if !admitted(executing) {
+        return Ok(None);
+    }
+    recover_current(checkpoint)
+}
+
+fn recover_current(
+    checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
+) -> Result<Option<Completion>, SvcError> {
     scheduler_terminal_check();
     checkpoint()?;
     let first = NEXT.load(Ordering::Relaxed) % CPUS;
+    // When CPU0 owns an unpaid business grant it can only service its own
+    // verified stop. Retire that debt before picking another CPU's receipt.
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    let first = if MAILBOXES[0].pending() { 0 } else { first };
     let Some(slot) = (0..CPUS)
         .map(|n| (first + n) % CPUS)
         .find(|&slot| MAILBOXES[slot].pending())
@@ -373,19 +703,71 @@ pub(super) fn recover(
     if !try_claim_settlement_scheduler() {
         return Ok(None);
     }
+    // Slot selection and gate acquisition are charged to this same turn.
+    // Check again before taking custody: apply cannot be partially retried.
+    #[cfg(all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime)))]
+    if let Err(error) = checkpoint() {
+        release_scheduler();
+        return Err(error);
+    }
     let Some(claim) = MAILBOXES[slot].claim() else {
         release_scheduler();
         return Ok(None);
     };
-    let receipt = access_scheduler(|scheduler| apply(scheduler, claim.request()));
+    let request = claim.request();
+    #[cfg(any(feature = "unified-cpu-pool", feature = "v0303-domain-budget-trial"))]
+    {
+        let key = claim.key();
+        if usize::from(request.dispatch.cpu) != slot
+            || request.dispatch.core_generation != key.generation
+            || request.dispatch.sequence != key.sequence
+        {
+            // A misrouted or substituted record is not this mailbox's
+            // original dispatch. Retain CLAIMED custody (single consumer, no
+            // replay), release the gate and fail closed.
+            release_scheduler();
+            return Err(SvcError::Unauthorized);
+        }
+    }
+    let (receipt, realtime) = access_scheduler(|scheduler| {
+        // Classify the exact live dispatch before apply retires it. This is a
+        // read under the scheduler gate and must never affect settlement.
+        #[cfg(cyxia_business_realtime)]
+        let realtime = scheduler
+            .active_is_realtime(&request.dispatch)
+            .unwrap_or(false);
+        #[cfg(not(cyxia_business_realtime))]
+        let realtime = false;
+        #[cfg(feature = "v0303-domain-budget-trial")]
+        {
+            let receipt = scheduler_domain::recover(scheduler, request, apply)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            (receipt, realtime)
+        }
+        #[cfg(not(feature = "v0303-domain-budget-trial"))]
+        {
+            (apply(scheduler, request), realtime)
+        }
+    });
     NEXT.store((slot + 1) % CPUS, Ordering::Relaxed);
-    Ok(Some(Completion(claim.applied(receipt))))
+    Ok(Some(Completion(claim.applied(receipt), slot, realtime)))
 }
 
 pub(super) fn complete(completion: Completion) {
+    #[cfg(cyxia_business_realtime)]
+    let (slot, realtime) = (completion.1, completion.2);
     completion
         .0
         .complete()
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     signal_scheduler_event();
+    // The mailbox is COMPLETE before this best-effort IPI. Send it only for a
+    // dispatch classified as realtime before apply: GENERAL work consumes the
+    // existing scheduler gate and must not multiply GIC traffic. Other builds
+    // keep the existing timer-only wake path. The hint never claims or
+    // applies a record and the worker's POLL_NS fallback remains mandatory.
+    #[cfg(cyxia_business_realtime)]
+    if realtime {
+        super::wake_completed_worker(slot);
+    }
 }

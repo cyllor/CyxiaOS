@@ -8,16 +8,17 @@
 //! existing task owner must atomically admit the returned contract and its
 //! ordinary CPU reservation before releasing execution.
 //!
-//! All integers are little-endian. The fixed 320-byte object has a 32-byte
-//! header and three 96-byte entry slots. Header: magic [0,8), version u16 at
+//! All integers are little-endian. Version one (CYXRTS01, 320 bytes) binds
+//! selectors 1..=3. Version two (CYXRTS02, 416 bytes) binds selectors 0..=3.
+//! Both have a 32-byte header followed by three or four 96-byte entry slots.
+//! Header: magic [0,8), version u16 at
 //! 8, header bytes u16 at 10, count u16 at 12, entry bytes u16 at 14, profile
 //! generation u64 at 16, mode u8=1 (RT_SOFT) at 24, and zeros [25,32).
 //! Entry: selector u16 at 0, priority u8 at 2, zeros [3,8), exact image SHA-256
 //! [8,40), phase/period/deadline/budget u64 at 40/48/56/64, zeros [72,96).
-//! Entries are ordered by strictly increasing selectors 1..=3. Unused slots
-//! are all zero. Phase is relative to one protected activation instant shared
-//! by every admitted root, not a self-reported release or a CPU entitlement.
-//! The signature covers LABEL || config_digest || SHA256(all 320 bytes).
+//! Selectors strictly increase. Unused slots are all zero. Phase is relative
+//! to one protected activation instant shared by every admitted root.
+//! The signature covers VERSION_LABEL || config_digest || SHA256(all bytes).
 //! Strict real-time authority is deliberately not expressible in this format.
 
 use super::{Error, offline_config_v1::VerifiedOfflineConfig};
@@ -31,7 +32,13 @@ pub const MAX_REALTIME_ENTRIES: usize = 3;
 pub const REALTIME_BYTES: usize =
     REALTIME_HEADER_BYTES + MAX_REALTIME_ENTRIES * REALTIME_ENTRY_BYTES;
 pub const REALTIME_SIGNATURE_LABEL: &[u8] = b"CYX/STARTUP-REALTIME-SOFT/v1";
+pub const MAX_REALTIME_ENTRIES_V2: usize = 4;
+pub const REALTIME_BYTES_V2: usize =
+    REALTIME_HEADER_BYTES + MAX_REALTIME_ENTRIES_V2 * REALTIME_ENTRY_BYTES;
+pub const REALTIME_SIGNATURE_LABEL_V2: &[u8] = b"CYX/STARTUP-REALTIME-SOFT/v2";
+const _: () = assert!(REALTIME_SIGNATURE_LABEL.len() == REALTIME_SIGNATURE_LABEL_V2.len());
 const MESSAGE_BYTES: usize = REALTIME_SIGNATURE_LABEL.len() + 64;
+const LAST_SELECTOR: u16 = 3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Entry {
@@ -48,8 +55,9 @@ struct Entry {
 pub struct VerifiedRealtime {
     config: [u8; 32],
     generation: u64,
-    entries: [Option<Entry>; MAX_REALTIME_ENTRIES],
+    entries: [Option<Entry>; MAX_REALTIME_ENTRIES_V2],
     count: u16,
+    first_selector: u16,
 }
 
 impl VerifiedRealtime {
@@ -86,7 +94,7 @@ impl VerifiedRealtime {
         package_digest: [u8; 32],
         activation_ns: u64,
     ) -> Result<Option<PeriodicContract>, Error> {
-        if !(1..=MAX_REALTIME_ENTRIES as u16).contains(&selector) {
+        if !(self.first_selector..=LAST_SELECTOR).contains(&selector) {
             return Err(Error::Invalid);
         }
         let Some(entry) = self
@@ -123,10 +131,14 @@ pub(super) fn qualify(
     raw: &[u8],
     signature: &[u8; 64],
 ) -> Result<VerifiedRealtime, Error> {
-    if raw.len() != REALTIME_BYTES
-        || raw[..8] != *b"CYXRTS01"
-        || u16_at(raw, 8) != 1
-        || usize::from(u16_at(raw, 10)) != REALTIME_HEADER_BYTES
+    // Check the whole version tuple before inspecting the common header.
+    // Never interpret zero padding in a legacy policy as a CPU0 binding.
+    let (first_selector, label) = match raw.len() {
+        REALTIME_BYTES if raw.starts_with(b"CYXRTS01\x01\0") => (1, REALTIME_SIGNATURE_LABEL),
+        REALTIME_BYTES_V2 if raw.starts_with(b"CYXRTS02\x02\0") => (0, REALTIME_SIGNATURE_LABEL_V2),
+        _ => return Err(Error::Invalid),
+    };
+    if usize::from(u16_at(raw, 10)) != REALTIME_HEADER_BYTES
         || usize::from(u16_at(raw, 14)) != REALTIME_ENTRY_BYTES
         || raw[24] != 1
         || raw[25..32].iter().any(|byte| *byte != 0)
@@ -135,15 +147,13 @@ pub(super) fn qualify(
     }
     let count = u16_at(raw, 12);
     let generation = u64_at(raw, 16);
-    if !(1..=MAX_REALTIME_ENTRIES as u16).contains(&count) || generation == 0 {
+    let records = raw[REALTIME_HEADER_BYTES..].chunks_exact(REALTIME_ENTRY_BYTES);
+    if count == 0 || usize::from(count) > records.len() || generation == 0 {
         return Err(Error::Invalid);
     }
-    let mut entries = [None; MAX_REALTIME_ENTRIES];
-    let mut previous = 0;
-    for (i, record) in raw[REALTIME_HEADER_BYTES..]
-        .chunks_exact(REALTIME_ENTRY_BYTES)
-        .enumerate()
-    {
+    let mut entries = [None; MAX_REALTIME_ENTRIES_V2];
+    let mut minimum_selector = first_selector;
+    for (i, record) in records.enumerate() {
         if i >= usize::from(count) {
             if record.iter().any(|byte| *byte != 0) {
                 return Err(Error::Invalid);
@@ -160,8 +170,8 @@ pub(super) fn qualify(
             priority: record[2],
         };
         relative.validate().map_err(|_| Error::Invalid)?;
-        if selector <= previous
-            || usize::from(selector) > MAX_REALTIME_ENTRIES
+        if selector < minimum_selector
+            || selector > LAST_SELECTOR
             || package == [0; 32]
             || relative.anchor_ns >= relative.period_ns
             || record[3..8]
@@ -176,12 +186,12 @@ pub(super) fn qualify(
             package,
             relative,
         });
-        previous = selector;
+        minimum_selector = selector + 1;
     }
     let config = policy.digest();
     let mut message = [0; MESSAGE_BYTES];
-    let offset = REALTIME_SIGNATURE_LABEL.len();
-    message[..offset].copy_from_slice(REALTIME_SIGNATURE_LABEL);
+    let offset = label.len();
+    message[..offset].copy_from_slice(label);
     message[offset..offset + 32].copy_from_slice(&config);
     message[offset + 32..].copy_from_slice(&Sha256::digest(raw));
     VerifyingKey::from_bytes(public_key)
@@ -192,5 +202,6 @@ pub(super) fn qualify(
         generation,
         entries,
         count,
+        first_selector,
     })
 }

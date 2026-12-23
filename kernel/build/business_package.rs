@@ -31,17 +31,28 @@ pub(super) fn build(default_catalog: bool) {
         assert!(status.success(), "browser input fingerprint failed");
     }
     let has_realtime = realtime::discover(default_catalog);
-    let linux_process = env::var_os("CARGO_FEATURE_V0303_LINUX_PROCESS_TRIAL").is_some();
+    // Capability is compiled by default. Package selection is independent:
+    // a native-only catalog never fabricates a Linux package or a VM grant.
+    println!("cargo:rerun-if-env-changed=CYXIA_LINUX_COMPAT");
+    println!("cargo:rustc-check-cfg=cfg(cyxia_linux_process)");
+    let capable = env::var_os("CARGO_FEATURE_V0303_LINUX_PROCESS_TRIAL").is_some();
+    let enabled = match env::var("CYXIA_LINUX_COMPAT").as_deref() {
+        Err(env::VarError::NotPresent) => capable,
+        Ok("on") if capable => true,
+        Ok("off") => false,
+        _ => panic!("CYXIA_LINUX_COMPAT requires on with Linux support, or off"),
+    };
     let native_owner = env::var_os("CARGO_FEATURE_V0303_NATIVE_OWNER_TRIAL").is_some();
     let dynamic_runtime = env::var_os("CARGO_FEATURE_V0303_DYNAMIC_RUNTIME_TRIAL").is_some();
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_package)");
+    println!("cargo:rustc-check-cfg=cfg(cyxia_mobile_roots)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_business_task_services)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_owner_package)");
     println!("cargo:rustc-check-cfg=cfg(cyxia_file_read_client)");
     if !default_catalog {
         assert!(
-            !linux_process && !native_owner,
-            "Linux process trial requires a signed startup catalog"
+            !native_owner,
+            "Native owner requires a signed startup catalog"
         );
         return;
     }
@@ -64,10 +75,10 @@ pub(super) fn build(default_catalog: bool) {
                 .expect("Linux process input metadata")
         })
         .count();
+    let linux_process = linux_count != 0;
     assert!(
-        (linux_process && linux_count == linux_inputs.len())
-            || (!linux_process && linux_count == 0),
-        "Linux process assets require the explicit trial and a complete ELF/signature pair"
+        !linux_process || (enabled && linux_count == linux_inputs.len()),
+        "Linux process assets require enabled compatibility and a complete ELF/signature pair"
     );
     let native_runtime_bytes = if env::var_os("CARGO_FEATURE_V0303_GROUP_ARENA_TRIAL").is_some() {
         256
@@ -162,7 +173,7 @@ pub(super) fn build(default_catalog: bool) {
     };
     assert!(
         !linux_process || has_grants,
-        "Linux process trial requires a signed native VM grant"
+        "Linux package requires a signed native VM grant"
     );
     match (package.try_exists(), signature.try_exists()) {
         (Ok(false), Ok(false)) if !has_grants && owner_inputs == 0 && !has_realtime => return,
@@ -178,10 +189,25 @@ pub(super) fn build(default_catalog: bool) {
         fs::write(out.join(name), load(input, name, min, max)).expect(name);
     }
     println!("cargo:rustc-cfg=cyxia_business_package");
+    // Plain, individually sealed ABI3 roots have no CPU-local service
+    // dependencies. Never move an admitted periodic contract or an owner
+    // with an independent VM, device, or completion reservation.
+    let plain_roots = !has_grants
+        && owner_inputs == 0
+        && env::var_os("CARGO_FEATURE_V020_PRODUCTION_RESIDENT_NET").is_none();
+    if plain_roots && !has_realtime {
+        println!("cargo:rustc-cfg=cyxia_mobile_roots");
+    }
+    // Local service debt follows the grant, not the movable root. A pending
+    // service blocks relocation in the same scheduler as a business grant.
+    if plain_roots && env::var_os("CYXIA_COMPLETION_SUPPLY").is_none() {
+        println!("cargo:rustc-cfg=cyxia_completion_supply");
+    }
     if has_realtime {
         realtime::stage(input, &out);
     }
     if linux_process {
+        println!("cargo:rustc-cfg=cyxia_linux_process");
         for (name, min, max) in linux_inputs {
             fs::write(out.join(name), load(input, name, min, max)).expect(name);
         }

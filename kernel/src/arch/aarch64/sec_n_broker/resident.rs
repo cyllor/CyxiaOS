@@ -1,9 +1,8 @@
-//! CPU1 owns each resident guest entry and the continuation of its SVC.
+//! The selected network worker owns each guest entry and its SVC continuation.
 use super::*;
-use crate::ExceptionFrame;
+use crate::{ExceptionFrame, smp::production::owns_network_slot};
 use core::task::Poll;
 
-pub(crate) const CPU: usize = 1;
 const DEPART_MARGIN_NS: u64 = 250_000;
 const MAX_ENTRIES_PER_TURN: usize = 8;
 const DISPATCH_LIMIT: u64 = 1_000_000;
@@ -11,7 +10,7 @@ const FATAL_BROKER_CONTEXT: u64 = 0x4e45_5401;
 static EXPECTED_ENTRY: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn publish_entry(root: u64, asid: u8) {
-    if cpu::registered_slot() != Some(CPU)
+    if !cpu::registered_slot().is_some_and(owns_network_slot)
         || root == 0
         || root & 4095 != 0
         || !matches!(asid, 0x40..=0x42)
@@ -75,7 +74,10 @@ pub(super) fn finish_entry(context: &mut user::Context) {
 }
 
 pub(crate) fn verify_trap(slot: usize, frame: &ExceptionFrame, kind: u64) -> bool {
-    if slot != CPU || !matches!(kind, 8 | 9) || EXPECTED_ENTRY.load(Ordering::Acquire) == 0 {
+    if !owns_network_slot(slot)
+        || !matches!(kind, 8 | 9)
+        || EXPECTED_ENTRY.load(Ordering::Acquire) == 0
+    {
         return false;
     }
     let captured = user::captured_user_root();

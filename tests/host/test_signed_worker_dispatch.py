@@ -61,6 +61,14 @@ def source(historical=False):
     assert scheduler.count(signature) == 1
     scheduler = scheduler.replace(
         signature, signature + "crate::RESIZES.fetch_add(1,core::sync::atomic::Ordering::Relaxed);", 1)
+    # Optional validated scheduler profile; historical trees do not have it.
+    profile = ROOT / "crates/prototype/src/domains/tasks/scheduler/profile.rs"
+    if profile.is_file():
+        scheduler = scheduler.replace("mod profile;", '#[path = "'
+            + str(profile) + '"] mod profile;', 1)
+    scheduler = scheduler.replace("mod completion_supply;", '#[path = "'
+        + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs")
+        + '"] mod completion_supply;', 1)
     scheduler = scheduler.replace("mod realtime;", '#[path = "'
         + str(ROOT / "crates/prototype/src/domains/tasks/scheduler/realtime.rs")
         + '"] mod realtime;', 1)
@@ -80,7 +88,9 @@ def source(historical=False):
         route = route.replace("Some(Err(error)) if error != cyxia_prototype::domains::Error::Busy",
                               "Some(Err(_))")
     code = ("#![allow(dead_code,unreachable_code,unused_imports)]\n"
-            "extern crate self as cyxia_contracts;extern crate self as cyxia_prototype;\n" + window
+            "extern crate self as cyxia_contracts;extern crate self as cyxia_prototype;\n"
+            "pub const CPU_CAPACITY: usize = 8;\n" + window
+            + '\n#[path = "' + str(ROOT / "crates/contracts/src/task_capacity.rs") + '"] pub mod task_capacity;\n'
             + '\n#[path = "' + str(ROOT / "crates/contracts/src/realtime.rs") + '"] pub mod realtime;\n'
             + "\nmod domains {\n" + types
             + "\npub mod tasks {use super::{Error,ObjectKey,PolicyStamp};\n" + support
@@ -98,7 +108,7 @@ def source(historical=False):
     return code + settlement_adapter_source()
 
 
-def execute(historical=False, selected=(), *, image=False, default_realtime=False):
+def execute(historical=False, selected=(), *, image=False, default_realtime=False, services=False):
     with tempfile.TemporaryDirectory(prefix="cyx-worker-dispatch-") as temporary:
         directory = Path(temporary)
         code, binary = directory / "worker.rs", directory / "worker"
@@ -106,8 +116,8 @@ def execute(historical=False, selected=(), *, image=False, default_realtime=Fals
         features = ["--cfg", 'feature="v0303-realtime"'] if default_realtime else []
         built = subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", *features,
                                 "--cfg", 'feature="v0303-dynamic-runtime-trial"',
-                                *(["--cfg", 'feature="v0303-browser-image-trial"',
-                                   "--cfg", "cyxia_business_task_services"] if image else []),
+                                *(["--cfg", 'feature="v0303-browser-image-trial"'] if image else []),
+                                *(["--cfg", "cyxia_business_task_services"] if image or services else []),
                                 str(code), "-o", str(binary)], text=True, capture_output=True, timeout=60)
         if built.returncode:
             raise AssertionError(built.stdout + built.stderr)
@@ -127,8 +137,8 @@ class SignedWorkerDispatchTests(unittest.TestCase):
         print(result.stdout)
 
     def test_large_image_requires_a_complete_slice_only_for_the_owner(self):
-        for image in (False, True):
-            result = execute(selected=("residual_dispatch",), image=image)
+        for image, services in ((False, False), (False, True), (True, True)):
+            result = execute(selected=("residual_dispatch",), image=image, services=services)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("1 passed", result.stdout)
 
@@ -268,7 +278,7 @@ mod file_worker_observation {
   let first=native_dispatch(&mut s,100,101,500_000).unwrap().unwrap();
   s.settle_dispatch(first,MAX_SLICE_NS,RunState::Runnable,MAX_SLICE_NS+100,true).unwrap();
   let tail=native_dispatch(&mut s,MAX_SLICE_NS+101,MAX_SLICE_NS+102,500_000).unwrap();
-  if cfg!(feature="v0303-browser-image-trial") && actor==258 {
+  if cfg!(cyxia_business_task_services) && actor==258 {
    assert_eq!(tail,None);
    assert_eq!(s.active(2),None);
    assert_eq!(s.cpu_spent_ns(2),Ok(MAX_SLICE_NS));

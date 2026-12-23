@@ -16,7 +16,7 @@ openssh-server = ["ported", "large-memory", "dep:cyxia-net-transport", "cyxia-ne
 # The isolated fixed-CPU0 fixture stays reachable via
 # --no-default-features --features smp-selftest; the retired CPU0 desktop path
 # requires the explicit legacy-desktop feature.
-default = ["v0199-local-native", "v020-production", "v0303-realtime"]
+default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial"]
 # Without smp-selftest this denotes the legacy-desktop reference profile.
 v0199-local-native = ["legacy-desktop"]
 selftest = ["legacy-desktop"]
@@ -109,12 +109,13 @@ v0303-vm-table-trial = ["v0302-candidate", "prototype-memory"]
 v0303-browser-vm-trial = ["v0303-vm-table-trial"]
 # Restricted internal Linux VM adapter; no Linux package admission is enabled.
 v0303-linux-vm-trial = ["v0303-browser-vm-trial"]
-# Signed, single-threaded AArch64 Linux process slice on the existing VM owner.
-# Separate package signature domain; absent from every default configuration.
-v0303-linux-process-trial = ["v0303-linux-vm-trial", "v020-production", "cyxia-kernel-core/v0303-linux-process-trial"]
+# Default signed AArch64 Linux ABI. Keep the historical feature name for
+# existing deployments. A catalog selects an image, never a Cargo flag.
+# The 1 GiB FrameMeta board and extended browser VM retain separate profiles.
+v0303-linux-process-trial = ["v020-production", "cyxia-kernel-core/v0303-linux-process-trial", "cyxia-posix/linux-static", "cyxia-posix/linux-elf"]
 # Separate signed source-port owner endpoint and native execution mechanisms.
 # This bounded trial assigns no native syscall or production BrowserProfile.
-v0303-native-owner-trial = ["v0303-linux-process-trial", "cyxia-kernel-core/v0303-native-owner-trial", "cyxia-posix/native-owner-trial"]
+v0303-native-owner-trial = ["v0303-linux-process-trial", "v0303-linux-vm-trial", "cyxia-kernel-core/v0303-native-owner-trial", "cyxia-posix/native-owner-trial"]
 # Independent context loans allow real same-address-space SMP execution.
 v0303-group-parallel-trial = ["v0303-native-owner-trial"]
 # Independent aggregate VM capacity; signed grants still control admission.
@@ -152,6 +153,13 @@ v0303-native-ipc-trial = ["v0303-group-arena-trial", "cyxia-posix/native-ipc-tri
 # (kernel_address/role_loader/task_vm call sites, outside WP-05); the mechanisms
 # are unwired compile-proven candidates until those call sites are migrated.
 v0303-control-table-trial = ["v0302-candidate"]
+# A09 candidate group: admitted, own-paid mailbox recovery (I06), the W09
+# completion-supply eligibility-model dependency, and the W08 settlement
+# wake-route seam. Default off; no mask/CPU0/default gate change.
+unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]
+# Independent signed ABI3 experiment. Keep the kernel's older A09 feature
+# and the production defaults unchanged.
+v0303-domain-budget-trial = ["cyxia-kernel-core/unified-cpu-pool", "cyxia-prototype/unified-cpu-pool"]
 # Isolated EL1 window protocol fixture. Each negative image terminates; it
 # never installs a recoverable fault handler or authorizes a business package.
 v0303-window-selftest = ["v0302-candidate", "v020-production"]
@@ -286,6 +294,10 @@ smithay-resize-probe = ["ported", "large-memory", "graphics"]
 smithay-dynamic-probe = ["ported", "large-memory", "graphics"]
 wayland-shm-probe = ["ported", "large-memory"]
 abi-trace = []
+# Local, opt-in contention counters for SCHEDULER_GATE and poll_later. No
+# deployment or trial profile selects this; it exists only in the diagnostic
+# build and contributes no state or clock read to the default path.
+scheduler-gate-probe = []
 large-memory = ["cyxia-posix/large-memory", "cyxia-platform-virt/large-memory"]
 
 [dependencies]

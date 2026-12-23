@@ -13,9 +13,10 @@ pub use service::*;
 pub use spawn::*;
 
 use super::{Error, ObjectKey, PolicyStamp};
-pub const MAX_GROUPS: usize = 16;
-pub const MAX_THREADS: usize = 64;
-pub const MAX_SPAWNS: usize = 64;
+// Storage sizes are independent of a deployment's active admission limits.
+pub const MAX_GROUPS: usize = cyxia_contracts::task_capacity::TaskCapacity::STORAGE.groups();
+pub const MAX_THREADS: usize = cyxia_contracts::task_capacity::TaskCapacity::STORAGE.threads();
+pub const MAX_SPAWNS: usize = cyxia_contracts::task_capacity::TaskCapacity::STORAGE.pending();
 pub const MAX_ENDPOINTS: usize = 32;
 pub const MAX_MESSAGES: usize = 128;
 const UNSET: PolicyStamp = PolicyStamp {

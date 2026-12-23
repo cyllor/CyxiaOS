@@ -57,6 +57,18 @@ impl UpdateRect {
         // Rows retain the full resource stride even when only part is sent.
         (u64::from(self.y) * WIDTH as u64 + u64::from(self.x)) * 4
     }
+
+    /// Contiguous backing bytes that contain every row of this rectangle.
+    /// A partial-width transfer keeps the full resource stride between rows,
+    /// so the span includes those gaps but never exceeds the attached frame.
+    /// `QueueDma::sync` performs its own cache-line expansion around this
+    /// interval; keeping the explicit span bounded avoids publishing untouched
+    /// trailing rows on a non-coherent platform.
+    fn backing_span(self) -> (usize, usize) {
+        let start = self.backing_offset() as usize;
+        let length = (self.height as usize - 1) * WIDTH * 4 + self.width as usize * 4;
+        (start, length)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -176,8 +188,10 @@ impl Gpu {
     /// mapped and physically contiguous for the lifetime of the device,
     /// including after errors or dropping `Gpu`. Ownership is exclusively given
     /// to this object: no CPU, device, alias or interrupt may access these bytes
-    /// outside the temporary render borrow supplied by `submit_update_rect`. Platform cache
-    /// operations must cover the complete backing without touching other owners.
+    /// outside the temporary render borrow supplied by `submit_update_rect`. The
+    /// platform cache publication must cover the bytes of that update rectangle
+    /// (rows at the full resource stride, cache-line aligned by the shared DMA
+    /// helper) without touching other owners.
     /// Errors after commands have been submitted require permanent quarantine;
     /// setting FAILED alone does not prove that DMA has stopped.
     pub unsafe fn show(&mut self, backing: usize, platform: &impl Platform) -> Result<(), Error> {
@@ -273,7 +287,7 @@ impl Gpu {
         // fences. The callback cannot retain this short-lived mutable borrow.
         // VirtIO 2D scans out its host resource; guest backing is read by transfer.
         render(unsafe { core::slice::from_raw_parts_mut(backing as *mut u32, WIDTH * HEIGHT) });
-        self.sync_frame(backing, platform);
+        self.sync_frame(backing, rect, platform);
         let started = platform.now_ms();
         self.submit_command(0x105, &transfer_body(rect), platform)?;
         self.state = State::Pending {
@@ -340,18 +354,21 @@ impl Gpu {
         }
     }
 
-    fn sync_frame(&self, backing: usize, platform: &impl Platform) {
+    fn sync_frame(&self, backing: usize, rect: UpdateRect, platform: &impl Platform) {
         // SAFETY: show established permanent exclusive ownership of this
         // complete backing, and the caller's CPU writes have now finished.
+        // The rectangle's rows cover every byte the following 0x105 transfer
+        // can read; the DMA helper expands both ends to its cache-line size.
+        let (start, length) = rect.backing_span();
         unsafe {
             self.queue
                 .dma
-                .sync(backing, FRAME_BYTES, crate::DmaSync::Publish, platform);
+                .sync(backing + start, length, crate::DmaSync::Publish, platform);
         }
         platform.barrier();
     }
     fn transfer(&mut self, backing: usize, platform: &impl Platform) -> Result<(), Error> {
-        self.sync_frame(backing, platform);
+        self.sync_frame(backing, UpdateRect::FULL, platform);
         self.command(0x105, &transfer_body(UpdateRect::FULL), 0x1100, platform)
     }
     fn flush(&mut self, platform: &impl Platform) -> Result<(), Error> {
@@ -580,6 +597,20 @@ mod tests {
         assert_eq!(offset, 764 * 4096 + 1017 * 4);
         assert_eq!(&commands[6][48..52], &1u32.to_le_bytes());
         assert_eq!(&commands[7][40..44], &1u32.to_le_bytes());
+    }
+
+    #[test]
+    fn cache_publication_span_is_bounded_to_rect_rows() {
+        assert_eq!(UpdateRect::FULL.backing_span(), (0, FRAME_BYTES));
+        let tile = UpdateRect::new(0, 0, WIDTH, 4).unwrap();
+        assert_eq!(tile.backing_span(), (0, 4 * WIDTH * 4));
+        let small = UpdateRect::new(17, 23, 32, 16).unwrap();
+        let (start, length) = small.backing_span();
+        assert_eq!(start, (23 * WIDTH + 17) * 4);
+        assert_eq!(length, 15 * WIDTH * 4 + 32 * 4);
+        assert!(start + length <= FRAME_BYTES);
+        let last = UpdateRect::new(WIDTH - 1, HEIGHT - 1, 1, 1).unwrap();
+        assert_eq!(last.backing_span(), (FRAME_BYTES - 4, 4));
     }
 
     #[test]

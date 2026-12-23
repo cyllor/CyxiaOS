@@ -40,6 +40,11 @@ def source():
     finish = (BUSINESS.with_suffix("") / "settlement_finish.rs").read_text()
     replacements = {
         "// ACTUAL_SCHEDULER": scheduler_source(),
+        "// ACTUAL_UNIFIED_SLOTS": (
+            '#[path = "'
+            + str(ROOT / "kernel/src/arch/aarch64/production/signed_business/unified_slots.rs")
+            + '"]\nmod unified_slots;'
+        ),
         "// ACTUAL_THREAD": block(business, "fn thread("),
         "// ACTUAL_OBSERVATION": OBSERVATION.read_text(),
         "// ACTUAL_ADAPTER": block(business, "fn observe_fork_retirement("),

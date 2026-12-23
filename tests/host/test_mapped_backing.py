@@ -76,7 +76,7 @@ fn shared_aliases_reference_one_object_and_seal_waits_for_writers() {
     let b = r.acquire(HOLDER, 9, 4096, 4096, Protection::Read, true, 17).unwrap();
     assert_eq!(r.page(a, HOLDER, 17, 1).unwrap(), r.page(b, HOLDER, 17, 0).unwrap());
     assert_eq!(r.mapping_references(OBJECT).unwrap(), 2);
-    assert_eq!(r.seal_write(OBJECT), Err(Error::Again));
+    assert_eq!(r.seal_write(OBJECT), Err(Error::Busy));
     r.publish_protection(a, HOLDER, 17, Protection::Read).unwrap();
     r.seal_write(OBJECT).unwrap();
     assert_eq!(r.check_protection(a, HOLDER, 17, Protection::ReadWrite), Err(Error::Access));
@@ -152,7 +152,7 @@ fn revoked_mapping_accepts_only_exact_authority_monotonic_retirement() {
     assert_eq!(r.check_protection(lease, HOLDER, 17, Protection::Read), Err(Error::Access));
     assert_eq!(r.publish_protection(lease, OWNER, 17, Protection::None), Err(Error::Access));
     assert_eq!(r.publish_protection(lease, HOLDER, 18, Protection::None), Err(Error::Stale));
-    assert_eq!(r.seal_write(OBJECT), Err(Error::Again));
+    assert_eq!(r.seal_write(OBJECT), Err(Error::Busy));
     r.publish_protection(lease, HOLDER, 17, Protection::Read).unwrap();
     assert_eq!(r.publish_protection(lease, HOLDER, 17, Protection::ReadWrite), Err(Error::Access));
     r.seal_write(OBJECT).unwrap();
@@ -164,6 +164,44 @@ fn revoked_mapping_accepts_only_exact_authority_monotonic_retirement() {
     assert_eq!(r.check_protection(lease, HOLDER, 17, Protection::Read), Err(Error::Access));
     assert_eq!(r.page(lease, HOLDER, 17, 0), Err(Error::Access));
     r.close(HOLDER, 9).unwrap(); r.release(lease).unwrap(); r.retire(OBJECT).unwrap();
+}
+#[test]
+fn shared_seals_are_fd_scoped_atomic_and_stop_future_writers() {
+    let mut r = Registry::<2, 4>::new();
+    r.import(9, shared()).unwrap();
+    assert_eq!(r.seals(HOLDER, 9, 17).unwrap(), 0);
+    let wrong = Identity { generation: HOLDER.generation + 1, ..HOLDER };
+    assert_eq!(r.seals(wrong, 9, 17), Err(Error::Access));
+    assert_eq!(r.add_seals(wrong, 9, 17, 8), Err(Error::Access));
+    assert_eq!(r.add_seals(HOLDER, 9, 18, 8), Err(Error::Stale));
+    assert_eq!(r.add_seals(HOLDER, 9, 17, 0x10), Err(Error::Invalid));
+    assert_eq!(r.add_seals(HOLDER, 9, 17, 1 << 31), Err(Error::Invalid));
+    let writable = r.acquire(HOLDER, 9, 0, 8192, Protection::ReadWrite, true, 17).unwrap();
+    // A live writable shared alias refuses F_SEAL_WRITE without changing any
+    // seal bit, and the retry still works after real downgrade publication.
+    assert_eq!(r.add_seals(HOLDER, 9, 17, 0x0f), Err(Error::Busy));
+    assert_eq!(r.seals(HOLDER, 9, 17).unwrap(), 0);
+    assert_eq!(r.add_seals(HOLDER, 9, 17, 0), Ok(0));
+    r.publish_protection(writable, HOLDER, 17, Protection::Read).unwrap();
+    assert_eq!(r.add_seals(HOLDER, 9, 17, 0x0f), Ok(0x0f));
+    assert_eq!(r.seals(HOLDER, 9, 17).unwrap(), 0x0f);
+    assert_eq!(r.add_seals(HOLDER, 9, 17, 4), Err(Error::Permission));
+    assert_eq!(r.add_seals(HOLDER, 9, 17, 0), Err(Error::Permission));
+    assert_eq!(r.acquire(HOLDER, 9, 0, 4096, Protection::ReadWrite, true, 17), Err(Error::Access));
+    assert_eq!(r.check_protection(writable, HOLDER, 17, Protection::ReadWrite), Err(Error::Access));
+    r.check_protection(writable, HOLDER, 17, Protection::Read).unwrap();
+    // The descriptor key is gone after close, while the published mapping
+    // keeps its own lease until the native owner retires it.
+    r.close(HOLDER, 9).unwrap();
+    assert_eq!(r.seals(HOLDER, 9, 17), Err(Error::Access));
+    assert_eq!(r.add_seals(HOLDER, 9, 17, 8), Err(Error::Access));
+    r.release(writable).unwrap();
+    r.retire(OBJECT).unwrap();
+    // A file snapshot descriptor is not a memfd and never reports seals.
+    let mut n = Registry::<1, 1>::new();
+    n.import(8, snapshot()).unwrap();
+    assert_eq!(n.seals(HOLDER, 8, 17), Err(Error::Invalid));
+    assert_eq!(n.add_seals(HOLDER, 8, 17, 8), Err(Error::Invalid));
 }
 '''.replace("DECODER", str(ROOT / "crates/kernel-core/src/security/linux_vm.rs")).replace(
             "BACKING", str(ROOT / "crates/kernel-core/src/security/memory/mapped_backing.rs"))
@@ -186,6 +224,7 @@ fn revoked_mapping_accepts_only_exact_authority_monotonic_retirement() {
                 "private_write_cannot_be_escalated_beyond_imported_rights",
                 "equal_object_ids_do_not_make_leases_cross_registry_tokens",
                 "revoked_mapping_accepts_only_exact_authority_monotonic_retirement",
+                "shared_seals_are_fd_scoped_atomic_and_stop_future_writers",
             ):
                 self.assertIn(name + " ... ok", run.stdout)
 

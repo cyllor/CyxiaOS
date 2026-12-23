@@ -1,0 +1,324 @@
+{
+  "artifact_kind": "cyxia-f02-g1-if01-supplemental-vectors",
+  "artifact_format": "cyxia-f02-g1-if01-supplement/v1",
+  "artifact_status": "CANDIDATE_SUPPLEMENT_ONLY",
+  "date": "2026-12-20",
+  "spec_version": "f02-g1-if01-v1",
+  "supplement_version": 1,
+  "supplements_canonical_vectors": {
+    "path": "docs/implementation/f02-g1-if01-v1/vectors.json",
+    "sha256": "bba7cb9952bce0274f8870d92723be1513c81dee5845901b07a61f817c4815cb",
+    "case_count": 111,
+    "allow": 22,
+    "reject": 89
+  },
+  "canonical_vectors_unchanged": true,
+  "purpose": "Add tag-level negative cases for one_cpu, two_cpu, four_cpu, cpu0 and max_cpu_id without changing canonical vectors, spec or oracle bindings.",
+  "fill_targets": [
+    "one_cpu",
+    "two_cpu",
+    "four_cpu",
+    "cpu0",
+    "max_cpu_id"
+  ],
+  "case_count": 5,
+  "allow_count": 0,
+  "reject_count": 5,
+  "cases": [
+    {
+      "id": "supp_neg_one_cpu_cpu0_offline",
+      "mode": "model",
+      "gap": "positive_negative_vectors",
+      "kind": "negative",
+      "covers": [
+        "one_cpu",
+        "cpu0",
+        "unknown_state"
+      ],
+      "note": "Single-CPU CPU0 is not eligible when its online state is Offline; the same one-CPU locator has the positive allow_cpu0_business case.",
+      "profile": {
+        "version": 1,
+        "generation": 7,
+        "topology_epoch": 3,
+        "config_epoch": 5,
+        "snapshot_seq": 11,
+        "records": [
+          {
+            "cpu": 0,
+            "generation": 2,
+            "online": "Offline",
+            "health": "Healthy",
+            "admission": "Admitted",
+            "isa": {
+              "known": true,
+              "bits": 31
+            },
+            "partition": 0
+          }
+        ]
+      },
+      "request": {
+        "cpu": 0,
+        "profile_generation": 7,
+        "cpu_generation": 2,
+        "required_features": 1,
+        "affinity": {
+          "kind": "Any"
+        },
+        "partitions": {
+          "kind": "Any"
+        }
+      },
+      "expected": {
+        "outcome": "REJECT",
+        "reason": "Offline"
+      }
+    },
+    {
+      "id": "supp_neg_two_cpu_sparse_stale_generation",
+      "mode": "model",
+      "gap": "positive_negative_vectors",
+      "kind": "negative",
+      "covers": [
+        "two_cpu",
+        "sparse_cpu_id",
+        "stale_generation"
+      ],
+      "note": "In a two-CPU sparse profile the requested CPU 17 has generation 9; requesting generation 8 must reject instead of allowing the two-CPU positive case.",
+      "profile": {
+        "version": 1,
+        "generation": 7,
+        "topology_epoch": 3,
+        "config_epoch": 5,
+        "snapshot_seq": 11,
+        "records": [
+          {
+            "cpu": 0,
+            "generation": 2,
+            "online": "Online",
+            "health": "Healthy",
+            "admission": "Admitted",
+            "isa": {
+              "known": true,
+              "bits": 31
+            },
+            "partition": 0
+          },
+          {
+            "cpu": 17,
+            "generation": 9,
+            "online": "Online",
+            "health": "Healthy",
+            "admission": "Admitted",
+            "isa": {
+              "known": true,
+              "bits": 31
+            },
+            "partition": 2
+          }
+        ]
+      },
+      "request": {
+        "cpu": 17,
+        "profile_generation": 7,
+        "cpu_generation": 8,
+        "required_features": 1,
+        "affinity": {
+          "kind": "Any"
+        },
+        "partitions": {
+          "kind": "Only",
+          "partitions": [
+            2
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "REJECT",
+        "reason": "StaleCpuGeneration"
+      }
+    },
+    {
+      "id": "supp_neg_four_cpu_cpu0_not_admitted",
+      "mode": "model",
+      "gap": "positive_negative_vectors",
+      "kind": "negative",
+      "covers": [
+        "four_cpu",
+        "cpu0",
+        "unknown_state"
+      ],
+      "note": "A four-CPU pool does not make CPU0 eligible when CPU0 admission is NotAdmitted; CPU0 remains bound by the same intersection.",
+      "profile": {
+        "version": 1,
+        "generation": 7,
+        "topology_epoch": 3,
+        "config_epoch": 5,
+        "snapshot_seq": 11,
+        "records": [
+          {
+            "cpu": 0,
+            "generation": 2,
+            "online": "Online",
+            "health": "Healthy",
+            "admission": "NotAdmitted",
+            "isa": {
+              "known": true,
+              "bits": 31
+            },
+            "partition": 0
+          },
+          {
+            "cpu": 1,
+            "generation": 4,
+            "online": "Online",
+            "health": "Healthy",
+            "admission": "Admitted",
+            "isa": {
+              "known": true,
+              "bits": 31
+            },
+            "partition": 0
+          },
+          {
+            "cpu": 4,
+            "generation": 1,
+            "online": "Online",
+            "health": "Healthy",
+            "admission": "Admitted",
+            "isa": {
+              "known": true,
+              "bits": 31
+            },
+            "partition": 1
+          },
+          {
+            "cpu": 40,
+            "generation": 3,
+            "online": "Online",
+            "health": "Healthy",
+            "admission": "Admitted",
+            "isa": {
+              "known": true,
+              "bits": 15
+            },
+            "partition": 1
+          }
+        ]
+      },
+      "request": {
+        "cpu": 0,
+        "profile_generation": 7,
+        "cpu_generation": 2,
+        "required_features": 3,
+        "affinity": {
+          "kind": "Any"
+        },
+        "partitions": {
+          "kind": "Any"
+        }
+      },
+      "expected": {
+        "outcome": "REJECT",
+        "reason": "NotAdmitted"
+      }
+    },
+    {
+      "id": "supp_neg_max_u32_cpu_suspect",
+      "mode": "model",
+      "gap": "positive_negative_vectors",
+      "kind": "negative",
+      "covers": [
+        "max_cpu_id",
+        "sparse_cpu_id",
+        "unknown_state"
+      ],
+      "note": "CPU ID u32::MAX is still rejected when its health state is Suspect; the maximum ID is not a bypass.",
+      "profile": {
+        "version": 1,
+        "generation": 7,
+        "topology_epoch": 3,
+        "config_epoch": 5,
+        "snapshot_seq": 11,
+        "records": [
+          {
+            "cpu": 4294967295,
+            "generation": 5,
+            "online": "Online",
+            "health": "Suspect",
+            "admission": "Admitted",
+            "isa": {
+              "known": true,
+              "bits": 7
+            },
+            "partition": 0
+          }
+        ]
+      },
+      "request": {
+        "cpu": 4294967295,
+        "profile_generation": 7,
+        "cpu_generation": 5,
+        "required_features": 3,
+        "affinity": {
+          "kind": "Any"
+        },
+        "partitions": {
+          "kind": "Any"
+        }
+      },
+      "expected": {
+        "outcome": "REJECT",
+        "reason": "Suspect"
+      }
+    },
+    {
+      "id": "supp_neg_cpu0_isa_incompatible",
+      "mode": "model",
+      "gap": "positive_negative_vectors",
+      "kind": "negative",
+      "covers": [
+        "cpu0",
+        "isa"
+      ],
+      "note": "CPU0 requires CRYPTO bit 4 (16) but reports only bits 15; CPU0 eligibility must fail the ISA gate just like any other CPU.",
+      "profile": {
+        "version": 1,
+        "generation": 7,
+        "topology_epoch": 3,
+        "config_epoch": 5,
+        "snapshot_seq": 11,
+        "records": [
+          {
+            "cpu": 0,
+            "generation": 2,
+            "online": "Online",
+            "health": "Healthy",
+            "admission": "Admitted",
+            "isa": {
+              "known": true,
+              "bits": 15
+            },
+            "partition": 0
+          }
+        ]
+      },
+      "request": {
+        "cpu": 0,
+        "profile_generation": 7,
+        "cpu_generation": 2,
+        "required_features": 16,
+        "affinity": {
+          "kind": "Any"
+        },
+        "partitions": {
+          "kind": "Any"
+        }
+      },
+      "expected": {
+        "outcome": "REJECT",
+        "reason": "IsaIncompatible"
+      }
+    }
+  ]
+}

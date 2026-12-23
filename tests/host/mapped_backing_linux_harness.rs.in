@@ -417,13 +417,76 @@
             assert_ne!(v.tables.read_leaf(0).unwrap() & 2, 0);
             assert_eq!(v.regions.permissions(0).unwrap().at(0), Some(Protection::ReadWrite));
             assert_eq!(v.regions.permissions(0).unwrap().at(1), Some(Protection::None));
-            assert_eq!(v.header.backings.seal_write(BACKING_SHARED), Err(linux_vm::Error::Again));
+            assert_eq!(v.header.backings.seal_write(BACKING_SHARED), Err(linux_vm::Error::Busy));
             let remove_access = linux_vm::Call::Mprotect {
                 address, length: 2 * PAGE as u64, protection: Protection::None,
             };
             assert_eq!(v.linux_vm(SPACE, 123, 4, remove_access), Ok(linux::Outcome::Pending));
             complete(v.linux_vm(SPACE, 124, 4, remove_access));
             v.header.backings.seal_write(BACKING_SHARED).unwrap();
+            v.retire(); backing_assert_empty(&v);
+        }
+
+        #[test]
+        fn backing_linux_fcntl_seals_guard_shared_descriptor_writers_and_replay() {
+            let mut v = backing_vm(Some(true), true);
+            let address = complete(v.linux_vm(SPACE, 123, 1,
+                backing_map(4, 0, 2, Protection::ReadWrite, true)));
+            for offset in [0, PAGE as u64] {
+                assert!(v.fault(SPACE, &current_fault(&v, address + offset, true)));
+            }
+            let get = linux_vm::Call::Seal { fd: 4, seals: None };
+            let add = linux_vm::Call::Seal { fd: 4, seals: Some(0x0f) };
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 2, get)), 0);
+            // A live writable shared alias refuses F_SEAL_WRITE atomically.
+            assert_eq!(v.linux_vm(SPACE, 123, 3, add), Err(linux_vm::Error::Busy));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 4, get)), 0);
+            assert!(v.header.pending_protect.is_none());
+            let downgrade = linux_vm::Call::Mprotect {
+                address, length: 2 * PAGE as u64, protection: Protection::Read,
+            };
+            assert_eq!(v.linux_vm(SPACE, 123, 5, downgrade), Ok(linux::Outcome::Pending));
+            // A seal cannot overtake a pending BBM downgrade: until the target
+            // ACK and publication finish, the writable shared lease remains
+            // recorded and F_SEAL_WRITE is still EBUSY.
+            assert_eq!(
+                v.header.backings.add_seals(SPACE.actor, 4, v.header.mapping_authority, 0x0f),
+                Err(linux_vm::Error::Busy)
+            );
+            complete(v.linux_vm(SPACE, 124, 5, downgrade));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 6, add)), 0);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 7, get)), 0x0f);
+            // Exact-key replay returns the original result even after the seal
+            // is set; a new F_ADD_SEALS after F_SEAL_SEAL is EPERM.
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 6, add)), 0);
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 7, get)), 0x0f);
+            assert_eq!(v.linux_vm(SPACE, 123, 8, add), Err(linux_vm::Error::Permission));
+            assert_eq!(complete(v.linux_vm(SPACE, 123, 9, get)), 0x0f);
+            // Non-memfd descriptors and unknown descriptors fail closed with
+            // distinct, non-mutating errors.
+            assert_eq!(v.linux_vm(SPACE, 123, 11,
+                linux_vm::Call::Seal { fd: 3, seals: None }), Err(linux_vm::Error::Invalid));
+            assert_eq!(v.linux_vm(SPACE, 123, 10,
+                linux_vm::Call::Seal { fd: 3, seals: Some(0x08) }), Err(linux_vm::Error::Invalid));
+            assert_eq!(v.linux_vm(SPACE, 123, 12,
+                linux_vm::Call::Seal { fd: 9, seals: None }), Err(linux_vm::Error::Access));
+            // A sealed shared object refuses new writable aliases and upgrades.
+            assert_eq!(v.linux_vm(SPACE, 123, 13,
+                backing_map(4, 0, 1, Protection::ReadWrite, true)), Err(linux_vm::Error::Access));
+            let upgrade = linux_vm::Call::Mprotect {
+                address, length: 2 * PAGE as u64, protection: Protection::ReadWrite,
+            };
+            assert_eq!(v.linux_vm(SPACE, 123, 14, upgrade), Err(linux_vm::Error::Access));
+            assert!(v.header.pending_protect.is_none());
+            // A read-only alias may still be created and resolves to the same
+            // frames; the seal does not revoke existing read access.
+            let readonly = complete(v.linux_vm(SPACE, 123, 15,
+                backing_map(4, 0, 1, Protection::Read, true)));
+            assert!(v.fault(SPACE, &current_fault(&v, readonly, false)));
+            assert_eq!(backing_frame(&v, readonly).handle, backing_frame(&v, address).handle);
+            // Closing the descriptor does not drop the mapping or its seal.
+            assert_eq!(v.header.backings.close(SPACE.actor, 4).unwrap(), BACKING_SHARED);
+            assert_eq!(v.linux_vm(SPACE, 123, 16, get), Err(linux_vm::Error::Access));
             v.retire(); backing_assert_empty(&v);
         }
 

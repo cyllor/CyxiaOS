@@ -27,8 +27,10 @@ impl Local {
         kernel_fx: super::context::FxState::empty(),
     };
 }
-static mut LOCALS: [Local; 4] = [const { Local::EMPTY }; 4];
-static READY: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+static mut LOCALS: [Local; cyxia_contracts::CPU_CAPACITY] =
+    [const { Local::EMPTY }; cyxia_contracts::CPU_CAPACITY];
+static READY: [AtomicBool; cyxia_contracts::CPU_CAPACITY] =
+    [const { AtomicBool::new(false) }; cyxia_contracts::CPU_CAPACITY];
 unsafe extern "C" {
     fn x86_context_enter(context: *mut core::ffi::c_void, root: u64);
     fn x86_runtime_syscall();
@@ -65,7 +67,7 @@ pub unsafe fn init_runtime_cpu(slot: usize, kernel_root: u64, trap_top: u64) -> 
     {
         return Err(Error::Unsupported);
     }
-    if slot >= 4 || kernel_root % 4096 != 0 || trap_top % 16 != 0 {
+    if slot >= cyxia_contracts::CPU_CAPACITY || kernel_root % 4096 != 0 || trap_top % 16 != 0 {
         return Err(Error::Address);
     }
     let local = unsafe { core::ptr::addr_of_mut!(LOCALS).cast::<Local>().add(slot) };
@@ -113,7 +115,7 @@ pub unsafe fn resume(
     deadline_ns: u64,
 ) -> Result<UserExit, Error> {
     let slot = cpu_slot();
-    if slot >= 4 || !READY[slot].load(Ordering::Acquire) {
+    if slot >= cyxia_contracts::CPU_CAPACITY || !READY[slot].load(Ordering::Acquire) {
         return Err(Error::NotReady);
     }
     let entry = space.translate(context.pc()).ok_or(Error::Mapping)?;
@@ -168,7 +170,7 @@ pub fn capture(frame: &TrapFrame, preempt: Option<PreemptReason>) -> Result<(), 
         return Err(Error::Argument);
     }
     let slot = cpu_slot();
-    if slot >= 4 {
+    if slot >= cyxia_contracts::CPU_CAPACITY {
         return Err(Error::Address);
     }
     let pointer = unsafe { (*core::ptr::addr_of!(LOCALS).cast::<Local>().add(slot)).active };
