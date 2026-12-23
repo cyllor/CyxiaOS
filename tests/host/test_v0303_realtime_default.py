@@ -1966,6 +1966,84 @@ class MainOnlyReniceTests(unittest.TestCase):
         self.assertEqual(result["qemu_main_renice_rc"], 1)
         self.assertFalse(result["qemu_main_only"])
 
+    def test_env_zero_skips_the_renice_and_does_not_fail_the_main_only_gate(self):
+        from tools import verify_v0303_realtime_default as verifier
+        result = {}
+        with patch.dict(verifier.os.environ, {verifier.RENICE_ENV: "0"}), \
+                patch.object(verifier, "thread_nice_snapshot",
+                             return_value=self.snapshot()) as snapshot, \
+                patch.object(verifier.subprocess, "run") as run:
+            self.assertTrue(verifier.renice_main_after_vcpu_ready(4242, result))
+        run.assert_not_called()
+        self.assertEqual(snapshot.call_count, 1)
+        self.assertFalse(result["qemu_main_renice_requested"])
+        self.assertEqual(result["qemu_main_renice_skipped"], 1)
+        self.assertIsNone(result["qemu_main_renice_rc"])
+        self.assertIsNone(result["qemu_main_only"])
+        self.assertNotIn("qemu_thread_nice_after_renice", result)
+
+    def test_env_zero_does_not_require_a_main_only_validity_result(self):
+        from tools import verify_v0303_realtime_default as verifier
+        result = {}
+        inherited = self.snapshot(vcpu_nices=(0, 0, 0, -10))
+        with patch.dict(verifier.os.environ, {verifier.RENICE_ENV: "0"}), \
+                patch.object(verifier, "thread_nice_snapshot", return_value=inherited), \
+                patch.object(verifier.subprocess, "run") as run:
+            self.assertTrue(verifier.renice_main_after_vcpu_ready(4242, result))
+        run.assert_not_called()
+        self.assertEqual(result["qemu_main_renice_skipped"], 1)
+
+    def test_env_one_or_unset_keeps_renice_enabled(self):
+        from tools import verify_v0303_realtime_default as verifier
+        for env, name in (({}, "unset"), ({verifier.RENICE_ENV: "1"}, "explicit-one")):
+            with self.subTest(name=name):
+                result = {}
+                snapshots = [self.snapshot(), self.snapshot(main_nice=-10)]
+                with patch.dict(verifier.os.environ, env, clear=True), \
+                        patch.object(verifier, "thread_nice_snapshot", side_effect=snapshots), \
+                        patch.object(verifier.subprocess, "run",
+                                     return_value=SimpleNamespace(returncode=0)) as run:
+                    self.assertTrue(verifier.renice_main_after_vcpu_ready(4242, result))
+                run.assert_called_once()
+                self.assertTrue(result["qemu_main_renice_requested"])
+                self.assertEqual(result["qemu_main_renice_skipped"], 0)
+                self.assertTrue(result["qemu_main_only"])
+
+    def test_invalid_env_value_fails_before_snapshot_or_renice(self):
+        from tools import verify_v0303_realtime_default as verifier
+        for value in ("", "2", "false", "1 "):
+            with self.subTest(value=value):
+                result = {}
+                with patch.dict(verifier.os.environ, {verifier.RENICE_ENV: value}), \
+                        patch.object(verifier, "thread_nice_snapshot") as snapshot, \
+                        patch.object(verifier.subprocess, "run") as run:
+                    with self.assertRaisesRegex(ValueError, "must be 0 or 1"):
+                        verifier.renice_main_after_vcpu_ready(4242, result)
+                snapshot.assert_not_called()
+                run.assert_not_called()
+
+    def test_workflow_dispatch_switch_defaults_on_and_keeps_the_existing_guard(self):
+        workflow = (ROOT / ".github/workflows/v0303-realtime-trial.yml").read_text(
+            encoding="utf-8")
+        self.assertIn(
+            "  workflow_dispatch:\n"
+            "    inputs:\n"
+            "      rt_main_renice:\n"
+            "        description: 'rt-default CYXIA_RT_MAIN_RENICE (1 default, 0 skip renice)'\n"
+            "        required: false\n"
+            "        default: '1'\n"
+            "        type: choice\n"
+            "        options: ['1', '0']\n", workflow)
+        self.assertIn(
+            "      RT_INPUTS_ATTEMPT: ${{ needs.rt-inputs.outputs.attempt }}\n"
+            "      CYXIA_RT_MAIN_RENICE: ${{ inputs.rt_main_renice || '1' }}\n",
+            workflow)
+        self.assertIn(
+            "    if: ${{ (github.event_name == 'pull_request' && "
+            "github.event.pull_request.head.repo.full_name == github.repository) || "
+            "(github.event_name != 'pull_request' && github.ref == "
+            "'refs/heads/ci/resume-content-shell-3d694279-j10') }}\n", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

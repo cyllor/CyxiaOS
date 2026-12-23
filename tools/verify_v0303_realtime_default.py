@@ -216,14 +216,38 @@ def vcpu_threads(snapshot):
             if re.fullmatch(r"CPU \d+/TCG", row["comm"])]
 
 
+RENICE_ENV = "CYXIA_RT_MAIN_RENICE"
+
+
+def main_renice_enabled():
+    """Read the strict binary switch; the default remains the enabled path."""
+    value = os.environ.get(RENICE_ENV, "1")
+    if value not in ("0", "1"):
+        raise ValueError(f"{RENICE_ENV} must be 0 or 1")
+    return value == "1"
+
+
 def renice_main_after_vcpu_ready(pid, result, timeout=10.0):
-    """Raise only tid==pid, after the four vCPU threads already exist."""
+    """Raise only tid==pid, after the four vCPU threads already exist.
+
+    CYXIA_RT_MAIN_RENICE=0 skips the setpriority call and records an explicit
+    skipped result; the caller's require proceeds without claiming main-only
+    validity.
+    """
+    enabled = main_renice_enabled()
+    result["qemu_main_renice_requested"] = enabled
+    result["qemu_main_renice_skipped"] = 0
     limit = time.monotonic() + timeout
     before = thread_nice_snapshot(pid)
     while len(vcpu_threads(before)) != 4 and time.monotonic() < limit:
         time.sleep(0.01)
         before = thread_nice_snapshot(pid)
     result["qemu_thread_nice_before_renice"] = before
+    if not enabled:
+        result["qemu_main_only"] = None
+        result["qemu_main_renice_rc"] = None
+        result["qemu_main_renice_skipped"] = 1
+        return True
     main_before = next((row for row in before["threads"] if row["tid"] == pid), None)
     vcpus_before = vcpu_threads(before)
     if (main_before is None or main_before["nice"] != 0 or len(vcpus_before) != 4

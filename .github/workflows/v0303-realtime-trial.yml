@@ -295,6 +295,13 @@ on:
       - 'docs/archive/design/**'
       - 'tools/design_archive.py'
   workflow_dispatch:
+    inputs:
+      rt_main_renice:
+        description: 'rt-default CYXIA_RT_MAIN_RENICE (1 default, 0 skip renice)'
+        required: false
+        default: '1'
+        type: choice
+        options: ['1', '0']
 
 permissions:
   contents: read
@@ -620,6 +627,7 @@ jobs:
     env:
       RT_QEMU_MANIFEST_SHA256: ${{ needs.rt-inputs.outputs.production_manifest }}
       RT_INPUTS_ATTEMPT: ${{ needs.rt-inputs.outputs.attempt }}
+      CYXIA_RT_MAIN_RENICE: ${{ inputs.rt_main_renice || '1' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
