@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -36,7 +36,7 @@ jobs:
           printf '%s\n' "$base" > artifacts/v0301-source/baseline.txt
           git archive --format=tar.gz --prefix=CyxiaOS/ --output=artifacts/v0301-source/source.tar.gz HEAD
           (cd artifacts/v0301-source; sha256sum source.tar.gz > SHA256SUMS)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0301-source-${{ github.sha }}
@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Install pinned Rust and fetch locked dependencies
@@ -123,7 +123,7 @@ jobs:
           mkdir -p artifacts/v0301-host
           python3 -B -m unittest tools.test_v19_native_security_source -v 2>&1 | tee artifacts/v0301-host/source-guards.log
           cargo fmt --all -- --check 2>&1 | tee artifacts/v0301-host/format.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0301-host-${{ github.sha }}
@@ -133,7 +133,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Compile existing ARM fixture and production profiles
@@ -154,7 +154,7 @@ jobs:
           cargo build --locked --offline -p cyxia-kernel --target aarch64-unknown-none-softfloat --features v020-production-diagnostic 2>&1 | tee artifacts/v0301-arm/diagnostic-build.log
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/v0301-arm/diagnostic.elf
           (cd artifacts/v0301-arm; sha256sum smp.elf resident.elf diagnostic.elf > SHA256SUMS)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0301-arm-${{ github.sha }}
@@ -164,7 +164,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Build existing x86-64 platform fixture (not a boot verdict)
@@ -178,7 +178,7 @@ jobs:
           test -s artifacts/v0301-x86/image/kernel.elf
           readelf -h artifacts/v0301-x86/image/kernel.elf > artifacts/v0301-x86/elf.txt
           sha256sum artifacts/v0301-x86/image/kernel.elf > artifacts/v0301-x86/kernel.sha256
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0301-x86-${{ github.sha }}
@@ -195,10 +195,10 @@ jobs:
     env:
       EMULATOR: ${{ matrix.emulator }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v0301-arm-${{ github.sha }}
           path: artifacts/v0301-arm
@@ -246,7 +246,7 @@ jobs:
             python3 -B tools/verify_v020_production.py --elf artifacts/v0301-arm/diagnostic.elf --output artifacts/v0301-qemu/diagnostic --timeout 120
             python3 -B tools/v0301_runtime_coverage.py diagnostic --evidence artifacts/v0301-qemu/diagnostic --source "$GITHUB_WORKSPACE" --elf artifacts/v0301-arm/diagnostic.elf --qemu "$qemu_path" --require-fixed-peer-declaration | tee artifacts/v0301-qemu/diagnostic-offline-review.json
           fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0301-qemu-${{ matrix.emulator }}-${{ github.sha }}

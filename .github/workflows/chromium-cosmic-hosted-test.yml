@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
@@ -70,7 +70,7 @@ jobs:
           cp "$RUNNER_TEMP/qemu/build/qemu-system-aarch64" emulator-evidence/qemu-system-aarch64
       - name: Retain emulator and source provenance
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: chromium-hosted-qemu-${{ github.run_id }}-${{ github.run_attempt }}
           path: emulator-evidence/
@@ -95,7 +95,7 @@ jobs:
       ASSET_DIGEST: ${{ vars.CYXIA_COSMIC_ASSET_DIGEST }}
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
@@ -122,7 +122,7 @@ jobs:
           assert 0<artifact['size_in_bytes']<512*1024**2
           Path('catalog-evidence/asset-provenance.json').write_text(json.dumps({'artifact':artifact['id'],'run':run['id'],'digest':artifact['digest']},indent=2))
           PYTHON
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           run-id: ${{ env.ASSET_RUN }}
           artifact-ids: ${{ env.ASSET_ARTIFACT }}
@@ -184,7 +184,7 @@ jobs:
             --catalog "$RUNNER_TEMP/cosmic-catalog" --jobs 4 2>&1 | tee catalog-evidence/compositor.log
       - name: Retain real compositor catalog
         id: catalog
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: chromium-hosted-catalog-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cosmic-catalog/
@@ -192,7 +192,7 @@ jobs:
           retention-days: 7
       - name: Retain catalog build evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: chromium-hosted-catalog-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: catalog-evidence/
@@ -213,22 +213,22 @@ jobs:
       EXPECTED_SHELL: ${{ needs.artifact-and-host-tests.outputs.shell_sha }}
       MEDIA_ID: ${{ needs.artifact-and-host-tests.outputs.media_id }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify QMP replies under serial backpressure
         run: python3 -B tools/test_shell_qmp.py -v
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           artifact-ids: ${{ needs.artifact-and-host-tests.outputs.media_id }}
           merge-multiple: true
           path: ${{ runner.temp }}/guest-media
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: chromium-hosted-qemu-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/qemu-artifact
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           artifact-ids: ${{ needs.build-catalog.outputs.catalog_id || needs.rebuild-catalog.outputs.catalog_id }}
           merge-multiple: true
@@ -314,7 +314,7 @@ jobs:
           PYTHON
       - name: Publish actual guest evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: chromium-hosted-guest-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: guest-evidence/

@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -246,7 +246,7 @@ jobs:
           grep -Eq '^test result: ok\. 5 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
           grep -Eq '^test result: ok\. 6 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
           grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' artifacts/v0302-host/staged-control-records.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0302-host-${{ github.sha }}
@@ -259,7 +259,7 @@ jobs:
     outputs:
       artifact-name: ${{ steps.build.outputs.artifact-name }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - uses: ./.github/actions/native-build-shard
@@ -273,7 +273,7 @@ jobs:
     outputs:
       artifact-name: ${{ steps.build.outputs.artifact-name }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - uses: ./.github/actions/native-build-shard
@@ -287,7 +287,7 @@ jobs:
     outputs:
       artifact-name: ${{ steps.build.outputs.artifact-name }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - uses: ./.github/actions/native-build-shard
@@ -301,7 +301,7 @@ jobs:
     outputs:
       artifact-name: ${{ steps.build.outputs.artifact-name }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - uses: ./.github/actions/native-build-shard
@@ -315,7 +315,7 @@ jobs:
     outputs:
       artifact-name: ${{ steps.build.outputs.artifact-name }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - uses: ./.github/actions/native-build-shard
@@ -331,30 +331,30 @@ jobs:
     outputs:
       artifact-name: ${{ steps.artifact-identity.outputs.artifact-name }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Require every native producer before consuming artifacts
         env:
           SHARD_NEEDS: ${{ toJSON(needs) }}
         run: python3 -B tools/v0303_native_artifacts.py check-needs
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.native-arm.outputs.artifact-name }}
           path: native-downloads/arm
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.native-x86.outputs.artifact-name }}
           path: native-downloads/x86
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.native-cdcf-native.outputs.artifact-name }}
           path: native-downloads/cdcf-native
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.native-cdcf-compat.outputs.artifact-name }}
           path: native-downloads/cdcf-compat
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.native-support.outputs.artifact-name }}
           path: native-downloads/support
@@ -365,7 +365,7 @@ jobs:
       - name: Identify this verified aggregate
         id: artifact-identity
         run: echo "artifact-name=v0302-native-builds-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: ${{ steps.artifact-identity.outputs.artifact-name }}
           path: artifacts/
@@ -379,14 +379,14 @@ jobs:
     outputs:
       artifact-name: ${{ steps.artifact-identity.outputs.artifact-name }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Identify this reference execution attempt
         id: artifact-identity
         run: echo "artifact-name=v0302-reference-registers-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/cargo-cache
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.native-builds.outputs.artifact-name }}
           path: artifacts
@@ -720,7 +720,7 @@ jobs:
             --build artifacts/v0302-registers/cdcf/x86-off/build \
             --qemu "$RUNNER_TEMP/qemu-source/build/qemu-system-x86_64" \
             --output artifacts/v0302-registers/r409-early-multiboot
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always() && steps.artifact-identity.outcome == 'success'
         with:
           name: ${{ steps.artifact-identity.outputs.artifact-name }}
@@ -734,20 +734,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Read the build identities from this run
         if: needs.native-builds.outputs.artifact-name != ''
         continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.native-builds.outputs.artifact-name }}
           path: artifacts
       - name: Read the native results from this run
         if: needs.reference-registers.outputs.artifact-name != ''
         continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.reference-registers.outputs.artifact-name }}
           path: artifacts/v0302-registers
@@ -766,7 +766,7 @@ jobs:
             --json artifacts/control-plane-runtime-summary.json \
             --markdown artifacts/control-plane-runtime-summary.md
           cat artifacts/control-plane-runtime-summary.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: control-plane-runtime-results-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -778,7 +778,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -831,7 +831,7 @@ jobs:
         if: steps.feature.outputs.present == 'true'
         id: qemu-restore
         continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           artifact-ids: '12518726246'
           merge-multiple: true
@@ -876,7 +876,7 @@ jobs:
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v tools.test_verify_app_net \
             2>&1 | tee artifacts/v0303-app-net/oracle-tests.log
           python3 tools/verify_app_net.py 2>&1 | tee artifacts/v0303-app-net/qemu-functional.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always() && steps.feature.outputs.present == 'true'
         with:
           name: v0303-app-net-${{ github.sha }}

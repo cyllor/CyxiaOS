@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
@@ -73,14 +73,14 @@ jobs:
           assert steps['Retain genuine static AArch64 compositor binaries']=='success'
           Path('compositor-evidence/artifact-provenance.json').write_text(json.dumps(rows,indent=2))
           PYTHON
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           run-id: ${{ env.STATIC_RUN }}
           artifact-ids: ${{ env.STATIC_ARTIFACT }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/static-compositor
           merge-multiple: true
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           run-id: ${{ env.STATIC_RUN }}
           artifact-ids: ${{ env.EVIDENCE_ARTIFACT }}
@@ -183,7 +183,7 @@ jobs:
           print(json.dumps({'status':report['status'],'assets':actual['sha256'],'files':len(actual['files']),'executables':report['executables'],'production_acceptance':False},indent=2))
           PYTHON
       - name: Publish new diagnostic catalog only after exact file and ELF verification
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: cosmic-diagnostic-catalog-${{ github.run_id }}-${{ github.run_attempt }}
           path: diagnostic-catalog/
@@ -191,7 +191,7 @@ jobs:
           retention-days: 14
       - name: Retain isolated catalog reconstruction diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: cosmic-diagnostic-catalog-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: compositor-evidence/
@@ -206,25 +206,25 @@ jobs:
       RUSTUP_TOOLCHAIN: '1.95.0'
       MEDIA_ID: ${{ needs.artifact-and-host-tests.outputs.media_id }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify QMP replies under serial backpressure
         run: python3 -B tools/test_shell_qmp.py -v
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           artifact-ids: ${{ needs.artifact-and-host-tests.outputs.media_id }}
           merge-multiple: true
           path: ${{ runner.temp }}/guest-media
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           run-id: ${{ env.HOSTED_RUN }}
           artifact-ids: ${{ env.QEMU_ARTIFACT }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/qemu-artifact
           merge-multiple: true
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: cosmic-diagnostic-catalog-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cosmic-catalog
@@ -322,7 +322,7 @@ jobs:
           PYTHON
       - name: Publish actual guest evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: chromium-diagnostic-guest-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: guest-evidence/

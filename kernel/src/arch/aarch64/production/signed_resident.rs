@@ -194,7 +194,11 @@ const SIGNED_AUDIT_EXIT_NS: u64 = 750_000;
 #[cfg(cyxia_business_package)]
 const CONTROL_POLL_NS: u64 = 2_000_000;
 #[cfg(cyxia_business_package)]
-const CONTROL_TURN_NS: u64 = 250_000;
+// A 250_000 ns control turn observed V0301_SIGNED_SNAPSHOT_PHASE
+// b=252_759 c=250_000 and fenced the resident. control_turn has no
+// checkpoint inside refresh_snapshot/tick_native, so give the admitted
+// work enough room instead of treating the tail as a checkpoint.
+const CONTROL_TURN_NS: u64 = 400_000;
 #[cfg(cyxia_business_package)]
 const CONTROL_SNAPSHOT_PHASES: u64 = 3;
 #[cfg(cyxia_business_package)]
@@ -2550,31 +2554,13 @@ fn turn(
             );
         }
     });
-    if matches!(settlement, Err(Fault::Budget { .. })) {
-        report(
-            "V020_SIGNED_TURN_PHASE_NS",
-            member.actor.id,
-            timer::cpu_ns(charge.enter_and_return_ticks),
-            timer::cpu_ns(charge.syscall_ticks),
-        );
-        if charge.slowest_syscall_ticks != 0 {
-            report(
-                "V020_SIGNED_SLOWEST_SVC_NS",
-                member.actor.id,
-                charge.slowest_syscall,
-                timer::cpu_ns(charge.slowest_syscall_ticks),
-            );
-            #[cfg(cyxia_business_package)]
-            if charge.service_phase != 0 {
-                report(
-                    "V0301_SIGNED_SERVICE_PHASE",
-                    member.actor.id,
-                    charge.service_phase,
-                    timer::cpu_ns(charge.slowest_syscall_ticks),
-                );
-            }
-        }
-    }
+    // Do not report these per-turn details from the settlement error path.
+    // report() enters the direct UART writer while the console turn may still
+    // have a partially drained queued frame in pending, which interleaves and
+    // corrupts both frames (domain-budget run 50930765061: frame a2 CPU was cut
+    // by V020_SIGNED_TURN_PHASE_NS). The fault returned below reaches fence(),
+    // whose queue drain and V020_SIGNED_RESIDENT_OVERRUN witness remain on the
+    // owned console path. The QuantumCharge timing fields stay in the ledger.
     let used = settlement?;
     if let Some(stop) = result? {
         let member = *member;
@@ -2836,8 +2822,14 @@ pub(super) fn dynamic_dispatch_deferred(now: u64) -> bool {
 // maximum (125_000 ns > 119_381 ns); the grant count and receipt ordering are
 // unchanged, and actual > grant / late completion still fault through the
 // ordinary ledger settlement below.
+// L1 f8331418 then recorded V020_SIGNED_RESIDENT_OVERRUN a=0 b=330896
+// c=250000 on the domain-budget migration. Raise the admission grant to
+// 500_000 ns (6.25% of the 8 ms Recovery class, still 16 grants per window)
+// and let the existing half-grant checkpoint bound the work. A single
+// checkpoint gap can exceed the previous tail, so the larger admission
+// envelope is needed; actual > grant still faults closed.
 #[cfg(cyxia_business_package)]
-const SETTLEMENT_CPU_NS: u64 = 250_000;
+const SETTLEMENT_CPU_NS: u64 = 500_000;
 #[cfg(all(cyxia_business_package, feature = "v0303-domain-budget-trial"))]
 pub(super) const DOMAIN_MAILBOX_CPU_NS: u64 = SETTLEMENT_CPU_NS;
 #[cfg(cyxia_business_package)]
@@ -3081,7 +3073,10 @@ fn run_quantum(
         // The load packages make frequent Clock calls during each turn.
         // Leave space for the next block and sample charged CPU at each return.
         Class::Operations | Class::Security if LOAD_EVIDENCE => (500_000, 32),
-        _ => (100_000, 8),
+        // The 500_000 ns ModelManager Coordination turn observed
+        // V020_SIGNED_RESIDENT_OVERRUN a=3 b=614_140 c=500_000. Leave
+        // 250_000 ns for the return, syscall handling and settlement tail.
+        _ => (250_000, 8),
     };
     let asid = role_asid(index);
     let ttbr0 = member.ttbr0_root | (u64::from(asid) << 48);
@@ -3392,20 +3387,23 @@ fn refresh_control_snapshot_if_due(budget: &mut Budget, window: u64) -> Result<(
         if now / WINDOW_NS != window {
             break;
         }
-        let Some(phase) = signed_control::snapshot_phase(now) else {
+        if signed_control::snapshot_phase(now).is_none() {
             break;
-        };
+        }
         // Denial cannot replenish this window. Leave the private stage
         // intact and let the next dispatch re-evaluate its freshness.
         match control_turn(budget, Some(window), signed_control::refresh_snapshot) {
             Ok(true) => {}
             Ok(false) => break,
-            Err(fault) => {
-                if let Fault::Budget { used, prepaid, .. } = fault {
-                    report("V0301_SIGNED_SNAPSHOT_PHASE", phase, used, prepaid);
-                }
-                return Err(fault);
-            }
+            // Do not call report() from this error path. report() enters the
+            // direct emergency UART writer, while a console turn can leave a
+            // partially drained queued frame in `pending`. Interleaving the two
+            // writers corrupts the framed trace (observed in run 50901450923:
+            // seq-105 CPU frame interrupted by seq-106 snapshot phase report).
+            // Return the Fault instead: fence() drains the retained queue and
+            // emits the V020_SIGNED_RESIDENT_OVERRUN witness through the owned
+            // console path.
+            Err(fault) => return Err(fault),
         }
     }
     Ok(())

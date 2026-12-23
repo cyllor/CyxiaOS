@@ -54,7 +54,7 @@ jobs:
     env:
       EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
@@ -122,7 +122,7 @@ jobs:
           python3 -B tools/cdcf_dpt.py prelink \
             --target aarch64-unknown-none-softfloat --rustc "$(rustup which rustc)" \
             --output artifacts/native-dynamic-sdk/tools/cdcf-prelink.bin
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: native-dynamic-host-${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
@@ -140,7 +140,7 @@ jobs:
       artifact: ${{ steps.source.outputs.artifact }}
       manifest: ${{ steps.runtime.outputs.manifest }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
@@ -156,7 +156,7 @@ jobs:
           set -euo pipefail
           manifest=$(python3 -B tools/native_dynamic_ci_inputs.py fetch-runtime)
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: ${{ always() && steps.source.outcome == 'success' }}
         with:
           name: ${{ steps.source.outputs.artifact }}
@@ -175,7 +175,7 @@ jobs:
       artifact: ${{ steps.source.outputs.artifact }}
       manifest: ${{ steps.verify.outputs.manifest }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
@@ -220,7 +220,7 @@ jobs:
           set -euo pipefail
           manifest=$(python3 -B tools/native_owner_ci_inputs.py verify)
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: ${{ always() && steps.source.outcome == 'success' }}
         with:
           name: ${{ steps.source.outputs.artifact }}
@@ -249,7 +249,7 @@ jobs:
       NATIVE_CASE: ${{ matrix.case }}
       CASE_OUTPUT: ${{ matrix.output }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
@@ -265,7 +265,7 @@ jobs:
             --target aarch64-unknown-none
           rustc -vV > artifacts/native-dynamic-sdk/tools/rustc.txt
           cargo fetch --locked
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.runtime-inputs.outputs.artifact }}
           path: ${{ runner.temp }}/native-dynamic-sdk-archives/
@@ -273,7 +273,7 @@ jobs:
         env:
           RUNTIME_MANIFEST_SHA256: ${{ needs.runtime-inputs.outputs.manifest }}
         run: python3 -B tools/native_dynamic_ci_inputs.py restore-runtime
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: ${{ needs.qemu-inputs.outputs.artifact }}
           path: ${{ runner.temp }}/native-owner-inputs/qemu/
@@ -403,7 +403,7 @@ jobs:
           if not disks:
               (root / 'failure-disks.json').write_text('{"schema_version": 1, "disks": []}\n')
           PY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: ${{ matrix.artifact }}-${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
@@ -422,7 +422,7 @@ jobs:
       EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}
       NEEDS_JSON: ${{ toJSON(needs) }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ (github.event_name == 'pull_request' && github.base_ref != 'ci/resume-content-shell-3d694279-j10' && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false

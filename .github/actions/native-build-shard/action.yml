@@ -45,7 +45,7 @@ runs:
         NATIVE_SHARD: ${{ inputs.shard }}
         PRODUCER_RESULT: ${{ steps.build.outcome }}
       run: python3 -B tools/v0303_native_artifacts.py seal --directory "artifacts/native-shard-$NATIVE_SHARD" --result "$PRODUCER_RESULT"
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+    - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
       if: always() && steps.identity.outcome == 'success'
       with:
         name: ${{ steps.identity.outputs.artifact-name }}

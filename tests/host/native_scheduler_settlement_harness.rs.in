@@ -396,7 +396,6 @@ fn paired_request(slot: usize) -> settlement::Request {
     assert!(settlement::pending());
     assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
 }
-#[cfg(feature = "v0303-dynamic-runtime-trial")]
 #[test] fn late_gate_releases_scheduler_and_preserves_pending_receipt() {
     let dispatch=grant(2);
     suspend(dispatch, 70_000);

@@ -64,7 +64,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Build exact independently linked packages and kernel
@@ -83,7 +83,7 @@ jobs:
           source_dir=$(dirname "$catalog")
           cp "$source_dir"/v0199-role-*.elf "$source_dir"/v0199-role-*.relative.bin "$catalog" artifacts/eight-native/packages/
           (cd artifacts/eight-native; sha256sum kernel.elf packages/* > image.sha256)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-eight-package-build-${{ matrix.profile }}-${{ github.sha }}
@@ -93,7 +93,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Build pinned QEMU with exact per-vCPU accounting patch
@@ -118,7 +118,7 @@ jobs:
           cd "$GITHUB_WORKSPACE/artifacts/eight-qemu"
           bin/qemu-system-aarch64 --version > version.txt
           sha256sum bin/qemu-system-aarch64 > binary.sha256
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-eight-accounting-qemu-${{ github.sha }}
@@ -139,14 +139,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-eight-package-build-${{ matrix.profile }}-${{ github.sha }}
           path: artifacts/eight-native
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-eight-accounting-qemu-${{ github.sha }}
           path: artifacts/eight-qemu
@@ -176,7 +176,7 @@ jobs:
             fi
           done
           exit "$status"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-eight-native-evidence-${{ matrix.profile }}-${{ github.sha }}
@@ -189,7 +189,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Compile and run new current-model and epoch journal tests
@@ -204,7 +204,7 @@ jobs:
           cargo test --locked --offline -p cyxia-arch-aarch64 2>&1 | tee artifacts/epoch-components/arch-memory.log
           cargo test --locked --offline -p cyxia-control-model native_v0199 2>&1 | tee artifacts/epoch-components/model.log
           cargo test --locked --offline -p cyxia-kernel-core epoch_redo_v0199 2>&1 | tee artifacts/epoch-components/redo.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-model-epoch-components-${{ github.sha }}
@@ -226,7 +226,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Build separate 1GiB native epoch scratch-disk fixture
@@ -243,7 +243,7 @@ jobs:
           test "$(printf '%s\n' "$catalog" | wc -l)" = 1
           cp "$(dirname "$catalog")/v0199-role-7.elf" artifacts/epoch-disk/role7.elf
           (cd artifacts/epoch-disk; sha256sum kernel.elf role7.elf > image.sha256)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-${{ matrix.artifact }}-build-${{ github.sha }}
@@ -258,14 +258,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-${{ matrix.artifact }}-build-${{ github.sha }}
           path: artifacts/epoch-disk
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-eight-accounting-qemu-${{ github.sha }}
           path: artifacts/eight-qemu
@@ -291,7 +291,7 @@ jobs:
             --qemu-sha256 "$(cut -d' ' -f1 artifacts/eight-qemu/binary.sha256)" \
             --patch-sha256 "$(cut -d' ' -f1 artifacts/eight-qemu/patch.sha256)" \
             --output artifacts/epoch-disk/capture 2>&1 | tee artifacts/epoch-disk/verify.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-${{ matrix.artifact }}-evidence-${{ github.sha }}

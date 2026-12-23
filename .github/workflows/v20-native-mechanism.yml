@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Install QEMU build dependencies
@@ -79,7 +79,7 @@ jobs:
           sha256sum "$RUNNER_TEMP"/qemu-bin/qemu-system-* | tee "$GITHUB_WORKSPACE/artifacts/v020-qemu/binaries.sha256"
           tar -C "$RUNNER_TEMP" -czf "$GITHUB_WORKSPACE/artifacts/v020-qemu/qemu-bin.tar.gz" qemu-bin
           (cd "$GITHUB_WORKSPACE/artifacts/v020-qemu" && sha256sum qemu-bin.tar.gz > archive.sha256)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-pinned-qemu-${{ github.sha }}
@@ -94,10 +94,10 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-pinned-qemu-${{ github.sha }}
           path: qemu-evidence
@@ -124,7 +124,7 @@ jobs:
             --elf artifacts/v020-arm-native/kernel.elf \
             --output artifacts/v020-arm-native/capture --timeout 30 \
             2>&1 | tee artifacts/v020-arm-native/verify.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-arm-smp-fixture-${{ github.sha }}
@@ -138,10 +138,10 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-pinned-qemu-${{ github.sha }}
           path: qemu-evidence
@@ -165,7 +165,7 @@ jobs:
             PATH="$RUNNER_TEMP/qemu-bin:$PATH" python3 tools/x86_64.py run \
             --build artifacts/v020-x86-native/build \
             --output artifacts/v020-x86-native/capture --timeout 35
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-x86-smp-fixture-${{ github.sha }}
@@ -181,10 +181,10 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-pinned-qemu-${{ github.sha }}
           path: qemu-evidence
@@ -213,7 +213,7 @@ jobs:
             --elf artifacts/v020-cpu0-native/kernel.elf \
             --output artifacts/v020-cpu0-native/capture --timeout 45 \
             2>&1 | tee artifacts/v020-cpu0-native/verification.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-cpu0-integrated-fixture-${{ github.sha }}
@@ -229,7 +229,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Record exact source and scope
@@ -238,7 +238,7 @@ jobs:
           git rev-parse HEAD > artifacts/v020-x86-full-os/commit.txt
           git rev-parse HEAD^{tree} > artifacts/v020-x86-full-os/tree.txt
           printf '%s\n' 'OPTIONAL_X86_FULL_OS_HEAP_POOL; NOT G4/G5; NOT PHYSICAL A53' > artifacts/v020-x86-full-os/scope.txt
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v020-pinned-qemu-${{ github.sha }}
           path: qemu-evidence
@@ -275,7 +275,7 @@ jobs:
           python3 -B tools/os_smoke.py --build artifacts/v020-x86-full-os/build --scenario heap-pool \
             --output artifacts/v020-x86-full-os/capture 2>&1 | tee artifacts/v020-x86-full-os/capture.log
           python3 -c 'import json; from pathlib import Path; r=json.loads(Path("artifacts/v020-x86-full-os/capture/summary.json").read_text()); assert r["status"] == "OS_HEAP-POOL_PASS", r'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v020-x86-full-os-heap-pool-${{ github.sha }}

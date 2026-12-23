@@ -27,7 +27,7 @@ jobs:
       shell_sha: ${{ steps.verify.outputs.shell_sha }}
       media_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -62,7 +62,7 @@ jobs:
           Path('evidence/build-provenance.json').write_text(json.dumps({'source':e['BUILD_SOURCE_SHA'],'media_source':e['GITHUB_SHA'],'run_id':run['id'],'artifact_id':artifact['id'],'digest':artifact['digest'],'bytes':artifact['size_in_bytes']}, indent=2))
           PY
       - name: Download completed build without invoking Ninja
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           run-id: ${{ env.BUILD_RUN }}
           artifact-ids: ${{ env.BUILD_ARTIFACT }}
@@ -180,7 +180,7 @@ jobs:
           PYTHON
       - name: Retain proposed test-only signed medium and candidate binding
         id: upload
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: chromium-hosted-guest-media-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -192,7 +192,7 @@ jobs:
           retention-days: 7
       - name: Publish package and host test evidence (not Guest execution)
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: chromium-cosmic-verified-input-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/

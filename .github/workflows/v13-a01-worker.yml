@@ -23,7 +23,7 @@ jobs:
       RUSTUP_TOOLCHAIN: '1.95.0'
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Install pinned compiler
@@ -44,7 +44,7 @@ jobs:
           rustfmt --edition 2024 --check kernel/src/prototype_runtime/boot_model.rs kernel/src/boot_recovery.rs tests/host/boot_model_harness.rs 2>&1 | tee "$RUNNER_TEMP/a01-worker/format.log"
       - name: Preserve host-only results including failures
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: v13-a01-worker-${{ github.sha }}-${{ github.run_attempt }}
           retention-days: 30

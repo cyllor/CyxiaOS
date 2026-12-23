@@ -584,6 +584,9 @@ static EPOCH: AtomicU64 = AtomicU64::new(0);
 #[used]
 #[unsafe(export_name = "V020_SIGNED_BUSINESS_RETIRED")]
 static RETIRED: AtomicU64 = AtomicU64::new(0);
+#[used]
+#[unsafe(export_name = "V020_SIGNED_BUSINESS_RETIRE_REASON")]
+static RETIRE_REASON: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
 static ACTIVE: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
 // The vector captures this while its scratch root is still valid. The exact
 // enter call consumes it after user.S has saved the complete user context.
@@ -3101,6 +3104,8 @@ pub(crate) fn worker(slot: usize) -> ! {
     };
     let observed_epoch = EPOCH.load(Ordering::Acquire);
     if observed_epoch != epoch {
+    #[cfg(target_os = "none")]
+    RETIRE_REASON[slot].store(0x3001, core::sync::atomic::Ordering::Release);
         #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
         observe_fork_retirement(slot,
             task_services::parallel::fork_observation::Origin::AfterTakeEpoch, None,
@@ -3164,10 +3169,14 @@ pub(crate) fn worker(slot: usize) -> ! {
         if (slot == GROUP_CPU || slot == GROUP_CPU + 1)
             && task_services::parallel::retirement_requested(epoch)
         {
+            #[cfg(target_os = "none")]
+            RETIRE_REASON[slot].store(0x3002, core::sync::atomic::Ordering::Release);
             retire(slot, thread, storage, context, &mut group);
         }
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
+        #[cfg(target_os = "none")]
+        RETIRE_REASON[slot].store(0x3003, core::sync::atomic::Ordering::Release);
             #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
             observe_fork_retirement(slot,
                 task_services::parallel::fork_observation::Origin::LoopEpoch, None,
@@ -3253,6 +3262,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         };
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
+        #[cfg(target_os = "none")]
+        RETIRE_REASON[slot].store(0x3004, core::sync::atomic::Ordering::Release);
             drop(permit);
             #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
             observe_fork_retirement(slot,
@@ -3524,6 +3535,18 @@ pub(crate) fn worker(slot: usize) -> ! {
             // Busy is a pre-admission refusal: no new Dispatch exists to
             // settle or refund. Retain the context and original obligations
             // for the existing bounded poll, just as when the gate is held.
+            if let Some(Err(error)) = dispatched {
+                let code = match error {
+                    cyxia_prototype::domains::Error::Budget => 6,
+                    cyxia_prototype::domains::Error::Stale => 4,
+                    cyxia_prototype::domains::Error::Expired => 8,
+                    cyxia_prototype::domains::Error::Conflict => 7,
+                    cyxia_prototype::domains::Error::Auth => 2,
+                    _ => 0,
+                };
+                #[cfg(target_os = "none")]
+                RETIRE_REASON[slot].store(0x4000 | code, core::sync::atomic::Ordering::Release);
+            }
             if matches!(dispatched, Some(Err(error)) if error != cyxia_prototype::domains::Error::Busy)
             {
                 retire(

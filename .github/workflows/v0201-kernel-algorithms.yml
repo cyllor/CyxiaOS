@@ -81,7 +81,7 @@ jobs:
           - package: cyxia-kernel-core
             seam: 'desired_plan_v0199::tests'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Install pinned Rust
@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Install pinned Rust
@@ -115,7 +115,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Install pinned Rust
@@ -130,7 +130,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Build AArch64 production skeleton (build evidence only)
@@ -149,7 +149,7 @@ jobs:
           cp target/aarch64-unknown-none-softfloat/debug/cyxia-kernel artifacts/v0201-arm/kernel.elf
           readelf -h artifacts/v0201-arm/kernel.elf > artifacts/v0201-arm/elf.txt
           (cd artifacts/v0201-arm && sha256sum kernel.elf > elf.sha256)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0201-arm-build-${{ github.sha }}
@@ -161,7 +161,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Build x86-64 platform fixture (build evidence only)
@@ -177,7 +177,7 @@ jobs:
           test -s artifacts/v0201-x86/image/kernel.elf
           readelf -h artifacts/v0201-x86/image/kernel.elf > artifacts/v0201-x86/elf.txt
           sha256sum artifacts/v0201-x86/image/kernel.elf > artifacts/v0201-x86/kernel.sha256
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0201-x86-build-${{ github.sha }}
@@ -187,7 +187,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Build exact QEMU 10.2.2 for both guest architectures
@@ -215,7 +215,7 @@ jobs:
           "$RUNNER_TEMP/qemu-bin/qemu-system-x86_64" --version | tee "$GITHUB_WORKSPACE/artifacts/v0201-qemu/x86-version.txt"
           tar -C "$RUNNER_TEMP" -czf "$GITHUB_WORKSPACE/artifacts/v0201-qemu/qemu-bin.tar.gz" qemu-bin
           (cd "$GITHUB_WORKSPACE/artifacts/v0201-qemu" && sha256sum qemu-bin.tar.gz > archive.sha256)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0201-pinned-qemu-${{ github.sha }}
@@ -226,14 +226,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v0201-arm-build-${{ github.sha }}
           path: artifacts/v0201-arm
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v0201-pinned-qemu-${{ github.sha }}
           path: artifacts/v0201-qemu
@@ -256,7 +256,7 @@ jobs:
             exit 1
           fi
           grep -q '"error": "ValueError: guest reported V020_W11_NET_ABSENT:' artifacts/v0201-arm-native/run-no-nic/summary.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0201-arm-native-${{ github.sha }}
@@ -269,10 +269,10 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: v0201-pinned-qemu-${{ github.sha }}
           path: artifacts/v0201-qemu
@@ -295,7 +295,7 @@ jobs:
             PATH="$RUNNER_TEMP/qemu-bin:$PATH" python3 -B tools/x86_64.py run \
             --build artifacts/v0201-x86-native/build \
             --output artifacts/v0201-x86-native/capture --timeout 35
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0201-x86-native-${{ github.sha }}
@@ -305,7 +305,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
       - name: Measure full and shared-prefix MLP on the same runner
@@ -317,7 +317,7 @@ jobs:
           rustc +1.95.0 -vV > artifacts/v0201-bench/toolchain.txt
           lscpu > artifacts/v0201-bench/cpu.txt
           cargo +1.95.0 run --locked --release -p cyxia-prototype --example v0201_mlp_bench 2>&1 | tee artifacts/v0201-bench/mlp.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0201-host-bench-${{ github.sha }}
@@ -327,7 +327,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -412,7 +412,7 @@ jobs:
               baseline = samples["base"][name]
               print(f"spread,{name},baseline_min_ns={min(baseline)},baseline_max_ns={max(baseline)},candidate_min_ns={min(current)},candidate_max_ns={max(current)}")
           PY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
           name: v0201-baseline-bench-${{ github.sha }}

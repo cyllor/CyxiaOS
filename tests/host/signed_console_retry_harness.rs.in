@@ -440,7 +440,8 @@ fn replay_window(events: &[i64], guarded: bool, high_water: u64) -> (u64, bool, 
         queue.enqueue(b"abc").unwrap();
         let mut uart=Pl011{blocked:false,written:Vec::new()};
         let mut turn=console_turn::ConsoleTurn::begin(start,grant,3,0,None);
-        let used=quota-50_000-100;
+        let margin=(quota/2).max(50_000);
+        let used=quota-margin-100;
         advance(used,used);
         // Each accepted byte costs 100 ns in this fixture. Stop exactly at
         // the checkpoint and preserve the rest for a new, paid turn.
@@ -449,7 +450,7 @@ fn replay_window(events: &[i64], guarded: bool, high_water: u64) -> (u64, bool, 
         assert_eq!(queue.pending(),2);
         advance(45_000,45_000);
         turn.io_finished(queue.pending(),0);
-        assert_eq!(b.settle(grant,start,0),Ok(quota-5_000));
+        assert_eq!(b.settle(grant,start,0),Ok(quota-margin+45_000));
         let next=clock();
         let grant=b.ledger.reserve_kernel_with_wall(0,Class::Coordination,quota,MAX_WALL_NS,next.wall).unwrap();
         let mut turn=console_turn::ConsoleTurn::begin(next,grant,2,0,None);
@@ -459,11 +460,11 @@ fn replay_window(events: &[i64], guarded: bool, high_water: u64) -> (u64, bool, 
         // An actual overrun must still be charged and surfaced in full.
         advance(actual-200,actual-200);
         assert_eq!(b.settle(grant,next,0),Err(Fault::Budget(actual,quota)));
-        assert_eq!(b.ledger.kernel_coordination_spent(),quota-5_000+actual);
+        assert_eq!(b.ledger.kernel_coordination_spent(),quota-margin+45_000+actual);
     }
 }
-#[test] fn console_stop_respects_wall_limit_and_large_grants_keep_quarter_margin() {
-    for (quota,margin) in [(MIN_CONSOLE_TURN_NS,50_000),(200_000,50_000),(500_000,125_000)] {
+#[test] fn console_stop_respects_wall_limit_and_every_grant_keeps_half_margin() {
+    for (quota,margin) in [(MIN_CONSOLE_TURN_NS,62_500),(200_000,100_000),(500_000,250_000)] {
         let mut b=Budget::new(0);
         let grant=b.ledger.reserve_kernel_with_wall(0,Class::Coordination,quota,MAX_WALL_NS,1).unwrap();
         let mut turn=console_turn::ConsoleTurn::begin(clock(),grant,0,0,None);
