@@ -157,6 +157,32 @@ class UserBuildInputs(unittest.TestCase):
             ['os-runtime', 'graphics', 'ported', 'cosmic-network-applet-v1', name])
         self.assertEqual(os_x86.kernel_file_limit([name]), 256 * 1024**2)
 
+    def test_network_dhcp_is_opt_in_on_top_of_the_state_slice(self):
+        name = 'v0303-cosmic-net-dhcp'
+        self.assertIn(name, os_x86.OS_FEATURES)
+        self.assertNotIn(name, os_x86.DESKTOP_FEATURES)
+        self.assertEqual(os_x86.select_features(extras=[name]), ['os-runtime', name])
+        self.assertEqual(
+            os_x86.select_features(graphics=True, ported=True,
+                                   extras=['cosmic-network-applet-v1',
+                                           os_x86.NETWORK_STATE_FEATURE, name]),
+            ['os-runtime', 'graphics', 'ported', 'cosmic-network-applet-v1',
+             name, os_x86.NETWORK_STATE_FEATURE])
+        self.assertEqual(os_x86.kernel_file_limit([name]), 256 * 1024**2)
+
+    def test_network_config_proposal_is_an_opt_in_narrow_feature(self):
+        name = 'v0303-cosmic-net-config'
+        self.assertIn(name, os_x86.OS_FEATURES)
+        self.assertNotIn(name, os_x86.DESKTOP_FEATURES)
+        self.assertEqual(os_x86.select_features(extras=[name]), ['os-runtime', name])
+        self.assertEqual(
+            os_x86.select_features(graphics=True, ported=True,
+                                   extras=['cosmic-network-applet-v1',
+                                           os_x86.NETWORK_STATE_FEATURE, name]),
+            ['os-runtime', 'graphics', 'ported', 'cosmic-network-applet-v1',
+             name, os_x86.NETWORK_STATE_FEATURE])
+        self.assertEqual(os_x86.kernel_file_limit([name]), 256 * 1024**2)
+
     def test_optional_user_nic_is_explicit_and_the_default_keeps_no_nic(self):
         command = os_x86.launch_argv('/qemu', '/boot')
         self.assertEqual(command.count('-nic'), 1)

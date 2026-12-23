@@ -16,6 +16,17 @@ pub enum SourceKind {
     Loopback = 3,
 }
 
+/// Administrative link state kept outside the frozen v1 line.
+/// `Disconnected` is encoded as `stack=ready device=... ipv4=none source=none
+/// dhcp=none` (a present stack with no selected source). It is never
+/// `stack=absent` and never an address/connection success. A v1 schema change
+/// is intentionally avoided: existing readers reject unknown fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkState {
+    Up,
+    Disconnected,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum DhcpPhase {
@@ -290,6 +301,139 @@ pub(crate) fn publish_v1(snapshot: &SnapshotV1) {
     PUBLISHED.publish(snapshot);
 }
 
+/// Read-only DHCPv4 DNS-server observation (`CYXIA_NETDNS v1`). It is a
+/// *separate* line and schema: the frozen `CYXIA_NET v1` bytes, field order
+/// and length stay exactly as they were. The servers are only what an
+/// accepted DHCPv4 lease carried (at most three, in lease order); this line
+/// does not promise that name resolution works, that TCP succeeds or that
+/// the internet is reachable, and no connectivity verdict is derived from it.
+///
+/// Consumer API (lane4 resolver / diagnostics): `state::dns_snapshot_v1()`
+/// from any CPU (atomics only, never takes the CPU0/BUSY gate), then
+/// `servers()` for the active `&[[u8; 4]]` slice. An empty slice means "no
+/// DHCP DNS was learned", not "DNS works".
+///
+/// Connectivity evaluation (deliberate no-op): NetworkManager `Connectivity`
+/// stays Unknown (0) with connectivity-check disabled. Its FULL/LIMITED/
+/// PORTAL values are verdicts from an HTTP connectivity-check URI, not from
+/// DNS resolution or a TCP connect. This slice adds no probe and changes no
+/// shim property; a populated DNS list is not a connectivity claim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DnsSnapshotV1 {
+    /// Number of valid entries in `servers` (0..=3).
+    pub count: u8,
+    pub servers: [[u8; 4]; 3],
+}
+
+impl DnsSnapshotV1 {
+    pub const NONE: Self = Self {
+        count: 0,
+        servers: [[0; 4]; 3],
+    };
+
+    /// Copy per-order from the TcpSet DHCP server slice, keeping at most 3.
+    pub fn from_servers(servers: &[[u8; 4]]) -> Self {
+        let mut snapshot = Self::NONE;
+        let count = servers.len().min(3);
+        snapshot.count = count as u8;
+        snapshot.servers[..count].copy_from_slice(&servers[..count]);
+        snapshot
+    }
+
+    /// The active prefix in DHCP-provided order (never more than 3).
+    pub fn servers(&self) -> &[[u8; 4]] {
+        &self.servers[..usize::from(self.count).min(3)]
+    }
+
+    /// Encode `CYXIA_NETDNS v1 count=N[ server=A.B.C.D ...]\n`. Typed values
+    /// only, so no input can add a field, a newline or a control byte.
+    pub fn encode_v1(&self, out: &mut [u8; V1_MAX_BYTES]) -> usize {
+        let mut encoder = Encoder { out, len: 0 };
+        let count = usize::from(self.count).min(3);
+        let _ = write!(&mut encoder, "CYXIA_NETDNS v1 count={count}");
+        for server in &self.servers[..count] {
+            let _ = write!(
+                &mut encoder,
+                " server={}.{}.{}.{}",
+                server[0], server[1], server[2], server[3]
+            );
+        }
+        let _ = encoder.write_str("\n");
+        debug_assert!(encoder.len <= V1_MAX_BYTES);
+        encoder.len
+    }
+}
+
+struct DnsCell {
+    seq: AtomicU64,
+    count: AtomicU64,
+    servers: [AtomicU64; 3],
+}
+
+impl DnsCell {
+    const fn new() -> Self {
+        Self {
+            seq: AtomicU64::new(0),
+            count: AtomicU64::new(0),
+            servers: [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)],
+        }
+    }
+
+    fn publish(&self, snapshot: &DnsSnapshotV1) {
+        let seq = self.seq.load(Ordering::Relaxed);
+        self.seq.store(seq.wrapping_add(1), Ordering::Relaxed);
+        fence(Ordering::Release);
+        self.count
+            .store(u64::from(snapshot.count).min(3), Ordering::Relaxed);
+        for (word, server) in self.servers.iter().zip(snapshot.servers.iter()) {
+            word.store(u64::from(u32::from_be_bytes(*server)), Ordering::Relaxed);
+        }
+        fence(Ordering::Release);
+        self.seq.store(seq.wrapping_add(2), Ordering::Release);
+    }
+
+    fn read(&self) -> DnsSnapshotV1 {
+        loop {
+            let before = self.seq.load(Ordering::Acquire);
+            if before & 1 != 0 {
+                core::hint::spin_loop();
+                continue;
+            }
+            let count = self.count.load(Ordering::Relaxed);
+            let first = self.servers[0].load(Ordering::Relaxed);
+            let second = self.servers[1].load(Ordering::Relaxed);
+            let third = self.servers[2].load(Ordering::Relaxed);
+            fence(Ordering::Acquire);
+            let after = self.seq.load(Ordering::Acquire);
+            if before != after {
+                core::hint::spin_loop();
+                continue;
+            }
+            return DnsSnapshotV1 {
+                count: count.min(3) as u8,
+                servers: [
+                    (first as u32).to_be_bytes(),
+                    (second as u32).to_be_bytes(),
+                    (third as u32).to_be_bytes(),
+                ],
+            };
+        }
+    }
+}
+
+static PUBLISHED_DNS: DnsCell = DnsCell::new();
+
+/// The latest accepted-lease DNS list from any CPU (atomics only). The
+/// resolver/diagnostic consumers use this; no CPU0 gate is taken.
+pub fn dns_snapshot_v1() -> DnsSnapshotV1 {
+    PUBLISHED_DNS.read()
+}
+
+/// Publish from the CPU0 owner only (the existing `runtime::with` guard).
+pub(crate) fn publish_dns_v1(snapshot: &DnsSnapshotV1) {
+    PUBLISHED_DNS.publish(snapshot);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,5 +666,57 @@ mod tests {
                 assert!(seen == a || seen == b);
             }
         });
+    }
+
+    #[test]
+    fn dns_snapshot_is_a_separate_schema_with_count_and_ordered_servers() {
+        assert_eq!(DnsSnapshotV1::NONE.count, 0);
+        assert!(DnsSnapshotV1::NONE.servers().is_empty());
+        let dns = DnsSnapshotV1::from_servers(&[[10, 0, 2, 3], [1, 1, 1, 1]]);
+        let mut out = [0u8; V1_MAX_BYTES];
+        let len = dns.encode_v1(&mut out);
+        assert_eq!(
+            &out[..len],
+            b"CYXIA_NETDNS v1 count=2 server=10.0.2.3 server=1.1.1.1\n"
+        );
+        assert_eq!(DnsSnapshotV1::NONE.encode_v1(&mut out), 24);
+        assert_eq!(&out[..24], b"CYXIA_NETDNS v1 count=0\n");
+        // The frozen CYXIA_NET v1 line is not changed by the DNS observation.
+        let mut state = [0u8; V1_MAX_BYTES];
+        let n = SnapshotV1::ABSENT.encode_v1(&mut state);
+        assert_eq!(&state[..n], ABSENT.as_bytes());
+        assert!(
+            !core::str::from_utf8(&state[..n])
+                .unwrap()
+                .contains("NETDNS")
+        );
+        // A DNS line always has exactly one trailing newline and ascii bytes.
+        let text = core::str::from_utf8(&out[..len]).unwrap();
+        assert!(text.ends_with("\n") && !text.contains('\r'));
+    }
+
+    #[test]
+    fn dns_snapshot_from_servers_keeps_at_most_three_in_order() {
+        let more = [[10, 0, 2, 3], [10, 0, 2, 4], [10, 0, 2, 5], [10, 0, 2, 6]];
+        let dns = DnsSnapshotV1::from_servers(&more);
+        assert_eq!(dns.count, 3);
+        assert_eq!(dns.servers(), &more[..3]);
+        let mut out = [0u8; V1_MAX_BYTES];
+        let len = dns.encode_v1(&mut out);
+        let text = core::str::from_utf8(&out[..len]).unwrap();
+        assert!(text.starts_with("CYXIA_NETDNS v1 count=3 server=10.0.2.3 "));
+        assert!(!text.contains("10.0.2.6"));
+    }
+
+    #[test]
+    fn dns_cell_round_trips_and_starts_empty() {
+        let cell = DnsCell::new();
+        assert_eq!(cell.read(), DnsSnapshotV1::NONE);
+        let one = DnsSnapshotV1::from_servers(&[[192, 168, 0, 1]]);
+        cell.publish(&one);
+        assert_eq!(cell.read(), one);
+        let none = DnsSnapshotV1::NONE;
+        cell.publish(&none);
+        assert_eq!(cell.read(), none);
     }
 }

@@ -34,7 +34,20 @@ DESKTOP_FEATURES = APPLET_OBJECT_FEATURES | frozenset(('large-memory', 'full-os'
 # service without the openssh-server socket authority. It can be combined with
 # cosmic-network-applet-v1 but implies neither the desktop nor applet sets.
 NETWORK_STATE_FEATURE = 'v0303-cosmic-net-state'
-OS_FEATURES = DESKTOP_FEATURES | {'v0302-candidate', 'openssh-server', NETWORK_STATE_FEATURE}
+# Opt-in x86 DHCPv4 for the same narrow slice. Cargo makes it imply the state
+# feature (and only adds smoltcp's DHCPv4 client); the default static `--net
+# user` profile stays unchanged unless this feature is selected.
+NETWORK_DHCP_FEATURE = 'v0303-cosmic-net-dhcp'
+# Opt-in writable network-config proposal: bounded store + launch authority +
+# the protected /proc/cyxia/network-config control path. It does not perform a
+# live-stack apply; only authorized kernel-launched consumers can write it.
+NETWORK_CONFIG_FEATURE = 'v0303-cosmic-net-config'
+# Opt-in x86 internet for the trusted net-web-probe: general AF_INET/TCP plus
+# DNS-only UDP via the shared InternetClient authority, without openssh-server.
+NETWORK_INTERNET_FEATURE = 'v0303-cosmic-net-internet'
+OS_FEATURES = DESKTOP_FEATURES | {'v0302-candidate', 'openssh-server',
+                                  NETWORK_STATE_FEATURE, NETWORK_DHCP_FEATURE,
+                                  NETWORK_CONFIG_FEATURE, NETWORK_INTERNET_FEATURE}
 
 def select_features(*, graphics=False, ported=False, extras=()):
     extras = sorted(set(extras))

@@ -16,6 +16,7 @@ enum ServerMode {
     BadXid,
     UnusableRouter,
     Truncated,
+    Nak,
 }
 
 #[derive(Default)]
@@ -23,6 +24,9 @@ struct Hub {
     to_a: VecDeque<Vec<u8>>,
     to_b: VecDeque<Vec<u8>>,
     dhcp: Option<ServerMode>,
+    /// Optional DHCP option 6 payload for the next reply (three slots, zeros
+    /// are filtered by smoltcp). Lets a renewal ACK change the resolver list.
+    dhcp_dns: Option<[[u8; 4]; 3]>,
     delay_dhcp: bool,
     delayed_reply: Option<Vec<u8>>,
 }
@@ -38,7 +42,7 @@ impl Port for HubPort {
         let mut hub = self.hub.borrow_mut();
         if self.a && is_dhcp_client_frame(frame) {
             if let Some(mode) = hub.dhcp
-                && let Some(reply) = dhcp_reply(frame, mode)
+                && let Some(reply) = dhcp_reply(frame, mode, hub.dhcp_dns)
             {
                 if hub.delay_dhcp {
                     hub.delayed_reply = Some(reply);
@@ -73,7 +77,7 @@ fn is_dhcp_client_frame(frame: &[u8]) -> bool {
 }
 
 #[cfg(feature = "dhcpv4")]
-fn dhcp_reply(frame: &[u8], mode: ServerMode) -> Option<Vec<u8>> {
+fn dhcp_reply(frame: &[u8], mode: ServerMode, dns: Option<[[u8; 4]; 3]>) -> Option<Vec<u8>> {
     use smoltcp::phy::ChecksumCapabilities;
     use smoltcp::wire::{
         DhcpMessageType, DhcpPacket, DhcpRepr, EthernetAddress, EthernetFrame, EthernetProtocol,
@@ -87,9 +91,10 @@ fn dhcp_reply(frame: &[u8], mode: ServerMode) -> Option<Vec<u8>> {
     let udp = UdpPacket::new_checked(ip.payload()).ok()?;
     let dhcp = DhcpPacket::new_checked(udp.payload()).ok()?;
     let request = DhcpRepr::parse(&dhcp).ok()?;
-    let message_type = match request.message_type {
-        DhcpMessageType::Discover => DhcpMessageType::Offer,
-        DhcpMessageType::Request => DhcpMessageType::Ack,
+    let message_type = match (request.message_type, mode) {
+        (DhcpMessageType::Discover, _) => DhcpMessageType::Offer,
+        (DhcpMessageType::Request, ServerMode::Nak) => DhcpMessageType::Nak,
+        (DhcpMessageType::Request, _) => DhcpMessageType::Ack,
         _ => return None,
     };
     let server = Ipv4Address::new(10, 0, 2, 2);
@@ -118,7 +123,12 @@ fn dhcp_reply(frame: &[u8], mode: ServerMode) -> Option<Vec<u8>> {
         client_identifier: None,
         server_identifier: Some(server),
         parameter_request_list: None,
-        dns_servers: None,
+        dns_servers: dns.map(|servers| {
+            servers
+                .into_iter()
+                .map(|s| Ipv4Address::new(s[0], s[1], s[2], s[3]))
+                .collect()
+        }),
         max_size: None,
         lease_duration: Some(86_400),
         renew_duration: None,
@@ -167,7 +177,7 @@ fn dhcp_reply(frame: &[u8], mode: ServerMode) -> Option<Vec<u8>> {
 }
 
 #[cfg(not(feature = "dhcpv4"))]
-fn dhcp_reply(_: &[u8], _: ServerMode) -> Option<Vec<u8>> {
+fn dhcp_reply(_: &[u8], _: ServerMode, _: Option<[[u8; 4]; 3]>) -> Option<Vec<u8>> {
     None
 }
 
@@ -500,6 +510,65 @@ fn clock_regression_fails_closed() {
 }
 
 #[cfg(feature = "dhcpv4")]
+#[test]
+fn dhcp_resolver_list_extends_internet_datagram_scope() {
+    let hub = Shared::default();
+    let mut set = static_set::<2>(&hub, true, [10, 0, 2, 15]);
+    set.dhcp.dns[0] = [10, 0, 2, 4];
+    set.dhcp.dns_count = 1;
+    assert!(set.datagram_destination_allowed(DatagramScope::InternetDns, [10, 0, 2, 4], 53));
+    assert!(!set.datagram_destination_allowed(DatagramScope::InternetDns, [10, 0, 2, 4], 54));
+    assert!(!set.datagram_destination_allowed(DatagramScope::LoopbackOnly, [10, 0, 2, 4], 53));
+}
+
+#[test]
+fn disconnect_clears_static_configuration_and_aborts_an_established_stream() {
+    let hub = Shared::default();
+    let mut a = static_set::<2>(&hub, true, [10, 0, 0, 1]);
+    let mut b = static_set::<2>(&hub, false, [10, 0, 0, 2]);
+    a.listen(0, 7).unwrap();
+    b.connect(0, [10, 0, 0, 1], 7).unwrap();
+    let mut now = 0;
+    pump(&mut a, &mut b, &mut now, 40);
+    assert_eq!(a.state(0), SlotState::Established);
+    assert_eq!(b.state(0), SlotState::Established);
+
+    a.disconnect(now + 10);
+    assert_eq!(a.acquired(), None);
+    assert_eq!(a.state(0), SlotState::Free);
+    // The single bounded turn emitted the abort's RST to the peer.
+    now += 10;
+    b.poll(now).unwrap();
+    assert_eq!(b.state(0), SlotState::Closed);
+
+    // A fresh static configuration reuses the same fixed buffers/slots.
+    let new = NetConfig::checked([10, 0, 0, 9], 24, [0; 4]).unwrap();
+    a.reconnect(AddressSource::Static(new), now + 10).unwrap();
+    assert_eq!(a.acquired().unwrap().ipv4, [10, 0, 0, 9]);
+    assert_eq!(a.state(0), SlotState::Free);
+    a.listen(0, 9).unwrap();
+    assert_eq!(a.state(0), SlotState::Listening);
+}
+
+#[test]
+fn rejected_reconnect_does_not_mutate_the_current_configuration() {
+    let hub = Shared::default();
+    let mut set = static_set::<2>(&hub, true, [10, 0, 0, 1]);
+    assert_eq!(
+        set.reconnect(AddressSource::Loopback, 10),
+        Err(Error::Configuration)
+    );
+    let bad = AddressSource::Static(NetConfig {
+        ipv4: [255, 255, 255, 255],
+        prefix_len: 24,
+        gateway: [0; 4],
+    });
+    assert_eq!(set.reconnect(bad, 10), Err(Error::Configuration));
+    assert_eq!(set.acquired().unwrap().ipv4, [10, 0, 0, 1]);
+    assert_eq!(set.dhcp_state(), DhcpState::NotApplicable);
+}
+
+#[cfg(feature = "dhcpv4")]
 mod dhcp {
     use super::*;
 
@@ -633,6 +702,128 @@ mod dhcp {
         drive(&mut a, &mut now, 1000, (DHCP_MAX_LEASE_SECS + 5) as usize);
         assert_eq!(a.dhcp_state(), DhcpState::Pending);
         assert_eq!(a.acquired(), None);
+        assert_eq!(a.connect(0, [10, 0, 2, 2], 7), Err(Error::NoAddress));
+    }
+
+    #[test]
+    fn disconnect_stops_dhcp_and_a_static_reconnect_is_not_revived_by_late_replies() {
+        let hub = Shared::default();
+        hub.borrow_mut().dhcp = Some(ServerMode::Normal);
+        let mut a = dhcp_set(&hub);
+        let mut now = 0;
+        drive(&mut a, &mut now, 100, 30);
+        assert_eq!(a.dhcp_state(), DhcpState::Assigned);
+        a.disconnect(now + 1);
+        assert_eq!(a.acquired(), None);
+        assert_eq!(a.dhcp_state(), DhcpState::NotApplicable);
+        let new = NetConfig::checked([10, 0, 2, 16], 24, [10, 0, 2, 2]).unwrap();
+        a.reconnect(AddressSource::Static(new), now + 2).unwrap();
+        assert_eq!(a.dhcp_state(), DhcpState::NotApplicable);
+        assert_eq!(a.acquired().unwrap().ipv4, [10, 0, 2, 16]);
+        drive(&mut a, &mut now, 100, 20);
+        assert_eq!(a.acquired().unwrap().ipv4, [10, 0, 2, 16]);
+        assert_eq!(a.dhcp_state(), DhcpState::NotApplicable);
+    }
+
+    #[test]
+    fn static_reconnect_to_dhcp_is_pending_without_an_address() {
+        let hub = Shared::default();
+        hub.borrow_mut().dhcp = Some(ServerMode::Normal);
+        let mut a = static_set::<2>(&hub, true, [10, 0, 0, 1]);
+        a.reconnect(AddressSource::Dhcp, 1).unwrap();
+        assert_eq!(a.dhcp_state(), DhcpState::Pending);
+        assert_eq!(a.acquired(), None);
+        assert_eq!(a.connect(0, [10, 0, 2, 2], 7), Err(Error::NoAddress));
+        let mut now = 1;
+        drive(&mut a, &mut now, 100, 30);
+        assert_eq!(a.dhcp_state(), DhcpState::Assigned);
+        assert_eq!(a.acquired().unwrap().ipv4, [10, 0, 2, 15]);
+    }
+    #[test]
+    fn dhcp_renewal_updates_dns_without_dropping_the_lease() {
+        let hub = Shared::default();
+        hub.borrow_mut().dhcp = Some(ServerMode::Normal);
+        hub.borrow_mut().dhcp_dns = Some([[10, 0, 2, 9], [0; 4], [0; 4]]);
+        let mut a = dhcp_set(&hub);
+        let mut now = 0;
+        drive(&mut a, &mut now, 100, 30);
+        assert_eq!(a.dhcp_state(), DhcpState::Assigned);
+        assert_eq!(a.acquired().unwrap().ipv4, [10, 0, 2, 15]);
+        assert_eq!(a.dns_servers(), &[[10, 0, 2, 9]]);
+        assert!(a.datagram_destination_allowed(DatagramScope::InternetDns, [10, 0, 2, 9], 53));
+
+        // DHCP got its first lease via broadcast. Renewal is unicast to
+        // 10.0.2.2 and needs a real ARP peer for that server address.
+        let mut b = static_set::<2>(&hub, false, [10, 0, 2, 2]);
+        hub.borrow_mut().dhcp_dns = Some([[10, 0, 2, 8], [0; 4], [0; 4]]);
+        for _ in 0..16_000 {
+            now += 10;
+            a.poll(now).unwrap();
+            b.poll(now).unwrap();
+        }
+        assert_eq!(a.dhcp_state(), DhcpState::Assigned);
+        assert_eq!(a.acquired().unwrap().ipv4, [10, 0, 2, 15]);
+        assert_eq!(a.dns_servers(), &[[10, 0, 2, 8]]);
+        assert!(a.datagram_destination_allowed(DatagramScope::InternetDns, [10, 0, 2, 8], 53));
+        assert!(!a.datagram_destination_allowed(DatagramScope::InternetDns, [10, 0, 2, 9], 53));
+    }
+
+    #[test]
+    fn dhcp_renewal_nak_drops_lease_then_fails_after_acquire_deadline() {
+        let hub = Shared::default();
+        hub.borrow_mut().dhcp = Some(ServerMode::Normal);
+        hub.borrow_mut().dhcp_dns = Some([[10, 0, 2, 9], [0; 4], [0; 4]]);
+        let mut a = dhcp_set(&hub);
+        let mut now = 0;
+        drive(&mut a, &mut now, 100, 30);
+        assert_eq!(a.dhcp_state(), DhcpState::Assigned);
+        assert_eq!(a.dns_servers(), &[[10, 0, 2, 9]]);
+
+        let mut b = static_set::<2>(&hub, false, [10, 0, 2, 2]);
+        hub.borrow_mut().dhcp = Some(ServerMode::Nak);
+        for _ in 0..16_000 {
+            now += 10;
+            a.poll(now).unwrap();
+            b.poll(now).unwrap();
+        }
+        assert_eq!(a.dhcp_state(), DhcpState::Pending);
+        assert_eq!(a.acquired(), None);
+        assert!(a.dns_servers().is_empty());
+        assert_eq!(a.connect(0, [10, 0, 2, 2], 7), Err(Error::NoAddress));
+
+        for _ in 0..6_100 {
+            now += 10;
+            a.poll(now).unwrap();
+            b.poll(now).unwrap();
+        }
+        assert_eq!(a.dhcp_state(), DhcpState::Failed);
+        assert_eq!(a.acquired(), None);
+        assert!(a.dns_servers().is_empty());
+        assert_eq!(a.connect(0, [10, 0, 2, 2], 7), Err(Error::NoAddress));
+    }
+
+    #[test]
+    fn dhcp_expiry_clears_dns_and_then_fails_closed() {
+        let hub = Shared::default();
+        hub.borrow_mut().dhcp = Some(ServerMode::Normal);
+        hub.borrow_mut().dhcp_dns = Some([[10, 0, 2, 9], [0; 4], [0; 4]]);
+        let mut a = dhcp_set(&hub);
+        let mut now = 0;
+        drive(&mut a, &mut now, 100, 30);
+        assert_eq!(a.dhcp_state(), DhcpState::Assigned);
+        assert_eq!(a.dns_servers(), &[[10, 0, 2, 9]]);
+
+        hub.borrow_mut().dhcp = Some(ServerMode::Silent);
+        drive(&mut a, &mut now, 1000, (DHCP_MAX_LEASE_SECS + 5) as usize);
+        assert_eq!(a.dhcp_state(), DhcpState::Pending);
+        assert_eq!(a.acquired(), None);
+        assert!(a.dns_servers().is_empty());
+        assert_eq!(a.connect(0, [10, 0, 2, 2], 7), Err(Error::NoAddress));
+
+        drive(&mut a, &mut now, 1000, 61);
+        assert_eq!(a.dhcp_state(), DhcpState::Failed);
+        assert_eq!(a.acquired(), None);
+        assert!(a.dns_servers().is_empty());
         assert_eq!(a.connect(0, [10, 0, 2, 2], 7), Err(Error::NoAddress));
     }
 }

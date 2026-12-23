@@ -1,0 +1,64 @@
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index 06bfcf5..9c0f962 100644
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//cyxia/config.gni")
+ import("//build/config/chrome_build.gni")
+ import("//build/config/chromeos/args.gni")
+ import("//build/config/compiler/compiler.gni")
+@@ -407,6 +408,10 @@ if (!is_android && !is_mac) {
+     if (is_chrome_for_testing) {
+       deps += [ "//chrome/browser/chrome_for_testing:browser" ]
+     }
++
++    if (cyxia_native_target) {
++      deps += [ "//cyxia:runtime_bridge" ]
++    }
+   }
+ 
+   # TODO(crbug.com/40204298): Make this work on other platforms.
+diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
+index 33a3b38..94f41a3 100644
+--- a/chrome/app/chrome_main_delegate.cc
++++ b/chrome/app/chrome_main_delegate.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "chrome/app/chrome_main_delegate.h"
+ 
++#if defined(CYXIAOS_BROWSER_NATIVE)
++#include "cyxia/runtime_bridge.h"
++#endif
++
+ #include <stddef.h>
+ 
+ #include <string>
+@@ -1192,6 +1196,13 @@ void ChromeMainDelegate::SetupTracing() {
+ }
+ 
+ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  if (cyxia::EnterContentProcess(
++          base::CommandLine::ForCurrentProcess()->argv(),
++          cyxia::EntryKind::kInitial) != cyxia::Status::kOk) {
++    return 125;
++  }
++#endif
+   crash_reporter::InitializeCrashKeys();
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -1881,6 +1892,11 @@ void ChromeMainDelegate::ZygoteStarting(
+     std::vector<std::unique_ptr<content::ZygoteForkDelegate>>* delegates) {}
+ 
+ void ChromeMainDelegate::ZygoteForked() {
++#if defined(CYXIAOS_BROWSER_NATIVE)
++  CHECK(cyxia::EnterContentProcess(
++            base::CommandLine::ForCurrentProcess()->argv(),
++            cyxia::EntryKind::kZygoteChild) == cyxia::Status::kOk);
++#endif
+   // Set up tracing for processes forked off a zygote.
+   SetupTracing();
+ 

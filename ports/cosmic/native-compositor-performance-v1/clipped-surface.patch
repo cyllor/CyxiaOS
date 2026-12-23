@@ -1,0 +1,26 @@
+diff --git a/src/backend/render/wayland/clipped_surface.rs b/src/backend/render/wayland/clipped_surface.rs
+index 5253526..ef2bfdb 100644
+--- a/src/backend/render/wayland/clipped_surface.rs
++++ b/src/backend/render/wayland/clipped_surface.rs
+@@ -268,7 +268,19 @@ where
+         Ok(())
+     }
+ 
+-    fn underlying_storage(&self, _renderer: &mut R) -> Option<UnderlyingStorage<'_>> {
+-        None
++    fn underlying_storage(&self, renderer: &mut R) -> Option<UnderlyingStorage<'_>> {
++        // T12: the Cyxia SHM/pixman fast path composites the inner surface
++        // buffer directly (rounded corners are not applied on that path). The
++        // GLES path still draws through the clip shader; other backends keep
++        // the conservative "no scanout storage" answer.
++        #[cfg(feature = "backend-cyxia")]
++        {
++            self.inner.underlying_storage(renderer)
++        }
++        #[cfg(not(feature = "backend-cyxia"))]
++        {
++            let _ = renderer;
++            None
++        }
+     }
+ }

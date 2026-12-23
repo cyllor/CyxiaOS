@@ -11,6 +11,9 @@ pub const IDLE_TIMEOUT_SECS: u64 = 60;
 pub mod admission;
 #[cfg(feature = "smoltcp")]
 pub mod device;
+pub mod dns;
+#[cfg(feature = "udp")]
+pub mod dns_udp;
 pub mod echo;
 #[cfg(feature = "smoltcp")]
 pub mod ingress;
@@ -28,3 +31,7 @@ pub mod tcp_set;
 pub mod tls;
 #[cfg(feature = "smoltcp")]
 pub mod virtio_custody;
+#[cfg(feature = "tls")]
+pub mod webpki;
+#[cfg(feature = "wifi-control")]
+pub mod wifi_control;

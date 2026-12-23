@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "kind": "cyxiaos.chromium_runtime_adapter",
+  "adapter": "chrome",
+  "chromium_commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+  "v8_commit": "87d7094b57ea42ac78cc43b88db46808eca9829f",
+  "patch": {
+    "path": "patches/chromium/0004-cyxiaos-chrome-native-runtime.patch",
+    "sha256": "8f504794c12082f216a3c35ab1c97373aa738daf4d2802094e1e8d2f0ba3681b"
+  },
+  "inputs": [
+    {
+      "repository": "chromium",
+      "path": "chrome/BUILD.gn",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "06bfcf5a90d093b9ac8e255e93ef2ffd0a00421e",
+      "sha256": "b6974ae3ce56e4ca1e096f79478b92a8271ddd4dff389354c88fa4a681cc5cb1",
+      "bytes": 72650
+    },
+    {
+      "repository": "chromium",
+      "path": "chrome/app/chrome_main_delegate.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "git_blob_sha": "33a3b3844ad4839eb87c15c7aef0c956abd9f98e",
+      "sha256": "061dca08e0a9643b6c01172244bcec8056c77a56fcb176a3c64de0df87b796bb",
+      "bytes": 83102
+    }
+  ],
+  "postimages": [
+    {
+      "repository": "chromium",
+      "path": "chrome/BUILD.gn",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "sha256": "325a82754aae1c46a651cdbf9c4016c0ff473cf988c0209946b60e9375f341ff",
+      "bytes": 72760
+    },
+    {
+      "repository": "chromium",
+      "path": "chrome/app/chrome_main_delegate.cc",
+      "commit": "03768130ff041b65ae5b9ec12e4f1902756ffb44",
+      "sha256": "fc8bfa4c6bbb9edc0e75c278d1af72eaa033e1610a6f7ba9c32fd6ead66e475c",
+      "bytes": 83605
+    }
+  ],
+  "overlays": []
+}

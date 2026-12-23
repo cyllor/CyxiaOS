@@ -12,7 +12,9 @@
 //! mutable shared object and executable mappings are separate contracts.
 
 use crate::control_plane::Identity;
-use crate::security::linux_vm::{Error, PAGE_BYTES, Protection};
+use crate::security::linux_vm::{
+    Error, F_SEAL_KNOWN, F_SEAL_SEAL, F_SEAL_WRITE, PAGE_BYTES, Protection,
+};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 static LAST_REGISTRY: AtomicU64 = AtomicU64::new(0);
@@ -180,7 +182,7 @@ struct Object {
     binding: ObjectBinding,
     fd: Option<u32>,
     admission_open: bool,
-    write_sealed: bool,
+    seals: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -275,7 +277,7 @@ impl<const OBJECTS: usize, const MAPPINGS: usize> Registry<OBJECTS, MAPPINGS> {
             binding,
             fd,
             admission_open: true,
-            write_sealed: binding.kind == Kind::FileSnapshot,
+            seals: 0,
         });
         Ok(())
     }
@@ -308,10 +310,34 @@ impl<const OBJECTS: usize, const MAPPINGS: usize> Registry<OBJECTS, MAPPINGS> {
         if shared != (object.binding.kind == Kind::SharedMemory) {
             return Err(Error::NotSupported);
         }
-        if protection.writable() && (!object.binding.writable || (shared && object.write_sealed)) {
+        if protection.writable()
+            && (!object.binding.writable || (shared && object.seals & F_SEAL_WRITE != 0))
+        {
             return Err(Error::Access);
         }
         Ok(())
+    }
+
+    fn writable_shared_mapping(&self, object: Identity) -> bool {
+        self.mappings
+            .iter()
+            .flatten()
+            .any(|m| m.lease.object == object && m.lease.shared && m.protection.writable())
+    }
+
+    fn descriptor_object(
+        &self,
+        holder: Identity,
+        fd: u32,
+        current_authority: u64,
+    ) -> Result<usize, Error> {
+        let index = self
+            .objects
+            .iter()
+            .position(|o| o.is_some_and(|o| o.fd == Some(fd)))
+            .ok_or(Error::Access)?;
+        Self::authorize(self.objects[index].unwrap(), holder, current_authority)?;
+        Ok(index)
     }
 
     pub fn resolve(
@@ -532,18 +558,61 @@ impl<const OBJECTS: usize, const MAPPINGS: usize> Registry<OBJECTS, MAPPINGS> {
 
     /// Write sealing cannot coexist with an outstanding writable shared lease.
     /// PROT_NONE/RO publication must first consume real native BBM completion.
+    /// The protected owner supplies the complete object identity; no syscall
+    /// register reaches this trusted form directly.
     pub fn seal_write(&mut self, object: Identity) -> Result<(), Error> {
         let index = self.object_index(object)?;
-        if self
-            .mappings
-            .iter()
-            .flatten()
-            .any(|m| m.lease.object == object && m.lease.shared && m.protection.writable())
-        {
-            return Err(Error::Again);
+        if self.objects[index].as_ref().unwrap().seals & F_SEAL_SEAL != 0 {
+            return Err(Error::Permission);
         }
-        self.objects[index].as_mut().unwrap().write_sealed = true;
+        if self.writable_shared_mapping(object) {
+            return Err(Error::Busy);
+        }
+        self.objects[index].as_mut().unwrap().seals |= F_SEAL_WRITE;
         Ok(())
+    }
+
+    /// Linux `fcntl(fd, F_ADD_SEALS, mask)` over an imported shared object.
+    /// The descriptor resolves to the same protected object the mapping path
+    /// uses, but holder, current authority and object kind are revalidated.
+    /// Every check runs before any seal bit changes, so a refusal is atomic.
+    pub fn add_seals(
+        &mut self,
+        holder: Identity,
+        fd: u32,
+        current_authority: u64,
+        seals: u32,
+    ) -> Result<u32, Error> {
+        if seals & !F_SEAL_KNOWN != 0 {
+            return Err(Error::Invalid);
+        }
+        let index = self.descriptor_object(holder, fd, current_authority)?;
+        let object = self.objects[index].unwrap();
+        if object.binding.kind != Kind::SharedMemory {
+            // File snapshots are not memfd objects and cannot acquire seals.
+            return Err(Error::Invalid);
+        }
+        if object.seals & F_SEAL_SEAL != 0 {
+            return Err(Error::Permission);
+        }
+        if seals & F_SEAL_WRITE != 0 && self.writable_shared_mapping(object.binding.object) {
+            return Err(Error::Busy);
+        }
+        let seals = object.seals | seals;
+        self.objects[index].as_mut().unwrap().seals = seals;
+        Ok(seals)
+    }
+
+    /// Linux `fcntl(fd, F_GET_SEALS)` over the same descriptor key. Seals are
+    /// stored only on imported shared-memory objects; a file snapshot raises
+    /// EINVAL rather than inventing memfd state.
+    pub fn seals(&self, holder: Identity, fd: u32, current_authority: u64) -> Result<u32, Error> {
+        let index = self.descriptor_object(holder, fd, current_authority)?;
+        let object = self.objects[index].unwrap();
+        if object.binding.kind != Kind::SharedMemory {
+            return Err(Error::Invalid);
+        }
+        Ok(object.seals)
     }
 
     /// Native invalidation/reference retirement (or proven absence of any

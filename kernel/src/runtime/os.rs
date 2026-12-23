@@ -153,11 +153,8 @@ pub fn run(info: &PcBootInfo) -> ! {
         }
     };
     crate::entropy::init_transport(take(NativeDevice::Entropy));
-    // The read-only network-state slice initializes the same F07 native stack.
-    // Only openssh-server additionally grants AF_INET socket authority; the
-    // state slice keeps every socket syscall gate closed.
     #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-state"))]
-    let network_init = crate::network::init_transport(take(NativeDevice::Network));
+    let network_transport = take(NativeDevice::Network);
     crate::storage::init_transports(take(NativeDevice::Block));
     #[cfg(feature = "graphics")]
     {
@@ -165,14 +162,6 @@ pub fn run(info: &PcBootInfo) -> ! {
         let keyboard = take(NativeDevice::Input);
         let pointer = take(NativeDevice::Input);
         crate::graphics::init_transports([display, keyboard, pointer].into_iter().flatten());
-    }
-    #[cfg(feature = "openssh-server")]
-    if let Err(error) = network_init {
-        let _ = writeln!(out, "OPENSSH_NETWORK_UNAVAILABLE error={error:?}");
-    }
-    #[cfg(all(feature = "v0303-cosmic-net-state", not(feature = "openssh-server")))]
-    if let Err(error) = network_init {
-        let _ = writeln!(out, "NETWORK_STATE_UNAVAILABLE error={error:?}");
     }
     crate::machine::runtime::release_aps(crate::machine::dispatch::worker).expect("OS CPU release");
     let shell = unsafe { &mut *core::ptr::addr_of_mut!(SHELL) };
@@ -184,6 +173,33 @@ pub fn run(info: &PcBootInfo) -> ! {
         crate::storage::poll(shell, &mut out);
         idle();
     }
+    // Storage recovery is complete and the virtual config pathname is usable.
+    // Install the trusted boot record before starting the F07 stack. The first
+    // poll below consumes the installed generation before any DHCP frame.
+    #[cfg(feature = "v0303-cosmic-net-config")]
+    let boot_record = crate::network::config::restore_boot(shell.fs_mut());
+    #[cfg(feature = "v0303-cosmic-net-config")]
+    if matches!(boot_record, crate::network::config::BootRecordV1::Invalid) {
+        let _ = writeln!(out, "NETCFG_BOOT_RECORD_INVALID result=mode_none\r");
+    }
+    // The read-only network-state slice initializes the same F07 native stack.
+    // Only openssh-server additionally grants AF_INET socket authority; the
+    // state slice keeps every socket syscall gate closed.
+    #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-state"))]
+    let network_init = crate::network::init_transport(network_transport);
+    #[cfg(feature = "openssh-server")]
+    if let Err(error) = network_init {
+        let _ = writeln!(out, "OPENSSH_NETWORK_UNAVAILABLE error={error:?}");
+    }
+    #[cfg(all(feature = "v0303-cosmic-net-state", not(feature = "openssh-server")))]
+    if let Err(error) = network_init {
+        let _ = writeln!(out, "NETWORK_STATE_UNAVAILABLE error={error:?}");
+    }
+    #[cfg(feature = "v0303-cosmic-net-config")]
+    if !matches!(boot_record, crate::network::config::BootRecordV1::Absent) {
+        let now = crate::machine::runtime::now_ns() / 1_000_000;
+        let _ = crate::network::poll_turn(now);
+    }
     let cpus = crate::machine::runtime::online_cpus().count_ones();
     #[cfg(feature = "graphics")]
     let scanout = crate::graphics::scanout_bytes();
@@ -192,9 +208,9 @@ pub fn run(info: &PcBootInfo) -> ! {
     // ip_sockets reports the openssh-server socket capacity. The read-only
     // network-state slice initializes the stack but exposes no socket service,
     // so its reported capacity stays zero, consistent with the closed gates.
-    #[cfg(feature = "openssh-server")]
+    #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
     let ip_sockets = crate::network::SLOTS;
-    #[cfg(not(feature = "openssh-server"))]
+    #[cfg(not(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet")))]
     let ip_sockets = 0;
     let _ = writeln!(
         out,
@@ -242,6 +258,16 @@ pub fn run(info: &PcBootInfo) -> ! {
             }
         }
         let now = crate::machine::runtime::now_ns() / 1_000_000;
+        // The opt-in x86 stack has no user socket path to drive it. One
+        // bounded CPU0 protocol turn per OS loop advances DHCP DISCOVER/REQUEST
+        // and lets the network owner consume a new CYXIA_NETCFG generation
+        // (apply/reconnect) and republish the read-only state snapshot.
+        #[cfg(any(
+            feature = "v0303-cosmic-net-dhcp",
+            feature = "v0303-cosmic-net-config",
+            feature = "v0303-cosmic-net-internet"
+        ))]
+        let _ = crate::network::poll_turn(now);
         shell
             .runtime_mut()
             .tick(now, &mut io)

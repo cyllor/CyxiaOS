@@ -1,0 +1,1119 @@
+{
+  "schema_version": 1,
+  "artifact_kind": "CYXIOS_NATIVE_RUNTIME_GAP_REGISTER_CANDIDATE",
+  "status": "CANDIDATE_OPEN",
+  "runtime_validation": "NOT_RUN",
+  "generated_by": "lane T10 (t10-native-runtime), 2026-12-21",
+  "baseline": {
+    "worktree": "/Volumes/MacData/CyxiaOS/v0.30.3/worktrees/work-l1chrom-t10-native-runtime-20261221",
+    "branch": "work/l1chrom-t10-native-runtime-20261221",
+    "commit": "f83314188028c830e9e6be5bacab733f540e05f1",
+    "design_package": "Proposed; G0=REVIEW_PENDING; G1=NOT_READY; formal_MODEL_CHECK=NOT_RUN"
+  },
+  "scope": {
+    "blockers": [
+      "NATIVE_PROCESS_SANDBOX_UNBOUND",
+      "NATIVE_JIT_PUBLICATION_UNBOUND",
+      "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND"
+    ],
+    "out_of_scope_in_same_map": [
+      "NATIVE_LINUX_VM_CONTRACT_UNBOUND"
+    ],
+    "production_gap_source": "tools/chromium_browser_profile.py:227-238",
+    "l1_profile_revalidatable": false,
+    "l1_profile_revalidation_reason": "At L1 the v0303-browser-profile build reports V0303_KERNEL_METADATA_REPORT total=576,613 > 524,288, so chromium_browser_profile.analyze raises 'Invalid browser VM or aggregate metadata charge' before a capture can be bound. The latest browser-profile QEMU evidence (79238881 / 2026-12-14) predates L1 and cannot be rechecked against the L1 kernel (artifacts/chromium-L1-f8331418-ntQphL/measurements.json: layout_exit=1, combined_run stopped at aggregate metadata check).",
+    "latest_profile_qemu_target_evidence": {
+      "base": "79238881 (pre-L1)",
+      "scope": "synthetic V4 single-root fixture: 8 signed ELFs, 3072 touched pages, exit 0; not Chromium",
+      "anchors": [
+        {
+          "path": "docs/handoffs/2026-12-14-chromium-production/README.md",
+          "token": "动态单根加载 8 个测试 ELF",
+          "line_hint": 41,
+          "role": "gap"
+        }
+      ]
+    }
+  },
+  "governance": {
+    "design_package": "Proposed; G0=REVIEW_PENDING; G1=NOT_READY; formal MODEL_CHECK=NOT_RUN",
+    "host_evidence_never_closes": true,
+    "no_design_gate_edits": true,
+    "closure_rule": "All three blockers stay OPEN until target evidence bound to exact kernel/input digests satisfies every required_for_closure item (positive and negative controls, refusal and reclamation included). Host seam tests, static source inspection, synthetic fixtures and prior pre-L1 captures never close a blocker. This register is CANDIDATE-only and does not modify the frozen design package or any verification-plan result.",
+    "frozen_plan_stays_not_run": "docs/design/v0.30.3/verification/browser/verification_plan.json: BP-T17/T18/T19/T22/T24 remain NOT_RUN; see tests/host/test_chromium_native_runtime_gaps.py"
+  },
+  "blockers": {
+    "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND": {
+      "id": "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND",
+      "scope_owner": "F03/F12",
+      "production_gap_missing": "Chromium working set and table charges under the signed grant",
+      "design_requirement_anchor": {
+        "path": "docs/design/v0.30.3/04_实施阶段与开放事项.md",
+        "token": "BROWSER_PHYSICAL_PAGE_TABLE_METADATA_BUDGETS_UNBOUND",
+        "line_hint": 138,
+        "role": "definition"
+      },
+      "acceptance_sources": [
+        "BP-T22-03",
+        "BP-T22-04",
+        "BP-T22-05",
+        "BP-T24-01",
+        "BP-T24-02",
+        "BP-T24-03"
+      ],
+      "closure_status": "OPEN",
+      "required_for_closure": [
+        "Target capture from a real Chrome 158 working set under the signed v0303-browser-profile grant (or an owner-approved interim real-content_shell capture explicitly labelled as not closing the blocker), bound to exact kernel/input digests.",
+        "Recorded committed-page, page-table-page and metadata-byte peaks with the sampling method and peak instants/counters, not one post-hoc snapshot; metadata must reconcile both the static compile-time charge and any per-process/thread growth.",
+        "At least one deterministic quota-exhaustion case per applicable dimension: committed pages and page-table pages on target; metadata via the compile-time aggregate gate and VM admission. The refusal must publish no partial resource, keep completion/recovery supply, and the same request must not silently reset or widen the limit.",
+        "Full return path: after quota refusal and after normal exit, live committed/table/metadata/resource counters return to zero; exit, wait/reap and re-run have evidence. Repeated invocation must not leak budgets.",
+        "Negative controls (forged/overflow usage, peak over limit, single-sample masquerading as peak, exit without zero accounting) and an updated independent judge; the production_gap entry must only be removed by the design authority after all evidence is accepted."
+      ],
+      "existing_mechanisms": [
+        {
+          "id": "M-PB-1",
+          "summary": "Finite browser-profile capacity exists as a structural bound: browser_image_v6 = sparse 3584, committed ceiling 3592, table pages 123, metadata 448 KiB; the V4 fixture grant is 3584 pages + 1 owned, so the bound committed limit is 3585.",
+          "anchors": [
+            {
+              "path": "crates/kernel-core/src/security/memory/vm_capacity.rs",
+              "token": "pub const fn browser_image_v6() -> Self {",
+              "line_hint": 57,
+              "role": "mechanism"
+            },
+            {
+              "path": "crates/kernel-core/src/security/memory/vm_capacity.rs",
+              "token": "profile.sparse_pages = 3584;",
+              "line_hint": 60,
+              "role": "mechanism"
+            },
+            {
+              "path": "crates/kernel-core/src/security/memory/vm_capacity.rs",
+              "token": "metadata_bytes: 448 * 1024,",
+              "line_hint": 112,
+              "role": "mechanism"
+            },
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "self.resident_pages <= charged <= committed and 5 < table_pages <= tables",
+              "line_hint": 408,
+              "role": "mechanism"
+            }
+          ]
+        },
+        {
+          "id": "M-PB-2",
+          "summary": "Four independent admission dimensions and the logical page-table budget exist: VmBudget::check/preflight (read-only, no counters/refunds) and TableBudget preflight/reserve/release/snapshot. FrameMeta remains the single physical authority.",
+          "anchors": [
+            {
+              "path": "crates/kernel-core/src/security/memory/vm_budget.rs",
+              "token": "pub fn check(&self, owner: Identity, usage: Usage) -> Result<(), Error> {",
+              "line_hint": 76,
+              "role": "mechanism"
+            },
+            {
+              "path": "crates/kernel-core/src/security/memory/vm_budget.rs",
+              "token": "pub fn preflight(&self, owner: Identity, current: Usage, added: Usage) -> Result<Usage, Error> {",
+              "line_hint": 95,
+              "role": "mechanism"
+            },
+            {
+              "path": "crates/kernel-core/src/security/memory/table_budget.rs",
+              "token": "pub fn reserve<const M: usize>(",
+              "line_hint": 432,
+              "role": "mechanism"
+            },
+            {
+              "path": "crates/kernel-core/src/security/memory/table_budget.rs",
+              "token": "pub fn release(&mut self, charge: &mut Charge) -> Result<(), Error> {",
+              "line_hint": 456,
+              "role": "mechanism"
+            }
+          ]
+        },
+        {
+          "id": "M-PB-3",
+          "summary": "A browser-profile-only read-only observation (V0303_BROWSER_VM_OBSERVATION, 13 u64) reports limits + placement choices + three sampled usage values; the resident report records sampled peaks of private present pages. The observation is explicitly one instant, not a working-set peak.",
+          "anchors": [
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
+              "token": "export_name = \"V0303_BROWSER_VM_OBSERVATION\"",
+              "line_hint": 80,
+              "role": "mechanism"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
+              "token": "never a working-set peak",
+              "line_hint": 175,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
+              "token": "pub(super) fn needs_sample() -> bool {",
+              "line_hint": 176,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
+              "token": "if probe > 0 && browser_profile::needs_sample() {",
+              "line_hint": 886,
+              "role": "gap"
+            },
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "sampled_virtual_pages=reserved, sampled_committed_pages=charged,",
+              "line_hint": 413,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "M-PB-4",
+          "summary": "Pre-existing post-hoc sampling from the pre-L1 browser-profile run (79238881): 3072 touched pages, sampled 3,143 committed pages and 23 table pages at one stage, 275,624 B VM metadata; the handoff itself states these cannot represent Chromium peaks.",
+          "anchors": [
+            {
+              "path": "docs/handoffs/2026-12-14-chromium-production/README.md",
+              "token": "两次采样都不能代表 Chromium 峰值",
+              "line_hint": 44,
+              "role": "mechanism"
+            }
+          ]
+        }
+      ],
+      "evidence_gaps": [
+        {
+          "id": "G-PB-1",
+          "severity": "blocking",
+          "summary": "No L1-revalidatable browser-profile target capture exists: L1's metadata total is 576,613 > 524,288, so layout-check exits 1 before a profile capture can be bound. The last profile QEMU run is tied to pre-L1 79238881, not to f8331418.",
+          "anchors": [
+            {
+              "path": "tools/chromium_browser_profile.py",
+              "token": "Invalid browser VM or aggregate metadata charge",
+              "line_hint": 97,
+              "role": "gap"
+            },
+            {
+              "path": "docs/handoffs/2026-12-14-chromium-production/README.md",
+              "token": "专用内核总元数据占 510,629 / 524,288 字节",
+              "line_hint": 44,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-PB-2",
+          "severity": "blocking",
+          "summary": "Usage is sampled once (`needs_sample` flips after the first sample) and the fixture names the fields sampled_*; there are no monotonic peak counters, no refusal counters and no peak instant. A single instant cannot establish committed/table/metadata peaks.",
+          "anchors": [
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
+              "token": "never a working-set peak",
+              "line_hint": 175,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
+              "token": "if probe > 0 && browser_profile::needs_sample() {",
+              "line_hint": 886,
+              "role": "gap"
+            },
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "sampled_virtual_pages=reserved, sampled_committed_pages=charged,",
+              "line_hint": 413,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-PB-3",
+          "severity": "blocking",
+          "summary": "No quota-exhaustion / bounded-refusal / return-to-zero evidence is exercised inside the browser-profile configuration. The fixture offers only contiguous resident counts up to 3072 with a 3584-page grant (and does not reach the 123-page table or 448 KiB metadata/512 KiB aggregate bounds).",
+          "anchors": [
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "IMAGE_RESIDENT_COUNTS = (*RESIDENT_COUNTS, 3072)",
+              "line_hint": 44,
+              "role": "gap"
+            },
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "self.resident_pages <= charged <= committed and 5 < table_pages <= tables",
+              "line_hint": 408,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-PB-4",
+          "severity": "blocking",
+          "summary": "The metadata dimension is a fixed per-VM `METADATA_BYTES` charge (261,320 B on L1), not a measured live peak; the aggregate static charge (576,613 B) is already over the 512 KiB row. The capacity binding records browser_workload_capacity=UNBOUND and actual_metadata_bytes=null.",
+          "anchors": [
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
+              "token": "pub(super) fn observe_usage(usage: cyxia_kernel_core::security::memory::vm_budget::Usage) {",
+              "line_hint": 180,
+              "role": "gap"
+            },
+            {
+              "path": "ports/chromium/vm_capacity.json",
+              "token": "\"browser_workload_capacity\": \"UNBOUND\"",
+              "line_hint": 6,
+              "role": "gap"
+            },
+            {
+              "path": "ports/chromium/vm_capacity.json",
+              "token": "\"actual_metadata_bytes\": null",
+              "line_hint": 44,
+              "role": "gap"
+            },
+            {
+              "path": "docs/design/v0.30.3/分册/F03_内存管理与地址空间.md",
+              "token": "虚拟预留、物理提交、页表与元数据分别有界计账",
+              "line_hint": 96,
+              "role": "acceptance_source"
+            }
+          ]
+        },
+        {
+          "id": "G-PB-5",
+          "severity": "blocking",
+          "summary": "No real Chromium working set has been measured. The only browser-profile target run loads eight synthetic signed ELFs and touches 3,072 pages; real content_shell is rejected by V4 (4/4) and chrome has not been measured (T07/T08). The `chrome` build + V4 capacity decision and a real signed profile workload are prerequisites.",
+          "anchors": [
+            {
+              "path": "docs/handoffs/2026-12-14-chromium-production/README.md",
+              "token": "动态单根加载 8 个测试 ELF",
+              "line_hint": 41,
+              "role": "gap"
+            }
+          ]
+        }
+      ],
+      "stale_or_superseded_evidence": [
+        {
+          "summary": "The pre-L1 79238881 profile evidence remains historic only; it cannot be rechecked at L1 and does not satisfy L1 target evidence.",
+          "anchors": [
+            {
+              "path": "docs/handoffs/2026-12-14-chromium-production/README.md",
+              "token": "专用内核总元数据占 510,629 / 524,288 字节",
+              "line_hint": 44,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "summary": "profile_binding_candidates.json still describes the browser physical budget as the native-owner structural candidate (committed 16, metadata 64 KiB) and keeps binding_status=CANDIDATE_PENDING_G1; it must not be read as the browser-profile measurement.",
+          "anchors": [
+            {
+              "path": "ports/chromium/profile_binding_candidates.json",
+              "token": "\"budget.physical_commit_and_metadata\"",
+              "line_hint": 49,
+              "role": "gap"
+            }
+          ]
+        }
+      ],
+      "next_slice": {
+        "id": "T10-PB-S1",
+        "title": "browser-profile 预算观测升级为真实峰值 + 配额耗尽/归还目标夹具（合成负载先行，真实 chrome 收口）",
+        "why_smallest": "不依赖 chrome 全量构建或 V4 容量裁决：先把单点采样升级为「峰值 + 拒绝 + 归还」的可验证链路，并让浏览器 profile 夹具第一次实际撞到某个限度；真实工作集数据待 T07/T08 后接入同一判据。",
+        "implementation_status": "PROPOSED_NOT_IMPLEMENTED",
+        "files": [
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_services/browser_profile.rs",
+            "change": "新增/扩展只读观测（建议新增 V0303_BROWSER_BUDGET_PEAK，保留旧 13-u64 报告兼容）：peak_committed_pages、peak_table_pages、peak_metadata_bytes、四维 capacity_refusal 计数、samples；覆盖 observe_capacity/observe_usage 的初始值。新增字节必须计入 browser_profile::METADATA_BYTES 并通过 T02 的编译期聚合门。"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/pool.rs",
+            "change": "在 pool usage()/with_space/preflight 的受理与拒绝点用 fetch_max/fetch_add 更新峰值和按维度的拒绝计数；把 needs_sample 的一次性门替换为峰值路径（同一 turn 的多次 usage 只增不减）。"
+          },
+          {
+            "path": "tools/fixtures/v0303-browser-vm.S",
+            "change": "新增固定阶段：在 resident 探测后发起一次超过 grant 的匿名提交/mmap（预期 ENOMEM）；验证此前页内容未被破坏，然后按正常退出路径触发归还；默认路径与现有断言保持逐字节不变。"
+          },
+          {
+            "path": "tools/native_browser_runtime_fixture.py",
+            "change": "BrowserProfileWorkload 读取新报告并校验：peak<=limit、samples>0、capacity_refusal 的期望值、拒绝后既有 mapping 不变、退出后 live_vm_pages/reservations 归零；提供固定的配额负控模式（不新增随机来源）。"
+          },
+          {
+            "path": "tests/host/test_chromium_browser_profile.py",
+            "change": "新增校验器正/负控：peak 超限、缺 refusal 计数、单点采样冒充峰值、退出计量不为零、伪造字段均拒绝。"
+          }
+        ],
+        "tests": [
+          "TMPDIR=/private/tmp RUSTC=$(rustup which rustc) python3 -B -m unittest -v tests.host.test_chromium_browser_profile tests.host.test_browser_runtime_vm tests.host.test_chromium_vm_expansion tests.host.test_chromium_vm_reclaim",
+          "TMPDIR=/private/tmp RUSTC=$(rustup which rustc) python3 -B -m unittest -v tests.host.test_chromium_native_runtime_gaps",
+          "cargo test --locked --offline -p cyxia-kernel-core --features v0302-candidate security::memory::vm_budget",
+          "python3 -B tools/native_browser_runtime_fixture.py prepare --segmented --browser-image --browser-profile ... ; run（新负控模式）"
+        ],
+        "target_fixture": "V4 signed browser-profile synthetic workload (8 signed ELFs, 3072 resident pages, PUBLIC trust anchor) plus one deterministic over-grant phase. This is synthetic and must not be called Chromium evidence.",
+        "acceptance": [
+          "Target PASS capture bound to exact kernel/inputs shows peak_committed_pages <= committed limit and peak_table_pages <= 123, both >= the pre-existing sampled values and captured before exit; samples count > 0.",
+          "capacity_refusals reports at least one committed-page refusal from the fixed over-grant phase; the refused call returns the mapped Linux error, publishes no partial page, leaves earlier mapping content intact, and the completion/recovery supply still completes the remaining fixture phases.",
+          "After exit and after a fresh rerun, live_vm_pages == 0, reservations == 0 and dynamic budget counters are zero; refusal does not reset or widen any limit.",
+          "metadata_bytes report equals the actual charged METADATA_BYTES and the aggregate V0303_KERNEL_METADATA_REPORT <= 524,288 (compile-time gate from T02); static metadata total is reconciled in the capture.",
+          "Host validator negative controls reject peak>limit, missing refusal, single-sample masquerade and non-zero exit accounting."
+        ],
+        "negative_controls": [
+          "over-grant request refused without partial mapping",
+          "peak limit violation rejected by judge",
+          "single-instant sample relabelled as peak rejected",
+          "exit with non-zero live pages refused"
+        ],
+        "dependencies": [
+          "T02 compile-time metadata gate and T03 >=52,325 B reduction (any observation bytes must be charged; landing first would fail the gate)",
+          "G1 freeze / design authority for browser budget numbers",
+          "T07/T08 + owner approval for a real chrome build and V4 capacity decision (closure cannot happen before real working-set data)"
+        ],
+        "does_not_close": "Synthetic peak + refusal evidence leaves this blocker OPEN: the design requires the actual Chromium working set under the signed grant; closure needs real chrome/chrome-profile measurements and an accepted judge."
+      }
+    },
+    "NATIVE_PROCESS_SANDBOX_UNBOUND": {
+      "id": "NATIVE_PROCESS_SANDBOX_UNBOUND",
+      "scope_owner": "F02/F04/F13",
+      "production_gap_missing": "Dynamic multiprocess launch, inheritance and role isolation in this kernel",
+      "design_requirement_anchor": {
+        "path": "docs/design/v0.30.3/04_实施阶段与开放事项.md",
+        "token": "NATIVE_PROCESS_SANDBOX_UNBOUND",
+        "line_hint": 140,
+        "role": "definition"
+      },
+      "acceptance_sources": [
+        "BP-T18-05",
+        "BP-T19-01",
+        "BP-T19-02",
+        "BP-T19-03",
+        "BP-T19-04",
+        "BP-T19-05"
+      ],
+      "closure_status": "OPEN",
+      "required_for_closure": [
+        "On-target real Chromium process tree under the signed browser-profile build: Browser, Zygote, Renderer/GPU/Network roles (at minimum two tabs plus a single renderer exit) with a signed parent/child template and lineage.",
+        "Derivation authority comes only from protected parent identity + signed package/template/generation; argv role claims, Linux UID, PID and CPU are request data. Unlisted derivations are rejected.",
+        "Inheritance sanitization and privilege tightening commit point are enforced before the first untrusted instruction: FD/OFD, Mojo endpoints, mappings, native capability, display/input credentials, runtime/code generation and quotas per the §5.1.1 whitelist; fork without exec cannot rely on CLOEXEC.",
+        "Failure and revocation interleavings are covered: unlisted FD/mapping/capability, forged role, mid-install failure, concurrent fork vs revoke, renderer privilege escalation (BP-T18-05); failure never releases untrusted execution and preserves old obligations.",
+        "Process/ASID/handle/context reclamation is zero after child exit/exit_group/wait4 and at ROOT retirement; second child beyond slot is bounded-refused; test-only PUBLIC signing is not production authority.",
+        "Required profile bindings frozen: security.process_templates, security.inheritance_matrix, security.revocation_and_retirement, budget.processes_and_threads; the independent IPC/static-arena trials remain non-substitutes."
+      ],
+      "existing_mechanisms": [
+        {
+          "id": "M-PS-1",
+          "summary": "Static same-role Linux fork/vfork exists for a signed CYXOWNR2 static two-process group (real QEMU result on f02-linux-derivation-20261220: 3 scenarios pass, parent/child, pipe byte, child exit 37, wait ECHILD). Scope is tightly bounded: static PIE, 2 process slots, 2 contexts, 1 thread each, same role, max_processes=2, allowed_child_roles=0, no COW (private copy), dynamic runtime/parallel/multi-thread/general FDs/COW are explicitly not covered.",
+          "anchors": [
+            {
+              "path": "crates/kernel-core/src/security/inheritance_matrix.rs",
+              "token": "pub fn authorize_static_derivation(",
+              "line_hint": 434,
+              "role": "mechanism"
+            },
+            {
+              "path": "docs/implementation/f02-linux-derivation-20261220.md",
+              "token": "动态运行时、并行组、多线程派生、通用文件描述符和写时复制尚未覆盖",
+              "line_hint": 7,
+              "role": "gap"
+            },
+            {
+              "path": "docs/implementation/f02-linux-derivation-20261220.md",
+              "token": "原有浏览器启动接口不能消费同角色派生权限",
+              "line_hint": 13,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/linux_fork.rs",
+              "token": "feature = \"v0303-dynamic-runtime-trial\"",
+              "line_hint": 46,
+              "role": "gap"
+            },
+            {
+              "path": "docs/implementation/f02-diag-4-process-20261220.md",
+              "token": "| `runtime-arena` | 通过。3 个不同地址空间均进入并回收",
+              "line_hint": 74,
+              "role": "mechanism"
+            }
+          ]
+        },
+        {
+          "id": "M-PS-2",
+          "summary": "Candidate process template / inheritance contract types exist and have host tests: ProcessTemplate, SandboxInstall ordered steps/failure-terminal/may_release, §5.1.1 whitelist Browser→Zygote/Network/Graphics and Zygote→Renderer, ChildAdmission commit point, commit_release. They are host-side contract candidates; no dynamic Chromium child path consumes them.",
+          "anchors": [
+            {
+              "path": "crates/kernel-core/src/security/process_templates.rs",
+              "token": "pub struct SandboxInstall",
+              "line_hint": 318,
+              "role": "mechanism"
+            },
+            {
+              "path": "crates/kernel-core/src/security/process_templates.rs",
+              "token": "pub fn complete(&mut self, current_policy_version: u16) -> Result<(), Error> {",
+              "line_hint": 372,
+              "role": "mechanism"
+            },
+            {
+              "path": "crates/kernel-core/src/security/inheritance_matrix.rs",
+              "token": "pub const DERIVATION_WHITELIST: [DerivationRule; 4]",
+              "line_hint": 71,
+              "role": "mechanism"
+            },
+            {
+              "path": "crates/kernel-core/src/security/inheritance_matrix.rs",
+              "token": "pub fn commit_release(",
+              "line_hint": 372,
+              "role": "mechanism"
+            }
+          ]
+        },
+        {
+          "id": "M-PS-3",
+          "summary": "A finite StaticSandbox policy is installed for static native owners (roles 0..4, syscall allowlist, memory_owner/may_derive) and static group-arena roles ran on QEMU. This static policy is not the dynamic Chromium SandboxTemplate and its runtime_arena configuration is separate from browser-profile.",
+          "anchors": [
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+              "token": "struct StaticSandbox",
+              "line_hint": 310,
+              "role": "mechanism"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+              "token": "fn runtime_launch(&mut self, role: u8, fork: bool, request_id: u64,",
+              "line_hint": 1233,
+              "role": "mechanism"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+              "token": "fn runtime_clone(&mut self, context:&user::Context)->Result<u64,RuntimeError>",
+              "line_hint": 1754,
+              "role": "mechanism"
+            }
+          ]
+        }
+      ],
+      "evidence_gaps": [
+        {
+          "id": "G-PS-1",
+          "severity": "blocking",
+          "summary": "The browser-profile configuration is a signed single root: OWNER_PROFILE has role=0, allowed_child_roles=0, max_processes=1, max_threads_per_process=1, max_contexts=1; the kernel dynamic root rejects pipe2/clone/execve/wait4 (AArch64 59/220/221/260) with -EOPNOTSUPP and the RuntimeOwner endpoint refuses Launch (operation 3) for browser-runtime-trial. No browser/zygote/renderer/GPU/network process tree can exist in this configuration today.",
+          "anchors": [
+            {
+              "path": "tools/native_dynamic_sdk_fixture.py",
+              "token": "\"allowed_child_roles\": 0, \"max_processes\": 1",
+              "line_hint": 90,
+              "role": "gap"
+            },
+            {
+              "path": "tools/native_dynamic_sdk_fixture.py",
+              "token": "and native_receipt.get(\"allowed_child_roles\") == 0",
+              "line_hint": 745,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+              "token": "59 | 220 | 221 | 260 => Err(-95)",
+              "line_hint": 1555,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
+              "token": "matches!(message[2], 1 | 2 | 4..=10)",
+              "line_hint": 203,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
+              "token": "Launch (3) cannot inherit a bootstrap process/child capability",
+              "line_hint": 206,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-PS-2",
+          "severity": "blocking",
+          "summary": "The existing static fork/vfork cannot be applied to the browser-profile dynamic root: the static derivation path explicitly returns -EOPNOTSUPP when v0303-dynamic-runtime-trial is enabled (browser-profile pulls it in), requires a two-process static manifest, same role, no COW, and the browser launch path cannot consume the same-role derivation grant.",
+          "anchors": [
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/linux_fork.rs",
+              "token": "feature = \"v0303-dynamic-runtime-trial\"",
+              "line_hint": 46,
+              "role": "gap"
+            },
+            {
+              "path": "crates/kernel-core/src/security/inheritance_matrix.rs",
+              "token": "pub fn authorize_static_derivation(",
+              "line_hint": 434,
+              "role": "gap"
+            },
+            {
+              "path": "docs/implementation/f02-linux-derivation-20261220.md",
+              "token": "原有浏览器启动接口不能消费同角色派生权限",
+              "line_hint": 13,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-PS-3",
+          "severity": "blocking",
+          "summary": "Dynamic browser-profile has only one thread/context: `v0303-dynamic-thread-trial` (thread clone route, line 1469) and the group-parallel/two-CPU child path are not in the v0303-browser-profile feature closure; the second-context machinery that exists is exercised only by separate configurations. At minimum, the target cannot yet host the non-root contexts a browser process tree and cross-CPU JIT need.",
+          "anchors": [
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs",
+              "token": "220 if self.runtime_profile().max_threads_per_process() == 2 => return None",
+              "line_hint": 1469,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/Cargo.toml",
+              "token": "v0303-dynamic-thread-trial = [\"v0303-browser-runtime-trial\", \"cyxia-kernel-core/v0303-dynamic-thread-trial\"]",
+              "line_hint": 158,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/Cargo.toml",
+              "token": "v0303-browser-profile = [\"v0303-browser-image-trial\"]",
+              "line_hint": 163,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/Cargo.toml",
+              "token": "v0303-group-parallel-trial = [\"v0303-native-owner-trial\"]",
+              "line_hint": 138,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-PS-4",
+          "severity": "blocking",
+          "summary": "No dynamic protected commit point or role-isolation evidence exists for a real browser child: process_templates/inheritance_matrix are host candidates not wired into a documented Chrome SandboxTemplate; no target fixture proves unlisted FD/Mojo/mapping/display-credential denial or mid-install revocation for a dynamic child. The static runtime-arena (3 independent address spaces) and runtime-thread evidence are separate configurations and explicitly cannot close this blocker.",
+          "anchors": [
+            {
+              "path": "docs/handoffs/2026-12-14-chromium-production/README.md",
+              "token": "三进程和 IPC 使用独立配置，动态单根仍禁止派生",
+              "line_hint": 18,
+              "role": "gap"
+            },
+            {
+              "path": "docs/implementation/f02-diag-4-process-20261220.md",
+              "token": "| `runtime-arena` | 通过。3 个不同地址空间均进入并回收",
+              "line_hint": 74,
+              "role": "gap"
+            },
+            {
+              "path": "docs/implementation/f02-diag-4-process-20261220.md",
+              "token": "| `runtime-thread` | 通过。clone、exec、clear_tid 各 1 次",
+              "line_hint": 75,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-PS-5",
+          "severity": "blocking",
+          "summary": "No multi-process revocation/reclamation target evidence for a browser tree. Existing evidence only retires one root (or the separate 3-address-space static arena); there is no two-tab + single-renderer-exit run with process/ASID/handle accounting at zero, nor the BP-T18-05 renderer escalation negative.",
+          "anchors": [
+            {
+              "path": "docs/handoffs/2026-12-14-chromium-production/README.md",
+              "token": "动态单根加载 8 个测试 ELF",
+              "line_hint": 41,
+              "role": "gap"
+            },
+            {
+              "path": "docs/handoffs/2026-12-14-chromium-production/README.md",
+              "token": "两次采样都不能代表 Chromium 峰值",
+              "line_hint": 44,
+              "role": "gap"
+            }
+          ]
+        }
+      ],
+      "stale_or_superseded_evidence": [
+        {
+          "summary": "b1_case_bindings.json (last touched aa3e76d8, 2026-12-09) still says BP-T19-01 'No fork/COW implementation exists' — static fork/vfork now exists (CYXOWNR2), though COW and dynamic derivation still do not. The classifications remain BLOCKED/NOT_RUN; the prose and evidence refs need a refresh, not promotion.",
+          "anchors": [
+            {
+              "path": "ports/chromium/b1_case_bindings.json",
+              "token": "\"case_id\": \"BP-T19-01\"",
+              "line_hint": 815,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "summary": "profile_binding_candidates.json keeps security.process_templates and security.inheritance_matrix UNBOUND with 'WP-07 ... 进行中' prose although candidate source modules exist; binding status is still deliberately not frozen (G1), but the evidence text lags the source.",
+          "anchors": [
+            {
+              "path": "ports/chromium/profile_binding_candidates.json",
+              "token": "\"security.process_templates\"",
+              "line_hint": 59,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "summary": "v0303-chromium-gap-register.md (2026-12-09) classifies BR-19/BP-T19 as DECLARED_PENDING with no fork/COW implementation; static same-role fork/vfork (f02-linux-derivation-20261220) post-dates that register. Treat the register as historical for that row while keeping BP-T19 NOT_RUN.",
+          "anchors": [
+            {
+              "path": "docs/implementation/f02-linux-derivation-20261220.md",
+              "token": "动态运行时、并行组、多线程派生、通用文件描述符和写时复制尚未覆盖",
+              "line_hint": 7,
+              "role": "gap"
+            }
+          ]
+        }
+      ],
+      "next_slice": {
+        "id": "T10-PS-S1",
+        "title": "给 v0303-browser-profile 组合一个最小的第二受保护上下文（同根、同角色、独立 CPU）目标夹具，作为动态 fork/exec 与跨核 JIT 的共同前置",
+        "why_smallest": "browser-profile 目前只能跑单 root 单上下文；现有 v0303-dynamic-thread-trial 的 clone 路由和 v0303-group-parallel-trial 的第二 CPU 子上下文路径已存在，但都不在 browser-profile 特性闭包内。先把它们以新 opt-in trial feature 组合进来并跑一个受保护第二上下文，不触碰动态地址空间 COW fork/exec（那依赖 T09 的共享映射/remap/seal 切片）。",
+        "implementation_status": "PROPOSED_NOT_IMPLEMENTED",
+        "files": [
+          {
+            "path": "kernel/Cargo.toml",
+            "change": "新增独立 opt-in 特性（例如 v0303-browser-tree-trial = [\"v0303-browser-profile\", \"v0303-dynamic-thread-trial\", \"v0303-group-parallel-trial\"]）；不修改 v0303-browser-profile 默认闭包。先验证该组合能编译、元数据仍过 T02/T01 门，并核对第二上下文的调度路径。"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+            "change": "核对/补齐第二上下文在 browser-profile 组合下的调度：runtime_child_cpu 的 GROUP_CPU+1（group-parallel 路径）、runtime_prepare_child/runtime_complete_child、runtime_clone 的 max_threads/max_contexts 与 child StaticSandbox（same root、may_derive=false、memory_owner=true）；确保子上下文不能直接访问 native owner 端点（native_owner.rs:361 的 -13）。"
+          },
+          {
+            "path": "tools/fixtures/v0303-browser-libraries.S",
+            "change": "沿用既有 CYX_DYNAMIC_THREAD 路径，构造一个 browser-profile 专用线程子程序：子上下文进入 EL0、至少一个受保护 futex 等待/唤醒或 clear_child_tid、尝试直接调用 native owner ioctl 期望 -13；父上下文保持 root；不引入新 syscall。"
+          },
+          {
+            "path": "tools/native_browser_runtime_fixture.py",
+            "change": "新增 BrowserProfileThreadWorkload（feature 指向新组合；owner_profile max_threads_per_process=2/max_contexts=2；compile_objects(threaded=True, browser_profile=True)）；verify_extra 校验 V0303_NATIVE_RUNTIME_REPORT（clone=1、exec=0、子 EL0 进入≥1、端点拒绝、clear_child_tid/futex 按子程序断言）以及原 browser-profile 报告不变；绑定新的 source_sha256。"
+          },
+          {
+            "path": "tests/host/test_chromium_browser_profile.py",
+            "change": "为组合的判据新增负控：伪造子上下文进入计数、子端点返回 0、退出后上下文/句柄未归零均拒绝；并断言旧 v0303-browser-profile 输出与闸门不变。"
+          }
+        ],
+        "tests": [
+          "TMPDIR=/private/tmp RUSTC=$(rustup which rustc) python3 -B -m unittest -v tests.host.test_chromium_browser_profile tests.host.test_browser_runtime_vm",
+          "python3 -B tools/chromium_port.py layout-check --sandbox-profile cyxiaos-arm64-small-va --browser-kernel <T01-T03 修复后的 kernel>",
+          "目标构建后：python3 -B tools/native_browser_runtime_fixture.py run --segmented --browser-image --browser-profile --threaded ...（新 fixture 模式）"
+        ],
+        "target_fixture": "New browser-profile threaded synthetic fixture on PUBLIC trust anchor: one signed root + one same-root thread context (run on a second CPU when the group-parallel composition is enabled), 120 s budget, existing VM residency and JIT report checks.",
+        "acceptance": [
+          "Target QEMU PASS capture bound to exact kernel/inputs: clone=1, child EL0 entry >= 1, child TID/PID as asserted, futex wait/wake and clear_child_tid observed, child direct native-owner ioctl returns -13, second clone beyond the single child slot returns EAGAIN/bounded refusal.",
+          "Both contexts retire; live_fds, leases, pending waits, live VM pages and reservations are zero; root report state=4 and exit code 0; child never gets a VM/JIT/file/display capability it did not receive via the signed manifest.",
+          "The original v0303-browser-profile report and metadata charge are unchanged or stay within the T02 gate; host negative controls reject forged counts and zero-accounting violations.",
+          "This is a second context only: no new role, no process/ASID boundary, no fork/COW/exec; therefore NATIVE_PROCESS_SANDBOX_UNBOUND remains OPEN."
+        ],
+        "negative_controls": [
+          "child direct native-owner endpoint call denied (-13)",
+          "second clone beyond slot refused without leaking a context or handle",
+          "child exit without zero live handles rejected by judge",
+          "forged child entry count rejected"
+        ],
+        "dependencies": [
+          "T01-T03 metadata fix + compile-time gate (does not fit aggregate budget otherwise)",
+          "T09 NATIVE_LINUX_VM_CONTRACT_UNBOUND slice for shared mapping/remap/seal before dynamic fork/COW/exec",
+          "G1 freeze for security.process_templates / security.inheritance_matrix / budget.processes_and_threads",
+          "Owner-approved chrome build for the real process-tree evidence"
+        ],
+        "does_not_close": "A same-root second context is only the common prerequisite for dynamic process tree and cross-CPU JIT. Closure of this blocker requires at least: dynamic same-role vfork/fork/exec child with signed new root/ASID and session generation; role-changing Browser→Zygote→Renderer/GPU/Network templates; inheritance sanitization + commit point; revoke races; two tabs + single renderer exit reclamation to zero."
+      },
+      "closure_path_after_next_slice": [
+        {
+          "id": "T10-PS-S2",
+          "title": "Dynamic same-role child derivation (vfork/fork/exec) on the browser-profile root",
+          "summary": "Use T09 shared mapping/remap/seal plus the signed V4 runtime reload to create a second address space/session (CLONE_VM|CLONE_VFORK|SIGCHLD + exec of the same signed dynamic image, or bounded private copy); add parent suspension, wait4, SIGCHLD, session rotation, FD whitelist inheritance and revoke interleaving. Acceptance: target PASS for parent/child separate root/ASID, new session generation not reusing JIT/fence/receipt state, unlisted FD absent, child exit + wait4, zero process/ASID/handle at exit."
+        },
+        {
+          "id": "T10-PS-S3",
+          "title": "Role templates and real Chromium process tree",
+          "summary": "Bind and enforce Browser→Zygote/Network/Graphics and Zygote→Renderer templates, display/input credential isolation, Mojo endpoint policy, FD/mapping/capability whitelist and privilege-tightening commit before first untrusted instruction. Run real chrome under the signed browser-profile build with two tabs + single renderer exit; BP-T18-05 renderer escalation negative; process/ASID/handle reclamation zero. This is what can close NATIVE_PROCESS_SANDBOX_UNBOUND."
+        }
+      ]
+    },
+    "NATIVE_JIT_PUBLICATION_UNBOUND": {
+      "id": "NATIVE_JIT_PUBLICATION_UNBOUND",
+      "scope_owner": "F01/F03/F13",
+      "production_gap_missing": "Actual V8 and Wasm publication, cache synchronization and retirement on target",
+      "design_requirement_anchor": {
+        "path": "docs/design/v0.30.3/04_实施阶段与开放事项.md",
+        "token": "NATIVE_JIT_PUBLICATION_UNBOUND",
+        "line_hint": 141,
+        "role": "definition"
+      },
+      "acceptance_sources": [
+        "BP-T17-01",
+        "BP-T17-02",
+        "BP-T17-03",
+        "BP-T17-04",
+        "BP-T17-05",
+        "BP-T17-06"
+      ],
+      "closure_status": "OPEN",
+      "required_for_closure": [
+        "Actual V8 (and enabled Wasm) code execution on target through the strong JitOwner provider: first compile/publish (BP-T17-01), optimization/recompile/deopt (BP-T17-02), relocation/code reclamation (BP-T17-03), concurrent execution/migration (BP-T17-04), missing-ACK/timeout/exit (BP-T17-05), Wasm lazy/tier-up/jump-table patch (BP-T17-06).",
+        "Evidence covers the enabled write/patch/flush/retire junctions from the pinned V8 87d7094b inventory (all six lifecycle rows), not only the synthetic static PIE fixture.",
+        "Publication protocol: write aliases revoked, W^X honored (no RWX physical alias), actual executing CPU set + per-CPU generation ACK, cache maintenance per F01 (A53 entity evidence, QEMU not a substitute), TLB/ISB ordering; no execution before complete publication.",
+        "Negative controls on target: missing ACK, timeout, concurrent rewrite, revocation during publication, retire while referenced, stale request/key, and early reuse must fail closed or be isolated with original key/pins retained; no retry that hides unknown effects.",
+        "Retirement: object vs physical page/result receipts separated; old stacks/return addresses/callbacks/entries/shared refs accounted; V8 GC/free-list/code-range allocator, Wasm concurrent patch and long-running bounded metadata are covered; references at exit zero and no executable alias remains.",
+        "Required bindings frozen: v8.jit_write_inventory, v8.publication_contract, v8.sandbox_security_profile, features.wasm_scope; real build/profile binding and target evidence (BP-T17 all applicable cases)."
+      ],
+      "existing_mechanisms": [
+        {
+          "id": "M-JIT-1",
+          "summary": "Kernel native JIT owner exists (task_vm/jit.rs, 1470 lines): register/begin/end/flush/retire state machine, ExecutionSet of actual entering CPUs, real SGI/TLB/generation ACK, JIT_EXCLUSIVE FrameMeta custody, W^X exclusive mutable custody, tombstone page retirement. Caps: OBJECTS=32, JIT_RECEIPTS=64, TOMBSTONE_SLOTS=64, MAX_PAGES batch=8; shared/cross-process JIT alias and external remap are not in scope of the candidate.",
+          "anchors": [
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs",
+              "token": "V0303_NATIVE_JIT_REPORT",
+              "line_hint": 13,
+              "role": "mechanism"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs",
+              "token": "const OBJECTS: usize = 32;",
+              "line_hint": 26,
+              "role": "mechanism"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs",
+              "token": "const TOMBSTONE_SLOTS: usize = 64;",
+              "line_hint": 32,
+              "role": "mechanism"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+              "token": "const VM_EXECUTION_CPUS: usize = cyxia_contracts::CPU_CAPACITY;",
+              "line_hint": 97,
+              "role": "mechanism"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_vm.rs",
+              "token": "execution: ExecutionSet<VM_EXECUTION_CPUS>,",
+              "line_hint": 630,
+              "role": "mechanism"
+            }
+          ]
+        },
+        {
+          "id": "M-JIT-2",
+          "summary": "Protected endpoint -> JIT owner -> strong C++ provider is wired in source: kernel native_owner.rs maps wire ops 4..9 to Jit commands; ports/chromium/native/native_owner.cc defines NativeJitOwner (GetJitOwner strong symbol) using the existing ioctl 29 endpoint; jit_bridge.cc consumes it; host tests exercise protocol, failures and target compile.",
+          "anchors": [
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_owner.rs",
+              "token": "4 => vm::jit::Command::BeginWrite, 5 => vm::jit::Command::EndWrite,",
+              "line_hint": 222,
+              "role": "mechanism"
+            },
+            {
+              "path": "ports/chromium/native/native_owner.cc",
+              "token": "class NativeJitOwner final : public JitOwner {",
+              "line_hint": 227,
+              "role": "mechanism"
+            },
+            {
+              "path": "ports/chromium/native/native_owner.cc",
+              "token": "JitOwner& GetJitOwner() noexcept { return jit; }",
+              "line_hint": 312,
+              "role": "mechanism"
+            }
+          ]
+        },
+        {
+          "id": "M-JIT-3",
+          "summary": "Pinned upstream junction inventory is complete as CANDIDATE_NOT_FROZEN: 140 enabled junctions across all six lifecycle rows, Wasm scope decision ENABLED (CANDIDATE_UNBOUND), 23 disabled platform branches and 18 configuration evidence rows; adapter patch 0003-cyxiaos-native-jit.patch is hash-bound by jit_adapter.json. AArch64 object compile for the five replaced allocator/cache objects is gated on a configured build.",
+          "anchors": [
+            {
+              "path": "ports/chromium/jit_write_inventory.json",
+              "token": "\"status\": \"CANDIDATE_NOT_FROZEN\"",
+              "line_hint": 4,
+              "role": "mechanism"
+            },
+            {
+              "path": "ports/chromium/jit_adapter.json",
+              "token": "\"wasm_enabled\": true",
+              "line_hint": 221,
+              "role": "mechanism"
+            },
+            {
+              "path": "ports/chromium/jit_adapter.json",
+              "token": "\"native_jit_execution\": \"NOT_RUN\"",
+              "line_hint": 220,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "M-JIT-4",
+          "summary": "Synthetic browser-profile target fixture (v0303-browser-vm.S) verifies two JIT publications/registrations/retirements and 4 PTE breaks; V0303_NATIVE_JIT_REPORT expected exec/ACK mask = 4 (CPU2 only) for the single-context run. Host suites exercise real native JIT methods with explicit hardware seams (test_native_jit_owner, test_native_jit_tombstone, test_chromium_jit_bridge, test_chromium_native_owner).",
+          "anchors": [
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "count, last = (2, 16) if self.browser_image else (1, 10)",
+              "line_hint": 267,
+              "role": "mechanism"
+            },
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "browser_execution=False, vm_probe=\"V8_RESERVE_AND_JIT_REWRITE_RETIRE\"",
+              "line_hint": 176,
+              "role": "gap"
+            },
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "\"production_acceptance\": False, \"browser_execution\": \"NOT_RUN\"",
+              "line_hint": 272,
+              "role": "gap"
+            }
+          ]
+        }
+      ],
+      "evidence_gaps": [
+        {
+          "id": "G-JIT-1",
+          "severity": "blocking",
+          "summary": "No real V8/Wasm code has ever executed through the native JIT owner or the C++ provider on target. Evidence is a hand-written AArch64 static PIE fixture plus host-seam tests; jit_adapter.json records native_jit_execution=NOT_RUN and BP-T17-01..06 are all NOT_RUN. The last content_shell build with cyxia_native_runtime=true/cyxia_native_owner_trial=true (2026-12-15) is CONTENT_SHELL_PACKAGED_NOT_RUN and no profile-capture binds it.",
+          "anchors": [
+            {
+              "path": "ports/chromium/jit_adapter.json",
+              "token": "\"native_jit_execution\": \"NOT_RUN\"",
+              "line_hint": 220,
+              "role": "gap"
+            },
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "browser_execution=False, vm_probe=\"V8_RESERVE_AND_JIT_REWRITE_RETIRE\"",
+              "line_hint": 176,
+              "role": "gap"
+            },
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "\"production_acceptance\": False, \"browser_execution\": \"NOT_RUN\"",
+              "line_hint": 272,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-JIT-2",
+          "severity": "blocking",
+          "summary": "Cross-core publication is not evidenced. The browser-profile synthetic fixture is single-context, so execution history and publish ACK masks are both 4 (CPU2 only). jit.rs supports an ExecutionSet over CPU_CAPACITY and requires actual stop/ACK, but a target run with a second actual executor on another CPU (and a missing-ACK negative) is absent; the browser-profile feature closure does not include the group-parallel/dynamic-thread features that schedule a second context on CPU3.",
+          "anchors": [
+            {
+              "path": "tools/native_browser_runtime_fixture.py",
+              "token": "count, last = (2, 16) if self.browser_image else (1, 10)",
+              "line_hint": 267,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/Cargo.toml",
+              "token": "v0303-browser-profile = [\"v0303-browser-image-trial\"]",
+              "line_hint": 163,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/Cargo.toml",
+              "token": "v0303-group-parallel-trial = [\"v0303-native-owner-trial\"]",
+              "line_hint": 138,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-JIT-3",
+          "severity": "blocking",
+          "summary": "No entity-A53 cache/coherence/publication evidence. F01 explicitly requires physical A53 evidence for code publication/cache maintenance and says QEMU does not replace it; all current JIT runs are QEMU TCG or host seams. QEMU TCG evidence can only be process-flow evidence.",
+          "anchors": [
+            {
+              "path": "docs/design/v0.30.3/分册/F01_原生启动与平台HAL.md",
+              "token": "A53 的代码发布与缓存要求须有实体证据，模拟器不替代",
+              "line_hint": 139,
+              "role": "gap"
+            },
+            {
+              "path": "docs/implementation/v0303-v8-native-jit-wiring.md",
+              "token": "SOURCE_WIRING_NATIVE_PROVIDER_UNBOUND",
+              "line_hint": 70,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-JIT-4",
+          "severity": "blocking",
+          "summary": "Precise V8 opaque-reference retirement is incomplete. EndWrite marks every object untracked_references=true; a live-process RetireObject/RetireRange with referenced/untracked objects closes JIT entry and retains the request until full process retirement; the tombstone policy preserves VA for the VM lifetime and does not prove old stack/return/callback references ended. V8 GC/free-list/code-range allocator, Wasm concurrent jump-table patch/parallel GC and long-running bounded metadata still need adaptation and target evidence.",
+          "anchors": [
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs",
+              "token": "for object in self.header.jit.objects.iter_mut().flatten() { object.untracked_references = true; }",
+              "line_hint": 943,
+              "role": "gap"
+            },
+            {
+              "path": "kernel/src/arch/aarch64/production/signed_business/task_vm/jit.rs",
+              "token": "if referenced || !self.header.jit.writer_matches(request) {",
+              "line_hint": 970,
+              "role": "gap"
+            },
+            {
+              "path": "docs/implementation/v0303-native-jit-executor.md",
+              "token": "精确 V8 safepoint/stack/callback 退休接线尚未完成，不能称为完整 V8 GC 支持。",
+              "line_hint": 29,
+              "role": "gap"
+            },
+            {
+              "path": "docs/implementation/v0303-jit-page-retirement.md",
+              "token": "此策略不能关闭完整 V8 引用终结缺口。",
+              "line_hint": 52,
+              "role": "gap"
+            },
+            {
+              "path": "docs/design/v0.30.3/分册/F03_内存管理与地址空间.md",
+              "token": "完整进程退休的证据只能支持相应回收范围",
+              "line_hint": 147,
+              "role": "acceptance_source"
+            }
+          ]
+        },
+        {
+          "id": "G-JIT-5",
+          "severity": "blocking",
+          "summary": "Wasm coverage is undecided/frozen-unbound: the inventory's wasm_scope decision is ENABLED but CANDIDATE_UNBOUND, the profile binding features.wasm_scope remains UNBOUND, BP-T17-06 is CONDITIONAL on selected_build_enables_wasm, and no Wasm lazy/tier-up/concurrent-patch target evidence exists while jit_adapter says wasm_enabled=true.",
+          "anchors": [
+            {
+              "path": "ports/chromium/jit_write_inventory.json",
+              "token": "\"status\": \"CANDIDATE_NOT_FROZEN\"",
+              "line_hint": 4,
+              "role": "gap"
+            },
+            {
+              "path": "ports/chromium/profile_binding_candidates.json",
+              "token": "\"features.wasm_scope\"",
+              "line_hint": 57,
+              "role": "gap"
+            },
+            {
+              "path": "ports/chromium/jit_adapter.json",
+              "token": "\"wasm_enabled\": true",
+              "line_hint": 221,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "id": "G-JIT-6",
+          "severity": "blocking",
+          "summary": "Current documentation/status text lags the source and can mislead: v0303-v8-native-jit-wiring.md (baseline af39191e, before 44119c10) still says there is no native JIT provider fulfilling the contract, while 44119c10 added NativeJitOwner and the kernel JIT dispatch; jit_adapter.json still names status SOURCE_WIRING_NATIVE_PROVIDER_UNBOUND though the provider source exists. The blocker remains OPEN because no real V8 target execution exists, not because the provider source is absent.",
+          "anchors": [
+            {
+              "path": "docs/implementation/v0303-v8-native-jit-wiring.md",
+              "token": "SOURCE_WIRING_NATIVE_PROVIDER_UNBOUND",
+              "line_hint": 70,
+              "role": "gap"
+            },
+            {
+              "path": "ports/chromium/jit_adapter.json",
+              "token": "\"status\": \"SOURCE_WIRING_NATIVE_PROVIDER_UNBOUND\"",
+              "line_hint": 7,
+              "role": "gap"
+            }
+          ]
+        }
+      ],
+      "stale_or_superseded_evidence": [
+        {
+          "summary": "v0303-v8-native-jit-wiring.md baseline af39191e precedes 44119c10 (NativeJitOwner + kernel JIT dispatch), so its 'no native JIT provider' statement is historically superseded in source terms; the contract evidence (real V8 target execution) remains absent.",
+          "anchors": [
+            {
+              "path": "docs/implementation/v0303-v8-native-jit-wiring.md",
+              "token": "没有能兑现上述契约的 native JIT provider",
+              "line_hint": 68,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "summary": "b1_case_bindings.json (2026-12-09) still says BP-T17-01 blocked because 'source_inventory jit_integration_state=INCOMPLETE (3 JIT files only)' while jit_write_inventory.json now holds 140 enabled junctions; classification stays BLOCKED (real V8 not built), but the reason/evidence refs are stale.",
+          "anchors": [
+            {
+              "path": "ports/chromium/b1_case_bindings.json",
+              "token": "\"case_id\": \"BP-T17-01\"",
+              "line_hint": 48,
+              "role": "gap"
+            }
+          ]
+        },
+        {
+          "summary": "profile_binding_candidates.json still says v8.jit_write_inventory is 'WP-03 产出中' although the inventory artifact exists as CANDIDATE_NOT_FROZEN; the binding status may remain UNBOUND until G1, but the prose needs refresh.",
+          "anchors": [
+            {
+              "path": "ports/chromium/profile_binding_candidates.json",
+              "token": "\"v8.jit_write_inventory\"",
+              "line_hint": 55,
+              "role": "gap"
+            }
+          ]
+        }
+      ],
+      "next_slice": {
+        "id": "T10-JIT-S1",
+        "title": "browser-profile 多上下文（两 CPU）JIT 发布/改写/退休目标夹具：真实 ExecutionSet 双 CPU ACK + 缺 ACK 负控",
+        "why_smallest": "在 T10-PS-S1 的第二受保护上下文基础上，复用 jit.rs 已有的真实停止/ExecutionSet/SGI/TLB/代际 ACK 路径和 v0303-browser-vm.S 的既有 JIT 阶段。当前夹具只证明 CPU2 单核；双 CPU 执行集合是「跨核确认」最直接缺失的一格，且不依赖完整 V8 构建。",
+        "implementation_status": "PROPOSED_NOT_IMPLEMENTED",
+        "files": [
+          {
+            "path": "kernel/Cargo.toml",
+            "change": "复用 T10-PS-S1 的 opt-in browser-tree 组合（v0303-browser-profile + v0303-dynamic-thread-trial + v0303-group-parallel-trial）；先在编译期/宿主层确认第二上下文实际被调度到 GROUP_CPU+1 且 VM/JIT 共享同一 VM 的 ExecutionSet。"
+          },
+          {
+            "path": "kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime.rs",
+            "change": "核对 group-parallel 路径下的 runtime_child_cpu（GROUP_CPU+1，第 69-73 行）、runtime_prepare_child / runtime_complete_child、jit_allows_entry 对子线程的放行/阻止语义（写事务期间只有 writer 可进入）。"
+          },
+          {
+            "path": "tools/fixtures/v0303-browser-vm.S",
+            "change": "新增双上下文 JIT 阶段：子上下文在另一 CPU 进入并真正执行已发布代码页（或在共享控制页自旋/等待），父上下文随后发起二次改写 BeginWrite/EndWrite 与 Retire；记录 V0303_NATIVE_JIT_REPORT 的执行历史 mask、发布 ACK mask 同时含 CPU2 与 CPU3；可加固定开关让子上下文不响应 ACK 形成缺 ACK 负控。"
+          },
+          {
+            "path": "tools/native_browser_runtime_fixture.py",
+            "change": "BrowserProfileThreadWorkload（或 JIT SMP 变体）的 verify_extra 校验双 CPU 报告：exec_history_mask/publish_ack_mask 含两位；缺 ACK 模式必须保持不可执行、原请求保留并有界失败；再次发布恢复后旧地址取指失败（或新代码返回新值）。"
+          },
+          {
+            "path": "tests/host/test_chromium_browser_profile.py",
+            "change": "为双 CPU 报告和缺 ACK 负控新增正/负控（单 CPU mask、伪造 ACK、缺 ACK 仍开放执行均拒绝）。"
+          }
+        ],
+        "tests": [
+          "TMPDIR=/private/tmp RUSTC=$(rustup which rustc) python3 -B -m unittest -v tests.host.test_chromium_browser_profile tests.host.test_native_jit_owner tests.host.test_native_jit_tombstone tests.host.test_browser_runtime_vm",
+          "目标构建后：python3 -B tools/native_browser_runtime_fixture.py run（新双上下文 JIT 模式及缺 ACK 负控模式）"
+        ],
+        "target_fixture": "browser-profile + second protected context on CPU3 (opt-in trial feature), reusing v0303-browser-vm.S signed static PIE and the PUBLIC trust anchor; fixed schedule so the second CPU really enters the same VM; includes one deterministic missing-ACK mode. Not V8 and not a closure claim.",
+        "acceptance": [
+          "Target PASS capture: V0303_NATIVE_JIT_REPORT exec_history_mask and last publish ACK mask include both CPU2 and CPU3 bits; the second context actually executes the published/rewritten code (returns distinct old/new values); BeginWrite stops both CPUs and EndWrite/retire waits for both.",
+          "Missing-ACK mode: execution is not reopened while a required CPU generation has no ACK; the original request/key/pins are retained (no retry with new key), no physical reuse; after authority recovery the same request completes or stays retained per contract. No false PASS.",
+          "After retire, old code address faults/no executable alias; references zero at exit; VM live pages/reservations zero; the existing single-context report remains unchanged when the new mode is off.",
+          "This only proves multi-CPU protocol flow on QEMU synthetic code; real V8/Wasm and entity-A53 cache evidence are still required."
+        ],
+        "negative_controls": [
+          "missing ACK on one CPU keeps execution closed",
+          "stale/wrong ticket or revoked authority during publish refuses",
+          "retire while an execution reference is outstanding retains key and closes entry",
+          "single-CPU mask cannot be accepted as cross-CPU evidence"
+        ],
+        "dependencies": [
+          "T10-PS-S1 second protected context composition (T03/T02 metadata fix)",
+          "T09 shared mapping/remap/seal slice for any cross-process JIT alias or remap (not covered by this fixture)",
+          "Owner-approved chrome/content_shell build with cyxia_native_runtime=true + real V8/Wasm workload for closure",
+          "G1 freeze for v8.publication_contract / v8.jit_write_inventory"
+        ],
+        "does_not_close": "Cross-CPU synthetic-code evidence still leaves NATIVE_JIT_PUBLICATION_UNBOUND OPEN: closure needs actual V8 and Wasm publication/rewrite/publication/retirement through the strong provider on target, real A53 cache evidence, and negative controls against the real engine."
+      },
+      "closure_path_after_next_slice": [
+        {
+          "id": "T10-JIT-S2",
+          "title": "Real V8/Wasm target execution through the strong JitOwner provider",
+          "summary": "Owner-approved chrome (or interim content_shell) build with cyxia_native_runtime=true, cyxia_native_owner_trial=true and a distinct host/target toolchain. Run minimal JS and Wasm workloads under the signed browser-profile runtime; collect V0303_NATIVE_JIT_REPORT + per-case BP-T17-01..06 observations: first compile/publish, optimize/recompile/deopt, relocation/GC retirement, concurrent execution/migration, missing-ACK/timeout/exit, Wasm lazy/tier-up/jump-table patch. Negative controls on target: revoked authority, concurrent rewrite, retire while referenced, stale ticket. Acceptance: all applicable BP-T17 cases pass with exact build/input digests; judge independent; no JIT-less fallback."
+        },
+        {
+          "id": "T10-JIT-S3",
+          "title": "Retirement semantics for long-running V8 and entity A53 cache evidence",
+          "summary": "Replace whole-VM-close-on-RetireObject with precise V8 safepoint/stack/callback reference accounting (or an owner-approved scoped retention bound), cover V8 free-list/code-range allocator, single large objects, parallel GC and Wasm concurrent patching within bounded metadata; collect ARCH_A53 cache/coherence publication evidence per F01. Acceptance: BP-T17-03/04/05/06 evidence with zero leaked references/objects/tombstones at exit and no executable alias; hardware evidence separate from QEMU."
+        }
+      ]
+    }
+  }
+}

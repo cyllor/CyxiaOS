@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FEATURE = "v0303-browser-profile"
 SMALL = "cyxiaos-arm64-small-va"
 GIB = 1 << 30
+ENTRY_NAMES = ("content_shell", "chrome")
 require = layout.require
 
 
@@ -91,7 +92,7 @@ def bound_layout(dimensions, records):
             and private + owned <= ceiling and (tables, paths) == (123, 118),
             "Browser grant or physical/table capacity mismatch")
     ident, version, total, limit = metadata
-    require((ident, version, limit) == (0x4359584D45544131, 1, 512 * 1024)
+    require((ident, version, limit) == (0x4359584D45544131, 1, 576 * 1024)
             and vm_limit == 448 * 1024 and fork == 0 and min(pool_bytes, page_states, continuation) > 0
             and used == pool_bytes + page_states + continuation <= vm_limit and used < total <= limit,
             "Invalid browser VM or aggregate metadata charge")
@@ -134,8 +135,9 @@ def package_requirements(directory, expected):
     require(graph.pop("closure_sha256") == expected == package.elf.closure_digest(graph),
             "Runtime closure changed during check")
     objects, roots = graph["objects"], graph["entrypoints"]
-    require(len(roots) == 1 and roots[0] in objects and roots[0].endswith("/content_shell"),
-            "Expected one content_shell entry")
+    entry_name = roots[0].rsplit("/", 1)[-1] if len(roots) == 1 else ""
+    require(len(roots) == 1 and roots[0] in objects and entry_name in ENTRY_NAMES,
+            "Expected one content_shell or chrome entry")
     entry = roots[0]
     paths = loader.reachable(objects, roots)
     files = {objects[p]["sha256"]: objects[p]["bytes"] for p in paths}
@@ -163,7 +165,7 @@ def package_requirements(directory, expected):
         "distinct_startup_bytes": (sum(files.values()), image.MAX_FILE_PARTS * image.MAX_CONTAINER_BYTES),
         "entry_load_span_pages": (spans[entry_hash], image.BROWSER_IMAGE_PAGES),
     }
-    return dict(**verified, entry=entry, entry_bytes=files[entry_hash], entry_sha256=entry_hash,
+    return dict(**verified, target=entry_name, entry=entry, entry_bytes=files[entry_hash], entry_sha256=entry_hash,
                 startup_paths=len(paths), page_bytes=image.PAGE, rss_measured=False,
                 startup_distinct_load_span_pages=sum(spans.values()),
                 package_elf_paths=len(objects), package_bytes=sum(row["bytes"] for row in
