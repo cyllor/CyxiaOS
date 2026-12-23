@@ -7,11 +7,17 @@ pub const PAGE_SIZE: usize = 4096;
 pub const PAGES: usize = 4096;
 // Concurrent wallpaper, applets, and Chrome buffers need separate backing.
 // Preserve each process's 16 MiB virtual window and the single-client budget.
-const DESKTOP_CHROME: bool = cfg!(all(feature = "browser-wayland-session", feature = "cosmic-session"));
+const DESKTOP_CHROME: bool = cfg!(all(
+    feature = "browser-wayland-session",
+    feature = "cosmic-session"
+));
 pub const BACKING_PAGES: usize = if DESKTOP_CHROME { 8192 } else { PAGES };
 pub const OBJECTS: usize = if DESKTOP_CHROME {
     96
-} else if cfg!(any(feature = "cosmic-notifications-applet-v1", feature = "browser-wayland-session")) {
+} else if cfg!(any(
+    feature = "cosmic-notifications-applet-v1",
+    feature = "browser-wayland-session"
+)) {
     48
 } else if cfg!(feature = "cosmic-applets-v1") {
     32

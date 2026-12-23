@@ -20,7 +20,11 @@ static CYXIA_CDCF_BUILD_V1: DriverBuildStamp = DriverBuildStamp {
 
 #[cfg(all(feature = "v0199-local-native", feature = "prototype-runtime"))]
 compile_error!("prototype-runtime requires an isolated --no-default-features diagnostic build");
-#[cfg(all(feature = "full-os", not(target_arch = "x86_64"), not(all(target_arch = "aarch64", feature = "v0303-desktop-chrome-selftest"))))]
+#[cfg(all(
+    feature = "full-os",
+    not(target_arch = "x86_64"),
+    not(all(target_arch = "aarch64", feature = "v0303-desktop-chrome-selftest"))
+))]
 compile_error!("full-os is currently an explicit x86 runtime profile");
 
 #[cfg(any(

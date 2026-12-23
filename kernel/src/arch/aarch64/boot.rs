@@ -137,7 +137,10 @@ fn primary_services(info: BootInfo) -> ! {
                 log(b"USER_HEAP_RESERVED 24MiB BOOTSTRAP\n");
                 #[cfg(feature = "v0303-desktop-chrome-selftest")]
                 log(b"USER_HEAP_RESERVED 192MiB BOOTSTRAP\n");
-                #[cfg(all(feature = "v0303-browser-wayland-selftest", not(feature = "v0303-desktop-chrome-selftest")))]
+                #[cfg(all(
+                    feature = "v0303-browser-wayland-selftest",
+                    not(feature = "v0303-desktop-chrome-selftest")
+                ))]
                 log(b"USER_HEAP_RESERVED 144MiB BOOTSTRAP\n");
                 #[cfg(not(any(
                     feature = "large-memory",
@@ -145,7 +148,10 @@ fn primary_services(info: BootInfo) -> ! {
                     feature = "v0303-browser-wayland-selftest"
                 )))]
                 log(b"USER_HEAP_RESERVED 64MiB BOOTSTRAP\n");
-                #[cfg(all(feature = "large-memory", not(feature = "v0303-desktop-chrome-selftest")))]
+                #[cfg(all(
+                    feature = "large-memory",
+                    not(feature = "v0303-desktop-chrome-selftest")
+                ))]
                 log(b"USER_HEAP_RESERVED 128MiB BOOTSTRAP\n");
             }
             Err(_) => log(b"USER_HEAP_UNAVAILABLE BOOTSTRAP\n"),
@@ -154,7 +160,10 @@ fn primary_services(info: BootInfo) -> ! {
         match exec_memory::init(&mut info) {
             #[cfg(feature = "v0303-desktop-chrome-selftest")]
             Ok(()) => log(b"EXEC_MEMORY_RESERVED 256MiB BOOTSTRAP\n"),
-            #[cfg(all(feature = "v0303-browser-wayland-selftest", not(feature = "v0303-desktop-chrome-selftest")))]
+            #[cfg(all(
+                feature = "v0303-browser-wayland-selftest",
+                not(feature = "v0303-desktop-chrome-selftest")
+            ))]
             Ok(()) => log(b"EXEC_MEMORY_RESERVED 64MiB BOOTSTRAP\n"),
             #[cfg(feature = "v0303-browser-x11-selftest")]
             Ok(()) => log(b"EXEC_MEMORY_RESERVED 12MiB BOOTSTRAP\n"),

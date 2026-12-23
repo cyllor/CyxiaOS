@@ -302,10 +302,19 @@ pub fn build() {
         let mut total = 0usize;
         let wayland = env::var_os("CARGO_FEATURE_V0303_BROWSER_WAYLAND_SELFTEST").is_some();
         let desktop_clients = [
-            "dbus-daemon", "dbus-send", "cosmic-session", "cosmic-panel", "cosmic-bg",
-            "cosmic-settings-daemon", "cosmic-notifications",
-            "cosmic-applet-time", "cosmic-applet-workspaces",
-            "cosmic-applet-network", "cyxia-nm-shim", "netstate-probe", "chromium-launcher",
+            "dbus-daemon",
+            "dbus-send",
+            "cosmic-session",
+            "cosmic-panel",
+            "cosmic-bg",
+            "cosmic-settings-daemon",
+            "cosmic-notifications",
+            "cosmic-applet-time",
+            "cosmic-applet-workspaces",
+            "cosmic-applet-network",
+            "cyxia-nm-shim",
+            "netstate-probe",
+            "chromium-launcher",
         ];
         for name in [
             "probe",
@@ -370,7 +379,10 @@ pub fn build() {
             "gtk-probe",
             "pcmanfm",
             "lxpanel",
-        ].into_iter().chain(desktop_clients.into_iter().filter(|_| desktop_trial())) {
+        ]
+        .into_iter()
+        .chain(desktop_clients.into_iter().filter(|_| desktop_trial()))
+        {
             let wayland_program = matches!(name, "cosmic-comp" | "wayland-client-probe")
                 || desktop_trial() && desktop_clients.contains(&name);
             // Never pull the X server/window manager from a reused SDK into a
