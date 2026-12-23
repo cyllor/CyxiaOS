@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+from calendar import timegm
+from datetime import datetime
 from hashlib import sha256
 import json
 import math
@@ -31,6 +33,10 @@ try:
 except ImportError:
     from elf64 import decode as decode_elf, require, symbol
     from transport import FrameDecoder
+try:
+    from .v0303_host_sched_samples import HostSchedSamples
+except ImportError:
+    from v0303_host_sched_samples import HostSchedSamples
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +61,10 @@ TRACE_LOSS_BOUND = 4096
 # samples can fall within one 500 ms Sleep. Three span a full period.
 PERIODIC_PROGRESS_SAMPLES = 3
 TIMEOUT_SECONDS = 90
+# Upper bound for the "four vCPU threads exist" readiness poll before the
+# main-only renice.  The wait is charged to the TIMEOUT_SECONDS deadline,
+# which started at Popen; it never extends that deadline.
+RENICE_VCPU_WAIT_SECONDS = 1.0
 # Structured non-PASS failure labels. They are diagnostic only: the verdict
 # stays FAIL with the original error text, timeout, failed evidence and one
 # cold boot per case. None of these labels is a PASS, retry, or relaxed gate.
@@ -64,9 +74,10 @@ GUEST_CONTRACT = "GUEST_CONTRACT"
 EVIDENCE_INCONCLUSIVE = "EVIDENCE_INCONCLUSIVE"
 HOST_OR_VERIFIER_FAILURE = "HOST_OR_VERIFIER_FAILURE"
 MULTIPLE_NON_PASS_CAUSES = "MULTIPLE_NON_PASS_CAUSES"
+TREATMENT_INVALID = "TREATMENT_INVALID"
 FAILURE_CLASSES = frozenset({TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT,
                              EVIDENCE_INCONCLUSIVE, HOST_OR_VERIFIER_FAILURE,
-                             MULTIPLE_NON_PASS_CAUSES})
+                             MULTIPLE_NON_PASS_CAUSES, TREATMENT_INVALID})
 # Entry to the existing workflow host-phase telemetry. The proxy is recorded
 # separately by tools/realtime_ci_inputs.py host-phase and is never an RT
 # verdict input, threshold, or retry signal.
@@ -133,6 +144,14 @@ class EvidenceFailure(ValueError):
     """UART/QMP evidence is incomplete, corrupt or unusable (a ValueError)."""
 
 
+class TreatmentInvalidFailure(ValueError):
+    """The main-only renice treatment could not be verified (never a PASS).
+
+    This is a treatment-validity failure, not an efficacy or guest-contract
+    verdict: the case stays FAIL with failure_class TREATMENT_INVALID.
+    """
+
+
 def guest_require(condition, message):
     if not condition:
         raise GuestContractFailure(message)
@@ -146,6 +165,8 @@ def evidence_require(condition, message):
 def classify_failure(error, *, default=EVIDENCE_INCONCLUSIVE):
     """Explain an existing non-PASS error; never change the verdict or error text."""
     message = str(error)
+    if isinstance(error, TreatmentInvalidFailure):
+        return TREATMENT_INVALID
     if isinstance(error, TraceLossFailure) or "bounded real-time trace overflow" in message:
         return TRACE_LOSS
     if isinstance(error, TimeoutError):
@@ -187,6 +208,126 @@ def digest(path):
 
 def write_json(path, value):
     Path(path).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def thread_nice_snapshot(pid):
+    """Read only whitelisted scheduler fields for each QEMU host thread.
+
+    A bad or truncated per-thread record skips that thread only; the count of
+    skipped entries is kept.  An unreadable /proc is not fatal here.
+    """
+    try:
+        names = os.listdir(f"/proc/{pid}/task")
+    except OSError:
+        return {"pid": pid, "available": False, "at_monotonic": time.monotonic(),
+                "threads": [], "unreadable": 0}
+    tids = []
+    unreadable = 0
+    for name in names:
+        try:
+            tids.append(int(name))
+        except (TypeError, ValueError):
+            unreadable += 1
+    threads = []
+    for tid in sorted(tids):
+        try:
+            stat = Path(f"/proc/{pid}/task/{tid}/stat").read_bytes()
+            comm = Path(f"/proc/{pid}/task/{tid}/comm").read_text().strip()
+            fields = stat.rsplit(b")", 1)[1].split()
+            threads.append({"tid": tid, "comm": comm, "state": fields[0].decode("ascii"),
+                            "priority": int(fields[15]), "nice": int(fields[16]),
+                            "num_threads": int(fields[17]), "starttime": int(fields[19])})
+        except (OSError, IndexError, ValueError):
+            unreadable += 1
+            continue
+    return {"pid": pid, "available": True, "at_monotonic": time.monotonic(),
+            "threads": threads, "unreadable": unreadable}
+
+
+def vcpu_threads(snapshot):
+    """The mttcg vCPU threads this run's -smp 4 must have created."""
+    return [row for row in snapshot["threads"]
+            if re.fullmatch(r"CPU \d+/TCG", row["comm"])]
+
+
+def mark_treatment_invalid(result, reason):
+    """Record a fail-closed treatment-validity failure (never a PASS)."""
+    result["qemu_main_only"] = False
+    result["qemu_treatment_valid"] = False
+    result["qemu_treatment_invalid_reason"] = reason
+    result.setdefault("qemu_main_renice_rc", None)
+    return False
+
+
+def renice_main_after_vcpu_ready(pid, result, timeout=RENICE_VCPU_WAIT_SECONDS):
+    """Raise only tid==pid, after the four vCPU threads already exist.
+
+    The readiness wait is capped at RENICE_VCPU_WAIT_SECONDS and charged to
+    the already-running TIMEOUT_SECONDS deadline (which is never extended).
+    Any missing precondition or failed readback is recorded as a
+    treatment-validity failure, not an efficacy verdict.
+    """
+    timeout = min(max(float(timeout), 0.0), RENICE_VCPU_WAIT_SECONDS)
+    started = time.monotonic()
+    limit = started + timeout
+    before = thread_nice_snapshot(pid)
+    while (before.get("available") and len(vcpu_threads(before)) != 4
+           and time.monotonic() < limit):
+        time.sleep(0.01)
+        before = thread_nice_snapshot(pid)
+    result["qemu_thread_nice_before_renice"] = before
+    result["qemu_main_renice_wait_ms"] = round(
+        max(time.monotonic() - started, 0.0) * 1000.0, 3)
+    main_before = next((row for row in before["threads"] if row["tid"] == pid), None)
+    vcpus_before = vcpu_threads(before)
+    if not before.get("available"):
+        return mark_treatment_invalid(result, "thread nice snapshot unavailable")
+    if main_before is None:
+        return mark_treatment_invalid(result, "main thread missing from snapshot")
+    if main_before["nice"] != 0:
+        return mark_treatment_invalid(result, "main thread nice is not 0 before renice")
+    if len(vcpus_before) != 4:
+        return mark_treatment_invalid(
+            result, "expected 4 vCPU threads, found %d" % len(vcpus_before))
+    if any(row["nice"] != 0 for row in vcpus_before):
+        return mark_treatment_invalid(result, "a vCPU thread has non-zero nice before renice")
+    result["qemu_main_renice_requested_nice"] = -10
+    result["qemu_renice_monotonic"] = time.monotonic()
+    command_started = time.monotonic()
+    try:
+        result["qemu_main_renice_rc"] = subprocess.run(
+            ["sudo", "-n", "renice", "-n", "-10", "-p", str(pid)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode
+    except OSError as error:
+        result["qemu_main_renice_rc"] = None
+        result["qemu_main_renice_error"] = type(error).__name__
+    except subprocess.TimeoutExpired as error:
+        result["qemu_main_renice_rc"] = None
+        result["qemu_main_renice_error"] = type(error).__name__
+    result["qemu_main_renice_command_ms"] = round(
+        max(time.monotonic() - command_started, 0.0) * 1000.0, 3)
+    after = thread_nice_snapshot(pid)
+    result["qemu_thread_nice_after_renice"] = after
+    if result.get("qemu_main_renice_rc") != 0:
+        return mark_treatment_invalid(
+            result, "sudo -n renice failed (rc=%r)" % (result.get("qemu_main_renice_rc"),))
+    if not after.get("available"):
+        return mark_treatment_invalid(result, "thread nice snapshot unavailable after renice")
+    main_after = next((row for row in after["threads"] if row["tid"] == pid), None)
+    vcpus_after = vcpu_threads(after)
+    if main_after is None:
+        return mark_treatment_invalid(result, "main thread missing after renice")
+    if main_after["nice"] != -10:
+        return mark_treatment_invalid(
+            result, "main thread nice after renice is %d, not -10" % main_after["nice"])
+    if len(vcpus_after) != 4:
+        return mark_treatment_invalid(
+            result, "expected 4 vCPU threads after renice, found %d" % len(vcpus_after))
+    if any(row["nice"] != 0 for row in vcpus_after):
+        return mark_treatment_invalid(result, "a vCPU thread has non-zero nice after renice")
+    result["qemu_main_only"] = True
+    result["qemu_treatment_valid"] = True
+    return True
 
 
 def payload_row(payload):
@@ -1369,6 +1510,159 @@ def capture_failure_observations(qmp, kernel, output):
     return result
 
 
+# Diagnostic QEMU timer trace for the budget-off case only.  These four
+# events exist in QEMU 10.2.2's default log backend (verified with
+# `qemu-system-aarch64 -trace help`); no wildcard or unlisted event is used.
+# The patch is for the diagnostic worktree: it is not a verdict input and
+# must not become the default production run profile.
+QEMU_TIMER_TRACE_EVENTS = ("arm_gt_recalc", "arm_gt_update_irq",
+                           "gic_update_bestirq", "gic_update_set_irq")
+QEMU_TIMER_TRACE = "qemu-trace.log"
+QEMU_TIMER_TRACE_ANALYSIS = "qemu-trace-analysis.json"
+TRACE_ARM = re.compile(
+    r"^(\S+Z) arm_gt_recalc gt recalc: timer (\d+) next tick 0x([0-9a-f]+)$")
+TRACE_UPDATE = re.compile(
+    r"^(\S+Z) arm_gt_update_irq gt_update_irq: timer (\d+) irqstate (\d+)$")
+TRACE_BESTIRQ = re.compile(
+    r"^(\S+Z) gic_update_bestirq (cpu|vcpu) (\d+) irq (\d+) priority (\d+) "
+    r"cpu priority mask (\d+) cpu running priority (\d+)$")
+TRACE_SETIRQ = re.compile(
+    r"^(\S+Z) gic_update_set_irq cpu\[(\d+)\]: (irq|fiq) = (\d+)$")
+
+
+def trace_timestamp_us(stamp):
+    """Turn a QEMU -msg timestamp=on UTC prefix into integer microseconds."""
+    moment = datetime.fromisoformat(stamp[:-1] + "+00:00")
+    return timegm(moment.timetuple()) * 1_000_000 + moment.microsecond
+
+
+def summarize_qemu_timer_trace(path, result):
+    """Summarize the budget-off trace without touching the verdict.
+
+    arm_gt_recalc's nexttick is the guest counter value passed to timer_mod,
+    so it can be compared directly with the recorded deadline tick.  The
+    event carries no CPU field: a paired interval is marked ambiguous when
+    several recorded deadlines are awaiting their first expiry at once.
+    """
+    path = Path(path)
+    samples = result.get("liveness_samples") or []
+    sample = samples[-1] if samples else {}
+    detail = sample.get("general_budget_detail") or []
+    entries = sample.get("last_timer_irq_entry_tick") or []
+    records = {}
+    for slot, words in enumerate(detail):
+        if not (isinstance(words, list) and len(words) >= 3
+                and isinstance(words[2], int) and words[2] > 0):
+            continue
+        entry = entries[slot] if slot < len(entries) else None
+        records[words[2]] = {
+            "slot": slot, "deadline_tick": words[2], "deadline_hex": hex(words[2]),
+            "guest_deadline_to_vector_ns":
+                (entry - words[2]) * 16 if isinstance(entry, int) and entry >= words[2] else None,
+            "arm_timestamp": None, "recalc_host_ns": None,
+            "expiry_timestamp": None, "gic_bestirq_cpu": None,
+            "gic_bestirq_timestamp": None, "gic_set_irq_timestamp": None,
+            "arm_gt_update_irq_timestamp": None, "ambiguity": 0,
+        }
+    state = {tick: {"arm_us": None, "expiry_us": None, "bestirq_cpu": None,
+                    "bestirq_us": None} for tick in records}
+    counts = {name: 0 for name in QEMU_TIMER_TRACE_EVENTS}
+    summary = {"kind": "CYXIA_QEMU_TIMER_TRACE", "file": path.name,
+               "bytes": path.stat().st_size, "lines": 0, "event_counts": counts,
+               "expiry_markers": 0, "first_timestamp": None, "last_timestamp": None,
+               "deadlines": [],
+               "note": "post-verdict diagnostic; host timestamps use the trace UTC prefix "
+                       "and all intervals are within-trace differences"}
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            summary["lines"] += 1
+            line = line.rstrip("\n")
+            match = TRACE_ARM.match(line)
+            if match:
+                counts["arm_gt_recalc"] += 1
+                stamp = match.group(1)
+                timer, ticks = int(match.group(2)), int(match.group(3), 16)
+                summary["first_timestamp"] = summary["first_timestamp"] or stamp
+                summary["last_timestamp"] = stamp
+                if timer == 0 and ticks in records:
+                    records[ticks]["arm_timestamp"] = stamp
+                    state[ticks]["arm_us"] = trace_timestamp_us(stamp)
+                elif timer == 0 and ticks == 0xFFFFFFFFFFFFFFFF:
+                    summary["expiry_markers"] += 1
+                    waiting = [tick for tick, value in state.items()
+                               if value["arm_us"] is not None and value["expiry_us"] is None]
+                    now = trace_timestamp_us(stamp)
+                    for tick in waiting:
+                        record, current = records[tick], state[tick]
+                        current["expiry_us"] = now
+                        record["expiry_timestamp"] = stamp
+                        record["recalc_host_ns"] = (now - current["arm_us"]) * 1000
+                        record["ambiguity"] += int(len(waiting) > 1)
+                continue
+            match = TRACE_UPDATE.match(line)
+            if match:
+                counts["arm_gt_update_irq"] += 1
+                stamp = match.group(1)
+                summary["first_timestamp"] = summary["first_timestamp"] or stamp
+                summary["last_timestamp"] = stamp
+                if int(match.group(2)) == 0 and int(match.group(3)) == 1:
+                    now = trace_timestamp_us(stamp)
+                    for tick, value in state.items():
+                        if (value["expiry_us"] is not None and now >= value["expiry_us"]
+                                and records[tick]["arm_gt_update_irq_timestamp"] is None):
+                            records[tick]["arm_gt_update_irq_timestamp"] = stamp
+                continue
+            match = TRACE_BESTIRQ.match(line)
+            if match:
+                counts["gic_update_bestirq"] += 1
+                stamp = match.group(1)
+                summary["first_timestamp"] = summary["first_timestamp"] or stamp
+                summary["last_timestamp"] = stamp
+                if int(match.group(4)) == 30:
+                    now = trace_timestamp_us(stamp)
+                    waiting = [tick for tick, value in state.items()
+                               if value["expiry_us"] is not None and now >= value["expiry_us"]
+                               and records[tick]["gic_bestirq_timestamp"] is None]
+                    for tick in waiting:
+                        records[tick]["gic_bestirq_cpu"] = int(match.group(3))
+                        records[tick]["gic_bestirq_timestamp"] = stamp
+                        state[tick]["bestirq_cpu"] = int(match.group(3))
+                        state[tick]["bestirq_us"] = now
+                        records[tick]["ambiguity"] += int(len(waiting) > 1)
+                continue
+            match = TRACE_SETIRQ.match(line)
+            if match:
+                counts["gic_update_set_irq"] += 1
+                stamp = match.group(1)
+                summary["first_timestamp"] = summary["first_timestamp"] or stamp
+                summary["last_timestamp"] = stamp
+                if match.group(3) == "irq" and int(match.group(4)) == 1:
+                    now = trace_timestamp_us(stamp)
+                    for tick, value in state.items():
+                        if (value["bestirq_us"] is not None and now >= value["bestirq_us"]
+                                and value["bestirq_cpu"] == int(match.group(2))
+                                and records[tick]["gic_set_irq_timestamp"] is None):
+                            records[tick]["gic_set_irq_timestamp"] = stamp
+                continue
+    summary["deadlines"] = sorted(records.values(), key=lambda item: item["slot"])
+    return summary
+
+
+def record_qemu_timer_trace(path, result, output):
+    """Always record trace presence; analyze only a FAIL with a nonempty trace."""
+    path = Path(path)
+    info = {"enabled": True, "file": path.name,
+            "bytes": path.stat().st_size if path.exists() else 0}
+    if result.get("status") != "FAIL" or info["bytes"] == 0:
+        return info
+    analysis_path = output / QEMU_TIMER_TRACE_ANALYSIS
+    analysis_path.write_text(json.dumps(summarize_qemu_timer_trace(path, result),
+                                        indent=2) + "\n")
+    info["analysis"] = analysis_path.name
+    info["analysis_bytes"] = analysis_path.stat().st_size
+    return info
+
+
 def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_plane="off"):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
@@ -1383,6 +1677,14 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     retired_location = None
     retire_reason_location = None
     scheduler_budget_error_location = None
+    scheduler_budget_context_location = None
+    general_budget_detail_location = None
+    last_timer_irq_tick_location = None
+    last_timer_irq_entry_tick_location = None
+    last_exception_kind_location = None
+    last_exception_tick_location = None
+    last_sync_exception_tick_location = None
+    last_timer_irq_spsr_location = None
     if case == "budget" and locations:
         raw_kernel = Path(kernel).read_bytes()
         retired_location = symbol(
@@ -1393,13 +1695,36 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             [load for load in decode_elf(raw_kernel)["segments"] if load["type"] == 1])
         scheduler_budget_error_location = symbol_containing(
             raw_kernel, b"SCHEDULER_BUDGET_ERROR")
+        scheduler_budget_context_location = symbol_containing(
+            raw_kernel, b"SCHEDULER_BUDGET_CONTEXT")
+        general_budget_detail_location = symbol_containing(
+            raw_kernel, b"GENERAL_BUDGET_RECEIPT_DETAIL")
+        last_timer_irq_tick_location = symbol_containing(
+            raw_kernel, b"LAST_TIMER_IRQ_TICK")
+        last_timer_irq_entry_tick_location = symbol_containing(
+            raw_kernel, b"LAST_TIMER_IRQ_ENTRY_TICK")
+        last_timer_irq_spsr_location = symbol_containing(
+            raw_kernel, b"LAST_TIMER_IRQ_SPSR")
+        last_exception_kind_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_KIND")
+        last_exception_tick_location = symbol_containing(raw_kernel, b"LAST_EXCEPTION_TICK")
+        last_sync_exception_tick_location = symbol_containing(raw_kernel, b"LAST_SYNC_EXCEPTION_TICK")
     genesis.verify_image(fixture / "seed.raw", catalog=fixture / "catalog",
                          public_key=fixture / "bootstrap-public.bin")
     disk = output / "disposable.raw"
     copy_sparse(fixture / "seed.raw", disk)
     command = qemu_args(str(qemu_binary), "", kernel, 0, scratch=disk, nic=False, rng=True, qmp_stdio=True)
+    # QEMU 10.2.2 names per-thread comm only when debug-threads is enabled;
+    # without it every /proc/<pid>/task/*/comm is the truncated process name.
+    command += ["-name", "debug-threads=on"]
     command[command.index("-m") + 1] = str(boot_ram_mib(kernel.read_bytes())) + "M"
     command += ["-L", str(qemu_source / "pc-bios")]
+    trace_path = None
+    if (case, control_plane) == ("budget", "off"):
+        trace_path = output / QEMU_TIMER_TRACE
+        command += ["-msg", "timestamp=on"]
+        for event in QEMU_TIMER_TRACE_EVENTS:
+            command += ["-trace", "enable=" + event]
+        command += ["-D", str(trace_path)]
     result = {"status": "FAIL", "case": case, "guest_execution": False,
               "control_plane_contract": control_plane,
               "command": command, "timeout_seconds": TIMEOUT_SECONDS,
@@ -1408,7 +1733,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
               "host_telemetry": dict(HOST_TELEMETRY)}
     raw_serial, serial, events, probes = bytearray(), bytearray(), [], {}
     decoder = FrameDecoder()
-    proc = transport = qmp = None
+    proc = transport = qmp = pid = None
+    host_sched = None
 
     def serial_read():
         chunk = base64.b64decode(qmp.execute("ringbuf-read", {
@@ -1440,12 +1766,29 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         try:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=stderr, bufsize=0)
+            pid = getattr(proc, "pid", None)
+            result["qemu_popen_monotonic"] = time.monotonic()
+            if pid is not None and Path("/proc").is_dir():
+                try:
+                    host_sched = HostSchedSamples(pid)
+                    host_sched.observe(phase="start")
+                except Exception as error:  # diagnostic only; never changes the verdict
+                    host_sched = None
+                    result["host_sched_error"] = type(error).__name__
             deadline = time.monotonic() + TIMEOUT_SECONDS
             transport = PipeTransport(proc)
             qmp = Qmp(transport, deadline=deadline)
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
+            if pid is not None:
+                result["qemu_thread_nice_after_greeting"] = thread_nice_snapshot(pid)
             qmp.execute("qmp_capabilities")
+            # From here on the vCPUs exist and the guest has been running; the
+            # flag means the registered observation window was entered.
             result["guest_execution"] = True
+            if pid is not None:
+                result["qemu_capabilities_monotonic"] = time.monotonic()
+                if not renice_main_after_vcpu_ready(pid, result):
+                    raise TreatmentInvalidFailure("main-only renice was not verified")
             liveness_started = time.monotonic()
             liveness_next = liveness_started
             while time.monotonic() < deadline:
@@ -1487,6 +1830,82 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                         budget_error_path.read_bytes())
                     sample["scheduler_budget_error"] = [
                         list(words[index:index + 4]) for index in range(0, len(words), 4)]
+                    context_path = output / "liveness-scheduler-budget-context.bin"
+                    qmp.execute("pmemsave", {
+                        "val": scheduler_budget_context_location["pa"],
+                        "size": scheduler_budget_context_location["size"],
+                        "filename": str(context_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (scheduler_budget_context_location["size"] // 8),
+                        context_path.read_bytes())
+                    sample["scheduler_budget_context"] = [
+                        list(words[index:index + 8]) for index in range(0, len(words), 8)]
+                    detail_path = output / "liveness-general-budget-detail.bin"
+                    qmp.execute("pmemsave", {
+                        "val": general_budget_detail_location["pa"],
+                        "size": general_budget_detail_location["size"],
+                        "filename": str(detail_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (general_budget_detail_location["size"] // 8),
+                        detail_path.read_bytes())
+                    sample["general_budget_detail"] = [
+                        list(words[index:index + 8]) for index in range(0, len(words), 8)]
+                    irq_tick_path = output / "liveness-last-timer-irq-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_timer_irq_tick_location["pa"],
+                        "size": last_timer_irq_tick_location["size"],
+                        "filename": str(irq_tick_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (last_timer_irq_tick_location["size"] // 8),
+                        irq_tick_path.read_bytes())
+                    sample["last_timer_irq_tick"] = list(words)
+                    irq_entry_path = output / "liveness-last-timer-irq-entry-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_timer_irq_entry_tick_location["pa"],
+                        "size": last_timer_irq_entry_tick_location["size"],
+                        "filename": str(irq_entry_path)})
+                    words = struct.unpack(
+                        "<%dQ" % (last_timer_irq_entry_tick_location["size"] // 8),
+                        irq_entry_path.read_bytes())
+                    sample["last_timer_irq_entry_tick"] = list(words)
+                    exception_kind_path = output / "liveness-last-exception-kind.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_exception_kind_location["pa"],
+                        "size": last_exception_kind_location["size"],
+                        "filename": str(exception_kind_path)})
+                    sample["last_exception_kind"] = list(struct.unpack(
+                        "<%dQ" % (last_exception_kind_location["size"] // 8),
+                        exception_kind_path.read_bytes()))
+                    exception_tick_path = output / "liveness-last-exception-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_exception_tick_location["pa"],
+                        "size": last_exception_tick_location["size"],
+                        "filename": str(exception_tick_path)})
+                    sample["last_exception_tick"] = list(struct.unpack(
+                        "<%dQ" % (last_exception_tick_location["size"] // 8),
+                        exception_tick_path.read_bytes()))
+                    sync_tick_path = output / "liveness-last-sync-exception-tick.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_sync_exception_tick_location["pa"],
+                        "size": last_sync_exception_tick_location["size"],
+                        "filename": str(sync_tick_path)})
+                    sample["last_sync_exception_tick"] = list(struct.unpack(
+                        "<%dQ" % (last_sync_exception_tick_location["size"] // 8),
+                        sync_tick_path.read_bytes()))
+                    irq_spsr_path = output / "liveness-last-timer-irq-spsr.bin"
+                    qmp.execute("pmemsave", {
+                        "val": last_timer_irq_spsr_location["pa"],
+                        "size": last_timer_irq_spsr_location["size"],
+                        "filename": str(irq_spsr_path)})
+                    sample["last_timer_irq_spsr"] = list(struct.unpack(
+                        "<%dQ" % (last_timer_irq_spsr_location["size"] // 8),
+                        irq_spsr_path.read_bytes()))
+                    # The static starts at zero, and a clean EL0 PSTATE can also
+                    # be zero. Only a nonzero vector-entry tick proves that this
+                    # slot took a kind9 entry; never read the raw word as
+                    # evidence of I=0 without this gate.
+                    sample["last_timer_irq_spsr_valid"] = [
+                        entry != 0 for entry in sample["last_timer_irq_entry_tick"]]
                     result.setdefault("liveness_samples", []).append(sample)
                     liveness_next = time.monotonic() + 1.0
                 if candidate():
@@ -1500,6 +1919,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                             qmp, serial_read, decoder, events, snapshot, deadline)
                     else:
                         freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+                    if host_sched is not None:
+                        host_sched.observe(phase="stopped")
                     # Read after the final stop to keep the guest observation window unchanged.
                     qmp.execute("query-status")
                     qmp.execute("query-cpus-fast")
@@ -1513,6 +1934,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     result.update(status="PASS", verdict=verdict, probes=probe_results)
                     break
                 require(proc.poll() is None, "QEMU exited before the registered outcome")
+                if host_sched is not None:
+                    host_sched.observe(phase="poll")
                 time.sleep(0.05)
             else:
                 raise TimeoutError("fixed native run did not reach the registered outcome")
@@ -1533,6 +1956,10 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         finally:
             if qmp:
                 qmp.deadline = None
+            if pid is not None and proc is not None and proc.poll() is None:
+                result["qemu_thread_nice_before_shutdown"] = thread_nice_snapshot(pid)
+            if host_sched is not None:
+                host_sched.observe(phase="shutdown")
             if proc:
                 shutdown(proc, qmp)
                 result["qemu_exit"] = proc.returncode
@@ -1550,7 +1977,27 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
         result.update(status="FAIL", error="QEMU shutdown or final UART extent differs",
                       failure_class=EVIDENCE_INCONCLUSIVE)
+    if host_sched is not None:
+        try:
+            (output / "host-sched-samples.jsonl").write_text("".join(
+                json.dumps(row) + "\n" for row in host_sched.samples))
+            (output / "host-sched-meta.json").write_text(
+                json.dumps(host_sched.evidence()) + "\n")
+            result["host_sched_samples"] = {
+                "file": "host-sched-samples.jsonl", "meta_file": "host-sched-meta.json",
+                "count": len(host_sched.samples),
+                "limit_reached": host_sched.limit_reached,
+                "total_sample_cost_ns": host_sched.evidence()["total_sample_cost_ns"],
+                "diagnostic_only": True}
+        except (OSError, TypeError, ValueError) as error:
+            result["host_sched_samples"] = {"unavailable": type(error).__name__}
     annotate_startup_wait(output, result)
+    if trace_path is not None:
+        try:
+            result["qemu_trace"] = record_qemu_timer_trace(trace_path, result, output)
+        except Exception as error:  # diagnostic only: it must not change a verdict
+            result["qemu_trace"] = {"enabled": True, "file": trace_path.name,
+                                    "error": str(error)}
     write_json(output / "run.json", result)
     return result
 
