@@ -81,3 +81,15 @@ NMSHIM_PROBE done result=OK
   down 后 900ms / up 后 700ms dwell（`nmshim-probe-build-v2`）后 v4/v5 观察到完整
   信号序列。说明 poll 型 StateChanged 对“状态存在短于 250ms 的瞬间”会漏，是设计限制。
 - 未 QEMU 验证 WiFi/VPN/UI；未改这些。
+
+## 补记（lane5）：full-session Nomem 已查明并修复
+
+上节 §3 的 "session process ledger 空位不足" 解释不准确：`ai system` 显示
+process ledger 14 granted / free_pages=208，**真正缺的是 executable arena**：
+`AI_DOMAIN name=elf grant_units=64248` of 65536（free 1288 pages），旧 probe 需
+1352 pages。把 probe `[profile.release]` 设 opt-level=s/lto/panic=abort/strip 后
+（build-v3，2,542,032 B，1135 pages incl stack），full cosmic-session（无 --direct）
+`nmshim-session-v7` strict validate + QEMU **PASS**。wired UI popup 也截图验证：
+`nmshim-ui-v2/popup.ppm` 显示 cyxia-wired / IPv4 10.0.2.15 / Connected；点击 wired
+行无变化、无 shim 调用（无 connect/disconnect 入口）。详见
+`v0303-cosmic-nmshim-full-session-20261223.md`。

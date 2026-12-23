@@ -332,6 +332,7 @@ impl Shell {
                         // v0303-cosmic-net-internet (kernel/build/os.rs); the
                         // whitelist itself grants no network authority.
                         "net-web-probe" => "net-web-probe",
+                        "resolv-probe" => "resolv-probe",
                         "net-tls-probe" => "net-tls-probe",
                         "cyxia-nm-shim" => "cyxia-nm-shim",
                         "nmshim-probe" => "nmshim-probe",

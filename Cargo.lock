@@ -201,6 +201,7 @@ dependencies = [
 name = "cyxia-net-transport"
 version = "0.1.0"
 dependencies = [
+ "cyxia-ai-fs",
  "cyxia-contracts",
  "cyxia-driver-virtio",
  "cyxia-kernel-core",

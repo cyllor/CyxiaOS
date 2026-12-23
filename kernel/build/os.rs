@@ -274,6 +274,8 @@ fn catalog(root: &Path, out: &Path) {
         // It is an ELF probe, not a Desktop/rootfs asset; the feature is a
         // prerequisite for its immutable-image authority in user.rs.
         names.push("net-web-probe");
+        // Userspace A resolver helper probe (/proc/cyxia/network-dns only).
+        names.push("resolv-probe");
         // The TLS probe gets the same trusted immutable-image authority below.
         names.push("net-tls-probe");
     }

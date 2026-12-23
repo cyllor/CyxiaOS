@@ -1892,6 +1892,7 @@ impl Supervisor {
                 "sshd-foreground" => crate::network::NativeNetAuthority::SshServer,
                 "udp-loopback-probe" => crate::network::NativeNetAuthority::LoopbackDatagram,
                 "net-web-probe" => crate::network::NativeNetAuthority::InternetClient,
+                "resolv-probe" => crate::network::NativeNetAuthority::InternetClient,
                 "net-tls-probe" => crate::network::NativeNetAuthority::InternetClient,
                 "netcfg-probe" => crate::network::NativeNetAuthority::InternetClient,
                 _ => crate::network::NativeNetAuthority::None,
