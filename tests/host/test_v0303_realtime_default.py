@@ -1859,5 +1859,184 @@ class RunFailurePolicyTests(unittest.TestCase):
                 self.assertTrue((output / "result.json").is_file())
 
 
+class HostSchedSamplerRoleTests(unittest.TestCase):
+    """Roles are observations with provenance; a QMP map is post-hoc only."""
+
+    pid = 9000
+
+    @staticmethod
+    def sampler(root):
+        from tools.v0303_host_sched_samples import HostSchedSamples
+        return HostSchedSamples(9000, proc_root=root, clock=lambda: 0,
+                                wall=lambda: 0, cgroup_root=Path(root) / "cgroup")
+
+    @staticmethod
+    def make_proc(root, comms, missing=()):
+        proc = root / "9000"
+        (proc / "task").mkdir(parents=True)
+        for tid, comm in comms.items():
+            task = proc / "task" / str(tid)
+            task.mkdir()
+            if tid in missing:
+                continue
+            fields = ["0"] * 40
+            fields[0], fields[16] = "S", "-10"
+            (task / "stat").write_text("%d (%s) %s\n" % (tid, comm, " ".join(fields)))
+            (task / "schedstat").write_text("10 0 2\n")
+        (proc / "cgroup").write_text("0::/\n")
+        return root
+
+    def test_comm_roles_record_their_observed_source(self):
+        with TemporaryDirectory() as temp:
+            root = self.make_proc(Path(temp), {
+                self.pid: "qemu-system-aar", 101: "CPU 0/TCG", 102: "CPU 1/TCG",
+                103: "CPU 2/TCG", 104: "CPU 3/TCG", 105: "qemu-system-aar"})
+            sampler = self.sampler(root)
+            sampler.observe(phase="start")
+            threads = sampler.samples[0]["threads"]
+            by_tid = {thread["tid"]: thread for thread in threads}
+            self.assertEqual((by_tid[self.pid]["role"], by_tid[self.pid]["role_source"]),
+                             ("main", "pid"))
+            for index in range(4):
+                thread = by_tid[101 + index]
+                self.assertEqual((thread["role"], thread["role_source"],
+                                  thread["role_inferred"]),
+                                 ("vcpu%d" % index, "comm", False))
+            self.assertEqual((by_tid[105]["role"], by_tid[105]["role_source"]),
+                             ("other", "comm-unmatched"))
+            for thread in threads:
+                self.assertFalse(thread["role_inferred"])
+                for key in ("tid", "role", "stat", "schedstat"):
+                    self.assertIn(key, thread)
+            self.assertEqual(sampler.evidence()["role_source_counts"],
+                             {"comm": 4, "comm-unmatched": 1, "pid": 1})
+
+    def test_truncated_comm_is_other_and_never_a_vcpu(self):
+        with TemporaryDirectory() as temp:
+            comms = {self.pid: "qemu-system-aar", **{201 + i: "qemu-system-aar"
+                                                     for i in range(5)}}
+            self.assertEqual(len("qemu-system-aar"), 15)  # TASK_COMM_LEN - 1
+            sampler = self.sampler(self.make_proc(Path(temp), comms))
+            sampler.observe(phase="start")
+            threads = sampler.samples[0]["threads"]
+            self.assertEqual([thread["role"] for thread in threads
+                              if thread["tid"] != self.pid],
+                             ["other"] * 5)
+            self.assertEqual([thread["role_source"] for thread in threads
+                              if thread["tid"] != self.pid],
+                             ["comm-unmatched"] * 5)
+            self.assertFalse(any(thread["role"].startswith("vcpu") for thread in threads))
+            evidence = sampler.evidence()
+            self.assertEqual(evidence["role_source_counts"],
+                             {"comm-unmatched": 5, "pid": 1})
+            self.assertIn("debug-threads=on", evidence["role_policy"]["vcpu_comm"])
+
+    def test_empty_comm_and_unreadable_stat_are_other_not_vcpus(self):
+        with TemporaryDirectory() as temp:
+            sampler = self.sampler(self.make_proc(
+                Path(temp), {self.pid: "qemu-system-aar", 301: "", 302: "qemu-system-aar"},
+                missing={302}))
+            sampler.observe(phase="start")
+            by_tid = {thread["tid"]: thread for thread in sampler.samples[0]["threads"]}
+            self.assertEqual((by_tid[301]["role"], by_tid[301]["role_source"]),
+                             ("other", "comm-empty"))
+            self.assertEqual((by_tid[302]["role"], by_tid[302]["role_source"]),
+                             ("other", "comm-unavailable"))
+            self.assertIn("unavailable", by_tid[302]["stat"])
+
+    def test_qmp_thread_id_map_relabels_only_after_sampling(self):
+        from tools.v0303_host_sched_samples import qmp_vcpu_thread_map
+        with TemporaryDirectory() as temp:
+            sampler = self.sampler(self.make_proc(Path(temp), {
+                self.pid: "qemu-system-aar", 100: "qemu-system-aar",
+                101: "qemu-system-aar", 102: "qemu-system-aar",
+                103: "qemu-system-aar", 104: "worker"}))
+            sampler.observe(phase="start")
+            before = copy.deepcopy(sampler.samples[0])
+            self.assertTrue(all(thread["role"] == "other"
+                                for thread in sampler.samples[0]["threads"]
+                                if thread["tid"] != self.pid))
+            mapping = qmp_vcpu_thread_map(reference_qmp())
+            self.assertEqual(mapping, {100: 0, 101: 1, 102: 2, 103: 3})
+            self.assertTrue(sampler.annotate_vcpu_threads(mapping))
+            row = sampler.samples[0]
+            self.assertEqual(row["sample_cost_ns"], before["sample_cost_ns"])
+            self.assertEqual(row["elapsed_ns"], before["elapsed_ns"])
+            by_tid = {thread["tid"]: thread for thread in row["threads"]}
+            for index in range(4):
+                thread = by_tid[100 + index]
+                self.assertEqual((thread["role"], thread["role_source"],
+                                  thread["role_inferred"], thread["qmp_cpu_index"]),
+                                 ("vcpu%d" % index, "qmp-thread-id", True, index))
+            self.assertEqual((by_tid[self.pid]["role"], by_tid[self.pid]["role_source"],
+                              by_tid[self.pid]["role_inferred"]),
+                             ("main", "pid", False))
+            self.assertEqual((by_tid[104]["role"], by_tid[104]["role_source"]),
+                             ("other", "comm-unmatched"))
+            evidence = sampler.evidence()
+            self.assertEqual(evidence["role_source_counts"],
+                             {"comm-unmatched": 1, "pid": 1, "qmp-thread-id": 4})
+            self.assertEqual(evidence["qmp_vcpu_thread_map"]["thread_id_to_cpu_index"],
+                             {"100": 0, "101": 1, "102": 2, "103": 3})
+
+    def test_qmp_map_rejects_incomplete_ambiguous_or_disagreeing_input(self):
+        from tools.v0303_host_sched_samples import qmp_vcpu_thread_map
+        good = reference_qmp()
+        self.assertIsNone(qmp_vcpu_thread_map([]))
+        self.assertIsNone(qmp_vcpu_thread_map(good[:4]))
+        for mutate in (
+                lambda trace: trace[-1]["message"]["return"][0].__setitem__("cpu-index", 1),
+                lambda trace: trace[-1]["message"]["return"][0].__setitem__("thread-id", 101),
+                lambda trace: trace[-1]["message"]["return"].pop(),
+                lambda trace: trace[-1]["message"]["return"][0].__setitem__("target",
+                                                                             "x86_64")):
+            trace = copy.deepcopy(good)
+            mutate(trace)
+            self.assertIsNone(qmp_vcpu_thread_map(trace))
+
+        with TemporaryDirectory() as temp:
+            sampler = self.sampler(self.make_proc(Path(temp), {
+                self.pid: "qemu-system-aar", 100: "CPU 1/TCG", 101: "CPU 0/TCG",
+                102: "qemu-system-aar", 103: "qemu-system-aar"}))
+            sampler.observe(phase="start")
+            self.assertFalse(sampler.annotate_vcpu_threads({100: 0, 101: 1, 102: 2}))
+            self.assertFalse(sampler.annotate_vcpu_threads({100: 0, 101: 1, 102: 2, 103: 2}))
+            self.assertFalse(sampler.annotate_vcpu_threads({100: 0, 101: 1, 102: 2, 103: True}))
+            self.assertIsNone(sampler.qmp_vcpu_thread_map)
+            self.assertTrue(sampler.annotate_vcpu_threads(
+                qmp_vcpu_thread_map(reference_qmp())))
+            by_tid = {thread["tid"]: thread for thread in sampler.samples[0]["threads"]}
+            self.assertEqual((by_tid[100]["role"], by_tid[100]["role_source"]),
+                             ("vcpu1", "comm"))
+            self.assertEqual((by_tid[101]["role"], by_tid[101]["role_source"]),
+                             ("vcpu0", "comm"))
+            self.assertEqual((by_tid[102]["role"], by_tid[102]["role_source"],
+                              by_tid[102]["role_inferred"]),
+                             ("vcpu2", "qmp-thread-id", True))
+            conflicts = sampler.evidence()["role_conflicts"]
+            self.assertEqual([conflict["tid"] for conflict in conflicts], [100, 101])
+
+    def test_evidence_keeps_every_existing_public_field(self):
+        with TemporaryDirectory() as temp:
+            sampler = self.sampler(self.make_proc(Path(temp), {
+                self.pid: "qemu-system-aar", 401: "CPU 0/TCG"}))
+            sampler.observe(phase="start")
+            evidence = sampler.evidence()
+            for key in ("scope", "interval_ns", "max_samples", "limit_reached", "qemu_pid",
+                        "origin_wall_ns", "nproc", "cgroup_text", "cpu_max",
+                        "sched_schedstats", "sample_count", "total_sample_cost_ns"):
+                self.assertIn(key, evidence)
+            self.assertEqual(evidence["scope"],
+                             "diagnostic-only; not a guest deadline or verdict input")
+            self.assertEqual(evidence["interval_ns"], sampler.INTERVAL_NS)
+            self.assertEqual(evidence["max_samples"], sampler.MAX_SAMPLES)
+            self.assertEqual(evidence["qemu_pid"], self.pid)
+            self.assertEqual(evidence["sample_count"], 1)
+            self.assertIsNone(evidence["qmp_vcpu_thread_map"])
+            self.assertIn("role_policy", evidence)
+            self.assertIn("role_source_counts", evidence)
+            self.assertEqual(evidence["role_conflicts"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

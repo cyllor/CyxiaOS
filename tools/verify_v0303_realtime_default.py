@@ -32,9 +32,9 @@ except ImportError:
     from elf64 import decode as decode_elf, require, symbol
     from transport import FrameDecoder
 try:
-    from .v0303_host_sched_samples import HostSchedSamples
+    from .v0303_host_sched_samples import HostSchedSamples, qmp_vcpu_thread_map
 except ImportError:
-    from v0303_host_sched_samples import HostSchedSamples
+    from v0303_host_sched_samples import HostSchedSamples, qmp_vcpu_thread_map
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1657,17 +1657,28 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         result.update(status="FAIL", error="QEMU shutdown or final UART extent differs",
                       failure_class=EVIDENCE_INCONCLUSIVE)
     if host_sched is not None:
+        annotated = False
+        if result.get("topology") is not None and qmp is not None:
+            try:
+                # Post-hoc only: the transcript was already recorded by the
+                # stopped query-cpus-fast call.  This reads no procfs and issues
+                # no QMP command.
+                annotated = host_sched.annotate_vcpu_threads(
+                    qmp_vcpu_thread_map(qmp.transcript))
+            except Exception as error:  # diagnostic only; never changes the verdict
+                result["host_sched_role_error"] = type(error).__name__
         try:
             (output / "host-sched-samples.jsonl").write_text("".join(
                 json.dumps(row) + "\n" for row in host_sched.samples))
-            (output / "host-sched-meta.json").write_text(
-                json.dumps(host_sched.evidence()) + "\n")
+            meta = host_sched.evidence()
+            (output / "host-sched-meta.json").write_text(json.dumps(meta) + "\n")
             result["host_sched_samples"] = {
                 "file": "host-sched-samples.jsonl", "meta_file": "host-sched-meta.json",
                 "count": len(host_sched.samples),
                 "limit_reached": host_sched.limit_reached,
-                "total_sample_cost_ns": host_sched.evidence()["total_sample_cost_ns"],
-                "diagnostic_only": True}
+                "total_sample_cost_ns": meta["total_sample_cost_ns"],
+                "diagnostic_only": True,
+                "role_annotation": "qmp-posthoc" if annotated else "none"}
         except (OSError, TypeError, ValueError) as error:
             result["host_sched_samples"] = {"unavailable": type(error).__name__}
     annotate_startup_wait(output, result)
