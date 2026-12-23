@@ -156,6 +156,9 @@ fn generic_posix_mutations_also_refuse_the_network_state_namespace() {
     assert!(cyxia_posix::is_protected_netstatus_path(
         "/proc/cyxia/network/child"
     ));
+    assert!(cyxia_posix::is_protected_netstatus_path(
+        "/proc/cyxia/network-config"
+    ));
     assert!(!cyxia_posix::is_protected_netstatus_path(
         "/proc/cyxia/other"
     ));
@@ -184,4 +187,49 @@ fn generic_posix_mutations_also_refuse_the_network_state_namespace() {
         Err(Errno::Rofs)
     );
     process.close_all(&mut fs).unwrap();
+}
+
+#[test]
+fn config_snapshot_can_open_for_write_but_posix_still_denies_writes() {
+    const CONFIG_INODE: u64 = 0x3_0001;
+    const CFG: &[u8] = b"CYXIA_NETCFG v1 mode=dhcp\n";
+    let objects = OpenDescriptions::new();
+    let mut fs = FileSystem::new();
+    let mut process = Process::new(&objects, 1).unwrap();
+    // The read-only status snapshot keeps its O_WRONLY refusal.
+    assert_eq!(
+        process.open_snapshot(INODE, ABSENT, O_WRONLY),
+        Err(Errno::Access)
+    );
+    let fd = process
+        .open_config_snapshot(CONFIG_INODE, CFG, O_WRONLY)
+        .unwrap();
+    assert_eq!(process.snapshot_inode(fd).unwrap(), Some(CONFIG_INODE));
+    assert_eq!(process.fstat(&fs, fd).unwrap().size, CFG.len() as u64);
+    // posix has no launch authority: its own write path is still EACCES.
+    // Only the kernel Runner intercepts this snapshot inode for the control write.
+    let mut sink = Sink;
+    assert_eq!(
+        process.write(&mut fs, &mut sink, fd, b"x"),
+        Err(Errno::Access)
+    );
+    for flag in [O_TRUNC, O_CREAT, O_APPEND, O_DIRECTORY] {
+        assert_eq!(
+            process.open_config_snapshot(CONFIG_INODE, CFG, O_WRONLY | flag),
+            Err(if flag == O_DIRECTORY {
+                Errno::Notdir
+            } else {
+                Errno::Access
+            }),
+        );
+    }
+    let mut buf = [0u8; 64];
+    let rd = process
+        .open_config_snapshot(CONFIG_INODE, CFG, O_RDONLY)
+        .unwrap();
+    assert_eq!(process.read(&mut fs, rd, &mut buf).unwrap(), CFG.len());
+    assert_eq!(&buf[..CFG.len()], CFG);
+    assert_eq!(process.snapshot_inode(rd).unwrap(), Some(CONFIG_INODE));
+    process.close_all(&mut fs).unwrap();
+    assert_eq!(objects.snapshot().live, 0);
 }

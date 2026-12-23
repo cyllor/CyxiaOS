@@ -2,7 +2,7 @@
 //! Socket creation authority is issued by trusted launch policy, never by UID.
 //! Unix sockets keep their separate existing backend and SCM_RIGHTS protocol.
 use super::{Errno, Runner, count, fd};
-use cyxia_posix::{O_CLOEXEC, O_NONBLOCK, linux_abi::Call};
+use cyxia_posix::{O_CLOEXEC, O_NONBLOCK, inet::SOCK_DGRAM, linux_abi::Call};
 
 impl Runner {
     fn inet_address(&self, address: u64, length: u64) -> Result<([u8; 4], u16), Errno> {
@@ -71,12 +71,22 @@ impl Runner {
                 if kind & !(O_NONBLOCK | O_CLOEXEC | 0xf) != 0 {
                     return Err(Errno::Inval);
                 }
-                if kind & 0xf != 1 || (c != 0 && c != 6) {
+                let socket_type = kind & 0xf;
+                let protocol_ok = match socket_type {
+                    1 => c == 0 || c == 6,
+                    2 => c == 0 || c == 17,
+                    _ => return Err(Errno::Protonosupport),
+                };
+                if !protocol_ok {
                     return Err(Errno::Protonosupport);
                 }
                 self.process
                     .validate_inet_install(kind & (O_NONBLOCK | O_CLOEXEC))?;
-                let raw = crate::network::socket(self.status.pid, self.network_authority)?;
+                let raw = if socket_type == SOCK_DGRAM {
+                    crate::network::datagram_socket(self.status.pid, self.network_authority)?
+                } else {
+                    crate::network::socket(self.status.pid, self.network_authority)?
+                };
                 self.inet_install(raw, kind & (O_NONBLOCK | O_CLOEXEC))
                     .map(|n| n as u64)
             })());
@@ -186,16 +196,23 @@ impl Runner {
                     Ok(0)
                 }
                 Call::Getsockopt => {
+                    let socket_type = crate::network::socket_kind(owner, raw)?;
                     let mut length = [0; 4];
                     self.copy_from(e, &mut length)?;
                     self.validate(e, 4, true)?;
                     let capacity = (u32::from_le_bytes(length) as usize).min(4);
                     self.validate(d, capacity, true)?;
                     let value = match (b, c) {
-                        (1, 3) => 1u32, // SO_TYPE: this is an actual stream.
+                        (1, 3) => socket_type, // SO_TYPE: the real descriptor type.
                         (1, 4) => crate::network::so_error(owner, raw)?,
                         (1, 9) => u32::from(crate::network::keepalive(owner, raw)?),
-                        (1, 38) => 6, // SO_PROTOCOL: TCP.
+                        (1, 38) => {
+                            if socket_type == SOCK_DGRAM {
+                                17
+                            } else {
+                                6
+                            }
+                        } // SO_PROTOCOL.
                         (1, 39) => 2, // SO_DOMAIN: AF_INET.
                         (6, 1) => u32::from(crate::network::nodelay(owner, raw)?),
                         _ => return Err(Errno::Opnotsupp),
@@ -233,6 +250,43 @@ impl Runner {
                     let allowed = DONTWAIT | if writing { NOSIGNAL } else { 0 };
                     if d & !allowed != 0 {
                         return Err(Errno::Opnotsupp);
+                    }
+                    if crate::network::socket_kind(owner, raw)? == SOCK_DGRAM {
+                        let requested = count(c)?;
+                        self.validate(b, requested, !writing)?;
+                        let mut bytes = [0u8; 1200];
+                        let amount = requested.min(bytes.len());
+                        let result = if writing {
+                            if requested > bytes.len() {
+                                return Err(Errno::Inval);
+                            }
+                            let (address, port) = self.inet_address(e, f)?;
+                            self.copy_from(b, &mut bytes[..amount])?;
+                            crate::network::send_to(owner, raw, address, port, &bytes[..amount])
+                        } else {
+                            let capacity = if e != 0 {
+                                self.inet_address_capacity(e, f)?
+                            } else {
+                                0
+                            };
+                            let result =
+                                crate::network::recv_from(owner, raw, &mut bytes[..amount]);
+                            if let Ok((n, address, port)) = result {
+                                self.copy_to(b, &bytes[..n])?;
+                                if e != 0 {
+                                    self.inet_copy_address(e, f, capacity, (address, port))?;
+                                }
+                                Ok(n)
+                            } else {
+                                result.map(|_| 0)
+                            }
+                        };
+                        super::inet::observe();
+                        return if d & DONTWAIT != 0 {
+                            result.map(|n| n as u64)
+                        } else {
+                            self.socket_wait(descriptor, writing, a, result)
+                        };
                     }
                     if writing && (e != 0 || f != 0) {
                         return Err(Errno::Isconn);

@@ -9,6 +9,10 @@
 use crate::device::{Ethernet, Port};
 mod local;
 use local::LocalPort;
+#[cfg(feature = "udp")]
+use smoltcp::socket::udp;
+#[cfg(feature = "udp")]
+use smoltcp::wire::IpEndpoint;
 use smoltcp::{
     iface::{Config as InterfaceConfig, Interface, SocketHandle, SocketSet},
     socket::tcp::{RecvError, Socket, SocketBuffer, State},
@@ -30,6 +34,20 @@ pub const DHCP_MAX_LEASE_SECS: u64 = 300;
 /// Ingress/egress rounds per poll; every poll is bounded.
 pub const TURN_FRAME_BUDGET: usize = 8;
 const EPHEMERAL_FIRST: u16 = 49_152;
+/// v3 datagram diagnostic slice bounds: fixed slots, per-datagram payload and
+/// a bounded receive/send queue supplied by the caller.
+#[cfg(feature = "udp")]
+pub const UDP_SLOTS: usize = 2;
+#[cfg(not(feature = "udp"))]
+pub const UDP_SLOTS: usize = 0;
+#[cfg(feature = "udp")]
+pub const UDP_MAX_DATAGRAM: usize = 1200;
+#[cfg(feature = "udp")]
+pub const UDP_BUFFER_SIZE: usize = 2048;
+#[cfg(feature = "udp")]
+pub const UDP_METADATA_SLOTS: usize = 8;
+#[cfg(feature = "udp")]
+pub use smoltcp::socket::udp::PacketMetadata as UdpPacketMetadata;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -139,6 +157,10 @@ pub struct TcpSet<'a, P: Port, const N: usize> {
     next_port: u16,
     failed: bool,
     loopback: bool,
+    #[cfg(feature = "udp")]
+    udp: [Option<SocketHandle>; UDP_SLOTS],
+    #[cfg(feature = "udp")]
+    udp_capacity: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -211,7 +233,8 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         let mac = EthernetAddress(link.mac);
         if N == 0
             || !(1..=SLOT_BUFFER_SIZE).contains(&buffer_bytes)
-            || storage.len() != N + 1
+            || storage.len() < N + 1
+            || storage.len() > N + 1 + UDP_SLOTS
             || !mac.is_unicast()
             || link.mac == [0; 6]
             || link.random_seed == 0
@@ -227,6 +250,8 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         let mut iface_config = InterfaceConfig::new(mac.into());
         iface_config.random_seed = link.random_seed;
         let interface = Interface::new(iface_config, &mut device, instant(now_ms));
+        #[cfg(feature = "udp")]
+        let udp_capacity = storage.len() - (N + 1);
         let mut sockets = SocketSet::new(storage);
         let mut handles = [None; N];
         for ((handle, rx), tx) in handles.iter_mut().zip(rx.iter_mut()).zip(tx.iter_mut()) {
@@ -250,6 +275,10 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
             next_port: EPHEMERAL_FIRST,
             failed: false,
             loopback: false,
+            #[cfg(feature = "udp")]
+            udp: [None; UDP_SLOTS],
+            #[cfg(feature = "udp")]
+            udp_capacity,
         };
         match source {
             AddressSource::Static(config) => set.apply(config),
@@ -262,6 +291,89 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
 
     pub fn dhcp_state(&self) -> DhcpState {
         self.dhcp.state
+    }
+
+    /// Remove IPv4 addresses/routes and forget any currently acquired config.
+    /// Loopback stays present only when this set was explicitly enabled for it.
+    fn clear_configuration(&mut self) {
+        self.interface.update_ip_addrs(|ips| {
+            ips.clear();
+            if self.loopback {
+                let _ = ips.push(IpCidr::new(Ipv4Address::new(127, 0, 0, 1).into(), 8));
+            }
+        });
+        self.interface.routes_mut().remove_default_ipv4_route();
+        self.acquired = None;
+        #[cfg(feature = "dhcpv4")]
+        {
+            self.dhcp.dns_count = 0;
+        }
+    }
+
+    /// Stop the DHCP client (if any) without allowing a late lease to apply.
+    fn stop_dhcp(&mut self) {
+        #[cfg(feature = "dhcpv4")]
+        if let Some(handle) = self.dhcp.handle.take() {
+            self.sockets.remove(handle);
+            self.dhcp.deadline_ms = 0;
+            self.dhcp.dns = [[0; 4]; 3];
+            self.dhcp.dns_count = 0;
+        }
+        self.dhcp.state = DhcpState::NotApplicable;
+    }
+
+    /// Administrative disconnect: abort every TCP stream, stop DHCP and drop
+    /// IPv4 configuration/route. All slots become reusable. The one bounded
+    /// protocol turn is only a courtesy RST attempt while the old address is
+    /// still present; no further control frame is sent. The caller owns the
+    /// user-visible handle invalidation (close entries/generations) before
+    /// calling this, so a down set cannot be observed through stale handles.
+    pub fn disconnect(&mut self, now_ms: u64) {
+        self.stop_dhcp();
+        self.abort_all();
+        // Up to three bounded turns emit the abort RSTs while the old address
+        // is still present. Stop early once a turn produced no frame.
+        for _ in 0..3 {
+            if self.poll(now_ms).is_err() || self.last_turn_frames() == 0 {
+                break;
+            }
+        }
+        self.clear_configuration();
+        self.slots = [Use::Free; N];
+        self.next_port = EPHEMERAL_FIRST;
+    }
+
+    /// Replace the address source with a clean connection table. A static
+    /// source is checked before anything is mutated. Once accepted, every
+    /// previous stream is aborted (no FIN drain / TIME_WAIT preservation) and
+    /// the old configuration is not restored on a later failure: callers
+    /// observe `acquired() == None` and remain down. `Loopback` is a
+    /// constructor-only source and is rejected here. A device/clock failure
+    /// leaves `failed` set and refuses subsequent calls until re-created.
+    pub fn reconnect(&mut self, source: AddressSource, now_ms: u64) -> Result<(), Error> {
+        if self.failed {
+            return Err(Error::Closed);
+        }
+        if now_ms < self.last_ms || now_ms > i64::MAX as u64 {
+            return Err(Error::Clock);
+        }
+        if let AddressSource::Static(config) = source {
+            NetConfig::checked(config.ipv4, config.prefix_len, config.gateway)?;
+        }
+        if matches!(source, AddressSource::Loopback) {
+            return Err(Error::Configuration);
+        }
+        self.disconnect(now_ms);
+        if self.failed {
+            return Err(Error::Closed);
+        }
+        match source {
+            AddressSource::Static(config) => self.apply(config),
+            AddressSource::Loopback => unreachable!("rejected above"),
+            #[cfg(feature = "dhcpv4")]
+            AddressSource::Dhcp => self.start_dhcp(now_ms),
+        }
+        Ok(())
     }
 
     pub fn acquired(&self) -> Option<NetConfig> {
@@ -594,14 +706,23 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
     /// Includes both passive sockets with no 4-tuple yet, and active or
     /// closing sockets that still own a tuple.
     pub fn port_in_use(&self, port: u16) -> bool {
-        (0..N).any(|slot| {
+        let tcp = (0..N).any(|slot| {
             if self.slots[slot] == Use::Free {
                 return false;
             }
             let socket = self.socket(slot);
             socket.local_endpoint().is_some_and(|e| e.port == port)
                 || (socket.state() == State::Listen && socket.listen_endpoint().port == port)
-        })
+        });
+        #[cfg(feature = "udp")]
+        {
+            tcp || (0..UDP_SLOTS)
+                .any(|slot| self.udp_local_endpoint(slot).is_ok_and(|(_, p)| p == port))
+        }
+        #[cfg(not(feature = "udp"))]
+        {
+            tcp
+        }
     }
 
     /// A closed descriptor still owes its active charge while TCP must send
@@ -659,6 +780,221 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
             let _ = routes.add_default_ipv4_route(Ipv4Address::from(config.gateway));
         }
         self.acquired = Some(config);
+    }
+}
+
+#[cfg(feature = "udp")]
+impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
+    /// Add one bounded datagram socket. The caller owns every fixed buffer;
+    /// the SocketSet storage must carry spare slots beyond the TCP slots.
+    pub fn add_udp_socket(
+        &mut self,
+        rx_metadata: &'a mut [udp::PacketMetadata],
+        rx_payload: &'a mut [u8],
+        tx_metadata: &'a mut [udp::PacketMetadata],
+        tx_payload: &'a mut [u8],
+    ) -> Result<usize, Error> {
+        self.healthy()?;
+        let slot = self
+            .udp
+            .iter()
+            .position(Option::is_none)
+            .ok_or(Error::Capacity)?;
+        if slot >= self.udp_capacity {
+            return Err(Error::Capacity);
+        }
+        let socket = udp::Socket::new(
+            udp::PacketBuffer::new(rx_metadata, rx_payload),
+            udp::PacketBuffer::new(tx_metadata, tx_payload),
+        );
+        let handle = self.sockets.add(socket);
+        self.udp[slot] = Some(handle);
+        Ok(slot)
+    }
+
+    fn udp_handle(&self, slot: usize) -> Result<SocketHandle, Error> {
+        self.udp.get(slot).copied().flatten().ok_or(Error::Closed)
+    }
+
+    /// Bind a datagram socket to a local address/port. The authority and port
+    /// policy live in the caller (e.g. the x86 network service); this method
+    /// only enforces the stack's local-address envelope.
+    pub fn udp_bind(&mut self, slot: usize, address: [u8; 4], port: u16) -> Result<(), Error> {
+        self.healthy()?;
+        if port == 0 || !self.local_address(address) {
+            return Err(Error::Configuration);
+        }
+        let handle = self.udp_handle(slot)?;
+        self.sockets
+            .get_mut::<udp::Socket>(handle)
+            .bind(smoltcp::wire::IpListenEndpoint {
+                addr: (address != [0; 4]).then(|| Ipv4Address::from(address).into()),
+                port,
+            })
+            .map_err(|_| Error::Socket)
+    }
+
+    /// Queue one datagram to an explicitly addressed peer. No connect state is
+    /// kept: this diagnostic slice is sendto/recvfrom only.
+    pub fn udp_send_to(
+        &mut self,
+        slot: usize,
+        remote: [u8; 4],
+        port: u16,
+        bytes: &[u8],
+    ) -> Result<usize, Error> {
+        self.healthy()?;
+        let loopback = remote == [127, 0, 0, 1] && self.loopback;
+        if (!unicast(remote) && !loopback) || port == 0 {
+            return Err(Error::Configuration);
+        }
+        if !loopback && self.acquired.is_none() {
+            return Err(Error::NoAddress);
+        }
+        if bytes.len() > UDP_MAX_DATAGRAM {
+            return Err(Error::Capacity);
+        }
+        let handle = self.udp_handle(slot)?;
+        let socket = self.sockets.get_mut::<udp::Socket>(handle);
+        if !socket.is_open() {
+            return Err(Error::Closed);
+        }
+        if !socket.can_send() {
+            return Err(Error::WouldBlock);
+        }
+        socket
+            .send_slice(
+                bytes,
+                IpEndpoint::new(Ipv4Address::from(remote).into(), port),
+            )
+            .map_err(|error| match error {
+                udp::SendError::BufferFull => Error::WouldBlock,
+                udp::SendError::Unaddressable => Error::Configuration,
+            })?;
+        Ok(bytes.len())
+    }
+
+    /// Dequeue one datagram and return its (IPv4, port) source endpoint.
+    /// A destination buffer too small is a bounded Capacity error.
+    pub fn udp_recv_from(
+        &mut self,
+        slot: usize,
+        buf: &mut [u8],
+    ) -> Result<(usize, ([u8; 4], u16)), Error> {
+        self.healthy()?;
+        if buf.is_empty() {
+            return Err(Error::Configuration);
+        }
+        let handle = self.udp_handle(slot)?;
+        match self.sockets.get_mut::<udp::Socket>(handle).recv_slice(buf) {
+            Ok((n, metadata)) => {
+                let IpAddress::Ipv4(address) = metadata.endpoint.addr;
+                Ok((n, (address.octets(), metadata.endpoint.port)))
+            }
+            Err(udp::RecvError::Exhausted) => Err(Error::WouldBlock),
+            Err(udp::RecvError::Truncated) => Err(Error::Capacity),
+        }
+    }
+
+    pub fn udp_readiness(&self, slot: usize) -> Result<Readiness, Error> {
+        self.healthy()?;
+        let handle = self.udp_handle(slot)?;
+        let socket = self.sockets.get::<udp::Socket>(handle);
+        Ok(Readiness {
+            readable: socket.can_recv(),
+            writable: socket.is_open() && socket.can_send(),
+            read_closed: false,
+            closed: !socket.is_open(),
+            graceful_terminal: false,
+        })
+    }
+
+    pub fn udp_local_endpoint(&self, slot: usize) -> Result<([u8; 4], u16), Error> {
+        self.healthy()?;
+        let handle = self.udp_handle(slot)?;
+        let endpoint = self.sockets.get::<udp::Socket>(handle).endpoint();
+        match (endpoint.addr, endpoint.port) {
+            (Some(IpAddress::Ipv4(address)), port) if port != 0 => Ok((address.octets(), port)),
+            _ => Err(Error::Closed),
+        }
+    }
+
+    pub fn udp_close(&mut self, slot: usize) {
+        let Some(handle) = self.udp.get_mut(slot).and_then(Option::take) else {
+            return;
+        };
+        // close() resets the endpoint and both queues but keeps the fixed
+        // storage slot; a later bind can reuse it without adding sockets.
+        self.sockets.get_mut::<udp::Socket>(handle).close();
+    }
+
+    /// Close and clear a datagram socket but keep its fixed handle so the
+    /// same slot can be bound again (unlike `udp_close`, which retires it).
+    /// Used by the kernel's temporary DNS resolver slot.
+    pub fn udp_reset(&mut self, slot: usize) -> bool {
+        let Some(handle) = self.udp.get(slot).copied().flatten() else {
+            return false;
+        };
+        self.sockets.get_mut::<udp::Socket>(handle).close();
+        true
+    }
+
+    /// Whether this bounded slot still owns its socket handle.
+    pub fn udp_present(&self, slot: usize) -> bool {
+        self.udp.get(slot).copied().flatten().is_some()
+    }
+}
+
+/// QEMU user-network DNS resolver, also the fallback for the static profile.
+pub const QEMU_DNS_SERVER: [u8; 4] = [10, 0, 2, 3];
+
+/// Transport-side destination envelope projected from a kernel socket
+/// authority. `None` (ordinary processes and the other authorities) has no
+/// datagram destination at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DatagramScope {
+    LoopbackOnly,
+    /// `InternetDatagram` only: port 53 at an acquired resolver or QEMU DNS.
+    InternetDns,
+    /// Trusted `InternetClient` general IPv4 UDP: IPv4 unicast or the
+    /// stack-enabled loopback, any non-zero port. This matches the address
+    /// envelope already given to the same trusted principal for TCP.
+    InternetGeneral,
+}
+
+impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
+    /// Scope is the destination envelope projected from the authority:
+    /// LoopbackOnly is 127.0.0.1 only; InternetDns is DNS/53 only on the
+    /// DHCP-provided resolver(s) or the fixed QEMU resolver 10.0.2.3 (static
+    /// `--net user`); InternetGeneral is IPv4 unicast or enabled loopback on
+    /// a non-zero port for the trusted InternetClient only. IPv4 unicast
+    /// excludes 0, multicast and broadcast by construction in `unicast()`.
+    pub fn datagram_destination_allowed(
+        &self,
+        scope: DatagramScope,
+        address: [u8; 4],
+        port: u16,
+    ) -> bool {
+        match scope {
+            DatagramScope::LoopbackOnly => address == [127, 0, 0, 1] && port != 0,
+            DatagramScope::InternetDns => {
+                address != [0; 4]
+                    && port == crate::dns::DNS_PORT
+                    && (address == QEMU_DNS_SERVER || {
+                        #[cfg(feature = "dhcpv4")]
+                        {
+                            self.dns_servers().iter().any(|server| *server == address)
+                        }
+                        #[cfg(not(feature = "dhcpv4"))]
+                        {
+                            false
+                        }
+                    })
+            }
+            DatagramScope::InternetGeneral => {
+                port != 0 && (unicast(address) || (address == [127, 0, 0, 1] && self.loopback))
+            }
+        }
     }
 }
 

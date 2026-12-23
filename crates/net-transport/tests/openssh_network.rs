@@ -241,3 +241,45 @@ fn read_shutdown_discards_data_but_keeps_the_send_half_and_fin_draining() {
     assert_eq!(&bytes[..5], b"reply");
     assert_eq!(s.read(22, client, &mut bytes), Ok(0));
 }
+
+#[test]
+fn internet_client_supports_getname_poll_shutdown_and_close() {
+    let (mut s, _) = service();
+    let mut now = 0;
+    let listener = s.socket(11, Authority::LoopbackProbe).unwrap();
+    s.bind(11, listener, [127, 0, 0, 1], 0).unwrap();
+    let (address, port) = s.name(11, listener, false).unwrap();
+    s.listen(11, listener, 2).unwrap();
+
+    let client = s.socket(22, Authority::InternetClient).unwrap();
+    assert_eq!(s.connect(22, client, address, port), Err(Errno::Again));
+    pump(&mut s, &mut now);
+    let accepted = s.accept_for(11, listener, 33).unwrap();
+
+    // The client-side peer-name service is available to InternetClient, not
+    // just to the loopback probe. An unbound connect still has a real local
+    // port allocated by InetSockets.
+    let local = s.name(22, client, false).unwrap();
+    assert_eq!(local.0, [127, 0, 0, 1]);
+    assert!(local.1 >= 49152);
+    assert_eq!(s.name(22, client, true).unwrap(), (address, port));
+    assert_eq!(s.name(33, accepted, false).unwrap(), (address, port));
+    assert_eq!(s.so_error(22, client), Ok(0));
+    assert_ne!(s.poll_nonconsuming(22, client).unwrap() & POLLOUT, 0);
+
+    assert_eq!(s.write(22, client, b"ping"), Ok(4));
+    pump(&mut s, &mut now);
+    assert_ne!(s.poll_nonconsuming(33, accepted).unwrap() & POLLIN, 0);
+    let mut bytes = [0; 8];
+    assert_eq!(s.read(33, accepted, &mut bytes), Ok(4));
+    assert_eq!(&bytes[..4], b"ping");
+
+    assert_eq!(s.shutdown(22, client, 1), Ok(()));
+    pump(&mut s, &mut now);
+    assert_ne!(s.poll_nonconsuming(33, accepted).unwrap() & POLLRDHUP, 0);
+    assert_eq!(s.read(33, accepted, &mut bytes), Ok(0));
+
+    s.close(22, client).unwrap();
+    assert_eq!(s.close(22, client), Err(Errno::Badf));
+    assert_eq!(s.poll_nonconsuming(22, client), Err(Errno::Badf));
+}

@@ -217,7 +217,7 @@ impl Supervisor {
             child.threads.shared.actions = source.threads.shared.actions.for_fork();
             child.identity = Some(identity);
             child.linux = true;
-            #[cfg(feature = "openssh-server")]
+            #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
             {
                 // Accepted connections are inherited OFD capabilities. A server
                 // child receives no new-listener or outbound creation authority.
@@ -326,10 +326,16 @@ impl Supervisor {
             // The reset candidate has a disabled alt stack, cleared clear_tid,
             // no retry state and no parked sibling. TLS starts at the ELF CRT.
             target.linux = true;
-            #[cfg(feature = "openssh-server")]
+            #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
             {
-                target.network_authority = match *actual_path {
-                    "/bin/sshd" | "/bin/openssh-probe" => source.network_authority,
+                target.network_authority = match (source.network_authority, *actual_path) {
+                    // The internet grant belongs only to the immutable
+                    // `net-web-probe` launch entry; an exec into any other
+                    // image drops it rather than inheriting SSH-era rules.
+                    (crate::network::NativeNetAuthority::InternetClient, _) => {
+                        crate::network::NativeNetAuthority::None
+                    }
+                    (_, "/bin/sshd" | "/bin/openssh-probe") => source.network_authority,
                     _ => crate::network::NativeNetAuthority::None,
                 };
             }
