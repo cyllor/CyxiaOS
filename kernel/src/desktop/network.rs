@@ -9,6 +9,10 @@ mod service;
 pub use backend::SLOTS;
 pub use service::{NativeNetAuthority, Service, Status};
 
+// Observation-only v1 snapshot (also used by the read-only VFS consumer).
+#[path = "network/state.rs"]
+pub mod state;
+
 #[cfg(not(test))]
 #[path = "network/runtime.rs"]
 mod runtime;

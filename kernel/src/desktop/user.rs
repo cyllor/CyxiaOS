@@ -42,6 +42,9 @@ mod linux;
 #[cfg(feature = "openssh-server")]
 #[path = "user/linux_inet.rs"]
 mod linux_inet;
+#[cfg(feature = "full-os")]
+#[path = "user/netstatus.rs"]
+mod netstatus;
 #[path = "user/objects.rs"]
 mod objects;
 #[cfg(feature = "ported")]
@@ -103,8 +106,8 @@ const USER_POOL: u32 = POOL_PAGES;
 const _: () = assert!(
     cyxia_posix::OPEN_MAX == 128
         && cyxia_posix::open_description::CAPACITY == 512
-        && cyxia_posix::unix::ENDPOINTS == 128
-        && cyxia_posix::unix::CONNECTIONS == 64
+        && cyxia_posix::unix::ENDPOINTS == 160
+        && cyxia_posix::unix::CONNECTIONS == 80
         && cyxia_posix::shared_memory::OBJECTS
             == if cfg!(feature = "cosmic-notifications-applet-v1") {
                 48
@@ -1416,6 +1419,16 @@ impl Supervisor {
                 }
             }
         }
+        // `/proc/cyxia/network` is a virtual file, not ROOT_FILES. The lookup
+        // walker still needs these two real 0755 directories to reach it; the
+        // file itself is intercepted before RAMFS open/stat (user/netstatus.rs).
+        #[cfg(feature = "full-os")]
+        for path in ["/proc", "/proc/cyxia"] {
+            match directories.mkdir(fs, path, 0o755) {
+                Ok(()) | Err(Errno::Exist) => {}
+                Err(error) => return Err(error),
+            }
+        }
         if name == "sshd-foreground" {
             // The ordinary constructor's umask made /tmp 0755. This trusted
             // service fixture needs a shared sticky directory, without
@@ -1485,6 +1498,7 @@ impl Supervisor {
                 | "theme-defaults"
                 | "session-process-probe"
                 | "flock-probe"
+                | "cyxia-nm-shim"
                 | "dbus-daemon"
                 | "dbus-send"
                 | "dbus-probe"
@@ -1594,6 +1608,7 @@ impl Supervisor {
             b"HOME=/",
             cyxia_posix::runtime_directory::ENVIRONMENT,
             b"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus",
+            b"DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/user/0/bus",
         ];
         let cosmic_argv: &[&[u8]] = &[
             path.as_bytes(),
@@ -1631,6 +1646,7 @@ impl Supervisor {
             b"HOME=/",
             cyxia_posix::runtime_directory::ENVIRONMENT,
             b"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus",
+            b"DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/user/0/bus",
             b"XDG_CONFIG_HOME=/run/user/0/.config",
             b"XDG_STATE_HOME=/run/user/0/.local/state",
             b"WAYLAND_DISPLAY=wayland-1",
@@ -1824,6 +1840,7 @@ impl Supervisor {
                         | "cosmic-app-library"
                         | "cosmic-applet-workspaces"
                         | "cosmic-applet-tiling"
+                        | "cosmic-applet-network"
                         | "workspace-state-probe"
                         | "workspace-window-probe"
                         | "env-probe"

@@ -55,6 +55,12 @@ impl Runner {
         if cyxia_posix::devfd::reserved(link.as_str()) {
             return Err(Errno::Rofs);
         }
+        // A symlink may not be created over the network state file or its
+        // directory chain; the virtual path is never replaced by a RAMFS node.
+        #[cfg(feature = "full-os")]
+        if super::netstatus::is_protected(link.as_str()) {
+            return Err(Errno::Rofs);
+        }
         if self.readonly_asset(link).is_some() {
             return Err(Errno::Exist);
         }
@@ -217,6 +223,14 @@ impl Runner {
             .process
             .path_at_with_follow(fs, new_fd, new_name, false)?;
         if cyxia_posix::devfd::reserved(from.as_str()) || cyxia_posix::devfd::reserved(to.as_str())
+        {
+            return Err(Errno::Rofs);
+        }
+        // Either side of a rename touching the read-only network state path
+        // (or its directory chain) fails before any namespace mutation.
+        #[cfg(feature = "full-os")]
+        if super::netstatus::is_protected(from.as_str())
+            || super::netstatus::is_protected(to.as_str())
         {
             return Err(Errno::Rofs);
         }
