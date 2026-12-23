@@ -29,13 +29,16 @@ pub const ENDPOINTS: usize = if cfg!(feature = "browser-wayland-session") {
 #[cfg(all(feature = "large-memory", not(feature = "cosmic-applets-v1")))]
 pub const ENDPOINTS: usize = 64;
 #[cfg(feature = "cosmic-applets-v1")]
-pub const ENDPOINTS: usize = 128;
+// v3 object profile: the NetworkManager shim needs headroom beyond the 128/64
+// v1/v2 pool (the nmrs connections are among these AF_UNIX connections).
+pub const ENDPOINTS: usize = 160;
 #[cfg(not(feature = "large-memory"))]
 pub const CONNECTIONS: usize = ENDPOINTS / 2;
 #[cfg(all(feature = "large-memory", not(feature = "cosmic-applets-v1")))]
 pub const CONNECTIONS: usize = 32;
 #[cfg(feature = "cosmic-applets-v1")]
-pub const CONNECTIONS: usize = 64;
+// v3 object profile: 160 endpoints / 80 connections.
+pub const CONNECTIONS: usize = 80;
 const _: () = assert!(ENDPOINTS <= 256);
 pub const BUFFER_BYTES: usize = 4096;
 pub const PATH_BYTES: usize = 108;

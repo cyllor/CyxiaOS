@@ -135,7 +135,7 @@ static CYXIA_BOOT_PROFILE: [u64; 3] = [
 ];
 core::arch::global_asm!(
     include_str!("../../../../crates/arch-aarch64/src/vectors.S"),
-    irq_timing = const cfg!(feature = "smp-selftest") as u8,
+    irq_timing = const cfg!(any(feature = "smp-selftest", feature = "v0303-realtime")) as u8,
     irq_vector_ack = const cfg!(all(feature = "smp-selftest", not(feature = "prototype-runtime"))) as u8,
     legacy_guard_probe = const cfg!(all(
         feature = "selftest",

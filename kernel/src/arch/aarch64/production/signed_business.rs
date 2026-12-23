@@ -587,6 +587,10 @@ static RETIRED: AtomicU64 = AtomicU64::new(0);
 #[used]
 #[unsafe(export_name = "V020_SIGNED_BUSINESS_RETIRE_REASON")]
 static RETIRE_REASON: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
+#[cfg(target_os = "none")]
+#[used]
+static GENERAL_BUDGET_RECEIPT_DETAIL: [[AtomicU64; 8]; BUSINESS_RECORDS] =
+    [const { [const { AtomicU64::new(0) }; 8] }; BUSINESS_RECORDS];
 static ACTIVE: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
 // The vector captures this while its scratch root is still valid. The exact
 // enter call consumes it after user.S has saved the complete user context.
@@ -3835,6 +3839,10 @@ pub(crate) fn worker(slot: usize) -> ! {
         request.failed = failed;
         request.wall_ns = wall;
         request.exit_margin_ns = exit_margin;
+        #[cfg(target_os = "none")]
+        {
+            request.deadline_ns = u64::try_from(deadline).unwrap_or(u64::MAX);
+        }
         #[cfg(cyxia_business_realtime)]
         {
             request.periodic_sleep = periodic_sleep.filter(|wake| Some(*wake) == sleeping_until);

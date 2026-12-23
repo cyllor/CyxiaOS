@@ -54,6 +54,19 @@ cosmic-notifications-applet-v1 = [
 ]
 cosmic-bg-v1 = ["cosmic-notifications-applet-v1"]
 cosmic-app-library-v1 = ["cosmic-bg-v1", "cyxia-posix/cosmic-app-library-v1"]
+# Genuine network applet on the established one-GiB applet catalog. It adds
+# the applet ELF, desktop entry, icon and notices inside the existing 256 MiB
+# applet ROM profile; image/heap/FD and physical pool grants are unchanged.
+cosmic-network-applet-v1 = ["cosmic-app-library-v1"]
+# x86 COSMIC read-only network state: compile and initialize the F07 native
+# network service so /proc/cyxia/network can report the real stack state.
+# Deliberately does NOT enable openssh-server (no ported/large-memory grant,
+# no AF_INET/socket syscall dispatching) and adds no socket authority.
+v0303-cosmic-net-state = [
+    "dep:cyxia-net-transport",
+    "cyxia-net-transport/smoltcp",
+    "cyxia-posix/inet-sockets",
+]
 # Four-vCPU native mechanism acceptance; not the desktop production boot.
 smp-selftest = ["selftest"]
 # Isolated native bootstrap of one pinned Chromium application. No deployment authority.
