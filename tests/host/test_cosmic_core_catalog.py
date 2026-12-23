@@ -108,6 +108,36 @@ class CosmicCoreCatalog(unittest.TestCase):
         ran, _ = self.run_catalog(workspace=True)
         self.assertNotEqual(ran.returncode, 0); self.assertIn('object contract', ran.stderr)
 
+    def test_workspace_profile_accepts_the_versioned_v2_bus_ceiling(self):
+        self.populate(); self.workspace_assets()
+        path = self.sdk / 'rootfs/usr/share/cyxia/cosmic-applets-v1.json'
+        value = json.loads(path.read_text())
+        value['profile'] = 'cosmic-applets-objects-v2'
+        value['session_bus_connections'] = 48
+        path.write_text(json.dumps(value))
+        ran, _ = self.run_catalog(workspace=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        value['session_bus_connections'] = 32
+        path.write_text(json.dumps(value))
+        ran, _ = self.run_catalog(workspace=True)
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn('session bus connection contract', ran.stderr)
+
+    def test_workspace_profile_accepts_the_versioned_v3_unix_capacity(self):
+        self.populate(); self.workspace_assets()
+        path = self.sdk / 'rootfs/usr/share/cyxia/cosmic-applets-v1.json'
+        value = json.loads(path.read_text())
+        value.update(profile='cosmic-applets-objects-v3', session_bus_connections=48,
+                     unix_endpoints=160, unix_connections=80)
+        path.write_text(json.dumps(value))
+        ran, _ = self.run_catalog(workspace=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        value['unix_endpoints'] = 128
+        path.write_text(json.dumps(value))
+        ran, _ = self.run_catalog(workspace=True)
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn('unix capacity contract', ran.stderr)
+
     def test_workspace_profile_rejects_missing_binary_and_wrong_desktop_identity(self):
         self.populate(); self.workspace_assets()
         for name in ('cosmic-applet-workspaces', 'cosmic-applet-tiling'):

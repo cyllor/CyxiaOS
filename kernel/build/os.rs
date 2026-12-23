@@ -247,11 +247,19 @@ fn catalog(root: &Path, out: &Path) {
         ),
         ("cosmic-bg-v1", &["cosmic-bg"][..]),
         ("cosmic-app-library-v1", &["cosmic-app-library"][..]),
+        ("cosmic-network-applet-v1", &["cosmic-applet-network"][..]),
     ] {
         if feature(flag) {
             names.extend_from_slice(images);
             required.extend_from_slice(images);
         }
+    }
+    if feature("v0303-cosmic-net-state") {
+        // Read-only /proc/cyxia/network v1 probe. It is executed via the Linux
+        // personality; the serial shell's `cat` uses kernel RAMFS directly and
+        // cannot see a virtual file.
+        names.push("netstate-probe");
+        names.push("cyxia-nm-shim");
     }
     if feature("cosmic-core-services-v1") || feature("cosmic-time-applet-v1") {
         // Missing genuine services must fail at the embedding boundary, rather
@@ -291,11 +299,35 @@ fn catalog(root: &Path, out: &Path) {
         let contract = prefix.join("rootfs/usr/share/cyxia/cosmic-applets-v1.json");
         println!("cargo:rerun-if-changed={}", contract.display());
         let contract = fs::read_to_string(contract).expect("missing cosmic applet object contract");
-        let (profile, shared_objects) = if feature("cosmic-notifications-applet-v1") {
-            ("cosmic-notifications-applet-objects-v1", 48)
-        } else {
-            ("cosmic-applets-objects-v1", 32)
-        };
+        let (profiles, shared_objects): (&[(&str, usize, usize, usize)], usize) =
+            if feature("cosmic-notifications-applet-v1") {
+                (
+                    &[
+                        ("cosmic-notifications-applet-objects-v1", 32, 128, 64),
+                        ("cosmic-notifications-applet-objects-v2", 48, 128, 64),
+                        ("cosmic-notifications-applet-objects-v3", 48, 160, 80),
+                    ][..],
+                    48,
+                )
+            } else {
+                (
+                    &[
+                        ("cosmic-applets-objects-v1", 32, 128, 64),
+                        ("cosmic-applets-objects-v2", 48, 128, 64),
+                        ("cosmic-applets-objects-v3", 48, 160, 80),
+                    ][..],
+                    32,
+                )
+            };
+        // v1 is the reviewed 32-connection bus profile; v2 raises the session
+        // bus to 48; v3 also expands the AF_UNIX pool to 160 endpoints / 80
+        // connections (and runtime epoll_instances 80) for the nm-shim.
+        // See tools/cosmic_applet_object_profile_v1.py.
+        let (profile, session_bus_connections, unix_endpoints, unix_connections) = profiles
+            .iter()
+            .copied()
+            .find(|(profile, _, _, _)| contract.contains(&format!("\"profile\": \"{profile}\"")))
+            .unwrap_or_else(|| panic!("cosmic applet object contract profile mismatch"));
         assert!(
             contract.contains(&format!("\"profile\": \"{profile}\""))
                 && contract.contains(&format!("\"shared_objects\": {shared_objects}")),
@@ -304,15 +336,27 @@ fn catalog(root: &Path, out: &Path) {
         for field in [
             "\"fds_per_process\": 128",
             "\"open_descriptions\": 512",
-            "\"unix_endpoints\": 128",
-            "\"unix_connections\": 64",
             "\"shared_mappings_per_process\": 32",
-            "\"session_bus_connections\": 32",
             "\"panel_popup_input\": \"cosmic-panel-popup-input-v1\"",
         ] {
             assert!(
                 contract.contains(field),
                 "cosmic applet object contract mismatch"
+            );
+        }
+        assert!(
+            contract.contains(&format!(
+                "\"session_bus_connections\": {session_bus_connections}"
+            )),
+            "cosmic applet session bus connection contract mismatch"
+        );
+        for (field, expected) in [
+            ("unix_endpoints", unix_endpoints),
+            ("unix_connections", unix_connections),
+        ] {
+            assert!(
+                contract.contains(&format!("\"{field}\": {expected}")),
+                "cosmic applet unix capacity contract mismatch"
             );
         }
         for (name, identity) in [
@@ -379,6 +423,25 @@ fn catalog(root: &Path, out: &Path) {
             .join("rootfs/usr/share/icons/hicolor/scalable/apps/com.system76.CosmicAppLibrary.svg");
         println!("cargo:rerun-if-changed={}", icon.display());
         assert!(icon.is_file(), "missing COSMIC application library icon");
+    }
+    if feature("cosmic-network-applet-v1") {
+        let entry =
+            prefix.join("rootfs/usr/share/applications/com.system76.CosmicAppletNetwork.desktop");
+        println!("cargo:rerun-if-changed={}", entry.display());
+        let desktop =
+            fs::read_to_string(entry).expect("missing cosmic-applet-network desktop entry");
+        assert!(
+            desktop
+                .lines()
+                .any(|line| line == "Exec=cosmic-applet-network")
+                && desktop.lines().any(|line| line == "X-CosmicApplet=true"),
+            "invalid cosmic-applet-network desktop entry"
+        );
+        let icon = prefix.join(
+            "rootfs/usr/share/icons/hicolor/scalable/apps/com.system76.CosmicAppletNetwork-symbolic.svg",
+        );
+        println!("cargo:rerun-if-changed={}", icon.display());
+        assert!(icon.is_file(), "missing cosmic-applet-network icon");
     }
     if prefix.join("Xcyxia.elf").is_file() {
         names.push("xorg");

@@ -1,5 +1,9 @@
 use super::backend::{Backend, SLOTS};
-use cyxia_net_transport::{device::Port, tcp_set::TcpSet};
+use super::state::{DhcpPhase, SnapshotV1, SourceKind};
+use cyxia_net_transport::{
+    device::Port,
+    tcp_set::{DhcpState, TcpSet},
+};
 use cyxia_posix::{
     Errno,
     inet::{Endpoint, Handle, InetSockets, MAX_INET_ENDPOINTS, SOCK_STREAM},
@@ -26,6 +30,12 @@ pub struct Status {
     pub initialized: bool,
     pub physical: bool,
     pub ipv4: Option<[u8; 4]>,
+    pub prefix: Option<u8>,
+    pub gateway: Option<[u8; 4]>,
+    /// How the address was obtained. A live Service reports its builder
+    /// outcome; `None` belongs only to the absent v1 snapshot.
+    pub source: SourceKind,
+    pub dhcp: DhcpPhase,
     pub endpoints: usize,
     pub active: usize,
     pub pending: usize,
@@ -33,6 +43,165 @@ pub struct Status {
     pub denied: u64,
     pub turns: u64,
     pub frames: u64,
+}
+
+impl Status {
+    /// Project the observation-only status into the public v1 snapshot shape.
+    /// The counters are bounded by the inet endpoint/slot tables, so the u32
+    /// cast is total in this build (u32::MAX is the saturation fallback).
+    pub fn snapshot_v1(&self) -> SnapshotV1 {
+        SnapshotV1 {
+            stack: self.initialized,
+            device: self.physical,
+            ipv4: self.ipv4,
+            prefix: self.prefix,
+            gateway: self.gateway,
+            source: self.source,
+            dhcp: self.dhcp,
+            endpoints: u32::try_from(self.endpoints).unwrap_or(u32::MAX),
+            active: u32::try_from(self.active).unwrap_or(u32::MAX),
+            pending: u32::try_from(self.pending).unwrap_or(u32::MAX),
+            draining: u32::try_from(self.draining).unwrap_or(u32::MAX),
+            denied: self.denied,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cyxia_net_transport::device::{self, MTU};
+    use cyxia_net_transport::tcp_set::{
+        AddressSource, Link, NetConfig, SLOT_BUFFER_SIZE, SocketStorage,
+    };
+
+    struct NoNic;
+    impl Port for NoNic {
+        fn send(&mut self, _frame: &[u8]) -> Result<(), device::Error> {
+            Err(device::Error::WouldBlock)
+        }
+        fn receive(&mut self, _out: &mut [u8; MTU]) -> Result<Option<usize>, device::Error> {
+            Ok(None)
+        }
+    }
+
+    fn stack(source: AddressSource) -> TcpSet<'static, NoNic, SLOTS> {
+        let buffers = || {
+            vec![[0u8; SLOT_BUFFER_SIZE]; SLOTS]
+                .leak()
+                .try_into()
+                .unwrap()
+        };
+        let storage = (0..=SLOTS)
+            .map(|_| SocketStorage::EMPTY)
+            .collect::<Vec<_>>()
+            .leak()
+            .try_into()
+            .unwrap();
+        TcpSet::new(
+            NoNic,
+            Link {
+                mac: [2, 0, 0, 0, 0, 1],
+                random_seed: 7,
+            },
+            source,
+            0,
+            buffers(),
+            buffers(),
+            storage,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn static_status_exposes_prefix_gateway_and_source() {
+        let config = NetConfig::checked([10, 0, 2, 15], 24, [10, 0, 2, 2]).unwrap();
+        let service = Service::new(stack(AddressSource::Static(config)), true);
+        let status = service.status();
+        assert!(status.initialized);
+        assert!(status.physical);
+        assert_eq!(status.ipv4, Some([10, 0, 2, 15]));
+        assert_eq!(status.prefix, Some(24));
+        assert_eq!(status.gateway, Some([10, 0, 2, 2]));
+        assert_eq!(status.source, SourceKind::Static);
+        assert_eq!(status.dhcp, DhcpPhase::None);
+        let snapshot = status.snapshot_v1();
+        assert!(snapshot.stack);
+        assert!(snapshot.device);
+        assert_eq!(snapshot.source, SourceKind::Static);
+        let mut out = [0u8; crate::network::state::V1_MAX_BYTES];
+        let len = snapshot.encode_v1(&mut out);
+        assert_eq!(
+            &out[..len],
+            b"CYXIA_NET v1 stack=ready device=virtio-net ipv4=10.0.2.15 prefix=24 gateway=10.0.2.2 source=static dhcp=none endpoints=0 active=0 pending=0 draining=0 denied=0\n"
+        );
+    }
+
+    #[test]
+    fn loopback_status_has_no_address_and_is_not_a_device() {
+        let service = Service::new(stack(AddressSource::Loopback), false);
+        let status = service.status();
+        assert!(status.initialized);
+        assert!(!status.physical);
+        assert_eq!(status.ipv4, None);
+        assert_eq!(status.prefix, None);
+        assert_eq!(status.gateway, None);
+        assert_eq!(status.source, SourceKind::Loopback);
+        assert_eq!(status.dhcp, DhcpPhase::None);
+        let snapshot = status.snapshot_v1();
+        assert!(snapshot.stack);
+        assert!(!snapshot.device);
+        assert_eq!(snapshot.ipv4, None);
+    }
+
+    #[cfg(feature = "dhcpv4")]
+    #[test]
+    fn dhcp_status_is_pending_without_an_address_until_a_lease() {
+        let service = Service::new(stack(AddressSource::Dhcp), true);
+        let status = service.status();
+        assert_eq!(status.source, SourceKind::Dhcp);
+        assert_eq!(status.dhcp, DhcpPhase::Pending);
+        assert_eq!(status.ipv4, None);
+        assert_eq!(status.prefix, None);
+        assert_eq!(status.gateway, None);
+    }
+
+    #[test]
+    fn snapshot_projection_bounds_counters_and_keeps_observation_fields() {
+        let status = Status {
+            initialized: true,
+            physical: true,
+            ipv4: Some([192, 168, 0, 42]),
+            prefix: Some(30),
+            gateway: None,
+            source: SourceKind::Dhcp,
+            dhcp: DhcpPhase::Failed,
+            endpoints: usize::MAX,
+            active: usize::MAX,
+            pending: usize::MAX,
+            draining: usize::MAX,
+            denied: u64::MAX,
+            turns: 11,
+            frames: 12,
+        };
+        let snapshot = status.snapshot_v1();
+        assert_eq!(snapshot.endpoints, u32::MAX);
+        assert_eq!(snapshot.active, u32::MAX);
+        assert_eq!(snapshot.pending, u32::MAX);
+        assert_eq!(snapshot.draining, u32::MAX);
+        assert_eq!(snapshot.denied, u64::MAX);
+        assert_eq!(snapshot.gateway, None);
+        assert_eq!(snapshot.source, SourceKind::Dhcp);
+        assert_eq!(snapshot.dhcp, DhcpPhase::Failed);
+        let mut out = [0u8; crate::network::state::V1_MAX_BYTES];
+        let len = snapshot.encode_v1(&mut out);
+        assert!(len <= crate::network::state::V1_MAX_BYTES);
+        assert!(
+            core::str::from_utf8(&out[..len])
+                .unwrap()
+                .contains(" gateway=none source=dhcp dhcp=failed ")
+        );
+    }
 }
 
 pub struct Service<'a, P: Port> {
@@ -211,10 +380,34 @@ impl<'a, P: Port> Service<'a, P> {
     pub fn status(&self) -> Status {
         let b = self.sockets.backend();
         let (active, pending, draining) = b.counts();
+        let config = b.set.acquired();
+        let dhcp = match b.set.dhcp_state() {
+            DhcpState::NotApplicable => DhcpPhase::None,
+            DhcpState::Pending => DhcpPhase::Pending,
+            DhcpState::Assigned => DhcpPhase::Assigned,
+            DhcpState::Failed => DhcpPhase::Failed,
+        };
+        // `AddressSource` itself is not exposed by TcpSet. The only builders
+        // are runtime::init_transport (Static with a NIC, Loopback without)
+        // and the DHCP path, whose phase is NotApplicable only when it was
+        // not selected. Never infer a source beyond what was actually set.
+        let source = if dhcp != DhcpPhase::None {
+            SourceKind::Dhcp
+        } else if self.physical {
+            SourceKind::Static
+        } else {
+            SourceKind::Loopback
+        };
         Status {
             initialized: true,
             physical: self.physical,
-            ipv4: b.set.acquired().map(|c| c.ipv4),
+            ipv4: config.map(|c| c.ipv4),
+            prefix: config.map(|c| c.prefix_len),
+            // NetConfig uses 0.0.0.0 for "no gateway"; the v1 schema spells
+            // that `none` and only emits an address for a real gateway.
+            gateway: config.map(|c| c.gateway).filter(|g| *g != [0; 4]),
+            source,
+            dhcp,
             endpoints: self.sockets.open_count(),
             active,
             pending,

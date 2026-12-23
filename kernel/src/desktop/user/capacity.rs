@@ -26,7 +26,7 @@ pub(crate) fn configure(percent: u64) -> Result<ObjectProfile, Errno> {
     let objects = ObjectProfile {
         fds_per_process: limit(build.fds_per_process, 96),
         open_descriptions: limit(build.open_descriptions, 448),
-        epoll_instances: limit(build.epoll_instances, 60),
+        epoll_instances: limit(build.epoll_instances, 75),
         inotify_instances: limit(build.inotify_instances, 24),
         ..build
     };
@@ -35,8 +35,8 @@ pub(crate) fn configure(percent: u64) -> Result<ObjectProfile, Errno> {
     {
         super::pipes::set_boot_limit(limit(cyxia_posix::pipe::PIPES, 36))?;
         super::unix::set_boot_limits(
-            limit(cyxia_posix::unix::ENDPOINTS, 112),
-            limit(cyxia_posix::unix::CONNECTIONS, 56),
+            limit(cyxia_posix::unix::ENDPOINTS, 140),
+            limit(cyxia_posix::unix::CONNECTIONS, 70),
         )?;
     }
     THREAD_LIMIT.store(limit(THREADS, 128), Ordering::Relaxed);

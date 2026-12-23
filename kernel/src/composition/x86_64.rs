@@ -15,7 +15,7 @@ mod exec_memory;
 #[cfg(feature = "graphics")]
 #[path = "../desktop/graphics.rs"]
 mod graphics;
-#[cfg(feature = "openssh-server")]
+#[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-state"))]
 #[path = "../desktop/network.rs"]
 mod network;
 #[path = "../runtime/os.rs"]

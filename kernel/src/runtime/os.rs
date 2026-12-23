@@ -153,7 +153,10 @@ pub fn run(info: &PcBootInfo) -> ! {
         }
     };
     crate::entropy::init_transport(take(NativeDevice::Entropy));
-    #[cfg(feature = "openssh-server")]
+    // The read-only network-state slice initializes the same F07 native stack.
+    // Only openssh-server additionally grants AF_INET socket authority; the
+    // state slice keeps every socket syscall gate closed.
+    #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-state"))]
     let network_init = crate::network::init_transport(take(NativeDevice::Network));
     crate::storage::init_transports(take(NativeDevice::Block));
     #[cfg(feature = "graphics")]
@@ -166,6 +169,10 @@ pub fn run(info: &PcBootInfo) -> ! {
     #[cfg(feature = "openssh-server")]
     if let Err(error) = network_init {
         let _ = writeln!(out, "OPENSSH_NETWORK_UNAVAILABLE error={error:?}");
+    }
+    #[cfg(all(feature = "v0303-cosmic-net-state", not(feature = "openssh-server")))]
+    if let Err(error) = network_init {
+        let _ = writeln!(out, "NETWORK_STATE_UNAVAILABLE error={error:?}");
     }
     crate::machine::runtime::release_aps(crate::machine::dispatch::worker).expect("OS CPU release");
     let shell = unsafe { &mut *core::ptr::addr_of_mut!(SHELL) };
@@ -182,6 +189,9 @@ pub fn run(info: &PcBootInfo) -> ! {
     let scanout = crate::graphics::scanout_bytes();
     #[cfg(not(feature = "graphics"))]
     let scanout = 0;
+    // ip_sockets reports the openssh-server socket capacity. The read-only
+    // network-state slice initializes the stack but exposes no socket service,
+    // so its reported capacity stays zero, consistent with the closed gates.
     #[cfg(feature = "openssh-server")]
     let ip_sockets = crate::network::SLOTS;
     #[cfg(not(feature = "openssh-server"))]
