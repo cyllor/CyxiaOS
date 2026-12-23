@@ -1,0 +1,170 @@
+{
+  "schema_version": 1,
+  "kind": "cosmic-network-icons-v1",
+  "repository": "https://github.com/pop-os/cosmic-icons",
+  "commit": "f1a282a0822aed1f0083dd2ab2e6c65bd5b401eb",
+  "local_root": "icons",
+  "destination_root": "rootfs/usr/share/icons/hicolor/scalable",
+  "referenced_from": {
+    "path": "cosmic-applet-network/src/app.rs",
+    "sha256": "0663fc2f19cdf4fcc8d76d35f076e111e7947ee698f0325d4a6fc9b03bdfdcce",
+    "names": [
+      "airplane-mode-symbolic",
+      "go-down-symbolic",
+      "go-next-symbolic",
+      "go-previous-symbolic",
+      "go-up-symbolic",
+      "network-vpn-symbolic",
+      "network-wired-disconnected-symbolic",
+      "network-wired-symbolic",
+      "network-wireless-acquiring-symbolic",
+      "network-wireless-disconnected-symbolic",
+      "network-wireless-error-symbolic",
+      "network-wireless-signal-excellent-symbolic",
+      "network-wireless-signal-good-symbolic",
+      "network-wireless-signal-ok-symbolic",
+      "network-wireless-signal-weak-symbolic",
+      "view-refresh-symbolic"
+    ]
+  },
+  "license": {
+    "spdx": "CC-BY-SA-4.0",
+    "license": "icons/LICENSE",
+    "license_sha256": "7a8af68d18de818e54697230278c0ade42e6bac15d4116ef9560f74176431118",
+    "notice": "icons/COPYING",
+    "notice_sha256": "9704ab9cfbaaf2f9153e71d2d790d627270752c050f5335b36449d502d4b051d",
+    "installed_in_catalog": false,
+    "note": "The upstream licence/attribution text is vendored beside the icons and bound in this policy; the catalog adds only the SVG files to preserve the reviewed 252-entry catalog."
+  },
+  "reason": "The network applet draws its initial/status icons from cosmic-icons names (network-wired-disconnected-symbolic first); the first QEMU probe showed no tray icon because the catalog only carried the applet package icon. These 15 referenced SVGs were installed from the pinned cosmic-icons commit for the v2 catalog.",
+  "icons": [
+    {
+      "name": "airplane-mode-symbolic",
+      "source_path": "extra/scalable/status/airplane-mode-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/airplane-mode-symbolic.svg",
+      "sha256": "0a9dc8bba390d6805fdf0df475088722920d5e16f34ccc4b2139b80b8a5fcdd1",
+      "bytes": 851,
+      "git_blob_sha1": "8c5ecc462c43ac4ae331d98e027893e890a013f7"
+    },
+    {
+      "name": "go-down-symbolic",
+      "source_path": "freedesktop/scalable/actions/go-down-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/actions/go-down-symbolic.svg",
+      "sha256": "e2398d18e7eec9a293779489680d41d545f42f6774f52f0ed75975e6fc9ca45f",
+      "bytes": 467,
+      "git_blob_sha1": "61e8f11dd0f139ab4fa2789b05f069118423b2a6"
+    },
+    {
+      "name": "go-next-symbolic",
+      "source_path": "freedesktop/scalable/actions/go-next-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/actions/go-next-symbolic.svg",
+      "sha256": "ccb21b4c415bc4e71a73afc26d60c8cab6ff8913dbb7cc7033890bc2b57dfba8",
+      "bytes": 467,
+      "git_blob_sha1": "3aed37171a515e0a52d11ce2491632fa4472948a"
+    },
+    {
+      "name": "go-previous-symbolic",
+      "source_path": "freedesktop/scalable/actions/go-previous-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/actions/go-previous-symbolic.svg",
+      "sha256": "b4e3576f118b99db17d9c62b3d55878a7aaf7c597486044788ec527889a6122a",
+      "bytes": 492,
+      "git_blob_sha1": "4957cffd5adad65b49c1dab1ad72a4eaf111b74b"
+    },
+    {
+      "name": "go-up-symbolic",
+      "source_path": "freedesktop/scalable/actions/go-up-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/actions/go-up-symbolic.svg",
+      "sha256": "eccd317711e8156cbef69039070dd3ba65ce3467949367469e12654c44afc9c6",
+      "bytes": 492,
+      "git_blob_sha1": "1ce920c12344c30c7cc82eaa02424fa759937b5e"
+    },
+    {
+      "name": "network-wired-disconnected-symbolic",
+      "source_path": "extra/scalable/status/network-wired-disconnected-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/network-wired-disconnected-symbolic.svg",
+      "sha256": "702e940e74c70e5d37b70594b12198ef9ae578a017084f28678e162dcb018643",
+      "bytes": 1145,
+      "git_blob_sha1": "cb4b820f9e5eee8466a0b4ef6e270f2ebbcfdd98"
+    },
+    {
+      "name": "network-wired-symbolic",
+      "source_path": "extra/scalable/status/network-wired-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/network-wired-symbolic.svg",
+      "sha256": "a7ec59de052d3856c37e6702175445456278446a9be11bbbdb0acf4f7c754c77",
+      "bytes": 781,
+      "git_blob_sha1": "a213b35a5ca20e7249159080218151f1ca9c6c24"
+    },
+    {
+      "name": "network-wireless-acquiring-symbolic",
+      "source_path": "extra/scalable/status/network-wireless-acquiring-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/network-wireless-acquiring-symbolic.svg",
+      "sha256": "40632356b22efb41e2d0c621585081212c6b76a62a0e99d1e70cd51980ebdbbb",
+      "bytes": 1653,
+      "git_blob_sha1": "32bee1b2b1aa9ed6423cde24dcd616b130b0d30f"
+    },
+    {
+      "name": "network-wireless-disconnected-symbolic",
+      "source_path": "extra/scalable/status/network-wireless-disconnected-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/network-wireless-disconnected-symbolic.svg",
+      "sha256": "7771c5bf6b28ee4029a5e1d4c72775d02ed12d448824d0882205fb1073573d6c",
+      "bytes": 1566,
+      "git_blob_sha1": "271886a91a4d986ca5dffba4234787a0e585fdc9"
+    },
+    {
+      "name": "network-wireless-error-symbolic",
+      "source_path": "extra/scalable/status/network-wireless-error-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/network-wireless-error-symbolic.svg",
+      "sha256": "39a9dd3ea67c05e444369c8f983fc16da93d2167273df1c5858e47902249e973",
+      "bytes": 1181,
+      "git_blob_sha1": "eac6329117c2c60e55cd52d259b8824f346f3b0b"
+    },
+    {
+      "name": "network-wireless-signal-excellent-symbolic",
+      "source_path": "extra/scalable/status/network-wireless-signal-excellent-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/network-wireless-signal-excellent-symbolic.svg",
+      "sha256": "547d1ff3c0e515f7d93645730acb654d38b8a6de41d46464d475befc98d9ea40",
+      "bytes": 491,
+      "git_blob_sha1": "c44f891c42177059cef17efd17aa515bd8148168"
+    },
+    {
+      "name": "network-wireless-signal-good-symbolic",
+      "source_path": "extra/scalable/status/network-wireless-signal-good-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/network-wireless-signal-good-symbolic.svg",
+      "sha256": "b3addc129ae1c5be7c641bf160b2999f81232c3d706c3b5187d078eff9cae26f",
+      "bytes": 1533,
+      "git_blob_sha1": "2b4b1c75ffdb716c9a438026e399b2719afcdbc8"
+    },
+    {
+      "name": "network-wireless-signal-ok-symbolic",
+      "source_path": "extra/scalable/status/network-wireless-signal-ok-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/network-wireless-signal-ok-symbolic.svg",
+      "sha256": "2c68ae90cd41d364851b6484d141fd46d441f32e8b01e159e2bf3ca6e3ec9bc3",
+      "bytes": 1476,
+      "git_blob_sha1": "42995459bdfacdb99b86cbc59a07b1e50113544f"
+    },
+    {
+      "name": "network-wireless-signal-weak-symbolic",
+      "source_path": "extra/scalable/status/network-wireless-signal-weak-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/status/network-wireless-signal-weak-symbolic.svg",
+      "sha256": "fc84881f5938b5b9c871fa1566a31b8794ec00bf3e00d9f6c228617e3ab702dd",
+      "bytes": 1533,
+      "git_blob_sha1": "e61f012455863a008849adc62e15863e5fa8b85d"
+    },
+    {
+      "name": "view-refresh-symbolic",
+      "source_path": "freedesktop/scalable/actions/view-refresh-symbolic.svg",
+      "destination": "rootfs/usr/share/icons/hicolor/scalable/actions/view-refresh-symbolic.svg",
+      "sha256": "d9b481b6ac758603fa9e42f3a9daa6f563fedf8e9655e75bad5dabc1db6f691a",
+      "bytes": 933,
+      "git_blob_sha1": "5bf50d42a93705bdf721b7433ec04d5ab75e2da5"
+    }
+  ],
+  "missing": [
+    {
+      "name": "network-vpn-symbolic",
+      "referenced": true,
+      "reason": "Referenced by app.rs only for the VPN display path. No blob with this basename exists in the pinned cosmic-icons tree (no matching .svg under extra/scalable or anywhere in the tree); recorded as missing and not installed.",
+      "searched": "all .svg basenames at commit f1a282a0822aed1f0083dd2ab2e6c65bd5b401eb (695 blobs; 334 under extra/scalable)"
+    }
+  ]
+}

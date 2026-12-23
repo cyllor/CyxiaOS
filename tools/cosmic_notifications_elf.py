@@ -45,15 +45,28 @@ U64_MAX = (1 << 64) - 1
 # initialization changed since e43b8e3: load_accounted, virtual bounds, stack
 # budget, page counting and W^X admission are byte-identical. The other three
 # pinned sources remain unchanged; this does not establish runtime readiness.
+# 2026-12-23 reviewed main fb6e0482 loader drift since 5aa0f97d:
+#   - user_layout.rs and image.rs changes are rustfmt/formatting only; all
+#     FullOsV3 layout constants and image ABI values are byte-identical in
+#     the interpreted subset (BASE 0x01000000, IMAGE_END 0x05000000,
+#     STACK_BYTES 2 MiB, heap_pages 16384, heap_base 0x0c000000).
+#   - executable.rs adds dynamic ELF/PT_INTERP/auxv planning; this Python
+#     admission still rejects PT_INTERP/dynamic headers, so its interpreted
+#     static path is unchanged (the changed code is outside that path).
+#   - exec_memory.rs adds fork/VM and executable frame pool plumbing plus the
+#     existing on-demand arena; static page layout, W^X admission, page
+#     counting and stack budget are unchanged for this static applet.
+# The four current hashes are a reviewed re-pin for this static FullOsV3
+# admission only. It does not certify the newly added dynamic-loader paths.
 _REVIEWED_LOADER_CONTRACT = (
     ('crates/contracts/src/user_layout.rs',
-     '10edd3b77ee0896563fef4f19662d2b366b729198f35adb2982eb8fb812365f3'),
+     '8c97945de3ce0f7f517354cfb7455d0c7affb39fe7a3c17d6691468400d244e7'),
     ('crates/contracts/src/image.rs',
-     'c6440043f43d5fea3a676adf30d37b2750936ef5782bbcdcd6b87d1907fce639'),
+     '8344a288a3af4a68105688d938d91269d1e8002623763ab2702d2d9d6ae9706a'),
     ('crates/posix/src/executable.rs',
-     '0a2310be332d66a2c1e06ededc28c06fe41c4949db686b35f53e7ccd53e2b5e7'),
+     'eec4b005d73c735f135ec44c67cc4a96f1e9fcce0bbee1beaf4a73cd0d875116'),
     ('kernel/src/desktop/memory/exec_memory.rs',
-     '824b5132ea3f215e8ace9aacf848ca74e0d9603cb71569a0afcb4dde6fab91bc'),
+     'ff6bc6247390c400f4fb22cff24457178042213f8097defa4afc8855b0c1d650'),
 )
 
 

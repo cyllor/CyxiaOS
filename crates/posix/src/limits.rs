@@ -25,9 +25,9 @@ impl ObjectProfile {
 pub const PROFILE: ObjectProfile = if cfg!(feature = "cosmic-applets-v1") {
     ObjectProfile {
         name: if cfg!(feature = "cosmic-notifications-applet-v1") {
-            "cosmic-notifications-applet-objects-v1"
+            "cosmic-notifications-applet-objects-v3"
         } else {
-            "cosmic-applets-objects-v1"
+            "cosmic-applets-objects-v3"
         },
         fds_per_process: 128,
         open_descriptions: 512,

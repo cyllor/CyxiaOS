@@ -90,6 +90,13 @@ impl Runner {
         if let Some(result) = self.pty_path_stat(path.as_str()) {
             return result;
         }
+        // The virtual network state file is a pathname-visible object with no
+        // RAMFS inode. This is the single path-stat/access truth for it; the
+        // length is a fresh snapshot, while an open freezes its own copy.
+        #[cfg(feature = "full-os")]
+        if super::netstatus::is_status(path.as_str()) {
+            return Ok(super::netstatus::path_info());
+        }
         if let Some((inode, bytes)) = self.readonly_asset(path) {
             return Ok(cyxia_posix::FileInfo {
                 inode,
@@ -295,6 +302,13 @@ impl Runner {
         descriptor: i32,
         bytes: &[u8],
     ) -> Result<usize, Errno> {
+        // The network state snapshot is read-only at every layer. Keep the
+        // documented EACCES; the generic file_write_offset check would report
+        // EBADF first for this never-writable O_RDONLY description.
+        #[cfg(feature = "full-os")]
+        if self.process.is_snapshot(descriptor)? {
+            return Err(Errno::Access);
+        }
         #[cfg(feature = "ported")]
         if descriptor == 2 && self.tee_stderr {
             super::super::log(bytes);
@@ -938,7 +952,13 @@ impl Runner {
                 self.copy_stat(c, self.resolved_stat(fs, resolved)?)
             }
             Call::Fstat => self.copy_stat(b, self.descriptor_stat(fs, fd(a)?)?),
-            Call::Ftruncate => self.memfd_resize(fd(a)?, b),
+            Call::Ftruncate => {
+                #[cfg(feature = "full-os")]
+                if self.process.is_snapshot(fd(a)?)? {
+                    return Err(Errno::Access);
+                }
+                self.memfd_resize(fd(a)?, b)
+            }
             Call::MemfdCreate => self.memfd_create(a, b),
             Call::Sigaltstack => self.signal_stack(a, b),
             Call::RtSigaction => self.signal_action(a, b, c, d),
@@ -1331,6 +1351,20 @@ impl Runner {
                 let resolved = self
                     .process
                     .path_at_with_follow(fs, a as i32, path, follow)?;
+                // Intercept the virtual file before any RAMFS open/resolve
+                // effect: each open stores its own immutable snapshot bytes.
+                #[cfg(feature = "full-os")]
+                if super::netstatus::is_status(resolved.as_str()) {
+                    let snapshot = super::netstatus::snapshot();
+                    return self
+                        .process
+                        .open_snapshot(
+                            super::netstatus::STATUS_INODE,
+                            &snapshot.bytes[..snapshot.len],
+                            flags,
+                        )
+                        .map(|fd| fd as u64);
+                }
                 if self.process.is_global_root() && super::pty::device_path(resolved.as_str()) {
                     return self.pty_open(resolved.as_str(), flags).map(|fd| fd as u64);
                 }
@@ -1394,6 +1428,12 @@ impl Runner {
                     .process
                     .path_at_with_follow(fs, a as i32, lookup, false)?;
                 if cyxia_posix::devfd::reserved(resolved.as_str()) {
+                    return Err(Errno::Rofs);
+                }
+                // mkdir/unlink/rmdir on the virtual path or its directory
+                // chain is EROFS (never EEXIST/ENOENT fall-through).
+                #[cfg(feature = "full-os")]
+                if super::netstatus::is_protected(resolved.as_str()) {
                     return Err(Errno::Rofs);
                 }
                 if self.readonly_asset(resolved).is_some() {
@@ -1471,6 +1511,10 @@ impl Runner {
                 let offset = usize::try_from(d as i64).map_err(|_| Errno::Inval)?;
                 let requested = count(c)?;
                 self.validate(b, requested, !writing)?;
+                #[cfg(feature = "full-os")]
+                if writing && self.process.is_snapshot(descriptor)? {
+                    return Err(Errno::Access);
+                }
                 let size = requested.min(bytes.len());
                 if writing {
                     self.copy_from(b, &mut bytes[..size])?;

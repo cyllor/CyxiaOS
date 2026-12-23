@@ -146,6 +146,30 @@ class UserBuildInputs(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 os_x86.select_features(extras=[name], **options)
 
+    def test_network_state_slice_is_a_narrow_x86_feature(self):
+        name = 'v0303-cosmic-net-state'
+        self.assertIn(name, os_x86.OS_FEATURES)
+        self.assertNotIn(name, os_x86.DESKTOP_FEATURES)
+        self.assertEqual(os_x86.select_features(extras=[name]), ['os-runtime', name])
+        self.assertEqual(
+            os_x86.select_features(graphics=True, ported=True,
+                                   extras=['cosmic-network-applet-v1', name]),
+            ['os-runtime', 'graphics', 'ported', 'cosmic-network-applet-v1', name])
+        self.assertEqual(os_x86.kernel_file_limit([name]), 256 * 1024**2)
+
+    def test_optional_user_nic_is_explicit_and_the_default_keeps_no_nic(self):
+        command = os_x86.launch_argv('/qemu', '/boot')
+        self.assertEqual(command.count('-nic'), 1)
+        self.assertEqual(command[command.index('-nic') + 1], 'none')
+        self.assertNotIn('-netdev', command)
+        net = os_x86.launch_argv('/qemu', '/boot', nic='user')
+        self.assertNotIn('-nic', net)
+        self.assertEqual(net[net.index('-netdev') + 1], 'user,id=net0')
+        self.assertIn('virtio-net-pci,netdev=net0,disable-legacy=on,mac=52:54:00:12:34:56', net)
+        self.assertEqual(net[net.index('-kernel') + 1], '/boot')
+        with self.assertRaises(ValueError):
+            os_x86.launch_argv('/qemu', '/boot', nic='tap')
+
     def test_full_os_capacity_is_explicit_and_cosmic_requires_graphics(self):
         self.assertEqual(os_x86.select_features(ported=True, extras=['full-os']),
                          ['os-runtime', 'ported', 'full-os'])
