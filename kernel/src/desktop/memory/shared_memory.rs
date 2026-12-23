@@ -10,20 +10,20 @@ use cyxia_kernel_core::grants::{
 };
 use cyxia_posix::{
     Errno,
-    shared_memory::{Backings, Batch, Info, OBJECTS, PAGE_SIZE, PAGES},
+    shared_memory::{Backings, Batch, Info, OBJECTS, PAGE_SIZE, BACKING_PAGES as PAGES},
 };
 
 #[cfg(any(feature = "large-memory", feature = "v0303-browser-wayland-selftest"))]
 pub const RESERVED_BYTES: u64 = (PAGES * PAGE_SIZE) as u64;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 const _: () = {
-    assert!(RESERVED_BYTES == 16 << 20);
+    assert!(RESERVED_BYTES == if cfg!(feature = "v0303-desktop-chrome-selftest") { 32 } else { 16 } << 20);
     assert!(
         cyxia_platform_virt::KERNEL_POOL_END
             + crate::user_heap::RESERVED_BYTES
             + crate::exec_memory::RESERVED_BYTES
             + RESERVED_BYTES
-            == 0x5200_0000
+            == if cfg!(feature = "v0303-desktop-chrome-selftest") { 0x7200_0000 } else { 0x5200_0000 }
     );
 };
 struct Store {
@@ -88,7 +88,9 @@ impl Store {
         let grant = if growth != 0 {
             attempt.proposed(8194);
             let (allowed, model) = cyxia_ai_runtime::anonymous_memory_policy(
-                self.ledger.snapshot().free,
+                // The admission model accepts up to 4096 free pages. Report a
+                // conservative window while the ledger charges the full pool.
+                self.ledger.snapshot().free.min(4096),
                 growth as u32,
             )
             .map_err(|_| Errno::Io)?;

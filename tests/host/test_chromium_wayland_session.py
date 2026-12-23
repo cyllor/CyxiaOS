@@ -10,6 +10,19 @@ from tools import chromium_wayland_image as w
 
 
 class WaylandMedia(unittest.TestCase):
+    def test_desktop_media_window_preserves_the_verified_chromium_image(self):
+        from dataclasses import replace
+        pin = w.v5.Binding("ab" * 32, "cd" * 32, "ef" * 32, 4, 2, w.CHROME_BASE, w.END)
+        size = w.END - w.CHROME_BASE
+        result = dict(root=pin.root, closure=pin.closure, elf=2, assets=2,
+                      bytes=size, pages=size // 4096 - 2, data_offset=8192)
+        desktop = replace(pin, base=w.DESKTOP_BASE, end=w.DESKTOP_END)
+        self.assertEqual(w.rust_pin(pin, result), w.rust_pin(desktop, result))
+        with self.assertRaises(ValueError):
+            w.rust_pin(replace(pin, end=w.DESKTOP_END), result)
+        with self.assertRaises(ValueError):
+            w.rust_pin(desktop, dict(result, bytes=size + 1))
+
     def stage(self, directory, snapshots, skip_write=None):
         out = Path(directory)
         names = ("content_shell", *w.LIBS, "content_shell.pak", "icudtl.dat",

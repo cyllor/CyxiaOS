@@ -39,7 +39,7 @@ def _inspect_kernel(b, kinds, *, linked_only):
         if segment['type']!=1:continue
         fl,off,va,pa,fs,ms,al=(segment[key] for key in ('flags','offset','va','pa','size','mem','align'))
         if ms==0:continue
-        need(0x40200000<=pa<pa+ms<=0x44000000,'load outside reserved kernel pool / DTB collision')
+        need(0x40200000<=pa<pa+ms<=0x54000000,'load outside reserved kernel pool / DTB collision')
         need(not (fl&2 and fl&1),'writable executable segment')
         need(al in (0,1) or (al&(al-1)==0 and va%al==off%al),'invalid segment alignment')
         for s in loads:
@@ -62,6 +62,12 @@ def _inspect_kernel(b, kinds, *, linked_only):
     need(entry==0x40200000,'incorrect bare-metal entry')
     s=entry_loads[0]
     need(s['pa']+entry-s['va']==0x40200000,'incorrect physical boot entry')
+    if any(s["pa"]+s["mem"]>0x44000000 for s in loads):
+        rec = elf64.symbol(b, "CYXIA_BOOT_PROFILE", loads)
+        need(rec["size"] == 24 and any(
+             0 <= rec["pa"] - s["pa"] <= s["size"]-24
+             and struct.unpack_from("<QQQ", b, s["offset"] + rec["pa"] - s["pa"]) == (1, 2048, 16384)
+             for s in loads), "large load requires the ARM desktop trial")
     result = dict(entry=entry,loads=loads)
     if linked_only:
         result['linked_elf_kind'] = kind
@@ -87,7 +93,9 @@ def boot_profile(b):
         delta = entry['pa'] - segment['pa']
         if 0 <= delta and delta+24 <= segment['size']:
             version, ram_mib, heap_pages = struct.unpack_from('<QQQ', b, segment['offset']+delta)
-            if version != 1 or (ram_mib, heap_pages) not in ((256, 2048), (512, 4096), (1024, 2048), (1024, 12288)):
+            # (1536, 12288) is the TEST-ONLY T14 Wayland Chrome guest
+            # (v0303-browser-wayland-chrome-selftest, full unstripped closure).
+            if version != 1 or (ram_mib, heap_pages) not in ((256, 2048), (512, 4096), (1024, 2048), (1024, 12288), (1536, 12288), (2048, 16384)):
                 raise ValueError('unsupported boot profile')
             return dict(version=version, ram_mib=ram_mib, heap_pages=heap_pages)
     raise ValueError('boot profile is not backed by loaded bytes')

@@ -26,11 +26,13 @@ pub(super) const USER: u32 = 1000;
 pub(super) const ENDPOINT: u64 = 1023;
 pub(super) const REQUEST: u64 = 0xd0005943;
 const MAGIC: u64 = 0x4359_584f_574e_5231;
+#[path = "request_sequence.rs"]
+mod request_sequence;
 pub(super) struct Registration {
     root: u64,
     pub(super) pid: u64,
     identity: [u8; 72],
-    last: u64,
+    sequence: request_sequence::Sequence,
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     entered: bool,
     #[cfg(feature = "v0303-browser-wayland-selftest")]
@@ -66,7 +68,7 @@ impl Registration {
             pid,
             root,
             identity,
-            last: 0,
+            sequence: request_sequence::Sequence::default(),
             #[cfg(feature = "v0303-browser-wayland-selftest")]
             entered: false,
             #[cfg(feature = "v0303-browser-wayland-selftest")]
@@ -123,7 +125,7 @@ impl Registration {
             || word(0) != MAGIC
             || word(1) != 1
             || word(2) != 3
-            || seq <= self.last
+            || !self.sequence.fresh(seq)
             || buf[32..104] != self.identity
             || word(13) | word(14) != 0
             || word(15) > 4096 - 256
@@ -132,26 +134,23 @@ impl Registration {
         {
             return Err(-13);
         }
-        self.last = seq;
+        self.sequence.record(seq);
         buf[104..112].copy_from_slice(&1u64.to_le_bytes());
         buf[112..120].copy_from_slice(&(-13i64).to_le_bytes());
         Ok(Some((role, seq)))
     }
     pub(super) fn child_request(&mut self, root: u64, buf: &[u8; 4096]) -> Result<[u64; 2], i64> {
-        const ARGS: &[u8] = b"/app/out/CyxiaOSArm64/content_shell\0--type=zygote\0";
         let word = |i: usize| u64::from_le_bytes(buf[i * 8..i * 8 + 8].try_into().unwrap());
-        let valid = self.pid == PID
+        let common = self.pid == PID
             && self.root == root
             && word(0) == MAGIC
             && word(1) == 1
             && word(2) == 3
-            && word(3) > self.last
+            && self.sequence.fresh(word(3))
             && buf[32..104] == self.identity
             && word(13) == 0
             && word(14) == 0
-            && word(15) == (64 + ARGS.len()) as u64
             && buf[128..176] == [0; 48]
-            && word(22) == 2
             && word(23) == 2
             && word(24) == 1
             && buf[200..256] == [0; 56]
@@ -159,11 +158,67 @@ impl Registration {
             && word(36) >> 32 == 3
             && word(33) == 1 << 32
             && word(37) == 1 << 32
-            && word(34) | word(35) | word(38) | word(39) == 0
-            && buf[320..].starts_with(ARGS)
-            && buf[320 + ARGS.len()..].iter().all(|&b| b == 0);
-        if !valid {
+            && word(34) | word(35) | word(38) | word(39) == 0;
+        if !common {
             return Err(-13);
+        }
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        {
+            // TEST-ONLY T14: Chrome's generic zygote request is a
+            // base::CommandLine from FILE_EXE plus Chrome's embedder switches:
+            // argv[0], --type=zygote, --enable-crash-reporter=, and
+            // --change-stack-guard-on-fork=enabled. Accept only that bounded
+            // shape (the generic zygote is sandboxed, so --no-zygote-sandbox is
+            // tolerated only for an explicitly unsandboxed variant).
+            let argc = word(22);
+            let payload = word(15) as usize;
+            if !(2..=8).contains(&argc)
+                || !(65..=3839).contains(&payload)
+                || buf[256 + payload..].iter().any(|&b| b != 0)
+            {
+                return Err(-13);
+            }
+            let raw = &buf[320..256 + payload];
+            if raw.last() != Some(&0) {
+                return Err(-13);
+            }
+            let mut args = raw[..raw.len() - 1].split(|&b| b == 0);
+            if args.next() != Some(b"/app/out/CyxiaOSArm64/chrome".as_slice()) {
+                return Err(-13);
+            }
+            let mut zygote = false;
+            let mut count = 1u64;
+            for arg in args {
+                count += 1;
+                if arg == b"--type=zygote".as_slice() && !zygote {
+                    zygote = true;
+                } else if arg == b"--enable-crash-reporter=,".as_slice()
+                    || arg == b"--change-stack-guard-on-fork=enable".as_slice()
+                    || arg == b"--change-stack-guard-on-fork=enabled".as_slice()
+                    || arg == b"--no-zygote-sandbox".as_slice()
+                    || arg == b"--disable-crashpad-for-testing".as_slice()
+                    || arg == b"--no-sandbox".as_slice()
+                    || arg == b"--disable-gpu-sandbox".as_slice()
+                    || arg == b"--noerrdialogs".as_slice()
+                {
+                } else {
+                    return Err(-13);
+                }
+            }
+            if !zygote || count != argc {
+                return Err(-13);
+            }
+        }
+        #[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
+        {
+            const ARGS: &[u8] = b"/app/out/CyxiaOSArm64/content_shell\0--type=zygote\0";
+            if !(word(22) == 2
+                && word(15) == (64 + ARGS.len()) as u64
+                && buf[320..].starts_with(ARGS)
+                && buf[320 + ARGS.len()..].iter().all(|&b| b == 0))
+            {
+                return Err(-13);
+            }
         }
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         {
@@ -172,7 +227,7 @@ impl Registration {
             }
             self.launched |= 2;
         }
-        self.last = word(3);
+        self.sequence.record(word(3));
         Ok([word(32) as u32 as u64, word(36) as u32 as u64])
     }
     pub(super) fn handle(&mut self, root: u64, buf: &mut [u8; 4096]) -> Result<(u64, u64), i64> {
@@ -183,7 +238,11 @@ impl Registration {
         }
         let op = word(2);
         let seq = word(3);
-        if self.root != root || word(0) != MAGIC || word(1) != 1 || seq <= self.last {
+        if self.root != root
+            || word(0) != MAGIC
+            || word(1) != 1
+            || !self.sequence.fresh(seq)
+        {
             return Err(-13);
         }
         // Only a committed renderer can enter as a Zygote child. The
@@ -229,7 +288,7 @@ impl Registration {
             }
             _ => return Err(-13),
         }
-        self.last = seq;
+        self.sequence.record(seq);
         Ok((op, seq))
     }
 }

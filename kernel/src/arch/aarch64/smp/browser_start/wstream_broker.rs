@@ -35,9 +35,17 @@ impl Process<'_> {
         protocol: u64,
         out: u64,
     ) -> Result<u64> {
-        if (domain, ty, protocol) != (1, 1, 0) || !self.admitted() || self.p.broker.is_some() {
+        if (domain, ty, protocol) != (1, 1, 0) || !self.admitted() {
             return Err(-13);
         }
+        // TEST-ONLY T14: full Chrome opens more than one ipcz broker pair
+        // during startup; keep up to four instead of only one per process.
+        let slot = self
+            .p
+            .broker
+            .iter()
+            .position(Option::is_none)
+            .ok_or(-13i64)?;
         let x = self.free(3)?;
         let y = self.free(x + 1)?;
         self.writable(out, 8)?;
@@ -64,7 +72,7 @@ impl Process<'_> {
                 flags: 2,
             });
         }
-        self.p.broker = Some(Broker {
+        self.p.broker[slot] = Some(Broker {
             local_fd: x,
             local,
             remote,
@@ -77,8 +85,14 @@ impl Process<'_> {
     pub(in super::super) fn broker_local(&self, fd: u64, raw: u64) -> bool {
         self.p
             .broker
-            .as_ref()
-            .is_some_and(|b| b.local_fd == fd as usize && b.local == raw)
+            .iter()
+            .flatten()
+            .any(|b| {
+                // TEST-ONLY T14: Chrome's second ipcz socketpair is used
+                // entirely inside the renderer (it never sends this pair to
+                // the browser), and Chrome watches/reads the remote end too.
+                (b.local_fd == fd as usize && b.local == raw) || (!b.sent && b.remote == raw)
+            })
             && self.p.owner.mojo_handle().is_some()
     }
 
@@ -89,9 +103,11 @@ impl Process<'_> {
             peer
         } else {
             if peer != PID
-                || !self.p.broker.as_ref().is_some_and(|b| {
-                    b.sent && b.local == stream.raw() && b.remote == opposite.raw()
-                })
+                || !self.p
+                    .broker
+                    .iter()
+                    .flatten()
+                    .any(|b| b.sent && b.local == stream.raw() && b.remote == opposite.raw())
             {
                 return None;
             }
@@ -126,8 +142,9 @@ impl Process<'_> {
         if self
             .p
             .broker
-            .as_ref()
-            .is_some_and(|b| b.sent && b.remote == raw)
+            .iter()
+            .flatten()
+            .any(|b| b.sent && b.remote == raw)
         {
             return Some(Err(-13));
         }
@@ -153,11 +170,14 @@ impl Process<'_> {
         if !self.admitted() || self.p.owner.mojo_handle() != Some(stream.raw()) {
             return Err(-13);
         }
-        let b = self.p.broker.as_mut().ok_or(-13i64)?;
-        if b.remote != f.pos
-            || b.sent
-            || !self.p.fd[b.local_fd].is_some_and(|v| v.index == STREAM && v.pos == b.local)
-        {
+        let b = self
+            .p
+            .broker
+            .iter_mut()
+            .flatten()
+            .find(|b| b.remote == f.pos && !b.sent)
+            .ok_or(-13i64)?;
+        if !self.p.fd[b.local_fd].is_some_and(|v| v.index == STREAM && v.pos == b.local) {
             return Err(-13);
         }
         let wl = self.p.wl.as_deref().ok_or(-13i64)?;

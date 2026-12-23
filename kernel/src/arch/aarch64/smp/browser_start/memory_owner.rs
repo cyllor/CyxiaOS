@@ -28,7 +28,7 @@ impl Registration {
             || at(0) != MAGIC
             || at(1) != 1
             || !(4..=10).contains(&at(2))
-            || at(3) <= self.last
+            || !self.sequence.fresh(at(3))
             || bytes[32..104] != self.identity
             || bytes[104..128] != [0; 24]
             || at(21) != 0
@@ -72,7 +72,7 @@ impl Registration {
         {
             return Err(-95);
         }
-        self.last = q.seq;
+        self.sequence.record(q.seq);
         Ok(q)
     }
 }

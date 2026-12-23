@@ -389,8 +389,14 @@ impl Supervisor {
             runner.identity = Some(identity);
             runner.process.enable_linux_credentials();
             runner.linux = true;
+            #[cfg(feature = "v0303-desktop-chrome-selftest")]
+            {
+                runner.browser_button = *actual_path == "/bin/chromium-launcher";
+            }
             runner.tee_stderr = cfg!(feature = "cosmic-session")
-                && actual_path.as_bytes().ends_with(b"cosmic-comp");
+                && (actual_path.as_bytes().ends_with(b"cosmic-comp")
+                    || (cfg!(feature = "v0303-desktop-chrome-selftest")
+                        && matches!(*actual_path, "/bin/chromium-launcher" | "/bin/cosmic-panel" | "/bin/cosmic-bg")));
             runner.status.parent_pid = parent_pid;
             Ok(())
         })();

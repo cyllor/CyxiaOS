@@ -1,5 +1,11 @@
 use std::{env, path::PathBuf, process::Command};
+fn desktop_trial() -> bool {
+    env::var_os("CARGO_FEATURE_V0303_DESKTOP_CHROME_SELFTEST").is_some()
+}
 fn catalog_budget() -> usize {
+    if desktop_trial() {
+        return 238 * 1024 * 1024;
+    }
     if env::var_os("CARGO_FEATURE_LARGE_MEMORY").is_some() {
         52 * 1024 * 1024
     } else {
@@ -68,6 +74,9 @@ pub fn build() {
     println!("cargo:rerun-if-env-changed=CYXIA_SMITHAY_RESIZE_CLIENT_ELF");
     println!("cargo:rerun-if-env-changed=CYXIA_SMITHAY_DYNAMIC_PROBE_ELF");
     println!("cargo:rerun-if-env-changed=CYXIA_SMITHAY_DYNAMIC_CLIENT_ELF");
+    if desktop_trial() {
+        println!("cargo:rustc-link-arg=--defsym=__desktop_trial=1");
+    }
     println!("cargo:rerun-if-changed=linker/aarch64.ld");
     println!(
         "cargo:rustc-link-arg=-T{}/linker/aarch64.ld",
@@ -292,6 +301,12 @@ pub fn build() {
         let mut executable_paths = Vec::new();
         let mut total = 0usize;
         let wayland = env::var_os("CARGO_FEATURE_V0303_BROWSER_WAYLAND_SELFTEST").is_some();
+        let desktop_clients = [
+            "dbus-daemon", "dbus-send", "cosmic-session", "cosmic-panel", "cosmic-bg",
+            "cosmic-settings-daemon", "cosmic-notifications",
+            "cosmic-applet-time", "cosmic-applet-workspaces",
+            "cosmic-applet-network", "cyxia-nm-shim", "netstate-probe", "chromium-launcher",
+        ];
         for name in [
             "probe",
             "cosmic-comp",
@@ -355,8 +370,9 @@ pub fn build() {
             "gtk-probe",
             "pcmanfm",
             "lxpanel",
-        ] {
-            let wayland_program = matches!(name, "cosmic-comp" | "wayland-client-probe");
+        ].into_iter().chain(desktop_clients.into_iter().filter(|_| desktop_trial())) {
+            let wayland_program = matches!(name, "cosmic-comp" | "wayland-client-probe")
+                || desktop_trial() && desktop_clients.contains(&name);
             // Never pull the X server/window manager from a reused SDK into a
             // Wayland trial. The control probe is a distinct executable.
             if wayland && !wayland_program && name != "probe" || !wayland && wayland_program {
@@ -596,7 +612,7 @@ pub fn build() {
         assets(&rootfs, &mut files);
         files.sort();
         assert!(
-            files.len() + executable_paths.len() <= 128,
+            files.len() + executable_paths.len() <= if desktop_trial() { 256 } else { 128 },
             "boot rootfs catalog capacity exceeded"
         );
         for (i, path) in files.iter().enumerate() {

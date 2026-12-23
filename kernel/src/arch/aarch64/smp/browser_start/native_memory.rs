@@ -116,6 +116,12 @@ impl Vm {
     }
 
     fn memory(&mut self, q: Request) -> Result<u64> {
+        report(
+            "V5_NMEM",
+            q.op * 16 + q.action,
+            q.address,
+            (q.permission << 32) | (q.length & 0xffff_ffff),
+        );
         let lo = q.address;
         let hi = lo + q.length;
         if q.action == 0 {
@@ -184,6 +190,32 @@ impl Vm {
                 backed |= lo <= va && va < hi;
             })?;
             if backed {
+                // UnregisterJitPage -> EndWrite -> DiscardSystemPages.
+                // Only discard an already revoked range, with no other
+                // outstanding tickets or live objects. The VA remains
+                // quarantined even after the frames are reclaimed.
+                #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+                if q.action == 4 && !self.publication.has_waiters()
+                    && self.publication.revoked_range(lo,hi)
+                    && self.covered(lo,hi,|k| k==Kind::Managed) {
+                    self.check_code()?;
+                    self.code_leaves(|_, va, pte, pa| {
+                        if lo<=va && va<hi {unsafe {
+                            pte.write_volatile(pa);
+                            direct(pa).write_volatile(0);
+                        }}
+                    })?;
+                    barrier();
+                    self.code_leaves(|_, va, _, pa| {
+                        if lo<=va && va<hi {unsafe {
+                            direct(pa).write_volatile(pa | 0x0060_0000_0000_0703);
+                        }}
+                    })?;
+                    barrier();
+                    self.update_leaves(lo,hi,None)?;
+                    report("V5_GC_DISCARD", owner::ACTORS[self.index], lo, q.length);
+                    return Ok(lo);
+                }
                 return Err(-16);
             }
         }
@@ -325,6 +357,49 @@ impl Vm {
         }
         barrier();
     }
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    pub(in super::super) fn writer_parked(&self) -> bool {
+        self.writer().is_none() && self.publication.has_waiters()
+    }
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    pub(in super::super) fn waiting_writer(&self,tid:u64) -> bool {
+        self.publication.waiting(tid)
+    }
+
+    // A renderer may wait for the JIT page mutex while holding a write
+    // ticket. Keep the ticket private and unpublishable. Before any peer
+    // runs, downgrade all resident managed leaves and aliases to RO/NX.
+    // The mutex holder can finish reading relocation metadata, but it
+    // cannot execute it or allocate new managed leaves.
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    pub(in super::super) fn park_writer(&mut self, tid: u64) -> Result<()> {
+        self.check_code()?;
+        self.publication.park(tid)?;
+        self.freeze_code();
+        Ok(())
+    }
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    fn freeze_code(&mut self) {
+        self.break_aliases(false);
+        self.code_leaves(|_, _, pte, pa| unsafe {
+            pte.write_volatile(descriptor(pa, 1));
+        }).expect("validated resident leaves");
+        barrier();
+        for area in &mut self.view[..self.count] {
+            if area.native == Kind::Managed {
+                area.prot = 1;
+            }
+        }
+    }
+
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    pub(in super::super) fn resume_writer(&mut self, tid: u64) -> Result<()> {
+        self.check_code()?;
+        self.publication.resume(tid)?;
+        self.transition(true);
+        Ok(())
+    }
+
     pub(super) fn restore_linear_map(&mut self) {
         if self.view[..self.count]
             .iter()
@@ -366,6 +441,14 @@ impl Vm {
             }
             5 if self.writer() == Some(tid) => {
                 self.check_code()?;
+                #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+                if self.publication.has_waiters() {
+                    // Another unfinished write scope still owns a ticket.
+                    // Don't expose partially completed code to execution.
+                    self.freeze_code();
+                    self.publication.end();
+                    return Ok(());
+                }
                 self.transition(false);
                 self.publication.end();
             }

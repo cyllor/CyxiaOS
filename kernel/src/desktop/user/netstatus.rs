@@ -31,7 +31,7 @@ const _: () = assert!(ABSENT_V1[ABSENT_V1.len() - 1] == b'\n');
 /// formats, trims or rewrites bytes.
 #[cfg(any(
     feature = "openssh-server",
-    all(feature = "v0303-cosmic-net-state", target_arch = "x86_64")
+    all(feature = "v0303-cosmic-net-state", any(target_arch = "x86_64", feature = "v0303-desktop-chrome-selftest"))
 ))]
 fn encode(out: &mut [u8; V1_MAX]) -> usize {
     crate::network::state::snapshot_v1().encode_v1(out)
@@ -40,7 +40,7 @@ fn encode(out: &mut [u8; V1_MAX]) -> usize {
 /// No compiled F07 network module means there is no initialized stack.
 #[cfg(not(any(
     feature = "openssh-server",
-    all(feature = "v0303-cosmic-net-state", target_arch = "x86_64")
+    all(feature = "v0303-cosmic-net-state", any(target_arch = "x86_64", feature = "v0303-desktop-chrome-selftest"))
 )))]
 fn encode(out: &mut [u8; V1_MAX]) -> usize {
     out[..ABSENT_V1.len()].copy_from_slice(ABSENT_V1);
@@ -95,7 +95,7 @@ const _: () = assert!(DNS_EMPTY_V1.len() <= V1_MAX);
 
 #[cfg(any(
     feature = "openssh-server",
-    all(feature = "v0303-cosmic-net-state", target_arch = "x86_64")
+    all(feature = "v0303-cosmic-net-state", any(target_arch = "x86_64", feature = "v0303-desktop-chrome-selftest"))
 ))]
 fn encode_dns(out: &mut [u8; V1_MAX]) -> usize {
     crate::network::state::dns_snapshot_v1().encode_v1(out)
@@ -103,7 +103,7 @@ fn encode_dns(out: &mut [u8; V1_MAX]) -> usize {
 
 #[cfg(not(any(
     feature = "openssh-server",
-    all(feature = "v0303-cosmic-net-state", target_arch = "x86_64")
+    all(feature = "v0303-cosmic-net-state", any(target_arch = "x86_64", feature = "v0303-desktop-chrome-selftest"))
 )))]
 fn encode_dns(out: &mut [u8; V1_MAX]) -> usize {
     out[..DNS_EMPTY_V1.len()].copy_from_slice(DNS_EMPTY_V1);
@@ -238,7 +238,7 @@ mod tests {
 
     #[cfg(any(
         feature = "openssh-server",
-        all(feature = "v0303-cosmic-net-state", target_arch = "x86_64")
+        all(feature = "v0303-cosmic-net-state", any(target_arch = "x86_64", feature = "v0303-desktop-chrome-selftest"))
     ))]
     #[test]
     fn no_stack_fallback_literal_is_exactly_the_network_formatter_absent_line() {

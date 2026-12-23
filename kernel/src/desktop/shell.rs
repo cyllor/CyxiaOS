@@ -5,7 +5,7 @@ use cyxia_contracts::{PhysAddr, UartResource};
 // Statically reserved boot memory, separate from future CPU-model and user grants.
 static mut SHELL: cyxia_shell::Shell = cyxia_shell::Shell::new();
 const _: () = assert!(core::mem::size_of::<cyxia_ai_runtime::Runtime>() < 256 * 1024);
-const _: () = assert!(core::mem::size_of::<cyxia_shell::Shell>() < 768 * 1024);
+const _: () = assert!(core::mem::size_of::<cyxia_shell::Shell>() < if cfg!(feature = "v0303-desktop-chrome-selftest") { 2 * 1024 * 1024 } else { 768 * 1024 });
 
 struct Output {
     bytes: [u8; 96],
@@ -99,7 +99,7 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         .bind_devices(info.uart.is_some(), info.timer_irq.is_some())
         .unwrap();
     let mut devices = Devices;
-    #[cfg(feature = "openssh-server")]
+    #[cfg(any(feature = "openssh-server", feature = "v0303-desktop-chrome-selftest"))]
     {
         let transport = crate::virtio_platform::find_transport(
             info,
@@ -163,7 +163,13 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
             out.flush();
             super::halt();
         }
+        #[cfg(feature = "v0303-desktop-chrome-selftest")]
+        let _ = crate::network::poll_turn(now);
         super::user::poll(shell, &mut out);
+        #[cfg(feature = "v0303-desktop-chrome-selftest")]
+        {
+            launch |= super::user::BROWSER_REQUEST.swap(false, Ordering::Acquire);
+        }
         super::storage::poll(shell, &mut out);
         super::ai::poll(shell, &mut out);
         out.flush();

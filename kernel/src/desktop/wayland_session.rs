@@ -71,13 +71,18 @@ pub fn environment(image: &str) -> &'static [&'static [u8]] {
                 b"HOME=/run/user/1000",
                 b"XDG_RUNTIME_DIR=/run/user/1000",
                 b"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+                b"DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+                b"XDG_DATA_DIRS=/usr/share",
+                b"XDG_CONFIG_HOME=/run/user/1000/.config",
+                b"XDG_STATE_HOME=/run/user/1000/s",
+                b"RUST_LOG=warn",
                 b"XDG_SESSION_TYPE=wayland",
                 b"XDG_CURRENT_DESKTOP=COSMIC",
                 $($value),+
             ]
         };
     }
-    if image == "cosmic-comp" {
+    if matches!(image, "cosmic-comp" | "cosmic-session") {
         // Rust workers share the 48 MiB heap with Mesa's scanout buffers.
         // The main thread retains its 2 MiB executable stack.
         entries!(b"COSMIC_BACKEND=cyxia", b"RUST_MIN_STACK=1048576")

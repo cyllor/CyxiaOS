@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Chromium
+Type=Application
+Exec=chromium-launcher
+Icon=chromium
+NoDisplay=true
+Terminal=false
+X-CosmicApplet=true
+X-OverflowPriority=10

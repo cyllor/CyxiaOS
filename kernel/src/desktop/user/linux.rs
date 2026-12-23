@@ -342,10 +342,6 @@ impl Runner {
         if self.process.is_snapshot(descriptor)? {
             return Err(Errno::Access);
         }
-        #[cfg(feature = "ported")]
-        if descriptor == 2 && self.tee_stderr {
-            super::super::log(bytes);
-        }
         let owner = self.process.backend_owner(descriptor)?;
         #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
         if let Some(raw) = self.process.inet_socket(descriptor)? {
@@ -406,6 +402,13 @@ impl Runner {
         let raw = self.process.pipe(descriptor)?.ok_or(Errno::Badf)?;
         let owner = self.process.backend_owner(descriptor)?;
         let result = super::pipes::with(|p| p.write_prefix(owner, raw, bytes, requested));
+        // write and writev preserve pipe atomicity here. Tee only the accepted
+        // prefix, split at the serial transport's payload limit.
+        if descriptor == 2 && self.tee_stderr && let Ok(n) = result {
+            for chunk in bytes[..n].chunks(96) {
+                super::super::log(chunk);
+            }
+        }
         if result == Err(Errno::Pipe) {
             self.queue_signal(
                 13,
@@ -1791,6 +1794,16 @@ impl Runner {
                 Ok(len as u64)
             }
             Call::Ioctl => {
+                // Private to this test image and the immutable COSMIC dock
+                // launcher. The applet can request only the fixed offline image.
+                #[cfg(feature = "v0303-desktop-chrome-selftest")]
+                if self.browser_button && a == 2 && b == 0x4359 && c == 0
+                    && self.process.pipe(2)?.is_some()
+                {
+                    super::BROWSER_REQUEST.store(true, core::sync::atomic::Ordering::Release);
+                    super::super::log(b"CHROMIUM_DOCK_ACTIVATE\n");
+                    return Ok(0);
+                }
                 if b == 0x541b && self.process.is_inotify(fd(a)?)? {
                     self.validate(c, 4, true)?;
                     let pending = self.process.inotify_pending(fd(a)?)?;
