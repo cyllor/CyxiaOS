@@ -159,3 +159,26 @@ DNS `example.com → 104.20.23.154`，随后真的连 `104.20.23.154:80`
   自检 rc0、fmt/diff check rc0。
 - 仍未做：公网 CA HTTPS、无 DNS 缓存/AAAA/TCP fallback、UI StateChanged QEMU、持久配置、
   IPv6/ICMP/PMTU。所有代码仍未 commit。
+
+### 2026-12-23 IPv4-only 续补 8 路（公网实测）
+
+- **公网 HTTPS PASS**：`os-network-https-v1`（manifest `763aadb6…`，boot `2b169a68…`，strict
+  validate PASS）→ DNS `10.0.2.3` 解 example.com A `172.66.147.243` → TCP 443 →
+  TLS1.3/ALPN http/1.1 → `WebPkiServerVerifier` 验证 4 层证书链/hostname → HTTP 200。
+  113 roots、WallClock；`nethttps-session-v1` PASS。test-CA 回归 `nettls-session-v3` PASS。
+- **公网 HTTP PASS**：`os-network-internet-v3`（manifest `7afb41d9…`，boot `5839abff…`）
+  → A `104.20.23.154` → TCP 80 → HTTP 200 + 12 headers，`netweb-public-session-v1` PASS。
+- **nm-shim QEMU（同源 strict）PASS**：`os-network-nmshim-v3`（manifest `9c9de8cd…`，
+  boot `89d92fa3…`）→ wired GetConnectionByUuid → disconnect (source=none, state30) →
+  connect_by_uuid → DHCP assigned/state100 → disconnect → state30；Device/ActiveConnection
+  StateChanged 各 3 次收到。`--direct`，applet UI 未验。
+- **DNS failover**：Service::resolve_a 按 DHCP 列表依次 failover（最多 3 server/12 次尝试），
+  timeout/Transport/畸形/SERVFAIL 换 server，NXDOMAIN 立即返回；44 openssh_network tests。
+- **DHCP 续租**：QEMU 360s 采 11 个 netstate 样本，lease 超过 300s 仍 assigned（renew 成功）；
+  host 测试 renewal DNS 更新、NAK→Pending→Failed、到期待机→Pending→Failed。续租后
+  `/proc/cyxia/network-dns` 在 QEMU 仍 NOT_RUN（旧 image 的 probe 未打印 DNS）。
+- **持久化**：只交设计（RAM-only + storage checkpoint/虚拟 inode/启动顺序等阻塞），未实现。
+- **config static/clear QEMU**：新增 `netcfg-probe`/`network-catalog-v10`/catalog limit 260
+  源码；build/QEMU NOT_RUN（被并发 source/lease 打断），需要后续。
+- 仍未做：任意域名（只 example.com）、DNS cache/AAAA(IPv6 不做)/TCP fallback、UI wired
+  button，持久化，ICMP/PMTU，state=1 QEMU 观察。所有改动仍未 commit。
