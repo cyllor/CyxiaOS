@@ -43,6 +43,10 @@ def main(after_observation=None):
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--direct', action='store_true')
     parser.add_argument('--no-bus', action='store_true')
+    parser.add_argument('--net', choices=['none', 'user'], default='none',
+                        help='QEMU NIC mode; default unchanged (none)')
+    parser.add_argument('--nm-shim', action='store_true',
+                        help='start cyxia-nm-shim on the session bus before cosmic-session')
     parser.add_argument('--inspect-bus', action='store_true',
                         help='Query real bus names after the unchanged first-frame capture')
     parser.add_argument('--observe-seconds', type=float, default=FIRST_FRAME_SECONDS,
@@ -75,7 +79,7 @@ def main(after_observation=None):
         tmp = Path(tmp)
         disk = create_disk(args.output / 'data.raw')
         argv = os_x86.launch_argv(pc.executable('qemu-system-x86_64'), image,
-                                 disk=disk, qmp=tmp / 'q.sock')
+                                 disk=disk, qmp=tmp / 'q.sock', nic=args.net)
         i = argv.index('-serial')
         argv[i:i+2] = ['-chardev', f'socket,id=osconsole,path={tmp / "s.sock"},server=on,wait=on',
                        '-serial', 'chardev:osconsole']
@@ -91,6 +95,9 @@ def main(after_observation=None):
                 if not args.no_bus:
                     console.command('posix exec dbus-daemon')
                     console.until(rb'unix:path=/run/user/0/bus,guid=', timeout=10)
+                if args.nm_shim:
+                    console.command('posix exec cyxia-nm-shim')
+                    console.until(rb'cyxia-nm-shim: own name org\.freedesktop\.NetworkManager', timeout=30)
                 started = time.monotonic()
                 console.command('posix exec ' + ('cosmic-comp' if args.direct else 'cosmic-session'))
                 while time.monotonic() - started < FIRST_FRAME_SECONDS:

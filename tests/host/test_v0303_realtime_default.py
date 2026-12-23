@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import struct
+import subprocess
 import time
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -17,7 +18,8 @@ from tools.verify_v0303_realtime_default import (
     PROBE_MAGIC, ROOT, TARGET, EVIDENCE_INCONCLUSIVE, FAILURE_CLASSES, GUEST_CONTRACT,
     HOST_OR_VERIFIER_FAILURE, HOST_TELEMETRY, MULTIPLE_NON_PASS_CAUSES, RT_LABELS, RUN_CASES,
     MINIMUM_JOBS, TIMEOUT_INCONCLUSIVE, TIMEOUT_SECONDS, TRACE_LOSS, TRACE_LOSS_BOUND,
-    EvidenceFailure, GuestContractFailure, TraceLossFailure, attest_production_qemu,
+    TREATMENT_INVALID, EvidenceFailure, GuestContractFailure, TraceLossFailure,
+    TreatmentInvalidFailure, attest_production_qemu,
     capture_failure_observations, check, checked_build, classify_failure, decode,
     budget_capture_ready, execution_plan, judge_guest_contract, payload_row, periodic_capture_ready,
     periodic_job_boundary, replay, summarize_failure_classes, verify_probe,
@@ -1518,6 +1520,18 @@ class NonPassFailurePolicyTests(unittest.TestCase):
         self.assertEqual(summarize_failure_classes([TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT]),
                          MULTIPLE_NON_PASS_CAUSES)
 
+    def test_treatment_invalid_is_a_distinct_non_pass_class(self):
+        error = TreatmentInvalidFailure("main-only renice was not verified")
+        self.assertIn(TREATMENT_INVALID, FAILURE_CLASSES)
+        self.assertEqual(classify_failure(error), TREATMENT_INVALID)
+        self.assertEqual(classify_failure(error, default=HOST_OR_VERIFIER_FAILURE),
+                         TREATMENT_INVALID)
+        self.assertEqual(summarize_failure_classes([TREATMENT_INVALID] * 3), TREATMENT_INVALID)
+        self.assertEqual(summarize_failure_classes([TREATMENT_INVALID, TIMEOUT_INCONCLUSIVE]),
+                         MULTIPLE_NON_PASS_CAUSES)
+        self.assertIsInstance(error, ValueError)
+        self.assertEqual(str(error), "main-only renice was not verified")
+
     def test_rt_trace_lost_stays_fail_closed_and_classified_as_trace_loss(self):
         self.assertIn("RT_TRACE_LOST", RT_LABELS)
         # Decode retains the loss record; it no longer aborts capture at read time.
@@ -1582,9 +1596,10 @@ class CaptureFailureClassificationTests(unittest.TestCase):
         self.fixture.mkdir()
 
     def capture(self, payload=b"", *, early_exit=False, control_plane="on",
-                case="periodic"):
+                case="periodic", pid=None):
         from tools import verify_v0303_realtime_default as verifier
         clock = [0.0]
+        proc_pid = pid
         cpus = [{"cpu-index": i, "thread-id": 100 + i, "target": "aarch64",
                  "qom-type": "cortex-a53-arm-cpu"} for i in range(4)]
 
@@ -1620,6 +1635,7 @@ class CaptureFailureClassificationTests(unittest.TestCase):
 
         class Proc:
             returncode = 0
+            pid = proc_pid
 
             def poll(self):
                 return 1 if early_exit else None
@@ -1662,6 +1678,12 @@ class CaptureFailureClassificationTests(unittest.TestCase):
         self.assertTrue(result["guest_execution"])
         self.assertNotIn("verdict", result)
         self.assertNotIn("probes", result)
+
+    def test_capture_enables_qemu_debug_thread_names(self):
+        result = self.capture()
+        command = result["command"]
+        index = command.index("-name")
+        self.assertEqual(command[index:index + 2], ["-name", "debug-threads=on"])
 
     def test_trace_loss_capture_is_fail_with_trace_loss_class(self):
         # The loss no longer aborts serial_read.  The observation reaches the
@@ -1737,6 +1759,32 @@ class CaptureFailureClassificationTests(unittest.TestCase):
         self.assertEqual((result["status"], result["failure_class"]),
                          ("FAIL", EVIDENCE_INCONCLUSIVE))
         self.assertEqual(result["error"], "QEMU exited before the registered outcome")
+
+    def test_treatment_invalid_capture_is_fail_with_treatment_invalid_class(self):
+        from tools import verify_v0303_realtime_default as verifier
+        # available /proc snapshot, but the four named vCPU threads never appear:
+        # the readiness poll expires and the treatment is INVALID, not an
+        # efficacy/evidence failure.
+        partial = {"pid": 4242, "available": True, "at_monotonic": 0.0,
+                   "threads": [{"tid": 4242, "comm": "qemu-system-aar", "state": "S",
+                                "priority": 120, "nice": 0, "num_threads": 5,
+                                "starttime": 1}]}
+        with patch.object(verifier, "thread_nice_snapshot", return_value=partial):
+            result = self.capture(pid=4242)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], TREATMENT_INVALID)
+        self.assertEqual(result["error"], "main-only renice was not verified")
+        self.assertFalse(result["qemu_main_only"])
+        self.assertFalse(result["qemu_treatment_valid"])
+        self.assertIn("vCPU threads", result["qemu_treatment_invalid_reason"])
+        self.assertIsNone(result["qemu_main_renice_rc"])
+        self.assertIn("qemu_capabilities_monotonic", result)
+        self.assertIn("qemu_main_renice_wait_ms", result)
+        self.assertNotIn("verdict", result)
+        # The vCPUs existed and the guest was running when the gate failed;
+        # guest_execution no longer claims otherwise.
+        self.assertTrue(result["guest_execution"])
+        self.assertEqual(result["timeout_seconds"], TIMEOUT_SECONDS)
 
 
 class RunFailurePolicyTests(unittest.TestCase):
@@ -1844,6 +1892,16 @@ class RunFailurePolicyTests(unittest.TestCase):
                          [TIMEOUT_INCONCLUSIVE, TRACE_LOSS, GUEST_CONTRACT])
         self.assertEqual(result["error"], "a preregistered native case failed")
 
+    def test_treatment_invalid_cases_keep_treatment_invalid_at_the_top_level(self):
+        captured = self.failed(TREATMENT_INVALID, "main-only renice was not verified")
+        result, _ = self.run_with([dict(captured), dict(captured), dict(captured)])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_class"], TREATMENT_INVALID)
+        self.assertEqual(result["error"], "a preregistered native case failed")
+        self.assertEqual(result["plan"]["timeout_seconds"], TIMEOUT_SECONDS)
+        self.assertEqual([case["run"]["failure_class"] for case in result["cases"].values()],
+                         [TREATMENT_INVALID] * 3)
+
     def test_host_or_verifier_error_is_not_reported_as_guest_contract(self):
         for options, message in (
                 ({"capture_error": OSError("Popen failed")}, "Popen failed"),
@@ -1857,6 +1915,235 @@ class RunFailurePolicyTests(unittest.TestCase):
                 self.assertEqual(result["cases"], {})
                 self.assertEqual(result["plan"]["runs_per_case"], 1)
                 self.assertTrue((output / "result.json").is_file())
+
+
+class MainOnlyReniceTests(unittest.TestCase):
+    """The main-only renice is gated on the four vCPU threads and checks niceness."""
+
+    @staticmethod
+    def snapshot(main_nice=0, vcpu_nices=(0, 0, 0, 0), extra=()):
+        threads = [{"tid": 4242, "comm": "qemu-system-aar", "state": "S",
+                    "priority": 120, "nice": main_nice, "num_threads": 5, "starttime": 1}]
+        threads += [{"tid": 5000 + index, "comm": f"CPU {index}/TCG", "state": "R",
+                     "priority": 120, "nice": nice, "num_threads": 5, "starttime": 2 + index}
+                    for index, nice in enumerate(vcpu_nices)]
+        threads += list(extra)
+        return {"pid": 4242, "available": True, "at_monotonic": 0.0, "threads": threads}
+
+    def test_vcpu_threads_match_only_the_four_named_tcgs(self):
+        from tools.verify_v0303_realtime_default import vcpu_threads
+        snapshot = self.snapshot(extra=[{"tid": 6000, "comm": "CPU 0/KVM"}])
+        self.assertEqual([row["comm"] for row in vcpu_threads(snapshot)],
+                         ["CPU 0/TCG", "CPU 1/TCG", "CPU 2/TCG", "CPU 3/TCG"])
+
+    def test_snapshot_reads_whitelisted_scheduler_fields_only(self):
+        from tools import verify_v0303_realtime_default as verifier
+        stat = (b"4242 (qemu-system-aar) S 1 1 1 0 -1 4194304 100 0 0 0 1 2 3 4 "
+                b"120 5 7 0 12345 0 0")
+
+        class FakePath:
+            def __init__(self, name):
+                self.name = str(name)
+
+            def read_bytes(self):
+                return stat
+
+            def read_text(self):
+                return "qemu-system-aar\n"
+
+        with patch.object(verifier.os, "listdir", return_value=["4242"]), \
+                patch.object(verifier, "Path", FakePath):
+            snapshot = verifier.thread_nice_snapshot(4242)
+        self.assertTrue(snapshot["available"])
+        self.assertEqual(snapshot["pid"], 4242)
+        self.assertEqual(snapshot["threads"], [{
+            "tid": 4242, "comm": "qemu-system-aar", "state": "S", "priority": 120,
+            "nice": 5, "num_threads": 7, "starttime": 12345}])
+
+    def test_wait_then_renice_only_pid_and_assert_main_minus_ten_against_zero_vcpus(self):
+        from tools import verify_v0303_realtime_default as verifier
+        partial = self.snapshot(vcpu_nices=(0, 0, 0))
+        ready = self.snapshot()
+        after = self.snapshot(main_nice=-10)
+        result = {}
+        clock = [0.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        with patch.object(verifier, "thread_nice_snapshot",
+                          side_effect=[partial, ready, after]), \
+                patch.object(verifier.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(verifier.time, "sleep", side_effect=sleep) as sleep_mock, \
+                patch.object(verifier.subprocess, "run",
+                             return_value=SimpleNamespace(returncode=0)) as run:
+            self.assertTrue(verifier.renice_main_after_vcpu_ready(4242, result))
+        sleep_mock.assert_called_once_with(0.01)
+        run.assert_called_once_with(
+            ["sudo", "-n", "renice", "-n", "-10", "-p", "4242"],
+            stdout=verifier.subprocess.DEVNULL, stderr=verifier.subprocess.DEVNULL, timeout=5)
+        self.assertEqual(result["qemu_main_renice_rc"], 0)
+        self.assertTrue(result["qemu_main_only"])
+        self.assertTrue(result["qemu_treatment_valid"])
+        self.assertNotIn("qemu_treatment_invalid_reason", result)
+        self.assertEqual(result["qemu_main_renice_wait_ms"], 10.0)
+        self.assertEqual(result["qemu_renice_monotonic"], 0.01)
+        self.assertIn("qemu_main_renice_command_ms", result)
+        self.assertIs(result["qemu_thread_nice_before_renice"], ready)
+        self.assertIs(result["qemu_thread_nice_after_renice"], after)
+
+    def test_inherited_vcpu_nice_fails_without_running_renice(self):
+        from tools import verify_v0303_realtime_default as verifier
+        result = {}
+        inherited = self.snapshot(vcpu_nices=(0, 0, 0, -10))
+        with patch.object(verifier, "thread_nice_snapshot", return_value=inherited), \
+                patch.object(verifier.subprocess, "run") as run:
+            self.assertFalse(verifier.renice_main_after_vcpu_ready(4242, result))
+        run.assert_not_called()
+        self.assertFalse(result["qemu_main_only"])
+        self.assertIsNone(result["qemu_main_renice_rc"])
+
+    def test_partial_snapshot_poll_loops_until_one_second_cap_then_declares_invalid(self):
+        from tools import verify_v0303_realtime_default as verifier
+        partial = self.snapshot(vcpu_nices=(0, 0))
+        for requested in (1.0, 10.0):
+            with self.subTest(requested_timeout=requested):
+                result = {}
+                clock = [0.0]
+
+                def sleep(seconds):
+                    clock[0] += 0.25
+
+                with patch.object(verifier, "thread_nice_snapshot", return_value=partial), \
+                        patch.object(verifier.time, "monotonic", side_effect=lambda: clock[0]), \
+                        patch.object(verifier.time, "sleep", side_effect=sleep) as sleep_mock, \
+                        patch.object(verifier.subprocess, "run") as run:
+                    self.assertFalse(verifier.renice_main_after_vcpu_ready(
+                        4242, result, timeout=requested))
+                self.assertEqual(sleep_mock.call_count, 4)
+                sleep_mock.assert_called_with(0.01)
+                run.assert_not_called()
+                self.assertEqual(result["qemu_main_renice_wait_ms"], 1000.0)
+                self.assertLessEqual(result["qemu_main_renice_wait_ms"], 1000.0)
+                self.assertFalse(result["qemu_main_only"])
+                self.assertFalse(result["qemu_treatment_valid"])
+                self.assertIn("vCPU threads", result["qemu_treatment_invalid_reason"])
+                self.assertIsNone(result["qemu_main_renice_rc"])
+
+    def test_unavailable_snapshot_is_invalid_without_polling_or_renice(self):
+        from tools import verify_v0303_realtime_default as verifier
+        result = {}
+        snapshot = {"pid": 4242, "available": False, "at_monotonic": 0.0,
+                    "threads": [], "unreadable": 0}
+        with patch.object(verifier, "thread_nice_snapshot", return_value=snapshot), \
+                patch.object(verifier.time, "sleep") as sleep, \
+                patch.object(verifier.subprocess, "run") as run:
+            self.assertFalse(verifier.renice_main_after_vcpu_ready(4242, result))
+        sleep.assert_not_called()
+        run.assert_not_called()
+        self.assertEqual(result["qemu_treatment_invalid_reason"],
+                         "thread nice snapshot unavailable")
+        self.assertFalse(result["qemu_treatment_valid"])
+        self.assertIsNone(result["qemu_main_renice_rc"])
+
+    def test_missing_main_or_wrong_main_nice_is_treatment_invalid_without_renice(self):
+        from tools import verify_v0303_realtime_default as verifier
+        missing_main = self.snapshot()
+        missing_main["threads"] = [row for row in missing_main["threads"]
+                                    if row["tid"] != 4242]
+        for snapshot, reason in (
+                (missing_main, "main thread missing from snapshot"),
+                (self.snapshot(main_nice=5), "main thread nice is not 0 before renice")):
+            with self.subTest(reason=reason):
+                result = {}
+                with patch.object(verifier, "thread_nice_snapshot", return_value=snapshot), \
+                        patch.object(verifier.subprocess, "run") as run:
+                    self.assertFalse(verifier.renice_main_after_vcpu_ready(4242, result))
+                run.assert_not_called()
+                self.assertEqual(result["qemu_treatment_invalid_reason"], reason)
+                self.assertFalse(result["qemu_treatment_valid"])
+                self.assertFalse(result["qemu_main_only"])
+
+    def test_sudo_oserror_and_timeout_are_treatment_invalid(self):
+        from tools import verify_v0303_realtime_default as verifier
+        for error in (OSError("sudo missing"), subprocess.TimeoutExpired("sudo", 5)):
+            with self.subTest(error=type(error).__name__):
+                result = {}
+                with patch.object(verifier, "thread_nice_snapshot",
+                                  side_effect=[self.snapshot(), self.snapshot()]), \
+                        patch.object(verifier.subprocess, "run", side_effect=error):
+                    self.assertFalse(verifier.renice_main_after_vcpu_ready(4242, result))
+                self.assertIsNone(result["qemu_main_renice_rc"])
+                self.assertEqual(result["qemu_main_renice_error"], type(error).__name__)
+                self.assertFalse(result["qemu_treatment_valid"])
+                self.assertIn("sudo -n renice failed", result["qemu_treatment_invalid_reason"])
+                self.assertIn("qemu_thread_nice_after_renice", result)
+
+    def test_failed_readback_after_renice_is_treatment_invalid(self):
+        from tools import verify_v0303_realtime_default as verifier
+        after_missing = self.snapshot(main_nice=-10)
+        after_missing["threads"] = [row for row in after_missing["threads"]
+                                    if row["tid"] != 4242]
+        for after, reason in (
+                (self.snapshot(), "main thread nice after renice is 0, not -10"),
+                (after_missing, "main thread missing after renice"),
+                (self.snapshot(main_nice=-10, vcpu_nices=(0, 0, 0, -10)),
+                 "a vCPU thread has non-zero nice after renice")):
+            with self.subTest(reason=reason):
+                result = {}
+                with patch.object(verifier, "thread_nice_snapshot",
+                                  side_effect=[self.snapshot(), after]), \
+                        patch.object(verifier.subprocess, "run",
+                                     return_value=SimpleNamespace(returncode=0)):
+                    self.assertFalse(verifier.renice_main_after_vcpu_ready(4242, result))
+                self.assertEqual(result["qemu_treatment_invalid_reason"], reason)
+                self.assertEqual(result["qemu_main_renice_rc"], 0)
+                self.assertFalse(result["qemu_treatment_valid"])
+                self.assertFalse(result["qemu_main_only"])
+
+    def test_truncated_stat_and_non_numeric_tid_are_skipped_not_raised(self):
+        from tools import verify_v0303_realtime_default as verifier
+        good = (b"5000 (CPU 0/TCG) R 1 1 1 0 -1 4194304 100 0 0 0 1 2 3 4 "
+                b"120 0 5 0 12345 0 0")
+        short = b"5001 (CPU 1/TCG) R 1 1 1 0 -1 4194304 100 0 0 0 1 2 3 4"
+        nonnumeric = (b"5002 (CPU 2/TCG) R 1 1 1 0 -1 4194304 100 0 0 0 1 2 3 4 "
+                      b"x 0 5 0 12345 0 0")
+
+        class FakePath:
+            def __init__(self, name):
+                self.name = str(name)
+
+            def read_bytes(self):
+                if self.name.endswith("/5000/stat"):
+                    return good
+                if self.name.endswith("/5001/stat"):
+                    return short
+                if self.name.endswith("/5002/stat"):
+                    return nonnumeric
+                raise OSError(self.name)
+
+            def read_text(self):
+                return "CPU n/TCG\n"
+
+        with patch.object(verifier.os, "listdir",
+                          return_value=["5000", "5001", "not-a-tid", "5002"]), \
+                patch.object(verifier, "Path", FakePath):
+            snapshot = verifier.thread_nice_snapshot(4242)
+        self.assertTrue(snapshot["available"])
+        self.assertEqual([row["tid"] for row in snapshot["threads"]], [5000])
+        self.assertEqual(snapshot["threads"][0]["nice"], 0)
+        self.assertEqual(snapshot["unreadable"], 3)
+
+    def test_nonzero_renice_rc_is_reported_as_not_main_only(self):
+        from tools import verify_v0303_realtime_default as verifier
+        result = {}
+        with patch.object(verifier, "thread_nice_snapshot",
+                          side_effect=[self.snapshot(), self.snapshot()]), \
+                patch.object(verifier.subprocess, "run",
+                             return_value=SimpleNamespace(returncode=1)):
+            self.assertFalse(verifier.renice_main_after_vcpu_ready(4242, result))
+        self.assertEqual(result["qemu_main_renice_rc"], 1)
+        self.assertFalse(result["qemu_main_only"])
 
 
 if __name__ == "__main__":

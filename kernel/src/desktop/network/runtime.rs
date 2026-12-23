@@ -1,3 +1,4 @@
+use super::state;
 use super::{NativeNetAuthority, SLOTS, Service, Status};
 use crate::virtio_platform::Board;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -135,8 +136,12 @@ pub fn init_transport(transport: Option<Transport>) -> Result<(), Errno> {
         )
     }
     .map_err(|_| Errno::Io)?;
+    let service = Service::new(set, physical);
+    // Publish the initial state before any other CPU can observe the service.
+    // This runs under the same CPU0 guard that owns the builder.
+    state::publish_v1(&service.status().snapshot_v1());
     unsafe {
-        *core::ptr::addr_of_mut!(SERVICE) = Some(Service::new(set, physical));
+        *core::ptr::addr_of_mut!(SERVICE) = Some(service);
     }
     Ok(())
 }
@@ -152,7 +157,12 @@ fn with<T>(
             .as_mut()
             .ok_or(Errno::Nodev)?
     };
-    f(service)
+    let result = f(service);
+    // CPU0 is the only writer. Publish after every attempt: an error result
+    // does not prove the service state was unchanged, and readers on other
+    // CPUs acquire this seqlock mirror without ever taking the CPU0 guard.
+    state::publish_v1(&service.status().snapshot_v1());
+    result
 }
 pub fn socket(owner: u32, authority: NativeNetAuthority) -> Result<u64, Errno> {
     with(|s| s.socket(owner, authority))

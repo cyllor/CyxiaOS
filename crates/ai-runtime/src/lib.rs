@@ -741,7 +741,7 @@ pub fn user_memory_policy(free: u32, requested: u32) -> Result<(bool, u64), Erro
 /// model's conservative low-capacity decisions; free capacity above its trained
 /// 32-unit range saturates rather than extrapolating the weights.
 pub const COSMIC_UNIX_MODEL_ID: u64 = 0x200a;
-pub const COSMIC_UNIX_MODEL_CAPACITY: u32 = 128;
+pub const COSMIC_UNIX_MODEL_CAPACITY: u32 = 160;
 pub fn cosmic_unix_policy(free: u32, requested: u32) -> Result<(bool, u64), Error> {
     if free > COSMIC_UNIX_MODEL_CAPACITY || requested == 0 || requested > 2 {
         return Err(Error::Invalid);

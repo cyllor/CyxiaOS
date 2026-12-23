@@ -21,13 +21,20 @@ RUSTFLAGS = ['-C', 'relocation-model=static', '-C', 'code-model=large',
              '-C', 'no-redzone=yes', '-C', 'lto=off',
              '--cfg', 'curve25519_dalek_backend="serial"']
 WALLPAPER_FEATURES = frozenset(('cosmic-bg-v1', 'cosmic-app-library-v1'))
-NOTIFICATIONS_OBJECT_FEATURES = WALLPAPER_FEATURES | {applet_objects.NOTIFICATIONS_FEATURE}
+# The network applet is installed over the notification-profile catalog
+# (shared_objects=48); it does not widen the object contract itself.
+NOTIFICATIONS_OBJECT_FEATURES = WALLPAPER_FEATURES | {
+    applet_objects.NOTIFICATIONS_FEATURE, 'cosmic-network-applet-v1'}
 APPLET_OBJECT_FEATURES = NOTIFICATIONS_OBJECT_FEATURES | {'cosmic-workspace-applets-v1'}
 DESKTOP_FEATURES = APPLET_OBJECT_FEATURES | frozenset(('large-memory', 'full-os', 'cosmic-desktop', 'cosmic-session', 'cosmic-core-services-v1', 'cosmic-time-applet-v1', 'rust-reactor-probe', 'rust-egl-probe',
     'mesa-probe', 'smithay-probe', 'smithay-wayland-probe', 'smithay-xdg-probe',
     'smithay-multi-probe', 'smithay-interactive-probe', 'smithay-resize-probe',
     'smithay-dynamic-probe', 'wayland-shm-probe', 'abi-trace'))
-OS_FEATURES = DESKTOP_FEATURES | {'v0302-candidate', 'openssh-server'}
+# x86-only read-only network state slice: compiles the F07 native network
+# service without the openssh-server socket authority. It can be combined with
+# cosmic-network-applet-v1 but implies neither the desktop nor applet sets.
+NETWORK_STATE_FEATURE = 'v0303-cosmic-net-state'
+OS_FEATURES = DESKTOP_FEATURES | {'v0302-candidate', 'openssh-server', NETWORK_STATE_FEATURE}
 
 def select_features(*, graphics=False, ported=False, extras=()):
     extras = sorted(set(extras))
@@ -222,11 +229,24 @@ def validate_build(directory, *, cc='clang'):
     validate_driver_evidence(raw, manifest, rustc)
     return manifest
 
+# One optional virtio-net PCI function for the read-only network-state slice.
+# `none` keeps the historical no-NIC argv unchanged; `user` attaches QEMU user
+# networking, whose static address is the stack's 10.0.2.15/24 gateway 10.0.2.2.
+NIC_MAC = '52:54:00:12:34:56'
+
+def nic_argv(nic):
+    pc.require(nic in ('none', 'user'), 'unsupported NIC mode')
+    if nic == 'none':
+        return ['-nic', 'none']
+    return ['-netdev', 'user,id=net0',
+            '-device', f'virtio-net-pci,netdev=net0,disable-legacy=on,mac={NIC_MAC}']
+
 def launch_argv(qemu, image, *, accel='tcg', display='none', disk=None, qmp=None,
-                cpus=4, ram_mib=1024):
+                cpus=4, ram_mib=1024, nic='none'):
     pc.require(display in ('none', 'cocoa', 'gtk', 'sdl'), 'unsupported display')
     pc.require(type(cpus) is int and 1 <= cpus <= 8, 'PC runtime supports 1–8 CPUs')
     pc.require(type(ram_mib) is int and 256 <= ram_mib <= 1024, 'PC runtime supports 256–1024 MiB')
+    nic_args = nic_argv(nic)
     firmware = pc.pinned_qemu_firmware()
     command = [str(qemu)] + (['-L', str(firmware)] if firmware is not None else [])
     command += ['-machine', 'pc-i440fx-10.2', '-cpu', 'qemu64',
@@ -239,8 +259,9 @@ def launch_argv(qemu, image, *, accel='tcg', display='none', disk=None, qmp=None
                '-device', 'virtio-rng-pci,rng=rng0,disable-legacy=on',
                '-device', 'virtio-gpu-pci,disable-legacy=on',
                '-device', 'virtio-keyboard-pci,disable-legacy=on',
-               '-device', 'virtio-mouse-pci,disable-legacy=on',
-               '-nic', 'none', '-kernel', str(image)]
+               '-device', 'virtio-mouse-pci,disable-legacy=on']
+    command += nic_args
+    command += ['-kernel', str(image)]
     if disk is not None:
         disk = Path(disk).resolve(strict=True)
         pc.require(disk.is_file() and ',' not in str(disk), 'invalid dedicated OS disk')
@@ -267,6 +288,8 @@ def main():
     r.add_argument('--display', choices=['none', 'cocoa', 'gtk', 'sdl'], default='none')
     r.add_argument('--cpus', type=int, default=4)
     r.add_argument('--ram-mib', type=int, default=1024)
+    r.add_argument('--net', choices=['none', 'user'], default='none',
+                   help='user: attach one virtio-net NIC on QEMU user networking')
     args = parser.parse_args()
     if args.command == 'build':
         build(args.output, profile=args.profile, graphics=args.graphics, ported=args.ported,
@@ -278,6 +301,6 @@ def main():
             idle_native_host()
             subprocess.run(launch_argv(pc.executable(args.qemu), args.build / 'boot.bin',
                            accel=args.accel, display=args.display, disk=args.disk,
-                           cpus=args.cpus, ram_mib=args.ram_mib), check=True)
+                           cpus=args.cpus, ram_mib=args.ram_mib, nic=args.net), check=True)
 
 if __name__ == '__main__': main()

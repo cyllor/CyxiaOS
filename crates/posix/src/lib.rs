@@ -131,6 +131,25 @@ pub const O_CLOEXEC: u32 = 0x80000;
 pub const O_DIRECTORY: u32 = 0x4000; // Linux AArch64 ABI.
 pub const O_NOFOLLOW: u32 = 0x8000;
 pub const OPEN_MAX: usize = limits::PROFILE.fds_per_process;
+/// Hard upper bound for the frozen `/proc/cyxia/network` v1 line (with its
+/// single trailing newline). The network formatter guarantees at most 237 B.
+#[cfg(feature = "full-os")]
+pub const NETSTATUS_V1_BYTES: usize = 256;
+
+/// The exact protected `/proc/cyxia/network` v1 namespace: the two boot-created
+/// directory names, the virtual file and its descendants. Shared by the Linux
+/// syscall adapter and the generic posix mutation entry points so a second
+/// personality cannot remove or rename the directory chain behind the file.
+#[cfg(feature = "full-os")]
+pub fn is_protected_netstatus_path(path: &str) -> bool {
+    path == "/proc"
+        || path == "/proc/cyxia"
+        || path == "/proc/cyxia/network"
+        || path
+            .strip_prefix("/proc/cyxia/network")
+            .is_some_and(|suffix| suffix.starts_with('/'))
+}
+
 #[derive(Clone, Copy)]
 enum Object {
     File(Inode),
@@ -153,6 +172,13 @@ enum Object {
     Epoll(usize),
     Inotify(usize),
     ReadOnly(u64, &'static [u8], u16),
+    /// One immutable per-open text snapshot for the read-only
+    /// `/proc/cyxia/network` v1 file. The bytes are copied into the OFD at
+    /// open time, so dup shares one snapshot and offset while independent
+    /// opens keep independent snapshots. The storage is part of this object
+    /// (it dies with the last description reference; there is no side pool).
+    #[cfg(feature = "full-os")]
+    Snapshot(u64, u16, [u8; NETSTATUS_V1_BYTES]),
     // An immutable FILE-runtime view. The native FILE owner retains the
     // execution token; this variant owns only the shared FD/OFD metadata.
     #[cfg(feature = "native-owner-trial")]
@@ -315,6 +341,17 @@ impl<'a> Process<'a> {
 
                 gid: 0,
             },
+            #[cfg(feature = "full-os")]
+            Object::Snapshot(inode, len, _) => FileInfo {
+                inode,
+                size: u64::from(len),
+                mode: 0o100444,
+                links: 1,
+
+                uid: 0,
+
+                gid: 0,
+            },
             Object::Memfd(_) => return Err(Errno::Nosys),
             #[cfg(feature = "native-owner-trial")]
             Object::Runtime(_) => return Err(Errno::Opnotsupp),
@@ -451,6 +488,54 @@ impl<'a> Process<'a> {
         self.cloexec[fd] = flags & O_CLOEXEC != 0;
         Ok(fd as i32)
     }
+    /// Open one immutable, per-open text snapshot (the `/proc/cyxia/network`
+    /// v1 file). The caller already resolved the pathname and owns the
+    /// protocol/schema; this layer only stores the complete bytes in the OFD.
+    /// Every open copies its own bytes; dup shares that description (and its
+    /// offset). Reads stop at the copied length (EOF 0), lseek uses that
+    /// length as the file size, and fstat reports 0444 uid=gid=0.
+    /// O_WRONLY/O_RDWR/O_TRUNC/O_CREAT are EACCES; O_DIRECTORY is ENOTDIR.
+    #[cfg(feature = "full-os")]
+    pub fn open_snapshot(&mut self, inode: u64, bytes: &[u8], flags: u32) -> Result<i32, Errno> {
+        if bytes.len() > NETSTATUS_V1_BYTES {
+            return Err(Errno::Inval);
+        }
+        if flags & (3 | O_TRUNC | O_CREAT) != 0 {
+            return Err(Errno::Access);
+        }
+        if flags & O_DIRECTORY != 0 {
+            return Err(Errno::Notdir);
+        }
+        if flags & !(O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW) != 0 {
+            return Err(Errno::Inval);
+        }
+        let length = u16::try_from(bytes.len()).map_err(|_| Errno::Inval)?;
+        let mut data = [0u8; NETSTATUS_V1_BYTES];
+        data[..bytes.len()].copy_from_slice(bytes);
+        let fd = self.free_fd()?;
+        let slot = self.objects.free_slots::<1>()?[0];
+        self.objects.create(
+            slot,
+            self.owner,
+            Description {
+                object: Object::Snapshot(inode, length, data),
+                offset: 0,
+                flags: flags & !(O_CLOEXEC | O_CREAT | O_EXCL | O_TRUNC),
+            },
+        )?;
+        self.fds[fd] = Some(slot);
+        self.cloexec[fd] = flags & O_CLOEXEC != 0;
+        Ok(fd as i32)
+    }
+    /// True only for an open snapshot description (used by ftruncate to keep
+    /// its documented EACCES read-only error instead of a memfd error).
+    #[cfg(feature = "full-os")]
+    pub fn is_snapshot(&self, fd: i32) -> Result<bool, Errno> {
+        Ok(matches!(
+            self.objects.get(self.description(fd)?)?.object,
+            Object::Snapshot(..)
+        ))
+    }
     pub const fn empty(objects: &'a OpenDescriptions, owner: u32) -> Self {
         Self {
             fds: [None; OPEN_MAX],
@@ -519,6 +604,8 @@ impl<'a> Process<'a> {
         }
         let handle = self.description(fd).ok()?;
         match self.objects.get(handle).ok()?.object {
+            #[cfg(feature = "full-os")]
+            Object::Snapshot(..) => Some(handle.identity()),
             Object::File(_)
             | Object::Directory { .. }
             | Object::Null
@@ -1136,6 +1223,16 @@ impl<'a> Process<'a> {
                 out[..n].copy_from_slice(&bytes[offset..offset + n]);
                 n
             }
+            #[cfg(feature = "full-os")]
+            Object::Snapshot(_, len, data) => {
+                let end = usize::from(len);
+                let offset = usize::try_from(d.offset)
+                    .map_err(|_| Errno::Overflow)?
+                    .min(end);
+                let n = out.len().min(end - offset);
+                out[..n].copy_from_slice(&data[offset..offset + n]);
+                n
+            }
             #[cfg(feature = "native-owner-trial")]
             Object::Runtime(_) => return Err(Errno::Opnotsupp),
         };
@@ -1157,6 +1254,13 @@ impl<'a> Process<'a> {
     ) -> Result<usize, Errno> {
         let slot = self.description(fd)?;
         let d = self.objects.get(slot)?;
+        // The network state file is read-only at every layer: a write to an
+        // O_RDONLY handle of it is EACCES, not the generic EBADF for a plain
+        // read-only file. No offset or backing is touched.
+        #[cfg(feature = "full-os")]
+        if matches!(d.object, Object::Snapshot(..)) {
+            return Err(Errno::Access);
+        }
         if d.flags & 3 == O_RDONLY {
             return Err(Errno::Badf);
         }
@@ -1225,6 +1329,8 @@ impl<'a> Process<'a> {
                 return Ok(8);
             }
             Object::ReadOnly(_, _, _) => return Err(Errno::Access),
+            #[cfg(feature = "full-os")]
+            Object::Snapshot(..) => return Err(Errno::Access),
             #[cfg(feature = "native-owner-trial")]
             Object::Runtime(_) => return Err(Errno::Opnotsupp),
         };
@@ -1253,6 +1359,8 @@ impl<'a> Process<'a> {
             Object::Directory { .. } if whence == 0 && offset >= 0 => 0,
             Object::File(h) => fs.inode_len(h)? as u64,
             Object::ReadOnly(_, bytes, _) => bytes.len() as u64,
+            #[cfg(feature = "full-os")]
+            Object::Snapshot(_, len, _) => u64::from(len),
             _ => return Err(Errno::Spipe),
         };
         let base = match whence {
@@ -1279,6 +1387,10 @@ impl<'a> Process<'a> {
         self.unlink_resolved(fs, p)
     }
     pub fn unlink_resolved(&self, fs: &mut FileSystem, p: Path) -> Result<(), Errno> {
+        #[cfg(feature = "full-os")]
+        if is_protected_netstatus_path(p.as_str()) {
+            return Err(Errno::Rofs);
+        }
         if p.as_str() == NULL_DEVICE_PATH || pty::reserved_device_path(p.as_str()) {
             self.change_parent(fs, p)?;
             return Err(Errno::Rofs);
@@ -1296,6 +1408,10 @@ impl<'a> Process<'a> {
         to: Path,
         no_replace: bool,
     ) -> Result<(), Errno> {
+        #[cfg(feature = "full-os")]
+        if is_protected_netstatus_path(from.as_str()) || is_protected_netstatus_path(to.as_str()) {
+            return Err(Errno::Rofs);
+        }
         if from.as_str() == NULL_DEVICE_PATH
             || to.as_str() == NULL_DEVICE_PATH
             || pty::reserved_device_path(from.as_str())
@@ -1345,6 +1461,10 @@ impl<'a> Process<'a> {
         self.rmdir_resolved(fs, p)
     }
     pub fn rmdir_resolved(&self, fs: &mut FileSystem, p: Path) -> Result<(), Errno> {
+        #[cfg(feature = "full-os")]
+        if is_protected_netstatus_path(p.as_str()) {
+            return Err(Errno::Rofs);
+        }
         if p.as_str() == NULL_DEVICE_PATH || pty::reserved_device_path(p.as_str()) {
             return Err(Errno::Notdir);
         }
