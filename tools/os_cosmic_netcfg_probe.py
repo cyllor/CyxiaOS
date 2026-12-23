@@ -22,6 +22,17 @@ import os_x86
 
 PROBE_PATTERN = re.compile(rb'^NET(?:CFG|STATE)_PROBE ', re.M)
 
+# A concurrent kernel diagnostic can be printed in the middle of the parser's
+# serial line (observed: `STORAGE_BUDGET ... AI_DIRECT\r\n`). It is not guest
+# probe output and, at the byte level, splits a state line mid-token. Removing
+# only that exact log record (and its CRLF) restores the probe's own bytes;
+# anything else is left untouched so the truth conditions stay strict.
+INTERLEAVED_LOG = re.compile(rb'STORAGE_BUDGET [^\r\n]*\r?\n')
+
+
+def normalized_serial(raw):
+    return INTERLEAVED_LOG.sub(b'', raw)
+
 # Each is an independent truth condition on the serial lines; PASS needs all
 # of them from the same guest run (a missing stage is not a success).
 REQUIRED = {
@@ -84,7 +95,8 @@ def main():
         cfg_at = console.command('posix exec netcfg-probe')
         console.until(rb'NETCFG_PROBE done', cfg_at, timeout=150)
         raw = bytes(console.raw[at:])
-        lines = [line.decode('utf-8', 'replace') for line in raw.splitlines()
+        clean = normalized_serial(raw)
+        lines = [line.decode('utf-8', 'replace') for line in clean.splitlines()
                  if line.startswith((b'NETCFG_PROBE', b'NETSTATE_PROBE'))]
         result = dict(assess(lines), error=None, feature_present=True,
                       network_function_verified=False,

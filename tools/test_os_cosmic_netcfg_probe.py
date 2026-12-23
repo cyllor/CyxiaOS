@@ -58,3 +58,19 @@ class Assessment(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SerialInterleave(unittest.TestCase):
+    def test_storage_budget_log_inside_a_state_line_is_removed(self):
+        line = ('NETCFG_PROBE after-static line=' + STATIC).encode()
+        split = line.index(b'gateway=') + 5
+        raw = line[:split] + b'STORAGE_BUDGET model=1 plan=2 AI_DIRECT\r\n' + line[split:]
+        clean = subject.normalized_serial(raw)
+        self.assertEqual(clean, line)
+        self.assertEqual(subject.assess(clean.decode().splitlines())['status'], 'FAIL')
+        # the same capture without the interleave is complete
+        self.assertIn(b'gateway=10.0.2.2 source=static', clean)
+
+    def test_other_text_is_not_stripped(self):
+        raw = b'NETCFG_PROBE nope OTHER_LOG model=1\n'
+        self.assertEqual(subject.normalized_serial(raw), raw)
