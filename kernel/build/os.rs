@@ -326,9 +326,7 @@ fn catalog(root: &Path, out: &Path) {
         let (profile, session_bus_connections, unix_endpoints, unix_connections) = profiles
             .iter()
             .copied()
-            .find(|(profile, _, _, _)| {
-                contract.contains(&format!("\"profile\": \"{profile}\""))
-            })
+            .find(|(profile, _, _, _)| contract.contains(&format!("\"profile\": \"{profile}\"")))
             .unwrap_or_else(|| panic!("cosmic applet object contract profile mismatch"));
         assert!(
             contract.contains(&format!("\"profile\": \"{profile}\""))
