@@ -1408,7 +1408,7 @@ impl Budget {
     /// window after a CPU-limited startup media checkpoint. The original full
     /// 8 ms grant and the 2 ms coordination limit are unchanged; the ordinary
     /// reserve_recovery path still owns the next-window refill.
-    #[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))]
+    #[cfg(all(cyxia_startup_catalog, not(any(cyxia_business_realtime, cyxia_mobile_roots))))]
     fn try_reserve_media_recovery(
         &mut self,
         expected_window: u64,
@@ -1751,12 +1751,15 @@ impl<'a> RecoveryBatches<'a> {
             // media operations, including the dynamic trial's boot media;
             // dynamic FILE profiles keep the default STARTUP margin and their
             // original try_reserve_runtime_recovery floor below.
+            // Mobile GENERAL roots lack a periodic contract, but hit the
+            // same boot-media tail (3,579,121 ns on a 3,486,033 ns grant).
+            // Both profiles must wait for a fresh window for that work.
             // Realtime keeps full 8ms turns: its periodic-on trace showed a
             // checkpoint just below the partial top-up threshold continuing
             // into the next ~1.8ms interval and exceeding the whole 3,495,664
             // ns reservation by 48,697ns. The prior passing RT baseline used
             // only full turns, which absorb the 3.54ms actual.
-            let media_partial = cfg!(not(cyxia_business_realtime))
+            let media_partial = cfg!(not(any(cyxia_business_realtime, cyxia_mobile_roots)))
                 && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;
             let margin_ns = if media_partial {
                 self.operation_margin_ns.min(grant.reserved_ns() / 2)
@@ -1775,7 +1778,7 @@ impl<'a> RecoveryBatches<'a> {
                 }
             }
             self.settle_batch()?;
-            // Non-realtime startup media operations (boot media in both
+            // Non-mobile, non-realtime media operations (boot media in both
             // builds, plus non-control snapshot I/O) use this measured
             // remainder/top-up path for CPU- or wall-limited splits. The
             // operation margin is the selector: dynamic FILE keeps its
@@ -1783,7 +1786,7 @@ impl<'a> RecoveryBatches<'a> {
             // try_reserve_runtime_recovery path below. The ledger still
             // enforces every Recovery and coordination admission check and
             // the 2ms top-up floor never borrows from the next aligned window.
-            #[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))]
+            #[cfg(all(cyxia_startup_catalog, not(any(cyxia_business_realtime, cyxia_mobile_roots))))]
             if !separate
                 && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS
                 && wall_margin_ns > self.operation_margin_ns

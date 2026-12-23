@@ -231,7 +231,9 @@ fn setup()->(Group,user::Context){
 #[test]
 fn first_exit_turn_retains_context_without_vm_or_file_work(){
  let(mut g,mut c)=setup();let regs=c.regs;let owner=g.owner;
+ let refs=g.objects.snapshot().references;
  let state=first_paid_turn(&mut g,&mut c);
+ assert_eq!(g.objects.snapshot().references,refs,"first exit turn must not close runtime files");
  assert_eq!(g.vm.vm.calls,0,"first exit turn must not invoke VM retirement");
  assert_eq!(state,RunState::Blocked,"initial exit must remain blocked");
  assert_eq!(file::calls(),0);assert_eq!(g.linux.exit_calls,0);
@@ -247,20 +249,22 @@ fn first_exit_turn_retains_context_without_vm_or_file_work(){
 fn fresh_paid_turns_resume_same_exit_without_el0_or_repeated_thread_cleanup(){
  let(mut g,mut c)=setup();let regs=c.regs;
  assert_eq!(first_paid_turn(&mut g,&mut c),RunState::Blocked);
- for turn in 1..=2{
+ // The first continuation closes FDs. VM retirement and each FILE
+ // operation must have separate grants, even on immediate success.
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,1),RunState::Blocked);
+ assert_eq!(g.vm.vm.calls,0,"FD close and VM validation shared a grant");
+ for turn in 2..=3{
   assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
-  assert_eq!(g.vm.vm.calls,turn as usize);assert_eq!(file::calls(),0);
+  assert_eq!(g.vm.vm.calls,turn as usize-1);assert_eq!(file::calls(),0);
   assert_eq!(g.thread_calls.get(),1,"completed thread cleanup must not run again");
   assert_eq!(g.writes,1);assert_eq!(c.regs,regs);assert!(g.runtime.contexts[0].exit_pending);
  }
- // The original VM completion precedes FILE drain; each turn then releases
- // at most one mapping or one token, exactly as the unchanged owner loop.
- for turn in 3..=8{
+ for turn in 4..=11{
   let before=file::calls();assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
-  assert!(g.vm.vm.retired);assert!(file::calls()-before<=if turn==3{2}else{1});
+  assert!(g.vm.vm.retired);assert_eq!(g.vm.vm.calls,3);assert_eq!(file::calls()-before,usize::from(turn!=4));
   assert_eq!(g.thread_calls.get(),1);assert_eq!(c.regs,regs);assert_eq!(g.linux.exit_calls,0);
  }
- assert_eq!(continuation_paid_turn(&mut g,&mut c,9),RunState::Exited);
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,12),RunState::Exited);
  assert_eq!(g.linux.exit_calls,1);assert_eq!(g.dynamic.stage,9);
  assert!(!g.runtime.contexts[0].exit_pending);assert_eq!(c.regs,regs);
  g.dynamic_finish_retirement();assert_eq!(report(2),4);
@@ -277,6 +281,8 @@ fn busy_thread_cleanup_does_not_mark_the_boundary_completed(){
  assert_eq!(g.vm.vm.calls,0,"first successful thread cleanup still needs its own boundary");
  assert_eq!(g.thread_calls.get(),2);assert_eq!(g.writes,1);assert_eq!(report(2),3);
  assert_eq!(continuation_paid_turn(&mut g,&mut c,2),RunState::Blocked);
+ assert_eq!(g.vm.vm.calls,0);
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,3),RunState::Blocked);
  assert_eq!(g.vm.vm.calls,1);assert_eq!(g.thread_calls.get(),2);assert_eq!(g.writes,1);
 }
 
@@ -308,9 +314,9 @@ fn pending_vm_or_file_never_publishes_terminal_success(){
  assert_eq!(g.vm.vm.calls,0);assert_eq!(g.linux.exit_calls,0);assert_eq!(g.thread_calls.get(),1);
  g.dynamic.pending=None;g.vm.vm.batches=0;
  file::F.with(|f|f.borrow_mut().drain=VecDeque::from([Ok(false),Err(-11),Ok(true)]));
- for turn in 4..=5{assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
+ for turn in 4..=8{assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
   assert_eq!(g.dynamic.mappings.iter().flatten().count(),3);assert_eq!(g.dynamic.tokens.iter().flatten().count(),3);}
- assert_eq!(continuation_paid_turn(&mut g,&mut c,6),RunState::Blocked);
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,9),RunState::Blocked);
  assert_eq!(g.dynamic.mappings.iter().flatten().count(),2);assert_eq!(g.linux.exit_calls,0);
 }
 
@@ -319,7 +325,8 @@ fn vm_refusal_and_live_usage_cannot_cross_file_retirement_gate(){
  for wrong_usage in [false,true]{
   let(mut g,mut c)=setup();first_paid_turn(&mut g,&mut c);g.vm.vm.batches=0;
   if wrong_usage{g.vm.vm.usage=(1,0);}else{g.vm.vm.error=Some(Errno::Stale);}
-  assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||continuation_paid_turn(&mut g,&mut c,1))).is_err());
+  assert_eq!(continuation_paid_turn(&mut g,&mut c,1),RunState::Blocked);
+  assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||continuation_paid_turn(&mut g,&mut c,2))).is_err());
   assert_eq!(file::calls(),0);assert_eq!(g.linux.exit_calls,0);assert_eq!(report(2),3);
   assert_eq!(g.dynamic.tokens.iter().flatten().count(),3);assert_eq!(g.dynamic.mappings.iter().flatten().count(),3);
  }
@@ -329,7 +336,7 @@ fn vm_refusal_and_live_usage_cannot_cross_file_retirement_gate(){
 fn retirement_report_still_requires_original_state_and_file_custody_gates(){
  let(mut g,mut c)=setup();first_paid_turn(&mut g,&mut c);
  assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.dynamic_finish_retirement())).is_err());
- for turn in 1..=9{let _=continuation_paid_turn(&mut g,&mut c,turn);}
+ for turn in 1..=12{let _=continuation_paid_turn(&mut g,&mut c,turn);}
  for index in [1,3,4,6,7,8,9,10]{file::F.with(|f|f.borrow_mut().custody[index]=1);
   assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.dynamic_finish_retirement())).is_err());
   file::F.with(|f|f.borrow_mut().custody[index]=0);assert_eq!(report(2),3);}
@@ -364,12 +371,14 @@ fn failed_accepted_read_keeps_original_ofd_until_real_terminal_file_drain(){
  g.runtime.processes[0].descriptors.close_runtime_file(fd).unwrap();
  first_paid_turn(&mut g,&mut c);g.vm.vm.batches=0;
  file::F.with(|f|f.borrow_mut().drain=VecDeque::from([Ok(false),Err(-11),Ok(true)]));
- for turn in 1..=2{assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
+ for turn in 1..=5{assert_eq!(continuation_paid_turn(&mut g,&mut c,turn),RunState::Blocked);
   assert!(g.dynamic.file_read.is_some());assert_eq!(g.objects.snapshot().inflight_references,1);
   assert!(g.dynamic.tokens.iter().all(Option::is_some));}
- assert_eq!(continuation_paid_turn(&mut g,&mut c,3),RunState::Blocked);
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,6),RunState::Blocked);
  assert!(g.dynamic.file_read.is_none());assert_eq!(g.objects.snapshot().inflight_references,0);
- assert_eq!(g.objects.snapshot().references,0);assert_eq!(g.dynamic.mappings.iter().flatten().count(),2);
+ assert_eq!(g.objects.snapshot().references,0);assert_eq!(g.dynamic.mappings.iter().flatten().count(),3);
+ assert_eq!(continuation_paid_turn(&mut g,&mut c,7),RunState::Blocked);
+ assert_eq!(g.dynamic.mappings.iter().flatten().count(),2);
 }
 
 #[test]
@@ -440,6 +449,7 @@ fn recovery_callback_error_retains_original_custody_and_blocks_terminal(){
 #[test]
 fn recovery_finalizer_preserves_existing_exit_code_or_records_forced_failure(){
  let(mut g,_)=setup();g.dynamic.exit_started=Some(37);
+ assert_eq!(g.dynamic_finalizer_step(),Ok(false));assert_eq!(g.vm.vm.calls,0);
  assert_eq!(g.dynamic_finalizer_step(),Err(Errno::Again));
  assert_eq!(g.dynamic.exit_started,Some(37));assert_eq!(g.vm.vm.calls,1);
  let(mut forced,_)=setup();assert_eq!(forced.dynamic_finalizer_step(),Ok(false));
@@ -478,7 +488,7 @@ fn serial_forced_retirement_retains_boot_and_accepted_read_before_teardown(){
 
 fn drained_group()->Group{
  let(mut g,mut c)=setup();assert_eq!(first_paid_turn(&mut g,&mut c),RunState::Blocked);
- for turn in 1..=9{let _=continuation_paid_turn(&mut g,&mut c,turn);}
+ for turn in 1..=12{let _=continuation_paid_turn(&mut g,&mut c,turn);}
  assert_eq!(g.dynamic.stage,9);assert!(g.dynamic.exit_drained);g
 }
 
@@ -507,7 +517,13 @@ fn dynamic_owner_checks_run_before_linux_terminal_store(){
 #[test]
 fn stage_nine_without_the_actual_file_drain_is_not_a_terminal_proof(){
  let mut g=drained_group();
- g.dynamic.exit_drained=false;
+ g.dynamic.exit_fds_closed=false;
+ assert_eq!(caught_reason(||g.finish_linux_retirement()),0x53440980);
+ assert_eq!((report(2),report(90)),(3,0));
+ g.dynamic.exit_fds_closed=true;g.dynamic.exit_vm_retired=false;
+ assert_eq!(caught_reason(||g.finish_linux_retirement()),0x53440980);
+ assert_eq!((report(2),report(90)),(3,0));
+ g.dynamic.exit_vm_retired=true;g.dynamic.exit_drained=false;
  assert_eq!(caught_reason(||g.finish_linux_retirement()),0x53440980);
  assert_eq!((report(2),report(90)),(3,0));
  g.dynamic.exit_drained=true;g.dynamic.exit_started=None;
