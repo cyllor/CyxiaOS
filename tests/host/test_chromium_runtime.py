@@ -185,6 +185,33 @@ class RuntimeAdapterTests(unittest.TestCase):
             runtime.apply_adapter(source, adapter, {'a.cc': self.data['inputs'][0]})
         self.assertEqual((source / 'a.cc').read_bytes(), b'changed\n')
 
+    def test_target_adapter_sets_are_ordered_and_include_chrome(self):
+        self.assertEqual(runtime.adapters_for('content_shell'), runtime.DEFAULT_ADAPTERS)
+        chrome = runtime.adapters_for('chrome')
+        self.assertEqual(len(chrome), 3)
+        self.assertEqual(chrome[-1], 'ports/chromium/chrome_adapter.json')
+        with self.assertRaises(runtime.RuntimeError):
+            runtime.adapters_for('chrome_renderer')
+
+    def test_repository_adapter_manifests_load_for_both_targets(self):
+        from tools import chromium_port as port
+        contract = port.load_contract()
+        names = {}
+        for target in ('content_shell', 'chrome'):
+            adapters = [runtime.load_adapter(runtime.ROOT / p, contract)
+                        for p in runtime.adapters_for(target)]
+            names[target] = [a['adapter'] for a in adapters]
+            self.assertEqual(names[target], list(runtime.ADAPTER_ORDER[:len(adapters)]))
+        self.assertEqual(names, {'content_shell': ['v8_jit', 'content_shell'],
+                                 'chrome': ['v8_jit', 'content_shell', 'chrome']})
+        chrome = runtime.load_adapter(runtime.ROOT / 'ports/chromium/chrome_adapter.json', contract)
+        expected = {'chrome/BUILD.gn', 'chrome/app/chrome_main_delegate.cc'}
+        self.assertEqual(set(chrome['_inputs']), expected)
+        self.assertEqual(set(chrome['_postimages']), expected)
+        self.assertEqual(chrome['_overlays'], [])
+        self.assertEqual(chrome['patch']['path'],
+                         'patches/chromium/0004-cyxiaos-chrome-native-runtime.patch')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -44,5 +44,9 @@
       "after": "da7fb66c1c2262e22ad20b9742e362a2c93f2364194e7f3d592e61d47f467185"
     }
   },
-  "scanout_sha256": "f19f13081ec2d597fd9c0a6f793a1f7ae55e493790e98c07396c79baea217880"
+  "scanout_sha256": "f19f13081ec2d597fd9c0a6f793a1f7ae55e493790e98c07396c79baea217880",
+  "clipped_surface_module": "src/backend/render/wayland/clipped_surface.rs",
+  "clipped_surface_before": "58ca705d55832f32a80711fa1b9b574adb3192f95f971d022d562cb0ddfdb40c",
+  "clipped_surface_after": "fe19c4eab14eff61c1bef47f6d47d828633af4e938995fa5a71a34c384783b89",
+  "clipped_patch_sha256": "03b6f0f799fe95e4296f1d00cd79ecb3212cb77ee4078843b39e74252db543a2"
 }

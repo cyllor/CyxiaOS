@@ -32,3 +32,5 @@ docs/implementation/evidence/f02-rt-default-head-20261216/run2-build-fail/period
 # Hash-pinned network applet patch and upstream license retain literal spaces.
 ports/cosmic/native-network-applet-v1/native.patch whitespace=-trailing-space
 ports/cosmic/native-network-applet-v1/icons/LICENSE whitespace=-trailing-space
+ports/chromium/patches/chromium/0004-cyxiaos-chrome-native-runtime.patch whitespace=-blank-at-eol,-blank-at-eof
+ports/cosmic/native-compositor-performance-v1/clipped-surface.patch whitespace=-blank-at-eol

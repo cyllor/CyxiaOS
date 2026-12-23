@@ -25,6 +25,7 @@ CASES = (
     "backing_linux_failed_mixed_permission_range_keeps_existing_writer_accounted",
     "backing_linux_failed_commit_or_snapshot_copy_keeps_unpublished_custody",
     "backing_linux_shared_tail_without_data_yields_for_each_source_frame",
+    "backing_linux_fcntl_seals_guard_shared_descriptor_writers_and_replay",
 )
 
 

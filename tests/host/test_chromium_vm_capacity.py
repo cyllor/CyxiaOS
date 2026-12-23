@@ -69,6 +69,25 @@ class CapacityTests(unittest.TestCase):
             layout.evaluate_capacity(candidate(), hardware_pool_pages=138,
                                      actual_metadata_bytes=48 * 1024)
 
+    def test_sparse_page_counts_above_u16_are_representable(self):
+        # T13 option-A prerequisite: the measured V4 content_shell entry span
+        # is 86,987 pages and the startup closure 93,803. A u16 mirror could
+        # not name those deployment budgets; the JSON contract now tracks the
+        # widened u32 representation without changing any existing profile.
+        for pages in (65535, 65536, 86987, 93803, 99218):
+            with self.subTest(sparse_pages=pages):
+                value = candidate()
+                value["implementation"]["sparse_pages"] = pages
+                value["deployment"]["sparse_pages"] = pages
+                result = self.resolved(value)
+                self.assertEqual(result["status"], "BOUNDED_CAPACITY_VALID")
+                self.assertEqual(result["deployment"]["sparse_pages"], pages)
+        value = candidate()
+        value["implementation"]["sparse_pages"] = 1 << 32
+        value["deployment"]["sparse_pages"] = 1 << 32
+        with self.assertRaises(layout.LayoutError):
+            self.resolved(value)
+
     def test_required_v8_reservation_cannot_be_replaced_by_a_smaller_number(self):
         for required in (0, 128 << 30, 1376 << 30):
             with self.subTest(required=required):

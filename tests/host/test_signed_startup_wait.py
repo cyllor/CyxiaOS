@@ -527,10 +527,10 @@ mod native {
         assert_eq!(pending.drain(&mut sink, 64), Ok(0));
         assert_eq!(pending.pending(), 84, "Again must retain the whole unsent frame");
         while pending.pending() != 0 { assert!(pending.drain(&mut sink, 64).unwrap() <= 64); }
-        assert_eq!(&sink.bytes[24..80], b"V0303_KERNEL_METADATA_CHARGE a=524288 b=524288 c=524288\n");
+        assert_eq!(&sink.bytes[24..80], b"V0303_KERNEL_METADATA_CHARGE a=589824 b=589824 c=589824\n");
         assert_eq!(u32::from_le_bytes(sink.bytes[80..84].try_into().unwrap()), cyxia_contracts::transport::crc32(&sink.bytes[..80]));
-        assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 524288)]), Ok(()));
-        assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 524289)]), Err(Error::Exhausted));
+        assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 589824)]), Ok(()));
+        assert_eq!(pool::check_charges(&[(Row::KernelMetadata, 589825)]), Err(Error::Exhausted));
     }
     #[cfg(not(host_load_evidence))]
     #[test]

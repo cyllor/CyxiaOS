@@ -740,7 +740,7 @@ impl VmPool {
             .min(u64::from(quota.table_pages()));
         profile.vm.metadata_bytes = profile.vm.metadata_bytes.min(quota.metadata_bytes());
         profile.region_slots = profile.region_slots.min(quota.regions());
-        profile.sparse_pages = profile.sparse_pages.min(quota.sparse_pages());
+        profile.sparse_pages = profile.sparse_pages.min(u32::from(quota.sparse_pages()));
         profile.receipt_slots = profile.receipt_slots.min(quota.receipts());
         profile.completion_receipts = quota.completion_receipts();
         let capacity = managed(BoundVmCapacity::bind_for_spaces(
@@ -752,7 +752,7 @@ impl VmPool {
             ImplementationLimits {
                 vm: Self::implementation_profile().vm,
                 region_slots: REGION_SLOTS as u16,
-                sparse_pages: SPARSE_PAGE_SLOTS as u16,
+                sparse_pages: SPARSE_PAGE_SLOTS as u32,
                 receipt_slots: RECEIPTS as u16,
                 transition_pages: MAX_PAGES as u16,
                 backing_objects: backing::MAX_BACKINGS as u16,
@@ -1048,7 +1048,7 @@ impl VmPool {
             ImplementationLimits {
                 vm: Self::implementation_profile().vm,
                 region_slots: REGION_SLOTS as u16,
-                sparse_pages: SPARSE_PAGE_SLOTS as u16,
+                sparse_pages: SPARSE_PAGE_SLOTS as u32,
                 receipt_slots: RECEIPTS as u16,
                 transition_pages: MAX_PAGES as u16,
                 backing_objects: backing::MAX_BACKINGS as u16,
@@ -1157,7 +1157,7 @@ impl VmPool {
         Ok(promised)
     }
     fn withheld_pages(&self, except: AddressSpaceKey) -> Result<usize, Errno> {
-        let mut withheld = SPARSE_PAGE_SLOTS - usize::from(self.capacity.profile().sparse_pages);
+        let mut withheld = SPARSE_PAGE_SLOTS - self.capacity.profile().sparse_pages as usize;
         #[cfg(feature = "v0303-native-fork-vm-trial")]
         for job in self
             .jobs

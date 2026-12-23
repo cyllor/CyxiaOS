@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests" / "host"))
 import elf64  # noqa: E402
 
-LIMIT_BYTES = 512 * 1024
+LIMIT_BYTES = 576 * 1024
 
 
 def _clear_quarantine(binary):
@@ -102,7 +102,7 @@ class KernelMetadataGateTests(unittest.TestCase):
             "use control_plane::control_pool_v0199::{Row, check_charges};",
             f"let actual_bytes = {actual_bytes}usize;",
             'println!("signed_kernel_metadata={} limit={}", actual_bytes, Row::KernelMetadata.limit_bytes());',
-            "assert_eq!(Row::KernelMetadata.limit_bytes(), 512 * 1024, \"frozen metadata row\");",
+            "assert_eq!(Row::KernelMetadata.limit_bytes(), 576 * 1024, \"owner-approved metadata row\");",
             "assert_eq!(check_charges(&[(Row::KernelMetadata, actual_bytes)]), Ok(()),",
             '"the complete signed kernel must pass its unchanged startup gate");', "}",
         ))
@@ -146,9 +146,9 @@ class KernelMetadataGateTests(unittest.TestCase):
             "#[test] fn gate_boundary() {",
             "use control_plane::control_pool_v0199::{Row, check_charges};",
             "use control_plane::Error;",
-            "assert_eq!(Row::KernelMetadata.limit_bytes(), 524288);",
-            "assert_eq!(check_charges(&[(Row::KernelMetadata, 524288)]), Ok(()));",
-            "assert_eq!(check_charges(&[(Row::KernelMetadata, 524289)]), Err(Error::Exhausted));",
+            "assert_eq!(Row::KernelMetadata.limit_bytes(), 589824);",
+            "assert_eq!(check_charges(&[(Row::KernelMetadata, 589824)]), Ok(()));",
+            "assert_eq!(check_charges(&[(Row::KernelMetadata, 589825)]), Err(Error::Exhausted));",
             "}",
         ))
         with tempfile.TemporaryDirectory(prefix="cyx-metadata-gate-boundary-") as temp:

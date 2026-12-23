@@ -741,7 +741,7 @@ mod production {
             let capacity = BoundVmCapacity::bind(HardwareCapabilities {
                 user_va_bits: 39, page_bytes: PAGE as u64, pool_pages: 8192,
             }, ImplementationLimits {
-                vm: profile.vm, region_slots: REGION_SLOTS as u16, sparse_pages: SPARSE_PAGE_SLOTS as u16,
+                vm: profile.vm, region_slots: REGION_SLOTS as u16, sparse_pages: SPARSE_PAGE_SLOTS as u32,
                 receipt_slots: RECEIPTS as u16, transition_pages: MAX_PAGES as u16,
                 backing_objects: 4, mapping_references: 32,
             }, profile, core::mem::size_of::<Vm>() as u64 + PAGE_STATE_BYTES).unwrap();
