@@ -1,5 +1,6 @@
 //! Chromium 158 Linux ipcz broker introductions. Only an authenticated
-//! launch link can name a node. Each eligible pair may get one fresh stream
+//! launch link can name a root node. Full Chrome can refer one compositor
+//! from the renderer. Each eligible pair may get one fresh stream
 //! and two aliases of a single sealed link-memory description.
 use super::super::STREAM;
 use super::*;
@@ -7,6 +8,21 @@ use cyxia_posix::unix::Introduction;
 
 const BYTES: u32 = 128 << 10;
 type Name = [u8; 16];
+
+const RENDERER_GPU: usize = 0;
+const RENDERER_NETWORK: usize = 1;
+const RENDERER_COMPOSITOR: usize = 2;
+const COMPOSITOR_GPU: usize = 3;
+
+struct LinkRequest {
+    actor: u32,
+    peer: u32,
+    slot: usize,
+    side: u8,
+    guid: Name,
+    // Only ConnectToReferredNonBroker carries a second memory descriptor.
+    broker_memory: Option<(i32, u64)>,
+}
 
 #[derive(Clone, Copy)]
 struct Node {
@@ -29,21 +45,38 @@ struct Link {
 // its own accepted (guest descriptor, generation-qualified endpoint).
 pub(in super::super) struct Introductions {
     nodes: [Option<Node>; 3],
-    links: [Option<Link>; 2],
-    local: [Option<(usize, u64)>; 2],
+    referral_channel: Option<u64>,
+    referred: Option<Node>,
+    links: [Option<Link>; 4],
+    // The renderer can receive both sides of its compositor link plus
+    // the two GPU endpoints and the network endpoint.
+    local: [Option<(usize, u64)>; 5],
 }
 
 impl Introductions {
     pub(in super::super) const fn new() -> Self {
         Self {
             nodes: [None; 3],
-            links: [None; 2],
-            local: [None; 2],
+            referral_channel: None,
+            referred: None,
+            links: [None; 4],
+            local: [None; 5],
+        }
+    }
+
+    pub(super) fn note_broker(&mut self, actor: u32, raw: u64, bytes: &[u8]) {
+        if cfg!(feature = "v0303-browser-wayland-chrome-selftest")
+            && u64::from(actor) == owner::RENDERER
+            && self.referral_channel.is_none()
+            && refer_non_broker(bytes)
+        {
+            self.referral_channel = Some(raw);
         }
     }
 
     pub(super) fn reserved(&self, memory: u64) -> bool {
-        self.links.iter().flatten().any(|l| l.memory == memory)
+        self.referred.is_some_and(|node| node.memory == memory)
+            || self.links.iter().flatten().any(|l| l.memory == memory)
             || self.nodes.iter().flatten().any(|n| n.memory == memory)
     }
 
@@ -60,8 +93,12 @@ impl Introductions {
 
 fn role_pair(a: u32, b: u32) -> Option<usize> {
     match (u64::from(a), u64::from(b)) {
-        (owner::RENDERER, owner::GRAPHICS) | (owner::GRAPHICS, owner::RENDERER) => Some(0),
-        (owner::RENDERER, owner::NETWORK) | (owner::NETWORK, owner::RENDERER) => Some(1),
+        (owner::RENDERER, owner::GRAPHICS) | (owner::GRAPHICS, owner::RENDERER) => {
+            Some(RENDERER_GPU)
+        }
+        (owner::RENDERER, owner::NETWORK) | (owner::NETWORK, owner::RENDERER) => {
+            Some(RENDERER_NETWORK)
+        }
         _ => None,
     }
 }
@@ -112,22 +149,94 @@ fn greeting(bytes: &[u8]) -> Option<(Name, Name)> {
     .then_some((broker, name))
 }
 
-fn invitation(bytes: &[u8]) -> Option<(Name, u8, Name)> {
+fn invitation(bytes: &[u8], referred: bool) -> Option<(Name, u8, Name)> {
     let m = packet(bytes, true)?;
     let side = m[48];
     // AcceptIntroduction v1 for a normal peer. Two driver entries,
     // [Transport, SharedBuffer], each owns exactly one handle. The new
-    // endpoint is neither a broker nor trusted by its receiver.
+    // endpoint is not a broker. The receiving compositor is a referred
+    // node and has a different transport mode from the primary renderer.
     (side <= 1
         && words(m, 48, &[256 | u32::from(side), 0, 0, 1, 72, 0])
         && words(m, 72, &[16, 1, 0, 0])
         && words(m, 88, &[24, 2, 112, 1 << 16, 136, (1 << 16) | 1])
-        && words(m, 112, &[24, 16, 8, 0, 1, 1 << 16]))
+        && words(
+            m,
+            112,
+            &[24, 16, 8, 0, 1, if referred { 0 } else { 1 << 16 }],
+        ))
     .then_some((
         m[32..48].try_into().ok()?,
         side,
         m[168..184].try_into().ok()?,
     ))
+}
+
+// Linux ipcz v1, single initial portal, referral id 0. Check the fixed
+// driver array and endpoint modes as well as the outer channel lengths.
+pub(super) fn refer_non_broker(bytes: &[u8]) -> bool {
+    bytes.len() == 104
+        && words(bytes, 0, &[0x10010, 104])
+        && words(bytes, 16, &[0x20018, 0])
+        && words(
+            bytes,
+            32,
+            &[
+                48, 0, 24, 0, 0, 0, 1, 0, 16, 1, 64, 0x10000, 24, 16, 8, 0, 1, 1,
+            ],
+        )
+}
+
+fn referred_node(bytes: &[u8], source: Node) -> Option<(Name, Name)> {
+    if bytes.len() != 312
+        || !words(bytes, 0, &[0x30010, 312])
+        || !words(bytes, 16, &[0x40018, 0])
+        || !words(bytes, 32, &[144, 0, 88, 0])
+        || bytes[64..80] != source.broker
+        || bytes[80..96] != source.name
+        || !words(
+            bytes,
+            96,
+            &[
+                0, 0, 1, 0, 1, 2, 112, 128, 16, 1, 0, 0, 16, 1, 0, 0, 32, 3, 176, 0x10000, 224,
+                0x10001, 248, 0x10002,
+            ],
+        )
+        || !words(bytes, 192, &[48, 40, 8, 1, 32, BYTES, 2, 0])
+        || !words(
+            bytes,
+            240,
+            &[24, 16, 8, 0, 1, 0, 48, 40, 8, 1, 32, BYTES, 2, 0],
+        )
+    {
+        return None;
+    }
+    let name: Name = bytes[48..64].try_into().ok()?;
+    let first: Name = bytes[224..240].try_into().ok()?;
+    let second: Name = bytes[296..312].try_into().ok()?;
+    (name != [0; 16]
+        && name != source.broker
+        && first != [0; 16]
+        && second != [0; 16]
+        && first != second)
+        .then_some((name, second))
+}
+
+fn referral_accepted(bytes: &[u8], name: Name) -> Option<Name> {
+    (bytes.len() == 208
+        && words(bytes, 0, &[0x20010, 208])
+        && words(bytes, 16, &[0x50018, 0])
+        && words(bytes, 32, &[96, 0, 56, 0, 0, 0, 0, 1])
+        && bytes[64..80] == name
+        && words(
+            bytes,
+            80,
+            &[
+                0, 1, 80, 0, 16, 1, 0, 0, 24, 2, 120, 0x10000, 144, 0x10001, 24, 16, 8, 0, 1,
+                0x10000, 48, 40, 8, 1, 32, BYTES, 2, 0,
+            ],
+        ))
+    .then(|| bytes[192..208].try_into().unwrap())
 }
 
 fn region(wl: &cyxia_posix::Process<'_>, fd: i32) -> Result<(u64, u64)> {
@@ -161,6 +270,10 @@ impl Process<'_> {
             Err(Errno::Again) => return Err(-11),
             Err(_) => return Ok(None),
         };
+        if actor == peer && u64::from(actor) == owner::RENDERER {
+            // Same-process transports need byte I/O only. No onward rights.
+            return Ok(None);
+        }
         role_pair(actor, peer).ok_or(-13i64)?;
         let files = self.p.wl.as_deref().ok_or(-13i64)?;
         Ok(files
@@ -181,6 +294,9 @@ impl Process<'_> {
         let intro = &mut self.p.introductions;
         if !broker::role(actor.into())
             || intro.reserved(memory)
+            || intro
+                .referred
+                .is_some_and(|n| n.name == name || n.channel == channel.raw())
             || intro.nodes.iter().flatten().any(|n| {
                 n.actor == actor
                     || n.channel == channel.raw()
@@ -210,27 +326,174 @@ impl Process<'_> {
         bytes: &[u8],
         fds: [i32; 2],
     ) -> Result<u64> {
-        let (name, side, guid) = invitation(bytes).ok_or(-13i64)?;
         let intro = &self.p.introductions;
         let source = intro
             .nodes
             .iter()
             .flatten()
+            .chain(intro.referred.iter())
             .find(|n| n.actor == actor && n.channel == channel.raw())
             .ok_or(-13i64)?;
+        let referred = |node: &Node| intro.referred.is_some_and(|n| n.channel == node.channel);
+        let (name, side, guid) = invitation(bytes, referred(source)).ok_or(-13i64)?;
         let target = intro
             .nodes
             .iter()
             .flatten()
+            .chain(intro.referred.iter())
             .find(|n| n.name == name && n.broker == source.broker)
             .ok_or(-13i64)?;
         let peer = target.actor;
-        let slot = role_pair(actor, peer).ok_or(-13i64)?;
+        let normal = role_pair(actor, peer).ok_or(-13i64)?;
+        let bound = |node: &Node| {
+            let handle = Handle::from_raw(node.channel);
+            if referred(node) {
+                self.broker_peer(pool, handle) == Some(node.actor)
+            } else {
+                self.mojo_peer(pool, handle) == Some(node.actor)
+            }
+        };
+        if !bound(source) || !bound(target) {
+            return Err(-13);
+        }
+        let slot = if referred(source) || referred(target) {
+            if normal != RENDERER_GPU
+                || !intro.links[RENDERER_COMPOSITOR].is_some_and(|link| link.sides == 3)
+            {
+                return Err(-13);
+            }
+            COMPOSITOR_GPU
+        } else {
+            normal
+        };
+        self.send_link(
+            pool,
+            channel,
+            bytes,
+            fds,
+            LinkRequest {
+                actor,
+                peer,
+                slot,
+                side,
+                guid,
+                broker_memory: None,
+            },
+        )
+    }
+
+    pub(super) fn refer_renderer(
+        &mut self,
+        pool: &mut UnixSockets,
+        channel: Handle,
+        bytes: &[u8],
+        fds: &[i32],
+    ) -> Result<u64> {
+        let actor = owner::RENDERER as u32;
+        let intro = &self.p.introductions;
+        let source = *intro
+            .nodes
+            .iter()
+            .flatten()
+            .find(|n| n.actor == actor)
+            .ok_or(-13i64)?;
+        if !cfg!(feature = "v0303-browser-wayland-chrome-selftest")
+            || self.mojo_peer(pool, Handle::from_raw(source.channel)) != Some(actor)
+        {
+            return Err(-13);
+        }
+        match *fds {
+            [extra, socket, memory] => {
+                if intro.referral_channel != Some(channel.raw())
+                    || intro.referred.is_some()
+                    || self.broker_peer(pool, channel) != Some(actor)
+                {
+                    return Err(-13);
+                }
+                let (name, guid) = referred_node(bytes, source).ok_or(-13i64)?;
+                if intro.nodes.iter().flatten().any(|n| n.name == name) {
+                    return Err(-13);
+                }
+                let file = self.get(extra as u64)?;
+                if file.index != MEMFD || file.flags & 3 != 2 {
+                    return Err(-13);
+                }
+                let wl = self.p.wl.as_deref().ok_or(-13i64)?;
+                let (handle, _) = region(wl, file.pos as i32)?;
+                if intro.reserved(handle) {
+                    return Err(-13);
+                }
+                let node = Node {
+                    actor,
+                    channel: channel.raw(),
+                    broker: source.broker,
+                    name,
+                    memory: handle,
+                };
+                let n = self.send_link(
+                    pool,
+                    channel,
+                    bytes,
+                    [socket, memory],
+                    LinkRequest {
+                        actor,
+                        peer: actor,
+                        slot: RENDERER_COMPOSITOR,
+                        side: 1,
+                        guid,
+                        broker_memory: Some((file.pos as i32, handle)),
+                    },
+                )?;
+                self.p.introductions.referred = Some(node);
+                Ok(n)
+            }
+            [socket, memory] => {
+                let node = intro.referred.ok_or(-13i64)?;
+                if source.channel != channel.raw()
+                    || self.broker_peer(pool, Handle::from_raw(node.channel)) != Some(actor)
+                {
+                    return Err(-13);
+                }
+                let guid = referral_accepted(bytes, node.name).ok_or(-13i64)?;
+                self.send_link(
+                    pool,
+                    channel,
+                    bytes,
+                    [socket, memory],
+                    LinkRequest {
+                        actor,
+                        peer: actor,
+                        slot: RENDERER_COMPOSITOR,
+                        side: 0,
+                        guid,
+                        broker_memory: None,
+                    },
+                )
+            }
+            _ => Err(-13),
+        }
+    }
+
+    fn send_link(
+        &mut self,
+        pool: &mut UnixSockets,
+        channel: Handle,
+        bytes: &[u8],
+        fds: [i32; 2],
+        request: LinkRequest,
+    ) -> Result<u64> {
+        let LinkRequest {
+            actor,
+            peer,
+            slot,
+            side,
+            guid,
+            broker_memory: extra,
+        } = request;
+        let intro = &self.p.introductions;
         let socket = self.get(fds[0] as u64)?;
         let file = self.get(fds[1] as u64)?;
         if self.p.owner.pid != owner::PID
-            || self.mojo_peer(pool, channel) != Some(actor)
-            || self.mojo_peer(pool, Handle::from_raw(target.channel)) != Some(peer)
             || self.p.display[fds[0] as usize]
             || socket.index != STREAM
             || socket.flags & 0x803 != 0x802
@@ -242,6 +505,9 @@ impl Process<'_> {
         let wl = self.p.wl.as_deref_mut().ok_or(-13i64)?;
         let native = file.pos as i32;
         let (memory, description) = region(wl, native)?;
+        if extra.is_some_and(|(_, h)| h == memory) {
+            return Err(-13);
+        }
         let sides = match intro.links[slot] {
             Some(l)
                 if l.memory == memory
@@ -268,7 +534,12 @@ impl Process<'_> {
             memory,
             description,
         };
-        pool.check_introduction(grant).map_err(errno)?;
+        if slot == RENDERER_COMPOSITOR {
+            pool.check_local_introduction(grant)
+        } else {
+            pool.check_introduction(grant)
+        }
+        .map_err(errno)?;
         pool.require_write_room(PID, channel, bytes.len())
             .map_err(errno)?;
         // Browser socketpair initially roots only its local end. Pin the
@@ -283,15 +554,27 @@ impl Process<'_> {
                 .install_socket(socket.pos, cyxia_posix::O_NONBLOCK | cyxia_posix::O_CLOEXEC)
                 .map_err(errno)?,
         };
-        let result = browser_unix::send_browser_rights(
-            pool,
-            wl,
-            PID,
-            channel,
-            bytes,
-            &[endpoint, native],
-            browser_unix::Transfer::Introduction(socket.pos),
-        );
+        let result = if let Some((first, _)) = extra {
+            browser_unix::send_browser_rights(
+                pool,
+                wl,
+                PID,
+                channel,
+                bytes,
+                &[first, endpoint, native],
+                browser_unix::Transfer::Referral(socket.pos),
+            )
+        } else {
+            browser_unix::send_browser_rights(
+                pool,
+                wl,
+                PID,
+                channel,
+                bytes,
+                &[endpoint, native],
+                browser_unix::Transfer::Introduction(socket.pos),
+            )
+        };
         let n = match result {
             Err(e) => {
                 if existing.is_none()
@@ -306,8 +589,12 @@ impl Process<'_> {
         };
         // No other actor can run between validation and publication under
         // this pool borrow. Only the distinct launch queue has changed.
-        pool.offer_introduction(grant)
-            .expect("preflighted browser introduction");
+        if slot == RENDERER_COMPOSITOR {
+            pool.offer_local_introduction(grant)
+        } else {
+            pool.offer_introduction(grant)
+        }
+        .expect("preflighted browser introduction");
         self.p.introductions.links[slot] = Some(Link {
             memory,
             description,

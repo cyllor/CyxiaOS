@@ -15,8 +15,8 @@ threshold and the next blocked interval crossed the whole reservation. The
 prior passing RT default baseline (192c8c70) had no `try_reserve_media_recovery`
 and used only full 8ms Recovery turns, which absorb a 3.54ms actual.
 
-Fix: skip partial media top-up for `cyxia_business_realtime` only, restoring
-the prior full-turn RT behavior. Non-realtime startup media and the dynamic
+Fix: skip partial media top-up for realtime and mobile roots, restoring
+the prior full-turn RT behavior. Other startup media and the dynamic
 trial keep their existing top-up path; MIN_MEDIA_TOPUP_NS=2ms, the 8ms
 Recovery class limit and the 2ms coordination limit are unchanged.
 """
@@ -105,16 +105,16 @@ class RtMediaTopupReplay(unittest.TestCase):
         source = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
         flat = re.sub(r"\s+", " ", source)
         # Realtime is excluded from the media partial-top-up selector and the
-        # top-up block; non-realtime startup media keeps the existing path.
+        # top-up block; other startup media keeps the existing path.
         self.assertIn(
-            "let media_partial = cfg!(not(cyxia_business_realtime)) "
+            "let media_partial = cfg!(not(any(cyxia_business_realtime, cyxia_mobile_roots))) "
             "&& self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;", flat)
         self.assertIn(
-            "#[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))] "
+            "#[cfg(all(cyxia_startup_catalog, not(any(cyxia_business_realtime, cyxia_mobile_roots))))] "
             "if !separate && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS "
             "&& wall_margin_ns > self.operation_margin_ns", flat)
         self.assertIn(
-            "#[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))] "
+            "#[cfg(all(cyxia_startup_catalog, not(any(cyxia_business_realtime, cyxia_mobile_roots))))] "
             "fn try_reserve_media_recovery(", flat)
         # The existing non-realtime top-up contract is unchanged.
         self.assertIn("self.operation_margin_ns.min(grant.reserved_ns() / 2)", flat)

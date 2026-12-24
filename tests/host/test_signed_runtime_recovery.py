@@ -890,6 +890,31 @@ STARTUP_CASES = r'''
 
 
 class SignedRuntimeRecoveryTests(unittest.TestCase):
+    def test_migration_startup_replays_l1_partial_grants(self):
+        # L1 run 51416366671. Replay the Recovery debits preceding each
+        # captured migration failure and the actual next CPU interval.
+        case = r"""
+#[test] fn migration_does_not_admit_the_short_remainder() {
+    for (partial, actual) in [(3_486_033,3_579_121),(3_493_711,3_503_053)] {
+        let mut b=Budget::seeded(0);
+        let mut work=RecoveryBatches::new(&mut b);
+        work.operation_margin_ns=MEDIA_OPERATION_MARGIN_NS;
+        work.checkpoint_io().unwrap();
+        let debit=RECOVERY_NS-partial;
+        advance(debit,debit);
+        work.checkpoint_io().unwrap();
+        let (start,grant)=work.active.unwrap();
+        assert_eq!(grant.reserved_ns(),RECOVERY_NS);
+        assert_eq!(start.wall,WINDOW_NS);
+        advance(actual,actual);
+        assert_eq!(work.finish(),Ok((2,debit+actual)));
+        assert_eq!(b.waits,vec![WINDOW_NS]);
+    }
+}
+"""
+        self.compile_run(signed_startup_program().replace(STARTUP_CASES, case),
+                         ["--cfg", "cyxia_startup_catalog", "--cfg", "cyxia_mobile_roots"])
+
     def test_signed_startup_recovery_without_dynamic_file_features(self):
         self.compile_run(signed_startup_program(), ["--cfg", "cyxia_startup_catalog"])
 

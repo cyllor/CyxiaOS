@@ -226,6 +226,7 @@ pub(crate) mod browser_unix {
         Memfds,
         Broker(u64),
         Introduction(u64),
+        Referral(u64),
         Canvas(u32),
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
@@ -245,6 +246,15 @@ pub(crate) mod browser_unix {
                     backend == owner
                         && fds.len() == 2
                         && if index == 0 {
+                            process.socket(fd).map_err(errno)? == Some(raw)
+                        } else {
+                            process.memfd(fd).map_err(errno)?.is_some()
+                        }
+                }
+                Transfer::Referral(raw) => {
+                    backend == owner
+                        && fds.len() == 3
+                        && if index == 1 {
                             process.socket(fd).map_err(errno)? == Some(raw)
                         } else {
                             process.memfd(fd).map_err(errno)?.is_some()

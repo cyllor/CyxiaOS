@@ -12,8 +12,10 @@ const DESKTOP_CHROME: bool = cfg!(all(
     feature = "cosmic-session"
 ));
 pub const BACKING_PAGES: usize = if DESKTOP_CHROME { 8192 } else { PAGES };
+// The compositor referral and simultaneous GPU resize can exhaust 96
+// metadata slots even when pages are available. Keep the same page pool.
 pub const OBJECTS: usize = if DESKTOP_CHROME {
-    96
+    128
 } else if cfg!(any(
     feature = "cosmic-notifications-applet-v1",
     feature = "browser-wayland-session"
