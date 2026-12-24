@@ -150,15 +150,18 @@ class ForkVmMediaRecoveryReplay(unittest.TestCase):
     def test_dynamic_build_boot_media_uses_the_same_topup_selector(self):
         source = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
         flat = re.sub(r"\s+", " ", source)
-        # Boot media is selected by the operation margin, not by the absence
-        # of the dynamic runtime/file-client feature.
+        # Realtime and mobile roots wait for a fresh window. Ordinary and
+        # dynamic boot media still share the margin selector and refill gate.
+        eligible = "not(any(cyxia_business_realtime, cyxia_mobile_roots))"
         self.assertIn(
-            "let media_partial = cfg!(not(cyxia_business_realtime)) "
+            f"let media_partial = cfg!({eligible}) "
             "&& self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;", flat)
         self.assertIn(
-            "#[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))] if !separate "
+            f"#[cfg(all(cyxia_startup_catalog, {eligible}))] if !separate "
             "&& self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS "
             "&& wall_margin_ns > self.operation_margin_ns", flat)
+        self.assertIn(
+            f"#[cfg(all(cyxia_startup_catalog, {eligible}))] fn try_reserve_media_recovery(", flat)
         self.assertIn("try_reserve_media_recovery(start.wall / WINDOW_NS)?", flat)
         # The old exclusion of (cyxia_file_read_client && dynamic) remains only
         # on the runtime Recovery election gate, not on boot media top-up.

@@ -211,6 +211,15 @@ jobs:
             tests.host.test_f02_gap_regressions \
             2>&1 | tee artifacts/v0302-host/f02-host.log
           grep -Eq '^Ran 27 tests in ' artifacts/v0302-host/f02-host.log
+      - name: Replay signed startup media and dynamic FILE recovery
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_f02_media_recovery_headroom \
+            tests.host.test_f02_rt_media_topup_recovery \
+            tests.host.test_signed_runtime_recovery \
+            2>&1 | tee artifacts/v0302-host/f02-recovery.log
+          grep -Eq '^Ran 12 tests in ' artifacts/v0302-host/f02-recovery.log
       - name: Verify F02 parent and recovery accounting and G1-IF-01 candidate vectors
         run: |
           set -euo pipefail
