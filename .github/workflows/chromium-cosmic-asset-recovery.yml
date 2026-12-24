@@ -115,6 +115,22 @@ jobs:
         with:
           path: artifacts/desktop-sources
           key: cosmic-sdk-archives-v1-e408a41f61053db804996c070c41145980d0a15e-49517874758-1
+      - name: Prepare eight pinned SDK source archives before offline build
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PYTHON'
+          import json
+          from pathlib import Path
+          from tools import build_sysroot, desktop_ports
+          rows = []
+          for manifest in (build_sysroot.load_manifest(),
+                           build_sysroot.load_manifest(build_sysroot.XORG_MANIFEST, xorg=True)):
+              for package in manifest["packages"]:
+                  rows.append(desktop_ports.fetch(package, desktop_ports.DEFAULT_CACHE,
+                                                  online=True, max_bytes=8 * 1024 * 1024))
+          Path("compositor-evidence/sdk-source-provenance.json").write_text(
+              json.dumps(rows, indent=2) + "\n")
+          PYTHON
       - name: Build only the SDK required to reconstruct the keyboard and locale assets
         run: |
           set -euo pipefail
