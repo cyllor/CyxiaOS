@@ -21,7 +21,9 @@ python3 tools/ci_pinned_inputs.py evidence --local "$ARCHIVES/16867169259.zip" -
 
 ## 实时与动态 SDK
 
-默认使用 GitHub 托管 Ubuntu 24.04。若仓库已接入隔离的 Ubuntu 24.04 x86_64 运行机，可配置唯一标签 `cyxia-timing-ubuntu24` 和仓库变量 `CYXIA_TIMING_READY=true`。为每个作业分配独占的临时实例，预装工作流所需的 GitHub 托管机工具与依赖。专用机需提供 cgroup v2、至少 6 个可用的独立物理核心及等量配额，供四个 vCPU、主线程和采集程序使用。专用机只接收 L1 的 push，PR 继续使用托管机。在专用机上，实时测试等四个 TCG 线程就绪后将主线程和各 vCPU 分别绑定到不同的物理核心，逐项读回验证。沿用主线程的 nice -10 和各 vCPU 的 nice 0，绑定或优先级校验失败时直接报告环境无效。
+默认使用 GitHub 托管 Ubuntu 24.04。若仓库已接入隔离的 Ubuntu 24.04 x86_64 运行机，可配置唯一标签 `cyxia-timing-ubuntu24` 和仓库变量 `CYXIA_TIMING_READY=true`。为每个作业分配独占的临时实例，预装工作流所需的 GitHub 托管机工具与依赖。专用机需提供 cgroup v2、至少 6 个可用的独立物理核心及等量配额，供四个 vCPU、主线程和采集程序使用。专用机只接收 L1 的 push，PR 继续使用托管机。
+
+实时默认路径和动态 SDK 在四个 TCG 线程就绪后逐项绑定并读回 CPU 亲和性。GitHub 托管机为每个 vCPU 分配不同的逻辑 CPU，主线程仍由系统调度。专用机为主线程和每个 vCPU 分配不同的物理核心。实时测试保留主线程的 nice -10 和各 vCPU 的 nice 0。线程缺失、绑定错误或优先级校验失败会导致该次测试失败。动态 SDK 的普通采集和扩展诊断使用同一调度策略，120 秒的普通采集期限不变。
 
 `host-capacity.json` 记录运行环境。`observations.json` 只用于诊断，保留原判定、内核和 QEMU 摘要、可用的 vCPU 等待时间、限流次数变化、首个释放相对锚点的偏移、RT 丢失水位、预算差额和停止后的普通任务进度。在 budget-off 中，只有退出掩码、预算错误码、调度结算和普通任务计费一致才归为超支退出。按槽位和截止时刻关联客体定时器记录。宿主侧配对有歧义时不报告宿主间隔。没有足够样本时不推断停滞。扩展采集无法替代失败的标准采集。离线重读已解压的记录可执行
 
@@ -29,7 +31,7 @@ python3 tools/ci_pinned_inputs.py evidence --local "$ARCHIVES/16867169259.zip" -
 python3 tools/ci_native_observations.py --output timing.json "$RT/rt-default-evidence" "$RT/cpu-pool-evidence" "$RT/domain-budget-evidence" "$SDK"
 ```
 
-两个迁移场景启用 `cyxia_mobile_roots`，启动介质操作与周期任务一样等待完整的 Recovery 窗口。动态退出分别为关闭描述符、回收 VM、排空 FILE、结束保留的读租约以及每项映射与令牌释放安排独立的已计费调度。原始退出码、未完成请求、结算上限及最后的资源清零检查均保留。
+两个迁移场景启用 `cyxia_mobile_roots`，启动介质操作与周期任务一样等待完整的 Recovery 窗口。在迁移和实时场景中，普通 Supervisor 的签名额度允许时，从现有 Coordination 额度预留 2 毫秒，给用户态的时间仍是 250 微秒，最多返回四次。审计调用沿用原先的独立预留。实际超限仍会停止执行。动态退出分别为关闭描述符、回收 VM、排空 FILE、结束保留的读租约以及每项映射与令牌释放安排独立的已计费调度。原始退出码、未完成请求、结算上限及最后的资源清零检查均保留。
 
 ## 完整 Chromium 桌面验收
 
@@ -40,6 +42,6 @@ python3 -B tools/ci_chromium_desktop.py --assets "$CYXIA_DESKTOP_ROOT/CyxiaOS-L1
   --catalog "$CYXIA_DESKTOP_ROOT/catalog-arm" --output artifacts/full-desktop
 ```
 
-使用全新输出目录。受限 QEMU 用户网络只验证 virtio-net、DHCP 和 NetworkManager 兼容服务。该开发镜像关闭了 Chromium 沙箱，只允许离线测试页。测试启动真实的 `cosmic-session`，检查桌面壁纸、顶栏网络图标、程序坞和工作区。点击程序坞图标后必须能追踪到完整 Chrome 的 Wayland 窗口及焦点事件。正文初始、点击后和按 A 后分别检查蓝、橙、绿背景及文本。白屏、只有窗口提交、输入没有送到该窗口或缺少截图回执都会失败。
+使用全新输出目录。受限 QEMU 用户网络只验证 virtio-net、DHCP 和 NetworkManager 兼容服务。该开发镜像关闭了 Chromium 沙箱，只允许离线测试页。测试启动真实的 `cosmic-session`，检查桌面壁纸、顶栏网络图标、程序坞和工作区。点击程序坞图标后必须能追踪到完整 Chrome 的 Wayland 窗口及焦点事件。完整 Chrome 保留线程合成。只允许已登记的渲染进程为合成线程建立一条独立的 ipcz 通道，校验节点身份、端点方向和共享内存后才能连接 GPU。采集器先将指针移入浏览器，等待 COSMIC 窗口配置得到确认、画面提交并稳定，再固定正文区域。单次点击和按键都要有按下与释放记录。正文初始、点击后和按 A 后分别检查蓝、橙、绿背景及文本。白屏、只有窗口提交、输入没有送到该窗口或缺少截图回执都会失败。
 
 PR 和未配置桌面输入的普通 push 将报告客体 `NOT_RUN`。在没有满足条件的运行环境时手工请求桌面验收会失败。失败保留 `result.json`、串口、QMP 和 PPM 画面。更换测试输入时单独复核 `tools/ci_chromium_desktop.json`、审核过的内核介质绑定及页面内容。

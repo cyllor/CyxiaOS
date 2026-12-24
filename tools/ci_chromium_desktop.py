@@ -76,6 +76,28 @@ def missing_checks(result):
     return failed
 
 
+def configured(text):
+    """Wait for the browser to commit the compositor's latest window size."""
+    events = [(m[1].decode(), int(m[2]), int(m[3]), int(m[4]))
+              for m in check.evidence.SERIAL.finditer(text) if m[1].startswith(b'WL_')]
+    surface = check.find_surface(events)
+    if not surface:
+        return False
+    serial = None
+    ack = committed = False
+    for name, handle, obj, value in events:
+        if handle != surface['handle']:
+            continue
+        if name == 'WL_CONFIG' and obj == surface['xdg']:
+            serial = value
+            ack = committed = False
+        elif name == 'WL_ACK' and obj == surface['xdg'] and value == serial:
+            ack = True
+        elif name == 'WL_COMMIT' and obj == surface['surface'] and ack and value:
+            committed = True
+    return committed
+
+
 class Desktop(Session):
     media_base = media.DESKTOP_BASE
 
@@ -94,6 +116,21 @@ class Desktop(Session):
         pump(self, .55)
         button(self, True)
         button(self, False)
+
+    def focus_page(self):
+        # The pointer is still on the dock icon. Move into the page without
+        # clicking, allowing COSMIC to finish configuring Chrome first.
+        move(self, 512 - 544, 410 - 728)
+        for _ in range(3):
+            pump(self, 2)
+            if b'V5_WL_PTR_ENTER ' in self.text:
+                return
+            # A busy guest may coalesce relative motion. Re-establish the
+            # origin, spacing out the two moves. Never retry a button event.
+            move(self, -2000, -2000)
+            pump(self, 1)
+            move(self, 512, 410)
+        self.observe(b'V5_WL_PTR_ENTER ', 15)
 
     def wait_frame(self, name, timeout, predicate):
         end = time.monotonic() + timeout
@@ -134,14 +171,32 @@ class Desktop(Session):
         # Keep collecting evidence after a blank page. A title or commit
         # alone must never qualify as a rendered body.
         start = len(self.qmp.transcript)
+        self.focus_page()
         region = None
+        # Chrome can paint its default size before COSMIC configures the
+        # window. Freeze the test region only after the resize is committed
+        # and the scanout agrees across two samples. Never rebase on input.
+        previous = None
+
+        def initial(data):
+            nonlocal previous
+            view = check.viewport(data, 0) if configured(self.text) else None
+            current = view['region'] if view else None
+            stable = current is not None and current == previous
+            previous = current
+            return stable
+
         for stage, filename in enumerate(FRAMES):
             if stage == 1:
-                self.click(512, 410)
+                button(self, True)
+                pump(self, .25)
+                button(self, False)
             elif stage == 2:
                 key(self, 'a', True)
+                pump(self, .25)
                 key(self, 'a', False)
-            raw = self.wait_frame(filename, 65, lambda data: check.viewport(data, stage, region))
+            raw = self.wait_frame(filename, 65, initial if stage == 0 else
+                                  lambda data: check.viewport(data, stage, region))
             report = check.diagnose(raw, stage, region)
             report['center_white_fraction'] = center_white_fraction(raw)
             if stage == 0:

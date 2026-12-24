@@ -2466,6 +2466,15 @@ fn turn(
         return Ok(false);
     }
     let (class, domain, quota) = reservation(member.role, round);
+    // CPU-pool captures measured up to 1,823,539 ns for the Supervisor's
+    // stopped-context return. Prepay that tail from the existing signed
+    // Coordination credit. Smaller manifests retain their original turn.
+    #[cfg(any(cyxia_mobile_roots, cyxia_business_realtime))]
+    let quota = if member.role == Role::Supervisor && member.control_ns_per_100ms >= 2_000_000 {
+        2_000_000
+    } else {
+        quota
+    };
     #[cfg(cyxia_startup_catalog)]
     let quota = {
         use cyxia_kernel_core::control_plane::role_manifest_v0199::{AUDIT_ACK, AUDIT_READ};
@@ -3073,7 +3082,11 @@ fn run_quantum(
         {
             (SIGNED_AUDIT_EXIT_NS, 4)
         }
-        Class::Coordination if member.role == Role::Supervisor => (250_000, 4),
+        // A larger prepaid return must never extend the Supervisor's
+        // 250 us EL0 allowance or its four-trap bound.
+        Class::Coordination if member.role == Role::Supervisor => {
+            (grant.reserved_ns().saturating_sub(250_000), 4)
+        }
         // The load packages make frequent Clock calls during each turn.
         // Leave space for the next block and sample charged CPU at each return.
         Class::Operations | Class::Security if LOAD_EVIDENCE => (500_000, 32),

@@ -32,3 +32,32 @@ class DesktopAcceptance(unittest.TestCase):
         self.assertEqual(desktop.missing_checks(result), ['key.ppm'])
         result['paints'].append({'passed': True})
         self.assertEqual(desktop.missing_checks(result), [])
+
+    def test_resize_requires_latest_ack_and_browser_commit(self):
+        def event(name, obj, value):
+            return f"V5_WL_{name} a=860 b={obj} c={value}\n".encode()
+
+        initial = b'V5_WL_CONNECT a=258 b=3 c=0\nV5_WL_FD a=258 b=27 c=860\n'
+        initial += b''.join(event(*row) for row in [
+            ('SURFACE', 38, 4), ('XDG', 44, 38), ('TOP', 45, 44),
+            ('CONFIG', 44, 17), ('ACK', 44, 17), ('POOL', 41, 1792000),
+            ('BUFFER', 47, 41), ('ATTACH', 38, 47), ('COMMIT', 38, 47)])
+        self.assertTrue(desktop.configured(initial))
+        resize = initial + event('CONFIG', 44, 18) + event('CONFIG', 44, 20)
+        self.assertFalse(desktop.configured(resize + event('ACK', 44, 18) + event('COMMIT', 38, 47)))
+        resize += event('ACK', 44, 20)
+        self.assertFalse(desktop.configured(resize + event('COMMIT', 35, 47)))
+        self.assertTrue(desktop.configured(resize + event('ATTACH', 38, 47) + event('COMMIT', 38, 47)))
+
+    def test_pointer_is_positioned_without_sending_a_button(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        guest = SimpleNamespace(text=b'')
+        def poll(guest, _seconds):
+            if move.call_count == 3:
+                guest.text = b'V5_WL_PTR_ENTER a=860 b=32 c=38\n'
+        with patch.object(desktop, 'move') as move, patch.object(desktop, 'pump', side_effect=poll), \
+                patch.object(desktop, 'button') as button:
+            desktop.Desktop.focus_page(guest)
+            self.assertEqual(move.call_count, 3)
+            button.assert_not_called()
