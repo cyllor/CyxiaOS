@@ -111,3 +111,29 @@ class NativeObservations(unittest.TestCase):
             self.assertEqual(pin.called, runner == 'self-hosted')
             self.assertEqual(hosted.called, runner == 'github-hosted')
             self.assertEqual(renice.called, valid)
+
+    def test_qmp_workers_are_ready_owned_and_sorted_before_affinity(self):
+        from unittest.mock import Mock, patch
+        from tools import verify_v0303_realtime_default as rt
+        rows = [{'cpu-index': n, 'thread-id': n + 20} for n in (2, 0, 3, 1)]
+        result = {}
+        qmp = Mock()
+        qmp.execute.side_effect = [[], rows[:3], rows]
+        with patch.object(rt.Path, 'is_dir', return_value=True) as exists, \
+                patch.object(rt.os, 'sched_getaffinity', return_value={2, 1, 3, 0}, create=True), \
+                patch.object(rt, 'bind_worker_ids', return_value={'vcpu0': 0}) as bind:
+            rt.bind_qmp_workers(qmp, 10, rt.time.monotonic() + 10, result, dedicated=False)
+            bind.assert_called_once_with(10, [20, 21, 22, 23], [0, 1, 2, 3], dedicated=False)
+            self.assertEqual(result['qemu_vcpu_tids'][3], 23)
+            self.assertEqual(exists.call_count, 4)
+            self.assertEqual(qmp.execute.call_count, 3)
+            qmp.execute.assert_called_with('query-cpus-fast')
+            bind.reset_mock()
+            exists.return_value = False
+            qmp.execute.side_effect = [rows, rows[:3]+rows[:1], [{'cpu-index': -1, 'thread-id': 5}]]
+            for _ in range(3):
+                with self.assertRaises(ValueError):
+                    rt.bind_qmp_workers(qmp, 10, rt.time.monotonic()+1, result, dedicated=False)
+            with self.assertRaises(ValueError):
+                rt.bind_qmp_workers(qmp, 10, 0, result, dedicated=False)
+            bind.assert_not_called()

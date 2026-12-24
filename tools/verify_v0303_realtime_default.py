@@ -267,7 +267,7 @@ def core_siblings(cpu):
     return siblings
 
 
-def pin_timing_threads(pid, vcpus):
+def timing_cores(pid):
     """Dedicated runner only. Use distinct cores and leave one for collection."""
     cores = {}
     for cpu in sorted(os.sched_getaffinity(pid)):
@@ -276,7 +276,11 @@ def pin_timing_threads(pid, vcpus):
             break
     if len(cores) < 6:
         raise ValueError("six independent cores required on the dedicated timing host")
-    return bind_tcg_threads(pid, vcpus, list(cores.values()), dedicated=True)
+    return list(cores.values())
+
+
+def pin_timing_threads(pid, vcpus):
+    return bind_tcg_threads(pid, vcpus, timing_cores(pid), dedicated=True)
 
 
 def bind_tcg_threads(pid, vcpus, cpus, *, dedicated=False):
@@ -285,8 +289,14 @@ def bind_tcg_threads(pid, vcpus, cpus, *, dedicated=False):
     expected = [f"CPU {n}/TCG" for n in range(4)]
     if len(vcpus) != 4 or set(ids) != set(expected) or len({pid, *ids.values()}) != 5:
         raise ValueError("unexpected TCG thread identities")
+    return bind_worker_ids(pid, [ids[name] for name in expected], cpus, dedicated=dedicated)
+
+
+def bind_worker_ids(pid, tids, cpus, *, dedicated):
+    if len(tids) != 4 or len({pid, *tids}) != 5:
+        raise ValueError("four distinct vCPU workers required")
     threads = {"main": pid} if dedicated else {}
-    threads.update({f"vcpu{n}": ids[name] for n, name in enumerate(expected)})
+    threads.update({f"vcpu{n}": tid for n, tid in enumerate(tids)})
     if len(set(cpus[:len(threads)])) < len(threads):
         raise ValueError("insufficient distinct CPUs for TCG workers")
     assigned = dict(zip(threads, cpus))
@@ -295,6 +305,31 @@ def bind_tcg_threads(pid, vcpus, cpus, *, dedicated=False):
         if os.sched_getaffinity(tid) != {assigned[role]}:
             raise ValueError(f"failed affinity readback for {role}")
     return assigned
+
+
+def bind_qmp_workers(qmp, pid, deadline, result, *, dedicated):
+    """Check QMP's actual CPU-to-TID map against the launched Linux process."""
+    limit = min(deadline, time.monotonic() + RENICE_VCPU_WAIT_SECONDS)
+    while time.monotonic() < limit:
+        rows = qmp.execute("query-cpus-fast")
+        if not isinstance(rows, list) or len(rows) > 4 or any(
+                not isinstance(row, dict) or type(row.get("cpu-index")) is not int
+                or row["cpu-index"] not in range(4) or type(row.get("thread-id")) is not int
+                for row in rows):
+            raise ValueError("invalid QMP CPU inventory")
+        ids = {row["cpu-index"]: row["thread-id"] for row in rows}
+        if len(ids) != len(rows):
+            raise ValueError("duplicate QMP CPU index")
+        result["qemu_vcpu_tids"] = ids
+        if len(ids) == 4 and min(ids.values()) > 0:
+            tids = [ids[index] for index in range(4)]
+            task = Path(f"/proc/{pid}/task")
+            if not all((task / str(tid)).is_dir() for tid in tids):
+                raise ValueError("QMP vCPU thread outside launched QEMU")
+            cpus = timing_cores(pid) if dedicated else sorted(os.sched_getaffinity(pid))
+            return bind_worker_ids(pid, tids, cpus, dedicated=dedicated)
+        time.sleep(.01)
+    raise ValueError("four QMP vCPU threads did not become ready")
 
 
 def renice_main_after_vcpu_ready(pid, result, timeout=RENICE_VCPU_WAIT_SECONDS):
