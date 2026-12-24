@@ -149,6 +149,19 @@ unsafe fn read16(address: usize) -> u16 {
     u16::from_le(unsafe { read_volatile(address as *const u16) })
 }
 unsafe fn read32(address: usize) -> u32 {
+    // Keep MMIO loads free of address writeback for the same reason as STR below.
+    #[cfg(all(target_arch = "aarch64", target_os = "none"))]
+    unsafe {
+        let value: u32;
+        core::arch::asm!(
+            "ldr {value:w}, [{address}]",
+            address = in(reg) address,
+            value = out(reg) value,
+            options(nostack, preserves_flags),
+        );
+        u32::from_le(value)
+    }
+    #[cfg(not(all(target_arch = "aarch64", target_os = "none")))]
     u32::from_le(unsafe { read_volatile(address as *const u32) })
 }
 unsafe fn write8(address: usize, value: u8) {
@@ -158,7 +171,23 @@ unsafe fn write16(address: usize, value: u16) {
     unsafe { write_volatile(address as *mut u16, value.to_le()) }
 }
 unsafe fn write32(address: usize, value: u32) {
-    unsafe { write_volatile(address as *mut u32, value.to_le()) }
+    // An AArch64 store with base writeback (e.g. str wzr, [x11, #0x70]!)
+    // has no valid instruction syndrome on a stage-2 MMIO trap. HVF needs
+    // the register and width to emulate the store. Force plain STR, leaving
+    // the compiler memory clobber and the transport's barriers intact.
+    #[cfg(all(target_arch = "aarch64", target_os = "none"))]
+    unsafe {
+        core::arch::asm!(
+            "str {value:w}, [{address}]",
+            address = in(reg) address,
+            value = in(reg) value.to_le(),
+            options(nostack, preserves_flags),
+        )
+    }
+    #[cfg(not(all(target_arch = "aarch64", target_os = "none")))]
+    unsafe {
+        write_volatile(address as *mut u32, value.to_le())
+    }
 }
 
 impl Transport {
