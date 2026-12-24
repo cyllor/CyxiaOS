@@ -32,6 +32,8 @@ class DesktopAcceptance(unittest.TestCase):
         self.assertEqual(desktop.missing_checks(result), ['key.ppm'])
         result['paints'].append({'passed': True})
         self.assertEqual(desktop.missing_checks(result), [])
+        result['memfd_exhaustions'] = [('MEMFD_ERROR', 258, 129, 12)]
+        self.assertEqual(desktop.missing_checks(result), ['memfd_capacity'])
 
     def test_resize_requires_latest_ack_and_browser_commit(self):
         def event(name, obj, value):

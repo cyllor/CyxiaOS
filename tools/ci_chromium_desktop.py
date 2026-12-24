@@ -70,6 +70,8 @@ def launched(text):
 def missing_checks(result):
     failed = [k for k in ('desktop', 'network', 'surface', 'focused_input', 'dock', 'qmp')
               if not result.get(k)]
+    if result.get('memfd_exhaustions'):
+        failed.append('memfd_capacity')
     for i, name in enumerate(FRAMES):
         if i >= len(result['paints']) or not result['paints'][i]['passed']:
             failed.append(name)
@@ -214,6 +216,10 @@ class Desktop(Session):
             raise RuntimeError('guest failure')
         result['wayland_inputs'] = [event for event in events if event[0] in ('WL_BUTTON', 'WL_KEY')]
         result['commits'] = sum(event[0] == 'WL_COMMIT' for event in events)
+        # A fallback to a temporary file may paint once but fail the next
+        # GPU descriptor transfer. Preserve the exact ENOMEM witnesses.
+        result['memfd_exhaustions'] = [event for event in events
+                                       if event[0] == 'MEMFD_ERROR' and event[3] == 12]
         result['failed_checks'] = missing_checks(result)
         if result['failed_checks']:
             raise RuntimeError('Missing desktop evidence for ' + ', '.join(result['failed_checks']))

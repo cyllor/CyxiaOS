@@ -759,7 +759,7 @@ const SHARED_OBJECT_MODEL: (u64, u32) = if cfg!(all(
     feature = "browser-wayland-session",
     feature = "cosmic-notifications-applet-v1"
 )) {
-    (0x200d, 96)
+    (0x200d, 128)
 } else if cfg!(any(
     feature = "cosmic-notifications-applet-v1",
     feature = "browser-wayland-session"
