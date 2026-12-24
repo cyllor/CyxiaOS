@@ -131,7 +131,9 @@ class ArenaFixtureTests(unittest.TestCase):
         words[40:56]=[7,288,1,1,4,3,3,66,0,29,7,0x1234,0x96000006,0x1000,0xb200004000,800]
         raw=struct.pack('<73Q',*words);result=arena.decode_progress(raw)
         self.assertFalse(result['authoritative']);self.assertFalse(result['atomic_snapshot'])
-        self.assertEqual(result['constructor']['phase_name'],'memory')
+        self.assertEqual(result['constructor']['phase_name'],'unknown')
+        self.assertEqual(result['constructor']['phase_candidates'],
+                         {'pre_import':'memory','ipc_import':'import_page'})
         self.assertEqual(result['constructor']['failure'],-12)
         self.assertEqual(result['constructor']['source_generation'],5)
         row=result['contexts'][1]
@@ -156,16 +158,21 @@ class ArenaFixtureTests(unittest.TestCase):
     def test_constructor_failure_is_pending_only_in_abort_and_never_proves_delivery(self):
         words=[0]*73;words[:8]=[arena.PROGRESS_MAGIC,1,8,0,1,900,1,0];words[-1]=8
         words[8:24]=[0,1,1,1,288,1,3,0,0,(1<<64)-12,3,0,1,1,1,1]
-        for phase in range(7):
+        for phase in range(8):
             for failure in (-12,-116):
                 with self.subTest(phase=phase,failure=failure):
                     words[15]=phase;words[17]=failure%(1<<64)
                     result=arena.decode_progress(struct.pack('<73Q',*words))
                     row=result['constructor']
                     self.assertEqual(row['failure'],failure)
+                    self.assertEqual(row['phase_name'],{0:'root',1:'install'}.get(phase,'unknown'))
                     self.assertEqual(row['failure_role'],
-                        'PENDING_ABORT_RETURN' if phase==5 else 'INACTIVE_FALLBACK' if phase<5 else 'UNKNOWN')
-                    self.assertEqual(row['pending_abort_errno'],failure if phase==5 else None)
+                        'INACTIVE_FALLBACK' if phase<5 else 'UNKNOWN')
+                    self.assertIsNone(row['pending_abort_errno'])
+                    if phase==5:
+                        self.assertEqual(row['phase_candidates'],{'pre_import':'abort','ipc_import':'ready'})
+                    if phase==6:
+                        self.assertEqual(row['phase_candidates'],{'pre_import':'unknown','ipc_import':'abort'})
                     self.assertEqual(row['returned_errno'],'UNKNOWN')
                     self.assertTrue(row['custody']['reservation']);self.assertTrue(row['custody']['lease'])
                     self.assertFalse(result['authoritative'])
@@ -185,8 +192,8 @@ class ArenaFixtureTests(unittest.TestCase):
                 observed=self.work.observations(supplied)
                 row=observed['arena_progress']['constructor']
                 self.assertEqual((row['request_id'],row['failure']),(3,-12))
-                self.assertEqual(row['phase_name'],'abort' if phase==5 else 'root')
-                self.assertEqual(row['pending_abort_errno'],-12 if phase==5 else None)
+                self.assertEqual(row['phase_name'],'unknown' if phase==5 else 'root')
+                self.assertIsNone(row['pending_abort_errno'])
                 self.assertEqual(row['returned_errno'],'UNKNOWN')
                 error=observed['runtime_admission_last_error']
                 self.assertEqual((error['stage_name'],error['error_domain_name'],error['raw_error']),

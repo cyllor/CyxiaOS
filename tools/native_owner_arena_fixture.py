@@ -53,12 +53,21 @@ def decode_progress(raw):
     if values[6]:
         row=dict(zip(PROGRESS_CONSTRUCTION_FIELDS,values[8:24],strict=True))
         if row['failure']>=1<<63:row['failure']-=1<<64
-        row['phase_name']={0:'root',1:'install',2:'memory',3:'admit',4:'ready',5:'abort'}.get(row['phase'],'unknown')
-        # Preserve the raw slot even while a Root/Install continuation owns
-        # its reservation and lease. It is not that turn's result or errno.
-        row['failure_role']=('PENDING_ABORT_RETURN' if row['phase']==5
-            else 'INACTIVE_FALLBACK' if row['phase']<5 else 'UNKNOWN')
-        row['pending_abort_errno']=row['failure'] if row['phase']==5 else None
+        # Version 1 was emitted both before and after feature-gated ImportPage.
+        # A capture by itself cannot distinguish the two producer layouts.
+        layouts={
+            'pre_import':('root','install','memory','admit','ready','abort'),
+            'ipc_import':('root','install','import_page','memory','admit','ready','abort'),
+        }
+        candidates={name:phases[row['phase']] if row['phase']<len(phases) else 'unknown'
+            for name,phases in layouts.items()}
+        row['phase_candidates']=candidates
+        names=set(candidates.values())
+        row['phase_name']=next(iter(names)) if len(names)==1 else 'unknown'
+        roles={'PENDING_ABORT_RETURN' if name=='abort' else
+            'UNKNOWN' if name=='unknown' else 'INACTIVE_FALLBACK' for name in names}
+        row['failure_role']=next(iter(roles)) if len(roles)==1 else 'UNKNOWN'
+        row['pending_abort_errno']=row['failure'] if row['failure_role']=='PENDING_ABORT_RETURN' else None
         row['returned_errno']='UNKNOWN'
         row['custody']={name:bool(row['flags']&(1<<bit)) for bit,name in enumerate(
             ('reservation','lease','prepared','registration','charge','pending_d02','admission','receipt','fork'))}
