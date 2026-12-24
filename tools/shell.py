@@ -103,15 +103,19 @@ class Guest:
         """Optional board-specific devices for dedicated test guests."""
         return []
 
+    def cpu_and_accelerator(self):
+        return os.environ.get('CYXIA_QEMU_CPU', 'cortex-a53'), 'tcg'
+
     def __enter__(self):
         try:
             self.temp = tempfile.TemporaryDirectory(prefix='cyxs-')
             socket_path = str(Path(self.temp.name) / 'q.sock')
             uart_path = str(Path(self.temp.name) / 'uart.sock')
             self.err = (self.output / 'qemu-stderr.log').open('wb')
+            cpu, accelerator = self.cpu_and_accelerator()
             args = [shutil.which('qemu-system-aarch64', path=env()['PATH']),
                     '-machine', 'virt-10.2,gic-version=2,secure=off,virtualization=off',
-                    '-cpu', os.environ.get('CYXIA_QEMU_CPU', 'cortex-a53'), '-smp', '1', '-m', f"{self.boot_profile['ram_mib']}M", '-accel', 'tcg',
+                    '-cpu', cpu, '-smp', '1', '-m', f"{self.boot_profile['ram_mib']}M", '-accel', accelerator,
                     '-display', self.display, '-monitor', 'none', *self.nic,
                     '-chardev', f'socket,id=cyxlog,path={uart_path},server=on,wait=on', '-serial', 'chardev:cyxlog',
                     '-qmp', f'unix:{socket_path},server=on,wait=off', '-kernel', str(self.elf), '-no-reboot']

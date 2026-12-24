@@ -60,11 +60,56 @@ def center_white_fraction(raw):
                for i in (3 * (1024*y + x),)) / (145 * 288)
 
 
-def launched(text):
+def menu_visible(raw):
+    """Recognize Chrome 158's menu on the pinned 1024x768 COSMIC desktop."""
+    header = check.HEADER
+    if not raw.startswith(header) or len(raw) != len(header) + 1024 * 768 * 3:
+        raise ValueError('unexpected desktop dimensions')
+
+    def area(x, y, w, h):
+        return b''.join(raw[offset:offset + 3*w] for row in range(y, y + h)
+                        for offset in (len(header) + 3 * (1024 * row + x),))
+
+    # The three action icons, rows of text and zoom strip must coexist.
+    # A toolbar highlight or an empty popup cannot satisfy these tests.
+    actions = area(530, 205, 300, 58)
+    items = area(540, 305, 290, 270)
+    zoom = area(540, 630, 290, 44)
+    return (actions.count(bytes((11, 87, 208))) > 60
+            and items.count(bytes((237, 242, 250))) > 45000
+            and items.count(bytes((4, 30, 73))) > 100
+            and zoom.count(bytes((242, 242, 242))) > 6500
+            and sum(max(zoom[i:i+3]) < 130 for i in range(0, len(zoom), 3)) > 100)
+
+
+def omnibox_text(raw):
+    """Recognize just the three test strings in the pinned Chrome 158 toolbar."""
+    if not raw.startswith(check.HEADER) or len(raw) != len(check.HEADER) + 1024 * 768 * 3:
+        raise ValueError('unexpected desktop dimensions')
+    # Dark pixels per column of the toolbar font. The caret is 16 pixels
+    # tall and can blink independently of a text repaint.
+    ink = []
+    for x in range(330, 394):
+        column = sum(max(raw[i:i+3]) < 135 for y in range(165, 189)
+                     for i in (len(check.HEADER) + 3 * (y * 1024 + x),))
+        ink.append(0 if column == 16 else column)
+    while ink and ink[-1] == 0:
+        ink.pop()
+    a = (4, 3, 3, 3, 6, 5, 1)
+    prefix = a + (0, 5, 2, 2, 2, 3, 0, 2, 4, 5, 3, 3, 2, 1, 0, 4, 4, 3, 4, 4, 0, 0, 8)
+    return {a: 'a', prefix: 'acyxi', prefix + (0, 0) + a: 'acyxia'}.get(tuple(ink))
+
+
+def launched(text, *, repeat=False):
     markers = (b'CHROMIUM_DOCK_READY', b'CHROMIUM_DOCK_ACTIVATE',
                b'V5_BOOT ', b'V5_WL_CONNECT a=258 b=3 c=0')
     offsets = [text.find(m) for m in markers]
-    return all(text.count(m) == 1 for m in markers) and offsets == sorted(offsets)
+    expected = (1, 2 if repeat else 1, 1, 1)
+    if tuple(text.count(m) for m in markers) != expected or offsets != sorted(offsets):
+        return False
+    # A second click is only meaningful once the browser pump owns the
+    # desktop. Count it separately from the one accepted browser boot.
+    return not repeat or offsets[2] < text.rfind(markers[1]) < text.find(b'V5_WL_COMMIT ')
 
 
 def missing_checks(result):
@@ -78,7 +123,7 @@ def missing_checks(result):
     return failed
 
 
-def configured(text):
+def configured(text, *, require_resize=False):
     """Wait for the browser to commit the compositor's latest window size."""
     events = [(m[1].decode(), int(m[2]), int(m[3]), int(m[4]))
               for m in check.evidence.SERIAL.finditer(text) if m[1].startswith(b'WL_')]
@@ -86,27 +131,33 @@ def configured(text):
     if not surface:
         return False
     serial = None
+    resized = False
     ack = committed = False
     for name, handle, obj, value in events:
         if handle != surface['handle']:
             continue
         if name == 'WL_CONFIG' and obj == surface['xdg']:
+            resized |= serial is not None and serial != value
             serial = value
             ack = committed = False
         elif name == 'WL_ACK' and obj == surface['xdg'] and value == serial:
             ack = True
         elif name == 'WL_COMMIT' and obj == surface['surface'] and ack and value:
             committed = True
-    return committed
+    return committed and (resized or not require_resize)
 
 
 class Desktop(Session):
     media_base = media.DESKTOP_BASE
 
-    def __init__(self, kernel, output, assets):
+    def __init__(self, kernel, output, assets, *, hvf=False):
         super().__init__(kernel, output, assets / 'browser.v5')
+        self.hvf = hvf
         self.firmware = assets / 'qemu/pc-bios'
         self.nic = [s.replace('user,id=net0', 'user,id=net0,restrict=on') for s in nic_args('user')]
+
+    def cpu_and_accelerator(self):
+        return ('host', 'hvf') if self.hvf else super().cpu_and_accelerator()
 
     def boot_args(self):
         return super().boot_args() + ['-L', str(self.firmware)]
@@ -139,11 +190,92 @@ class Desktop(Session):
         while True:
             self.check_running()
             raw = self.frame('sample.ppm')
-            if predicate(raw) or time.monotonic() >= end:
+            matched = predicate(raw)
+            if matched or time.monotonic() >= end:
                 # Give each final observation its own QMP request and reply.
                 # The judge checks this second frame independently.
-                return self.frame(name)
+                saved = self.frame(name)
+                # Preserve the screenshot for diagnostics, but never click
+                # against a default-size window just because time ran out.
+                if name == FRAMES[0] and (not matched or not predicate(saved)):
+                    raise TimeoutError(f'{name} did not settle at the configured size')
+                return saved
             pump(self, 2)
+
+    def capture_events(self, timeout=2):
+        # A live UART read may end inside a framed record. Keep the full
+        # stream and its CRC checks, waiting only for a record boundary.
+        deadline = time.monotonic() + timeout
+        while self.decoder.buffer:
+            if time.monotonic() >= deadline:
+                raise TimeoutError('incomplete UART frame at desktop snapshot')
+            self.poll()
+            self.check_running()
+            if self.decoder.buffer:
+                time.sleep(.01)
+        return check.decode(bytes(self.raw))
+
+    def exercise_omnibox(self, result):
+        """Edit offline, without submitting a URL or opening a new tab."""
+        key(self, 'ctrl', True)
+        key(self, 'l', True)
+        key(self, 'l', False)
+        key(self, 'ctrl', False)
+        timings = result['omnibox_ms'] = {}
+        for name, codes, expected in [('first', ['a'], 'a'), ('burst', list('cyxia'), 'acyxia'),
+                                      ('delete', ['backspace'], 'acyxi')]:
+            started = time.monotonic()
+            for code in codes:
+                for down in (True, False):
+                    data = {'key': {'type': 'qcode', 'data': code}, 'down': down}
+                    self.qmp.execute('input-send-event', {'events': [{'type': 'key', 'data': data}]})
+                    pump(self, .045)
+            # Include key injection time. Bound the QMP transcript on slow TCG
+            # hosts by reducing the sampling frequency after the first second.
+            for attempt in range(95):
+                self.check_running()
+                raw = self.frame(f'omnibox-{name}.ppm')
+                if omnibox_text(raw) == expected:
+                    timings[name] = round(1000 * (time.monotonic() - started))
+                    break
+                pump(self, .05 if attempt < 20 else .5)
+            else:
+                raise TimeoutError(f'omnibox did not repaint after {name}')
+        print('Omnibox input to scanout (ms)', timings, flush=True)
+
+    def exercise_menu(self, result):
+        """Test browser chrome independently of trusted DOM mouse events."""
+        surface = result['surface']
+        handle, target = surface['handle'], surface['surface']
+        region = result['paints'][-1]['region']
+        if not check.viewport(self.frame('before-menu.ppm'), 2, region):
+            raise RuntimeError('expected the focused page before menu input')
+        self.focus_menu_button()
+        mark = len(self.text)
+        start = time.monotonic()
+        button(self, True)
+        button(self, False)
+        raw = self.wait_frame('menu.ppm', 65, menu_visible)
+        elapsed = time.monotonic() - start
+        text, _, _, _ = self.capture_events()
+        clicks = [int(row[4]) for row in check.evidence.SERIAL.finditer(text[mark:])
+                  if row[1] == b'WL_BUTTON' and int(row[2]) == handle and int(row[3]) == target]
+        if clicks != [1, 0] or not menu_visible(raw):
+            raise RuntimeError('Chromium menu did not open on one click')
+        key(self, 'esc', True)
+        key(self, 'esc', False)
+        restored = self.wait_frame('dismissed.ppm', 65,
+                                   lambda data: check.viewport(data, 2, region))
+        if menu_visible(restored) or not check.viewport(restored, 2, region):
+            raise RuntimeError('Chromium menu did not close on Escape')
+        self.check_running()
+        result['menu'] = dict(open_ms=round(1000*elapsed), dismissed=True)
+
+    def focus_menu_button(self):
+        # focus_page left the pointer at (512, 410). The rightmost toolbar
+        # button in the pinned layout is centred at (830, 177).
+        move(self, 830 - 512, 177 - 410)
+        pump(self, 1)
 
     def exercise(self, result):
         self.until(b'cyxia:/> ', timeout=90)
@@ -166,14 +298,18 @@ class Desktop(Session):
         print('COSMIC and network ready, clicking Chromium', flush=True)
         self.click(544, 728)
         self.observe(b'CHROMIUM_DOCK_ACTIVATE', 30)
+        self.observe(b'V5_BOOT ', 30)
+        # Leave the pointer on the icon and click it again during startup.
+        # A dock request must never act as the harness's serial stop signal.
+        button(self, True)
+        button(self, False)
         self.observe(b'V5_WL_COMMIT ', 420)
-        if not launched(self.text):
+        if not launched(self.text, repeat=True):
             raise RuntimeError('invalid launch order')
         print('Chrome committed, checking page and input', flush=True)
         # Keep collecting evidence after a blank page. A title or commit
         # alone must never qualify as a rendered body.
         start = len(self.qmp.transcript)
-        self.focus_page()
         region = None
         # Chrome can paint its default size before COSMIC configures the
         # window. Freeze the test region only after the resize is committed
@@ -182,7 +318,7 @@ class Desktop(Session):
 
         def initial(data):
             nonlocal previous
-            view = check.viewport(data, 0) if configured(self.text) else None
+            view = check.viewport(data, 0) if configured(self.text, require_resize=True) else None
             current = view['region'] if view else None
             stable = current is not None and current == previous
             previous = current
@@ -190,16 +326,24 @@ class Desktop(Session):
 
         for stage, filename in enumerate(FRAMES):
             if stage == 1:
+                # Pointer entry starts cursor SHM allocation. Wait until the
+                # initial resize has committed before triggering that traffic.
+                self.focus_page()
+            started = time.monotonic()
+            if stage == 1:
+                # button() already pumps for 120 ms. Exercise a short click.
                 button(self, True)
-                pump(self, .25)
                 button(self, False)
             elif stage == 2:
                 key(self, 'a', True)
                 pump(self, .25)
                 key(self, 'a', False)
-            raw = self.wait_frame(filename, 65, initial if stage == 0 else
+            raw = self.wait_frame(filename, 180 if stage == 0 else 65, initial if stage == 0 else
                                   lambda data: check.viewport(data, stage, region))
+            elapsed = time.monotonic() - started
             report = check.diagnose(raw, stage, region)
+            if stage and report['passed']:
+                report['input_to_scanout_ms'] = round(1000 * elapsed)
             report['center_white_fraction'] = center_white_fraction(raw)
             if stage == 0:
                 region = report['region']
@@ -207,10 +351,10 @@ class Desktop(Session):
             print(filename, report['failed'] or 'painted', flush=True)
         pump(self, 1)
         self.check_running()
-        text, events, _, _ = check.decode(bytes(self.raw))
+        text, events, _, _ = self.capture_events()
         surface = check.find_surface(events)
         result.update(surface=surface, focused_input=check.focused_input(events, surface),
-                      dock=launched(text), qmp=check.check_qmp(
+                      dock=launched(text, repeat=True), qmp=check.check_qmp(
                           self.qmp.transcript[start:], [str(self.output / f) for f in FRAMES]))
         if any(m in text for m in (*DEAD, b'V5_STOP ')):
             raise RuntimeError('guest failure')
@@ -225,7 +369,12 @@ class Desktop(Session):
             raise RuntimeError('Missing desktop evidence for ' + ', '.join(result['failed_checks']))
 
 
-def prepare(assets, catalog, kernel, result):
+def check_timer_profile(blob, hvf):
+    if (b'V5_DESKTOP_CNTV' in blob) != hvf:
+        raise ValueError('desktop timer profile does not match requested accelerator')
+
+
+def prepare(assets, catalog, kernel, result, *, hvf=False):
     binary = assets / 'qemu/build/qemu-system-aarch64'
     actual = dict(qemu=digest(binary), firmware=tree_digest(assets / 'qemu/pc-bios'),
                   catalog=tree_digest(catalog), image=digest(assets / 'browser.v5'))
@@ -240,14 +389,17 @@ def prepare(assets, catalog, kernel, result):
     if ((pin.base, pin.end) != (media.DESKTOP_BASE, media.DESKTOP_END)
             or PROFILE.with_name('chrome_medium.rs').read_text() != media.rust_pin(pin, report)):
         raise ValueError('full Chrome medium differs from desktop kernel profile')
+    result['accelerator'] = 'hvf' if hvf else 'tcg'
     if kernel is None:
+        feature = 'v0303-desktop-chrome-hvf' if hvf else 'v0303-desktop-chrome-selftest'
         target = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target')).resolve()
         subprocess.run(['cargo', 'build', '--locked', '--release', '--offline', '--no-default-features',
-                        '--features', 'v0303-desktop-chrome-selftest', '-p', 'cyxia-kernel',
+                        '--features', feature, '-p', 'cyxia-kernel',
                         '--target', TARGET, '--target-dir', str(target)], cwd=ROOT, check=True,
                        env=dict(os.environ, CYXIA_CONTROL_PLANE='off', CYXIA_SYSROOT=str(catalog)))
         kernel = target / TARGET / 'release/cyxia-kernel'
     blob = kernel.read_bytes()
+    check_timer_profile(blob, hvf)
     for item in [bytes.fromhex(pin.root), PAGE.read_bytes(), (catalog / 'cosmic-comp.elf').read_bytes()]:
         if item not in blob:
             raise ValueError('kernel missing pinned root, page or compositor')
@@ -261,15 +413,25 @@ def main():
     parser.add_argument('--catalog', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--kernel', type=Path, help='use an existing kernel for local replay')
+    parser.add_argument('--hvf', action='store_true',
+                        help='use the virtual timer and Apple Silicon HVF for local desktop tests')
+    parser.add_argument('--check-menu', action='store_true',
+                        help='also verify the three-dot menu opens and closes')
+    parser.add_argument('--check-omnibox', action='store_true',
+                        help='verify address bar typing and backspace without navigating')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     result = dict(status='FAIL', production_acceptance=False, paints=[])
     try:
         assets = args.assets.resolve(strict=True)
-        kernel = prepare(assets, args.catalog.resolve(strict=True), args.kernel, result)
-        with Desktop(kernel, args.output, assets) as guest:
+        kernel = prepare(assets, args.catalog.resolve(strict=True), args.kernel, result, hvf=args.hvf)
+        with Desktop(kernel, args.output, assets, hvf=args.hvf) as guest:
             try:
                 guest.exercise(result)
+                if args.check_menu:
+                    guest.exercise_menu(result)
+                if args.check_omnibox:
+                    guest.exercise_omnibox(result)
             finally:
                 (args.output / 'qmp.json').write_text(json.dumps(guest.qmp.transcript))
         if guest.proc.returncode != 0:

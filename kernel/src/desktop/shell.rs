@@ -129,7 +129,7 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
             feature = "v0303-browser-x11-selftest",
             feature = "v0303-browser-wayland-selftest"
         ))]
-        let mut launch = false;
+        let mut serial_toggle = false;
         #[cfg(feature = "graphics")]
         super::graphics::poll();
         // Bounded drain; timer interrupts continue to preempt command handling.
@@ -141,7 +141,7 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
                     feature = "v0303-browser-x11-selftest",
                     feature = "v0303-browser-wayland-selftest"
                 ))]
-                Ok(Some(0x1d)) => launch = true,
+                Ok(Some(0x1d)) => serial_toggle = true,
                 Ok(Some(byte)) => shell.input(byte, &mut out).unwrap(),
                 Ok(None) => break,
                 Err(_) => {
@@ -166,10 +166,6 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         #[cfg(feature = "v0303-desktop-chrome-selftest")]
         let _ = crate::network::poll_turn(now);
         super::user::poll(shell, &mut out);
-        #[cfg(feature = "v0303-desktop-chrome-selftest")]
-        {
-            launch |= super::user::BROWSER_REQUEST.swap(false, Ordering::Acquire);
-        }
         super::storage::poll(shell, &mut out);
         super::ai::poll(shell, &mut out);
         out.flush();
@@ -181,7 +177,7 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
             feature = "v0303-browser-wayland-selftest"
         ))]
         {
-            launch
+            serial_toggle
         }
     };
     loop {
@@ -194,8 +190,15 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
             feature = "v0303-browser-x11-selftest",
             feature = "v0303-browser-wayland-selftest"
         ))]
-        if turn() {
-            browser_start::run(info, &mut turn)
+        {
+            let launch = turn();
+            // The dock can start the single browser instance. Once running,
+            // only the harness's serial Ctrl-] may request teardown via turn.
+            #[cfg(feature = "v0303-desktop-chrome-selftest")]
+            let launch = launch || super::user::BROWSER_REQUEST.swap(false, Ordering::Acquire);
+            if launch {
+                browser_start::run(info, &mut turn)
+            }
         }
         cyxia_arch_aarch64::timer::idle();
     }

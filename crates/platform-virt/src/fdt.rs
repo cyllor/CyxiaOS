@@ -396,7 +396,16 @@ fn finish(
                 return Err(FdtError::Unsupported);
             }
         }
-        info.timer_irq = Some(30);
+        info.timer_irq = Some(if cfg!(feature = "virtual-timer") {
+            // CNTV is the third descriptor in the Arm timer binding.
+            // The virt board routes it to level-high PPI 11 (INTID 27).
+            if n.irq.len() < 36 || word(n.irq, 28)? != 11 || word(n.irq, 32)? & 15 != 4 {
+                return Err(FdtError::Unsupported);
+            }
+            27
+        } else {
+            30
+        });
     }
     Ok(())
 }

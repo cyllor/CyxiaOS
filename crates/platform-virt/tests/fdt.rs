@@ -10,8 +10,21 @@ fn valid_virt_resources() {
     assert_eq!(i.ram[0].len, 256 * 1024 * 1024);
     assert_eq!(i.uart.unwrap().base.0, 0x09000000);
     assert_eq!(i.gic.unwrap().distributor.0, 0x08000000);
-    assert_eq!(i.timer_irq, Some(30));
+    let expected_irq = if cfg!(feature = "virtual-timer") {
+        27
+    } else {
+        30
+    };
+    assert_eq!(i.timer_irq, Some(expected_irq));
     assert_eq!(i.rtc.unwrap().base.0, 0x09010000);
+}
+#[cfg(feature = "virtual-timer")]
+#[test]
+fn virtual_timer_requires_its_own_level_triggered_ppi() {
+    for (cell, invalid) in [(6, 0), (7, 14), (8, 0x101)] {
+        let dtb = mutate_cell(&[b"", b"timer"], b"interrupts", cell, invalid);
+        assert_eq!(parse_fdt(&dtb), Err(FdtError::Unsupported));
+    }
 }
 #[test]
 fn rtc_is_optional_but_cannot_alias_another_device() {
@@ -296,7 +309,11 @@ fn devices_with_reservation(
         b"timer",
         b"arm,armv8-timer\0",
         &[],
-        &[1, 13, 4, 1, 14, 4],
+        if cfg!(feature = "virtual-timer") {
+            &[1, 13, 4, 1, 14, 4, 1, 11, 4]
+        } else {
+            &[1, 13, 4, 1, 14, 4]
+        },
     );
     match variant {
         24 => property(
