@@ -11,6 +11,10 @@ on:
       - '.github/workflows/chromium-cosmic-asset-recovery.yml'
       - 'tools/shell.py'
       - 'tools/test_shell_qmp.py'
+  pull_request:
+    branches: ['ci/resume-content-shell-3d694279-j10']
+    paths:
+      - '.github/workflows/chromium-cosmic-asset-recovery.yml'
   workflow_dispatch:
 
 permissions:
