@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - run: python3 -B -m unittest tests.host.test_ci_chromium_desktop tests.host.test_ci_pinned_inputs tests.host.test_ci_native_observations tests.host.test_ci_stock_qemu tests.host.test_chromium_wayland_session
+      - run: python3 -B -m unittest tests.host.test_ci_chromium_desktop tests.host.test_ci_pinned_inputs tests.host.test_ci_cosmic_sdk tests.host.test_ci_native_observations tests.host.test_ci_stock_qemu tests.host.test_chromium_wayland_session
       - name: Report missing guest coverage explicitly
         if: github.event_name == 'pull_request' || github.ref != 'refs/heads/ci/resume-content-shell-3d694279-j10' || vars.CYXIA_DESKTOP_ROOT == ''
         run: |

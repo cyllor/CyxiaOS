@@ -5,6 +5,7 @@ on:
     branches: ['ci/resume-content-shell-3d694279-j10']
     paths:
       - 'tools/ci_pinned_inputs.*'
+      - 'tools/ci_cosmic_sdk.py'
       - '.github/workflows/chromium-cosmic-emulator.yml'
       - '.github/workflows/chromium-cosmic-media.yml'
       - '.github/workflows/chromium-cosmic-asset-recovery.yml'
@@ -50,6 +51,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          cp tools/ci_cosmic_sdk.py "$RUNNER_TEMP/ci_cosmic_sdk.py"
           python3 tools/ci_pinned_inputs.py static --output "$RUNNER_TEMP/static-pin" --dest "$RUNNER_TEMP/static-compositor"
           python3 tools/ci_pinned_inputs.py evidence --output "$RUNNER_TEMP/evidence-pin" --dest "$RUNNER_TEMP/previous-evidence"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -73,7 +75,12 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: artifacts/desktop-sources
-          key: cosmic-sdk-archives-v1-e408a41f61053db804996c070c41145980d0a15e-49517874758-1
+          key: cosmic-sdk-archives-v1-${{ env.SOURCE_SHA }}-recovery
+          restore-keys: cosmic-sdk-archives-v1-${{ env.SOURCE_SHA }}-
+      - name: Verify or recover the eight pinned SDK archives before offline builds
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$PWD/tools" python3 -B "$RUNNER_TEMP/ci_cosmic_sdk.py" | tee compositor-evidence/sdk-inputs.jsonl
       - name: Build only the SDK required to reconstruct the keyboard and locale assets
         run: |
           set -euo pipefail
