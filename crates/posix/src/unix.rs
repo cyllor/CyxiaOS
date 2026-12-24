@@ -1152,6 +1152,20 @@ impl UnixSockets {
         self.read_message(owner, handle, out)
             .map(|(count, _)| count)
     }
+    /// Byte range of the next rights-bearing write relative to the read
+    /// cursor. A stream recvmsg may also return earlier plain bytes. Only
+    /// use this hint while holding the same pool borrow through read_message.
+    #[cfg(feature = "browser-wayland-session")]
+    pub fn next_rights_range(
+        &self,
+        owner: u32,
+        handle: Handle,
+    ) -> Result<Option<core::ops::Range<usize>>, Errno> {
+        let (slot, side) = self.io_stream(owner, handle)?;
+        let queue = &self.connections[slot].as_ref().ok_or(Errno::Badf)?.incoming[side];
+        Ok(queue.markers[0]
+            .map(|m| (m.start - queue.sequence) as usize..(m.end - queue.sequence) as usize))
+    }
     pub fn read_message(
         &mut self,
         owner: u32,

@@ -533,28 +533,42 @@ impl Process<'_> {
                 let channel = wl
                     .canvas_channel(f.pos as i32, stream.raw())
                     .map_err(errno)?;
-                let canvas_diag =
-                    u64::from(self.mojo_peer(pool, Handle::from_raw(channel)) == Some(backend))
-                        | (u64::from(info.description) << 1)
-                        | (info.mappings as u64) << 2
-                        | (info.writable_mappings as u64) << 4
-                        | (u64::from(info.seals) << 8)
-                        | (u64::from(self.gpu_canvas_mapped(handle, info.size as u64)) << 24)
-                        | (u64::from(trace::canvas(stream.raw(), bytes, info.size as u32)) << 25);
+                let peer_matches = self.mojo_peer(pool, Handle::from_raw(channel)) == Some(backend);
+                let mapped = self.gpu_canvas_mapped(handle, info.size as u64);
+                let prefix = trace::canvas_prefix(stream.raw(), bytes, info.size as u32);
+                let canvas_diag = u64::from(peer_matches)
+                    | (u64::from(info.description) << 1)
+                    | (info.mappings as u64) << 2
+                    | (info.writable_mappings as u64) << 4
+                    | (u64::from(info.seals) << 8)
+                    | (u64::from(mapped) << 24)
+                    | (u64::from(prefix.is_some()) << 25);
                 report("V5_WL_CANVAS", canvas_diag, info.size as u64, handle);
-                if self.mojo_peer(pool, Handle::from_raw(channel)) != Some(backend)
+                let Some(required) = prefix else {
+                    if bytes.len() == 56 {
+                        let field = |n| u32::from_le_bytes(bytes[n..n + 4].try_into().unwrap());
+                        report(
+                            "V5_WL_PREFIX",
+                            field(0).into(),
+                            field(4).into(),
+                            field(12).into(),
+                        );
+                    }
+                    wl_deny!(6);
+                };
+                if !peer_matches
                     || !info.description
                     || info.mappings != 1
                     || info.writable_mappings != 1
                     || info.seals != FIXED_SIZE
-                    || !self.gpu_canvas_mapped(handle, info.size as u64)
-                    || !trace::canvas(stream.raw(), bytes, info.size as u32)
+                    || !mapped
                 {
                     wl_deny!(6);
                 }
-                // The SCM_RIGHTS barrier and the validated pair of requests
-                // must commit together. A short ring is retryable, not a grant.
-                pool.require_write_room(actor, stream, 48).map_err(errno)?;
+                // Reserve a leading destroy, if present, together with both
+                // allocation requests before staging the one-use SCM_RIGHTS.
+                pool.require_write_room(actor, stream, required)
+                    .map_err(errno)?;
                 transfer = browser_unix::Transfer::Canvas(backend);
             }
             if flags & 3 != f.flags as u32 & 3
@@ -617,9 +631,21 @@ impl Process<'_> {
             limit += 1;
         }
         let actor = self.p.owner.pid as u32;
+        // Plain ipcz messages may precede a referral in one recvmsg. Match
+        // only the complete write carrying this ticket, never a byte suffix.
+        let referral_range = if cfg!(feature = "v0303-browser-wayland-chrome-selftest")
+            && actor == PID
+            && u64::from(control.peer) == owner::RENDERER
+            && !control.broker
+        {
+            pool.next_rights_range(actor, stream).map_err(errno)?
+        } else {
+            None
+        };
         let (n, ticket) = pool.read_message(actor, stream, bytes).map_err(errno)?;
         let mut result = [0; 12];
         if let Some(ticket) = ticket {
+            let broker_payload = referral_range.and_then(|r| bytes[..n].get(r));
             let wl = self.p.wl.as_deref_mut().ok_or(-13i64)?;
             let offer = actor == PID && !control.display && !control.broker;
             let route = if offer {
@@ -680,9 +706,12 @@ impl Process<'_> {
                         }
                     } else {
                         let fd = broker::accept(pool, wl, native, raw, control.peer, cloexec)?;
-                        self.p
-                            .introductions
-                            .note_broker(control.peer, raw, &bytes[..n]);
+                        if let Some(payload) = broker_payload {
+                            if payload.len() != n {
+                                report("V5_BROKER_BATCH", raw, n as u64, payload.len() as u64);
+                            }
+                            self.p.introductions.note_broker(control.peer, raw, payload);
+                        }
                         fd
                     }
                 } else {
