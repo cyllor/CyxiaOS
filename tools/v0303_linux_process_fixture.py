@@ -1299,6 +1299,15 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
             result["guest_execution"] = True
             qmp.execute("qmp_capabilities")
+            runner = os.environ.get("CYXIA_DYNAMIC_RUNNER")
+            if runner in ("github-hosted", "self-hosted"):
+                # The greeting follows vCPU creation. Keep the affinity check
+                # inside the original capture deadline on both native runs.
+                import verify_v0303_realtime_default as rt
+                workers = rt.vcpu_threads(rt.thread_nice_snapshot(proc.pid))
+                result["qemu_thread_affinity"] = (
+                    rt.pin_timing_threads(proc.pid, workers) if runner == "self-hosted" else
+                    rt.bind_tcg_threads(proc.pid, workers, sorted(os.sched_getaffinity(proc.pid))))
             report_polling_started = False
             while time.monotonic() < deadline:
                 serial_read()

@@ -75,20 +75,39 @@ class NativeObservations(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rt.pin_timing_threads(10, rows)
 
-    def test_failed_binding_invalidates_only_the_dedicated_treatment(self):
+    def test_hosted_tcg_workers_use_distinct_allowed_cpus_without_pinning_main(self):
+        from unittest.mock import patch
+        from tools import verify_v0303_realtime_default as rt
+        rows = [dict(tid=i+20, comm=f'CPU {i}/TCG') for i in (2, 1, 3, 0)]
+        masks = {}
+        with patch.object(rt.os, 'sched_getaffinity', side_effect=masks.__getitem__, create=True), \
+                patch.object(rt.os, 'sched_setaffinity', side_effect=masks.__setitem__, create=True):
+            with self.assertRaises(ValueError):
+                rt.bind_tcg_threads(10, rows, [2, 4, 6])
+            with self.assertRaises(ValueError):
+                rt.bind_tcg_threads(10, rows + rows[:1], [2, 4, 6, 8])
+            self.assertEqual(masks, {})
+            self.assertEqual(rt.bind_tcg_threads(10, rows, [2, 4, 6, 8]),
+                             {'vcpu0': 2, 'vcpu1': 4, 'vcpu2': 6, 'vcpu3': 8})
+            self.assertEqual(masks, {20: {2}, 21: {4}, 22: {6}, 23: {8}})
+
+    def test_failed_binding_invalidates_timing_treatment(self):
         from types import SimpleNamespace
         from unittest.mock import patch
         from tools import verify_v0303_realtime_default as rt
         vcpus = [dict(comm=f'CPU {i}/TCG', tid=20+i, nice=0) for i in range(4)]
         def snapshot(nice):
             return dict(available=True, threads=[dict(tid=10, comm='qemu', nice=nice), *vcpus])
-        for runner, valid in [('self-hosted', False), ('github-hosted', True)]:
+        for runner, valid in [('self-hosted', False), ('github-hosted', False), ('local', True)]:
             result = {}
             with patch.dict(rt.os.environ, CYXIA_RT_RUNNER=runner), \
                     patch.object(rt, 'thread_nice_snapshot', side_effect=[snapshot(0), snapshot(-10)]), \
+                    patch.object(rt.os, 'sched_getaffinity', return_value=set(range(4)), create=True), \
+                    patch.object(rt, 'bind_tcg_threads', side_effect=OSError('no affinity')) as hosted, \
                     patch.object(rt, 'pin_timing_threads', side_effect=OSError('no affinity')) as pin, \
                     patch.object(rt.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as renice:
                 self.assertEqual(rt.renice_main_after_vcpu_ready(10, result), valid)
             self.assertEqual(result['qemu_treatment_valid'], valid)
-            self.assertEqual(pin.called, not valid)
+            self.assertEqual(pin.called, runner == 'self-hosted')
+            self.assertEqual(hosted.called, runner == 'github-hosted')
             self.assertEqual(renice.called, valid)

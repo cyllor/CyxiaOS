@@ -257,7 +257,9 @@ jobs:
       - name: Record actual CPU affinity and quota before the native run
         env:
           TIMING_ENVIRONMENT: ${{ runner.environment }}
-        run: python3 -B tools/ci_native_observations.py --output artifacts/native-dynamic-sdk/host-capacity.json
+        run: |
+          python3 -B tools/ci_native_observations.py --output artifacts/native-dynamic-sdk/host-capacity.json
+          echo "CYXIA_DYNAMIC_RUNNER=$TIMING_ENVIRONMENT" >> "$GITHUB_ENV"
       - uses: ./.github/actions/cargo-cache
       - name: Bind the exact source and install pinned Rust
         run: |

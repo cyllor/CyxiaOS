@@ -276,12 +276,20 @@ def pin_timing_threads(pid, vcpus):
             break
     if len(cores) < 6:
         raise ValueError("six independent cores required on the dedicated timing host")
+    return bind_tcg_threads(pid, vcpus, list(cores.values()), dedicated=True)
+
+
+def bind_tcg_threads(pid, vcpus, cpus, *, dedicated=False):
+    """Separate the four TCG workers even when main has to share the host."""
     ids = {row["comm"]: row["tid"] for row in vcpus}
     expected = [f"CPU {n}/TCG" for n in range(4)]
-    if set(ids) != set(expected) or len({pid, *ids.values()}) != 5:
+    if len(vcpus) != 4 or set(ids) != set(expected) or len({pid, *ids.values()}) != 5:
         raise ValueError("unexpected TCG thread identities")
-    threads = {"main": pid, **{f"vcpu{n}": ids[name] for n, name in enumerate(expected)}}
-    assigned = dict(zip(threads, cores.values()))
+    threads = {"main": pid} if dedicated else {}
+    threads.update({f"vcpu{n}": ids[name] for n, name in enumerate(expected)})
+    if len(set(cpus[:len(threads)])) < len(threads):
+        raise ValueError("insufficient distinct CPUs for TCG workers")
+    assigned = dict(zip(threads, cpus))
     for role, tid in threads.items():
         os.sched_setaffinity(tid, {assigned[role]})
         if os.sched_getaffinity(tid) != {assigned[role]}:
@@ -326,6 +334,12 @@ def renice_main_after_vcpu_ready(pid, result, timeout=RENICE_VCPU_WAIT_SECONDS):
             result["qemu_thread_affinity"] = pin_timing_threads(pid, vcpus_before)
         except (OSError, ValueError) as exc:
             return mark_treatment_invalid(result, f"dedicated runner affinity failure: {exc}")
+    elif os.environ.get("CYXIA_RT_RUNNER") == "github-hosted":
+        try:
+            result["qemu_thread_affinity"] = bind_tcg_threads(
+                pid, vcpus_before, sorted(os.sched_getaffinity(pid)))
+        except (OSError, ValueError) as exc:
+            return mark_treatment_invalid(result, f"hosted runner affinity failure: {exc}")
     result["qemu_main_renice_requested_nice"] = -10
     result["qemu_renice_monotonic"] = time.monotonic()
     command_started = time.monotonic()
