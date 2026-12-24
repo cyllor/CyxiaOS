@@ -891,20 +891,31 @@ mod tests {
         let t = send(&objects, &p, &mut sockets, a, b"efgh", &[e]);
         sockets.write(1, a, b"ijkl").unwrap();
         let mut out = [0; 32];
+        #[cfg(feature = "browser-wayland-session")]
+        assert_eq!(sockets.next_rights_range(1, b), Ok(Some(4..8)));
         assert_eq!(
             sockets.read_message(1, b, &mut out[..4]).unwrap(),
             (4, None)
         );
+        #[cfg(feature = "browser-wayland-session")]
+        assert_eq!(sockets.next_rights_range(1, b), Ok(Some(0..4)));
         assert_eq!(
             sockets.read_message(1, b, &mut out[..1]).unwrap(),
             (1, Some(t))
         );
+        #[cfg(feature = "browser-wayland-session")]
+        assert_eq!(sockets.next_rights_range(1, b), Ok(None));
         discard(&objects, &mut fs, t);
         assert_eq!(sockets.read_message(1, b, &mut out).unwrap(), (7, None));
         assert_eq!(&out[..7], b"fghijkl");
         sockets.write(1, a, &[0; BUFFER_BYTES - 2]).unwrap();
         let t = p.stage_rights(&[e]).unwrap();
         assert_eq!(sockets.write_message(1, a, b"1234", Some(t)), Ok(2));
+        #[cfg(feature = "browser-wayland-session")]
+        assert_eq!(
+            sockets.next_rights_range(1, b),
+            Ok(Some(BUFFER_BYTES - 2..BUFFER_BYTES))
+        );
         objects.commit_rights(t).unwrap();
         let mut big = [0; BUFFER_BYTES];
         assert_eq!(

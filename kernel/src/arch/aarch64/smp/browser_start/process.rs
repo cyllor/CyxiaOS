@@ -1763,6 +1763,10 @@ fn prepare(
         // Software compositor: no disk-backed GPU shader cache in this guest.
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--disable-gpu-shader-disk-cache",
+        // On this software scanout, the first popup animation can take
+        // seconds per frame. Request the final UI state on the first paint.
+        #[cfg(feature = "v0303-desktop-chrome-selftest")]
+        b"--animation-duration-scale=0",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--window-size=800,560",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
@@ -1982,6 +1986,11 @@ pub(super) fn launch(
     // Sleeping after the two bootstrap actors can stall a runnable Viz,
     // network or renderer thread. Visit the entire actor set first.
     let idle_sweep = owner::ACTORS.len();
+    // A full Chrome frame issues thousands of clock_gettime, getpid and
+    // gettid queries. Rotating through every actor on each one delays input
+    // and repaint. Allow at most 16 consecutive dispatches on this path.
+    #[cfg(feature = "v0303-desktop-chrome-selftest")]
+    let mut local_calls = 0u8;
     let mut launch_until = 0;
     let hz = timer::frequency();
     #[cfg(any(
@@ -2003,7 +2012,12 @@ pub(super) fn launch(
     ))]
     let mut next_desktop = timer::ticks();
     let mut code = Err(-110);
-    let budget = if cfg!(feature = "v0303-browser-wayland-chrome-selftest") {
+    let budget = if cfg!(feature = "v0303-desktop-chrome-hvf") {
+        // Hardware virtualization can dispatch several hundred thousand
+        // turns per second. Keep a finite cap and the same 900 s deadline.
+        report("V5_DESKTOP_CNTV", hz, 600_000_000, 900);
+        600_000_000
+    } else if cfg!(feature = "v0303-browser-wayland-chrome-selftest") {
         // A full browser with a fresh profile reaches >1M dispatches before
         // first paint. Keep the independent wall-clock deadline above.
         6_000_000
@@ -2045,6 +2059,12 @@ pub(super) fn launch(
                 idle = 0;
             }
         }
+        #[cfg(feature = "v0303-desktop-chrome-selftest")]
+        let (actor, consecutive) = (slot, core::mem::take(&mut local_calls));
+        // Preserve round-robin bootstrap until the renderer compositor and
+        // GPU have both received their broker introductions.
+        #[cfg(feature = "v0303-desktop-chrome-selftest")]
+        let connected = browser.introductions.compositor_connected();
         ipc.select(slot);
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         let next = (slot + 1) % owner::ACTORS.len();
@@ -2143,7 +2163,13 @@ pub(super) fn launch(
             }
             true
         } else {
-            proc.schedule(ctx)
+            #[cfg(feature = "v0303-desktop-chrome-selftest")]
+            let resume = consecutive != 0
+                && !parked
+                && proc.p.threads[proc.p.current].state == State::Ready;
+            #[cfg(not(feature = "v0303-desktop-chrome-selftest"))]
+            let resume = false;
+            resume || proc.schedule(ctx)
         };
         #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         let scheduled = proc.schedule(ctx);
@@ -2361,6 +2387,21 @@ pub(super) fn launch(
                     report("V5_MAP", ctx.regs[3], ctx.regs[4], ctx.regs[5]);
                 }
                 ctx.regs[0] = val;
+                // Resume only after successful, nonblocking local queries.
+                // IRQs, faults and all other calls retain the normal rotation.
+                // Each dispatch still observes the turn budget and pump deadline.
+                #[cfg(feature = "v0303-desktop-chrome-selftest")]
+                if connected
+                    && matches!(nr, 113 | 172 | 178)
+                    && r.is_ok()
+                    && consecutive < 15
+                    && !parked
+                    && timer::ticks() < next_desktop
+                    && proc.p.threads[proc.p.current].state == State::Ready
+                {
+                    slot = actor;
+                    local_calls = consecutive + 1;
+                }
             }
             _ => {
                 report("V5_FAILED_BY", proc.tid(), calls, turn);

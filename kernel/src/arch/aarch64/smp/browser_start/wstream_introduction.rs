@@ -64,6 +64,11 @@ impl Introductions {
         }
     }
 
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    pub(in super::super) fn compositor_connected(&self) -> bool {
+        self.links[COMPOSITOR_GPU].is_some_and(|link| link.sides == 3)
+    }
+
     pub(super) fn note_broker(&mut self, actor: u32, raw: u64, bytes: &[u8]) {
         if cfg!(feature = "v0303-browser-wayland-chrome-selftest")
             && u64::from(actor) == owner::RENDERER

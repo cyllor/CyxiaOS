@@ -97,6 +97,11 @@ v0303-desktop-chrome-selftest = [
     "v0303-browser-wayland-chrome-selftest", "cosmic-network-applet-v1",
     "v0303-cosmic-net-dhcp", "cyxia-platform-virt/desktop-chrome-2g",
 ]
+# Single-vCPU local desktop. HVF exposes the EL1 virtual timer, not CNTP.
+v0303-desktop-chrome-hvf = [
+    "v0303-desktop-chrome-selftest", "cyxia-arch-aarch64/virtual-timer",
+    "cyxia-platform-virt/virtual-timer",
+]
 # TEST-ONLY: same Wayland trial with a 1.5 GiB guest so the complete unstripped
 # chrome closure fits above MEDIA. Not a deployment profile.
 v0303-browser-wayland-chrome-selftest = ["v0303-browser-wayland-selftest", "cyxia-platform-virt/browser-chrome-1g5"]

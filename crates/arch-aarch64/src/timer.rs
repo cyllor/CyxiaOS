@@ -1,4 +1,6 @@
-//! Arm generic physical timer plus the prototype's per-vCPU execution clock.
+//! Arm generic timer plus the prototype's per-vCPU execution clock.
+//! The local HVF desktop pairs CNTVCT with CNTV and its own PPI. All other
+//! builds use the physical timer by default.
 //!
 //! `ticks()` is the shared monotonic time source used for deadlines, leases and
 //! timer programming. `cpu_ticks()` is intentionally separate: the locked QEMU
@@ -9,7 +11,7 @@
 pub use crate::accounting::wall_ns_from_ticks;
 use core::arch::asm;
 
-/// Frequency of the generic physical timer used for monotonic time.
+/// Frequency of the generic timer used for monotonic time.
 pub fn frequency() -> u64 {
     let value;
     unsafe {
@@ -22,11 +24,19 @@ pub fn frequency() -> u64 {
     value
 }
 
-/// Shared monotonic physical-timer ticks. This is not a per-vCPU CPU clock.
+/// Shared monotonic timer ticks. This is not a per-vCPU CPU clock.
 #[inline(always)]
 pub fn ticks() -> u64 {
     let value;
     unsafe {
+        #[cfg(feature = "virtual-timer")]
+        asm!(
+            "isb",
+            "mrs {value}, cntvct_el0",
+            value = out(reg) value,
+            options(nomem, nostack, preserves_flags),
+        );
+        #[cfg(not(feature = "virtual-timer"))]
         asm!(
             "isb",
             "mrs {value}, cntpct_el0",
@@ -123,10 +133,20 @@ pub unsafe fn init_cpu_accounting() {
 }
 
 /// # Safety
-/// Caller owns the physical timer interrupt and has installed its handler.
+/// Caller owns the selected timer interrupt and has installed its handler.
 #[inline(always)]
 pub unsafe fn arm(deadline: u64) {
     unsafe {
+        #[cfg(feature = "virtual-timer")]
+        asm!(
+            "msr cntv_cval_el0, {deadline}",
+            "msr cntv_ctl_el0, {enabled}",
+            "isb",
+            deadline = in(reg) deadline,
+            enabled = in(reg) 1u64,
+            options(nostack, preserves_flags),
+        );
+        #[cfg(not(feature = "virtual-timer"))]
         asm!(
             "msr cntp_cval_el0, {deadline}",
             "mov x9, #1",
@@ -139,10 +159,10 @@ pub unsafe fn arm(deadline: u64) {
     }
 }
 
-/// Arm a relative interval without separately reading the physical counter.
+/// Arm a relative interval without separately reading the counter.
 ///
 /// # Safety
-/// Caller owns the physical timer interrupt and has installed its handler.
+/// Caller owns the selected timer interrupt and has installed its handler.
 #[inline(always)]
 pub unsafe fn arm_after(interval: u64) {
     if interval > i32::MAX as u64 {
@@ -151,6 +171,14 @@ pub unsafe fn arm_after(interval: u64) {
         return;
     }
     unsafe {
+        #[cfg(feature = "virtual-timer")]
+        asm!(
+            "msr cntv_tval_el0, {interval}", "msr cntv_ctl_el0, {enabled}", "isb",
+            interval = in(reg) interval,
+            enabled = in(reg) 1u64,
+            options(nostack, preserves_flags),
+        );
+        #[cfg(not(feature = "virtual-timer"))]
         asm!(
             "msr cntp_tval_el0, {interval}", "msr cntp_ctl_el0, {enabled}", "isb",
             interval = in(reg) interval,

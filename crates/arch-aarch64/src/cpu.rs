@@ -31,10 +31,17 @@ pub fn affinity() -> u64 {
     value & 0x0000_00ff_00ff_ffff
 }
 /// # Safety
-/// Own the EL1 physical timer; call while IRQs are masked. The caller must drain
+/// Own the selected EL1 timer; call while IRQs are masked. The caller must drain
 /// any banked interrupt before treating this as a complete IRQ handoff.
 pub unsafe fn disable_timer() {
     unsafe {
+        #[cfg(feature = "virtual-timer")]
+        asm!(
+            "msr cntv_ctl_el0, xzr",
+            "isb",
+            options(nomem, nostack, preserves_flags)
+        );
+        #[cfg(not(feature = "virtual-timer"))]
         asm!(
             "msr cntp_ctl_el0, xzr",
             "isb",

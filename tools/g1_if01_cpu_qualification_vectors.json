@@ -113,7 +113,7 @@
     ],
     "design_manifest": {
       "path": "docs/design/v0.30.3/manifest.json",
-      "sha256": "7751b1300d36378f10e97a13fb91ec4e15d420ce8a6ca771d112959b87e8079c",
+      "sha256": "1a46852d4f983b45b6dc950a1c8f9d958627872153366f6cdc474b65421cfa88",
       "expected": {
         "version": "V0.30.3",
         "revision": "consolidated-r1",

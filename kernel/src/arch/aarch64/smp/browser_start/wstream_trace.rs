@@ -521,17 +521,21 @@ pub(in super::super) fn stop(raw: u64) {
     })
 }
 
-/// A new GPU handoff is admitted only for Chromium's exact, adjacent
-/// wl_shm.create_pool + wl_shm_pool.create_buffer request prefix. Use
-/// established object state without advancing either passive decoder.
-pub(super) fn canvas(raw: u64, bytes: &[u8], size: u32) -> bool {
-    if raw == 0
-        || size == 0
-        || bytes.len() < 48
-        || word(bytes, 4) != 16 << 16
-        || word(bytes, 20) != 32 << 16
-    {
-        return false;
+/// Return the complete prefix that must be committed with the GPU fd.
+/// A resize can batch one wl_buffer.destroy ahead of the adjacent
+/// create_pool and create_buffer requests. That request consumes no fd.
+/// Validate against the same live connection without advancing the trace.
+pub(super) fn canvas_prefix(raw: u64, bytes: &[u8], size: u32) -> Option<usize> {
+    if raw == 0 || size == 0 || bytes.len() < 48 {
+        return None;
+    }
+    let (destroy, bytes) = if bytes.len() == 56 && word(bytes, 4) == 8 << 16 {
+        (Some(word(bytes, 0)), &bytes[8..])
+    } else {
+        (None, bytes)
+    };
+    if word(bytes, 4) != 16 << 16 || word(bytes, 20) != 32 << 16 {
+        return None;
     }
     let (shm, pool, buffer) = (word(bytes, 0), word(bytes, 8), word(bytes, 24));
     let (w, h, stride, format) = (
@@ -550,7 +554,7 @@ pub(super) fn canvas(raw: u64, bytes: &[u8], size: u32) -> bool {
         || w.checked_mul(4) != Some(stride)
         || h.checked_mul(stride) != Some(size)
     {
-        return false;
+        return None;
     }
     let mut valid = false;
     with(|all| {
@@ -558,13 +562,16 @@ pub(super) fn canvas(raw: u64, bytes: &[u8], size: u32) -> bool {
             s.raw == raw
                 && s.rights == 0
                 && s.directions[1].used == 0
+                && destroy.is_none_or(|id| {
+                    s.find(id).is_some_and(|i| matches!(s.objects[i].1, Object::Buffer))
+                })
                 && s.find(shm)
                     .is_some_and(|i| matches!(s.objects[i].1, Object::Shm))
                 && s.find(pool).is_none()
                 && s.find(buffer).is_none()
         });
     });
-    valid
+    valid.then_some(if destroy.is_some() { 56 } else { 48 })
 }
 
 pub(in super::super) fn observe(raw: u64, sent: bool, bytes: &[u8], sizes: &[u32]) {

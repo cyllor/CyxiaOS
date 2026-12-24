@@ -328,15 +328,22 @@ mod user {
         ]);
         let [service, far] = pair(render);
         assert!(send_handles(render, 65, &refer, &[far]).is_err());
-        assert_eq!(send_handles(render, 65, b"service", &[far]), Ok(7));
-        let ordinary = receive_handles(browser, launch, b"service", 1)[0];
+        // The same bytes in a single ordinary service write must not
+        // authorize a referral just because its suffix looks like one.
+        let combined = [b"previous".as_slice(), &refer].concat();
+        assert_eq!(send_handles(render, 65, &combined, &[far]), Ok(112));
+        let ordinary = receive_handles(browser, launch, &combined, 1)[0];
         drop_stream(render, far);
         let [remote, compositor] = pair(render);
         assert!(send_handles(render, 65, b"service", &[remote]).is_err());
         assert!(send_handles(render, 65, &refer, &[compositor]).is_err());
+        // Plain bytes already queued on the launch stream can be delivered
+        // in the same recvmsg as the referral and its attached descriptor.
+        render.write(3300, b"previous").unwrap();
+        assert_eq!(render.call(64, &[65, 3300, 8]), Ok(8));
         assert_eq!(send_handles(render, 65, &refer, &[remote]), Ok(104));
         assert!(send_handles(render, 65, &refer, &[remote]).is_err());
-        let channel = receive_handles(browser, launch, &refer, 1)[0];
+        let channel = receive_handles(browser, launch, &combined, 1)[0];
         drop_stream(render, remote);
 
         let name = |byte| [u32::from_le_bytes([byte; 4]); 4];
@@ -404,11 +411,14 @@ mod user {
         let alias = browser.call(23, &[link]).unwrap();
         let hello = ipcz_frame(5, Some(0), 9);
         let mut reply = ipcz_frame(2, Some(1), 9);
+        assert!(!browser.p.introductions.compositor_connected());
         assert_eq!(send_handles(browser, 8, &hello, &[a, link]), Ok(200));
+        assert!(!browser.p.introductions.compositor_connected());
         assert!(send_handles(browser, channel, &reply, &[b, alias]).is_err());
         reply[148..152].fill(0);
         assert!(send_handles(browser, launch, &reply, &[b, alias]).is_err());
         assert_eq!(send_handles(browser, channel, &reply, &[b, alias]), Ok(200));
+        assert!(browser.p.introductions.compositor_connected());
         let graphics = receive_handles(gpu, 5, &hello, 2);
         let viz = receive_handles(render, compositor, &reply, 2);
         exchange(gpu, graphics[0], render, viz[0]);
@@ -937,7 +947,29 @@ mod user {
             unix::with(|s| s.read(SERVER, peer, &mut drain)),
             Ok(fill.len())
         );
-        assert_eq!(p.call(211, &[7, 3000, 0x4000]), Ok(48));
+        // Resizing may put a destroy for the previous wl_buffer before
+        // the next pair in the same flush. No other opcode can prefix it.
+        let mut allocation = create(4, 55, 56, 128);
+        if cfg!(feature = "v0303-browser-wayland-chrome-selftest") {
+            wstream::trace::observe(client.raw(), true, &create(4, 50, 51, 128), &[length as u32]);
+            let resize = |id, op, width| {
+                [super::message(id, op, &[]), create(4, 55, 56, width)].concat()
+            };
+            p.words(3100, &[3300, 56]);
+            for invalid in [resize(50, 0, 128), resize(51, 1, 128),
+                            resize(77, 0, 128), resize(51, 0, 127)] {
+                p.write(3300, &invalid).unwrap();
+                assert_eq!(p.call(211, &[7, 3000, 0x4000]), Err(-13));
+            }
+            allocation = resize(51, 0, 128);
+            p.write(3300, &allocation).unwrap();
+            let fill = vec![0; cyxia_posix::unix::BUFFER_BYTES - 48];
+            unix::with(|s| s.write(PID, client, &fill)).unwrap();
+            assert_eq!(p.call(211, &[7, 3000, 0x4000]), Err(-11));
+            assert_eq!(table.snapshot().inflight_messages, 0);
+            assert_eq!(unix::with(|s| s.read(SERVER, peer, &mut drain)), Ok(fill.len()));
+        }
+        assert_eq!(p.call(211, &[7, 3000, 0x4000]), Ok(allocation.len() as u64));
         assert!(
             p.p.wl
                 .as_deref()
@@ -951,7 +983,7 @@ mod user {
         p.call(57, &[alias]).unwrap();
         p.call(57, &[canvas]).unwrap();
         let (n, ticket) = unix::with(|s| s.read_message(SERVER, peer, &mut drain)).unwrap();
-        assert_eq!(n, 48);
+        assert_eq!(&drain[..n], allocation);
         let got = server
             .receive_rights(&mut fs, ticket.unwrap(), 1, false)
             .unwrap();
