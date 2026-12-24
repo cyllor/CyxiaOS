@@ -117,6 +117,10 @@ core::arch::global_asm!(
     ram_end = const cyxia_platform_virt::USER_RAM_END,
     ram_table_count = const cyxia_platform_virt::RAM_MIB / 2,
     ram_tables_bytes = const cyxia_platform_virt::RAM_MIB / 2 * 4096,
+    // The larger Chromium guests need a second L2 table for the
+    // direct-map L1 slot at HIGH+0x80000000; 1 GiB and smaller stay 4096.
+    ram_l2_bytes = const if cyxia_platform_virt::RAM_MIB > 1024 { 8192usize } else { 4096usize },
+    ram_l2_high = const (cyxia_platform_virt::RAM_MIB > 1024) as u8,
     exec_stack_bytes = const BOOT_EXEC_STACK_BYTES,
     software_pan = const SOFTWARE_PAN,
     secondary_copy_windows = const SECONDARY_COPY_WINDOWS,

@@ -4,9 +4,17 @@ on:
   push:
     branches: ['ci/resume-content-shell-3d694279-j10']
     paths:
+      - 'tools/ci_pinned_inputs.*'
+      - 'tools/ci_cosmic_sdk.py'
+      - '.github/workflows/chromium-cosmic-emulator.yml'
+      - '.github/workflows/chromium-cosmic-media.yml'
       - '.github/workflows/chromium-cosmic-asset-recovery.yml'
       - 'tools/shell.py'
       - 'tools/test_shell_qmp.py'
+  pull_request:
+    branches: ['ci/resume-content-shell-3d694279-j10']
+    paths:
+      - '.github/workflows/chromium-cosmic-asset-recovery.yml'
   workflow_dispatch:
 
 permissions:
@@ -21,14 +29,6 @@ env:
   SOURCE_SHA: e408a41f61053db804996c070c41145980d0a15e
   RUSTUP_TOOLCHAIN: '1.95.0'
   PYTHONDONTWRITEBYTECODE: '1'
-  STATIC_RUN: '49517874758'
-  STATIC_ARTIFACT: '16867472785'
-  STATIC_DIGEST: 'sha256:4a6f363fabe610b5cbbd00cf79247cce58138f6907b080e635a637519511cc40'
-  EVIDENCE_ARTIFACT: '16867169259'
-  EVIDENCE_DIGEST: 'sha256:fb3e3c94512cb9d1b8fea83747a022eedfa4eaa43b948d76444446cfb57ef362'
-  HOSTED_RUN: '49437831604'
-  QEMU_ARTIFACT: '16832337226'
-  QEMU_DIGEST: 'sha256:647658de5a30181923831ab5925e121dffc8e6c60901c6157f21c3d0a0a995f3'
   DIAGNOSTIC_ASSETS: '82aa8daf315832c21617c7a774b4dcef746f6e9a53016928069486d4d1b753c8'
   HISTORICAL_ASSETS: '47a4f77c86bb58d4a9e06d83c0078f32ceb0a95196c912356facec5bdb67a4ca'
   EXPECTED_SHELL: '7fcb9a5fd40fc5c98388870405370f90d1ea4a45e0dbf020e7eaeb67dfd937bd'
@@ -37,56 +37,37 @@ jobs:
   artifact-and-host-tests:
     uses: ./.github/workflows/chromium-cosmic-media.yml
 
+  prepare-emulator:
+    uses: ./.github/workflows/chromium-cosmic-emulator.yml
+
   candidate-catalog:
+    outputs:
+      catalog_id: ${{ steps.catalog.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ env.SOURCE_SHA }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Verify immutable source artifacts and producer step results
+      - name: Restore original static and prior evidence ZIPs by digest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p compositor-evidence
+          cp tools/ci_cosmic_sdk.py "$RUNNER_TEMP/ci_cosmic_sdk.py"
+          python3 tools/ci_pinned_inputs.py static --output "$RUNNER_TEMP/static-pin" --dest "$RUNNER_TEMP/static-compositor"
+          python3 tools/ci_pinned_inputs.py evidence --output "$RUNNER_TEMP/evidence-pin" --dest "$RUNNER_TEMP/previous-evidence"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Preserve the original producer results including the failed diagnostic run
+        run: |
+          set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          python3 - <<'PYTHON'
-          import json,os,urllib.request
-          from pathlib import Path
-          e=os.environ
-          base='https://api.github.com/repos/'+e['GITHUB_REPOSITORY']+'/actions/'
-          headers={'Authorization':'Bearer '+e['GH_TOKEN'],'Accept':'application/vnd.github+json'}
-          def get(path):
-              with urllib.request.urlopen(urllib.request.Request(base+path,headers=headers),timeout=30) as f: return json.load(f)
-          rows={}
-          for label,run in [('STATIC','STATIC_RUN'),('EVIDENCE','STATIC_RUN'),('QEMU','HOSTED_RUN')]:
-              a=get('artifacts/'+e[label+'_ARTIFACT'])
-              assert str(a['id'])==e[label+'_ARTIFACT'] and not a['expired']
-              assert str(a['workflow_run']['id'])==e[run] and a['digest']==e[label+'_DIGEST']
-              assert 0<a['size_in_bytes']<2*1024**3
-              rows[label]={'id':a['id'],'run':a['workflow_run']['id'],'digest':a['digest'],'bytes':a['size_in_bytes']}
-          j=get('runs/'+e['STATIC_RUN']+'/jobs')['jobs']
-          steps={s['name']:s['conclusion'] for job in j for s in job['steps']}
-          assert steps['Compile static native COSMIC and client independently of historical assets']=='success'
-          assert steps['Retain genuine static AArch64 compositor binaries']=='success'
-          Path('compositor-evidence/artifact-provenance.json').write_text(json.dumps(rows,indent=2))
-          PYTHON
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with:
-          run-id: ${{ env.STATIC_RUN }}
-          artifact-ids: ${{ env.STATIC_ARTIFACT }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/static-compositor
-          merge-multiple: true
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with:
-          run-id: ${{ env.STATIC_RUN }}
-          artifact-ids: ${{ env.EVIDENCE_ARTIFACT }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/previous-evidence
-          merge-multiple: true
+          mkdir -p compositor-evidence
+          jq -s '{STATIC: .[0], EVIDENCE: .[1]}' "$RUNNER_TEMP/static-pin/provenance.json" "$RUNNER_TEMP/evidence-pin/provenance.json" > compositor-evidence/artifact-provenance.json
       - name: Check recovered artifact layout before SDK preparation
         run: |
           set -euo pipefail
@@ -98,7 +79,12 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: artifacts/desktop-sources
-          key: cosmic-sdk-archives-v1-e408a41f61053db804996c070c41145980d0a15e-49517874758-1
+          key: cosmic-sdk-archives-v1-${{ env.SOURCE_SHA }}-recovery
+          restore-keys: cosmic-sdk-archives-v1-${{ env.SOURCE_SHA }}-
+      - name: Verify or recover the eight pinned SDK archives before offline builds
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$PWD/tools" python3 -B "$RUNNER_TEMP/ci_cosmic_sdk.py" | tee compositor-evidence/sdk-inputs.jsonl
       - name: Build only the SDK required to reconstruct the keyboard and locale assets
         run: |
           set -euo pipefail
@@ -178,11 +164,12 @@ jobs:
               copy(src,out/src.name)
           report.update(status='DIAGNOSTIC_CATALOG_BUILT_NOT_RUN',assets=actual['sha256'],
                         historical_assets_verified=False,diagnostic_only=True,asset_file_count=47,
-                        static_artifact=os.environ['STATIC_ARTIFACT'])
+                        static_artifact=str(json.loads((e/'artifact-provenance.json').read_text())['STATIC']['artifact_id']))
           (out/'build-report.json').write_text(json.dumps(report,indent=2))
           print(json.dumps({'status':report['status'],'assets':actual['sha256'],'files':len(actual['files']),'executables':report['executables'],'production_acceptance':False},indent=2))
           PYTHON
       - name: Publish new diagnostic catalog only after exact file and ELF verification
+        id: catalog
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
           name: cosmic-diagnostic-catalog-${{ github.run_id }}-${{ github.run_attempt }}
@@ -199,7 +186,7 @@ jobs:
           retention-days: 14
 
   hosted-guest:
-    needs: [candidate-catalog, artifact-and-host-tests]
+    needs: [candidate-catalog, artifact-and-host-tests, prepare-emulator]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -219,14 +206,12 @@ jobs:
           path: ${{ runner.temp }}/guest-media
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          run-id: ${{ env.HOSTED_RUN }}
-          artifact-ids: ${{ env.QEMU_ARTIFACT }}
-          github-token: ${{ github.token }}
+          artifact-ids: ${{ needs.prepare-emulator.outputs.emulator_id }}
           path: ${{ runner.temp }}/qemu-artifact
           merge-multiple: true
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          name: cosmic-diagnostic-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.candidate-catalog.outputs.catalog_id }}
           path: ${{ runner.temp }}/cosmic-catalog
           merge-multiple: true
       - name: Check recovered guest artifact layout before kernel preparation

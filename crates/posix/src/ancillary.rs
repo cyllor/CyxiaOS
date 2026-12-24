@@ -73,6 +73,8 @@ pub enum BrowserRights {
     Memory,
     Broker,
     Introduction,
+    /// Broker link memory, thread-local transport, referrer link memory.
+    Referral,
 }
 impl OpenDescriptions {
     pub fn rights_capacity(&self) -> Capacity {
@@ -269,6 +271,10 @@ impl Process<'_> {
         for (index, &h) in slot.handles[..slot.count].iter().enumerate() {
             let accepted = match self.objects.get(h)?.object {
                 Object::Memfd(_) => true,
+                Object::Socket(_) if route == BrowserRights::Referral => {
+                    introduction = true;
+                    matches!((index, slot.count), (1, 3) | (0, 2))
+                }
                 Object::Socket(_) if route == BrowserRights::Introduction => {
                     introduction = true;
                     index == 0 && slot.count == 2
@@ -281,12 +287,12 @@ impl Process<'_> {
             }
         }
         // The first right is unusable without the matching link-memory OFD.
-        // On truncation drop both references, exposing neither descriptor.
+        // Drop the entire introduction or referral if any right would be truncated.
         if introduction
-            && (limit < 2
+            && (limit < slot.count
                 || (0..self.fd_limit())
                     .filter(|&fd| self.fd_available(fd))
-                    .nth(1)
+                    .nth(slot.count - 1)
                     .is_none())
         {
             return self.receive_rights_inner(None, ticket, 0, cloexec);

@@ -221,8 +221,16 @@ impl Process<'_> {
     }
 
     pub(super) fn schedule(&mut self, ctx: &mut user::Context) -> bool {
-        for offset in 1..=TASKS {
-            let i = (self.p.current + offset) % TASKS;
+        let start = self.p.current + 1;
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        let start = if self.vm.writer_parked() {
+            // Wake the owner before another peer can request a write scope.
+            // If it is still asleep, rotate fairly among all other threads.
+            (0..TASKS).find(|&i| self.vm.waiting_writer(self.id_at(i))
+                && self.p.threads[i].state == State::Ready).unwrap_or(start)
+        } else { start };
+        for offset in 0..TASKS {
+            let i = (start + offset) % TASKS;
             let state = self.p.threads[i].state;
             #[cfg(feature = "v0303-browser-wayland-selftest")]
             if let State::WaitChild(target, arg0) = state {

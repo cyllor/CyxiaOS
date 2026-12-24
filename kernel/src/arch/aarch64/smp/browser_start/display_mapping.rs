@@ -3,7 +3,7 @@
 use super::*;
 use crate::shared_memory as memory;
 
-pub(super) const MAX: usize = 64;
+pub(super) const MAX: usize = 256; // TEST-ONLY T14: full Chrome mapped 130 display shm regions (content_shell used up to 63; 64 slots exhausted -> V5_PIN_FULL -> mmap ENOMEM -> partition_alloc OOM)
 const FIRST: usize = ANON - MAX;
 
 #[derive(Clone, Copy)]
@@ -20,6 +20,7 @@ pub(super) fn index(file: usize) -> Option<usize> {
 impl Vm {
     pub(in super::super) fn canvas_mapping(&self, handle: u64, size: u64) -> bool {
         if owner::ACTORS[self.index] != owner::GRAPHICS || size == 0 {
+            report("V5_CANVAS_WHY", 1, handle, size);
             return false;
         }
         let mut pins = self
@@ -28,26 +29,56 @@ impl Vm {
             .enumerate()
             .filter_map(|(index, pin)| pin.filter(|p| p.handle == handle).map(|p| (index, p)));
         let Some((i, pin)) = pins.next() else {
+            report("V5_CANVAS_WHY", 2, handle, size);
             return false;
         };
-        if pin.private || !pin.writable || pins.next().is_some() {
+        if pin.private || !pin.writable {
+            report(
+                "V5_CANVAS_WHY",
+                3,
+                u64::from(pin.private),
+                u64::from(pin.writable),
+            );
+            return false;
+        }
+        if pins.next().is_some() {
+            report("V5_CANVAS_WHY", 4, handle, size);
             return false;
         }
         let mut vmas = self.view[..self.count]
             .iter()
             .filter(|a| a.file == FIRST + i);
         let Some(a) = vmas.next() else {
+            report("V5_CANVAS_WHY", 5, handle, i as u64);
             return false;
         };
-        vmas.next().is_none()
-            && a.file_map
-            && a.prot == 3
-            && !a.exec
-            && !a.readonly
-            && a.offset == 0
-            && a.origin == a.lo
-            && a.end == size
-            && up(size) == Ok(a.hi - a.lo)
+        if vmas.next().is_some() {
+            report("V5_CANVAS_WHY", 6, handle, size);
+            return false;
+        }
+        if !a.file_map {
+            report("V5_CANVAS_WHY", 7, handle, size);
+            return false;
+        }
+        if a.prot != 3 || a.exec || a.readonly {
+            report(
+                "V5_CANVAS_WHY",
+                8,
+                a.prot as u64,
+                u64::from(a.exec) | (u64::from(a.readonly) << 1),
+            );
+            return false;
+        }
+        if a.offset != 0 || a.origin != a.lo || a.end != size || up(size) != Ok(a.hi - a.lo) {
+            report(
+                "V5_CANVAS_WHY",
+                9,
+                a.end,
+                a.offset ^ (a.origin ^ a.lo) ^ (a.hi - a.lo),
+            );
+            return false;
+        }
+        true
     }
 
     pub(in super::super) fn map_display(
@@ -65,7 +96,13 @@ impl Vm {
         {
             return Err(-13);
         }
-        let i = self.pins.iter().position(Option::is_none).ok_or(-12i64)?;
+        let i = match self.pins.iter().position(Option::is_none) {
+            Some(i) => i,
+            None => {
+                report("V5_PIN_FULL", handle, area.end - area.offset, self.count as u64);
+                return Err(-12);
+            }
+        };
         let len = area.end.checked_sub(area.offset).ok_or(-22i64)? as usize;
         let offset = area.offset as usize;
         let prot = area.prot as u8;

@@ -1,5 +1,6 @@
 //! ipcz's BaseSharedMemoryService creates one socketpair in each accepted
-//! child. Only the far endpoint may be passed once, on that child's launch
+//! child. The full Chrome renderer also refers its compositor node.
+//! Only the far endpoint may be passed once, on that child's launch
 //! connection. Both ends retain their original, generation-qualified OFDs.
 use super::super::STREAM;
 use super::*;
@@ -9,6 +10,7 @@ pub(in super::super) struct Broker {
     local: u64,
     remote: u64,
     sent: bool,
+    referral: bool,
 }
 
 pub(super) fn role(pid: u64) -> bool {
@@ -35,11 +37,26 @@ impl Process<'_> {
         protocol: u64,
         out: u64,
     ) -> Result<u64> {
-        if (domain, ty, protocol) != (1, 1, 0) || !self.admitted() || self.p.broker.is_some() {
+        if (domain, ty, protocol) != (1, 1, 0) || !self.admitted() {
             return Err(-13);
         }
+        // TEST-ONLY T14: full Chrome opens more than one ipcz broker pair
+        // during startup; keep up to four instead of only one per process.
+        let slot = self
+            .p
+            .broker
+            .iter()
+            .position(Option::is_none)
+            .ok_or(-13i64)?;
         let x = self.free(3)?;
         let y = self.free(x + 1)?;
+        // The renderer sends pair[1] for its shared-memory service but
+        // pair[0] when referring the compositor's thread-local node.
+        // Keep the backend grants directed to side 1 for both protocols.
+        let referral = cfg!(feature = "v0303-browser-wayland-chrome-selftest")
+            && self.p.owner.pid == owner::RENDERER
+            && slot == 1;
+        let (local_fd, remote_fd) = if referral { (y, x) } else { (x, y) };
         self.writable(out, 8)?;
         let pid = self.p.owner.pid as u32;
         let creds = self.p.wl.as_deref().ok_or(-13i64)?.credentials().peer(pid);
@@ -57,15 +74,16 @@ impl Process<'_> {
             a.and(b)?;
             return Err(e);
         }
-        for (fd, pos) in [(x, local), (y, remote)] {
+        for (fd, pos) in [(local_fd, local), (remote_fd, remote)] {
             self.p.fd[fd] = Some(Fd {
                 index: STREAM,
                 pos,
                 flags: 2,
             });
         }
-        self.p.broker = Some(Broker {
-            local_fd: x,
+        self.p.broker[slot] = Some(Broker {
+            local_fd,
+            referral,
             local,
             remote,
             sent: false,
@@ -75,11 +93,10 @@ impl Process<'_> {
     }
 
     pub(in super::super) fn broker_local(&self, fd: u64, raw: u64) -> bool {
-        self.p
-            .broker
-            .as_ref()
-            .is_some_and(|b| b.local_fd == fd as usize && b.local == raw)
-            && self.p.owner.mojo_handle().is_some()
+        self.p.broker.iter().flatten().any(|b| {
+            // Before transfer Chrome may poll either end.
+            (b.local_fd == fd as usize && b.local == raw) || (!b.sent && b.remote == raw)
+        }) && self.p.owner.mojo_handle().is_some()
     }
 
     pub(super) fn broker_peer(&self, pool: &UnixSockets, stream: Handle) -> Option<u32> {
@@ -89,9 +106,12 @@ impl Process<'_> {
             peer
         } else {
             if peer != PID
-                || !self.p.broker.as_ref().is_some_and(|b| {
-                    b.sent && b.local == stream.raw() && b.remote == opposite.raw()
-                })
+                || !self
+                    .p
+                    .broker
+                    .iter()
+                    .flatten()
+                    .any(|b| b.sent && b.local == stream.raw() && b.remote == opposite.raw())
             {
                 return None;
             }
@@ -126,8 +146,9 @@ impl Process<'_> {
         if self
             .p
             .broker
-            .as_ref()
-            .is_some_and(|b| b.sent && b.remote == raw)
+            .iter()
+            .flatten()
+            .any(|b| b.sent && b.remote == raw)
         {
             return Some(Err(-13));
         }
@@ -153,11 +174,17 @@ impl Process<'_> {
         if !self.admitted() || self.p.owner.mojo_handle() != Some(stream.raw()) {
             return Err(-13);
         }
-        let b = self.p.broker.as_mut().ok_or(-13i64)?;
-        if b.remote != f.pos
-            || b.sent
-            || !self.p.fd[b.local_fd].is_some_and(|v| v.index == STREAM && v.pos == b.local)
-        {
+        let b = self
+            .p
+            .broker
+            .iter_mut()
+            .flatten()
+            .find(|b| b.remote == f.pos && !b.sent)
+            .ok_or(-13i64)?;
+        if b.referral != introduction::refer_non_broker(bytes) {
+            return Err(-13);
+        }
+        if !self.p.fd[b.local_fd].is_some_and(|v| v.index == STREAM && v.pos == b.local) {
             return Err(-13);
         }
         let wl = self.p.wl.as_deref().ok_or(-13i64)?;

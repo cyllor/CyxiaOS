@@ -5,9 +5,18 @@ use crate::Errno;
 
 pub const PAGE_SIZE: usize = 4096;
 pub const PAGES: usize = 4096;
-// Keep the same page budget. A compositor and four browser clients
-// retain more concurrent memfds than the single-client desktop profile.
-pub const OBJECTS: usize = if cfg!(any(
+// Concurrent wallpaper, applets, and Chrome buffers need separate backing.
+// Preserve each process's 16 MiB virtual window and the single-client budget.
+const DESKTOP_CHROME: bool = cfg!(all(
+    feature = "browser-wayland-session",
+    feature = "cosmic-session"
+));
+pub const BACKING_PAGES: usize = if DESKTOP_CHROME { 8192 } else { PAGES };
+// The compositor referral and simultaneous GPU resize can exhaust 96
+// metadata slots even when pages are available. Keep the same page pool.
+pub const OBJECTS: usize = if DESKTOP_CHROME {
+    128
+} else if cfg!(any(
     feature = "cosmic-notifications-applet-v1",
     feature = "browser-wayland-session"
 )) {
@@ -88,7 +97,7 @@ impl Batch {
 }
 pub struct Backings {
     objects: [Object; OBJECTS],
-    used: [bool; PAGES],
+    used: [bool; BACKING_PAGES],
     pages: usize,
     page_limit: usize,
     object_limit: usize,
@@ -102,14 +111,14 @@ impl Backings {
     pub const fn new() -> Self {
         Self {
             objects: [const { Object::EMPTY }; OBJECTS],
-            used: [false; PAGES],
+            used: [false; BACKING_PAGES],
             pages: 0,
-            page_limit: PAGES,
+            page_limit: BACKING_PAGES,
             object_limit: OBJECTS,
         }
     }
     pub fn set_boot_limits(&mut self, pages: usize, objects: usize) -> Result<(), Errno> {
-        if !(1..=PAGES).contains(&pages) || !(1..=OBJECTS).contains(&objects) {
+        if !(1..=BACKING_PAGES).contains(&pages) || !(1..=OBJECTS).contains(&objects) {
             return Err(Errno::Inval);
         }
         if self.objects.iter().any(|object| object.generation != 0) {
@@ -636,7 +645,7 @@ mod tests {
                 .drop_mapping(handle, m.may_write, &mut batch)
                 .unwrap()
         );
-        assert_eq!(backing.free_pages(), PAGES);
+        assert_eq!(backing.free_pages(), BACKING_PAGES);
         assert_eq!(
             backing.mapping_permissions(handle, 1, true),
             Err(Errno::Badf)
@@ -739,7 +748,7 @@ mod tests {
         assert!(!b.drop_mapping(h, true, &mut batch).unwrap());
         assert!(b.drop_mapping(h, true, &mut batch).unwrap());
         assert_eq!(batch.count(), 2);
-        assert_eq!(b.free_pages(), PAGES);
+        assert_eq!(b.free_pages(), BACKING_PAGES);
         assert_eq!(b.info(h), Err(Errno::Badf));
         assert_ne!(b.create(false).unwrap(), h);
     }
@@ -773,7 +782,8 @@ mod tests {
     fn exhausted_pool_bad_ranges_and_stale_handles_are_atomic() {
         let mut b = Backings::new();
         let mut batch = Batch::new();
-        for _ in 0..2 {
+        assert_eq!(BACKING_PAGES % OBJECT_PAGES, 0);
+        for _ in 0..BACKING_PAGES / OBJECT_PAGES {
             let h = b.create(false).unwrap();
             b.resize(h, OBJECT_PAGES * PAGE_SIZE, &mut batch).unwrap();
         }
@@ -844,7 +854,7 @@ mod tests {
             assert_eq!(b.mapping_count(), 1);
             assert!(b.drop_mapping(h, true, &mut batch).unwrap());
             assert_eq!(batch.count(), 4);
-            assert_eq!(b.free_pages(), PAGES);
+            assert_eq!(b.free_pages(), BACKING_PAGES);
             assert_eq!(b.live_objects(), 0);
         }
     }

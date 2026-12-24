@@ -4,7 +4,11 @@ pub mod fdt;
 pub const RAM_BASE: u64 = 0x40000000;
 pub const ENTRY: u64 = 0x40200000;
 /// End of the pinned boot image/DMA arena (DTB occupies the first 2 MiB).
-pub const KERNEL_POOL_END: u64 = 0x44000000;
+pub const KERNEL_POOL_END: u64 = if cfg!(feature = "desktop-chrome-2g") {
+    0x5400_0000
+} else {
+    0x4400_0000
+};
 pub const HIGH_BASE: u64 = 0xffffffc000000000;
 pub const KASLR_BASE: u64 = 0xffffff8002000000;
 pub const KASLR_SLOTS: u16 = 256;
@@ -43,8 +47,13 @@ mod kaslr_tests {
         assert_eq!(kernel_image_base(0, 4097), None);
     }
 }
-/// Explicit board profile: initial 256 MiB, desktop 512 MiB, prototype 1 GiB.
-pub const RAM_MIB: u64 = if cfg!(feature = "prototype-memory") {
+/// Explicit board profile: initial 256 MiB, desktop 512 MiB, prototype 1 GiB,
+/// TEST-ONLY Chrome V5 trial 1.5 GiB (full unstripped closure, no pruning).
+pub const RAM_MIB: u64 = if cfg!(feature = "desktop-chrome-2g") {
+    2048
+} else if cfg!(feature = "browser-chrome-1g5") {
+    1536
+} else if cfg!(feature = "prototype-memory") {
     1024
 } else if cfg!(feature = "large-memory") {
     512

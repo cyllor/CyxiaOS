@@ -111,7 +111,7 @@ class Guest:
             self.err = (self.output / 'qemu-stderr.log').open('wb')
             args = [shutil.which('qemu-system-aarch64', path=env()['PATH']),
                     '-machine', 'virt-10.2,gic-version=2,secure=off,virtualization=off',
-                    '-cpu', 'cortex-a53', '-smp', '1', '-m', f"{self.boot_profile['ram_mib']}M", '-accel', 'tcg',
+                    '-cpu', os.environ.get('CYXIA_QEMU_CPU', 'cortex-a53'), '-smp', '1', '-m', f"{self.boot_profile['ram_mib']}M", '-accel', 'tcg',
                     '-display', self.display, '-monitor', 'none', *self.nic,
                     '-chardev', f'socket,id=cyxlog,path={uart_path},server=on,wait=on', '-serial', 'chardev:cyxlog',
                     '-qmp', f'unix:{socket_path},server=on,wait=off', '-kernel', str(self.elf), '-no-reboot']

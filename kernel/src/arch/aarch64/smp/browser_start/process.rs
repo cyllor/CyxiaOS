@@ -44,6 +44,9 @@ mod xstream;
 use crate::user::browser_unix;
 #[path = "threads.rs"]
 mod threads;
+#[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+#[path = "profile_io.rs"]
+mod profile_io;
 use threads::{State, TASKS, Thread};
 pub(super) const FDS: usize = 256;
 const URANDOM: usize = FILES;
@@ -84,7 +87,7 @@ struct Process<'a> {
 }
 struct Data {
     #[cfg(feature = "v0303-browser-wayland-selftest")]
-    broker: Option<wstream::Broker>,
+    broker: [Option<wstream::Broker>; if cfg!(feature = "v0303-browser-wayland-chrome-selftest") {4} else {1}],
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     introductions: wstream::Introductions,
     #[cfg(feature = "v0303-browser-wayland-selftest")]
@@ -109,6 +112,8 @@ struct Data {
     watches: [Option<events::Watch>; events::LIMIT],
     store: shm::Store,
     started: bool,
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    profile: Option<&'static mut profile_store::Store>,
     scratch: scratch::Scratch,
     fd: [Option<Fd>; FDS],
     threads: &'static mut [Thread; TASKS],
@@ -711,9 +716,13 @@ impl Process<'_> {
         } else {
             65536
         };
-        let len = (b as usize).min(limit - self.p.random);
+        let mut len = (b as usize).min(limit - self.p.random);
         if len == 0 && b > 0 {
-            return Err(-11);
+            // TEST-ONLY T14: BoringSSL in full Chrome consumes the 24 KiB
+            // browser entropy slice. Wrap the static pool for this manual
+            // test instead of returning EAGAIN.
+            self.p.random = 0;
+            len = (b as usize).min(limit);
         }
         let buf = unsafe {
             core::slice::from_raw_parts((HIGH + ENTROPY + self.p.random as u64) as *const u8, len)
@@ -817,6 +826,8 @@ impl Process<'_> {
         r: &[u64; 31],
         #[cfg(feature = "v0303-browser-wayland-selftest")] ctx: &user::Context,
     ) -> Result<u64> {
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        if self.p.profile.is_some() && let Some(result)=self.profile_call(n,r) { return result; }
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if let Some(result) = self.role_syscall(n, r) {
             return result;
@@ -1057,6 +1068,26 @@ impl Process<'_> {
             29 if a == owner::ENDPOINT && b == owner::REQUEST => {
                 let mut data = [0; 4096];
                 self.read(c, &mut data)?;
+                #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+                if u64::from_le_bytes(data[16..24].try_into().unwrap()) == 3 {
+                    let w = |i: usize| u64::from_le_bytes(data[i * 8..i * 8 + 8].try_into().unwrap());
+                    report("V5_LAUNCH", w(24), w(25), w(22));
+                    report("V5_LAUNCH2", w(15), w(3), self.p.owner.pid);
+                    report("V5_LAUNCH3", w(23), w(21), 0);
+                    let n = (256 + w(15) as usize).min(1024);
+                    let mut off = 0usize;
+                    while off + 16 <= n {
+                        let a = u64::from_le_bytes(data[256 + off..256 + off + 8].try_into().unwrap());
+                        let b = u64::from_le_bytes(data[264 + off..264 + off + 8].try_into().unwrap());
+                        let c = if off + 24 <= n {
+                            u64::from_le_bytes(data[272 + off..272 + off + 8].try_into().unwrap())
+                        } else {
+                            0
+                        };
+                        report("V5_LD", a, b, c);
+                        off += 24;
+                    }
+                }
                 #[cfg(feature = "v0303-browser-wayland-selftest")]
                 if matches!(u64::from_le_bytes(data[16..24].try_into().unwrap()), 4..=10) {
                     if self
@@ -1155,7 +1186,9 @@ impl Process<'_> {
                 }
                 let (op, seq) = self.p.owner.handle(self.vm.root(), &mut data)?;
                 self.write(c, &data)?;
-                report("V5_OWNER", op, seq, self.p.owner.pid);
+                if !cfg!(feature = "v0303-browser-wayland-chrome-selftest") || op != 1 {
+                    report("V5_OWNER", op, seq, self.p.owner.pid);
+                }
                 #[cfg(feature = "v0303-browser-wayland-selftest")]
                 if op == 2
                     && data[184..192] == 2u64.to_le_bytes()
@@ -1520,9 +1553,13 @@ impl Process<'_> {
                         // The terminal Zygote can register its SIGCHLD action.
                         // No caller can create children of this role or send
                         // signals into this domain. Other handlers need frames.
+                        #[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
                         if a != 17 || self.p.owner.pid != owner::CHILD {
                             return Err(-38);
                         }
+                        // TEST-ONLY T14: full Chrome installs SIGCHLD, SIGTERM,
+                        // SIGINT and SIGHUP handlers in the browser. Accept the
+                        // registration; the V5 trial does not deliver them.
                         self.vm.page(self.m, handler, 4)?;
                     }
                 }
@@ -1657,6 +1694,7 @@ fn prepare(
     )>,
 ) -> Result<(Data, user::Context)> {
     const STACK_BYTES: u64 = 8 << 20;
+    report("V5_BIAS", pid, main.load_bias(), ld.load_bias());
     let mut data = [0u8; 16384];
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     let (entropy, _) = role_runtime::entropy(pid)?;
@@ -1699,11 +1737,40 @@ fn prepare(
         b"--ozone-platform=wayland",
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         b"--content-shell-host-window-size=320x240",
-        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        #[cfg(all(
+            feature = "v0303-browser-wayland-selftest",
+            feature = "v0303-browser-wayland-chrome-selftest"
+        ))]
+        // Defer construction of hidden omnibox WebContents until after paint.
+        b"--enable-features=NetworkServiceSandbox,NetworkServiceInProcess2,OmniboxAimPopupDeferCreation,OmniboxWebUIPopupDeferCreation",
+        #[cfg(all(
+            feature = "v0303-browser-wayland-selftest",
+            not(feature = "v0303-browser-wayland-chrome-selftest")
+        ))]
         b"--enable-features=NetworkServiceSandbox",
         // Perform an actual synchronous GPU channel flush instead of
         // sharing a second-hop flush-counter descriptor with the client.
-        #[cfg(feature = "v0303-browser-wayland-selftest")]
+        // TEST-ONLY T14: for full Chrome also keep the spare renderer and
+        // audio utility from adding more OOP services than V4's content_shell
+        // (which never triggered them) needed.
+        #[cfg(all(
+            feature = "v0303-browser-wayland-selftest",
+            feature = "v0303-browser-wayland-chrome-selftest"
+        ))]
+        // The trial admits one renderer. Reserve it for the requested page,
+        // otherwise speculative toolbar WebUI consumes the slot at startup.
+        b"--disable-features=ConditionallySkipGpuChannelFlush,SpareRendererForSitePerProcess,AudioServiceOutOfProcess,PassHistogramSharedMemoryOnLaunch,PreloadTopChromeWebUI",
+        // Software compositor: no disk-backed GPU shader cache in this guest.
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        b"--disable-gpu-shader-disk-cache",
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        b"--window-size=800,560",
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        b"--window-position=48,48",
+        #[cfg(all(
+            feature = "v0303-browser-wayland-selftest",
+            not(feature = "v0303-browser-wayland-chrome-selftest")
+        ))]
         b"--disable-features=ConditionallySkipGpuChannelFlush",
         #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         b"--ozone-platform=x11",
@@ -1713,6 +1780,22 @@ fn prepare(
         b"--disable-gpu",
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         b"--disable-software-rasterizer",
+        // T14: V5 has no fork(); crashpad's handler spawn would abort the
+        // browser. Chrome ships this testing switch to skip crashpad init.
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        b"--disable-crashpad-for-testing",
+        // Keep first-run and default-browser prompts out of the offline trial.
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        b"--no-first-run",
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        b"--no-default-browser-check",
+        // TEST-ONLY T14: V5 has no fork(2), so Chrome's syscall broker cannot
+        // fork. The browser command line must carry the sandbox-off switches
+        // (children inherit them through Chrome's own kSwitchNames propagation).
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        b"--no-sandbox",
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        b"--disable-gpu-sandbox",
         b"--no-unsandboxed-zygote",
         // Use Chromium's built-in Linux theme. The signed closure has no Qt
         // platform plugin. Ozone selects the session's native window system.
@@ -1743,6 +1826,14 @@ fn prepare(
             return Err(-13);
         }
         let count = role_runtime::arguments(plan, m.snapshot()?, &mut arguments)?;
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        {
+            let last = arguments[count - 1];
+            let mut tag = [0u8; 8];
+            let n = last.len().min(8);
+            tag[..n].copy_from_slice(&last[..n]);
+            report("V5_ARGV", count as u64, last.len() as u64, u64::from_le_bytes(tag));
+        }
         &arguments[..count]
     } else {
         argv
@@ -1797,7 +1888,7 @@ fn prepare(
     let threads = threads::acquire(pid).ok_or(-13i64)?;
     let state = Data {
         #[cfg(feature = "v0303-browser-wayland-selftest")]
-        broker: None,
+        broker: Default::default(),
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         introductions: wstream::Introductions::new(),
         #[cfg(feature = "v0303-browser-wayland-selftest")]
@@ -1823,6 +1914,8 @@ fn prepare(
         started: false,
         store: shm::Store::new(),
         watches: [None; events::LIMIT],
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        profile: None,
         scratch: scratch::Scratch::new(),
         fd: [None; FDS],
         threads,
@@ -1875,6 +1968,12 @@ pub(super) fn launch(
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         None,
     )?;
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    {
+        // CPU0 owns this once-only trial. The region ends at shm::START
+        // and is excluded from all VM frame budgets. No child inherits it.
+        browser.profile=Some(unsafe{profile_store::Store::initialize((HIGH+PROFILE_BASE) as *mut u8)});
+    }
     let mut child = None;
     let mut child_ctx = user::Context::empty();
     let ipc = unsafe { ipc::Channels::acquire() };
@@ -1904,7 +2003,11 @@ pub(super) fn launch(
     ))]
     let mut next_desktop = timer::ticks();
     let mut code = Err(-110);
-    let budget = if cfg!(feature = "v0303-browser-wayland-selftest") {
+    let budget = if cfg!(feature = "v0303-browser-wayland-chrome-selftest") {
+        // A full browser with a fresh profile reaches >1M dispatches before
+        // first paint. Keep the independent wall-clock deadline above.
+        6_000_000
+    } else if cfg!(feature = "v0303-browser-wayland-selftest") {
         2_000_000
     } else {
         250_000
@@ -1912,6 +2015,7 @@ pub(super) fn launch(
     for turn in 0..budget {
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if fatal {
+            report("V5_ROLE_ABORT", turn, calls, 0);
             code = Err(-115);
             break;
         }
@@ -2018,9 +2122,22 @@ pub(super) fn launch(
             #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
             unreachable!()
         };
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        let parked = if let Some(writer) = proc.vm.writer() {
+            if !proc.vm.writer_parked() && writer == proc.tid()
+                && matches!(proc.p.threads[proc.p.current].state, State::Futex(..)) {
+                proc.vm.park_writer(writer)?;
+                report("V5_WRITER_PARK", proc.p.owner.pid, writer, calls);
+            }
+            proc.vm.writer_parked()
+        } else { proc.vm.writer_parked() };
+        #[cfg(all(feature = "v0303-browser-wayland-selftest",not(feature = "v0303-browser-wayland-chrome-selftest")))]
+        let parked = false;
         #[cfg(feature = "v0303-browser-wayland-selftest")]
-        let scheduled = if let Some(writer) = proc.vm.writer() {
+        let scheduled = if let Some(writer) = proc.vm.writer().filter(|_| !parked) {
             if writer != proc.tid() || proc.p.threads[proc.p.current].state != State::Ready {
+                report("V5_WRITER_STOP", proc.p.owner.pid, writer, proc.tid());
+                report("V5_WRITER_PC", ctx.regs[8], ctx.pc, ctx.regs[30]);
                 code = Err(-115);
                 break;
             }
@@ -2048,6 +2165,11 @@ pub(super) fn launch(
                 break;
             }
             continue;
+        }
+        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        if parked && proc.vm.waiting_writer(proc.tid()) {
+            proc.vm.resume_writer(proc.tid())?;
+            report("V5_WRITER_RESUME", proc.p.owner.pid, proc.tid(), calls);
         }
         idle = 0;
         unsafe {
@@ -2191,6 +2313,10 @@ pub(super) fn launch(
                 }
                 let val = r.unwrap_or_else(|e| e as u64);
                 if proc.p.threads[proc.p.current].state != State::Ready {
+                    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+                    if let Some(writer) = proc.vm.writer() {
+                        report("V5_WRITER_WAIT", proc.tid(), nr, writer);
+                    }
                     if calls < 4000 {
                         report("V5_WAIT", proc.tid(), nr, ctx.pc);
                     }
@@ -2212,6 +2338,24 @@ pub(super) fn launch(
                     if r.is_err() {
                         report("V5_ARGS", ctx.regs[0], ctx.regs[1], ctx.regs[2]);
                     }
+                    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+                    if calls % 20000 == 0 {
+                        report("V5_SAMPLE", proc.tid(), nr, ctx.pc);
+                        let mut fp = ctx.regs[29];
+                        for _ in 0..14 {
+                            let mut rec = [0u8; 16];
+                            if fp < 0x10000 || fp & 7 != 0 || proc.read(fp, &mut rec).is_err() {
+                                break;
+                            }
+                            let next = u64::from_le_bytes(rec[..8].try_into().unwrap());
+                            let lr = u64::from_le_bytes(rec[8..].try_into().unwrap());
+                            report("V5_SBT", lr, 0, 0);
+                            if next <= fp || next - fp > 1 << 22 {
+                                break;
+                            }
+                            fp = next;
+                        }
+                    }
                 }
                 if nr == 222 && r.is_err() && calls < 4000 {
                     report("V5_MAP", ctx.regs[3], ctx.regs[4], ctx.regs[5]);
@@ -2221,6 +2365,21 @@ pub(super) fn launch(
             _ => {
                 report("V5_FAILED_BY", proc.tid(), calls, turn);
                 report("V5_TRAP", ctx.pc, ctx.esr, ctx.far);
+                report("V5_TRAP_LR", ctx.regs[30], ctx.sp, ctx.regs[29]);
+                let mut fp = ctx.regs[29];
+                for _ in 0..12 {
+                    let mut rec = [0u8; 16];
+                    if fp < 0x10000 || fp & 7 != 0 || proc.read(fp, &mut rec).is_err() {
+                        break;
+                    }
+                    let next = u64::from_le_bytes(rec[..8].try_into().unwrap());
+                    let lr = u64::from_le_bytes(rec[8..].try_into().unwrap());
+                    report("V5_BT", fp, lr, next);
+                    if next <= fp || next - fp > 1 << 22 {
+                        break;
+                    }
+                    fp = next;
+                }
                 code = Err(-4);
                 break;
             }

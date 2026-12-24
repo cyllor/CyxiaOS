@@ -434,6 +434,17 @@ impl Process<'_> {
         control: Control,
         bytes: &[u8],
     ) -> Result<u64> {
+        macro_rules! wl_deny {
+            ($code:expr) => {{
+                report(
+                    "V5_WL_DENY",
+                    $code as u64,
+                    control.size as u64,
+                    u64::from(control.peer),
+                );
+                return Err(-13);
+            }};
+        }
         let actor = self.p.owner.pid as u32;
         if control.size == 0 {
             let n = pool.write(actor, stream, bytes).map_err(errno)?;
@@ -442,6 +453,12 @@ impl Process<'_> {
             }
             return Ok(n as u64);
         }
+        report(
+            "V5_WL_TRY",
+            control.size as u64,
+            bytes.len() as u64,
+            u64::from(control.display),
+        );
         let mut wire = [0; MAX_RIGHTS * 24];
         self.read(control.address, &mut wire[..control.size])?;
         let (mut fds, count) = parse_control(&wire[..control.size]).map_err(errno)?;
@@ -452,7 +469,19 @@ impl Process<'_> {
                 return self.send_font(pool, stream, bytes, font);
             }
         }
-        if launch && count == 2 && self.get(fds[0] as u64)?.index == super::STREAM {
+        let renderer = cfg!(feature = "v0303-browser-wayland-chrome-selftest")
+            && actor == PID
+            && u64::from(control.peer) == owner::RENDERER
+            && !control.display;
+        if renderer
+            && ((control.broker && count == 3) || (launch && count == 2 && bytes.len() == 208))
+        {
+            return self.refer_renderer(pool, stream, bytes, &fds[..count]);
+        }
+        if (launch || (control.broker && renderer))
+            && count == 2
+            && self.get(fds[0] as u64)?.index == super::STREAM
+        {
             return self.introduce(pool, stream, control.peer, bytes, [fds[0], fds[1]]);
         }
         if !control.display && !control.broker && control.peer == PID && count == 1 {
@@ -462,9 +491,12 @@ impl Process<'_> {
             }
         }
         if control.broker && actor != PID {
-            return Err(-13);
+            wl_deny!(1);
         }
-        let wl = self.p.wl.as_deref().ok_or(-13i64)?;
+        let wl = match self.p.wl.as_deref() {
+            Some(wl) => wl,
+            None => wl_deny!(2),
+        };
         let mut sizes = [0; MAX_RIGHTS];
         let mut transfer = browser_unix::Transfer::Memfds;
         for (i, fd) in fds[..count].iter_mut().enumerate() {
@@ -475,11 +507,18 @@ impl Process<'_> {
                 if !control.display {
                     report("V5_MOJO_DENY", u64::from(actor), *fd as u64, f.index as u64);
                 }
-                return Err(-13);
+                wl_deny!(3);
             }
-            let (handle, _, flags) = wl.memfd_position(f.pos as i32, false).map_err(errno)?;
+            let pos = match wl.memfd_position(f.pos as i32, false) {
+                Ok(v) => v,
+                Err(e) => {
+                    report("V5_WL_ERR", 20, control.size as u64, f.index as u64);
+                    return Err(-(e as i64));
+                }
+            };
+            let (handle, _, flags) = pos;
             if self.p.introductions.reserved(handle) {
-                return Err(-13);
+                wl_deny!(4);
             }
             let info = shared_memory::info(handle).map_err(errno)?;
             let backend = wl.backend_owner(f.pos as i32).map_err(errno)?;
@@ -489,11 +528,20 @@ impl Process<'_> {
                     || count != 1
                     || u64::from(backend) != owner::GRAPHICS
                 {
-                    return Err(-13);
+                    wl_deny!(5);
                 }
                 let channel = wl
                     .canvas_channel(f.pos as i32, stream.raw())
                     .map_err(errno)?;
+                let canvas_diag =
+                    u64::from(self.mojo_peer(pool, Handle::from_raw(channel)) == Some(backend))
+                        | (u64::from(info.description) << 1)
+                        | (info.mappings as u64) << 2
+                        | (info.writable_mappings as u64) << 4
+                        | (u64::from(info.seals) << 8)
+                        | (u64::from(self.gpu_canvas_mapped(handle, info.size as u64)) << 24)
+                        | (u64::from(trace::canvas(stream.raw(), bytes, info.size as u32)) << 25);
+                report("V5_WL_CANVAS", canvas_diag, info.size as u64, handle);
                 if self.mojo_peer(pool, Handle::from_raw(channel)) != Some(backend)
                     || !info.description
                     || info.mappings != 1
@@ -502,7 +550,7 @@ impl Process<'_> {
                     || !self.gpu_canvas_mapped(handle, info.size as u64)
                     || !trace::canvas(stream.raw(), bytes, info.size as u32)
                 {
-                    return Err(-13);
+                    wl_deny!(6);
                 }
                 // The SCM_RIGHTS barrier and the validated pair of requests
                 // must commit together. A short ring is retryable, not a grant.
@@ -513,7 +561,7 @@ impl Process<'_> {
                 || (control.display && flags & 3 != 2)
                 || (!control.display && (info.size == 0 || info.seals & FIXED_SIZE != FIXED_SIZE))
             {
-                return Err(-13);
+                wl_deny!(7);
             }
             sizes[i] = info.size as u32;
             *fd = f.pos as i32;
@@ -578,6 +626,12 @@ impl Process<'_> {
                 BrowserRights::Broker
             } else if control.peer == PID && !control.display && !control.broker {
                 BrowserRights::Introduction
+            } else if cfg!(feature = "v0303-browser-wayland-chrome-selftest")
+                && control.peer == PID
+                && control.broker
+                && u64::from(actor) == owner::RENDERER
+            {
+                BrowserRights::Referral
             } else {
                 BrowserRights::Memory
             };
@@ -590,27 +644,46 @@ impl Process<'_> {
                 route,
             )?;
             let mut wire = [0; CONTROL];
-            for (i, &fd) in slots[..received.count].iter().enumerate() {
+            // Accept a three-handle referral's socket before exposing either
+            // memory FD. A failed grant must release the preceding memfd too.
+            let referral = route == BrowserRights::Referral
+                && received.count == 3
+                && wl.socket(received.fds[1]).map_err(errno)?.is_some();
+            for index in 0..received.count {
+                let i = if referral { [1, 0, 2][index] } else { index };
+                let fd = slots[i];
                 let native = received.fds[i];
                 let cloexec = if control.cloexec { CLOEXEC } else { 0 };
                 let f = if let Some(raw) = wl.socket(native).map_err(errno)? {
-                    if route == BrowserRights::Introduction {
+                    if matches!(route, BrowserRights::Introduction | BrowserRights::Referral) {
                         let flags = introduction::accept(
                             pool,
                             wl,
                             &mut self.p.introductions,
                             actor,
                             fd,
-                            [native, received.fds[1]],
+                            [native, received.fds[i + 1]],
                             raw,
-                        )?;
+                        );
+                        if flags.is_err()
+                            && referral
+                            && let Some(object) =
+                                wl.close_display_memfd(received.fds[0]).map_err(errno)?
+                        {
+                            broker::release_in(pool, object)?;
+                        }
+                        let flags = flags?;
                         Fd {
                             index: super::STREAM,
                             pos: raw,
                             flags: flags | cloexec,
                         }
                     } else {
-                        broker::accept(pool, wl, native, raw, control.peer, cloexec)?
+                        let fd = broker::accept(pool, wl, native, raw, control.peer, cloexec)?;
+                        self.p
+                            .introductions
+                            .note_broker(control.peer, raw, &bytes[..n]);
+                        fd
                     }
                 } else {
                     let (_, _, flags) = wl.memfd_position(native, false).map_err(errno)?;
@@ -693,7 +766,12 @@ impl Process<'_> {
     }
 
     pub(super) fn wayland_fd(&mut self, n: u64, r: &[u64; 31]) -> Option<Result<u64>> {
-        if n == 56 && self.p.owner.pid == owner::PID {
+        if n == 56
+            && (self.p.owner.pid == owner::PID
+                || (cfg!(feature = "v0303-browser-wayland-chrome-selftest")
+                    && self.p.owner.pid == owner::GRAPHICS
+                    && self.admitted()))
+        {
             let mut path = [0; 288];
             let len = self.path(r[1], &mut path).ok()?;
             let fd = path[..len].strip_prefix(b"/proc/self/fd/")?;

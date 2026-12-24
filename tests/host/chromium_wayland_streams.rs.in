@@ -45,7 +45,7 @@ struct Fd {
 }
 struct Data {
     owner: owner::Registration,
-    broker: Option<wstream::Broker>,
+    broker: [Option<wstream::Broker>; if cfg!(feature = "v0303-browser-wayland-chrome-selftest") { 2 } else { 1 }],
     introductions: wstream::Introductions,
     gpu_mapping: Option<(u64, u64, u64)>,
     fd: [Option<Fd>; FDS],
@@ -158,6 +158,7 @@ mod user {
         owner.handle(4096, &mut msg).unwrap();
         let (args, mappings): (&[u8],&[(u64,u64,u64)]) = match role {
             2 => (b"/proc/self/exe\0--type=renderer\0", &[(65,2,1),(103,100,1),(66,3,1),(67,7,1),(4,1,1),(64,0,2),(10,0,3),(11,0,4)]),
+            3 if cfg!(feature = "v0303-browser-wayland-chrome-selftest") => (b"/proc/self/exe\0--type=utility\0--utility-sub-type=network.mojom.NetworkService\0--service-sandbox-type=network\0", &[(8,5,0),(11,103,0),(9,104,0),(14,7,0),(12,6,0),(13,10,0)]),
             3 => (b"/proc/self/exe\0--type=utility\0--utility-sub-type=network.mojom.NetworkService\0--service-sandbox-type=network\0", &[(8,5,0),(11,103,0),(9,104,0),(12,6,0),(13,10,0)]),
             4 => (b"/proc/self/exe\0--type=gpu-process\0", &[(8,5,0),(12,6,0),(13,10,0)]),
             _ => unreachable!(),
@@ -241,7 +242,7 @@ mod user {
         payload: &[u8],
         count: usize,
     ) -> Vec<u64> {
-        p.words(3000, &[0, 0, 3100, 1, 3200, 24, 0]);
+        p.words(3000, &[0, 0, 3100, 1, 3200, 32, 0]);
         p.words(3100, &[3300, 512]);
         p.words(3200, &[0, 0, 0]);
         assert_eq!(
@@ -305,6 +306,128 @@ mod user {
         rx.call(57, &received).unwrap();
     }
 
+    #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+    fn compositor_referral(
+        browser: &mut Process<'_>,
+        launch: u64,
+        render: &mut Process<'_>,
+        gpu: &mut Process<'_>,
+    ) {
+        let frame = |words: &[u32]| words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>();
+        let pair = |p: &mut Process<'_>| {
+            p.broker_pair(1, 1, 0, 128).unwrap();
+            [128, 132].map(|offset| {
+                let fd = u32::from_le_bytes(p.mem[offset..offset + 4].try_into().unwrap()) as u64;
+                p.call(25, &[fd, 4, 0x800]).unwrap();
+                fd
+            })
+        };
+        let refer = frame(&[
+            0x10010, 104, 0, 0, 0x20018, 0, 41, 0, 48, 0, 24, 0, 0, 0, 1, 0,
+            16, 1, 64, 0x10000, 24, 16, 8, 0, 1, 1,
+        ]);
+        let [service, far] = pair(render);
+        assert!(send_handles(render, 65, &refer, &[far]).is_err());
+        assert_eq!(send_handles(render, 65, b"service", &[far]), Ok(7));
+        let ordinary = receive_handles(browser, launch, b"service", 1)[0];
+        drop_stream(render, far);
+        let [remote, compositor] = pair(render);
+        assert!(send_handles(render, 65, b"service", &[remote]).is_err());
+        assert!(send_handles(render, 65, &refer, &[compositor]).is_err());
+        assert_eq!(send_handles(render, 65, &refer, &[remote]), Ok(104));
+        assert!(send_handles(render, 65, &refer, &[remote]).is_err());
+        let channel = receive_handles(browser, launch, &refer, 1)[0];
+        drop_stream(render, remote);
+
+        let name = |byte| [u32::from_le_bytes([byte; 4]); 4];
+        let mut connect = vec![0x30010, 312, 0, 0, 0x40018, 0, 0, 0, 144, 0, 88, 0];
+        connect.extend(name(5)); // referred compositor
+        connect.extend(name(1)); // broker
+        connect.extend(name(3)); // referring renderer
+        connect.extend([0, 0, 1, 0, 1, 2, 112, 128, 16, 1, 0, 0, 16, 1, 0, 0,
+                        32, 3, 176, 0x10000, 224, 0x10001, 248, 0x10002]);
+        let memory = [48, 40, 8, 1, 32, 128 << 10, 2, 0];
+        connect.extend(memory);
+        connect.extend(name(11));
+        connect.extend([24, 16, 8, 0, 1, 0]);
+        connect.extend(memory);
+        connect.extend(name(12));
+        let connect = frame(&connect);
+        let [a, b] = attach_pair(browser);
+        let extra = link_memory(browser);
+        let link = link_memory(browser);
+        let alias = browser.call(23, &[link]).unwrap();
+        let rights = [extra, b, link];
+        assert!(send_handles(browser, ordinary, &connect, &rights).is_err());
+        assert!(send_handles(browser, channel, &connect, &[link, b, link]).is_err());
+        for offset in [0, 16, 48, 64, 80, 120, 164, 212, 260, 276] {
+            let mut bad = connect.clone();
+            if offset == 48 {
+                bad[48..64].fill(3);
+            } else {
+                bad[offset] ^= 1;
+            }
+            assert!(send_handles(browser, channel, &bad, &rights).is_err(), "{offset}");
+        }
+        assert_eq!(send_handles(browser, channel, &connect, &rights), Ok(312));
+        assert!(send_handles(browser, channel, &connect, &rights).is_err());
+        let local = receive_handles(render, compositor, &connect, 3);
+        let mut accepted = vec![0x20010, 208, 0, 0, 0x50018, 0, 12, 0, 96, 0, 56, 0, 0, 0, 0, 1];
+        accepted.extend(name(5));
+        accepted.extend([0, 1, 80, 0, 16, 1, 0, 0, 24, 2, 120, 0x10000, 144, 0x10001,
+                         24, 16, 8, 0, 1, 0x10000]);
+        accepted.extend(memory);
+        accepted.extend(name(12));
+        let accepted = frame(&accepted);
+        let mut bad = accepted.clone();
+        bad[192] ^= 1;
+        assert!(send_handles(browser, launch, &bad, &[a, alias]).is_err());
+        assert_eq!(send_handles(browser, launch, &accepted, &[a, alias]), Ok(208));
+        let original = receive_handles(render, 65, &accepted, 2);
+        assert_eq!(render.wayland_memfd(local[2]), render.wayland_memfd(original[1]));
+        render.write(3300, b"node").unwrap();
+        assert_eq!(render.call(64, &[original[0], 3300, 4]), Ok(4));
+        assert_eq!(render.call(63, &[local[1], 3400, 4]), Ok(4));
+        assert_eq!(&render.mem[3400..3404], b"node");
+        assert!(send_handles(render, local[1], b"relay", &[local[0]]).is_err());
+        for fd in [a, b] {
+            drop_stream(browser, fd);
+        }
+        for fd in [extra, link, alias] {
+            browser.call(57, &[fd]).unwrap();
+        }
+
+        // The compositor's own GPU connection coexists with the primary
+        // renderer link. Transport modes are bound to the receiving node.
+        let [a, b] = attach_pair(browser);
+        let link = link_memory(browser);
+        let alias = browser.call(23, &[link]).unwrap();
+        let hello = ipcz_frame(5, Some(0), 9);
+        let mut reply = ipcz_frame(2, Some(1), 9);
+        assert_eq!(send_handles(browser, 8, &hello, &[a, link]), Ok(200));
+        assert!(send_handles(browser, channel, &reply, &[b, alias]).is_err());
+        reply[148..152].fill(0);
+        assert!(send_handles(browser, launch, &reply, &[b, alias]).is_err());
+        assert_eq!(send_handles(browser, channel, &reply, &[b, alias]), Ok(200));
+        let graphics = receive_handles(gpu, 5, &hello, 2);
+        let viz = receive_handles(render, compositor, &reply, 2);
+        exchange(gpu, graphics[0], render, viz[0]);
+        for fd in [a, b, ordinary, channel] {
+            drop_stream(browser, fd);
+        }
+        for fd in [link, alias] {
+            browser.call(57, &[fd]).unwrap();
+        }
+        drop_stream(gpu, graphics[0]);
+        gpu.call(57, &[graphics[1]]).unwrap();
+        for fd in [viz[0], original[0], local[1], service, compositor] {
+            drop_stream(render, fd);
+        }
+        for fd in [viz[1], original[1], local[0], local[2]] {
+            render.call(57, &[fd]).unwrap();
+        }
+    }
+
     fn greet(p: &mut Process<'_>, channel: u64, target: &mut Process<'_>, name: u8) {
         let hello = ipcz_frame(name, None, 10 + name);
         let region = link_memory(p);
@@ -324,7 +447,7 @@ mod user {
         shared_memory::host_ram(vec![0; cyxia_posix::shared_memory::PAGES * 4096].leak());
         let mut d = Data {
             owner: owner::Registration::install(4096, [1; 32], 42, owner::PID).unwrap(),
-            broker: None,
+            broker: Default::default(),
             introductions: wstream::Introductions::new(),
             gpu_mapping: None,
             fd: [None; FDS],
@@ -500,7 +623,7 @@ mod user {
             };
             Data {
                 owner: registration,
-                broker: None,
+                broker: Default::default(),
                 introductions: wstream::Introductions::new(),
                 gpu_mapping: None,
                 fd: [None; FDS],
@@ -702,6 +825,7 @@ mod user {
         assert!(graphics.broker_pair(2, 1, 0, 128).is_err());
         assert!(graphics.broker_pair(1, 1, 0, 4095).is_err());
         assert_eq!(graphics.broker_pair(1, 1, 0, 128), Ok(0));
+        #[cfg(not(feature = "v0303-browser-wayland-chrome-selftest"))]
         assert!(graphics.broker_pair(1, 1, 0, 128).is_err());
         let broker_local = u32::from_le_bytes(graphics.mem[128..132].try_into().unwrap()) as u64;
         let broker_remote = u32::from_le_bytes(graphics.mem[132..136].try_into().unwrap()) as u64;
@@ -971,6 +1095,8 @@ mod user {
             assert_eq!(render.call(62, &[rb[1], 0, 1]), Ok(8)); // same OFD
             assert!(send_handles(&mut graphics, 5, &hello_a, &[ga[0], ga[1]]).is_err());
             assert!(send_handles(&mut render, rb[0], b"relay", &[rb[1]]).is_err());
+            #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+            compositor_referral(&mut p, channel, &mut render, &mut graphics);
             // Two simultaneous links, opposite transmission order. Neither
             // endpoint may establish a direct GPU-to-Network route.
             let [net, far] = attach_pair(&mut p);

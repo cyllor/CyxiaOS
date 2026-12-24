@@ -1,0 +1,23 @@
+# A separate workspace keeps COSMIC's system-client and dlopen features
+# out of this static, pure-Rust client.
+[workspace]
+
+[package]
+name = "cyxia-chromium-launcher"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "chromium-launcher"
+path = "client.rs"
+
+[dependencies]
+libc = "=0.2.182"
+wayland-client = "=0.31.14"
+wayland-protocols = { version = "=0.32.13", features = ["client"] }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+strip = "symbols"

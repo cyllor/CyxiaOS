@@ -56,12 +56,16 @@ impl Connection {
 }
 
 impl UnixSockets {
-    fn checked_introduction(&self, grant: Introduction) -> Result<(usize, Pair), Errno> {
+    fn checked_introduction(
+        &self,
+        grant: Introduction,
+        local: bool,
+    ) -> Result<(usize, Pair), Errno> {
         let (index, side) = self.stream(grant.from, grant.stream)?;
         if side != usize::from(grant.side)
             || grant.actor == 0
             || grant.peer == 0
-            || grant.actor == grant.peer
+            || (grant.actor == grant.peer) != local
             || [grant.actor, grant.peer].contains(&grant.from)
             || grant.memory == 0
             || grant.description == 0
@@ -143,11 +147,26 @@ impl UnixSockets {
     /// The descriptor sender holds the same pool borrow from preflight,
     /// through the actual ticket send on a launch socket, until publication.
     pub fn check_introduction(&self, grant: Introduction) -> Result<(), Errno> {
-        self.checked_introduction(grant).map(|_| ())
+        self.checked_introduction(grant, false).map(|_| ())
     }
 
     pub fn offer_introduction(&mut self, grant: Introduction) -> Result<(), Errno> {
-        let (index, pair) = self.checked_introduction(grant)?;
+        self.publish_introduction(grant, false)
+    }
+
+    /// A referred thread-local ipcz node belongs to its referrer's process.
+    /// Keep the normal cross-process route disjoint, with identical freshness,
+    /// description, endpoint, ordering and attachment checks for both routes.
+    pub fn check_local_introduction(&self, grant: Introduction) -> Result<(), Errno> {
+        self.checked_introduction(grant, true).map(|_| ())
+    }
+
+    pub fn offer_local_introduction(&mut self, grant: Introduction) -> Result<(), Errno> {
+        self.publish_introduction(grant, true)
+    }
+
+    fn publish_introduction(&mut self, grant: Introduction, local: bool) -> Result<(), Errno> {
+        let (index, pair) = self.checked_introduction(grant, local)?;
         self.connections[index]
             .as_mut()
             .ok_or(Errno::Badf)?

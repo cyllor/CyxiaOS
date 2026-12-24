@@ -81,7 +81,7 @@ fn setup(stage:u8)->Group{
  file::CUSTODY.with(|c|*c.borrow_mut()=[0;16]);
  let owner=Space{actor:Identity{id:258,generation:7},root_pa:0x44000000,asid:21};
  let mut state=State::empty();state.stage=stage;
- if stage==9{state.exit_started=Some(125);state.exit_drained=true;state.failed=true;}
+ if stage==9{state.exit_started=Some(125);state.exit_fds_closed=true;state.exit_vm_retired=true;state.exit_drained=true;state.failed=true;}
  Group{owner,child:Space{actor:Identity{id:259,generation:7},..owner},dynamic:state,
   runtime:Runtime{legacy_retirement:Drain{phase:Phase::Done,group:true,actor:owner.actor,code:125,
    child_terminal:true,child_exit_at:42,context:0,fd:0,remaining:0,head:0,node:0,offset:0,pending:0}},

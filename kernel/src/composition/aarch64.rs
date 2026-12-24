@@ -4,8 +4,7 @@
     any(
         feature = "v0303-browser-x11-selftest",
         feature = "selftest",
-        feature = "large-memory",
-        feature = "full-os",
+        all(not(feature = "v0303-desktop-chrome-selftest"), any(feature = "large-memory", feature = "full-os")),
         feature = "openssh-server"
     )
 ))]
@@ -100,7 +99,7 @@ mod interrupts;
 #[cfg(feature = "net-selftest")]
 #[path = "../selftest/net_selftest.rs"]
 mod net_selftest;
-#[cfg(feature = "openssh-server")]
+#[cfg(any(feature = "openssh-server", feature = "v0303-desktop-chrome-selftest"))]
 #[path = "../desktop/network.rs"]
 mod network;
 #[cfg(not(feature = "selftest"))]

@@ -35,7 +35,7 @@ use cyxia_kernel_core::frames::{
 };
 use cyxia_posix::Errno;
 
-pub const PAGES: usize = 65536;
+pub const PAGES: usize = if cfg!(feature = "v0303-desktop-chrome-selftest") { 49152 } else { 65536 };
 pub const BYTES: u64 = PAGES as u64 * 4096;
 static mut METADATA: [FrameMeta; PAGES] = [FrameMeta::EMPTY; PAGES];
 // Derived availability only; never replaces the authoritative pool or ledger.

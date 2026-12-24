@@ -43,6 +43,9 @@ class Binding:
     files: int
     elfs: int
     base: int
+    # Exclusive end of the test guest's media window. The original board
+    # has 1 GiB of RAM and uses the default.
+    end: int = 0x80000000
 
 
 LEGACY = Binding(ROOT, CLOSURE, SHELL, 5334, 95, BASE)
@@ -71,12 +74,12 @@ def pack(package, extents, checker, output):
     return _pack(package, extents, checker, output, LEGACY)
 
 
-def _pack(package, extents, checker, output, binding, *, propose=False):
+def _pack(package, extents, checker, output, binding, *, propose=False, entry=ENTRY):
     checked = segmented.verify(extents, package, binding.closure, checker=checker)
     require(not checked["errors"] and checked["staged_objects"] == binding.elfs, "loader plan failed")
     graph = json.loads((package / "closure.json").read_bytes())
-    require(graph["entrypoints"] == [ENTRY] and graph["objects"][ENTRY]["sha256"] == binding.shell, "entry")
-    names = [ENTRY, LD] + sorted(graph["objects"].keys() - {ENTRY, LD}) + sorted(graph["assets"])
+    require(graph["entrypoints"] == [entry] and graph["objects"][entry]["sha256"] == binding.shell, "entry")
+    names = [entry, LD] + sorted(graph["objects"].keys() - {entry, LD}) + sorted(graph["assets"])
     objects = graph["objects"] | graph["assets"]
     require(len(names) == len(objects) == binding.files, "truncated closure")
     rows = []
@@ -88,7 +91,7 @@ def _pack(package, extents, checker, output, binding, *, propose=False):
             cursor = aligned(cursor)
         rows.append((name, cursor, item["bytes"], is_elf, bytes.fromhex(item["sha256"])))
         cursor += item["bytes"]
-    offset, pages, total = layout(len(rows), cursor, 0x80000000 - binding.base)
+    offset, pages, total = layout(len(rows), cursor, binding.end - binding.base)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         candidate = Path(tmp) / "media"
         with candidate.open("x+b") as stream:
@@ -126,18 +129,18 @@ def _pack(package, extents, checker, output, binding, *, propose=False):
             require(not binding.root and binding.base > BASE, "invalid profile proposal")
             with candidate.open("rb") as raw:
                 binding = replace(binding, root=sha256(raw.read(PAGE)).hexdigest())
-        result = verify(candidate, binding)
+        result = verify(candidate, binding, entry)
         os.link(candidate, output)
         return result
 
 
-def verify(path, binding=LEGACY):
+def verify(path, binding=LEGACY, entry=ENTRY):
     with path.open("rb") as stream:
-        require(PAGE <= path.stat().st_size <= 0x80000000 - binding.base, "invalid size")
+        require(PAGE <= path.stat().st_size <= binding.end - binding.base, "invalid size")
         with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as img:
             magic, rev, count, elfs, pages, start, size, closure, digest = HEAD.unpack_from(img)
             require((magic, rev, count, elfs, closure.hex()) == (MAGIC, 5, binding.files, binding.elfs, binding.closure), "identity")
-            require((start, pages, len(img)) == layout(count, size, 0x80000000 - binding.base), "bounds")
+            require((start, pages, len(img)) == layout(count, size, binding.end - binding.base), "bounds")
             signature(PUBLIC, img[:128], img[128:192])
             root = sha256(img[:PAGE]).hexdigest()
             require(root == binding.root, "unbound test media")
@@ -153,7 +156,7 @@ def verify(path, binding=LEGACY):
                 a, length, kind, n, h, key = ROW.unpack_from(img, PAGE + i*ROW.size)
                 name = key[:n].decode('ascii')
                 require(encode_name(name).ljust(192, b'\0') == key and name not in seen, "path")
-                require((i >= 2 or name == (ENTRY, LD)[i]) and kind == (i < elfs), "role")
+                require((i >= 2 or name == (entry, LD)[i]) and kind == (i < elfs), "role")
                 require((aligned(pos) if kind else pos) == a and a + length <= size, "range")
                 require(sha256(memoryview(img)[start+a:start+a+length]).digest() == h, "file digest")
                 if i == 0:
