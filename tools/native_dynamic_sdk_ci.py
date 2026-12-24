@@ -246,6 +246,8 @@ def run(args):
             if name.startswith(("CYXIA_", "CARGO_PROFILE_")) or name in (
                     "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"):
                 env.pop(name)
+        if "CYXIA_DYNAMIC_RUNNER" in os.environ:
+            env["CYXIA_DYNAMIC_RUNNER"] = os.environ["CYXIA_DYNAMIC_RUNNER"]
         inputs = output / "fixture"
         sdk, runtime = args.sdk.resolve(), args.runtime.resolve()
         clang = sdk / "clang/bin/clang"

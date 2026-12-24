@@ -1,0 +1,40 @@
+name: Maintain verified COSMIC input archives
+on:
+  push:
+    branches: ['ci/resume-content-shell-3d694279-j10']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: maintain-cosmic-inputs
+  cancel-in-progress: false
+
+jobs:
+  renew:
+    if: github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        key: [shell, static, evidence]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Check expiry and recover original bytes within 14 days of expiry
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_pinned_inputs.py ${{ matrix.key }} --maintain --output "$RUNNER_TEMP/pin"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: steps.pin.outputs.renew == 'true'
+        with:
+          name: ${{ steps.pin.outputs.name }}
+          path: ${{ runner.temp }}/pin/input.zip
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error

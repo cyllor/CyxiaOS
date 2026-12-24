@@ -113,7 +113,7 @@ const _: () = assert!(
         && cyxia_posix::unix::CONNECTIONS == 80
         && cyxia_posix::shared_memory::OBJECTS
             == if cfg!(feature = "v0303-desktop-chrome-selftest") {
-                96
+                128
             } else if cfg!(feature = "cosmic-notifications-applet-v1") {
                 48
             } else {

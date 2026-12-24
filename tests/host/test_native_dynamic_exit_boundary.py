@@ -151,11 +151,11 @@ class NativeDynamicExitBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         print(result.stdout)
 
-    def test_inline_old_behavior_fails_before_first_vm_call(self):
+    def test_inline_old_behavior_fails_before_descriptor_cleanup(self):
         result = execute("inline", ("--exact", "first_exit_turn_retains_context_without_vm_or_file_work"))
         self.assertEqual(result.returncode, 101, result.stdout + result.stderr)
-        self.assertIn("first exit turn must not invoke VM retirement", result.stderr)
-        print("inline old behavior RED: first exit turn invoked VM retirement")
+        self.assertIn("first exit turn must not close runtime files", result.stderr)
+        print("inline old behavior RED: first exit turn closed runtime files")
 
     def test_repeating_completed_thread_cleanup_is_rejected(self):
         result = execute("repeat_thread", ("--exact", "fresh_paid_turns_resume_same_exit_without_el0_or_repeated_thread_cleanup"))

@@ -259,6 +259,79 @@ def mark_treatment_invalid(result, reason):
     return False
 
 
+def core_siblings(cpu):
+    topology = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")
+    siblings = topology.read_text().strip()
+    if not siblings:
+        raise ValueError("empty CPU topology")
+    return siblings
+
+
+def timing_cores(pid):
+    """Dedicated runner only. Use distinct cores and leave one for collection."""
+    cores = {}
+    for cpu in sorted(os.sched_getaffinity(pid)):
+        cores.setdefault(core_siblings(cpu), cpu)
+        if len(cores) == 6:
+            break
+    if len(cores) < 6:
+        raise ValueError("six independent cores required on the dedicated timing host")
+    return list(cores.values())
+
+
+def pin_timing_threads(pid, vcpus):
+    return bind_tcg_threads(pid, vcpus, timing_cores(pid), dedicated=True)
+
+
+def bind_tcg_threads(pid, vcpus, cpus, *, dedicated=False):
+    """Separate the four TCG workers even when main has to share the host."""
+    ids = {row["comm"]: row["tid"] for row in vcpus}
+    expected = [f"CPU {n}/TCG" for n in range(4)]
+    if len(vcpus) != 4 or set(ids) != set(expected) or len({pid, *ids.values()}) != 5:
+        raise ValueError("unexpected TCG thread identities")
+    return bind_worker_ids(pid, [ids[name] for name in expected], cpus, dedicated=dedicated)
+
+
+def bind_worker_ids(pid, tids, cpus, *, dedicated):
+    if len(tids) != 4 or len({pid, *tids}) != 5:
+        raise ValueError("four distinct vCPU workers required")
+    threads = {"main": pid} if dedicated else {}
+    threads.update({f"vcpu{n}": tid for n, tid in enumerate(tids)})
+    if len(set(cpus[:len(threads)])) < len(threads):
+        raise ValueError("insufficient distinct CPUs for TCG workers")
+    assigned = dict(zip(threads, cpus))
+    for role, tid in threads.items():
+        os.sched_setaffinity(tid, {assigned[role]})
+        if os.sched_getaffinity(tid) != {assigned[role]}:
+            raise ValueError(f"failed affinity readback for {role}")
+    return assigned
+
+
+def bind_qmp_workers(qmp, pid, deadline, result, *, dedicated):
+    """Check QMP's actual CPU-to-TID map against the launched Linux process."""
+    limit = min(deadline, time.monotonic() + RENICE_VCPU_WAIT_SECONDS)
+    while time.monotonic() < limit:
+        rows = qmp.execute("query-cpus-fast")
+        if not isinstance(rows, list) or len(rows) > 4 or any(
+                not isinstance(row, dict) or type(row.get("cpu-index")) is not int
+                or row["cpu-index"] not in range(4) or type(row.get("thread-id")) is not int
+                for row in rows):
+            raise ValueError("invalid QMP CPU inventory")
+        ids = {row["cpu-index"]: row["thread-id"] for row in rows}
+        if len(ids) != len(rows):
+            raise ValueError("duplicate QMP CPU index")
+        result["qemu_vcpu_tids"] = ids
+        if len(ids) == 4 and min(ids.values()) > 0:
+            tids = [ids[index] for index in range(4)]
+            task = Path(f"/proc/{pid}/task")
+            if not all((task / str(tid)).is_dir() for tid in tids):
+                raise ValueError("QMP vCPU thread outside launched QEMU")
+            cpus = timing_cores(pid) if dedicated else sorted(os.sched_getaffinity(pid))
+            return bind_worker_ids(pid, tids, cpus, dedicated=dedicated)
+        time.sleep(.01)
+    raise ValueError("four QMP vCPU threads did not become ready")
+
+
 def renice_main_after_vcpu_ready(pid, result, timeout=RENICE_VCPU_WAIT_SECONDS):
     """Raise only tid==pid, after the four vCPU threads already exist.
 
@@ -291,6 +364,17 @@ def renice_main_after_vcpu_ready(pid, result, timeout=RENICE_VCPU_WAIT_SECONDS):
             result, "expected 4 vCPU threads, found %d" % len(vcpus_before))
     if any(row["nice"] != 0 for row in vcpus_before):
         return mark_treatment_invalid(result, "a vCPU thread has non-zero nice before renice")
+    if os.environ.get("CYXIA_RT_RUNNER") == "self-hosted":
+        try:
+            result["qemu_thread_affinity"] = pin_timing_threads(pid, vcpus_before)
+        except (OSError, ValueError) as exc:
+            return mark_treatment_invalid(result, f"dedicated runner affinity failure: {exc}")
+    elif os.environ.get("CYXIA_RT_RUNNER") == "github-hosted":
+        try:
+            result["qemu_thread_affinity"] = bind_tcg_threads(
+                pid, vcpus_before, sorted(os.sched_getaffinity(pid)))
+        except (OSError, ValueError) as exc:
+            return mark_treatment_invalid(result, f"hosted runner affinity failure: {exc}")
     result["qemu_main_renice_requested_nice"] = -10
     result["qemu_renice_monotonic"] = time.monotonic()
     command_started = time.monotonic()

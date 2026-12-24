@@ -1299,6 +1299,13 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
             result["guest_execution"] = True
             qmp.execute("qmp_capabilities")
+            runner = os.environ.get("CYXIA_DYNAMIC_RUNNER")
+            if runner in ("github-hosted", "self-hosted"):
+                # Wait for QMP's live worker IDs inside the capture deadline.
+                # The greeting alone does not guarantee Linux thread names.
+                import verify_v0303_realtime_default as rt
+                result["qemu_thread_affinity"] = rt.bind_qmp_workers(
+                    qmp, proc.pid, deadline, result, dedicated=runner == "self-hosted")
             report_polling_started = False
             while time.monotonic() < deadline:
                 serial_read()

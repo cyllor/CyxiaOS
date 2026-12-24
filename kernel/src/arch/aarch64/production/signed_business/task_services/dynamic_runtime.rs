@@ -142,6 +142,8 @@ pub(super) struct State {
     library_placeholder: [bool; OBJECTS],
     library_loaded: [bool; OBJECTS],
     exit_started: Option<u8>,
+    exit_fds_closed: bool,
+    exit_vm_retired: bool,
     exit_drained: bool,
     first_entry: Option<u64>,
 }
@@ -174,6 +176,8 @@ impl State {
             library_placeholder: [false; OBJECTS],
             library_loaded: [false; OBJECTS],
             exit_started: None,
+            exit_fds_closed: false,
+            exit_vm_retired: false,
             exit_drained: false,
             first_entry: None,
         }
@@ -643,19 +647,27 @@ impl Group {
         if self.dynamic.pending.is_some() {
             return Err(Errno::Again);
         }
-        self.runtime.descriptors_mut(0).ok_or(Errno::Conflict)?
-            .close_runtime_files().map_err(|_| Errno::Conflict)?;
-        let space = self.owner;
-        self.vm
-            .with_space(self.vm.root_key(), |vm| vm.try_retire_step())?;
-        let usage = self
-            .vm
-            .with_space(self.vm.root_key(), |vm| Ok(vm.linux_retirement_usage()))?;
-        observe(17, usage.0);
-        if usage != (0, 0) {
-            return Err(Errno::Conflict);
+        // Each successful transition consumes this continuation's grant.
+        // In particular, do not rescan OPEN_MAX on every VM page or FILE
+        // retry, or combine a terminal VM batch with the first FILE poll.
+        if !self.dynamic.exit_fds_closed {
+            self.runtime.descriptors_mut(0).ok_or(Errno::Conflict)?
+                .close_runtime_files().map_err(|_| Errno::Conflict)?;
+            self.dynamic.exit_fds_closed = true;
+            return Ok(false);
         }
-        self.dynamic.reservations.fill(None);
+        if !self.dynamic.exit_vm_retired {
+            self.vm.with_space(self.vm.root_key(), |vm| vm.try_retire_step())?;
+            let usage = self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.linux_retirement_usage()))?;
+            observe(17, usage.0);
+            if usage != (0, 0) {
+                return Err(Errno::Conflict);
+            }
+            self.dynamic.reservations.fill(None);
+            self.dynamic.exit_vm_retired = true;
+            return Ok(false);
+        }
+        let space = self.owner;
         if !self.dynamic.exit_drained {
             match file::poll_drain_execution_after_vm_retirement(
                 space.actor.generation,
@@ -663,7 +675,10 @@ impl Group {
                 space.root(),
                 space.asid,
             ) {
-                Ok(true) => self.dynamic.exit_drained = true,
+                Ok(true) => {
+                    self.dynamic.exit_drained = true;
+                    return Ok(false);
+                }
                 Ok(false) => return Ok(false),
                 Err(error) if file_errno(error) == -11 => return Ok(false),
                 Err(_) => return Err(Errno::Conflict),
@@ -674,6 +689,7 @@ impl Group {
         // above has returned terminal after VM retirement.
         if let Some(mut lease) = self.dynamic.file_read.take() {
             lease.finish().map_err(|_| Errno::Conflict)?;
+            return Ok(false);
         }
         for index in 0..OBJECTS {
             if let Some(mapping) = self.dynamic.mappings[index].as_mut() {
@@ -731,7 +747,8 @@ impl Group {
             | (u64::from(state.reservations.iter().any(Option::is_some)) << 4)
             | (u64::from(state.file_read.is_some()) << 5)
             | (u64::from(self.runtime.descriptors(0).is_some_and(|table| table.runtime_descriptors() != 0)) << 6)
-            | (u64::from(state.exit_started.is_none() || !state.exit_drained) << 7);
+            | (u64::from(state.exit_started.is_none() || !state.exit_fds_closed
+                || !state.exit_vm_retired || !state.exit_drained) << 7);
         if outstanding != 0 {
             fatal(0x5344_0000 | stage | outstanding);
         }

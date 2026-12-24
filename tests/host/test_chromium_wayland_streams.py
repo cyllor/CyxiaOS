@@ -12,6 +12,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class WaylandStreams(unittest.TestCase):
     def test_native_rights_with_shared_descriptions(self):
+        self.run_streams(chrome=False)
+
+    def test_full_chrome_compositor_referral(self):
+        self.run_streams(chrome=True)
+
+    def run_streams(self, *, chrome):
         with tempfile.TemporaryDirectory(prefix="cyx-wayland-") as directory:
             folder = Path(directory)
             source = folder / "wayland.rs"
@@ -65,6 +71,8 @@ pub fn host_ram(bytes: &'static mut [u8]) {
             rustc = [os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test", str(source),
                      "--cfg", 'feature="v0303-browser-wayland-selftest"', "--cfg", 'feature="ported"',
                      "-o", str(binary)]
+            if chrome:
+                rustc.extend(["--cfg", 'feature="v0303-browser-wayland-chrome-selftest"'])
             for row in map(json.loads, build.stdout.splitlines()):
                 name = row.get("target", {}).get("name", "")
                 if row.get("reason") == "compiler-artifact" and name.replace("_", "-") in packages:

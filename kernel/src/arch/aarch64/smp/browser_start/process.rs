@@ -1767,8 +1767,6 @@ fn prepare(
         b"--window-size=800,560",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--window-position=48,48",
-        #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
-        b"--disable-threaded-compositing",
         #[cfg(all(
             feature = "v0303-browser-wayland-selftest",
             not(feature = "v0303-browser-wayland-chrome-selftest")
