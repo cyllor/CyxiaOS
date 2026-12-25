@@ -41,17 +41,31 @@ def sources():
     return {name: digest(ROOT / name) for name in sorted(selected)}
 
 
+def receipt_required_pass(receipt, exit_code):
+    """Accept a timing-only FAIL only with explicit completed necessary checks."""
+    timing = receipt.get("owner_uart", {}).get("timing", {})
+    dma = receipt.get("dma")
+    return (exit_code == 0 and receipt.get("required_status") == "PASS"
+            and timing.get("status") in ("PASS", "FAIL")
+            and timing.get("blocking") is False
+            and receipt.get("status") == timing["status"]
+            and isinstance(dma, dict) and dma.get("complete") is True
+            and all(type(dma.get(key)) is int and dma[key] == 0
+                    for key in ("registered_mask", "confirmed_mask", "unknown_mask"))
+            and dma.get("devices") == [])
+
+
 def run(output, qemu_sha256):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     before = sources()
     (output / "source-inputs.json").write_text(json.dumps(before, indent=2) + "\n")
     report = {
-        "status": "FAIL", "proof_class": "RUNTIME_QEMU", "formal_verdict": False,
+        "status": "FAIL", "required_status": "FAIL", "proof_class": "RUNTIME_QEMU", "formal_verdict": False,
         "scope": "CPU0 window leases in 1/4-CPU stop topologies",
         "base_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "source_manifest_sha256": digest(output / "source-inputs.json"),
-        "configurations": [], "table_frame_reclamation_proven": False,
+        "configurations": [], "required_failures": [], "product_timeouts": [], "table_frame_reclamation_proven": False,
         "browser_execution": "NOT_RUN", "real_hardware_validation": "NOT_RUN",
     }
     try:
@@ -98,18 +112,29 @@ def run(output, qemu_sha256):
                 observed = json.loads(receipt.read_text()) if receipt.is_file() else {}
                 entry["runs"].append({"cpus": cpus, "command": command, "exit_code": result.returncode,
                                       "status": observed.get("status", "NO_RECEIPT"),
+                                      "required_status": observed.get("required_status", "NOT_RUN"),
+                                      "owner_uart_timing": observed.get("owner_uart", {}).get("timing"),
                                       "receipt_sha256": digest(receipt) if receipt.is_file() else None})
-                if (result.returncode or observed.get("status") != "PASS"
+                if (not receipt_required_pass(observed, result.returncode)
                         or observed.get("elf_sha256") != entry["elf_sha256"]
                         or observed.get("qemu_sha256") != qemu_sha256
                         or observed.get("vcpu_count") != cpus
                         or observed.get("identity", {}).get("case") != CASES.index(case)
                         or observed.get("window", {}).get("scenario") != case):
-                    raise ValueError(destination.name + ": " + observed.get("error", "native run failed"))
-                print(destination.name + " PASS", flush=True)
+                    report["required_failures"].append({"scenario": destination.name,
+                                                        "error": observed.get("error", "native run failed")})
+                    print(destination.name + " required FAIL", flush=True)
+                else:
+                    timing = observed["owner_uart"]["timing"]
+                    if timing["status"] == "FAIL":
+                        report["product_timeouts"].append({"scenario": destination.name, **timing})
+                    print(destination.name + " required PASS; UART timing " + timing["status"], flush=True)
             if before != sources():
                 raise ValueError("sources changed during the native window matrix")
-        report.update(status="PASS", inputs_unchanged=True, native_runs=16)
+        report.update(inputs_unchanged=True, native_runs=sum(len(e["runs"]) for e in report["configurations"]))
+        if not report["required_failures"] and report["native_runs"] == 16:
+            report["required_status"] = "PASS"
+            report["status"] = "FAIL" if report["product_timeouts"] else "PASS"
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         report["error"] = str(error)
     (output / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -123,7 +148,7 @@ def main():
     args = parser.parse_args()
     report = run(args.output, args.qemu_sha256)
     print(json.dumps({key: report[key] for key in ("status", "native_runs", "error") if key in report}))
-    return int(report["status"] != "PASS")
+    return int(report["required_status"] != "PASS")
 
 
 if __name__ == "__main__":

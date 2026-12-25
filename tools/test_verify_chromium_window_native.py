@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from verify_chromium_window_native import native_argv, validate_native_record
-from verify_v020_panic_stop import PAGE, RAM_BASE, READONLY_RAM_PAGE, check_empty_root
+from verify_v020_panic_stop import PAGE, RAM_BASE, READONLY_RAM_PAGE, check_empty_root, uart_timing
+from chromium_window_native_ci import receipt_required_pass
 
 
 HIGH = 0xFFFFFFC000000000
@@ -53,6 +54,44 @@ def validate(parts, cpus=1):
     return validate_native_record(
         struct.pack("<32Q", *words) + bytes(4096 - 256),
         struct.pack("<7Q", *scratch), struct.pack("<2Q", *slots), identity, cpus)
+
+
+class WindowTimingSeparationTests(unittest.TestCase):
+    def test_exact_product_timeout_boundaries(self):
+        for elapsed, status, severity in (
+                (999, "PASS", None), (1000, "PASS", None), (1001, "FAIL", "record"),
+                (1199, "FAIL", "record"), (1200, "FAIL", "general"),
+                (1499, "FAIL", "general"), (1500, "FAIL", "severe")):
+            with self.subTest(elapsed=elapsed):
+                result = uart_timing(elapsed, 100000)
+                self.assertEqual((result["status"], result["severity"]), (status, severity))
+                self.assertFalse(result["blocking"])
+        historical = uart_timing(9530397 - 2724669, 62500000)
+        self.assertEqual(historical["severity"], "severe")
+        self.assertAlmostEqual(historical["excess_percent"], 988.91648)
+        for elapsed, hz in ((-1, 100000), (1, 99)):
+            with self.assertRaises(ValueError):
+                uart_timing(elapsed, hz)
+
+    def test_only_completed_required_checks_can_pass_with_a_timeout(self):
+        dma = {"registered_mask": 0, "confirmed_mask": 0, "unknown_mask": 0,
+               "complete": True, "devices": []}
+        receipt = {"status": "FAIL", "required_status": "PASS",
+                   "owner_uart": {"timing": uart_timing(1500, 100000)}, "dma": dma}
+        self.assertTrue(receipt_required_pass(receipt, 0))
+        self.assertFalse(receipt_required_pass(receipt, 1))
+        for key in ("required_status", "owner_uart", "dma"):
+            incomplete = dict(receipt)
+            del incomplete[key]
+            self.assertFalse(receipt_required_pass(incomplete, 0))
+        self.assertFalse(receipt_required_pass(dict(receipt, required_status="FAIL"), 0))
+        self.assertFalse(receipt_required_pass(dict(receipt, status="PASS"), 0))
+        for invalid_dma in ({}, {"registered_mask": 0}, dict(dma, complete=False),
+                            dict(dma, unknown_mask=1), dict(dma, confirmed_mask=1),
+                            dict(dma, registered_mask=1), dict(dma, devices=[{}]),
+                            dict(dma, registered_mask=False)):
+            with self.subTest(dma=invalid_dma):
+                self.assertFalse(receipt_required_pass(dict(receipt, dma=invalid_dma), 0))
 
 
 class NativeWindowEvidenceTests(unittest.TestCase):

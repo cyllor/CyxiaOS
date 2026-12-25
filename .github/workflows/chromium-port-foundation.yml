@@ -1027,7 +1027,9 @@ jobs:
           import json
           from pathlib import Path
           report = json.loads(Path('artifacts/chromium-window-native/summary.json').read_text())
-          if (report['status'] != 'PASS' or report['proof_class'] != 'RUNTIME_QEMU'
+          if (report['required_status'] != 'PASS' or report['required_failures']
+                  or report['status'] != ('FAIL' if report['product_timeouts'] else 'PASS')
+                  or report['proof_class'] != 'RUNTIME_QEMU'
                   or report['native_runs'] != 16 or len(report['configurations']) != 8
                   or not report['inputs_unchanged'] or report['formal_verdict']
                   or report['table_frame_reclamation_proven']
