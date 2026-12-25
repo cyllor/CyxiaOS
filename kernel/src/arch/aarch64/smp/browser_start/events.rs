@@ -26,6 +26,13 @@ impl Process<'_> {
                 feature = "v0303-browser-wayland-selftest"
             ))]
             STREAM => browser_unix::inspect(|pool| self.stream_poll(pool, fd)),
+            #[cfg(all(
+                feature = "v0303-desktop-chrome-selftest",
+                feature = "v0303-cosmic-net-internet"
+            ))]
+            INET => crate::network::poll_nonconsuming(self.p.owner.pid as u32, f.pos)
+                .map(|bits| bits as u16)
+                .map_err(|e| -(e as i64)),
             _ => Ok(0x145),
         }
     }
@@ -40,12 +47,23 @@ impl Process<'_> {
         if self.get(ep)?.index != EPOLL || ep == fd {
             return Err(-22);
         }
+        #[cfg(all(
+            feature = "v0303-desktop-chrome-selftest",
+            feature = "v0303-cosmic-net-internet"
+        ))]
+        let inet = self.get(fd).is_ok_and(|f| f.index == INET);
+        #[cfg(not(all(
+            feature = "v0303-desktop-chrome-selftest",
+            feature = "v0303-cosmic-net-internet"
+        )))]
+        let inet = false;
         if !self.ipc.exists(fd)
             && self.get(fd)?.index != EVENT
             && !(cfg!(any(
                 feature = "v0303-browser-x11-selftest",
                 feature = "v0303-browser-wayland-selftest"
             )) && self.get(fd)?.index == STREAM)
+            && !inet
         {
             return Err(-1);
         }
@@ -80,6 +98,15 @@ impl Process<'_> {
             feature = "v0303-browser-wayland-selftest"
         ))]
         let allowed = if self.get(fd).is_ok_and(|f| f.index == STREAM) {
+            allowed | cyxia_posix::epoll::RDHUP
+        } else {
+            allowed
+        };
+        #[cfg(all(
+            feature = "v0303-desktop-chrome-selftest",
+            feature = "v0303-cosmic-net-internet"
+        ))]
+        let allowed = if inet {
             allowed | cyxia_posix::epoll::RDHUP
         } else {
             allowed

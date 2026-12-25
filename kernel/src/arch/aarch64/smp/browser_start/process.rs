@@ -28,6 +28,12 @@ mod role_runtime;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 #[path = "role_syscalls.rs"]
 mod role_syscalls;
+#[cfg(all(
+    feature = "v0303-desktop-chrome-selftest",
+    feature = "v0303-cosmic-net-internet"
+))]
+#[path = "inet.rs"]
+mod inet;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 #[path = "wstream.rs"]
 mod wstream;
@@ -52,6 +58,11 @@ pub(super) const FDS: usize = 256;
 const URANDOM: usize = FILES;
 const EVENT: usize = FILES + 1;
 const STREAM: usize = FILES + 3;
+#[cfg(all(
+    feature = "v0303-desktop-chrome-selftest",
+    feature = "v0303-cosmic-net-internet"
+))]
+pub(super) const INET: usize = FILES + 4;
 const CPUINFO: usize = 1_800_000;
 const DATA_BYTES: u64 = 32 << 20;
 
@@ -114,6 +125,14 @@ struct Data {
     started: bool,
     #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
     profile: Option<&'static mut profile_store::Store>,
+    // The fixed transport's UDP sockets are unconnected. Remember the peer
+    // selected by Linux's connect(2) in the browser-side descriptor table so
+    // subsequent send/write calls can use the same user-visible semantics.
+    #[cfg(all(
+        feature = "v0303-desktop-chrome-selftest",
+        feature = "v0303-cosmic-net-internet"
+    ))]
+    inet_peer: [Option<([u8; 4], u16)>; FDS],
     scratch: scratch::Scratch,
     fd: [Option<Fd>; FDS],
     threads: &'static mut [Thread; TASKS],
@@ -828,6 +847,13 @@ impl Process<'_> {
     ) -> Result<u64> {
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         if self.p.profile.is_some() && let Some(result)=self.profile_call(n,r) { return result; }
+        #[cfg(all(
+            feature = "v0303-desktop-chrome-selftest",
+            feature = "v0303-cosmic-net-internet"
+        ))]
+        if let Some(result) = self.inet_syscall(n, r) {
+            return result;
+        }
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if let Some(result) = self.role_syscall(n, r) {
             return result;
@@ -937,6 +963,15 @@ impl Process<'_> {
                         feature = "v0303-browser-wayland-selftest"
                     ))]
                     4 if f.index == STREAM && c & !0x802 == 0 => {
+                        self.p.fd[a as usize].as_mut().unwrap().flags =
+                            (f.flags & !0x800) | (c & 0x800);
+                        Ok(0)
+                    }
+                    #[cfg(all(
+                        feature = "v0303-desktop-chrome-selftest",
+                        feature = "v0303-cosmic-net-internet"
+                    ))]
+                    4 if f.index == INET && c & !0x802 == 0 => {
                         self.p.fd[a as usize].as_mut().unwrap().flags =
                             (f.flags & !0x800) | (c & 0x800);
                         Ok(0)
@@ -1354,6 +1389,15 @@ impl Process<'_> {
                             cyxia_posix::unix::Handle::from_raw(f.pos),
                         )
                         .map_err(|e| -(e as i64))?;
+                }
+                #[cfg(all(
+                    feature = "v0303-desktop-chrome-selftest",
+                    feature = "v0303-cosmic-net-internet"
+                ))]
+                if f.index == INET {
+                    crate::network::close(self.p.owner.pid as u32, f.pos)
+                        .map_err(|e| -(e as i64))?;
+                    self.p.inet_peer[a as usize] = None;
                 }
                 self.unwatch(a);
                 #[cfg(any(
@@ -1814,7 +1858,16 @@ fn prepare(
             feature = "v0303-browser-x11-selftest",
             feature = "v0303-browser-wayland-selftest"
         ))]
-        include_bytes!("page.url"),
+        // Keep the one available renderer free of a committed data URL
+        // when a tester will supply the first real site via the omnibox.
+        if cfg!(all(
+            feature = "v0303-desktop-chrome-selftest",
+            feature = "v0303-cosmic-net-internet"
+        )) {
+            b"about:blank"
+        } else {
+            include_bytes!("page.url")
+        },
     ];
     let child_argv: &[&[u8]] = &[entry, b"--type=zygote"];
     let argv = if pid == owner::CHILD {
@@ -1920,6 +1973,11 @@ fn prepare(
         watches: [None; events::LIMIT],
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         profile: None,
+        #[cfg(all(
+            feature = "v0303-desktop-chrome-selftest",
+            feature = "v0303-cosmic-net-internet"
+        ))]
+        inet_peer: [None; FDS],
         scratch: scratch::Scratch::new(),
         fd: [None; FDS],
         threads,
