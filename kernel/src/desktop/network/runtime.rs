@@ -267,6 +267,9 @@ pub fn set_keepalive(owner: u32, raw: u64, enabled: bool) -> Result<(), Errno> {
 pub fn read(owner: u32, raw: u64, out: &mut [u8]) -> Result<usize, Errno> {
     with(|s| s.read(owner, raw, out))
 }
+pub fn peek(owner: u32, raw: u64, out: &mut [u8]) -> Result<usize, Errno> {
+    with(|s| s.peek(owner, raw, out))
+}
 pub fn write(owner: u32, raw: u64, bytes: &[u8]) -> Result<usize, Errno> {
     with(|s| s.write(owner, raw, bytes))
 }
