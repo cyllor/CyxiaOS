@@ -125,6 +125,31 @@ fn authority_addresses_generation_and_accept_owner_are_enforced() {
 }
 
 #[test]
+fn tcp_peek_distinguishes_idle_data_and_eof_without_consuming() {
+    let (mut s, _) = service();
+    let mut now = 0;
+    let (_, client, server) = pair(&mut s, &mut now);
+    let mut buf = [0; 4];
+    assert_eq!(s.peek(33, server, &mut buf), Err(Errno::Again));
+    assert!(s.peek(22, server, &mut buf).is_err());
+    assert_eq!(s.write(22, client, b"test"), Ok(4));
+    pump(&mut s, &mut now);
+    let events = s.poll_nonconsuming(33, server).unwrap();
+    for _ in 0..2 {
+        assert_eq!(s.peek(33, server, &mut buf[..1]), Ok(1));
+        assert_eq!(buf[0], b't');
+        assert_eq!(s.poll_nonconsuming(33, server), Ok(events));
+    }
+    assert_eq!(s.read(33, server, &mut buf), Ok(4));
+    assert_eq!(&buf, b"test");
+    assert_eq!(s.peek(33, server, &mut buf), Err(Errno::Again));
+    s.shutdown(22, client, 1).unwrap();
+    pump(&mut s, &mut now);
+    assert_eq!(s.peek(33, server, &mut buf), Ok(0));
+    assert_eq!(s.read(33, server, &mut buf), Ok(0));
+}
+
+#[test]
 fn readiness_is_nonconsuming_and_new_data_has_edges_while_already_readable() {
     let (mut s, _) = service();
     let mut now = 0;
