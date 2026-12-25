@@ -1,0 +1,560 @@
+{
+  "revision": "R7.10",
+  "scope": "offline design indexes only; not executable OS policy or runtime",
+  "feature_facts": {
+    "ISA_EXTENSION": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "DEVICE": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "DYNAMIC_CONTROL": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "TOPOLOGY_CHANGE": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "AGENT_ATTRIBUTION": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "LOCALITY_OPT": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "GRAPH_CPU": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "GRAPH_DEVICE": {
+      "parents": [
+        "CPU",
+        "DEVICE"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "CPU_BATCH": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "POLICY_TUNING": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "SHARED_COW": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "KV_CPU": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "KV_DEVICE": {
+      "parents": [
+        "CPU",
+        "DEVICE"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "COLD_ANON": {
+      "parents": [
+        "CPU",
+        "PLATFORM_IO"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "IO_EXTENSION": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "IO_SHARED_BATCH": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "GRAPH_CPU_STREAM": {
+      "parents": [
+        "CPU",
+        "GRAPH_CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "NETWORK": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "WORKSPACE_COW": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "SEALED_OUTPUT": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "EXTERNAL_BUILDER": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "DURABLE_ROOT": {
+      "parents": [
+        "CPU",
+        "PLATFORM_IO"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "SNAPSHOT": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "EXTERNAL_RECEIPT": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "INFLIGHT_CUT": {
+      "parents": [
+        "CPU",
+        "SNAPSHOT"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "APP_LOGICAL_RESTORE": {
+      "parents": [
+        "CPU",
+        "SNAPSHOT"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "POWER_TRANSITION": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "PROTOCOL_POOL": {
+      "parents": [
+        "CPU",
+        "NETWORK"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "NETWORK_STREAM": {
+      "parents": [
+        "CPU",
+        "NETWORK"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "REMOTE_COMPUTE_STREAM": {
+      "parents": [
+        "CPU",
+        "NETWORK"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "PLATFORM_IO": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "MEDIA": {
+      "parents": [
+        "CPU",
+        "PLATFORM_IO"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "CROSS_DOMAIN_MEASURE": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "SENSORS": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "THERMAL_POLICY": {
+      "parents": [
+        "CPU",
+        "SENSORS"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "ATTACHED": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "ASSISTED": {
+      "parents": [
+        "CPU",
+        "ATTACHED"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "SHADOW_ADVICE": {
+      "parents": [
+        "CPU",
+        "ATTACHED"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "ATTACHED_DIAG": {
+      "parents": [
+        "CPU",
+        "ATTACHED"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "ATTACHMENT_DRAIN": {
+      "parents": [
+        "CPU",
+        "ATTACHED"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "CHILD_GRANT": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "BUNDLE": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "FULL_TRACE": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "INTEGRATED_MEASURE": {
+      "parents": [
+        "CPU"
+      ],
+      "meaning": "declared actual workload functionality, not observed support/result",
+      "authority": "actual owner/Profile/source; null until frozen"
+    },
+    "GRAPH_DEVICE_STREAM": {
+      "parents": [
+        "CPU",
+        "GRAPH_DEVICE"
+      ],
+      "meaning": "actual device stream selected in test scenario, no new stage/slice",
+      "authority": "F02/F04 actual profile"
+    }
+  },
+  "CPU": {
+    "meaning": "actual ordinary CPU scope",
+    "authority": "F01/F15 actual profile"
+  },
+  "predicate_schema": {
+    "operators": [
+      "fact",
+      "all",
+      "any"
+    ],
+    "logic": "strong Kleene; explicit false not absence; unknown is null",
+    "case_intent": "selected scenario; separate from support observation, expected result and readiness",
+    "case_disposition": "intent false source-bound N/A; true+false feature CONFIG_CONFLICT; unknown NOT_RUN; true selected, still no PASS",
+    "conditional_edge": "source scope AND actual direct consumption; target checked separately; false needs documented non-consumption",
+    "required_edge": "source scope cannot be overridden; target false conflict; target unknown blocked",
+    "fact_sources": {
+      "case_scope": "F15 frozen scenario",
+      "actual_consumes": "actual owner/specific implementation dependency, false requires evidence",
+      "original_scope": "original registry scope",
+      "selected_browser_slice": "actual consumer stage intent",
+      "direct_browser_dependency": "original case direct dependency with source rationale",
+      "planned_affected_owner_switch": "actual planned capability transition before execution",
+      "planned_affected_owner_rollback_enable": "actual planned reverse enable before execution",
+      "affected_owner_switch_in_current_slice": "declared affected exit scope",
+      "benchmark_scope": "F15 planned workload",
+      "workload_scope": "workload feature/claim, not measurement probe"
+    }
+  },
+  "browser_checkpoints": {
+    "BP-C01": {
+      "producer": "BASELINE",
+      "consumer": "B0",
+      "timing": "admission",
+      "proof_kind": "DESIGN_INPUT",
+      "condition": "绑定已确认版本、当前切片范围和规范所有者；不要求后续浏览器运行结果。",
+      "source_status": "UNBOUND",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1045
+    },
+    "BP-C02": {
+      "producer": "B0",
+      "consumer": "B0",
+      "timing": "exit",
+      "proof_kind": "SOURCE_IDENTITY",
+      "condition": "固定当前切片源码/依赖/工具链/Profile/工作流分母/判定器身份；尚未选择的实际值继续 UNBOUND。",
+      "source_status": "UNBOUND",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1046
+    },
+    "BP-C03": {
+      "producer": "B0",
+      "consumer": "B0",
+      "timing": "exit",
+      "proof_kind": "DESIGN_INPUT",
+      "condition": "形成 BA-01..05 的当前切片接口、状态/权限/失败语义、VA 图、JIT 接点、继承矩阵、网页主体映射及有限试验配置。",
+      "source_status": "UNBOUND",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1047
+    },
+    "BP-C04": {
+      "producer": "LAC_APPLICABLE_EXIT",
+      "consumer": "B1",
+      "timing": "formal_admission",
+      "proof_kind": "PRIOR_NATIVE_RUNTIME",
+      "condition": "正式消费所需进程/VM/loader/FD 语义时，选择匹配当前切片的已完成 LAC 退出证据；不是要求整套 L2–L5 所有工作流先通过。无证据时可依 F15 §12 作隔离原型，但不能宣称正式能力或阶段已通过。",
+      "source_status": "NOT_RUN",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1048
+    },
+    "BP-C05": {
+      "producer": "B0",
+      "consumer": "B1",
+      "timing": "admission",
+      "proof_kind": "DESIGN_INPUT",
+      "condition": "只冻结 B1 实际用到的接口、来源、有限预算、停止条件、恢复供给和 oracle；需要新实现产生的运行证据放在 B1 或后续相应 case 出口。",
+      "source_status": "UNBOUND",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1049
+    },
+    "BP-C06": {
+      "producer": "B1",
+      "consumer": "B1",
+      "timing": "exit",
+      "proof_kind": "NEW_NATIVE_RUNTIME",
+      "condition": "生产 cases.producer_stage=B1 的 VA/JIT/ABI/派生/Mojo 子场景真实证据。",
+      "source_status": "NOT_RUN",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1050
+    },
+    "BP-C07": {
+      "producer": "B1",
+      "consumer": "B2",
+      "timing": "admission",
+      "proof_kind": "PRIOR_NATIVE_RUNTIME",
+      "condition": "消费本地内容引擎直接依赖且已完成的 B1 case 证据；配置/实现变化时按影响重新验证。",
+      "source_status": "NOT_RUN",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1051
+    },
+    "BP-C08": {
+      "producer": "B0",
+      "consumer": "B2",
+      "timing": "admission",
+      "proof_kind": "DESIGN_INPUT",
+      "condition": "固定 B2 软件图形/输入/会话/surface 当前配置；复用 LAC 图形能力时另选择其实际所需退出证据，新增图形证据在实现后产生。",
+      "source_status": "UNBOUND",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1052
+    },
+    "BP-C09": {
+      "producer": "B2",
+      "consumer": "B2",
+      "timing": "exit",
+      "proof_kind": "NEW_NATIVE_RUNTIME",
+      "condition": "生产 cases.producer_stage=B2 的引擎、图形输入及局部故障证据；保持真实多进程/沙箱，不用截图替代。",
+      "source_status": "NOT_RUN",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1053
+    },
+    "BP-C10": {
+      "producer": "B2",
+      "consumer": "B3",
+      "timing": "admission",
+      "proof_kind": "PRIOR_NATIVE_RUNTIME",
+      "condition": "消费联网完整浏览器依赖的既有隔离与图形 case 证据；网络引用 LAC 实际前置能力，不要求尚未完成的 B3 网络结果。",
+      "source_status": "NOT_RUN",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1054
+    },
+    "BP-C11": {
+      "producer": "B0",
+      "consumer": "B3",
+      "timing": "admission",
+      "proof_kind": "DESIGN_INPUT",
+      "condition": "固定网络/证书/时间/熵、Profile、用户文件授权和持久语义，以及相关有限预算、故障与判定器。",
+      "source_status": "UNBOUND",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1055
+    },
+    "BP-C12": {
+      "producer": "B3",
+      "consumer": "B3",
+      "timing": "exit",
+      "proof_kind": "NEW_NATIVE_RUNTIME",
+      "condition": "生产 cases.producer_stage=B3 的完整 UI、网络、四类 Profile、上传下载、网页主体及网络恢复证据。",
+      "source_status": "NOT_RUN",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1056
+    },
+    "BP-C13": {
+      "producer": "B3",
+      "consumer": "B4",
+      "timing": "admission",
+      "proof_kind": "PRIOR_NATIVE_RUNTIME",
+      "condition": "仅汇入匹配最终构建和功能分母的既有证据；历史配置 PASS 不自动继承。",
+      "source_status": "NOT_RUN",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1057
+    },
+    "BP-C14": {
+      "producer": "B4",
+      "consumer": "B4",
+      "timing": "exit_and_activation",
+      "proof_kind": "NEW_NATIVE_RUNTIME",
+      "condition": "补齐全部首版必需 case、条件 case、组合故障/压力/OFF/多核/更新和端到端结果，并独立满足适用正式 G 门与当前授权。",
+      "source_status": "NOT_RUN",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1058
+    },
+    "BP-C15": {
+      "producer": "B5",
+      "consumer": "B5",
+      "timing": "exit_and_activation",
+      "proof_kind": "NEW_NATIVE_RUNTIME",
+      "condition": "GPU/媒体/新 ISA 等扩展使用独立 Profile、分母、设备权限和平台证据；不继承首版或其他扩展 PASS。",
+      "source_status": "NOT_RUN",
+      "source_file": "18-03_-.md",
+      "source_sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "source_line": 1059
+    }
+  },
+  "runtime_status": "NOT_RUN",
+  "actual_registry": null,
+  "actual_judge": null,
+  "formal_gate_changes": 0,
+  "benchmark_required_scope_facts": {
+    "B02": [
+      "RT_workload",
+      "background_workload"
+    ],
+    "B03": [
+      "KV_workload",
+      "token_output_contract"
+    ],
+    "EB01": [
+      "token_output_contract"
+    ],
+    "EB03": [
+      "background_workload"
+    ],
+    "EB04": [
+      "energy_claim_or_required_workload",
+      "thermal_claim_or_required_workload"
+    ],
+    "EB06": [
+      "energy_claim_or_required_workload"
+    ]
+  }
+}
