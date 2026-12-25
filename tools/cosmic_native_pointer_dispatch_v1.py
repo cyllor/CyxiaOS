@@ -18,6 +18,7 @@ KIND = 'cosmic-native-pointer-dispatch-v1'
 PORT = base.ROOT / 'ports/cosmic/native-pointer-dispatch-v1'
 PATCH = PORT / 'dispatch.patch'
 SOURCES = {'src/backend/cyxia/mod.rs', 'src/input/mod.rs',
+           'src/backend/cyxia/native.rs', 'src/backend/cyxia/input.rs',
            'src/backend/cyxia/native/presentation.rs'}
 
 

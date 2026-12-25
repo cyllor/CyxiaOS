@@ -284,3 +284,303 @@
      }
  }
  
+--- a/src/backend/cyxia/native.rs
++++ b/src/backend/cyxia/native.rs
+@@ -274,6 +274,7 @@
+     Key { code: u16, pressed: bool },
+     Button { code: u16, pressed: bool },
+     Motion { dx: i32, dy: i32 },
++    Wheel { horizontal: bool, v120: i32 },
+     Resync,
+ }
+
+@@ -304,6 +305,13 @@
+     }
+     actions.truncate(written);
+ }
++
++const REL_HWHEEL: u16 = 6;
++const REL_WHEEL: u16 = 8;
++const REL_WHEEL_HI_RES: u16 = 11;
++const REL_HWHEEL_HI_RES: u16 = 12;
++const BTN_GEAR_DOWN: u16 = 0x150;
++const BTN_GEAR_UP: u16 = 0x151;
+
+ pub struct InputDecoder {
+     pending: Vec<InputEvent>,
+@@ -353,8 +361,30 @@
+                     *dy = 0;
+                 }
+             };
++            // A high-resolution wheel may also report its whole detents in
++            // the same SYN frame. Prefer v120 independently on each axis.
++            let has_axis = |code| self.pending.iter().any(|e| e.kind == 2 && e.code == code);
++            let hi_vertical = has_axis(REL_WHEEL_HI_RES);
++            let hi_horizontal = has_axis(REL_HWHEEL_HI_RES);
+             for event in self.pending.drain(..) {
+-                if event.kind == 2 {
++                if event.kind == 2 && event.code > 1 {
++                    let (horizontal, scale) = match event.code {
++                        REL_WHEEL if !hi_vertical => (false, -120),
++                        REL_HWHEEL if !hi_horizontal => (true, 120),
++                        REL_WHEEL_HI_RES => (false, -1),
++                        REL_HWHEEL_HI_RES => (true, 1),
++                        _ => continue,
++                    };
++                    // evdev reports up as positive, Wayland reports down as positive.
++                    let v120 = event
++                        .value
++                        .saturating_mul(scale)
++                        .clamp(-32767 * 120, 32767 * 120);
++                    if v120 != 0 {
++                        flush_motion(&mut actions, &mut dx, &mut dy);
++                        actions.push(InputAction::Wheel { horizontal, v120 });
++                    }
++                } else if event.kind == 2 {
+                     let axis = if event.code == 0 { &mut dx } else { &mut dy };
+                     *axis = axis.saturating_add(event.value).clamp(-32767, 32767);
+                 } else {
+@@ -381,14 +411,20 @@
+         if self.dropped {
+             return Ok(None);
+         }
+-        // This first native backend supports relative pointer and a keyboard.
+-        // Wheel and absolute tablet scaling require their own advertised API.
+         let supported = match event.kind {
++            // QEMU virtio-mouse can pair REL_WHEEL with a legacy button
++            // release. It must neither cancel the packet nor become a key.
++            1 if matches!(event.code, BTN_GEAR_DOWN | BTN_GEAR_UP) && event.value == 0 => {
++                return Ok(None);
++            }
+             1 => {
+                 (event.code < 248 || (272..=274).contains(&event.code))
+                     && (0..=2).contains(&event.value)
+             }
+-            2 => event.code <= 1,
++            2 => matches!(
++                event.code,
++                0 | 1 | REL_WHEEL | REL_HWHEEL | REL_WHEEL_HI_RES | REL_HWHEEL_HI_RES
++            ),
+             4 => return Ok(None), // EV_MSC is metadata, not an input transition.
+             _ => false,
+         };
+@@ -682,8 +718,102 @@
+     }
+
+     #[test]
++    fn wheel_preserves_motion_and_buttons_and_ignores_qemu_releases() {
++        let mut d = InputDecoder::new();
++        for event in [
++            ev(2, 0, 7),
++            ev(2, 8, -1),
++            ev(1, 336, 0),
++            ev(1, 272, 1),
++            ev(2, 8, 2),
++            ev(1, 337, 0),
++            ev(2, 6, -1),
++            ev(2, 1, -4),
++        ] {
++            assert_eq!(d.push(event).unwrap(), None);
++        }
++        let mut actions = d.push(ev(0, 0, 0)).unwrap().unwrap();
++        coalesce_desktop_motion(&mut actions);
++        assert_eq!(
++            actions,
++            vec![
++                InputAction::Motion { dx: 7, dy: 0 },
++                InputAction::Wheel {
++                    horizontal: false,
++                    v120: 120
++                },
++                InputAction::Button {
++                    code: 272,
++                    pressed: true
++                },
++                InputAction::Wheel {
++                    horizontal: false,
++                    v120: -240
++                },
++                InputAction::Wheel {
++                    horizontal: true,
++                    v120: -120
++                },
++                InputAction::Motion { dx: 0, dy: -4 },
++            ]
++        );
++        assert_eq!(
++            d.resynchronize([0; 96]).unwrap(),
++            vec![InputAction::Button {
++                code: 272,
++                pressed: false
++            },]
++        );
++    }
++
++    #[test]
++    fn wheel_prefers_high_resolution_per_axis_and_discards_lost_packets() {
++        let mut d = InputDecoder::new();
++        for event in [ev(2, 8, 1), ev(2, 11, 30), ev(2, 6, 1), ev(2, 8, 0)] {
++            d.push(event).unwrap();
++        }
++        assert_eq!(
++            d.push(ev(0, 0, 0)).unwrap().unwrap(),
++            vec![
++                InputAction::Wheel {
++                    horizontal: false,
++                    v120: -30
++                },
++                InputAction::Wheel {
++                    horizontal: true,
++                    v120: 120
++                },
++            ]
++        );
++        d.push(ev(2, 12, -45)).unwrap();
++        d.push(ev(2, 6, -1)).unwrap();
++        assert_eq!(
++            d.push(ev(0, 0, 0)).unwrap().unwrap(),
++            vec![InputAction::Wheel {
++                horizontal: true,
++                v120: -45
++            },]
++        );
++        d.push(ev(2, 8, -1)).unwrap();
++        d.push(ev(0, 3, 0)).unwrap();
++        assert_eq!(
++            d.push(ev(0, 0, 0)).unwrap(),
++            Some(vec![InputAction::Resync])
++        );
++        assert!(d.resynchronize([0; 96]).unwrap().is_empty());
++        d.push(ev(2, 8, i32::MIN)).unwrap();
++        assert_eq!(
++            d.push(ev(0, 0, 0)).unwrap().unwrap(),
++            vec![InputAction::Wheel {
++                horizontal: false,
++                v120: 32767 * 120
++            },]
++        );
++    }
++
++    #[test]
+     fn unsupported_or_malformed_input_cannot_commit_a_partial_frame() {
+-        for bad in [ev(3, 0, 10), ev(2, 8, 1), ev(1, 30, -1), ev(1, 280, 1)] {
++        for bad in [ev(3, 0, 10), ev(2, 9, 1), ev(1, 30, -1), ev(1, 280, 1)] {
+             let mut d = InputDecoder::new();
+             d.push(ev(1, 30, 1)).unwrap();
+             assert!(d.push(bad).is_err());
+--- a/src/backend/cyxia/input.rs
++++ b/src/backend/cyxia/input.rs
+@@ -1,8 +1,9 @@
+ // SPDX-License-Identifier: GPL-3.0-only
+ //! Cyxia evdev records enter the normal COSMIC focus/shortcut/input pipeline.
+ use smithay::backend::input::{
+-    ButtonState, Device, DeviceCapability, Event, InputBackend, InputEvent, InputTime, KeyState,
+-    KeyboardKeyEvent, Keycode, PointerButtonEvent, PointerMotionEvent, UnusedEvent,
++    Axis, AxisRelativeDirection, AxisSource, ButtonState, Device, DeviceCapability, Event,
++    InputBackend, InputEvent, InputTime, KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent,
++    PointerButtonEvent, PointerMotionEvent, UnusedEvent,
+ };
+ use std::path::PathBuf;
+
+@@ -54,6 +55,12 @@
+     time: InputTime,
+     dx: i32,
+     dy: i32,
++}
++#[derive(Debug)]
++pub struct WheelEvent {
++    time: InputTime,
++    axis: Axis,
++    v120: i32,
+ }
+
+ macro_rules! event {
+@@ -71,6 +78,7 @@
+ event!(KeyEvent);
+ event!(ButtonEvent);
+ event!(MotionEvent);
++event!(WheelEvent);
+
+ impl KeyboardKeyEvent<CyxiaInput> for KeyEvent {
+     fn key_code(&self) -> Keycode {
+@@ -114,12 +122,28 @@
+     }
+ }
+
++impl PointerAxisEvent<CyxiaInput> for WheelEvent {
++    fn source(&self) -> AxisSource {
++        AxisSource::Wheel
++    }
++    fn amount(&self, _axis: Axis) -> Option<f64> {
++        // COSMIC derives the continuous distance from v120 for wheel devices.
++        None
++    }
++    fn amount_v120(&self, axis: Axis) -> Option<f64> {
++        (axis == self.axis).then_some(f64::from(self.v120))
++    }
++    fn relative_direction(&self, _axis: Axis) -> AxisRelativeDirection {
++        AxisRelativeDirection::Identical
++    }
++}
++
+ impl InputBackend for CyxiaInput {
+     type Device = CyxiaDevice;
+     type KeyboardKeyEvent = KeyEvent;
+     type PointerButtonEvent = ButtonEvent;
+     type PointerMotionEvent = MotionEvent;
+-    type PointerAxisEvent = UnusedEvent;
++    type PointerAxisEvent = WheelEvent;
+     type PointerMotionAbsoluteEvent = UnusedEvent;
+     type GestureSwipeBeginEvent = UnusedEvent;
+     type GestureSwipeUpdateEvent = UnusedEvent;
+@@ -169,6 +193,17 @@
+             },
+             InputAction::Motion { dx, dy } => InputEvent::PointerMotion {
+                 event: MotionEvent { time, dx, dy },
++            },
++            InputAction::Wheel { horizontal, v120 } => InputEvent::PointerAxis {
++                event: WheelEvent {
++                    time,
++                    axis: if horizontal {
++                        Axis::Horizontal
++                    } else {
++                        Axis::Vertical
++                    },
++                    v120,
++                },
+             },
+             InputAction::Resync => unreachable!("resync must query the native held-key bitmap"),
+         }
+@@ -205,6 +240,32 @@
+     }
+
+     #[test]
++    fn wheel_delivers_only_the_selected_axis_without_changing_held_state() {
++        let mut bridge = InputBridge::default();
++        let time = InputTime::from_millis(17);
++        for (horizontal, axis, other, v120) in [
++            (false, Axis::Vertical, Axis::Horizontal, -120),
++            (true, Axis::Horizontal, Axis::Vertical, 30),
++        ] {
++            let InputEvent::PointerAxis { event } =
++                bridge.event(InputAction::Wheel { horizontal, v120 }, time)
++            else {
++                panic!()
++            };
++            assert_eq!(event.time(), time);
++            assert_eq!(event.source(), AxisSource::Wheel);
++            assert_eq!(event.amount(axis), None);
++            assert_eq!(event.amount_v120(axis), Some(f64::from(v120)));
++            assert_eq!(event.amount_v120(other), None);
++            assert_eq!(
++                event.relative_direction(axis),
++                AxisRelativeDirection::Identical
++            );
++            assert!(bridge.delivered.is_idle());
++        }
++    }
++
++    #[test]
+     fn pointer_uses_evdev_buttons_and_relative_deltas() {
+         let mut bridge = InputBridge::default();
+         let time = InputTime::from_millis(5);
