@@ -9,11 +9,11 @@ use cyxia_posix::{
     },
 };
 
-pub const SLOTS: usize = 16;
+pub const SLOTS: usize = 32;
 const LISTENERS: usize = 4;
 const BACKLOG: usize = 4;
 const LISTENER_BASE: u32 = 0x100;
-const ACTIVE_LIMIT: usize = 12;
+const ACTIVE_LIMIT: usize = 28;
 const PENDING_LIMIT: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
