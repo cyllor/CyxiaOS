@@ -25,9 +25,38 @@ impl Gate {
     }
 }
 
+// One user launch can create at most one fresh replacement session.
+// The runner requests this only after a complete, verified drain.
+pub(super) fn run_bounded(mut run: impl FnMut(bool) -> bool) {
+    if run(false) {
+        run(true);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn no_automatic_loop_or_reopen_after_an_orderly_exit() {
+        let mut count = 0;
+        run_bounded(|retry| {
+            assert!(!retry);
+            count += 1;
+            false
+        });
+        assert_eq!(count, 1);
+        let gate = Gate::new();
+        count = 0;
+        run_bounded(|retry| {
+            assert_eq!(retry, count == 1);
+            assert_eq!(gate.begin(), Some(!retry));
+            count += 1;
+            gate.drained();
+            true
+        });
+        assert_eq!(count, 2);
+    }
+
     #[test]
     fn boot_once_and_reopen_only_after_drain() {
         let gate = Gate::new();

@@ -778,7 +778,7 @@ pub fn shared_object_policy(free: u32, requested: u32) -> Result<(bool, u64), Er
 
 /// Explicit Fusion Internet profile. Only empty object metadata changes.
 /// Retain the independent grant policy for physical pages.
-pub const FUSION_SHARED_OBJECT_MODEL: (u64, u32) = (0x200f, 256);
+pub const FUSION_SHARED_OBJECT_MODEL: (u64, u32) = (0x200f, 512);
 pub fn fusion_shared_object_policy(free: u32, requested: u32) -> Result<(bool, u64), Error> {
     shared_object_decision(FUSION_SHARED_OBJECT_MODEL, free, requested)
 }

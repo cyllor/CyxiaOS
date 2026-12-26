@@ -6,7 +6,13 @@ use crate::Errno;
 pub const PAGE_SIZE: usize = 4096;
 pub const PAGES: usize = 4096;
 // Concurrent wallpaper, applets, and Chrome buffers need separate backing.
-// Preserve each process's 16 MiB virtual window and the single-client budget.
+// Extra address space lets live Wayland aliases stay put while buffers turn
+// over. PAGES remains the per-process charge limit, including duplicate maps.
+pub const VIRTUAL_PAGES: usize = if cfg!(feature = "fusion-chromium-internet") {
+    2 * PAGES
+} else {
+    PAGES
+};
 const DESKTOP_CHROME: bool = cfg!(all(
     feature = "browser-wayland-session",
     feature = "cosmic-session"
@@ -21,11 +27,10 @@ pub const BACKING_PAGES: usize = if cfg!(feature = "fusion-chromium-internet") {
 } else {
     PAGES
 };
-// The compositor referral and simultaneous GPU resize can exhaust 96
-// metadata slots even when pages are available. Keep the same page pool.
-// A maximized Internet tab can need a second set while old mappings
-// still pin the first. The low byte of each handle indexes this table.
-pub const OBJECTS: usize = if cfg!(feature = "fusion-display-64m") {
+// Multiple tabs may retain hundreds of small buffers during compositing.
+pub const OBJECTS: usize = if cfg!(feature = "fusion-chromium-internet") {
+    512
+} else if cfg!(feature = "fusion-display-64m") {
     256
 } else if DESKTOP_CHROME {
     128
@@ -39,20 +44,33 @@ pub const OBJECTS: usize = if cfg!(feature = "fusion-display-64m") {
 } else {
     16
 };
-const _: () = assert!(OBJECTS <= 1 << 8);
+const INDEX_BITS: u32 = if OBJECTS > 256 { 9 } else { 8 };
+const _: () = assert!(OBJECTS <= 1 << INDEX_BITS);
+/// Extract the table index only. The caller must validate the generation
+/// through Backings before accessing any parallel owner table.
+pub const fn slot_index(handle: u64) -> usize {
+    (handle & ((1 << INDEX_BITS) - 1)) as usize
+}
+
+#[cfg(feature = "fusion-chromium-internet")]
+mod blocks;
+#[cfg(feature = "fusion-chromium-internet")]
+const SLOTS: usize = OBJECT_PAGES.div_ceil(blocks::BLOCK);
+#[cfg(not(feature = "fusion-chromium-internet"))]
+const SLOTS: usize = OBJECT_PAGES;
 pub const OBJECT_PAGES: usize = 2048;
 #[cfg(not(feature = "cosmic-applets-v1"))]
 pub const MAPPINGS: usize = 16;
 #[cfg(feature = "cosmic-applets-v1")]
 pub const MAPPINGS: usize = 32;
 pub const BASE: u64 = 0x0600_0000;
-pub const END: u64 = BASE + (PAGES * PAGE_SIZE) as u64;
+pub const END: u64 = BASE + (VIRTUAL_PAGES * PAGE_SIZE) as u64;
 pub const SEAL_SEAL: u32 = 1;
 pub const SEAL_SHRINK: u32 = 2;
 pub const SEAL_GROW: u32 = 4;
 pub const SEAL_WRITE: u32 = 8;
 const NONE: u16 = u16::MAX;
-const MAX_GENERATION: u64 = u64::MAX >> 8;
+const MAX_GENERATION: u64 = u64::MAX >> INDEX_BITS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Info {
@@ -71,7 +89,7 @@ struct Object {
     writable_mappings: u16,
     size: usize,
     seals: u32,
-    slots: [u16; OBJECT_PAGES],
+    slots: [u16; SLOTS],
 }
 impl Object {
     const EMPTY: Self = Self {
@@ -82,7 +100,7 @@ impl Object {
         writable_mappings: 0,
         size: 0,
         seals: 0,
-        slots: [NONE; OBJECT_PAGES],
+        slots: [NONE; SLOTS],
     };
 }
 /// Caller-owned scratch: never return a multi-kilobyte page list on an exception stack.
@@ -111,6 +129,8 @@ impl Batch {
 }
 pub struct Backings {
     objects: [Object; OBJECTS],
+    #[cfg(feature = "fusion-chromium-internet")]
+    blocks: blocks::Blocks,
     used: [bool; BACKING_PAGES],
     pages: usize,
     page_limit: usize,
@@ -128,6 +148,8 @@ impl Backings {
         const {
             Self {
                 objects: [const { Object::EMPTY }; OBJECTS],
+                #[cfg(feature = "fusion-chromium-internet")]
+                blocks: blocks::Blocks::new(),
                 used: [false; BACKING_PAGES],
                 pages: 0,
                 page_limit: BACKING_PAGES,
@@ -153,10 +175,10 @@ impl Backings {
         self.object_limit
     }
     fn index(&self, handle: u64) -> Result<usize, Errno> {
-        let i = (handle & 255) as usize;
+        let i = slot_index(handle);
         self.objects
             .get(i)
-            .filter(|o| o.live && o.generation == handle >> 8)
+            .filter(|o| o.live && o.generation == handle >> INDEX_BITS)
             .map(|_| i)
             .ok_or(Errno::Badf)
     }
@@ -194,7 +216,7 @@ impl Backings {
         o.mappings = 0;
         o.writable_mappings = 0;
         o.seals = if allow_sealing { 0 } else { SEAL_SEAL };
-        Ok((o.generation << 8) | i as u64)
+        Ok((o.generation << INDEX_BITS) | i as u64)
     }
     pub fn info(&self, handle: u64) -> Result<Info, Errno> {
         let o = &self.objects[self.index(handle)?];
@@ -313,29 +335,47 @@ impl Backings {
                 batch.count = 0;
                 return Err(Errno::Nomem);
             }
-            self.objects[i].slots[old..new].copy_from_slice(&batch.slots[..batch.count]);
+            let slots = &batch.slots[..batch.count];
+            #[cfg(feature = "fusion-chromium-internet")]
+            if let Err(e) = self.blocks.append(&mut self.objects[i].slots, old, slots) {
+                batch.count = 0;
+                return Err(e);
+            }
+            #[cfg(not(feature = "fusion-chromium-internet"))]
+            self.objects[i].slots[old..new].copy_from_slice(slots);
             for slot in batch.iter() {
                 self.used[slot] = true;
             }
             self.pages += new - old;
         } else if new < old {
-            batch.slots[..old - new].copy_from_slice(&self.objects[i].slots[new..old]);
-            batch.count = old - new;
-            self.objects[i].slots[new..old].fill(NONE);
-            for slot in batch.iter() {
-                self.used[slot] = false;
-            }
-            self.pages -= old - new;
+            self.take_pages(i, new, old, batch);
         }
         self.objects[i].size = size;
         Ok(())
     }
+    fn take_pages(&mut self, i: usize, first: usize, end: usize, batch: &mut Batch) {
+        batch.count = end - first;
+        let out = &mut batch.slots[..batch.count];
+        let slots = &mut self.objects[i].slots;
+        #[cfg(feature = "fusion-chromium-internet")]
+        self.blocks.remove(slots, first, out);
+        #[cfg(not(feature = "fusion-chromium-internet"))]
+        {
+            out.copy_from_slice(&slots[first..end]);
+            slots[first..end].fill(NONE);
+        }
+        for slot in batch.iter() {
+            self.used[slot] = false;
+        }
+        self.pages -= batch.count;
+    }
     pub fn page(&self, handle: u64, index: usize) -> Result<usize, Errno> {
         let o = &self.objects[self.index(handle)?];
-        o.slots
-            .get(index)
-            .copied()
-            .filter(|v| *v != NONE)
+        #[cfg(feature = "fusion-chromium-internet")]
+        let slot = self.blocks.get(&o.slots, index);
+        #[cfg(not(feature = "fusion-chromium-internet"))]
+        let slot = o.slots.get(index).copied();
+        slot.filter(|v| *v != NONE)
             .map(usize::from)
             .ok_or(Errno::Fault)
     }
@@ -368,19 +408,14 @@ impl Backings {
     }
     fn reclaim(&mut self, i: usize, batch: &mut Batch) -> bool {
         batch.count = 0;
-        let o = &mut self.objects[i];
+        let o = &self.objects[i];
         if o.description || o.mappings != 0 {
             return false;
         }
-        batch.count = o.size.div_ceil(PAGE_SIZE);
-        batch.slots[..batch.count].copy_from_slice(&o.slots[..batch.count]);
-        for slot in batch.iter() {
-            self.used[slot] = false;
-        }
-        self.pages -= batch.count;
-        o.slots[..batch.count].fill(NONE);
-        o.live = false;
-        o.size = 0;
+        let pages = o.size.div_ceil(PAGE_SIZE);
+        self.take_pages(i, 0, pages, batch);
+        self.objects[i].live = false;
+        self.objects[i].size = 0;
         true
     }
     pub fn close_description(&mut self, handle: u64, batch: &mut Batch) -> Result<bool, Errno> {
@@ -468,30 +503,57 @@ impl Maps {
         if self.free() == 0 {
             return Err(Errno::Nomem);
         }
-        let bytes = length.div_ceil(PAGE_SIZE) * PAGE_SIZE;
-        let mut start = BASE;
-        loop {
-            let end = start
-                .checked_add(bytes as u64)
-                .filter(|e| *e <= END)
-                .ok_or(Errno::Nomem)?;
-            let conflict = self
-                .iter()
-                .find(|m| start < m.start + (m.pages() * PAGE_SIZE) as u64 && m.start < end);
-            match conflict {
-                Some(m) => start = m.start + (m.pages() * PAGE_SIZE) as u64,
-                None => {
-                    return Ok(Mapping {
-                        start,
-                        length,
-                        handle,
-                        offset,
-                        protection,
-                        may_write,
-                    });
-                }
-            }
+        let pages = length.div_ceil(PAGE_SIZE);
+        if pages > self.remaining_pages() {
+            return Err(Errno::Nomem);
         }
+        let start = self.gap(pages).0.ok_or(Errno::Nomem)?;
+        Ok(Mapping {
+            start,
+            length,
+            handle,
+            offset,
+            protection,
+            may_write,
+        })
+    }
+    pub fn remaining_pages(&self) -> usize {
+        PAGES - self.iter().map(|m| m.pages()).sum::<usize>()
+    }
+    pub fn largest_gap(&self) -> usize {
+        self.gap(0).1
+    }
+    // Reconstruct at most MAPPINGS + 1 gaps. Whole unmaps immediately
+    // coalesce both neighbours without a second, fallible free-space index.
+    fn gap(&self, pages: usize) -> (Option<u64>, usize) {
+        let mut ranges = [(0, 0); MAPPINGS];
+        let mut n = 0;
+        for m in self.iter() {
+            ranges[n] = (m.start, m.start + (m.pages() * PAGE_SIZE) as u64);
+            n += 1;
+        }
+        ranges[..n].sort_unstable();
+        let large = cfg!(feature = "fusion-chromium-internet") && pages >= 128;
+        let mut start = BASE;
+        let mut best = None;
+        let mut smallest = usize::MAX;
+        let mut largest = 0;
+        for (end, next) in ranges[..n].iter().copied().chain([(END, END)]) {
+            let available = (end - start) as usize / PAGE_SIZE;
+            largest = largest.max(available);
+            // Prefer the smallest sufficient hole for a large replacement.
+            // Small descriptors keep the existing low-address first fit.
+            if available >= pages && (best.is_none() || (large && available <= smallest)) {
+                smallest = available;
+                best = Some(if large {
+                    end - (pages * PAGE_SIZE) as u64
+                } else {
+                    start
+                });
+            }
+            start = next;
+        }
+        (best, largest)
     }
     pub fn insert(&mut self, mapping: Mapping) -> Result<(), Errno> {
         let expected = self.prepare(
@@ -796,6 +858,67 @@ mod tests {
         b.add_seals(h, SEAL_SEAL).unwrap();
         assert_eq!(b.add_seals(h, 0), Err(Errno::Perm));
     }
+    #[cfg(feature = "fusion-chromium-internet")]
+    #[test]
+    fn fusion_fragmented_indices_fill_the_page_budget_and_recycle() {
+        let mut b = Backings::new();
+        let mut batch = Batch::new();
+        let mut handles = [0; OBJECTS];
+        for _ in 0..2 {
+            let mut seen = [false; BACKING_PAGES];
+            for (i, h) in handles.iter_mut().enumerate() {
+                *h = b.create(true).unwrap();
+                // Almost every object has a partial block, even at full budget.
+                let pages = if i % 2 == 0 { 63 } else { 65 };
+                b.resize(*h, pages * PAGE_SIZE, &mut batch).unwrap();
+                for j in 0..pages {
+                    let slot = b.page(*h, j).unwrap();
+                    assert!(!core::mem::replace(&mut seen[slot], true));
+                }
+            }
+            assert_eq!(b.free_pages(), 0);
+            assert_eq!(b.free_objects(), 0);
+            assert_eq!(
+                b.resize(handles[0], 64 * PAGE_SIZE, &mut batch),
+                Err(Errno::Nomem)
+            );
+            assert_eq!(batch.count(), 0);
+            assert_eq!(b.page(handles[0], 63), Err(Errno::Fault));
+            for h in handles {
+                assert!(b.close_description(h, &mut batch).unwrap());
+            }
+            assert_eq!(b.free_pages(), BACKING_PAGES);
+            assert_eq!(b.free_objects(), OBJECTS);
+        }
+    }
+    #[cfg(feature = "fusion-chromium-internet")]
+    #[test]
+    fn fusion_high_slot_and_pinned_pages_survive_repeated_resize() {
+        let mut b = Backings::new();
+        let mut batch = Batch::new();
+        let first = b.create(true).unwrap();
+        b.resize(first, PAGE_SIZE, &mut batch).unwrap();
+        for _ in 1..256 {
+            b.create(true).unwrap();
+        }
+        for _ in 0..1025 {
+            let high = b.create(true).unwrap();
+            assert_ne!(first, high);
+            for pages in [63, 64, 65, 129, 64, 63, 129] {
+                b.resize(high, pages * PAGE_SIZE, &mut batch).unwrap();
+                assert_ne!(b.page(high, pages - 1).unwrap(), b.page(first, 0).unwrap());
+                assert_eq!(b.page(high, pages), Err(Errno::Fault));
+            }
+            b.hold_mapping(high, 0, PAGE_SIZE, true).unwrap();
+            assert!(!b.close_description(high, &mut batch).unwrap());
+            assert!(b.page(high, 128).is_ok());
+            assert!(b.drop_mapping(high, true, &mut batch).unwrap());
+            assert_eq!(batch.count(), 129);
+            assert_eq!(b.info(high), Err(Errno::Badf));
+            assert_eq!(b.free_pages(), BACKING_PAGES - 1);
+        }
+        assert!(core::mem::size_of::<Backings>() <= 256 * 1024);
+    }
     #[cfg(feature = "fusion-display-64m")]
     #[test]
     fn fusion_resize_keeps_old_surfaces_until_release() {
@@ -875,7 +998,7 @@ mod tests {
             b.hold_mapping(*h, 0, PAGE_SIZE, true).unwrap();
             assert!(!b.close_description(*h, &mut batch).unwrap());
         }
-        let mut new = [0; 128];
+        let mut new = [0; OBJECTS - 128];
         for h in &mut new {
             *h = b.create(true).unwrap();
         }
@@ -950,5 +1073,84 @@ mod tests {
             maps.prepare(256, 0, PAGE_SIZE, 1, true).unwrap().start,
             BASE
         );
+    }
+    #[cfg(feature = "fusion-chromium-internet")]
+    #[test]
+    fn resize_with_fragmented_aliases_preserves_previous_frames_and_quota() {
+        let mut maps = Maps::new();
+        let mut live = [None; 6];
+        for (i, slot) in live.iter_mut().enumerate() {
+            // In a 4096-page packed window removing slots 1 and 3 leaves
+            // gaps of 624, 624 and 353 pages. None can fit 664 pages.
+            let pages = if i == 5 { 623 } else { 624 };
+            let m = maps
+                .prepare(512 + i as u64, 0, pages * PAGE_SIZE, 1, false)
+                .unwrap();
+            maps.insert(m).unwrap();
+            *slot = Some(m);
+        }
+        for i in [1, 3] {
+            let m = live[i].take().unwrap();
+            maps.remove(m.start, m.pages()).unwrap();
+        }
+        assert_eq!(maps.remaining_pages(), 1601);
+        let old = maps.slots;
+        let new = maps.prepare(521, 0, 664 * PAGE_SIZE, 1, false).unwrap();
+        maps.insert(new).unwrap();
+        for m in old.into_iter().flatten() {
+            assert_eq!(maps.whole(m.start, m.pages()), Ok(m));
+        }
+        assert_eq!(
+            maps.prepare(522, 0, 938 * PAGE_SIZE, 1, false),
+            Err(Errno::Nomem)
+        );
+        maps.remove(new.start, new.pages()).unwrap();
+        assert_eq!(maps.slots, old);
+        assert_eq!(maps.prepare(521, 0, new.length, 1, false), Ok(new));
+        for m in old.into_iter().flatten() {
+            maps.remove(m.start, m.pages()).unwrap();
+        }
+        assert_eq!(maps.largest_gap(), VIRTUAL_PAGES);
+        assert_eq!(maps.remaining_pages(), PAGES);
+    }
+    #[cfg(feature = "fusion-chromium-internet")]
+    #[test]
+    fn irregular_swaps_retain_pinned_aliases_and_drain_every_reference() {
+        let mut maps = Maps::new();
+        let mut backing = Backings::new();
+        let mut batch = Batch::new();
+        let mut frames = [None::<Mapping>; 3];
+        let mut anchor = [None; 8];
+        for (i, slot) in anchor.iter_mut().enumerate() {
+            let m = maps.prepare(9, i * PAGE_SIZE, PAGE_SIZE, 1, false).unwrap();
+            maps.insert(m).unwrap();
+            *slot = Some(m);
+        }
+        let baseline = maps.slots;
+        for turn in 0..500 {
+            let h = backing.create(true).unwrap();
+            let len = [664, 769, 682, 662, 768, 344, 672][turn % 7] * PAGE_SIZE;
+            backing.resize(h, len, &mut batch).unwrap();
+            let frame = maps.prepare(h, 0, len, 1, false).unwrap();
+            backing.hold_mapping(h, 0, len, false).unwrap();
+            maps.insert(frame).unwrap();
+            assert!(!backing.close_description(h, &mut batch).unwrap());
+            for old in frames.into_iter().flatten() {
+                assert!(backing.info(old.handle).is_ok());
+                assert_eq!(maps.whole(old.start, old.pages()), Ok(old));
+            }
+            if let Some(old) = frames[turn % 3].replace(frame) {
+                maps.remove(old.start, old.pages()).unwrap();
+                assert!(backing.drop_mapping(old.handle, false, &mut batch).unwrap());
+                assert_eq!(backing.info(old.handle), Err(Errno::Badf));
+            }
+        }
+        for old in frames.into_iter().flatten() {
+            maps.remove(old.start, old.pages()).unwrap();
+            assert!(backing.drop_mapping(old.handle, false, &mut batch).unwrap());
+        }
+        assert_eq!(maps.slots, baseline);
+        assert_eq!(backing.free_pages(), BACKING_PAGES);
+        assert_eq!(backing.live_objects(), 0);
     }
 }

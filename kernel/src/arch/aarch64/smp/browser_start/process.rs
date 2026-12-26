@@ -2085,6 +2085,7 @@ pub(super) fn launch(
         feature = "v0303-browser-wayland-selftest"
     ))]
     pump: &mut impl FnMut(bool) -> bool,
+    #[cfg(feature = "fusion-chromium-internet")] display_oom: &mut bool,
 ) -> Result<u64> {
     #[cfg(feature = "fusion-chromium-internet")]
     report_ipc("V5_IPC_START");
@@ -2148,6 +2149,8 @@ pub(super) fn launch(
     let mut code = Err(-110);
     #[cfg(feature = "fusion-chromium-internet")]
     let mut user_fault = false;
+    #[cfg(feature = "fusion-chromium-internet")]
+    let mut main_trap = false;
     let budget = if cfg!(feature = "v0303-desktop-chrome-hvf") {
         // Hardware virtualization can dispatch several hundred thousand
         // turns per second. Keep a finite cap and the same 900 s deadline.
@@ -2404,6 +2407,27 @@ pub(super) fn launch(
             }
             continue;
         }
+        #[cfg(feature = "fusion-chromium-internet")]
+        macro_rules! isolate_fault {
+            ($signal:expr) => {{
+                let signal = $signal;
+                let safe = !proc.m.corrupt && proc.vm.writer().is_none();
+                match proc.isolate_renderer(signal, safe) {
+                    Ok(true) => {
+                        report("V5_ROLE_ISOLATED", proc.p.owner.pid, u64::from(signal), calls);
+                        role_exited = true;
+                        continue;
+                    }
+                    Ok(false) => {}
+                    Err(e) => {
+                        // A partial teardown is not an isolated user fault.
+                        report("V5_ROLE_ABORT", proc.p.owner.pid, e.unsigned_abs(), calls);
+                        code = Err(-5);
+                        break;
+                    }
+                }
+            }};
+        }
         match ec {
             0x20 | 0x24 => {
                 let access = if ec == 0x20 {
@@ -2435,6 +2459,10 @@ pub(super) fn launch(
                         user_fault = matches!(_error, -12 | -13 | -14) && !proc.m.corrupt;
                     }
                     report("V5_FAULT", ctx.pc, ctx.far, ctx.esr);
+                    #[cfg(feature = "fusion-chromium-internet")]
+                    if user_fault && matches!(_error, -13 | -14) {
+                        isolate_fault!(11);
+                    }
                     code = Err(-14);
                     break;
                 }
@@ -2450,6 +2478,8 @@ pub(super) fn launch(
                     && proc.p.threads[proc.p.current].blocked & (1 << (ctx.regs[2] - 1)) == 0
                 {
                     report("V5_SIGNAL", proc.tid(), ctx.regs[2], ctx.pc);
+                    #[cfg(feature = "fusion-chromium-internet")]
+                    isolate_fault!(ctx.regs[2] as u8);
                     code = Err(-4);
                     break;
                 }
@@ -2628,11 +2658,22 @@ pub(super) fn launch(
                     }
                     fp = next;
                 }
+                #[cfg(feature = "fusion-chromium-internet")]
+                if ec == 0x3c {
+                    isolate_fault!(5);
+                    main_trap = proc.p.owner.pid == owner::PID && !proc.m.corrupt;
+                }
                 code = Err(-4);
                 break;
             }
         }
     }
+    #[cfg(feature = "fusion-chromium-internet")]
+    let failed_display = main_trap && code == Err(-4) && browser.fd.iter().enumerate().any(|(i, fd)| {
+        browser.display[i] && fd.is_some_and(|f| {
+            f.index == STREAM && wstream::trace::out_of_memory(f.pos)
+        })
+    });
     report("V5_TASK", calls, browser.opened, first.resident as u64);
     if let Some(data) = child.as_mut() {
         report(
@@ -2683,7 +2724,8 @@ pub(super) fn launch(
         if matches!(code, Err(-4 | -110)) || (user_fault && code == Err(-14)) {
             report("V5_PEAK_BZG", vms[0].peak as u64, vms[1].peak as u64, vms[2].peak as u64);
             report("V5_PEAK_NR", vms[3].peak as u64, vms[4].peak as u64, 0);
-            report("V5_SESSION_END", code.unwrap_err().unsigned_abs(), calls, 0);
+            *display_oom = failed_display;
+            report("V5_SESSION_END", code.unwrap_err().unsigned_abs(), calls, u64::from(failed_display));
             return Ok(1);
         }
     }

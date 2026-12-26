@@ -1,0 +1,48 @@
+diff --git a/kernel/src/platform/fusion/graphics.rs b/kernel/src/platform/fusion/graphics.rs
+--- a/kernel/src/platform/fusion/graphics.rs
++++ b/kernel/src/platform/fusion/graphics.rs
+@@ -8,6 +8,8 @@
+     gpu::{HEIGHT, UpdateRect, WIDTH},
+     input_buffer::{InputBuffer, KEY_BYTES, SYN_REPORT},
+ };
++pub static FAIL_MAP: AtomicBool = AtomicBool::new(false);
++pub static FAIL_RENDERER: AtomicBool = AtomicBool::new(false);
+ static mut USB: Option<Host> = None;
+ static mut EVENTS: InputBuffer = InputBuffer::new();
+ static mut PREVIOUS: [u8; 8] = [0; 8];
+@@ -310,6 +312,8 @@
+     };
+     let (x, y, down) = (h.x, h.y, h.down);
+     let key = h.poll() as u8;
++    if key == 63 { FAIL_MAP.store(true, Release); return; }
++    if key == 68 { FAIL_RENDERER.store(true, Release); return; }
+     // Temporary guest mouse harness
+     match key {
+         58 => {
+diff --git a/kernel/src/arch/aarch64/smp/browser_start/process.rs b/kernel/src/arch/aarch64/smp/browser_start/process.rs
+--- a/kernel/src/arch/aarch64/smp/browser_start/process.rs
++++ b/kernel/src/arch/aarch64/smp/browser_start/process.rs
+@@ -2428,6 +2428,10 @@
+                 }
+             }};
+         }
++        if owner::renderer(proc.p.owner.pid) && proc.vm.writer().is_none()
++            && crate::graphics::FAIL_RENDERER.swap(false, core::sync::atomic::Ordering::AcqRel) {
++            isolate_fault!(11);
++        }
+         match ec {
+             0x20 | 0x24 => {
+                 let access = if ec == 0x20 {
+diff --git a/kernel/src/desktop/user/shared_memory.rs b/kernel/src/desktop/user/shared_memory.rs
+--- a/kernel/src/desktop/user/shared_memory.rs
++++ b/kernel/src/desktop/user/shared_memory.rs
+@@ -57,6 +57,9 @@
+     ) -> Result<u64, Errno> {
+         let mut attempt = Attempt::default();
+         let result = (|| {
++            if len >= 2 << 20 && crate::graphics::FAIL_MAP.swap(false, core::sync::atomic::Ordering::AcqRel) {
++                return Err(Errno::Nomem);
++            }
+             let may_write =
+                 crate::shared_memory::mapping_permissions(handle, protection, fd_writable)?;
+             let m = self
