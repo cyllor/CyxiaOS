@@ -121,7 +121,7 @@ def observe_early_uart_failure(directory, console, qmp, error):
 
 @contextmanager
 def guest(directory, build, disk, qemu, *, fault=False, nbd_socket=None,
-          diagnose_early_uart=False):
+          diagnose_early_uart=False, startup_pattern=os_smoke.PROMPT):
     directory.mkdir()
     with tempfile.TemporaryDirectory(prefix='cdcf-pci-') as temp, (
             directory / 'qemu-stderr.log').open('wb') as stderr:
@@ -155,7 +155,7 @@ def guest(directory, build, disk, qemu, *, fault=False, nbd_socket=None,
             pc.require('QMP' in qmp.receive(time.monotonic() + 10), 'missing QMP greeting')
             qmp.execute('qmp_capabilities')
             try:
-                console.until(os_smoke.PROMPT)
+                console.until(startup_pattern)
             except TimeoutError as error:
                 if diagnose_early_uart:
                     try:

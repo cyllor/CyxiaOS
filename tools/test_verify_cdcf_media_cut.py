@@ -171,3 +171,52 @@ class ColdReadDiagnosticBoundary(unittest.TestCase):
                 media.cold_read(build, 'qemu', directory, disk, 1)
         self.assertIs(failure.exception, original)
         guest.assert_called_once_with(directory, build, disk, 'qemu', diagnose_early_uart=True)
+
+
+class TornRecoveryEvidence(unittest.TestCase):
+    def test_exact_ordered_terminal_and_no_ordinary_service(self):
+        terminal = b'STORAGE_RECOVERY_REQUIRED EIO normal_service=blocked diagnostic=unavailable\r\n'
+        for reason in ('header_relation', 'payload_crc'):
+            witness = (f'STORAGE_RECOVERY_REQUIRED reason={reason} EIO normal_service=blocked\r\n'
+                       ).encode()
+            valid = witness + terminal
+            media.require_torn_recovery(valid, reason)
+            other = 'payload_crc' if reason == 'header_relation' else 'header_relation'
+            for invalid in (b'', witness, terminal, terminal + witness, witness + witness + terminal,
+                            valid + terminal, valid[:-1], valid + b'cyxia:/> ',
+                            valid + b'STORAGE_RECOVERED generation=1',
+                            valid + b'STORAGE_EMPTY BOOTSTRAP',
+                            valid.replace(reason.encode(), other.encode())):
+                with self.subTest(reason=reason, invalid=invalid), self.assertRaises(ValueError):
+                    media.require_torn_recovery(invalid, reason)
+
+    def test_torn_boot_requires_read_only_unchanged_disk_and_no_commands(self):
+        directory, build, disk = Path('reboot'), Path('build'), Path('disk.raw')
+        console = Mock(raw=b'STORAGE_RECOVERY_REQUIRED reason=header_relation EIO normal_service=blocked\r\n'
+                           b'STORAGE_RECOVERY_REQUIRED EIO normal_service=blocked diagnostic=unavailable\r\n',
+                       commands=[])
+        qmp = object()
+
+        @contextmanager
+        def fake_guest(*args, **kwargs):
+            self.assertEqual(kwargs['startup_pattern'], media.RECOVERY_TERMINAL)
+            self.assertTrue(kwargs['diagnose_early_uart'])
+            yield console, qmp
+
+        for reads, writes, after, commands, expected in (
+                (2, 0, 'same', [], True),
+                (1, 0, 'same', [], False),
+                (2, 1, 'same', [], False),
+                (2, 0, 'changed', [], False),
+                (2, 0, 'same', ['unexpected'], False)):
+            console.commands = commands
+            with self.subTest(reads=reads, writes=writes, after=after, commands=commands), \
+                    patch.object(media, 'guest', fake_guest), \
+                    patch.object(media, 'stats', return_value=dict(rd_operations=reads, wr_operations=writes)), \
+                    patch.object(media.pc, 'sha', side_effect=['same', after]):
+                if expected:
+                    result = media.cold_recovery_required(build, 'qemu', directory, disk, 'header_relation', 2)
+                    self.assertEqual(result['state'], 'RECOVERY_REQUIRED')
+                else:
+                    with self.assertRaises(ValueError):
+                        media.cold_recovery_required(build, 'qemu', directory, disk, 'header_relation', 2)

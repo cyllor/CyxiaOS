@@ -68,6 +68,9 @@ fn halt_if_recovery_required(out: &mut Output) {
     );
     // Protected read-only diagnostics are not implemented. Never enter the
     // shell or accept ordinary file service while recovery is required.
+    // Preserve the bounded terminal diagnostic before halting. Queue drain
+    // is best effort; unavailable transport does not permit ordinary service.
+    let _ = crate::machine::flush_logs(128 * 1024);
     crate::halt();
 }
 struct SystemIo;
