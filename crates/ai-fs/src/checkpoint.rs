@@ -327,11 +327,49 @@ mod tests {
     }
 
     #[test]
+    fn last_revision_can_update_but_cannot_create_an_unrepresentable_identity() {
+        let mut fs = FileSystem::new();
+        fs.revision = u64::MAX - 2;
+        fs.write(path("/existing"), b"x", false).unwrap();
+        assert_eq!(fs.identity(path("/existing")), Ok(u64::MAX));
+        fs.bind_snapshot_generation(7);
+        let before = fs.status();
+        let cursor = fs.change_sequence();
+        assert_eq!(fs.write(path("/new"), b"x", false), Err(Error::Exhausted));
+        assert_eq!(fs.mkdir(path("/dir")), Err(Error::Exhausted));
+        assert_eq!(
+            fs.symlink(path("/link"), "/existing"),
+            Err(Error::Exhausted)
+        );
+        assert_eq!(fs.status().nodes, before.nodes);
+        assert_eq!(fs.status().revision, before.revision);
+        assert_eq!(fs.status().decisions, before.decisions);
+        assert_eq!(fs.change_sequence(), cursor);
+        assert!(!fs.changes_lost(cursor));
+        assert_eq!(fs.snapshot_generation(), Some(7));
+
+        fs.write(path("/existing"), b"y", false).unwrap();
+        assert_eq!(fs.status().revision, u64::MAX);
+        let mut bytes = [0; 256];
+        let n = fs.write_snapshot(&mut bytes).unwrap();
+        let mut recovered = FileSystem::new();
+        recovered.restore_snapshot(&bytes[..n]).unwrap();
+        assert_eq!(recovered.identity(path("/existing")), Ok(u64::MAX));
+        assert_eq!(
+            recovered.write(path("/new"), b"z", false),
+            Err(Error::Exhausted)
+        );
+    }
+
+    #[test]
     fn exhausted_inode_identity_cannot_be_committed_as_a_snapshot() {
         let mut fs = FileSystem::new();
         fs.symlink_owned(path("/ref"), "/last", 1, 0).unwrap();
-        fs.revision = u64::MAX - 1;
         fs.write(path("/last"), b"x", false).unwrap();
+        // Inject invalid internal state to exercise the independent encoder guard.
+        let last = fs.find(path("/last")).unwrap();
+        fs.nodes[last].serial = u64::MAX;
+        fs.revision = u64::MAX;
         let mut bytes = [0xa5; 320];
         assert_eq!(fs.write_snapshot(&mut bytes), Err(Error::Exhausted));
         assert_eq!(fs.write_snapshot(&mut bytes[..1]), Err(Error::Exhausted));
