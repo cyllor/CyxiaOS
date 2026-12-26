@@ -184,14 +184,18 @@ use cyxia_posix::Errno;
 use cyxia_shell::Shell;
 
 fn boot(disk: &Rc<RefCell<Disk>>) -> Shell {
+    boot_with_audit(disk).0
+}
+fn boot_with_audit(disk: &Rc<RefCell<Disk>>) -> (Shell, String) {
     storage::reboot();
     storage::init_transports([virtio_platform::device(Rc::clone(disk))]);
     let mut shell = Shell::new();
+    let mut audit = String::new();
     for _ in 0..100 {
         if !storage::recovering() {
-            return shell;
+            return (shell, audit);
         }
-        storage::poll(&mut shell, &mut String::new());
+        storage::poll(&mut shell, &mut audit);
     }
     panic!("recovery did not finish");
 }
@@ -403,7 +407,7 @@ fn read_only_rebind_checks_prior_media_without_replacing_live_files_or_replaying
 }
 
 #[test]
-fn recovery_reuses_only_the_payload_that_passed_validation() {
+fn newest_payload_crc_failure_requires_recovery_not_older_slot() {
     let disk = blank_disk();
     let mut shell = boot(&disk);
     let path = Path::resolve(Path::ROOT, "/file").unwrap();
@@ -414,12 +418,55 @@ fn recovery_reuses_only_the_payload_that_passed_validation() {
     }
     // Damage generation two's payload without disturbing its valid header.
     disk.borrow_mut().sectors[snapshot::SLOT_SECTORS as usize + 1][0] ^= 0xff;
-    let mut shell = boot(&disk);
-    let mut data = [0];
-    assert_eq!(shell.fs_mut().read(path, &mut data), Ok(1));
-    assert_eq!(data, *b"a");
-    assert_eq!(storage::checkpoint_complete(2), Err(Errno::Inval));
-    expect_reuse(&mut shell, &disk, 1);
+    let before = (disk.borrow().writes, disk.borrow().flushes);
+    let (mut shell, audit) = boot_with_audit(&disk);
+    assert!(storage::recovery_required());
+    assert!(!storage::recovering());
+    assert!(audit.contains("STORAGE_RECOVERY_REQUIRED reason=payload_crc"), "{audit}");
+    assert!(!audit.contains("STORAGE_RECOVERED"), "{audit}");
+    assert_eq!(shell.fs_mut().status().nodes, 0);
+    assert_eq!(storage::checkpoint_complete(2), Err(Errno::Io));
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Err(Errno::Io));
+    // Terminal means terminal: further foreground polls must not retry the
+    // older slot, allocate a staging grant or touch the disk.
+    let settled = (disk.borrow().writes, disk.borrow().flushes, disk.borrow().requests);
+    let mut polls = String::new();
+    for _ in 0..16 {
+        storage::poll(&mut shell, &mut polls);
+    }
+    assert!(storage::recovery_required());
+    assert!(!storage::recovering());
+    assert!(!polls.contains("STORAGE_RECOVERED") && !polls.contains("STORAGE_DURABLE"), "{polls}");
+    assert_eq!(
+        (disk.borrow().writes, disk.borrow().flushes, disk.borrow().requests),
+        settled
+    );
+    assert_eq!((disk.borrow().writes, disk.borrow().flushes), before);
+}
+
+#[test]
+fn failed_attach_is_terminal_before_normal_service() {
+    // A present but undersized block device becomes Phase::Failed.
+    // `recovering()` is false for that phase, so the boot entry must also
+    // consult `recovery_required()`; this is the gate the shell/runtime use.
+    let disk = Rc::new(RefCell::new(Disk {
+        sectors: vec![[0; 512]; 8],
+        ..Disk::default()
+    }));
+    storage::reboot();
+    storage::init_transports([virtio_platform::device(Rc::clone(&disk))]);
+    assert!(storage::recovery_required());
+    assert!(!storage::recovering());
+    let mut shell = Shell::new();
+    let mut audit = String::new();
+    for _ in 0..16 {
+        storage::poll(&mut shell, &mut audit);
+    }
+    assert!(storage::recovery_required());
+    assert!(!storage::recovering());
+    assert_eq!(storage::start_checkpoint(shell.fs_mut()), Err(Errno::Io));
+    assert_eq!(disk.borrow().writes, 0);
+    assert_eq!(disk.borrow().flushes, 0);
 }
 
 fn storage_status(shell: &mut Shell) -> String {

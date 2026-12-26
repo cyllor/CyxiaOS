@@ -280,11 +280,33 @@ fn with_observations<R>(f: impl FnOnce(&mut CompletedSectionObservations) -> R) 
 
 /// Observe the whole synchronous bridge call, preserving its exact result.
 /// A regressing clock records an unmeasured attempt; it never invents time.
+///
+/// With the default-off `v040-time-quality-candidate` feature, the real
+/// generic-timer sample is also classified through the F09 `TimeRead`
+/// adapter. Only a pair of `Bounded` reads in one domain/generation counts
+/// as a measured observation; `TimeQuality::Unknown` (the only quality this
+/// platform exposes) goes to the existing `unmeasured` bucket and is never
+/// reported as in budget. No syscall, ABI or default-path behavior changes.
 pub(super) fn metered<T>(f: impl FnOnce() -> T) -> T {
+    #[cfg(feature = "v040-time-quality-candidate")]
+    let start_quality = super::role_loader::read_clock_quality_v3();
     let start_ns = now_ns();
     let out = f();
     let end_ns = now_ns();
-    with_observations(|m| m.record(SectionKind::EffectiveWork, start_ns, end_ns));
+    #[cfg(feature = "v040-time-quality-candidate")]
+    let end_quality = super::role_loader::read_clock_quality_v3();
+    with_observations(|m| {
+        #[cfg(feature = "v040-time-quality-candidate")]
+        if let (Ok(start), Ok(end)) = (&start_quality, &end_quality)
+            && start.bounds_interval_with(end)
+        {
+            m.record(SectionKind::EffectiveWork, start_ns, end_ns);
+        } else {
+            m.record_unmeasured();
+        }
+        #[cfg(not(feature = "v040-time-quality-candidate"))]
+        m.record(SectionKind::EffectiveWork, start_ns, end_ns);
+    });
     out
 }
 

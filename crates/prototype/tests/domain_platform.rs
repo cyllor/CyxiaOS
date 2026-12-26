@@ -310,7 +310,10 @@ fn irq_timeout_and_illegal_interrupt_leave_obligations_intact() {
 struct Clock {
     arms: Vec<TimerArm>,
     fired: Vec<ObjectKey>,
+    fired_generations: Vec<u64>,
+    cancel_attempts: Vec<ObjectKey>,
     block: bool,
+    cancel_fails: bool,
 }
 impl TimerBackend for Clock {
     fn arm(&mut self, arm: TimerArm) -> Result<(), Error> {
@@ -321,14 +324,20 @@ impl TimerBackend for Clock {
             Ok(())
         }
     }
-    fn cancel(&mut self, _: ObjectKey) -> Result<(), Error> {
-        Ok(())
+    fn cancel(&mut self, key: ObjectKey) -> Result<(), Error> {
+        self.cancel_attempts.push(key);
+        if self.cancel_fails {
+            Err(Error::Io)
+        } else {
+            Ok(())
+        }
     }
-    fn fire(&mut self, key: ObjectKey) -> Result<(), Error> {
+    fn fire(&mut self, arm: TimerArm) -> Result<(), Error> {
         if self.block {
             Err(Error::Again)
         } else {
-            self.fired.push(key);
+            self.fired.push(arm.key);
+            self.fired_generations.push(arm.arm_generation);
             Ok(())
         }
     }
@@ -363,6 +372,11 @@ fn timers_round_only_new_soft_arms_preserve_hard_and_expired_deadlines() {
     clock.block = false;
     assert_eq!(timers.poll(200_000, 2, &mut clock), Ok(2));
     assert_eq!(timers.poll(200_000, 2, &mut clock), Ok(0));
+    for arm in [soft, hard] {
+        assert_eq!(timers.state(arm.key), Some(TimerState::Firing));
+        assert_eq!(timers.complete_fire(arm.key, arm.arm_generation), Ok(()));
+        assert_eq!(timers.state(arm.key), Some(TimerState::Terminal));
+    }
     assert_eq!(
         timers
             .arm(key(9000), 100_000, 200_000, &mut clock)
@@ -415,6 +429,230 @@ fn timer_coalescing_accepts_exact_upper_bound_and_zero_slack() {
         assert_eq!(arm.programmed_ns, u64::MAX);
     }
 }
+#[test]
+fn timer_rearm_advances_generation_and_never_reuses_old_arm() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(9100);
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let first = timers.arm(timer, 10, 0, &mut clock).unwrap();
+    let second = timers.arm(timer, 20, 0, &mut clock).unwrap();
+    assert_eq!((first.arm_generation, second.arm_generation), (1, 2));
+    timers.cancel(timer, &mut clock).unwrap();
+    let third = timers.arm(timer, 30, 0, &mut clock).unwrap();
+    assert_eq!(third.arm_generation, 3);
+    assert_eq!(timers.generation(timer), Some(3));
+    assert_eq!(timers.poll(30, 1, &mut clock), Ok(1));
+    assert_eq!(clock.fired, vec![timer]);
+    assert_eq!(clock.fired_generations, vec![3]);
+    assert_eq!(
+        timers
+            .arm(timer, 40, 31, &mut clock)
+            .unwrap()
+            .arm_generation,
+        4
+    );
+    assert_eq!(
+        timers.complete_fire(timer, third.arm_generation),
+        Err(Error::Stale),
+        "a late completion from a superseded arm cannot act on a newer arm"
+    );
+    assert_eq!(timers.state(timer), Some(TimerState::Armed));
+    assert!(!timers.delivery_permitted(timer, third.arm_generation));
+}
+#[test]
+fn timer_close_wins_over_rearm_and_drains_an_in_flight_callback() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(9200);
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let first = timers.arm(timer, 10, 0, &mut clock).unwrap();
+    assert_eq!(timers.close(timer, &mut clock), Ok(TimerClose::Closed));
+    assert_eq!(timers.state(timer), None);
+    assert_eq!(timers.registered(), 0);
+    assert_eq!(timers.arm(timer, 20, 11, &mut clock), Err(Error::Stale));
+
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let armed = timers.arm(timer, 20, 11, &mut clock).unwrap();
+    assert_eq!(armed.arm_generation, first.arm_generation + 1);
+    assert_eq!(timers.poll(20, 1, &mut clock), Ok(1));
+    assert_eq!(timers.state(timer), Some(TimerState::Firing));
+    assert!(timers.delivery_permitted(timer, armed.arm_generation));
+    assert_eq!(timers.close(timer, &mut clock), Ok(TimerClose::Draining));
+    assert_eq!(timers.state(timer), Some(TimerState::Pending));
+    assert!(!timers.delivery_permitted(timer, armed.arm_generation));
+    assert_eq!(timers.arm(timer, 30, 21, &mut clock), Err(Error::Stale));
+    assert_eq!(
+        timers.register(timer, TimerClass::HardDeadline, 0),
+        Err(Error::Exists)
+    );
+    assert_eq!(timers.complete_fire(timer, armed.arm_generation), Ok(()));
+    assert_eq!(timers.state(timer), None);
+    assert_eq!(timers.unregister(timer), Err(Error::Stale));
+}
+#[test]
+fn timer_close_frees_the_slot_only_after_its_drain_completes() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(9300);
+
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let first = timers.arm(timer, 10, 0, &mut clock).unwrap();
+    assert_eq!(timers.close(timer, &mut clock), Ok(TimerClose::Closed));
+    assert_eq!(timers.state(timer), None);
+
+    // The owner's slot arrays and Timers both reuse the first free slot.
+    // A registration after Closed must advance the slot's arm generation.
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let second = timers.arm(timer, 20, 11, &mut clock).unwrap();
+    assert_eq!(second.arm_generation, first.arm_generation + 1);
+    assert_eq!(timers.poll(20, 1, &mut clock), Ok(1));
+
+    // While Draining the registration still owns its slot: neither arm nor a
+    // second registration is accepted, and the closed generation cannot be
+    // delivered.
+    assert_eq!(timers.close(timer, &mut clock), Ok(TimerClose::Draining));
+    assert!(!timers.delivery_permitted(timer, second.arm_generation));
+    assert_eq!(timers.arm(timer, 30, 21, &mut clock), Err(Error::Stale));
+    assert_eq!(
+        timers.register(timer, TimerClass::HardDeadline, 0),
+        Err(Error::Exists)
+    );
+
+    assert_eq!(timers.complete_fire(timer, second.arm_generation), Ok(()));
+    assert_eq!(timers.state(timer), None);
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let third = timers.arm(timer, 30, 21, &mut clock).unwrap();
+    assert_eq!(third.arm_generation, second.arm_generation + 1);
+    assert_eq!(
+        timers.complete_fire(timer, second.arm_generation),
+        Err(Error::Stale),
+        "the retired registration's completion cannot touch the new one"
+    );
+    assert_eq!(timers.state(timer), Some(TimerState::Armed));
+}
+#[test]
+fn timer_close_cancel_error_leaves_the_armed_timer_fully_usable() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(9400);
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let original = timers.arm(timer, 10, 0, &mut clock).unwrap();
+
+    clock.cancel_fails = true;
+    assert_eq!(timers.close(timer, &mut clock), Err(Error::Io));
+    assert_eq!(timers.state(timer), Some(TimerState::Armed));
+    assert_eq!(timers.registered(), 1);
+    assert_eq!(timers.generation(timer), Some(original.arm_generation));
+    assert_eq!(timers.unregister(timer), Err(Error::Busy));
+    assert_eq!(clock.cancel_attempts, vec![timer]);
+
+    // The failed close must not consume a generation or half-close rearm.
+    let rearmed = timers.arm(timer, 20, 10, &mut clock).unwrap();
+    assert_eq!(rearmed.arm_generation, original.arm_generation + 1);
+    assert_eq!(timers.poll(20, 1, &mut clock), Ok(1));
+    assert_eq!(clock.fired, vec![timer]);
+    assert!(timers.delivery_permitted(timer, rearmed.arm_generation));
+    assert_eq!(timers.complete_fire(timer, rearmed.arm_generation), Ok(()));
+    assert_eq!(timers.state(timer), Some(TimerState::Terminal));
+
+    clock.cancel_fails = false;
+    assert_eq!(timers.close(timer, &mut clock), Ok(TimerClose::Closed));
+    assert_eq!(timers.state(timer), None);
+    assert_eq!(timers.registered(), 0);
+}
+#[test]
+fn timer_close_cancel_error_can_be_retried_and_keeps_generation_order() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(9401);
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let first = timers.arm(timer, 10, 0, &mut clock).unwrap();
+
+    clock.cancel_fails = true;
+    for _ in 0..2 {
+        assert_eq!(timers.close(timer, &mut clock), Err(Error::Io));
+        assert_eq!(timers.state(timer), Some(TimerState::Armed));
+        assert_eq!(timers.registered(), 1);
+        assert_eq!(timers.generation(timer), Some(first.arm_generation));
+    }
+    clock.cancel_fails = false;
+    assert_eq!(timers.close(timer, &mut clock), Ok(TimerClose::Closed));
+    assert_eq!(timers.state(timer), None);
+    assert_eq!(timers.registered(), 0);
+    assert_eq!(clock.cancel_attempts, vec![timer; 3]);
+
+    // The committed close retires the registration once, while the slot keeps
+    // its generation counter for the next registration.
+    assert_eq!(timers.arm(timer, 20, 11, &mut clock), Err(Error::Stale));
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let second = timers.arm(timer, 20, 11, &mut clock).unwrap();
+    assert_eq!(second.arm_generation, first.arm_generation + 1);
+    assert_eq!(
+        timers.complete_fire(timer, first.arm_generation),
+        Err(Error::Stale)
+    );
+    assert_eq!(timers.state(timer), Some(TimerState::Armed));
+}
+#[test]
+fn timer_cancel_while_firing_is_pending_until_the_callback_drains() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(9201);
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let first = timers.arm(timer, 10, 0, &mut clock).unwrap();
+    assert_eq!(timers.poll(10, 1, &mut clock), Ok(1));
+    assert!(timers.delivery_permitted(timer, first.arm_generation));
+    assert_eq!(timers.cancel(timer, &mut clock), Ok(()));
+    assert_eq!(timers.state(timer), Some(TimerState::Pending));
+    assert!(timers.delivery_permitted(timer, first.arm_generation));
+    assert_eq!(timers.unregister(timer), Err(Error::Busy));
+    assert_eq!(timers.arm(timer, 20, 11, &mut clock), Err(Error::Busy));
+    assert_eq!(timers.complete_fire(timer, first.arm_generation), Ok(()));
+    assert_eq!(timers.state(timer), Some(TimerState::Cancelled));
+    let second = timers.arm(timer, 20, 11, &mut clock).unwrap();
+    assert_eq!(second.arm_generation, first.arm_generation + 1);
+    assert_eq!(timers.state(timer), Some(TimerState::Armed));
+}
+#[test]
+fn timer_expiry_batch_leaves_over_budget_arms_for_the_next_continuation() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let keys: Vec<_> = (1..=5).map(key).collect();
+    for &k in &keys {
+        timers.register(k, TimerClass::HardDeadline, 0).unwrap();
+        timers.arm(k, 10, 0, &mut clock).unwrap();
+    }
+    assert_eq!(timers.poll(10, 2, &mut clock), Ok(2));
+    assert_eq!(clock.fired.as_slice(), &keys[..2]);
+    assert_eq!(timers.state(keys[0]), Some(TimerState::Firing));
+    assert_eq!(timers.state(keys[1]), Some(TimerState::Firing));
+    for &k in &keys[2..] {
+        assert_eq!(timers.state(k), Some(TimerState::Armed));
+    }
+    for &k in &keys[..2] {
+        let generation = timers.generation(k).unwrap();
+        assert_eq!(timers.complete_fire(k, generation), Ok(()));
+    }
+    clock.fired.clear();
+    assert_eq!(timers.poll(10, 2, &mut clock), Ok(2));
+    assert_eq!(clock.fired.as_slice(), &keys[2..4]);
+    for &k in &keys[2..4] {
+        let generation = timers.generation(k).unwrap();
+        assert_eq!(timers.complete_fire(k, generation), Ok(()));
+    }
+    clock.fired.clear();
+    assert_eq!(timers.poll(10, 2, &mut clock), Ok(1));
+    assert_eq!(clock.fired.as_slice(), &keys[4..]);
+    let generation = timers.generation(keys[4]).unwrap();
+    assert_eq!(timers.complete_fire(keys[4], generation), Ok(()));
+    assert_eq!(timers.poll(10, 2, &mut clock), Ok(0));
+    assert!(
+        keys.iter()
+            .all(|&k| timers.state(k) == Some(TimerState::Terminal))
+    );
+    assert_eq!(timers.wakeups, 5);
+}
 // Count backend entries, not only successful notifications. Busy/Again still
 // consume a callback attempt and must retain the exact original arm.
 #[derive(Default)]
@@ -431,7 +669,8 @@ impl TimerBackend for AttemptClock {
     fn cancel(&mut self, _: ObjectKey) -> Result<(), Error> {
         Ok(())
     }
-    fn fire(&mut self, key: ObjectKey) -> Result<(), Error> {
+    fn fire(&mut self, arm: TimerArm) -> Result<(), Error> {
+        let key = arm.key;
         self.attempts.push(key);
         if self.fatal == Some(key) {
             return Err(Error::Stale);
@@ -476,6 +715,8 @@ fn timer_poll_bounds_attempts_under_backpressure_and_retains_due_arms() {
         assert_eq!(timers.poll(11, 1, &mut hw), Ok(1));
         assert_eq!(hw.completed[index], k);
         assert_eq!(hw.attempts.len(), keys.len() + index + 1);
+        let generation = timers.generation(k).unwrap();
+        assert_eq!(timers.complete_fire(k, generation), Ok(()));
         assert_eq!(timers.unregister(k), Ok(()));
     }
     assert_eq!(hw.completed, keys);
@@ -517,6 +758,7 @@ fn timer_poll_fatal_error_preserves_prior_completion_and_exact_failed_arm() {
     assert_eq!(timers.poll(10, 2, &mut hw), Err(Error::Stale));
     assert_eq!(hw.attempts, vec![key(1), key(2)]);
     assert_eq!(hw.completed, vec![key(1)]);
+    assert_eq!(timers.complete_fire(key(1), 1), Ok(()));
     assert_eq!(timers.unregister(key(1)), Ok(()));
     assert_eq!(timers.unregister(key(2)), Err(Error::Busy));
     assert_eq!(timers.unregister(key(3)), Err(Error::Busy));
@@ -542,6 +784,91 @@ fn timer_registration_is_bounded_and_keys_are_opaque() {
         timers.register(key(1000), TimerClass::Soft, 0),
         Err(Error::Exists)
     );
+}
+const KERNEL_DOMAIN_PLATFORM: &str =
+    include_str!("../../../kernel/src/platform/virt/domain_platform.rs");
+
+fn source_function<'a>(source: &'a str, signature: &str) -> &'a str {
+    let start = source
+        .find(signature)
+        .unwrap_or_else(|| panic!("missing source function: {signature}"));
+    let body = &source[start..];
+    let open = body.find('{').expect("function body");
+    let mut depth = 0usize;
+    for (offset, ch) in body[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &body[..open + offset + 1];
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unterminated source function: {signature}");
+}
+
+fn compact_source(source: &str) -> String {
+    source.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+// Source-structure guards for the kernel close_timer wrapper, which is not in
+// the default kernel compile graph. They pin the wrapper/model contract but are
+// not native evidence.
+#[test]
+fn kernel_close_timer_wrapper_clears_owner_slot_only_after_model_closed() {
+    let close = source_function(KERNEL_DOMAIN_PLATFORM, "pub fn close_timer(key: ObjectKey)");
+    let slot = close
+        .find("let i = timer_slot(key)?;")
+        .expect("wrapper must resolve the owner slot before calling the model");
+    let model = close
+        .find(".close(key, &mut TimerEvents)?")
+        .expect("wrapper must propagate a failed model close");
+    let guard = close
+        .find("if closed == TimerClose::Closed")
+        .expect("wrapper must key owner-slot release on TimerClose::Closed");
+    let clear = close
+        .find("clear_timer_slot(i)")
+        .expect("wrapper must release the owner slot after Closed");
+    assert!(slot < model && model < guard && guard < clear);
+    assert!(compact_source(close).contains(
+        "if closed == TimerClose::Closed { clear_timer_slot(i); refresh_deadline(); publish_view(); }"
+    ));
+    assert!(compact_source(close).contains(
+        "let closed = unsafe { (&mut *core::ptr::addr_of_mut!(TIMERS)).close(key, &mut TimerEvents)? };"
+    ));
+    assert_eq!(
+        close.matches("clear_timer_slot(").count(),
+        1,
+        "Draining must keep the owner slot until complete_fire retires it"
+    );
+}
+
+#[test]
+fn kernel_timer_poll_retires_owner_slot_only_after_successful_complete_fire() {
+    let poll = source_function(KERNEL_DOMAIN_PLATFORM, "pub fn poll(now: u64)");
+    let delivery = poll
+        .find("delivery_permitted(key, generation)")
+        .expect("callbacks must check the model's delivery gate");
+    let completed = poll
+        .find(".complete_fire(key, generation)")
+        .expect("the callback path must report completion to the model");
+    let ok = poll
+        .find("completed.is_ok()")
+        .expect("owner-slot release must require a successful complete_fire");
+    let retired = poll
+        .find("state(key).is_none()")
+        .expect("owner-slot release must observe model retirement");
+    let clear = poll
+        .find("clear_timer_slot(i)")
+        .expect("the poll path must release a retired owner slot");
+    assert!(delivery < completed && completed < ok && ok < clear && retired < clear);
+    assert!(compact_source(poll).contains(
+        "if completed.is_ok() && unsafe { (&*core::ptr::addr_of!(TIMERS)).state(key).is_none() } { clear_timer_slot(i); }"
+    ));
+    assert_eq!(poll.matches("clear_timer_slot(").count(), 1);
 }
 struct Send {
     reserved: usize,

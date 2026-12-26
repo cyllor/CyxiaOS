@@ -36,7 +36,9 @@ FORBIDDEN_FEATURES = {"v020-production-diagnostic", "v020-el1-kaslr",
                       "v0303-window-selftest", "v0303-asid-retire-selftest"}
 DEFAULT_BOARD_FEATURES = {"default", "v0199-local-native", "legacy-desktop",
                           "selftest", "smp-selftest", "v020-production",
-                          "v0303-realtime", FEATURE, "prototype-memory"}
+                          "v0303-realtime", FEATURE, "prototype-memory",
+                          "v040-ipc-wait-bridge-trial",
+                          "v040-cap-validate-native-gate-trial"}
 
 
 def require(condition, message):

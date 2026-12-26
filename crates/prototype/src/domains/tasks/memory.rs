@@ -50,6 +50,15 @@ enum Kind {
         pinned: bool,
         stale: bool,
     },
+    // One immutable physical page, charged once to its publisher and shared
+    // by every read-only alias. This is a bounded F03-D1 host model only; no
+    // default native entry, syscall number or KV/ACL admission is bound here.
+    SharedImmutable {
+        owner: ObjectKey,
+        version: u64,
+        digest: u64,
+        refs: u32,
+    },
 }
 #[derive(Clone, Copy)]
 struct Frame {
@@ -79,6 +88,19 @@ struct Region {
     pages: usize,
     writable: bool,
     draining: bool,
+    // Bumped on each read-only alias install/release. A caller's expected
+    // generation is a compare-and-swap token, not a reused slot number.
+    map_generation: u64,
+}
+#[derive(Clone, Copy)]
+struct SharedAlias {
+    owner: ObjectKey,
+    address: u64,
+    frame: usize,
+    version: u64,
+    digest: u64,
+    map_generation: u64,
+    lease_generation: u64,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MemoryStats {
@@ -95,12 +117,35 @@ pub struct MemoryStats {
     pub cache_misses: u64,
     pub reclaim_calls: u64,
     pub reclaimed_pages: u64,
+    pub shared_pages: usize,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReclaimProgress {
     pub released: usize,
     pub remaining: usize,
     pub blocked: bool,
+}
+/// Maximum simultaneous shared read-only aliases in this bounded model.
+pub const SHARED_READ_ONLY_ALIASES: usize = 8;
+/// Immutable content identity supplied by the trusted producer. The digest is
+/// an opaque model label; this slice neither hashes page bytes nor grants ACLs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SharedReadOnlyVersion {
+    pub owner: ObjectKey,
+    pub version: u64,
+    pub digest: u64,
+}
+/// Token for one read-only alias. Every install mints a fresh lease and map
+/// generation, so a retired or remapped alias token is always stale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SharedReadOnlyMapping {
+    pub owner: ObjectKey,
+    pub address: u64,
+    pub frame: usize,
+    pub version: u64,
+    pub digest: u64,
+    pub map_generation: u64,
+    pub lease_generation: u64,
 }
 pub struct Memory<const P: usize, const R: usize = 128> {
     frames: [Frame; P],
@@ -113,6 +158,8 @@ pub struct Memory<const P: usize, const R: usize = 128> {
     reclaim_batch: usize,
     reclaim_cursor: usize,
     last_now: u64,
+    shared_aliases: [Option<SharedAlias>; SHARED_READ_ONLY_ALIASES],
+    shared_lease: u64,
     counters: MemoryStats,
 }
 impl<const P: usize, const R: usize> Default for Memory<P, R> {
@@ -133,6 +180,8 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             reclaim_batch: 16,
             reclaim_cursor: 0,
             last_now: 0,
+            shared_aliases: [None; SHARED_READ_ONLY_ALIASES],
+            shared_lease: 0,
             counters: MemoryStats {
                 free_pages: 0,
                 progress_free_pages: 0,
@@ -147,6 +196,7 @@ impl<const P: usize, const R: usize> Memory<P, R> {
                 cache_misses: 0,
                 reclaim_calls: 0,
                 reclaimed_pages: 0,
+                shared_pages: 0,
             },
         }
     }
@@ -338,6 +388,7 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             pages,
             writable,
             draining: false,
+            map_generation: 0,
         });
         Ok(())
     }
@@ -357,6 +408,21 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             return Err(Error::Auth);
         }
         let page = address / PAGE_BYTES * PAGE_BYTES;
+        if let Some(alias) = self
+            .shared_aliases
+            .iter()
+            .flatten()
+            .find(|a| a.owner == key && a.address == page)
+        {
+            // An existing read-only shared alias is the mapping itself; a
+            // write is never upgraded in place and must go through a private
+            // COW path that this slice does not implement.
+            return if write {
+                Err(Error::Auth)
+            } else {
+                Ok(alias.frame)
+            };
+        }
         for (i, f) in self.frames.iter().enumerate() {
             if let Kind::Anonymous {
                 owner,
@@ -416,7 +482,252 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             return Err(Error::Busy);
         }
         let page = address / PAGE_BYTES * PAGE_BYTES;
+        if let Some(alias) = self
+            .shared_aliases
+            .iter()
+            .flatten()
+            .find(|a| a.owner == key && a.address == page)
+        {
+            return Ok(alias.frame);
+        }
         self.frames.iter().position(|f|matches!(f.kind,Kind::Anonymous{owner,address,mapped:true,uncertain:false} if owner==key && address==page)).ok_or(Error::NotReady)
+    }
+    fn shared_alias(&self, mapping: SharedReadOnlyMapping) -> Result<usize, Error> {
+        self.shared_aliases
+            .iter()
+            .position(|a| {
+                a.is_some_and(|a| {
+                    a.owner == mapping.owner
+                        && a.address == mapping.address
+                        && a.frame == mapping.frame
+                        && a.version == mapping.version
+                        && a.digest == mapping.digest
+                        && a.map_generation == mapping.map_generation
+                        && a.lease_generation == mapping.lease_generation
+                })
+            })
+            .ok_or(Error::Stale)
+    }
+    /// Publish one immutable physical page for `owner`. Repeating the same
+    /// version and digest is idempotent; a different digest conflicts.
+    ///
+    /// This is a bounded F03-D1 host model: it has no default native entry,
+    /// no capability/ACL admission and no KV/ResidencyRequest state.
+    pub fn publish_shared_read_only(
+        &mut self,
+        owner: ObjectKey,
+        version: u64,
+        digest: u64,
+        backend: &mut impl MemoryBackend,
+    ) -> Result<(), Error> {
+        let oi = self.owner(owner)?;
+        if version == 0 || digest == 0 {
+            return Err(Error::Format);
+        }
+        for f in &self.frames {
+            if let Kind::SharedImmutable {
+                owner: existing,
+                version: existing_version,
+                digest: existing_digest,
+                ..
+            } = f.kind
+                && existing == owner
+                && existing_version == version
+            {
+                return if existing_digest == digest {
+                    Ok(())
+                } else {
+                    Err(Error::Conflict)
+                };
+            }
+        }
+        let row = self.owners[oi].ok_or(Error::Stale)?;
+        if row.used >= row.quota {
+            return Err(Error::Budget);
+        }
+        let frame = self.free_frame(row.progress)?;
+        backend.zero(frame)?;
+        self.counters.zeroed_pages = self.counters.zeroed_pages.saturating_add(1);
+        self.frames[frame].kind = Kind::SharedImmutable {
+            owner,
+            version,
+            digest,
+            refs: 0,
+        };
+        self.owners[oi].as_mut().ok_or(Error::Stale)?.used += 1;
+        Ok(())
+    }
+    /// Install a read-only alias in a single-page read-only region. The
+    /// expected generation is a compare-and-swap token: an old value is
+    /// rejected before any mapping effect. Version and digest must match the
+    /// immutable backing exactly.
+    pub fn map_shared_read_only(
+        &mut self,
+        owner: ObjectKey,
+        address: u64,
+        expected_map_generation: u64,
+        version: u64,
+        digest: u64,
+        backend: &mut impl MemoryBackend,
+    ) -> Result<SharedReadOnlyMapping, Error> {
+        self.owner(owner)?;
+        let ri = self.region(owner, address)?;
+        let region = self.regions[ri].ok_or(Error::NotFound)?;
+        if region.draining {
+            return Err(Error::Busy);
+        }
+        if region.writable {
+            return Err(Error::Auth);
+        }
+        if region.pages != 1 || region.base != address {
+            return Err(Error::Range);
+        }
+        if region.map_generation != expected_map_generation {
+            return Err(Error::Stale);
+        }
+        if self
+            .shared_aliases
+            .iter()
+            .flatten()
+            .any(|a| a.owner == owner && a.address == address)
+            || self.frames.iter().any(|f| {
+                matches!(f.kind, Kind::Anonymous { owner: o, address: a, .. }
+                    if o == owner && a == address)
+            })
+        {
+            return Err(Error::Conflict);
+        }
+        let frame = self
+            .frames
+            .iter()
+            .position(|f| {
+                matches!(f.kind, Kind::SharedImmutable { owner: o, version: v, digest: d, .. }
+                    if o == owner && v == version && d == digest)
+            })
+            .ok_or(Error::Stale)?;
+        let slot = self
+            .shared_aliases
+            .iter()
+            .position(Option::is_none)
+            .ok_or(Error::Capacity)?;
+        let lease = self.shared_lease.checked_add(1).ok_or(Error::Overflow)?;
+        let map_generation = expected_map_generation
+            .checked_add(1)
+            .ok_or(Error::Overflow)?;
+        let next_refs = match &self.frames[frame].kind {
+            Kind::SharedImmutable { refs, .. } => refs.checked_add(1).ok_or(Error::Overflow)?,
+            _ => return Err(Error::Stale),
+        };
+        backend.map(owner, address, frame, false)?;
+        match &mut self.frames[frame].kind {
+            Kind::SharedImmutable { refs, .. } => *refs = next_refs,
+            _ => return Err(Error::Stale),
+        }
+        self.regions[ri]
+            .as_mut()
+            .ok_or(Error::NotFound)?
+            .map_generation = map_generation;
+        self.shared_aliases[slot] = Some(SharedAlias {
+            owner,
+            address,
+            frame,
+            version,
+            digest,
+            map_generation,
+            lease_generation: lease,
+        });
+        self.shared_lease = lease;
+        Ok(SharedReadOnlyMapping {
+            owner,
+            address,
+            frame,
+            version,
+            digest,
+            map_generation,
+            lease_generation: lease,
+        })
+    }
+    /// Validate a live read-only alias token. Any write attempt is refused;
+    /// a released, remapped or version-mismatched token is Stale. This host
+    /// gate does not stand in for a real PTE/TLB/cache proof.
+    pub fn check_shared_read_only(
+        &self,
+        mapping: SharedReadOnlyMapping,
+        write: bool,
+    ) -> Result<(), Error> {
+        self.shared_alias(mapping)?;
+        if write {
+            return Err(Error::Auth);
+        }
+        let region = self
+            .regions
+            .iter()
+            .flatten()
+            .find(|r| {
+                r.owner == mapping.owner
+                    && mapping.address >= r.base
+                    && mapping.address - r.base < (r.pages as u64) * PAGE_BYTES
+            })
+            .ok_or(Error::Stale)?;
+        if region.writable || region.map_generation != mapping.map_generation {
+            return Err(Error::Stale);
+        }
+        match self.frames.get(mapping.frame).map(|f| f.kind) {
+            Some(Kind::SharedImmutable {
+                owner,
+                version,
+                digest,
+                refs,
+            }) if owner == mapping.owner
+                && version == mapping.version
+                && digest == mapping.digest
+                && refs != 0 =>
+            {
+                Ok(())
+            }
+            _ => Err(Error::Stale),
+        }
+    }
+    /// Retire one alias after its revoke/invalidation is proven. The last
+    /// alias returns the immutable backing to the owner's free pool; the
+    /// region generation advances so no old token can be replayed.
+    pub fn release_shared_read_only(
+        &mut self,
+        mapping: SharedReadOnlyMapping,
+        backend: &mut impl MemoryBackend,
+    ) -> Result<(), Error> {
+        let slot = self.shared_alias(mapping)?;
+        let ri = self.region(mapping.owner, mapping.address)?;
+        let next_generation = self.regions[ri]
+            .ok_or(Error::NotFound)?
+            .map_generation
+            .checked_add(1)
+            .ok_or(Error::Overflow)?;
+        let refs = match &self.frames.get(mapping.frame).map(|f| f.kind) {
+            Some(Kind::SharedImmutable { refs, .. }) => {
+                refs.checked_sub(1).ok_or(Error::Conflict)?
+            }
+            _ => return Err(Error::Stale),
+        };
+        let oi = self.owner(mapping.owner)?;
+        backend.revoke(mapping.owner, mapping.address, mapping.frame)?;
+        self.shared_aliases[slot] = None;
+        self.regions[ri]
+            .as_mut()
+            .ok_or(Error::NotFound)?
+            .map_generation = next_generation;
+        if refs == 0 {
+            backend.zero(mapping.frame)?;
+            self.counters.zeroed_pages = self.counters.zeroed_pages.saturating_add(1);
+            self.frames[mapping.frame].kind = Kind::Free;
+            self.owners[oi].as_mut().ok_or(Error::Stale)?.used -= 1;
+        } else {
+            match &mut self.frames[mapping.frame].kind {
+                Kind::SharedImmutable { refs: current, .. } => *current = refs,
+                _ => return Err(Error::Stale),
+            }
+        }
+        Ok(())
     }
     pub fn unmap_step(
         &mut self,
@@ -434,6 +745,15 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             .iter()
             .position(|r| r.is_some_and(|r| r.owner == key && r.base == base))
             .ok_or(Error::NotFound)?;
+        if self.shared_aliases.iter().flatten().any(|a| {
+            a.owner == key
+                && a.address >= base
+                && a.address < base + (self.regions[ri].map_or(0, |r| r.pages) as u64) * PAGE_BYTES
+        }) {
+            // A shared alias has its own release door and generation. The
+            // anonymous unmap path must not drop its Mapping reference.
+            return Err(Error::Busy);
+        }
         self.regions[ri].as_mut().ok_or(Error::NotFound)?.draining = true;
         let r = self.regions[ri].ok_or(Error::NotFound)?;
         let end = base + (r.pages as u64) * PAGE_BYTES;
@@ -769,6 +1089,7 @@ impl<const P: usize, const R: usize> Memory<P, R> {
                     s.cache_pages += 1;
                     s.dirty_pages += usize::from(dirty);
                 }
+                Kind::SharedImmutable { .. } => s.shared_pages += 1,
             }
         }
         s

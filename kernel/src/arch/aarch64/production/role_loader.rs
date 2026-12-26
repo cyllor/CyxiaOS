@@ -11,6 +11,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 #[cfg(cyxia_startup_catalog)]
 use cyxia_contracts::PagePermissions;
 use cyxia_contracts::PhysAddr;
+#[cfg(all(cyxia_signed_resident, feature = "unified-cpu-pool"))]
+use cyxia_kernel_core::control_plane::role_manifest_v0199::ControlCpuMembership;
 #[cfg(cyxia_signed_resident)]
 use cyxia_kernel_core::control_plane::role_manifest_v0199::LifecycleBinding;
 use cyxia_kernel_core::control_plane::{
@@ -27,6 +29,8 @@ use cyxia_kernel_core::security::syscall_binding::AbiBinding;
 use cyxia_kernel_core::security::syscall_binding::{
     LinuxPackageInput, RuntimeBundleCandidate, VerifiedLinuxRuntime,
 };
+#[cfg(feature = "v040-time-quality-candidate")]
+use cyxia_kernel_core::v0302::time_quality_v040::TimeRead;
 
 // PIE loader layout (mirrors v0199_control_bringup).
 const PAGE: usize = 4096;
@@ -115,6 +119,24 @@ pub(super) fn now_ns() -> u64 {
 pub(super) fn read_clock_v3() -> Result<i64, Error> {
     cyxia_kernel_core::security::syscall_v3::read_clock_result(timer::ticks(), timer::frequency())
         .map_err(|_| Error::Clock)
+}
+
+/// Candidate-only F09 `TimeRead` view of the same generic-timer sample as
+/// `read_clock_v3`. The v3 syscall path is unchanged and does not call this:
+/// its x0 result stays the u64 nanosecond value. The only consumer is the
+/// same feature's `production::meter::metered` policy-lock observation, which
+/// classifies the completed section by the read quality.
+///
+/// The timer exposes ticks and frequency but no calibrated error bound or
+/// validity span, so the read carries `TimeQuality::Unknown` (never a made-up
+/// `Bounded`). Domain/generation are candidate placeholders from the model.
+#[cfg(feature = "v040-time-quality-candidate")]
+pub(super) fn read_clock_quality_v3() -> Result<TimeRead, Error> {
+    cyxia_kernel_core::v0302::time_quality_v040::read_clock_quality_v3(
+        timer::ticks(),
+        timer::frequency(),
+    )
+    .map_err(|_| Error::Clock)
 }
 
 pub(super) fn ns_from_ticks(ticks: u64) -> u64 {
@@ -591,11 +613,23 @@ pub(super) fn registered_role_binding(
     captured_ttbr0: u64,
 ) -> Option<AbiBinding> {
     let cpu = super::cpu::registered_slot()?;
+    // V0.4 R-12 round17 candidate (default-off `unified-cpu-pool`): use the
+    // validated member's own cpu_mask placement against the executing CPU.
+    #[cfg(not(feature = "unified-cpu-pool"))]
     if cpu != profile::CONTROL_CPU || ROLES.get(index) != Some(&member.role) {
         return None;
     }
-    // SAFETY: CPU0 is the sole foreground owner. The borrow ends at this
-    // check, before the next opportunity to publish or retire a binding.
+    #[cfg(feature = "unified-cpu-pool")]
+    if !ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)
+        || ROLES.get(index) != Some(&member.role)
+    {
+        return None;
+    }
+    // SAFETY: the signed resident loop and every registration writer still
+    // run only on CPU0 today (`signed_resident::run` asserts it); the round17
+    // membership candidate changes only the placement predicate, not the
+    // single-writer ownership. The borrow ends at this check, before the next
+    // opportunity to publish or retire a binding.
     match unsafe { &*registration(index) } {
         Registration::Live(binding) => binding.authenticate_binding(*member, captured_ttbr0, cpu),
         _ => None,

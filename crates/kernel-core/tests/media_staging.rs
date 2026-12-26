@@ -1664,6 +1664,288 @@ fn check_boot_scoped_ipc(
         );
     }
 
+    // Default-enabled F13 candidate wrap (catalog signed builds only) on the
+    // real StaticControlCaps table path: issue a snapshot-view root through
+    // `issue_root` with the actual ConfirmedBootPolicy and manifest, then
+    // check that the existing `lookup_current` consumes the candidate gate. A
+    // watermark bump leaves the row live and its record generation unchanged,
+    // so only the gate makes the next lookup fail.
+    #[cfg(all(
+        feature = "v040-cap-validate-bridge-trial",
+        not(feature = "unified-cpu-pool")
+    ))]
+    {
+        use cyxia_kernel_core::security::cap_record_v3::SNAPSHOT_READ;
+        let snapshot_holder = manifest.members[0].actor;
+        let snapshot_target = Identity {
+            id: 50,
+            generation: 7,
+        };
+        let snapshot_record = CapRecordV3 {
+            cap_id: 2,
+            holder: snapshot_holder,
+            target: snapshot_target,
+            parent_cap_id: 0,
+            parent_generation: 0,
+            deny_generation: 1,
+            rights: SNAPSHOT_READ,
+            object_kind: 12,
+            state: 1,
+            depth: 0,
+            source_role: u32::from(ROLES[0].id()),
+            owner_group: u32::MAX,
+            record_generation: 1,
+        };
+        let mut snapshot_caps = StaticControlCaps::<2>::new(policy);
+        let snapshot_handle = snapshot_caps
+            .issue_root(
+                policy,
+                &manifest,
+                Label::OperationsView,
+                snapshot_record,
+                |actual_label, actual_record| {
+                    assert_eq!(
+                        (actual_label, *actual_record),
+                        (Label::OperationsView, snapshot_record)
+                    );
+                    Ok(())
+                },
+            )
+            .unwrap();
+        let lookup = |table: &StaticControlCaps<2>| {
+            table.lookup_current(
+                policy,
+                &valid,
+                snapshot_holder,
+                0,
+                snapshot_handle,
+                Label::OperationsView,
+                snapshot_target,
+                |actual| {
+                    assert_eq!(*actual, snapshot_record);
+                    Ok(())
+                },
+            )
+        };
+        assert_eq!(lookup(&snapshot_caps), Ok(snapshot_record));
+        assert_eq!(
+            snapshot_caps.current_static_root_watermark(snapshot_handle),
+            Ok(1)
+        );
+        assert_eq!(
+            snapshot_caps.revoke_static_root_current(snapshot_handle),
+            Ok(2)
+        );
+        let state = snapshot_caps
+            .current_static_root_revocation(snapshot_handle)
+            .unwrap();
+        assert_eq!(state.watermark(), 2);
+        assert_eq!(state.record_watermark(), 1);
+        assert!(!state.is_closed());
+        assert_eq!(lookup(&snapshot_caps), Err(Error::Stale));
+    }
+
+    // `unified-cpu-pool` snapshot-view success paths: the same
+    // `v040-cap-validate-bridge-trial` candidate gate is applied after all
+    // old `lookup_current_authorized` / `lookup_current_unified` checks have
+    // passed. With the gate feature off these paths must keep their prior
+    // success behaviour; a non-snapshot label remains on the old path even
+    // when the gate is on.
+    #[cfg(feature = "unified-cpu-pool")]
+    {
+        use cyxia_kernel_core::control_plane::role_authority_candidate::Placement;
+        use cyxia_kernel_core::security::cap_record_v3::{SNAPSHOT_READ, UnifiedLookupContext};
+        use cyxia_kernel_core::security::unified_cap_publish::{
+            AuthorityEpoch, CpuEligibility, CpuPlacement, CurrentAuthorityEpoch, RevocationState,
+        };
+        let snapshot_spec = [
+            (0usize, Label::OperationsView, 0x610_u64, 60_u64),
+            (1, Label::SecurityView, 0x611, 61),
+            (2, Label::ControllerView, 0x612, 62),
+        ];
+        let mut snapshot_caps = StaticControlCaps::<3>::new(policy);
+        let mut snapshot_records = Vec::new();
+        let mut snapshot_handles = Vec::new();
+        for (role_index, snapshot_label, cap_id, target_id) in snapshot_spec {
+            let snapshot_record = CapRecordV3 {
+                cap_id,
+                holder: manifest.members[role_index].actor,
+                target: Identity {
+                    id: target_id,
+                    generation: 7,
+                },
+                parent_cap_id: 0,
+                parent_generation: 0,
+                deny_generation: 1,
+                rights: SNAPSHOT_READ,
+                object_kind: 12,
+                state: 1,
+                depth: 0,
+                source_role: u32::from(ROLES[role_index].id()),
+                owner_group: u32::MAX,
+                record_generation: 1,
+            };
+            let snapshot_handle = snapshot_caps
+                .issue_root(
+                    policy,
+                    &manifest,
+                    snapshot_label,
+                    snapshot_record,
+                    |actual_label, actual_record| {
+                        assert_eq!(
+                            (actual_label, *actual_record),
+                            (snapshot_label, snapshot_record)
+                        );
+                        Ok(())
+                    },
+                )
+                .unwrap();
+            snapshot_records.push(snapshot_record);
+            snapshot_handles.push(snapshot_handle);
+        }
+        let observed = |epoch: u64| CurrentAuthorityEpoch::Observed(AuthorityEpoch::new(epoch));
+        let authorized = |table: &StaticControlCaps<3>, index: usize| {
+            let snapshot_record = snapshot_records[index];
+            table.lookup_current_authorized(
+                policy,
+                &valid,
+                snapshot_record.holder,
+                Placement {
+                    cpu: 1,
+                    eligible: true,
+                },
+                AuthorityEpoch::new(CANDIDATE_AUTHORITY_EPOCH),
+                observed(CANDIDATE_AUTHORITY_EPOCH),
+                snapshot_handles[index],
+                snapshot_spec[index].1,
+                snapshot_record.target,
+                |actual| {
+                    assert_eq!(*actual, snapshot_record);
+                    Ok(())
+                },
+            )
+        };
+        let unified = |table: &StaticControlCaps<3>, index: usize| {
+            let snapshot_record = snapshot_records[index];
+            table.lookup_current_unified(
+                policy,
+                &valid,
+                snapshot_record.holder,
+                snapshot_handles[index],
+                snapshot_spec[index].1,
+                snapshot_record.target,
+                UnifiedLookupContext {
+                    grant_authority_epoch: AuthorityEpoch::new(CANDIDATE_AUTHORITY_EPOCH),
+                    current_authority_epoch: observed(CANDIDATE_AUTHORITY_EPOCH),
+                    current_revocation: RevocationState::Live,
+                    placement: CpuPlacement {
+                        cpu: 1,
+                        eligibility: CpuEligibility::Eligible,
+                    },
+                },
+                |actual| {
+                    assert_eq!(*actual, snapshot_record);
+                    Ok(())
+                },
+            )
+        };
+        for index in 0..snapshot_spec.len() {
+            assert_eq!(
+                authorized(&snapshot_caps, index),
+                Ok(snapshot_records[index])
+            );
+            assert_eq!(unified(&snapshot_caps, index), Ok(snapshot_records[index]));
+        }
+        #[cfg(feature = "v040-cap-validate-bridge-trial")]
+        {
+            assert_eq!(
+                snapshot_caps.revoke_static_root_current(snapshot_handles[0]),
+                Ok(2)
+            );
+            assert_eq!(authorized(&snapshot_caps, 0), Err(Error::Stale));
+            assert_eq!(unified(&snapshot_caps, 0), Err(Error::Stale));
+            // Watermarks are per-root: the other snapshot-view labels still
+            // pass the gate.
+            assert_eq!(authorized(&snapshot_caps, 1), Ok(snapshot_records[1]));
+            assert_eq!(unified(&snapshot_caps, 1), Ok(snapshot_records[1]));
+            for index in 1..snapshot_spec.len() {
+                assert_eq!(
+                    snapshot_caps.revoke_static_root_current(snapshot_handles[index]),
+                    Ok(2)
+                );
+                assert_eq!(authorized(&snapshot_caps, index), Err(Error::Stale));
+                assert_eq!(unified(&snapshot_caps, index), Err(Error::Stale));
+            }
+        }
+        // A non-snapshot label is outside the narrow candidate gate: both
+        // unified entry points succeed before and after its candidate
+        // watermark is bumped.
+        let mut advice_caps = StaticControlCaps::<1>::new(policy);
+        let advice_handle = advice_caps
+            .issue_root(
+                policy,
+                &manifest,
+                label,
+                record,
+                |actual_label, actual_record| {
+                    assert_eq!((actual_label, *actual_record), (label, record));
+                    Ok(())
+                },
+            )
+            .unwrap();
+        let advice_authorized = |table: &StaticControlCaps<1>| {
+            table.lookup_current_authorized(
+                policy,
+                &valid,
+                sender,
+                Placement {
+                    cpu: 1,
+                    eligible: true,
+                },
+                AuthorityEpoch::new(CANDIDATE_AUTHORITY_EPOCH),
+                observed(CANDIDATE_AUTHORITY_EPOCH),
+                advice_handle,
+                label,
+                target,
+                |actual| {
+                    assert_eq!(*actual, record);
+                    Ok(())
+                },
+            )
+        };
+        let advice_unified = |table: &StaticControlCaps<1>| {
+            table.lookup_current_unified(
+                policy,
+                &valid,
+                sender,
+                advice_handle,
+                label,
+                target,
+                UnifiedLookupContext {
+                    grant_authority_epoch: AuthorityEpoch::new(CANDIDATE_AUTHORITY_EPOCH),
+                    current_authority_epoch: observed(CANDIDATE_AUTHORITY_EPOCH),
+                    current_revocation: RevocationState::Live,
+                    placement: CpuPlacement {
+                        cpu: 1,
+                        eligibility: CpuEligibility::Eligible,
+                    },
+                },
+                |actual| {
+                    assert_eq!(*actual, record);
+                    Ok(())
+                },
+            )
+        };
+        assert_eq!(advice_authorized(&advice_caps), Ok(record));
+        assert_eq!(advice_unified(&advice_caps), Ok(record));
+        #[cfg(feature = "v040-cap-validate-bridge-trial")]
+        {
+            assert_eq!(advice_caps.revoke_static_root_current(advice_handle), Ok(2));
+            assert_eq!(advice_authorized(&advice_caps), Ok(record));
+            assert_eq!(advice_unified(&advice_caps), Ok(record));
+        }
+    }
+
     #[cfg(feature = "unified-cpu-pool")]
     {
         use cyxia_kernel_core::control_plane::role_authority_candidate::Placement;

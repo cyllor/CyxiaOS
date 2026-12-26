@@ -242,8 +242,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "40b852c5d05a6cb0983cf045dfafd44346aff55e6232c0b5a3967202e1f0a436",
-      "bytes": 10982
+      "sha256": "bf3954a908a5078ab82685200ea8d6519e821fb3c71f372854add7b9266b13e1",
+      "bytes": 11013
     },
     {
       "path": "architecture_R7.10.svg",
@@ -262,8 +262,8 @@
     },
     {
       "path": "cross_module_cases.csv",
-      "sha256": "732f41894e4fdcfa8cc014f0b3f89843d1efb116f7cf394ee73a715ab93013b8",
-      "bytes": 3157953
+      "sha256": "98001866a872e841a9216bb839db954d641143e9fbb3a7546181fc112347123f",
+      "bytes": 3150652
     },
     {
       "path": "implementation_map.csv",
@@ -277,8 +277,8 @@
     },
     {
       "path": "interface_catalog.csv",
-      "sha256": "2c84aa353562a8b03f426b247bdc66f0462ddd04bc655f7e268b9a5f858bdfa0",
-      "bytes": 449472
+      "sha256": "9df4aeba803624f930d266ee8a6009160e102a3bcc06bda570f21a36795084fd",
+      "bytes": 449549
     },
     {
       "path": "interface_reuse.csv",
@@ -372,8 +372,8 @@
     },
     {
       "path": "r710_static_evidence.json",
-      "sha256": "215f26cb9e492e716a0087be92a363202a71ccd2dc584c329b78e9fb40b262e0",
-      "bytes": 219176
+      "sha256": "dcd0ddb1885de2d79f280bf9ce0786d784b063f7cae954a0d51498208aeae33a",
+      "bytes": 219261
     },
     {
       "path": "requirements_traceability.csv",
@@ -387,8 +387,8 @@
     },
     {
       "path": "verify_r710.py",
-      "sha256": "aedb7933bddb306b08b0bb3b7ba6ab104f581696a9e61df75ed55541296d7fcc",
-      "bytes": 9877
+      "sha256": "21e7caba49fc43b57e4c753d9c33c73187d2cdd210170e4e11a3577da9612908",
+      "bytes": 11997
     }
   ],
   "r4_audit": {
@@ -1324,7 +1324,9 @@
       "runtime": "NOT_RUN",
       "formal_verdict": false,
       "independent_review": "PENDING",
-      "historical_preservation": "ALL_HISTORICAL_CSV_ROWS_AND_FIELDS_PRESERVED",
+      "historical_preservation": "HISTORICAL_UNAVAILABLE",
+      "historical_blocker": "OWNER_BLOCKED_R7_9_EXTRACTED_DIRECTORY_NOT_PROVIDED",
+      "historical_input": null,
       "prior_by_admission": {
         "B3": 46,
         "B4": 91,

@@ -334,7 +334,7 @@ fn revocation_fence_and_capability_state_are_not_weakened() {
 }
 
 #[test]
-fn legacy_inventory_and_cpu0_behavior_are_unchanged() {
+fn default_inventory_uses_online_membership_while_cpu0_masks_still_work() {
     let m = manifest();
     assert_eq!(m.validate(), Ok(()));
     for role in ROLES {
@@ -346,8 +346,15 @@ fn legacy_inventory_and_cpu0_behavior_are_unchanged() {
 
     let mut bad = m;
     bad.members[1].cpu_mask = 0b10;
+    // D5: an online non-CPU0 mask is legal through the default entry now.
+    assert_eq!(bad.validate(), Ok(()));
+    assert!(bad.validated().is_ok());
+    bad = m;
+    bad.members[1].cpu_mask = 0;
     assert_eq!(bad.validate(), Err(Error::Denied));
-    assert!(bad.validated().is_err());
+    bad = m;
+    bad.members[1].cpu_mask = 1 << 4;
+    assert_eq!(bad.validate(), Err(Error::Denied));
     bad = m;
     bad.online_mask = 0b0111;
     assert_eq!(bad.validate(), Err(Error::Denied));

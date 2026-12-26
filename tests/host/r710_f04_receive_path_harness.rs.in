@@ -1,0 +1,630 @@
+#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_braces, unreachable_code)]
+#![allow(clippy::all)]
+
+// Host/feature path harness for the real `Objects::receive` source.
+// Filled by tests/host/test_r710_f04_receive_path.py: its placeholder markers
+// are replaced at test time with verbatim source from the current tree.
+// This is a host mock (SignedCaller, VerifiedSpan/copyout, clock, retry
+// loop), never QEMU/EL0/native evidence.
+
+mod control_plane {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Identity {
+        pub id: u64,
+        pub generation: u64,
+    }
+    impl Identity {
+        pub const fn valid(self) -> bool {
+            self.id != 0 && self.generation != 0
+        }
+    }
+    pub mod control_rpc_v1 {
+/*__ERROR_ENUM__*/
+    }
+}
+
+mod security {
+    pub mod ipc_receive_v3 {
+/*__RECV_TOP__*/
+        impl<const N: usize> DirectionalEndpoint<N> {
+            pub fn harness_hi(&self) -> u64 { self.hi }
+            pub fn harness_retired(&self) -> u64 { self.retired }
+        }
+    }
+    pub mod ipc_wait_v040 {
+/*__WAIT__*/
+    }
+    pub mod ipc_wait_bridge_v040 {
+/*__BRIDGE__*/
+    }
+}
+
+mod production {
+    use crate::control_plane::{Identity, control_rpc_v1::Error};
+    use crate::security::ipc_receive_v3::{
+        DirectionalEndpoint, Endpoint, FRAME_BYTES, PAYLOAD_BYTES,
+    };
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    use crate::security::ipc_wait_bridge_v040::RecvWaitBridge;
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    use crate::security::ipc_wait_v040::WaitState;
+    use std::cell::RefCell;
+
+    const E_AUTH: i64 = -1;
+    const EFAULT: i64 = -12;
+    const ROLE_COUNT: usize = 8;
+    const MAX_ROUTES: usize = 8;
+    const IPC_SEND_CAP: u32 = 0x200;
+    const IPC_RECV_CAP: u32 = 0x300;
+    const ABI_VERSION: u16 = 3;
+    pub(super) const BLOCKED: i64 = i64::MIN;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct NativeRole {
+        pub actor: Identity,
+        pub ttbr0_root: u64,
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct SignedCaller {
+        pub index: usize,
+        pub member: NativeRole,
+    }
+
+    fn registered_role_abi(_index: usize, _member: NativeRole, _root: u64) -> Option<u16> {
+        Some(ABI_VERSION)
+    }
+    fn role_asid(index: usize) -> u8 { (0xA0 + index) as u8 }
+    fn route_number(sender: usize, receiver: usize) -> u32 {
+        (sender * ROLE_COUNT + receiver) as u32
+    }
+    fn role_bit(index: usize) -> u8 { 1 << index }
+
+    #[derive(Clone, Copy)]
+    pub(super) struct ObjectGrant {
+        pub task_query_mask: u8,
+        pub ipc_peers: [u8; ROLE_COUNT],
+    }
+
+    pub(super) struct Route {
+        sender: usize,
+        receiver: usize,
+        queue: DirectionalEndpoint<1>,
+        completion_held: bool,
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        wait: RecvWaitBridge<1, 1>,
+    }
+    impl Route {
+        fn number(&self) -> u32 { route_number(self.sender, self.receiver) }
+    }
+
+    pub(super) struct Objects {
+        epoch: u64,
+        members: [NativeRole; ROLE_COUNT],
+        task_query_mask: u8,
+        revoked_task_query: [Option<u64>; ROLE_COUNT],
+        routes: [Option<Route>; MAX_ROUTES],
+    }
+
+    impl Objects {
+/*__NEW__*/
+/*__ROUTE_SLOT__*/
+/*__CHECK_EPOCH__*/
+/*__ROUTE__*/
+/*__RECEIVE__*/
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum CopyMode { Exact, Inexact, Fault }
+
+    struct CopyHost {
+        mode: CopyMode,
+        copies: usize,
+        captured: Vec<u8>,
+    }
+
+    thread_local! {
+        static COPY: RefCell<CopyHost> = RefCell::new(CopyHost {
+            mode: CopyMode::Exact,
+            copies: 0,
+            captured: Vec::new(),
+        });
+    }
+
+    fn reset_copy() {
+        COPY.with(|c| {
+            let mut c = c.borrow_mut();
+            c.mode = CopyMode::Exact;
+            c.copies = 0;
+            c.captured.clear();
+        });
+    }
+    fn set_copy(mode: CopyMode) { COPY.with(|c| c.borrow_mut().mode = mode); }
+    fn copy_attempts() -> usize { COPY.with(|c| c.borrow().copies) }
+    fn copied_bytes() -> Vec<u8> { COPY.with(|c| c.borrow().captured.clone()) }
+
+    struct VerifiedSpan { _length: usize }
+    impl VerifiedSpan {
+        fn verify_signed(
+            _caller: &SignedCaller, _address: u64, length: usize, write: bool,
+        ) -> Result<Self, i64> {
+            if !write || length == 0 { return Err(EFAULT); }
+            Ok(Self { _length: length })
+        }
+        fn copy_out_and_check(&self, buffer: &[u8]) -> Result<bool, i64> {
+            COPY.with(|c| {
+                let mut c = c.borrow_mut();
+                c.copies += 1;
+                c.captured = buffer.to_vec();
+                match c.mode {
+                    CopyMode::Exact => Ok(true),
+                    CopyMode::Inexact => Ok(false),
+                    CopyMode::Fault => Err(EFAULT),
+                }
+            })
+        }
+    }
+
+    const EPOCH: u64 = 7;
+    const SENDER: usize = 0;
+    const RECEIVER: usize = 1;
+
+    fn test_objects() -> (Objects, SignedCaller) {
+        let mut members = [NativeRole {
+            actor: Identity { id: 0, generation: 0 },
+            ttbr0_root: 0,
+        }; ROLE_COUNT];
+        for (i, member) in members.iter_mut().enumerate() {
+            *member = NativeRole {
+                actor: Identity { id: (i as u64) + 100, generation: EPOCH },
+                ttbr0_root: 0x1000 * (i as u64 + 1),
+            };
+        }
+        let mut peers = [0u8; ROLE_COUNT];
+        peers[SENDER] = 1 << RECEIVER;
+        let objects = Objects::new(
+            Some(ObjectGrant { task_query_mask: 0, ipc_peers: peers }),
+            &members,
+            EPOCH,
+        ).unwrap();
+        (objects, SignedCaller { index: RECEIVER, member: members[RECEIVER] })
+    }
+
+    fn recv_args(deadline: u64, flags: u64, seq: u64) -> [u64; 6] {
+        [
+            (EPOCH << 32) | u64::from(IPC_RECV_CAP + route_number(SENDER, RECEIVER)),
+            0x8000,
+            FRAME_BYTES as u64,
+            deadline,
+            flags,
+            seq,
+        ]
+    }
+
+    fn send_message(objects: &mut Objects, request: u64, payload: &[u8]) {
+        let sender = objects.members[SENDER].actor;
+        objects.routes[0]
+            .as_mut()
+            .unwrap()
+            .queue
+            .send(sender, EPOCH, request, payload)
+            .unwrap();
+    }
+
+    fn queue(objects: &Objects) -> &DirectionalEndpoint<1> {
+        &objects.routes[0].as_ref().unwrap().queue
+    }
+    fn held(objects: &Objects) -> bool {
+        objects.routes[0].as_ref().unwrap().completion_held
+    }
+    fn seq_hi(objects: &Objects) -> u64 { queue(objects).harness_hi() }
+    fn seq_retired(objects: &Objects) -> u64 { queue(objects).harness_retired() }
+
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    fn wait_of(objects: &Objects) -> &RecvWaitBridge<1, 1> {
+        &objects.routes[0].as_ref().unwrap().wait
+    }
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    fn mapped(objects: &Objects, seq: u64) -> Option<u64> {
+        wait_of(objects).mapped_wait_ref(EPOCH, seq)
+    }
+
+    mod tests {
+        use super::*;
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        use crate::security::ipc_wait_v040::TerminalReason;
+
+        // ---------------- common to both feature configurations ----------------
+
+        #[test]
+        fn blocking_empty_retry_stays_blocked_and_does_not_take_a_sequence_or_credit() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 20), Ok(BLOCKED));
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 30), Ok(BLOCKED));
+            assert_eq!(seq_hi(&objects), 0);
+            assert_eq!(seq_retired(&objects), 0);
+            assert_eq!(queue(&objects).pending(), 0);
+            assert!(!held(&objects));
+            assert_eq!(copy_attempts(), 0, "an empty queue never reached copyout");
+            send_message(&mut objects, 1, b"hi");
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 40), Ok(42));
+            assert_eq!(seq_hi(&objects), 1);
+            assert!(held(&objects));
+            assert_eq!(copied_bytes()[40..], *b"hi");
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 50), Ok(0));
+            assert_eq!(seq_retired(&objects), 1);
+            assert!(!held(&objects));
+        }
+
+        #[test]
+        fn timeout_without_a_message_keeps_sequence_and_credit_available() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(
+                objects.receive(&caller, recv_args(10, 0, 1), 10),
+                Err(Error::Timeout as i64)
+            );
+            assert_eq!(seq_hi(&objects), 0);
+            assert_eq!(seq_retired(&objects), 0);
+            assert!(!held(&objects));
+            assert_eq!(copy_attempts(), 0);
+            // A queued message is delivered even though the absolute deadline passed.
+            send_message(&mut objects, 1, b"late");
+            assert_eq!(objects.receive(&caller, recv_args(10, 0, 1), 20), Ok(44));
+            assert_eq!(seq_hi(&objects), 1);
+            assert!(held(&objects));
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 30), Ok(0));
+            assert_eq!(seq_retired(&objects), 1);
+            assert!(!held(&objects));
+        }
+
+        #[test]
+        fn unsupported_and_nonblocking_flags_never_become_a_blocking_wait() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            for flags in [3u64, 4, 8, u64::MAX] {
+                assert_eq!(
+                    objects.receive(&caller, recv_args(100, flags, 1), 10),
+                    Err(Error::Unsupported as i64)
+                );
+            }
+            assert_eq!(seq_hi(&objects), 0);
+            assert_eq!(queue(&objects).pending(), 0);
+            assert!(!held(&objects));
+            assert_eq!(copy_attempts(), 0);
+            // bit0 is the existing nonblocking path: empty means Again, not a yield.
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 1, 1), 10),
+                Err(Error::Again as i64)
+            );
+            assert_eq!(seq_hi(&objects), 0);
+            assert!(!held(&objects));
+        }
+
+        #[test]
+        fn failed_copyout_keeps_the_ticket_for_an_exact_retry() {
+            for mode in [CopyMode::Inexact, CopyMode::Fault] {
+                reset_copy();
+                let (mut objects, caller) = test_objects();
+                send_message(&mut objects, 1, b"copy");
+                set_copy(mode);
+                assert_eq!(
+                    objects.receive(&caller, recv_args(100, 0, 1), 10),
+                    Err(Error::Fault as i64)
+                );
+                assert_eq!(queue(&objects).pending(), 1);
+                assert_eq!(seq_hi(&objects), 1);
+                assert_eq!(seq_retired(&objects), 0);
+                assert!(held(&objects));
+                assert_eq!(copy_attempts(), 1);
+                set_copy(CopyMode::Exact);
+                assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 20), Ok(44));
+                assert_eq!(queue(&objects).pending(), 0);
+                assert_eq!(copy_attempts(), 2);
+                assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 30), Ok(0));
+                assert_eq!(seq_retired(&objects), 1);
+                assert!(!held(&objects));
+            }
+        }
+
+        #[test]
+        fn ack_before_finish_copy_is_refused_and_keeps_the_slot() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            send_message(&mut objects, 1, b"ack");
+            set_copy(CopyMode::Inexact);
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 0, 1), 10),
+                Err(Error::Fault as i64)
+            );
+            assert_eq!(
+                objects.receive(&caller, recv_args(0, 2, 1), 20),
+                Err(Error::Busy as i64)
+            );
+            assert_eq!(seq_retired(&objects), 0);
+            assert!(held(&objects));
+            assert_eq!(queue(&objects).pending(), 1);
+            set_copy(CopyMode::Exact);
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 30), Ok(43));
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 40), Ok(0));
+            assert_eq!(seq_retired(&objects), 1);
+        }
+
+        // ---------------- feature on: the source-extracted wait bridge runs ----------------
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn blocking_empty_receive_enrolls_exactly_one_wait_and_reuses_it_on_retry() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+            assert_eq!(mapped(&objects, 1), Some(1));
+            {
+                let wait = wait_of(&objects).model().wait(1).expect("enrolled wait");
+                assert_eq!(wait.wait_generation, 1);
+                assert_eq!(wait.state, WaitState::Enrolled);
+                assert_eq!(wait.expected_completion_seq, 1);
+                assert_eq!(wait.endpoint_generation, EPOCH);
+                assert_eq!(wait.absolute_deadline, 100);
+            }
+            assert_eq!(wait_of(&objects).model().wait_count(), 1);
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+            assert_eq!(copy_attempts(), 0);
+            assert!(!held(&objects));
+
+            for now in [11u64, 20, 99] {
+                assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), now), Ok(BLOCKED));
+                assert_eq!(mapped(&objects, 1), Some(1));
+                assert_eq!(wait_of(&objects).model().wait_count(), 1);
+                let again = wait_of(&objects).model().wait(1).unwrap();
+                assert_eq!(again.wait_generation, 1);
+                assert_eq!(again.state, WaitState::Enrolled);
+                assert_eq!(again.absolute_deadline, 100);
+            }
+            assert_eq!(seq_hi(&objects), 0);
+            assert_eq!(seq_retired(&objects), 0);
+            assert!(!held(&objects));
+
+            // A changed deadline on the enrolled wait is refused, not silently replaced.
+            assert_eq!(
+                objects.receive(&caller, recv_args(200, 0, 1), 99),
+                Err(Error::Conflict as i64)
+            );
+            assert_eq!(wait_of(&objects).model().wait_count(), 1);
+            assert_eq!(wait_of(&objects).model().wait(1).unwrap().wait_generation, 1);
+            // A native ACK attempt without a received slot is Stale and must not retire it.
+            assert_eq!(
+                objects.receive(&caller, recv_args(0, 2, 1), 99),
+                Err(Error::Stale as i64)
+            );
+            assert_eq!(mapped(&objects, 1), Some(1));
+            assert_eq!(
+                wait_of(&objects).model().wait(1).unwrap().state,
+                WaitState::Enrolled
+            );
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn a_message_that_arrives_before_the_blocking_attempt_never_enrolls() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            send_message(&mut objects, 1, b"early");
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(45));
+            assert_eq!(mapped(&objects, 1), None);
+            assert_eq!(wait_of(&objects).model().wait_count(), 0);
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+            assert_eq!(wait_of(&objects).model().retired_completion_seq(), 0);
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 20), Ok(0));
+            assert_eq!(wait_of(&objects).model().wait_count(), 0);
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+            assert_eq!(wait_of(&objects).model().retired_completion_seq(), 0);
+            assert_eq!(seq_retired(&objects), 1);
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn nonblocking_and_unsupported_receive_never_enroll_a_wait() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 1, 1), 10),
+                Err(Error::Again as i64)
+            );
+            assert_eq!(mapped(&objects, 1), None);
+            assert_eq!(wait_of(&objects).model().wait_count(), 0);
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 3, 1), 10),
+                Err(Error::Unsupported as i64)
+            );
+            assert_eq!(mapped(&objects, 1), None);
+            assert_eq!(wait_of(&objects).model().wait_count(), 0);
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+            assert_eq!(mapped(&objects, 1), Some(1));
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn enrolled_timeout_retires_the_wait_but_not_the_sequence_or_credit() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+            assert_eq!(mapped(&objects, 1), Some(1));
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 0, 1), 100),
+                Err(Error::Timeout as i64)
+            );
+            assert_eq!(mapped(&objects, 1), None);
+            assert_eq!(wait_of(&objects).model().wait_count(), 0);
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+            assert_eq!(wait_of(&objects).model().retired_completion_seq(), 0);
+            assert_eq!(seq_hi(&objects), 0);
+            assert_eq!(seq_retired(&objects), 0);
+            assert!(!held(&objects));
+            assert_eq!(copy_attempts(), 0);
+
+            // Same seq 1 with a new deadline: the same bridge mints wait_ref 2 / generation 2.
+            assert_eq!(objects.receive(&caller, recv_args(200, 0, 1), 150), Ok(BLOCKED));
+            assert_eq!(mapped(&objects, 1), Some(2));
+            let fresh = *wait_of(&objects).model().wait(2).unwrap();
+            assert_eq!(fresh.wait_generation, 2);
+            assert_eq!(fresh.state, WaitState::Enrolled);
+            assert_eq!(fresh.expected_completion_seq, 1);
+            assert_eq!(fresh.absolute_deadline, 200);
+
+            send_message(&mut objects, 1, b"one");
+            assert_eq!(objects.receive(&caller, recv_args(200, 0, 1), 160), Ok(43));
+            assert_eq!(
+                wait_of(&objects).model().wait(2).unwrap().state,
+                WaitState::Terminal(TerminalReason::Completed)
+            );
+            assert_eq!(wait_of(&objects).model().wait_count(), 1);
+            assert_eq!(wait_of(&objects).model().completion_count(), 1);
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 170), Ok(0));
+            assert_eq!(wait_of(&objects).model().wait_count(), 0);
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+            assert_eq!(wait_of(&objects).model().retired_completion_seq(), 1);
+            assert!(!held(&objects));
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn a_timed_out_wait_does_not_claim_a_later_delivery_without_a_new_enrollment() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 0, 1), 100),
+                Err(Error::Timeout as i64)
+            );
+            send_message(&mut objects, 1, b"late");
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 101), Ok(44));
+            // Native delivery happened, but the timed-out wait claim was already retired.
+            assert_eq!(mapped(&objects, 1), None);
+            assert_eq!(wait_of(&objects).model().wait_count(), 0);
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+            assert_eq!(wait_of(&objects).model().retired_completion_seq(), 0);
+            assert!(held(&objects));
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 110), Ok(0));
+            assert_eq!(seq_retired(&objects), 1);
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn successful_copyout_and_finish_copy_is_the_only_completion_evidence() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+            assert_eq!(mapped(&objects, 1), Some(1));
+            send_message(&mut objects, 1, b"copy-me");
+            set_copy(CopyMode::Inexact);
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 0, 1), 20),
+                Err(Error::Fault as i64)
+            );
+            assert_eq!(
+                wait_of(&objects).model().wait(1).unwrap().state,
+                WaitState::Enrolled
+            );
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+            assert_eq!(wait_of(&objects).model().wait(1).unwrap().delivery, None);
+            assert_eq!(queue(&objects).pending(), 1);
+            assert!(held(&objects));
+            assert_eq!(copy_attempts(), 1);
+
+            set_copy(CopyMode::Exact);
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 30), Ok(47));
+            assert_eq!(
+                wait_of(&objects).model().wait(1).unwrap().state,
+                WaitState::Terminal(TerminalReason::Completed)
+            );
+            let completion = *wait_of(&objects)
+                .model()
+                .completion(EPOCH, 1)
+                .expect("one completion fact");
+            assert_eq!(completion.outcome, 47);
+            assert_eq!(completion.acked, false);
+            assert_eq!(wait_of(&objects).model().completion_count(), 1);
+            assert_eq!(queue(&objects).pending(), 0);
+            assert_eq!(copied_bytes()[40..], *b"copy-me");
+            assert_eq!(copy_attempts(), 2);
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn native_ack_retires_the_completion_mapping_and_wait_then_the_bridge_serves_the_next_sequence() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+            send_message(&mut objects, 1, b"one");
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 20), Ok(43));
+            assert_eq!(
+                wait_of(&objects).model().wait(1).unwrap().state,
+                WaitState::Terminal(TerminalReason::Completed)
+            );
+            assert_eq!(wait_of(&objects).model().completion_count(), 1);
+
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 30), Ok(0));
+            assert_eq!(mapped(&objects, 1), None);
+            assert_eq!(wait_of(&objects).model().wait_count(), 0);
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+            assert_eq!(wait_of(&objects).model().retired_completion_seq(), 1);
+            assert_eq!(seq_retired(&objects), 1);
+            assert!(!held(&objects));
+
+            // Duplicate ACK is the endpoint's retired-ACK path; the bridge has no mapping to call.
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 35), Ok(0));
+            assert_eq!(wait_of(&objects).model().retired_completion_seq(), 1);
+
+            // Old seq replay is Stale; the same bridge mints wait_ref 2 / generation 2 for seq 2.
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 0, 1), 40),
+                Err(Error::Stale as i64)
+            );
+            assert_eq!(objects.receive(&caller, recv_args(300, 0, 2), 40), Ok(BLOCKED));
+            assert_eq!(mapped(&objects, 2), Some(2));
+            let next = *wait_of(&objects).model().wait(2).unwrap();
+            assert_eq!(next.wait_generation, 2);
+            assert_eq!(next.expected_completion_seq, 2);
+            assert_eq!(next.state, WaitState::Enrolled);
+            send_message(&mut objects, 2, b"two");
+            assert_eq!(objects.receive(&caller, recv_args(300, 0, 2), 50), Ok(43));
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 2), 60), Ok(0));
+            assert_eq!(wait_of(&objects).model().retired_completion_seq(), 2);
+            assert_eq!(wait_of(&objects).model().wait_count(), 0);
+            assert_eq!(wait_of(&objects).model().completion_count(), 0);
+            assert_eq!(seq_retired(&objects), 2);
+        }
+
+        // ---------------- feature off: the pre-wait native receive path ----------------
+
+        #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+        #[test]
+        fn feature_off_keeps_the_legacy_blocked_timeout_and_ack_behavior() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 20), Ok(BLOCKED));
+            assert_eq!(seq_hi(&objects), 0);
+            assert!(!held(&objects));
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 0, 1), 100),
+                Err(Error::Timeout as i64)
+            );
+            assert_eq!(seq_hi(&objects), 0);
+            send_message(&mut objects, 1, b"old");
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 110), Ok(43));
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 120), Ok(0));
+            assert_eq!(seq_retired(&objects), 1);
+            assert!(!held(&objects));
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 0, 1), 130),
+                Err(Error::Stale as i64)
+            );
+            assert_eq!(objects.receive(&caller, recv_args(300, 0, 2), 130), Ok(BLOCKED));
+        }
+    }
+}

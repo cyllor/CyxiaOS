@@ -58,6 +58,18 @@ impl Write for Output {
         crate::try_log(text.as_bytes()).map_err(|_| core::fmt::Error)
     }
 }
+fn halt_if_recovery_required(out: &mut Output) {
+    if !crate::storage::recovery_required() {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "STORAGE_RECOVERY_REQUIRED EIO normal_service=blocked diagnostic=unavailable"
+    );
+    // Protected read-only diagnostics are not implemented. Never enter the
+    // shell or accept ordinary file service while recovery is required.
+    crate::halt();
+}
 struct SystemIo;
 impl cyxia_ai_runtime::DeviceIo for SystemIo {
     fn uart_write(&mut self, bytes: &[u8]) -> Result<usize, cyxia_ai_runtime::IoError> {
@@ -173,6 +185,7 @@ pub fn run(info: &PcBootInfo) -> ! {
         crate::storage::poll(shell, &mut out);
         idle();
     }
+    halt_if_recovery_required(&mut out);
     // Storage recovery is complete and the virtual config pathname is usable.
     // Install the trusted boot record before starting the F07 stack. The first
     // poll below consumes the installed generation before any DHCP frame.
@@ -273,6 +286,7 @@ pub fn run(info: &PcBootInfo) -> ! {
             .tick(now, &mut io)
             .expect("resource service");
         crate::storage::poll(shell, &mut out);
+        halt_if_recovery_required(&mut out);
         #[cfg(feature = "graphics")]
         crate::graphics::poll();
         crate::user::poll(shell, &mut out);

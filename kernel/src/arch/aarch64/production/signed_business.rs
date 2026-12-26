@@ -102,14 +102,20 @@ pub(in super::super) fn register_realtime_wake(gic: &cyxia_driver_gicv2::Gic, sl
     if unified_slots::record_of(slot).is_none() || cpu::registered_slot() != Some(slot) {
         fatal(BUSINESS_FAULT);
     }
-    let target = gic.local_target_mask().unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    let target = gic
+        .local_target_mask()
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     if slot == 0 {
-        gic.enable(SETTLEMENT_WAKE_IRQ).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        gic.enable(SETTLEMENT_WAKE_IRQ)
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     } else {
         #[cfg(cyxia_business_realtime)]
-        gic.enable(REALTIME_WAKE_IRQ).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        gic.enable(REALTIME_WAKE_IRQ)
+            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     }
-    WAKE_TARGETS.register(slot, target).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    WAKE_TARGETS
+        .register(slot, target)
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
 }
 
 // The settlement SGI route is mandatory boot state: CPU0 registers before
@@ -142,7 +148,10 @@ pub(super) fn settlement_wake_count() -> u64 {
 // that could unmask IRQs. The snapshot precedes the final empty check, so a
 // notification consumed anywhere later in the iteration is still detectable.
 pub(super) fn settlement_wait_arm() {
-    SETTLEMENT_WAIT_SEQ.store(SETTLEMENT_WAKE_OBSERVED.load(Ordering::Acquire), Ordering::Release);
+    SETTLEMENT_WAIT_SEQ.store(
+        SETTLEMENT_WAKE_OBSERVED.load(Ordering::Acquire),
+        Ordering::Release,
+    );
     SETTLEMENT_WAIT_ARMED.store(1, Ordering::Release);
 }
 
@@ -155,7 +164,9 @@ pub(super) fn settlement_wait_check(pending: bool) -> bool {
     if SETTLEMENT_WAIT_ARMED.swap(0, Ordering::AcqRel) == 0 {
         return false;
     }
-    pending && SETTLEMENT_WAKE_OBSERVED.load(Ordering::Acquire) != SETTLEMENT_WAIT_SEQ.load(Ordering::Acquire)
+    pending
+        && SETTLEMENT_WAKE_OBSERVED.load(Ordering::Acquire)
+            != SETTLEMENT_WAIT_SEQ.load(Ordering::Acquire)
 }
 
 #[cfg(cyxia_business_realtime)]
@@ -222,7 +233,9 @@ fn notify_settlement() {
     // function, so the wake remains only a hint.
     #[cfg(feature = "unified-cpu-pool")]
     let candidate = wake_route_candidate::settlement_wake_decision();
-    let target = WAKE_TARGETS.target(0).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+    let target = WAKE_TARGETS
+        .target(0)
+        .unwrap_or_else(|| fatal(BUSINESS_FAULT));
     #[cfg(feature = "unified-cpu-pool")]
     let target = wake_route_candidate::resolve_settlement_wake_target(candidate, target);
     #[cfg(feature = "unified-cpu-pool")]
@@ -244,11 +257,11 @@ pub(super) fn queue_realtime_trace(
     realtime::queue_trace(pending)
 }
 
-#[path = "signed_business/settlement.rs"]
-mod settlement;
 #[cfg(feature = "v0303-domain-budget-trial")]
 #[path = "signed_business/scheduler_domain.rs"]
 mod scheduler_domain;
+#[path = "signed_business/settlement.rs"]
+mod settlement;
 #[path = "signed_business/settlement_finish.rs"]
 mod settlement_finish;
 #[path = "signed_business/unified_slots.rs"]
@@ -267,13 +280,17 @@ mod wake_route_candidate;
 // bounded wait attribution probe as one preallocated settlement table.
 pub(super) const SETTLEMENT_METADATA_BYTES: usize = {
     #[cfg(cyxia_mobile_roots)]
-    { settlement::METADATA_BYTES + pool::METADATA_BYTES }
+    {
+        settlement::METADATA_BYTES + pool::METADATA_BYTES
+    }
     #[cfg(not(cyxia_mobile_roots))]
-    { settlement::METADATA_BYTES }
+    {
+        settlement::METADATA_BYTES
+    }
 };
-pub(super) use settlement::WaitAttribution;
 #[cfg(feature = "unified-cpu-pool")]
 pub(super) use settlement::ServiceClass;
+pub(super) use settlement::WaitAttribution;
 pub(super) fn settlement_pending() -> bool {
     settlement::pending()
 }
@@ -324,11 +341,11 @@ pub(super) fn settlement_poll_needed() -> bool {
     settlement::pending() || !settlement_wake_established()
 }
 
+#[path = "signed_business/fixed_tables.rs"]
+mod fixed_tables;
 #[cfg(cyxia_mobile_roots)]
 #[path = "signed_business/pool.rs"]
 mod pool;
-#[path = "signed_business/fixed_tables.rs"]
-mod fixed_tables;
 #[cfg(cyxia_business_task_services)]
 #[path = "signed_business/task_services.rs"]
 mod task_services;
@@ -418,7 +435,12 @@ const PAGE: usize = 4096;
 const IMAGE_BYTES: usize = 64 * 1024;
 // The optional helper is owned by the same fixed/managed root, never a new
 // allocator. Placement reserves its VA even when an ABI3 root does not map it.
-const ROOT_IMAGE_BYTES: usize = IMAGE_BYTES + if cfg!(feature = "v0303-native-owner-trial") { PAGE } else { 0 };
+const ROOT_IMAGE_BYTES: usize = IMAGE_BYTES
+    + if cfg!(feature = "v0303-native-owner-trial") {
+        PAGE
+    } else {
+        0
+    };
 const CLOSED: u64 = u64::MAX;
 const MAX_SLICE_NS: u64 = 2_000_000;
 const EXIT_MARGIN_NS: u64 = 100_000;
@@ -586,7 +608,8 @@ static EPOCH: AtomicU64 = AtomicU64::new(0);
 static RETIRED: AtomicU64 = AtomicU64::new(0);
 #[used]
 #[unsafe(export_name = "V020_SIGNED_BUSINESS_RETIRE_REASON")]
-static RETIRE_REASON: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
+static RETIRE_REASON: [AtomicU64; BUSINESS_RECORDS] =
+    [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
 #[cfg(target_os = "none")]
 #[used]
 static GENERAL_BUDGET_RECEIPT_DETAIL: [[AtomicU64; 8]; BUSINESS_RECORDS] =
@@ -594,7 +617,8 @@ static GENERAL_BUDGET_RECEIPT_DETAIL: [[AtomicU64; 8]; BUSINESS_RECORDS] =
 static ACTIVE: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
 // The vector captures this while its scratch root is still valid. The exact
 // enter call consumes it after user.S has saved the complete user context.
-static STOPPED_ROOTS: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
+static STOPPED_ROOTS: [AtomicU64; BUSINESS_RECORDS] =
+    [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
 #[cfg(cyxia_business_task_services)]
 const TRACKED_CPUS: usize = cyxia_kernel_core::security::memory::transitions::CPU_COUNT;
 #[cfg(cyxia_business_task_services)]
@@ -609,8 +633,45 @@ static TURNS: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSI
 const SCHEDULER_HELD: u16 = 1;
 // One atomic word carries HELD plus one admission bit per CPU capacity slot.
 static SCHEDULER_GATE: AtomicU16 = AtomicU16::new(0);
+// The deployment budget below is the pre-existing REF-A53-QEMU-4 candidate:
+// one 100 ms window, a 10 ms per-CPU IRQ/maintenance reserve, a 90 ms per-CPU
+// business supply, a 70 ms control ceiling and the 360 ms parent total. The
+// parent total is an explicit candidate input and is not computed as
+// `4 * 90 ms`; the checked constructor only requires it not to exceed the
+// checked sum of the per-CPU supplies. The CPU and parallel-permit counts come
+// from the fixed business record table. None of these numbers is the final
+// F12 authority or a signed deployment.
+//
+// Owner decision D3 (2026-12-26) accepts `SIGNED_DEPLOYMENT_BUDGET` as this
+// branch's owner-approved reference deployment candidate only: not a formal
+// freeze, not the sole REF-A53 value, and it closes neither R-02 nor R-03.
+const SIGNED_PARENT_BUDGET_NS: u64 = 360_000_000;
+const SIGNED_DEPLOYMENT_BUDGET: cyxia_prototype::domains::tasks::DeploymentSchedulingBudget = {
+    let Ok(budget) = cyxia_prototype::domains::tasks::DeploymentSchedulingBudget::new(
+        cyxia_prototype::domains::WINDOW_NS,
+        90_000_000,
+        10_000_000,
+        70_000_000,
+        SIGNED_PARENT_BUDGET_NS,
+        unified_slots::RECORD_COUNT as u16,
+        unified_slots::RECORD_COUNT as u16,
+    ) else {
+        panic!("invalid signed business deployment budget")
+    };
+    budget
+};
 const SIGNED_PROFILE: cyxia_prototype::domains::tasks::SchedulingProfile =
-    cyxia_prototype::domains::tasks::SchedulingProfile::REFERENCE;
+    match SIGNED_DEPLOYMENT_BUDGET.scheduling_profile() {
+        Ok(profile) => profile,
+        Err(_) => panic!("invalid signed business scheduling profile"),
+    };
+const _: () = assert!(SIGNED_PROFILE.window_ns() == cyxia_prototype::domains::WINDOW_NS);
+const _: () = assert!(SIGNED_PROFILE.irq_maintenance_reserve_ns() == 10_000_000);
+const _: () = assert!(SIGNED_PROFILE.business_budget_ns() == 90_000_000);
+const _: () = assert!(SIGNED_PROFILE.control_budget_ns() == 70_000_000);
+const _: () = assert!(SIGNED_PROFILE.parent_budget_ns() == SIGNED_PARENT_BUDGET_NS);
+const _: () = assert!(SIGNED_DEPLOYMENT_BUDGET.cpu_count() == 4);
+const _: () = assert!(SIGNED_DEPLOYMENT_BUDGET.parallel_permits() == 4);
 static mut SCHEDULER: Scheduler = Scheduler::new_with_capacity(
     SIGNED_PROFILE,
     cyxia_contracts::task_capacity::TaskCapacity::REFERENCE,
@@ -667,10 +728,7 @@ pub(super) fn authorize(
         )
         .map_err(|_| Error::Denied)?
     };
-    #[cfg(all(
-        cyxia_business_task_services,
-        not(cyxia_linux_process)
-    ))]
+    #[cfg(all(cyxia_business_task_services, not(cyxia_linux_process)))]
     let group_digest = digest;
     #[cfg(cyxia_linux_process)]
     let group_digest = linux.digest();
@@ -767,7 +825,9 @@ pub(super) fn addresses(
     #[cfg(feature = "v0303-browser-profile")]
     task_services::browser_profile::stage(
         policy.boot_epoch(),
-        randomness[DYNAMIC_END..].try_into().map_err(|_| Error::Invalid)?,
+        randomness[DYNAMIC_END..]
+            .try_into()
+            .map_err(|_| Error::Invalid)?,
     )?;
     let limits = |index| {
         let offset = index * PAIR_DRAW_BYTES;
@@ -858,8 +918,8 @@ fn business_asid(slot: usize) -> u8 {
 
 /// Business dispatch gate per explicit record. The order is record order
 /// ([1, 2, 3, 0]) and never derived from the RT worker count.
-fn business_gates()
-    -> [&'static cyxia_kernel_core::control_plane::dispatch::Gate; BUSINESS_RECORDS] {
+fn business_gates() -> [&'static cyxia_kernel_core::control_plane::dispatch::Gate; BUSINESS_RECORDS]
+{
     core::array::from_fn(|record| {
         let slot = record_slot(record);
         GATES.get(slot).unwrap_or_else(|| fatal(BUSINESS_FAULT))
@@ -1010,7 +1070,11 @@ fn stage_pie_with_stack(
     if linux_stack && !cfg!(cyxia_linux_process) {
         return Err(Error::Denied);
     }
-    let valid = placement::validate_image_and_stack(layout.image, layout.stack_top, ROOT_IMAGE_BYTES as u64);
+    let valid = placement::validate_image_and_stack(
+        layout.image,
+        layout.stack_top,
+        ROOT_IMAGE_BYTES as u64,
+    );
     #[cfg(all(cyxia_linux_process, not(feature = "v0303-native-owner-trial")))]
     let fixed = linux_stack && linux_static::fixed(package)?;
     #[cfg(all(cyxia_linux_process, not(feature = "v0303-native-owner-trial")))]
@@ -1039,14 +1103,20 @@ fn stage_pie_with_stack(
             // SAFETY: the ledger above granted exclusive CPU0 staging of these
             // disjoint, unpublished ranges. Publish only after a full preflight.
             let staged = unsafe {
-                linux_static::stage(input, digest, &mut (*storage).image, &mut (*storage).stack, layout.stack_top)?
+                linux_static::stage(
+                    input,
+                    digest,
+                    &mut (*storage).image,
+                    &mut (*storage).stack,
+                    layout.stack_top,
+                )?
             };
             let mut context = user::Context::empty();
             context.pc = staged.pc;
             context.sp = staged.sp;
             encode_tables(storage, layout, staged.flags)?;
-            let tables =
-                with_fixed_table_ledger(|ledger| staging.seal(ledger)).map_err(|_| Error::Denied)?;
+            let tables = with_fixed_table_ledger(|ledger| staging.seal(ledger))
+                .map_err(|_| Error::Denied)?;
             return Ok((context, tables));
         }
         #[cfg(feature = "v0303-native-owner-trial")]
@@ -1095,9 +1165,15 @@ fn stage_pie_with_stack(
             // The loader still owns the unpublished RW/NX page. encode_tables
             // synchronizes instructions and removes its writable alias before
             // publishing the exact RX leaf or the root's seal token.
-            unsafe { (*storage).sigreturn.copy_from_slice(&cyxia_posix::signal::vdso_image::IMAGE); }
+            unsafe {
+                (*storage)
+                    .sigreturn
+                    .copy_from_slice(&cyxia_posix::signal::vdso_image::IMAGE);
+            }
             layout.image + IMAGE_BYTES as u64
-        } else { 0 };
+        } else {
+            0
+        };
         #[cfg(not(feature = "v0303-native-owner-trial"))]
         let vdso = 0u64;
         let stack = unsafe { &mut *addr_of_mut!((*storage).stack) };
@@ -1129,8 +1205,15 @@ fn stage_pie_with_stack(
             context.regs[0] = stack.x0;
             context.regs[1] = stack.x1;
         }
-        encode_tables(storage, layout, flags,
-            #[cfg(feature = "v0303-native-owner-trial")] { owner_profile.is_some() })?;
+        encode_tables(
+            storage,
+            layout,
+            flags,
+            #[cfg(feature = "v0303-native-owner-trial")]
+            {
+                owner_profile.is_some()
+            },
+        )?;
         let tables =
             with_fixed_table_ledger(|ledger| staging.seal(ledger)).map_err(|_| Error::Denied)?;
         Ok((context, tables))
@@ -1148,7 +1231,11 @@ pub(super) fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
     let live = EPOCH.load(Ordering::Acquire);
     let online = ONLINE.load(Ordering::Acquire);
     let capacity = (1u64 << cyxia_contracts::CPU_CAPACITY) - 1;
-    let denied = CpuLayout { business_mask: 0, healthy_mask: 0, generation: epoch };
+    let denied = CpuLayout {
+        business_mask: 0,
+        healthy_mask: 0,
+        generation: epoch,
+    };
     if epoch == 0
         || epoch > cyxia_kernel_core::control_plane::dispatch::MAX_GENERATION
         || online & !capacity != 0
@@ -1159,7 +1246,10 @@ pub(super) fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
     }
     let mut healthy = 0;
     let mut enabled = 0;
-    let token = Token { generation: epoch, plane: Plane::Business };
+    let token = Token {
+        generation: epoch,
+        plane: Plane::Business,
+    };
     for slot in unified_slots::RECORD_SLOTS {
         let bit = 1u64 << slot;
         if online & bit != 0 && AFFINITIES[slot].load(Ordering::Acquire) != u64::MAX {
@@ -1220,7 +1310,11 @@ pub(super) fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
     }
     let current = if live == 0 { epoch } else { observed };
     let business_mask = eligibility.eligible_mask(current, unified_slots::RECORD_MASK);
-    CpuLayout { business_mask, healthy_mask, generation: epoch }
+    CpuLayout {
+        business_mask,
+        healthy_mask,
+        generation: epoch,
+    }
 }
 
 pub(super) fn layout(epoch: u64) -> CpuLayout {
@@ -1601,7 +1695,11 @@ pub(super) fn prepare(
             key: task,
             group,
             cpu: slot as u16,
-            allowed_mask: if cfg!(cyxia_mobile_roots) { unified_slots::RECORD_MASK } else { bit },
+            allowed_mask: if cfg!(cyxia_mobile_roots) {
+                unified_slots::RECORD_MASK
+            } else {
+                bit
+            },
             minimum_ns: 0,
             budget_ns,
         };
@@ -1792,7 +1890,8 @@ pub(super) fn seal_prepared(policy: &ConfirmedBootPolicy<'_>) -> Result<(), Erro
 
 pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
     let epoch = policy.boot_epoch();
-    if !on_signed_cpu(0) || !is_staged_epoch(epoch)
+    if !on_signed_cpu(0)
+        || !is_staged_epoch(epoch)
         || !staging_inventory_valid()
         || PREPARED.load(Ordering::Acquire) != unified_slots::RECORD_MASK
         || cpu::exception_admission_closed()
@@ -1824,7 +1923,11 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
                 .check_initial_placement(
                     task,
                     slot,
-                    if cfg!(cyxia_mobile_roots) { unified_slots::RECORD_MASK } else { 1 << slot },
+                    if cfg!(cyxia_mobile_roots) {
+                        unified_slots::RECORD_MASK
+                    } else {
+                        1 << slot
+                    },
                     placement,
                 )
                 .map_err(|_| Error::Denied)?;
@@ -2003,12 +2106,23 @@ pub(super) fn arena_recovery_complete() {
     task_services::parallel::complete_retirement(PUBLISHED.load(Ordering::Acquire));
 }
 
-#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+#[cfg(all(
+    feature = "v0303-native-fork-vm-trial",
+    not(feature = "v0303-group-arena-trial"),
+    not(feature = "v0303-dynamic-runtime-trial")
+))]
 pub(super) fn fork_recovery_settlement_failed() {
     task_services::parallel::retirement_settlement_failed(PUBLISHED.load(Ordering::Acquire));
 }
 
-#[cfg(all(feature = "v0303-group-parallel-trial", not(feature = "v0303-group-arena-trial"), any(not(feature = "v0303-native-fork-vm-trial"), feature = "v0303-dynamic-runtime-trial")))]
+#[cfg(all(
+    feature = "v0303-group-parallel-trial",
+    not(feature = "v0303-group-arena-trial"),
+    any(
+        not(feature = "v0303-native-fork-vm-trial"),
+        feature = "v0303-dynamic-runtime-trial"
+    )
+))]
 pub(super) fn legacy_recovery_settlement_failed() {
     task_services::parallel::retirement_settlement_failed(PUBLISHED.load(Ordering::Acquire));
 }
@@ -2260,7 +2374,11 @@ fn invalidate_local_user_asid(asid: u16) {
     }
 }
 
-#[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+#[cfg(all(
+    feature = "v0303-native-fork-vm-trial",
+    not(feature = "v0303-group-arena-trial"),
+    not(feature = "v0303-dynamic-runtime-trial")
+))]
 #[allow(clippy::too_many_arguments)]
 fn observe_fork_retirement(
     slot: usize,
@@ -2286,8 +2404,17 @@ fn observe_fork_retirement(
     // The outer worker Context belongs only to its own fixed task. A
     // parallel child has already returned its Context to the Group owner.
     let context = context.filter(|_| task == thread(slot, expected_epoch));
-    fork_observation::record(slot, origin, error.map(|error| error as u64),
-        expected_epoch, observed_epoch, at_ns, task, turn, context);
+    fork_observation::record(
+        slot,
+        origin,
+        error.map(|error| error as u64),
+        expected_epoch,
+        observed_epoch,
+        at_ns,
+        task,
+        turn,
+        context,
+    );
 }
 
 fn remove_retiring_worker(
@@ -2369,10 +2496,22 @@ fn retire_common(
     context: &mut user::Context,
     #[cfg(cyxia_business_task_services)] group: &mut Option<&mut task_services::Group>,
 ) {
-    #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
-    observe_fork_retirement(slot,
-        task_services::parallel::fork_observation::Origin::RetireFallback, None,
-        task.generation, EPOCH.load(Ordering::Acquire), now_ns(), None, None, Some(context));
+    #[cfg(all(
+        feature = "v0303-native-fork-vm-trial",
+        not(feature = "v0303-group-arena-trial"),
+        not(feature = "v0303-dynamic-runtime-trial")
+    ))]
+    observe_fork_retirement(
+        slot,
+        task_services::parallel::fork_observation::Origin::RetireFallback,
+        None,
+        task.generation,
+        EPOCH.load(Ordering::Acquire),
+        now_ns(),
+        None,
+        None,
+        Some(context),
+    );
     // Capture entry before FILE/root/scheduler cleanup. Earlier classified
     // termination records win; this fallback cannot turn retirement into PASS.
     #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -2783,7 +2922,10 @@ fn root_turn(
     if realtime::local_active() && !realtime::local_due(now_ns()) {
         return Ok(Cpu0Turn::Idle);
     }
-    let token = Token { generation: epoch, plane: Plane::Business };
+    let token = Token {
+        generation: epoch,
+        plane: Plane::Business,
+    };
     let Ok(permit) = GATES[slot].try_enter(token) else {
         return Ok(Cpu0Turn::Idle);
     };
@@ -2795,7 +2937,11 @@ fn root_turn(
         pool::exchange(epoch, &permit);
     }
     let logical = execution_root(slot);
-    let mut turn = Cpu0PendingTurn { _permit: permit, slot, logical };
+    let mut turn = Cpu0PendingTurn {
+        _permit: permit,
+        slot,
+        logical,
+    };
     #[cfg(cyxia_business_realtime)]
     let record = business_record(logical);
     let Some((tables, task)) = prepared_root(logical, epoch) else {
@@ -2825,81 +2971,109 @@ fn root_turn(
     #[cfg(cyxia_completion_supply)]
     let mut paired_completion = None;
     let selected = try_scheduler(
-        |scheduler|
-            -> Result<Option<cyxia_prototype::domains::tasks::Dispatch>, cyxia_prototype::domains::Error> {
-        let placement = signed_layout(epoch, slot == 0);
-        if !is_live_epoch(epoch) || placement.business_mask & (1 << slot) == 0
-            || scheduler.thread_cpu(task)? != slot
-        {
-            return Ok(None);
-        }
-        #[cfg(cyxia_mobile_roots)]
-        {
-            // RETIRED is monotone, published only after ASID invalidation
-            // and scheduler removal. Keep the worker-only dispatch mask
-            // separate from the full mask of possible exchange partners.
-            let retired = RETIRED.load(Ordering::Acquire);
-            if retired != 0 {
-                pool::affinity::restrict(scheduler, task, slot, signed_layout(epoch, true), retired)?;
+        |scheduler| -> Result<
+            Option<cyxia_prototype::domains::tasks::Dispatch>,
+            cyxia_prototype::domains::Error,
+        > {
+            let placement = signed_layout(epoch, slot == 0);
+            if !is_live_epoch(epoch)
+                || placement.business_mask & (1 << slot) == 0
+                || scheduler.thread_cpu(task)? != slot
+            {
+                return Ok(None);
             }
-        }
-        let now = now_ns();
-        #[cfg(cyxia_business_realtime)]
-        let guarded = realtime::local_active() || native_turn::PLAIN_NATIVE;
-        #[cfg(not(cyxia_business_realtime))]
-        let guarded = cfg!(cyxia_mobile_roots);
-        let maximum = if guarded { MAX_SLICE_NS * 2 } else { MAX_SLICE_NS };
-        #[cfg(feature = "v0303-domain-budget-trial")]
-        {
-            started = timer::cpu_ticks();
-            scheduler_domain::stage_start(scheduler, slot, epoch, started, now, maximum)?;
-        }
-        #[cfg(cyxia_completion_supply)]
-        let dispatch = completion_supply::dispatch(
-            scheduler, slot, placement, now, maximum, HEADROOM_NS, &mut paired_completion,
-        )?;
-        #[cfg(not(cyxia_completion_supply))]
-        let dispatch =
-            scheduler.dispatch_with_window_headroom(slot, placement, now, maximum, HEADROOM_NS)?;
-        #[cfg(cyxia_business_realtime)]
-        {
-            // CPU0 keeps its first release alarm. Once released, a native
-            // Sleep supplies the exact wake and unfinished work is retried.
-            if dispatch.is_none() && realtime::terminal(scheduler, task) {
-                return Err(cyxia_prototype::domains::Error::Expired);
+            #[cfg(cyxia_mobile_roots)]
+            {
+                // RETIRED is monotone, published only after ASID invalidation
+                // and scheduler removal. Keep the worker-only dispatch mask
+                // separate from the full mask of possible exchange partners.
+                let retired = RETIRED.load(Ordering::Acquire);
+                if retired != 0 {
+                    pool::affinity::restrict(
+                        scheduler,
+                        task,
+                        slot,
+                        signed_layout(epoch, true),
+                        retired,
+                    )?;
+                }
             }
-        }
-        // Mirror the worker short-window guard inside the same scheduler
-        // gate: a tail smaller than the exit margin cannot fund one bounded
-        // entry. Cancel it as unstarted instead of settling an overrun and
-        // retiring CPU0 at a normal budget boundary.
-        if let Some(grant) = dispatch
-            && (grant.reserved_ns <= EXIT_MARGIN_NS || (guarded && grant.reserved_ns < maximum))
-        {
-            let cancelled = now_ns();
-            #[cfg(cyxia_completion_supply)]
-            completion_supply::cancel_prepayment(scheduler, grant, paired_completion)?;
-            if scheduler.cancel_unstarted(grant, cancelled).is_err() {
-                fatal(BUSINESS_FAULT);
-            }
+            let now = now_ns();
             #[cfg(cyxia_business_realtime)]
-            if realtime::unusable(scheduler, grant, EXIT_MARGIN_NS, cancelled)? {
-                return Err(cyxia_prototype::domains::Error::Expired);
+            let guarded = realtime::local_active() || native_turn::PLAIN_NATIVE;
+            #[cfg(not(cyxia_business_realtime))]
+            let guarded = cfg!(cyxia_mobile_roots);
+            let maximum = if guarded {
+                MAX_SLICE_NS * 2
+            } else {
+                MAX_SLICE_NS
+            };
+            #[cfg(feature = "v0303-domain-budget-trial")]
+            {
+                started = timer::cpu_ticks();
+                scheduler_domain::stage_start(scheduler, slot, epoch, started, now, maximum)?;
             }
-            return Ok(None);
-        }
-        if let Some(grant) = dispatch {
-            if grant.thread != task || usize::from(grant.cpu) != slot || grant.core_generation != epoch {
+            #[cfg(cyxia_completion_supply)]
+            let dispatch = completion_supply::dispatch(
+                scheduler,
+                slot,
+                placement,
+                now,
+                maximum,
+                HEADROOM_NS,
+                &mut paired_completion,
+            )?;
+            #[cfg(not(cyxia_completion_supply))]
+            let dispatch = scheduler.dispatch_with_window_headroom(
+                slot,
+                placement,
+                now,
+                maximum,
+                HEADROOM_NS,
+            )?;
+            #[cfg(cyxia_business_realtime)]
+            {
+                // CPU0 keeps its first release alarm. Once released, a native
+                // Sleep supplies the exact wake and unfinished work is retried.
+                if dispatch.is_none() && realtime::terminal(scheduler, task) {
+                    return Err(cyxia_prototype::domains::Error::Expired);
+                }
+            }
+            // Mirror the worker short-window guard inside the same scheduler
+            // gate: a tail smaller than the exit margin cannot fund one bounded
+            // entry. Cancel it as unstarted instead of settling an overrun and
+            // retiring CPU0 at a normal budget boundary.
+            if let Some(grant) = dispatch
+                && (grant.reserved_ns <= EXIT_MARGIN_NS || (guarded && grant.reserved_ns < maximum))
+            {
+                let cancelled = now_ns();
                 #[cfg(cyxia_completion_supply)]
                 completion_supply::cancel_prepayment(scheduler, grant, paired_completion)?;
-                scheduler.cancel_unstarted(grant, now_ns())?;
-                return Err(cyxia_prototype::domains::Error::Conflict);
+                if scheduler.cancel_unstarted(grant, cancelled).is_err() {
+                    fatal(BUSINESS_FAULT);
+                }
+                #[cfg(cyxia_business_realtime)]
+                if realtime::unusable(scheduler, grant, EXIT_MARGIN_NS, cancelled)? {
+                    return Err(cyxia_prototype::domains::Error::Expired);
+                }
+                return Ok(None);
             }
-            #[cfg(cyxia_business_realtime)]
-            realtime::dispatched(scheduler, grant);
-        }
-        Ok(dispatch)
-    });
+            if let Some(grant) = dispatch {
+                if grant.thread != task
+                    || usize::from(grant.cpu) != slot
+                    || grant.core_generation != epoch
+                {
+                    #[cfg(cyxia_completion_supply)]
+                    completion_supply::cancel_prepayment(scheduler, grant, paired_completion)?;
+                    scheduler.cancel_unstarted(grant, now_ns())?;
+                    return Err(cyxia_prototype::domains::Error::Conflict);
+                }
+                #[cfg(cyxia_business_realtime)]
+                realtime::dispatched(scheduler, grant);
+            }
+            Ok(dispatch)
+        },
+    );
     let dispatch = match selected {
         Some(Ok(Some(grant))) => grant,
         Some(Ok(None) | Err(cyxia_prototype::domains::Error::Busy)) | None => {
@@ -2907,8 +3081,14 @@ fn root_turn(
         }
         #[cfg(cyxia_business_realtime)]
         Some(Err(cyxia_prototype::domains::Error::Expired)) if slot == 0 => {
-            retire_cpu0(0, task, backing(record), turn.context(),
-                #[cfg(cyxia_business_task_services)] &mut None);
+            retire_cpu0(
+                0,
+                task,
+                backing(record),
+                turn.context(),
+                #[cfg(cyxia_business_task_services)]
+                &mut None,
+            );
             return Ok(Cpu0Turn::Idle);
         }
         _ => return Err(Error::Denied),
@@ -2919,7 +3099,10 @@ fn root_turn(
     let now = now_ns();
     let latest = dispatch.stop_at_ns.saturating_sub(EXIT_MARGIN_NS);
     let wall = remaining.min(latest.saturating_sub(now));
-    #[cfg(all(feature = "v0303-realtime", any(cyxia_business_realtime, cyxia_mobile_roots)))]
+    #[cfg(all(
+        feature = "v0303-realtime",
+        any(cyxia_business_realtime, cyxia_mobile_roots)
+    ))]
     let wall = native_turn::timer_interval(wall);
     #[cfg(all(not(feature = "v0303-realtime"), cyxia_mobile_roots))]
     let wall = wall.min(MAX_SLICE_NS);
@@ -2979,7 +3162,9 @@ fn root_turn(
         request.periodic_sleep = periodic_sleep.filter(|wake| Some(*wake) == *sleeping);
     }
     #[cfg(not(feature = "v0303-domain-budget-trial"))]
-    { request.cost_ns = timer::cpu_elapsed_ns(started); }
+    {
+        request.cost_ns = timer::cpu_elapsed_ns(started);
+    }
     #[cfg(feature = "v0303-domain-budget-trial")]
     scheduler_domain::stop(&mut request, started)?;
     #[cfg(cyxia_completion_supply)]
@@ -3002,7 +3187,9 @@ fn root_turn(
         // Both nested PMU intervals already belong to the scheduler.
         // Exclude them exactly once from resident coordination accounting.
         #[cfg(cyxia_completion_supply)]
-        let cost = cost.checked_add(receipt.completion_ns).ok_or(Error::Clock)?;
+        let cost = cost
+            .checked_add(receipt.completion_ns)
+            .ok_or(Error::Clock)?;
         finish_root(&mut turn, epoch, receipt);
         Ok(Cpu0Turn::Settled(cost))
     } else {
@@ -3035,8 +3222,10 @@ fn finish_root(turn: &mut Cpu0PendingTurn, epoch: u64, receipt: settlement::Rece
     let record = business_record(logical);
     let task = thread(logical, epoch);
     let grant = receipt.request.dispatch;
-    if execution_root(slot) != logical || grant.thread != task
-        || usize::from(grant.cpu) != slot || grant.core_generation != epoch
+    if execution_root(slot) != logical
+        || grant.thread != task
+        || usize::from(grant.cpu) != slot
+        || grant.core_generation != epoch
     {
         fatal(BUSINESS_FAULT);
     }
@@ -3045,7 +3234,11 @@ fn finish_root(turn: &mut Cpu0PendingTurn, epoch: u64, receipt: settlement::Rece
     #[cfg(cyxia_business_task_services)]
     let mut group: Option<&mut task_services::Group> = None;
     settlement_finish::finish(
-        slot, epoch, task, backing(record), turn.context(),
+        slot,
+        epoch,
+        task,
+        backing(record),
+        turn.context(),
         #[cfg(cyxia_business_task_services)]
         &mut group,
         receipt,
@@ -3108,12 +3301,24 @@ pub(crate) fn worker(slot: usize) -> ! {
     };
     let observed_epoch = EPOCH.load(Ordering::Acquire);
     if observed_epoch != epoch {
-    #[cfg(target_os = "none")]
-    RETIRE_REASON[slot].store(0x3001, core::sync::atomic::Ordering::Release);
-        #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
-        observe_fork_retirement(slot,
-            task_services::parallel::fork_observation::Origin::AfterTakeEpoch, None,
-            epoch, observed_epoch, now_ns(), None, None, Some(context));
+        #[cfg(target_os = "none")]
+        RETIRE_REASON[slot].store(0x3001, core::sync::atomic::Ordering::Release);
+        #[cfg(all(
+            feature = "v0303-native-fork-vm-trial",
+            not(feature = "v0303-group-arena-trial"),
+            not(feature = "v0303-dynamic-runtime-trial")
+        ))]
+        observe_fork_retirement(
+            slot,
+            task_services::parallel::fork_observation::Origin::AfterTakeEpoch,
+            None,
+            epoch,
+            observed_epoch,
+            now_ns(),
+            None,
+            None,
+            Some(context),
+        );
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         worker_observation::record(
             slot,
@@ -3160,8 +3365,16 @@ pub(crate) fn worker(slot: usize) -> ! {
         if pending_permit.is_some() {
             if let Some(receipt) = settlement::take(slot) {
                 drop(pending_permit.take());
-                settlement_finish::finish(slot, epoch, thread, storage, context,
-                    #[cfg(cyxia_business_task_services)] &mut group, receipt);
+                settlement_finish::finish(
+                    slot,
+                    epoch,
+                    thread,
+                    storage,
+                    context,
+                    #[cfg(cyxia_business_task_services)]
+                    &mut group,
+                    receipt,
+                );
             } else {
                 // All scheduler and ordinary guards have been released. This
                 // established idle path restores IRQs before its timer wait.
@@ -3179,12 +3392,24 @@ pub(crate) fn worker(slot: usize) -> ! {
         }
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
-        #[cfg(target_os = "none")]
-        RETIRE_REASON[slot].store(0x3003, core::sync::atomic::Ordering::Release);
-            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
-            observe_fork_retirement(slot,
-                task_services::parallel::fork_observation::Origin::LoopEpoch, None,
-                epoch, observed_epoch, now_ns(), None, None, Some(context));
+            #[cfg(target_os = "none")]
+            RETIRE_REASON[slot].store(0x3003, core::sync::atomic::Ordering::Release);
+            #[cfg(all(
+                feature = "v0303-native-fork-vm-trial",
+                not(feature = "v0303-group-arena-trial"),
+                not(feature = "v0303-dynamic-runtime-trial")
+            ))]
+            observe_fork_retirement(
+                slot,
+                task_services::parallel::fork_observation::Origin::LoopEpoch,
+                None,
+                epoch,
+                observed_epoch,
+                now_ns(),
+                None,
+                None,
+                Some(context),
+            );
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             worker_observation::record(
                 slot,
@@ -3266,13 +3491,25 @@ pub(crate) fn worker(slot: usize) -> ! {
         };
         let observed_epoch = EPOCH.load(Ordering::Acquire);
         if observed_epoch != epoch {
-        #[cfg(target_os = "none")]
-        RETIRE_REASON[slot].store(0x3004, core::sync::atomic::Ordering::Release);
+            #[cfg(target_os = "none")]
+            RETIRE_REASON[slot].store(0x3004, core::sync::atomic::Ordering::Release);
             drop(permit);
-            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
-            observe_fork_retirement(slot,
-                task_services::parallel::fork_observation::Origin::AfterPermitEpoch, None,
-                epoch, observed_epoch, now_ns(), None, None, Some(context));
+            #[cfg(all(
+                feature = "v0303-native-fork-vm-trial",
+                not(feature = "v0303-group-arena-trial"),
+                not(feature = "v0303-dynamic-runtime-trial")
+            ))]
+            observe_fork_retirement(
+                slot,
+                task_services::parallel::fork_observation::Origin::AfterPermitEpoch,
+                None,
+                epoch,
+                observed_epoch,
+                now_ns(),
+                None,
+                None,
+                Some(context),
+            );
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             worker_observation::record(
                 slot,
@@ -3318,7 +3555,11 @@ pub(crate) fn worker(slot: usize) -> ! {
         // GENERAL-dispatch pacing gate: a burst of short dispatches can
         // otherwise publish settlements faster than CPU0 can drain them
         // inside the unchanged 2 ms EL1 coordination envelope.
-        #[cfg(all(cyxia_business_package, cyxia_startup_catalog, not(cyxia_business_realtime)))]
+        #[cfg(all(
+            cyxia_business_package,
+            cyxia_startup_catalog,
+            not(cyxia_business_realtime)
+        ))]
         if super::signed_resident::dynamic_dispatch_deferred(now_ns()) {
             drop(permit);
             poll_later();
@@ -3338,7 +3579,13 @@ pub(crate) fn worker(slot: usize) -> ! {
         let dispatched = try_scheduler(|scheduler| {
             let mut operation_now_ns = now_ns();
             let mut rejected_sequence = 0;
-            #[cfg(any(feature = "v0303-dynamic-runtime-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"))))]
+            #[cfg(any(
+                feature = "v0303-dynamic-runtime-trial",
+                all(
+                    feature = "v0303-native-fork-vm-trial",
+                    not(feature = "v0303-group-arena-trial")
+                )
+            ))]
             let mut rejected_dispatch = None;
             let result = (|| {
                 // Classify under the scheduler gate, before taking credit.
@@ -3428,7 +3675,10 @@ pub(crate) fn worker(slot: usize) -> ! {
                         cyxia_business_task_services,
                         any(
                             feature = "v0303-browser-image-trial",
-                            all(feature = "v0303-dynamic-runtime-trial", not(cyxia_business_realtime))
+                            all(
+                                feature = "v0303-dynamic-runtime-trial",
+                                not(cyxia_business_realtime)
+                            )
                         )
                     ))]
                     if slot == GROUP_CPU && grant.thread == thread {
@@ -3443,7 +3693,13 @@ pub(crate) fn worker(slot: usize) -> ! {
                     && too_short(grant)
                 {
                     rejected_sequence = grant.sequence;
-                    #[cfg(any(feature = "v0303-dynamic-runtime-trial", all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"))))]
+                    #[cfg(any(
+                        feature = "v0303-dynamic-runtime-trial",
+                        all(
+                            feature = "v0303-native-fork-vm-trial",
+                            not(feature = "v0303-group-arena-trial")
+                        )
+                    ))]
                     {
                         rejected_dispatch = Some(grant);
                     }
@@ -3463,7 +3719,11 @@ pub(crate) fn worker(slot: usize) -> ! {
                 }
                 Ok(dispatch)
             })();
-            #[cfg(all(feature = "v0303-native-fork-vm-trial", not(feature = "v0303-group-arena-trial"), not(feature = "v0303-dynamic-runtime-trial")))]
+            #[cfg(all(
+                feature = "v0303-native-fork-vm-trial",
+                not(feature = "v0303-group-arena-trial"),
+                not(feature = "v0303-dynamic-runtime-trial")
+            ))]
             if let Err(error) = result
                 && error != cyxia_prototype::domains::Error::Busy
             {
@@ -3473,9 +3733,17 @@ pub(crate) fn worker(slot: usize) -> ! {
                 } else {
                     Origin::UnstartedCancelFailed
                 };
-                observe_fork_retirement(slot, origin, Some(error), epoch,
-                    EPOCH.load(Ordering::Acquire), operation_now_ns, rejected_dispatch,
-                    None, Some(context));
+                observe_fork_retirement(
+                    slot,
+                    origin,
+                    Some(error),
+                    epoch,
+                    EPOCH.load(Ordering::Acquire),
+                    operation_now_ns,
+                    rejected_dispatch,
+                    None,
+                    Some(context),
+                );
             }
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
             if let Err(error) = result
@@ -3603,14 +3871,24 @@ pub(crate) fn worker(slot: usize) -> ! {
             request.origin = settlement::Origin::Parallel;
             request.cost_ns = timer::cpu_elapsed_ns(started);
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
-            { request.placement = placement; }
+            {
+                request.placement = placement;
+            }
             request.code = turn.code;
             request.continued = turn.continued;
             request.deadline_ns = deadline_ns;
             if let Some(receipt) = settlement::submit(request) {
                 drop(permit);
-                settlement_finish::finish(slot, epoch, thread, storage, context,
-                    #[cfg(cyxia_business_task_services)] &mut group, receipt);
+                settlement_finish::finish(
+                    slot,
+                    epoch,
+                    thread,
+                    storage,
+                    context,
+                    #[cfg(cyxia_business_task_services)]
+                    &mut group,
+                    receipt,
+                );
             } else {
                 pending_permit = Some(permit);
             }
@@ -3623,11 +3901,21 @@ pub(crate) fn worker(slot: usize) -> ! {
             request.origin = settlement::Origin::Network;
             request.cost_ns = timer::cpu_elapsed_ns(started);
             #[cfg(feature = "v0303-dynamic-runtime-trial")]
-            { request.placement = placement; }
+            {
+                request.placement = placement;
+            }
             if let Some(receipt) = settlement::submit(request) {
                 drop(permit);
-                settlement_finish::finish(slot, epoch, thread, storage, context,
-                    #[cfg(cyxia_business_task_services)] &mut group, receipt);
+                settlement_finish::finish(
+                    slot,
+                    epoch,
+                    thread,
+                    storage,
+                    context,
+                    #[cfg(cyxia_business_task_services)]
+                    &mut group,
+                    receipt,
+                );
             } else {
                 pending_permit = Some(permit);
             }
@@ -3868,7 +4156,11 @@ pub(crate) fn worker(slot: usize) -> ! {
         if let Some(receipt) = settlement::submit(request) {
             drop(permit);
             settlement_finish::finish(
-                slot, epoch, thread, storage, context,
+                slot,
+                epoch,
+                thread,
+                storage,
+                context,
                 #[cfg(cyxia_business_task_services)]
                 &mut group,
                 receipt,

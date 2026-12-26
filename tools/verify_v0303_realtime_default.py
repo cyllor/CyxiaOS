@@ -96,7 +96,8 @@ RUN_CASES = {"periodic-on": ("periodic", "on"), "periodic-off": ("periodic", "of
              "budget-off": ("budget", "off")}
 PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 REQUIRED_FEATURES = {"default", "v0199-local-native", "v020-production", "v0303-realtime",
-                     "v0303-linux-process-trial"}
+                     "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial",
+                     "v040-cap-validate-native-gate-trial"}
 DOMAIN_TRIAL = "v0303-domain-budget-trial"
 FORBIDDEN_FEATURES = {"v0303-realtime-selftest", "v0303-realtime-strict-selftest",
                       "v020-production-diagnostic", "v0303-linux-vm-trial",

@@ -5,8 +5,12 @@
 //! service. No user authentication, background threads, or implicit data eviction.
 mod brain;
 pub mod checkpoint;
+pub mod effect_receipt;
 pub mod events;
+pub mod model_cache;
+pub mod output_object;
 mod ownership;
+pub mod workspace;
 #[rustfmt::skip]
 mod weights;
 pub use brain::{LearningStatus, ValidationStatus};

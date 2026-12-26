@@ -16,6 +16,8 @@ mod recovery_accounting;
 mod telemetry;
 #[cfg(feature = "unified-cpu-pool")]
 mod unified_completion_supply;
+#[cfg(feature = "unified-cpu-pool")]
+mod window_admission;
 pub use completion_supply::{BusinessReceipt, CompletionReceipt, CompletionSupply};
 #[cfg(feature = "unified-cpu-pool")]
 pub use domain_accounting::{
@@ -27,7 +29,7 @@ pub use owner_stop::{
     OwnedDispatch, OwnerWiringError, SettledDispatch, SettledMigration, StopReceipt,
     StoppedDispatch,
 };
-pub use profile::{BudgetProfile, SchedulingProfile};
+pub use profile::{BudgetProfile, DeploymentSchedulingBudget, SchedulingProfile};
 use realtime::RealtimeState;
 pub use realtime::{PeriodicContract, RealtimeFailure, RealtimeStatus};
 #[cfg(feature = "unified-cpu-pool")]
@@ -91,6 +93,8 @@ pub use unified_completion_supply::{
     PlacementDenial, ProtectedCompletionAdmission, UnifiedCompletionBinding,
     UnifiedCompletionError, UnifiedCompletionSupply,
 };
+#[cfg(feature = "unified-cpu-pool")]
+pub use window_admission::{SealedWindow, WindowAdmission};
 
 /// Per-business-core reserve for IRQ / unattributed kernel work / necessary
 /// maintenance. Design rule (V0.20 §3): 每业务核 100 ms 窗内硬承诺 ≤90 ms，
@@ -127,6 +131,8 @@ pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
 /// per admitted thread slot so its sequence and epoch survive across dispatch.
 /// That storage is compiled and charged only with the explicit feature; the
 /// default scheduler layout and its limit above stay byte-for-byte unchanged.
+/// The optional F12 window-account gate is charged only with the same explicit
+/// feature and is None in every default/signed scheduler.
 #[cfg(feature = "unified-cpu-pool")]
 pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
     + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
@@ -134,7 +140,8 @@ pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
     + core::mem::size_of::<u64>()
     + core::mem::size_of::<Option<OwnerState>>() * MAX_THREADS
     + core::mem::size_of::<Option<domain_accounting::DomainAccounting>>()
-    + core::mem::size_of::<Option<recovery_accounting::RecoveryAccounting>>();
+    + core::mem::size_of::<Option<recovery_accounting::RecoveryAccounting>>()
+    + core::mem::size_of::<Option<WindowAdmission>>();
 // CPU execution and shared monotonic time are independent native clocks. Only
 // the wall-clock order is comparable here; the separately prepaid CPU
 // reservation below remains the hard execution limit for `actual_ns`.
@@ -476,6 +483,10 @@ pub struct Scheduler {
     domain: Option<domain_accounting::DomainAccounting>,
     #[cfg(feature = "unified-cpu-pool")]
     recovery: Option<recovery_accounting::RecoveryAccounting>,
+    // Optional F12 window account. Only the explicit window-ledger
+    // constructors fill this; every default/signed path leaves it None.
+    #[cfg(feature = "unified-cpu-pool")]
+    window_admission: Option<WindowAdmission>,
 }
 const _: () = assert!(core::mem::size_of::<Scheduler>() <= SCHEDULER_METADATA_LIMIT_BYTES);
 impl Default for Scheduler {
@@ -533,6 +544,8 @@ impl Scheduler {
             domain: None,
             #[cfg(feature = "unified-cpu-pool")]
             recovery: None,
+            #[cfg(feature = "unified-cpu-pool")]
+            window_admission: None,
         }
     }
     /// Candidate-only accounting snapshot used to preflight an owner-bound
@@ -566,6 +579,7 @@ impl Scheduler {
             // Preflight only local changes. Parent grants must remain unique.
             domain: None,
             recovery: None,
+            window_admission: self.window_admission.clone(),
         }
     }
     /// The validated window/budget profile in force for this scheduler.
@@ -1217,13 +1231,13 @@ impl Scheduler {
         layout: CpuLayout,
         now: u64,
     ) -> Result<Option<ThreadReservation>, Error> {
-        match self.admit_inner(spec, layout, now)? {
+        match self.admit_inner(spec, layout, now, true)? {
             Admission::Reserved(reservation) => Ok(Some(reservation)),
             Admission::Deferred(_) => Ok(None),
         }
     }
     pub fn admit(&mut self, spec: ThreadSpec, layout: CpuLayout, now: u64) -> Result<(), Error> {
-        match self.admit_inner(spec, layout, now)? {
+        match self.admit_inner(spec, layout, now, true)? {
             Admission::Reserved(_) => Ok(()),
             Admission::Deferred(error) => Err(error),
         }
@@ -1233,7 +1247,10 @@ impl Scheduler {
         spec: ThreadSpec,
         layout: CpuLayout,
         now: u64,
+        window_gate: bool,
     ) -> Result<Admission, Error> {
+        #[cfg(not(feature = "unified-cpu-pool"))]
+        let _ = window_gate;
         let profile = self.profile;
         self.time(now)?;
         valid_key(spec.key)?;
@@ -1316,6 +1333,18 @@ impl Scheduler {
         if i >= self.capacity.threads() {
             return Ok(Admission::Deferred(Error::Capacity));
         }
+        // Optional F12 window gate: `WindowLedger::admit` returns the same
+        // S + U + F_new <= C_W^lo and R_close checks the pure model uses.
+        // It is an extra condition; all existing profile and pool checks
+        // above still apply and default schedulers keep a None gate.
+        #[cfg(feature = "unified-cpu-pool")]
+        if window_gate {
+            if let Some(window) = self.window_admission.as_mut() {
+                if let Err(error) = window.admit(now, i, spec.budget_ns) {
+                    return Ok(Admission::Deferred(error));
+                }
+            }
+        }
         let admitted_key = spec.key;
         self.threads[i] = Some(Thread {
             spec,
@@ -1367,14 +1396,22 @@ impl Scheduler {
     }
     pub fn remove(&mut self, key: ObjectKey) -> Result<(), Error> {
         let i = self.thread(key)?;
+        let t = self.threads[i].ok_or(Error::Stale)?;
         if self.completion_slots & (1 << i) != 0
             || self.active_dispatches().any(|a| a.grant.thread == key)
         {
             return Err(Error::Busy);
         }
+        // Removing an ordinary thread cancels only its still-unconsumed
+        // window promise (P→F); the window's already consumed S stays put.
+        // The Busy checks above prove that no active reservation remains.
+        #[cfg(feature = "unified-cpu-pool")]
+        if let Some(window) = self.window_admission.as_mut() {
+            window.remove_thread(i)?;
+        }
         // CPU/group spending survives slot reuse. Exit never creates free credit.
         self.thread_index_remove(i);
-        let t = self.threads[i].take().ok_or(Error::Stale)?;
+        self.threads[i] = None;
         self.cpus[usize::from(t.spec.cpu)].home_slots &= !(1 << i);
         self.occupied &= !(1 << i);
         self.carry_slots &= !(1 << i);
@@ -1489,6 +1526,10 @@ impl Scheduler {
         if profile.window_ns() - now % profile.window_ns() < headroom_ns {
             return Ok(None);
         }
+        // This is the per-CPU scheduling ceiling, not a second grant. Every
+        // dispatch below is additionally bounded by the one parent aggregate
+        // (`SchedulingProfile::parent_budget_ns`, read through
+        // `pool_remaining_ns` / `pool_unpromised_ns`); the smaller wins.
         if self.cpus[cpu].spent >= profile.business_budget_ns() {
             return Ok(None);
         }
@@ -1653,6 +1694,18 @@ impl Scheduler {
                 0
             },
         };
+        // Optional F12 window accounting: the selected ordinary thread's
+        // promise now legally enters active for exactly this reservation.
+        // Every fallible check is already past, and the sequence was
+        // reserved above. RT keeps its independent contract. A later
+        // parent-attach failure returns this through
+        // `cancel_unstarted_local` (active-unconsumed back to promised).
+        #[cfg(feature = "unified-cpu-pool")]
+        if t.realtime.is_none() {
+            if let Some(window) = self.window_admission.as_mut() {
+                window.activate_dispatch(i, reserved)?;
+            }
+        }
         self.stats.maximum_wait_ns = self.stats.maximum_wait_ns.max(dispatch.waited_ns);
         let old_extra = t.spent.saturating_sub(t.spec.minimum_ns);
         t.spent += reserved;
@@ -1784,6 +1837,15 @@ impl Scheduler {
             // Explicit syscall service did not choose an AI group weight.
             policy_version: 0,
         };
+        // Broker service still consumes the caller's already admitted
+        // ordinary-thread promise: move the same reservation into active
+        // before recording the service credit. RT service is not gated here.
+        #[cfg(feature = "unified-cpu-pool")]
+        if t.realtime.is_none() {
+            if let Some(window) = self.window_admission.as_mut() {
+                window.activate_dispatch(i, reserved)?;
+            }
+        }
         let extra = t.spent.saturating_sub(t.spec.minimum_ns);
         t.spent += reserved;
         t.last_dispatch = sequence;
@@ -1899,6 +1961,14 @@ impl Scheduler {
                 return Err(Error::Budget);
             }
         }
+        // The in-flight dispatch's window reservation must shrink or grow by
+        // the same delta. Only an ordinary thread has a window commitment.
+        #[cfg(feature = "unified-cpu-pool")]
+        if t.realtime.is_none() {
+            if let Some(window) = self.window_admission.as_mut() {
+                window.resize_dispatch(i, d.reserved_ns, reserved_ns)?;
+            }
+        }
         let extra = t
             .spent
             .saturating_sub(t.spec.minimum_ns)
@@ -1958,6 +2028,15 @@ impl Scheduler {
             .spent
             .saturating_sub(t.spec.minimum_ns)
             .saturating_sub(base.saturating_sub(t.spec.minimum_ns));
+        // A dispatch that is proven not to have entered returns its window
+        // active-unconsumed reservation to the thread's promise; no S is
+        // charged and the thread can still be dispatched again.
+        #[cfg(feature = "unified-cpu-pool")]
+        if t.realtime.is_none() {
+            if let Some(window) = self.window_admission.as_mut() {
+                window.release_unstarted(i, d.reserved_ns)?;
+            }
+        }
         t.spent = base;
         self.cpus[cpu].spent = cpu_base;
         self.cpus[cpu].groups[t.group] = self.cpus[cpu].groups[t.group].saturating_sub(extra);
@@ -2003,6 +2082,8 @@ impl Scheduler {
             return Err(Error::Conflict);
         }
         let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
+        #[cfg(feature = "unified-cpu-pool")]
+        let ordinary = t.realtime.is_none();
         if !completion_time_valid(d.started_ns, finished_ns)
             || completion_started.is_some_and(|start| finished_ns > start)
         {
@@ -2027,6 +2108,23 @@ impl Scheduler {
             .checked_add(1)
             .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
+        // Stage the F12 window settlement on a copy before any physical
+        // debit. A model refusal returns the existing error with the window
+        // account untouched; the copy is committed only with the real charge
+        // below (including a measured overrun, which still returns Budget).
+        #[cfg(feature = "unified-cpu-pool")]
+        let window_next = if ordinary {
+            match self.window_admission.as_ref() {
+                Some(window) => {
+                    let mut next = window.clone();
+                    next.settle_dispatch(i, d.reserved_ns, actual_ns)?;
+                    Some(next)
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
         // No native stack copy of Scheduler: once all rejection checks
         // above pass, a real charge must be recorded even on overrun.
         #[cfg(feature = "unified-cpu-pool")]
@@ -2087,6 +2185,10 @@ impl Scheduler {
         let group = t.group;
         self.retire_active(cpu);
         self.stats.actual_ns = self.stats.actual_ns.saturating_add(actual_ns);
+        #[cfg(feature = "unified-cpu-pool")]
+        if let Some(next) = window_next {
+            self.window_admission = Some(next);
+        }
         // A late fault still incurred real CPU cost. Retain the same
         // conservative completion-window debit as a normal late receipt
         // before returning the budget error, including a delegated caller's

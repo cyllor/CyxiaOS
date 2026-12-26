@@ -14,6 +14,9 @@ pub mod domain_budget;
 pub mod recovery_pool;
 #[cfg(feature = "unified-cpu-pool")]
 pub mod reference_profile;
+pub mod resource_bundle_v040;
+pub mod shared_item_v040;
+pub mod window_ledger;
 use super::{
     time::{ExecutionSample, ExecutionTime, Instant},
     topology::CpuRef,

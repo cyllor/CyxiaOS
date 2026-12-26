@@ -1,5 +1,12 @@
 //! SEC-D: bounded descriptor ownership, reliable completion/reset, IRQ routing.
 //! This bookkeeper never proves physical DMA cessation by timeout.
+//!
+//! Host-contract boundary (R-16): `Queue`, `CompletionProof`,
+//! `ReliableReset` and `FlushProof` are test-only models, not native driver
+//! evidence. The production split-ring path is `cyxia_driver_virtio::Queue`
+//! with its own `Completion` token and `ResetProof`; no production code
+//! converts those facts into these witnesses and this module intentionally
+//! has no bridge.
 use super::Error;
 
 pub const MAX_CHAINS: usize = 8;
@@ -25,16 +32,18 @@ struct Lease {
     pinned_pages: u8,
     state: State,
 }
+/// Host-contract completion witness; test-only, not a driver completion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CompletionProof {
     token: Token,
 }
 impl CompletionProof {
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) const fn from_driver(token: Token) -> Self {
         Self { token }
     }
 }
+/// Host-contract reset witness; test-only, not a native DMA-stop proof.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReliableReset {
     device_generation: u64,
@@ -44,9 +53,11 @@ pub struct ReliableReset {
     reconciled: bool,
 }
 impl ReliableReset {
-    /// Only the privileged native driver may create a proof after actually
-    /// stopping the DMA engine and reconciling every in-flight operation.
-    #[allow(dead_code)] // Constructed by the native authority adapter once integrated.
+    /// Host-test-only construction seam. There is no native driver caller.
+    ///
+    /// The privileged driver's real reset evidence is its own `ResetProof`;
+    /// these booleans must not be derived from a timeout or peer claim.
+    #[cfg(test)]
     pub(crate) const fn from_driver(
         device_generation: u64,
         queue_generation: u64,
@@ -63,6 +74,9 @@ impl ReliableReset {
         }
     }
 }
+/// Host-contract lease table; test-only. The native split-ring queue is
+/// `cyxia_driver_virtio::Queue` with its separate `Completion` evidence.
+///
 /// A physical queue cannot have more than its negotiated descriptor capacity,
 /// nor may its descriptor, DMA pin or completion credit be loaned twice.
 pub struct Queue<const N: usize> {
@@ -73,6 +87,7 @@ pub struct Queue<const N: usize> {
     queue_generation: u64,
 }
 impl<const N: usize> Queue<N> {
+    #[cfg(test)]
     pub const fn new(device_generation: u64, queue_generation: u64) -> Self {
         Self {
             slots: [None; N],
@@ -323,16 +338,19 @@ pub fn admit_mount(negotiated_features: u32, writable: bool) -> Result<(), Error
     Ok(())
 }
 
-/// Real device FLUSH completion evidence, constructed only by the native
-/// driver after the FLUSH request actually completed. `through_batch` is the
-/// highest write batch the device has flushed; a proof may never cover more
-/// than was submitted.
+/// Host-contract FLUSH completion witness for the pure `FlushGate` state
+/// machine; test-only, not a native driver FLUSH completion. `through_batch`
+/// is the highest write batch a test model treats as flushed; a proof may
+/// never cover more than was submitted. The driver-virtio block path owns its
+/// own `Operation::Flush` completion evidence and does not construct this.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FlushProof {
     through_batch: u64,
 }
 impl FlushProof {
-    #[allow(dead_code)] // Constructed by the native authority adapter once integrated.
+    /// Host-test-only construction seam. There is no native driver caller:
+    /// these batch numbers must not be derived from a timeout or peer claim.
+    #[cfg(test)]
     pub(crate) const fn from_driver(through_batch: u64) -> Self {
         Self { through_batch }
     }
@@ -375,8 +393,9 @@ impl FlushGate {
         self.last_written = self.last_written.checked_add(1).ok_or(Error::Exhausted)?;
         Ok(self.last_written)
     }
-    /// Record real FLUSH completion. A proof beyond the submitted batches is
-    /// forged evidence; a regressing watermark is stale. Both are refused.
+    /// Record a host-model FLUSH completion (test-only witness). A proof
+    /// beyond the submitted batches is forged evidence; a regressing
+    /// watermark is stale. Both are refused.
     pub fn flush(&mut self, proof: FlushProof) -> Result<(), Error> {
         if self.failed {
             return Err(Error::Unknown);

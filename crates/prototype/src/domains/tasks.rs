@@ -1,11 +1,18 @@
 //! Bounded task, VM, IPC and syscall executors. Callers serialize these objects
 //! with their hardware/resource gates; backend callbacks perform real effects.
+pub mod agent_graph_v040;
+pub mod business_capacity_v040;
+pub mod compute_result_v040;
 mod ipc;
 mod memory;
+pub mod memory_cold;
+pub mod reclaim_v040;
+pub mod residency_v040;
 mod scheduler;
 mod service;
 mod spawn;
 
+pub use business_capacity_v040::*;
 pub use ipc::*;
 pub use memory::*;
 pub use scheduler::*;

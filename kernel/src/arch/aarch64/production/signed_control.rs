@@ -38,6 +38,9 @@ use cyxia_kernel_core::{
     },
 };
 
+#[cfg(feature = "unified-cpu-pool")]
+use cyxia_kernel_core::control_plane::role_manifest_v0199::ControlCpuMembership;
+
 const AUDIT_RIGHTS: u64 = AUDIT_READ | AUDIT_ACK;
 const ASSISTED_BYTES: usize = DECISION_BYTES + DISPOSITION_BYTES;
 
@@ -73,6 +76,20 @@ const fn service_rights(role: Role) -> u64 {
 
 /// Coarse admission before inspecting pointer arguments. The scheduler must
 /// authenticate the original lifecycle binding before supplying a grant.
+/// V0.4 R-12 round17 candidate (default-off `unified-cpu-pool`): the validated
+/// member's own `cpu_mask` decides placement against the executing CPU. The
+/// default build keeps the legacy exact-CPU0 mask gate.
+#[cfg(feature = "unified-cpu-pool")]
+fn control_cpu_admitted(member: &NativeRole) -> bool {
+    cpu::registered_slot()
+        .is_some_and(|cpu| ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu))
+}
+
+#[cfg(not(feature = "unified-cpu-pool"))]
+fn control_cpu_admitted(member: &NativeRole) -> bool {
+    member.cpu_mask == CONTROL_MASK
+}
+
 pub(super) fn authorized(
     member: &NativeRole,
     capabilities: u64,
@@ -84,7 +101,7 @@ pub(super) fn authorized(
         || capabilities & !member.role.allowed_caps() != 0
         || !member.actor.valid()
         || member.actor.id != u64::from(member.role.id())
-        || member.cpu_mask != CONTROL_MASK
+        || !control_cpu_admitted(member)
         || member.caps != 0
         || member.endpoint_id != 0
         || !role_dispatch_enabled(member.role, selector != 0)
@@ -265,7 +282,13 @@ fn restore_audit(
         recovery::replace_audit_reader(old_member, policy)?;
         return recovery::audit_transport_online(next, false);
     }
-    if !authorized(&next, capabilities, selector, Syscall::ServiceCall, selector) {
+    if !authorized(
+        &next,
+        capabilities,
+        selector,
+        Syscall::ServiceCall,
+        selector,
+    ) {
         return Err(Error::Unauthorized);
     }
     let replacement = Caller {

@@ -74,6 +74,7 @@ fn shared_aliases_reference_one_object_and_seal_waits_for_writers() {
     r.import(9, shared()).unwrap();
     let a = r.acquire(HOLDER, 9, 0, 8192, Protection::ReadWrite, true, 17).unwrap();
     let b = r.acquire(HOLDER, 9, 4096, 4096, Protection::Read, true, 17).unwrap();
+    assert_ne!(a.lease_generation(), b.lease_generation());
     assert_eq!(r.page(a, HOLDER, 17, 1).unwrap(), r.page(b, HOLDER, 17, 0).unwrap());
     assert_eq!(r.mapping_references(OBJECT).unwrap(), 2);
     assert_eq!(r.seal_write(OBJECT), Err(Error::Busy));
@@ -120,6 +121,7 @@ fn capacities_and_bad_ranges_fail_without_extra_custody() {
     assert_eq!(r.mapping_references(OBJECT).unwrap(), 0);
     let lease2 = r.acquire(HOLDER, 7, 0, 4096, Protection::Read, false, 17).unwrap();
     assert_ne!(lease, lease2);
+    assert_eq!(lease2.lease_generation(), lease.lease_generation() + 1);
     assert_eq!(r.release(lease), Err(Error::Stale));
     assert_eq!(r.mapping_references(OBJECT).unwrap(), 1);
 }

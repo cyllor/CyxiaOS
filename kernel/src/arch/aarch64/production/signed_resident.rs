@@ -2061,6 +2061,19 @@ impl Task {
                 let result = services.dispatch(&caller, call, policy);
                 #[cfg(not(cyxia_startup_catalog))]
                 let result = E_AUTH;
+                #[cfg(cyxia_startup_catalog)]
+                if result == signed_syscalls::BLOCKED {
+                    // A blocking native IPC call has no reply yet. Restore
+                    // the SVC PC and yield this admitted turn; the next
+                    // admitted turn repeats the identical syscall with the
+                    // same registers. x0 keeps the endpoint capability and
+                    // is never written with the internal yield marker.
+                    let Some(pc) = ctx.pc.checked_sub(4) else {
+                        return Err(Error::Denied);
+                    };
+                    ctx.pc = pc;
+                    return Ok(TaskAction::EndTurn);
+                }
                 ctx.regs[0] = result as u64;
                 self.record_rejection(result);
                 #[cfg(cyxia_business_package)]

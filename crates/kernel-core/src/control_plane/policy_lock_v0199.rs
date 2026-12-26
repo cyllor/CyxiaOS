@@ -298,6 +298,14 @@ impl CompletedSectionObservations {
         }
     }
 
+    /// Count one completed attempt that has no measured duration: its clock
+    /// read carries no usable error bound (F09 `TimeQuality::Unknown`) or no
+    /// clock read exists. It joins the existing `unmeasured` tally and is
+    /// never counted as in budget; no timestamp watermark moves.
+    pub fn record_unmeasured(&mut self) {
+        self.unmeasured = self.unmeasured.saturating_add(1);
+    }
+
     /// In-budget, measured overruns, and unmeasured completed attempts.
     pub const fn counts(&self) -> (u64, u64, u64) {
         (self.in_budget, self.overruns, self.unmeasured)

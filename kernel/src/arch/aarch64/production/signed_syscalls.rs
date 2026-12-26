@@ -5,6 +5,10 @@ use super::{
     E_AUTH, EFAULT, NativeRole, ROLE_COUNT, copy_window::VerifiedSpan, now_ns, role_asid,
     role_loader::registered_role_abi, signed_resident::SignedCaller,
 };
+#[cfg(feature = "v040-ipc-wait-bridge-trial")]
+use cyxia_kernel_core::security::ipc_wait_bridge_v040::RecvWaitBridge;
+#[cfg(feature = "v040-ipc-wait-bridge-trial")]
+use cyxia_kernel_core::security::ipc_wait_v040::WaitState;
 use cyxia_kernel_core::{
     control_plane::control_rpc_v1::Error,
     security::{
@@ -26,6 +30,10 @@ const SYSTEM_GROUP: u32 = 0xffff;
 const TASK_INFO_BYTES: usize = 48;
 const RUNNING: u16 = 4;
 const _: () = assert!(ROLE_COUNT == u8::BITS as usize);
+/// Internal yield marker for a blocking native IPC call (flags bit0=0).
+/// Never written to x0: the resident restores the SVC PC and repeats the
+/// call after the next admitted turn. All real errnos are small negatives.
+pub(super) const BLOCKED: i64 = i64::MIN;
 
 /// Supplied only by the verified optional catalog. Bit positions are indices
 /// in the fixed signed roster. `ipc_peers` indexes sender, then receiver.
@@ -42,6 +50,10 @@ struct Route {
     // This endpoint owns one dedicated completion credit. Reserve and ACK
     // mutate it in the same CPU0 turn that changes the receive slot.
     completion_held: bool,
+    // Candidate one-slot wait state for the blocking recv_seq path. It is
+    // part of the CPU0-owned route, never a second queue or an ABI field.
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    wait: RecvWaitBridge<1, 1>,
 }
 
 impl Route {
@@ -100,6 +112,8 @@ impl Objects {
                     receiver,
                     queue,
                     completion_held: false,
+                    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+                    wait: RecvWaitBridge::new(boot_epoch),
                 });
                 slot += 1;
             }
@@ -140,7 +154,7 @@ impl Objects {
         let result = match call.operation {
             Syscall::QueryTask => self.query(caller, call.args),
             Syscall::RevokeCap => self.revoke(index, call.args),
-            Syscall::IpcSend => self.send(caller, call.args),
+            Syscall::IpcSend => self.send(caller, call.args, now),
             Syscall::IpcRecv => self.receive(caller, call.args, now),
             Syscall::SubmitReadVector => self.vector(caller, call.args, now),
             _ => Err(E_AUTH),
@@ -155,6 +169,13 @@ impl Objects {
         for route in self.routes.iter_mut().flatten() {
             if route.sender == index || route.receiver == index {
                 route.queue.fence();
+                #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+                {
+                    // No actor can retry this fenced route. Clear the
+                    // candidate wait state with it; native completion
+                    // credit and the retired watermark are not reclaimed.
+                    route.wait = RecvWaitBridge::new(route.queue.endpoint().generation);
+                }
             }
         }
     }
@@ -260,9 +281,10 @@ impl Objects {
         Ok(route)
     }
 
-    fn send(&mut self, caller: &SignedCaller, args: [u64; 6]) -> Result<i64, i64> {
+    fn send(&mut self, caller: &SignedCaller, args: [u64; 6], now: u64) -> Result<i64, i64> {
         let route = self.route(caller.index, args[0], true)?;
-        if args[5] != 1 {
+        // Bit0 selects nonblocking; the frozen ABI allows no other bit here.
+        if args[5] & !1 != 0 {
             return Err(Error::Unsupported as i64);
         }
         let mut buffer = [0; PAYLOAD_BYTES];
@@ -271,16 +293,21 @@ impl Objects {
         if count != 0 {
             VerifiedSpan::verify_signed(caller, args[1], count, false)?.copy_in(payload)?;
         }
-        route
+        let accepted = route
             .queue
-            .send(
+            .send_wait(
                 caller.member.actor,
                 route.queue.endpoint().generation,
                 args[3],
                 payload,
+                args[5] == 1,
+                args[4],
+                now,
             )
-            .map(|()| 0)
-            .map_err(|error| error as i64)
+            .map_err(|error| error as i64)?;
+        // A blocking sender with a full queue yields and retries the same
+        // request after the receiver frees space (or times out).
+        Ok(if accepted { 0 } else { BLOCKED })
     }
 
     fn receive(&mut self, caller: &SignedCaller, args: [u64; 6], now: u64) -> Result<i64, i64> {
@@ -288,7 +315,7 @@ impl Objects {
         let generation = route.queue.endpoint().generation;
         let credit = &mut route.completion_held;
         if args[4] == 2 {
-            return route
+            route
                 .queue
                 .ack(caller.member.actor, generation, args[5], || {
                     if !*credit {
@@ -297,42 +324,101 @@ impl Objects {
                     *credit = false;
                     Ok(())
                 })
-                .map(|()| 0)
-                .map_err(|error| error as i64);
+                .map_err(|error| error as i64)?;
+            #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+            if route.wait.mapped_wait_ref(generation, args[5]).is_some() {
+                // Native ACK retires the receive slot. Retire only this
+                // sequence's acknowledged completion and its terminal wait;
+                // the same bridge keeps its monotonic wait ids and serves
+                // the next sequence without restarting or losing sticky
+                // completion state. A duplicate native ACK has no mapping
+                // and is handled by the endpoint's own retired-ACK path.
+                route
+                    .wait
+                    .acknowledge_and_retire(generation, args[5])
+                    .map_err(|error| error as i64)?;
+            }
+            return Ok(0);
         }
-        if args[4] != 1 {
+        // Only bit0 selects nonblocking for a receive; bit1 is ACK above.
+        if args[4] & !1 != 0 {
             return Err(Error::Unsupported as i64);
         }
 
         let capacity = args[2] as usize;
         let out = VerifiedSpan::verify_signed(caller, args[1], capacity, true)?;
-        let ticket = route
-            .queue
-            .reserve_receive(
-                caller.member.actor,
-                generation,
-                args[5],
-                capacity,
-                true,
-                0,
-                now,
-                || {
-                    if *credit {
-                        return Err(Error::Capacity);
-                    }
-                    *credit = true;
-                    Ok(())
-                },
-            )
-            .map_err(|error| error as i64)?;
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        let seq = args[5];
+        let reserved = route.queue.reserve_receive_wait(
+            caller.member.actor,
+            generation,
+            args[5],
+            capacity,
+            args[4] & 1 != 0,
+            args[3],
+            now,
+            || {
+                if *credit {
+                    return Err(Error::Capacity);
+                }
+                *credit = true;
+                Ok(())
+            },
+        );
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        let reserved = match reserved {
+            Ok(None) => {
+                // First blocking empty-queue attempt (or a retry of the same
+                // seq): one bridge wait per native (generation, recv_seq).
+                let wait = route
+                    .wait
+                    .enroll_blocking_recv(generation, seq, args[3], now)
+                    .map_err(|error| error as i64)?;
+                if wait.state != WaitState::Enrolled {
+                    // None is returned only before the deadline with no
+                    // completion. A terminal contradicts the native wait
+                    // classification: fail closed instead of parking forever.
+                    return Err(Error::Conflict as i64);
+                }
+                return Ok(BLOCKED);
+            }
+            Err(Error::Timeout) => {
+                // Blocking retry after the original deadline with no message.
+                // End only this wait generation; native hi/recv_seq and the
+                // completion credit remain unchanged.
+                if route.wait.mapped_wait_ref(generation, seq).is_some() {
+                    route
+                        .wait
+                        .timeout_blocking_recv(generation, seq, now)
+                        .map_err(|error| error as i64)?;
+                }
+                return Err(Error::Timeout as i64);
+            }
+            other => other,
+        };
+        let ticket = match reserved.map_err(|error| error as i64)? {
+            Some(ticket) => ticket,
+            // Exact next sequence, still no message and before the deadline:
+            // no sequence, credit or pin is consumed. The resident repeats
+            // this SVC on the role's next admitted turn.
+            None => return Ok(BLOCKED),
+        };
         let exact = out
             .copy_out_and_check(ticket.message().bytes())
             .unwrap_or(false);
-        route
-            .queue
-            .finish_copy(ticket, exact)
-            .map(|len| len as i64)
-            .map_err(|error| error as i64)
+        let copied = route.queue.finish_copy(ticket, exact);
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        if let Ok(len) = copied
+            && route.wait.mapped_wait_ref(generation, seq).is_some()
+        {
+            // Only actual successful copyout + finish_copy is completion
+            // evidence. `len` is this trial's opaque outcome token.
+            route
+                .wait
+                .complete_recv(&ticket, len as u64)
+                .map_err(|error| error as i64)?;
+        }
+        copied.map(|len| len as i64).map_err(|error| error as i64)
     }
 
     fn vector(&self, caller: &SignedCaller, args: [u64; 6], now: u64) -> Result<i64, i64> {

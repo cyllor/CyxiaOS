@@ -11,6 +11,11 @@ unified-cpu-pool = ["v0303-realtime"]
 snapshot-history-candidate = []
 v0301-candidate = []
 v0302-candidate = []
+# F13 candidate: enables only the read-only current StaticControlCaps row seam
+# and its bridge validation helpers. Not part of this crate's default features;
+# the kernel default enables it through v040-cap-validate-native-gate-trial
+# (catalog signed builds only).
+v040-cap-validate-bridge-trial = []
 # Normal runtime foundation; compiling it never grants a task RT authority.
 v0303-realtime = []
 # Compatibility name for the existing isolated evidence producers.

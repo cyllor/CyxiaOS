@@ -50,6 +50,23 @@ pub(super) fn test_progress() -> (u64, u64, u64, bool, bool, Option<usize>) {
                                     CARGO_TARGET_DIR=os.environ.get(
                                         'CARGO_TARGET_DIR', str(ROOT / 'target/host-checkpoint-reuse'))))
 
+    def test_recovery_source_guards(self):
+        # These are static guards only: the host fixture above is the behavior
+        # proof. They keep the removed two-slot fallback from coming back
+        # unnoticed and keep both boot entries gated before the shell banner.
+        snapshot = (ROOT / 'crates/driver-virtio/src/snapshot.rs').read_text()
+        storage = (ROOT / 'kernel/src/desktop/storage.rs').read_text()
+        shell = (ROOT / 'kernel/src/desktop/shell.rs').read_text()
+        os_runtime = (ROOT / 'kernel/src/runtime/os.rs').read_text()
+        self.assertNotIn('preferred', snapshot)
+        self.assertNotIn('snapshot::preferred', storage)
+        recovery_body = storage.split('pub fn recovery_required() -> bool {', 1)[1][:600]
+        self.assertIn('Phase::RecoveryRequired | Phase::Failed', recovery_body)
+        for source in (shell, os_runtime):
+            self.assertIn('halt_if_recovery_required(&mut out);', source)
+            self.assertLess(source.index('halt_if_recovery_required(&mut out);'),
+                            source.index('shell.banner(&mut out)'))
+
 
 if __name__ == '__main__':
     unittest.main()

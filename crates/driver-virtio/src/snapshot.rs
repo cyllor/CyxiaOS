@@ -107,14 +107,60 @@ impl Header {
     }
 }
 
-/// Only fully payload-validated candidates may establish the current slot.
-/// A corrupt new slot must not hide an older, intact committed snapshot.
-pub fn preferred(headers: [Option<Header>; 2]) -> Option<usize> {
-    match headers {
-        [None, None] => None,
-        [Some(_), None] => Some(0),
-        [None, Some(_)] => Some(1),
-        [Some(a), Some(b)] => Some(usize::from(b.generation > a.generation)),
+/// Pure base-point classification for the two desktop snapshot headers.
+///
+/// Only a provable newest generation can become a candidate: both headers
+/// valid with adjacent generations, or one valid header whose peer header
+/// sector is still blank (the first, interrupted or only save). Same
+/// generation, non-adjacent generations, a valid header beside a non-blank
+/// invalid header, or no valid header on a non-blank disk all require
+/// recovery. `blank` records whether a slot's header sector was all zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// Both header sectors are blank: empty disk, normal bootstrap allowed.
+    Empty,
+    /// Candidate header for the only provable newest generation. Its payload
+    /// and filesystem schema still have to pass before it may be restored.
+    Candidate { slot: usize, header: Header },
+    /// The newest durable generation cannot be proven: stop normal service.
+    RecoveryRequired,
+}
+
+pub fn classify(headers: [Option<Header>; 2], blank: [bool; 2]) -> Choice {
+    match (headers, blank) {
+        ([None, None], [true, true]) => Choice::Empty,
+        ([Some(header), None], [false, true]) => Choice::Candidate { slot: 0, header },
+        ([None, Some(header)], [true, false]) => Choice::Candidate { slot: 1, header },
+        ([Some(lower), Some(higher)], [false, false])
+            if lower.generation.checked_add(1) == Some(higher.generation) =>
+        {
+            Choice::Candidate {
+                slot: 1,
+                header: higher,
+            }
+        }
+        ([Some(higher), Some(lower)], [false, false])
+            if lower.generation.checked_add(1) == Some(higher.generation) =>
+        {
+            Choice::Candidate {
+                slot: 0,
+                header: higher,
+            }
+        }
+        _ => Choice::RecoveryRequired,
+    }
+}
+
+impl Choice {
+    /// Apply the payload/schema validation of the selected candidate. A
+    /// failed candidate is terminal: never re-run `classify` over the other
+    /// slot, because the newest generation may already have been fsynced.
+    pub fn validated(self, valid: bool) -> Self {
+        match (self, valid) {
+            (Self::Candidate { .. }, true) => self,
+            (Self::Candidate { .. }, false) => Self::RecoveryRequired,
+            (other, _) => other,
+        }
     }
 }
 
@@ -179,23 +225,27 @@ mod tests {
     use super::*;
     use std::{vec, vec::Vec};
 
-    fn recover(disk: &[u8]) -> Option<(usize, Header, Vec<u8>)> {
+    fn read_headers(disk: &[u8]) -> ([Option<Header>; 2], [bool; 2]) {
         let mut headers = [None; 2];
+        let mut blank = [false; 2];
         for (slot, h) in headers.iter_mut().enumerate() {
             let at = slot * SLOT_SECTORS as usize * 512;
-            *h = Header::decode(disk[at..at + 512].try_into().unwrap()).ok();
-            if h.is_some_and(|header| {
-                header
-                    .verify(&disk[at + 512..at + 512 + header.length])
-                    .is_err()
-            }) {
-                *h = None;
-            }
+            let sector: &[u8; 512] = disk[at..at + 512].try_into().unwrap();
+            blank[slot] = sector.iter().all(|b| *b == 0);
+            *h = Header::decode(sector).ok();
         }
-        let slot = preferred(headers)?;
-        let h = headers[slot]?;
+        (headers, blank)
+    }
+    fn recover(disk: &[u8]) -> Option<(usize, Header, Vec<u8>)> {
+        let (headers, blank) = read_headers(disk);
+        let Choice::Candidate { slot, header } = classify(headers, blank) else {
+            return None;
+        };
         let at = (slot * SLOT_SECTORS as usize + 1) * 512;
-        Some((slot, h, disk[at..at + h.length].to_vec()))
+        if header.verify(&disk[at..at + header.length]).is_err() {
+            return None;
+        }
+        Some((slot, header, disk[at..at + header.length].to_vec()))
     }
     fn apply(c: &mut Commit, data: &[u8], volatile: &mut [u8], stable: &mut [u8]) {
         let step = c.step();
@@ -244,7 +294,7 @@ mod tests {
         }
     }
     #[test]
-    fn corrupt_new_payload_or_torn_header_falls_back_and_overflow_fails() {
+    fn corrupt_new_payload_or_header_requires_recovery_and_overflow_fails() {
         let mut stable = vec![0; REQUIRED_SECTORS as usize * 512];
         let mut volatile = stable.clone();
         let first = [0x41; 777];
@@ -259,10 +309,24 @@ mod tests {
         }
         let valid = stable.clone();
         stable[(SLOT_SECTORS as usize + 1) * 512 + 12] ^= 1;
-        assert_eq!(recover(&stable).unwrap().2, first);
+        let (headers, blank) = read_headers(&stable);
+        let selected = classify(headers, blank);
+        let Choice::Candidate { slot, header } = selected else {
+            panic!("newest header should be the selected candidate");
+        };
+        assert_eq!(slot, 1);
+        let at = (slot * SLOT_SECTORS as usize + 1) * 512;
+        assert_eq!(
+            header.verify(&stable[at..at + header.length]),
+            Err(Error::Checksum)
+        );
+        assert_eq!(selected.validated(false), Choice::RecoveryRequired);
+        assert_eq!(recover(&stable), None);
         stable.copy_from_slice(&valid);
         stable[SLOT_SECTORS as usize * 512 + 18] ^= 1;
-        assert_eq!(recover(&stable).unwrap().2, first);
+        let (headers, blank) = read_headers(&stable);
+        assert_eq!(classify(headers, blank), Choice::RecoveryRequired);
+        assert_eq!(recover(&stable), None);
         let mut h = Header::new(u64::MAX, &first).unwrap();
         assert!(matches!(
             Commit::new(Some((0, h)), &first),
@@ -270,6 +334,94 @@ mod tests {
         ));
         h.length = MAX_PAYLOAD + 1;
         assert_eq!(Header::decode(&h.encode()), Err(Error::Length));
+    }
+
+    #[test]
+    fn classification_requires_provable_adjacency_or_a_blank_peer() {
+        let first = Header::new(7, b"first").unwrap();
+        let second = Header::new(8, b"second").unwrap();
+        assert_eq!(
+            classify([Some(first), Some(second)], [false, false]),
+            Choice::Candidate {
+                slot: 1,
+                header: second
+            }
+        );
+        assert_eq!(
+            classify([Some(second), Some(first)], [false, false]),
+            Choice::Candidate {
+                slot: 0,
+                header: second
+            }
+        );
+        assert_eq!(
+            classify([Some(first), None], [false, true]),
+            Choice::Candidate {
+                slot: 0,
+                header: first
+            }
+        );
+        assert_eq!(
+            classify([None, Some(first)], [true, false]),
+            Choice::Candidate {
+                slot: 1,
+                header: first
+            }
+        );
+        assert_eq!(classify([None, None], [true, true]), Choice::Empty);
+
+        // A non-blank invalid peer, same generation or a non-adjacent pair
+        // all fail closed; none of these may pick an older slot.
+        assert_eq!(
+            classify([Some(first), None], [false, false]),
+            Choice::RecoveryRequired
+        );
+        assert_eq!(
+            classify([None, Some(first)], [false, false]),
+            Choice::RecoveryRequired
+        );
+        let same = Header::new(7, b"same-generation").unwrap();
+        assert_eq!(
+            classify([Some(first), Some(same)], [false, false]),
+            Choice::RecoveryRequired
+        );
+        let gap = Header::new(9, b"gap").unwrap();
+        assert_eq!(
+            classify([Some(first), Some(gap)], [false, false]),
+            Choice::RecoveryRequired
+        );
+        assert_eq!(
+            classify([Some(gap), Some(first)], [false, false]),
+            Choice::RecoveryRequired
+        );
+        assert_eq!(
+            classify([None, None], [false, false]),
+            Choice::RecoveryRequired
+        );
+        // Inconsistent "blank" metadata is not trusted.
+        assert_eq!(
+            classify([Some(first), None], [true, true]),
+            Choice::RecoveryRequired
+        );
+    }
+
+    #[test]
+    fn newest_payload_checksum_failure_never_selects_the_older_slot() {
+        let older = Header::new(41, b"older").unwrap();
+        let newer = Header::new(42, b"newer").unwrap();
+        let selected = classify([Some(older), Some(newer)], [false, false]);
+        assert_eq!(
+            selected,
+            Choice::Candidate {
+                slot: 1,
+                header: newer
+            }
+        );
+        let mut damaged = *b"newer";
+        damaged[0] ^= 1;
+        assert_eq!(newer.verify(&damaged), Err(Error::Checksum));
+        assert_eq!(selected.validated(false), Choice::RecoveryRequired);
+        assert_eq!(selected.validated(true), selected);
     }
     #[test]
     fn payload_crc_matches_ieee_vectors_across_sector_boundaries() {

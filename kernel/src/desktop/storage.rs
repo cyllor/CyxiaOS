@@ -45,6 +45,7 @@ enum Phase {
     Ready,
     Commit,
     Failed,
+    RecoveryRequired,
 }
 
 struct Service {
@@ -173,6 +174,16 @@ impl Service {
             "STORAGE_ERROR {error:?} MECHANISM; disk retained; restart required\r"
         );
     }
+    /// The newest generation cannot be proven. Normal file service and all
+    /// writes stop; the staging grant is returned without touching the disk.
+    fn require_recovery(&mut self, buffer: &mut [u8], out: &mut impl Write, reason: &str) {
+        self.phase = Phase::RecoveryRequired;
+        self.release(buffer);
+        let _ = writeln!(
+            out,
+            "STORAGE_RECOVERY_REQUIRED reason={reason} EIO normal_service=blocked\r"
+        );
+    }
     fn checkpoint(
         &mut self,
         fs: &mut FileSystem,
@@ -224,7 +235,10 @@ impl Service {
         out: &mut impl Write,
         runnable: usize,
     ) -> Result<(), Error> {
-        if matches!(self.phase, Phase::Absent | Phase::Ready | Phase::Failed) {
+        if matches!(
+            self.phase,
+            Phase::Absent | Phase::Ready | Phase::Failed | Phase::RecoveryRequired
+        ) {
             return Ok(());
         }
         let mut sector = [0; 512];
@@ -269,9 +283,10 @@ impl Service {
                     buffer[offset..offset + n].copy_from_slice(&sector[..n]);
                     if offset + n == header.length {
                         if self.uncertain_generation.is_some() {
-                            header
-                                .verify(&buffer[..header.length])
-                                .map_err(|_| Error::Response)?;
+                            if header.verify(&buffer[..header.length]).is_err() {
+                                self.require_recovery(buffer, out, "uncertain_payload");
+                                return Ok(());
+                            }
                             self.phase = Phase::Ready;
                             self.release(buffer);
                             let _ = writeln!(
@@ -281,9 +296,13 @@ impl Service {
                             );
                             return Ok(());
                         }
-                        if header.verify(&buffer[..header.length]).is_ok()
-                            && fs.restore_snapshot(&buffer[..header.length]).is_ok()
-                        {
+                        let checksum_ok = header.verify(&buffer[..header.length]).is_ok();
+                        let restore_ok =
+                            checksum_ok && fs.restore_snapshot(&buffer[..header.length]).is_ok();
+                        if matches!(
+                            snapshot::Choice::Candidate { slot, header }.validated(restore_ok),
+                            snapshot::Choice::Candidate { .. }
+                        ) {
                             fs.bind_snapshot_generation(header.generation);
                             self.active = Some((slot, header));
                             self.phase = Phase::Ready;
@@ -294,10 +313,16 @@ impl Service {
                                 header.generation, slot
                             );
                         } else {
-                            self.headers[slot] = None;
-                            self.phase = Phase::Choose;
-                            let _ =
-                                writeln!(out, "STORAGE_SNAPSHOT_INVALID slot={slot} MECHANISM\r");
+                            self.require_recovery(
+                                buffer,
+                                out,
+                                if checksum_ok {
+                                    "restore"
+                                } else {
+                                    "payload_crc"
+                                },
+                            );
+                            return Ok(());
                         }
                     } else {
                         self.phase = Phase::Payload(slot, offset + n);
@@ -326,7 +351,10 @@ impl Service {
             // prepare/publish in this foreground turn. A terminal phase has
             // already released its staging grant; do not prepare another
             // request. The single initiation path below returns immediately.
-            if matches!(self.phase, Phase::Absent | Phase::Ready | Phase::Failed) {
+            if matches!(
+                self.phase,
+                Phase::Absent | Phase::Ready | Phase::Failed | Phase::RecoveryRequired
+            ) {
                 return Ok(());
             }
         }
@@ -337,7 +365,8 @@ impl Service {
                 // qualifies for verification; the live RAMFS stays untouched.
                 if let Some((slot, expected)) = self.active {
                     if self.headers[slot] != Some(expected) {
-                        return Err(Error::Response);
+                        self.require_recovery(buffer, out, "uncertain_active_header");
+                        return Ok(());
                     }
                     self.phase = Phase::Payload(slot, 0);
                 } else {
@@ -346,18 +375,25 @@ impl Service {
                     let _ = writeln!(out, "STORAGE_READ_ONLY prior_checkpoint=absent\r");
                     return Ok(());
                 }
-            } else if let Some(slot) = snapshot::preferred(self.headers) {
-                self.phase = Phase::Payload(slot, 0);
-            } else if self.blank == [true, true] {
-                self.phase = Phase::Ready;
-                self.release(buffer);
-                let _ = writeln!(
-                    out,
-                    "STORAGE_EMPTY BOOTSTRAP; explicit checkpoint required\r"
-                );
-                return Ok(());
             } else {
-                return Err(Error::Response);
+                match snapshot::classify(self.headers, self.blank) {
+                    snapshot::Choice::Candidate { slot, .. } => {
+                        self.phase = Phase::Payload(slot, 0);
+                    }
+                    snapshot::Choice::Empty => {
+                        self.phase = Phase::Ready;
+                        self.release(buffer);
+                        let _ = writeln!(
+                            out,
+                            "STORAGE_EMPTY BOOTSTRAP; explicit checkpoint required\r"
+                        );
+                        return Ok(());
+                    }
+                    snapshot::Choice::RecoveryRequired => {
+                        self.require_recovery(buffer, out, "header_relation");
+                        return Ok(());
+                    }
+                }
             }
         }
         let operation = match self.phase {
@@ -487,6 +523,9 @@ pub fn init_transports(transports: impl IntoIterator<Item = Transport>) {
     super::log(b"STORAGE_UNAVAILABLE BOOTSTRAP\n");
 }
 
+/// True while foreground recovery still has finite steps to complete. A false
+/// result is not enough to enter normal service: callers must also check
+/// `recovery_required()` after the loop.
 pub fn recovering() -> bool {
     // CPU0 foreground only, shared read ends before poll mutates SERVICE.
     matches!(
@@ -495,11 +534,21 @@ pub fn recovering() -> bool {
     )
 }
 
+/// A storage recovery failure, or an unprovable newest generation, is a
+/// terminal boot state: the shell and ordinary file service must not start.
+/// Protected read-only diagnostics are not implemented; callers halt.
+pub fn recovery_required() -> bool {
+    matches!(
+        unsafe { &*core::ptr::addr_of!(SERVICE) }.phase,
+        Phase::RecoveryRequired | Phase::Failed
+    )
+}
+
 #[cfg(target_arch = "x86_64")]
 pub fn capacity_sectors() -> u64 {
     // CPU0 publishes its boot capacity after device attach and recovery.
     let service = unsafe { &*core::ptr::addr_of!(SERVICE) };
-    if matches!(service.phase, Phase::Failed) {
+    if matches!(service.phase, Phase::Failed | Phase::RecoveryRequired) {
         return 0;
     }
     service.block.as_ref().map_or(0, BlockSessionV1::sectors)
@@ -527,7 +576,7 @@ pub fn start_checkpoint(fs: &mut FileSystem) -> Result<u64, cyxia_posix::Errno> 
     }
     match service.phase {
         Phase::Absent => return Err(Errno::Nodev),
-        Phase::Failed => return Err(Errno::Io),
+        Phase::Failed | Phase::RecoveryRequired => return Err(Errno::Io),
         Phase::Ready => {}
         _ => return Err(Errno::Busy),
     }
@@ -552,7 +601,7 @@ pub fn checkpoint_complete(generation: u64) -> Result<u64, cyxia_posix::Errno> {
     if service.phase == Phase::Absent {
         return Err(Errno::Nodev);
     }
-    if service.phase == Phase::Failed {
+    if matches!(service.phase, Phase::Failed | Phase::RecoveryRequired) {
         return Err(Errno::Io);
     }
     if service.uncertain_generation == Some(generation) {

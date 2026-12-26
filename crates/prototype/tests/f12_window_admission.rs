@@ -1,0 +1,663 @@
+//! Host vectors for the optional F12 window lower-bound admission gate.
+//!
+//! These are synthetic arithmetic vectors only: no real supply, clock,
+//! deployment or service measurement exists here. The default and signed
+//! schedulers attach no window and keep their old behavior. The whole file is
+//! compiled only with the explicit `unified-cpu-pool` feature.
+#![cfg(feature = "unified-cpu-pool")]
+
+use core::num::NonZeroU64;
+use cyxia_kernel_core::v0302::budget::window_ledger::{WindowKey, WindowLedger, WindowSupply};
+use cyxia_prototype::domains::{
+    Error, ObjectKey,
+    tasks::{CpuLayout, DispatchReason, RunState, Scheduler, SchedulingProfile, ThreadSpec},
+};
+
+const TEST_WINDOW_NS: u64 = 1_000;
+const ALL: CpuLayout = CpuLayout {
+    business_mask: 0b1111,
+    healthy_mask: 0b1111,
+    generation: 7,
+};
+
+fn key(id: u64) -> ObjectKey {
+    ObjectKey { id, generation: 3 }
+}
+
+fn window_key() -> WindowKey {
+    WindowKey {
+        window_id: 1,
+        clock_ref: 7,
+        clock_generation: Some(NonZeroU64::new(1).unwrap()),
+        start_ns: 0,
+        end_ns: TEST_WINDOW_NS,
+        domain: 3,
+        class: 5,
+        ancestor: 11,
+    }
+}
+
+fn profile() -> SchedulingProfile {
+    SchedulingProfile::from_window_ns(TEST_WINDOW_NS).unwrap()
+}
+
+fn ledger(guaranteed_lower: u64, diagnostic_upper: u64) -> WindowLedger<1> {
+    let mut ledger = WindowLedger::<1>::new(100, 41);
+    ledger
+        .register_window(
+            window_key(),
+            WindowSupply::guaranteed(guaranteed_lower, diagnostic_upper),
+        )
+        .unwrap();
+    ledger
+}
+
+fn unknown_ledger(guaranteed_lower: u64, diagnostic_upper: u64) -> WindowLedger<1> {
+    let mut ledger = WindowLedger::<1>::new(100, 42);
+    ledger
+        .register_window(
+            window_key(),
+            WindowSupply::unknown(guaranteed_lower, diagnostic_upper),
+        )
+        .unwrap();
+    ledger
+}
+
+fn task(id: u64, budget_ns: u64) -> ThreadSpec {
+    ThreadSpec {
+        key: key(id),
+        group: key(50),
+        cpu: 0,
+        allowed_mask: 0b1111,
+        minimum_ns: 0,
+        budget_ns,
+    }
+}
+
+fn with_window(ledger: WindowLedger<1>) -> Scheduler {
+    let mut scheduler = Scheduler::new_with_window_ledger(profile(), window_key(), ledger).unwrap();
+    scheduler.register_group(key(50)).unwrap();
+    scheduler
+}
+
+fn next_window_key(window_id: u64) -> WindowKey {
+    WindowKey {
+        window_id,
+        start_ns: (window_id - 1) * TEST_WINDOW_NS,
+        end_ns: window_id * TEST_WINDOW_NS,
+        ..window_key()
+    }
+}
+
+fn window_ledger_for(key: WindowKey, guaranteed_lower: u64) -> WindowLedger<1> {
+    let mut ledger = WindowLedger::<1>::new(100, 60 + key.window_id);
+    ledger
+        .register_window(
+            key,
+            WindowSupply::guaranteed(guaranteed_lower, guaranteed_lower),
+        )
+        .unwrap();
+    ledger
+}
+
+#[test]
+fn design_vector_rejects_demand_eight_with_upper_ten_lower_six() {
+    let mut scheduler = with_window(ledger(6, 10));
+    assert_eq!(scheduler.admit(task(1, 8), ALL, 0), Err(Error::Budget));
+    assert_eq!(scheduler.thread_count(), 0);
+    let account = scheduler.window_admission().unwrap().account().unwrap();
+    assert_eq!((account.consumed(), account.unconsumed()), (0, 0));
+
+    // 6 fits the guaranteed lower bound exactly; a following 1 does not.
+    scheduler.admit(task(2, 6), ALL, 0).unwrap();
+    assert_eq!(scheduler.admit(task(3, 1), ALL, 0), Err(Error::Budget));
+}
+
+#[test]
+fn window_lower_bound_rejects_eight_ten_six_even_with_upper_and_pool_room() {
+    let key = window_key();
+    let mut ledger = WindowLedger::<1>::new(100, 41);
+    ledger
+        .register_window(key, WindowSupply::guaranteed(10, 20))
+        .unwrap();
+    // Pre-existing committed demand: U = 5, P = 5. The scheduler's own pool
+    // still has ample room, so only the F12 lower bound can reject below.
+    ledger.admit(key, 5).unwrap();
+
+    let mut scheduler = with_window(ledger);
+
+    for (id, budget) in [(1, 8u64), (2, 10), (3, 6)] {
+        assert_eq!(
+            scheduler.admit(task(id, budget), ALL, 0),
+            Err(Error::Budget)
+        );
+    }
+    assert_eq!(scheduler.thread_count(), 0);
+    let account = scheduler.window_admission().unwrap().account().unwrap();
+    // S=0, U=5. The diagnostic upper 20 is never used for admission.
+    assert_eq!(
+        (
+            account.consumed(),
+            account.unconsumed(),
+            account.admitted_new()
+        ),
+        (0, 5, 5)
+    );
+
+    // 5 + 5 = 10 fits the guaranteed lower bound exactly; 5 + 5 + 1 does not.
+    scheduler.admit(task(4, 5), ALL, 0).unwrap();
+    let account = scheduler.window_admission().unwrap().account().unwrap();
+    assert_eq!(
+        (
+            account.consumed(),
+            account.unconsumed(),
+            account.promised(),
+            account.admitted_new()
+        ),
+        (0, 10, 10, 10)
+    );
+    assert_eq!(scheduler.admit(task(5, 1), ALL, 0), Err(Error::Budget));
+    assert_eq!(scheduler.thread_count(), 1);
+
+    // prepare_admission goes through the same gate and keeps its existing
+    // "deferred = None reservation" outcome.
+    assert_eq!(scheduler.prepare_admission(task(6, 1), ALL, 0), Ok(None));
+}
+
+#[test]
+fn unknown_window_quality_fails_closed_without_scheduler_state_change() {
+    let mut scheduler = with_window(unknown_ledger(10, 20));
+    assert_eq!(scheduler.admit(task(1, 1), ALL, 0), Err(Error::NotReady));
+    assert_eq!(scheduler.thread_count(), 0);
+    let account = scheduler.window_admission().unwrap().account().unwrap();
+    assert_eq!(
+        (
+            account.consumed(),
+            account.unconsumed(),
+            account.promised(),
+            account.admitted_new()
+        ),
+        (0, 0, 0, 0)
+    );
+}
+
+#[test]
+fn default_scheduler_keeps_no_window_gate_and_its_old_admission() {
+    let mut plain = Scheduler::new();
+    assert!(plain.window_admission().is_none());
+    assert!(plain.window_ledger().is_none());
+    assert_eq!(plain.profile(), SchedulingProfile::LEGACY);
+    plain.register_group(key(50)).unwrap();
+    plain.admit(task(1, 90_000_000), ALL, 0).unwrap();
+    assert_eq!(plain.thread_count(), 1);
+
+    // Without a window gate, the same 8 / 10 / 6 vectors that the window
+    // ledger rejects above are ordinary admissible budgets.
+    let mut profiled = Scheduler::new_with_profile(profile());
+    profiled.register_group(key(50)).unwrap();
+    for (id, budget) in [(1, 8u64), (2, 10), (3, 6)] {
+        profiled.admit(task(id, budget), ALL, 0).unwrap();
+    }
+    assert_eq!(profiled.thread_count(), 3);
+}
+
+#[test]
+fn window_gate_requires_a_fresh_scheduler_and_refuses_replacement() {
+    let mut used = Scheduler::new_with_profile(profile());
+    used.register_group(key(50)).unwrap();
+    used.admit(task(1, 1), ALL, 0).unwrap();
+    assert_eq!(
+        used.attach_window_ledger(window_key(), ledger(10, 20)),
+        Err(Error::Busy)
+    );
+
+    let mut attached = with_window(ledger(10, 20));
+    assert_eq!(
+        attached.attach_window_ledger(window_key(), ledger(10, 20)),
+        Err(Error::Conflict)
+    );
+    assert!(attached.window_admission().is_some());
+}
+
+#[test]
+fn incomplete_or_unregistered_window_identity_is_rejected() {
+    let missing_generation = WindowKey {
+        clock_generation: None,
+        ..window_key()
+    };
+    assert_eq!(
+        Scheduler::new_with_window_ledger(profile(), missing_generation, ledger(10, 20)).err(),
+        Some(Error::NotReady)
+    );
+
+    let unregistered = WindowKey {
+        window_id: 2,
+        ..window_key()
+    };
+    assert_eq!(
+        Scheduler::new_with_window_ledger(profile(), unregistered, ledger(10, 20)).err(),
+        Some(Error::NotReady)
+    );
+}
+
+#[test]
+fn admission_outside_the_registered_window_fails_closed() {
+    let mut scheduler = with_window(ledger(100, 100));
+    assert_eq!(
+        scheduler.admit(task(1, 1), ALL, TEST_WINDOW_NS),
+        Err(Error::NotReady)
+    );
+    assert_eq!(scheduler.thread_count(), 0);
+    let account = scheduler.window_admission().unwrap().account().unwrap();
+    assert_eq!(account.unconsumed(), 0);
+}
+
+fn window_state(scheduler: &Scheduler) -> (u64, u64, u64, u64, u64, u64) {
+    let account = scheduler.window_admission().unwrap().account().unwrap();
+    (
+        account.consumed(),
+        account.unconsumed(),
+        account.promised(),
+        account.active(),
+        account.active_unconsumed(),
+        account.admitted_new(),
+    )
+}
+
+fn task_on(id: u64, cpu: u16, budget_ns: u64) -> ThreadSpec {
+    ThreadSpec {
+        cpu,
+        ..task(id, budget_ns)
+    }
+}
+
+#[test]
+fn dispatch_settle_and_remove_move_the_promise_through_the_window() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 50), ALL, 0).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 50, 50, 0, 0, 50));
+
+    let first = scheduler.dispatch(0, ALL, 0, 20).unwrap().unwrap();
+    assert_eq!(first.reserved_ns, 20);
+    // P 50 -> 30, A 0 -> 20; U is the one committed total and does not move.
+    assert_eq!(window_state(&scheduler), (0, 50, 30, 20, 20, 50));
+
+    scheduler
+        .settle_dispatch(first, 10, RunState::Runnable, 10, true)
+        .unwrap();
+    // Actual 10 leaves U for S (U 50 -> 40), the consumed part retires
+    // (A 20 -> 0) and the unused active 10 returns to the promise (P -> 40).
+    assert_eq!(window_state(&scheduler), (10, 40, 40, 0, 0, 50));
+
+    let second = scheduler.dispatch(0, ALL, 10, 30).unwrap().unwrap();
+    assert_eq!(second.reserved_ns, 30);
+    assert_eq!(window_state(&scheduler), (10, 40, 10, 30, 30, 50));
+    scheduler
+        .settle_dispatch(second, 20, RunState::Runnable, 20, true)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (30, 20, 20, 0, 0, 50));
+
+    // Removing the thread cancels only its remaining promise; the already
+    // consumed S is retained.
+    scheduler.remove(key(1)).unwrap();
+    assert_eq!(window_state(&scheduler), (30, 0, 0, 0, 0, 50));
+
+    // The cancelled promise is actually free again: S=30 and F_new=70 fit
+    // the 100 lower bound exactly. No per-CPU quota is used as C_W^lo.
+    scheduler.admit(task(2, 70), ALL, 20).unwrap();
+    assert_eq!(window_state(&scheduler), (30, 70, 70, 0, 0, 120));
+}
+
+#[test]
+fn cancel_unstarted_returns_the_active_reservation_without_charging_s() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    let dispatch = scheduler.dispatch(0, ALL, 0, 20).unwrap().unwrap();
+    assert_eq!(window_state(&scheduler), (0, 40, 20, 20, 20, 40));
+
+    // A held active dispatch fenced removal and a second dispatch, and both
+    // refusals leave the window account untouched.
+    let held = window_state(&scheduler);
+    assert_eq!(scheduler.remove(key(1)), Err(Error::Busy));
+    assert_eq!(window_state(&scheduler), held);
+    assert_eq!(scheduler.dispatch(0, ALL, 0, 20), Err(Error::Busy));
+    assert_eq!(window_state(&scheduler), held);
+
+    scheduler.cancel_unstarted(dispatch, 0).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 40, 40, 0, 0, 40));
+
+    // The thread's promise is intact and can be activated by a later dispatch.
+    let again = scheduler.dispatch(0, ALL, 0, 20).unwrap().unwrap();
+    scheduler
+        .settle_dispatch(again, 5, RunState::Runnable, 5, true)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (5, 35, 35, 0, 0, 40));
+
+    // No runnable thread and an invalid request both leave the window alone.
+    scheduler.set_runnable(key(1), false, 5).unwrap();
+    let before = window_state(&scheduler);
+    assert_eq!(scheduler.dispatch(0, ALL, 5, 20), Ok(None));
+    assert_eq!(window_state(&scheduler), before);
+    scheduler.set_runnable(key(1), true, 5).unwrap();
+    assert_eq!(scheduler.dispatch(0, ALL, 5, 0), Err(Error::Range));
+    assert_eq!(window_state(&scheduler), before);
+
+    // A failed removal does not touch the window; the real removal cancels
+    // only the remaining 35.
+    assert_eq!(scheduler.remove(key(99)), Err(Error::Stale));
+    assert_eq!(window_state(&scheduler), before);
+    scheduler.remove(key(1)).unwrap();
+    assert_eq!(window_state(&scheduler), (5, 0, 0, 0, 0, 40));
+}
+
+#[test]
+fn resize_dispatch_moves_only_the_window_active_delta() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 60), ALL, 0).unwrap();
+    let dispatch = scheduler.dispatch(0, ALL, 0, 20).unwrap().unwrap();
+
+    let widened = scheduler.resize_dispatch(dispatch, 40).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 60, 20, 40, 40, 60));
+    let narrowed = scheduler.resize_dispatch(widened, 10).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 60, 50, 10, 10, 60));
+
+    // The existing per-thread bound refuses a larger reservation before the
+    // window account moves.
+    let before = window_state(&scheduler);
+    assert_eq!(
+        scheduler.resize_dispatch(narrowed, 61).map(|_| ()),
+        Err(Error::Budget)
+    );
+    assert_eq!(window_state(&scheduler), before);
+
+    scheduler
+        .settle_dispatch(narrowed, 4, RunState::Runnable, 4, true)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (4, 56, 56, 0, 0, 60));
+    scheduler.remove(key(1)).unwrap();
+    assert_eq!(window_state(&scheduler), (4, 0, 0, 0, 0, 60));
+}
+
+#[test]
+fn measured_overrun_uses_the_promise_then_records_the_lower_bound_deficit() {
+    // C_W^lo = 50. A 30 actual against a 20 reservation is still within the
+    // thread's admitted 50 promise: S becomes 30 and the unused promise 20.
+    let mut window = WindowLedger::<1>::new(100, 51);
+    window
+        .register_window(window_key(), WindowSupply::guaranteed(50, 50))
+        .unwrap();
+    let mut scheduler = Scheduler::new_with_window_ledger(profile(), window_key(), window).unwrap();
+    scheduler.register_group(key(50)).unwrap();
+    scheduler.admit(task(1, 50), ALL, 0).unwrap();
+    let dispatch = scheduler.dispatch(0, ALL, 0, 20).unwrap().unwrap();
+    assert_eq!(
+        scheduler.settle_dispatch(dispatch, 30, RunState::Runnable, 10, true),
+        Err(Error::Budget)
+    );
+    assert_eq!(window_state(&scheduler), (30, 20, 20, 0, 0, 50));
+    assert_eq!(
+        scheduler
+            .window_admission()
+            .unwrap()
+            .account()
+            .unwrap()
+            .deficit(),
+        0
+    );
+    // S+U is exactly 50: the next 1 does not fit the lower bound.
+    let before = window_state(&scheduler);
+    assert_eq!(
+        scheduler.admit(task_on(2, 1, 1), ALL, 10),
+        Err(Error::Budget)
+    );
+    assert_eq!(window_state(&scheduler), before);
+
+    // A 40 actual against the whole admitted 30 promise charges all 30 from
+    // the promise and records the extra 10 as S with a real deficit of 10.
+    let mut window = WindowLedger::<1>::new(100, 52);
+    window
+        .register_window(window_key(), WindowSupply::guaranteed(30, 30))
+        .unwrap();
+    let mut scheduler = Scheduler::new_with_window_ledger(profile(), window_key(), window).unwrap();
+    scheduler.register_group(key(50)).unwrap();
+    scheduler.admit(task(3, 30), ALL, 0).unwrap();
+    let dispatch = scheduler.dispatch(0, ALL, 0, 20).unwrap().unwrap();
+    assert_eq!(
+        scheduler.settle_dispatch(dispatch, 40, RunState::Runnable, 10, true),
+        Err(Error::Budget)
+    );
+    let account = scheduler.window_admission().unwrap().account().unwrap();
+    assert_eq!(
+        (
+            account.consumed(),
+            account.unconsumed(),
+            account.promised(),
+            account.active(),
+            account.active_unconsumed(),
+            account.deficit(),
+        ),
+        (40, 0, 0, 0, 0, 10)
+    );
+    // The overrun consumed real service: new admission fails on the window
+    // lower bound, not by a per-CPU or pool limit.
+    assert_eq!(
+        scheduler.admit(task_on(4, 1, 1), ALL, 10),
+        Err(Error::Budget)
+    );
+}
+
+#[test]
+fn ordinary_service_dispatch_uses_the_same_window_active_and_consumption() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    scheduler.set_runnable(key(1), false, 0).unwrap();
+    let service = scheduler
+        .dispatch_service(key(1), 1, ALL, 0, 10)
+        .unwrap()
+        .unwrap();
+    assert_eq!(service.reserved_ns, 10);
+    assert_eq!(window_state(&scheduler), (0, 40, 30, 10, 10, 40));
+    scheduler
+        .settle_dispatch(service, 4, RunState::Blocked, 4, true)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (4, 36, 36, 0, 0, 40));
+    scheduler.remove(key(1)).unwrap();
+    assert_eq!(window_state(&scheduler), (4, 0, 0, 0, 0, 40));
+}
+
+#[test]
+fn realtime_admission_and_dispatch_do_not_consult_the_ordinary_window() {
+    use cyxia_contracts::realtime::PeriodicContract;
+
+    let mut scheduler = with_window(ledger(10, 20));
+    let contract = PeriodicContract {
+        anchor_ns: 0,
+        period_ns: 500,
+        deadline_ns: 200,
+        budget_ns: 100,
+        priority: 1,
+    };
+    scheduler
+        .admit_realtime(task_on(2, 0, 100), contract, ALL, 0)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+    let dispatch = scheduler.dispatch(0, ALL, 0, 100).unwrap().unwrap();
+    assert_eq!(dispatch.thread, key(2));
+    assert_eq!(dispatch.reason, DispatchReason::Realtime);
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+    scheduler
+        .complete(dispatch, 50, RunState::Runnable, 50)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+    scheduler.remove(key(2)).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+}
+
+#[test]
+fn rotation_refuses_a_live_window_and_seals_the_old_consumed() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 50), ALL, 0).unwrap();
+    let dispatch = scheduler.dispatch(0, ALL, 0, 20).unwrap().unwrap();
+    scheduler
+        .settle_dispatch(dispatch, 10, RunState::Runnable, 10, true)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (10, 40, 40, 0, 0, 50));
+
+    let next = next_window_key(2);
+    // The live thread is still an outstanding obligation, and the old window
+    // has not ended either: a quiescent rotation is refused.
+    assert_eq!(
+        scheduler
+            .rotate_window_ledger(next, window_ledger_for(next, 100), 10)
+            .map(|_| ()),
+        Err(Error::Busy)
+    );
+    // At the boundary the old U=40 is still an outstanding obligation. The
+    // one-window ledger cannot carry it, so rotation fails closed without
+    // touching the old account.
+    assert_eq!(
+        scheduler
+            .rotate_window_ledger(next, window_ledger_for(next, 100), TEST_WINDOW_NS)
+            .map(|_| ()),
+        Err(Error::Busy)
+    );
+    assert_eq!(scheduler.window_admission().unwrap().key(), window_key());
+    assert_eq!(window_state(&scheduler), (10, 40, 40, 0, 0, 50));
+
+    scheduler.remove(key(1)).unwrap();
+    assert_eq!(window_state(&scheduler), (10, 0, 0, 0, 0, 50));
+    let sealed = scheduler
+        .rotate_window_ledger(next, window_ledger_for(next, 100), TEST_WINDOW_NS)
+        .unwrap();
+    assert_eq!(sealed.key(), window_key());
+    assert_eq!(sealed.consumed(), 10);
+    let old = sealed.account().unwrap();
+    assert_eq!(
+        (old.consumed(), old.unconsumed(), old.admitted_new()),
+        (10, 0, 50)
+    );
+    // The successor is the caller's fresh account: old S stays only in the
+    // seal and is not folded into the new window's ledger account.
+    assert_eq!(scheduler.window_admission().unwrap().key(), next);
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+    assert!(
+        scheduler
+            .window_ledger()
+            .unwrap()
+            .account(window_key())
+            .is_none()
+    );
+
+    scheduler.admit(task(2, 100), ALL, TEST_WINDOW_NS).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 100, 100, 0, 0, 100));
+}
+
+#[test]
+fn rotation_checks_the_successor_identity_and_a_fresh_caller_ledger() {
+    let mut scheduler = with_window(ledger(100, 100));
+    let next = next_window_key(2);
+
+    // An untouched window still cannot rotate before its own end.
+    assert_eq!(
+        scheduler
+            .rotate_window_ledger(next, window_ledger_for(next, 100), TEST_WINDOW_NS - 1)
+            .map(|_| ()),
+        Err(Error::NotReady)
+    );
+
+    let bad = [
+        WindowKey {
+            start_ns: TEST_WINDOW_NS + 1,
+            ..next
+        },
+        WindowKey {
+            window_id: 1,
+            ..next
+        },
+        WindowKey {
+            clock_ref: 8,
+            ..next
+        },
+        WindowKey {
+            clock_generation: Some(NonZeroU64::new(2).unwrap()),
+            ..next
+        },
+        WindowKey { domain: 4, ..next },
+        WindowKey { class: 6, ..next },
+        WindowKey {
+            ancestor: 12,
+            ..next
+        },
+    ];
+    for candidate in bad {
+        assert_eq!(
+            scheduler
+                .rotate_window_ledger(candidate, window_ledger_for(candidate, 100), TEST_WINDOW_NS)
+                .map(|_| ()),
+            Err(Error::Conflict)
+        );
+    }
+
+    // The successor must be registered in the ledger the caller hands over.
+    assert_eq!(
+        scheduler
+            .rotate_window_ledger(next, ledger(100, 100), TEST_WINDOW_NS)
+            .map(|_| ()),
+        Err(Error::NotReady)
+    );
+    // ... and its account must still be fresh: a prior admission there is not
+    // silently adopted without per-thread attribution.
+    let mut used_next = window_ledger_for(next, 100);
+    used_next.admit(next, 1).unwrap();
+    assert_eq!(
+        scheduler
+            .rotate_window_ledger(next, used_next, TEST_WINDOW_NS)
+            .map(|_| ()),
+        Err(Error::Conflict)
+    );
+    // The successor must also contain `now`.
+    assert_eq!(
+        scheduler
+            .rotate_window_ledger(next, window_ledger_for(next, 100), 2 * TEST_WINDOW_NS)
+            .map(|_| ()),
+        Err(Error::NotReady)
+    );
+    assert_eq!(scheduler.window_admission().unwrap().key(), window_key());
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+}
+
+#[test]
+fn rotated_window_uses_the_callers_next_supply_and_unknown_quality_fails_closed() {
+    let mut scheduler = with_window(ledger(100, 100));
+    let next = next_window_key(2);
+    let mut next_ledger = WindowLedger::<1>::new(100, 50);
+    next_ledger
+        .register_window(next, WindowSupply::guaranteed(20, 20))
+        .unwrap();
+    scheduler
+        .rotate_window_ledger(next, next_ledger, TEST_WINDOW_NS)
+        .unwrap();
+
+    // Only the caller's new C_W^lo=20 admits; the old 100 is not reused.
+    scheduler.admit(task(1, 20), ALL, TEST_WINDOW_NS).unwrap();
+    assert_eq!(
+        scheduler.admit(task(2, 1), ALL, TEST_WINDOW_NS),
+        Err(Error::Budget)
+    );
+    scheduler.remove(key(1)).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 20));
+
+    let third = next_window_key(3);
+    let mut third_ledger = WindowLedger::<1>::new(100, 51);
+    third_ledger
+        .register_window(third, WindowSupply::unknown(100, 200))
+        .unwrap();
+    scheduler
+        .rotate_window_ledger(third, third_ledger, 2 * TEST_WINDOW_NS)
+        .unwrap();
+    assert_eq!(
+        scheduler.admit(task(3, 1), ALL, 2 * TEST_WINDOW_NS),
+        Err(Error::NotReady)
+    );
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+}

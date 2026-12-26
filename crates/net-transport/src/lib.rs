@@ -9,6 +9,7 @@
 pub const IDLE_TIMEOUT_SECS: u64 = 60;
 #[cfg(feature = "tls")]
 pub mod admission;
+pub mod connection_pool;
 #[cfg(feature = "smoltcp")]
 pub mod device;
 pub mod dns;
@@ -23,6 +24,7 @@ pub mod local_echo_tcp;
 pub mod native_tcp;
 #[cfg(feature = "tls")]
 pub mod service;
+pub mod stream_window;
 #[cfg(feature = "smoltcp")]
 pub mod tcp;
 #[cfg(feature = "smoltcp")]

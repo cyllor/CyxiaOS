@@ -16,7 +16,7 @@ openssh-server = ["ported", "large-memory", "dep:cyxia-net-transport", "cyxia-ne
 # The isolated fixed-CPU0 fixture stays reachable via
 # --no-default-features --features smp-selftest; the retired CPU0 desktop path
 # requires the explicit legacy-desktop feature.
-default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial"]
+default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial"]
 # Without smp-selftest this denotes the legacy-desktop reference profile.
 v0199-local-native = ["legacy-desktop"]
 selftest = ["legacy-desktop"]
@@ -329,6 +329,24 @@ abi-trace = []
 # deployment or trial profile selects this; it exists only in the diagnostic
 # build and contributes no state or clock read to the default path.
 scheduler-gate-probe = []
+# Default-enabled V0.4 F04 trial (catalog signed builds only; owner may revert):
+# route blocking recv through the candidate RecvWaitBridge. No syscall number,
+# wire field or ABI change; the design stays Proposed and runtime NOT_RUN.
+v040-ipc-wait-bridge-trial = []
+# Default-off V0.4 F09 candidate: expose an internal `TimeRead` quality view of
+# the actual generic-timer clock read. No syscall number, result or ABI change;
+# the design stays Proposed and runtime NOT_RUN.
+v040-time-quality-candidate = []
+# Default-off V0.4 F03 candidate: a pure helper translating a validated
+# shared read-only page set to the existing Mapping shape. No caller, syscall,
+# ABI flag or default MapOwned semantics change; design stays NOT_RUN.
+v040-f03-shared-ro-map-trial = []
+# Default-enabled V0.4 F13 trial (catalog signed builds only; owner may revert):
+# NativeControl.views gains a per-view candidate watermark; read_snapshot
+# validate/admit rechecks it before the protected snapshot copy and retire_role
+# bumps it. Forwards the kernel-core bridge trial. No syscall, wire field or
+# permission bit change; the design stays Proposed / NOT_RUN.
+v040-cap-validate-native-gate-trial = ["cyxia-kernel-core/v040-cap-validate-bridge-trial"]
 large-memory = ["cyxia-posix/large-memory", "cyxia-platform-virt/large-memory"]
 
 [dependencies]

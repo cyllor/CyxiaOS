@@ -63,6 +63,30 @@ pub mod startup_catalog_v0199;
 
 pub mod cap_record_v3;
 
+// F13 candidate model: attenuated delegation, immutable parent chain and
+// root revocation watermark. The default-enabled kernel feature
+// v040-cap-validate-native-gate-trial (catalog signed builds only) reaches it
+// through the bridge's snapshot-view candidate rechecks.
+pub mod cap_creation_audit_v1;
+pub mod cap_family_v1;
+// F13 CapabilityValidate candidate bridge: static snapshot-view roots only.
+// The default-enabled kernel feature v040-cap-validate-native-gate-trial
+// (catalog signed builds only) enables the feature-gated lookup_current and
+// native read_snapshot candidate rechecks; these only add a refusal.
+pub mod cap_validate_bridge_v040;
+pub mod checkpoint_cut_v040;
+pub mod checkpoint_plan_v040;
+// Unlinked F08 candidate model: versioned device facts, bounded media binds
+// and retained power-apply obligations. No CDI/device/DMA/IRQ/syscall path.
+pub mod device_query_v040;
+pub mod device_submit_v040;
+pub mod hal_capability_v040;
+pub mod recovery_obligation_v040;
+// Unlinked F14 candidate experience-view pure model: no caller, gate, syscall
+// or ordinary CPU path uses it.
+pub mod edge_experience_v040;
+pub mod trace_events_v040;
+
 // Default-off A09 candidate decision helpers and W08 route adapter. The
 // default build has no caller; only the feature-gated signed_business seam
 // consumes the adapter, and it fails closed while the protected input is absent.
@@ -85,6 +109,15 @@ pub mod snapshot_service_v4;
 pub use file_media_unified_v1::request_store as snapshot_request_store_v1;
 
 pub mod ipc_receive_v3;
+// Candidate F04 single-wait pure model: only the default-enabled signed trial
+// bridge reaches it; no syscall/scheduler path.
+pub mod ipc_wait_v040;
+// Candidate-only F04 bridge from native blocking recv_seq to WaitModel.
+// Default-enabled kernel trial `v040-ipc-wait-bridge-trial` wires it from the
+// catalog signed path; design remains Proposed / NOT_RUN.
+pub mod buffer_transfer_v040;
+pub mod ipc_wait_bridge_v040;
+pub mod submit_async_v040;
 
 #[cfg(feature = "v0303-linux-process-trial")]
 pub mod linux_process;

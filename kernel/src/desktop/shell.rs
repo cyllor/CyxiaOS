@@ -44,6 +44,19 @@ impl cyxia_ai_runtime::DeviceIo for Devices {
         Ok(cyxia_arch_aarch64::timer::ticks())
     }
 }
+fn halt_if_recovery_required(out: &mut Output) {
+    if !super::storage::recovery_required() {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "STORAGE_RECOVERY_REQUIRED EIO normal_service=blocked diagnostic=unavailable"
+    );
+    out.flush();
+    // Protected read-only diagnostics are not implemented. Never enter the
+    // shell or accept ordinary file service while recovery is required.
+    super::halt();
+}
 // Use the desktop's foreground owner and its IRQ path. No nested EL0 entry.
 #[cfg(any(
     feature = "v0303-browser-x11-selftest",
@@ -117,6 +130,7 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         out.flush();
         cyxia_arch_aarch64::timer::idle();
     }
+    halt_if_recovery_required(&mut out);
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     {
         crate::wayland_session::prepare(shell.fs_mut()).expect("private guest Wayland directory");
@@ -167,6 +181,7 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         let _ = crate::network::poll_turn(now);
         super::user::poll(shell, &mut out);
         super::storage::poll(shell, &mut out);
+        halt_if_recovery_required(&mut out);
         super::ai::poll(shell, &mut out);
         out.flush();
         super::interrupts::TEST_PROGRESS

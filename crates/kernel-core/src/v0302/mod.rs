@@ -12,4 +12,5 @@ pub mod discovery;
 pub mod recovery;
 pub mod scheduling;
 pub mod time;
+pub mod time_quality_v040;
 pub mod topology;

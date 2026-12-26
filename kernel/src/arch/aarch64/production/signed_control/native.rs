@@ -24,6 +24,11 @@ use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
 use cyxia_arch_aarch64::cpu;
 use cyxia_control_model::native_v0199::{MAX_AGE_NS, SnapshotWire};
+#[cfg(feature = "v040-cap-validate-native-gate-trial")]
+use cyxia_kernel_core::security::{
+    cap_record_v3::Label,
+    cap_validate_bridge_v040::{BridgeDenial, NativeViewCandidateGate},
+};
 use cyxia_kernel_core::{
     control_plane::{
         Error, Identity,
@@ -143,6 +148,11 @@ struct NativeControl {
     startup_decision: Option<u64>,
     supervisor_closed: bool,
     views: [Option<CapRecordV3>; ROLE_COUNT],
+    /// Default-enabled F13 candidate (catalog signed builds only): per-view
+    /// root watermark owned beside the native snapshot-view row. Single-owner
+    /// CPU0 candidate state, not durable or cross-CPU linearized.
+    #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+    view_gates: [Option<NativeViewCandidateGate>; ROLE_COUNT],
     snapshots: SnapshotStore,
     desired: DesiredBank,
     policy_root: Option<PublishedAction>,
@@ -171,6 +181,8 @@ impl NativeControl {
             startup_decision: None,
             supervisor_closed: false,
             views: [None; ROLE_COUNT],
+            #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+            view_gates: [None; ROLE_COUNT],
             snapshots: SnapshotStore::empty(),
             desired: DesiredBank::empty(),
             policy_root: None,
@@ -223,6 +235,16 @@ fn snapshot_view(role: Role) -> Option<(SnapshotView, u16)> {
         Role::Operations => (SnapshotView::Operations, 0x0f7f),
         Role::Security => (SnapshotView::RedactedSecurity, 0x0040),
         Role::DeterministicController => (SnapshotView::ControllerRawEvidence, 0x0f7f),
+        _ => return None,
+    })
+}
+
+#[cfg(feature = "v040-cap-validate-native-gate-trial")]
+fn snapshot_label(role: Role) -> Option<Label> {
+    Some(match role {
+        Role::Operations => Label::OperationsView,
+        Role::Security => Label::SecurityView,
+        Role::DeterministicController => Label::ControllerView,
         _ => return None,
     })
 }
@@ -280,6 +302,25 @@ impl NativeControl {
             target: target.object,
             allowed_fields,
         };
+        // Default-enabled F13 candidate (catalog signed builds only): bind
+        // this view's own watermark to the record before the snapshot store
+        // accepts the grant. A re-bound view keeps the previous watermark so
+        // it never moves backwards.
+        #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+        let view_gate = {
+            let label = snapshot_label(member.role).ok_or(Error::Denied)?;
+            let watermark = match self.view_gates[index] {
+                Some(gate) => {
+                    if gate.is_closed() {
+                        return Err(Error::Exhausted);
+                    }
+                    gate.watermark()
+                }
+                None => 1,
+            };
+            NativeViewCandidateGate::new(&cap, label, watermark)
+                .map_err(|denial| capability_error(denial.as_error()))?
+        };
         self.snapshots.register_protected_view(grant, |_| {
             if !authorized(&member, caps, selector, Syscall::ReadSnapshot, selector) {
                 return Err(Error::Denied);
@@ -288,6 +329,10 @@ impl NativeControl {
                 .map_err(capability_error)
         })?;
         self.views[index] = Some(cap);
+        #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+        {
+            self.view_gates[index] = Some(view_gate);
+        }
         Ok(())
     }
 }
@@ -430,6 +475,13 @@ pub(super) fn retire_role(
                 .snapshots
                 .revoke_view(old.actor, selector)
                 .map_err(|_| SecurityError::Unauthorized)?;
+            #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+            if let Some(gate) = state.view_gates[index].as_mut() {
+                // At watermark exhaustion `revoke` closes the root; the view
+                // is retired below either way, so the old record cannot be
+                // used again.
+                let _ = gate.revoke();
+            }
             state.views[index] = None;
         }
         if old.role == Role::Supervisor
@@ -863,7 +915,7 @@ pub(super) fn read_snapshot(
         }
         let role = caller.member.role;
         let (view, mask) = snapshot_view(role).ok_or(RpcError::Auth)?;
-        let cap = state.views[caller.index]
+        let cap = *state.views[caller.index]
             .as_ref()
             .filter(|cap| cap.cap_id == selector)
             .ok_or(RpcError::Auth)?;
@@ -874,6 +926,27 @@ pub(super) fn read_snapshot(
             role,
         )
         .map_err(super::security_error)?;
+        // Default-enabled F13 candidate (catalog signed builds only): after
+        // every legacy snapshot-view check, validate this use against the
+        // view's own candidate watermark.
+        #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+        let (view_label, view_permit) = {
+            let label = snapshot_label(role).ok_or(RpcError::Auth)?;
+            let gate = state.view_gates[caller.index]
+                .as_ref()
+                .ok_or(RpcError::Auth)?;
+            let permit = gate
+                .validate(
+                    &cap,
+                    label,
+                    caller.member.actor,
+                    setup.target.object,
+                    SNAPSHOT_READ,
+                )
+                .map_err(BridgeDenial::as_error)
+                .map_err(super::security_error)?;
+            (label, permit)
+        };
         let output = VerifiedSpan::verify_signed(caller, args[3], args[4] as usize, true)
             .map_err(|_| RpcError::Fault)?;
         let sample = state.sample.as_ref().ok_or(RpcError::Again)?;
@@ -883,6 +956,18 @@ pub(super) fn read_snapshot(
             .map_err(rpc_error)?;
         let (ledger, cores) = sample.observation.generations();
         let now = now_ns();
+        // Re-read the view-owned watermark and record right before the only
+        // action that produces a snapshot: an ALLOW validated above cannot be
+        // replayed across a view revocation.
+        #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+        {
+            let gate = state.view_gates[caller.index]
+                .as_ref()
+                .ok_or(RpcError::Auth)?;
+            gate.admit(&view_permit, &cap, view_label)
+                .map_err(BridgeDenial::as_error)
+                .map_err(super::security_error)?;
+        }
         state
             .snapshots
             .read_protected_into(

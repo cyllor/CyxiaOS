@@ -900,7 +900,8 @@ fn cleanup_inner(s: &mut State, i: usize) -> Result<(), Error> {
             s.tasks[i].spawn_id,
             CreateOutcome::Rejected(error),
         );
-        if s.tasks[i].parent == LOCAL_REQUEST_CALLER && reconciled == Ok(SpawnState::Failed(error)) {
+        if s.tasks[i].parent == LOCAL_REQUEST_CALLER && reconciled == Ok(SpawnState::Failed(error))
+        {
             local_evidence::retain(local_evidence::Failure::capture(
                 local_evidence::Event {
                     stage: 30,

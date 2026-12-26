@@ -1,6 +1,13 @@
 //! SEC-N: bounded native TCP/TLS service admission and exact read-only echo.
 //! Cryptographic verification remains the responsibility of the real TLS
 //! engine; a wire message cannot manufacture VerifiedTls.
+//!
+//! Host-contract boundary (R-16): `VerifiedTls` and `RateLimiter` are
+//! test-only models in this module. No production path constructs them, and
+//! they are not production TLS or admission evidence. The native EL0 Echo
+//! service uses the rustls-backed `cyxia_net_transport::tls::Session` facts
+//! (`local_echo_proof`, negotiated ALPN) and the sole authoritative
+//! `cyxia_net_transport::admission::Admission` ledger.
 use super::{Error, durable_role_epoch_v0199::ConfirmedBootPolicy};
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
@@ -61,6 +68,13 @@ impl TlsInstallation {
     }
 }
 
+/// Host-contract TLS witness for the SEC-N read-only Echo state machine.
+///
+/// This type is test-only: its sole constructor is `#[cfg(test)]`. It is not
+/// built from a real TLS transcript by any production path and must not be
+/// cited as native TLS verification evidence. Production TLS evidence is the
+/// rustls-backed `cyxia_net_transport::tls::Session` (`local_echo_proof`,
+/// negotiated ALPN and its `Admission` session generation).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct VerifiedTls {
     peer_pin: [u8; 32],
@@ -70,9 +84,11 @@ pub struct VerifiedTls {
     resumed: bool,
 }
 impl VerifiedTls {
-    /// Must be called only by the native TLS verifier after validating the
-    /// actual transcript, peer signature, key exchange and pinned certificate.
-    #[allow(dead_code)] // Constructed by the native authority adapter once integrated.
+    /// Host-test-only construction seam for the pure state machine.
+    ///
+    /// There is intentionally no production caller: a real adapter would have
+    /// to derive these fields from the rustls transcript, not from wire input.
+    #[cfg(test)]
     pub(crate) const fn from_native_tls(
         peer_pin: [u8; 32],
         version: u16,
@@ -148,6 +164,8 @@ struct Source {
 /// Decision: docs/implementation/v19-security-six-tracks.md,
 /// "生产级接线门槛". Never wire both ledgers on one production connection;
 /// dual credit accounting on the same session is forbidden.
+/// Its `new` and `Default` constructors are `#[cfg(test)]`, so a production
+/// build cannot install this host model.
 pub struct RateLimiter {
     sources: [Option<Source>; MAX_SOURCES],
     global_tokens: u64,
@@ -156,12 +174,14 @@ pub struct RateLimiter {
     pending: u8,
     active: u8,
 }
+#[cfg(test)]
 impl Default for RateLimiter {
     fn default() -> Self {
         Self::new()
     }
 }
 impl RateLimiter {
+    #[cfg(test)]
     pub const fn new() -> Self {
         Self {
             sources: [None; MAX_SOURCES],

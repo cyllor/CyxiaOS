@@ -1,0 +1,102 @@
+{
+  "schema": "r710_binding_dependencies_v1",
+  "description": "SHA-256 dependency pins for the three narrow BOUND R7.10 ledger rows. Verified by tools/verify_r710_implementation_binding.py; this file changes no binding or verification status and is not runtime evidence.",
+  "interfaces": {
+    "R2-ICD-015": {
+      "dependencies": [
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
+          "sha256": "cf042de0b9f466cc85e94128ef47a8f01eb7a1d34785496d211f1c0bf959685f"
+        },
+        {
+          "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
+          "sha256": "0d4f6444eab0152ab9f481c4e4b1f19923dc5f69aaa07270567c69eb5f9cfde2"
+        },
+        {
+          "path": "crates/kernel-core/src/security/ipc_wait_v040.rs",
+          "sha256": "a33af80c931c8bb0c24f8120d2d70284a0d1b2086a8e7d859d7112f52c04661f"
+        },
+        {
+          "path": "crates/kernel-core/src/security/ipc_receive_v3.rs",
+          "sha256": "adc78ea5ba701c82ee07d573b55f53c94fa477438e0de6fd864195214c89b889"
+        },
+        {
+          "path": "crates/kernel-core/src/security/mod.rs",
+          "sha256": "46ca02a1d9ac5b6e02e9bc69539f2582af8018a3a541c473d2880a4747e03036"
+        },
+        {
+          "path": "kernel/Cargo.toml",
+          "sha256": "5298370fbe6262992fe7fccbc21490e1855739bc27036e05078505adf834ae0b"
+        }
+      ]
+    },
+    "R2-ICD-018": {
+      "dependencies": [
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
+          "sha256": "cf042de0b9f466cc85e94128ef47a8f01eb7a1d34785496d211f1c0bf959685f"
+        },
+        {
+          "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
+          "sha256": "0d4f6444eab0152ab9f481c4e4b1f19923dc5f69aaa07270567c69eb5f9cfde2"
+        },
+        {
+          "path": "crates/kernel-core/src/security/ipc_wait_v040.rs",
+          "sha256": "a33af80c931c8bb0c24f8120d2d70284a0d1b2086a8e7d859d7112f52c04661f"
+        },
+        {
+          "path": "crates/kernel-core/src/security/ipc_receive_v3.rs",
+          "sha256": "adc78ea5ba701c82ee07d573b55f53c94fa477438e0de6fd864195214c89b889"
+        },
+        {
+          "path": "crates/kernel-core/src/security/mod.rs",
+          "sha256": "46ca02a1d9ac5b6e02e9bc69539f2582af8018a3a541c473d2880a4747e03036"
+        },
+        {
+          "path": "kernel/Cargo.toml",
+          "sha256": "5298370fbe6262992fe7fccbc21490e1855739bc27036e05078505adf834ae0b"
+        }
+      ]
+    },
+    "R2-ICD-053": {
+      "dependencies": [
+        {
+          "path": "crates/kernel-core/src/security/cap_validate_bridge_v040.rs",
+          "sha256": "da010863e58e64aa9b35a2ebb6f9aea900bcb85f92e073ada984599282e66538"
+        },
+        {
+          "path": "crates/kernel-core/src/security/cap_family_v1.rs",
+          "sha256": "61a803472a557dbb9c51aab4fcf0c887190dd40175b769281302bd4d180d8e21"
+        },
+        {
+          "path": "crates/kernel-core/src/security/cap_record_v3.rs",
+          "sha256": "8758e6c5c4906e01044605cb52668b044e6ebc574ce16fd204ecaae9dcb0be79"
+        },
+        {
+          "path": "crates/kernel-core/src/security/mod.rs",
+          "sha256": "46ca02a1d9ac5b6e02e9bc69539f2582af8018a3a541c473d2880a4747e03036"
+        },
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_control/native.rs",
+          "sha256": "8ae7efce60ba9807b7be7aef16622feab7bd3988b690946bfae28a7c0fce48cb"
+        },
+        {
+          "path": "kernel/src/arch/aarch64/production/signed_control.rs",
+          "sha256": "cf10236aa7b13eb4a9a2eaa723616faf21ad5c8eaf0bbbd4dd8183cc25b68ae7"
+        },
+        {
+          "path": "crates/kernel-core/src/control_plane/snapshot_store_v3.rs",
+          "sha256": "b334972b5ec03948ce95e88e33d0e0fb0e9bfab858a06033b69b9eef67495c18"
+        },
+        {
+          "path": "kernel/Cargo.toml",
+          "sha256": "5298370fbe6262992fe7fccbc21490e1855739bc27036e05078505adf834ae0b"
+        },
+        {
+          "path": "crates/kernel-core/Cargo.toml",
+          "sha256": "0e30c370c6827315b82eef6200774575eabe61f9d193ad3d537312989fa7eb8d"
+        }
+      ]
+    }
+  }
+}

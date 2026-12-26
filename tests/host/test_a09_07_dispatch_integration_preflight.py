@@ -97,18 +97,25 @@ class A0907DispatchIntegrationPreflight(unittest.TestCase):
 
     def test_role_cap_and_publication_authority_is_still_cpu0_bound(self):
         manifest = "crates/kernel-core/src/control_plane/role_manifest_v0199.rs"
+        # Owner decision D5 (2026-12-26) moved the default role-manifest
+        # placement predicate to the manifest-confirmed online membership.
+        # The fixed-CPU0 leg remains covered by the CPU0-only tests below.
         self.assert_boundary(
-            manifest, "        if cpu != CONTROL_CPU || !actor.valid() || registered_endpoint == 0 {"
+            manifest, "        if !cpu_permits_mask(entry.cpu_mask, cpu) {"
         )
         self.assert_boundary(
             manifest,
-            "        if cpu != CONTROL_CPU || cap == 0 || cap.count_ones() != 1 {",
+            "        if entry.actor != actor || entry.caps & cap == 0 || !cpu_permits_mask(entry.cpu_mask, cpu) {",
         )
         self.assert_boundary(
             manifest,
-            "        if cpu != CONTROL_CPU || !self.member.same_registration(&member) {",
+            "        if !cpu_permits_mask(self.member.cpu_mask, cpu) || !self.member.same_registration(&member) {",
         )
-        self.assert_boundary(manifest, "|| entry.cpu_mask != CONTROL_MASK")
+        self.assert_boundary(manifest, "|| !membership.admits(entry.cpu_mask)")
+        self.assert_boundary(
+            manifest,
+            "let membership = ControlCpuMembership::from_online_mask(self.online_mask)?;",
+        )
         self.assert_boundary(
             "crates/kernel-core/src/security/cap_record_v3.rs",
             "        if cpu != rm::CONTROL_CPU || !holder.valid() {",

@@ -6,6 +6,7 @@ pub mod asid_retirement;
 pub mod browser_layout;
 pub mod mapped_backing;
 pub mod process_owner;
+pub mod shared_readonly_v040;
 pub mod table_budget;
 pub mod transitions;
 pub mod virtual_ranges;

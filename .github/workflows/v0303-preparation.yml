@@ -2,7 +2,7 @@ name: V0.30.3 design and skills preparation
 
 on:
   push:
-    branches: ['ci/resume-content-shell-3d694279-j10']
+    branches: ['ci/resume-content-shell-3d694279-j10', 'work/v0.4.0-20261225']
     paths:
       - '.gitattributes'
       - '.gitignore'
@@ -17,6 +17,12 @@ on:
       - 'docs/implementation/evidence/chromium-maintenance-window-r7/**'
       - 'docs/implementation/v0303-browser-integration-*-check.json'
       - 'docs/design/v0.30.3/**'
+      - 'docs/design/v0.4/**'
+      - 'docs/implementation/r710_candidate_coverage.csv'
+      - 'tools/verify_r710_candidate_coverage.py'
+      - 'tools/verify_r710_implementation_binding.py'
+      - 'tests/host/test_r710_*.py'
+      - 'tests/host/test_r710_candidate_coverage.py'
       - 'docs/archive/design/**'
       - 'docs/handoffs/2026-12-14-chromium-production/measurements.json'
       - 'tools/design_archive.py'
@@ -46,7 +52,7 @@ on:
       - 'tests/host/test_v0303_design_snapshots.py'
       - '.github/workflows/v0303-preparation.yml'
   pull_request:
-    branches: ['ci/resume-content-shell-3d694279-j10']
+    branches: ['ci/resume-content-shell-3d694279-j10', 'work/v0.4.0-20261225']
     paths:
       - '.gitattributes'
       - '.gitignore'
@@ -61,6 +67,12 @@ on:
       - 'docs/implementation/evidence/chromium-maintenance-window-r7/**'
       - 'docs/implementation/v0303-browser-integration-*-check.json'
       - 'docs/design/v0.30.3/**'
+      - 'docs/design/v0.4/**'
+      - 'docs/implementation/r710_candidate_coverage.csv'
+      - 'tools/verify_r710_candidate_coverage.py'
+      - 'tools/verify_r710_implementation_binding.py'
+      - 'tests/host/test_r710_*.py'
+      - 'tests/host/test_r710_candidate_coverage.py'
       - 'docs/archive/design/**'
       - 'docs/handoffs/2026-12-14-chromium-production/measurements.json'
       - 'tools/design_archive.py'
@@ -140,6 +152,38 @@ jobs:
           python3 -B tools/verify_v0303_sync.py --self-test \
             --output "$ARTIFACT_ROOT/sync-check.json" \
             2>&1 | tee "$ARTIFACT_ROOT/sync-check.log"
+      - name: Verify the V0.4 R7.10 design index (offline, never a runtime gate)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B docs/design/v0.4/r7.10/verify_r710.py \
+            > "$ARTIFACT_ROOT/r710-static-check.json"
+          python3 -B - "$ARTIFACT_ROOT/r710-static-check.json" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert r["status"] == "STATIC_DESIGN_SELF_CHECK_PASS"
+          assert r["runtime"] == "NOT_RUN" and r["formal_verdict"] is False
+          # R-15: the exact R7.9 extracted directory is not in this tree or CI.
+          # Fail closed instead of accepting the historical claim silently.
+          assert r["historical_preservation"] == "HISTORICAL_UNAVAILABLE", r["historical_preservation"]
+          assert r["historical_blocker"] == "OWNER_BLOCKED_R7_9_EXTRACTED_DIRECTORY_NOT_PROVIDED"
+          print("R-15 OWNER_BLOCKED: HISTORICAL_UNAVAILABLE (R7.9 input absent); no historical PASS claimed")
+          PY
+          set +e
+          python3 -B docs/design/v0.4/r7.10/verify_r710.py --require-historical \
+            > /dev/null 2> "$ARTIFACT_ROOT/r710-historical-strict.err"
+          strict_rc=$?
+          set -e
+          test "$strict_rc" -eq 2
+          grep -q 'HISTORICAL_UNAVAILABLE' "$ARTIFACT_ROOT/r710-historical-strict.err"
+          echo "::warning title=R-15 HISTORICAL_UNAVAILABLE::exact R7.9 extracted directory missing; owner blocked, not a PASS"
+          python3 -B tools/verify_r710_implementation_binding.py --json \
+            > "$ARTIFACT_ROOT/r710-implementation-binding-check.json"
+          python3 -B tools/verify_r710_candidate_coverage.py --json \
+            > "$ARTIFACT_ROOT/r710-candidate-coverage-check.json"
+          python3 -B -m unittest tests.host.test_r710_candidate_coverage \
+            tests.host.test_r710_historical_guard
+          python3 -B -c 'import json; r=json.load(open("docs/design/v0.4/r7.10/manifest.json")); assert r["runtime_status"]=="NOT_RUN" and r["formal_verdict"] is False'
       - name: Check integrated LAC metadata and phase-dependency negative controls
         shell: bash
         run: |

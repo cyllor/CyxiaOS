@@ -65,7 +65,7 @@ class A0908WakeRouteBoundary(unittest.TestCase):
         self.assertIn('unified-cpu-pool = ["v0303-realtime"]', core)
         kernel = self.read(ROOT / "kernel/Cargo.toml")
         self.assertIn(
-            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial"]',
+            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial"]',
             kernel,
         )
         self.assertIn(
@@ -151,16 +151,18 @@ class A0908WakeRouteBoundary(unittest.TestCase):
             register,
         )
         self.assertIn(
-            "if slot == 0 {\n        gic.enable(SETTLEMENT_WAKE_IRQ)"
-            ".unwrap_or_else(|_| fatal(BUSINESS_FAULT));\n    } else {",
+            "if slot == 0 {\n        gic.enable(SETTLEMENT_WAKE_IRQ)\n"
+            "            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));\n    } else {",
             register,
         )
         self.assertIn(
-            "#[cfg(cyxia_business_realtime)]\n        gic.enable(REALTIME_WAKE_IRQ)",
+            "#[cfg(cyxia_business_realtime)]\n        gic.enable(REALTIME_WAKE_IRQ)\n"
+            "            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));",
             register,
         )
         self.assertIn(
-            "WAKE_TARGETS.register(slot, target).unwrap_or_else(|_| fatal(BUSINESS_FAULT));",
+            "WAKE_TARGETS\n        .register(slot, target)\n"
+            "        .unwrap_or_else(|_| fatal(BUSINESS_FAULT));",
             register,
         )
 
@@ -200,7 +202,9 @@ class A0908WakeRouteBoundary(unittest.TestCase):
         )
         notify = block(business, "fn notify_settlement() {")
         self.assertIn(
-            "let target = WAKE_TARGETS.target(0).unwrap_or_else(|| fatal(BUSINESS_FAULT));",
+            "let target = WAKE_TARGETS\n"
+            "        .target(0)\n"
+            "        .unwrap_or_else(|| fatal(BUSINESS_FAULT));",
             notify,
         )
         self.assertIn(".send_sgi(SETTLEMENT_WAKE_IRQ as u8, target)", notify)

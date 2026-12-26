@@ -171,6 +171,31 @@ impl Mapping {
     }
 }
 
+// Default-off candidate bridge for F03 shared read-only. It translates a
+// validated shared lease plus page set to the existing five-bit Mapping
+// shape; it has no caller, stores no map_generation/version and adds no ABI.
+// The default MapOwned path below is unchanged.
+#[cfg(feature = "v040-f03-shared-ro-map-trial")]
+#[allow(dead_code)]
+fn shared_read_only_mapping(
+    frame: Frame,
+    lease: MappingLease,
+    flags: u64,
+    frames: &[u64],
+) -> Result<Mapping, linux_vm::Error> {
+    let shape = cyxia_kernel_core::security::memory::shared_readonly_v040::shared_read_only_alias(
+        lease, flags, frames,
+    )?;
+    Ok(Mapping {
+        frame,
+        owned: shape.owned,
+        shared: shape.shared,
+        write: shape.write,
+        execute: shape.execute,
+        present: shape.present,
+    })
+}
+
 // Compact rows only store user frames from this board's ledger.
 // Neither the VA width nor the physical backing of another board is assumed.
 #[cfg(any(
@@ -256,9 +281,19 @@ mod pending {
 )))]
 mod pending {
     use super::*;
-    #[cfg(not(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial")))]
+    #[cfg(not(any(
+        feature = "v0303-browser-capacity-trial",
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    )))]
     pub(super) type PendingFrame = Frame;
-    #[cfg(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(
+        feature = "v0303-browser-capacity-trial",
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    ))]
     #[derive(Clone, Copy)]
     pub(super) struct PendingFrame {
         // The V2 fork, JIT and dynamic profiles need the same compact
@@ -267,7 +302,12 @@ mod pending {
         // it does not reduce sparse capacity or borrow another root's slot.
         pub(super) handle: cyxia_kernel_core::frame_meta_v0199::StoredHandle,
     }
-    #[cfg(any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial", feature = "v0303-group-arena-trial"))]
+    #[cfg(any(
+        feature = "v0303-browser-capacity-trial",
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial",
+        feature = "v0303-group-arena-trial"
+    ))]
     impl From<Frame> for PendingFrame {
         fn from(frame: Frame) -> Self {
             Self {
@@ -280,7 +320,10 @@ mod pending {
     // mapping: owned_mapped permits one set, whose page_count <= MAX_PAGES.
     // The table belongs to this VmState, never a CPU or execution context.
     #[cfg(all(
-        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        any(
+            feature = "v0303-dynamic-runtime-trial",
+            feature = "v0303-browser-runtime-trial"
+        ),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -290,7 +333,10 @@ mod pending {
         owned_pending: [Option<cyxia_kernel_core::frame_meta_v0199::StoredHandle>; MAX_PAGES],
     }
     #[cfg(not(all(
-        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        any(
+            feature = "v0303-dynamic-runtime-trial",
+            feature = "v0303-browser-runtime-trial"
+        ),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -300,7 +346,10 @@ mod pending {
     impl PendingFrames {
         pub(super) const fn empty() -> Self {
             #[cfg(all(
-                any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+                any(
+                    feature = "v0303-dynamic-runtime-trial",
+                    feature = "v0303-browser-runtime-trial"
+                ),
                 not(any(
                     feature = "v0303-browser-image-trial",
                     feature = "v0303-native-fork-vm-trial"
@@ -312,7 +361,10 @@ mod pending {
                 }
             }
             #[cfg(not(all(
-                any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+                any(
+                    feature = "v0303-dynamic-runtime-trial",
+                    feature = "v0303-browser-runtime-trial"
+                ),
                 not(any(
                     feature = "v0303-browser-image-trial",
                     feature = "v0303-native-fork-vm-trial"
@@ -327,7 +379,10 @@ mod pending {
         }
         pub(super) fn check_owned(&self, count: usize) -> Result<(), SvcError> {
             #[cfg(all(
-                any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+                any(
+                    feature = "v0303-dynamic-runtime-trial",
+                    feature = "v0303-browser-runtime-trial"
+                ),
                 not(any(
                     feature = "v0303-browser-image-trial",
                     feature = "v0303-native-fork-vm-trial"
@@ -357,7 +412,10 @@ mod pending {
         }
     }
     #[cfg(all(
-        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        any(
+            feature = "v0303-dynamic-runtime-trial",
+            feature = "v0303-browser-runtime-trial"
+        ),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -455,7 +513,10 @@ struct PageState {
     // resolve the physical address from that same ledger at use;
     // fork copies retain the self-contained handle, never another root's slot.
     #[cfg(not(all(
-        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        any(
+            feature = "v0303-dynamic-runtime-trial",
+            feature = "v0303-browser-runtime-trial"
+        ),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -463,7 +524,10 @@ struct PageState {
     )))]
     reserved: Option<PendingFrame>,
     #[cfg(all(
-        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        any(
+            feature = "v0303-dynamic-runtime-trial",
+            feature = "v0303-browser-runtime-trial"
+        ),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -471,7 +535,10 @@ struct PageState {
     ))]
     extra_pending: Option<core::num::NonZeroU16>,
     #[cfg(all(
-        any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+        any(
+            feature = "v0303-dynamic-runtime-trial",
+            feature = "v0303-browser-runtime-trial"
+        ),
         not(any(
             feature = "v0303-browser-image-trial",
             feature = "v0303-native-fork-vm-trial"
@@ -498,7 +565,10 @@ const _: () = {
 #[cfg(feature = "v0303-browser-runtime-trial")]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 80);
 #[cfg(all(
-    any(feature = "v0303-dynamic-runtime-trial", feature = "v0303-browser-runtime-trial"),
+    any(
+        feature = "v0303-dynamic-runtime-trial",
+        feature = "v0303-browser-runtime-trial"
+    ),
     not(any(
         feature = "v0303-browser-image-trial",
         feature = "v0303-native-fork-vm-trial"
@@ -508,16 +578,26 @@ const _: () = {
     assert!(pool::ADDRESS_SPACES == 1);
     assert!(MAX_PAGES < u16::MAX as usize);
     // SDK keeps usize/u64 keys. Browser runtime has compact u32/u32 keys.
-    let row_limit = if cfg!(feature = "v0303-browser-runtime-trial") { 56 } else { 64 };
+    let row_limit = if cfg!(feature = "v0303-browser-runtime-trial") {
+        56
+    } else {
+        64
+    };
     assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= row_limit);
     assert!(core::mem::size_of::<PendingFrames>() <= 224);
 };
 #[cfg(all(
-    any(feature = "v0303-browser-capacity-trial", feature = "v0303-dynamic-runtime-trial"),
+    any(
+        feature = "v0303-browser-capacity-trial",
+        feature = "v0303-dynamic-runtime-trial"
+    ),
     not(feature = "v0303-browser-runtime-trial")
 ))]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 88);
-#[cfg(all(feature = "v0303-group-arena-trial", not(feature = "v0303-segmented-runtime-trial")))]
+#[cfg(all(
+    feature = "v0303-group-arena-trial",
+    not(feature = "v0303-segmented-runtime-trial")
+))]
 const _: () = assert!(core::mem::size_of::<Option<PageEntry<PageState>>>() <= 72);
 #[cfg(feature = "v0303-group-arena-trial")]
 const _: () = {
@@ -957,7 +1037,10 @@ mod unmap_preflight_diagnostic {
             id: u64,
             operation: Operation,
         ) -> Self {
-            let mut turn = Self { words: [0; WORDS], active: false };
+            let mut turn = Self {
+                words: [0; WORDS],
+                active: false,
+            };
             let Operation::Linux(linux_vm::Call::Munmap { address, length }) = operation else {
                 return turn;
             };
@@ -976,15 +1059,30 @@ mod unmap_preflight_diagnostic {
                 })
                 .unwrap_or((u64::MAX, 0, 0));
             turn.words[1..20].copy_from_slice(&[
-                0x4359_5855_4d50_5231, 1, id, subject.id, subject.generation,
-                u64::from(binding.frames().slot), binding.frames().generation,
-                binding.root_pa(), u64::from(binding.asid()), binding.asid_generation(),
-                executing_cpu, generation, context_matches, cap, offset, len,
-                address, length, deadline_ns,
+                0x4359_5855_4d50_5231,
+                1,
+                id,
+                subject.id,
+                subject.generation,
+                u64::from(binding.frames().slot),
+                binding.frames().generation,
+                binding.root_pa(),
+                u64::from(binding.asid()),
+                binding.asid_generation(),
+                executing_cpu,
+                generation,
+                context_matches,
+                cap,
+                offset,
+                len,
+                address,
+                length,
+                deadline_ns,
             ]);
             turn.words[29] = custody(vm, id);
             turn.words[31] = 1;
-            turn.words[33] = u64::from(executing_cpu == u64::MAX || generation == 0 || context_matches == 0);
+            turn.words[33] =
+                u64::from(executing_cpu == u64::MAX || generation == 0 || context_matches == 0);
             // A single attempt never waits for an observer or alters the VM's
             // result. Matching continuations are already serialized by Vm.
             match TRACE[0].compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire) {
@@ -994,10 +1092,16 @@ mod unmap_preflight_diagnostic {
                     turn.publish();
                 }
                 Err(2) => {
-                    if TRACE[0].compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
+                    if TRACE[0]
+                        .compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire)
+                        .is_err()
+                    {
                         return turn;
                     }
-                    if !(3..11).chain(14..19).all(|i| TRACE[i].load(Ordering::Relaxed) == turn.words[i]) {
+                    if !(3..11)
+                        .chain(14..19)
+                        .all(|i| TRACE[i].load(Ordering::Relaxed) == turn.words[i])
+                    {
                         TRACE[0].store(2, Ordering::Release);
                         return turn;
                     }
@@ -1047,7 +1151,9 @@ mod unmap_preflight_diagnostic {
             // it. A later turn never replaces an already returned sample here.
             if TRACE[32].load(Ordering::Relaxed) == 0
                 && TRACE[35].load(Ordering::Relaxed) == self.words[35]
-                && TRACE[0].compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire).is_ok()
+                && TRACE[0]
+                    .compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
             {
                 if TRACE[32].load(Ordering::Relaxed) == 0
                     && TRACE[35].load(Ordering::Relaxed) == self.words[35]
@@ -1063,29 +1169,46 @@ mod unmap_preflight_diagnostic {
             }
         }
 
-        pub(super) fn before_validate(&mut self) { self.phase(BEFORE_VALIDATE, None); }
-        pub(super) fn after_validate(&mut self) { self.phase(AFTER_VALIDATE, None); }
-        pub(super) fn before_begin(&mut self) { self.phase(BEFORE_BEGIN, Some(36)); }
-        pub(super) fn after_begin(&mut self) { self.phase(AFTER_BEGIN, Some(37)); }
+        pub(super) fn before_validate(&mut self) {
+            self.phase(BEFORE_VALIDATE, None);
+        }
+        pub(super) fn after_validate(&mut self) {
+            self.phase(AFTER_VALIDATE, None);
+        }
+        pub(super) fn before_begin(&mut self) {
+            self.phase(BEFORE_BEGIN, Some(36));
+        }
+        pub(super) fn after_begin(&mut self) {
+            self.phase(AFTER_BEGIN, Some(37));
+        }
 
         pub(super) fn returned(&mut self, vm: &Vm, result: &Result<(), Errno>) {
             if !self.active {
                 return;
             }
-            self.words[28] = match result { Ok(()) => 0, Err(error) => *error as i64 as u64 };
+            self.words[28] = match result {
+                Ok(()) => 0,
+                Err(error) => *error as i64 as u64,
+            };
             self.words[30] = custody(vm, self.words[3]);
             self.words[27] = now_ns();
             self.words[26] = self.elapsed();
             self.words[32] = 1;
-            if TRACE[0].compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            if TRACE[0]
+                .compare_exchange(2, 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
                 return;
             }
             self.words[34] = TRACE[34].load(Ordering::Relaxed);
-            self.words[38] = TRACE[38].load(Ordering::Relaxed).saturating_add(self.words[33]);
+            self.words[38] = TRACE[38]
+                .load(Ordering::Relaxed)
+                .saturating_add(self.words[33]);
             self.words[39] = TRACE[39].load(Ordering::Relaxed).saturating_add(1);
             let previous_uncertain = TRACE[33].load(Ordering::Relaxed) != 0;
             let select = TRACE[32].load(Ordering::Relaxed) == 0
-                || (self.words[33] == 0 && (previous_uncertain || self.words[26] > TRACE[26].load(Ordering::Relaxed)));
+                || (self.words[33] == 0
+                    && (previous_uncertain || self.words[26] > TRACE[26].load(Ordering::Relaxed)));
             if select {
                 self.publish();
             } else {
@@ -1973,7 +2096,13 @@ impl Vm<'_> {
     ) -> Result<(), Errno> {
         #[cfg(cyxia_linux_process)]
         let mut diagnostic = unmap_preflight_diagnostic::Turn::begin(
-            self, deadline_ns, cap, offset, len, id, operation,
+            self,
+            deadline_ns,
+            cap,
+            offset,
+            len,
+            id,
+            operation,
         );
         let result = (|| {
             let index = self.region(cap)?;
@@ -2082,7 +2211,10 @@ impl Vm<'_> {
             #[cfg(feature = "v0303-browser-image-trial")]
             if self.states.len() > tables::ENTRIES
                 && matches!(operation, Operation::Linux(_))
-                && self.header.pending_unmap.is_some_and(|pending| pending.offsets[0].is_some())
+                && self
+                    .header
+                    .pending_unmap
+                    .is_some_and(|pending| pending.offsets[0].is_some())
             {
                 return Err(Errno::Again);
             }
@@ -2174,7 +2306,9 @@ impl Vm<'_> {
                     next.tickets = tickets;
                     next.offsets = offsets;
                     #[cfg(feature = "v0303-browser-image-trial")]
-                    { next.retired_prefix = 0; }
+                    {
+                        next.retired_prefix = 0;
+                    }
                     next.data_retired = false;
                     self.header.pending_unmap = Some(next);
                     for (n, i) in offsets
@@ -2254,19 +2388,23 @@ impl Vm<'_> {
         // its old request/fence remains in custody across bounded turns.
         // Native RPC and prepaid retirement retain their existing drain path.
         let bounded = !self.header.retiring
-            && self.header.pending_unmap.is_some_and(|pending| {
-                matches!(pending.receipt.operation, Operation::Linux(_))
-            });
+            && self
+                .header
+                .pending_unmap
+                .is_some_and(|pending| matches!(pending.receipt.operation, Operation::Linux(_)));
         self.advance_unmap_inner(deadline_ns, bounded)
     }
 
-    fn advance_unmap_inner(&mut self, deadline_ns: Option<u64>, bounded: bool) -> Result<(), Errno> {
+    fn advance_unmap_inner(
+        &mut self,
+        deadline_ns: Option<u64>,
+        bounded: bool,
+    ) -> Result<(), Errno> {
         let Some(pending) = self.header.pending_unmap else {
             return Ok(());
         };
         let check_deadline = bounded && !self.header.retiring;
-        let expired = || check_deadline
-            && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);
+        let expired = || check_deadline && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);
         if expired() {
             return Err(Errno::Again);
         }
@@ -2369,7 +2507,8 @@ impl Vm<'_> {
                         self.states.remove(index, i).ok_or(SvcError::Conflict)?;
                         #[cfg(feature = "v0303-browser-image-trial")]
                         {
-                            self.header.pending_unmap.as_mut().unwrap().retired_prefix = (n + 1) as u8;
+                            self.header.pending_unmap.as_mut().unwrap().retired_prefix =
+                                (n + 1) as u8;
                         }
                         removed = true;
                         #[cfg(cyxia_linux_process)]
@@ -2403,7 +2542,9 @@ impl Vm<'_> {
                 let (retained, count) = self.retained_table_pages();
                 if bounded {
                     self.tables.prune_empty_step(
-                        ledger, &mut self.table_budget, &retained[..count],
+                        ledger,
+                        &mut self.table_budget,
+                        &retained[..count],
                     )?;
                 } else {
                     self.tables
@@ -2436,9 +2577,13 @@ impl Vm<'_> {
                     // A source whose physical retirement is Busy retains this
                     // continuation without consuming finished tickets twice.
                     if bounded {
-                        self.header.backings.retire_if_unreferenced_step(ledger, object)?;
+                        self.header
+                            .backings
+                            .retire_if_unreferenced_step(ledger, object)?;
                     } else {
-                        self.header.backings.retire_if_unreferenced(ledger, object)?;
+                        self.header
+                            .backings
+                            .retire_if_unreferenced(ledger, object)?;
                     }
                     self.header.pending_unmap.as_mut().unwrap().released_backing = None;
                 }
@@ -2624,7 +2769,10 @@ impl Vm<'_> {
                     let vm = self.header.region;
                     let address = vm.page_address(page).ok_or(SvcError::Conflict)?;
                     if region.active_pages() == region.pages()
-                        && region.start().checked_add(region.pages()).is_some_and(|end| end <= vm.pages())
+                        && region
+                            .start()
+                            .checked_add(region.pages())
+                            .is_some_and(|end| end <= vm.pages())
                         && region.range(0, region.pages(), PAGE as u64).is_ok()
                     {
                         let first = vm.page_address(region.start()).ok_or(SvcError::Conflict)?;
@@ -3148,7 +3296,9 @@ impl Vm<'_> {
                 }
             }
             if bounded {
-                self.header.backings.retire_all_step(ledger, self.subject())?;
+                self.header
+                    .backings
+                    .retire_all_step(ledger, self.subject())?;
             } else {
                 self.header.backings.retire_all(ledger, self.subject())?;
             }

@@ -14,13 +14,45 @@ pub struct TimerArm {
     pub deadline_ns: u64,
     pub programmed_ns: u64,
     pub policy_version: u64,
+    /// Per-registration arm generation. It strictly increases on every
+    /// successful arm (including a re-arm after cancel) and never restarts
+    /// for the timer slot, so closing and re-registering the same key cannot
+    /// make an old callback match a newer arm.
+    pub arm_generation: u64,
+}
+/// Lifecycle of one registration. The F09 design names the transition
+/// ARMED -> FIRING -> TERMINAL and lets cancel/close move FIRING to PENDING;
+/// a registration is only retired (removed) after its in-flight callback has
+/// been completed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimerState {
+    /// Registered, no arm outstanding.
+    Idle,
+    Armed,
+    /// The backend accepted `fire`; callback completion is still outstanding.
+    Firing,
+    /// cancel or close arrived while Firing; completion is still outstanding.
+    Pending,
+    /// The callback completed; the registration may be armed again.
+    Terminal,
+    /// An armed timer was cancelled; the registration may be armed again.
+    Cancelled,
+}
+/// Result of closing one registration. `Draining` means rearm is already
+/// closed but retirement must wait for `complete_fire` of the pending arm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimerClose {
+    Closed,
+    Draining,
 }
 pub trait TimerBackend {
     /// Err preserves the preceding hardware arm, if any.
     fn arm(&mut self, arm: TimerArm) -> Result<(), Error>;
+    /// Err leaves the preceding arm and the registration usable, so cancel and
+    /// close can be retried.
     fn cancel(&mut self, key: ObjectKey) -> Result<(), Error>;
     /// Err has not delivered the callback; the timer remains due for retry.
-    fn fire(&mut self, key: ObjectKey) -> Result<(), Error>;
+    fn fire(&mut self, arm: TimerArm) -> Result<(), Error>;
 }
 #[derive(Clone, Copy)]
 struct Timer {
@@ -28,9 +60,22 @@ struct Timer {
     class: TimerClass,
     slack: u64,
     arm: Option<TimerArm>,
+    // Persists across cancel and expiry: a later arm must not reuse an older
+    // callback's generation.
+    arm_generation: u64,
+    state: TimerState,
+    // Set by close: no further arm is accepted for this registration.
+    rearm_closed: bool,
+    // Set with Pending when close (not plain cancel) is waiting for drain.
+    retiring: bool,
 }
 pub struct Timers {
     entries: [Option<Timer>; TIMER_CAPACITY],
+    // Per-slot arm generation. It survives cancellation, expiry, close and
+    // re-registration of the slot, so a late completion cannot alias a new arm.
+    // A slot whose counter reaches u64::MAX is permanently unusable: the
+    // counter is never wrapped and register must not hand the slot out again.
+    generations: [u64; TIMER_CAPACITY],
     stamp: PolicyStamp,
     coalesce_us: u16,
     now: u64,
@@ -49,6 +94,7 @@ impl Timers {
     pub const fn new() -> Self {
         Self {
             entries: [None; TIMER_CAPACITY],
+            generations: [0; TIMER_CAPACITY],
             stamp: PolicyStamp {
                 version: 0,
                 snapshot_ns: 0,
@@ -91,16 +137,23 @@ impl Timers {
         if self.entries.iter().flatten().any(|e| e.key.id == key.id) {
             return Err(Error::Exists);
         }
-        let slot = self
-            .entries
-            .iter_mut()
-            .find(|e| e.is_none())
-            .ok_or(Error::Capacity)?;
-        *slot = Some(Timer {
+        // A free slot whose arm-generation counter is exhausted is skipped:
+        // handing it out would produce a registration that can never be armed
+        // (and restarting the counter would alias a live older callback).
+        let Some(i) = (0..TIMER_CAPACITY)
+            .find(|&i| self.entries[i].is_none() && self.generations[i] != u64::MAX)
+        else {
+            return Err(Error::Capacity);
+        };
+        self.entries[i] = Some(Timer {
             key,
             class,
             slack: slack_ns,
             arm: None,
+            arm_generation: 0,
+            state: TimerState::Idle,
+            rearm_closed: false,
+            retiring: false,
         });
         Ok(())
     }
@@ -130,9 +183,19 @@ impl Timers {
         now: u64,
         backend: &mut impl TimerBackend,
     ) -> Result<TimerArm, Error> {
+        // A slot that already used u64::MAX generations returns Overflow: the
+        // counter is never wrapped to zero and no old generation is reused.
+        // The check is before backend.arm, so an existing arm, its state and
+        // its generation stay intact and its callback can still drain.
         self.time(now)?;
         let i = self.index(key)?;
         let entry = self.entries[i].unwrap();
+        if entry.rearm_closed {
+            return Err(Error::Stale);
+        }
+        if entry.state == TimerState::Pending {
+            return Err(Error::Busy);
+        }
         let live = entry.class == TimerClass::Soft && self.stamp.live(now);
         let quantum = if live {
             u64::from(self.coalesce_us) * 1000
@@ -149,24 +212,113 @@ impl Timers {
         } else {
             deadline
         };
+        let generation = self.generations[i].checked_add(1).ok_or(Error::Overflow)?;
         let arm = TimerArm {
             key,
             deadline_ns: deadline,
             programmed_ns: programmed,
             policy_version: if live { self.stamp.version } else { 0 },
+            arm_generation: generation,
         };
         backend.arm(arm)?;
-        self.entries[i].as_mut().unwrap().arm = Some(arm);
+        self.generations[i] = generation;
+        let entry = self.entries[i].as_mut().unwrap();
+        entry.arm = Some(arm);
+        entry.arm_generation = arm.arm_generation;
+        entry.state = TimerState::Armed;
         Ok(arm)
     }
     pub fn cancel(&mut self, key: ObjectKey, backend: &mut impl TimerBackend) -> Result<(), Error> {
         let i = self.index(key)?;
-        if self.entries[i].unwrap().arm.is_none() {
-            return Ok(());
+        match self.entries[i].unwrap().state {
+            TimerState::Armed => {
+                backend.cancel(key)?;
+                let entry = self.entries[i].as_mut().unwrap();
+                entry.arm = None;
+                entry.state = TimerState::Cancelled;
+            }
+            TimerState::Firing => {
+                // A callback that is already dispatched cannot be stopped;
+                // cancel records the pending drain instead.
+                self.entries[i].as_mut().unwrap().state = TimerState::Pending;
+            }
+            _ => {}
         }
-        backend.cancel(key)?;
-        self.entries[i].as_mut().unwrap().arm = None;
         Ok(())
+    }
+    /// Close the rearm path and either retire the registration now or report
+    /// that an already accepted callback must drain first. A later arm for a
+    /// closed registration is rejected with Error::Stale.
+    ///
+    /// Closing an `Armed` registration has one fallible step, the backend
+    /// cancel. No close state is committed before it succeeds: on Err the
+    /// entry is still exactly Armed (same arm, generation and open rearm), so
+    /// the caller can retry close or keep using the timer.
+    pub fn close(
+        &mut self,
+        key: ObjectKey,
+        backend: &mut impl TimerBackend,
+    ) -> Result<TimerClose, Error> {
+        let i = self.index(key)?;
+        match self.entries[i].unwrap().state {
+            TimerState::Firing | TimerState::Pending => {
+                let entry = self.entries[i].as_mut().unwrap();
+                entry.rearm_closed = true;
+                entry.state = TimerState::Pending;
+                entry.retiring = true;
+                Ok(TimerClose::Draining)
+            }
+            TimerState::Armed => {
+                // Commit nothing before the only fallible step succeeds.
+                backend.cancel(key)?;
+                self.entries[i] = None;
+                Ok(TimerClose::Closed)
+            }
+            _ => {
+                self.entries[i] = None;
+                Ok(TimerClose::Closed)
+            }
+        }
+    }
+    /// Report completion (or suppression) of one accepted callback. The
+    /// generation must still be the registration's latest one; a superseded
+    /// arm is rejected so it cannot alter a newer arm. A close waiting in
+    /// Pending retires the registration here.
+    pub fn complete_fire(&mut self, key: ObjectKey, generation: u64) -> Result<(), Error> {
+        let i = self.index(key)?;
+        let entry = self.entries[i].as_mut().unwrap();
+        if entry.arm_generation != generation {
+            return Err(Error::Stale);
+        }
+        let retire = match entry.state {
+            TimerState::Firing => {
+                entry.state = TimerState::Terminal;
+                entry.arm = None;
+                false
+            }
+            TimerState::Pending => {
+                entry.arm = None;
+                if entry.retiring {
+                    true
+                } else {
+                    entry.state = TimerState::Cancelled;
+                    false
+                }
+            }
+            _ => return Err(Error::Stale),
+        };
+        if retire {
+            self.entries[i] = None;
+        }
+        Ok(())
+    }
+    /// Current lifecycle state, or None after the registration was retired.
+    pub fn state(&self, key: ObjectKey) -> Option<TimerState> {
+        self.entries
+            .iter()
+            .flatten()
+            .find(|entry| entry.key == key)
+            .map(|entry| entry.state)
     }
     /// Bound backend callback attempts, including backpressure; the returned
     /// count is successful deliveries only. A failed attempt retains its arm.
@@ -188,6 +340,9 @@ impl Timers {
             let Some(entry) = self.entries[i] else {
                 continue;
             };
+            if entry.state != TimerState::Armed {
+                continue;
+            }
             let Some(arm) = entry.arm else {
                 continue;
             };
@@ -195,12 +350,18 @@ impl Timers {
                 continue;
             }
             attempted += 1;
-            match backend.fire(entry.key) {
+            self.entries[i].as_mut().unwrap().state = TimerState::Firing;
+            match backend.fire(arm) {
                 Ok(()) => {}
-                Err(Error::Busy | Error::Again) => continue,
-                Err(e) => return Err(e),
+                Err(Error::Busy | Error::Again) => {
+                    self.entries[i].as_mut().unwrap().state = TimerState::Armed;
+                    continue;
+                }
+                Err(e) => {
+                    self.entries[i].as_mut().unwrap().state = TimerState::Armed;
+                    return Err(e);
+                }
             }
-            self.entries[i].as_mut().unwrap().arm = None;
             fired += 1;
             self.wakeups = self.wakeups.saturating_add(1);
             self.late_ns = self
@@ -214,6 +375,28 @@ impl Timers {
             }
         }
         Ok(fired)
+    }
+    /// The generation of the most recent successful arm for this key. This
+    /// remains readable after expiry so a queued callback can be checked
+    /// against the generation that produced it.
+    pub fn generation(&self, key: ObjectKey) -> Option<u64> {
+        self.entries
+            .iter()
+            .flatten()
+            .find(|entry| entry.key == key)
+            .map(|entry| entry.arm_generation)
+    }
+    /// Whether a queued callback from this exact generation may still notify.
+    /// A plain cancel during Firing keeps Pending: it cannot undo a callback
+    /// that was already dispatched. A close closes delivery as well and only
+    /// waits for the drain of the outstanding callback.
+    pub fn delivery_permitted(&self, key: ObjectKey, generation: u64) -> bool {
+        let Some(entry) = self.entries.iter().flatten().find(|entry| entry.key == key) else {
+            return false;
+        };
+        entry.arm_generation == generation
+            && matches!(entry.state, TimerState::Firing | TimerState::Pending)
+            && !entry.retiring
     }
     pub fn registered(&self) -> usize {
         self.entries.iter().flatten().count()
@@ -236,5 +419,152 @@ impl Timers {
             self.soft_wakeups,
             self.slack_overruns,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::vec::Vec;
+
+    #[derive(Default)]
+    struct Backend {
+        arms: Vec<TimerArm>,
+        fired: Vec<(ObjectKey, u64)>,
+        cancels: Vec<ObjectKey>,
+    }
+
+    impl TimerBackend for Backend {
+        fn arm(&mut self, arm: TimerArm) -> Result<(), Error> {
+            self.arms.push(arm);
+            Ok(())
+        }
+        fn cancel(&mut self, key: ObjectKey) -> Result<(), Error> {
+            self.cancels.push(key);
+            Ok(())
+        }
+        fn fire(&mut self, arm: TimerArm) -> Result<(), Error> {
+            self.fired.push((arm.key, arm.arm_generation));
+            Ok(())
+        }
+    }
+
+    fn key(id: u64) -> ObjectKey {
+        ObjectKey { id, generation: 1 }
+    }
+
+    // Unit tests can seed the private per-slot counter at the end of its range
+    // instead of iterating through 2^64 arms.
+    #[test]
+    fn timer_generation_wrap_is_refused_and_old_callback_drains_separately() {
+        let mut timers = Timers::new();
+        let mut backend = Backend::default();
+        let timer = key(9700);
+        timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+        let slot = timers.index(timer).unwrap();
+        timers.generations[slot] = u64::MAX - 1;
+
+        let last = timers.arm(timer, 10, 0, &mut backend).unwrap();
+        assert_eq!(last.arm_generation, u64::MAX);
+        assert_eq!(timers.poll(10, 1, &mut backend), Ok(1));
+        assert_eq!(timers.state(timer), Some(TimerState::Firing));
+        assert!(timers.delivery_permitted(timer, u64::MAX));
+
+        // The next arm would have to wrap to generation 0. It is refused
+        // before the backend call and the live callback is left untouched.
+        assert_eq!(
+            timers.arm(timer, 20, 10, &mut backend),
+            Err(Error::Overflow)
+        );
+        assert_eq!(backend.arms.len(), 1);
+        assert_eq!(timers.state(timer), Some(TimerState::Firing));
+        assert_eq!(timers.generation(timer), Some(u64::MAX));
+        assert!(timers.delivery_permitted(timer, u64::MAX));
+        assert_eq!(timers.complete_fire(timer, 0), Err(Error::Stale));
+
+        // The old callback is drained by its own exact generation.
+        assert_eq!(timers.complete_fire(timer, u64::MAX), Ok(()));
+        assert_eq!(timers.state(timer), Some(TimerState::Terminal));
+        assert!(!timers.delivery_permitted(timer, u64::MAX));
+        assert_eq!(
+            timers.arm(timer, 30, 11, &mut backend),
+            Err(Error::Overflow)
+        );
+        assert_eq!(backend.arms.len(), 1);
+        assert_eq!(timers.close(timer, &mut backend), Ok(TimerClose::Closed));
+        assert_eq!(timers.registered(), 0);
+        assert_eq!(timers.close(timer, &mut backend), Err(Error::Stale));
+
+        // The exhausted slot is not reused by register. A fresh slot arms at
+        // generation 1 and cannot be completed by the old MAX generation.
+        let other = key(9701);
+        timers.register(other, TimerClass::HardDeadline, 0).unwrap();
+        assert_ne!(timers.index(other).unwrap(), slot);
+        let next = timers.arm(other, 20, 12, &mut backend).unwrap();
+        assert_eq!(next.arm_generation, 1);
+        assert_eq!(timers.complete_fire(other, u64::MAX), Err(Error::Stale));
+        assert_eq!(timers.state(other), Some(TimerState::Armed));
+    }
+
+    #[test]
+    fn timer_generation_wrap_skips_a_free_but_exhausted_slot_on_register() {
+        let mut timers = Timers::new();
+        timers.generations[0] = u64::MAX;
+        let timer = key(9710);
+        timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+        assert_eq!(timers.index(timer), Ok(1));
+    }
+
+    #[test]
+    fn timer_generation_wrap_capacity_is_refused_when_every_slot_is_exhausted() {
+        let mut timers = Timers::new();
+        timers.generations = [u64::MAX; TIMER_CAPACITY];
+        assert_eq!(
+            timers.register(key(9720), TimerClass::HardDeadline, 0),
+            Err(Error::Capacity)
+        );
+        timers.generations[TIMER_CAPACITY - 1] = 0;
+        timers
+            .register(key(9720), TimerClass::HardDeadline, 0)
+            .unwrap();
+        assert_eq!(timers.index(key(9720)), Ok(TIMER_CAPACITY - 1));
+    }
+
+    #[test]
+    fn timer_generation_wrap_armed_overflow_keeps_the_arm_and_unregister_never_frees_the_slot() {
+        let mut timers = Timers::new();
+        let mut backend = Backend::default();
+        let timer = key(9730);
+        timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+        let slot = timers.index(timer).unwrap();
+        timers.generations[slot] = u64::MAX - 1;
+
+        let last = timers.arm(timer, 10, 0, &mut backend).unwrap();
+        assert_eq!(last.arm_generation, u64::MAX);
+        // Still Armed (no callback dispatched): the refused re-arm runs
+        // before backend.arm and keeps the existing arm and its generation.
+        assert_eq!(timers.arm(timer, 20, 1, &mut backend), Err(Error::Overflow));
+        assert_eq!(timers.state(timer), Some(TimerState::Armed));
+        assert_eq!(timers.generation(timer), Some(u64::MAX));
+        assert_eq!(backend.arms.len(), 1);
+
+        assert_eq!(timers.poll(10, 1, &mut backend), Ok(1));
+        assert!(timers.delivery_permitted(timer, u64::MAX));
+        assert_eq!(timers.complete_fire(timer, u64::MAX), Ok(()));
+        assert_eq!(timers.state(timer), Some(TimerState::Terminal));
+        // A plain unregister (not only close) must not hand this exhausted
+        // slot out again: the next registration gets another slot.
+        assert_eq!(timers.unregister(timer), Ok(()));
+        let other = key(9731);
+        timers.register(other, TimerClass::HardDeadline, 0).unwrap();
+        assert_ne!(timers.index(other).unwrap(), slot);
+        assert_eq!(
+            timers
+                .arm(other, 30, 20, &mut backend)
+                .unwrap()
+                .arm_generation,
+            1
+        );
     }
 }

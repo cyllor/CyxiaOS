@@ -3,6 +3,8 @@
 //! issuance requires a confirmed durable boot, actual role registry and
 //! the independently signed startup catalog. This module covers static
 //! control roots, not general business object creation/derived-cap graph.
+#[cfg(feature = "v040-cap-validate-bridge-trial")]
+use super::cap_family_v1::{FamilyDenial, RootRevocation};
 #[cfg(feature = "unified-cpu-pool")]
 use super::unified_cap_publish::{
     AuthorityEpoch, CpuPlacement, CurrentAuthorityEpoch, RevocationState, UseObservation,
@@ -381,6 +383,48 @@ pub struct CurrentCapabilityUse {
     /// Highest fenced/revoked holder generation, if any.
     pub holder_fence: Option<Identity>,
 }
+/// Default-enabled F13 candidate (catalog signed builds only): table-owned
+/// root revocation state for one issued static-capability row.
+///
+/// This is candidate single-owner state only. It is not durable and is not
+/// linearized across CPUs. `record_watermark` is the root watermark at which
+/// the row's current record generation was issued: after a `revoke` bump it
+/// stays behind, so the old record generation cannot obtain a new use. A
+/// future protected reissue path (not modelled here) would have to advance
+/// it alongside a new record generation.
+#[cfg(feature = "v040-cap-validate-bridge-trial")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StaticRootRevocationState {
+    root: RootRevocation,
+    record_watermark: u64,
+}
+
+#[cfg(feature = "v040-cap-validate-bridge-trial")]
+impl StaticRootRevocationState {
+    pub const fn root_cap_id(&self) -> u64 {
+        self.root.root_cap_id()
+    }
+
+    /// Current root revocation watermark.
+    pub const fn watermark(&self) -> u64 {
+        self.root.generation()
+    }
+
+    /// Root watermark at which the row's current record generation was
+    /// issued.
+    pub const fn record_watermark(&self) -> u64 {
+        self.record_watermark
+    }
+
+    pub const fn is_closed(&self) -> bool {
+        self.root.is_closed()
+    }
+
+    pub const fn root(&self) -> &RootRevocation {
+        &self.root
+    }
+}
+
 /// Preallocated table. Retired records are tombstones until boot ends;
 /// no slot reuse or old-generation handle resurrection.
 pub struct StaticControlCaps<const N: usize> {
@@ -389,6 +433,11 @@ pub struct StaticControlCaps<const N: usize> {
     rows: [Option<Entry>; N],
     // Fixed role identities, independent of whether a root was ever issued.
     fenced: [Option<Identity>; rm::ROLE_COUNT],
+    /// Default-enabled F13 candidate (catalog signed builds only): per-row
+    /// root revocation watermark state. Only a candidate single owner; not
+    /// durable and not cross-CPU linearized.
+    #[cfg(feature = "v040-cap-validate-bridge-trial")]
+    root_revocations: [Option<StaticRootRevocationState>; N],
 }
 impl<const N: usize> StaticControlCaps<N> {
     pub fn new(policy: &ConfirmedBootPolicy<'_>) -> Self {
@@ -397,6 +446,8 @@ impl<const N: usize> StaticControlCaps<N> {
             config_digest: policy.config_digest(),
             rows: [None; N],
             fenced: [None; rm::ROLE_COUNT],
+            #[cfg(feature = "v040-cap-validate-bridge-trial")]
+            root_revocations: [None; N],
         }
     }
     fn check_policy(&self, policy: &ConfirmedBootPolicy<'_>) -> Result<(), Error> {
@@ -451,6 +502,15 @@ impl<const N: usize> StaticControlCaps<N> {
         let index = u32::try_from(at).map_err(|_| Error::Capacity)?;
         verify_catalog_and_object(label, &r)?;
         self.rows[at] = Some(Entry { label, record: r });
+        #[cfg(feature = "v040-cap-validate-bridge-trial")]
+        {
+            // Candidate initial watermark for a freshly issued root record
+            // generation. This is not a wire field or a new permission bit.
+            self.root_revocations[at] = Some(StaticRootRevocationState {
+                root: RootRevocation::new(r.cap_id, 1),
+                record_watermark: 1,
+            });
+        }
         Ok((1u64 << 32) | u64::from(index))
     }
     /// Actual catalog/target owner validates the exact root grant and object
@@ -529,6 +589,18 @@ impl<const N: usize> StaticControlCaps<N> {
     /// Production lookup also checks the current confirmed durable epoch,
     /// signed configuration, and actual manifest. A stale in-memory root
     /// or a transaction whose outcome is UNKNOWN cannot reopen authority.
+    ///
+    /// With the `v040-cap-validate-bridge-trial` feature (the kernel default
+    /// enables it through `v040-cap-validate-native-gate-trial`; catalog
+    /// signed builds only), a successful non-unified lookup of one of the
+    /// three snapshot-view labels is additionally rechecked by the candidate
+    /// `cap_validate_bridge_v040` gate against the current table row and its
+    /// table-owned revocation watermark. The successful
+    /// `lookup_current_unified` / `lookup_current_authorized` paths apply the
+    /// same candidate wrap after their own checks when both
+    /// `unified-cpu-pool` and this feature are enabled. This candidate wrap
+    /// adds a check only (no new authority) and is not the final atomic
+    /// admission of a real F13 gate.
     #[allow(clippy::too_many_arguments)]
     pub fn lookup_current(
         &self,
@@ -557,7 +629,7 @@ impl<const N: usize> StaticControlCaps<N> {
         #[cfg(not(feature = "unified-cpu-pool"))]
         {
             self.check_policy(policy)?;
-            self.lookup(holder, cpu, handle, label, target, |r| {
+            let record = self.lookup(holder, cpu, handle, label, target, |r| {
                 let (role, authority, _, _) = label.requirement(r.source_role)?;
                 if policy.service_generation(role)? != holder.generation {
                     return Err(Error::Stale);
@@ -566,8 +638,45 @@ impl<const N: usize> StaticControlCaps<N> {
                     .can_act(role, holder, authority, cpu)
                     .map_err(|_| Error::Unauthorized)?;
                 verify_live(r)
-            })
+            })?;
+            // Default-enabled F13 candidate wrap for snapshot-view labels;
+            // see `recheck_current_snapshot_view`.
+            #[cfg(feature = "v040-cap-validate-bridge-trial")]
+            if matches!(
+                label,
+                Label::OperationsView | Label::SecurityView | Label::ControllerView
+            ) {
+                self.recheck_current_snapshot_view(holder, handle, target)?;
+            }
+            Ok(record)
         }
+    }
+    /// Default-enabled F13 candidate wrap (catalog signed builds only).
+    ///
+    /// Called only after every old `lookup_current`,
+    /// `lookup_current_unified` or `lookup_current_authorized` check has
+    /// passed and only for the three snapshot-view labels. Re-reads the
+    /// current table row and table-owned watermark through the candidate
+    /// gate, validates and admits. It adds a check only: no permit is
+    /// returned, no new use is granted, and this is not the final atomic
+    /// admission of a real F13 gate.
+    #[cfg(feature = "v040-cap-validate-bridge-trial")]
+    fn recheck_current_snapshot_view(
+        &self,
+        holder: Identity,
+        handle: u64,
+        target: Identity,
+    ) -> Result<(), Error> {
+        use super::cap_validate_bridge_v040::BridgeDenial;
+        let gate = self
+            .static_root_gate_current(handle)
+            .map_err(BridgeDenial::as_error)?;
+        let permit = self
+            .validate_static_root_current(&gate, holder, handle, target, SNAPSHOT_READ)
+            .map_err(BridgeDenial::as_error)?;
+        self.admit_static_root_current(&gate, &permit, handle)
+            .map_err(BridgeDenial::as_error)?;
+        Ok(())
     }
     /// Default-off candidate lookup path: the authority decision comes from
     /// `unified_cap_publish` (holder identity/generation, capability and
@@ -579,6 +688,12 @@ impl<const N: usize> StaticControlCaps<N> {
     /// existing `lookup_current` passes the confirmed boot epoch and the
     /// record-state revocation check through this path, with the legacy CPU0
     /// predicate retained as its placement input.
+    ///
+    /// With `v040-cap-validate-bridge-trial`, a successful lookup of one of
+    /// the three snapshot-view labels is additionally validated and admitted
+    /// through the same candidate table-owned-watermark gate as
+    /// `lookup_current`, after every check above has passed. The wrap can
+    /// only add a refusal.
     #[cfg(feature = "unified-cpu-pool")]
     #[allow(clippy::too_many_arguments)]
     pub fn lookup_current_unified(
@@ -593,7 +708,7 @@ impl<const N: usize> StaticControlCaps<N> {
         verify_live: impl FnOnce(&CapRecordV3) -> Result<(), Error>,
     ) -> Result<CapRecordV3, Error> {
         self.check_policy(policy)?;
-        self.lookup_unified(holder, handle, label, target, context, |r| {
+        let record = self.lookup_unified(holder, handle, label, target, context, |r| {
             let (role, authority, _, _) = label.requirement(r.source_role)?;
             if policy.service_generation(role)? != holder.generation {
                 return Err(Error::Stale);
@@ -602,7 +717,15 @@ impl<const N: usize> StaticControlCaps<N> {
                 .can_act_authority(role, holder, authority)
                 .map_err(|_| Error::Unauthorized)?;
             verify_live(r)
-        })
+        })?;
+        #[cfg(feature = "v040-cap-validate-bridge-trial")]
+        if matches!(
+            label,
+            Label::OperationsView | Label::SecurityView | Label::ControllerView
+        ) {
+            self.recheck_current_snapshot_view(holder, handle, target)?;
+        }
+        Ok(record)
     }
     /// Default-off `unified-cpu-pool` candidate lookup used by the IPC SVC
     /// adapter under that feature only. It keeps the legacy durable policy,
@@ -612,6 +735,11 @@ impl<const N: usize> StaticControlCaps<N> {
     /// `lookup_current` is unchanged and remains the default path; its
     /// feature-on branch fails closed because it has no independent authority
     /// epoch observation input.
+    ///
+    /// With `v040-cap-validate-bridge-trial`, the success path for one of
+    /// the three snapshot-view labels also runs the candidate
+    /// table-owned-watermark gate validate/admit after all checks above; it
+    /// can only add a refusal.
     #[cfg(feature = "unified-cpu-pool")]
     #[allow(clippy::too_many_arguments)]
     pub fn lookup_current_authorized(
@@ -671,6 +799,13 @@ impl<const N: usize> StaticControlCaps<N> {
             placement,
         )?;
         verify_live(&record)?;
+        #[cfg(feature = "v040-cap-validate-bridge-trial")]
+        if matches!(
+            label,
+            Label::OperationsView | Label::SecurityView | Label::ControllerView
+        ) {
+            self.recheck_current_snapshot_view(holder, handle, target)?;
+        }
         Ok(record)
     }
     #[cfg(feature = "unified-cpu-pool")]
@@ -793,6 +928,119 @@ impl<const N: usize> StaticControlCaps<N> {
             e.record.state = 3;
         }
         Ok(())
+    }
+
+    /// Candidate-only read seam for the F13 `CapabilityValidate` bridge.
+    ///
+    /// Feature-gated by `v040-cap-validate-bridge-trial`, which the kernel
+    /// default enables (catalog signed builds only). It reads the current
+    /// table row's record and label into a value; the bridge gate still
+    /// checks the holder, target, rights and the table-owned current
+    /// watermark. This is not an authorization decision, and its non-test
+    /// callers are the feature-gated snapshot-view candidate wraps on the
+    /// `lookup_current` (non-unified) success path and, with
+    /// `unified-cpu-pool`, on the `lookup_current_unified` /
+    /// `lookup_current_authorized` success paths.
+    ///
+    /// The handle's low 32 bits select a row and its high 32 bits must match
+    /// the current record generation. A missing row or a mismatched generation
+    /// is refused. The returned snapshot is not a lease or a durable
+    /// observation.
+    #[cfg(feature = "v040-cap-validate-bridge-trial")]
+    pub fn current_static_root_observation(
+        &self,
+        handle: u64,
+    ) -> Result<super::cap_validate_bridge_v040::StaticRootObservation, Error> {
+        let entry = self
+            .rows
+            .get(handle as u32 as usize)
+            .and_then(Option::as_ref)
+            .ok_or(Error::Unauthorized)?;
+        let record = entry.record;
+        if handle >> 32 != record.record_generation {
+            return Err(Error::Stale);
+        }
+        Ok(super::cap_validate_bridge_v040::StaticRootObservation::new(
+            handle,
+            record,
+            entry.label,
+        ))
+    }
+
+    /// Candidate-only protected root revocation snapshot for one row.
+    ///
+    /// This reads the table's current watermark state, not a copy held by a
+    /// caller gate. `record_watermark` is the watermark at which the row's
+    /// current record generation was issued; after `revoke` bumps the
+    /// watermark the old record generation is refused for new use. It is a
+    /// value snapshot from a candidate single owner, not durable and not
+    /// linearized across CPUs.
+    #[cfg(feature = "v040-cap-validate-bridge-trial")]
+    pub fn current_static_root_revocation(
+        &self,
+        handle: u64,
+    ) -> Result<StaticRootRevocationState, Error> {
+        self.static_root_revocation(handle).copied()
+    }
+
+    /// Current protected root watermark for one row.
+    #[cfg(feature = "v040-cap-validate-bridge-trial")]
+    pub fn current_static_root_watermark(&self, handle: u64) -> Result<u64, Error> {
+        Ok(self.static_root_revocation(handle)?.watermark())
+    }
+
+    #[cfg(feature = "v040-cap-validate-bridge-trial")]
+    fn static_root_revocation(&self, handle: u64) -> Result<&StaticRootRevocationState, Error> {
+        let at = handle as u32 as usize;
+        let entry = self
+            .rows
+            .get(at)
+            .and_then(Option::as_ref)
+            .ok_or(Error::Unauthorized)?;
+        if handle >> 32 != entry.record.record_generation {
+            return Err(Error::Stale);
+        }
+        let state = self
+            .root_revocations
+            .get(at)
+            .and_then(Option::as_ref)
+            .ok_or(Error::Unauthorized)?;
+        if state.root_cap_id() != entry.record.cap_id {
+            return Err(Error::Unauthorized);
+        }
+        Ok(state)
+    }
+
+    /// Candidate-only explicit root revocation, owned by the table.
+    ///
+    /// Advances only this row's protected watermark with checked arithmetic
+    /// and returns its new value. At `u64::MAX` the root is permanently
+    /// closed and `Error::Exhausted` is returned: the watermark never wraps
+    /// to zero and no later use can revalidate. A bump also leaves the row's
+    /// `record_watermark` behind, so its old record generation is refused
+    /// for new use. This is a `&mut self` candidate single-owner operation:
+    /// not durable, not linearized across CPUs, and without a reissue path.
+    #[cfg(feature = "v040-cap-validate-bridge-trial")]
+    pub fn revoke_static_root_current(&mut self, handle: u64) -> Result<u64, Error> {
+        let at = handle as u32 as usize;
+        let entry = self
+            .rows
+            .get(at)
+            .and_then(Option::as_ref)
+            .ok_or(Error::Unauthorized)?;
+        if handle >> 32 != entry.record.record_generation {
+            return Err(Error::Stale);
+        }
+        let cap_id = entry.record.cap_id;
+        let state = self
+            .root_revocations
+            .get_mut(at)
+            .and_then(Option::as_mut)
+            .ok_or(Error::Unauthorized)?;
+        if state.root_cap_id() != cap_id {
+            return Err(Error::Unauthorized);
+        }
+        state.root.revoke().map_err(FamilyDenial::as_error)
     }
 }
 
@@ -935,6 +1183,8 @@ mod tests {
             config_digest: [0; 32],
             rows: [None; 2],
             fenced: [None; rm::ROLE_COUNT],
+            #[cfg(feature = "v040-cap-validate-bridge-trial")]
+            root_revocations: [None; 2],
         };
         assert_eq!(
             table.fence_registered(&m, r.holder, |_| Err(Error::Unknown)),
@@ -979,6 +1229,8 @@ mod tests {
             config_digest: [0; 32],
             rows: [None; 3],
             fenced: [None; rm::ROLE_COUNT],
+            #[cfg(feature = "v040-cap-validate-bridge-trial")]
+            root_revocations: [None; 3],
         };
         for i in 0..3u64 {
             let record = CapRecordV3 {
@@ -1044,6 +1296,8 @@ mod tests {
             config_digest: [0; 32],
             rows: [None; 2],
             fenced: [None; rm::ROLE_COUNT],
+            #[cfg(feature = "v040-cap-validate-bridge-trial")]
+            root_revocations: [None; 2],
         };
         let wrong = CapRecordV3 {
             holder: m.members[0].actor,
@@ -1210,6 +1464,8 @@ mod tests {
             config_digest: [0; 32],
             rows: [None; 2],
             fenced: [None; rm::ROLE_COUNT],
+            #[cfg(feature = "v040-cap-validate-bridge-trial")]
+            root_revocations: [None; 2],
         };
         let h = table
             .issue_checked(m, Label::Publish, r, |_, _| Ok(()))
@@ -1382,5 +1638,501 @@ mod tests {
             table.lookup_unified(r.holder, h, Label::Publish, r.target, live, |_| panic!()),
             Err(Error::Stale)
         );
+    }
+
+    #[cfg(feature = "v040-cap-validate-bridge-trial")]
+    mod f13_static_root_current_table {
+        use super::*;
+        use crate::security::cap_family_v1::{FamilyDenial, RootRevocation};
+        use crate::security::cap_validate_bridge_v040::{BridgeDenial, StaticRootCandidateGate};
+
+        const INITIAL_WATERMARK: u64 = 1;
+
+        fn snapshot_root_for(role: Role, cap_id: u64, target_id: u64) -> CapRecordV3 {
+            let m = manifest();
+            let holder = m
+                .members
+                .iter()
+                .find(|member| member.role == role)
+                .unwrap()
+                .actor;
+            CapRecordV3 {
+                cap_id,
+                holder,
+                target: Identity {
+                    id: target_id,
+                    generation: 5,
+                },
+                parent_cap_id: 0,
+                parent_generation: 0,
+                deny_generation: 1,
+                rights: SNAPSHOT_READ,
+                object_kind: 12,
+                state: 1,
+                depth: 0,
+                source_role: u32::from(role.id()),
+                owner_group: u32::MAX,
+                record_generation: 1,
+            }
+        }
+
+        fn snapshot_root() -> CapRecordV3 {
+            snapshot_root_for(Role::Operations, 0x510, 44)
+        }
+
+        fn empty_table() -> StaticControlCaps<2> {
+            StaticControlCaps::<2> {
+                boot: 1,
+                config_digest: [0; 32],
+                rows: [None; 2],
+                fenced: [None; rm::ROLE_COUNT],
+                root_revocations: [None; 2],
+            }
+        }
+
+        fn snapshot_table() -> (StaticControlCaps<2>, CapRecordV3, u64) {
+            let m = manifest();
+            let record = snapshot_root();
+            let mut table = empty_table();
+            let handle = table
+                .issue_checked(&m, Label::OperationsView, record, |_, _| Ok(()))
+                .unwrap();
+            (table, record, handle)
+        }
+
+        fn two_root_table() -> (StaticControlCaps<2>, CapRecordV3, u64, CapRecordV3, u64) {
+            let m = manifest();
+            let operations = snapshot_root();
+            let security = snapshot_root_for(Role::Security, 0x511, 45);
+            let mut table = empty_table();
+            let operations_handle = table
+                .issue_checked(&m, Label::OperationsView, operations, |_, _| Ok(()))
+                .unwrap();
+            let security_handle = table
+                .issue_checked(&m, Label::SecurityView, security, |_, _| Ok(()))
+                .unwrap();
+            (
+                table,
+                operations,
+                operations_handle,
+                security,
+                security_handle,
+            )
+        }
+
+        fn gate(table: &StaticControlCaps<2>, handle: u64) -> StaticRootCandidateGate {
+            table.static_root_gate_current(handle).unwrap()
+        }
+
+        #[test]
+        fn current_row_feeds_bridge_and_watermark_is_rechecked() {
+            let (mut table, record, handle) = snapshot_table();
+            let observation = table.current_static_root_observation(handle).unwrap();
+            assert_eq!(observation.label, Label::OperationsView);
+            assert_eq!(observation.record, record);
+            assert_eq!(
+                table.current_static_root_watermark(handle),
+                Ok(INITIAL_WATERMARK)
+            );
+            let state = table.current_static_root_revocation(handle).unwrap();
+            assert_eq!(state.watermark(), INITIAL_WATERMARK);
+            assert_eq!(state.record_watermark(), INITIAL_WATERMARK);
+            let gate = gate(&table, handle);
+
+            let permit = table
+                .validate_static_root_current(
+                    &gate,
+                    record.holder,
+                    handle,
+                    record.target,
+                    SNAPSHOT_READ,
+                )
+                .unwrap();
+            assert_eq!(permit.cap_id(), record.cap_id);
+            assert_eq!(permit.record_generation(), record.record_generation);
+            assert_eq!(permit.root_revocation_generation(), INITIAL_WATERMARK);
+            assert_eq!(
+                table.admit_static_root_current(&gate, &permit, handle),
+                Ok(())
+            );
+
+            // Revocation is now a table-owned `&mut self` operation: it
+            // advances this root's watermark and closes new use of the old
+            // permit and of the old record generation.
+            assert_eq!(
+                table.revoke_static_root_current(handle),
+                Ok(INITIAL_WATERMARK + 1)
+            );
+            assert_eq!(
+                table.current_static_root_watermark(handle),
+                Ok(INITIAL_WATERMARK + 1)
+            );
+            assert_eq!(
+                table.admit_static_root_current(&gate, &permit, handle),
+                Err(BridgeDenial::Family(FamilyDenial::StaleGeneration))
+            );
+            assert_eq!(
+                table.validate_static_root_current(
+                    &gate,
+                    record.holder,
+                    handle,
+                    record.target,
+                    SNAPSHOT_READ,
+                ),
+                Err(BridgeDenial::Family(FamilyDenial::StaleGeneration))
+            );
+
+            // A fresh gate bound to the bumped watermark still cannot use
+            // the old record generation: the protected row marks the
+            // watermark at which that generation was issued.
+            let fresh_observation = table.current_static_root_observation(handle).unwrap();
+            let fresh_gate =
+                StaticRootCandidateGate::new(&fresh_observation, INITIAL_WATERMARK + 1).unwrap();
+            assert_eq!(
+                table.validate_static_root_current(
+                    &fresh_gate,
+                    record.holder,
+                    handle,
+                    record.target,
+                    SNAPSHOT_READ,
+                ),
+                Err(BridgeDenial::Family(FamilyDenial::StaleGeneration))
+            );
+            assert_eq!(
+                table.static_root_gate_current(handle).err(),
+                Some(BridgeDenial::Family(FamilyDenial::StaleGeneration))
+            );
+
+            // The protected watermark keeps advancing; a caller cannot
+            // rewind it through the gate.
+            assert_eq!(
+                table.revoke_static_root_current(handle),
+                Ok(INITIAL_WATERMARK + 2)
+            );
+            assert_eq!(
+                table.current_static_root_watermark(handle),
+                Ok(INITIAL_WATERMARK + 2)
+            );
+            assert_eq!(
+                table.validate_static_root_current(
+                    &gate,
+                    record.holder,
+                    handle,
+                    record.target,
+                    SNAPSHOT_READ,
+                ),
+                Err(BridgeDenial::Family(FamilyDenial::StaleGeneration))
+            );
+        }
+
+        #[test]
+        fn current_row_rejects_stale_handle_and_old_gate_after_generation_advance() {
+            let (mut table, record, handle) = snapshot_table();
+            let old_gate = gate(&table, handle);
+            let slot = handle as u32 as u64;
+
+            // Simulate the table's current row advancing to the next record
+            // generation; the normal issuer only creates generation 1.
+            let next_generation = record.record_generation + 1;
+            table.rows[0].as_mut().unwrap().record.record_generation = next_generation;
+            let next_handle = (next_generation << 32) | slot;
+            let next_observation = table.current_static_root_observation(next_handle).unwrap();
+            assert_eq!(next_observation.record.record_generation, next_generation);
+            let next_gate = gate(&table, next_handle);
+
+            assert_eq!(
+                table.current_static_root_observation(handle),
+                Err(Error::Stale)
+            );
+            assert_eq!(
+                table.validate_static_root_current(
+                    &next_gate,
+                    record.holder,
+                    handle,
+                    record.target,
+                    SNAPSHOT_READ,
+                ),
+                Err(BridgeDenial::Table(Error::Stale))
+            );
+            assert_eq!(
+                table.validate_static_root_current(
+                    &old_gate,
+                    record.holder,
+                    next_handle,
+                    record.target,
+                    SNAPSHOT_READ,
+                ),
+                Err(BridgeDenial::StaleObservation)
+            );
+            assert!(
+                table
+                    .validate_static_root_current(
+                        &next_gate,
+                        record.holder,
+                        next_handle,
+                        record.target,
+                        SNAPSHOT_READ,
+                    )
+                    .is_ok()
+            );
+        }
+
+        #[test]
+        fn current_row_validation_rejects_wrong_holder_target_and_rights() {
+            let (table, record, handle) = snapshot_table();
+            let gate = gate(&table, handle);
+
+            for wrong_holder in [
+                Identity {
+                    id: record.holder.id + 1,
+                    ..record.holder
+                },
+                Identity {
+                    generation: record.holder.generation + 1,
+                    ..record.holder
+                },
+            ] {
+                assert_eq!(
+                    table.validate_static_root_current(
+                        &gate,
+                        wrong_holder,
+                        handle,
+                        record.target,
+                        SNAPSHOT_READ,
+                    ),
+                    Err(BridgeDenial::Family(FamilyDenial::HolderMismatch))
+                );
+            }
+            assert_eq!(
+                table.validate_static_root_current(
+                    &gate,
+                    record.holder,
+                    handle,
+                    Identity {
+                        generation: record.target.generation + 1,
+                        ..record.target
+                    },
+                    SNAPSHOT_READ,
+                ),
+                Err(BridgeDenial::Family(FamilyDenial::StaleObject))
+            );
+            for required_rights in [0, IPC_SEND, SNAPSHOT_READ | IPC_SEND] {
+                assert_eq!(
+                    table.validate_static_root_current(
+                        &gate,
+                        record.holder,
+                        handle,
+                        record.target,
+                        required_rights,
+                    ),
+                    Err(BridgeDenial::Family(FamilyDenial::RightsNotHeld))
+                );
+            }
+            assert!(
+                table
+                    .validate_static_root_current(
+                        &gate,
+                        record.holder,
+                        handle,
+                        record.target,
+                        SNAPSHOT_READ,
+                    )
+                    .is_ok()
+            );
+        }
+
+        #[test]
+        fn revocation_watermark_is_per_root_and_does_not_leak() {
+            let (mut table, operations, operations_handle, security, security_handle) =
+                two_root_table();
+            let operations_gate = gate(&table, operations_handle);
+            let security_gate = gate(&table, security_handle);
+            let operations_permit = table
+                .validate_static_root_current(
+                    &operations_gate,
+                    operations.holder,
+                    operations_handle,
+                    operations.target,
+                    SNAPSHOT_READ,
+                )
+                .unwrap();
+            let security_permit = table
+                .validate_static_root_current(
+                    &security_gate,
+                    security.holder,
+                    security_handle,
+                    security.target,
+                    SNAPSHOT_READ,
+                )
+                .unwrap();
+            assert_eq!(
+                operations_permit.root_revocation_generation(),
+                INITIAL_WATERMARK
+            );
+            assert_eq!(
+                security_permit.root_revocation_generation(),
+                INITIAL_WATERMARK
+            );
+            assert_eq!(
+                table.admit_static_root_current(
+                    &operations_gate,
+                    &operations_permit,
+                    operations_handle
+                ),
+                Ok(())
+            );
+            assert_eq!(
+                table.admit_static_root_current(&security_gate, &security_permit, security_handle),
+                Ok(())
+            );
+
+            assert_eq!(
+                table.revoke_static_root_current(operations_handle),
+                Ok(INITIAL_WATERMARK + 1)
+            );
+            assert_eq!(
+                table.current_static_root_watermark(operations_handle),
+                Ok(INITIAL_WATERMARK + 1)
+            );
+            assert_eq!(
+                table.current_static_root_watermark(security_handle),
+                Ok(INITIAL_WATERMARK)
+            );
+
+            // The revoked root's old permit and old record generation fail.
+            assert_eq!(
+                table.admit_static_root_current(
+                    &operations_gate,
+                    &operations_permit,
+                    operations_handle
+                ),
+                Err(BridgeDenial::Family(FamilyDenial::StaleGeneration))
+            );
+            assert_eq!(
+                table.validate_static_root_current(
+                    &operations_gate,
+                    operations.holder,
+                    operations_handle,
+                    operations.target,
+                    SNAPSHOT_READ,
+                ),
+                Err(BridgeDenial::Family(FamilyDenial::StaleGeneration))
+            );
+            // The sibling root's watermark, permit and validation are intact.
+            assert_eq!(
+                table.admit_static_root_current(&security_gate, &security_permit, security_handle),
+                Ok(())
+            );
+            assert_eq!(
+                table
+                    .validate_static_root_current(
+                        &security_gate,
+                        security.holder,
+                        security_handle,
+                        security.target,
+                        SNAPSHOT_READ,
+                    )
+                    .unwrap()
+                    .cap_id(),
+                security.cap_id
+            );
+            assert_eq!(
+                table
+                    .current_static_root_revocation(security_handle)
+                    .unwrap()
+                    .record_watermark(),
+                INITIAL_WATERMARK
+            );
+
+            // A stale handle cannot revoke the row it used to select.
+            let stale_operations =
+                ((INITIAL_WATERMARK + 1) << 32) | (operations_handle as u32 as u64);
+            assert_eq!(
+                table.revoke_static_root_current(stale_operations),
+                Err(Error::Stale)
+            );
+            assert_eq!(
+                table.current_static_root_watermark(operations_handle),
+                Ok(INITIAL_WATERMARK + 1)
+            );
+
+            assert_eq!(
+                table.revoke_static_root_current(security_handle),
+                Ok(INITIAL_WATERMARK + 1)
+            );
+            assert_eq!(
+                table.validate_static_root_current(
+                    &security_gate,
+                    security.holder,
+                    security_handle,
+                    security.target,
+                    SNAPSHOT_READ,
+                ),
+                Err(BridgeDenial::Family(FamilyDenial::StaleGeneration))
+            );
+            assert_eq!(
+                table.current_static_root_watermark(operations_handle),
+                Ok(INITIAL_WATERMARK + 1)
+            );
+        }
+
+        #[test]
+        fn root_watermark_overflow_closes_the_root_without_wrapping() {
+            let (mut table, record, handle) = snapshot_table();
+            let at = handle as u32 as usize;
+            {
+                let state = table.root_revocations[at].as_mut().unwrap();
+                state.root = RootRevocation::new(record.cap_id, u64::MAX);
+                state.record_watermark = u64::MAX;
+            }
+            assert_eq!(table.current_static_root_watermark(handle), Ok(u64::MAX));
+            let gate = gate(&table, handle);
+            let permit = table
+                .validate_static_root_current(
+                    &gate,
+                    record.holder,
+                    handle,
+                    record.target,
+                    SNAPSHOT_READ,
+                )
+                .unwrap();
+            assert_eq!(permit.root_revocation_generation(), u64::MAX);
+            assert_eq!(
+                table.admit_static_root_current(&gate, &permit, handle),
+                Ok(())
+            );
+
+            assert_eq!(
+                table.revoke_static_root_current(handle),
+                Err(Error::Exhausted)
+            );
+            let state = table.current_static_root_revocation(handle).unwrap();
+            assert!(state.is_closed());
+            assert_eq!(state.watermark(), u64::MAX);
+            assert_eq!(state.record_watermark(), u64::MAX);
+            assert_eq!(table.current_static_root_watermark(handle), Ok(u64::MAX));
+
+            // No wrap to zero and no old use can revalidate.
+            assert_eq!(
+                table.validate_static_root_current(
+                    &gate,
+                    record.holder,
+                    handle,
+                    record.target,
+                    SNAPSHOT_READ,
+                ),
+                Err(BridgeDenial::Family(FamilyDenial::RootClosed))
+            );
+            assert_eq!(
+                table.admit_static_root_current(&gate, &permit, handle),
+                Err(BridgeDenial::Family(FamilyDenial::RootClosed))
+            );
+            assert_eq!(
+                table.static_root_gate_current(handle).err(),
+                Some(BridgeDenial::Family(FamilyDenial::RootClosed))
+            );
+            assert_eq!(table.revoke_static_root_current(handle), Err(Error::Stale));
+            assert_eq!(table.current_static_root_watermark(handle), Ok(u64::MAX));
+        }
     }
 }

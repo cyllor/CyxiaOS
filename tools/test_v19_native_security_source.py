@@ -607,7 +607,8 @@ class NativeSecurityWiring(unittest.TestCase):
         features = tomllib.loads(manifest)["features"]
         self.assertEqual(features["default"],
                          ["v0199-local-native", "v020-production", "v0303-realtime",
-                          "v0303-linux-process-trial"])
+                          "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial",
+                          "v040-cap-validate-native-gate-trial"])
         enabled = set()
         pending = list(features["default"])
         while pending:
@@ -618,6 +619,8 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertNotIn("v0303-realtime-selftest", enabled)
         self.assertNotIn("v0303-realtime-strict-selftest", enabled)
         self.assertIn("cyxia-kernel-core/v0303-realtime", enabled)
+        self.assertIn("v040-ipc-wait-bridge-trial", enabled)
+        self.assertIn("v040-cap-validate-native-gate-trial", enabled)
         self.assertNotIn("v0302-candidate", enabled)
         self.assertTrue({"cyxia-kernel-core/v0303-linux-process-trial", "cyxia-posix/linux-static",
                          "cyxia-posix/linux-elf"} <= enabled)

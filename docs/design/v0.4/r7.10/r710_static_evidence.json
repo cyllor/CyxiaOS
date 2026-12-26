@@ -3,7 +3,9 @@
   "runtime": "NOT_RUN",
   "formal_verdict": false,
   "independent_review": "PENDING",
-  "historical_preservation": "ALL_HISTORICAL_CSV_ROWS_AND_FIELDS_PRESERVED",
+  "historical_preservation": "HISTORICAL_UNAVAILABLE",
+  "historical_blocker": "OWNER_BLOCKED_R7_9_EXTRACTED_DIRECTORY_NOT_PROVIDED",
+  "historical_input": null,
   "configs": {
     "CPU-only": {
       "stage": "M1",

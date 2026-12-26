@@ -420,6 +420,10 @@ struct State {
     vector_ids: [u64; TASKS],
     exits: [Option<ExitRecord>; 256],
     layout: CpuLayout,
+    /// Candidate F11 field-20 capacity ledger: the eligible business mask is
+    /// integrated over the scheduler's aligned window instead of multiplying
+    /// its current popcount by the per-CPU business ceiling.
+    business_capacity: BusinessCapacityLedger,
     draining: u64,
     active: [Option<Active>; 64],
     remote: Option<Remote>,
@@ -476,6 +480,7 @@ impl State {
                 healthy_mask: 15,
                 generation: 1,
             },
+            business_capacity: default_business_capacity_ledger(),
             draining: 0,
             active: [None; 64],
             remote: None,
@@ -512,6 +517,10 @@ impl State {
             facts: Facts::EMPTY,
         }
     }
+}
+const fn default_business_capacity_ledger() -> BusinessCapacityLedger {
+    let profile = SchedulingProfile::LEGACY;
+    BusinessCapacityLedger::new(profile.window_ns(), profile.business_budget_ns())
 }
 static mut STATE: State = State::new();
 // A native builtin turn reserves at most 10 ms, but the shared monotonic clock
@@ -2000,15 +2009,25 @@ pub fn common_metrics() -> Result<[u64; 3], Error> {
             & s.layout.healthy_mask
             & !s.draining
             & !s.scheduler.stats().quarantine_mask;
+        s.business_capacity
+            .observe(now_ns(), s.layout.generation, mask)?;
         let free = s.memory.stats().free_pages as u64 + u64::from(fs[3].saturating_sub(fs[0]));
         let pages = (PAGES - TABLE_PAGES - CODE_PAGES - 32) as u64 + u64::from(fs[3]);
         let committed = (0..64)
-            .filter(|cpu| s.layout.business_mask & (1u64 << cpu) != 0)
+            .filter(|cpu| mask & (1u64 << cpu) != 0)
             .map(|cpu| s.scheduler.committed_ns(cpu))
             .sum();
+        let commitment = match s.business_capacity.commitment_ratio(committed) {
+            BusinessCommitmentRatio::Permille(value) => u64::from(value),
+            // The v1.3 common[8] channel has no per-field present bit: the
+            // only fail-closed representation available here is to withhold
+            // publication (native.rs applies `?`), never to publish the old
+            // fabricated 0 or 1000 for a missing denominator.
+            BusinessCommitmentRatio::Missing(_) => return Err(Error::NotReady),
+        };
         Ok([
             ratio(free, pages),
-            ratio(committed, u64::from(mask.count_ones()) * 90_000_000),
+            commitment,
             ratio(s.facts.rejected, s.facts.attempts),
         ])
     })

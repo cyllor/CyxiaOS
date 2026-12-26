@@ -63,7 +63,7 @@ type TimerCallback = fn(ObjectKey, u64);
 static mut TIMERS: Timers = Timers::new();
 static mut TIMER_KEYS: [Option<ObjectKey>; TIMER_SLOTS] = [None; TIMER_SLOTS];
 static mut CALLBACKS: [Option<TimerCallback>; TIMER_SLOTS] = [None; TIMER_SLOTS];
-static mut EVENTS: [Option<ObjectKey>; TIMER_SLOTS] = [None; TIMER_SLOTS];
+static mut EVENTS: [Option<(ObjectKey, u64)>; TIMER_SLOTS] = [None; TIMER_SLOTS];
 static ARMED_TICKS: [AtomicU64; TIMER_SLOTS] = [const { AtomicU64::new(u64::MAX) }; TIMER_SLOTS];
 static NEXT_TIMER: AtomicU64 = AtomicU64::new(u64::MAX);
 static POLLING: AtomicBool = AtomicBool::new(false);
@@ -489,6 +489,14 @@ fn timer_slot(key: ObjectKey) -> Result<usize, Error> {
     }
     .ok_or(Error::Stale)
 }
+fn clear_timer_slot(i: usize) {
+    unsafe {
+        (*core::ptr::addr_of_mut!(TIMER_KEYS))[i] = None;
+        (*core::ptr::addr_of_mut!(CALLBACKS))[i] = None;
+        (*core::ptr::addr_of_mut!(EVENTS))[i] = None;
+    }
+    ARMED_TICKS[i].store(u64::MAX, Ordering::Release);
+}
 fn refresh_deadline() {
     let next = ARMED_TICKS
         .iter()
@@ -523,14 +531,14 @@ impl TimerBackend for TimerEvents {
         refresh_deadline();
         Ok(())
     }
-    fn fire(&mut self, key: ObjectKey) -> Result<(), Error> {
-        let i = timer_slot(key)?;
+    fn fire(&mut self, arm: TimerArm) -> Result<(), Error> {
+        let i = timer_slot(arm.key)?;
         unsafe {
             let event = &mut (*core::ptr::addr_of_mut!(EVENTS))[i];
             if event.is_some() {
                 return Err(Error::Busy);
             }
-            *event = Some(key);
+            *event = Some((arm.key, arm.arm_generation));
         }
         ARMED_TICKS[i].store(u64::MAX, Ordering::Release);
         refresh_deadline();
@@ -565,6 +573,24 @@ pub fn arm_timer(key: ObjectKey, deadline: u64, now: u64) -> Result<TimerArm, Er
 pub fn cancel_timer(key: ObjectKey) -> Result<(), Error> {
     owner();
     unsafe { (&mut *core::ptr::addr_of_mut!(TIMERS)).cancel(key, &mut TimerEvents) }
+}
+/// Close the registration owned by this key. An armed or idle registration is
+/// cancelled and its owner slots are released immediately. A registration with
+/// an accepted fire drains through the existing `poll` completion path: close
+/// rejects later arms at once, delivery is suppressed, and the owner slots are
+/// released when that path's `complete_fire` retires the registration.
+/// A failed model close (for example a backend cancel error) leaves both the
+/// registration and these owner slots untouched, so close can be retried.
+pub fn close_timer(key: ObjectKey) -> Result<TimerClose, Error> {
+    owner();
+    let i = timer_slot(key)?;
+    let closed = unsafe { (&mut *core::ptr::addr_of_mut!(TIMERS)).close(key, &mut TimerEvents)? };
+    if closed == TimerClose::Closed {
+        clear_timer_slot(i);
+        refresh_deadline();
+        publish_view();
+    }
+    Ok(closed)
 }
 pub fn install_timer_policy(stamp: PolicyStamp, us: u16, now: u64) -> Result<(), Error> {
     owner();
@@ -611,10 +637,25 @@ pub fn poll(now: u64) -> Result<(), Error> {
         )?;
         for i in 0..TIMER_SLOTS {
             let event = unsafe { (*core::ptr::addr_of_mut!(EVENTS))[i].take() };
-            if let Some(key) = event
-                && let Some(callback) = unsafe { (*core::ptr::addr_of!(CALLBACKS))[i] }
-            {
-                callback(key, now);
+            if let Some((key, generation)) = event {
+                if unsafe { (&*core::ptr::addr_of!(TIMERS)).delivery_permitted(key, generation) }
+                    && let Some(callback) = unsafe { (*core::ptr::addr_of!(CALLBACKS))[i] }
+                {
+                    callback(key, now);
+                }
+                // The callback ran or was suppressed as a superseded
+                // generation; either way this accepted fire is complete. A
+                // rearm that advanced the generation is rejected here and
+                // keeps its newer arm. A close waiting in Pending retires the
+                // registration here, so release its owner slots with it.
+                let completed = unsafe {
+                    (&mut *core::ptr::addr_of_mut!(TIMERS)).complete_fire(key, generation)
+                };
+                if completed.is_ok()
+                    && unsafe { (&*core::ptr::addr_of!(TIMERS)).state(key).is_none() }
+                {
+                    clear_timer_slot(i);
+                }
             }
         }
         sample_observations(now);

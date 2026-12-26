@@ -1,7 +1,9 @@
 """Offline design consistency check; not OS code, formal proof, build or runtime validation.
 Run with Python 3, optional path to exact R7.9 extracted directory for full historical compare.
+Without that path historical_preservation is HISTORICAL_UNAVAILABLE (never a historical PASS);
+--require-historical exits 2 instead of reporting a self-check pass without the comparison.
 """
-import csv,json,collections,pathlib,sys,math,hashlib
+import csv,json,collections,pathlib,sys,math,hashlib,argparse
 P=pathlib.Path(__file__).parent
 def rows(n,base=P):
     return list(csv.DictReader((base/(n+'.csv')).open(encoding='utf-8-sig')))
@@ -27,6 +29,12 @@ fields=[m for r in rows('profile_parameters') for m in json.loads(r['r710_field_
 schema=json.loads((P/'r710_schema.json').read_text())
 assert len(S)==115 and len(C)==498 and len(V)==527 and len(B)==110 and len(fields)==262
 assert len(rows('implementation_map'))==60 and len(rows('interface_catalog'))==89 and len(rows('profile_parameters'))==60 and len(rows('benchmark_profiles'))==17 and len(rows('requirements_traceability'))==65 and len(rows('audit_closure_matrix'))==103
+# The human-readable summary must agree with the machine indexes. Keep the
+# exact R7.10 revision tokens and reject the superseded R7.8-only table totals.
+readme=(P/'README.md').read_text()
+for token in ('498跨模块记录','103审核记录','65需求索引'):
+    assert token in readme, token
+assert '485（' not in readme and '索引37行' not in readme and '审核追溯 | 90' not in readme
 assert len(set(x['key'] for x in fields))==len(fields) and all(x['value'] is None and x['direct_consumer_slices'] and set(x['direct_consumer_slices'])<=S.keys() and x['type']!='OWNER_DECLARED_TYPED_VALUE' for x in fields)
 assert len(set(x['metric_id'] for x in B))==len(B)
 assert all(x['actual_registry'] is None and x['actual_judge'] is None and x['status']=='NOT_RUN' for x in V.values())
@@ -116,13 +124,29 @@ for p in P.glob('modules/*.md'):
     for line in t.splitlines():
         if '现行实施索引' in line:assert 'r710_effective_slices' in line and 'r710_selection_contract' in line
 assert len(list(P.glob('modules/*.md')))==15
-hist='NOT_CHECKED'
-if len(sys.argv)>1:
-    old=pathlib.Path(sys.argv[1])
+hist='HISTORICAL_UNAVAILABLE'
+ap=argparse.ArgumentParser(description='Offline R7.10 design index self-check (not a runtime or formal gate).')
+ap.add_argument('historical_dir',nargs='?',help='exact extracted R7.9 design directory (the 10 historical CSVs)')
+ap.add_argument('--require-historical',action='store_true',help='exit 2 when the R7.9 comparison cannot run')
+args=ap.parse_args()
+if args.historical_dir is not None:
+    old=pathlib.Path(args.historical_dir)
+    assert old.is_dir(),old
+    assert old.resolve()!=P.resolve(),'historical input must be the R7.9 extraction, not this R7.10 tree'
+    r79=json.loads((P/'manifest.json').read_text(encoding='utf-8'))['r79_static_check']['historical_rows_preserved']
     for n in ['implementation_map','cross_module_cases','verification_matrix','interface_catalog','profile_parameters','benchmark_profiles','requirements_traceability','audit_closure_matrix','interface_cases','interface_reuse']:
         oldrows=rows(n,old);newrows=rows(n)
+        assert len(oldrows)==r79[n+'.csv'],(n,len(oldrows),r79[n+'.csv'])
         assert len(newrows)>=len(oldrows)
         for a,b in zip(oldrows,newrows):assert all(b[k]==v for k,v in a.items()),(n,next(iter(a)))
     hist='ALL_HISTORICAL_CSV_ROWS_AND_FIELDS_PRESERVED'
-evidence={'status':'STATIC_DESIGN_SELF_CHECK_PASS','runtime':'NOT_RUN','formal_verdict':False,'independent_review':'PENDING','historical_preservation':hist,'configs':report,'prior_by_admission':dict(prior),'exit_by_producer':dict(exitc),'capacity_integer_cases':cases,'field_count':len(fields),'metric_count':len(B),'checks':['case intent/feature counterexamples','9 mandatory edges cannot be disabled','proof roles and counts','RF planned activation','field uniqueness and binding','capacity algebra and lower bound counterexample','measurements timing/scope fixtures','15 current entry anchors']}
+else:
+    declared=json.loads((P/'manifest.json').read_text(encoding='utf-8'))['r710_static_check']['summary']['historical_preservation']
+    stored=json.loads((P/'r710_static_evidence.json').read_text(encoding='utf-8'))['historical_preservation']
+    assert declared==hist==stored,('historical declaration must be HISTORICAL_UNAVAILABLE without R7.9 input',declared,stored)
+blocker=None if hist=='ALL_HISTORICAL_CSV_ROWS_AND_FIELDS_PRESERVED' else 'OWNER_BLOCKED_R7_9_EXTRACTED_DIRECTORY_NOT_PROVIDED'
+evidence={'status':'STATIC_DESIGN_SELF_CHECK_PASS','runtime':'NOT_RUN','formal_verdict':False,'independent_review':'PENDING','historical_preservation':hist,'historical_blocker':blocker,'historical_input':args.historical_dir,'configs':report,'prior_by_admission':dict(prior),'exit_by_producer':dict(exitc),'capacity_integer_cases':cases,'field_count':len(fields),'metric_count':len(B),'checks':['case intent/feature counterexamples','9 mandatory edges cannot be disabled','proof roles and counts','RF planned activation','field uniqueness and binding','capacity algebra and lower bound counterexample','measurements timing/scope fixtures','15 current entry anchors']}
 print(json.dumps(evidence,ensure_ascii=False,indent=2))
+if args.require_historical and hist!='ALL_HISTORICAL_CSV_ROWS_AND_FIELDS_PRESERVED':
+    print('HISTORICAL_UNAVAILABLE: exact R7.9 extracted directory is required; refusing to claim historical preservation',file=sys.stderr)
+    sys.exit(2)

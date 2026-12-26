@@ -100,7 +100,9 @@ def verify(elf, output):
             report['third_status'] = checkpoint(guest, 3)
         report['checks'].append('new VM recovered latest generation, Unicode filename and file bytes; omitted changes after last checkpoint')
         # Corrupt only the newest slot payload in a copy, leaving the retained
-        # prior committed slot intact. This is fault injection, not host mirroring.
+        # prior committed slot intact. The newest generation is now
+        # unprovable, so recovery must stop normal service instead of
+        # restoring the older slot. This is fault injection, not host mirroring.
         damaged = output/'corrupt-newest.raw'
         shutil.copyfile(disk, damaged)
         with damaged.open('r+b') as stream:
@@ -108,12 +110,25 @@ def verify(elf, output):
             value = stream.read(1)
             stream.seek(512+40)
             stream.write(bytes([value[0]^0x80]))
-        with Guest(elf, output/'fallback', disk=damaged) as guest:
-            boot = guest.until(b'cyxia:/> ', timeout=30)
-            assert b'STORAGE_SNAPSHOT_INVALID slot=0' in boot and b'STORAGE_RECOVERED generation=2 slot=1' in boot, boot
-            assert b'second-generation\r\n' in guest.command('cat /durable/note')
-            assert b'error:' not in guest.command('stat /durable/new')
-        report['checks'].append('corrupt newest snapshot fails CRC and guest recovers older valid slot')
+        with Guest(elf, output/'recovery-required', disk=damaged) as guest:
+            guest.until(b'STORAGE_RECOVERY_REQUIRED', timeout=30)
+            if b'normal_service=blocked' not in guest.text:
+                guest.until(b'normal_service=blocked', timeout=5)
+            assert b'EIO' in guest.text and b'normal_service=blocked' in guest.text, guest.text[-2000:]
+            # Keep polling after the refusal marker: no shell prompt or
+            # fallback success may follow. A stopped guest also ignores a
+            # normal storage command instead of acknowledging it.
+            start = len(guest.text)
+            command = b'storage status\r'
+            for at in range(0, len(command), 8):
+                guest.send(command[at:at+8])
+            deadline = time.monotonic()+1
+            while time.monotonic()<deadline:
+                guest.poll(); time.sleep(.01)
+            assert b'STORAGE_RECOVERED' not in guest.text, guest.text[-2000:]
+            assert b'cyxia:/> ' not in guest.text, guest.text[-2000:]
+            assert b'STORAGE_STATUS' not in guest.text[start:], guest.text[start:]
+        report['checks'].append('corrupt newest payload CRC enters STORAGE_RECOVERY_REQUIRED/EIO, with no older-slot fallback, shell prompt or normal file service')
         with Guest(elf, output/'readonly', disk=disk, disk_readonly=True) as guest:
             boot = guest.until(b'cyxia:/> ', timeout=30)
             assert b'STORAGE_RECOVERED generation=3' in boot, boot

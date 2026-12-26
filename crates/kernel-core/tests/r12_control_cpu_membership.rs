@@ -1,0 +1,185 @@
+//! R-12 host contract guard for the control CPU membership default.
+//!
+//! This is source-structure plus public-API host evidence, not native proof.
+//! Owner decision D5 (round 16): the default manifest/lifecycle entry points
+//! derive their membership from the manifest's confirmed `online_mask`, not
+//! from a permanent CPU0. The boot manifest and the signed-control dispatch
+//! still use the legacy CPU0 mask and CPU0 gates; that remaining blocker is
+//! pinned below. Round 17 adds a default-off `unified-cpu-pool` candidate that
+//! places a validated member by its own `cpu_mask` against the executing CPU;
+//! the default build keeps the exact CPU0 gate. Design remains Proposed and
+//! runtime remains NOT_RUN.
+
+use cyxia_kernel_core::control_plane::{
+    Error, Identity,
+    role_manifest_v0199::{
+        CONTROL_CPU, CONTROL_MASK, ControlCpuMembership, NativeRole, NativeRoleManifest, PAGE_SIZE,
+        PrivateRegion, REQUIRED_ONLINE_MASK, ROLES, Role, SnapshotView,
+    },
+};
+
+const ROLE_MANIFEST: &str = include_str!("../src/control_plane/role_manifest_v0199.rs");
+const ROLE_LOADER: &str =
+    include_str!("../../../kernel/src/arch/aarch64/production/role_loader.rs");
+const SIGNED_CONTROL: &str =
+    include_str!("../../../kernel/src/arch/aarch64/production/signed_control.rs");
+const SIGNED_RESIDENT: &str =
+    include_str!("../../../kernel/src/arch/aarch64/production/signed_resident.rs");
+const PRODUCTION: &str = include_str!("../../../kernel/src/arch/aarch64/production.rs");
+
+fn manifest() -> NativeRoleManifest {
+    let members = core::array::from_fn(|i| NativeRole {
+        role: ROLES[i],
+        actor: Identity {
+            id: i as u64 + 1,
+            generation: 1,
+        },
+        ttbr0_root: 0x100000 + i as u64 * PAGE_SIZE,
+        private_rw: PrivateRegion {
+            base: 0x200000 + i as u64 * PAGE_SIZE * 16,
+            bytes: PAGE_SIZE * 16,
+        },
+        caps: ROLES[i].allowed_caps(),
+        control_ns_per_100ms: 2_000_000,
+        cpu_mask: CONTROL_MASK,
+        thread_count: 1,
+        endpoint_id: i as u64 + 10,
+    });
+    NativeRoleManifest {
+        online_mask: REQUIRED_ONLINE_MASK,
+        members,
+        other_protected_pool_bytes: 5 * 1024 * 1024,
+        other_control_ns_per_100ms: 45_000_000,
+    }
+}
+
+#[test]
+fn membership_candidate_is_not_wired_into_boot_or_control_paths() {
+    for (name, source) in [
+        ("role_loader.rs", ROLE_LOADER),
+        ("signed_control.rs", SIGNED_CONTROL),
+        ("signed_resident.rs", SIGNED_RESIDENT),
+        ("production.rs", PRODUCTION),
+    ] {
+        assert!(
+            !source.contains("with_control_membership"),
+            "{name} must not use the unwired control CPU membership candidate"
+        );
+        assert!(
+            !source.contains("with_control_cpu"),
+            "{name} must not use the unwired single control CPU candidate"
+        );
+    }
+    // The default boot/control gates stay CPU0-only, as the remaining blockers
+    // recorded in docs/implementation/v040-r12-membership-round16-20261226.md.
+    assert!(ROLE_LOADER.contains("cpu_mask: profile::CONTROL_MASK"));
+    assert!(ROLE_LOADER.contains("LifecycleBinding::new(member, asid, syscall_abi)"));
+    assert!(SIGNED_CONTROL.contains("member.cpu_mask == CONTROL_MASK"));
+    assert!(SIGNED_RESIDENT.contains("validated_lifecycle()"));
+    // The boot manifest is still constructed with the legacy single-CPU mask
+    // and checked through the default validate() entry point.
+    assert_eq!((CONTROL_CPU, CONTROL_MASK), (0, 1));
+    assert!(PRODUCTION.contains("cpu_mask: profile::CONTROL_MASK,"));
+    assert!(PRODUCTION.contains("\n        .validate()"));
+    // D5: the default validator derives membership from the manifest's own
+    // confirmed online_mask (not a preset CPU0 constant). The explicit
+    // membership API remains available for a caller-chosen narrower set.
+    assert!(ROLE_MANIFEST.contains("pub struct ControlCpuMembership"));
+    assert!(ROLE_MANIFEST.contains("pub fn validate_with_control_membership"));
+    assert!(ROLE_MANIFEST.contains("ControlCpuMembership::from_online_mask(self.online_mask)"));
+}
+
+#[test]
+fn round17_candidate_uses_membership_mask_while_default_cpu0_gates_stay() {
+    for (name, source) in [
+        ("role_loader.rs", ROLE_LOADER),
+        ("signed_control.rs", SIGNED_CONTROL),
+    ] {
+        assert!(
+            source.contains("#[cfg(feature = \"unified-cpu-pool\")]"),
+            "{name} must gate the round17 membership placement candidate"
+        );
+        assert!(
+            source
+                .contains("ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)"),
+            "{name} must place a validated member on the executing CPU by its own cpu_mask"
+        );
+    }
+    // The default build still compiles the exact legacy CPU0 gate.
+    assert!(SIGNED_CONTROL.contains("member.cpu_mask == CONTROL_MASK"));
+    assert!(ROLE_LOADER.contains(
+        "    if cpu != profile::CONTROL_CPU || ROLES.get(index) != Some(&member.role) {"
+    ));
+    // The single-writer static-table / loader writer gates stay CPU0-only.
+    assert_eq!(SIGNED_CONTROL.matches("cpu::slot() != 0").count(), 4);
+    assert_eq!(
+        ROLE_LOADER
+            .matches("registered_slot() != Some(profile::CONTROL_CPU)")
+            .count(),
+        3
+    );
+    assert!(ROLE_LOADER.contains("cpu_mask: profile::CONTROL_MASK,"));
+    assert!(ROLE_MANIFEST.contains("pub const fn admits_cpu"));
+    assert!(ROLE_MANIFEST.contains("pub const REQUIRED_ONLINE"));
+}
+
+#[test]
+fn default_membership_covers_every_online_cpu_while_explicit_narrowing_still_denies() {
+    for cpu in 1..4usize {
+        let mut m = manifest();
+        for member in &mut m.members {
+            member.cpu_mask = 1u64 << cpu;
+        }
+        let membership =
+            ControlCpuMembership::from_mask(REQUIRED_ONLINE_MASK, 1u64 << cpu).unwrap();
+        assert_eq!(m.validate(), Ok(()));
+        assert_eq!(
+            m.validated().unwrap().control_cpu_membership(),
+            Ok(membership)
+        );
+        assert_eq!(m.validate_with_control_membership(membership), Ok(()));
+        let checked = m.validated_with_control_membership(membership).unwrap();
+        assert_eq!(checked.control_cpu_membership(), Ok(membership));
+        let operations = m.members[0];
+        let cap = operations.caps & (!operations.caps + 1);
+        assert_eq!(
+            checked.can_act(Role::Operations, operations.actor, cap, cpu),
+            Ok(())
+        );
+        assert_eq!(
+            checked.can_act(Role::Operations, operations.actor, cap, 0),
+            Err(Error::Denied)
+        );
+    }
+    assert_eq!(
+        ControlCpuMembership::from_mask(REQUIRED_ONLINE_MASK, 1 << 4),
+        Err(Error::Denied)
+    );
+    assert_eq!(
+        manifest().validate_with_control_membership(
+            ControlCpuMembership::from_mask(REQUIRED_ONLINE_MASK, 0b10).unwrap()
+        ),
+        Err(Error::Denied)
+    );
+    let m = manifest();
+    let controller = m.members[2];
+    let checked = m.validated().unwrap();
+    assert_eq!(
+        checked.check_snapshot_view(
+            controller.actor,
+            controller.endpoint_id,
+            0,
+            SnapshotView::ControllerRawEvidence
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        checked.check_snapshot_view(
+            controller.actor,
+            controller.endpoint_id,
+            1,
+            SnapshotView::ControllerRawEvidence
+        ),
+        Err(Error::Denied)
+    );
+}

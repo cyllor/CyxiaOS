@@ -82,6 +82,11 @@ impl ReceiveTicket {
     pub fn message(&self) -> &Message {
         &self.message
     }
+    /// Native receive sequence carried by this ticket, for the candidate
+    /// F04 bridge's read-only mapping. Grants nothing and changes no state.
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
@@ -262,6 +267,36 @@ impl<const N: usize> DirectionalEndpoint<N> {
         self.last_send = Some(message);
         Ok(())
     }
+    /// One scheduler-owned blocking send attempt. `Ok(false)` means the
+    /// queue is full and the absolute `deadline` has not been reached: the
+    /// adapter may yield its turn and repeat this exact call. `Ok(true)` is
+    /// an accepted send (including an exact retained replay). A nonblocking
+    /// attempt never yields a wait; a blocking attempt still times out only
+    /// when it actually has to wait (`deadline <= now` with a full queue).
+    /// No queue state changes on the wait outcome.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_wait(
+        &mut self,
+        actor: Identity,
+        generation: u64,
+        request: u64,
+        payload: &[u8],
+        nonblocking: bool,
+        deadline: u64,
+        now: u64,
+    ) -> Result<bool, Error> {
+        match self.send(actor, generation, request, payload) {
+            Ok(()) => Ok(true),
+            Err(Error::Again) if !nonblocking => {
+                if deadline <= now {
+                    Err(Error::Timeout)
+                } else {
+                    Ok(false)
+                }
+            }
+            Err(error) => Err(error),
+        }
+    }
     pub fn pending(&self) -> usize {
         self.len
     }
@@ -308,11 +343,15 @@ impl<const N: usize> DirectionalEndpoint<N> {
         if self.hi.checked_add(1) != Some(seq) {
             return Err(Error::Again);
         }
-        if !nonblocking && deadline <= now {
-            return Err(Error::Timeout);
-        }
         let Some(message) = self.queue[self.head] else {
-            return Err(Error::Again); // scheduler owns blocking wait/deadline
+            // Only "no message" times out. A retry that finds the queued
+            // head delivers it even when the absolute deadline has passed;
+            // the scheduler adapter owns the wait between attempts.
+            return if !nonblocking && deadline <= now {
+                Err(Error::Timeout)
+            } else {
+                Err(Error::Again)
+            };
         };
         credit()?;
         let ticket = ReceiveTicket {
@@ -326,6 +365,48 @@ impl<const N: usize> DirectionalEndpoint<N> {
             phase: Phase::Reserved,
         });
         Ok(ticket)
+    }
+    /// True only when `seq` is the exact next sequence and no message is
+    /// queued: a blocking adapter may yield its turn and repeat this call.
+    /// A sequence gap, a retired sequence, a held completion and any
+    /// authorization or credit refusal are not wait conditions.
+    pub fn waits_for_message(&self, seq: u64) -> bool {
+        self.receive_slot.reservation.is_none()
+            && self.hi.checked_add(1) == Some(seq)
+            && self.len == 0
+    }
+    /// One scheduler-owned blocking receive attempt. `Ok(None)` is the only
+    /// wait outcome: the caller and endpoint were authenticated and this
+    /// exact next sequence has no queued message yet. The adapter yields its
+    /// turn and repeats the same call; `seq`, `hi` and the completion credit
+    /// are unchanged. This is a retry classification, not a WaitEnroll:
+    /// there is no wait record, wake latch or cancel operation.
+    // Stable wide receive-reservation API; regrouping arguments would change the public contract.
+    #[allow(clippy::too_many_arguments)]
+    pub fn reserve_receive_wait(
+        &mut self,
+        actor: Identity,
+        generation: u64,
+        seq: u64,
+        reply_cap: usize,
+        nonblocking: bool,
+        deadline: u64,
+        now: u64,
+        credit: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<Option<ReceiveTicket>, Error> {
+        match self.reserve_receive(
+            actor,
+            generation,
+            seq,
+            reply_cap,
+            nonblocking,
+            deadline,
+            now,
+            credit,
+        ) {
+            Err(Error::Again) if !nonblocking && self.waits_for_message(seq) => Ok(None),
+            other => other.map(Some),
+        }
     }
     /// Only after actual successful copyout. A fault leaves both the
     /// reservation and queue head intact. Recopying DONE never dequeues.

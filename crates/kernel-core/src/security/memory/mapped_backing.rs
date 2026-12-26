@@ -164,6 +164,12 @@ impl MappingLease {
     pub const fn shared(self) -> bool {
         self.shared
     }
+
+    /// Monotonic per-registry lease generation. A released or replaced
+    /// mapping never inherits a prior generation, so an old token stays stale.
+    pub const fn lease_generation(self) -> u64 {
+        self.serial
+    }
 }
 
 /// A page's native source identity and initialized byte count. For a snapshot

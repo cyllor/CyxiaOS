@@ -195,19 +195,19 @@ BOUNDARY_SNIPPETS = {
     ),
     "role_cap_and_publication_authority_cpu0_bound": (
         (
-            "manifest endpoint_holder CPU0 gate",
+            "manifest endpoint_holder membership gate",
             ROLE_MANIFEST,
-            "if cpu != CONTROL_CPU || !actor.valid() || registered_endpoint == 0 {",
+            "if !cpu_permits_mask(entry.cpu_mask, cpu) {",
         ),
         (
-            "manifest can_act_validated CPU0 gate",
+            "manifest can_act_validated membership gate",
             ROLE_MANIFEST,
-            "if cpu != CONTROL_CPU || cap == 0 || cap.count_ones() != 1 {",
+            "if entry.actor != actor || entry.caps & cap == 0 || !cpu_permits_mask(entry.cpu_mask, cpu) {",
         ),
         (
-            "manifest registration CPU0 gate",
+            "manifest registration membership gate",
             ROLE_MANIFEST,
-            "if cpu != CONTROL_CPU || !self.member.same_registration(&member) {",
+            "if !cpu_permits_mask(self.member.cpu_mask, cpu) || !self.member.same_registration(&member) {",
         ),
         (
             "inventory online mask equality",
@@ -215,9 +215,14 @@ BOUNDARY_SNIPPETS = {
             "if self.online_mask != REQUIRED_ONLINE_MASK",
         ),
         (
-            "inventory role cpu mask equality",
+            "inventory role mask is admitted by online membership",
             ROLE_MANIFEST,
-            "|| entry.cpu_mask != CONTROL_MASK",
+            "|| !membership.admits(entry.cpu_mask)",
+        ),
+        (
+            "inventory membership comes from the manifest online mask (D5)",
+            ROLE_MANIFEST,
+            "let membership = ControlCpuMembership::from_online_mask(self.online_mask)?;",
         ),
         (
             "cap lookup CPU0 gate",

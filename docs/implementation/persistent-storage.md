@@ -34,9 +34,10 @@ at least 2 MiB and uses explicit raw-format block nodes.
 
 Without a disk, the ordinary RAM-only Shell remains available and checkpoint
 requests report `Absent`. Read-only disks can be recovered but reject saves.
-Unrecognized/corrupt committed data is retained and reported; it is not
-silently reformatted. Learning samples, model candidates and unsaved changes
-are lost on restart.
+Unrecognized/corrupt committed data is retained and reported without falling
+back to an older generation; a boot that cannot prove the newest generation
+logs `STORAGE_RECOVERY_REQUIRED` and stops before the shell starts. Learning
+samples, model candidates and unsaved changes are lost on restart.
 
 ## Driver and publication rules
 
@@ -63,12 +64,21 @@ in this order:
 3. Write the committed header.
 4. Complete another real device flush, then publish `STORAGE_DURABLE`.
 
-The preceding committed slot remains available. Recovery validates headers,
-tries the newest generation, checks the entire payload and RAMFS schema, and
-falls back to the older valid generation if needed. CRC protects against
-accidental corruption; it is not authentication or a guarantee against an
-arbitrary hostile disk. An interrupted operation may recover the old or new
-complete generation; it must not expose a partially validated filesystem.
+Recovery validates both headers before selecting a generation. It recovers the
+higher of two valid headers only when their generations are adjacent, and
+accepts a single valid header only while the other header sector is blank (the
+first or only save). A valid header beside a non-blank invalid header, equal or
+non-adjacent generations, or a non-blank disk with no valid header enters
+`STORAGE_RECOVERY_REQUIRED`/EIO. If the selected generation's payload CRC or
+RAMFS schema validation fails, it also enters that terminal state: the service
+never clears the header and retries the older slot. The shell and runtime do
+not open normal file service in this state; they log
+`STORAGE_RECOVERY_REQUIRED` and halt because no protected read-only diagnostic
+exists yet. CRC protects against accidental corruption; it is not
+authentication or a guarantee against an arbitrary hostile disk. An interrupted
+operation may still recover the old or new complete generation (for example,
+while the newer header sector is still blank); it must not expose a partially
+validated filesystem.
 
 RAMFS serialization preserves linked directory/file paths, UTF-8 names,
 file bytes, modes, inode serials and the filesystem revision. Open unlinked
@@ -117,6 +127,21 @@ The current guest evidence below uses the new model. The older durability report
 predates model 20481 and is retained under its original identity.
 
 ## Verified evidence
+
+The reports below are historical and pinned to the kernels named in them. They
+predate the 2026-12-25 fail-closed recovery change: the corrupt-newest fallback
+they record is no longer the current contract, and the new
+`STORAGE_RECOVERY_REQUIRED` path has not been run in QEMU (NOT_RUN).
+
+**后补（2026-12-26）：** 上面的 `NOT_RUN` 是 2026-12-25 改动落盘时的时点状态。
+round12/round13 已用最终树重跑 `tools/verify_storage.py`（legacy-desktop 1-vCPU）：
+exit 0、**6/6 PASS**，坏最新代 payload CRC 的串口输出为
+`STORAGE_RECOVERY_REQUIRED reason=payload_crc EIO normal_service=blocked`，无 prompt、
+无普通文件服务。证据见 `v040-r710-gap-closure-round12-20261226.md`、
+`v040-r710-gap-closure-round13-20261226.md`（`storage-evidence-legacy-r13-final/`）与
+`v040-closure-audit-05-15-20261226.md`；当前状态索引见
+`v040-current-state-index-20261226.md`。仅 legacy-desktop 1-vCPU，不外推 production
+4-vCPU/x86；只读诊断/离线重建仍未实现。
 
 [Current AI storage report](../../artifacts/ai-system-r2/storage/summary.json):
 **PASS**, frozen kernel SHA-256
@@ -173,10 +198,31 @@ python3 tools/verify_storage.py \
 
 Host tests cover block bounds, read-only writes, wire layout, bad status,
 short reads, DMA quarantine, every modeled crash boundary in publication,
-corrupt newest-slot fallback, generation overflow and atomic schema rejection.
-Driver/FS/Shell tests and host Clippy pass; target Clippy passes for
-`graphics,openbox,large-memory`. Logs are `artifacts/storage-host-final.log`,
-`storage-clippy-host-r2.log`, and `storage-clippy-target-r1.log`.
-These original results establish the storage foundation. The newer GUI gate
-above covers its stated explicit-save workflow, not general POSIX durability
-or arbitrary Linux applications.
+fail-closed corrupt newest-slot recovery, generation overflow and atomic
+schema rejection. The archived driver/FS/Shell and Clippy results were
+recorded for the pre-R-05 tree (`artifacts/storage-host-final.log`,
+`storage-clippy-host-r2.log`, and `storage-clippy-target-r1.log`); the newer
+GUI gate above covers its stated explicit-save workflow, not general POSIX
+durability or arbitrary Linux applications.
+
+### R-05 fail-closed recovery update (2026-12-25)
+
+`snapshot::classify` and `snapshot::Choice::validated` now make an unprovable
+newest generation or a failed selected payload terminal; the old behavior of
+clearing the newest header and selecting the other slot is removed. The ARM
+shell and x86 OS runtime halt after logging `STORAGE_RECOVERY_REQUIRED`.
+`tools/verify_storage.py` now expects the corrupted-newest boot to report
+`STORAGE_RECOVERY_REQUIRED`/EIO without a prompt or normal file service; that
+QEMU negative path is NOT_RUN in this change. Host checks run on this tree:
+`git cyx-run cargo test -p cyxia-driver-virtio snapshot` (exit 0),
+`git cyx-run cargo check -p cyxia-kernel --target aarch64-unknown-none-softfloat`
+(exit 0), the x86_64 `--no-default-features --features os-runtime` check
+(exit 0), and the checkpoint reuse host fixture (exit 0). A protected read-only
+diagnostic and an offline rebuild path remain unimplemented.
+
+**后补（2026-12-26）：** 上文 “that QEMU negative path is NOT_RUN in this change”
+是 2026-12-25 时点。round12/round13 的最终树 QEMU 已覆盖该负路径：
+`tools/verify_storage.py` exit 0、6/6 PASS，`STORAGE_RECOVERY_REQUIRED`/EIO、
+无 prompt、无普通文件服务均有串口证据（`storage-evidence-legacy-r13-final/`）；
+见 `v040-r710-gap-closure-round13-20261226.md` 与 `v040-closure-audit-05-15-20261226.md`。
+本节其余 host 检查与未实现项保留原记录。

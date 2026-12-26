@@ -47,7 +47,7 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
         )
         self.assertEqual(
             next(line for line in kernel.splitlines() if line.startswith("default = ")),
-            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial"]',
+            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial"]',
         )
         self.assertIn('unified-cpu-pool = ["v0303-realtime"]', core)
         self.assertIn(
@@ -151,8 +151,9 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
         # feature-gated candidate value; its inputs and SGIR are unchanged.
         notify = block(self.read(BUSINESS), "fn notify_settlement() {")
         self.assertIn(
-            "let target = WAKE_TARGETS.target(0)"
-            ".unwrap_or_else(|| fatal(BUSINESS_FAULT));",
+            "let target = WAKE_TARGETS\n"
+            "        .target(0)\n"
+            "        .unwrap_or_else(|| fatal(BUSINESS_FAULT));",
             notify,
         )
         self.assertIn(".send_sgi(SETTLEMENT_WAKE_IRQ as u8, target)", notify)

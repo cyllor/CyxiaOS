@@ -408,7 +408,9 @@ impl Scheduler {
         {
             return Ok(Admission::Deferred(Error::Busy));
         }
-        let result = self.admit_inner(spec, layout, now)?;
+        // RT keeps its independent contract: the optional F12 service-window
+        // ledger gates only ordinary thread admission and lifecycle.
+        let result = self.admit_inner(spec, layout, now, false)?;
         if matches!(result, Admission::Reserved(_)) {
             let i = self.thread(spec.key).expect("admit inserted exact thread");
             self.threads[i].as_mut().expect("admitted thread").realtime = Some(RealtimeState::new(

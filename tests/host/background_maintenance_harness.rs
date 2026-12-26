@@ -20,19 +20,19 @@ fn maintenance_progress() {
 mod domain_platform {
  use super::*;use cyxia_prototype::domains::platform::{Timers,TimerBackend,TimerArm,TimerClass};
  thread_local!{static TIMERS:RefCell<Timers>=const{RefCell::new(Timers::new())};}
- struct Events;
+ struct Events(Vec<TimerArm>);
  impl TimerBackend for Events {
   fn arm(&mut self,_:TimerArm)->Result<(),Error>{Ok(())}
   fn cancel(&mut self,_:ObjectKey)->Result<(),Error>{Ok(())}
-  fn fire(&mut self,key:ObjectKey)->Result<(),Error>{super::domain_services::due(key,clock());Ok(())}
+  fn fire(&mut self,arm:TimerArm)->Result<(),Error>{super::domain_services::due(arm.key,clock());self.0.push(arm);Ok(())}
  }
  pub fn now_ns()->u64{clock()}
  pub fn remove_fired_timer(){TIMERS.with(|t|t.borrow_mut().unregister(key()).unwrap());}
  pub fn register_missing_timer(){TIMERS.with(|t|t.borrow_mut().register(key(),TimerClass::Soft,1_000_000).unwrap());}
  pub fn key()->ObjectKey{ObjectKey{id:30,generation:1}}
- pub fn setup(){TIMERS.with(|t|{let mut t=t.borrow_mut();t.register(key(),TimerClass::Soft,1_000_000).unwrap();t.arm(key(),10_000_000,clock(),&mut Events).unwrap();});}
- pub fn poll(now:u64)->Result<(),Error>{TIMERS.with(|t|t.borrow_mut().poll(now,256,&mut Events).map(|_|()))}
- pub fn arm_timer(key:ObjectKey,deadline:u64,now:u64)->Result<TimerArm,Error>{let result=TIMERS.with(|t|t.borrow_mut().arm(key,deadline,now,&mut Events));LAST_ARM_NOW.store(now,Ordering::Relaxed);LAST_ARM_DEADLINE.store(deadline,Ordering::Relaxed);result}
+ pub fn setup(){TIMERS.with(|t|{let mut t=t.borrow_mut();t.register(key(),TimerClass::Soft,1_000_000).unwrap();t.arm(key(),10_000_000,clock(),&mut Events(Vec::new())).unwrap();});}
+ pub fn poll(now:u64)->Result<(),Error>{TIMERS.with(|t|{let mut t=t.borrow_mut();let mut events=Events(Vec::new());t.poll(now,256,&mut events)?;for arm in events.0{t.complete_fire(arm.key,arm.arm_generation)?;}Ok(())})}
+ pub fn arm_timer(key:ObjectKey,deadline:u64,now:u64)->Result<TimerArm,Error>{let result=TIMERS.with(|t|t.borrow_mut().arm(key,deadline,now,&mut Events(Vec::new())));LAST_ARM_NOW.store(now,Ordering::Relaxed);LAST_ARM_DEADLINE.store(deadline,Ordering::Relaxed);result}
 }
 mod domain_services {
  use super::*;use cyxia_prototype::policy::ExecutionState;
