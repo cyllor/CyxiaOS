@@ -2,9 +2,9 @@ name: V0.30.3 development checks
 
 on:
   push:
-    branches: ['work/v0302-*', 'ci/resume-content-shell-3d694279-j10']
+    branches: ['work/v0302-*', 'ci/resume-content-shell-3d694279-j10', 'work/v0.4.0-20261225']
   pull_request:
-    branches: ['work/v0302-unified-cpu-refactor', 'ci/resume-content-shell-3d694279-j10']
+    branches: ['work/v0302-unified-cpu-refactor', 'ci/resume-content-shell-3d694279-j10', 'work/v0.4.0-20261225']
   workflow_dispatch:
 
 permissions:

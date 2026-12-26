@@ -2172,6 +2172,19 @@ mod production {
         }
 
         #[test]
+        fn actual_usage_retains_local_commitments_and_rejects_overflow() {
+            let mut v = vm();
+            let before = v.usage().unwrap();
+            assert_eq!(before.committed_pages, 2);
+            v.other_usage.committed_pages = u64::MAX;
+            assert!(matches!(v.usage(), Err(Errno::Capacity)));
+            v.other_usage.committed_pages = 1;
+            assert_eq!(v.usage().unwrap().committed_pages, before.committed_pages + 1);
+            v.other_usage = VmUsage::ZERO;
+            assert_eq!(v.usage().unwrap().committed_pages, before.committed_pages);
+        }
+
+        #[test]
         fn browser_virtual_and_real_commitment_limits_remain_independent() {
             let mut v = vm_with_geometry(placement::AnonymousGeometry::BrowserTrial256GiBV1);
             let address = complete(v.linux_vm(SPACE, 123, 1, linux_mmap(0, (MAX_PAGES + 1) as u64, Protection::ReadWrite, false)));

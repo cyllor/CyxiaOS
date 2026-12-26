@@ -12573,6 +12573,7 @@
   "capacity_integer_cases": 10010,
   "field_count": 262,
   "metric_count": 110,
+  "configuration_stage_combinations": 5180,
   "checks": [
     "case intent/feature counterexamples",
     "9 mandatory edges cannot be disabled",

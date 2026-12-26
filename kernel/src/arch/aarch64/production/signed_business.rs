@@ -1636,10 +1636,18 @@ pub(super) fn prepare(
     // Preserve headroom for measured settlement on every execution CPU,
     // including the resident. The signed RT budget must still fit this cap.
     #[cfg(cyxia_completion_supply)]
-    let budget_ns = completion_supply::admission_budget_ns(budget_ns);
+    let budget_ns = {
+        let remaining = completion_supply::admission_budget_ns(budget_ns);
+        if remaining == 0 {
+            return Err(Error::Exhausted);
+        }
+        remaining
+    };
     #[cfg(cyxia_resident_net)]
     let budget_ns = if network_worker::owns_slot(slot) && network_worker::staged(epoch) {
-        budget_ns - network_worker::BUDGET_NS
+        budget_ns
+            .checked_sub(network_worker::BUDGET_NS)
+            .ok_or(Error::Exhausted)?
     } else {
         budget_ns
     };
@@ -1684,6 +1692,12 @@ pub(super) fn prepare(
     } else {
         budget_ns
     };
+    // Every enabled owner has reserved from the same candidate ceiling. A
+    // zero remainder must fail before registering or admitting an ordinary
+    // group; it is not an independent service-supply guarantee.
+    if budget_ns == 0 {
+        return Err(Error::Exhausted);
+    }
     try_scheduler(|scheduler| {
         if PREPARED.load(Ordering::Relaxed) == 0 {
             scheduler.register_group(ordinary_group)?;
