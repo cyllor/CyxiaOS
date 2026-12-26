@@ -15,7 +15,7 @@ the current repository source into a temporary Rust program and runs it:
   a timer wake racing a real queue send and a role exiting during a wait.
 
 The same harness is compiled twice with `rustc --test`: once with
-`--cfg feature="v040-ipc-wait-bridge-trial"` (17 tests) and once without it
+`--cfg feature="v040-ipc-wait-bridge-trial"` (21 tests) and once without it
 (7 tests, the pre-wait `BLOCKED` retry path).  Feature on, the real
 `Objects::receive` calls the real `RecvWaitBridge` / `WaitModel` on the real
 `DirectionalEndpoint`; the feature-off build compiles the old receive body.
@@ -47,7 +47,7 @@ HARNESS = Path(__file__).with_name("r710_f04_receive_path_harness.rs.in")
 
 FEATURE = "v040-ipc-wait-bridge-trial"
 # `#[test]` functions in the harness source for each cfg configuration.
-FEATURE_ON_TESTS = 17
+FEATURE_ON_TESTS = 21
 FEATURE_OFF_TESTS = 7
 
 

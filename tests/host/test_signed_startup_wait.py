@@ -25,12 +25,25 @@ def function(source, signature):
     return source[start:end]
 
 
-def default_control_authorization(control):
-    """Include the real CPU gate for host fixtures built without unified-cpu-pool."""
+def default_control_authorization(control, *, both_profiles=False):
+    """Use the real placement predicate with a thread-local hardware slot."""
     default_gate = '#[cfg(not(feature = "unified-cpu-pool"))]\nfn control_cpu_admitted('
+    unified_gate = '#[cfg(feature = "unified-cpu-pool")]\nfn control_cpu_admitted('
+    placement = (function(control, unified_gate) + "\n" + function(control, default_gate)
+                 if both_profiles else
+                 function(control[control.index(default_gate):], "fn control_cpu_admitted("))
     return "\n".join((
+        """
+        mod cpu {
+            std::thread_local! {
+                pub static SLOT: std::cell::Cell<Option<usize>> =
+                    const { std::cell::Cell::new(Some(super::CONTROL_CPU)) };
+            }
+            pub fn registered_slot() -> Option<usize> { SLOT.get() }
+        }
+        """,
         function(control, "const fn service_rights("),
-        function(control[control.index(default_gate):], "fn control_cpu_admitted("),
+        placement,
         function(control, "pub(super) fn authorized("),
     ))
 

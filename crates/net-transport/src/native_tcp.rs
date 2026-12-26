@@ -6,7 +6,7 @@
 //! are separate; this bridge never uses a socket send as a completion proof.
 #![forbid(unsafe_code)]
 use crate::{
-    admission::{ActiveTicket, Admission, Error as AdmissionError},
+    admission::{ActiveTicket, Admission, Error as AdmissionError, State},
     tls::Session,
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -106,6 +106,11 @@ pub fn turn<S: NativeSocket>(
     scratch: &mut [u8],
     now_ms: u64,
 ) -> Result<Progress, Error> {
+    // Check before polling or handing off queued ciphertext. Dispatch alone
+    // would miss stale tickets and wrong sessions on output-only turns.
+    let state = admission
+        .verify_session(active, tls)
+        .map_err(Error::Admission)?;
     let mut progress = Progress::default();
     if let Err(error) = socket.poll_native(now_ms) {
         if error != SocketError::Again {
@@ -119,7 +124,11 @@ pub fn turn<S: NativeSocket>(
         tls.abort();
         return Err(error);
     }
-    let capacity = tls.receive_capacity().min(scratch.len());
+    let capacity = match state {
+        State::Open => tls.receive_capacity(),
+        State::Draining => tls.drain_receive_capacity(),
+    }
+    .min(scratch.len());
     if capacity != 0 {
         match socket.read_ciphertext(&mut scratch[..capacity]) {
             Ok(0) | Err(SocketError::Again) => {}
@@ -139,7 +148,7 @@ pub fn turn<S: NativeSocket>(
         }
     }
     tls.pump(now_ms).map_err(|_| Error::Tls)?;
-    if !tls.plaintext().is_empty() {
+    if state == State::Open && !tls.plaintext().is_empty() {
         match admission.dispatch_echo(active, tls) {
             Ok(n) => progress.echo_queued = n,
             Err(AdmissionError::Busy) => {}

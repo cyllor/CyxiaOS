@@ -6,7 +6,7 @@
       "dependencies": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
-          "sha256": "afd567e6c305a9fe2c7ad29f55e84d0f3568201f533366e20dae000efd42fd2d"
+          "sha256": "4219358d06ca4aa7038639af19ddfca86d15b3bb01e7bfe6ed2317accfd8b4d9"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
@@ -42,7 +42,7 @@
       "dependencies": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
-          "sha256": "afd567e6c305a9fe2c7ad29f55e84d0f3568201f533366e20dae000efd42fd2d"
+          "sha256": "4219358d06ca4aa7038639af19ddfca86d15b3bb01e7bfe6ed2317accfd8b4d9"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
@@ -98,7 +98,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_control.rs",
-          "sha256": "cf10236aa7b13eb4a9a2eaa723616faf21ad5c8eaf0bbbd4dd8183cc25b68ae7"
+          "sha256": "f746b5410344a8a978aefa0f82ac499e2cf89ed3f6beb76a9f09b3def3023dc7"
         },
         {
           "path": "crates/kernel-core/src/control_plane/snapshot_store_v3.rs",

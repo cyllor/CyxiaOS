@@ -91,6 +91,7 @@ fn confirm(
     dispatch: Dispatch,
     reservation: CompletionReservation,
     stop: ExecutionStop,
+    interval: Option<(u64, u64)>,
 ) -> Result<(), ScheduleError> {
     if scheduler.active(usize::from(dispatch.cpu)) != Some(dispatch) {
         return Err(ScheduleError::Stale);
@@ -101,7 +102,8 @@ fn confirm(
         } else {
             Err(ScheduleError::Stale)
         }
-    })
+    })?;
+    scheduler.check_stopped_completion(dispatch, reservation, stop, interval)
 }
 
 /// Only under the original selection gate, before the dispatch is handed
@@ -112,7 +114,13 @@ pub(super) fn cancel_prepayment(
     reservation: Option<CompletionReservation>,
 ) -> Result<(), ScheduleError> {
     if let Some(reservation) = reservation {
-        confirm(scheduler, grant, reservation, ExecutionStop::NotEntered)?;
+        confirm(
+            scheduler,
+            grant,
+            reservation,
+            ExecutionStop::NotEntered,
+            None,
+        )?;
         scheduler.release_unused_completion(grant, reservation)?;
     }
     Ok(())
@@ -138,7 +146,13 @@ pub(super) fn recover(
     } else {
         ExecutionStop::NotEntered
     };
-    confirm(scheduler, dispatch, reservation, stop)?;
+    confirm(
+        scheduler,
+        dispatch,
+        reservation,
+        stop,
+        Some((stopped_ns, finished_ns)),
+    )?;
     scheduler.release_unused_completion(dispatch, reservation)
 }
 
@@ -182,11 +196,14 @@ pub(super) fn settle(
     } else {
         ExecutionStop::NotEntered
     };
-    confirm(scheduler, dispatch, reservation, stop)?;
     let begin_ns = wall_now();
-    if begin_ns < stopped_ns {
-        return Err(ScheduleError::Range);
-    }
+    confirm(
+        scheduler,
+        dispatch,
+        reservation,
+        stop,
+        Some((stopped_ns, begin_ns)),
+    )?;
     let turn = scheduler.begin_completion(cpu, reservation, placement, begin_ns)?;
     if failed && scheduler.active_is_realtime(&dispatch)? && !(entered && cost_ns == 0) {
         scheduler.revoke_realtime(dispatch.thread)?;

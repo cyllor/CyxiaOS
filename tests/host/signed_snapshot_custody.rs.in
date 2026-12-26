@@ -1,0 +1,259 @@
+// The media boundary and role roster are host fixtures. The owner code that
+// manages pending, reauthorization, writer acquisition and completion is native.
+#![allow(dead_code)]
+mod resident {
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    enum Error {
+        Busy,
+        Stale,
+        Unknown,
+        Invalid,
+        Conflict,
+    }
+    #[derive(PartialEq)]
+    enum StartupRestore {
+        Pending,
+        Inactive,
+    }
+    enum RoleRecovery {
+        Live,
+        Stopped,
+    }
+    struct Task {
+        recovery: RoleRecovery,
+    }
+    const ROLE_COUNT: usize = 1;
+    #[derive(Copy, Clone)]
+    struct Member {
+        actor: u64,
+    }
+    struct NativeRoleManifest {
+        members: [Member; ROLE_COUNT],
+    }
+    fn registered_role_abi(_: usize, _: Member, root: u64) -> Option<()> {
+        (root == 42).then_some(())
+    }
+    fn report_recovery(_: &str, _: u64, _: u64, _: u64) {}
+    struct Call {
+        actor: u64,
+        root: u64,
+        index: usize,
+        bytes: [u8; 1],
+        len: usize,
+        selector: u64,
+    }
+    enum Operation {
+        FreezeSet {},
+        OpenWrites {},
+        Other,
+    }
+    struct SnapshotRequest {
+        operation: Operation,
+    }
+    impl SnapshotRequest {
+        fn decode(bytes: &[u8], selector: u64) -> Result<Self, Error> {
+            assert_eq!(selector, 2);
+            let operation = match bytes {
+                [7] => Operation::FreezeSet {},
+                [8] => Operation::OpenWrites {},
+                _ => return Err(Error::Invalid),
+            };
+            Ok(Self { operation })
+        }
+        fn digest(&self) -> Result<u8, Error> {
+            Ok(if matches!(self.operation, Operation::FreezeSet {}) { 7 } else { 8 })
+        }
+    }
+    struct Grant;
+    #[derive(Copy, Clone)]
+    struct Binding {
+        boot_epoch: u64,
+        service_generation: u64,
+    }
+    impl Grant {
+        fn authorize_protection(
+            &self,
+            generation: &u64,
+            _: u64,
+            _: u64,
+            _: u64,
+            _: &SnapshotRequest,
+        ) -> Result<(Binding, ()), Error> {
+            Ok((Binding { boot_epoch: 1, service_generation: *generation }, ()))
+        }
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    struct State;
+    impl State {
+        fn terminal(self) -> bool {
+            true
+        }
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    struct Key {
+        request_seq: u64,
+    }
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    struct Record {
+        state: State,
+        key: Key,
+        commit_lsn: u64,
+        log_epoch: u64,
+        new_live_view_epoch: u64,
+    }
+    const RECORD: Record = Record {
+        state: State,
+        key: Key { request_seq: 3 },
+        commit_lsn: 6,
+        log_epoch: 1,
+        new_live_view_epoch: 8,
+    };
+    const SUPER_BYTES: usize = 1;
+    struct Superblock {
+        log_epoch: u64,
+    }
+    struct Evidence {
+        superblock: Superblock,
+    }
+    struct Mount;
+    impl Mount {
+        fn writes_open(&self) -> bool {
+            false
+        }
+    }
+    struct Boot {
+        generation: u64,
+        acquire: Result<(), Error>,
+        operation: Result<Record, Error>,
+        entries: usize,
+    }
+    mod media_staging {
+        pub(super) type SignedResidentBoot = super::Boot;
+    }
+    type Check<'a> = &'a mut dyn FnMut() -> Result<(), Error>;
+    impl Boot {
+        fn policy(&self) -> Result<u64, Error> {
+            Ok(self.generation)
+        }
+        fn evidence(&self) -> Option<Evidence> {
+            Some(Evidence { superblock: Superblock { log_epoch: 1 } })
+        }
+        fn with_runtime_writer<T>(
+            &mut self,
+            _: Check<'_>,
+            run: impl FnOnce(&mut Self, &mut Mount, ()) -> Result<T, Error>,
+        ) -> Result<T, Error> {
+            self.acquire?;
+            self.entries += 1;
+            run(self, &mut Mount, ())
+        }
+    }
+    fn freeze_set(
+        boot: &mut Boot,
+        _: &mut Mount,
+        _: Binding,
+        _: (),
+        _: &SnapshotRequest,
+        _: &mut [[u8; SUPER_BYTES]; 2],
+        _: impl FnOnce(()) -> Result<(), Error>,
+    ) -> Result<Record, Error> {
+        boot.operation
+    }
+    use freeze_set as open_writes;
+    struct Completion {
+        digest: u8,
+        result: Result<Record, Error>,
+    }
+    struct Endpoint {
+        grant: Grant,
+        endpoint: u64,
+        file_generation: u64,
+        restore: StartupRestore,
+        pending: Option<Call>,
+        completion: Option<Completion>,
+    }
+    impl Endpoint {
+        fn advance_restore(&mut self, _: &mut Boot, _: Check<'_>) -> Result<(), Error> {
+            unreachable!()
+        }
+        fn maintain(&mut self, _: &mut Boot, _: u64, _: Check<'_>) -> Result<(), Error> {
+            unreachable!()
+        }
+        // ADVANCE
+    }
+    fn fixture() -> (Endpoint, Boot) {
+        let endpoint = Endpoint {
+            grant: Grant,
+            endpoint: 11,
+            file_generation: 5,
+            restore: StartupRestore::Inactive,
+            pending: Some(Call { actor: 4, root: 42, index: 0, bytes: [7], len: 1, selector: 2 }),
+            completion: Some(Completion { digest: 6, result: Ok(RECORD) }),
+        };
+        (endpoint, Boot { generation: 5, acquire: Ok(()), operation: Ok(RECORD), entries: 0 })
+    }
+    fn turn(
+        endpoint: &mut Endpoint,
+        boot: &mut Boot,
+        actor: u64,
+        check: Result<(), Error>,
+    ) -> Result<(), Error> {
+        endpoint.advance(
+            boot,
+            &NativeRoleManifest { members: [Member { actor }] },
+            &[Task { recovery: RoleRecovery::Live }],
+            0,
+            &mut || check,
+        )
+    }
+    #[test]
+    fn deferred_before_entry_keeps_the_call_and_previous_completion() {
+        let (mut owner, mut boot) = fixture();
+        assert_eq!(turn(&mut owner, &mut boot, 4, Err(Error::Busy)), Err(Error::Busy));
+        boot.acquire = Err(Error::Busy);
+        for _ in 0..2 {
+            assert_eq!(turn(&mut owner, &mut boot, 4, Ok(())), Ok(()));
+            assert_eq!(owner.pending.as_ref().unwrap().bytes, [7]);
+            assert_eq!(owner.completion.as_ref().unwrap().digest, 6);
+            assert_eq!(boot.entries, 0);
+        }
+        boot.acquire = Ok(());
+        turn(&mut owner, &mut boot, 4, Ok(())).unwrap();
+        assert_eq!(boot.entries, 1);
+        assert!(owner.pending.is_none());
+        assert_eq!(owner.completion.as_ref().unwrap().digest, 7);
+        assert_eq!(owner.completion.unwrap().result, Ok(RECORD));
+    }
+    #[test]
+    fn stale_actor_or_file_owner_cannot_enter_writer() {
+        for (actor, generation) in [(9, 5), (4, 6)] {
+            let (mut owner, mut boot) = fixture();
+            boot.acquire = Err(Error::Busy);
+            turn(&mut owner, &mut boot, 4, Ok(())).unwrap();
+            boot.acquire = Ok(());
+            boot.generation = generation;
+            assert_eq!(turn(&mut owner, &mut boot, actor, Ok(())), Err(Error::Stale));
+            assert_eq!(boot.entries, 0);
+            assert!(owner.pending.is_none());
+            assert_eq!(owner.completion.unwrap().digest, 6);
+        }
+    }
+    #[test]
+    fn never_automatically_replay_a_possible_effect_or_terminal_acquisition_error() {
+        for (acquire, operation, expected, entries) in [
+            (Ok(()), Err(Error::Busy), Error::Busy, 1),
+            (Ok(()), Err(Error::Unknown), Error::Unknown, 1),
+            (Err(Error::Unknown), Ok(RECORD), Error::Unknown, 0),
+        ] {
+            let (mut owner, mut boot) = fixture();
+            owner.pending.as_mut().unwrap().bytes = [8];
+            boot.acquire = acquire;
+            boot.operation = operation;
+            turn(&mut owner, &mut boot, 4, Ok(())).unwrap();
+            assert_eq!(boot.entries, entries);
+            assert!(owner.pending.is_none());
+            let done = owner.completion.unwrap();
+            assert_eq!((done.digest, done.result), (8, Err(expected)));
+        }
+    }
+}

@@ -1506,6 +1506,41 @@ fn unknown_receipt_is_retained_and_never_refunds_credit_or_permits_retry() {
 }
 
 #[test]
+fn ring_wrap_cannot_overwrite_a_delivered_unknown_even_after_reporting() {
+    let (connection, _) = two_tickets();
+    let mut window: StreamWindow<1, 1> = StreamWindow::new();
+    let key = identity(151, 1);
+    let stream = window.open(connection, key, limits(64, 64)).unwrap();
+    let body = chunk(3, 4, false);
+    let first = accepted(
+        window
+            .submit(stream, connection, key, 900, 0, body, 100, 1)
+            .unwrap(),
+    );
+    assert!(matches!(window.poll(stream), Ok(Poll::Chunk(_))));
+    let receipt = window.mark_unknown(stream, 900).unwrap();
+    for expected in [Poll::Unknown(receipt), Poll::Pending { next_seq: 1 }] {
+        assert_eq!(
+            window.submit(stream, connection, key, 901, 1, body, 100, 2),
+            Err(Error::Capacity)
+        );
+        assert_eq!(window.poll(stream), Ok(expected));
+        assert_eq!(
+            window.submit(stream, connection, key, 900, 0, body, 100, 101),
+            Ok(Submitted::Duplicate(first))
+        );
+    }
+    assert_eq!(
+        window
+            .drain_connection(connection)
+            .unwrap()
+            .pending_unknowns,
+        1
+    );
+    assert_eq!(window.reclaim(stream), Err(Error::Pending));
+}
+
+#[test]
 fn unknown_after_terminal_is_reported_before_the_transport_terminal_fact() {
     let (connection, _) = two_tickets();
     let mut window: StreamWindow<1, 8> = StreamWindow::new();

@@ -825,3 +825,160 @@ fn rolling_a_shorter_scheduler_period_does_not_renew_a_supply_promise() {
     assert_eq!(scheduler.dispatch(0, ALL, 1040, 30), Ok(None));
     assert_eq!(window_state(&scheduler), (70, 0, 0, 0, 0, 70));
 }
+
+#[test]
+fn carry_moves_each_live_promise_once_without_renewing_spent_credit() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 50), ALL, 0).unwrap();
+    scheduler.admit(task_on(2, 1, 20), ALL, 0).unwrap();
+    scheduler.set_runnable(key(2), false, 0).unwrap();
+    let d = scheduler.dispatch(0, ALL, 0, 20).unwrap().unwrap();
+    scheduler.complete(d, 10, RunState::Runnable, 10).unwrap();
+
+    let next = next_window_key(2);
+    let sealed = scheduler
+        .carry_window_promises(
+            window_key(),
+            next,
+            window_ledger_for(next, 65),
+            &[key(2), key(1)],
+            1000,
+        )
+        .unwrap();
+    let old = sealed.account().unwrap();
+    assert_eq!(
+        (
+            old.consumed(),
+            old.unconsumed(),
+            old.promised(),
+            old.admitted_new()
+        ),
+        (10, 0, 0, 70)
+    );
+    assert_eq!(window_state(&scheduler), (0, 60, 60, 0, 0, 0));
+    assert_eq!(
+        scheduler
+            .carry_window_promises(
+                window_key(),
+                next,
+                window_ledger_for(next, 65),
+                &[key(1), key(2)],
+                1000
+            )
+            .err(),
+        Some(Error::Stale)
+    );
+    assert_eq!(
+        scheduler.admit(task_on(3, 2, 6), ALL, 1000),
+        Err(Error::Budget)
+    );
+    scheduler.admit(task_on(3, 2, 5), ALL, 1000).unwrap();
+    let d = scheduler.dispatch(0, ALL, 1000, 50).unwrap().unwrap();
+    assert_eq!((d.thread, d.reserved_ns), (key(1), 40));
+    scheduler.complete(d, 40, RunState::Runnable, 1040).unwrap();
+    scheduler.remove(key(3)).unwrap();
+    assert_eq!(window_state(&scheduler), (40, 20, 20, 0, 0, 5));
+
+    let third = next_window_key(3);
+    scheduler
+        .carry_window_promises(next, third, window_ledger_for(third, 20), &[key(2)], 2000)
+        .unwrap();
+    assert_eq!(scheduler.dispatch(0, ALL, 2000, 50), Ok(None));
+    let service = scheduler
+        .dispatch_service(key(2), 3, ALL, 2000, 40)
+        .unwrap()
+        .unwrap();
+    assert_eq!(service.reserved_ns, 20);
+    scheduler
+        .complete(service, 10, RunState::Blocked, 2010)
+        .unwrap();
+    scheduler.remove(key(2)).unwrap();
+    assert_eq!(window_state(&scheduler), (10, 0, 0, 0, 0, 0));
+}
+
+#[test]
+fn carry_rejects_partial_duplicate_and_stale_responsibility_sets() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 8), ALL, 0).unwrap();
+    scheduler.admit(task(2, 8), ALL, 0).unwrap();
+    let next = next_window_key(2);
+    let stale = ObjectKey {
+        generation: 4,
+        ..key(2)
+    };
+    for (keys, error) in [
+        (&[key(1)][..], Error::Conflict),
+        (&[key(1), key(1)], Error::Conflict),
+        (&[key(1), stale], Error::Stale),
+    ] {
+        assert_eq!(
+            scheduler
+                .carry_window_promises(window_key(), next, window_ledger_for(next, 16), keys, 1000)
+                .err(),
+            Some(error)
+        );
+        assert_eq!(window_state(&scheduler), (0, 16, 16, 0, 0, 16));
+    }
+
+    let mut external = ledger(100, 100);
+    external.admit(window_key(), 1).unwrap();
+    let mut scheduler = with_window(external);
+    scheduler.admit(task(1, 8), ALL, 0).unwrap();
+    assert_eq!(
+        scheduler
+            .carry_window_promises(
+                window_key(),
+                next,
+                window_ledger_for(next, 100),
+                &[key(1)],
+                1000
+            )
+            .err(),
+        Some(Error::Busy)
+    );
+    assert_eq!(window_state(&scheduler), (0, 9, 9, 0, 0, 9));
+}
+
+#[test]
+fn carry_requires_an_idle_boundary_and_fresh_guaranteed_successor() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 8), ALL, 0).unwrap();
+    let next = next_window_key(2);
+    let carry = |s: &mut Scheduler, ledger, now| {
+        s.carry_window_promises(window_key(), next, ledger, &[key(1)], now)
+            .err()
+    };
+    assert_eq!(
+        carry(&mut scheduler, window_ledger_for(next, 8), 999),
+        Some(Error::NotReady)
+    );
+    let d = scheduler.dispatch(0, ALL, 999, 1).unwrap().unwrap();
+    assert_eq!(
+        carry(&mut scheduler, window_ledger_for(next, 8), 1000),
+        Some(Error::Busy)
+    );
+    scheduler.cancel_unstarted(d, 1000).unwrap();
+    for (capacity, supply, error) in [
+        (8, WindowSupply::unknown(8, 10), Error::NotReady),
+        (8, WindowSupply::guaranteed(6, 10), Error::Budget),
+        (7, WindowSupply::guaranteed(8, 10), Error::Budget),
+    ] {
+        let mut new = WindowLedger::new(capacity, 82);
+        new.register_window(next, supply).unwrap();
+        assert_eq!(carry(&mut scheduler, new, 1000), Some(error));
+        assert_eq!(window_state(&scheduler), (0, 8, 8, 0, 0, 8));
+    }
+    let mut used = window_ledger_for(next, 100);
+    used.admit(next, 1).unwrap();
+    assert_eq!(carry(&mut scheduler, used, 1000), Some(Error::Conflict));
+    assert_eq!(
+        carry(&mut scheduler, window_ledger_for(next, 100), 1999),
+        Some(Error::Budget)
+    );
+    assert_eq!(
+        carry(&mut scheduler, window_ledger_for(next, 100), 2000),
+        Some(Error::NotReady)
+    );
+    assert_eq!(scheduler.window_admission().unwrap().key(), window_key());
+    assert_eq!(window_state(&scheduler), (0, 8, 8, 0, 0, 8));
+}

@@ -563,6 +563,64 @@ fn observation_interval_requires_bounded_same_domain_generation_reads() {
 }
 
 #[test]
+fn counter_rate_change_invalidates_current_read_and_cached_correlation() {
+    let a = calibrated(A, 1, 1, 100);
+    let b = calibrated(B, 1, 1, 100);
+    let shifted = ClockDomain::new(A, G1, hz(2), a.quality());
+    let pair = TimestampPair {
+        source: a.read_ns(100),
+        target: b.read_ns(300),
+        pairing_error_ns: Some(1),
+    };
+    let now = shifted.read_ns(120);
+    assert_eq!(pair.source.check_current(&shifted), Err(TimeError::Stale));
+    assert_eq!(pair.source.compare_same_domain(&now), Err(TimeError::Stale));
+    let deadline = AbsoluteDeadline::from_read(&pair.source, 115);
+    assert_eq!(deadline.status(&now, &a), Err(TimeError::Stale));
+    assert_eq!(deadline.status(&now, &shifted), Err(TimeError::Stale));
+    assert_eq!(deadline.status(&a.read_ns(120), &a), Ok(DeadlineState::Due));
+    let correlate = |domain, source_now| {
+        TimestampCorrelate::correlate(
+            domain,
+            &b,
+            pair,
+            &source_now,
+            &b.read_ns(320),
+            policy(5, 100),
+        )
+    };
+    let relation = correlate(&a, a.read_ns(120)).bounded().unwrap();
+    assert!(!relation.is_valid_at(&now, &b.read_ns(320)));
+    let changed_b = ClockDomain::new(B, G1, hz(2), b.quality());
+    assert!(!relation.is_valid_at(&a.read_ns(120), &changed_b.read_ns(320)));
+    for domain in [&a, &shifted] {
+        assert_eq!(
+            correlate(domain, now),
+            CorrelationOutcome::Unavailable(CorrelationUnavailable::Stale)
+        );
+    }
+}
+
+#[test]
+fn rational_rate_comparison_preserves_large_equivalent_scales() {
+    let a = calibrated(A, 1, 0, 100);
+    let scaled = |denominator| {
+        ClockDomain::new(
+            A,
+            G1,
+            Frequency::new(u64::MAX, denominator).unwrap(),
+            a.quality(),
+        )
+    };
+    let same = scaled(u64::MAX);
+    let changed = scaled(u64::MAX - 1);
+    let start = same.read_ns(0);
+    assert!(start.bounds_interval_with(&a.read_ns(100)));
+    assert!(start.bounds_interval_with(&same.read_ns(100)));
+    assert!(!start.bounds_interval_with(&changed.read_ns(100)));
+}
+
+#[test]
 fn unknown_clock_quality_observation_is_counted_unmeasured_not_in_budget() {
     use cyxia_kernel_core::control_plane::policy_lock_v0199::{
         CompletedSectionObservations, SectionKind,

@@ -513,3 +513,94 @@ fn supply_shrink_or_unknown_blocks_new_commitments_without_erasing_p_a_q() {
         .unwrap();
     assert_eq!(ledger.admit(w, 1), Ok(()));
 }
+
+#[test]
+fn promised_transfer_preserves_deficit_and_checks_both_accounts_before_commit() {
+    let from = key(1);
+    let to = WindowKey {
+        start_ns: from.end_ns,
+        ..key(2)
+    };
+    let mut old = WindowLedger::<1>::new(8, 11);
+    old.register_window(from, WindowSupply::guaranteed(8, 10))
+        .unwrap();
+    old.admit(from, 8).unwrap();
+    old.revise_supply(from, WindowSupply::guaranteed(6, 10))
+        .unwrap();
+    let before = old.account(from);
+    for (target, supply, error) in [
+        (
+            WindowKey {
+                clock_generation: NonZeroU64::new(2),
+                ..to
+            },
+            WindowSupply::guaranteed(8, 10),
+            WindowError::ScopeMismatch,
+        ),
+        (
+            WindowKey {
+                start_ns: from.end_ns + 1,
+                ..to
+            },
+            WindowSupply::guaranteed(8, 10),
+            WindowError::ScopeMismatch,
+        ),
+        (to, WindowSupply::guaranteed(6, 10), WindowError::LowerBound),
+    ] {
+        let mut next = WindowLedger::<1>::new(8, 12);
+        next.register_window(target, supply).unwrap();
+        let initial = next.account(target);
+        assert_eq!(
+            old.transfer_promised(from, &mut next, target, 8),
+            Err(error)
+        );
+        assert_eq!(old.account(from), before);
+        assert_eq!(next.account(target), initial);
+    }
+    let mut next = WindowLedger::<1>::new(8, 12);
+    next.register_window(to, WindowSupply::guaranteed(8, 8))
+        .unwrap();
+    assert_eq!(old.transfer_promised(from, &mut next, to, 8), Ok(()));
+    let sealed = old.account(from).unwrap();
+    assert_eq!(
+        (sealed.deficit(), sealed.unconsumed(), sealed.admitted_new()),
+        (2, 0, 8)
+    );
+    let moved = next.account(to).unwrap();
+    assert_eq!(
+        (moved.promised(), moved.unconsumed(), moved.admitted_new()),
+        (8, 8, 0)
+    );
+    assert_eq!(next.admit(to, 1), Err(WindowError::LowerBound));
+}
+
+#[test]
+fn promised_transfer_never_migrates_an_inflight_or_quarantined_item() {
+    let from = key(1);
+    let to = WindowKey {
+        start_ns: from.end_ns,
+        ..key(2)
+    };
+    let mut old = WindowLedger::<1>::new(10, 11);
+    let mut next = WindowLedger::<1>::new(10, 12);
+    old.register_window(from, WindowSupply::guaranteed(10, 10))
+        .unwrap();
+    next.register_window(to, WindowSupply::guaranteed(10, 10))
+        .unwrap();
+    old.admit(from, 10).unwrap();
+    old.activate(from, 2).unwrap();
+    assert_eq!(
+        old.transfer_promised(from, &mut next, to, 8),
+        Err(WindowError::InvalidState)
+    );
+    old.consume(from, 2).unwrap();
+    let mut receipt = old.quarantine(from, 2).unwrap();
+    assert_eq!(
+        old.transfer_promised(from, &mut next, to, 8),
+        Err(WindowError::InvalidState)
+    );
+    assert_eq!(next.account(to).unwrap().promised(), 0);
+    old.settle(&mut receipt, 2).unwrap();
+    old.transfer_promised(from, &mut next, to, 8).unwrap();
+    assert_eq!(old.account(from).unwrap().consumed(), 2);
+}

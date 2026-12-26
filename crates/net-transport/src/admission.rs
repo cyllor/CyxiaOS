@@ -50,7 +50,7 @@ struct PendingEntry {
     ip: u32,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
+pub(crate) enum State {
     Open,
     Draining,
 }
@@ -438,14 +438,18 @@ impl Admission {
         Ok(())
     }
 
-    /// Verify the exact still-live session identity before any normal
-    /// network-credit retirement. Peer identity alone is not connection ID.
-    pub(crate) fn verify_session(&self, key: ActiveTicket, tls: &Session<'_>) -> Result<(), Error> {
+    /// Check the live generation before socket work or credit retirement.
+    /// A draining session still owns its previously admitted output.
+    pub(crate) fn verify_session(
+        &self,
+        key: ActiveTicket,
+        tls: &Session<'_>,
+    ) -> Result<State, Error> {
         let row = self.active_entry(key)?;
         if tls.local_echo_proof() != Some(row.proof) {
             return Err(Error::Unauthenticated);
         }
-        Ok(())
+        Ok(row.state)
     }
     /// Stops admitting new work on this connection but retains active credit.
     pub fn begin_drain(&mut self, key: ActiveTicket) -> Result<(), Error> {

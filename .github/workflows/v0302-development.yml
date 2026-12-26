@@ -222,12 +222,14 @@ jobs:
             tests.host.test_r710_f04_receive_path \
             tests.host.test_r710_historical_guard \
             tests.host.test_f12_signed_admission_reserves \
+            tests.host.test_signed_snapshot_custody \
             tests.host.test_snapshot_file_abi \
             2>&1 | tee artifacts/v0302-host/r710-production-host.log
           cargo test --locked --offline -p cyxia-kernel-core --test time_quality_v040 --test signed_clock_observation \
+            --test signed_capacity_observation \
             2>&1 | tee artifacts/v0302-host/r710-time-quality.log
           cargo test --locked --offline -p cyxia-kernel-core --features v040-cap-validate-bridge-trial,unified-cpu-pool \
-            --test cap_validate_bridge_v040 --test r12_control_cpu_membership \
+            --test cap_validate_bridge_v040 --test r12_control_cpu_membership --test window_ledger \
             2>&1 | tee artifacts/v0302-host/r710-signed-owners.log
           cargo test --locked --offline -p cyxia-kernel-core --test v040_ipc_wait_bridge \
             --test v040_f04_poll_cancel_contract --test v040_ipc_wait --test v040_ipc_wait_wiring \
@@ -235,6 +237,7 @@ jobs:
           cargo test --locked --offline -p cyxia-prototype --test f03_cold_refill_v040 \
             2>&1 | tee artifacts/v0302-host/r710-refill.log
           cargo test --locked --offline -p cyxia-prototype --features unified-cpu-pool --test f12_window_admission \
+            --test completion_supply_wiring \
             2>&1 | tee artifacts/v0302-host/r710-window.log
           for suite in time-quality signed-owners receive refill window; do
             log="artifacts/v0302-host/r710-$suite.log"

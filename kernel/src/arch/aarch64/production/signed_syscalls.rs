@@ -80,13 +80,24 @@ impl Route {
         None
     }
 
-    fn fence(&mut self) -> Result<(), Error> {
+    fn fence(&mut self, departed: usize) -> Result<(), Error> {
         self.queue.fence();
-        // An unreserved wait has no delivery to preserve. Once the native
-        // credit was taken, recovery owns the ticket and any completion
-        // evidence together, including a copy that faulted before DONE.
+        #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+        let _ = departed;
+        // Once credit was taken, recovery owns the ticket and any completion
+        // evidence, including a copy that faulted before DONE.
         #[cfg(feature = "v040-ipc-wait-bridge-trial")]
         if !self.completion_held {
+            // A sender exit closes the queue but cannot replace a timeout
+            // already selected for a live receiver. Its own exit retires it.
+            if departed == self.sender
+                && self
+                    .wait
+                    .current_receive()
+                    .is_some_and(|wait| wait.state == WaitState::Terminal(TerminalReason::TimedOut))
+            {
+                return Ok(());
+            }
             self.wait.retire_fenced_receive(&self.queue)?;
         }
         Ok(())
@@ -199,7 +210,7 @@ impl Objects {
         self.task_query_mask &= !role_bit(index);
         for route in self.routes.iter_mut().flatten() {
             if route.sender == index || route.receiver == index {
-                route.fence()?;
+                route.fence(index)?;
             }
         }
         Ok(())
@@ -327,22 +338,31 @@ impl Objects {
         })
     }
 
-    fn route(&mut self, index: usize, capability: u64, send: bool) -> Result<&mut Route, i64> {
+    // A missing peer fences all new operations. The receiver may still
+    // observe its own prior terminal, without reading any peer data.
+    fn route(
+        &mut self,
+        index: usize,
+        capability: u64,
+        send: bool,
+    ) -> Result<(&mut Route, bool), i64> {
         let slot = self.route_slot(index, capability, send).ok_or(E_AUTH)?;
         self.check_epoch(capability)?;
         let route = self.routes[slot].as_mut().ok_or(E_AUTH)?;
         let peer = if send { route.receiver } else { route.sender };
         let member = self.members[peer];
         let root = member.ttbr0_root | (u64::from(role_asid(peer)) << 48);
-        if registered_role_abi(peer, member, root) != Some(ABI_VERSION) {
-            route.fence().map_err(|error| error as i64)?;
-            return Err(Error::Stale as i64);
+        let peer_registered = registered_role_abi(peer, member, root) == Some(ABI_VERSION);
+        if !peer_registered {
+            route.fence(peer).map_err(|error| error as i64)?;
         }
-        Ok(route)
+        Ok((route, peer_registered))
     }
 
     fn send(&mut self, caller: &SignedCaller, args: [u64; 6], now: u64) -> Result<i64, i64> {
-        let route = self.route(caller.index, args[0], true)?;
+        let (route, true) = self.route(caller.index, args[0], true)? else {
+            return Err(Error::Stale as i64);
+        };
         // Bit0 selects nonblocking; the frozen ABI allows no other bit here.
         if args[5] & !1 != 0 {
             return Err(Error::Unsupported as i64);
@@ -375,8 +395,33 @@ impl Objects {
     }
 
     fn receive(&mut self, caller: &SignedCaller, args: [u64; 6], now: u64) -> Result<i64, i64> {
-        let route = self.route(caller.index, args[0], false)?;
+        let (route, peer_registered) = self.route(caller.index, args[0], false)?;
         let generation = route.queue.endpoint().generation;
+        // Only the original blocking attempt can claim this unreserved
+        // wait, even after a message arrives. Once a ticket exists, native
+        // copy retries and ACK follow the endpoint's normal rules.
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        if args[4] & !1 == 0
+            && !route.completion_held
+            && let Some(wait) = route.wait.current_receive()
+            && wait.expected_completion_seq == args[5]
+        {
+            if args[4] != 0 || wait.absolute_deadline != args[3] {
+                return Err(Error::Conflict as i64);
+            }
+            // Report the original timeout once, even if the sender exited
+            // while this role lacked CPU credit. No peer data is accessed.
+            if wait.state == WaitState::Terminal(TerminalReason::TimedOut) {
+                route
+                    .wait
+                    .timeout_blocking_recv(generation, args[5], now)
+                    .map_err(|error| error as i64)?;
+                return Err(Error::Timeout as i64);
+            }
+        }
+        if !peer_registered {
+            return Err(Error::Stale as i64);
+        }
         let credit = &mut route.completion_held;
         if args[4] == 2 {
             // Prepare the candidate retirement in a private copy, only after
@@ -409,19 +454,6 @@ impl Objects {
             return Err(Error::Unsupported as i64);
         }
 
-        // A timer may have won while this stopped role lacked CPU credit.
-        // Return the original timeout once, without reserving a late head.
-        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
-        if route.wait.current_receive().is_some_and(|wait| {
-            wait.state == WaitState::Terminal(TerminalReason::TimedOut)
-                && wait.expected_completion_seq == args[5]
-        }) {
-            route
-                .wait
-                .timeout_blocking_recv(generation, args[5], now)
-                .map_err(|error| error as i64)?;
-            return Err(Error::Timeout as i64);
-        }
         let capacity = args[2] as usize;
         let out = VerifiedSpan::verify_signed(caller, args[1], capacity, true)?;
         #[cfg(feature = "v040-ipc-wait-bridge-trial")]

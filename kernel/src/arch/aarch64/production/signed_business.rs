@@ -50,6 +50,12 @@ use zeroize::Zeroizing;
 #[path = "signed_business/linux_static.rs"]
 mod linux_static;
 
+#[cfg(feature = "v040-time-quality-candidate")]
+#[path = "signed_business/capacity_observation.rs"]
+mod capacity_observation;
+#[cfg(feature = "v040-time-quality-candidate")]
+#[path = "signed_business/clock_observation.rs"]
+mod clock_observation;
 #[cfg(feature = "v0303-realtime")]
 #[path = "signed_business/native_turn.rs"]
 mod native_turn;
@@ -60,15 +66,22 @@ mod realtime;
 #[path = "signed_business/scheduler_gate_probe.rs"]
 mod scheduler_gate_probe;
 #[cfg(feature = "v040-time-quality-candidate")]
-#[path = "signed_business/clock_observation.rs"]
-mod clock_observation;
-#[cfg(feature = "v040-time-quality-candidate")]
 #[unsafe(no_mangle)]
 static V040_SIGNED_SCHEDULER_OBSERVATIONS: clock_observation::AccessObservations =
     clock_observation::AccessObservations::new();
 #[cfg(feature = "v040-time-quality-candidate")]
+static mut CAPACITY_OBSERVATION: capacity_observation::CapacityObservation =
+    capacity_observation::CapacityObservation::new();
+#[cfg(feature = "v040-time-quality-candidate")]
+#[unsafe(no_mangle)]
+static V040_SIGNED_BUSINESS_COMMITMENT: AtomicU16 = AtomicU16::new(capacity_observation::UNSEEN);
+// The resident charges the complete clock-dependent diagnostic state once,
+// including the private interval and its single-word field-20 projection.
+#[cfg(feature = "v040-time-quality-candidate")]
 pub(super) const CLOCK_OBSERVATION_BYTES: usize =
-    core::mem::size_of_val(&V040_SIGNED_SCHEDULER_OBSERVATIONS);
+    core::mem::size_of_val(&V040_SIGNED_SCHEDULER_OBSERVATIONS)
+        + core::mem::size_of::<capacity_observation::CapacityObservation>()
+        + core::mem::size_of_val(&V040_SIGNED_BUSINESS_COMMITMENT);
 // The shared wake route table is charged with the settlement handshake
 // state below, so GENERAL-only builds account for it as well.
 #[cfg(cyxia_business_realtime)]
@@ -1437,12 +1450,32 @@ pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Opti
 fn access_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
     // SAFETY: foreground code has acquired HELD. IRQs never enter this gate,
     // and no closure retains a reference to the scheduler after returning.
-    let run = || access(unsafe { &mut *addr_of_mut!(SCHEDULER) });
+    let scheduler = unsafe { &mut *addr_of_mut!(SCHEDULER) };
+    let run = || access(scheduler);
     #[cfg(feature = "v040-time-quality-candidate")]
-    let result = V040_SIGNED_SCHEDULER_OBSERVATIONS.measure(
-        || super::role_loader::read_clock_quality_v3().ok(),
-        run,
-    );
+    let result = {
+        let mut end = None;
+        let result = V040_SIGNED_SCHEDULER_OBSERVATIONS.measure(
+            || {
+                end = super::role_loader::read_clock_quality_v3().ok();
+                end
+            },
+            run,
+        );
+        // SAFETY: only this gate owner touches the private interval. Reuse
+        // the exit reading and project the full roster, even on a worker.
+        let observation = unsafe { &mut *addr_of_mut!(CAPACITY_OBSERVATION) };
+        let sample = observation.sample(scheduler, end, || {
+            let epoch = EPOCH.load(Ordering::Acquire);
+            if !is_live_epoch(epoch) || PUBLISHED.load(Ordering::Acquire) != epoch {
+                return None;
+            }
+            let roster = signed_layout(epoch, true);
+            is_live_epoch(epoch).then_some(roster)
+        });
+        V040_SIGNED_BUSINESS_COMMITMENT.store(sample, Ordering::Relaxed);
+        result
+    };
     #[cfg(not(feature = "v040-time-quality-candidate"))]
     let result = run();
     release_scheduler();

@@ -110,8 +110,48 @@ fn round17_candidate_uses_membership_mask_while_default_cpu0_gates_stay() {
     assert!(ROLE_LOADER.contains(
         "    if cpu != profile::CONTROL_CPU || ROLES.get(index) != Some(&member.role) {"
     ));
-    // The single-writer static-table / loader writer gates stay CPU0-only.
-    assert_eq!(SIGNED_CONTROL.matches("cpu::slot() != 0").count(), 4);
+    // Pin each table guard to its consumer. A legal placement alone never
+    // transfers the resident's non-atomic tables to a second writer.
+    let body = |name| {
+        SIGNED_CONTROL
+            .split_once(name)
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0
+    };
+    let owner = "cpu::registered_slot() != Some(CONTROL_CPU)";
+    for (name, access) in [
+        ("fn with_rpc<", "addr_of_mut!(CONTROL_RPC)"),
+        ("fn retire_role(", "addr_of_mut!(AUDIT_TRANSPORT)"),
+    ] {
+        let before_access = body(name).split_once(access).unwrap().0;
+        assert!(before_access.contains(owner), "{name}");
+    }
+    let audit = body("fn bind_audit(");
+    assert!(
+        audit
+            .split_once("recovery::audit_transport_online(")
+            .unwrap()
+            .0
+            .contains("!control_cpu_admitted(&member)")
+    );
+    assert!(
+        audit
+            .split_once("addr_of_mut!(AUDIT_TRANSPORT)")
+            .unwrap()
+            .0
+            .contains("!authorized(")
+    );
+    let restore = body("fn restore_role(");
+    assert!(
+        restore
+            .split_once("restore_audit(")
+            .unwrap()
+            .0
+            .contains("!control_cpu_admitted(&next)")
+    );
     assert_eq!(
         ROLE_LOADER
             .matches("registered_slot() != Some(profile::CONTROL_CPU)")

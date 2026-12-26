@@ -291,6 +291,72 @@ fn recovery_cannot_transfer_running_or_started_work_or_refund_a_returned_grant()
 }
 
 #[test]
+fn conflicting_stop_cannot_release_or_spend_a_prepaid_turn() {
+    for entered in [false, true] {
+        let mut s = candidate(CPU_BUDGET_NS - RESERVE);
+        let mut paired = None;
+        let d = completion_supply::dispatch(
+            &mut s, CPU, layout(), 1, NATIVE, HEADROOM, &mut paired,
+        ).unwrap().unwrap();
+        let r = paired.unwrap();
+        let stop = if entered { ExecutionStop::Returned } else { ExecutionStop::NotEntered };
+        s.confirm_dispatch_stopped(r, |_| Ok(stop)).unwrap();
+        if entered {
+            assert_eq!(completion_supply::cancel_prepayment(&mut s, d, paired), Err(Error::Conflict));
+        }
+        assert_eq!(
+            completion_supply::recover(&mut s, d, r, !entered, 4, 5),
+            Err(Error::Conflict),
+        );
+        let mut receipt = CompletionReceipt { actual_ns: 0, finished_ns: 0 };
+        assert_eq!(
+            completion_supply::settle(
+                &mut s, completion_supply::Stopped {
+                    dispatch: d, reservation: r, state: RunState::Runnable,
+                    entered: !entered, failed: true, cost_ns: 2, stopped_ns: 4,
+                }, layout(), || 5, || 1, &mut receipt,
+            ),
+            Err(Error::Conflict),
+        );
+        assert_eq!(s.active(CPU), Some(d));
+        assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + TURN));
+        completion_supply::recover(&mut s, d, r, entered, 4, 6).unwrap();
+        assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE));
+        s.settle_dispatch(d, if entered { 2 } else { 0 }, RunState::Exited, 6, entered).unwrap();
+        assert_eq!(s.cpu_spent_ns(CPU), Ok(if entered { 2 } else { 0 }));
+    }
+}
+
+#[test]
+fn invalid_stop_order_does_not_consume_the_only_completion_turn() {
+    let mut s = candidate(CPU_BUDGET_NS - RESERVE);
+    let mut paired = None;
+    let d = completion_supply::dispatch(
+        &mut s, CPU, layout(), 10, NATIVE, HEADROOM, &mut paired,
+    ).unwrap().unwrap();
+    let reservation = paired.unwrap();
+    for stopped_ns in [9, 21, 20] {
+        let mut receipt = CompletionReceipt { actual_ns: 0, finished_ns: 0 };
+        let pmu = Cell::new(1);
+        let result = completion_supply::settle(
+            &mut s, completion_supply::Stopped {
+                dispatch: d, reservation, state: RunState::Runnable,
+                entered: true, failed: false, cost_ns: 2, stopped_ns,
+            }, layout(), || 20, || cpu(&pmu, 3), &mut receipt,
+        );
+        if stopped_ns == 20 {
+            assert_eq!(result, Ok(()));
+            assert_eq!(s.cpu_spent_ns(CPU), Ok(5));
+        } else {
+            assert_eq!(result, Err(Error::Range));
+            // The stop remains known even though its timestamp is unusable.
+            assert_eq!(s.dispatch_stopped(d), Ok(true));
+            assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + TURN));
+        }
+    }
+}
+
+#[test]
 fn short_job_tail_cancels_both_debits_before_entry_with_no_reissue() {
     let mut s = candidate(CPU_BUDGET_NS - RESERVE);
     let mut paired = None;
@@ -484,6 +550,8 @@ class CompletionSupplyNativeTests(unittest.TestCase):
                 "short_window_tail_never_starts_a_paired_grant",
                 "recovery_cannot_transfer_running_or_started_work_or_refund_a_returned_grant",
                 "short_job_tail_cancels_both_debits_before_entry_with_no_reissue",
+                "conflicting_stop_cannot_release_or_spend_a_prepaid_turn",
+                "invalid_stop_order_does_not_consume_the_only_completion_turn",
             ):
                 self.assertIn(case + " ... ok", ran.stdout)
             print(ran.stdout, flush=True)

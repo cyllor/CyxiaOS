@@ -10,9 +10,9 @@
 //! `rotate_window_ledger` in `crates/prototype`) invokes [`WindowLedger::admit`]
 //! for ordinary thread admission and mirrors the same ordinary thread's
 //! dispatch, consumption, retirement, cancellation and removal lifecycle.
-//! The rotation adapter only swaps to a caller-registered successor window
-//! with an empty old `U`; a carried debt across a non-empty boundary is not
-//! performed there. No signed caller attaches such a window. No formal gate is
+//! Empty rotation and explicit transfer of inactive thread promises require
+//! a caller-registered successor. Neither migrates active or quarantined work.
+//! No signed caller attaches such a window. No formal gate is
 //! promoted: the design remains Proposed and its runtime evidence NOT_RUN. No
 //! real supply or real service measurement is fabricated here; all concrete
 //! numbers used by the tests are arithmetic vectors only.
@@ -53,8 +53,8 @@
 //! separate ledger for each scope); an obligation/responsibility registry
 //! that proves the "same responsibility key counted once" rule globally;
 //! quarantine of the unconsumed active remainder; a scheduler-driven automatic
-//! rollover (the adapter's explicit rotation is only safe on an empty old `U`,
-//! while [`WindowLedger::carry_debt`] still requires both windows to be
+//! rollover (the adapter's explicit transfer covers only P, while active
+//! [`WindowLedger::carry_debt`] still requires both windows to be
 //! registered in one multi-window ledger); durable state and concurrency.
 //! This model cannot prove that a caller checks every actual domain and
 //! ancestor atomically at the real admission gate.
@@ -82,6 +82,17 @@ pub struct WindowKey {
 }
 
 impl WindowKey {
+    /// Check adjacency and scope for two validated windows.
+    pub fn follows(self, previous: Self) -> bool {
+        self.window_id != previous.window_id
+            && self.start_ns == previous.end_ns
+            && self.clock_ref == previous.clock_ref
+            && self.clock_generation == previous.clock_generation
+            && self.domain == previous.domain
+            && self.class == previous.class
+            && self.ancestor == previous.ancestor
+    }
+
     /// Reject an incomplete or malformed window identity.
     ///
     /// A missing clock generation is distinct from `Some(0)` (not
@@ -224,6 +235,19 @@ pub struct WindowAccount {
 }
 
 impl WindowAccount {
+    /// An empty successor cannot contain prior consumption or obligations.
+    pub fn is_fresh(self) -> bool {
+        self.consumed == 0
+            && self.unconsumed == 0
+            && self.active_unconsumed == 0
+            && self.carried_debt == 0
+            && self.promised == 0
+            && self.active == 0
+            && self.custody == 0
+            && self.admitted_new == 0
+            && self.deficit == 0
+    }
+
     pub const fn key(self) -> WindowKey {
         self.key
     }
@@ -355,6 +379,47 @@ pub struct WindowLedger<const WINDOWS: usize> {
     capacity_total: u64,
     windows: [Option<WindowAccount>; WINDOWS],
     next_receipt: u64,
+}
+
+impl WindowLedger<1> {
+    /// Transfer all inactive promises to a fresh adjacent account. The
+    /// scheduler proves the exact thread identities and deadline before
+    /// calling. P remains P and counts once in U. It is neither F_new nor
+    /// the separate carried_debt class used by active service.
+    pub fn transfer_promised(
+        &mut self,
+        from: WindowKey,
+        next: &mut Self,
+        to: WindowKey,
+        amount: u64,
+    ) -> Result<(), WindowError> {
+        from.validate()?;
+        to.validate()?;
+        if !to.follows(from) {
+            return Err(WindowError::ScopeMismatch);
+        }
+        let mut old = self.account(from).ok_or(WindowError::UnknownWindow)?;
+        old.check()?;
+        if old.promised != amount
+            || old.unconsumed != amount
+            || old.active != 0
+            || old.custody != 0
+            || !next
+                .account(to)
+                .ok_or(WindowError::UnknownWindow)?
+                .is_fresh()
+        {
+            return Err(WindowError::InvalidState);
+        }
+        old.note_shortfall()?;
+        let (_, moved) = next.with_promise(to, amount)?;
+        old.promised = 0;
+        old.unconsumed = 0;
+        // Exclusive access to both ledgers. All fallible checks are done.
+        self.windows[0] = Some(old);
+        next.windows[0] = Some(moved);
+        Ok(())
+    }
 }
 
 impl<const WINDOWS: usize> WindowLedger<WINDOWS> {
@@ -496,6 +561,22 @@ impl<const WINDOWS: usize> WindowLedger<WINDOWS> {
     /// quality is Guaranteed, the window lower-bound sum fits, and the
     /// capacity partition has room. `diagnostic_upper` is never consulted.
     pub fn admit(&mut self, key: WindowKey, new: u64) -> Result<(), WindowError> {
+        let (index, mut account) = self.with_promise(key, new)?;
+        account.admitted_new = account
+            .admitted_new
+            .checked_add(new)
+            .ok_or(WindowError::Overflow)?;
+        self.windows[index] = Some(account);
+        Ok(())
+    }
+
+    // New and transferred promises face the same lower-bound and capacity
+    // checks. Only a new admission increments the F_new diagnostic.
+    fn with_promise(
+        &self,
+        key: WindowKey,
+        new: u64,
+    ) -> Result<(usize, WindowAccount), WindowError> {
         if new == 0 {
             return Err(WindowError::Invalid);
         }
@@ -533,17 +614,14 @@ impl<const WINDOWS: usize> WindowLedger<WINDOWS> {
             .unconsumed
             .checked_add(new)
             .ok_or(WindowError::Overflow)?;
-        let admitted_new = account
-            .admitted_new
-            .checked_add(new)
-            .ok_or(WindowError::Overflow)?;
-        let account = self.windows[index]
-            .as_mut()
-            .ok_or(WindowError::UnknownWindow)?;
-        account.promised = promised;
-        account.unconsumed = unconsumed;
-        account.admitted_new = admitted_new;
-        Ok(())
+        Ok((
+            index,
+            WindowAccount {
+                promised,
+                unconsumed,
+                ..account
+            },
+        ))
     }
 
     /// `P→A`: start the corresponding successor. Its unconsumed amount is

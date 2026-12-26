@@ -1,5 +1,4 @@
-//! Candidate-only, unlinked F09 R7.10 `TimeRead` / `TimestampCorrelate`
-//! time-quality and cross-domain correlation pure model.
+//! F09 R7.10 candidate `TimeRead` / `TimestampCorrelate` value model.
 //!
 //! Design anchors (all `Proposed`; formal gates and runtime stay `NOT_RUN`):
 //! `docs/design/v0.4/r7.10/modules/F09_Time_Deadline.md` line 23 (`TimeRead`
@@ -23,9 +22,9 @@
 //! candidate `read_clock_quality_v3` / `clock_v3_domain` adapters only convert
 //! the same generic-timer ticks and frequency that the AArch64 `read_clock_v3`
 //! path already reads into a `TimeRead` carrying `TimeQuality::Unknown` (the
-//! platform exposes no calibrated error bound or validity span). Their one
-//! consumer is the default-off `v040-time-quality-candidate` branch of the
-//! AArch64 production `meter::metered` policy-lock observation, which uses
+//! platform exposes no calibrated error bound or validity span). The
+//! default-off `v040-time-quality-candidate` AArch64 production policy-lock
+//! meter and signed scheduler access observation both use
 //! [`TimeRead::bounds_interval_with`] to decide whether a completed section
 //! can count as a bounded measurement (`Unknown` goes to the existing
 //! unmeasured bucket). No syscall result or default path uses the adapters;
@@ -33,7 +32,7 @@
 //! clock_id/epoch. The model is not wired to
 //! F01 clock hardware, F02 CPU migration, F04 ABI, F08 devices, F12 budgets,
 //! F14 recovery or the existing `v0302::time` timer model. It does not model
-//! suspend/steal/skew drift over time, hardware frequency changes, read
+//! suspend/steal/skew drift over time, unreported frequency changes, read
 //! barriers, locking, durability or capacity. A "clock jump" is
 //! only expressible as a declared new [`ClockGeneration`] (or, if it goes
 //! backwards without one, as [`TimeError::TimeRegression`]); a silent forward
@@ -49,7 +48,7 @@
 //!   the validity span from the sample. Zero/degenerate frequencies cannot
 //!   be constructed, and tick conversion is checked integer arithmetic.
 //! * [`TimeRead`] is the result of reading one domain: it preserves the
-//!   domain, generation, time, quality and (through quality) `error_ns` and
+//!   domain, generation, frequency, time, quality and (through quality) `error_ns` and
 //!   `valid_span_ns`. A wrong domain is [`TimeError::CrossDomain`]; an old
 //!   generation is [`TimeError::Stale`].
 //! * [`ClockReader`] rejects a backwards read in one generation with
@@ -127,6 +126,13 @@ impl Frequency {
 
     pub const fn denominator(self) -> u64 {
         self.denominator
+    }
+
+    /// Compare rates without rounding or requiring a reduced fraction.
+    /// The product of two u64 values always fits in u128.
+    fn same_rate(self, other: Self) -> bool {
+        self.numerator_hz as u128 * other.denominator as u128
+            == other.numerator_hz as u128 * self.denominator as u128
     }
 
     /// Convert `ticks` to nanoseconds with `ticks * 1e9 * denominator /
@@ -231,6 +237,7 @@ impl ClockDomain {
         TimeRead {
             clock_domain: self.id,
             generation: self.generation,
+            frequency: self.frequency,
             time_ns,
             quality: self.quality,
         }
@@ -298,6 +305,7 @@ pub fn read_clock_quality_v3(ticks: u64, frequency_hz: u64) -> Result<TimeRead, 
 pub struct TimeRead {
     clock_domain: ClockDomainId,
     generation: ClockGeneration,
+    frequency: Frequency,
     time_ns: u64,
     quality: TimeQuality,
 }
@@ -336,7 +344,7 @@ impl TimeRead {
     }
 
     /// Whether this read and a later read can bound one observation interval:
-    /// same clock domain and generation, both carry a calibrated
+    /// same clock domain, generation and conversion rate, both carry a calibrated
     /// [`TimeQuality::Bounded`] quality, the later time does not go
     /// backwards, and the later read's whole error interval still fits in
     /// this sample's validity window.
@@ -347,6 +355,7 @@ impl TimeRead {
     pub fn bounds_interval_with(&self, later: &TimeRead) -> bool {
         if self.clock_domain != later.clock_domain
             || self.generation != later.generation
+            || !self.frequency.same_rate(later.frequency)
             || later.time_ns < self.time_ns
         {
             return false;
@@ -361,14 +370,14 @@ impl TimeRead {
             .is_some_and(|high| high <= valid_until_ns)
     }
 
-    /// Reject a read whose domain or generation no longer matches the
-    /// caller's actual current domain. This is the only stale-generation
-    /// check in the value model; there is no hidden current-domain pointer.
+    /// Reject a changed conversion rate even if the caller has not advanced
+    /// the generation. Increasing nanoseconds alone cannot prove continuity.
     pub fn check_current(&self, current: &ClockDomain) -> Result<(), TimeError> {
         if self.clock_domain != current.id() {
             return Err(TimeError::CrossDomain);
         }
-        if self.generation != current.generation() {
+        if self.generation != current.generation() || !self.frequency.same_rate(current.frequency())
+        {
             return Err(TimeError::Stale);
         }
         Ok(())
@@ -384,7 +393,7 @@ impl TimeRead {
         if self.clock_domain != other.clock_domain {
             return Err(TimeError::CrossDomain);
         }
-        if self.generation != other.generation {
+        if self.generation != other.generation || !self.frequency.same_rate(other.frequency) {
             return Err(TimeError::Stale);
         }
         let (Some(self_error), Some(other_error)) = (self.error_ns(), other.error_ns()) else {
@@ -434,6 +443,7 @@ pub enum DeadlineState {
 pub struct AbsoluteDeadline {
     clock_domain: ClockDomainId,
     generation: ClockGeneration,
+    frequency: Option<Frequency>,
     deadline_ns: u64,
 }
 
@@ -446,13 +456,17 @@ impl AbsoluteDeadline {
         Self {
             clock_domain,
             generation,
+            frequency: None,
             deadline_ns,
         }
     }
 
-    /// Bind a deadline to the domain and generation of a known read.
+    /// Also bind the conversion rate when the original read is available.
     pub const fn from_read(read: &TimeRead, deadline_ns: u64) -> Self {
-        Self::new(read.clock_domain(), read.generation(), deadline_ns)
+        Self {
+            frequency: Some(read.frequency),
+            ..Self::new(read.clock_domain(), read.generation(), deadline_ns)
+        }
     }
 
     pub const fn clock_domain(&self) -> ClockDomainId {
@@ -485,7 +499,11 @@ impl AbsoluteDeadline {
         if current.id() != self.clock_domain {
             return Err(TimeError::CrossDomain);
         }
-        if current.generation() != self.generation {
+        if current.generation() != self.generation
+            || self
+                .frequency
+                .is_some_and(|rate| !rate.same_rate(current.frequency()))
+        {
             return Err(TimeError::Stale);
         }
         now.check_current(current)?;
@@ -509,7 +527,7 @@ impl AbsoluteDeadline {
 pub enum TimeError {
     /// Two reads/domains were compared directly without a correlation.
     CrossDomain,
-    /// The value belongs to an older clock generation.
+    /// The value belongs to a different clock generation or conversion rate.
     Stale,
     /// A read went backwards in one generation.
     TimeRegression,
@@ -613,7 +631,7 @@ pub struct CorrelationPolicy {
 pub enum CorrelationUnavailable {
     /// The domains are not the two expected, distinct domains.
     DomainMismatch,
-    /// At least one read is not from its domain's current generation.
+    /// At least one read has a stale generation or conversion rate.
     Stale,
     /// A `now` read is earlier than its paired sample in the same domain.
     TimeRegression,
@@ -643,8 +661,10 @@ pub enum CorrelationUnavailable {
 pub struct BoundedCorrelation {
     source_domain: ClockDomainId,
     source_generation: ClockGeneration,
+    source_frequency: Frequency,
     target_domain: ClockDomainId,
     target_generation: ClockGeneration,
+    target_frequency: Frequency,
     offset_ns: i128,
     max_error_ns: u64,
     source_sample_ns: u64,
@@ -717,8 +737,10 @@ impl BoundedCorrelation {
     pub fn is_valid_at(&self, source_now: &TimeRead, target_now: &TimeRead) -> bool {
         if source_now.clock_domain() != self.source_domain
             || source_now.generation() != self.source_generation
+            || !source_now.frequency.same_rate(self.source_frequency)
             || target_now.clock_domain() != self.target_domain
             || target_now.generation() != self.target_generation
+            || !target_now.frequency.same_rate(self.target_frequency)
         {
             return false;
         }
@@ -792,10 +814,10 @@ impl TimestampCorrelate {
         {
             return CorrelationOutcome::Unavailable(DomainMismatch);
         }
-        if pair.source.generation() != source_domain.generation()
-            || pair.target.generation() != target_domain.generation()
-            || source_now.generation() != source_domain.generation()
-            || target_now.generation() != target_domain.generation()
+        if pair.source.check_current(source_domain).is_err()
+            || pair.target.check_current(target_domain).is_err()
+            || source_now.check_current(source_domain).is_err()
+            || target_now.check_current(target_domain).is_err()
         {
             return CorrelationOutcome::Unavailable(Stale);
         }
@@ -849,8 +871,10 @@ impl TimestampCorrelate {
         CorrelationOutcome::Bounded(BoundedCorrelation {
             source_domain: source_domain.id(),
             source_generation: source_domain.generation(),
+            source_frequency: source_domain.frequency(),
             target_domain: target_domain.id(),
             target_generation: target_domain.generation(),
+            target_frequency: target_domain.frequency(),
             offset_ns: pair.target.time_ns() as i128 - pair.source.time_ns() as i128,
             max_error_ns: combined_error_ns,
             source_sample_ns: pair.source.time_ns(),

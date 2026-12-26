@@ -6,7 +6,8 @@ use cyxia_prototype::domains::{
     Error,
     tasks::memory_cold::{
         ColdCancelOutcome, ColdEvictProof, ColdKey, ColdReadCompletion, ColdReadOutcome,
-        ColdRefill, ColdResources, ColdState, ColdWaiterKey, ColdWaiterState, MAX_COLD_WAITERS,
+        ColdReadTicket, ColdRefill, ColdResources, ColdState, ColdWaiterKey, ColdWaiterState,
+        MAX_COLD_WAITERS,
     },
 };
 
@@ -289,7 +290,7 @@ fn draining_a_cancelled_waiter_does_not_release_the_backing_stop_obligation() {
     cold.confirm_waiter_drained(W1).unwrap();
     assert_eq!(cold.usage(), before);
     assert_eq!(cold.request_refill(K, W1), Err(Error::Busy));
-    cold.confirm_stop(K).unwrap();
+    cold.confirm_stop(ticket).unwrap();
     cold.request_refill(K, W1).unwrap();
     let current = cold.start_read(K).unwrap();
     assert_eq!(
@@ -472,7 +473,7 @@ fn last_waiter_cancel_requires_a_real_stop_or_a_held_result() {
         Err(Error::Conflict)
     );
 
-    assert_eq!(cold.confirm_stop(K), Ok(()));
+    assert_eq!(cold.confirm_stop(ticket), Ok(()));
     assert_eq!(cold.state(K), Some(ColdState::Nonresident));
     assert_eq!(cold.held_content(K), None);
     assert_eq!(cold.content(K), None);
@@ -508,12 +509,63 @@ fn last_waiter_cancel_before_the_read_withdraws_the_unused_reservation() {
 }
 
 #[test]
+fn late_stop_cannot_retire_another_read_or_its_held_result_for_the_same_key() {
+    let mut cold = nonresident();
+    cold.request_refill(K, W1).unwrap();
+    let old = cold.start_read(K).unwrap();
+    assert_eq!(cold.cancel_waiter(W1), Ok(ColdCancelOutcome::StopRequired));
+    cold.confirm_stop(old).unwrap();
+
+    cold.request_refill(K, W2).unwrap();
+    let current = cold.start_read(K).unwrap();
+    assert_eq!(cold.confirm_stop(current), Err(Error::Conflict));
+    assert_eq!(cold.cancel_waiter(W2), Ok(ColdCancelOutcome::StopRequired));
+    let in_flight = cold.usage();
+    for stale in [
+        old,
+        ColdReadTicket {
+            epoch: old.epoch,
+            ..current
+        },
+        ColdReadTicket {
+            read: old.read,
+            ..current
+        },
+        ColdReadTicket {
+            key: key(1),
+            ..current
+        },
+    ] {
+        assert_eq!(cold.confirm_stop(stale), Err(Error::Stale));
+        assert_eq!(cold.usage(), in_flight);
+    }
+    assert_eq!(cold.request_refill(K, W3), Err(Error::Busy));
+
+    assert_eq!(
+        cold.complete_read(current, ColdReadOutcome::Ready(0x55)),
+        Ok(ColdReadCompletion::Held)
+    );
+    let held = cold.usage();
+    assert_eq!(cold.confirm_stop(old), Err(Error::Stale));
+    assert_eq!(
+        cold.complete_read(current, ColdReadOutcome::Failed),
+        Err(Error::Stale)
+    );
+    assert_eq!(cold.held_content(K), Some(0x55));
+    assert_eq!(cold.usage(), held);
+    assert_eq!(cold.confirm_stop(current), Ok(()));
+    assert_eq!(cold.confirm_stop(current), Err(Error::Stale));
+    assert_eq!(cold.usage(), ColdResources::default());
+    assert_eq!(cold.request_refill(K, W3), Ok(()));
+}
+
+#[test]
 fn completion_from_a_superseded_generation_is_stale() {
     let mut cold = nonresident();
     cold.request_refill(K, W1).unwrap();
     let old = cold.start_read(K).unwrap();
     assert_eq!(cold.cancel_waiter(W1), Ok(ColdCancelOutcome::StopRequired));
-    assert_eq!(cold.confirm_stop(K), Ok(()));
+    assert_eq!(cold.confirm_stop(old), Ok(()));
     assert_eq!(cold.state(K), Some(ColdState::Nonresident));
     assert_eq!(cold.usage(), ColdResources::default());
 

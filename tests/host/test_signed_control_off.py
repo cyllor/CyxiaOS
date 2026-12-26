@@ -61,13 +61,21 @@ mod resident {
         }
     }
     #[test]
-    fn local_snapshot_requires_exact_default_cpu_mask() {
+    fn local_snapshot_requires_resident_owner_and_profile_placement() {
         let mut controller = member(Role::DeterministicController);
         let cap = 0x1c000;
-        for mask in [CONTROL_MASK, 0, 2, CONTROL_MASK | 2] {
-            controller.cpu_mask = mask;
-            assert_eq!(authorized(&controller, SNAPSHOT, cap, Syscall::ReadSnapshot, cap),
-                       mask == CONTROL_MASK);
+        for slot in [Some(0), Some(1), Some(2), Some(3), None] {
+            cpu::SLOT.set(slot);
+            for mask in 0..32 {
+                controller.cpu_mask = mask;
+                let placed = if cfg!(feature = "unified-cpu-pool") {
+                    mask & CONTROL_MASK != 0 && mask & !REQUIRED_ONLINE_MASK == 0
+                } else {
+                    mask == CONTROL_MASK
+                };
+                assert_eq!(authorized(&controller, SNAPSHOT, cap, Syscall::ReadSnapshot, cap),
+                           slot == Some(CONTROL_CPU) && placed, "slot={slot:?} mask={mask}");
+            }
         }
     }
     #[test]
@@ -129,7 +137,7 @@ mod resident {
         )))
         body = body.replace("// OPERATIONS", "\n".join((
             function(resident, "pub(super) const fn role_dispatch_enabled"),
-            default_control_authorization(native),
+            default_control_authorization(native, both_profiles=True),
         )))
         with tempfile.TemporaryDirectory(prefix="cyx-local-off-") as directory:
             work = Path(directory)
@@ -137,6 +145,7 @@ mod resident {
                 '[package]\nname="signed-control-off-host"\nversion="0.1.0"\n'
                 'edition="2024"\n[lib]\npath="harness.rs"\n[dependencies]\n'
                 f'cyxia-kernel-core={{path={json.dumps(str(ROOT / "crates/kernel-core"))}}}\n'
+                '[features]\nunified-cpu-pool=["cyxia-kernel-core/unified-cpu-pool"]\n'
                 '[workspace]\n'
             )
             (work / "harness.rs").write_text(body)
@@ -151,14 +160,16 @@ mod resident {
                 ' println!("cargo:rerun-if-env-changed=MODE");'
                 '}'
             )
-            for mode in ("off", "on"):
-                result = subprocess.run(
-                    [os.environ.get("CARGO", "cargo"), "test", "--offline", "--manifest-path",
-                     str(work / "Cargo.toml"), "--lib"],
-                    cwd=ROOT, env=dict(os.environ, MODE=mode), capture_output=True,
-                    text=True, timeout=600,
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for features in ([], ["--features", "unified-cpu-pool"]):
+                for mode in ("off", "on"):
+                    with self.subTest(mode=mode, features=features):
+                        result = subprocess.run(
+                            [os.environ.get("CARGO", "cargo"), "test", "--offline",
+                             "--manifest-path", str(work / "Cargo.toml"), "--lib", *features],
+                            cwd=ROOT, env=dict(os.environ, MODE=mode), capture_output=True,
+                            text=True, timeout=600,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_attachment_records_fit_and_preserve_realtime_history(self):
         resident = RESIDENT.read_text()

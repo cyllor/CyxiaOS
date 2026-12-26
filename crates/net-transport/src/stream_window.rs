@@ -242,8 +242,7 @@ struct StreamSlot<const CHUNKS: usize> {
     accepting: bool,
     terminal_seq: Option<u64>,
     terminal_reported: bool,
-    /// A bounded ring per stream generation. A slot is only overwritten after
-    /// its old delivered fact leaves the retained dedup window.
+    /// Delivery permits ring reuse only if no UNKNOWN receipt pins the slot.
     records: [Option<ChunkRecord>; CHUNKS],
 }
 
@@ -472,7 +471,7 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
         }
         let record_index = (seq % CHUNKS as u64) as usize;
         if let Some(record) = slot.records[record_index]
-            && !record.delivered
+            && (!record.delivered || record.unknown)
         {
             return Err(Error::Capacity);
         }

@@ -534,6 +534,19 @@ impl ColdRefill {
         Ok(ColdReadTicket { key, epoch, read })
     }
 
+    // Completion and stop callbacks must identify the same read, even after
+    // cancellation when a completed result is in custody pending disposal.
+    fn read_entry_mut(&mut self, ticket: ColdReadTicket) -> Result<&mut ColdEntry, Error> {
+        let entry = self.entry_mut(ticket.key).map_err(|_| Error::Stale)?;
+        if entry.state != ColdState::Refilling
+            || entry.epoch != ticket.epoch
+            || entry.read != Some(ticket.read)
+        {
+            return Err(Error::Stale);
+        }
+        Ok(entry)
+    }
+
     /// Complete the one real read. A witness from a superseded epoch, read or
     /// key is `Stale` and changes nothing. On `Ready`, the target page becomes
     /// resident and keeps its target-page charge; each W still has to pass
@@ -547,24 +560,18 @@ impl ColdRefill {
         ticket: ColdReadTicket,
         outcome: ColdReadOutcome,
     ) -> Result<ColdReadCompletion, Error> {
-        let entry_index = self.entry_index(ticket.key).ok_or(Error::Stale)?;
-        let current = self.entries[entry_index].as_ref().ok_or(Error::Stale)?;
-        if current.state != ColdState::Refilling
-            || current.epoch != ticket.epoch
-            || current.read != Some(ticket.read)
-        {
+        let entry = self.read_entry_mut(ticket)?;
+        if entry.held.is_some() {
             return Err(Error::Stale);
         }
-        let stop_required = current.stop_required;
         match outcome {
             ColdReadOutcome::Ready(content) => {
-                let entry = self.entries[entry_index].as_mut().ok_or(Error::Stale)?;
-                entry.read = None;
                 entry.io_charged = false;
-                if stop_required {
+                if entry.stop_required {
                     entry.held = Some(content);
                     Ok(ColdReadCompletion::Held)
                 } else {
+                    entry.read = None;
                     entry.state = ColdState::Resident;
                     entry.content = Some(content);
                     entry.held = None;
@@ -574,7 +581,6 @@ impl ColdRefill {
                 }
             }
             ColdReadOutcome::Failed => {
-                let entry = self.entries[entry_index].as_mut().ok_or(Error::Stale)?;
                 entry.state = ColdState::FaultTerminal;
                 entry.read = None;
                 entry.content = None;
@@ -702,21 +708,15 @@ impl ColdRefill {
 
     /// Retire a `REFILLING` stop obligation after the caller has confirmed
     /// the real read stopped, or after choosing to discard/retire the held
-    /// result. The epoch advances, so any late completion is `Stale`. All
-    /// target-page, metadata and I/O charges for this K are released.
-    pub fn confirm_stop(&mut self, key: ColdKey) -> Result<(), Error> {
-        let entry_index = self.entry_index(key).ok_or(Error::NotFound)?;
-        let (state, stop_required) = {
-            let entry = self.entries[entry_index].as_ref().ok_or(Error::NotFound)?;
-            (entry.state, entry.stop_required)
-        };
-        if state != ColdState::Refilling || !stop_required {
+    /// result. Only the original read ticket can release the target-page,
+    /// metadata and I/O charges. K alone is reused across cancelled reads.
+    pub fn confirm_stop(&mut self, ticket: ColdReadTicket) -> Result<(), Error> {
+        let entry = self.read_entry_mut(ticket)?;
+        if !entry.stop_required {
             return Err(Error::Conflict);
         }
-        let epoch = self.next_epoch.checked_add(1).ok_or(Error::Overflow)?;
-        self.next_epoch = epoch;
-        let entry = self.entries[entry_index].as_mut().ok_or(Error::NotFound)?;
-        entry.epoch = epoch;
+        // Clearing the ticket invalidates both callbacks. A fresh epoch is
+        // allocated by start_read, so retirement needs no spare epoch.
         entry.state = ColdState::Nonresident;
         entry.read = None;
         entry.content = None;
@@ -725,12 +725,6 @@ impl ColdRefill {
         entry.target_charged = false;
         entry.metadata_charged = false;
         entry.io_charged = false;
-        for waiter in self.waiters.iter_mut().flatten() {
-            if waiter.backing == key && waiter.state.pending() {
-                waiter.state = ColdWaiterState::Cancelled;
-                waiter.notified = false;
-            }
-        }
         Ok(())
     }
 

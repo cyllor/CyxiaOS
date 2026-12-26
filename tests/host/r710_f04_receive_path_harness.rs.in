@@ -71,8 +71,12 @@ mod production {
         pub member: NativeRole,
     }
 
-    fn registered_role_abi(_index: usize, _member: NativeRole, _root: u64) -> Option<u16> {
-        Some(ABI_VERSION)
+    thread_local! {
+        static MISSING_PEER: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    }
+
+    fn registered_role_abi(index: usize, _member: NativeRole, _root: u64) -> Option<u16> {
+        MISSING_PEER.with(|missing| (missing.get() != Some(index)).then_some(ABI_VERSION))
     }
     fn role_asid(index: usize) -> u8 { (0xA0 + index) as u8 }
     fn route_number(sender: usize, receiver: usize) -> u32 {
@@ -349,6 +353,88 @@ mod production {
                 assert_eq!(seq_retired(&objects), 0);
                 assert_eq!(objects.receive_deadline(|| 100), None);
             }
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn sender_exit_cannot_erase_an_already_latched_timeout() {
+            for explicit_retire in [true, false] {
+                reset_copy();
+                let (mut objects, caller) = test_objects();
+                let args = recv_args(100, 0, 1);
+                assert_eq!(objects.receive(&caller, args, 10), Ok(BLOCKED));
+                assert_eq!(objects.receive_deadline(|| 100), None);
+                assert_eq!(send_empty(&mut objects, 1, 101), Ok(0));
+                if explicit_retire {
+                    objects.retire(SENDER).unwrap();
+                    objects.retire(SENDER).unwrap();
+                } else {
+                    MISSING_PEER.with(|missing| missing.set(Some(SENDER)));
+                }
+                let result = objects.receive(&caller, args, 102);
+                MISSING_PEER.with(|missing| missing.set(None));
+                assert_eq!(result, Err(Error::Timeout as i64));
+                assert_eq!(mapped(&objects, 1), None);
+                assert_eq!(objects.receive(&caller, args, 103), Err(Error::Stale as i64));
+                assert_eq!(queue(&objects).pending(), 1);
+                assert_eq!(seq_hi(&objects), 0);
+                assert!(!held(&objects));
+                assert_eq!(copy_attempts(), 0);
+            }
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn receiver_exit_retires_a_latched_timeout_even_after_sender_exit() {
+            let (mut objects, caller) = test_objects();
+            let args = recv_args(100, 0, 1);
+            assert_eq!(objects.receive(&caller, args, 10), Ok(BLOCKED));
+            assert_eq!(objects.receive_deadline(|| 100), None);
+            objects.retire(SENDER).unwrap();
+            assert_eq!(mapped(&objects, 1), Some(1));
+            objects.retire(RECEIVER).unwrap();
+            assert_eq!(mapped(&objects, 1), None);
+            assert_eq!(objects.receive(&caller, args, 101), Err(Error::Stale as i64));
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn a_queued_head_does_not_allow_replacing_the_enrolled_deadline() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            let args = recv_args(100, 0, 1);
+            assert_eq!(objects.receive(&caller, args, 10), Ok(BLOCKED));
+            assert_eq!(send_empty(&mut objects, 1, 11), Ok(0));
+            for altered in [recv_args(200, 0, 1), recv_args(0, 1, 1)] {
+                assert_eq!(objects.receive(&caller, altered, 12), Err(Error::Conflict as i64));
+            }
+            assert_eq!(queue(&objects).pending(), 1);
+            assert_eq!(seq_hi(&objects), 0);
+            assert!(!held(&objects));
+            assert_eq!(copy_attempts(), 0);
+            assert_eq!(objects.receive(&caller, args, 101), Ok(40));
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 102), Ok(0));
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn only_the_original_blocking_attempt_can_consume_a_latched_timeout() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            let args = recv_args(100, 0, 1);
+            assert_eq!(objects.receive(&caller, args, 10), Ok(BLOCKED));
+            assert_eq!(objects.receive_deadline(|| 100), None);
+            assert_eq!(send_empty(&mut objects, 1, 101), Ok(0));
+            let mut stale = args;
+            stale[0] += 1 << 32;
+            assert_eq!(objects.receive(&caller, stale, 102), Err(Error::Stale as i64));
+            for altered in [recv_args(200, 0, 1), recv_args(0, 1, 1)] {
+                assert_eq!(objects.receive(&caller, altered, 103), Err(Error::Conflict as i64));
+                assert_eq!(mapped(&objects, 1), Some(1));
+            }
+            assert_eq!(objects.receive(&caller, args, 104), Err(Error::Timeout as i64));
+            assert_eq!(copy_attempts(), 0);
+            assert_eq!(objects.receive(&caller, recv_args(200, 0, 1), 105), Ok(40));
         }
 
         #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]

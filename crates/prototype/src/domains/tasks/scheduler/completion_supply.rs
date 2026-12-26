@@ -12,9 +12,52 @@
 //!   cycle anchors are preserved — nothing here clears or re-issues them.
 
 use super::{
-    CompletionDispatch, CompletionReservation, CompletionTurn, CpuLayout, Dispatch, Error,
-    ExecutionStop, RunState, Scheduler,
+    CompletionDispatch, CompletionReservation, CompletionTurn, CpuCredit, CpuLayout, Dispatch,
+    Error, ExecutionStop, RealtimeFailure, RunState, Scheduler,
 };
+
+impl Scheduler {
+    /// Validate a frozen owner record against the immutable stop proof before
+    /// spending or returning a prepaid turn. Idempotent stop confirmation does
+    /// not re-run its callback, so it cannot validate a later record by itself.
+    /// A selection-gate cancellation has no measured interval.
+    pub fn check_stopped_completion(
+        &mut self,
+        dispatch: Dispatch,
+        reservation: CompletionReservation,
+        stop: ExecutionStop,
+        interval: Option<(u64, u64)>,
+    ) -> Result<(), Error> {
+        let (cpu, debt) = self.completion_debt(reservation)?;
+        let slot = self.active_slot(&dispatch)?;
+        if usize::from(dispatch.cpu) != cpu
+            || dispatch.sequence != reservation.dispatch_sequence
+            || slot != usize::from(debt.slot)
+        {
+            return Err(Error::Stale);
+        }
+        let Some(CpuCredit::Business(active)) = self.cpus[cpu].credit else {
+            return Err(Error::Stale);
+        };
+        if active.stop.ok_or(Error::NotReady)? != stop {
+            return Err(Error::Conflict);
+        }
+        if let Some((stopped_ns, observed_ns)) = interval
+            && (stopped_ns < dispatch.started_ns || observed_ns < stopped_ns)
+        {
+            // Preserve the RT clock fence from settle_dispatch without first
+            // consuming the only service turn on an invalid receipt.
+            if let Some(rt) = self.threads[slot]
+                .as_mut()
+                .and_then(|t| t.realtime.as_mut())
+            {
+                rt.close(RealtimeFailure::Clock);
+            }
+            return Err(Error::Range);
+        }
+        Ok(())
+    }
+}
 
 /// Independently measured cost of the original business interval. `finished_ns`
 /// must not be later than the completion turn start, so later wait/completion
@@ -131,7 +174,18 @@ impl CompletionSupply {
         turn: CompletionTurn,
         receipt: CompletionReceipt,
     ) -> Result<(), Error> {
+        self.check_turn(execution_cpu, turn)?;
         scheduler.complete_completion(execution_cpu, turn, receipt.actual_ns, receipt.finished_ns)
+    }
+
+    fn check_turn(&self, execution_cpu: usize, turn: CompletionTurn) -> Result<(), Error> {
+        if turn.reservation != self.completion() {
+            return Err(Error::Stale);
+        }
+        if execution_cpu != usize::from(self.dispatch().cpu) {
+            return Err(Error::Auth);
+        }
+        Ok(())
     }
 
     /// The wired settle path: charge the original business interval first, then
@@ -149,6 +203,7 @@ impl CompletionSupply {
         business: BusinessReceipt,
         completion: CompletionReceipt,
     ) -> Result<(), Error> {
+        self.check_turn(execution_cpu, turn)?;
         let result = self.settle_business(scheduler, business);
         // Only a measured overrun retires the original credit on error.
         if result.is_ok() || result == Err(Error::Budget) {

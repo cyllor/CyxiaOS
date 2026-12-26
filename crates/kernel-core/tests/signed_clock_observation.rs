@@ -93,6 +93,30 @@ fn clock_switch_and_counter_wrap_do_not_replace_a_measured_maximum() {
 }
 
 #[test]
+fn signed_intervals_reject_counter_rate_changes_even_if_nanoseconds_increase() {
+    let stats = AccessObservations::new();
+    let first = domain(1, 1, 500);
+    let clock =
+        |frequency| ClockDomain::new(first.id(), first.generation(), frequency, first.quality());
+    let same = clock(Frequency::new(2_000_000_000, 2).unwrap());
+    let changed = clock(Frequency::hz(500_000_000).unwrap());
+    for pair in [
+        [
+            first.read_ticks(100).unwrap(),
+            same.read_ticks(110).unwrap(),
+        ],
+        [
+            first.read_ticks(120).unwrap(),
+            changed.read_ticks(130).unwrap(),
+        ],
+    ] {
+        let mut reads = pair.into_iter();
+        assert_eq!(stats.measure(|| reads.next(), || 42), 42);
+    }
+    assert_eq!(stats.snapshot(), (1, 1, 12));
+}
+
+#[test]
 fn signed_scheduler_observation_is_inside_the_charged_owner_section() {
     // Wiring guard only. The behavioral tests above execute the same module.
     let business = include_str!("../../../kernel/src/arch/aarch64/production/signed_business.rs");

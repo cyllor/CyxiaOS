@@ -207,6 +207,7 @@ fn fragmented_key_update_requests_input_before_owned_plaintext_can_encrypt() {
         "real no-progress control state must admit continuation"
     );
     let capacity = b.receive_capacity();
+    assert_eq!(b.drain_receive_capacity(), capacity);
     b.receive_tls(&[]).unwrap();
     assert_eq!(
         b.receive_capacity(),
@@ -1119,9 +1120,11 @@ fn authenticated_normal_close_requires_both_alerts_an_empty_output_and_live_proo
     server.receive_tls(&alert[..n - 1]).unwrap();
     server.pump(1).unwrap();
     assert!(!server.normal_close_complete());
+    assert!(server.drain_receive_capacity() > 0);
     server.receive_tls(&alert[n - 1..n]).unwrap();
     server.pump(2).unwrap();
     assert_eq!(server.receive_capacity(), 0);
+    assert_eq!(server.drain_receive_capacity(), 0);
     server.pump(2).unwrap();
     assert!(!server.pending_tls().is_empty());
     let mut response = server.pending_tls().to_vec();
