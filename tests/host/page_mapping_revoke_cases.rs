@@ -53,7 +53,7 @@ struct Heap {
 impl Heap {
     // @HEAP_UNMAP@
 }
-use crate::shared_metadata::{Maps, BASE, PAGES};
+use crate::shared_metadata::{Mapping, Maps, BASE, PAGES};
 const PAGE_SIZE: usize = 4096;
 struct SharedMappings { maps: Maps, tables: Vec<PageTable> }
 impl SharedMappings {
