@@ -83,6 +83,57 @@ impl<const N: usize> OutputQueue<N> {
         Ok(done)
     }
 }
+/// Best-effort terminal drain of an already queued, exclusively owned stream.
+/// This is not a delivery receipt or WCET bound. Stop on fatal error, two
+/// consecutive no-progress turns, an invalid/regressed clock or the caller's
+/// finite deadline. Each actual drain is bounded to one existing 64-byte turn.
+pub fn drain_terminal_diagnostics(
+    initial: usize,
+    time_budget_ns: u64,
+    mut now_ns: impl FnMut() -> u64,
+    mut drain: impl FnMut(usize) -> Result<usize, PlatformError>,
+    mut idle_until: impl FnMut(u64) -> bool,
+) {
+    const IDLE_NS: u64 = 1_000_000;
+    let mut remaining = initial;
+    let mut prior = now_ns();
+    let Some(stop) = prior.checked_add(time_budget_ns) else {
+        return;
+    };
+    let mut stalled = false;
+    for _ in 0..initial.saturating_mul(2) {
+        let now = now_ns();
+        if now < prior || now >= stop || remaining == 0 {
+            break;
+        }
+        prior = now;
+        let turn = remaining.min(64);
+        match drain(turn) {
+            Ok(0) if stalled => break,
+            Ok(0) => stalled = true,
+            Ok(n) if n <= turn => {
+                remaining -= n;
+                stalled = false;
+            }
+            _ => break,
+        }
+        if remaining == 0 {
+            break;
+        }
+        let now = now_ns();
+        if now < prior || now >= stop {
+            break;
+        }
+        prior = now;
+        let Some(deadline) = now.checked_add(IDLE_NS) else {
+            break;
+        };
+        if !idle_until(deadline.min(stop)) {
+            break;
+        }
+    }
+}
+
 impl<const N: usize> Default for OutputQueue<N> {
     fn default() -> Self {
         Self::new()
@@ -142,6 +193,88 @@ mod tests {
         assert_eq!(queue.pending(), 0);
         assert_eq!(c.bytes, b"abcdefghijklmnopqrst");
     }
+    #[test]
+    fn terminal_drain_keeps_fifo_and_bounds_no_progress() {
+        use core::cell::Cell;
+        struct Scripted {
+            writes: std::collections::VecDeque<Result<usize, PlatformError>>,
+            sent: std::vec::Vec<u8>,
+        }
+        impl ConsoleOps for Scripted {
+            fn try_write(&mut self, data: &[u8]) -> Result<usize, PlatformError> {
+                let n = self.writes.pop_front().unwrap_or(Ok(0))?.min(data.len());
+                self.sent.extend_from_slice(&data[..n]);
+                Ok(n)
+            }
+        }
+        for (script, budget, sent) in [
+            (std::vec![Ok(2), Err(PlatformError::Again), Ok(0), Ok(4)], 9_000_000, 6),
+            (std::vec![Ok(2), Ok(0), Ok(0), Ok(0), Ok(4)], 9_000_000, 2),
+            (std::vec![Err(PlatformError::Invalid), Ok(6)], 9_000_000, 0),
+            (std::vec![Ok(2), Err(PlatformError::Again), Ok(4)], 1_000_000, 2),
+        ] {
+            let mut queue = OutputQueue::<8>::new();
+            queue.enqueue(b"abcdef").unwrap();
+            let mut serial = Scripted {
+                writes: script.into(),
+                sent: std::vec::Vec::new(),
+            };
+            let clock = Cell::new(0);
+            drain_terminal_diagnostics(
+                queue.pending(),
+                budget,
+                || clock.get(),
+                |turn| queue.drain(&mut serial, turn),
+                |deadline| {
+                    clock.set(deadline);
+                    true
+                },
+            );
+            assert_eq!(serial.sent, b"abcdef"[..sent]);
+            assert_eq!(queue.pending(), 6 - sent);
+        }
+    }
+
+    #[test]
+    fn terminal_drain_stops_on_clock_regression_idle_error_and_empty_queue() {
+        use core::cell::Cell;
+        let calls = Cell::new(0);
+        drain_terminal_diagnostics(
+            0,
+            10_000_000,
+            || 0,
+            |_| panic!("empty queue must not drain"),
+            |_| panic!("empty queue must not idle"),
+        );
+        let clock = Cell::new(1);
+        drain_terminal_diagnostics(
+            4,
+            10_000_000,
+            || clock.get(),
+            |_| {
+                calls.set(calls.get() + 1);
+                Ok(1)
+            },
+            |_| {
+                clock.set(0);
+                true
+            },
+        );
+        assert_eq!(calls.get(), 1);
+        calls.set(0);
+        drain_terminal_diagnostics(
+            4,
+            10_000_000,
+            || 0,
+            |_| {
+                calls.set(calls.get() + 1);
+                Ok(0)
+            },
+            |_| false,
+        );
+        assert_eq!(calls.get(), 1);
+    }
+
     #[test]
     fn queued_stream_zero_budget_and_zero_progress_do_not_consume_data() {
         struct Busy;
