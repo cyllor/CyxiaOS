@@ -222,8 +222,8 @@
   "files": [
     {
       "path": "00_Contract.md",
-      "sha256": "c9589cd43e4a29a163c0923fbd4400b1f9d0c7354037d6b61dc9aa4dc0add7a4",
-      "bytes": 60898
+      "sha256": "ea0e96fee41112a94b7bffc400d5fafc46c7f9e461f53ac400850712cfa65f95",
+      "bytes": 60895
     },
     {
       "path": "16_Integration.md",
@@ -287,78 +287,78 @@
     },
     {
       "path": "modules/F01_HAL.md",
-      "sha256": "420f17b2a5197aef2ea61675580feccc648e87e583507d15032d59005243e8ed",
-      "bytes": 24158
+      "sha256": "39257bb85bcadb9af9202e4e825b024be2705d5e7960b325c7e3701d4d503f3b",
+      "bytes": 24157
     },
     {
       "path": "modules/F02_Execution_Scheduler.md",
-      "sha256": "83c0ee2f65acad6cf12b649416fbda4a6da0feb93c99e38a663aec6869ee4f46",
-      "bytes": 43905
+      "sha256": "4e885f4fb024f82203c2609636177910691e5220d0dffe448fc2e1c75de84965",
+      "bytes": 43904
     },
     {
       "path": "modules/F03_Memory_KV.md",
-      "sha256": "a779dcb65c2bd8374644afa88338bb6c04d62c3a389fd9c4b8ea94fd1843a4be",
-      "bytes": 45163
+      "sha256": "6397e114c45ebc69dedbe9b7791a337d174f49e71d10405bc812d73807634142",
+      "bytes": 45162
     },
     {
       "path": "modules/F04_ABI_IPC.md",
-      "sha256": "f5cbb66f378cf9c14477248fdec794d478a9e51fc50d1c9b631dcc1ced34d557",
-      "bytes": 32194
+      "sha256": "30b2b2590e1bf72082df448dd778c4e78443226fb2915f1ff4bf4a01d7c90b00",
+      "bytes": 32193
     },
     {
       "path": "modules/F05_Workspace_FS.md",
-      "sha256": "1c4870e5ab6749819bc8da9d93ddca7810eecc2c0b19e539739adcc5c9badca4",
-      "bytes": 29251
+      "sha256": "06df1bd2c438a6d7f7f234173c93e0be072b972c188dcf3b359f2ae056312824",
+      "bytes": 29250
     },
     {
       "path": "modules/F06_Checkpoint_Recovery.md",
-      "sha256": "1a754fa790645d0ca286dca20e89291a8f2167147ad1dfb64763afb046ca450d",
-      "bytes": 25578
+      "sha256": "bcd05b95d7fdde67d48ec93fbb0284e24b7ced5d2de798fc88b59c92fbe6d6e7",
+      "bytes": 25577
     },
     {
       "path": "modules/F07_Network_Tools.md",
-      "sha256": "38a090bd94407ff246d8cc0c64836331fc6d16fe3244b863fcff2ad4f32d0b9b",
-      "bytes": 24822
+      "sha256": "7a097b154a5f8158ee27981ff2d59664810445ba1ad3032402ff306504ab9260",
+      "bytes": 24821
     },
     {
       "path": "modules/F08_Device_Inference_IO.md",
-      "sha256": "20c3507968c84dd657563029741934cc76b5730945d2655c71a4a494535ec489",
-      "bytes": 44075
+      "sha256": "cfd1d190f74dbe48045be2f424d7c2d5c3de5fa0814d382c79bc378f0b5acac2",
+      "bytes": 44074
     },
     {
       "path": "modules/F09_Time_Deadline.md",
-      "sha256": "423a950e401108b651c15433a044fe39f0e7de770eb314f9e8398e44ea46b8ce",
-      "bytes": 18799
+      "sha256": "5fd194a9130b6a883204d2c19b55a682568762decc31c334e57b0e4c4899993b",
+      "bytes": 18798
     },
     {
       "path": "modules/F10_Energy_Background.md",
-      "sha256": "1859080959a2f08d6e507fd694fa781f78d7895cf28cf4c84d8636b369c777cd",
-      "bytes": 24302
+      "sha256": "e9d230270cae0bea0160a4b398c86c3f176a8f50384f3c5e835ba026d04d6154",
+      "bytes": 24301
     },
     {
       "path": "modules/F11_AI_Control.md",
-      "sha256": "c344aa53f29387b0f5bc231fff51906a89c56bc36f0c4b51f2bf2ee8f99d6f75",
-      "bytes": 21251
+      "sha256": "c6797afcd2b233c596cc942d22557b881dbd0e3ead33139a171cb7bf4edc0649",
+      "bytes": 21250
     },
     {
       "path": "modules/F12_Resource_Ledger.md",
-      "sha256": "ec725ef08a3b2917b110a5a080e927aebfcf35fff4506f0967a16493f5e667db",
-      "bytes": 32205
+      "sha256": "3dd8f7ada3ed8fd1465434ab6274257b629eed606b7c53519f8316d69fc3f047",
+      "bytes": 32204
     },
     {
       "path": "modules/F13_Security_Isolation.md",
-      "sha256": "3e29fb93e050e50a3ac679f71fecaccd7feacd2629a43a305561cd2b356b6cd3",
-      "bytes": 30166
+      "sha256": "b613a5fd0ac56f460bc39344308c37a4a1ee9084588980110f8ca5d8cc10aed8",
+      "bytes": 30165
     },
     {
       "path": "modules/F14_Observability_Recovery.md",
-      "sha256": "72d162136aeff0449f224900ed71876cdd597cf60f2b158b34e15d9ba1ef5c67",
-      "bytes": 21070
+      "sha256": "b2b178a4f589780156b034d24b1c943bb34a34e88fe60d05ccc763843e0fabe3",
+      "bytes": 21069
     },
     {
       "path": "modules/F15_Validation.md",
-      "sha256": "ebf1e9e38e9a419925ade3fb7121e61e3bef0bb54e4c8c7611b899ea03079578",
-      "bytes": 38289
+      "sha256": "418f2121464ef8de53dc6edc4335e557fc2bb2f08119d7d64cb21db80cb3fa78",
+      "bytes": 38288
     },
     {
       "path": "profile_parameters.csv",

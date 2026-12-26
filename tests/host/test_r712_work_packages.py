@@ -42,13 +42,13 @@ def check_rows(lines, expected):
 
 
 class WorkPackageTests(unittest.TestCase):
-    def test_frozen_r710_baseline_remains_byte_exact(self):
-        # The existing implementation ledger references this historical
-        # contract. The original Markdown hard breaks are part of its hashes.
+    def test_r710_mirror_matches_combined_manifest(self):
+        # #447 normalizes Markdown hard breaks at 4bcb46fb. Keep #446
+        # verifier and static evidence entries when combining the manifests.
         base = ROOT / "docs/design/v0.4/r7.10"
         manifest = (base / "manifest.json").read_bytes()
         self.assertEqual(sha256(manifest).hexdigest(),
-                         "1eaa2b083ef4e8bfb2e4ae40b693a6760da40c477598fb311e2588659adaa1aa")
+                         "b4e40856b7b7abd7c21fd02ca73fb1feaa408e9106a1d1fa015e7448ba27424c")
         files = json.loads(manifest)["files"]
         paths = {entry["path"] for entry in files}
         self.assertIn("00_Contract.md", paths)
