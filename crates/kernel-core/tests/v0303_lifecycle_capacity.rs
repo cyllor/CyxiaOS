@@ -75,8 +75,9 @@ fn profile_distinguishes_lifetimes_from_receipts_and_live_slots() {
     assert!(!limits.evict_terminal_receipt);
     assert!(limits.retire_acknowledged_thread_receipt);
     assert!(!limits.retire_acknowledged_arena_receipt);
-    assert_eq!(limits.history_callers_per_owner, 16);
-    assert_eq!(limits.retired_task_summaries_per_owner, 64);
+    let storage = cyxia_contracts::task_capacity::TaskCapacity::STORAGE;
+    assert_eq!(limits.history_callers_per_owner, storage.groups());
+    assert_eq!(limits.retired_task_summaries_per_owner, storage.threads());
     assert!(
         limits.constructor_receipts_per_owner > limits.child_identities_per_group_boot as usize
     );
@@ -131,12 +132,13 @@ fn receipt_exhaustion_is_cumulative_and_does_not_erase_old_results() {
     assert_eq!(before.retired, MAX_RETAINED_RECEIPTS);
     assert_eq!(before.available, 0);
     assert_eq!(before.live, 0);
+    let next = MAX_RETAINED_RECEIPTS as u64 + 1;
     assert_eq!(
-        owner.submit(request(129), 129 * WINDOW, |_| Ok(())),
+        owner.submit(request(next), next * WINDOW, |_| Ok(())),
         Err(Error::Exhausted)
     );
     assert_eq!(
-        owner.submit(request(1), 129 * WINDOW, |_| Ok(())),
+        owner.submit(request(1), next * WINDOW, |_| Ok(())),
         Ok(State::Created(task(1)))
     );
     assert_eq!(owner.receipt_capacity(), before);
@@ -151,7 +153,10 @@ fn unknown_and_failed_stop_do_not_become_free_capacity() {
         State::Created(task(2))
     );
     let before = owner.receipt_capacity();
-    assert_eq!((before.unknown, before.live, before.available), (1, 1, 126));
+    assert_eq!(
+        (before.unknown, before.live, before.available),
+        (1, 1, MAX_RETAINED_RECEIPTS - 2)
+    );
     assert_eq!(
         owner.exited(task(2), 3, || Err(Error::NotReady)),
         Err(Error::NotReady)
@@ -195,7 +200,10 @@ fn denied_submission_and_no_effect_completion_have_distinct_history_costs() {
         State::Rejected
     );
     assert_eq!(owner.receipt_capacity().rejected, 1);
-    assert_eq!(owner.receipt_capacity().available, 127);
+    assert_eq!(
+        owner.receipt_capacity().available,
+        MAX_RETAINED_RECEIPTS - 1
+    );
     assert_eq!(owner.submit(request(1), 2, |_| Ok(())), Ok(State::Rejected));
     assert_eq!(owner.receipt_capacity().retained, 1);
 }
@@ -207,7 +215,7 @@ fn capacity_read_never_changes_clock_queue_or_credit() {
     let before = owner.receipt_capacity();
     assert_eq!(
         (before.queued, before.retained, before.available),
-        (1, 1, 127)
+        (1, 1, MAX_RETAINED_RECEIPTS - 1)
     );
     for _ in 0..1000 {
         assert_eq!(owner.receipt_capacity(), before);

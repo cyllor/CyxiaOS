@@ -33,7 +33,7 @@ fn main() {
                 cpu: 0,
                 allowed_mask: LAYOUT.business_mask,
                 minimum_ns: 0,
-                budget_ns: 1_000_000,
+                budget_ns: 64_000_000 / MAX_THREADS as u64,
             },
             LAYOUT,
             0,

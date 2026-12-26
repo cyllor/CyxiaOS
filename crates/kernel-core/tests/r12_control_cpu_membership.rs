@@ -104,20 +104,25 @@ fn membership_candidate_is_not_wired_into_boot_or_control_paths() {
 
 #[test]
 fn round17_candidate_uses_membership_mask_while_default_cpu0_gates_stay() {
-    for (name, source) in [
-        ("role_loader.rs", ROLE_LOADER),
-        ("signed_control.rs", SIGNED_CONTROL),
-    ] {
-        assert!(
-            source.contains("#[cfg(feature = \"unified-cpu-pool\")]"),
-            "{name} must gate the round17 membership placement candidate"
-        );
-        assert!(
-            source
-                .contains("ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)"),
-            "{name} must place a validated member on the executing CPU by its own cpu_mask"
-        );
-    }
+    assert!(ROLE_LOADER.contains(
+        "#[cfg(feature = \"unified-cpu-pool\")]\n    if !ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)"
+    ));
+    // The same membership test also covers signed handoff builds. Even
+    // then, only the control CPU may own the resident dispatch tables.
+    let membership = r#"any(feature = "unified-cpu-pool", all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))"#;
+    let candidate = SIGNED_CONTROL
+        .split_once(&format!("#[cfg({membership})]\nfn control_cpu_admitted("))
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert!(candidate.contains(
+        "cpu == CONTROL_CPU && ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)"
+    ));
+    assert!(SIGNED_CONTROL.contains(&format!(
+        "#[cfg(not({membership}))]\nfn control_cpu_admitted("
+    )));
     // The default build still compiles the exact legacy CPU0 gate.
     assert!(SIGNED_CONTROL.contains("member.cpu_mask == CONTROL_MASK"));
     assert!(ROLE_LOADER.contains(

@@ -33,6 +33,7 @@ use cyxia_kernel_core::{
     cyxia_business_package,
     cyxia_startup_catalog
 ))]
+#[path = "signed_syscalls/endpoint_handoff.rs"]
 mod endpoint_handoff;
 #[cfg(all(
     feature = "v040-role-handoff",

@@ -42,7 +42,7 @@ fn display_peer(pool: &UnixSockets, stream: Handle) -> Result<u32> {
         || peer.uid != owner::USER
         || peer.gid != owner::USER
         || peer.pid == 0
-        || owner::ACTORS.contains(&u64::from(peer.pid))
+        || owner::actor_slot(peer.pid.into()).is_some()
     {
         return Err(-13);
     }
@@ -78,7 +78,7 @@ pub(super) fn pin_mojo(data: &mut Data, raw: u64) -> Result<()> {
         Ok(())
     })?;
     if data.wl.is_none() && pid != owner::PID {
-        let index = owner::ACTORS.iter().position(|&n| n == pid).ok_or(-13i64)?;
+        let index = owner::actor_slot(pid).ok_or(-13i64)?;
         data.wl = Some(browser_unix::exec_ofds(index, pid as u32, owner::USER)?);
     }
     pin(data, raw)
@@ -247,7 +247,7 @@ pub(super) fn import_files(child: &mut Data, parent: &Data, files: [u64; 2]) -> 
     store.import_from(&parent.store, ram)?;
     if memory.iter().any(Option::is_some) {
         let source = parent.wl.as_deref().ok_or(-13i64)?;
-        let index = owner::ACTORS.iter().position(|&n| n == pid).ok_or(-13i64)?;
+        let index = owner::actor_slot(pid).ok_or(-13i64)?;
         let wl = browser_unix::exec_ofds(index, pid as u32, owner::USER)?;
         if let Err(error) = wl.inherit_browser_memfds(source, memory, PID) {
             browser_unix::return_exec(wl)?;

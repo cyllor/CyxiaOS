@@ -38,4 +38,8 @@ class WaylandRoles(unittest.TestCase):
                     "--cfg", 'feature="v0303-browser-wayland-selftest"',
                     *extra, "--extern", f"cyxia_posix={library}", "-L", f"dependency={deps}",
                 ], cwd=ROOT, check=True, timeout=90)
-                subprocess.run([binary], cwd=ROOT, check=True, timeout=60)
+                # The churn case changes CPU0's boot-wide PID bindings. Give
+                # it a separate process from tests of the bootstrap layout.
+                if fusion:
+                    subprocess.run([binary, "--exact", "reuse::churn"], cwd=ROOT, check=True, timeout=60)
+                subprocess.run([binary, "--skip", "reuse::churn"], cwd=ROOT, check=True, timeout=60)

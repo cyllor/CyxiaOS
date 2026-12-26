@@ -1092,3 +1092,16 @@ mod vm {
 
 #[path = "chromium_wayland_introductions.rs"]
 mod introductions;
+
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "chromium_renderer_reuse.rs"]
+mod reuse;
+
+#[cfg(feature = "fusion-chromium-internet")]
+mod user {
+    pub fn allocate_tid() -> Option<u32> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0x1000_0000);
+        Some(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}

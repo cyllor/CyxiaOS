@@ -1,3 +1,4 @@
+use cyxia_contracts::task_capacity::TaskCapacity;
 use cyxia_prototype::domains::tasks::*;
 use cyxia_prototype::domains::{Error, ObjectKey, POLICY_NS, PolicyStamp, WINDOW_NS};
 use std::collections::BTreeMap;
@@ -529,7 +530,7 @@ fn scheduler_charges_dispatch_setup_without_acknowledging_a_weight_effect() {
 
 #[test]
 fn scheduler_sixteen_groups_sixty_four_threads_and_exit_never_refills_credit() {
-    let mut s = Scheduler::new();
+    let mut s = Scheduler::new_with_capacity(SchedulingProfile::REFERENCE, TaskCapacity::BASELINE);
     for i in 1..=16 {
         s.register_group(key(i)).unwrap();
     }
@@ -864,14 +865,18 @@ fn spawn_burst_tokens_are_overwritten_without_refilling_same_window() {
     let mut a = SpawnAdmission::new();
     a.register_group(key(1)).unwrap();
     let mut b = Creator::default();
-    for id in 1..=64 {
+    let pending = MAX_SPAWNS as u64;
+    for id in 1..=pending {
         assert_eq!(
             a.submit(request(id, false), 0, &mut b),
             Ok(SpawnState::Queued)
         );
     }
-    assert_eq!(a.submit(request(65, false), 0, &mut b), Err(Error::Again));
-    assert_eq!(a.query(key(1), 65), Err(Error::NotFound));
+    assert_eq!(
+        a.submit(request(pending + 1, false), 0, &mut b),
+        Err(Error::Again)
+    );
+    assert_eq!(a.query(key(1), pending + 1), Err(Error::NotFound));
     for _ in 0..2 {
         assert!(a.service_one(0, &mut b).unwrap().is_some());
     }
@@ -918,7 +923,7 @@ fn spawn_uncertain_creation_is_never_retried_and_remains_reserved() {
 }
 #[test]
 fn spawn_recovery_has_independent_tokens_slots_and_authority() {
-    let mut a = SpawnAdmission::new();
+    let mut a = SpawnAdmission::with_capacity(TaskCapacity::BASELINE);
     a.register_group(key(1)).unwrap();
     let mut b = Creator::default();
     a.install_tokens(key(1), 8, stamp(1, 0, 0), 0).unwrap();
@@ -962,12 +967,13 @@ fn spawn_terminal_receipts_bound_memory_without_eviction_or_reexecution() {
     let mut a = SpawnAdmission::new();
     a.register_group(key(1)).unwrap();
     let mut b = Creator::default();
-    for id in 1..=256 {
+    let rows = TaskCapacity::STORAGE.retained_receipts() as u64 + 128;
+    for id in 1..=rows {
         a.submit(request(id, false), 0, &mut b).unwrap();
         a.cancel(key(1), id).unwrap();
     }
     assert_eq!(
-        a.submit(request(257, false), 0, &mut b),
+        a.submit(request(rows + 1, false), 0, &mut b),
         Err(Error::Capacity)
     );
     assert_eq!(

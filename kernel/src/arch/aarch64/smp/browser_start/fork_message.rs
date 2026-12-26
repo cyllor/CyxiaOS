@@ -250,6 +250,8 @@ impl Process<'_> {
         let mut packet = [0; 4096];
         let payload = packet.get_mut(..size).ok_or(-90i64)?;
         self.read(ptr, payload)?;
+        #[cfg(feature = "fusion-chromium-internet")]
+        self.replenish_renderer()?;
         let offer = self.ipc.inspect_fork(fd, &control, payload)?;
         let mojo = inspect_files(self.m, self.p, offer.files)?;
         let child = self

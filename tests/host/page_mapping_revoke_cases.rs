@@ -53,7 +53,7 @@ struct Heap {
 impl Heap {
     // @HEAP_UNMAP@
 }
-use crate::shared_metadata::{Maps, BASE, PAGES};
+use crate::shared_metadata::{Mapping, Maps, BASE, VIRTUAL_PAGES};
 const PAGE_SIZE: usize = 4096;
 struct SharedMappings { maps: Maps, tables: Vec<PageTable> }
 impl SharedMappings {
@@ -178,7 +178,7 @@ fn runtime_batch_failed_alias_revoke_publishes_prefix_but_releases_no_heap_backi
 fn runtime_batch_shared_last_mapping_revokes_before_releasing_object_backing() {
     let _lock = runtime::TEST.lock().unwrap(); runtime::reset();
     let (_memory, mut space) = owner();
-    let mut shared = SharedMappings { maps: Maps::new(), tables: (0..PAGES / 512).map(|_| PageTable::empty()).collect() };
+    let mut shared = SharedMappings { maps: Maps::new(), tables: (0..VIRTUAL_PAGES / 512).map(|_| PageTable::empty()).collect() };
     let mapping = shared.maps.prepare(1, 0, 8192, 3, true).unwrap();
     shared.maps.insert(mapping).unwrap();
     shared.tables[0].set(0, PA, 3).unwrap();
@@ -197,7 +197,7 @@ fn runtime_batch_shared_last_mapping_revokes_before_releasing_object_backing() {
 fn runtime_batch_shared_failed_prefix_retains_custody_then_rejects_retired_access() {
     let _lock = runtime::TEST.lock().unwrap(); runtime::reset();
     let (_memory, mut space) = owner();
-    let mut shared = SharedMappings { maps: Maps::new(), tables: (0..PAGES / 512).map(|_| PageTable::empty()).collect() };
+    let mut shared = SharedMappings { maps: Maps::new(), tables: (0..VIRTUAL_PAGES / 512).map(|_| PageTable::empty()).collect() };
     let mapping = shared.maps.prepare(1, 0, 8192, 3, true).unwrap();
     shared.maps.insert(mapping).unwrap();
     shared.tables[0].set(0, PA, 3).unwrap();

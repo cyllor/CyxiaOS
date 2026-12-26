@@ -142,6 +142,10 @@ def packages(root, policy):
                 'unapproved dependency, target or library form in ' + name)
         features = {f: ['cyxia-contracts/' + f] if name == ROOT_PACKAGE else []
                     for f in ('linux-ring-compat', 'port-rust-rng')}
+        if name == 'cyxia-contracts':
+            # F02 storage eligibility only. No driver, compatibility mode,
+            # dependency, or generated source may be enabled by this leaf.
+            features['task-storage-wide'] = []
         require(manifest.get('features') == features,
                 'unapproved compatibility feature wiring in ' + name)
         version = package['version']

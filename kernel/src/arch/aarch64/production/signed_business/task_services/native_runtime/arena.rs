@@ -559,7 +559,8 @@ impl Group {
             let process_slot=self.runtime.processes.iter().position(|p|p.record.phase()==Phase::Vacant).ok_or(RuntimeError::Rejected(-11))?;
             let context_slot=self.runtime.contexts.iter().position(|c|c.record.phase()==Phase::Vacant).ok_or(RuntimeError::Rejected(-11))?;
             let id=self.runtime.next_actor;
-            let next=id.checked_add(1).filter(|id|*id<=CHILD_ID+CHILD_LIFETIMES&&*id<u64::from(self.grant.group_id)).ok_or(RuntimeError::Rejected(-11))?;
+            let next = profile.next_arena_cursor(CHILD_ID, id, u64::from(self.grant.group_id))
+                .ok_or(RuntimeError::Rejected(-11))?;
             let actor=Identity{id,generation:source_space.actor.generation};
             let source=self.vm.key_for_space(source_space).map_err(RuntimeError::from)?;
             let destination=self.vm.reserve_key().map_err(RuntimeError::from)?;

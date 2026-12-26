@@ -3,8 +3,7 @@
 //! A blocked syscall is not returned to EL0 until its condition is resolved.
 use super::*;
 pub(super) const TASKS: usize = if cfg!(feature = "fusion-chromium-internet") {
-    // A fresh profile already needs 37 browser threads. Dead thread IDs
-    // cannot be recycled within a trial. Stay inside the reserved TID bank.
+    // Concurrent contexts. A retired worker slot can host a fresh identity.
     63
 } else if cfg!(any(
     feature = "v0303-browser-x11-selftest",
@@ -46,6 +45,13 @@ pub(super) struct Thread {
         feature = "v0303-browser-wayland-selftest"
     ))]
     pub(super) ticks: u64,
+    #[cfg(any(
+        feature = "v0303-browser-x11-selftest",
+        feature = "v0303-browser-wayland-selftest"
+    ))]
+    pub(super) ticks_at_start: u64,
+    // Zero selects the original, disjoint per-actor bootstrap TID.
+    replacement_tid: u32,
     pub(super) saved: user::Context,
     pub(super) state: State,
     pub(super) clear: u64,
@@ -60,6 +66,12 @@ impl Thread {
                 feature = "v0303-browser-wayland-selftest"
             ))]
             ticks: 0,
+            #[cfg(any(
+                feature = "v0303-browser-x11-selftest",
+                feature = "v0303-browser-wayland-selftest"
+            ))]
+            ticks_at_start: 0,
+            replacement_tid: 0,
             saved: user::Context::empty(),
             #[cfg(feature = "fusion-chromium-internet")]
             pair_retry: pair_retry::Retry::new(),
@@ -88,8 +100,19 @@ pub(super) unsafe fn release_all() {
         taken.store(false, Ordering::Release);
     }
 }
+// SAFETY: CPU0 has removed this role's Data, including its exclusive
+// reference to the bank. No other slot can hold that reference.
+#[cfg(feature = "fusion-chromium-internet")]
+pub(super) unsafe fn release_renderer(slot: usize) {
+    assert!(slot >= 4 && USED[slot].load(Ordering::Acquire));
+    for thread in unsafe { &mut *core::ptr::addr_of_mut!(BANKS[slot]) } {
+        *thread = Thread::empty();
+    }
+    USED[slot].store(false, Ordering::Release);
+}
+
 pub(super) fn acquire(pid: u64) -> Option<&'static mut [Thread; TASKS]> {
-    let slot = owner::ACTORS.iter().position(|&actor| actor == pid)?;
+    let slot = owner::actor_slot(pid)?;
     if USED[slot].swap(true, Ordering::AcqRel) {
         return None;
     }
@@ -98,6 +121,10 @@ pub(super) fn acquire(pid: u64) -> Option<&'static mut [Thread; TASKS]> {
 }
 impl Process<'_> {
     pub(super) fn id_at(&self, index: usize) -> u64 {
+        let replacement = self.p.threads[index].replacement_tid;
+        if replacement != 0 {
+            return u64::from(replacement);
+        }
         // Keep the existing browser/zygote even and odd IDs below 384.
         // The remaining actors each have their own consecutive 64-ID range.
         const _: () = assert!(TASKS <= 63);
@@ -117,19 +144,40 @@ impl Process<'_> {
         if r[0] != 0x3d0f00 || r[1] & 15 != 0 || r[2] & 3 != 0 || r[4] & 3 != 0 {
             return Err(-22);
         }
-        let index = self
-            .p
-            .threads
-            .iter()
-            .position(|t| t.state == State::Unused)
-            .ok_or(-11i64)?;
+        let index = self.p.threads.iter().position(|t| t.state == State::Unused);
+        // EL0 entry has returned and retire() has finished its clear-TID
+        // and wake attempts. This CPU serializes all context changes.
+        // Keep the leader slot bound to the PID for the lifetime of the root.
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
+        let index = index.or_else(|| (1..TASKS).find(|&i| self.p.threads[i].state == State::Dead));
+        let index = index.ok_or(-11i64)?;
         self.vm
             .page(self.m, r[1].checked_sub(1).ok_or(-14i64)?, 2)?;
         self.vm.page(self.m, r[3], 1)?;
         self.vm.page(self.m, r[4], 2)?;
-        let tid = self.id_at(index);
-        self.write(r[2], &(tid as u32).to_le_bytes())?;
         let mut child = Thread::empty();
+        #[cfg(any(
+            feature = "v0303-browser-x11-selftest",
+            feature = "v0303-browser-wayland-selftest"
+        ))]
+        if self.p.threads[index].state == State::Dead || self.p.owner.pid >= 0x1000_0000 {
+            // Replacement PIDs and all their workers use the boot-wide
+            // allocator. No adjacent TIDs are reserved for a fresh PID.
+            child.replacement_tid = crate::user::allocate_tid().ok_or(-11i64)?;
+            // The process clock includes retired workers. The new thread's
+            // own CPU clock starts at zero.
+            child.ticks = self.p.threads[index].ticks;
+            child.ticks_at_start = child.ticks;
+        }
+        let tid = if child.replacement_tid == 0 {
+            self.id_at(index)
+        } else {
+            u64::from(child.replacement_tid)
+        };
+        self.write(r[2], &(tid as u32).to_le_bytes())?;
         child.state = State::Ready;
         child.blocked = self.p.threads[self.p.current].blocked;
         child.clear = r[4];

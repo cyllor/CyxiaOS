@@ -42,6 +42,8 @@ def production_program():
     template = (ROOT / "tests/host/child_exit_custody_harness.rs").read_text()
     template = template.replace("// AI_SOURCE", "#[path=" + json.dumps(
         str(ROOT / "kernel/src/desktop/user/ai.rs")) + "] pub mod ai;")
+    template = template.replace("// BOOT_CAPACITY", "#[path=" + json.dumps(
+        str(ROOT / "kernel/src/desktop/user/capacity.rs")) + "] mod capacity;")
     for marker, source, signatures in (
             ("// LIFECYCLE_REQUESTS", lifecycle, ("pub(super) struct ForkRequest",
                                                   "pub(super) struct ExecRequest")),
@@ -137,6 +139,10 @@ class ChildExitCustody(unittest.TestCase):
             output = result.stdout + result.stderr
             self.assertEqual(result.returncode, 0, output)
             self.assertIn("12 passed; 0 failed", output)
+            result = subprocess.run(command + ["--features", "full-os", "--", "--test-threads=1"],
+                                    cwd=ROOT, env=host, capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("13 passed; 0 failed", result.stdout)
 
     def test_actual_ai_status_compiles_and_runs_with_and_without_ported(self):
         user = (ROOT / "kernel/src/desktop/user.rs").read_text()

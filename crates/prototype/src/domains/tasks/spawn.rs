@@ -2,7 +2,10 @@ use super::{MAX_GROUPS, UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp, WINDOW_NS};
 use cyxia_contracts::task_capacity::TaskCapacity;
 
-const NORMAL_RECEIPTS: usize = 256;
+// Preserve the reference history allowance beyond simultaneous pending
+// and live obligations. The recovery partition never lends out a row.
+const NORMAL_RECEIPTS: usize =
+    256 - TaskCapacity::BASELINE.retained_receipts() + TaskCapacity::STORAGE.retained_receipts();
 const RECOVERY_RECEIPTS: usize = 32;
 const RECEIPTS: usize = NORMAL_RECEIPTS + RECOVERY_RECEIPTS;
 pub const RECOVERY_SPAWNS: usize = 8;

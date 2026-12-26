@@ -1,5 +1,5 @@
 //! Host-only admission/removal churn benchmark for the scheduler index.
-//! It measures the full 64-slot table lifecycle without guest execution.
+//! It measures the full provisioned table lifecycle without guest execution.
 
 use cyxia_prototype::domains::{
     ObjectKey,

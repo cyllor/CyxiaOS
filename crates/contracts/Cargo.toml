@@ -6,3 +6,4 @@ edition.workspace = true
 [features]
 linux-ring-compat = []
 port-rust-rng = []
+task-storage-wide = []

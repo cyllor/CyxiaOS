@@ -103,6 +103,7 @@ pub fn run(info: &PcBootInfo) -> ! {
     unsafe {
         core::ptr::addr_of_mut!(BOOT_MEMORY).write(Some(plan.memory));
     }
+    crate::address_space::init_pc(tables).expect("private user page-table pool");
     let objects = crate::user::capacity::configure(plan.percent).expect("boot object limits");
     let _ = writeln!(
         out,
@@ -126,7 +127,6 @@ pub fn run(info: &PcBootInfo) -> ! {
             range.len
         );
     }
-    crate::address_space::init_pc(tables).expect("private user page-table pool");
     crate::user_heap::init_pc(anonymous).expect("user heap pool");
     let _ = writeln!(
         out,

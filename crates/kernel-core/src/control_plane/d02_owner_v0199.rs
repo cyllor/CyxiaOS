@@ -1321,9 +1321,12 @@ mod tests {
         o.register_group(GROUP, || Ok(())).unwrap();
         o.submit(req(1), 100, |_| Ok(())).unwrap();
         o.submit(req(2), 100, |_| Ok(())).unwrap();
-        let t = o.start_one(101, 63, |_| Ok(())).unwrap().unwrap();
+        let t = o
+            .start_one(101, MAX_THREADS - 1, |_| Ok(()))
+            .unwrap()
+            .unwrap();
         assert_eq!(o.counts(), (1, 0, 1));
-        assert_eq!(o.start_one(102, 63, |_| panic!()), Ok(None));
+        assert_eq!(o.start_one(102, MAX_THREADS - 1, |_| panic!()), Ok(None));
         let done = Completion {
             outcome: Outcome::Created(Identity {
                 id: 100,
@@ -1429,7 +1432,7 @@ mod tests {
         assert_eq!(
             o.service_one(
                 101,
-                62,
+                MAX_THREADS - 2,
                 |_| Ok(()),
                 |_| Completion {
                     outcome: Outcome::Created(task),
@@ -1441,7 +1444,7 @@ mod tests {
         assert_eq!(
             o.service_one(
                 102,
-                62,
+                MAX_THREADS - 2,
                 |_| Ok(()),
                 |_| Completion {
                     outcome: Outcome::Unknown,
@@ -1450,7 +1453,10 @@ mod tests {
             ),
             Ok(Some(State::Unknown))
         );
-        assert_eq!(o.service_one(103, 62, |_| panic!(), |_| panic!()), Ok(None));
+        assert_eq!(
+            o.service_one(103, MAX_THREADS - 2, |_| panic!(), |_| panic!()),
+            Ok(None)
+        );
         assert_eq!(o.submit(req(2), 104, |_| Ok(())), Ok(State::Unknown));
         assert_eq!(
             o.cancel_queued(CALLER, 2, 104, |_| panic!()),
@@ -1483,7 +1489,10 @@ mod tests {
         o.accept(&w, 0, 1_000_000_000, 105, || Ok(())).unwrap();
         let mut out = [0; MAX_APPLY_REPORT_BYTES];
         assert_eq!(o.report(GROUP, &mut out), Err(Error::NotReady));
-        assert_eq!(o.service_one(106, 62, |_| panic!(), |_| panic!()), Ok(None));
+        assert_eq!(
+            o.service_one(106, MAX_THREADS - 2, |_| panic!(), |_| panic!()),
+            Ok(None)
+        );
         o.reconcile(
             CALLER,
             2,
@@ -1502,7 +1511,7 @@ mod tests {
         assert_eq!(
             o.service_one(
                 108,
-                62,
+                MAX_THREADS - 2,
                 |_| Ok(()),
                 |_| Completion {
                     outcome: Outcome::Created(other),
@@ -1520,7 +1529,7 @@ mod tests {
         assert_eq!(
             o.service_one(
                 110,
-                62,
+                MAX_THREADS - 2,
                 |_| Ok(()),
                 |_| Completion {
                     outcome: Outcome::NoEffect,

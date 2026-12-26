@@ -872,11 +872,48 @@ pub fn desktop_process_memory_policy(free: u32) -> Result<(bool, u64), Error> {
     Ok((allowed, DESKTOP_PROCESS_MODEL_ID))
 }
 
+// This bounds one evaluation of the trained model, not a VM allocation.
+const MAPPING_BATCH_PAGES: u32 = 2048;
+
+/// Evaluate one logical mapping against successively smaller free balances.
+/// Nothing is published between evaluations. The owner must redeem the full
+/// request in a single transaction after all batches pass.
+fn mapping_admission(
+    mut free: u32,
+    mut requested: u32,
+    window: u32,
+    policy: fn(u32, u32) -> Result<(bool, u64), Error>,
+) -> Result<(bool, u64), Error> {
+    if requested == 0 || requested > window || free > window {
+        return Err(Error::Invalid);
+    }
+    loop {
+        let pages = requested.min(MAPPING_BATCH_PAGES);
+        let (allowed, model) = policy(free, pages)?;
+        if !allowed || pages > free {
+            return Ok((false, model));
+        }
+        free -= pages;
+        requested -= pages;
+        if requested == 0 {
+            return Ok((true, model));
+        }
+    }
+}
+
+pub fn pool_mapping_admission(free: u32, requested: u32) -> Result<(bool, u64), Error> {
+    mapping_admission(free, requested, 16384, full_os_pool_anonymous_memory_policy)
+}
+
+pub fn private_mapping_admission(free: u32, requested: u32) -> Result<(bool, u64), Error> {
+    mapping_admission(free, requested, 4096, anonymous_memory_policy)
+}
+
 /// Anonymous user memory admission. Features are conservative 16-page units,
 /// within the separately trained 0..256 free / 1..128 request domain. This model
 /// has no authority to exceed actual capacity or per-process mapping limits.
 pub fn anonymous_memory_policy(free: u32, requested: u32) -> Result<(bool, u64), Error> {
-    if free > 4096 || requested == 0 || requested > 2048 {
+    if free > 4096 || requested == 0 || requested > MAPPING_BATCH_PAGES {
         return Err(Error::Invalid);
     }
     let features = [1, (free / 16) as i32, requested.div_ceil(16) as i32, 0];
@@ -925,7 +962,7 @@ pub fn full_os_pool_anonymous_memory_policy(
     free: u32,
     requested: u32,
 ) -> Result<(bool, u64), Error> {
-    if free > 16384 || requested == 0 || requested > 2048 {
+    if free > 16384 || requested == 0 || requested > MAPPING_BATCH_PAGES {
         return Err(Error::Invalid);
     }
     let features = [1, (free / 16) as i32, requested.div_ceil(16) as i32, 0];

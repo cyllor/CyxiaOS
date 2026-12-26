@@ -1099,3 +1099,34 @@ fn full_os_thread_context_pages_keep_the_existing_two_page_reserve() {
     }
     assert_eq!(user_memory_policy(2, 1), Ok((false, 8193)));
 }
+
+#[test]
+fn pool_mapping_admission_accounts_for_the_whole_request() {
+    let accepted = Ok((true, FULL_OS_POOL_ANON_MODEL_ID));
+    let refused = Ok((false, FULL_OS_POOL_ANON_MODEL_ID));
+    for pages in [1, 16, 515, 2048] {
+        for free in [0, 32, 515, 2048, 2080, 16384] {
+            assert_eq!(
+                pool_mapping_admission(free, pages),
+                full_os_pool_anonymous_memory_policy(free, pages)
+            );
+        }
+    }
+    assert_eq!(pool_mapping_admission(16384, 2049), accepted);
+    assert_eq!(pool_mapping_admission(16384, 16352), accepted);
+    assert_eq!(pool_mapping_admission(16384, 16353), refused);
+    assert_eq!(pool_mapping_admission(4096, 4096), refused);
+    assert_eq!(pool_mapping_admission(4096, 5000), refused);
+    assert_eq!(pool_mapping_admission(16384, 0), Err(Error::Invalid));
+    assert_eq!(pool_mapping_admission(16385, 1), Err(Error::Invalid));
+    assert_eq!(pool_mapping_admission(16384, u32::MAX), Err(Error::Invalid));
+}
+
+#[test]
+fn private_mapping_admission_checks_the_last_batch_before_granting() {
+    assert_eq!(private_mapping_admission(4096, 2049), Ok((true, 0x2002)));
+    assert_eq!(private_mapping_admission(2080, 2049), Ok((false, 0x2002)));
+    assert_eq!(private_mapping_admission(0, 2049), Ok((false, 0x2002)));
+    assert_eq!(private_mapping_admission(4096, 4097), Err(Error::Invalid));
+    assert_eq!(anonymous_memory_policy(4096, 2049), Err(Error::Invalid));
+}
