@@ -124,6 +124,37 @@ def retired_general(samples, deadlines):
     return list(failures.values())
 
 
+def reported_validator(run):
+    """Expose existing run.json reports without replaying or endorsing them."""
+    trace = run.get('verdict')
+    trace = trace.get('trace_loss') if isinstance(trace, dict) else None
+    # Validate shape only; the verifier retains responsibility for policy and
+    # all verdicts. A missing or malformed report is not evidence of no loss.
+    def uint(value):
+        return type(value) is int and 0 <= value < 1 << 64
+
+    keys = ('observed', 'lost', 'bound', 'reports', 'last_loss_position',
+            'resyncs', 'resync_release_ns', 'tolerated')
+    resync_keys = ('position', 'release_ns', 'lost')
+    if (isinstance(trace, dict) and all(key in trace for key in keys)
+            and all(type(trace[key]) is bool for key in ('observed', 'tolerated'))
+            and all(uint(trace[key]) for key in ('lost', 'bound', 'reports'))
+            and all(trace[key] is None or uint(trace[key])
+                    for key in ('last_loss_position', 'resync_release_ns'))
+            and isinstance(trace['resyncs'], list)
+            and all(isinstance(row, dict) and all(uint(row.get(key)) for key in resync_keys)
+                    for row in trace['resyncs'])):
+        trace = {key: trace[key] for key in keys}
+        trace['resyncs'] = [{key: row[key] for key in resync_keys} for row in trace['resyncs']]
+    else:
+        trace = None
+    error = run.get('error')
+    return dict(source='run.json', authoritative=False, replayed=False,
+                trace_loss=trace,
+                error=error if run.get('status') == 'FAIL'
+                and isinstance(error, str) and error.strip() else None)
+
+
 def detail(run):
     result = {k: run[k] for k in ('status', 'failure_class', 'timeout_seconds', 'kernel_sha256',
                                   'qemu_sha256', 'diagnostic_only', 'qemu_treatment_valid', 'qemu_thread_affinity') if k in run}
@@ -135,6 +166,7 @@ def detail(run):
     reasons = {k: v.get('reason') for k, v in (run.get('terminal_observations') or {}).items()
                if isinstance(v, dict) and isinstance(v.get('reason'), int)}
     result['unfinished_exit_cpus'] = [k for k, v in reasons.items() if v & ~255 == 0x53440800]
+    result['reported_validator'] = reported_validator(run)
     return result
 
 

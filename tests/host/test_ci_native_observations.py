@@ -65,6 +65,49 @@ class NativeObservations(unittest.TestCase):
         self.assertEqual(row['unfinished_exit_cpus'], ['cpu_2'])
         self.assertEqual(row['excess_ns'], 121056)
 
+    def test_reported_validator_preserves_actual_loss_metadata_without_a_new_verdict(self):
+        # Actual periodic verifier schema: an intact chain with bounded loss.
+        trace = dict(observed=True, lost=194, bound=4096, reports=11,
+                     last_loss_position=50, resyncs=[], resync_release_ns=None, tolerated=True)
+        result = obs.detail({'status': 'PASS', 'verdict': {'trace_loss': trace}})
+        self.assertEqual(result['status'], 'PASS')
+        self.assertEqual(result['reported_validator'], dict(
+            source='run.json', authoritative=False, replayed=False, trace_loss=trace, error=None))
+        self.assertIsNot(result['reported_validator']['trace_loss'], trace)
+        resync = dict(trace, resyncs=[dict(position=9, release_ns=200, lost=1)],
+                      resync_release_ns=200)
+        self.assertEqual(obs.detail({'status': 'PASS', 'verdict': {'trace_loss': resync}})
+                         ['reported_validator']['trace_loss'], resync)
+
+    def test_reported_validator_preserves_failure_reason_without_inventing_loss(self):
+        result = obs.detail({'status': 'FAIL', 'failure_class': 'GUEST_CONTRACT',
+                             'error': 'missed RT release without dispatch'})
+        self.assertEqual(result['status'], 'FAIL')
+        self.assertEqual(result['failure_class'], 'GUEST_CONTRACT')
+        self.assertEqual(result['reported_validator'], dict(
+            source='run.json', authoritative=False, replayed=False, trace_loss=None,
+            error='missed RT release without dispatch'))
+
+    def test_reported_validator_malformed_or_missing_is_unknown(self):
+        trace = dict(observed=True, lost=194, bound=4096, reports=11,
+                     last_loss_position=50, resyncs=[], resync_release_ns=None, tolerated=True)
+        for value in (None, {}, dict(trace, lost=True), dict(trace, lost=-1),
+                      dict(trace, tolerated=1), dict(trace, resyncs=[None]),
+                      dict(trace, resyncs=[dict(position=1, lost=1)]),
+                      dict(trace, last_loss_position='50')):
+            with self.subTest(value=value):
+                result = obs.detail({'status': 'FAIL', 'verdict': {'trace_loss': value},
+                                     'error': ['not', 'text']})
+                self.assertEqual(result['status'], 'FAIL')
+                self.assertEqual(result['reported_validator']['trace_loss'], None)
+                self.assertEqual(result['reported_validator']['error'], None)
+        for run in ({}, {'verdict': []}, {'status': 'PASS', 'error': 'not a failure'},
+                    {'status': 'FAIL', 'error': '  '}):
+            with self.subTest(run=run):
+                reported = obs.detail(run)['reported_validator']
+                self.assertIsNone(reported['trace_loss'])
+                self.assertIsNone(reported['error'])
+
     def test_dedicated_runner_requires_headroom(self):
         self.assertTrue(obs.capacity(6, 'max 100000'))
         self.assertFalse(obs.capacity(6, '400000 100000'))
