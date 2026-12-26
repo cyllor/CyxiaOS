@@ -176,7 +176,11 @@ fn primary_services(info: BootInfo) -> ! {
         }
         #[cfg(feature = "ported")]
         match shared_memory::init(&mut info) {
-            Ok(()) => log(b"SHARED_MEMORY_RESERVED 16MiB BOOTSTRAP\n"),
+            Ok(()) => match cyxia_posix::shared_memory::BACKING_PAGES {
+                8192 => log(b"SHARED_MEMORY_RESERVED 32MiB BOOTSTRAP\n"),
+                4096 => log(b"SHARED_MEMORY_RESERVED 16MiB BOOTSTRAP\n"),
+                _ => log(b"SHARED_MEMORY_RESERVED BOOTSTRAP\n"),
+            },
             Err(_) => log(b"SHARED_MEMORY_UNAVAILABLE BOOTSTRAP\n"),
         }
         info

@@ -2012,7 +2012,7 @@ pub(super) fn launch(
         feature = "v0303-browser-x11-selftest",
         feature = "v0303-browser-wayland-selftest"
     ))]
-    pump: &mut impl FnMut() -> bool,
+    pump: &mut impl FnMut(bool) -> bool,
 ) -> Result<u64> {
     let [first, second, _others @ ..] = vms;
     #[cfg(feature = "v0303-browser-wayland-selftest")]
@@ -2106,14 +2106,28 @@ pub(super) fn launch(
         if turn % 32 == 0 || idle >= idle_sweep || timer::ticks() >= next_desktop {
             // Only the host harness can end the observation via serial.
             // This records teardown, never an assertion that a page rendered.
-            if pump() && cfg!(feature = "v0303-browser-wayland-selftest") {
+            // Service input and completions every 32 turns even if the
+            // shared CPU quantum is not due. Never slide its deadline on
+            // an early poll. A fully idle actor sweep yields immediately.
+            let early = cfg!(feature = "v0303-desktop-chrome-selftest")
+                && idle < idle_sweep
+                && timer::ticks() < next_desktop;
+            if pump(early) && cfg!(feature = "v0303-browser-wayland-selftest") {
                 report("V5_OBSERVATION_END", turn, calls, 0);
                 code = Ok(0);
                 break;
             }
-            next_desktop = timer::ticks() + (hz / 1000).max(1);
+            if !early {
+                next_desktop = timer::ticks().saturating_add((hz / 1000).max(1));
+            }
             if idle >= idle_sweep {
-                timer::idle();
+                #[cfg(feature = "v0303-desktop-chrome-selftest")]
+                let ready = crate::user::runnable();
+                #[cfg(not(feature = "v0303-desktop-chrome-selftest"))]
+                let ready = false;
+                if !ready {
+                    timer::idle();
+                }
                 idle = 0;
             }
         }
@@ -2498,7 +2512,7 @@ pub(super) fn launch(
         for f in browser.fd.iter().flatten().filter(|f| f.index == STREAM) {
             browser_unix::close(owner::PID as u32, f.pos)?;
         }
-        pump();
+        pump(false);
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     let drained = {
@@ -2512,7 +2526,7 @@ pub(super) fn launch(
             }
             role.live = None;
         }
-        pump();
+        pump(false);
         drained
     };
     ipc.finish();

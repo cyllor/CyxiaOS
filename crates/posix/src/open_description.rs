@@ -9,10 +9,11 @@ pub const CAPACITY: usize = super::limits::PROFILE.open_descriptions;
 pub(crate) const EPOLLS: usize = super::limits::PROFILE.epoll_instances;
 // Weak retry identities need enough slot bits for the selected production pool.
 // The legacy/version-one 256-slot encoding remains byte-for-byte unchanged.
-#[cfg(feature = "cosmic-applets-v1")]
-const SLOT_BITS: u32 = 9;
-#[cfg(not(feature = "cosmic-applets-v1"))]
-const SLOT_BITS: u32 = 8;
+const SLOT_BITS: u32 = match CAPACITY {
+    ..=256 => 8,
+    ..=512 => 9,
+    _ => 10,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
@@ -85,6 +86,9 @@ impl Entry {
 }
 pub(crate) struct Table {
     pub(crate) entries: [Entry; CAPACITY],
+    // Derived search index. Only create and last release change occupancy.
+    // The entry and its generation remain authoritative for every candidate.
+    occupied: [u64; CAPACITY.div_ceil(64)],
     pub(crate) rights: [super::ancillary::Slot; super::ancillary::MESSAGES],
     pub epolls: [epoll::Instance; EPOLLS],
     // Each live OFD slot heads its weak watches, including registered FD aliases.
@@ -143,6 +147,7 @@ impl OpenDescriptions {
             limits: Cell::new(limits::PROFILE),
             inner: RefCell::new(Table {
                 entries: [Entry::EMPTY; CAPACITY],
+                occupied: [0; CAPACITY.div_ceil(64)],
                 rights: [super::ancillary::Slot::EMPTY; super::ancillary::MESSAGES],
                 epolls: [epoll::Instance::EMPTY; EPOLLS],
                 watch_heads: [None; CAPACITY],
@@ -229,6 +234,12 @@ impl OpenDescriptions {
             inotify_events: table.inotifies.iter().map(|i| i.queued_count()).sum(),
         }
     }
+    /// CPU0 checks this before acquiring the process grant. Process::new
+    /// still preflights and commits all three entries under the same owner.
+    pub fn preflight_stdio(&self) -> Result<(), Errno> {
+        self.free_slots::<3>().map(|_| ())
+    }
+
     pub(crate) fn free_slots<const N: usize>(&self) -> Result<[Handle; N], Errno> {
         let mut slots = [Handle::EMPTY; N];
         self.free_into(&mut slots)?;
@@ -236,17 +247,30 @@ impl OpenDescriptions {
     }
     pub(crate) fn free_into(&self, slots: &mut [Handle]) -> Result<(), Errno> {
         let table = self.inner.borrow();
-        let mut free = table
-            .entries
-            .iter()
-            .take(self.limits().open_descriptions)
-            .enumerate()
-            .filter(|(_, e)| e.value.is_none() && e.generation < MAX_GENERATION);
-        for out in slots {
-            let (slot, entry) = free.next().ok_or(Errno::Mfile)?;
-            *out = Handle::new(slot, entry.generation + 1);
+        let limit = self.limits().open_descriptions;
+        if slots.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let mut found = 0;
+        for (word, occupied) in table.occupied.iter().take(limit.div_ceil(64)).enumerate() {
+            let mut free = !occupied;
+            while free != 0 {
+                let slot = word * 64 + free.trailing_zeros() as usize;
+                if slot >= limit {
+                    break;
+                }
+                free &= free - 1;
+                let entry = &table.entries[slot];
+                if entry.value.is_none() && entry.generation < MAX_GENERATION {
+                    slots[found] = Handle::new(slot, entry.generation + 1);
+                    found += 1;
+                    if found == slots.len() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        Err(Errno::Mfile)
     }
     pub(crate) fn create(
         &self,
@@ -255,6 +279,9 @@ impl OpenDescriptions {
         value: Description,
     ) -> Result<(), Errno> {
         let mut table = self.inner.borrow_mut();
+        if handle.slot() >= self.limits().open_descriptions {
+            return Err(Errno::Badf);
+        }
         let entry = table.entries.get_mut(handle.slot()).ok_or(Errno::Badf)?;
         if entry.value.is_some()
             || entry.generation.checked_add(1) != Some(handle.generation())
@@ -273,6 +300,7 @@ impl OpenDescriptions {
             value: Some(value),
             flock: super::flock::Mode::Unlocked,
         };
+        table.occupied[handle.slot() / 64] |= 1 << (handle.slot() % 64);
         Ok(())
     }
     pub(crate) fn get(&self, handle: Handle) -> Result<Description, Errno> {
@@ -438,6 +466,9 @@ impl OpenDescriptions {
         }
         table.remove_epoll_description(handle);
         table.entries[handle.slot()].value = None;
+        if entry.generation < MAX_GENERATION {
+            table.occupied[handle.slot() / 64] &= !(1 << (handle.slot() % 64));
+        }
         table.entries[handle.slot()].references = 0;
         table.entries[handle.slot()].flock = super::flock::Mode::Unlocked;
         table.propagate_nested(0);
@@ -524,6 +555,87 @@ mod tests {
         );
         assert_eq!(core::mem::size_of::<Handle>(), 8);
         assert_eq!(core::mem::size_of::<Option<Handle>>(), 8);
+    }
+
+    #[cfg(all(feature = "cosmic-app-library-v1", feature = "browser-wayland-session"))]
+    #[test]
+    fn desktop_pool_handles_concurrent_jobs_and_high_slot_reuse() {
+        // The original 512 descriptions plus four independent FD tables.
+        assert_eq!(OPEN_MAX, 128);
+        assert_eq!(CAPACITY, 512 + 4 * OPEN_MAX);
+        let objects = OpenDescriptions::new();
+        let mut fs = FileSystem::new();
+        let mut owners: [Process<'_>; 8] =
+            core::array::from_fn(|i| Process::empty(&objects, i as u32 + 1));
+        for owner in &mut owners {
+            for fd in 0..OPEN_MAX {
+                assert_eq!(owner.eventfd(0, 0), Ok(fd as i32));
+            }
+            assert_eq!(owner.eventfd(0, 0), Err(Errno::Mfile));
+        }
+        assert_eq!(objects.snapshot().live, CAPACITY);
+        let mut extra = Process::empty(&objects, 9);
+        assert_eq!(extra.eventfd(0, 0), Err(Errno::Mfile));
+        let last = &mut owners[7];
+        let old = last.description(127).unwrap();
+        assert_eq!(old.slot(), CAPACITY - 1);
+        last.close(&mut fs, 127).unwrap();
+        assert_eq!(extra.eventfd(0, 0), Ok(0));
+        let new = extra.description(0).unwrap();
+        assert_eq!(new.slot(), old.slot());
+        assert_ne!(old.identity(), new.identity());
+        assert_eq!(objects.owner(old), Err(Errno::Badf));
+        for owner in &mut owners {
+            owner.close_all(&mut fs).unwrap();
+        }
+        extra.close_all(&mut fs).unwrap();
+        assert_eq!(objects.snapshot().live, 0);
+        assert_eq!(objects.snapshot().references, 0);
+    }
+
+    #[test]
+    fn stdio_preflight_obeys_partial_words_and_final_reference_retirement() {
+        let objects = OpenDescriptions::new();
+        let limit = CAPACITY.min(67);
+        let mut profile = objects.limits();
+        profile.open_descriptions = limit;
+        objects.set_boot_limits(profile).unwrap();
+        let mut fs = FileSystem::new();
+        let mut owner = Process::empty(&objects, 1);
+        let mut others = Process::empty(&objects, 2);
+        // Exercise the tail word even on profiles with short FD tables.
+        let mut handles = [Handle::EMPTY; CAPACITY];
+        objects.free_into(&mut handles[..limit]).unwrap();
+        for &handle in &handles[..limit - 3] {
+            objects
+                .create(
+                    handle,
+                    1,
+                    Description {
+                        object: Object::Null,
+                        offset: 0,
+                        flags: super::super::O_RDONLY,
+                    },
+                )
+                .unwrap();
+        }
+        objects.preflight_stdio().unwrap();
+        let fd = owner.eventfd(0, 0).unwrap();
+        let held = owner.description(fd).unwrap();
+        objects.retain(held).unwrap();
+        owner.close(&mut fs, fd).unwrap();
+        assert_eq!(objects.preflight_stdio(), Err(Errno::Mfile));
+        assert_eq!(objects.snapshot().live, limit - 2);
+        assert!(matches!(Process::new(&objects, 3), Err(Errno::Mfile)));
+        objects.release(&mut fs, held).unwrap();
+        objects.preflight_stdio().unwrap();
+        assert_eq!(others.eventfd(0, 0), Ok(0));
+        assert_ne!(others.description(0).unwrap(), held);
+        others.close_all(&mut fs).unwrap();
+        for &handle in &handles[..limit - 3] {
+            objects.release(&mut fs, handle).unwrap();
+        }
+        assert_eq!(objects.snapshot().live, 0);
     }
 
     #[test]

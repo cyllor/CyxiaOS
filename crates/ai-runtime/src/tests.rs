@@ -551,6 +551,22 @@ fn session_process_admission_versions_domain_and_admits_full_session_demand() {
     assert_eq!(demo_admitted, 7);
 }
 #[test]
+fn desktop_process_base_preserves_the_reserve_and_admits_the_final_slot() {
+    assert_ne!(DESKTOP_PROCESS_MODEL_ID, SESSION_PROCESS_MODEL_ID);
+    assert_eq!(
+        desktop_process_memory_policy(SESSION_LEDGER_PAGES + 1),
+        Err(Error::Invalid)
+    );
+    for free in 0..=SESSION_LEDGER_PAGES {
+        let allowed = free >= SESSION_PROCESS_BASE_GRANT + SESSION_PROCESS_RESERVE;
+        assert_eq!(
+            desktop_process_memory_policy(free),
+            Ok((allowed, DESKTOP_PROCESS_MODEL_ID))
+        );
+    }
+}
+
+#[test]
 fn anonymous_memory_policy_bounds_and_capacity_conservatism() {
     assert_eq!(anonymous_memory_policy(1024, 96), Ok((true, 8194)));
     assert_eq!(anonymous_memory_policy(128, 128), Ok((false, 8194)));

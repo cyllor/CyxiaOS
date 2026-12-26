@@ -22,15 +22,25 @@ impl ObjectProfile {
     }
 }
 
+// The combined desktop has the applet catalog plus independent clients.
+// Budget four more full FD tables globally without increasing any owner quota.
+// The catalog itself and standalone COSMIC profiles retain their v3 limits.
+const DESKTOP_SESSION: bool = cfg!(all(
+    feature = "cosmic-app-library-v1",
+    feature = "browser-wayland-session"
+));
+
 pub const PROFILE: ObjectProfile = if cfg!(feature = "cosmic-applets-v1") {
     ObjectProfile {
-        name: if cfg!(feature = "cosmic-notifications-applet-v1") {
+        name: if DESKTOP_SESSION {
+            "desktop-session-objects-v1"
+        } else if cfg!(feature = "cosmic-notifications-applet-v1") {
             "cosmic-notifications-applet-objects-v3"
         } else {
             "cosmic-applets-objects-v3"
         },
         fds_per_process: 128,
-        open_descriptions: 512,
+        open_descriptions: if DESKTOP_SESSION { 512 + 4 * 128 } else { 512 },
         epolls_per_owner: 16,
         epoll_instances: 80,
         inotify_per_owner: 8,
