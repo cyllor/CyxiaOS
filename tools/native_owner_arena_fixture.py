@@ -4,6 +4,7 @@ CYXGRP01 is a separate signature domain. This is a three ordinary process
 regression, never a Chromium-capacity, normal-browser or production claim.
 """
 from hashlib import sha256
+import json
 from pathlib import Path
 import struct
 import tempfile
@@ -88,6 +89,81 @@ def decode_progress(raw):
             row['fault_retained']=row['fault_root']!=0
         result['contexts'].append(row)
     return result
+
+def bind_progress_to_signed_build(raw, kernel, source_manifest, lifecycle_signature, summary, guest):
+    """Summary-only interpretation of the existing stopped observation.
+
+    Only the outer checked-build driver has the actual compiler feature list.
+    A bare capture or standalone guest receipt must retain layout ambiguity.
+    Binding failure is diagnostic absence, never a new guest verdict.
+    """
+    result={'authoritative':False,'causal_phase_proof':False,
+            'capture_status':'UNBOUND','returned_errno':'UNKNOWN'}
+    try:
+        require(summary['case']=='runtime-arena' and summary['feature']==FEATURE
+                and guest['feature']==FEATURE and guest['guest_execution'] is True,
+                'not an executed arena trial')
+        before,after=summary['builds']['unsigned'],summary['builds']['signed']
+        features=after['features']
+        require(isinstance(features,list) and all(isinstance(f,str) for f in features)
+                and len(features)==len(set(features)) and FEATURE in features
+                and before['features']==features and before['package_id']==after['package_id']
+                and before['message_sha256']==after['message_sha256'],
+                'missing matching checked-build feature identity')
+        require('cyxia_lifecycle_package_signature' in after['cfgs']
+                and 'cyxia_lifecycle_package_signature' not in before['cfgs']
+                and len(lifecycle_signature)==64 and lifecycle_signature in kernel,
+                'missing actual signed build binding')
+        elf_sha=sha256(kernel).hexdigest()
+        require(after['elf_sha256']==elf_sha==guest['kernel']['sha256']
+                and before['elf_sha256']!=elf_sha and guest['kernel']['bytes']==len(kernel),
+                'guest belongs to another ELF')
+        manifest_sha=sha256(source_manifest).hexdigest()
+        require(manifest_sha==summary['source_manifest_sha256'],
+                'source manifest differs from checked build')
+        source=json.loads(source_manifest)
+        require(guest['judge_sha256']==source['tools/native_owner_native_ci.py'],
+                'guest judge differs from source manifest')
+        for name in ('kernel/Cargo.toml',
+                     'kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs',
+                     'tools/native_owner_arena_fixture.py'):
+            digest=source[name]
+            require(isinstance(digest,str) and len(digest)==64
+                    and all(c in '0123456789abcdef' for c in digest),
+                    'source layout identity absent')
+        for name in ('source_commit','source_tree'):
+            digest=summary[name]
+            require(isinstance(digest,str) and len(digest)==40
+                    and all(c in '0123456789abcdef' for c in digest),
+                    'source identity absent')
+        require('arena-progress-diagnostic' not in guest.get('native_observation_capture_errors',{}),
+                'arena stopped observation unavailable')
+        from elf64 import decode
+        loads=[segment for segment in decode(kernel)['segments']
+               if segment['type']==1 and segment['flags']&2]
+        location=symbol(kernel,'V0303_NATIVE_ARENA_PROGRESS_DIAGNOSTIC',loads)
+        require(location['size']==PROGRESS_BYTES
+                and location==guest['extra_report_locations']['arena-progress-diagnostic'],
+                'arena observation not bound to this ELF')
+        observation=decode_progress(raw)
+        require(observation==guest['native_observations']['arena_progress'],
+                'arena raw capture differs from guest observation')
+        row=observation['constructor']
+        layout='ipc_import' if 'v0303-native-ipc-trial' in features else 'pre_import'
+        phase=row['phase_candidates'][layout]
+        require(phase!='unknown','constructor phase outside signed layout')
+        result.update(capture_status='BOUND_OBSERVATION',elf_sha256=elf_sha,
+            raw_sha256=sha256(raw).hexdigest(),source_manifest_sha256=manifest_sha,
+            source_commit=summary['source_commit'],source_tree=summary['source_tree'],
+            signed_features=features,location=location,layout=layout,phase=row['phase'],
+            phase_name=phase,request_id=row['request_id'],actor_id=row['actor_id'],
+            actor_generation=row['actor_generation'],sequence=observation['sequence'],
+            at_ns=observation['at_ns'],failure_role='PENDING_ABORT_RETURN' if phase=='abort'
+            else 'INACTIVE_FALLBACK',pending_abort_errno=row['failure'] if phase=='abort' else None)
+    except (ValueError,KeyError,TypeError,AttributeError,struct.error):
+        return result
+    return result
+
 
 def encode_manifest(elf_digest):
     require(len(elf_digest)==32 and elf_digest!=bytes(32),'invalid group ELF digest')
