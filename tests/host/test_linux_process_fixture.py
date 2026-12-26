@@ -186,8 +186,9 @@ class LinuxProcessCaptureTests(unittest.TestCase):
         raw = struct.pack("<4sBBHQQ", b"CYX1", 1, 0, len(payload), 1, seq) + payload
         return raw + struct.pack("<I", zlib.crc32(raw))
 
-    def capture(self, chunks, *, deadline=1.0, previous_deadline=None):
-        now, commands, payloads, snapshots = [0.0], [], [], []
+    def capture(self, chunks, *, deadline=1.0, previous_deadline=None,
+                running_read_delay=0.0):
+        now, commands, payloads, snapshots, reads = [0.0], [], [], [], []
         decoder = FrameDecoder()
         chunks = iter(chunks)
 
@@ -204,9 +205,18 @@ class LinuxProcessCaptureTests(unittest.TestCase):
         qmp = Qmp()
         qmp.deadline = previous_deadline
 
-        def serial_read():
-            self.assertFalse(qmp.running, "UART must be drained while all CPUs are stopped")
+        def read_uart(running):
+            self.assertEqual(qmp.running, running)
+            reads.append((running, now[0], qmp.deadline))
+            if running:
+                now[0] += running_read_delay
             payloads.extend(decoder.feed(next(chunks, b"")))
+
+        def serial_read():
+            read_uart(False)
+
+        def running_serial_read():
+            read_uart(True)
 
         def snapshot():
             self.assertFalse(qmp.running)
@@ -218,11 +228,12 @@ class LinuxProcessCaptureTests(unittest.TestCase):
             now[0] += seconds
 
         state = dict(qmp=qmp, decoder=decoder, commands=commands, payloads=payloads,
-                     snapshots=snapshots, now=now)
+                     snapshots=snapshots, reads=reads, now=now)
         self.last_capture = state
         with patch.object(fixture.time, "monotonic", side_effect=lambda: now[0]), \
                 patch.object(fixture.time, "sleep", side_effect=sleep):
-            result = fixture.freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+            result = fixture.freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline,
+                                                     running_serial_read=running_serial_read)
         return result, state
 
     def test_complete_frame_is_captured_without_resuming(self):
@@ -252,10 +263,50 @@ class LinuxProcessCaptureTests(unittest.TestCase):
             self.capture([self.frame()[:-2]], deadline=0.12)
         state = self.last_capture
         self.assertEqual(state["now"][0], 0.12)
-        self.assertEqual(state["snapshots"], [0, 1, 2])
+        self.assertEqual(state["snapshots"], [0])
+        self.assertEqual(state["commands"], [("stop", 0.12), ("cont", 0.12)])
+        self.assertEqual([running for running, _, _ in state["reads"]], [False, True, True])
+        self.assertTrue(all(at < 0.12 for _, at, _ in state["reads"]))
         self.assertTrue(state["decoder"].buffer)
         self.assertEqual({limit for _, limit in state["commands"]}, {0.12})
         self.assertIsNone(state["qmp"].deadline)
+
+    def test_unchanged_partial_header_does_not_repeat_stopped_snapshots(self):
+        frame = self.frame()
+        result, state = self.capture([frame[:22], *([b""] * 1617), frame[22:]],
+                                     deadline=100.0)
+        self.assertEqual(result, b"fresh report 1")
+        self.assertEqual(state["snapshots"], [0, 1])
+        self.assertEqual(state["commands"], [("stop", 100.0), ("cont", 100.0),
+                                             ("stop", 100.0)])
+        self.assertEqual(sum(running for running, _, _ in state["reads"]), 1618)
+        self.assertEqual(state["decoder"].frames, 1)
+        self.assertFalse(state["decoder"].buffer)
+        self.assertAlmostEqual(state["now"][0], 80.9)
+
+    def test_running_early_completion_at_nested_deadline_cannot_return_capture(self):
+        frame = self.frame()
+        for delay in (0.05, 0.2):
+            with self.subTest(delay=delay), self.assertRaisesRegex(TimeoutError, "UART.*deadline"):
+                self.capture([frame[:22], frame[22:]], deadline=1.0,
+                             previous_deadline=0.1, running_read_delay=delay)
+            state = self.last_capture
+            self.assertEqual(state["commands"], [("stop", 0.1), ("cont", 0.1)])
+            self.assertEqual(state["snapshots"], [0])
+            self.assertFalse(state["decoder"].buffer)
+            self.assertEqual(state["qmp"].deadline, 0.1)
+            self.assertGreaterEqual(state["now"][0], 0.1)
+
+    def test_running_crc_or_sequence_error_cannot_retry_stopped_capture(self):
+        frame = self.frame()
+        tails = (frame[22:-1] + bytes([frame[-1] ^ 1]),
+                 frame[22:] + self.frame(seq=3))
+        for tail in tails:
+            with self.subTest(tail=tail), self.assertRaisesRegex(ValueError, "UART"):
+                self.capture([frame[:22], tail])
+            self.assertEqual(self.last_capture["commands"],
+                             [("stop", 1.0), ("cont", 1.0)])
+            self.assertEqual(self.last_capture["snapshots"], [0])
 
     def test_corruption_or_lost_frame_is_not_repaired_by_continuation(self):
         bad_crc = self.frame()[:-1] + bytes([self.frame()[-1] ^ 1])
@@ -570,7 +621,7 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     fail_shutdown=False, fail_stop=False, short_terminal=False,
                     stopped_read_delay=0.0, initial_qmp_deadline=None,
                     inline_response=None, inline_error=None, live_report=None,
-                    stopped_report=None, inline_delay=0.0, business_observations=False,
+                    stopped_report=None, stopped_reports=(), inline_delay=0.0, business_observations=False,
                     role_observations=False, role_gate_observations=False):
         if software_fault:
             parsed, symbols, stack_name = TerminalStackTests.layout()
@@ -602,6 +653,7 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
             symbols[name] = {"va": base["va"] + offset, "pa": base["pa"] + offset, "size": size}
         report = LinuxProcessEvidenceTests().wire(exit_code=exit_code)
         chunks = iter(chunks)
+        stopped_reports = iter(stopped_reports)
         now, commands, attempts = [0.0], [], []
         process = SimpleNamespace(returncode=None, poll=lambda: None)
 
@@ -666,7 +718,8 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     if fail_report and name == "report.bin":
                         raise ValueError("protected report capture unavailable")
                     if arguments["val"] == symbols[fixture.REPORT_SYMBOL]["pa"]:
-                        raw = report if self.running or stopped_report is None else stopped_report
+                        raw = (report if self.running else next(stopped_reports,
+                               report if stopped_report is None else stopped_report))
                     elif name == fixture.FAILURE_BUDGET_TRACE_FILE:
                         raw = budget_trace[:-8] if short_budget_trace else budget_trace
                     elif name.startswith("terminal-cpu-"):
@@ -916,6 +969,45 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                 self.assertIn(message, result["error"])
                 self.assertIn("human-monitor-command", [name for name, _ in commands])
                 self.assertNotIn("cont", [name for name, _ in commands])
+
+    def test_running_uart_terminal_marker_stops_without_success_or_another_resume(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        frame = LinuxProcessCaptureTests.frame(seq=2)
+        banner = (b"V020_STARTUP state=SECURE_DEGRADED "
+                  b"reason=signed_roles_fenced command=status\n")
+        for marker, terminal, complete in (
+            ("SECURE_DEGRADED", LinuxProcessCaptureTests.frame(banner, seq=3), True),
+            ("FAIL", LinuxProcessCaptureTests.frame(b"FAIL\n", seq=3), True),
+            ("PANIC_STOP", LinuxProcessCaptureTests.frame(b"PANIC_STOP\n", seq=3)[:-2], False),
+        ):
+            with self.subTest(marker=marker):
+                result, commands, _ = self.run_fixture(
+                    [control, frame[:22], b"", frame[22:] + terminal])
+                self.assertEqual(result["status"], "FAIL")
+                self.assertIn(marker, result["error"])
+                self.assertEqual(result["terminal_failure"]["phase"], "running_uart_drain")
+                self.assertEqual(result["terminal_failure"]["validated_uart_frame"], complete)
+                self.assertIn("terminal_observations", result)
+                names = [name for name, _ in commands]
+                self.assertEqual(names.count("cont"), 1)
+                self.assertEqual(names.count("stop"), 2)
+                self.assertFalse(any(command == "pmemsave" and running
+                                     for command, _, _, _, running in self.last_qmp_attempts))
+                self.assertEqual(result["last_report"]["state"], 4)
+
+    def test_running_uart_completion_still_requires_fresh_stopped_identity(self):
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        frame = LinuxProcessCaptureTests.frame(seq=2)
+        valid = LinuxProcessEvidenceTests().wire()
+        changed = LinuxProcessEvidenceTests().wire(task_id=0x103)
+        result, commands, _ = self.run_fixture(
+            [control, frame[:22], frame[22:]],
+            stopped_reports=(valid, changed), stopped_report=changed)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("identity/state changed", result["error"])
+        self.assertEqual([name for name, _ in commands].count("cont"), 1)
+        self.assertEqual(result["last_report"]["task_id"], 0x103)
+        self.assertNotIn("report", result)
 
     def test_inline_nonretired_report_keeps_original_deadline_and_no_early_stop(self):
         control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")

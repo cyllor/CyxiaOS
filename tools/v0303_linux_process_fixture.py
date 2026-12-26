@@ -1260,13 +1260,14 @@ def read_active_report(qmp, location):
     return bytes(raw)
 
 
-def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
+def freeze_complete_capture(qmp, stopped_serial_read, decoder, snapshot, deadline, *,
+                            running_serial_read):
     """Freeze this VM at a complete UART frame, within its original deadline.
 
-    QMP stop can interrupt CPU0 while it writes a frame's CRC. Resume only
-    that same VM to finish publication; never reset the workload or accept a
-    partial frame. Retain each stopped report for failure diagnosis and return
-    only the freshly read report from the final complete-frame stop.
+    A stopped CPU0 may have published only part of a frame. Retain the
+    stopped snapshot, then drain that incomplete tail while the same VM
+    runs. Do not repeatedly stop/snapshot an unchanged partial frame.
+    Active UART can only trigger a fresh stopped capture, never a verdict.
     """
     previous = qmp.deadline
     end = deadline if previous is None else min(deadline, previous)
@@ -1274,21 +1275,37 @@ def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
     try:
         while time.monotonic() < end:
             qmp.execute("stop")
+            if time.monotonic() >= end:
+                break
             raw = snapshot()
-            serial_read()
+            if time.monotonic() >= end:
+                break
+            stopped_serial_read()
             require(not decoder.loss and not decoder.corrupt,
                     "native UART evidence is incomplete or corrupt")
+            if time.monotonic() >= end:
+                break
             if not decoder.buffer:
-                if time.monotonic() >= end:
-                    break
                 return raw
             qmp.execute("cont")
-            remaining = end - time.monotonic()
-            if remaining > 0:
+            # A stopped read cannot complete an in-flight publication.
+            # Keep the original limit while the same VM runs; only a
+            # complete active tail justifies another fresh stopped snapshot.
+            while decoder.buffer:
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    break
                 time.sleep(min(0.05, remaining))
+                if time.monotonic() >= end:
+                    break
+                running_serial_read()
+                require(not decoder.loss and not decoder.corrupt,
+                        "native UART evidence is incomplete or corrupt")
+                if time.monotonic() >= end:
+                    break
         raise TimeoutError("complete UART capture did not finish before the capture deadline")
     finally:
-        # Cleanup can still quit a timed-out VM; it never changes the verdict.
+        # Cleanup can still stop/quit a timed-out VM; it never changes the verdict.
         qmp.deadline = previous
 
 
@@ -1597,13 +1614,19 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     result["terminal_failure_snapshot_error"] = str(error)
             return "guest reported " + marker + " during " + phase
 
-        def stopped_serial_read():
+        def checked_capture_serial_read(phase):
             serial_read()
             marker = guest_failure_marker(serial, raw_serial)
             if marker:
                 # A partial panic frame cannot send a terminal VM through
-                # the ordinary CRC-completion resume loop until timeout.
-                raise ValueError(failure_snapshot(marker, "stopped_uart_capture"))
+                # the ordinary CRC-completion loop until timeout.
+                raise ValueError(failure_snapshot(marker, phase))
+
+        def stopped_serial_read():
+            checked_capture_serial_read("stopped_uart_capture")
+
+        def running_serial_read():
+            checked_capture_serial_read("running_uart_drain")
 
         try:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -1655,7 +1678,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                         # state, rather than infer OFF from the host environment.
                         time.sleep(0.05)
                         continue
-                    stable = freeze_complete_capture(qmp, stopped_serial_read, decoder, snapshot, deadline)
+                    stable = freeze_complete_capture(qmp, stopped_serial_read, decoder, snapshot, deadline,
+                                                     running_serial_read=running_serial_read)
                     require(struct.unpack_from("<5Q", stable) == struct.unpack_from("<5Q", observed),
                             "protected process identity/state changed during UART capture")
                     report_reader = verify_report if workload is None else workload.verify_report
