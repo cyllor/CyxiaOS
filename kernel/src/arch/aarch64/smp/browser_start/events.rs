@@ -3,7 +3,14 @@
 use super::*;
 use cyxia_posix::epoll::{ERR, HUP, IN, OUT};
 pub(super) const EPOLL: usize = FILES + 2;
-pub(super) const LIMIT: usize = 32;
+// NetworkService runs inside the Fusion browser and shares this table
+// with the UI. A page with live subresources can fill 32 watches.
+pub(super) const LIMIT: usize = if cfg!(feature = "fusion-chromium-internet") {
+    128
+} else {
+    32
+};
+const _: () = assert!(LIMIT <= u128::BITS as usize);
 #[derive(Clone, Copy)]
 pub(super) struct Watch {
     owner: u64,
@@ -133,7 +140,7 @@ impl Process<'_> {
         }
         let mut data = [0u8; 16 * LIMIT];
         let mut n = 0;
-        let mut disarm = 0u32;
+        let mut disarm = 0u128;
         for (index, watch) in self.p.watches.iter().enumerate() {
             let Some(w) = watch.filter(|w| w.owner == ep && w.armed) else {
                 continue;

@@ -21,7 +21,11 @@ pub const BACKING_PAGES: usize = if cfg!(feature = "fusion-display-64m") {
 };
 // The compositor referral and simultaneous GPU resize can exhaust 96
 // metadata slots even when pages are available. Keep the same page pool.
-pub const OBJECTS: usize = if DESKTOP_CHROME {
+// A maximized Internet tab can need a second set while old mappings
+// still pin the first. The low byte of each handle indexes this table.
+pub const OBJECTS: usize = if cfg!(feature = "fusion-display-64m") {
+    256
+} else if DESKTOP_CHROME {
     128
 } else if cfg!(any(
     feature = "cosmic-notifications-applet-v1",
@@ -33,6 +37,7 @@ pub const OBJECTS: usize = if DESKTOP_CHROME {
 } else {
     16
 };
+const _: () = assert!(OBJECTS <= 1 << 8);
 pub const OBJECT_PAGES: usize = 2048;
 #[cfg(not(feature = "cosmic-applets-v1"))]
 pub const MAPPINGS: usize = 16;
@@ -116,12 +121,16 @@ impl Default for Backings {
 }
 impl Backings {
     pub const fn new() -> Self {
-        Self {
-            objects: [const { Object::EMPTY }; OBJECTS],
-            used: [false; BACKING_PAGES],
-            pages: 0,
-            page_limit: BACKING_PAGES,
-            object_limit: OBJECTS,
+        // Materialize the large fixed table once in read-only storage.
+        // Debug builds must not construct a second table on the caller stack.
+        const {
+            Self {
+                objects: [const { Object::EMPTY }; OBJECTS],
+                used: [false; BACKING_PAGES],
+                pages: 0,
+                page_limit: BACKING_PAGES,
+                object_limit: OBJECTS,
+            }
         }
     }
     pub fn set_boot_limits(&mut self, pages: usize, objects: usize) -> Result<(), Errno> {
@@ -851,6 +860,34 @@ mod tests {
         assert_eq!(m.access(BASE, 1, false), Err(Errno::Fault));
         m.remove(BASE, 2).unwrap();
         assert_eq!(m.prepare(1, 0, 4096, 3, true).unwrap().start, BASE);
+    }
+    #[cfg(feature = "fusion-display-64m")]
+    #[test]
+    fn fusion_resize_keeps_old_surfaces_pinned_across_the_128_slot_boundary() {
+        let mut b = Backings::new();
+        let mut batch = Batch::new();
+        let mut old = [0; 128];
+        for h in &mut old {
+            *h = b.create(true).unwrap();
+            b.resize(*h, PAGE_SIZE, &mut batch).unwrap();
+            b.hold_mapping(*h, 0, PAGE_SIZE, true).unwrap();
+            assert!(!b.close_description(*h, &mut batch).unwrap());
+        }
+        let mut new = [0; 128];
+        for h in &mut new {
+            *h = b.create(true).unwrap();
+        }
+        assert_eq!(b.create(true), Err(Errno::Mfile));
+        assert_eq!(b.free_pages(), BACKING_PAGES - old.len());
+        for h in old {
+            assert!(b.drop_mapping(h, true, &mut batch).unwrap());
+            assert_eq!(b.info(h), Err(Errno::Badf));
+        }
+        for h in new {
+            assert!(b.close_description(h, &mut batch).unwrap());
+        }
+        assert_eq!(b.free_pages(), BACKING_PAGES);
+        assert_eq!(b.free_objects(), OBJECTS);
     }
     #[test]
     fn metadata_exhaustion_and_generation_retirement_never_replace_live_objects() {

@@ -917,6 +917,10 @@ impl Process<'_> {
             .map_err(errno)
             .inspect_err(|e| report("V5_MEMFD_ERROR", actor, fd as u64, e.unsigned_abs()))?;
         let cloexec = if flags & 1 != 0 { CLOEXEC } else { 0 };
+        #[cfg(feature = "fusion-chromium-internet")]
+        if handle & 255 == 128 {
+            report("V5_MEMFD_GROW", actor, fd as u64, handle & 255);
+        }
         let native = match wl.install_memfd(handle, cloexec as u32) {
             Ok(v) => v,
             Err(e) => {

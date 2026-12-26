@@ -44,7 +44,7 @@ struct Data {
     owner: owner::Registration,
     threads: [Thread; 2],
     current: usize,
-    watches: [Option<events::Watch>; 1],
+    watches: [Option<events::Watch>; events::LIMIT],
     fd: [Option<Fd>; 16],
     display: [bool; 16],
     descriptions: [u64; 16],
@@ -64,7 +64,7 @@ impl Data {
                 },
             ],
             current: 0,
-            watches: [None],
+            watches: [None; events::LIMIT],
             fd: [None; 16],
             display: [false; 16],
             descriptions: [0; 16],
@@ -611,6 +611,9 @@ fn one_shot_is_disarmed_only_by_delivery_and_rearmed_only_by_mod() {
     proc.bytes[..4].copy_from_slice(&(ONESHOT | IN).to_le_bytes());
     proc.bytes[8..16].copy_from_slice(&13u64.to_le_bytes());
     assert_eq!(proc.control(12, 1, 13, 0), Ok(0));
+    // Simulate the sparse last watch left after other sockets close.
+    // Its one-shot bit must survive failed copy-out, including index 127.
+    proc.p.watches.swap(0, events::LIMIT - 1);
     assert_eq!(proc.collect(12, 252, 1), Err(-14));
     assert_eq!(proc.collect(12, 32, 1), Ok(1));
     assert_eq!(proc.bytes[32..36], IN.to_le_bytes());

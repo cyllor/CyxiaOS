@@ -233,6 +233,8 @@ impl Trace {
             match (sent, op, len) {
                 (true, 1, 12) if self.add(a, Object::Registry) => self.emit("V5_WL_REG", a, 0),
                 (false, 1, 12) => self.remove(a),
+                #[cfg(feature = "fusion-chromium-internet")]
+                (false, 0, 20..) => self.emit("V5_WL_DISPLAY_ERR", a, b),
                 _ => {}
             }
             return;
@@ -380,6 +382,12 @@ impl Trace {
                 };
                 self.emit("V5_WL_TOP", a, id);
             }
+            #[cfg(feature = "fusion-chromium-internet")]
+            (Top, false, 0, 20..) => self.emit("V5_WL_SIZE", a, b),
+            #[cfg(feature = "fusion-chromium-internet")]
+            (Top, false, 1, 8) => self.emit("V5_WL_CLOSE", id, 0),
+            #[cfg(feature = "fusion-chromium-internet")]
+            (Top, true, 0 | 9 | 10 | 11 | 12, _) => self.emit("V5_WL_REQUEST", id, op),
             (Top, true, 2, _)
                 if self
                     .objects

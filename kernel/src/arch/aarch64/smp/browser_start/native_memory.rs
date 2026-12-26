@@ -366,6 +366,15 @@ impl Vm {
         self.publication.waiting(tid)
     }
 
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(in super::super) fn frozen_fetch(&self, tid: u64, pc: u64) -> bool {
+        self.publication.frozen_fetch(tid, pc)
+            && self.slot(pc).is_some_and(|i| {
+                let area = self.view[i];
+                area.native == Kind::Managed && area.prot == 1
+            })
+    }
+
     // A renderer may wait for the JIT page mutex while holding a write
     // ticket. Keep the ticket private and unpublishable. Before any peer
     // runs, downgrade all resident managed leaves and aliases to RO/NX.
@@ -419,6 +428,8 @@ impl Vm {
             return Err(-13);
         }
         if q.op == 10 {
+            #[cfg(feature = "fusion-chromium-internet")]
+            self.compact_data();
             let value = self.memory(q)?;
             reply[168..176].copy_from_slice(&value.to_le_bytes());
             return Ok(());

@@ -182,6 +182,10 @@ impl Process<'_> {
         }
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if self.p.display[r[0] as usize] {
+            #[cfg(feature = "fusion-chromium-internet")]
+            if got == 0 && used > 0 {
+                super::report("V5_WL_EOF", pid as u64, handle.raw(), used as u64);
+            }
             super::wstream::trace::observe(handle.raw(), false, &bytes[..got], &[]);
         }
         Ok(got as u64)
