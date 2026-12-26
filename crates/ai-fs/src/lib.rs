@@ -335,10 +335,18 @@ impl FileSystem {
             .filter(|(_, n)| n.used && n.linked)
             .map(|(i, _)| self.node_entry(i))
     }
+    // Unlinked, pinned nodes still occupy both a slot and retained storage.
+    fn usage(&self) -> (usize, usize) {
+        self.nodes
+            .iter()
+            .filter(|n| n.used)
+            .fold((0, 0), |(count, bytes), n| (count + 1, bytes + n.len))
+    }
     pub fn status(&self) -> Status {
+        let (nodes, bytes) = self.usage();
         Status {
-            nodes: self.nodes.iter().filter(|n| n.used).count(),
-            bytes: self.nodes.iter().filter(|n| n.used).map(|n| n.len).sum(),
+            nodes,
+            bytes,
             revision: self.revision,
             decisions: self.decisions,
             denied: self.denied,
@@ -358,13 +366,13 @@ impl FileSystem {
     }
     fn admit(&mut self, new: bool, growth: usize) -> Result<u64, Error> {
         let next = self.revision.checked_add(1).ok_or(Error::Exhausted)?;
-        let free = self.nodes.iter().filter(|n| !n.used).count();
-        let retained = self
-            .nodes
-            .iter()
-            .filter(|n| n.used)
-            .map(|n| n.len)
-            .sum::<usize>();
+        // Only creation uses the revision as a new serial. Its public
+        // identity (serial + 1) must fit before admission or publication.
+        if new && next == u64::MAX {
+            return Err(Error::Exhausted);
+        }
+        let (used, retained) = self.usage();
+        let free = NODES - used;
         if (new && free == 0)
             || retained
                 .checked_add(growth)

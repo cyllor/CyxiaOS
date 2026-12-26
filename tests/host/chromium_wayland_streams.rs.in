@@ -454,7 +454,7 @@ mod user {
         let mut fs = cyxia_ai_fs::FileSystem::new();
         let table = objects::table();
         let mut server = cyxia_posix::Process::empty(table, SERVER);
-        shared_memory::host_ram(vec![0; cyxia_posix::shared_memory::PAGES * 4096].leak());
+        shared_memory::host_ram(vec![0xa5; cyxia_posix::shared_memory::PAGES * 4096].leak());
         let mut d = Data {
             owner: owner::Registration::install(4096, [1; 32], 42, owner::PID).unwrap(),
             broker: Default::default(),
@@ -535,6 +535,21 @@ mod user {
             task: cyxia_contracts::TaskId::new(SERVER).unwrap(),
             generation: cyxia_contracts::Generation::new(1).unwrap(),
         };
+        // Exercise both old-page tail clearing and whole-page initialization.
+        let growing = shared_memory::create(native_owner, true).unwrap();
+        shared_memory::write(growing, 0, b"abc").unwrap();
+        shared_memory::hold_mapping(growing, 0, 3, true).unwrap();
+        shared_memory::write_mapping(growing, 3, &[0xab; 4093]).unwrap();
+        shared_memory::resize(growing, 9).unwrap();
+        let mut bytes = [0xff; 8192];
+        shared_memory::copy_mapping(growing, 0, &mut bytes[..10], false).unwrap();
+        assert_eq!(&bytes[..10], b"abc\0\0\0\0\0\0\xab");
+        shared_memory::resize(growing, 4100).unwrap();
+        shared_memory::copy_mapping(growing, 0, &mut bytes, false).unwrap();
+        assert_eq!(&bytes[..3], b"abc");
+        assert!(bytes[3..].iter().all(|&b| b == 0));
+        shared_memory::drop_mapping(growing, true).unwrap();
+        shared_memory::release_description(growing).unwrap();
         let keymap = shared_memory::create(native_owner, true).unwrap();
         shared_memory::write(keymap, 0, b"xkb_keymap").unwrap();
         shared_memory::add_seals(keymap, 14).unwrap();

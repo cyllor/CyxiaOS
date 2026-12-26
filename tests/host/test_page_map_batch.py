@@ -218,6 +218,7 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
         helper = ROOT / "crates/arch-x86_64/src/code_permissions.rs"
     files['code-permissions.rs'] = helper.read_text()
     files['user-layout.rs'] = (ROOT / 'crates/contracts/src/user_layout.rs').read_text()
+    files['page_slots.rs'] = (ROOT / 'crates/posix/src/page_slots.rs').read_text()
     files['vm.rs'] = (ROOT / 'crates/posix/src/vm.rs').read_text()
     # The fixture loads vm.rs through #[path], which resolves its child here.
     files['free_ranges.rs'] = (ROOT / 'crates/posix/src/vm/free_ranges.rs').read_text()
@@ -249,7 +250,7 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
     files['revoke-order.rs'] = ((HERE / 'page_mapping_revoke_cases.rs').read_text()
         .replace('// @HEAP_LIMITS@', heap_limits)
         .replace('// @HEAP_UNMAP@', heap_unmap)
-        .replace('// @SHARED_UNMAP@', shared_clear_entries + '\n' + shared_unmap))
+        .replace('// @SHARED_UNMAP@', shared_unmap + '\n' + shared_clear_entries))
     files["transactions.rs"] = '''#![allow(dead_code)]
 extern crate self as cyxia_arch_x86_64;
 extern crate self as cyxia_posix;
@@ -264,6 +265,7 @@ pub struct PhysAddr(pub u64);
 pub mod usermem;
 #[path = "user-layout.rs"]
 pub mod user_layout;
+mod page_slots;
 #[path = "vm.rs"]
 pub mod vm;
 #[path = "shared-metadata.rs"]
