@@ -208,10 +208,18 @@ mod tests {
             }
         }
         for (script, budget, sent) in [
-            (std::vec![Ok(2), Err(PlatformError::Again), Ok(0), Ok(4)], 9_000_000, 6),
+            (
+                std::vec![Ok(2), Err(PlatformError::Again), Ok(0), Ok(4)],
+                9_000_000,
+                6,
+            ),
             (std::vec![Ok(2), Ok(0), Ok(0), Ok(0), Ok(4)], 9_000_000, 2),
             (std::vec![Err(PlatformError::Invalid), Ok(6)], 9_000_000, 0),
-            (std::vec![Ok(2), Err(PlatformError::Again), Ok(4)], 1_000_000, 2),
+            (
+                std::vec![Ok(2), Err(PlatformError::Again), Ok(4)],
+                1_000_000,
+                2,
+            ),
         ] {
             let mut queue = OutputQueue::<8>::new();
             queue.enqueue(b"abcdef").unwrap();
