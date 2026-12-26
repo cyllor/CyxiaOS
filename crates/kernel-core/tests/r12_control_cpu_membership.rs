@@ -106,9 +106,10 @@ fn membership_candidate_is_not_wired_into_boot_or_control_paths() {
 #[test]
 fn round17_candidate_uses_membership_mask_while_default_cpu0_gates_stay() {
     assert!(ROLE_LOADER.contains("#[cfg(feature = \"unified-cpu-pool\")]"));
-    assert!(ROLE_LOADER.contains(
-        "ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)"
-    ));
+    assert!(
+        ROLE_LOADER
+            .contains("ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)")
+    );
     // The signed role-handoff profile shares the existing membership gate.
     // Neither feature transfers the resident's mutable control tables.
     assert!(SIGNED_CONTROL.contains(concat!(
