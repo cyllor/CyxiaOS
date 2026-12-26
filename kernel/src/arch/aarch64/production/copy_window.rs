@@ -103,6 +103,7 @@ impl<'call> VerifiedSpan<'call> {
 
     // Nonblocking IPC can retry a busy frame ledger before reserving any
     // queue state. Other services retain their original error contract.
+    #[cfg(cyxia_startup_catalog)]
     pub(super) fn verify_signed_ipc(
         caller: &'call SignedCaller,
         address: u64,
