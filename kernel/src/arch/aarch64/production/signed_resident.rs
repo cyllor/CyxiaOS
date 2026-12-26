@@ -1405,7 +1405,7 @@ impl Budget {
     }
 
     /// Reclaim only the unspent Recovery credit of the current aligned
-    /// window after a CPU-limited startup media checkpoint. The original full
+    /// window after a CPU-limited non-startup media checkpoint. The original full
     /// 8 ms grant and the 2 ms coordination limit are unchanged; the ordinary
     /// reserve_recovery path still owns the next-window refill.
     #[cfg(all(cyxia_startup_catalog, not(any(cyxia_business_realtime, cyxia_mobile_roots))))]
@@ -1674,6 +1674,7 @@ struct RecoveryBatches<'a> {
     batches: u64,
     charged: u64,
     operation_margin_ns: u64,
+    startup_media: bool,
 }
 
 #[cfg(cyxia_startup_catalog)]
@@ -1686,7 +1687,16 @@ impl<'a> RecoveryBatches<'a> {
             batches: 0,
             charged: 0,
             operation_margin_ns: STARTUP_OPERATION_MARGIN_NS,
+            startup_media: false,
         }
+    }
+
+    /// Boot staging has no verified operation bound for a reduced media grant.
+    /// Preserve the full, existing Recovery reservation and aligned-window wait.
+    fn new_startup_media(budget: &'a mut Budget) -> Self {
+        let mut work = Self::new(budget);
+        work.startup_media = true;
+        work
     }
 
     #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
@@ -1737,6 +1747,7 @@ impl<'a> RecoveryBatches<'a> {
             // The ordinary checkpoint below still enforces both margins.
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             if let Some(deadline) = _read_pause
+                && !self.startup_media
                 && grant.reserved_ns().saturating_sub(elapsed) >= MIN_FILE_RECOVERY_NS
                 && next_boundary(start.wall)?.saturating_sub(deadline) >= MAX_WALL_NS
                 && self.budget.ledger.spent(Class::Coordination) < KERNEL_COORDINATION_LIMIT_NS / 2
@@ -1747,10 +1758,10 @@ impl<'a> RecoveryBatches<'a> {
             // A same-window media top-up carries a smaller reservation than
             // the full Recovery turn. Keep half of that reservation as its
             // own operation/settlement tail; a full turn keeps the configured
-            // media margin unchanged. This applies to non-realtime startup
-            // media operations, including the dynamic trial's boot media;
-            // dynamic FILE profiles keep the default STARTUP margin and their
-            // original try_reserve_runtime_recovery floor below.
+            // media margin unchanged. Non-realtime snapshot media retains
+            // that path; boot media keeps a full Recovery reservation.
+            // Dynamic FILE keeps the original STARTUP margin and runtime
+            // recovery floor below.
             // Mobile GENERAL roots lack a periodic contract, but hit the
             // same boot-media tail (3,579,121 ns on a 3,486,033 ns grant).
             // Both profiles must wait for a fresh window for that work.
@@ -1759,14 +1770,17 @@ impl<'a> RecoveryBatches<'a> {
             // into the next ~1.8ms interval and exceeding the whole 3,495,664
             // ns reservation by 48,697ns. The prior passing RT baseline used
             // only full turns, which absorb the 3.54ms actual.
-            let media_partial = cfg!(not(any(cyxia_business_realtime, cyxia_mobile_roots)))
+            let media_partial = !self.startup_media
+                && cfg!(not(any(cyxia_business_realtime, cyxia_mobile_roots)))
                 && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;
             let margin_ns = if media_partial {
                 self.operation_margin_ns.min(grant.reserved_ns() / 2)
             } else {
                 self.operation_margin_ns
             };
-            let can_continue = !separate && elapsed < grant.reserved_ns() - margin_ns;
+            let can_continue = !separate
+                && (!self.startup_media || grant.reserved_ns() == RECOVERY_NS)
+                && elapsed < grant.reserved_ns() - margin_ns;
             if can_continue {
                 crate::virtio_platform::block_budget_observation::recovery_budget_step(6, 0, 0);
                 let observed_wall = now_ns();
@@ -1778,8 +1792,7 @@ impl<'a> RecoveryBatches<'a> {
                 }
             }
             self.settle_batch()?;
-            // Non-mobile, non-realtime media operations (boot media in both
-            // builds, plus non-control snapshot I/O) use this measured
+            // Non-mobile, non-realtime non-control snapshot I/O uses this measured
             // remainder/top-up path for CPU- or wall-limited splits. The
             // operation margin is the selector: dynamic FILE keeps its
             // STARTUP margin and the original dynamic
@@ -1788,6 +1801,7 @@ impl<'a> RecoveryBatches<'a> {
             // the 2ms top-up floor never borrows from the next aligned window.
             #[cfg(all(cyxia_startup_catalog, not(any(cyxia_business_realtime, cyxia_mobile_roots))))]
             if !separate
+                && !self.startup_media
                 && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS
                 && wall_margin_ns > self.operation_margin_ns
             {
@@ -1808,6 +1822,7 @@ impl<'a> RecoveryBatches<'a> {
             // CPU exhaustion and signature separation still get full turns.
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             if can_continue
+                && !self.startup_media
                 && wall_margin_ns > self.operation_margin_ns
             {
                 crate::virtio_platform::block_budget_observation::recovery_budget_step(8, 0, 0);
@@ -1836,9 +1851,9 @@ impl<'a> RecoveryBatches<'a> {
 
     /// Require half of the wall grant at boot media checkpoints, including
     /// the ordinary signed build. Never carry a paid turn into a voluntary
-    /// wait for a stalled zero scan. A checkpoint split may reclaim only the
-    /// measured remainder of this window's Recovery credit; the dynamic FILE
-    /// path retains its own wall-split top-up. The driver's original request
+    /// wait for a stalled zero scan. Startup media waits for a full fresh
+    /// Recovery reservation at each split; dynamic FILE retains its own
+    /// wall-split top-up. The driver's original request
     /// deadline stands.
     fn checkpoint_io(&mut self) -> Result<(), SvcError> {
         let pause = (scratch_idle_deadline().load(Ordering::Relaxed) != 0)
@@ -4996,7 +5011,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
             .expect("active boot meter")
             .trace
             .begin_media();
-        let mut media = RecoveryBatches::new(&mut budget);
+        let mut media = RecoveryBatches::new_startup_media(&mut budget);
         // The media trace covers its authorization as well as disk access. Give
         // each independent signed package a full Recovery turn and settle the
         // last one before installing an authority or handing the disk to staging.

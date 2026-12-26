@@ -128,7 +128,7 @@ def capture_nbd(build, qemu, directory, seed, *, cut=0, phase='before'):
 def cold_read(build, qemu, directory, disk, generation):
     value, slot = (OLD, 0) if generation == 1 else (NEW, 1)
     before = pc.sha(disk)
-    with guest(directory, build, disk, qemu) as (console, qmp):
+    with guest(directory, build, disk, qemu, diagnose_early_uart=True) as (console, qmp):
         console.until(f'STORAGE_RECOVERED generation={generation} slot={slot} BOOTSTRAP'.encode())
         show_file(console, value)
         usage = stats(qmp)

@@ -159,3 +159,15 @@ class FailedSeedEvidence(unittest.TestCase):
 
     def test_seed_receipt_success_is_not_later_experiment_success(self):
         self.exercise(committed=True)
+
+
+class ColdReadDiagnosticBoundary(unittest.TestCase):
+    def test_early_prompt_timeout_is_not_retried_or_reclassified(self):
+        original = TimeoutError('guest output: prompt')
+        directory, build, disk = Path('reboot'), Path('build'), Path('disk.raw')
+        with patch.object(media.pc, 'sha', return_value='fixture-before'), \
+                patch.object(media, 'guest', side_effect=original) as guest:
+            with self.assertRaises(TimeoutError) as failure:
+                media.cold_read(build, 'qemu', directory, disk, 1)
+        self.assertIs(failure.exception, original)
+        guest.assert_called_once_with(directory, build, disk, 'qemu', diagnose_early_uart=True)
