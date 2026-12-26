@@ -90,6 +90,7 @@ mod production {
         static MISSING_PEER: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
         static PROVED_STOP: std::cell::Cell<Option<(usize, Identity)>> = const { std::cell::Cell::new(None) };
         static GATE_NOW: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        static LEDGER_BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         static OUTPUT_UNAVAILABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
@@ -170,6 +171,12 @@ mod production {
 
     struct VerifiedSpan { _length: usize }
     impl VerifiedSpan {
+        fn verify_signed_ipc(
+            caller: &SignedCaller, address: u64, length: usize, write: bool,
+        ) -> Result<Self, i64> {
+            if LEDGER_BUSY.with(|flag| flag.get()) { return Err(Error::Again as i64); }
+            Self::verify_signed(caller, address, length, write)
+        }
         fn verify_signed(
             _caller: &SignedCaller, _address: u64, length: usize, write: bool,
         ) -> Result<Self, i64> {

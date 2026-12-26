@@ -1,5 +1,6 @@
-//! Object capabilities for the exact startup roster. All state and quotas
-//! belong to the CPU0 foreground owner for the lifetime of this boot.
+//! Object capabilities for the exact startup roster. CPU0 owns the roster.
+//! A stopped nonblocking call may move its single route under an exclusive
+//! grant. The foreground retains just its return marker until worker stop.
 
 use super::{
     E_AUTH, EFAULT, Identity, NativeRole, ROLE_COUNT,
@@ -27,6 +28,25 @@ use cyxia_kernel_core::{
     },
 };
 
+#[cfg(all(
+    feature = "v040-role-handoff",
+    cyxia_business_package,
+    cyxia_startup_catalog
+))]
+mod endpoint_handoff;
+#[cfg(all(
+    feature = "v040-role-handoff",
+    cyxia_business_package,
+    cyxia_startup_catalog
+))]
+pub(super) use endpoint_handoff::EndpointTurn;
+#[cfg(all(
+    feature = "v040-role-handoff",
+    cyxia_business_package,
+    cyxia_startup_catalog
+))]
+const ENDPOINT_CPUS: usize = super::signed_business::BUSINESS_RECORDS;
+
 const MAX_ROUTES: usize = 8;
 const TASK_QUERY_CAP: u32 = 0x100;
 const IPC_SEND_CAP: u32 = 0x200;
@@ -36,8 +56,8 @@ const TASK_INFO_BYTES: usize = 48;
 const RUNNING: u16 = 4;
 const _: () = assert!(ROLE_COUNT == u8::BITS as usize);
 /// Internal yield marker for a blocking native IPC call (flags bit0=0).
-/// Never written to x0: the resident restores the SVC PC and repeats the
-/// call after the next admitted turn. All real errnos are small negatives.
+/// Never written to x0. The wait bridge retries the stopped context under
+/// a new grant. Legacy builds rewind the SVC PC. Real errnos are small negatives.
 pub(super) const BLOCKED: i64 = i64::MIN;
 
 /// Supplied only by the verified optional catalog. Bit positions are indices
@@ -53,11 +73,11 @@ struct Route {
     receiver: usize,
     queue: DirectionalEndpoint<1>,
     // This endpoint owns one dedicated completion credit. Reserve and ACK
-    // mutate it in the same CPU0 turn that changes the receive slot.
+    // mutate it in the same owner turn that changes the receive slot.
     completion_held: bool,
     custody: RouteCustody,
     // Candidate one-slot wait state for the blocking recv_seq path. It is
-    // part of the CPU0-owned route, never a second queue or an ABI field.
+    // part of the route, never a second queue or an ABI field.
     #[cfg(feature = "v040-ipc-wait-bridge-trial")]
     wait: RecvWaitBridge<1, 1>,
     #[cfg(feature = "v040-ipc-wait-bridge-trial")]
@@ -115,6 +135,47 @@ struct PendingSend {
 }
 
 impl Route {
+    // Timeouts, mapped completions and a blocked sender's original arguments
+    // stay on the foreground timer path. A native unmapped ticket may move.
+    #[cfg(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    ))]
+    fn can_handoff(&self) -> bool {
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        if self.pending_send.is_some() || self.wait.current_receive().is_some() {
+            return false;
+        }
+        self.custody.receipt.is_none()
+    }
+
+    // The producer verifies the stopped caller and copies directly into the
+    // transport's bounded frame. No borrowed span or user address survives.
+    fn capture_send(&self, caller: &SignedCaller, args: [u64; 6]) -> Result<PreparedSend, Error> {
+        let count = args[2] as usize;
+        self.queue.prepare_send(
+            caller.member.actor,
+            self.queue.endpoint().generation,
+            args[3],
+            count,
+            |payload| {
+                if payload.is_empty() {
+                    return Ok(());
+                }
+                let span = VerifiedSpan::verify_signed_ipc(caller, args[1], count, false)
+                    .map_err(|code| {
+                        if args[5] == 1 && code == Error::Again as i64 {
+                            Error::Again
+                        } else {
+                            Error::Fault
+                        }
+                    })?;
+                span.copy_in(payload).map_err(|_| Error::Fault)
+            },
+        )
+    }
+
     fn number(&self) -> u32 {
         route_number(self.sender, self.receiver)
     }
@@ -473,6 +534,12 @@ pub(super) struct Objects {
     // It is also the denial gate. No ordinary audit queue is needed to stop.
     revoked_task_query: [Option<audit::AuditRecord>; ROLE_COUNT],
     routes: [Option<Route>; MAX_ROUTES],
+    #[cfg(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    ))]
+    loans: [Option<endpoint_handoff::Loan>; MAX_ROUTES],
 }
 
 impl Objects {
@@ -533,6 +600,12 @@ impl Objects {
             task_query_mask: grant.task_query_mask,
             revoked_task_query: [None; ROLE_COUNT],
             routes,
+            #[cfg(all(
+                feature = "v040-role-handoff",
+                cyxia_business_package,
+                cyxia_startup_catalog
+            ))]
+            loans: [None; MAX_ROUTES],
         })
     }
 
@@ -559,6 +632,14 @@ impl Objects {
             return E_AUTH;
         }
 
+        #[cfg(all(
+            feature = "v040-role-handoff",
+            cyxia_business_package,
+            cyxia_startup_catalog
+        ))]
+        if let Some(result) = self.dispatch_ready_ipc(caller, &call, now) {
+            return result;
+        }
         let result = match call.operation {
             Syscall::QueryTask => self.query(caller, call.args),
             Syscall::RevokeCap => self.revoke(index, call.args),
@@ -586,6 +667,14 @@ impl Objects {
     /// Retain queued messages and receive receipts in the closed endpoint.
     /// Replacement of the role root does not reissue these object grants.
     pub(super) fn retire(&mut self, index: usize) -> Result<(), Error> {
+        #[cfg(all(
+            feature = "v040-role-handoff",
+            cyxia_business_package,
+            cyxia_startup_catalog
+        ))]
+        if self.endpoint_borrowed(index) {
+            return Err(Error::Busy);
+        }
         let actor = self.members.get(index).ok_or(Error::Stale)?.actor;
         let mut outcome = Ok(());
         if self.task_query_mask & role_bit(index) != 0 && self.revoked_task_query[index].is_none() {
@@ -609,6 +698,14 @@ impl Objects {
     /// A restarted role has no grants on the old routes and cannot take an
     /// earlier holder's outstanding ticket.
     pub(super) fn recover_stopped(&mut self, index: usize, old: NativeRole) -> Result<(), Error> {
+        #[cfg(all(
+            feature = "v040-role-handoff",
+            cyxia_business_package,
+            cyxia_startup_catalog
+        ))]
+        if self.endpoint_borrowed(index) {
+            return Err(Error::Busy);
+        }
         let member = self.members.get(index).ok_or(Error::Stale)?;
         if !role_stop_verified(index, old.actor) {
             return Err(Error::Stale);
@@ -790,12 +887,25 @@ impl Objects {
 
     fn route_slot(&self, index: usize, capability: u64, send: bool) -> Option<usize> {
         let base = if send { IPC_SEND_CAP } else { IPC_RECV_CAP };
-        self.routes.iter().position(|route| {
-            route.as_ref().is_some_and(|route| {
-                (if send { route.sender } else { route.receiver }) == index
+        for (slot, entry) in self.routes.iter().enumerate() {
+            if let Some(route) = entry {
+                if (if send { route.sender } else { route.receiver }) == index
                     && (capability as u32) == base + route.number()
-            })
-        })
+                {
+                    return Some(slot);
+                }
+                continue;
+            }
+            #[cfg(all(
+                feature = "v040-role-handoff",
+                cyxia_business_package,
+                cyxia_startup_catalog
+            ))]
+            if self.loans[slot].is_some_and(|loan| loan.matches(index, capability as u32, send)) {
+                return Some(slot);
+            }
+        }
+        None
     }
 
     // A missing peer fences all new operations. The receiver may still
@@ -808,6 +918,14 @@ impl Objects {
     ) -> Result<(&mut Route, bool), i64> {
         let slot = self.route_slot(index, capability, send).ok_or(E_AUTH)?;
         self.check_epoch(capability)?;
+        #[cfg(all(
+            feature = "v040-role-handoff",
+            cyxia_business_package,
+            cyxia_startup_catalog
+        ))]
+        if self.loans[slot].is_some() {
+            return Err(Error::Busy as i64);
+        }
         let route = self.routes[slot].as_mut().ok_or(E_AUTH)?;
         let peer = if send { route.receiver } else { route.sender };
         let member = self.members[peer];
@@ -853,21 +971,7 @@ impl Objects {
         let prepared = match resumed {
             Some(frame) => frame,
             None => route
-                .queue
-                .prepare_send(
-                    caller.member.actor,
-                    route.queue.endpoint().generation,
-                    args[3],
-                    count,
-                    |payload| {
-                        if payload.is_empty() {
-                            return Ok(());
-                        }
-                        VerifiedSpan::verify_signed(caller, args[1], count, false)
-                            .and_then(|span| span.copy_in(payload))
-                            .map_err(|_| Error::Fault)
-                    },
-                )
+                .capture_send(caller, args)
                 .map_err(|error| error as i64)?,
         };
         // Input copy can cross the deadline. Sample again at the queue
@@ -970,7 +1074,13 @@ impl Objects {
         }
 
         let capacity = args[2] as usize;
-        let out = match VerifiedSpan::verify_signed(caller, args[1], capacity, true) {
+        let checked = if args[4] == 1 {
+            VerifiedSpan::verify_signed_ipc(caller, args[1], capacity, true)
+        } else {
+            VerifiedSpan::verify_signed(caller, args[1], capacity, true)
+        };
+        let out = match checked {
+            Err(code) if code == Error::Again as i64 => return Err(code),
             Ok(out) => out,
             Err(error) => {
                 // A failed preflight returns to EL0. Only the matching
@@ -1162,5 +1272,82 @@ fn finish_output(out: &VerifiedSpan<'_>, bytes: &[u8], result: i64) -> Result<i6
         Ok(result)
     } else {
         Err(EFAULT)
+    }
+}
+
+/// Only the signed object owner decides how a blocking SVC is retried.
+/// The wait bridge keeps a stopped context. Without it this type is
+/// zero-sized and the previous PC rewind is the sole retry mechanism.
+#[derive(Default)]
+pub(super) struct IpcRetry {
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    key: Option<(Identity, u64, u64)>,
+}
+
+impl IpcRetry {
+    #[cfg(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    ))]
+    pub(super) fn pending(&self) -> bool {
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        {
+            self.key.is_some()
+        }
+        #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+        {
+            false
+        }
+    }
+
+    pub(super) fn retain_ipc(
+        &mut self,
+        actor: Identity,
+        root: u64,
+        operation: Syscall,
+        number: u64,
+        pc: &mut u64,
+    ) -> Result<(), Error> {
+        if !matches!(operation, Syscall::IpcSend | Syscall::IpcRecv) || *pc < 4 {
+            return Err(Error::Stale);
+        }
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        {
+            if self.key.is_some() {
+                return Err(Error::Stale);
+            }
+            self.key = Some((actor, root, number));
+        }
+        #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+        {
+            let _ = (actor, root, number);
+            *pc -= 4;
+        }
+        Ok(())
+    }
+
+    pub(super) fn take_ipc(
+        &mut self,
+        actor: Identity,
+        root: u64,
+        number: u64,
+    ) -> Result<bool, Error> {
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        {
+            let Some(key) = self.key else {
+                return Ok(false);
+            };
+            if key != (actor, root, number) {
+                return Err(Error::Stale);
+            }
+            self.key = None;
+            Ok(true)
+        }
+        #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+        {
+            let _ = (actor, root, number);
+            Ok(false)
+        }
     }
 }

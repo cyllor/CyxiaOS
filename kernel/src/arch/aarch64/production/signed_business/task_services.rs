@@ -998,7 +998,7 @@ impl Group {
         #[cfg(feature = "v0303-native-owner-trial")]
         {
             let actor = self.runtime_current_actor();
-            if !self.runtime_is_installed() || !self.vm.with_space(self.vm.root_key(),
+            if !self.runtime_is_installed() || !self.vm.with_execution(self.vm.root_key(),
                 |vm| Ok(vm.jit_allows_entry(actor)))
                 .map_err(|error| (2, vm_service_error(error)))? {
                 return Err((2, SvcError::Busy));
@@ -1010,7 +1010,7 @@ impl Group {
         if !binding.matches(self.owner.actor, tables.address(), u16::from(tables.asid())) {
             return Err((4, SvcError::Stale));
         }
-        self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.observe_enter(cpu, generation)))
+        self.vm.with_execution(self.vm.root_key(), |vm| Ok(vm.observe_enter(cpu, generation)))
             .map_err(|error| (5, vm_service_error(error)))?
             .map_err(|error| (6, error))?;
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -1027,7 +1027,7 @@ impl Group {
         let expected_context = expected_context || self.runtime_thread_context(context);
         if !expected_context { return Err(SvcError::Stale); }
         let (_, cpu, generation) = owner_context::authorize(self.owner.actor)?;
-        self.vm.with_space(self.vm.root_key(), |vm| Ok(vm.observe_stopped(cpu, generation)))
+        self.vm.with_execution(self.vm.root_key(), |vm| Ok(vm.observe_stopped(cpu, generation)))
             .map_err(vm_service_error)??;
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         self.dynamic_on_stopped();

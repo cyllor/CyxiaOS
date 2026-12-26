@@ -1,0 +1,411 @@
+// Production dispatch and endpoint worker in the F04 harness.
+#[path = "/*ENDPOINT*/"]
+mod endpoint_handoff;
+use endpoint_handoff::EndpointTurn;
+const ENDPOINT_CPUS: usize = 4;
+#[path = "/*MAILBOX*/"]
+mod role_transfer;
+/*RETRY*/
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Syscall {
+    IpcSend,
+    IpcRecv,
+    QueryTask,
+    RevokeCap,
+    SubmitReadVector,
+    Other,
+}
+#[derive(Clone, Copy)]
+pub(super) struct ValidatedCall {
+    operation: Syscall,
+    args: [u64; 6],
+}
+impl SignedCaller {
+    fn registered(&self) -> bool {
+        registered_role_abi(self.index, self.member, 0) == Some(ABI_VERSION)
+    }
+}
+impl Objects {
+    /*permits*/
+    /*dispatch*/
+    fn query(&self, _: &SignedCaller, _: [u64; 6]) -> Result<i64, i64> {
+        unreachable!()
+    }
+    fn vector(&self, _: &SignedCaller, _: [u64; 6], _: u64) -> Result<i64, i64> {
+        unreachable!()
+    }
+}
+mod handoff {
+    use super::*;
+    fn send(request: u64) -> ValidatedCall {
+        let cap = (EPOCH << 32) | u64::from(IPC_SEND_CAP + route_number(SENDER, RECEIVER));
+        ValidatedCall {
+            operation: Syscall::IpcSend,
+            args: [cap, 0x9000, 0, request, 0, 1],
+        }
+    }
+    fn ack(seq: u64) -> ValidatedCall {
+        ValidatedCall {
+            operation: Syscall::IpcRecv,
+            args: [recv_args(0, 1, seq)[0], 0, 0, 0, 2, seq],
+        }
+    }
+    fn sender(objects: &Objects) -> SignedCaller {
+        SignedCaller {
+            index: SENDER,
+            member: objects.members[SENDER],
+        }
+    }
+    #[test]
+    fn ipc_retry_pins_only_the_stopped_context() {
+        let (_, owner) = test_objects();
+        let actor = owner.member.actor;
+        let mut pc = 4096;
+        let mut retry = IpcRetry::default();
+        assert!(!retry.pending());
+        retry
+            .retain_ipc(actor, 11, Syscall::IpcRecv, 49, &mut pc)
+            .unwrap();
+        let bridge = cfg!(feature = "v040-ipc-wait-bridge-trial");
+        assert_eq!(retry.pending(), bridge);
+        if bridge {
+            assert_eq!(retry.take_ipc(actor, 12, 49), Err(Error::Stale));
+            assert!(retry.pending());
+        }
+        assert_eq!(retry.take_ipc(actor, 11, 49), Ok(bridge));
+        assert!(!retry.pending());
+    }
+    #[test]
+    fn unique_route_works_on_another_thread_and_blocks_conflicts() {
+        println!(
+            "turn={} objects={}",
+            size_of::<Option<EndpointTurn>>(),
+            size_of::<Objects>()
+        );
+        let (mut objects, receiver) = test_objects();
+        let caller = sender(&objects);
+        use role_transfer::{Boundary, Transfer};
+        static MAIL: Transfer<EndpointTurn, EndpointTurn> = Transfer::new();
+        let boundary = Boundary {
+            stopped: true,
+            trap_active: false,
+            service_pending: false,
+            unsettled: false,
+        };
+        let turn = objects.lend_endpoint(&caller, &send(1), 2, EPOCH).unwrap();
+        let withdrawn = MAIL.offer(0, 2, EPOCH, boundary, turn).ok().unwrap();
+        let turn = MAIL.withdraw(0, EPOCH, withdrawn).unwrap();
+        let ticket = MAIL.offer(0, 2, EPOCH, boundary, turn).ok().unwrap();
+        assert!(MAIL.claim(2, EPOCH, withdrawn).is_none());
+        assert!(objects.routes[0].is_none());
+        assert!(objects.endpoint_borrowed(SENDER));
+        assert!(objects.endpoint_borrowed(RECEIVER));
+        assert!(!objects.endpoint_borrowed(2));
+        assert!(objects.lend_endpoint(&caller, &send(1), 2, EPOCH).is_none());
+        let worker = std::thread::spawn(move || {
+            let mut turn = MAIL.claim(2, EPOCH, ticket).unwrap();
+            assert!(MAIL.claim(2, EPOCH, ticket).is_none());
+            assert!(MAIL.withdraw(0, EPOCH, ticket).is_none());
+            assert_eq!(turn.execute(3, EPOCH, 1), None);
+            assert_eq!(turn.execute(2, EPOCH + 1, 1), None);
+            assert_eq!(turn.execute(2, EPOCH, 1), Some(0));
+            assert_eq!(turn.execute(2, EPOCH, 2), None);
+            let turn = MAIL.complete(2, EPOCH, ticket, false, turn).unwrap_err();
+            assert!(MAIL.take(0, EPOCH, ticket).is_none());
+            assert!(MAIL.complete(2, EPOCH, ticket, true, turn).is_ok());
+        });
+        assert_eq!(objects.dispatch(&caller, send(1), 2), Error::Busy as i64);
+        assert_eq!(objects.dispatch(&receiver, ack(1), 2), Error::Busy as i64);
+        for i in [SENDER, RECEIVER] {
+            assert_eq!(objects.retire(i), Err(Error::Busy));
+            assert_eq!(
+                objects.recover_stopped(i, objects.members[i]),
+                Err(Error::Busy)
+            );
+        }
+        worker.join().unwrap();
+        let mut saved = MAIL.take(0, EPOCH, ticket);
+        assert!(MAIL.take(0, EPOCH, ticket).is_none());
+        assert!(!objects.return_endpoint(&mut saved, 3, EPOCH));
+        assert!(!objects.return_endpoint(&mut saved, 2, EPOCH + 1));
+        assert!(objects.return_endpoint(&mut saved, 2, EPOCH));
+        assert!(!objects.return_endpoint(&mut saved, 2, EPOCH));
+        assert_eq!(queue(&objects).pending(), 1);
+        assert_eq!(objects.dispatch(&caller, send(1), 2), 0);
+        assert_eq!(objects.dispatch(&caller, send(2), 2), Error::Again as i64);
+    }
+    #[test]
+    fn withdraw_or_adopt_exact_loan_only() {
+        let (mut objects, _) = test_objects();
+        let (mut other, _) = test_objects();
+        let caller = sender(&objects);
+        let mut first = objects.lend_endpoint(&caller, &send(1), 1, EPOCH);
+        let mut second = other.lend_endpoint(&caller, &send(1), 1, EPOCH);
+        assert!(!objects.return_endpoint(&mut second, 1, EPOCH));
+        assert!(objects.return_endpoint(&mut first, 1, EPOCH));
+        assert!(other.return_endpoint(&mut second, 1, EPOCH));
+        assert_eq!(queue(&objects).pending(), 0);
+        assert!(!objects.endpoint_borrowed(RECEIVER));
+    }
+    #[test]
+    fn ack_preserves_reserved_ticket_then_releases_done_once_with_newer_head() {
+        reset_copy();
+        let (mut objects, receiver) = test_objects();
+        send_message(&mut objects, 1, b"data");
+        set_copy(CopyMode::Fault);
+        assert!(objects.receive(&receiver, recv_args(0, 1, 1), 1).is_err());
+        let mut attempt = objects.lend_endpoint(&receiver, &ack(1), 2, EPOCH);
+        assert_eq!(
+            attempt.as_mut().unwrap().execute(2, EPOCH, 2),
+            Some(Error::Busy as i64)
+        );
+        assert!(objects.return_endpoint(&mut attempt, 2, EPOCH));
+        assert!(held(&objects));
+        set_copy(CopyMode::Exact);
+        objects.receive(&receiver, recv_args(0, 1, 1), 3).unwrap();
+        send_message(&mut objects, 2, b"next");
+        let mut done = objects.lend_endpoint(&receiver, &ack(1), 2, EPOCH);
+        assert_eq!(done.as_mut().unwrap().execute(2, EPOCH, 4), Some(0));
+        assert!(objects.return_endpoint(&mut done, 2, EPOCH));
+        assert!(!held(&objects));
+        assert_eq!(seq_retired(&objects), 1);
+        assert_eq!(queue(&objects).pending(), 1);
+        assert_eq!(objects.dispatch(&receiver, ack(1), 5), 0);
+    }
+    fn send_bytes(request: u64, bytes: &[u8]) -> ValidatedCall {
+        COPY.with(|c| c.borrow_mut().input = bytes.to_vec());
+        let mut call = send(request);
+        call.args[2] = bytes.len() as u64;
+        call
+    }
+    fn reads() -> usize {
+        COPY.with(|c| c.borrow().reads)
+    }
+    #[test]
+    fn full_payload_is_frozen_before_offer_and_worker_never_copies_user_bytes() {
+        use role_transfer::{Boundary, Transfer};
+        static MAIL: Transfer<EndpointTurn, EndpointTurn> = Transfer::new();
+        reset_copy();
+        let (mut objects, receiver) = test_objects();
+        let caller = sender(&objects);
+        let input = [0xa5; PAYLOAD_BYTES];
+        let call = send_bytes(1, &input);
+        let turn = objects.lend_endpoint(&caller, &call, 1, EPOCH).unwrap();
+        assert_eq!(reads(), 1);
+        COPY.with(|c| c.borrow_mut().input.fill(0x33));
+        let boundary = Boundary {
+            stopped: true,
+            trap_active: false,
+            service_pending: false,
+            unsettled: false,
+        };
+        let ticket = MAIL.offer(0, 1, EPOCH, boundary, turn).ok().unwrap();
+        std::thread::spawn(move || {
+            let mut job = MAIL.claim(1, EPOCH, ticket).unwrap();
+            assert_eq!(job.execute(1, EPOCH, 10), Some(0));
+            assert_eq!(job.execute(1, EPOCH, 11), None);
+            assert_eq!(reads(), 0);
+            assert!(MAIL.complete(1, EPOCH, ticket, true, job).is_ok());
+        })
+        .join()
+        .unwrap();
+        let mut saved = MAIL.take(0, EPOCH, ticket);
+        assert!(objects.return_endpoint(&mut saved, 1, EPOCH));
+        assert_eq!(reads(), 1);
+        assert_eq!(
+            objects.receive(&receiver, recv_args(0, 1, 1), 12),
+            Ok(FRAME_BYTES as i64)
+        );
+        let expected = Message::copied(caller.member.actor, 1, EPOCH, &input).unwrap();
+        assert_eq!(copied_bytes(), expected.bytes());
+        assert!(held(&objects));
+        assert_eq!(objects.dispatch(&receiver, ack(1), 13), 0);
+        assert!(!held(&objects));
+    }
+    #[test]
+    fn ledger_contention_never_consumes_a_send_or_mints_a_loan() {
+        reset_copy();
+        let (mut objects, _) = test_objects();
+        let caller = sender(&objects);
+        let call = send_bytes(1, b"retry");
+        LEDGER_BUSY.with(|flag| flag.set(true));
+        assert!(objects.lend_endpoint(&caller, &call, 1, EPOCH).is_none());
+        assert_eq!(objects.dispatch(&caller, call, 1), Error::Again as i64);
+        assert_eq!(queue(&objects).pending(), 0);
+        assert_eq!(reads(), 0);
+        assert!(!objects.endpoint_borrowed(SENDER));
+        LEDGER_BUSY.with(|flag| flag.set(false));
+        assert_eq!(objects.dispatch(&caller, call, 2), 0);
+        assert_eq!(queue(&objects).pending(), 1);
+    }
+    #[test]
+    fn bad_call_or_absent_peer_never_touches_input_and_failed_copy_issues_no_loan() {
+        reset_copy();
+        let (mut objects, _) = test_objects();
+        let caller = sender(&objects);
+        let call = send_bytes(1, b"old");
+        for (i, value) in [
+            (0, call.args[0] + (1 << 32)),
+            (1, 0),
+            (1, u64::MAX),
+            (2, PAYLOAD_BYTES as u64 + 1),
+            (3, 0),
+            (5, 0),
+            (5, 3),
+        ] {
+            let mut bad = call;
+            bad.args[i] = value;
+            assert!(objects.lend_endpoint(&caller, &bad, 1, EPOCH).is_none());
+        }
+        MISSING_PEER.with(|m| m.set(Some(RECEIVER)));
+        assert!(objects.lend_endpoint(&caller, &call, 1, EPOCH).is_none());
+        MISSING_PEER.with(|m| m.set(None));
+        assert_eq!(reads(), 0);
+        COPY.with(|c| c.borrow_mut().input.clear());
+        assert!(objects.lend_endpoint(&caller, &call, 1, EPOCH).is_none());
+        assert_eq!(reads(), 1);
+        assert!(!objects.endpoint_borrowed(SENDER));
+        assert_eq!(objects.dispatch(&caller, call, 1), Error::Fault as i64);
+        assert_eq!(reads(), 2);
+        assert_eq!(queue(&objects).pending(), 0);
+        assert_eq!(objects.dispatch(&caller, send_bytes(1, b"new"), 2), 0);
+    }
+    #[test]
+    fn withdrawn_snapshot_costs_no_credit_and_full_replay_preserves_original_head() {
+        reset_copy();
+        let (mut objects, receiver) = test_objects();
+        let caller = sender(&objects);
+        let call = send_bytes(1, b"withdrawn");
+        let mut saved = Some(objects.lend_endpoint(&caller, &call, 1, EPOCH).unwrap());
+        assert!(objects.return_endpoint(&mut saved, 1, EPOCH));
+        assert_eq!(queue(&objects).pending(), 0);
+        for (id, payload, expected) in [
+            (1, &b"one"[..], 0),
+            (1, b"one", 0),
+            (1, b"two", Error::Conflict as i64),
+            (2, b"two", Error::Again as i64),
+        ] {
+            let mut saved = objects.lend_endpoint(&caller, &send_bytes(id, payload), 2, EPOCH);
+            assert_eq!(saved.as_mut().unwrap().execute(2, EPOCH, 1), Some(expected));
+            assert!(objects.return_endpoint(&mut saved, 2, EPOCH));
+            assert_eq!(queue(&objects).pending(), 1);
+            assert!(!held(&objects));
+        }
+        objects.receive(&receiver, recv_args(0, 1, 1), 2).unwrap();
+        assert_eq!(
+            copied_bytes(),
+            Message::copied(caller.member.actor, 1, EPOCH, b"one")
+                .unwrap()
+                .bytes()
+        );
+        assert_eq!(objects.dispatch(&caller, send_bytes(2, b"two"), 3), 0);
+        assert!(held(&objects));
+        assert_eq!(objects.dispatch(&receiver, ack(1), 4), 0);
+        assert_eq!(queue(&objects).pending(), 1);
+    }
+    #[test]
+    fn ineligible_calls_never_leave_the_original_owner() {
+        let (mut objects, receiver) = test_objects();
+        let caller = sender(&objects);
+        for (i, value) in [
+            (0, send(1).args[0] + (1 << 32)),
+            (2, PAYLOAD_BYTES as u64 + 1),
+            (5, 0),
+        ] {
+            let mut call = send(1);
+            call.args[i] = value;
+            assert!(objects.lend_endpoint(&caller, &call, 1, EPOCH).is_none());
+        }
+        assert!(
+            objects
+                .lend_endpoint(&receiver, &send(1), 1, EPOCH)
+                .is_none()
+        );
+        assert!(
+            objects
+                .lend_endpoint(&caller, &send(1), 1, EPOCH + 1)
+                .is_none()
+        );
+        assert!(objects.lend_endpoint(&caller, &send(1), 0, EPOCH).is_none());
+        assert!(
+            objects
+                .lend_endpoint(&caller, &send(1), ENDPOINT_CPUS, EPOCH)
+                .is_none()
+        );
+        for i in [SENDER, RECEIVER] {
+            MISSING_PEER.with(|s| s.set(Some(i)));
+            assert!(objects.lend_endpoint(&caller, &send(1), 1, EPOCH).is_none());
+        }
+        MISSING_PEER.with(|s| s.set(None));
+        assert_eq!(queue(&objects).pending(), 0);
+    }
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    #[test]
+    fn timed_wait_and_pending_frame_stay_local_until_terminal() {
+        reset_copy();
+        let (mut objects, receiver) = test_objects();
+        let caller = sender(&objects);
+        let args = recv_args(9, 0, 1);
+        assert_eq!(objects.receive(&receiver, args, 1), Ok(BLOCKED));
+        assert!(objects.lend_endpoint(&caller, &send(1), 1, EPOCH).is_none());
+        let ready = send_bytes(1, b"pending");
+        assert!(objects.lend_endpoint(&caller, &ready, 1, EPOCH).is_none());
+        assert_eq!(reads(), 0);
+        assert_eq!(objects.receive_deadline(|| 2), Some(9));
+        assert_eq!(
+            objects.receive(&receiver, args, 9),
+            Err(Error::Timeout as i64)
+        );
+        send_message(&mut objects, 1, b"data");
+        let mut blocked = send_bytes(2, b"copy once");
+        blocked.args[4] = 12;
+        blocked.args[5] = 0;
+        assert_eq!(objects.dispatch(&caller, blocked, 10), BLOCKED);
+        assert!(
+            objects
+                .lend_endpoint(&receiver, &ack(1), 1, EPOCH)
+                .is_none()
+        );
+        assert!(objects.lend_endpoint(&caller, &ready, 1, EPOCH).is_none());
+        assert_eq!(reads(), 1);
+        assert_eq!(objects.receive_deadline(|| 11), Some(12));
+        assert_eq!(
+            objects.dispatch(&caller, blocked, 12),
+            Error::Timeout as i64
+        );
+        assert_eq!(reads(), 1);
+        assert_eq!(queue(&objects).pending(), 1);
+    }
+    #[test]
+    fn disjoint_routes_can_be_lent_and_returned_in_reverse_order() {
+        let (fixture, _) = test_objects();
+        let mut peers = [0; ROLE_COUNT];
+        peers[SENDER] = 1 << RECEIVER;
+        peers[2] = 1 << 3;
+        let mut objects = Objects::new(
+            Some(ObjectGrant {
+                task_query_mask: 0,
+                ipc_peers: peers,
+            }),
+            &fixture.members,
+            EPOCH,
+        )
+        .unwrap();
+        let other = SignedCaller {
+            index: 2,
+            member: objects.members[2],
+        };
+        let mut other_call = send(1);
+        other_call.args[0] = (EPOCH << 32) | u64::from(IPC_SEND_CAP + route_number(2, 3));
+        let mut first = objects.lend_endpoint(&sender(&objects), &send(1), 1, EPOCH);
+        let mut second = objects.lend_endpoint(&other, &other_call, 2, EPOCH);
+        assert!(objects.routes[0].is_none() && objects.routes[1].is_none());
+        assert_eq!(second.as_mut().unwrap().execute(2, EPOCH, 1), Some(0));
+        assert!(objects.return_endpoint(&mut second, 2, EPOCH));
+        assert_eq!(objects.dispatch(&other, other_call, 2), 0);
+        assert!(objects.return_endpoint(&mut first, 1, EPOCH));
+        assert_eq!(objects.routes[1].as_ref().unwrap().queue.pending(), 1);
+        assert_eq!(queue(&objects).pending(), 0);
+    }
+}

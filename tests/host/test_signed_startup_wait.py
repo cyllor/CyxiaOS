@@ -27,8 +27,10 @@ def function(source, signature):
 
 def default_control_authorization(control, *, both_profiles=False):
     """Use the real placement predicate with a thread-local hardware slot."""
-    default_gate = '#[cfg(not(feature = "unified-cpu-pool"))]\nfn control_cpu_admitted('
-    unified_gate = '#[cfg(feature = "unified-cpu-pool")]\nfn control_cpu_admitted('
+    multi = ('any(feature = "unified-cpu-pool", all(feature = "v040-role-handoff", '
+             'cyxia_business_package, cyxia_startup_catalog))')
+    default_gate = f'#[cfg(not({multi}))]\nfn control_cpu_admitted('
+    unified_gate = f'#[cfg({multi})]\nfn control_cpu_admitted('
     placement = (function(control, unified_gate) + "\n" + function(control, default_gate)
                  if both_profiles else
                  function(control[control.index(default_gate):], "fn control_cpu_admitted("))
@@ -88,8 +90,25 @@ def secondary_source():
     worker = function(business, "pub(crate) fn worker(")
     zero_epoch = re.search(r"0 => (sleep_until\(.*\)),", worker)[1]
     rt = (RESIDENT.parent / "signed_business/realtime.rs").read_text()
+    settlement = RESIDENT.parent / "signed_business/settlement.rs"
+    adapter = settlement.read_text()
+    sleep = model_mask(function(business, "fn sleep_until("))
+    sleep = sleep.replace('core::arch::asm!("wfe", options(nostack, preserves_flags))',
+                          'host::wait_event()')
     return "\n".join((
-        model_mask(function(business, "fn sleep_until(")),
+        sleep,
+        f'#[path = "{settlement.with_suffix("") / "mailbox.rs"}"] mod mailbox;',
+        "pub(super) mod settlement { use super::mailbox::{Key, Mailbox};",
+        "    static MAILBOXES: [Mailbox<u64, u64>; 2] = [const {Mailbox::new()}; 2];",
+        function(adapter, "pub(super) fn slot_occupied("),
+        function(adapter, "pub(super) fn receipt_ready("),
+        "    pub fn publish() { MAILBOXES[1].publish(Key { generation: 7, sequence: 1 }, 2).unwrap(); }",
+        "    pub fn apply() -> super::mailbox::Applied<'static, u64, u64> {",
+        "        MAILBOXES[1].claim().unwrap().applied(3)",
+        "    }",
+        "    pub fn complete() { apply().complete().unwrap(); }",
+        "    pub fn take() -> Option<u64> { MAILBOXES[1].take() }",
+        "}",
         function(business, "pub(crate) fn idle_timer_period("),
         function(business, "fn poll_later("),
         "mod realtime { use std::sync::atomic::{AtomicU64, Ordering};",
@@ -170,6 +189,22 @@ mod host {
                 Wake::SoftwareTimer => { s.now = s.deadline; s.level = true; s.software_timer = true; }
             }
             s.deliver();
+        });
+    }
+    thread_local! { pub static COMPLETE_ON: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+    pub fn wait_event() {
+        with(|s| {
+            assert!(s.armed && !s.masked, "WFE needs the worker timer and enabled IRQs");
+            s.events.push("wfe");
+            let pass = s.events.iter().filter(|e| **e == "wfe").count();
+            assert!(pass <= 2, "unrelated events cannot cause spinning");
+            if COMPLETE_ON.get() == pass {
+                super::production::settlement::complete();
+            } else if COMPLETE_ON.get() == usize::MAX {
+                s.now = s.deadline;
+                s.level = true;
+                s.deliver();
+            }
         });
     }
     pub fn enable_irqs() { with(|s| { s.events.push("enable"); s.masked = false; s.deliver(); }); }
@@ -339,6 +374,45 @@ mod production {
             assert!(s.masked && !s.armed);
             assert_eq!(idle_timer_period(1), None);
         });
+    }
+    #[test]
+    fn receipt_before_sleep_or_during_event_wait_bypasses_timer_without_release() {
+        for pass in [0, 1, 2] {
+            host::reset(host::Wake::Timer);
+            settlement::publish();
+            host::COMPLETE_ON.set(pass);
+            if pass == 0 { settlement::complete(); }
+            secondary_wait(false);
+            host::with(|s| {
+                assert_eq!(s.events.iter().filter(|e| **e == "wfe").count(), pass);
+                assert_eq!((s.waits, s.timer_irqs, s.sgi_irqs), (0, 0, 0));
+                assert!(s.masked && !s.armed);
+            });
+            assert!(settlement::slot_occupied(1));
+            assert_eq!(settlement::take(), Some(3));
+            assert_eq!(settlement::take(), None);
+        }
+    }
+    #[test]
+    fn unrelated_events_and_early_timer_keep_the_armed_deadline() {
+        for pass in [0, usize::MAX] {
+            host::reset(host::Wake::Timer);
+            settlement::publish();
+            let applied = settlement::apply();
+            host::COMPLETE_ON.set(pass);
+            realtime::NEXT_EVENT[1].store(101, Ordering::Release);
+            secondary_wait(false);
+            realtime::NEXT_EVENT[1].store(u64::MAX, Ordering::Release);
+            host::with(|s| {
+                let expected = if pass == 0 { (2, 1) } else { (1, 0) };
+                assert_eq!((s.events.iter().filter(|e| **e == "wfe").count(), s.waits), expected);
+                assert_eq!((s.now, s.timer_irqs, s.rearms), (101, 1, 1));
+                assert!(s.masked && !s.armed);
+            });
+            assert_eq!(settlement::take(), None);
+            applied.complete().unwrap();
+            assert_eq!(settlement::take(), Some(3));
+        }
     }
     #[test]
     fn published_secondary_uses_an_earlier_realtime_alarm() {
@@ -643,7 +717,7 @@ mod native {
             ran = subprocess.run([str(binary), "--test-threads=1"],
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("12 passed; 0 failed", ran.stdout)
+            self.assertIn("14 passed; 0 failed", ran.stdout)
             print(ran.stdout)
 
 

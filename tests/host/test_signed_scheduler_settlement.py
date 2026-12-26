@@ -460,7 +460,14 @@ class SignedSchedulerSettlementTests(unittest.TestCase):
         program = "\n".join((
             poll_program(),
             declaration(resident, "DYNAMIC_DISPATCH_RESUME_NS", "static"),
-            block(resident, "fn pace_dynamic_dispatch("),
+            # Replay legacy, cold OFF and full fixed rosters against the
+            # extracted local ledger. Keep remote accounting in its crate.
+            "const COLD_OFF: bool = !cfg!(full_roster);",
+            "const LOAD_EVIDENCE: bool = false;",
+            declaration(resident, "FIXED_HANDOFF_ROSTER").replace(
+                'feature = "v040-role-handoff"', 'handoff_pacing'),
+            block(resident, "fn pace_dynamic_dispatch(").replace(
+                'feature = "v040-role-handoff"', 'handoff_pacing'),
             block(resident, "pub(super) fn dynamic_dispatch_deferred(").replace("pub(super) ", ""),
             r'''
 // Exercise the actual worker branch. A mutable borrow stands in for the
@@ -486,7 +493,14 @@ fn reaches_scheduler(now: u64) -> bool {
 fn only_fresh_general_dispatches_wait_for_refill() {
     WAKE_READY.store(true, Ordering::Release);
     EPOCH.store(7, Ordering::Release);
-    let limit = KERNEL_COORDINATION_LIMIT_NS * 2 / 3;
+    assert_eq!(FIXED_HANDOFF_ROSTER, cfg!(full_roster));
+    let limit = if cfg!(full_roster) {
+        KERNEL_COORDINATION_LIMIT_NS * 3 / 8
+    } else if cfg!(handoff_pacing) {
+        KERNEL_COORDINATION_LIMIT_NS / 2
+    } else {
+        KERNEL_COORDINATION_LIMIT_NS * 2 / 3
+    };
     let mut b = Budget::seeded(Class::Coordination, limit - 1, true);
     pace_dynamic_dispatch(&b.ledger, b.now).unwrap();
     assert!(reaches_scheduler(b.now));
@@ -496,7 +510,9 @@ fn only_fresh_general_dispatches_wait_for_refill() {
     assert!(!reaches_scheduler(b.now));
     assert!(!reaches_scheduler(WINDOW_NS - 1));
     SLOT.publish(mailbox::Key { generation: 7, sequence: 1 }, 42).unwrap();
-    assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + 4 * SETTLEMENT_WALL_NS));
+    // Full-roster backpressure starts before the half-window retry gate.
+    let delay = if cfg!(full_roster) { 1 } else { 4 };
+    assert_eq!(retry(&b, WINDOW_NS), Ok(b.now + delay * SETTLEMENT_WALL_NS));
     let claim = SLOT.claim().unwrap();
     assert_eq!(claim.request(), 42);
     claim.applied(84).complete().unwrap();
@@ -510,6 +526,9 @@ fn only_fresh_general_dispatches_wait_for_refill() {
 }
 '''.replace("// ACTUAL_DISPATCH_GUARD", guard.replace("super::signed_resident::", ""))))
         self.run_cases(program, 8)
+        self.run_cases(program, 8, ("--cfg", "handoff_pacing"))
+        self.run_cases(program, 8, ("--cfg", "handoff_pacing", "--cfg", "cyxia_startup_catalog",
+                                    "--cfg", "full_roster"))
 
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
         self.run_cases(source_program(), 15)

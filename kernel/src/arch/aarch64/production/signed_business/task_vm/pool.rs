@@ -897,6 +897,50 @@ impl VmPool {
         usage.metadata_bytes = METADATA_BYTES as u64;
         Ok(usage)
     }
+
+    fn with_bound<T>(
+        space: Space,
+        binding: OwnerBinding,
+        registration: Option<owner_context::Registration>,
+        access: impl FnOnce() -> Result<T, Errno>,
+    ) -> Result<T, Errno> {
+        let current_scope = owner_context::binding(space) == Ok(binding);
+        let invoke = || {
+            if managed(owner_context::binding(space))? != binding {
+                return Err(Errno::Stale);
+            }
+            access()
+        };
+        // A Prepared/Closing caller already holds the exact protected scope.
+        // Reusing it for metadata does not reopen a Closing root to EL0.
+        if current_scope {
+            invoke()
+        } else {
+            match registration {
+                Some(registration) => {
+                    managed(owner_context::with_registration(registration, invoke))?
+                }
+                None => invoke(),
+            }
+        }
+    }
+
+    /// Entry and return update only the exact execution set. No page/region
+    /// scan or synthetic allowance is needed for this restricted projection.
+    pub(in super::super) fn with_execution<T>(
+        &mut self,
+        key: AddressSpaceKey,
+        access: impl FnOnce(&mut ExecutionView<'_>) -> Result<T, Errno>,
+    ) -> Result<T, Errno> {
+        let index = self.index(key, true)?;
+        // SAFETY: index validated the key and fully initialized header. The
+        // exclusive pool borrow prevents retirement until the callback ends.
+        let header = unsafe { &mut self.headers[index].assume_init_mut().state };
+        Self::with_bound(header.space, header.owner_binding, header.registration, || {
+            access(&mut ExecutionView { header })
+        })
+    }
+
     pub(in super::super) fn with_space<T>(
         &mut self,
         key: AddressSpaceKey,
@@ -908,15 +952,11 @@ impl VmPool {
         let registration = header.state.registration;
         let space = header.state.space;
         let binding = header.state.owner_binding;
-        let current_scope = owner_context::binding(space) == Ok(binding);
         let other_completion_debt = self.completion_debt(Some(key))?;
         let withheld = self.withheld_pages(key)?;
         let promised = self.table_promises()?;
         let limits = self.capacity.profile();
-        let mut invoke = || {
-            if managed(owner_context::binding(space))? != binding {
-                return Err(Errno::Stale);
-            }
+        Self::with_bound(space, binding, registration, || {
             // All fields below are disjoint; no static aliases or overlapping
             // mutable projections of any shared backing array are created.
             let header = unsafe { self.headers[index].assume_init_mut() };
@@ -946,19 +986,7 @@ impl VmPool {
                 },
             };
             access(&mut vm)
-        };
-        // A Prepared/Closing caller already holds the exact protected scope.
-        // Reusing it for metadata does not reopen a Closing root to EL0.
-        if current_scope {
-            invoke()
-        } else {
-            match registration {
-                Some(registration) => {
-                    managed(owner_context::with_registration(registration, invoke))?
-                }
-                None => invoke(),
-            }
-        }
+        })
     }
     pub(in super::super) fn prepare_in_place(
         storage: &mut core::mem::MaybeUninit<Self>,

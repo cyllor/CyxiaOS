@@ -592,15 +592,7 @@ fn read_zero_range_pipeline(
     checkpoint: &mut (impl FnMut() -> Result<(), SecurityError> + ?Sized),
 ) -> Result<(), SecurityError> {
     const CHAINS: usize = cyxia_driver_virtio::queue::MAX_CHAINS;
-    const _: () = assert!(CHAINS <= cyxia_driver_virtio::queue::MAX_CHAINS);
-    // Acked-transfer ring used only to recognize when both halves of a block
-    // have completed. It stores the exact transfer index, so a slot reused by a
-    // later generation can never be mistaken for the adjacent sibling. The ring
-    // is wider than the in-flight window so a sibling's record survives until
-    // its pair is acknowledged.
-    const DONE_RING: usize = 2 * CHAINS;
-    const DONE_MASK: usize = DONE_RING - 1;
-    const _: () = assert!(DONE_RING > CHAINS && DONE_RING.is_power_of_two());
+    const _: () = assert!(CHAINS_PER_BLOCK == 2);
 
     let total = blocks * CHAINS_PER_BLOCK;
     let capacity = device.capacity().min(CHAINS);
@@ -611,7 +603,6 @@ fn read_zero_range_pipeline(
     // each live submission for the voluntary pause only. The device still
     // owns the original request timeouts and all completion decisions.
     let mut inflight: [Option<(Token, usize, u64)>; CHAINS] = [None; CHAINS];
-    let mut acked: [Option<usize>; DONE_RING] = [None; DONE_RING];
     let mut next = 0usize;
     // Loop on the admitted-but-unacknowledged count, not the whole range: once
     // nonzero content is seen no further reads are admitted, and the scan ends
@@ -654,19 +645,15 @@ fn read_zero_range_pipeline(
     budget_observation::after(budget_observation::Work::Drain);
     drained?;
 
-    // Reuse the ordinary path's single completion buffer; no new resident DMA
-    // pool or four-block staging array is introduced.
-    #[repr(align(8))]
-    struct CompletionBytes([u8; TRANSFER_BYTES]);
-    const _: () = assert!(TRANSFER_BYTES.is_multiple_of(256));
-    let mut bytes = CompletionBytes([0; TRANSFER_BYTES]);
+    // Leave verified data in the retained queue slot until the scan and ACK.
+    // The 4090-block boot tail otherwise copies 8180 responses to the stack.
     let mut empty_polls = 0u8;
 
     while inflight_count != 0 {
         checkpoint()?;
         budget_observation::before(budget_observation::Work::Poll, u64::MAX);
         let polled = device
-            .poll_with_checkpoint(&mut bytes.0, &Board, checkpoint)
+            .poll_retained_with_checkpoint(&Board, checkpoint)
             .map_err(|error| match error {
                 #[cfg(all(cyxia_startup_catalog, feature = "v0303-dynamic-runtime-trial"))]
                 PollError::Driver(DriverError::Timeout) => {
@@ -711,15 +698,14 @@ fn read_zero_range_pipeline(
         }
         budget_observation::before(budget_observation::Work::Copy, t as u64);
         observe(KIND_READ, sector, completion.latency_ns);
-        // The driver still owns this completed token until acknowledge. Renew
-        // before each bounded scan slice so a refusal preserves that custody
-        // together with every other submitted token for recovery.
-        for slice in bytes.0.as_chunks::<256>().0 {
-            checkpoint()?;
-            for &word in slice.as_chunks::<8>().0 {
-                *nonzero |= u64::from_ne_bytes(word);
-            }
-        }
+        // Keep all 256-byte grant boundaries, even after a dirty response.
+        let zero = device
+            .retained_read_is_zero_with_checkpoint(completion, checkpoint)
+            .map_err(|error| match error {
+                PollError::Driver(error) => driver(sector, KIND_READ, PHASE_MISMATCH)(error),
+                PollError::Checkpoint(error) => error,
+            })?;
+        *nonzero |= u64::from(!zero);
         budget_observation::after(budget_observation::Work::Copy);
         checkpoint()?;
         budget_observation::before(budget_observation::Work::Acknowledge, t as u64);
@@ -730,11 +716,13 @@ fn read_zero_range_pipeline(
         acknowledged?;
         inflight[slot] = None;
         inflight_count -= 1;
-        if acked[(t ^ 1) & DONE_MASK] == Some(t ^ 1) {
-            // Match the per-batch counter only after both halves completed.
+        // Admissions are contiguous and only ACK removes a live transfer.
+        // A sibling can lag arbitrarily many slot reuses, so use the bounded
+        // live set instead of an ACK history that can wrap before it finishes.
+        let sibling = t ^ 1;
+        if sibling < next && !inflight.iter().flatten().any(|&(_, i, _)| i == sibling) {
             *completed_blocks += 1;
         }
-        acked[t & DONE_MASK] = Some(t);
         // Refill the freed slot with this scan's next read so the host never
         // idles between batches. Once nonzero content is seen, stop admitting
         // new reads but still finish and acknowledge everything in flight.

@@ -40,6 +40,8 @@ mod signed_d02;
 #[path = "signed_resident.rs"]
 mod signed_resident;
 pub(super) use signed_resident::pause_scratch_read;
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+pub(super) use signed_resident::verify_remote_role_capture;
 mod signed_syscalls;
 #[path = "startup_catalog.rs"]
 mod startup_catalog;

@@ -38,7 +38,7 @@ DEFAULT_BOARD_FEATURES = {"default", "v0199-local-native", "legacy-desktop",
                           "selftest", "smp-selftest", "v020-production",
                           "v0303-realtime", FEATURE, "prototype-memory",
                           "v040-ipc-wait-bridge-trial",
-                          "v040-cap-validate-native-gate-trial"}
+                          "v040-cap-validate-native-gate-trial", "v040-role-handoff"}
 
 
 def require(condition, message):

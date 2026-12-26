@@ -57,7 +57,7 @@ def source(old_route=False):
         "// ACTUAL_KEY": block(pool, "pub(in super::super) struct AddressSpaceKey {", True),
         "// ACTUAL_POOL": "\n".join(block(pool, marker) for marker in (
             "fn index(&self, key:", "fn header(", "pub(in super::super) const fn root_key(",
-            "pub(in super::super) fn with_space<", "pub(in super::super) fn fragment(")),
+            "fn with_bound<T>", "pub(in super::super) fn with_space<", "pub(in super::super) fn fragment(")),
         "// ACTUAL_MANAGED": block(native, "fn managed<"),
         "// ACTUAL_RUNTIME_ERROR": block(runtime, "pub(super) enum RuntimeError {", True)
             + "\n" + block(runtime, "impl From<Errno> for RuntimeError {")

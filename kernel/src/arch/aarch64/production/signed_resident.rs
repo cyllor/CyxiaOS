@@ -85,6 +85,16 @@ mod snapshots;
 mod fence_observation;
 #[path = "signed_resident/activity.rs"]
 mod activity;
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+#[path = "signed_resident/role_transfer.rs"]
+mod role_transfer;
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+#[path = "signed_resident/role_handoff.rs"]
+mod role_handoff;
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+use signed_syscalls::EndpointTurn;
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+pub(super) use role_handoff::{remote_role_pending, run_remote_role};
 
 const fn kernel_metadata_charge() -> usize {
     let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES + activity::METADATA_BYTES;
@@ -95,6 +105,11 @@ const fn kernel_metadata_charge() -> usize {
         + signed_business::SETTLEMENT_METADATA_BYTES;
     #[cfg(all(cyxia_business_package, feature = "v040-time-quality-candidate"))]
     let bytes = bytes + signed_business::CLOCK_OBSERVATION_BYTES;
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    let bytes = bytes + core::mem::size_of_val(&REMOTE_ROLE_TTBR0);
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    let bytes = bytes + role_handoff::METADATA_BYTES + signed_business::ROLE_WORKER_METADATA_BYTES
+        + super::role_loader::HANDOFF_METADATA_BYTES;
     #[cfg(cyxia_business_realtime)]
     let bytes = bytes + signed_business::REALTIME_METADATA_BYTES;
     #[cfg(cyxia_startup_catalog)]
@@ -220,6 +235,11 @@ const CONTROL_DECISION_EXIT_NS: u64 = 150_000;
 const CONTROL_STARTUP_EXIT_NS: u64 = 200_000;
 const DECISION_ROLE_QUANTUM_NS: u64 = 250_000;
 #[cfg(cyxia_business_package)]
+const FIXED_HANDOFF_ROSTER: bool = cfg!(all(
+    feature = "v040-role-handoff", cyxia_startup_catalog,
+    not(any(cyxia_mobile_roots, cyxia_business_realtime, feature = "v0303-domain-budget-trial"))
+)) && !COLD_OFF && !LOAD_EVIDENCE;
+#[cfg(cyxia_business_package)]
 const CONTROL_STARTUP_ENTRY_CREDIT_NS: u64 = CONTROL_STARTUP_EXIT_NS + DECISION_ROLE_QUANTUM_NS / 2;
 #[cfg(cyxia_business_package)]
 const CONTROL_STARTUP_REGISTER_INGRESS_NS: u64 = 200_000;
@@ -263,11 +283,19 @@ const SNAPSHOT_AUTHORITY_REJECTED: &[u8] =
 #[cfg(cyxia_business_package)]
 const UNQUALIFIED_BUSINESS: &[u8] =
     b"V020_STARTUP state=SECURE_DEGRADED reason=business_package_unqualified command=status\n";
-// CPU0 publishes the expected root/ASID for each EL0 entry. The vector
+// Each publisher supplies the expected root/ASID for its EL0 entry. The vector
 // checks the captured translation and marks it for one foreground dispatch.
 // All registered roots are page aligned and use no TTBR0 flags.
 const CAPTURED: u64 = 1;
 static ACTIVE_ROLE_TTBR0: AtomicU64 = AtomicU64::new(0);
+
+// Dense registered slots 1..N have their own entry and unconsumed capture.
+// A slot identifies a mailbox only. The role transfer owns authorization.
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+static REMOTE_ROLE_TTBR0: [AtomicU64; signed_business::BUSINESS_RECORDS - 1] =
+    [const { AtomicU64::new(0) }; signed_business::BUSINESS_RECORDS - 1];
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+const ROLE_ROOT_MASK: u64 = 0x0000_ffff_ffff_f000;
 
 // The PMU trace includes staged grants smaller than an ordinary Decision
 // turn. A stopped-guest verifier needs the actual transition to distinguish
@@ -402,6 +430,15 @@ fn suspend_finding_role(member: NativeRole) -> Result<(), Error> {
 const _: () = assert!(core::mem::size_of::<ExecutorBindingV1>() <= BINDING_BYTES);
 
 pub(super) fn role_entry_pending() -> bool {
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    match cpu::registered_slot() {
+        None => return true,
+        Some(0) => {}
+        Some(slot) => {
+            return remote_role_mailbox(slot)
+                .is_none_or(|entry| entry.load(Ordering::Acquire) != 0);
+        }
+    }
     ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) != 0
 }
 
@@ -459,7 +496,11 @@ pub(super) fn cpu0_general_quiescent() -> bool {
 }
 
 fn claim_role_entry(ttbr0: u64) -> bool {
-    // CPU0 alone publishes both kinds of entry, before unmasking for EL0.
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    if cpu::registered_slot() != Some(0) || !valid_role_root(ttbr0) {
+        return false;
+    }
+    // CPU0 publishes its own entries before unmasking for EL0.
     // Do not start a role while a process still owns either side of its trap.
     // A CPU0 GENERAL turn (active, stopped-and-unconsumed or pending
     // settlement) is likewise mutually exclusive with a role capture.
@@ -479,14 +520,91 @@ fn claim_role_entry(ttbr0: u64) -> bool {
         .is_ok()
 }
 
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+fn remote_role_mailbox(slot: usize) -> Option<&'static AtomicU64> {
+    REMOTE_ROLE_TTBR0.get(slot.checked_sub(1)?)
+}
+
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+fn valid_role_root(ttbr0: u64) -> bool {
+    // The loader issues a nonzero 8-bit ASID and an unflagged 4 KiB root.
+    (1..=255).contains(&(ttbr0 >> 48)) && ttbr0 & ROLE_ROOT_MASK != 0 && ttbr0 & 0xfff == 0
+}
+
+/// Called by the worker holding the live transfer ticket and dispatch permit.
+/// Recheck the proof and both sides of the business stop before publishing.
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+fn claim_remote_role_entry(
+    ttbr0: u64,
+    proof: &super::role_loader::HandoffProof,
+    epoch: u64,
+) -> bool {
+    let slot = proof.target();
+    let Some(entry) = remote_role_mailbox(slot) else {
+        return false;
+    };
+    cpu::registered_slot() == Some(slot)
+        && valid_role_root(ttbr0)
+        && ttbr0 == proof.root_asid()
+        && proof.authenticate(epoch).is_some()
+        && signed_business::role_entry_quiescent(slot)
+        && entry
+            .compare_exchange(0, ttbr0, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+}
+
+/// Only the first lower-EL vector may tag the expected translation. A nonzero
+/// marker always owns the route, even if the capture is corrupt or replayed.
+/// Never fall through to a business mailbox on a role validation failure.
+#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+pub(in super::super) fn verify_remote_role_capture(
+    slot: usize,
+    frame: &ExceptionFrame,
+    kind: u64,
+) -> bool {
+    let Some(entry) = remote_role_mailbox(slot) else {
+        return false;
+    };
+    if entry.load(Ordering::Acquire) == 0 {
+        return false;
+    }
+    let captured = trapped_ttbr0();
+    if cpu::registered_slot() != Some(slot)
+        || !matches!(kind, 8 | 9)
+        || frame.spsr & 0x1f != 0
+        || !valid_role_root(captured)
+        || !signed_business::role_entry_quiescent(slot)
+        || entry
+            .compare_exchange(captured, captured | kind, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+    {
+        super::fatal(FATAL_ROLE_CONTEXT);
+    }
+    true
+}
+
 fn take_role_capture(ttbr0: u64, kind: u64) -> Option<u64> {
     if kind == 0 {
         return None;
     }
-    ACTIVE_ROLE_TTBR0
-        .compare_exchange(ttbr0 | CAPTURED, 0, Ordering::AcqRel, Ordering::Acquire)
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    let (entry, tag) = {
+        if !matches!(kind, 8 | 9) || !valid_role_root(ttbr0) {
+            return None;
+        }
+        // Use the unused low bits to bind the exact vector to this return.
+        let entry = match cpu::registered_slot()? {
+            0 => &ACTIVE_ROLE_TTBR0,
+            slot => remote_role_mailbox(slot)?,
+        };
+        (entry, kind)
+    };
+    #[cfg(not(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog)))]
+    let (entry, tag) = (&ACTIVE_ROLE_TTBR0, CAPTURED);
+    entry
+        .compare_exchange(ttbr0 | tag, 0, Ordering::AcqRel, Ordering::Acquire)
         .ok()
-        .map(|capture| capture & !CAPTURED)
+        .map(|capture| capture & !tag)
 }
 
 pub(super) fn verify_captured_role(frame: &ExceptionFrame, kind: u64) {
@@ -518,13 +636,22 @@ pub(super) fn verify_captured_role(frame: &ExceptionFrame, kind: u64) {
             return;
         }
         let captured = trapped_ttbr0();
+        #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+        let tag = {
+            if !valid_role_root(captured) {
+                super::fatal(FATAL_ROLE_CONTEXT);
+            }
+            kind
+        };
+        #[cfg(not(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog)))]
+        let tag = CAPTURED;
         if captured == 0
             || captured & CAPTURED != 0
             || frame.spsr & 0x1f != 0
             || ACTIVE_ROLE_TTBR0
                 .compare_exchange(
                     captured,
-                    captured | CAPTURED,
+                    captured | tag,
                     Ordering::AcqRel,
                     Ordering::Acquire,
                 )
@@ -536,7 +663,13 @@ pub(super) fn verify_captured_role(frame: &ExceptionFrame, kind: u64) {
 }
 
 struct Task {
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    remote: role_handoff::State,
     context: user::Context,
+    // The context itself retains the stopped SVC registers. No borrowed
+    // span, caller, capability decision or queue position survives a turn.
+    #[cfg(cyxia_startup_catalog)]
+    stopped_ipc: signed_syscalls::IpcRetry,
     wake_ns: u64,
     activity: u16,
     #[cfg(cyxia_business_package)]
@@ -1374,6 +1507,8 @@ struct Budget {
     gap_window: u64,
     gap_window_ns: u64,
     gap_high_water_ns: u64,
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    recent_gaps: role_handoff::GapHistory,
 }
 
 impl Budget {
@@ -1536,6 +1671,12 @@ impl Budget {
                 crossed: receipt.crossed_window,
             });
         }
+        // A roster pass can cross the pacing threshold well before
+        // the console and settlement poll at the bottom of the loop.
+        #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+        if FIXED_HANDOFF_ROSTER {
+            pace_dynamic_dispatch(&self.ledger, end.wall)?;
+        }
         Ok(end)
     }
 
@@ -1586,6 +1727,8 @@ impl Budget {
         let window = wall_ns / WINDOW_NS;
         if window != self.gap_window {
             self.gap_high_water_ns = self.gap_high_water_ns.max(self.gap_window_ns);
+            #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+            self.recent_gaps.record(self.gap_window_ns);
             self.gap_window = window;
             self.gap_window_ns = 0;
         }
@@ -1692,9 +1835,12 @@ impl Budget {
     fn evidence_debit(&self) -> Result<u64, Error> {
         let continuous = self.continuous.as_ref().ok_or(Error::NotReady)?;
         let observed = continuous.cursor.cpu_since(continuous.initial_tick)?;
-        let charged = self
-            .ledger
-            .lifetime_total()?
+        let lifetime = self.ledger.lifetime_total()?;
+        // A detached role shares quota, but its PMU sample belongs to the
+        // worker. Only CPU0 work can reconcile this continuous counter.
+        #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+        let lifetime = lifetime.checked_sub(self.ledger.remote_lifetime_ns()).ok_or(Error::Clock)?;
+        let charged = lifetime
             .checked_sub(continuous.initial_spent)
             .and_then(|resident| resident.checked_add(continuous.scheduler_ns))
             .ok_or(Error::Clock)?;
@@ -2048,7 +2194,11 @@ fn register_frames(info: &mut BootInfo, budget: &mut Budget) -> Result<(), Fault
 impl Task {
     fn staged(index: usize) -> Self {
         Self {
+            #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+            remote: role_handoff::State::default(),
             context: pie_context(index),
+            #[cfg(cyxia_startup_catalog)]
+            stopped_ipc: signed_syscalls::IpcRetry::default(),
             wake_ns: 0,
             activity: 0,
             #[cfg(cyxia_business_package)]
@@ -2076,34 +2226,35 @@ impl Task {
     fn syscall(
         &mut self,
         binding: AbiBinding,
+        trap_binding: Option<AbiBinding>,
         index: usize,
         member: &NativeRole,
         services: &mut Services,
         captured_ttbr0: u64,
         policy: &ConfirmedBootPolicy<'_>,
     ) -> Result<TaskAction, Error> {
-        let current =
-            registered_role_binding(index, member, captured_ttbr0).ok_or(Error::Denied)?;
+        // An immediate call consumes the just-authenticated trap. A
+        // continuation has no such witness and needs a new registry read.
+        let current = match trap_binding {
+            Some(current) => current,
+            None => registered_role_binding(index, member, captured_ttbr0).ok_or(Error::Denied)?,
+        };
         #[cfg(not(cyxia_startup_catalog))]
         let _ = (services, policy);
-        #[cfg(cyxia_startup_catalog)]
-        let caller = services.caller(index, member, captured_ttbr0);
-        #[cfg(cyxia_business_package)]
-        let caller = {
-            let mut caller = caller;
-            // Revalidate only the session captured by this stopped request.
-            // A later Operations attachment cannot bless an earlier request.
-            caller.advice_session = self
-                .decision_svc
-                .as_ref()
-                .and_then(|stopped| stopped.advice_session)
-                .filter(|captured| Some(*captured) == services.advice_session());
-            caller
-        };
         let ctx = &mut self.context;
         #[cfg(cyxia_startup_catalog)]
+        let mut captured = None;
+        #[cfg(cyxia_startup_catalog)]
         let decoded = binding.dispatch_aarch64(current, ctx.esr, &ctx.regs, |operation, first| {
-            services.permits(&caller, operation, first)
+            // Clock, Sleep, Yield and Exit have no RPC endpoint. Avoid
+            // capturing any attachment for these local lifecycle calls.
+            if matches!(call_owner(operation), CallOwner::Lifecycle) {
+                return true;
+            }
+            let caller = services.caller(index, member, captured_ttbr0);
+            let permitted = services.permits(&caller, operation, first);
+            captured = Some(caller);
+            permitted
         });
         #[cfg(not(cyxia_startup_catalog))]
         let decoded = binding.dispatch_aarch64(current, ctx.esr, &ctx.regs, |operation, _| {
@@ -2145,6 +2296,17 @@ impl Task {
             }
             Syscall::Exit => return Ok(TaskAction::Exit(call.args[0] as i32)),
             _ => {
+                #[cfg(cyxia_startup_catalog)]
+                let caller = captured.ok_or(Error::Denied)?;
+                #[cfg(cyxia_business_package)]
+                let caller = {
+                    let mut caller = caller;
+                    // A later Operations attachment cannot bless a stopped call.
+                    caller.advice_session = self.decision_svc.as_ref()
+                        .and_then(|stopped| stopped.advice_session)
+                        .filter(|captured| Some(*captured) == services.advice_session());
+                    caller
+                };
                 #[cfg(cyxia_business_package)]
                 let result = if let Some(stopped) = self.decision_svc
                     && call.operation == Syscall::ServiceCall
@@ -2181,15 +2343,12 @@ impl Task {
                 let result = E_AUTH;
                 #[cfg(cyxia_startup_catalog)]
                 if result == signed_syscalls::BLOCKED {
-                    // A blocking native IPC call has no reply yet. Restore
-                    // the SVC PC and yield this admitted turn. Once runnable
-                    // the next admitted turn repeats the same syscall with the
-                    // same registers. x0 keeps the endpoint capability and
-                    // is never written with the internal yield marker.
-                    let Some(pc) = ctx.pc.checked_sub(4) else {
-                        return Err(Error::Denied);
-                    };
-                    ctx.pc = pc;
+                    // The wait bridge retains the post-SVC context. Retry
+                    // under fresh credit without an EL0 round trip. Legacy
+                    // builds still re-execute the original SVC instruction.
+                    self.stopped_ipc.retain_ipc(
+                        member.actor, captured_ttbr0, call.operation, ctx.regs[8], &mut ctx.pc,
+                    ).map_err(|_| Error::Denied)?;
                     return Ok(TaskAction::EndTurn);
                 }
                 ctx.regs[0] = result as u64;
@@ -2600,6 +2759,10 @@ fn turn(
     // The validated roster is immutable throughout the turn. Borrow its
     // actual row for each live registration check, including each return.
     let member = &manifest.manifest().members[index];
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    if role_handoff::busy(index, task, services) {
+        return Ok(false);
+    }
     if !role_dispatch_enabled(member.role, services.selector(index) != 0) {
         return Ok(false);
     }
@@ -2662,6 +2825,15 @@ fn turn(
             CONTROL_DECISION_TURN_NS.min(credit)
         };
         (turn_limit, credit == decision_limit_ns)
+    } else if class == Class::Decision && FIXED_HANDOFF_ROSTER {
+        // A second passive turn used 342465 ns on 252038 ns of
+        // residual credit. Require the complete return margin for either
+        // peer. First opportunity alternates each window.
+        let credit = budget.ledger.decision_credit(domain, start.wall)?;
+        if credit < CONTROL_DECISION_TURN_NS {
+            return Ok(false);
+        }
+        (CONTROL_DECISION_TURN_NS, false)
     } else {
         (quota, false)
     };
@@ -2684,6 +2856,12 @@ fn turn(
         Err(Error::Exhausted) => return Ok(false),
         Err(error) => return Err(error.into()),
     };
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    if policy.service_generation(member.role) == Ok(member.actor.generation)
+        && role_handoff::offer(index, member, task, budget, services, policy.boot_epoch(), start.wall, grant)?
+    {
+        return Ok(false);
+    }
     // Recheck the persisted authority inside the prepaid turn. No role is
     // entered using a generation or address space from its own request.
     let mut charge = QuantumCharge::default();
@@ -2736,6 +2914,8 @@ fn turn(
     // whose queue drain and V020_SIGNED_RESIDENT_OVERRUN witness remain on the
     // owned console path. The QuantumCharge timing fields stay in the ledger.
     let used = settlement?;
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    role_handoff::local_settled(used);
     if let Some(stop) = result? {
         let member = *member;
         #[cfg(cyxia_startup_catalog)]
@@ -2895,6 +3075,12 @@ fn recover_role_step(
             if ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) != 0 {
                 return Err(SvcError::Busy);
             }
+            #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+            if REMOTE_ROLE_TTBR0.iter().any(|entry| {
+                entry.load(Ordering::Acquire) & ROLE_ROOT_MASK == old.ttbr0_root
+            }) {
+                return Err(SvcError::Busy);
+            }
             #[cfg(feature = "v0303-domain-budget-trial")]
             let delegated = super::role_loader::delegated(index);
             #[cfg(not(feature = "v0303-domain-budget-trial"))]
@@ -2980,6 +3166,12 @@ fn recover_role_step(
             services.restore(index, old, member, selector, &policy)?;
             *manifest = next;
             task.context = pie_context(index);
+            #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+            { task.remote = role_handoff::State::default(); }
+            #[cfg(cyxia_startup_catalog)]
+            {
+                task.stopped_ipc = signed_syscalls::IpcRetry::default();
+            }
             #[cfg(cyxia_business_package)]
             {
                 task.decision_svc = None;
@@ -3004,13 +3196,16 @@ static DYNAMIC_DISPATCH_RESUME_NS: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(all(cyxia_business_package, cyxia_startup_catalog))]
 fn pace_dynamic_dispatch(ledger: &Cpu0BudgetLedger, now: u64) -> Result<(), Error> {
-    // The dynamic runtime keeps its original last-quarter gate. Other
-    // startup-catalog profiles stop new GENERAL dispatches at two thirds:
-    // their short native workload turns can leave more than a quarter of the
-    // envelope to in-flight stops, already-published mailboxes and the
-    // continuous settlement gaps observed in the PR387 failure windows.
+    // Leave room for collecting role tickets, in-flight stops and
+    // console output. The full fixed roster emits more completions than
+    // cold OFF. Dynamic and RT profiles keep their own margins.
     let threshold = if cfg!(feature = "v0303-dynamic-runtime-trial") {
         KERNEL_COORDINATION_LIMIT_NS * 3 / 4
+    } else if FIXED_HANDOFF_ROSTER {
+        KERNEL_COORDINATION_LIMIT_NS * 3 / 8
+    } else if cfg!(all(feature = "v040-role-handoff",
+        not(any(cyxia_mobile_roots, cyxia_business_realtime, feature = "v0303-domain-budget-trial")))) {
+        KERNEL_COORDINATION_LIMIT_NS / 2
     } else {
         KERNEL_COORDINATION_LIMIT_NS * 2 / 3
     };
@@ -3122,6 +3317,10 @@ fn recover_one_role(
     let Some(index) = (0..slots)
         .map(|offset| (*cursor + offset) % slots)
         .find(|&index| {
+            #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+            if index < ROLE_COUNT && role_handoff::busy(index, &tasks[index], services) {
+                return false;
+            }
             if index < ROLE_COUNT { return tasks[index].recovery.pending(); }
             #[cfg(feature = "v0303-group-parallel-trial")]
             return signed_business::arena_recovery_pending();
@@ -3248,6 +3447,11 @@ fn run_quantum(
         Class::Decision if staged_decision => (CONTROL_STARTUP_EXIT_NS, 4),
         #[cfg(cyxia_business_package)]
         Class::Decision if native_decision => (CONTROL_DECISION_EXIT_NS, 4),
+        #[cfg(cyxia_business_package)]
+        Class::Decision if FIXED_HANDOFF_ROSTER => (
+            grant.reserved_ns().saturating_sub(DECISION_ROLE_QUANTUM_NS - CONTROL_DECISION_EXIT_NS),
+            1,
+        ),
         Class::Decision => (150_000, 1),
         // Keep the first admitted entry, original reservation, stop margin
         // and settlement. Defer only additional OPTIONAL entries on pressure.
@@ -3277,6 +3481,23 @@ fn run_quantum(
     let asid = role_asid(index);
     let ttbr0 = member.ttbr0_root | (u64::from(asid) << 48);
     let binding = registered_role_binding(index, member, ttbr0).ok_or(Error::Denied)?;
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    match core::mem::take(&mut task.remote.owed) {
+        role_handoff::Owed::None => {}
+        role_handoff::Owed::Stop(stop) => return Ok(Some(stop)),
+        role_handoff::Owed::Syscall(root) => {
+            if root != ttbr0 { return Err(Error::Denied); }
+            let number = task.context.regs[8];
+            let entry = timer::cpu_ticks();
+            let answer = task.syscall(binding, None, index, member, services, root, policy);
+            charge.record_svc(number, entry);
+            return match answer? {
+                TaskAction::Resume | TaskAction::EndTurn => Ok(None),
+                TaskAction::Exit(status) => Ok(Some(RoleStop::Exited(status))),
+                TaskAction::ContinueService(_) => Err(Error::Denied),
+            };
+        }
+    }
     #[cfg(cyxia_business_package)]
     let pending_read = if let Some(stopped) = task.decision_svc {
         if stopped.actor != member.actor
@@ -3295,7 +3516,7 @@ fn run_quantum(
             0
         };
         let entry = timer::cpu_ticks();
-        let action = task.syscall(binding, index, member, services, stopped.root_asid, policy);
+        let action = task.syscall(binding, None, index, member, services, stopped.root_asid, policy);
         charge.record_svc(number, entry);
         match action? {
             TaskAction::ContinueService(phase) => {
@@ -3339,6 +3560,30 @@ fn run_quantum(
         }
     } else {
         None
+    };
+    // The normal role grant, generation, wait eligibility and registry
+    // checks all precede this retry. Count it against the same trap cap,
+    // but never report a fabricated lower-EL return. A second BLOCKED
+    // re-parks the same context. Only a real result can re-enter EL0.
+    #[cfg(cyxia_startup_catalog)]
+    let trap_limit = if task.stopped_ipc
+        .take_ipc(member.actor, ttbr0, task.context.regs[8])
+        .map_err(|_| Error::Denied)?
+    {
+        if binding.native_version() != Some(ABI_VERSION) {
+            return Err(Error::Denied);
+        }
+        let number = task.context.regs[8];
+        let entry = timer::cpu_ticks();
+        let retry = task.syscall(binding, None, index, member, services, ttbr0, policy);
+        charge.record_svc(number, entry);
+        match retry? {
+            TaskAction::Resume => trap_limit - 1,
+            TaskAction::EndTurn => return Ok(None),
+            _ => return Err(Error::Denied),
+        }
+    } else {
+        trap_limit
     };
     for _ in 0..trap_limit {
         let wall_ticks = timer::ticks();
@@ -3392,9 +3637,11 @@ fn run_quantum(
             return Err(Error::Denied);
         }
         task.context.kind = 0;
-        // SAFETY: CPU0 is the sole owner of each verified, pinned root and
-        // context. Its ASID is private and its mappings are retained for boot.
+        #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+        role_handoff::entering(0);
         let enter_tick = timer::cpu_ticks();
+        // SAFETY: This local turn owns the verified, pinned context and
+        // private ASID. No worker may enter it until a stopped handoff.
         unsafe {
             timer::arm(deadline);
             user::enter_pinned_until_retired(&mut task.context, member.ttbr0_root, asid);
@@ -3405,6 +3652,8 @@ fn run_quantum(
         // root registered for this entry. No stale trap reaches recovery.
         let captured_ttbr0 = take_role_capture(ttbr0, task.context.kind).ok_or(Error::Denied)?;
         charge.returns += 1;
+        #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+        role_handoff::captured(0);
         // Capture the real lower-EL return before it is emulated or decoded.
         // This is charged inside the existing Decision turn, not a new grant.
         #[cfg(not(cyxia_startup_catalog))]
@@ -3510,7 +3759,9 @@ fn run_quantum(
                     break;
                 }
                 let entry = timer::cpu_ticks();
-                let action = task.syscall(binding, index, member, services, captured_ttbr0, policy);
+                let action = task.syscall(
+                    binding, Some(current_binding), index, member, services, captured_ttbr0, policy,
+                );
                 charge.record_svc(number, entry);
                 match action? {
                     TaskAction::Resume => {}
@@ -3908,7 +4159,11 @@ fn run_tasks(
     let mut cpu0_pending: Option<signed_business::Cpu0PendingTurn> = None;
     #[cfg(cyxia_business_package)]
     let mut local_attempts = 0;
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    let mut role_batch = role_handoff::Batch::default();
     loop {
+        #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+        role_handoff::collect(tasks, manifest, budget, services, boot_epoch)?;
         let now = now_ns();
         let window = now / WINDOW_NS;
         // Arm the settlement wake handshake before any work in this
@@ -3917,6 +4172,21 @@ fn run_tasks(
         // console or FILE turn is still detected before the resident sleeps.
         #[cfg(cyxia_business_package)]
         signed_business::settlement_wait_arm();
+        #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+        if role_batch.pending() && cpu0_pending.is_none() && signed_business::cpu0_entry_quiescent()
+            && !signed_business::cpu0_settlement_busy()
+            && let Some(mut index) = role_batch.take(boot_epoch, now_ns())
+        {
+            // An occupied batch can wake for unrelated completions. Pay
+            // for the full roster walk only when a role can actually run.
+            let policy = boot.policy().map_err(|_| Error::Denied)?;
+            let live = manifest.validated_boot_lifecycle(!COLD_OFF)?;
+            loop {
+                turn(&policy, &live, (index, 1, window), &mut tasks[index], budget, execution, services)?;
+                let Some(next) = role_batch.take(boot_epoch, now_ns()) else { break };
+                index = next;
+            }
+        }
         let roster_reported = ready_record.is_none();
         let dispatch_ready = roster_reported || control_open || !crate::CONTROL_PLANE_ENABLED;
         if dispatch_ready && window >= next_window {
@@ -4054,19 +4324,21 @@ fn run_tasks(
             }
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             recovery_schedule.roles_completed(role_window);
+            #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+            role_batch.begin(role_window, role_now);
             let mut continuations = [false; ROLE_COUNT];
             #[cfg(cyxia_business_package)]
             let order = {
                 // Alternate first access, including the turn that takes
                 // Clock and traps into DecisionRead.
-                publisher_led = control_open && !publisher_led;
+                publisher_led = (control_open || FIXED_HANDOFF_ROSTER) && !publisher_led;
                 ordinary_role_order(publisher_led)
             };
             #[cfg(not(cyxia_business_package))]
             let order = 0..ROLE_COUNT;
             for index in order {
                 #[cfg(cyxia_business_package)]
-                if publisher_led
+                if control_open && publisher_led
                     && ROLES[index] == Role::DeterministicController
                     && publisher_rpc_continues(tasks, &continuations)
                 {
@@ -4074,6 +4346,17 @@ fn run_tasks(
                     // as soon as the stopped RPC completes or cannot run.
                     continuations[index] = true;
                     continue;
+                }
+                #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+                if !control_open && !COLD_OFF {
+                    // Reuse paid mailboxes during this pass. A collection
+                    // never waits for an outstanding worker.
+                    if role_batch.reclaim_due() {
+                        role_handoff::collect(tasks, manifest, budget, services, boot_epoch)?;
+                    }
+                    if role_batch.defer(index, boot_epoch, &tasks[index]) {
+                        continue;
+                    }
                 }
                 let task = &mut tasks[index];
                 #[cfg(cyxia_business_package)]
@@ -4192,6 +4475,15 @@ fn run_tasks(
             #[cfg(cyxia_business_package)]
             let console_quota = {
                 let gap_high_water = budget.gap_high_water_ns;
+                // Keep the lifetime peak for diagnosis. For the fixed
+                // handoff roster use recent completed samples for pacing.
+                // The fixed 1.5 ms floor and actual ledger are unchanged.
+                #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+                let gap_high_water = if FIXED_HANDOFF_ROSTER {
+                    budget.recent_gaps.peak()
+                } else {
+                    gap_high_water
+                };
                 console_turn_quota(&budget.ledger, start.wall, gap_high_water).unwrap_or(0)
             };
             #[cfg(not(cyxia_business_package))]
@@ -4422,7 +4714,14 @@ fn run_tasks(
             {
                 cpu0_pending = None;
             }
-            if cpu0_pending.is_none() && roster_reported {
+            // Cold OFF has already published the same verified roster to
+            // the other fixed roots. Its serial ready frames may take nine
+            // windows. While they drain, only the bounded post-role probe
+            // below may run. Keep the original RT, mobile and ON boundary.
+            if cpu0_pending.is_none() && (roster_reported || cfg!(all(
+                cyxia_control_plane_disabled,
+                not(any(cyxia_business_realtime, cyxia_mobile_roots))
+            ))) {
                 // A queued frame retains its place across a local turn.
                 let console_quiescent = pending.pending() == 0
                     && ready_record.is_none()
@@ -4461,7 +4760,8 @@ fn run_tasks(
                 if probe {
                     local_attempts += 1;
                 }
-                if local_turn_ready(protected_pending, console_quiescent, timed_demand || probe)
+                if (roster_reported || probe)
+                    && local_turn_ready(protected_pending, console_quiescent, timed_demand || probe)
                     && cpu0_general_quiescent()
                 {
                     budget.sample_gap()?;
@@ -4512,6 +4812,19 @@ fn run_tasks(
             .and_then(|objects| objects.receive_deadline(now_ns))
         {
             wake = wake.min(deadline);
+        }
+        #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+        if role_batch.pending() || tasks.iter().any(|task| task.remote.in_flight()) {
+            let poll_now = now_ns();
+            let spent = budget.ledger.kernel_coordination_spent();
+            if FIXED_HANDOFF_ROSTER && spent >= KERNEL_COORDINATION_LIMIT_NS * 3 / 8 {
+                // Under pressure, skip speculative collection wakes. Still
+                // honour the first pending fallback or withdrawal boundary.
+                wake = wake.min(role_batch.next_check(tasks, poll_now));
+            } else {
+                let delay = if spent >= KERNEL_COORDINATION_LIMIT_NS / 2 { 4_000_000 } else { 2_000_000 };
+                wake = wake.min(poll_now.saturating_add(delay));
+            }
         }
         // Role dispatch and new console polls are once per aligned window.
         // Pending frames and accepted actions have bounded retry intervals.
@@ -5158,6 +5471,8 @@ pub(super) fn run(info: &BootInfo) -> ! {
         gap_window: 0,
         gap_window_ns: 0,
         gap_high_water_ns: 0,
+        #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+        recent_gaps: role_handoff::GapHistory::default(),
     };
     #[cfg(feature = "v020-el1-kaslr")]
     if !crate::machine::kernel_address::relocation_active() {

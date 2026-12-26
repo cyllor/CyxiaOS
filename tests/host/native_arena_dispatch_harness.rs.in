@@ -131,7 +131,7 @@ mod dispatch {
     impl Pool{
         fn key_for_space(&self,_:Space)->Result<u64,Errno>{Ok(1)}
         fn registration(&self,key:u64)->Result<owner_context::Registration,Errno>{assert_eq!(key,1);Ok(owner_context::Registration(Identity{id:101,generation:7}))}
-        fn with_space<T>(&mut self,key:u64,f:impl FnOnce(&mut View)->Result<T,Errno>)->Result<T,Errno>{
+        fn with_execution<T>(&mut self,key:u64,f:impl FnOnce(&mut View)->Result<T,Errno>)->Result<T,Errno>{
             assert_eq!(key,1);assert_eq!(SUBJECT.load(Ordering::Acquire),101);f(&mut self.view)
         }
     }
@@ -146,9 +146,6 @@ mod dispatch {
         fn resume_parallel_fault(&mut self,_:&user::Context)->Option<RunState>{None}
         fn runtime_context_space(&self,_:ContextKey)->Result<Space,Errno>{
             Ok(Space{actor:Identity{id:101,generation:7},tables:Some(RootProvenance::Managed(Root))})
-        }
-        fn runtime_vm_call<T>(&mut self,_:Space,f:impl FnOnce(&mut View)->Result<T,Errno>)->Result<T,Errno>{
-            assert_eq!(SUBJECT.load(Ordering::Acquire),101);f(&mut self.vm.view)
         }
         fn runtime_complete_context(&mut self,_:ContextKey,_:&mut user::Context,_:signed_exec_trap::Return,_:u64,_:u64)->Turn{
             assert_eq!(SUBJECT.load(Ordering::Acquire),100);assert!(!self.vm.view.running);

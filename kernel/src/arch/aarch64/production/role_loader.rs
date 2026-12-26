@@ -11,7 +11,17 @@ use core::sync::atomic::{AtomicU64, Ordering};
 #[cfg(cyxia_startup_catalog)]
 use cyxia_contracts::PagePermissions;
 use cyxia_contracts::PhysAddr;
-#[cfg(all(cyxia_signed_resident, feature = "unified-cpu-pool"))]
+#[cfg(all(
+    cyxia_signed_resident,
+    any(
+        feature = "unified-cpu-pool",
+        all(
+            feature = "v040-role-handoff",
+            cyxia_startup_catalog,
+            cyxia_business_package
+        )
+    )
+))]
 use cyxia_kernel_core::control_plane::role_manifest_v0199::ControlCpuMembership;
 #[cfg(cyxia_signed_resident)]
 use cyxia_kernel_core::control_plane::role_manifest_v0199::LifecycleBinding;
@@ -319,7 +329,6 @@ pub(super) enum RoleLaunch {
 fn stage_image(
     role: Role,
     pkg: &BootPackage,
-    copy: &[u8],
     image: &mut [u8],
 ) -> Result<(u64, [u8; IMAGE / PAGE], u16), Error> {
     let spec = RolePackageSpec {
@@ -336,7 +345,9 @@ fn stage_image(
         spec,
         RolePackageInput {
             package_id: spec.package_id,
-            bytes: copy,
+            // The build adapter already embedded the bounded package in
+            // read-only storage. Verify and stage that very same snapshot.
+            bytes: pkg.bytes,
             relative: pkg.relative,
         },
         || {},
@@ -372,6 +383,20 @@ fn stage_image(
     Ok((entry, map, syscall_abi))
 }
 
+#[cfg(all(
+    feature = "v040-role-handoff",
+    cyxia_business_package,
+    cyxia_startup_catalog
+))]
+#[path = "role_loader/handoff.rs"]
+mod handoff;
+#[cfg(all(
+    feature = "v040-role-handoff",
+    cyxia_business_package,
+    cyxia_startup_catalog
+))]
+pub(super) use handoff::{HANDOFF_METADATA_BYTES, HandoffProof, authorize_handoff};
+
 #[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
 #[path = "role_loader/retirement.rs"]
 mod retirement;
@@ -391,10 +416,28 @@ pub(super) fn delegated(index: usize) -> bool {
     !RETIREMENTS[index].local()
 }
 
+// Without the paid retirement worker no other CPU can own the registry.
+#[cfg(all(
+    feature = "v040-role-handoff",
+    cyxia_business_package,
+    cyxia_startup_catalog,
+    not(feature = "v0303-domain-budget-trial")
+))]
+fn delegated(_index: usize) -> bool {
+    false
+}
+
 /// Placement comes from the sealed SMP cohort. Checking the executing
 /// MPIDR separately prevents a stale or substituted dense slot from
 /// installing or using the registry. The exclusive writer check is separate.
-#[cfg(all(cyxia_signed_resident, cyxia_business_package, feature = "unified-cpu-pool"))]
+#[cfg(all(
+    cyxia_signed_resident,
+    cyxia_business_package,
+    any(
+        feature = "unified-cpu-pool",
+        all(feature = "v040-role-handoff", cyxia_startup_catalog)
+    )
+))]
 fn lifecycle_placement(cpu: usize) -> Result<ControlCpuMembership, Error> {
     let inventory = &crate::smp::CPU_FACTS;
     if super::cpu::exception_admission_closed()
@@ -423,16 +466,27 @@ pub(super) fn load_role_with_identity(
     let _load = PACKAGE_LOAD.acquire()?;
     #[cfg(cyxia_signed_resident)]
     let lifecycle = matches!(launch, RoleLaunch::Lifecycle { .. });
-    #[cfg(all(cyxia_signed_resident, cyxia_business_package, feature = "unified-cpu-pool"))]
+    #[cfg(all(
+        cyxia_signed_resident,
+        cyxia_business_package,
+        any(
+            feature = "unified-cpu-pool",
+            all(feature = "v040-role-handoff", cyxia_startup_catalog)
+        )
+    ))]
     let placement = if lifecycle {
         let cpu = super::cpu::registered_slot().ok_or(Error::Denied)?;
         let membership = lifecycle_placement(cpu)?;
         if !membership.permits(cpu) {
             return Err(Error::Denied);
         }
-        // The running EL0 role still needs the resident's trap and RPC
-        // owner. A stopped-root handoff below grants no EL0 entry rights.
-        membership.mask() & profile::CONTROL_MASK
+        // Only the signed execution handoff can place EL0 on a peer. This
+        // mask is an upper bound, never a transfer of registry or RPC rights.
+        if cfg!(all(feature = "v040-role-handoff", cyxia_startup_catalog)) {
+            membership.mask()
+        } else {
+            membership.mask() & profile::CONTROL_MASK
+        }
     } else {
         profile::CONTROL_MASK
     };
@@ -484,12 +538,10 @@ pub(super) fn load_role_with_identity(
     };
     let b = backing(index);
     let t = tables(index);
-    let scratch = unsafe { &mut *core::ptr::addr_of_mut!(COPY_BUFFER.0) };
-    scratch[..pkg.bytes.len()].copy_from_slice(pkg.bytes);
+    // SAFETY: PACKAGE_LOAD and the checked vacant/retired registration
+    // exclude access to this unpublished destination until installation.
     let image = unsafe { &mut *core::ptr::addr_of_mut!((*b).image) };
-    let staged = stage_image(role, pkg, &scratch[..pkg.bytes.len()], image);
-    scratch.fill(0);
-    let (entry, map, syscall_abi) = staged?;
+    let (entry, map, syscall_abi) = stage_image(role, pkg, image)?;
     #[cfg(not(cyxia_signed_resident))]
     let _ = syscall_abi;
     let stack = unsafe { &mut *core::ptr::addr_of_mut!((*b).stack) };
@@ -582,9 +634,23 @@ pub(super) fn load_role_with_identity(
         } else {
             2_000_000
         },
-        #[cfg(all(cyxia_signed_resident, cyxia_business_package, feature = "unified-cpu-pool"))]
+        #[cfg(all(
+            cyxia_signed_resident,
+            cyxia_business_package,
+            any(
+                feature = "unified-cpu-pool",
+                all(feature = "v040-role-handoff", cyxia_startup_catalog)
+            )
+        ))]
         cpu_mask: placement,
-        #[cfg(not(all(cyxia_signed_resident, cyxia_business_package, feature = "unified-cpu-pool")))]
+        #[cfg(not(all(
+            cyxia_signed_resident,
+            cyxia_business_package,
+            any(
+                feature = "unified-cpu-pool",
+                all(feature = "v040-role-handoff", cyxia_startup_catalog)
+            )
+        )))]
         cpu_mask: profile::CONTROL_MASK,
         thread_count: 1,
         endpoint_id,
@@ -616,7 +682,18 @@ static PIE_SYSCALL_ABI: [AtomicU16; ROLE_COUNT] = [const { AtomicU16::new(0) }; 
 #[derive(Clone, Copy)]
 enum Registration {
     Vacant,
+    #[cfg(not(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    )))]
     Live(LifecycleBinding),
+    #[cfg(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    ))]
+    Live(handoff::Live),
     #[cfg(cyxia_startup_catalog)]
     Retired(Identity),
     #[cfg(not(cyxia_startup_catalog))]
@@ -680,7 +757,13 @@ fn publish_lifecycle_registration(
     {
         return Err(Error::Denied);
     }
-    #[cfg(all(cyxia_business_package, feature = "unified-cpu-pool"))]
+    #[cfg(all(
+        cyxia_business_package,
+        any(
+            feature = "unified-cpu-pool",
+            all(feature = "v040-role-handoff", cyxia_startup_catalog)
+        )
+    ))]
     if !lifecycle_placement(cpu)?.admits_cpu(member.cpu_mask, cpu) {
         return Err(Error::Denied);
     }
@@ -688,6 +771,14 @@ fn publish_lifecycle_registration(
     if delegated(index) {
         return Err(Error::Denied);
     }
+    // The published slot owns the only binding in a handoff build. The
+    // private writer's roster needs only the live marker for restart checks.
+    #[cfg(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    ))]
+    let binding = handoff::publish(index, binding).ok_or(Error::Denied)?;
     // SAFETY: both loaders hold PACKAGE_LOAD and have checked the slot
     // lifecycle. No stopped writer owns this registration at publication.
     unsafe { registration(index).write(Registration::Live(binding)) };
@@ -731,7 +822,13 @@ pub(super) fn registered_role_binding(
     if !ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu) {
         return None;
     }
-    #[cfg(all(cyxia_business_package, feature = "unified-cpu-pool"))]
+    #[cfg(all(
+        cyxia_business_package,
+        any(
+            feature = "unified-cpu-pool",
+            all(feature = "v040-role-handoff", cyxia_startup_catalog)
+        )
+    ))]
     if !lifecycle_placement(cpu).ok()?.admits_cpu(member.cpu_mask, cpu) {
         return None;
     }
@@ -739,8 +836,21 @@ pub(super) fn registered_role_binding(
     if delegated(index) {
         return None;
     }
+    #[cfg(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    ))]
+    {
+        handoff::authenticate_published(index, member, captured_ttbr0, cpu)
+    }
     // SAFETY: owner checked above. This borrow ends before the next
     // opportunity to publish or retire a binding on that CPU.
+    #[cfg(not(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    )))]
     match unsafe { &*registration(index) } {
         Registration::Live(binding) => binding.authenticate_binding(*member, captured_ttbr0, cpu),
         _ => None,
@@ -884,6 +994,14 @@ unsafe fn disconnect(index: usize, _actor: Identity) -> Result<(), Error> {
         let child = PhysAddr(phys(core::ptr::addr_of!((*tables).mid) as u64));
         mmu::checked_single_child_table(child, |slot| root.add(slot).read_volatile())
             .map_err(|_| Error::Denied)?;
+        // Revoke before the root is removed. A concurrent reader, even a
+        // late one, cannot race a replacement binding into this slot.
+        #[cfg(all(
+            feature = "v040-role-handoff",
+            cyxia_business_package,
+            cyxia_startup_catalog
+        ))]
+        handoff::revoke(index).ok_or(Error::Denied)?;
         #[cfg(cyxia_startup_catalog)]
         registration(index).write(Registration::Retired(_actor));
         #[cfg(not(cyxia_startup_catalog))]

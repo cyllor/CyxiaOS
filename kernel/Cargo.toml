@@ -16,7 +16,7 @@ openssh-server = ["ported", "large-memory", "dep:cyxia-net-transport", "cyxia-ne
 # The isolated fixed-CPU0 fixture stays reachable via
 # --no-default-features --features smp-selftest; the retired CPU0 desktop path
 # requires the explicit legacy-desktop feature.
-default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial"]
+default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial", "v040-role-handoff"]
 # Without smp-selftest this denotes the legacy-desktop reference profile.
 v0199-local-native = ["legacy-desktop"]
 selftest = ["legacy-desktop"]
@@ -190,6 +190,8 @@ v0303-control-table-trial = ["v0302-candidate"]
 # completion-supply eligibility-model dependency, and the W08 settlement
 # wake-route seam. Default off; no mask/CPU0/default gate change.
 unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]
+# Signed role handoff uses a per-worker physical reservation.
+v040-role-handoff = ["cyxia-kernel-core/v040-role-handoff", "cyxia-prototype/unified-cpu-pool"]
 # Independent signed ABI3 experiment. Keep the kernel's older A09 feature
 # and the production defaults unchanged.
 v0303-domain-budget-trial = ["cyxia-kernel-core/unified-cpu-pool", "cyxia-prototype/unified-cpu-pool"]

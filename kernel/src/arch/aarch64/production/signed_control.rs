@@ -38,9 +38,9 @@ use cyxia_kernel_core::{
     },
 };
 
-#[cfg(not(feature = "unified-cpu-pool"))]
+#[cfg(not(any(feature = "unified-cpu-pool", all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))))]
 use cyxia_kernel_core::control_plane::role_manifest_v0199::CONTROL_MASK;
-#[cfg(feature = "unified-cpu-pool")]
+#[cfg(any(feature = "unified-cpu-pool", all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog)))]
 use cyxia_kernel_core::control_plane::role_manifest_v0199::ControlCpuMembership;
 
 const AUDIT_RIGHTS: u64 = AUDIT_READ | AUDIT_ACK;
@@ -81,14 +81,14 @@ const fn service_rights(role: Role) -> u64 {
 /// Until the resident and its non-atomic tables can change owners, even a
 /// validated multi-CPU placement must run on their current writer. A mask
 /// alone cannot transfer that responsibility.
-#[cfg(feature = "unified-cpu-pool")]
+#[cfg(any(feature = "unified-cpu-pool", all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog)))]
 fn control_cpu_admitted(member: &NativeRole) -> bool {
     cpu::registered_slot().is_some_and(|cpu| {
         cpu == CONTROL_CPU && ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)
     })
 }
 
-#[cfg(not(feature = "unified-cpu-pool"))]
+#[cfg(not(any(feature = "unified-cpu-pool", all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))))]
 fn control_cpu_admitted(member: &NativeRole) -> bool {
     cpu::registered_slot() == Some(CONTROL_CPU) && member.cpu_mask == CONTROL_MASK
 }

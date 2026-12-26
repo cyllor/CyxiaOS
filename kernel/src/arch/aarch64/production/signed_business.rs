@@ -62,6 +62,21 @@ mod native_turn;
 #[cfg(cyxia_business_realtime)]
 #[path = "signed_business/realtime.rs"]
 mod realtime;
+#[cfg(all(
+    feature = "v040-role-handoff",
+    cyxia_business_package,
+    cyxia_startup_catalog
+))]
+#[path = "signed_business/role_worker.rs"]
+mod role_worker;
+#[cfg(all(
+    feature = "v040-role-handoff",
+    cyxia_business_package,
+    cyxia_startup_catalog
+))]
+pub(super) use role_worker::{
+    ROLE_WORKER_METADATA_BYTES, role_entry_quiescent, role_worker_eligible, role_worker_load,
+};
 #[cfg(feature = "scheduler-gate-probe")]
 #[path = "signed_business/scheduler_gate_probe.rs"]
 mod scheduler_gate_probe;
@@ -1429,19 +1444,14 @@ fn thread(cpu: usize, epoch: u64) -> ObjectKey {
 fn try_claim_settlement_scheduler() -> bool {
     // Bit zero owns the scheduler; the other used bits reserve admission
     // for retained settlement slots. Existing stopped work can still apply
-    // its own receipt. One attempt only, including when a reservation changes.
+    // its own receipt. A concurrent mailbox reservation or release must
+    // survive the claim, but cannot force this worker to wake CPU0. Only
+    // test/set the ownership bit. A busy owner still gets no retry.
     #[cfg(feature = "scheduler-gate-probe")]
     let attempt_ns = now_ns();
     let state = SCHEDULER_GATE.load(Ordering::Relaxed);
     let claimed = state & SCHEDULER_HELD == 0
-        && SCHEDULER_GATE
-            .compare_exchange(
-                state,
-                state | SCHEDULER_HELD,
-                Ordering::Acquire,
-                Ordering::Relaxed,
-            )
-            .is_ok();
+        && SCHEDULER_GATE.fetch_or(SCHEDULER_HELD, Ordering::Acquire) & SCHEDULER_HELD == 0;
     #[cfg(feature = "scheduler-gate-probe")]
     scheduler_gate_probe::attempt(cpu::registered_slot(), attempt_ns, claimed);
     claimed
@@ -1668,6 +1678,20 @@ pub(super) fn prepare(
     } else {
         budget_ns
     };
+    // Split before admission. Existing child, FILE and completion promises
+    // retain their full budgets, and no published grant changes size.
+    #[cfg(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    ))]
+    let (budget_ns, role_supply) = {
+        #[cfg(cyxia_business_realtime)]
+        let general = realtime_contract.is_none();
+        #[cfg(not(cyxia_business_realtime))]
+        let general = true;
+        role_worker::split(slot, general, budget_ns)
+    };
     // Every enabled owner has reserved from the same candidate ceiling. A
     // zero remainder must fail before registering or admitting an ordinary
     // group; it is not an independent service-supply guarantee.
@@ -1818,7 +1842,16 @@ pub(super) fn prepare(
     })
     .ok_or(Error::Busy)?
     .map_err(|_| Error::Denied)?;
-    publish_prepared_context(slot, bit, context, tables)
+    publish_prepared_context(slot, bit, context, tables)?;
+    #[cfg(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    ))]
+    if role_supply {
+        role_worker::stage(slot);
+    }
+    Ok(())
 }
 
 fn publish_prepared_context(
@@ -2293,6 +2326,14 @@ pub(super) fn cpu0_settlement_quiescent() -> bool {
     !settlement::pending() && !settlement::occupied()
 }
 
+/// Issuing a role ticket does not touch the business scheduler. An
+/// unrelated mailbox may drain concurrently. The target still has to
+/// acquire its own gate and scheduler credit before it can claim.
+#[cfg(all(feature = "v040-role-handoff", cyxia_startup_catalog))]
+pub(super) fn role_route_busy(source: usize, target: usize) -> bool {
+    settlement::slot_occupied(source) || settlement::slot_occupied(target)
+}
+
 /// The CPU0 business settlement mailbox still holds a pending/applied/complete
 /// record. Role entry must refuse while this is true.
 pub(super) fn cpu0_settlement_busy() -> bool {
@@ -2340,6 +2381,14 @@ pub(in super::super) fn verify_tracked_capture(slot: usize, kind: u64, status: u
 }
 
 fn entry_mailboxes(slot: usize, tracked: bool) -> (&'static AtomicU64, &'static AtomicU64) {
+    #[cfg(all(
+        feature = "v040-role-handoff",
+        cyxia_business_package,
+        cyxia_startup_catalog
+    ))]
+    if slot != 0 && super::signed_resident::role_entry_pending() {
+        fatal(BUSINESS_FAULT);
+    }
     if tracked {
         #[cfg(cyxia_business_task_services)]
         if let (Some(active), Some(stopped)) = (TRACKED_ACTIVE.get(slot), TRACKED_STOPPED.get(slot))
@@ -2373,7 +2422,8 @@ fn sleep_until(deadline_ns: u64, before_publication: bool) {
     }
     let ticks = (u128::from(deadline_ns) * u128::from(frequency)).div_ceil(1_000_000_000);
     if let Ok(deadline) = u64::try_from(ticks) {
-        let armed = &IDLE_ARMED[business_record(cpu::slot())];
+        let slot = cpu::slot();
+        let armed = &IDLE_ARMED[business_record(slot)];
         armed.store(!before_publication, Ordering::Relaxed);
         // SAFETY: the registered secondary owns this timer with IRQs masked.
         unsafe { timer::arm(deadline) };
@@ -2385,7 +2435,23 @@ fn sleep_until(deadline_ns: u64, before_publication: bool) {
             unsafe { cpu::disable_timer() };
         }
         unsafe { timer::enable_irqs() };
-        if !before_publication {
+        if !before_publication && settlement::slot_occupied(slot) {
+            // A stopped worker still owns the permit. COMPLETE precedes
+            // DSB+SEV, so recheck after arming and after each event. The
+            // first WFE may consume our own submission SEV. Bound unrelated
+            // events (including a no-op WFE) before reverting to WFI.
+            let waiting = || !settlement::receipt_ready(slot) && timer::ticks() < deadline;
+            for _ in 0..2 {
+                if !waiting() {
+                    break;
+                }
+                // SAFETY: the fallback timer is armed and IRQs are enabled.
+                unsafe { core::arch::asm!("wfe", options(nostack, preserves_flags)) };
+            }
+            if waiting() {
+                timer::idle();
+            }
+        } else if !before_publication {
             // A periodic EL1 rearm covers a runtime tick delivered just
             // before WFI, including an earlier realtime deadline.
             timer::idle();
@@ -3046,7 +3112,14 @@ fn root_turn(
     }
     // Apply the same coordination backpressure as the pinned workers.
     // Never suppress a stopped receipt or an admitted periodic release.
-    #[cfg(all(cyxia_mobile_roots, cyxia_startup_catalog))]
+    #[cfg(all(cyxia_startup_catalog, any(
+        cyxia_mobile_roots,
+        all(feature = "v040-role-handoff", not(any(
+            cyxia_business_realtime,
+            feature = "v0303-domain-budget-trial",
+            feature = "v0303-dynamic-runtime-trial"
+        )))
+    )))]
     if super::signed_resident::dynamic_dispatch_deferred(now_ns()) {
         return Ok(Cpu0Turn::Idle);
     }
@@ -3582,6 +3655,16 @@ pub(crate) fn worker(slot: usize) -> ! {
                 #[cfg(cyxia_business_task_services)]
                 &mut group,
             );
+        }
+        // No pending business receipt, no borrowed scheduler and no
+        // ordinary permit. Sleeping roots still service a paid handoff.
+        #[cfg(all(
+            feature = "v040-role-handoff",
+            cyxia_business_package,
+            cyxia_startup_catalog
+        ))]
+        if role_worker::step(slot, epoch) {
+            continue;
         }
         #[cfg(cyxia_business_task_services)]
         if let Some(group) = group.as_mut() {

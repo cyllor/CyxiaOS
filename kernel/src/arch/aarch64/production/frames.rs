@@ -404,8 +404,10 @@ pub(super) fn business_pool_capacity() -> Result<u64, LedgerError> {
 }
 
 #[cfg(any(cyxia_startup_catalog, feature = "v020-production-diagnostic"))]
-pub(super) fn statically_pinned_control_span(span: core::ops::Range<u64>) -> bool {
-    statically_pinned_span(span, StaticClass::Control)
+pub(super) fn statically_pinned_control_span(span: core::ops::Range<u64>) -> Result<bool, LedgerError> {
+    // A competing business table check makes the provenance temporarily
+    // unavailable. Preserve Busy without granting access or spinning here.
+    Ok(native_ledger()?.statically_pinned(span, StaticClass::Control))
 }
 
 fn statically_pinned_span(span: core::ops::Range<u64>, class: StaticClass) -> bool {
