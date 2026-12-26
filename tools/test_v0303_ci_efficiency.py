@@ -198,6 +198,91 @@ class Workflows(unittest.TestCase):
         for guard in branch_guards:
             self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/work/v0.4.0-20261225'", guard)
 
+    def test_v040_specialized_workflows_keep_current_main_and_path_scope(self):
+        main = "'work/v0.4.0-20261225'"
+        expected_jobs = {
+            "v0303-futex-candidate": {"futex-candidate"},
+            "v0303-lac-security-host": {"lac-security-host"},
+            "v0303-realtime-trial": {
+                "rt-inputs", "rt-soft", "rt-strict", "rt-default", "rt-soft-reference"},
+        }
+        for name, expected in expected_jobs.items():
+            with self.subTest(name=name):
+                text = (WORKFLOWS / (name + ".yml")).read_text()
+                header = text.partition("permissions:")[0]
+                self.assertEqual(re.findall(r"(?m)^    branches: .*", header),
+                                 [f"    branches: [{main}]"] * 2)
+                path_blocks = re.findall(
+                    r"(?m)^    paths:.*(?:\n      - .*)*", header)
+                self.assertEqual(len(path_blocks), 2)
+                self.assertEqual(path_blocks[0], path_blocks[1])
+                self.assertIn(f".github/workflows/{name}.yml", path_blocks[0])
+                self.assertIn("permissions:\n  contents: read", text)
+                self.assertEqual(set(job_bodies(text)), expected)
+                self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", text)
+                self.assertNotIn("github.event.pull_request.head.sha", text)
+                self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', text)
+                self.assertIn("git rev-parse HEAD HEAD^{tree}", text)
+                if name != "v0303-realtime-trial":
+                    self.assertIn("if: github.event_name == 'push' || "
+                                  "github.event.pull_request.head.repo.full_name == github.repository",
+                                  text)
+
+    def test_v040_futex_green_does_not_relabel_historical_red(self):
+        text = (WORKFLOWS / "v0303-futex-candidate.yml").read_text()
+        body = job_bodies(text)["futex-candidate"]
+        self.assertIn("runs-on: ubuntu-24.04", body)
+        self.assertIn("len(expected) >= 37 and len(actual) == len(expected)", body)
+        self.assertIn("if status == 'ok'} == expected", body)
+        historical = ("if: github.event_name == 'pull_request' && "
+                      "github.base_ref == 'ci/resume-content-shell-3d694279-j10' && "
+                      "(github.event.pull_request.number == 308 || "
+                      "github.head_ref == 'work/v0303-unified-prs-20261214')")
+        self.assertIn(historical, body.split(
+            "Reproduce pre-fix behavior with identical inline test module (R301 only)", 1)[1])
+        self.assertIn("37cb403aef003ee9f2ef2cf49c9b60478efd0dda", body)
+        f12 = (WORKFLOWS / "v0303-f12-root-headroom.yml").read_text()
+        self.assertIn("branches: ['ci/resume-content-shell-3d694279-j10']", f12)
+        self.assertNotIn("work/v0.4.0-20261225", f12)
+        self.assertIn("github.event.pull_request.number == 313", f12)
+        self.assertIn("e8e0b37b857409d3db89e4a6b68288ba8c105c8d", f12)
+        self.assertIn("9411b25788f766d84949885fe49dde862b2cbac1", f12)
+
+    def test_v040_realtime_gate_and_dedicated_runner_remain_separate(self):
+        text = (WORKFLOWS / "v0303-realtime-trial.yml").read_text()
+        jobs = job_bodies(text)
+        same_repo = ("github.event_name == 'pull_request' && "
+                     "github.event.pull_request.head.repo.full_name == github.repository")
+        main = ("github.event_name != 'pull_request' && "
+                "github.ref == 'refs/heads/work/v0.4.0-20261225'")
+        for name in ("rt-inputs", "rt-soft-reference"):
+            with self.subTest(name=name):
+                gate, = re.findall(r"(?m)^    if: .*", jobs[name])
+                self.assertIn(same_repo, gate)
+                self.assertIn(main, gate)
+        self.assertIn("workflow_dispatch:", text.partition("permissions:")[0])
+        summary = jobs["rt-soft-reference"]
+        self.assertIn("always() &&", summary)
+        self.assertIn("needs:\n      - rt-inputs\n      - rt-soft\n      - rt-strict\n      - rt-default",
+                      summary)
+        self.assertIn("row['result'] != 'success'", summary)
+        runner, = re.findall(r"(?m)^    runs-on: .*", jobs["rt-default"])
+        self.assertEqual(runner,
+                         "    runs-on: ${{ github.event_name == 'push' && "
+                         "github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10' && "
+                         "vars.CYXIA_TIMING_READY == 'true' && "
+                         "'cyxia-timing-ubuntu24' || 'ubuntu-24.04' }}")
+        for name in ("rt-inputs", "rt-soft", "rt-strict", "rt-soft-reference"):
+            self.assertIn("runs-on: ubuntu-24.04", jobs[name])
+        self.assertIn("formal_verdict=false", jobs["rt-inputs"])
+        self.assertIn("python3 -B tools/verify_r712_consumer.py --require-full-default", jobs["rt-default"])
+        header = text.partition("permissions:")[0]
+        for path in ("tools/qemu_darwin_threads.py", "tools/r712_catalog.py",
+                     "tools/verify_r712_consumer.py", "docs/design/v0.4/r7.12/**",
+                     "docs/implementation/r710_implementation_binding.csv"):
+            with self.subTest(path=path):
+                self.assertEqual(header.count(f"      - '{path}'"), 2)
+
 
 class UbuntuDependencyInputs(unittest.TestCase):
     """Execute the real shell helper with offline package-manager endpoints."""

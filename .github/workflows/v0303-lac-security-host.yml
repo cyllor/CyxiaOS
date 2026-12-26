@@ -2,7 +2,7 @@ name: V0.30.3 opt-in LAC security host checks
 
 on:
   pull_request:
-    branches: ['ci/resume-content-shell-3d694279-j10']
+    branches: ['work/v0.4.0-20261225']
     paths:
       - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-lac-security-host.yml'
@@ -14,7 +14,7 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain*'
   push:
-    branches: ['ci/resume-content-shell-3d694279-j10']
+    branches: ['work/v0.4.0-20261225']
     paths:
       - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/v0303-lac-security-host.yml'
