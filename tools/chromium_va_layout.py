@@ -12,6 +12,16 @@ from pathlib import Path
 
 
 REFERENCE_SOURCES = frozenset((
+    "crates/kernel-core/src/v0302/budget/window_ledger.rs",
+    "crates/prototype/src/domains/tasks/memory_cold.rs",
+    "crates/prototype/src/domains/tasks/memory_cold/ram.rs",
+    "kernel/src/arch/aarch64/production/role_loader.rs",
+    "kernel/src/arch/aarch64/production/role_loader/retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/scheduler_domain.rs",
+    "kernel/src/arch/aarch64/production/signed_business/settlement/peer.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/cold.rs",
+    "kernel/src/arch/aarch64/production/signed_business/window_certificate.rs",
+    "kernel/src/arch/aarch64/production/signed_business/window_owner.rs",
     "crates/prototype/src/domains/tasks/scheduler/owner_stop.rs",
     "crates/prototype/src/domains/tasks/compute_result_v040.rs",
     "crates/prototype/src/domains/tasks/compute_result_v040/retained_batch.rs",

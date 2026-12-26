@@ -190,6 +190,28 @@ def command(profile, rows):
     return [*args, "--", "--exact", *names]
 
 
+def host_source_digest(root):
+    """Bind working bytes beyond representative symbols, including new test helpers.
+
+    HEAD and a dirty bit cannot distinguish two edits in the same worktree.
+    Keep captures outside the source directories so replay sees the original inputs.
+    """
+    root = root.resolve()
+    paths = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "vendor",
+             "kernel", "crates", "user", "ports", "tools", "tests",
+             ".github/workflows", "docs/implementation/r712*")
+    names = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", *paths],
+        cwd=root).split(b"\0")
+    digest = sha256()
+    for name in sorted(set(names) - {b""}):
+        path = root / os.fsdecode(name)
+        require(path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root),
+                f"missing or linked host input: {path}")
+        digest.update(name + b"\0" + sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def plan(selection):
     titles = title_index()
     table = check_rows(TABLE.read_text(encoding="utf-8").splitlines(), titles)
@@ -222,7 +244,8 @@ def plan(selection):
               ROOT / "tools/r712_work_packages.py", ROOT / "tools/r712_test_logs.py")
     return dict(BOUNDARY, packages=rows, batches={k: command(k, v) for k, v in groups.items()},
                 host_tests=len(identities), design_manifest_sha256=MANIFEST,
-                checkout=dict(commit=commit, tree=tree, tracked_changes=bool(dirty)),
+                checkout=dict(commit=commit, tree=tree, tracked_changes=bool(dirty),
+                              host_source_sha256=host_source_digest(ROOT)),
                 input_sha256={p.relative_to(ROOT).as_posix(): sha256(p.read_bytes()).hexdigest() for p in inputs})
 
 

@@ -99,7 +99,7 @@ mod recovery {
         SchedulingProfile::new(WINDOW_NS, BudgetProfile::new(100, 700).unwrap()).unwrap()
     }
 
-    fn layout() -> CpuLayout {
+    pub(super) fn layout() -> CpuLayout {
         CpuLayout {
             business_mask: 0b11,
             healthy_mask: 0b11,
@@ -120,7 +120,7 @@ mod recovery {
         }
     }
 
-    fn sample(cpu_id: u64, ticks: u64) -> ExecutionSample {
+    pub(super) fn sample(cpu_id: u64, ticks: u64) -> ExecutionSample {
         ExecutionSample {
             cpu: cpu_ref(cpu_id),
             counter_generation: EPOCH,
@@ -140,7 +140,7 @@ mod recovery {
 
     /// Q=1000/2, ordinary subject 600/1, sealed recovery 400/1, two CPU
     /// supplies of 900 each, one window of 1000 ns.
-    fn fixture() -> Scheduler {
+    pub(super) fn fixture() -> Scheduler {
         let mut grants = GrantRegistry::<4>::new(EPOCH);
         let mut budget = grants
             .register_domain::<DOMAIN_SCHEDULER_CPUS, DOMAIN_SCHEDULER_SUBJECTS, DOMAIN_SCHEDULER_TURNS>(
@@ -195,7 +195,7 @@ mod recovery {
         scheduler
     }
 
-    fn settle_ordinary(
+    pub(super) fn settle_ordinary(
         scheduler: &mut Scheduler,
         dispatch: cyxia_prototype::domains::tasks::Dispatch,
         actual_ns: u64,
@@ -748,3 +748,7 @@ mod recovery {
         assert!(scheduler.audit_recovery_pool().is_ok());
     }
 }
+
+#[cfg(feature = "unified-cpu-pool")]
+#[path = "support/r712_peer.rs"]
+mod handoff;

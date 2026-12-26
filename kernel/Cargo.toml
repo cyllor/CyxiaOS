@@ -144,6 +144,8 @@ v0303-linux-vm-trial = ["v0303-browser-vm-trial"]
 # existing deployments. A catalog selects an image, never a Cargo flag.
 # The 1 GiB FrameMeta board and extended browser VM retain separate profiles.
 v0303-linux-process-trial = ["v020-production", "cyxia-kernel-core/v0303-linux-process-trial", "cyxia-posix/linux-static", "cyxia-posix/linux-elf"]
+# Optional anonymous RAM backing on signed native PROT_NONE transitions.
+v040-cold-anon = ["v0303-linux-process-trial"]
 # Separate signed source-port owner endpoint and native execution mechanisms.
 # This bounded trial assigns no native syscall or production BrowserProfile.
 v0303-native-owner-trial = ["v0303-linux-process-trial", "v0303-linux-vm-trial", "cyxia-kernel-core/v0303-native-owner-trial", "cyxia-posix/native-owner-trial"]
@@ -337,6 +339,9 @@ v040-ipc-wait-bridge-trial = []
 # the actual generic-timer clock read. No syscall number, result or ABI change;
 # the design stays Proposed and runtime NOT_RUN.
 v040-time-quality-candidate = []
+
+# Plain signed roots only. Missing or unverified deployment supply fences boot.
+v040-signed-window = ["unified-cpu-pool", "cyxia-prototype/unified-cpu-pool", "dep:ed25519-dalek"]
 # Default-off V0.4 F03 candidate: a pure helper translating a validated
 # shared read-only page set to the existing Mapping shape. No caller, syscall,
 # ABI flag or default MapOwned semantics change; design stays NOT_RUN.

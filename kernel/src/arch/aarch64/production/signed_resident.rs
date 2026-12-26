@@ -99,6 +99,8 @@ const fn kernel_metadata_charge() -> usize {
     let bytes = bytes + signed_business::REALTIME_METADATA_BYTES;
     #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + budget_trace::WAIT_TRACE_BYTES;
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+    let bytes = bytes + super::role_loader::RETIREMENT_BYTES;
     #[cfg(cyxia_startup_catalog)]
     let bytes = bytes + core::mem::size_of::<AtomicU64>(); // CPU0 scratch idle request
     #[cfg(all(target_arch = "aarch64", cyxia_startup_catalog, feature = "v0303-native-owner-trial"))]
@@ -410,6 +412,26 @@ pub(super) fn role_entry_pending() -> bool {
 #[cfg(cyxia_business_package)]
 fn local_turn_ready(protected: bool, console_quiescent: bool, timed_demand: bool) -> bool {
     !protected && (console_quiescent || timed_demand)
+}
+
+/// A fixed GENERAL root has neither a periodic release nor a migration
+/// offer. Give it a short burst of probes after the normal service order,
+/// even if the diagnostic frame cycle has not drained. No grant is issued
+/// here. Stop probing at half the EL1 allowance, before worker backpressure.
+#[cfg(cyxia_business_package)]
+fn fixed_general_opportunity(
+    ledger: &Cpu0BudgetLedger,
+    now: u64,
+    next_window: u64,
+    attempts: u8,
+) -> bool {
+    // At most four attempts per role window, including unsuccessful claims.
+    // The previous window cannot authorize extra work before roles run.
+    !cfg!(any(cyxia_business_realtime, cyxia_mobile_roots))
+        && attempts < 4
+        && now / WINDOW_NS + 1 == next_window
+        && ledger.aligned_window() == Some(now / WINDOW_NS)
+        && ledger.kernel_coordination_spent() < KERNEL_COORDINATION_LIMIT_NS / 2
 }
 
 /// Required quiescent boundary for any local signed business turn.
@@ -2873,10 +2895,29 @@ fn recover_role_step(
             if ACTIVE_ROLE_TTBR0.load(Ordering::Acquire) != 0 {
                 return Err(SvcError::Busy);
             }
-            if let RoleStop::Fault { esr, far } = stop {
+            #[cfg(feature = "v0303-domain-budget-trial")]
+            let delegated = super::role_loader::delegated(index);
+            #[cfg(not(feature = "v0303-domain-budget-trial"))]
+            let delegated = false;
+            if !delegated && let RoleStop::Fault { esr, far } = stop {
                 recovery::record_role_failure(old.actor, esr, far)?;
             }
-            retire_stopped_role(index, old).map_err(|_| SvcError::Unauthorized)?;
+            // Only a closed route and verified architectural stop can be
+            // transferred. The old generation stays fenced through TLBI,
+            // payment and collection. Recovery of IPC remains serialized.
+            #[cfg(feature = "v0303-domain-budget-trial")]
+            let transfer = closed;
+            #[cfg(not(feature = "v0303-domain-budget-trial"))]
+            let transfer = false;
+            if !transfer {
+                retire_stopped_role(index, old).map_err(|_| SvcError::Unauthorized)?;
+            }
+            #[cfg(feature = "v0303-domain-budget-trial")]
+            if transfer && !super::role_loader::retire_or_collect(index, old)
+                .map_err(|_| SvcError::Unauthorized)?
+            {
+                return Err(SvcError::Busy);
+            }
             if let Some(objects) = services.objects.as_mut() {
                 // The old root is now invalidated. Keep all receipt custody
                 // inside the recovery grant, before a replacement can load.
@@ -3011,54 +3052,29 @@ pub(super) fn dynamic_dispatch_deferred(now: u64) -> bool {
 const SETTLEMENT_CPU_NS: u64 = 500_000;
 #[cfg(all(cyxia_business_package, feature = "v0303-domain-budget-trial"))]
 pub(super) const DOMAIN_MAILBOX_CPU_NS: u64 = SETTLEMENT_CPU_NS;
+#[cfg(all(cyxia_business_package, feature = "v0303-domain-budget-trial"))]
+pub(super) const DOMAIN_MAILBOX_WALL_NS: u64 = SETTLEMENT_WALL_NS;
 #[cfg(cyxia_business_package)]
 const SETTLEMENT_WALL_NS: u64 = 2_000_000;
-/// A09 W06 candidate admission predicate for the settlement caller. There is
-/// no frozen G1-IF-01 eligibility observation or admission source in this
-/// tree, so every slot is refused. It is called on each attempt and is never
-/// a cached allow. A refusal on a non-CPU0 caller leaves the mailbox PENDING
-/// and is not a resident fault. The default CPU0 recovery does not use this
-/// predicate.
-#[cfg(feature = "unified-cpu-pool")]
-fn settlement_candidate_admitted(_slot: usize) -> bool {
-    false
-}
+/// The foreground ledger belongs to its original owner. Workers settle
+/// under their own scheduler grant, never by borrowing this ledger.
 #[cfg(cyxia_business_package)]
 fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
     if !signed_business::settlement_pending() {
         return Ok(());
     }
+    #[cfg(feature = "unified-cpu-pool")]
+    match cpu::registered_slot() {
+        Some(0) => {}
+        Some(_) => return Ok(()),
+        None => return Err(Error::Denied.into()),
+    }
     let start = budget.sample_gap()?;
     if next_boundary(start.wall)? - start.wall < SETTLEMENT_WALL_NS {
         return Ok(());
     }
-    #[cfg(feature = "unified-cpu-pool")]
-    let charging_cpu = match cpu::registered_slot() {
-        Some(slot) => slot,
-        None => return Err(Error::Denied.into()),
-    };
-    #[cfg(feature = "unified-cpu-pool")]
-    let mut admitted = settlement_candidate_admitted;
-    #[cfg(feature = "unified-cpu-pool")]
-    if charging_cpu != 0 && !admitted(charging_cpu) {
-        // This CPU is not currently qualified to consume a settlement turn.
-        // Do not reserve, claim, apply or fault: leave the record PENDING for
-        // a later qualified consumer. The production ledger remains
-        // CPU0-only, so checking eligibility before reserving also avoids
-        // faulting on a CPU that cannot hold a paid per-CPU turn yet.
-        return Ok(());
-    }
-    #[cfg(not(feature = "unified-cpu-pool"))]
     let grant = match budget.ledger.reserve_kernel_with_wall(
         0, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,
-    ) {
-        Ok(grant) => grant,
-        Err(Error::Exhausted) => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    #[cfg(feature = "unified-cpu-pool")]
-    let grant = match budget.ledger.reserve_kernel_with_wall(
-        charging_cpu, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,
     ) {
         Ok(grant) => grant,
         Err(Error::Exhausted) => return Ok(()),
@@ -3077,18 +3093,11 @@ fn settle_pending_business(budget: &mut Budget) -> Result<(), Fault> {
     #[cfg(not(feature = "unified-cpu-pool"))]
     let result = signed_business::settlement_recovery_step(&mut checkpoint);
     #[cfg(feature = "unified-cpu-pool")]
-    let result = if charging_cpu == 0 {
-        // The frozen default: CPU0 alone keeps the original recovery entry
-        // with its own already-paid Recovery turn.
-        signed_business::settlement_recovery_step(&mut checkpoint)
-    } else {
-        // A09 W06 candidate seam: only a non-CPU0 executing CPU that obtained
-        // its own paid Turn reaches the admitted entry; the supply derives
-        // its class, quota and deadline from that Turn rather than a caller
-        // number. The admission predicate defaults to deny every slot until
-        // G1-IF-01 supplies a real, per-attempt eligibility observation.
-        signed_business::settlement_recovery_admitted(&mut admitted, grant, &mut checkpoint)
-    };
+    let result = signed_business::settlement_recovery_admitted(
+        &mut |slot| slot == 0 && cpu::registered_slot() == Some(slot),
+        grant,
+        &mut checkpoint,
+    );
     // An applied dispatch remains in retained custody if this real service
     // grant cannot settle. Do not publish a receipt or retry the application.
     budget.settle(grant, start, 0)?;
@@ -3897,6 +3906,8 @@ fn run_tasks(
     // completed its mailbox and `cpu0_take` has finished the receipt.
     #[cfg(cyxia_business_package)]
     let mut cpu0_pending: Option<signed_business::Cpu0PendingTurn> = None;
+    #[cfg(cyxia_business_package)]
+    let mut local_attempts = 0;
     loop {
         let now = now_ns();
         let window = now / WINDOW_NS;
@@ -4037,6 +4048,10 @@ fn run_tasks(
                 continuous.limit_optional_reentry = limited;
             }
             next_window = role_window + 1;
+            #[cfg(cyxia_business_package)]
+            {
+                local_attempts = 0;
+            }
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             recovery_schedule.roles_completed(role_window);
             let mut continuations = [false; ROLE_COUNT];
@@ -4408,9 +4423,7 @@ fn run_tasks(
                 cpu0_pending = None;
             }
             if cpu0_pending.is_none() && roster_reported {
-                // Ordinary work waits for the entire evidence cycle. A
-                // timed turn can follow a completed console turn without
-                // waiting for its asynchronous reports to reach the UART.
+                // A queued frame retains its place across a local turn.
                 let console_quiescent = pending.pending() == 0
                     && ready_record.is_none()
                     && !console_reports_pending()
@@ -4437,9 +4450,18 @@ fn run_tasks(
                     || file_pending
                     || arena_pending
                     || control_pending;
-                let timed_demand = signed_business::local_demand(now_ns())
+                let local_now = now_ns();
+                let timed_demand = signed_business::local_demand(local_now)
                     && (cfg!(cyxia_business_realtime) || pending.pending() == 0);
-                if local_turn_ready(protected_pending, console_quiescent, timed_demand)
+                let probe = !protected_pending
+                    && fixed_general_opportunity(&budget.ledger, local_now, next_window, local_attempts)
+                    && !signed_business::cpu0_general_retired()
+                    && signed_business::cpu0_sleep_deadline(boot_epoch)
+                        .is_none_or(|deadline| deadline <= local_now);
+                if probe {
+                    local_attempts += 1;
+                }
+                if local_turn_ready(protected_pending, console_quiescent, timed_demand || probe)
                     && cpu0_general_quiescent()
                 {
                     budget.sample_gap()?;
@@ -4452,6 +4474,18 @@ fn run_tasks(
                         }
                     };
                     budget.finish_cpu0_turn(scheduler_ns)?;
+                }
+                // A failed gate claim also needs a bounded retry. Never
+                // poll a sleeping or retired root, nor duplicate settlement
+                // polling. Retain all earlier independent wake deadlines.
+                if probe && cpu0_pending.is_none() && !signed_business::cpu0_general_retired() {
+                    let after = now_ns();
+                    if fixed_general_opportunity(&budget.ledger, after, next_window, local_attempts)
+                        && signed_business::cpu0_sleep_deadline(boot_epoch)
+                            .is_none_or(|deadline| deadline <= after)
+                    {
+                        wake = wake.min(after.saturating_add(SETTLEMENT_WALL_NS));
+                    }
                 }
             }
             // A blocking Sleep on the local root must not be rounded

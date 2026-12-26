@@ -36,6 +36,9 @@ pub(super) use pool::{AddressSpaceKey, RootDataCharge, VmPool};
 
 #[path = "task_vm/backing.rs"]
 mod backing;
+#[cfg(feature = "v040-cold-anon")]
+#[path = "task_vm/cold.rs"]
+mod cold;
 #[path = "task_vm/mapping_storage.rs"]
 mod mapping_storage;
 use mapping_storage::StoredMapping;
@@ -719,6 +722,8 @@ pub(super) struct VmState {
     // None preserves native RW anonymous behavior. Only the explicit Linux
     // candidate installs a bounded permission interval map in an enrolled slot.
     backings: backing::NativeBackings,
+    #[cfg(feature = "v040-cold-anon")]
+    cold: cold::Slot,
     mapping_authority: u64,
     next_backing_object: u64,
     pending_unmap: Option<PendingUnmap>,
@@ -2504,6 +2509,8 @@ impl Vm<'_> {
                             self.states.get_mut(index, i).unwrap(),
                             &mut self.header.pending_frames,
                         )?;
+                        #[cfg(feature = "v040-cold-anon")]
+                        self.header.cold.finish(index, i, false);
                         if let Some(ticket) = pending.tickets[n] {
                             transitions.finish(
                                 ticket,
@@ -3036,6 +3043,31 @@ impl Vm<'_> {
             )
             .is_err()
         {
+            // An ordinary anonymous first touch may need the last physical
+            // grant held by a clean, now-unmapped snapshot offset. Do not
+            // bypass other budget failures. Retry through the real fault
+            // walker after a bounded release, with fresh usage and authority.
+            if source.is_none()
+                && previous.is_none()
+                && usage.committed_pages == self.budget.limits().committed_pages
+                && self
+                    .budget
+                    .preflight(self.budget_subject, usage, VmUsage::ZERO)
+                    .is_ok()
+                && self.tables.leaf(space, address) == Ok(0)
+            {
+                return matches!(
+                    with_business_ledger(|ledger| {
+                        admit_vm(subject, deadline_ns)?;
+                        self.header.backings.reclaim_idle_snapshot(
+                            ledger,
+                            subject,
+                            self.header.owner,
+                        )
+                    }),
+                    Ok(true) | Err(SvcError::Busy)
+                );
+            }
             // A private upgrade may already own the last clean, immutable
             // copy. Transferring it needs no new data frame. A pruned
             // table path must still pass its ordinary table budget.
@@ -3065,6 +3097,12 @@ impl Vm<'_> {
         // Reserve bounded metadata before requesting a physical frame. A Busy
         // ledger turn leaves no empty row behind; an acquired frame remains
         // recorded through commit failure and owner retirement.
+        #[cfg(feature = "v040-cold-anon")]
+        let cold = self.header.cold.matches(slot, offset);
+        #[cfg(feature = "v040-cold-anon")]
+        if cold && (source.is_some() || !previous.is_some_and(|s| s.has_reserved())) {
+            return false;
+        }
         let defer_anonymous = self.browser_trial() && source.is_none();
         if previous.is_none()
             && self
@@ -3148,6 +3186,17 @@ impl Vm<'_> {
                     })?;
                     state.reserved_committed = true;
                 }
+                #[cfg(feature = "v040-cold-anon")]
+                if cold {
+                    revalidate_vm_make(subject)?;
+                    self.header.cold.read(
+                        ledger,
+                        frame,
+                        subject,
+                        address & !(PAGE as u64 - 1),
+                        asid,
+                    )?;
+                }
                 if let Some(page) = source {
                     if page.kind == BackingKind::FileSnapshot {
                         self.header.backings.fill_snapshot(
@@ -3191,6 +3240,8 @@ impl Vm<'_> {
                 })
                 .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             state.publish_from_pending(mapping, &mut self.header.pending_frames);
+            #[cfg(feature = "v040-cold-anon")]
+            self.header.cold.finish(slot, offset, true);
             Ok(())
         });
         if !state.has_reserved() && state.mapping().is_none() {
@@ -3319,6 +3370,8 @@ impl Vm<'_> {
                     self.states.get_mut(slot, page).unwrap(),
                     &mut self.header.pending_frames,
                 )?;
+                #[cfg(feature = "v040-cold-anon")]
+                self.header.cold.finish(slot, page, false);
                 self.states.remove(slot, page);
                 if bounded {
                     // The original batch/fence remains until its no-work

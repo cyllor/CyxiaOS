@@ -246,28 +246,49 @@ def predicate(expr, facts):
     return None if None in values else not decisive
 
 
-def select_slices(catalog, stage, facts):
+def select_slices(catalog, stage, facts, *, exclusion_sources=None):
     """Resolve only ordinary slices. RT semantic anchors do not enable features."""
     require(stage in ("M0", "M1", "M2", "M3", "M4", "M5"), "unknown engineering stage")
-    require(isinstance(facts, dict) and facts.keys() <= catalog["features"].keys()
+    slices = catalog["slices"]
+    # Direct consumption is an edge fact, never a feature or a way to waive
+    # a required contract. Only the declared pairs have such a predicate.
+    consumption = {f"actual_consumes:{key}:{edge['slice']}"
+                   for key, item in slices.items() for edge in item["contracts"]
+                   if edge["necessity"] == "CONDITIONAL_DIRECT_CONSUMPTION"}
+    require(isinstance(facts, dict) and facts.keys() <= (catalog["features"].keys() | consumption)
             and all(value is None or type(value) is bool for value in facts.values()), "invalid feature facts")
+    if exclusion_sources is None:
+        exclusion_sources = {}
+    require(isinstance(exclusion_sources, dict) and exclusion_sources.keys() <= consumption
+            and all(facts.get(name) is False for name in exclusion_sources), "invalid exclusion sources")
     missing = []
     for name, value in facts.items():
-        if value is True:
+        if value is True and name in catalog["features"]:
             for parent in catalog["features"][name].get("parents", []):
                 require(facts.get(parent) is not False, f"{name} requires {parent}")
                 if facts.get(parent) is None:
                     missing.append([name, parent])
-    slices = catalog["slices"]
     states = {key: predicate(item["selection"], facts)
               for key, item in slices.items() if item["stage"] <= stage}
     selected = [k for k, v in states.items() if v is True]
-    edges, pending = [], []
+    edges, pending, excluded = [], [], {}
     for key in selected:
         for edge in slices[key]["contracts"]:
             condition = predicate(edge["when"], facts)
             target = edge["slice"]
             if condition is False:
+                if edge["necessity"] != "CONDITIONAL_DIRECT_CONSUMPTION":
+                    continue
+                name = f"actual_consumes:{key}:{target}"
+                source = exclusion_sources.get(name)
+                if (isinstance(source, dict) and source.get("owner") == slices[key]["owner"]
+                        and all(isinstance(source.get(k), str) and source[k].strip()
+                                for k in ("reason", "scope", "source_identity"))):
+                    excluded[name] = source
+                else:
+                    # An unsupported denial of consumption is unknown, even
+                    # if the target feature was independently disabled.
+                    pending.append([key, target])
                 continue
             if condition is None or states.get(target) is None:
                 pending.append([key, target])
@@ -276,4 +297,5 @@ def select_slices(catalog, stage, facts):
                         f"missing required slice: {key} -> {target}")
                 edges.append([key, target, edge["role"]])
     return dict(stage=stage, facts=facts, selected=selected, unresolved=[k for k, v in states.items() if v is None],
-                missing_parents=missing, dependencies=edges, unresolved_dependencies=pending, exit="NOT_RUN")
+                missing_parents=missing, dependencies=edges, unresolved_dependencies=pending,
+                excluded_dependencies=excluded, exit="NOT_RUN")

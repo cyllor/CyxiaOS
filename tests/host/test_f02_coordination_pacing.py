@@ -230,7 +230,13 @@ class CoordinationPacingReplay(unittest.TestCase):
         # CPU0 publishes the same gate for both kinds of catalog. A mixed
         # RT image must classify the root before withholding any work.
         self.assertRegex(flat, r"#\[cfg\(all\(cyxia_business_package, cyxia_startup_catalog\)\)\]\s*pace_dynamic_dispatch\(&budget\.ledger, now\)\?;")
-        self.assertRegex(business_flat, r"#\[cfg\(all\(cyxia_business_package, cyxia_startup_catalog, not\(cyxia_business_realtime\)\)\)\]\s*if super::signed_resident::dynamic_dispatch_deferred\(now_ns\(\)\)")
+        self.assertRegex(
+            business_flat[business_flat.index("pub(crate) fn worker("):],
+            r"#\[cfg\(all\(\s*cyxia_business_package, cyxia_startup_catalog, "
+            r"not\(cyxia_business_realtime\)\s*\)\)\]\s*"
+            r"if super::signed_resident::dynamic_dispatch_deferred\(now_ns\(\)\) "
+            r"\{ drop\(permit\); poll_later\(\); continue; \}",
+        )
         self.assertRegex(flat, r"#\[cfg\(all\(cyxia_business_package, cyxia_startup_catalog\)\)\] static DYNAMIC_DISPATCH_RESUME_NS")
         self.assertIn("native_turn::defer_general(", business_flat)
         self.assertLess(business_flat.index("native_turn::defer_general("),

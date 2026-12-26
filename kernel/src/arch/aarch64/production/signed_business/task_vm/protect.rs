@@ -340,6 +340,19 @@ impl Vm<'_> {
         }
         let slot = pending.receipt.region;
         let region = self.regions[slot].ok_or(Errno::Stale)?;
+        // Only the bounded private VM has a qualified RAM slot. Shared,
+        // fork/JIT-capable and extended-owner profiles retain residency.
+        #[cfg(feature = "v040-cold-anon")]
+        let allow_cold = !cfg!(feature = "v0303-native-owner-trial")
+            && pending.protection == Protection::None
+            && self.regions.backing(slot).is_none()
+            && self.header.cold.ram_available()
+            && self
+                .preflight_budget(VmUsage {
+                    committed_pages: 1,
+                    ..VmUsage::ZERO
+                })
+                .is_ok();
         let may_make = managed(with_business_ledger(|ledger| {
             with_transitions(|transitions| {
                 // Check the whole batch before any make, pin release or finish.
@@ -401,6 +414,14 @@ impl Vm<'_> {
                 {
                     let previous = self.states.get(slot, offset).unwrap().mapping().unwrap();
                     let next = previous.protected(protection, *self.regions.backing(slot));
+                    #[cfg(feature = "v040-cold-anon")]
+                    let cold_target = if may_make && allow_cold {
+                        self.try_cold_write(ledger, &pending, offset, previous)
+                    } else {
+                        None
+                    };
+                    #[cfg(feature = "v040-cold-anon")]
+                    let next = next.filter(|_| cold_target.is_none());
                     self.tables
                         .with_leaf(ledger, region.start() + offset, |ledger, entry| {
                             if let Some(mapping) = next.filter(|mapping| mapping.present) {
@@ -445,6 +466,15 @@ impl Vm<'_> {
                         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     let state = self.states.get_mut(slot, offset).unwrap();
                     state.set_mapping(next);
+                    #[cfg(feature = "v040-cold-anon")]
+                    if let Some(target) = cold_target {
+                        state.hold_reserved(target, &mut self.header.pending_frames);
+                        state.reserved_committed = false;
+                        // The old leaf, mapping and pin are all gone. Keep
+                        // the new target charged across later refaults.
+                        reclaim(ledger, previous.frame).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        self.header.cold.publish();
+                    }
                     if next.is_none() && !state.has_reserved() {
                         self.states.remove(slot, offset);
                     }

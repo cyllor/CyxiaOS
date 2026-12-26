@@ -1,0 +1,42 @@
+slice,definition,symbol,caller_source,caller,limitation
+F01-D1.1,kernel/src/arch/aarch64/smp/cpu_inventory.rs,register,kernel/src/arch/aarch64/smp.rs,register_execution_cpu,固定平台逐核登记，尚缺全部设备和时钟事实
+F01-D1.2,kernel/src/arch/aarch64/smp/cpu_inventory.rs,seal,kernel/src/arch/aarch64/smp.rs,bring_up_production,固定四核发布，其他平台需独立取证
+F01-D2.1,crates/kernel-core/src/security/hal_capability_v040.rs,TopologyView::eligibility,kernel/src/arch/aarch64/smp/cpu_inventory.rs,seal,逐核资格读取，未证明迁核及异构执行
+F01-D4.1,kernel/src/arch/aarch64/smp/cpu_inventory.rs,lookup,kernel/src/arch/aarch64/smp/cpu_inventory.rs,context,启动目录稳定读取，未证明动态代际回收
+F02-D1.1,kernel/src/arch/aarch64/production/signed_business/task_services.rs,spawn,kernel/src/arch/aarch64/production/signed_business/task_services.rs,native_syscall,限签名任务服务子任务，未覆盖全部生命周期
+F02-D2.1,kernel/src/arch/aarch64/production/signed_business/task_services.rs,wake,kernel/src/arch/aarch64/production/signed_business.rs,worker,限启用任务服务的工作核，未证明跨核有限推进
+F03-D1.1,kernel/src/arch/aarch64/production/signed_business/task_vm.rs,fault,kernel/src/arch/aarch64/production/signed_business/task_services.rs,fault,限现有任务地址空间故障处理，未覆盖全部页表变更
+F04-D1.1,kernel/src/arch/aarch64/production/signed_syscalls.rs,send,kernel/src/arch/aarch64/production/signed_syscalls.rs,dispatch,限原生签名角色有界消息
+F04-D2.1,crates/kernel-core/src/security/ipc_wait_bridge_v040.rs,enroll_blocking_recv,kernel/src/arch/aarch64/production/signed_syscalls.rs,receive,限阻塞接收登记，未证明全部竞态
+F04-D3.1,kernel/src/arch/aarch64/production/signed_syscalls.rs,receive,kernel/src/arch/aarch64/production/signed_syscalls.rs,dispatch,限原生接收，未证明其他完成通道
+F04-D4.1,crates/kernel-core/src/security/ipc_wait_bridge_v040.rs,acknowledge_and_retire,kernel/src/arch/aarch64/production/signed_syscalls.rs,receive,限完成确认回收，未证明全部取消供给
+F05-D1.1,kernel/src/arch/aarch64/production/signed_business/file_owner/execution_bridge.rs,poll_open_execution,kernel/src/arch/aarch64/production/signed_business/task_services/dynamic_runtime.rs,dynamic_boot_step,限文件执行打开，未证明普通 FD 全生命周期
+F05-D4.1,kernel/src/arch/aarch64/production/signed_business/file_owner/durable.rs,sync_file,kernel/src/arch/aarch64/production/signed_business/file_owner/durable.rs,turn,限文件同步，未证明整卷掉电一致性
+F09-D1.1,crates/kernel-core/src/v0302/time_quality_v040.rs,observe_signed,kernel/src/arch/aarch64/production/signed_resident/activity.rs,accept_counter,限签名计数器质量，跨核误差边界未校准
+F09-D1.2,kernel/src/arch/aarch64/production/signed_resident.rs,wait_until,kernel/src/arch/aarch64/production/signed_resident.rs,idle_until,限已有空闲等待时钟域
+F09-D2.1,kernel/src/arch/aarch64/production/signed_syscalls.rs,receive_deadline,kernel/src/arch/aarch64/production/signed_resident.rs,run_tasks,限接收超时扫描，未证明通用定时器关闭
+F09-D3.1,kernel/src/arch/aarch64/production/signed_business.rs,turn_deadline,kernel/src/arch/aarch64/production/signed_business.rs,worker,限单轮截止时间，干扰上界未测
+F10-D1.1,crates/kernel-core/src/control_plane/cost_observation_v040.rs,observe,kernel/src/arch/aarch64/production/signed_resident/activity.rs,update,限活动成本观察，未证明逐任务归因
+F10-D2.1,crates/kernel-core/src/control_plane/energy_policy_v040.rs,limit_reentry,kernel/src/arch/aarch64/production/signed_resident/activity.rs,update,限重入限制，平台预算阈值未冻结
+F11-D1.2,kernel/src/arch/aarch64/production/role_loader.rs,detached_role,kernel/src/arch/aarch64/production/signed_resident.rs,load_signed_roles,限冷关闭载入分支，未证明零额外开销
+F11-D4.1,crates/kernel-core/src/control_plane/role_manifest_v0199.rs,validated_boot_lifecycle,kernel/src/arch/aarch64/production/signed_resident.rs,run_tasks,限角色生命周期校验，未证明热切换
+F12-D1.1,kernel/src/arch/aarch64/production/signed_business/completion_supply.rs,admission_reserve_ns,kernel/src/arch/aarch64/production/signed_business/completion_supply.rs,admission_budget_ns,限调度预算预留，未覆盖所有资源类别
+F12-D1.2,kernel/src/arch/aarch64/production/signed_business/completion_supply.rs,admission_budget_ns,kernel/src/arch/aarch64/production/signed_business.rs,prepare,限签名工作准入，未证明全局余量
+F12-D2.1,crates/prototype/src/domains/tasks/scheduler.rs,settle_dispatch,kernel/src/arch/aarch64/production/signed_business/completion_supply.rs,settle,限调度结算，非全项联合账本
+F12-D3.1,kernel/src/arch/aarch64/production/signed_business/completion_supply.rs,admission_completion_ns,kernel/src/arch/aarch64/production/signed_business/completion_supply.rs,dispatch,限完成预算，未证明时间窗全量可调度性
+F12-D4.1,kernel/src/arch/aarch64/production/signed_business/completion_supply.rs,cancel_prepayment,kernel/src/arch/aarch64/production/signed_business.rs,worker,限预付取消，未证明所有停止条件
+F13-D1.1,crates/kernel-core/src/security/cap_validate_bridge_v040.rs,NativeViewCandidateGate::admit,kernel/src/arch/aarch64/production/signed_control/native.rs,read_snapshot,限原生视图授权
+F13-D2.1,kernel/src/arch/aarch64/production/signed_business/task_services/child_admission.rs,check_entry,kernel/src/arch/aarch64/production/signed_business/task_services.rs,drive_child,限原生子任务入口，未证明完整隔离
+F13-D3.1,crates/kernel-core/src/security/cap_validate_bridge_v040.rs,NativeViewCandidateGate::revoke,kernel/src/arch/aarch64/production/signed_control/native.rs,withdraw_view,限原生视图撤销，未证明跨域停止
+F13-D4.1,crates/kernel-core/src/security/cap_creation_audit_v1.rs,project_for,kernel/src/arch/aarch64/production/signed_syscalls.rs,revoke,限本次启动审计投影，未证明跨启动保留
+F14-D1.1,kernel/src/arch/aarch64/production/signed_syscalls.rs,edge,kernel/src/arch/aarch64/production/signed_syscalls.rs,send,限 IPC 发送事件，未证明全链路无损
+F14-D2.1,kernel/src/arch/aarch64/production/signed_syscalls.rs,observe,kernel/src/arch/aarch64/production/signed_syscalls.rs,dispatch,限系统调用等待观察，未证明精确唤醒时刻
+F14-D3.1,kernel/src/arch/aarch64/production/signed_resident.rs,recover_role_step,kernel/src/arch/aarch64/production/signed_resident.rs,recover_one_role,限单角色恢复，未证明全部跨核接手
+F14-D4.1,kernel/src/arch/aarch64/production/signed_business/realtime/observation.rs,try_deliver,kernel/src/arch/aarch64/production/signed_business/realtime.rs,queue_trace,仅有界实时事件输出，普通外部可见完成仍待实测
+F15-D1.1,tools/r712_catalog.py,checked_inputs,tools/r712_catalog.py,load_design,仅校验设计原件，缺实际候选平台闭合
+F15-D2.1,tools/verify_r712_consumer.py,select,tools/verify_r712_consumer.py,resolve_plan,仅条件解释，正式 Judge 未绑定
+F15-D2.2,tools/verify_r712_consumer.py,resolve_plan,tools/verify_r712_consumer.py,main,仅解析切片计划，未作出口判定
+F15-D3.1,tools/verify_r712_consumer.py,default_measurements,tools/verify_r712_consumer.py,replay_default,仅基线字段提取，成本预算未冻结
+F15-D3.2,tools/verify_r712_consumer.py,check_signed_inputs,tools/verify_r712_consumer.py,replay_default,仅原始签名构建核对，未证明普通程序完成
+F15-D4.1,tools/r712_work_packages.py,plan,tools/r712_work_packages.py,collect,仅宿主计划，未绑定正式 CI 凭据
+F15-D4.2,tools/r712_work_packages.py,replay,tools/r712_work_packages.py,collect,仅宿主回执一致性，无外部来源认证

@@ -1,12 +1,7 @@
-//! Pure host model for the R7.10 AR79-04 cold anonymous refill states.
-//!
-//! Memory::reserve_cold/restore_cold opt in to this K/W bookkeeping and
-//! copy completed content into an ordinary private frame. This module does
-//! not own page tables, TLB/cache invalidation, real backing content, ABI
-//! fault codes or the expected handlers. `F05` backing, `F08` real I/O and
-//! stop, `F12` protection and `F14` fault results are not connected. Callers
-//! supply every state-changing fact, so this is a negative-testable host slice
-//! for the Proposed R7.10 candidate, not a runtime or formal gate result.
+//! Bounded bookkeeping for the R7.12 AR79-04 cold anonymous refill states.
+//! The signed VM's optional private RAM backend supplies actual page contents and
+//! synchronous retirement. External backends must establish those facts
+//! themselves. Neither path implies persistent storage or device I/O.
 //!
 //! K is `ColdKey`; at most one real read is in flight per K. W is
 //! `ColdWaiterKey`; every legal mapping keeps its own authorization and final
@@ -14,10 +9,12 @@
 //! content was installed, never a made-up zero page.
 
 use super::Error;
+mod ram;
+pub use ram::ColdRam;
 
-/// Bounded K records in this host model.
+/// Bounded K records per refill owner.
 pub const MAX_COLD_ENTRIES: usize = 8;
-/// Bounded W records (the FAULT_WAIT join queue) in this host model.
+/// Bounded W records (the FAULT_WAIT join queue) per refill owner.
 pub const MAX_COLD_WAITERS: usize = 4;
 
 /// Physical backing key `K = (backing_id, backing_gen, slot_id, slot_gen,
@@ -199,7 +196,7 @@ struct ColdWaiter {
     notified: bool,
 }
 
-/// Bounded pure model of `NONRESIDENT` fault admission, single-flight read
+/// Bounded bookkeeping for `NONRESIDENT` fault admission, single-flight read
 /// and per-W finalization. A `ColdReadTicket` is the only capability that can
 /// complete a read; a `ColdWaiterKey` is the only capability that can cancel
 /// or finalize that waiter.
@@ -216,7 +213,7 @@ pub struct ColdRefill {
 }
 
 impl ColdRefill {
-    pub fn new(limits: ColdResources) -> Self {
+    pub const fn new(limits: ColdResources) -> Self {
         Self {
             limits,
             entries: [None; MAX_COLD_ENTRIES],

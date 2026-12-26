@@ -249,3 +249,23 @@ fn cold_binding_requires_the_entire_boot_resource_and_the_registered_bus_identit
         facts.device(address)
     );
 }
+
+#[cfg(feature = "unified-cpu-pool")]
+#[test]
+fn role_placement_observes_the_sealed_context_subset_without_cpu_zero() {
+    use cyxia_kernel_core::control_plane::role_manifest_v0199::ControlCpuMembership;
+    let facts = BootInventory::new();
+    assert_eq!(facts.context_mask(), 0);
+    assert!(facts.register(0, 0, FREQ, FULL | (0xff << 16), 0));
+    assert!(facts.register(1, SECOND, FREQ, FULL, 0));
+    assert_eq!(facts.context_mask(), 0);
+    assert!(facts.seal(&boot(), 3));
+    let membership = ControlCpuMembership::from_mask(3, facts.context_mask()).unwrap();
+    assert_eq!(membership.mask(), 2);
+    assert!(membership.admits_cpu(2, 1));
+    assert!(!membership.admits_cpu(3, 1));
+    assert!(!membership.admits_cpu(2, 0));
+    assert!(facts.context(0, 0).is_none());
+    assert!(facts.context(1, SECOND).is_some());
+    assert!(facts.context(1, 0).is_none());
+}

@@ -45,7 +45,7 @@ pub(super) const fn admission_completion_ns() -> u64 {
 // identities. Neither is derived from the other or from a user observation.
 // A topology that allows slot reuse would need a retained instance token.
 #[cfg(feature = "unified-cpu-pool")]
-fn unified_qualification_allows(slot: usize, placement: CpuLayout) -> bool {
+pub(super) fn unified_qualification_allows(slot: usize, placement: CpuLayout) -> bool {
     if slot >= u64::BITS as usize
         || !super::on_signed_cpu(slot)
         || !super::is_live_epoch(placement.generation)
@@ -84,6 +84,12 @@ pub(super) fn dispatch(
     if !unified_qualification_allows(slot, placement) {
         // A paired deployment cannot retry through an uncharged turn.
         // Old grants remain collectible by the original settlement path.
+        return Ok(None);
+    }
+    #[cfg(feature = "v040-signed-window")]
+    // SAFETY: the signed dispatch owner exclusively holds the scheduler
+    // gate. A stale window may block new work, never an old settlement.
+    if !unsafe { super::window_owner::qualify(scheduler, placement.generation, now, false) } {
         return Ok(None);
     }
     let Some(pair) = scheduler.dispatch_with_completion_reserve(

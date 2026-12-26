@@ -451,8 +451,8 @@ def decode(raw):
     return result
 
 
-def reference_topology(transcript, events):
-    """Bind this fixed boot to the final stopped VM, never to an EL0 CPU claim."""
+def stopped_reference_cpus(transcript):
+    """Read the stopped QMP inventory. Callers must separately verify MTTCG threads."""
     # Qmp.execute has a single outstanding numbered request. A partial-frame
     # stop may resume; only the final stop can supply the topology evidence.
     pending = None
@@ -498,7 +498,7 @@ def reference_topology(transcript, events):
             pending = None
     require(stopped and pending in (None, "quit") and cpus is not None and len(cpus) == 4,
             "missing four-vCPU reference inventory")
-    indices, threads = set(), set()
+    indices = set()
     for cpu in cpus:
         require(isinstance(cpu, dict) and cpu.get("target") == "aarch64"
                 and cpu.get("qom-type") == "cortex-a53-arm-cpu"
@@ -506,8 +506,20 @@ def reference_topology(transcript, events):
                 and type(cpu.get("thread-id")) is int and cpu["thread-id"] > 0,
                 "invalid reference CPU")
         indices.add(cpu["cpu-index"])
-        threads.add(cpu["thread-id"])
-    require(len(indices) == len(threads) == 4, "duplicate CPU or shared MTTCG thread")
+    require(len(indices) == 4, "duplicate CPU or shared MTTCG thread")
+    return cpus
+
+
+def reference_topology(transcript, events):
+    """Bind this fixed boot to the final stopped VM, never to an EL0 CPU claim."""
+    cpus = stopped_reference_cpus(transcript)
+    require(len({cpu["thread-id"] for cpu in cpus}) == 4, "duplicate CPU or shared MTTCG thread")
+    return reference_roster(cpus, events)
+
+
+def reference_roster(cpus, events):
+    """Check guest admission against the already verified stopped inventory."""
+    indices = {cpu["cpu-index"] for cpu in cpus}
     online = sum(1 << i for i in indices)
     boot = [r[1:] for r in events if r[0] == "SMP_BOOT_OK"]
     roster = [r[1:] for r in events if r[0] == "V020_SIGNED_BUSINESS_READY"]
@@ -1874,7 +1886,8 @@ def record_qemu_timer_trace(path, result, output):
     return info
 
 
-def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_plane="off"):
+def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_plane="off", *,
+            darwin_diagnostic=False):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
     from v020_production_qemu import qemu_args, shutdown
@@ -1882,6 +1895,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     from verify_v13_storage_faults import copy_sparse
     from verify_smp import boot_ram_mib
     import v020_g1_genesis as genesis
+
+    if darwin_diagnostic:
+        import sys
+        require(sys.platform == "darwin" and (case, control_plane) == ("periodic", "off"),
+                "Darwin diagnostic only supports periodic OFF")
+        import qemu_darwin_threads
+        snapshots = []
 
     output.mkdir()
     locations = probe_locations(kernel)
@@ -1942,6 +1962,9 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
               "kernel_sha256": digest(kernel), "qemu_sha256": digest(qemu_binary),
               "probe_locations": locations, "hardware_qualification": False, "formal_verdict": False,
               "host_telemetry": dict(HOST_TELEMETRY)}
+    if darwin_diagnostic:
+        require(command[command.index("-accel") + 1] == "tcg,thread=multi", "expected MTTCG")
+        result.update(darwin_diagnostic=True, linux_treatment="NOT_RUN")
     raw_serial, serial, events, probes = bytearray(), bytearray(), [], {}
     decoder = FrameDecoder()
     proc = transport = qmp = pid = None
@@ -1990,13 +2013,15 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             transport = PipeTransport(proc)
             qmp = Qmp(transport, deadline=deadline)
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
-            if pid is not None:
+            if not darwin_diagnostic and pid is not None:
                 result["qemu_thread_nice_after_greeting"] = thread_nice_snapshot(pid)
             qmp.execute("qmp_capabilities")
             # From here on the vCPUs exist and the guest has been running; the
             # flag means the registered observation window was entered.
             result["guest_execution"] = True
-            if pid is not None:
+            if darwin_diagnostic:
+                snapshots.append(qemu_darwin_threads.snapshot(pid))
+            elif pid is not None:
                 result["qemu_capabilities_monotonic"] = time.monotonic()
                 if not renice_main_after_vcpu_ready(pid, result):
                     raise TreatmentInvalidFailure("main-only renice was not verified")
@@ -2136,13 +2161,20 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     qmp.execute("query-status")
                     qmp.execute("query-cpus-fast")
                     observed = decode(bytes(raw_serial))
-                    result["topology"] = reference_topology(qmp.transcript, observed)
+                    if darwin_diagnostic:
+                        snapshots.append(qemu_darwin_threads.snapshot(pid))
+                        cpus = stopped_reference_cpus(qmp.transcript)
+                        tids = qemu_darwin_threads.verify(cpus, snapshots)
+                        result["topology"] = dict(reference_roster(cpus, observed), darwin_tcg_tids=tids)
+                    else:
+                        result["topology"] = reference_topology(qmp.transcript, observed)
                     verdict = judge_guest_contract(check, observed, case, control_plane)
                     probe_results = {slot: judge_guest_contract(
                         verify_probe, value, case,
                         verdict["completed_jobs"] if slot == RT_PROBE_SLOT else 1,
                         slot=slot) for slot, value in probes.items()}
-                    result.update(status="PASS", verdict=verdict, probes=probe_results)
+                    result.update(status="OBSERVED" if darwin_diagnostic else "PASS",
+                                  verdict=verdict, probes=probe_results)
                     break
                 require(proc.poll() is None, "QEMU exited before the registered outcome")
                 if host_sched is not None:
@@ -2167,7 +2199,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         finally:
             if qmp:
                 qmp.deadline = None
-            if pid is not None and proc is not None and proc.poll() is None:
+            if not darwin_diagnostic and pid is not None and proc is not None and proc.poll() is None:
                 result["qemu_thread_nice_before_shutdown"] = thread_nice_snapshot(pid)
             if host_sched is not None:
                 host_sched.observe(phase="shutdown")
@@ -2185,7 +2217,10 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                            "corrupt": decoder.corrupt, "pending_bytes": len(decoder.buffer)}
     result["serial_sha256"] = sha256(raw_serial).hexdigest()
     result["probe_sha256"] = {slot: sha256(value).hexdigest() for slot, value in probes.items()}
-    if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
+    if darwin_diagnostic:
+        write_json(output / "darwin-threads.json", snapshots)
+        result["darwin_threads_sha256"] = digest(output / "darwin-threads.json")
+    if result["status"] in ("PASS", "OBSERVED") and (result.get("qemu_exit") != 0 or decoder.buffer):
         result.update(status="FAIL", error="QEMU shutdown or final UART extent differs",
                       failure_class=EVIDENCE_INCONCLUSIVE)
     if host_sched is not None:

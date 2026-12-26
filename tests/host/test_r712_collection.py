@@ -31,11 +31,43 @@ OK
 
 
 class CollectorTests(unittest.TestCase):
+    def test_plan_covers_unmapped_inputs_even_while_already_dirty(self):
+        # A Rust module used by the target need not be a package's representative entry.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            module = root / "crates/example/src/owner.rs"
+            module.parent.mkdir(parents=True)
+            module.write_text("fn owner() {}")
+            first = wp.host_source_digest(root)
+            subprocess.run(["git", "add", "crates"], cwd=root, check=True)
+            self.assertEqual(wp.host_source_digest(root), first)
+            module.write_text("fn owner() { changed() }")
+            second = wp.host_source_digest(root)
+            self.assertNotEqual(first, second)
+            helper = root / "tools/probe.py"
+            helper.parent.mkdir()
+            helper.write_text("pass")
+            self.assertNotEqual(second, wp.host_source_digest(root))
+            helper.unlink()
+            capture = root / "tests/fixtures/serial.bin"
+            capture.parent.mkdir(parents=True)
+            capture.write_bytes(b"raw")
+            self.assertNotEqual(second, wp.host_source_digest(root))
+            capture.unlink()
+            (root / "artifacts").mkdir()
+            (root / "artifacts/log").write_text("new output")
+            self.assertEqual(second, wp.host_source_digest(root))
+            module.unlink()
+            with self.assertRaisesRegex(ValueError, "missing or linked"):
+                wp.host_source_digest(root)
+
     def test_exact_tests_for_every_package(self):
         plan = wp.plan([])
         self.assertEqual(len(plan["packages"]), 60)
         self.assertEqual(plan["runtime"], "NOT_RUN")
         self.assertFalse(plan["formal_verdict"])
+        self.assertEqual(plan["checkout"]["host_source_sha256"], wp.host_source_digest(wp.ROOT))
         self.assertEqual(set(plan["batches"]), {
             "python", "default", "all-features", "unified-cpu-pool",
             "v040-cap-validate-bridge-trial",

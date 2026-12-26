@@ -4,8 +4,8 @@
 //! partition and the `S + U + F_new <= C_W^lo` window gate of
 //! `docs/design/v0.4/r7.10/modules/F12_Resource_Ledger.md` (R7.9/R7.10).
 //! It is **not** the complete F12 resource ledger. No default scheduler,
-//! signed_business, admission, accounting or syscall path calls it. Only the
-//! explicit, default-off prototype feature adapter
+//! admission, accounting or syscall path calls it. The default-off signed
+//! business window owner uses the prototype feature adapter
 //! (`Scheduler::new_with_window_ledger` / `attach_window_ledger` /
 //! `rotate_window_ledger` in `crates/prototype`) invokes [`WindowLedger::admit`]
 //! for ordinary thread admission and mirrors the same ordinary thread's
@@ -13,7 +13,8 @@
 //! Empty rotation and explicit transfer require a registered successor.
 //! The shared adapter can also carry original prepaid completion turns
 //! after exact business stop and settlement. Custody stays with its owner.
-//! No signed caller attaches such a window. No formal gate is
+//! Signed publication can renew inactive shared promises with an independently
+//! attested supply through Scheduler::publish_shared_window. No formal gate is
 //! promoted: the design remains Proposed and its runtime evidence NOT_RUN. No
 //! real supply or real service measurement is fabricated here; all concrete
 //! numbers used by the tests are arithmetic vectors only.

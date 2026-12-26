@@ -293,6 +293,14 @@ mod unified_slots;
 #[cfg(cyxia_completion_supply)]
 #[path = "signed_business/completion_supply.rs"]
 mod completion_supply;
+#[cfg(all(feature = "v040-signed-window", not(cyxia_completion_supply)))]
+compile_error!("v040-signed-window requires paired plain signed roots");
+#[cfg(feature = "v040-signed-window")]
+#[path = "signed_business/window_certificate.rs"]
+mod window_certificate;
+#[cfg(feature = "v040-signed-window")]
+#[path = "signed_business/window_owner.rs"]
+mod window_owner;
 // W08 default-off candidate: protected eligibility route-adapter seam for the
 // settlement wake hint. The legacy WAKE_TARGETS route and SGI numbers are not
 // changed; the candidate branch runs only when the seam has an input.
@@ -303,6 +311,8 @@ mod wake_route_candidate;
 // bounded wait attribution probe as one preallocated settlement table.
 pub(super) const SETTLEMENT_METADATA_BYTES: usize = {
     let fixed = settlement::METADATA_BYTES + core::mem::size_of_val(&CPU_FACTS);
+    #[cfg(feature = "v040-signed-window")]
+    let fixed = fixed + window_owner::METADATA_BYTES;
     #[cfg(cyxia_mobile_roots)]
     {
         fixed + pool::METADATA_BYTES
@@ -330,9 +340,9 @@ pub(super) fn settlement_recovery_step(
 /// CPU's paid Recovery reservation: `ServiceSupply::from_grant` derives the
 /// class, quota, deadline and CPU binding from it, and rejects an underfunded
 /// or non-Recovery turn. Settlement still never replaces the ledger's payment
-/// authority. `admitted` is re-evaluated on every attempt and the sole
-/// production caller supplies a default-deny predicate until a frozen
-/// G1-IF-01 eligibility observation exists. An ineligible executing CPU
+/// authority. The foreground caller rechecks its ledger owner on every
+/// attempt. Other workers use their own scheduler supply, independently
+/// of this resident ledger. An ineligible executing CPU
 /// returns `Ok(None)` without claiming or applying and leaves PENDING custody
 /// for a later qualified consumer; a missing slot or invalid/foreign/zero
 /// supply remains `Unauthorized`.
@@ -551,6 +561,8 @@ const LINUX_SIGNATURE: &[u8; 64] = include_bytes!(concat!(
 ));
 
 pub(super) struct ApprovedPackage {
+    #[cfg(feature = "v040-signed-window")]
+    window: window_certificate::Certificate,
     config: [u8; 32],
     digest: [u8; 32],
     #[cfg(cyxia_business_realtime)]
@@ -789,6 +801,11 @@ pub(super) fn authorize(
         grant
     };
     Ok(ApprovedPackage {
+        #[cfg(feature = "v040-signed-window")]
+        window: {
+            prepay()?;
+            window_owner::authorize(config.digest(), digest)?
+        },
         config: config.digest(),
         digest,
         #[cfg(cyxia_business_realtime)]
@@ -1770,6 +1787,11 @@ pub(super) fn prepare(
         group
     };
     try_scheduler(|scheduler| {
+        #[cfg(feature = "v040-signed-window")]
+        // SAFETY: try_scheduler exclusively owns the scheduler and supply.
+        if !unsafe { window_owner::stage(package.window) } {
+            return Err(cyxia_prototype::domains::Error::Conflict);
+        }
         if PREPARED.load(Ordering::Relaxed) == 0 {
             scheduler.register_group(ordinary_group)?;
         }
@@ -2023,6 +2045,11 @@ pub(super) fn open(policy: &ConfirmedBootPolicy<'_>) -> Result<u64, Error> {
         }
         #[cfg(feature = "v0303-domain-budget-trial")]
         scheduler_domain::attach(scheduler, epoch)?;
+        #[cfg(feature = "v040-signed-window")]
+        // SAFETY: the gate is exclusive and EPOCH has not been released.
+        if !unsafe { window_owner::qualify(scheduler, epoch, now_ns(), true) } {
+            return Err(Error::Denied);
+        }
         Ok::<(), Error>(())
     })
     .ok_or(Error::Busy)??;

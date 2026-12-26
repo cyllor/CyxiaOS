@@ -1607,11 +1607,11 @@ class CaptureFailureClassificationTests(unittest.TestCase):
         self.fixture.mkdir()
 
     def capture(self, payload=b"", *, early_exit=False, control_plane="on",
-                case="periodic", pid=None):
+                case="periodic", pid=None, darwin_diagnostic=False):
         from tools import verify_v0303_realtime_default as verifier
         clock = [0.0]
         proc_pid = pid
-        cpus = [{"cpu-index": i, "thread-id": 100 + i, "target": "aarch64",
+        cpus = [{"cpu-index": i, "thread-id": pid if darwin_diagnostic else 100 + i, "target": "aarch64",
                  "qom-type": "cortex-a53-arm-cpu"} for i in range(4)]
 
         class Qmp:
@@ -1662,7 +1662,7 @@ class CaptureFailureClassificationTests(unittest.TestCase):
                 patch("v020_g1_genesis.verify_image"), \
                 patch("verify_v13_storage_faults.copy_sparse"), \
                 patch("v020_production_qemu.qemu_args",
-                      return_value=["qemu-system-aarch64", "-m", "128M"]), \
+                      return_value=["qemu-system-aarch64", "-m", "128M", "-accel", "tcg,thread=multi"]), \
                 patch("v020_production_qemu.shutdown"), \
                 patch("verify_smp.boot_ram_mib", return_value=256), \
                 patch("qmp_stdio.PipeTransport", return_value=Transport()), \
@@ -1675,7 +1675,29 @@ class CaptureFailureClassificationTests(unittest.TestCase):
                       side_effect=lambda: clock[0]), \
                 patch("tools.verify_v0303_realtime_default.time.sleep", side_effect=sleep):
             return verifier.capture(self.qemu, self.source, self.kernel, self.fixture,
-                                    self.root / "capture", case, control_plane)
+                                    self.root / "capture", case, control_plane,
+                                    darwin_diagnostic=darwin_diagnostic)
+
+    def test_darwin_periodic_diagnostic_never_promotes_the_linux_trial(self):
+        snapshots = [{"pid": 4242, "monotonic_ns": t,
+                      "threads": [{"name": f"CPU {i}/TCG", "tid": 8000 + i, "cpu_ns": t}
+                                  for i in range(4)]} for t in (100, 200)]
+        with patch("qemu_darwin_threads.snapshot", side_effect=snapshots), patch("sys.platform", "darwin"):
+            result = self.capture(uart(lossy(lost=2)), control_plane="off",
+                                  pid=4242, darwin_diagnostic=True)
+        self.assertEqual(result["status"], "OBSERVED")
+        self.assertFalse(result["formal_verdict"])
+        self.assertEqual(result["linux_treatment"], "NOT_RUN")
+        self.assertEqual(result["topology"]["darwin_tcg_tids"], list(range(8000, 8004)))
+        self.assertEqual(result["verdict"]["completed_jobs"], MINIMUM_JOBS)
+        self.assertNotIn("qemu_treatment_valid", result)
+
+    def test_periodic_diagnostic_rejects_linux_and_different_workloads(self):
+        for platform, control, case in (("linux", "off", "periodic"), ("darwin", "off", "budget"),
+                                        ("darwin", "on", "periodic")):
+            with self.subTest(platform=platform, control=control, case=case), patch("sys.platform", platform):
+                with self.assertRaisesRegex(ValueError, "Darwin diagnostic"):
+                    self.capture(control_plane=control, case=case, darwin_diagnostic=True)
 
     def test_timeout_capture_is_fail_with_timeout_inconclusive_class(self):
         result = self.capture()

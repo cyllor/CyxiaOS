@@ -7,6 +7,7 @@ import struct
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+import zlib
 
 from tools import verify_v0303_cpu_pool as pool
 from tools import verify_v0303_realtime_default as rt
@@ -168,7 +169,7 @@ class CpuPoolEvidence(unittest.TestCase):
         self.assertTrue(pool.migration_ready(snapshot(True)["progress"], snapshot()["progress"],
                                              snapshot(True)["transfers"]))
 
-    def test_stopped_addresses_must_match_the_probes_and_their_sampling_order(self):
+    def stopped_records(self):
         records = []
 
         def pair(command, result, **args):
@@ -187,6 +188,10 @@ class CpuPoolEvidence(unittest.TestCase):
         pair("query-status", {"status": "paused", "running": False})
         pair("query-cpus-fast", [{"cpu-index": i, "thread-id": 100 + i, "target": "aarch64",
                                    "qom-type": "cortex-a53-arm-cpu"} for i in range(4)])
+        return records, loc
+
+    def test_stopped_addresses_must_match_the_probes_and_their_sampling_order(self):
+        records, loc = self.stopped_records()
         summary = pool.stopped_inventory(records, b"serial", general(), loc, "migration")
         self.assertEqual(summary["online_mask"], 15)
         for key, value in [("size", 32), ("val", 123), ("filename", "sample-1-0.bin")]:
@@ -199,6 +204,71 @@ class CpuPoolEvidence(unittest.TestCase):
         records[-1]["message"]["return"][1]["thread-id"] = 100
         with self.assertRaisesRegex(ValueError, "duplicate CPU"):
             pool.stopped_inventory(records, b"serial", general(), loc, "migration")
+
+    def test_darwin_pid_needs_two_independent_matching_tcg_snapshots(self):
+        records, loc = self.stopped_records()
+        cpus = records[-1]["message"]["return"]
+        for cpu in cpus:
+            cpu["thread-id"] = 1234
+        with self.assertRaisesRegex(ValueError, "shared MTTCG thread"):
+            pool.stopped_inventory(records, b"serial", general(), loc, "migration")
+        snapshots = [{"pid": 1234, "monotonic_ns": t,
+                      "threads": [{"name": f"CPU {i}/TCG", "tid": 4567 + i, "cpu_ns": t}
+                                  for i in range(4)]} for t in (100, 200)]
+
+        def check(data):
+            return pool.stopped_inventory(records, b"serial", general(), loc, "migration",
+                                          darwin=data)
+
+        self.assertEqual(check(snapshots)["darwin_tcg_tids"], [4567, 4568, 4569, 4570])
+        for key, value in (("pid", 1235), ("monotonic_ns", 100), ("threads", [])):
+            bad = copy.deepcopy(snapshots)
+            bad[1][key] = value
+            with self.assertRaises(ValueError):
+                check(bad)
+        for key, value in (("tid", 4568), ("tid", 0), ("tid", 5678), ("name", "CPU 1/TCG"),
+                           ("name", "CPU 0/KVM"), ("cpu_ns", 100)):
+            bad = copy.deepcopy(snapshots)
+            bad[1]["threads"][0][key] = value
+            with self.assertRaises(ValueError):
+                check(bad)
+        cpus[0]["thread-id"] += 1
+        with self.assertRaises(ValueError):
+            check(snapshots)
+        cpus[0]["thread-id"] -= 1
+        cpus[0]["cpu-index"] = 1
+        with self.assertRaises(ValueError):
+            check(snapshots)
+
+    def test_startup_deadline_context_preserves_incomplete_failed_uart(self):
+        def frame(seq, data):
+            raw = struct.pack("<4sBBHQQ", b"CYX1", 1, 0, len(data), 1, seq) + data
+            return raw + struct.pack("<I", zlib.crc32(raw))
+
+        serial = (frame(1, b"V020_SEC_D_BOOT_RECONCILE_REFUSED a=1 b=6 c=0") +
+                  frame(2, b"V020_SEC_D_BLOCK_RECOVERY_OP a=7 b=1 c=19012") +
+                  frame(3, b"V020_SIGNED_RESIDENT_DEADLINE a=0 b=11710749008 c=11668985008") +
+                  b"CYX1")
+        context = pool.deadline_context(serial)
+        self.assertEqual(context["phase"], "startup-media-reconcile")
+        self.assertEqual(context["late_ns"], 41_764_000)
+        self.assertEqual(context["retained_reads"], [19012])
+        self.assertEqual(context["trailing_bytes"], 4)
+        with self.assertRaises(rt.GuestContractFailure):
+            rt.decode(serial)
+        self.assertIsNone(pool.deadline_context(serial[1:]))
+
+    def test_darwin_diagnostic_and_linux_runs_cannot_be_interchanged(self):
+        with TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            (work / "capture").mkdir()
+            for darwin in (False, True):
+                rt.write_json(work / "capture/run.json", {"darwin_diagnostic": darwin})
+                with self.assertRaisesRegex(ValueError, "replay mode differs"):
+                    pool.replay(work, darwin_diagnostic=not darwin)
+            with patch.object(pool.sys, "platform", "linux"):
+                with self.assertRaisesRegex(ValueError, "Darwin migration diagnostic only"):
+                    pool.capture(None, None, None, None, work, "migration", darwin_diagnostic=True)
 
 
 class CpuPoolTreatmentValidityTests(unittest.TestCase):

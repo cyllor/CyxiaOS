@@ -23,7 +23,7 @@
 | R6-F03-D1 | VM、页与版本化映射 | 运行路径 | [backing.rs](../../kernel/src/arch/aarch64/production/signed_business/task_vm/backing.rs) | 共享同代只读快照，独占末页复用前核对配额、映射、固定、DMA 和失效确认 | 仅适用受保护的文件映射，跨进程压力需实测 |
 | R6-F03-D2 | 精确 KV 与增长准入 | 选配路径 | [growth.rs](../../crates/prototype/src/domains/tasks/residency_v040/growth.rs) | 按精确 KV 区间增长，分配 CPU 私有页并核销额度，失败回滚或按原票退役 | 需显式请求，尚缺推理服务和共享前缀接入 |
 | R6-F03-D3 | 访问租约及异构迁移 | 选配路径 | [transfer.rs](../../crates/prototype/src/domains/tasks/residency_v040/transfer.rs) | 访问票据与设备提交绑定，按获准区间和真实停止事实交还 CPU | 实体 GPU 迁移和非一致设备需实测 |
-| R6-F03-D4 | 压力/回收/分层 | 运行路径 | [memory.rs](../../crates/prototype/src/domains/tasks/memory.rs) | 按页回收并保留冷页票据，恢复时复制稳定页数据，安装或回滚时核实映射代际 | 须显式使用冷页后端，未接实体磁盘 |
+| R6-F03-D4 | 压力/回收/分层 | 运行路径 | [task_vm.rs](../../kernel/src/arch/aarch64/production/signed_business/task_vm.rs) | D4.1 解除映射和退出回收页，满额时可释放一页无引用的干净快照缓存。D4.2 选配私有匿名页写回和真实缺页恢复 | v040-cold-anon 默认关闭，仅单槽 RAM，未证明实体磁盘或跨进程压力回收 |
 | R6-F04-D1 | 可信 ABI 与异步请求 | 运行路径 | [signed_syscalls.rs](../../kernel/src/arch/aarch64/production/signed_syscalls.rs) | 满队时保管原请求与受保护输入，按原调用票续办，拒绝过期身份和重复执行 | 限当前签名角色和有界消息 |
 | R6-F04-D2 | 单次等待与通知 | 运行路径 | [signed_resident.rs](../../kernel/src/arch/aarch64/production/signed_resident.rs) | 按原请求和绝对期限停放，输出预检失败仅撤回未取票的等待，已取票的等待随原凭据移交 | 跨核等待尚缺端到端负载 |
 | R6-F04-D3 | 连续输出及低复制 | 运行路径 | [signed_syscalls.rs](../../kernel/src/arch/aarch64/production/signed_syscalls.rs) | 按序复制和确认，已复制未确认的事实随原票交接，不重复交付 | 独立低复制 STREAM 需要封存与额度 |
@@ -56,7 +56,7 @@
 | R6-F11-D2 | 建议有界投递与真实裁决 | 选配路径 | [advice_ledger_v0199.rs](../../crates/kernel-core/src/control_plane/advice_ledger_v0199.rs) | 可选诊断入口先登记建议，按保留的原始决策和实际执行回报核对采纳或拒绝 | 签名主线保持 RuleOnly，尚无获准的真实模型建议源 |
 | R6-F11-D3 | 诊断建议与反馈限制 | 选配路径 | [security_finding.rs](../../crates/kernel-core/src/control_plane/security_finding.rs) | 停机后只回收未提交观察，保留已提交发现、扣额与审计，跨代拒绝重复调查 | 跨实例 ATTACHED_DIAG 和实际反馈链未接通 |
 | R6-F11-D4 | ON/OFF 和 SHADOW 切换 | 运行路径 | [role_manifest_v0199.rs](../../crates/kernel-core/src/control_plane/role_manifest_v0199.rs) | 关闭新投递后撤表，验停和保管确认完成后，才允许替代绑定发布 | 热切换与辅助模式整机路径未接通 |
-| R6-F12-D1 | 多维账本及独立保留 | 选配路径 | [window_admission.rs](../../crates/prototype/src/domains/tasks/scheduler/window_admission.rs) | 共享窗口同时记账普通消耗、父额度和完成预付，跨窗保留迟到结算与未决费用 | 共享物理时钟域必须由调用方明确指定 |
+| R6-F12-D1 | 多维账本及独立保留 | 选配路径 | [window_admission.rs](../../crates/prototype/src/domains/tasks/scheduler/window_admission.rs) | v040-signed-window 对接根任务准入和派发，按已签发的每核供给下界检查父额度、预付和结转 | 限显式启用的四根配置，缺独立平台供给证据时拒绝新授权 |
 | R6-F12-D2 | 实际 admission 与终态结算 | 运行路径 | [realtime_policy.rs](../../kernel/src/arch/aarch64/production/realtime_policy.rs) | 准入前核实执行、停止与完成额度，时钟故障或代际关闭不能生成成功退出 | 平台供给下界、真实硬实时授权仍缺 |
 | R6-F12-D3 | 子额度及实时窗口 | 选配路径 | [contract.rs](../../crates/kernel-core/src/v0302/scheduling/realtime/contract.rs) | 校核固定图各核供给与在途执行票，过窗停止新派发并保留原欠账 | 任意动态图和跨设备联合可调度性未证明 |
 | R6-F12-D4 | 组合准入与保管 | 选配路径 | [completion_supply.rs](../../kernel/src/arch/aarch64/production/signed_business/completion_supply.rs) | 派发前预付完成轮次，未知零成本保留原票，收到匹配的停止证明后再结算 | 统一池需显式启用并验证远端额度 |
@@ -68,12 +68,17 @@
 | R6-F14-D2 | 追踪与因果诊断 | 运行路径 | [signed_syscalls.rs](../../kernel/src/arch/aarch64/production/signed_syscalls.rs) | 按启动、角色、路由、请求与覆盖计数关联等待轨迹，区分队列采样、首次可运行和实际重试 | 首次可运行记录不能代表准确唤醒时刻，跨域因果未完整覆盖 |
 | R6-F14-D3 | 恢复义务与保管 | 运行路径 | [signed_resident.rs](../../kernel/src/arch/aarch64/production/signed_resident.rs) | 撤表、验停及原票交接分步执行，已复制输出、等待与完成义务随保管方移交 | 未证明全部恢复任务可跨核接手 |
 | R6-F14-D4 | 端侧体验分母及状态 | 选配路径 | [experience.rs](../../crates/net-transport/src/stream_window/experience.rs) | 按主体区分排队、运行、等待、取消中、终局及未知，独立保留首字节与终局的时钟质量 | 限单响应流，语义令牌、帧与实体设备需独立探针 |
-| R6-F15-D1 | 候选与证据身份 | 验证工具 | [r712_catalog.py](../../tools/r712_catalog.py) | 核验设计清单和来源，将全部工作包关联到当前源码声明、具体测试及运行配置 | 不能由索引推出接口已经绑定 |
-| R6-F15-D2 | 条件、判定与原门 | 验证工具 | [verify_r712_consumer.py](../../tools/verify_r712_consumer.py) | 按每条实时义务核对适用条件、配置引用与原始证明要求 | 注册表、裁决器及独立阈值仍待绑定 |
-| R6-F15-D3 | 性能基准与体感验证 | 验证工具 | [verify_r712_consumer.py](../../tools/verify_r712_consumer.py) | 按原基准与混跑变体检查测点，保留漏样和缺测 | 真实吞吐、尾延迟、体感与能耗测量尚缺 |
-| R6-F15-D4 | CI 与失败证据归档 | 验证工具 | [v0303-preparation.yml](../../.github/workflows/v0303-preparation.yml) | 集成源码与回归映射检查，按测试目标、配置和完整结果核对记录，支持离线复核 | 远端流水线和合格运行环境须分别确认 |
+| R6-F15-D1 | 候选与证据身份 | 验证工具 | [r712_catalog.py](../../tools/r712_catalog.py) | 核验原清单及全部工作包，登记 89 项接口线索和 M0/M1 普通 CPU 参考配置的 41 个入口 | 静态调用和本地宿主记录不能证明目标执行或正式绑定 |
+| R6-F15-D2 | 条件、判定与原门 | 验证工具 | [verify_r712_consumer.py](../../tools/verify_r712_consumer.py) | 核对 RT 义务和原始证明要求，8 条条件依赖可单独声明，排除时核对责任方及来源 | 未提交来源的否认仍待定，正式注册表、裁决器和阈值未绑定 |
+| R6-F15-D3 | 性能基准与体感验证 | 验证工具 | [verify_r712_consumer.py](../../tools/verify_r712_consumer.py) | 按原基准与混跑变体检查测点，独立处理缺测和截尾，支持本地普通任务与周期作业读回 | 仍缺同一配置逐项正确结果、供给、时钟误差和硬件证据 |
+| R6-F15-D4 | CI 与失败证据归档 | 验证工具 | [v0303-preparation.yml](../../.github/workflows/v0303-preparation.yml) | 按工作区源码、测试目标、配置和完整结果核对记录，CI 对 F15 独立采集并回放 | 远端流水线和合格运行环境须分别确认 |
 
 ## 复核方法
+
+[接口与调用登记](r712-evidence.md)和[混跑测量说明](r712-measurements.md)分别说明证据来源和缺测处理。工作区摘要覆盖已跟踪和未忽略的新源码、宿主测试、工具、依赖、工作流和 R7.12 实施资料。输出请写入 artifacts/。采集后改动这些输入会导致重放拒绝。
+
+普通条件依赖用配置中 facts 的 `actual_consumes:<消费切片>:<来源切片>` 声明。声明为 false 时，顶层 exclusion_sources 的同名条目须包含消费切片的 owner、scope、reason 和 source_identity。来源缺失仍为待定。该声明不改变必需依赖或正式出口。
+
 
 [测试映射](r712-work-package-tests.csv)按工作包列出当前源码入口、测试目标、功能开关和用例。主机用例可以覆盖多个包，同一用例在同一配置下只执行一次。工具会核对映射和执行记录。导入的日志只能证明其中记录的测试结果，不能证明生成日志时的源码版本或程序退出码。
 

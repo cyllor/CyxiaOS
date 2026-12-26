@@ -301,6 +301,8 @@ pub(super) fn worker(slot: usize, epoch: u64) -> ! {
                 unsafe { &mut *addr_of_mut!(CONTEXTS).cast::<user::Context>().add(record) };
             retire(slot, thread(logical, epoch), backing(record), context);
         }
+        #[cfg(feature = "v0303-domain-budget-trial")]
+        settlement::recover_peer(slot, epoch);
         if offered(slot) {
             poll_later();
             continue;

@@ -132,7 +132,7 @@ pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
 /// That storage is compiled and charged only with the explicit feature; the
 /// default scheduler layout and its limit above stay byte-for-byte unchanged.
 /// The optional F12 window-account gate is charged only with the same explicit
-/// feature and is None in every default/signed scheduler.
+/// feature and is None in the default signed scheduler.
 #[cfg(feature = "unified-cpu-pool")]
 pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
     + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
@@ -484,8 +484,8 @@ pub struct Scheduler {
     domain: Option<domain_accounting::DomainAccounting>,
     #[cfg(feature = "unified-cpu-pool")]
     recovery: Option<recovery_accounting::RecoveryAccounting>,
-    // Optional F12 window account. Only the explicit window-ledger
-    // constructors fill this; every default/signed path leaves it None.
+    // Optional F12 window account. The signed owner can attach it at
+    // gated publication, after staging and before releasing any grant.
     #[cfg(feature = "unified-cpu-pool")]
     window_admission: Option<WindowAdmission>,
 }

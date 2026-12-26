@@ -6,6 +6,12 @@ Use --index to export the routed catalog, --plan for declared RT tests and
 Neither an offline selection nor a diagnostic replay writes a formal verdict.
 
 --profile accepts {"stage":"M1","facts":{"CPU":true,"PLATFORM_IO":false}}.
+Use actual_consumes:<source slice>:<target slice> only for direct-consumption
+conditions. An exclusion needs provenance from the consuming slice's owner:
+{"stage":"M1","facts":{"CPU":true,"actual_consumes:F05-D1.1:F08-D1.1":false},
+ "exclusion_sources":{"actual_consumes:F05-D1.1:F08-D1.1":
+   {"owner":"F05","reason":"RAM file","scope":"read","source_identity":"example-plan"}}}
+Missing provenance leaves the dependency unresolved. True requires the target.
 --plan accepts a list of requests such as
 [{"case_id":"RT-T51","consumer_gate":"RT-PAR1_NATIVE_SEMANTICS",
   "scope_profile_id":"PAR_MODEL_SEMANTICS","model":"PARALLEL_DAG_V1",
@@ -240,7 +246,8 @@ def main():
             report["selections"] = resolve_plan(catalog, requests)
         if args.profile:
             profile = json.loads(args.profile.read_bytes())
-            report["ordinary"] = select_slices(catalog, profile["stage"], profile["facts"])
+            report["ordinary"] = select_slices(catalog, profile["stage"], profile["facts"],
+                                               exclusion_sources=profile.get("exclusion_sources"))
         require(not args.require_full_default or args.evidence, "--require-full-default requires --evidence")
         if args.evidence:
             report["diagnostic"] = replay_default(args.evidence, args.require_full_default)

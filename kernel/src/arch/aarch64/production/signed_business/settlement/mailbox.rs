@@ -122,6 +122,16 @@ impl<'a, Q: Copy, R: Copy> Claim<'a, Q, R> {
         self.key
     }
 
+    /// Only before entering the settlement adapter. A consumer which lacks
+    /// the required class of supply returns the unchanged stopped record.
+    #[cfg(any(
+        all(cyxia_completion_supply, feature = "unified-cpu-pool"),
+        feature = "v0303-domain-budget-trial"
+    ))]
+    pub fn defer(self) {
+        self.mailbox.state.store(PENDING, Ordering::Release);
+    }
+
     pub fn applied(self, receipt: R) -> Applied<'a, Q, R> {
         // SAFETY: this non-clonable Claim is the exclusive owner of CLAIMED.
         let value = unsafe { &mut *self.mailbox.payload.get() }

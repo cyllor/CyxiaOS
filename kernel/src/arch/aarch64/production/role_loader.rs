@@ -1,5 +1,5 @@
-//! Shared CPU0 loader for the compiled-in ABI3 PIE role packages.
-//! CPU0 is the only writer of role backing and page tables. The published
+//! The resident loads ABI3 PIE roles. An explicitly delegated stopped
+//! root can be disconnected by a paid recovery worker. The published
 //! RX mappings have their writable aliases removed before first entry.
 use super::{Page, mmu, phys, timer, user};
 use crate::machine::kernel_address::{PageAliases, direct_leaf};
@@ -372,6 +372,40 @@ fn stage_image(
     Ok((entry, map, syscall_abi))
 }
 
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+#[path = "role_loader/retirement.rs"]
+mod retirement;
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+static RETIREMENTS: [retirement::Retirement; ROLE_COUNT] =
+    [const { retirement::Retirement::new() }; ROLE_COUNT];
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+pub(super) const RETIREMENT_BYTES: usize = core::mem::size_of_val(&RETIREMENTS);
+
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+pub(super) fn retirement_pending() -> bool {
+    RETIREMENTS.iter().any(retirement::Retirement::offered)
+}
+
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+pub(super) fn delegated(index: usize) -> bool {
+    !RETIREMENTS[index].local()
+}
+
+/// Placement comes from the sealed SMP cohort. Checking the executing
+/// MPIDR separately prevents a stale or substituted dense slot from
+/// installing or using the registry. The exclusive writer check is separate.
+#[cfg(all(cyxia_signed_resident, cyxia_business_package, feature = "unified-cpu-pool"))]
+fn lifecycle_placement(cpu: usize) -> Result<ControlCpuMembership, Error> {
+    let inventory = &crate::smp::CPU_FACTS;
+    if super::cpu::exception_admission_closed()
+        || super::cpu::registered_slot() != Some(cpu)
+        || inventory.context(cpu, super::cpu::affinity()).is_none()
+    {
+        return Err(Error::Denied);
+    }
+    ControlCpuMembership::from_mask(profile::ONLINE, inventory.context_mask() & profile::ONLINE)
+}
+
 pub(super) fn load_role_with_identity(
     index: usize,
     generation: u64,
@@ -382,9 +416,26 @@ pub(super) fn load_role_with_identity(
     if pkg.role_id != role.id() || pkg.bytes.is_empty() || pkg.bytes.len() > COPY || generation == 0 {
         return Err(Error::Denied);
     }
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+    if delegated(index) {
+        return Err(Error::Denied);
+    }
     let _load = PACKAGE_LOAD.acquire()?;
     #[cfg(cyxia_signed_resident)]
     let lifecycle = matches!(launch, RoleLaunch::Lifecycle { .. });
+    #[cfg(all(cyxia_signed_resident, cyxia_business_package, feature = "unified-cpu-pool"))]
+    let placement = if lifecycle {
+        let cpu = super::cpu::registered_slot().ok_or(Error::Denied)?;
+        let membership = lifecycle_placement(cpu)?;
+        if !membership.permits(cpu) {
+            return Err(Error::Denied);
+        }
+        // The running EL0 role still needs the resident's trap and RPC
+        // owner. A stopped-root handoff below grants no EL0 entry rights.
+        membership.mask() & profile::CONTROL_MASK
+    } else {
+        profile::CONTROL_MASK
+    };
     #[cfg(cyxia_signed_resident)]
     let asid = if lifecycle {
         if super::cpu::registered_slot() != Some(profile::CONTROL_CPU) {
@@ -531,6 +582,9 @@ pub(super) fn load_role_with_identity(
         } else {
             2_000_000
         },
+        #[cfg(all(cyxia_signed_resident, cyxia_business_package, feature = "unified-cpu-pool"))]
+        cpu_mask: placement,
+        #[cfg(not(all(cyxia_signed_resident, cyxia_business_package, feature = "unified-cpu-pool")))]
         cpu_mask: profile::CONTROL_MASK,
         thread_count: 1,
         endpoint_id,
@@ -575,7 +629,7 @@ static mut REGISTRATIONS: [Registration; ROLE_COUNT] = [Registration::Vacant; RO
 #[cfg(cyxia_signed_resident)]
 fn registration(index: usize) -> *mut Registration {
     assert!(index < ROLE_COUNT);
-    // SAFETY: callers ensure CPU0 ownership before reading/writing.
+    // SAFETY: callers hold the local registration or its unique stopped writer.
     unsafe {
         core::ptr::addr_of_mut!(REGISTRATIONS)
             .cast::<Registration>()
@@ -589,6 +643,10 @@ fn registration(index: usize) -> *mut Registration {
 pub(super) fn detached_role(index: usize, actor: Identity) -> Result<NativeRole, Error> {
     let role = *ROLES.get(index).ok_or(Error::Invalid)?;
     let package = &CATALOG[index];
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+    if delegated(index) {
+        return Err(Error::Denied);
+    }
     if crate::CONTROL_PLANE_ENABLED
         || super::cpu::registered_slot() != Some(profile::CONTROL_CPU)
         || package.role_id != role.id()
@@ -622,8 +680,16 @@ fn publish_lifecycle_registration(
     {
         return Err(Error::Denied);
     }
+    #[cfg(all(cyxia_business_package, feature = "unified-cpu-pool"))]
+    if !lifecycle_placement(cpu)?.admits_cpu(member.cpu_mask, cpu) {
+        return Err(Error::Denied);
+    }
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+    if delegated(index) {
+        return Err(Error::Denied);
+    }
     // SAFETY: both loaders hold PACKAGE_LOAD and have checked the slot
-    // lifecycle. Only the resident owner reads or writes this table.
+    // lifecycle. No stopped writer owns this registration at publication.
     unsafe { registration(index).write(Registration::Live(binding)) };
     Ok(())
 }
@@ -663,6 +729,14 @@ pub(super) fn registered_role_binding(
     }
     #[cfg(feature = "unified-cpu-pool")]
     if !ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu) {
+        return None;
+    }
+    #[cfg(all(cyxia_business_package, feature = "unified-cpu-pool"))]
+    if !lifecycle_placement(cpu).ok()?.admits_cpu(member.cpu_mask, cpu) {
+        return None;
+    }
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+    if delegated(index) {
         return None;
     }
     // SAFETY: owner checked above. This borrow ends before the next
@@ -709,6 +783,10 @@ pub(super) fn admit_linux_runtime_candidate(
     {
         return Err(Error::Denied);
     }
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+    if delegated(index) {
+        return Err(Error::Denied);
+    }
     let _load = PACKAGE_LOAD.acquire()?;
     // No Linux retirement/restart protocol exists yet. Never replace a live
     // registration or reuse a stopped slot outside the native restart gate.
@@ -727,6 +805,62 @@ pub(super) fn admit_linux_runtime_candidate(
     Ok(())
 }
 
+/// Offer only after the resident has stopped the exact generation, closed
+/// its routes and verified the native registry. On the next paid visit the
+/// resident reclaims an unclaimed offer without waiting for a worker.
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+pub(super) fn retire_or_collect(index: usize, member: NativeRole) -> Result<bool, Error> {
+    if super::cpu::registered_slot() != Some(profile::CONTROL_CPU)
+        || ROLES.get(index) != Some(&member.role)
+        || member.actor.id != u64::from(member.role.id())
+    {
+        return Err(Error::Denied);
+    }
+    let slot = &RETIREMENTS[index];
+    if slot.local() {
+        let ttbr0 = member.ttbr0_root | (u64::from(role_asid(index)) << 48);
+        if registered_role_abi(index, member, ttbr0).is_none()
+            || !slot.offer(member.actor.generation)
+        {
+            return Err(Error::Denied);
+        }
+        return Ok(false);
+    }
+    if let Some(writer) = slot.claim() {
+        if writer.generation != member.actor.generation {
+            return Err(Error::Denied);
+        }
+        // SAFETY: this paid fallback owns the only stopped writer.
+        unsafe { disconnect(index, member.actor)? };
+        writer.complete();
+    }
+    Ok(slot.acknowledge(member.actor.generation))
+}
+
+/// The caller has a paid, exclusive CPU turn and rechecks eligibility
+/// before entry. Keep the registration fenced until the debit succeeds.
+#[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+pub(super) fn retire_one_paid(pay: impl FnOnce() -> bool) -> Result<(), Error> {
+    let writer = RETIREMENTS.iter().enumerate()
+        .find_map(|(index, slot)| slot.claim().map(|writer| (index, writer)));
+    if let Some((index, writer)) = writer {
+        let actor = Identity {
+            id: u64::from(ROLES[index].id()),
+            generation: writer.generation,
+        };
+        // SAFETY: the offer published a verified stop for this immutable
+        // role index and actor generation. CLAIMED excludes all other users.
+        unsafe { disconnect(index, actor)? };
+        if !pay() {
+            return Err(Error::Denied);
+        }
+        writer.complete();
+    } else if !pay() {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 /// Disconnect a stopped CPU0 role's root before permitting in-slot restaging.
 /// The stopped ASID is never allocated again during this boot.
 #[cfg(cyxia_signed_resident)]
@@ -735,6 +869,13 @@ pub(super) fn retire_stopped_role(index: usize, member: NativeRole) -> Result<()
     if registered_role_abi(index, member, ttbr0).is_none() {
         return Err(Error::Denied);
     }
+    // SAFETY: the authenticated resident still holds the local writer.
+    unsafe { disconnect(index, member.actor) }
+}
+
+/// Only for the exclusive registration owner after a verified role stop.
+#[cfg(cyxia_signed_resident)]
+unsafe fn disconnect(index: usize, _actor: Identity) -> Result<(), Error> {
     let tables = tables(index);
     // SAFETY: this CPU is the sole writer of the pinned role tables. The
     // scheduler captured the role's exit and will never enter it again.
@@ -744,7 +885,7 @@ pub(super) fn retire_stopped_role(index: usize, member: NativeRole) -> Result<()
         mmu::checked_single_child_table(child, |slot| root.add(slot).read_volatile())
             .map_err(|_| Error::Denied)?;
         #[cfg(cyxia_startup_catalog)]
-        registration(index).write(Registration::Retired(member.actor));
+        registration(index).write(Registration::Retired(_actor));
         #[cfg(not(cyxia_startup_catalog))]
         registration(index).write(Registration::Retired);
         root.write_volatile(0);
@@ -762,6 +903,10 @@ pub(super) fn role_stop_verified(index: usize, old: Identity) -> bool {
         || PIE_SYSCALL_ABI[index].load(Ordering::Acquire) != 0
         || PIE_CAP[index].load(Ordering::Acquire) != 0
     {
+        return false;
+    }
+    #[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]
+    if delegated(index) {
         return false;
     }
     // SAFETY: CPU0 owns registration and no dispatch uses a retired root.

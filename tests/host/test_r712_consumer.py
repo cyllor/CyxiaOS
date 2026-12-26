@@ -62,6 +62,82 @@ class DesignTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             f15.select_slices(c, "M1", {"CPU": 1})
 
+    def test_all_direct_consumption_edges_check_target_and_source_independently(self):
+        c = self.catalog
+        stages = Counter()
+        for key, item in c["slices"].items():
+            stage = item["stage"]
+            for edge in item["contracts"]:
+                if edge["necessity"] != "CONDITIONAL_DIRECT_CONSUMPTION":
+                    continue
+                stages[stage] += 1
+                target = edge["slice"]
+                flag = f"actual_consumes:{key}:{target}"
+                base = {"CPU": True, item["selection"]["fact"]: True}
+                target_feature = edge["target_selection"]["fact"]
+                both = {**base, target_feature: True}
+                with self.subTest(conditional=flag):
+                    for value in (None, False):
+                        report = f15.select_slices(c, stage, {**both, flag: value})
+                        self.assertIn([key, target], report["unresolved_dependencies"])
+                        self.assertFalse(report["excluded_dependencies"])
+                    pending = f15.select_slices(c, stage, {**base, flag: True})
+                    self.assertIn([key, target], pending["unresolved_dependencies"])
+                    live = f15.select_slices(c, stage, {**both, flag: True})
+                    self.assertIn([key, target, edge["role"]], live["dependencies"])
+                    self.assertNotIn([key, target], live["unresolved_dependencies"])
+                    self.assertEqual(live["exit"], "NOT_RUN")
+                    with self.assertRaisesRegex(ValueError, f"missing required slice: {key} -> {target}"):
+                        f15.select_slices(c, stage, {**base, target_feature: False, flag: True})
+                    source = dict(owner=item["owner"], reason="local backend", scope=stage,
+                                  source_identity="fixture-plan")
+                    excluded = f15.select_slices(c, stage, {**both, flag: False},
+                                                 exclusion_sources={flag: source})
+                    self.assertEqual(excluded["excluded_dependencies"], {flag: source})
+                    self.assertNotIn([key, target], excluded["unresolved_dependencies"])
+                    self.assertNotIn([key, target, edge["role"]], excluded["dependencies"])
+        self.assertEqual(stages, {"M1": 4, "M4": 4})
+
+    def test_consumption_declarations_cannot_mask_other_dependencies(self):
+        c = self.catalog
+        facts = dict(CPU=True, PLATFORM_IO=True)
+        flag = "actual_consumes:F05-D1.1:F08-D1.1"
+        source = dict(owner="F05", reason="RAM file", scope="read", source_identity="fixture-plan")
+        for invalid in ("actual_consumes:F03-D4.2:F05-D4.2",  # mandatory cold backing
+                        "actual_consumes:F05-D4.2:F08-D2.1",  # scope-based dependency
+                        "actual_consumes:F05-D1.1:typo", "unknown"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                f15.select_slices(c, "M1", {**facts, invalid: False})
+        for invalid in (1, 0, "false", {}):
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                f15.select_slices(c, "M1", {**facts, flag: invalid})
+        for invalid in (dict(source, owner="F08"), dict(source, reason=" "),
+                        dict(source, scope=None), dict(source, source_identity=1)):
+            report = f15.select_slices(c, "M1", {**facts, flag: False}, exclusion_sources={flag: invalid})
+            self.assertIn(["F05-D1.1", "F08-D1.1"], report["unresolved_dependencies"])
+            self.assertFalse(report["excluded_dependencies"])
+        for invalid in ({flag: source}, {"unrecognized": source}, []):
+            with self.assertRaises(ValueError):
+                f15.select_slices(c, "M1", {**facts, flag: True}, exclusion_sources=invalid)
+
+    def test_cli_records_only_direct_consumption_exclusions_with_provenance(self):
+        consumed = "actual_consumes:F05-D1.1:F08-D1.1"
+        skipped = "actual_consumes:F05-D4.1:F08-D2.1"
+        source = dict(owner="F05", reason="RAM file", scope="read", source_identity="fixture-plan")
+        profile = dict(stage="M1", facts={"CPU": True, "PLATFORM_IO": True, consumed: True, skipped: False},
+                       exclusion_sources={skipped: source})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "profile.json")
+            path.write_text(json.dumps(profile))
+            proc = subprocess.run([sys.executable, "-OB", f15.__file__, "--profile", str(path)],
+                                  text=True, capture_output=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            result = json.loads(proc.stdout)
+            self.assertFalse(result["formal_verdict"])
+            self.assertEqual(result["ordinary"]["excluded_dependencies"], {skipped: source})
+            self.assertEqual(result["ordinary"]["unresolved_dependencies"],
+                             [["F05-D1.1", "F08-D2.1"], ["F05-D4.1", "F08-D1.1"]])
+
     def test_cli_blocks_missing_or_modified_original_even_with_optimized_python(self):
         with tempfile.TemporaryDirectory() as tmp:
             for state in ("missing", "mismatch"):

@@ -1,8 +1,8 @@
 //! Host vectors for the optional F12 window lower-bound admission gate.
 //!
 //! These are synthetic arithmetic vectors only: no real supply, clock,
-//! deployment or service measurement exists here. The default and signed
-//! schedulers attach no window and keep their old behavior. The whole file is
+//! deployment or service measurement exists here. The default signed
+//! scheduler attaches no window and keeps its old behavior. The whole file is
 //! compiled only with the explicit `unified-cpu-pool` feature.
 #![cfg(feature = "unified-cpu-pool")]
 

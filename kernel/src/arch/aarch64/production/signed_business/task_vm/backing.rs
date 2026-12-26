@@ -352,6 +352,50 @@ impl NativeBackings {
         Ok(frame.map(|owned| owned.frame))
     }
 
+    /// At most one clean page per pressure turn. A lease on a different
+    /// offset of the same immutable object does not pin this cached copy.
+    /// A later fault still authenticates the object and reloads its bytes.
+    pub(super) fn reclaim_idle_snapshot(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        subject: Identity,
+        owner: Owner,
+    ) -> Result<bool, SvcError> {
+        for source in self.sources.iter_mut().flatten() {
+            if source.retiring
+                || !matches!(source.content, Content::Snapshot(_))
+                || source.binding.holder() != subject
+                || source.physical_owner != Some(owner)
+            {
+                continue;
+            }
+            for slot in &mut source.frames {
+                let Some(owned) = slot.as_mut() else { continue };
+                let frame = owned.frame;
+                if !owned.share_held
+                    || !owned.reclaim_on_release
+                    || frame.handle.owner() != owner
+                    || !ledger.snapshot_cache_only(frame.handle)?
+                {
+                    continue;
+                }
+                ledger.release_ref(frame.handle, Reference::Share, |pa| {
+                    if pa != frame.address {
+                        return Err(SvcError::Stale);
+                    }
+                    Ok(())
+                })?;
+                // Keep the charge and exact handle through failed scrub.
+                // Existing source retirement resumes without a second release.
+                owned.share_held = false;
+                reclaim(ledger, frame)?;
+                *slot = None;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Transfer an unused, verified snapshot copy to a private writer.
     /// Only the exclusive canonical ledger borrow can prove there is no
     /// surviving Mapping, Share, Pin or DMA access. The source bytes stay

@@ -1188,6 +1188,41 @@ impl<'a> Ledger<'a> {
         *c = n;
         Ok(())
     }
+    /// The immutable cache owner holds exactly one Share. A reader, extra
+    /// Share, Pin or DMA still owns the page and excludes pressure reclaim.
+    /// The caller retains the same ledger borrow through release and scrub.
+    pub fn snapshot_cache_only(&mut self, h: Handle) -> Result<bool, Error> {
+        if self.pool_mode {
+            return Err(Error::Busy);
+        }
+        let r = self.row(h)?;
+        Ok(r.flags & STATE == ALLOCATED
+            && r.flags & JIT_EXCLUSIVE == 0
+            && r.refcnt == 0
+            && r.pin_count == 0
+            && r.dma_inflight == 0
+            && r.share_count == 1)
+    }
+
+    /// One private mapping, pinned solely by its in-progress permission
+    /// transition. The caller holds this same ledger borrow until retirement.
+    pub fn check_cold_source(&mut self, h: Handle) -> Result<(), Error> {
+        if self.pool_mode {
+            return Err(Error::Busy);
+        }
+        let r = self.row(h)?;
+        if r.flags & STATE != ALLOCATED
+            || r.flags & JIT_EXCLUSIVE != 0
+            || r.refcnt != 1
+            || r.pin_count != 1
+            || r.dma_inflight != 0
+            || r.share_count != 0
+        {
+            return Err(Error::Busy);
+        }
+        Ok(())
+    }
+
     /// Claim an already mapped private frame under the canonical ledger
     /// borrow. The native caller additionally proves its sole PTE, no direct
     /// alias and the address-space execution fence before changing permissions.
@@ -1581,6 +1616,72 @@ mod tests {
             &[],
         )
         .unwrap()
+    }
+
+    #[test]
+    fn snapshot_cache_only_requires_the_last_share_and_no_foreign_custody() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 17,
+            generation: 2,
+        };
+        let h = ledger.reserve(owner).unwrap();
+        ledger.commit(h, false, |_| Ok(())).unwrap();
+        assert!(!ledger.snapshot_cache_only(h).unwrap());
+        ledger.retain(h, Reference::Share, |_| Ok(())).unwrap();
+        for kind in [
+            Reference::Mapping,
+            Reference::Share,
+            Reference::Pin,
+            Reference::Dma,
+        ] {
+            assert!(ledger.snapshot_cache_only(h).unwrap());
+            ledger.retain(h, kind, |_| Ok(())).unwrap();
+            assert!(!ledger.snapshot_cache_only(h).unwrap());
+            ledger.release_ref(h, kind, |_| Ok(())).unwrap();
+        }
+        ledger.release_ref(h, Reference::Share, |_| Ok(())).unwrap();
+        ledger.check_unreferenced(h).unwrap();
+        ledger.quarantine(h).unwrap();
+        ledger.reclaim(h, |_| Ok(())).unwrap();
+        assert_ne!(ledger.reserve(owner).unwrap(), h);
+        assert!(ledger.snapshot_cache_only(h).is_err());
+    }
+
+    #[test]
+    fn cold_source_requires_exactly_one_mapping_and_the_transition_pin() {
+        let mut rows = std::vec![FrameMeta::ZERO; COUNT];
+        let mut ledger = ordinary_ledger(&mut rows);
+        let owner = Owner {
+            slot: 7,
+            generation: 2,
+        };
+        let h = ledger.reserve(owner).unwrap();
+        ledger.commit(h, false, |_| Ok(())).unwrap();
+        ledger.retain(h, Reference::Mapping, |_| Ok(())).unwrap();
+        assert_eq!(ledger.check_cold_source(h), Err(Error::Busy));
+        ledger.retain(h, Reference::Pin, |_| Ok(())).unwrap();
+        for kind in [
+            Reference::Mapping,
+            Reference::Pin,
+            Reference::Dma,
+            Reference::Share,
+        ] {
+            ledger.check_cold_source(h).unwrap();
+            ledger.retain(h, kind, |_| Ok(())).unwrap();
+            assert_eq!(ledger.check_cold_source(h), Err(Error::Busy));
+            ledger.release_ref(h, kind, |_| Ok(())).unwrap();
+        }
+        ledger
+            .release_ref(h, Reference::Mapping, |_| Ok(()))
+            .unwrap();
+        assert_eq!(ledger.check_cold_source(h), Err(Error::Busy));
+        ledger.release_ref(h, Reference::Pin, |_| Ok(())).unwrap();
+        ledger.quarantine(h).unwrap();
+        ledger.reclaim(h, |_| Ok(())).unwrap();
+        assert_ne!(ledger.reserve(owner).unwrap(), h);
+        assert!(ledger.check_cold_source(h).is_err());
     }
 
     #[test]

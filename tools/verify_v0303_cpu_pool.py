@@ -15,12 +15,15 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import time
 
 if __package__:
+    from . import qemu_darwin_threads
     from . import verify_v0303_realtime_default as rt
     from .elf64 import require
 else:
+    import qemu_darwin_threads
     import verify_v0303_realtime_default as rt
     from elf64 import require
 
@@ -355,7 +358,7 @@ def migration_ready(raw, first, transfers):
                     for row, before in zip(rows, ROW.iter_unpack(first))))
 
 
-def observe(qmp, directory, locations, case, deadline):
+def observe(qmp, directory, locations, case, deadline, *, sample_host=None):
     """Keep all framed bytes and stop the same guest within a single deadline."""
     from v0303_linux_process_fixture import freeze_complete_capture
 
@@ -378,6 +381,8 @@ def observe(qmp, directory, locations, case, deadline):
             (directory / "serial.txt").open("wb") as decoded:
 
         def read_serial():
+            if sample_host is not None:
+                sample_host(serial.tell(), len(qmp.transcript))
             chunk = base64.b64decode(qmp.execute("ringbuf-read", {
                 "device": "cyxlog", "size": 1048576, "format": "base64"}), validate=True)
             serial.write(chunk)
@@ -418,13 +423,58 @@ def observe(qmp, directory, locations, case, deadline):
         raise TimeoutError(f"{case} did not produce the required complete samples")
 
 
-def stopped_inventory(transcript, serial, events, locations, case):
+def deadline_context(serial):
+    """Locate a deadline in the intact UART prefix even if the final frame is partial."""
+    decoder = rt.FrameDecoder()
+    ready = refused = False
+    reads = []
+    for offset in range(0, len(serial), 1 << 20):
+        payloads = decoder.feed(serial[offset:offset + (1 << 20)])
+        if decoder.loss or decoder.corrupt:
+            return None
+        for payload in payloads:
+            row = rt.ROW.fullmatch(payload)
+            if not row:
+                continue
+            name = row[1].decode("ascii")
+            a, b, c = (int(row[i]) for i in (2, 3, 4))
+            if name == "V020_SIGNED_BUSINESS_READY":
+                ready = True
+            elif name == "V020_SEC_D_BOOT_RECONCILE_REFUSED":
+                refused = True
+            elif name == "V020_SEC_D_BLOCK_RECOVERY_OP" and b == 1:
+                reads.append(c)
+            elif name == "V020_SIGNED_RESIDENT_DEADLINE" and b > c:
+                phase = ("after-business-ready" if ready else
+                         "startup-media-reconcile" if refused and reads else "unknown")
+                return {"authoritative": False, "phase": phase, "reported_actor": a,
+                        "ended_ns": b, "deadline_ns": c, "late_ns": b - c,
+                        "retained_reads": reads, "frames": decoder.frames,
+                        "trailing_bytes": len(decoder.buffer)}
+    return None
+
+
+def budget_location(kernel):
+    raw = kernel.read_bytes()
+    loads = [item for item in rt.decode_elf(raw)["segments"] if item["type"] == 1]
+    loc = rt.symbol(raw, "V020_SIGNED_CPU_BUDGET_TRACE", loads)
+    require(0 < loc["size"] <= 1 << 20 and loc["size"] % 8 == 0, "invalid startup trace extent")
+    return {"pa": loc["pa"], "size": loc["size"]}
+
+
+def stopped_inventory(transcript, serial, events, locations, case, *, darwin=None):
     """Bind receipts to real, distinct stops and UART to the QMP ring reads.
 
     The production topology checker authenticates the ordered request/reply
     IDs and the final stopped CPU inventory. Check the intervening reads too.
     """
-    topology = rt.reference_topology(transcript, events)
+    if darwin is None:
+        topology = rt.reference_topology(transcript, events)
+    else:
+        require(case == "migration", "Darwin diagnostic only supports migration")
+        cpus = rt.stopped_reference_cpus(transcript)
+        tids = qemu_darwin_threads.verify(cpus, darwin)
+        topology = rt.reference_roster(cpus, events)
     groups = [{f"sample-{index}-{name}.bin": loc for name, loc in locations.items()}
               for index in range(2 if case == "migration" else 1)]
     seen = {}
@@ -464,10 +514,13 @@ def stopped_inventory(transcript, serial, events, locations, case):
     require(previous == stop_id, "stale final sample")
     # The legacy inventory also reports its own CPU0 execution scope.
     # This producer judges execution separately from those roster fields.
-    return {k: topology[k] for k in ("profile", "vcpu_indices", "online_mask", "boot_epoch")}
+    summary = {k: topology[k] for k in ("profile", "vcpu_indices", "online_mask", "boot_epoch")}
+    if darwin is not None:
+        summary["darwin_tcg_tids"] = tids
+    return summary
 
 
-def capture(qemu, source, kernel, fixture, directory, case):
+def capture(qemu, source, kernel, fixture, directory, case, *, darwin_diagnostic=False):
     import v020_g1_genesis as genesis
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
@@ -475,6 +528,8 @@ def capture(qemu, source, kernel, fixture, directory, case):
     from verify_v13_storage_faults import copy_sparse
     from verify_smp import boot_ram_mib
 
+    if darwin_diagnostic:
+        require(sys.platform == "darwin" and case == "migration", "Darwin migration diagnostic only")
     directory.mkdir()
     locations = probe_locations(kernel, case)
     seed = fixture / "seed.raw"
@@ -490,6 +545,22 @@ def capture(qemu, source, kernel, fixture, directory, case):
     result = {"status": "FAIL", "case": case, "command": command, "probe_locations": locations,
               "kernel_sha256": rt.digest(kernel), "qemu_sha256": rt.digest(qemu),
               "guest_execution": False, "formal_verdict": False, "hardware_qualification": False}
+    snapshots = None
+    timeline = []
+    if darwin_diagnostic:
+        require(command[command.index("-accel") + 1] == "tcg,thread=multi", "expected MTTCG")
+        result.update(darwin_diagnostic=True, linux_treatment="NOT_RUN")
+        snapshots = []
+        locations["startup-budget"] = budget_location(kernel)
+
+    def sample_host(serial_offset, qmp_line):
+        # Diagnostic host samples cannot be interpreted as guest CPU charges.
+        entry = {"serial_offset": serial_offset, "qmp_line": qmp_line}
+        try:
+            entry.update(qemu_darwin_threads.snapshot(pid))
+        except (OSError, ValueError) as error:
+            entry.update(monotonic_ns=time.monotonic_ns(), error=str(error))
+        timeline.append(entry)
     proc = qmp = transport = pid = None
     try:
         with (directory / "qemu-stderr.log").open("wb") as log:
@@ -501,24 +572,33 @@ def capture(qemu, source, kernel, fixture, directory, case):
         transport = PipeTransport(proc)
         qmp = Qmp(transport, deadline=deadline)
         require("QMP" in qmp.receive(deadline), "missing QMP greeting")
-        if pid is not None:
+        if pid is not None and not darwin_diagnostic:
             result["qemu_thread_nice_after_greeting"] = rt.thread_nice_snapshot(pid)
         qmp.execute("qmp_capabilities")
         # From here on the vCPUs exist and the guest has been running; the
         # flag means the registered observation window was entered.
         result["guest_execution"] = True
-        if pid is not None:
+        if darwin_diagnostic:
+            snapshots.append(qemu_darwin_threads.snapshot(pid))
+        elif pid is not None:
             result["qemu_capabilities_monotonic"] = time.monotonic()
             if not rt.renice_main_after_vcpu_ready(pid, result):
                 raise rt.TreatmentInvalidFailure("main-only renice was not verified")
-        samples = observe(qmp, directory, locations, case, deadline)
+        options = {"sample_host": sample_host} if darwin_diagnostic else {}
+        samples = observe(qmp, directory, locations, case, deadline, **options)
+        if darwin_diagnostic:
+            for sample in samples:
+                sample.pop("startup-budget")
         qmp.execute("query-status")
         qmp.execute("query-cpus-fast")
+        if darwin_diagnostic:
+            snapshots.append(qemu_darwin_threads.snapshot(pid))
         serial = (directory / "serial.bin").read_bytes()
         events = rt.decode(serial)
         result["observations"] = check_guest(case, events, samples)
-        result["topology"] = stopped_inventory(qmp.transcript, serial, events, locations, case)
-        result["status"] = "PASS"
+        result["topology"] = stopped_inventory(qmp.transcript, serial, events, locations, case,
+                                               darwin=snapshots)
+        result["status"] = "OBSERVED" if darwin_diagnostic else "PASS"
     except (OSError, RuntimeError, ValueError) as error:
         result["error"] = str(error)
         result["failure_class"] = rt.classify_failure(error)
@@ -526,7 +606,14 @@ def capture(qemu, source, kernel, fixture, directory, case):
             try:
                 qmp.deadline = time.monotonic() + 5
                 qmp.execute("stop")
+                if darwin_diagnostic and len(snapshots) == 1:
+                    try:
+                        snapshots.append(qemu_darwin_threads.snapshot(pid))
+                    except (OSError, ValueError) as diagnostic:
+                        result["thread_error"] = str(diagnostic)
                 for key, loc in locations.items():
+                    if key == "startup-budget":  # captured by capture_failure_observations
+                        continue
                     qmp.execute("pmemsave", {"val": loc["pa"], "size": loc["size"],
                                               "filename": str(directory / f"failure-{key}.bin")})
                 result["diagnostics"] = rt.capture_failure_observations(qmp, kernel, directory)
@@ -535,33 +622,44 @@ def capture(qemu, source, kernel, fixture, directory, case):
     finally:
         if qmp is not None:
             qmp.deadline = None
-        if pid is not None and proc is not None and proc.poll() is None:
+        if not darwin_diagnostic and pid is not None and proc is not None and proc.poll() is None:
             result["qemu_thread_nice_before_shutdown"] = rt.thread_nice_snapshot(pid)
         if proc is not None:
             shutdown(proc, qmp)
             result["qemu_exit"] = proc.returncode
         if transport is not None:
             transport.close()
+        if darwin_diagnostic:
+            rt.write_json(directory / "darwin-threads.json", snapshots)
+            rt.write_json(directory / "host-timeline.json", timeline)
         if qmp is not None:
             (directory / "qmp.jsonl").write_text("".join(json.dumps(r) + "\n" for r in qmp.transcript))
         if result.get("qemu_exit") != 0:
             result["status"] = "FAIL"
             result.setdefault("error", "QEMU did not exit cleanly")
+        if result["status"] == "FAIL" and (directory / "serial.bin").is_file():
+            context = deadline_context((directory / "serial.bin").read_bytes())
+            if context is not None:
+                result["deadline_context"] = context
         result["sha256"] = {path.name: rt.digest(path) for path in sorted(directory.iterdir())
                             if path.is_file() and path != disk}
         rt.write_json(directory / "run.json", result)
     return result
 
 
-def replay(work):
+def replay(work, *, darwin_diagnostic=False):
     """Recompute the result from UART, stopped QMP inventory and all root stacks."""
     directory = work / "capture"
     saved = json.loads((directory / "run.json").read_bytes())
+    require(saved.get("darwin_diagnostic", False) is darwin_diagnostic,
+            "CPU-pool replay mode differs from capture")
     case = saved["case"]
     require(case in CASES and saved["guest_execution"] and saved["qemu_exit"] == 0,
             "missing clean CPU-pool run")
     kernel = work / "kernel.elf"
     locations = probe_locations(kernel, case)
+    if darwin_diagnostic and "startup-budget" in saved["probe_locations"]:
+        locations["startup-budget"] = budget_location(kernel)
     require(saved["kernel_sha256"] == rt.digest(kernel) and saved["probe_locations"] == locations,
             "CPU-pool kernel or probe layout differs")
 
@@ -575,11 +673,26 @@ def replay(work):
     transcript = [json.loads(line) for line in read("qmp.jsonl").splitlines()]
     samples = [{key: read(f"sample-{index}-{key}.bin") for key in locations}
                for index in range(2 if case == "migration" else 1)]
+    if "startup-budget" in locations:
+        read("host-timeline.json")
+        for sample in samples:
+            require(len(sample.pop("startup-budget")) == locations["startup-budget"]["size"],
+                    "partial startup trace")
     observations = check_guest(case, events, samples)
-    topology = stopped_inventory(transcript, serial, events, locations, case)
-    require(saved["status"] == "PASS" and saved["observations"] == observations
+    snapshots = None
+    if darwin_diagnostic:
+        snapshots = json.loads(read("darwin-threads.json"))
+        command = saved["command"]
+        require(isinstance(snapshots, list) and saved.get("linux_treatment") == "NOT_RUN"
+                and command[command.index("-accel") + 1:][:1] == ["tcg,thread=multi"]
+                and command[command.index("-name") + 1:][:1] == ["debug-threads=on"],
+                "missing diagnostic Darwin evidence")
+    topology = stopped_inventory(transcript, serial, events, locations, case, darwin=snapshots)
+    status = "OBSERVED" if darwin_diagnostic else "PASS"
+    require(saved["status"] == status and saved["observations"] == observations
             and saved["topology"] == topology, "CPU-pool replay differs from capture")
-    return {"status": "PASS", "case": case, "observations": observations, "topology": topology,
+    scope = {"darwin_diagnostic": True, "linux_treatment": "NOT_RUN"} if darwin_diagnostic else {}
+    return {"status": status, "case": case, "observations": observations, "topology": topology, **scope,
             "formal_verdict": False, "hardware_qualification": False}
 
 
@@ -638,6 +751,30 @@ def run(args):
     return result
 
 
+def probe_darwin(args):
+    """One local diagnostic boot with an existing signed migration fixture."""
+    require(sys.platform == "darwin", "probe-darwin requires Darwin")
+    source, work = args.qemu_source.resolve(), args.output.resolve()
+    fixture = args.fixture.resolve()
+    qemu = source / "build/qemu-system-aarch64"
+    work.mkdir()
+    kernel = work / "kernel.elf"
+    shutil.copyfile(args.kernel, kernel)
+    identity = rt.attest_production_qemu(qemu, source)
+    rt.write_json(work / "plan.json", {**plan(("migration",)), "kind": "DARWIN_MIGRATION_DIAGNOSTIC",
+                  "linux_treatment": "NOT_RUN", "qemu": identity, "kernel_sha256": rt.digest(kernel),
+                  "seed_sha256": rt.digest(fixture / "seed.raw"),
+                  "judge_sha256": {Path(m.__file__).name: rt.digest(m.__file__)
+                                   for m in (sys.modules[__name__], rt, qemu_darwin_threads)}})
+    result = capture(qemu, source, kernel, fixture, work / "capture", "migration",
+                     darwin_diagnostic=True)
+    if result["status"] == "OBSERVED":
+        summary = replay(work, darwin_diagnostic=True)
+        rt.write_json(work / "replay.json", summary)
+        return summary
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -652,13 +789,23 @@ def main():
                            help="run the isolated four-way GENERAL migration trial")
     offline = commands.add_parser("replay")
     offline.add_argument("--input", type=Path, required=True, help="case directory with kernel.elf and capture")
+    offline.add_argument("--darwin-diagnostic", action="store_true")
+    probe = commands.add_parser("probe-darwin", help="one local diagnostic migration boot, never a PASS")
+    for name in ("kernel", "fixture", "qemu-source", "output"):
+        probe.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
     try:
-        result = run(args) if args.command == "run" else replay(args.input)
+        if args.command == "run":
+            result = run(args)
+        elif args.command == "probe-darwin":
+            result = probe_darwin(args)
+        else:
+            result = replay(args.input, darwin_diagnostic=args.darwin_diagnostic)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, str(error) + "\n")
     print(json.dumps(result, indent=2))
-    if result["status"] != "PASS":
+    diagnostic = args.command == "probe-darwin" or getattr(args, "darwin_diagnostic", False)
+    if result["status"] != ("OBSERVED" if diagnostic else "PASS"):
         raise SystemExit(1)
 
 
