@@ -21,6 +21,8 @@ on:
       - 'docs/implementation/r710_candidate_coverage.csv'
       - 'tools/verify_r710_candidate_coverage.py'
       - 'tools/verify_r710_implementation_binding.py'
+      - 'tools/verify_r712_implementation_binding.py'
+      - 'tests/host/test_r712_implementation_binding.py'
       - 'tests/host/test_r710_*.py'
       - 'tests/host/test_r710_candidate_coverage.py'
       - 'docs/archive/design/**'
@@ -71,6 +73,8 @@ on:
       - 'docs/implementation/r710_candidate_coverage.csv'
       - 'tools/verify_r710_candidate_coverage.py'
       - 'tools/verify_r710_implementation_binding.py'
+      - 'tools/verify_r712_implementation_binding.py'
+      - 'tests/host/test_r712_implementation_binding.py'
       - 'tests/host/test_r710_*.py'
       - 'tests/host/test_r710_candidate_coverage.py'
       - 'docs/archive/design/**'
@@ -190,6 +194,7 @@ jobs:
           set -euo pipefail
           current=docs/design/v0.4/r7.12
           historical=docs/design/v0.4/r7.11
+          python3 -B -m unittest tests.host.test_r712_implementation_binding
           if [ ! -d "$current" ]; then
             # Earlier integration candidates can lack the still-unmerged design.
             # Absence is not a static PASS, and an advertised R7.12 must exist.
@@ -220,6 +225,8 @@ jobs:
           assert r["fixture_runs"] == 2000 and r["specific_negative_fixtures"] == 72
           assert len(r["mutations_rejected"]) == 8
           PY
+          python3 -B tools/verify_r712_implementation_binding.py \
+            > "$ARTIFACT_ROOT/r712-implementation-binding-check.json"
       - name: Check integrated LAC metadata and phase-dependency negative controls
         shell: bash
         run: |
