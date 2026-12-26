@@ -11,7 +11,11 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, GicResource, PhysAddr};
-use cyxia_driver_gicv2::{Gic, IrqAck};
+#[cfg(feature = "fusion-resident")]
+use crate::machine::fusion::Gic;
+#[cfg(not(feature = "fusion-resident"))]
+use cyxia_driver_gicv2::Gic;
+use cyxia_driver_gicv2::IrqAck;
 #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
 #[path = "smp/cpu_inventory.rs"]
 pub(crate) mod cpu_inventory;
@@ -840,6 +844,7 @@ fn bring_up_production(info: &BootInfo) {
         *core::ptr::addr_of_mut!(RESOURCE) = Some(resource);
         *core::ptr::addr_of_mut!(GICS).cast::<Option<Gic>>() = Some(controller);
         #[cfg(not(feature = "prototype-runtime"))]
+        #[cfg(not(feature = "fusion-resident"))]
         irq_timing::register_iar(gic());
         #[cfg(feature = "v020-production-diagnostic")]
         init_memory();
@@ -1329,6 +1334,7 @@ pub fn run(
         *core::ptr::addr_of_mut!(RESOURCE) = Some(resource);
         *core::ptr::addr_of_mut!(GICS).cast::<Option<Gic>>() = Some(Gic::new(resource).unwrap());
         #[cfg(not(feature = "prototype-runtime"))]
+        #[cfg(not(feature = "fusion-resident"))]
         irq_timing::register_iar(gic());
         init_memory();
         #[cfg(feature = "register-v15-selftest")]

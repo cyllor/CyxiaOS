@@ -15,7 +15,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 #[cfg(feature = "v020-production")]
 use cyxia_arch_aarch64::{cpu, timer};
 #[cfg(feature = "v020-production")]
-use cyxia_driver_gicv2::{CpuTargets, Gic, IrqAck};
+use cyxia_driver_gicv2::{CpuTargets, IrqAck};
+#[cfg(feature = "fusion-resident")]
+use super::fusion::Gic;
+#[cfg(all(feature = "v020-production", not(feature = "fusion-resident")))]
+use cyxia_driver_gicv2::Gic;
 
 #[cfg(feature = "v020-production")]
 pub(crate) const CPU_CAPACITY: usize = cyxia_contracts::CPU_CAPACITY; // shared slot capacity

@@ -80,9 +80,9 @@ const _: () = assert!(PRIVATE < shm::START);
 #[cfg(feature = "v0303-browser-x11-selftest")]
 const _: () = assert!(PRIVATE == 0x4640_0000);
 #[cfg(feature = "v0303-browser-wayland-selftest")]
-const _: () = assert!(PRIVATE == if cfg!(feature = "v0303-desktop-chrome-selftest") { 0x7200_0000 } else { 0x5200_0000 });
+const _: () = assert!(PRIVATE == if cfg!(feature = "v0303-desktop-chrome-selftest") { cyxia_platform_virt::RAM_BASE + 0x3200_0000 } else { 0x5200_0000 });
 #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
-const MEDIA: u64 = if cfg!(feature = "v0303-desktop-chrome-selftest") { 0x8200_0000 } else { 0x6200_0000 };
+const MEDIA: u64 = if cfg!(feature = "v0303-desktop-chrome-selftest") { cyxia_platform_virt::RAM_BASE + 0x4200_0000 } else { 0x6200_0000 };
 #[cfg(all(feature = "v0303-browser-wayland-selftest", not(feature = "v0303-browser-wayland-chrome-selftest")))]
 const MEDIA: u64 = 0x5880_0000;
 #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
@@ -91,7 +91,7 @@ const ENTROPY: u64 = MEDIA - 65536;
 const END: u64 = cyxia_platform_virt::USER_RAM_END;
 #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
 const _: () = if cfg!(feature = "v0303-desktop-chrome-selftest") {
-    assert!(END == 0xc000_0000 && cyxia_platform_virt::KERNEL_POOL_END == 0x5400_0000);
+    assert!(END == cyxia_platform_virt::RAM_BASE + 0x8000_0000 && cyxia_platform_virt::KERNEL_POOL_END == cyxia_platform_virt::RAM_BASE + 0x1400_0000);
 } else {
     assert!(END == 0xa000_0000 && cyxia_platform_virt::KERNEL_POOL_END == 0x4400_0000);
 };
@@ -148,7 +148,17 @@ pub(super) fn run(
         feature = "v0303-browser-wayland-selftest"
     ))]
     pump: &mut impl FnMut(bool) -> bool,
-) -> ! {
+) {
+    #[cfg(feature = "fusion-chromium-internet")]
+    {
+        // Sealed medium, entropy records and actor banks are boot-scoped.
+        use core::sync::atomic::{AtomicBool, Ordering};
+        static USED: AtomicBool = AtomicBool::new(false);
+        if USED.swap(true, Ordering::AcqRel) {
+            crate::log(b"Chromium test finished. Cold boot to start a new session.");
+            return;
+        }
+    }
     report("V5_BOOT", MEDIA, PRIVATE, END);
     seal_medium(info);
     let mut image = match media::Media::open() {
@@ -201,6 +211,9 @@ pub(super) fn run(
         )
     }
     match result {
+        #[cfg(feature = "fusion-chromium-internet")]
+        Ok(_) => crate::log(b"Chromium test finished. Cold boot to start a new session."),
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         Ok(code) => stop(0, code, image.verified as u64),
         Err(e) => stop(3, e.unsigned_abs(), image.verified as u64),
     }

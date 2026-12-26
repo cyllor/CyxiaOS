@@ -101,6 +101,7 @@ fn report(label: &str, a: u64, b: u64, c: u64) {
 pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
     // CPU0 enters once. Interrupt handlers never access the shell or UART RX.
     let shell = unsafe { &mut *core::ptr::addr_of_mut!(SHELL) };
+    #[cfg(not(feature = "fusion-cosmic"))]
     let mut uart = unsafe {
         cyxia_driver_pl011::Pl011::attach(UartResource {
             base: PhysAddr(super::UART.load(Ordering::Relaxed)),
@@ -144,6 +145,8 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
     shell.banner(&mut out).unwrap();
     out.flush();
     use super::user::DispatchTurn;
+    #[cfg(feature = "fusion-cosmic")]
+    let mut startup = crate::graphics::Startup::new();
     let mut turn = |dispatch| {
         #[cfg(any(
             feature = "v0303-browser-x11-selftest",
@@ -153,6 +156,11 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         #[cfg(feature = "graphics")]
         super::graphics::poll();
         // Bounded drain; timer interrupts continue to preempt command handling.
+        #[cfg(feature = "fusion-cosmic")]
+        if let Some(command) = startup.next() {
+            for &byte in command { shell.input(byte, &mut out).unwrap(); }
+        }
+        #[cfg(not(feature = "fusion-cosmic"))]
         for _ in 0..64 {
             match uart.try_read() {
                 // Ctrl-] launches after display readiness. The Wayland harness
@@ -213,6 +221,8 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         ))]
         {
             let launch = turn(DispatchTurn::Standalone);
+            #[cfg(feature = "fusion-cosmic")]
+            let launch = launch || crate::graphics::launch_requested();
             // The dock can start the single browser instance. Once running,
             // only the harness's serial Ctrl-] may request teardown via turn.
             #[cfg(feature = "v0303-desktop-chrome-selftest")]

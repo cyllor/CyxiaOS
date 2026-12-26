@@ -1,13 +1,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 pub mod fdt;
-pub const RAM_BASE: u64 = 0x40000000;
-pub const ENTRY: u64 = 0x40200000;
+pub const RAM_BASE: u64 = if cfg!(all(feature = "fusion", feature = "desktop-chrome-2g")) { 0x1_8000_0000 } else if cfg!(feature = "fusion") { 0x9000_0000 } else { 0x4000_0000 };
+pub const ENTRY: u64 = RAM_BASE + 0x20_0000;
 /// End of the pinned boot image/DMA arena (DTB occupies the first 2 MiB).
 pub const KERNEL_POOL_END: u64 = if cfg!(feature = "desktop-chrome-2g") {
-    0x5400_0000
+    RAM_BASE + 0x1400_0000
 } else {
-    0x4400_0000
+    RAM_BASE + 0x0400_0000
 };
 pub const HIGH_BASE: u64 = 0xffffffc000000000;
 pub const KASLR_BASE: u64 = 0xffffff8002000000;

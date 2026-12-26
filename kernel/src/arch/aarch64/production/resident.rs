@@ -14,9 +14,16 @@ use super::{
 };
 #[cfg(not(cyxia_signed_resident))]
 use crate::ExceptionFrame;
-use crate::{UART, machine::enqueue_resident_frame};
-use cyxia_contracts::{ConsoleOps, PhysAddr, PlatformError, UartResource};
-use cyxia_driver_pl011::Pl011;
+use crate::machine::enqueue_resident_frame;
+#[cfg(not(feature = "fusion-resident"))]
+use crate::UART;
+use cyxia_contracts::{ConsoleOps, PlatformError};
+#[cfg(not(feature = "fusion-resident"))]
+use cyxia_contracts::{PhysAddr, UartResource};
+#[cfg(feature = "fusion-resident")]
+use crate::machine::fusion::Console as ResidentConsole;
+#[cfg(not(feature = "fusion-resident"))]
+use cyxia_driver_pl011::Pl011 as ResidentConsole;
 #[cfg(cyxia_startup_catalog)]
 use cyxia_kernel_core::control_plane::role_budget_v0199::Class;
 use cyxia_kernel_core::{
@@ -134,17 +141,17 @@ pub(super) enum ConsoleStep {
     Settle = 6,
 }
 
-pub(super) fn drain_console(uart: &mut Pl011, pending: &mut OutputQueue<128>) {
+pub(super) fn drain_console(uart: &mut ResidentConsole, pending: &mut OutputQueue<128>) {
     drain_console_before(uart, pending, &mut |_| true);
 }
 
 pub(super) fn drain_console_before(
-    uart: &mut Pl011,
+    uart: &mut ResidentConsole,
     pending: &mut OutputQueue<128>,
     permitted: &mut impl FnMut(ConsoleStep) -> bool,
 ) {
     struct Bounded<'a, F> {
-        uart: &'a mut Pl011,
+        uart: &'a mut ResidentConsole,
         permitted: &'a mut F,
     }
     impl<F: FnMut(ConsoleStep) -> bool> ConsoleOps for Bounded<'_, F> {
@@ -161,13 +168,13 @@ pub(super) fn drain_console_before(
     // denied checkpoint retains the exact suffix, including wrapped queues.
     pending
         .drain(&mut Bounded { uart, permitted }, TX_BYTES_PER_TURN)
-        .expect("bounded PL011 transmit");
+        .expect("bounded console transmit");
 }
 
 // CPU0 owns UART RX/TX after startup. The timer IRQ only rearms the timer
 // and increments its counter. Foreground consumes at most one command per turn.
 pub(super) fn poll_console(
-    uart: &mut Pl011,
+    uart: &mut ResidentConsole,
     pending: &mut OutputQueue<128>,
     command: &mut usize,
     interrupts: u64,
@@ -176,7 +183,7 @@ pub(super) fn poll_console(
 }
 
 pub(super) fn poll_console_before(
-    uart: &mut Pl011,
+    uart: &mut ResidentConsole,
     pending: &mut OutputQueue<128>,
     command: &mut usize,
     interrupts: u64,
@@ -254,14 +261,20 @@ fn serve(
     )
 }
 
-pub(super) fn attach_console(info: &BootInfo) -> Pl011 {
+#[cfg(feature = "fusion-resident")]
+pub(super) fn attach_console(_: &BootInfo) -> ResidentConsole {
+    ResidentConsole::new()
+}
+
+#[cfg(not(feature = "fusion-resident"))]
+pub(super) fn attach_console(info: &BootInfo) -> ResidentConsole {
     let resource = UartResource {
         base: PhysAddr(UART.load(Ordering::Relaxed)),
         len: info.uart.expect("boot console").len,
     };
     // SAFETY: boot configured this mapped console. This handle leaves the
     // configuration untouched, and this CPU exclusively owns diagnostic I/O.
-    unsafe { Pl011::attach(resource) }.expect("resident console")
+    unsafe { ResidentConsole::attach(resource) }.expect("resident console")
 }
 
 pub(super) fn serve_with_queue(
@@ -371,6 +384,8 @@ pub(super) fn serve_with_queue(
                     );
                     enqueue_resident_frame(&mut pending, payload).expect("budget failure frame");
                 }
+                #[cfg(feature = "fusion-resident")]
+                uart.tick(interrupts);
                 poll_console(&mut uart, &mut pending, &mut command, interrupts);
             });
             match result {

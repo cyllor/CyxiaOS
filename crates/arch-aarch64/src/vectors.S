@@ -77,7 +77,11 @@ vector_\kind:
  // x0 is the registered scratch pointer and x1 has just been saved.
  // Measure before the frame save, PAN fence and IRQ stack switch.
  isb
+.if {fusion}
+ mrs x1, cntvct_el0
+.else
  mrs x1, cntpct_el0
+.endif
  str x1, [x0, #SCRATCH_IRQ_ENTRY_TICKS]
 .endif
  ldr x1, [x0, #SCRATCH_BUSY]
@@ -247,6 +251,14 @@ exception_irq_stack:
  // The full frame is already in registered scratch, PAN is in force,
  // and the interrupted SP and dedicated IRQ bank are checked. Keep BUSY
  // set so faults here or during the transplant remain terminal.
+.if {fusion}
+ isb
+ mrs x10, cntvct_el0
+ mrs x11, ICC_IAR1_EL1
+ dsb sy
+ isb
+ mrs x12, cntvct_el0
+.else
  ldr x6, =CYXIA_GICC_IAR
  ldar x6, [x6]
  cbz x6, exception_emergency
@@ -256,6 +268,7 @@ exception_irq_stack:
  dsb ld
  isb
  mrs x12, cntpct_el0
+.endif
 .endif
 exception_use_stack:
  sub x6, x3, #FRAME_BYTES

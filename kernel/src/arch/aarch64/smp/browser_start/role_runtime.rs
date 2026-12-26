@@ -36,6 +36,13 @@ pub(super) fn entropy(pid: u64) -> Result<(u64, usize)> {
 pub(super) fn close(data: &mut Data) -> Result<()> {
     let mut result = fork_message::cancel_pending(data);
     for i in 0..FDS {
+        #[cfg(feature = "fusion-chromium-internet")]
+        if let Some(f) = data.fd[i] && f.index == INET {
+            result = result.and(crate::network::close(data.owner.pid as u32, f.pos)
+                .map_err(|e| -(e as i64)));
+            data.fd[i] = None;
+            data.inet_peer[i] = None;
+        }
         if let Some(f) = data.fd[i]
             && f.index == STREAM
         {

@@ -23,7 +23,7 @@ const _: () = {
             + crate::user_heap::RESERVED_BYTES
             + crate::exec_memory::RESERVED_BYTES
             + RESERVED_BYTES
-            == if cfg!(feature = "v0303-desktop-chrome-selftest") { 0x7200_0000 } else { 0x5200_0000 }
+            == if cfg!(feature = "v0303-desktop-chrome-selftest") { cyxia_platform_virt::RAM_BASE + 0x3200_0000 } else { 0x5200_0000 }
     );
 };
 struct Store {

@@ -86,7 +86,13 @@ impl SnapshotV1 {
         out.write_str("CYXIA_NET v1 stack=")?;
         out.write_str(if self.stack { "ready" } else { "absent" })?;
         out.write_str(" device=")?;
-        out.write_str(if self.device { "virtio-net" } else { "absent" })?;
+        out.write_str(if !self.device {
+            "absent"
+        } else if cfg!(feature = "fusion-e1000e") {
+            "e1000e"
+        } else {
+            "virtio-net"
+        })?;
         out.write_str(" ipv4=")?;
         match self.ipv4 {
             Some(ip) => write!(out, "{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3])?,

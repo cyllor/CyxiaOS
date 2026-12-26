@@ -1811,6 +1811,17 @@ fn prepare(
         // seconds per frame. Request the final UI state on the first paint.
         #[cfg(feature = "v0303-desktop-chrome-selftest")]
         b"--animation-duration-scale=0",
+        // Keep the single-vCPU network and renderer budgets for navigation.
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-background-networking",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-component-update",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-sync",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-quic",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--num-raster-threads=1",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--window-size=800,560",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
@@ -1864,7 +1875,17 @@ fn prepare(
             feature = "v0303-desktop-chrome-selftest",
             feature = "v0303-cosmic-net-internet"
         )) {
-            b"about:blank"
+            #[cfg(feature = "fusion-chromium-internet")]
+            {
+                // A first document can also be requested before creation of the
+                // sole renderer. Keep the usual empty omnibox by default.
+                match option_env!("CYXIA_FUSION_START_URL") {
+                    Some(url) if url.starts_with("https://") && url.len() <= 256 => url.as_bytes(),
+                    _ => b"about:blank",
+                }
+            }
+            #[cfg(not(feature = "fusion-chromium-internet"))]
+            { b"about:blank" }
         } else {
             include_bytes!("page.url")
         },
@@ -2532,6 +2553,15 @@ pub(super) fn launch(
     ipc.finish();
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     drained?;
+    #[cfg(feature = "fusion-chromium-internet")]
+    {
+        // Only a completed teardown may return to the desktop. Preserve
+        // the failure code in the diagnostic. Early errors still fail closed.
+        if matches!(code, Err(-4 | -110)) {
+            report("V5_SESSION_END", code.unwrap_err().unsigned_abs(), calls, 0);
+            return Ok(1);
+        }
+    }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     if role_exited && code.is_ok() {
         return Err(-10);
