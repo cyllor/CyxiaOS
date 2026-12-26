@@ -26,6 +26,17 @@ def source(historical=False):
     control = (ROOT / "crates/kernel-core/src/control_plane/mod.rs").read_text()
     console = (ROOT / "crates/kernel-core/src/console.rs").read_text()
     denial = (ROOT / "crates/kernel-core/src/security/audit_denials_v2.rs").read_text()
+    role_budget = (ROOT / "crates/kernel-core/src/control_plane/role_budget_v0199.rs").read_text()
+    # The legacy fence/handoff harness never settles a ledger. Preserve the
+    # production supplemental observer unmodified, compile its exact imported
+    # enum/receipt/constants with explicit non-callable ledger owner seams.
+    coordination_types = "\n".join((
+        *(declaration(role_budget, name) for name in (
+            "LIMIT_NS", "CLASS_LIMITS", "KERNEL_COORDINATION_LIMIT_NS")),
+        block(role_budget, "pub enum Class {", True),
+        block(role_budget, "pub struct Settlement {", True),
+        "pub use cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS as WINDOW_NS;",
+    ))
     entries = block(resident, "fn fence(") + "\n" + block(resident, "fn degraded(")
     if historical:
         entries = re.sub(r'\s*#\[cfg\(feature = "v0303-dynamic-runtime-trial"\)\]\s*'
@@ -47,6 +58,7 @@ def source(historical=False):
     ))
     return (HARNESS.replace("// ACTUAL_TYPES", types).replace("// ACTUAL_REASONS", reasons)
             .replace("// ACTUAL_SCHEDULER", scheduler_source())
+            .replace("// ACTUAL_COORDINATION_TYPES", coordination_types)
             .replace("// ACTUAL_ENTRIES", entries)
             .replace("// ACTUAL_METADATA", block(resident, "const fn kernel_metadata_charge("))
             .replace("// ACTUAL_OBSERVER", OBSERVER.read_text()))
@@ -69,7 +81,8 @@ def execute(*, historical=False, dynamic=True, selected=()):
                                 text=True, capture_output=True, timeout=30)
         if not dynamic:
             symbols = subprocess.run(["nm", str(binary)], text=True, capture_output=True, timeout=30)
-            if symbols.returncode or "V0303_RESIDENT_FENCE_OBSERVATION" in symbols.stdout:
+            if (symbols.returncode or "V0303_RESIDENT_FENCE_OBSERVATION" in symbols.stdout
+                    or "V040_CPU0_COORDINATION_OVERRUN" in symbols.stdout):
                 raise AssertionError("disabled observer left a report symbol: " + symbols.stderr)
         return result
 
@@ -99,6 +112,24 @@ use core::sync::atomic::{AtomicU64,Ordering};
 use std::cell::RefCell;
 // ACTUAL_TYPES
 // ACTUAL_REASONS
+#[cfg(feature="v0303-dynamic-runtime-trial")]
+extern crate self as cyxia_kernel_core;
+#[cfg(feature="v0303-dynamic-runtime-trial")]
+pub mod control_plane{
+ pub mod role_budget_v0199{
+  // ACTUAL_COORDINATION_TYPES
+  // This harness has no ledger authority; the new recorder has its own
+  // source-extracted behavior suite. A call here is a test error, not a value.
+  pub struct Cpu0BudgetLedger;
+  impl Cpu0BudgetLedger{
+   pub fn ordinary_closed(&self)->bool{panic!("unexpected coordination ledger access")}
+   pub fn aligned_window(&self)->Option<u64>{panic!("unexpected coordination ledger access")}
+   pub fn total_spent(&self)->Result<u64,crate::Error>{panic!("unexpected coordination ledger access")}
+   pub fn spent(&self,_:Class)->u64{panic!("unexpected coordination ledger access")}
+   pub fn kernel_coordination_spent(&self)->u64{panic!("unexpected coordination ledger access")}
+  }
+ }
+}
 #[derive(Debug)]enum PlatformError{Again,Invalid}
 trait ConsoleOps{fn try_write(&mut self,bytes:&[u8])->Result<usize,PlatformError>;}
 struct Sink(Vec<u8>);impl ConsoleOps for Sink{fn try_write(&mut self,b:&[u8])->Result<usize,PlatformError>{self.0.extend_from_slice(b);Ok(b.len())}}
@@ -140,10 +171,13 @@ mod resident{
 #[cfg(feature="v0303-dynamic-runtime-trial")]
 mod fence_observation{
 // ACTUAL_OBSERVER
- pub fn reset(){for word in &REPORT{word.store(0,Ordering::Release)}}
+ pub fn reset(){for word in REPORT.iter().chain(COORD_REPORT.iter()){word.store(0,Ordering::Release)}}
  pub fn snapshot()->[u64;10]{core::array::from_fn(|i|REPORT[i].load(Ordering::Acquire))}
  pub fn start_partial(){REPORT[0].store(1,Ordering::Release)}
- pub fn actual_static_bytes()->usize{core::mem::size_of_val(&REPORT)}
+ pub fn actual_v1_static_bytes()->usize{core::mem::size_of_val(&REPORT)}
+ pub fn actual_coordination_static_bytes()->usize{core::mem::size_of_val(&COORD_REPORT)}
+ pub fn actual_static_bytes()->usize{actual_v1_static_bytes()+actual_coordination_static_bytes()}
+ pub fn coordination_unrecorded()->bool{COORD_REPORT.iter().all(|word|word.load(Ordering::Acquire)==0)}
 }
 fn fixture(){
  cpu::SLOT.store(0,Ordering::Release);EFFECTS.with(|effects|effects.borrow_mut().clear());
@@ -161,14 +195,20 @@ fn invoke(operation:impl FnOnce())->Handoff{
  assert_eq!(handoff.witness,Some(("V020_SIGNED_RESIDENT_COORD_OVERRUN",[123,456,1])));assert_eq!(handoff.cursor,Some(99));
  assert_eq!(EFFECTS.with(|effects|effects.borrow().clone()),["network-close","discard","business-close","resident"]);
  #[cfg(feature="v0303-dynamic-runtime-trial")]
- assert_eq!(fence_observation::snapshot(),[2,0x43595852464e4331,1,1,4,123,456,1,0,99]);
+ {
+  assert_eq!(fence_observation::snapshot(),[2,0x43595852464e4331,1,1,4,123,456,1,0,99]);
+  assert!(fence_observation::coordination_unrecorded());
+ }
 }
 #[test]fn actual_degraded_preserves_its_separate_reason_and_original_handoff(){
  fixture();let handoff=invoke(||degraded(&BootInfo,budget(),Some(SNAPSHOT_AUTHORITY_REJECTED)));
  assert_eq!(handoff.banner,Some(SNAPSHOT_AUTHORITY_REJECTED));assert_eq!(handoff.ledger,0x1234);assert!(handoff.suffix.is_empty());
  assert_eq!(handoff.witness,None);assert_eq!(handoff.cursor,Some(99));
  #[cfg(feature="v0303-dynamic-runtime-trial")]
- assert_eq!(fence_observation::snapshot(),[2,0x43595852464e4331,1,2,6,0,0,0,0,99]);
+ {
+  assert_eq!(fence_observation::snapshot(),[2,0x43595852464e4331,1,2,6,0,0,0,0,99]);
+  assert!(fence_observation::coordination_unrecorded());
+ }
 }
 #[test]fn metadata_charges_all_and_only_enabled_observer_storage(){
  let mut expected=core::mem::size_of::<DenialCounters>()+IRQ_TIMING_BYTES+budget_trace::WAIT_TRACE_BYTES
@@ -179,7 +219,10 @@ fn invoke(operation:impl FnOnce())->Handoff{
  #[cfg(all(cyxia_startup_catalog, not(cyxia_business_realtime)))]
  { expected+=core::mem::size_of::<AtomicU64>(); } // GENERAL dispatch resume deadline
  #[cfg(feature="v0303-dynamic-runtime-trial")]{
-  assert_eq!(fence_observation::METADATA_BYTES,80);assert_eq!(fence_observation::METADATA_BYTES,fence_observation::actual_static_bytes());
+  assert_eq!(fence_observation::actual_v1_static_bytes(),80);
+  assert_eq!(fence_observation::actual_coordination_static_bytes(),144);
+  assert_eq!(fence_observation::METADATA_BYTES,80+144);
+  assert_eq!(fence_observation::METADATA_BYTES,fence_observation::actual_static_bytes());
   expected+=signed_business::DYNAMIC_WORKER_OBSERVATION_BYTES+signed_business::FILE_WORKER_OBSERVATION_BYTES+fence_observation::METADATA_BYTES;
  }
  assert_eq!(kernel_metadata_charge(),expected);

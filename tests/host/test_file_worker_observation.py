@@ -275,7 +275,10 @@ class DynamicIntegrationTests(unittest.TestCase):
                 self.assertIn(name, workload.optional_observation_reports)
         self.assertEqual(sum(extent for _, extent in observer.REPORTS.values()), 12424)
         self.assertEqual(workload.failure_register_cpus, (3,))
-        self.assertEqual(workload.failure_only_observation_reports, frozenset(observer.REPORTS))
+        self.assertEqual(workload.failure_only_observation_reports,
+                         frozenset(observer.REPORTS) | {fixture.COORDINATION_OVERRUN_NAME})
+        self.assertIn(fixture.COORDINATION_OVERRUN_NAME, workload.optional_observation_reports)
+        self.assertNotIn(fixture.COORDINATION_OVERRUN_NAME, workload.extra_reports)
         self.assertIn(fixture.ROOT / "tools/file_worker_observation.py", workload.extra_sources)
 
     def test_raw_error_names_keep_the_existing_actual_enum_binding(self):
