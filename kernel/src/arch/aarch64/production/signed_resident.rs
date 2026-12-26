@@ -4742,11 +4742,15 @@ fn wait_until(
     #[cfg(cyxia_startup_catalog)]
     let bracket_wait = {
         let (wall, tick) = (now_ns(), timer::cpu_ticks());
-        // RT also waits with IRQs masked. Only sample its extra edge when
-        // the armed deadline could carry setup into a later window. An
-        // early SGI or invalid bracket keeps the conservative gap charge.
+        // RT and dynamic GENERAL both wait with IRQs masked. Sample the
+        // extra edge only when the armed deadline could cross a window.
+        // account_idle retains the conservative charge unless both brackets
+        // support a measured split.
         let bracket = quiescent_boot
-            || (cfg!(cyxia_business_realtime) && wall / WINDOW_NS < deadline_ns / WINDOW_NS);
+            || (cfg!(any(
+                cyxia_business_realtime,
+                all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial")
+            )) && wall / WINDOW_NS < deadline_ns / WINDOW_NS);
         if bracket {
             observe(0, wall, tick);
         }

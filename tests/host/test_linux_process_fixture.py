@@ -1237,7 +1237,8 @@ class FailureStartupOptionalCoverageTests(unittest.TestCase):
         location = {"va": load["va"] + 0x9000, "pa": load["pa"] + 0x9000,
                     "size": 8}
         optional = (fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL,
-                    fixture.CONSOLE_TURN_OBSERVATION_SYMBOL)
+                    fixture.CONSOLE_TURN_OBSERVATION_SYMBOL,
+                    fixture.WAIT_ATTRIBUTION_SYMBOL)
         captured = []
 
         def lookup(_elf, name, _loads):
@@ -1266,8 +1267,132 @@ class FailureStartupOptionalCoverageTests(unittest.TestCase):
             observations, errors = fixture.capture_failure_startup_observations(
                 b"exact-kernel", parsed, lambda *args: self.fail("unresolved symbol must not read memory"))
         self.assertEqual(observations, {})
-        self.assertEqual(len(errors), 4)
+        self.assertEqual(len(errors), 5)
         self.assertTrue(all(value == "malformed exact ELF" for value in errors.values()))
+
+
+class WaitAttributionTests(unittest.TestCase):
+    @staticmethod
+    def row(*, aborted=False, regressed=False):
+        row = [900, 800, 100, 2] + [0] * 30 + [
+            930, 160, 60, 4, 5, 1, int(aborted), 9]
+        if not aborted:
+            for index in range(6):
+                row[4+5*index:9+5*index] = [
+                    810+20*index, 106+8*index, 815+20*index, 0x1000+4*index, 8+int(index >= 3)]
+        if regressed:
+            row[35:37] = [90, (1 << 64) - 1]
+        return row
+
+    @classmethod
+    def words(cls, **kwargs):
+        row = cls.row(**kwargs)
+        return [fixture.WAIT_ATTRIBUTION_MAGIC, 1, 2, 1, 1, 0, 0, 0] + row + row
+
+    def test_completed_wait_keeps_actual_six_samples_without_split_claim(self):
+        data = fixture.decode_wait_attribution(struct.pack("<92Q", *self.words()))
+        self.assertTrue(data["recorded"])
+        self.assertFalse(data["authoritative"])
+        self.assertFalse(data["retroactive_split_authorized"])
+        self.assertEqual((data["sequence"], data["count"], data["maximum_count"]), (2, 1, 1))
+        self.assertEqual(data["latest"], data["maximum"])
+        self.assertEqual(data["latest"]["actual_cpu_ticks"], 60)
+        self.assertEqual([phase["name"] for phase in data["latest"]["phases"]],
+                         list(fixture.WAIT_ATTRIBUTION_PHASES))
+        self.assertEqual(data["latest"]["phases"][1]["wall_before_ns"], 830)
+
+    def test_distinct_maximum_retained_and_quiescent_phase_label(self):
+        words = self.words()
+        words[2:5] = [4, 2, 1]
+        words[8+35:8+37] = [150, 50]
+        words[50+3] = 1
+        data = fixture.decode_wait_attribution(struct.pack("<92Q", *words))
+        self.assertEqual(data["latest"]["actual_cpu_ticks"], 50)
+        self.assertEqual(data["maximum"]["actual_cpu_ticks"], 60)
+        self.assertEqual(data["maximum"]["phases"][2]["name"],
+                         "timer_deasserted_before_irq_unmask")
+
+    def test_aborted_and_regressed_counter_keep_uncertainty(self):
+        aborted = fixture.decode_wait_attribution(
+            struct.pack("<92Q", *self.words(aborted=True)))
+        self.assertTrue(aborted["latest"]["aborted"])
+        self.assertEqual(aborted["latest"]["phases"], [])
+        regressed = fixture.decode_wait_attribution(
+            struct.pack("<92Q", *self.words(regressed=True)))
+        self.assertTrue(regressed["latest"]["cpu_counter_uncertain"])
+        self.assertIsNone(regressed["latest"]["actual_cpu_ticks"])
+        self.assertFalse(regressed["retroactive_split_authorized"])
+        empty = fixture.decode_wait_attribution(bytes(fixture.WAIT_ATTRIBUTION_BYTES))
+        self.assertFalse(empty["recorded"])
+        self.assertNotIn("latest", empty)
+
+    def test_rejects_invalid_or_incomplete_publication_and_phases(self):
+        cases = ((0, 0), (1, 2), (2, 3), (3, 0), (4, 2), (5, 1),
+                 (8+3, 4), (8+35, 80), (8+6, 809), (8+9, 811),
+                 (8+10, 101), (8+40, 2), (8+40, 1), (50+36, 59))
+        for at, value in cases:
+            with self.subTest(at=at, value=value):
+                words = self.words()
+                words[at] = value
+                with self.assertRaises(ValueError):
+                    fixture.decode_wait_attribution(struct.pack("<92Q", *words))
+        with self.assertRaisesRegex(ValueError, "extent"):
+            fixture.decode_wait_attribution(bytes(728))
+
+    def capture(self, raw, *, extent=fixture.WAIT_ATTRIBUTION_BYTES, missing=False):
+        parsed, _ = TerminalDiagnosticTests.layout()
+        load = parsed["segments"][0]
+        captured = []
+        def locate(elf, name, loads):
+            self.assertEqual(elf, b"exact-kernel")
+            self.assertEqual(loads, [load])
+            if missing or name != fixture.WAIT_ATTRIBUTION_SYMBOL:
+                raise ValueError("missing symbol " + name)
+            return {"va": load["va"] + 0x9000, "pa": load["pa"] + 0x9000,
+                    "size": extent}
+        def read(filename, mapped):
+            captured.append((filename, mapped))
+            return raw
+        with patch.object(fixture, "symbol", side_effect=locate):
+            observations, errors = fixture.capture_failure_startup_observations(
+                b"exact-kernel", parsed, read)
+        return observations, errors, captured
+
+    def test_exact_optional_capture_validates_before_decode_and_retains_raw(self):
+        raw = struct.pack("<92Q", *self.words())
+        observations, errors, captured = self.capture(raw)
+        name = fixture.WAIT_ATTRIBUTION_SYMBOL
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0][0], fixture.WAIT_ATTRIBUTION_FILE)
+        self.assertNotIn(name, errors)
+        self.assertEqual(observations[name]["sha256"], sha256(raw).hexdigest())
+        self.assertTrue(observations[name]["complete"])
+        self.assertFalse(observations[name]["observation"]["authoritative"])
+        for bad, extent in ((raw[:-8], len(raw)), (raw, len(raw)+8)):
+            observations, errors, captured = self.capture(bad, extent=extent)
+            self.assertIn(name, errors)
+            if extent == len(raw):
+                self.assertFalse(observations[name]["complete"])
+                self.assertNotIn("observation", observations[name])
+            else:
+                self.assertEqual(captured, [])
+                self.assertNotIn(name, observations)
+
+    def test_missing_and_unpublished_observations_never_become_evidence(self):
+        observations, errors, captured = self.capture(b"", missing=True)
+        name = fixture.WAIT_ATTRIBUTION_SYMBOL
+        self.assertNotIn(name, errors)
+        self.assertEqual(captured, [])
+        self.assertEqual(observations[name], {
+            "authoritative": False, "capture_status": "NOT_LINKED_IN_EXACT_ELF"})
+        words = self.words()
+        words[0] = 0
+        raw = struct.pack("<92Q", *words)
+        observations, errors, captured = self.capture(raw)
+        self.assertTrue(observations[name]["complete"])
+        self.assertEqual(observations[name]["sha256"], sha256(raw).hexdigest())
+        self.assertNotIn("observation", observations[name])
+        self.assertIn(name, errors)
 
 
 if __name__ == "__main__":
