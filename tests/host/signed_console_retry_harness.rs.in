@@ -21,6 +21,7 @@ thread_local! {
 #[derive(Default)] struct Owners {
     control:bool, settlement:bool, unknown:bool, reports:bool,
     controls:usize, settlements:usize, completed:usize,
+    encodes:usize, encode_cpu:Option<u64>,
 }
 fn clock()->Sample {CLOCK.with(|c|c.get())}
 fn now_ns()->u64 {clock().wall}
@@ -30,20 +31,24 @@ mod timer {
     pub fn cpu_ticks()->u64 {super::clock().cpu_tick}
     pub fn cpu_ns(ticks:u64)->u64 {ticks}
 }
-struct Pl011 {blocked:bool, written:Vec<u8>}
+struct Pl011 {blocked:bool, written:Vec<u8>, write_limit:Option<usize>, write_cpu:u64}
 impl Pl011 {
     fn try_write_before(&mut self,bytes:&[u8],mut permitted:impl FnMut()->bool)->usize {
         let mut done=0;
         for &byte in bytes {
-            if !permitted() || self.blocked || !permitted() {break;}
-            advance(100,100);self.written.push(byte);done+=1;
+            if self.write_limit.is_some_and(|limit| self.written.len() >= limit)
+                || !permitted() || self.blocked || !permitted() {break;}
+            advance(self.write_cpu,self.write_cpu);self.written.push(byte);done+=1;
         }
         done
     }
     fn try_read(&mut self)->Result<Option<u8>,PlatformError> {advance(100,100);Ok(None)}
 }
 fn report_payload<'a>(_:&'a mut [u8],_:&str,_:u64,_:u64,_:u64)->&'a [u8] {
-    advance(20_000,20_000);b"frame"
+    let cost=OWNERS.with(|o| {
+        let mut o=o.borrow_mut();o.encodes+=1;o.encode_cpu.unwrap_or(20_000)
+    });
+    advance(cost,cost);b"frame"
 }
 fn enqueue_resident_frame(queue:&mut OutputQueue<128>,bytes:&[u8])->Result<(),PlatformError> {queue.enqueue(bytes)}
 mod resident {
@@ -147,12 +152,13 @@ impl Budget {
 struct State {
     ready:Option<usize>, pending:OutputQueue<128>, evidence:EvidenceFrame,
     command:usize, blocked:bool, console_window:u64, dispatches:usize, written:Vec<u8>,
+    write_limit:Option<usize>, write_cpu:u64,
 }
 impl State {
     fn pending()->Self {
         let mut pending=OutputQueue::new();pending.enqueue(b"owed-suffix").unwrap();
         Self{ready:Some(3),pending,evidence:EvidenceFrame::Budget,command:4,blocked:true,
-             console_window:0,dispatches:0,written:Vec::new()}
+             console_window:0,dispatches:0,written:Vec::new(),write_limit:None,write_cpu:100}
     }
     fn suffix(&self)->Vec<u8> {
         (0..self.pending.len).map(|i|self.pending.bytes[(self.pending.head+i)%128]).collect()
@@ -173,10 +179,14 @@ fn production_iterations(budget:&mut Budget,state:&mut State,steps:&[Step])->Res
     let tasks=&mut [const{Task};ROLE_COUNT];
     let boot_epoch=1;
     let boot_actors=[Identity{id:1,generation:1};ROLE_COUNT];
-    let mut uart=Pl011{blocked:state.blocked,written:Vec::new()};
+    let mut uart=Pl011{blocked:state.blocked,written:Vec::new(),
+        write_limit:state.write_limit,write_cpu:state.write_cpu};
     let control_open=true;
     let dispatch_ready=true;
     let mut control_poll_ns=0;
+    // Keep test-state mirrors even on failure, so changing the local ready
+    // index before a failed settlement cannot be hidden by the early return.
+    let result=(|| -> Result<(),Fault> {
     for step in steps {
         wall_at(step.at);
         let now=now_ns();let window=now/WINDOW_NS;
@@ -186,8 +196,10 @@ fn production_iterations(budget:&mut Budget,state:&mut State,steps:&[Step])->Res
         // ACTUAL_ITERATION
         budget.idle_until(wake)?;
     }
+    Ok(())
+    })();
     state.ready=ready_record;state.evidence=next_evidence;state.command=command;
-    state.console_window=console_window;state.written=uart.written;Ok(())
+    state.console_window=console_window;state.written=uart.written;result
 }
 
 // Captured CPU0 window events from the failing artifacts. Positive entries are
@@ -374,6 +386,93 @@ fn replay_window(events: &[i64], guarded: bool, high_water: u64) -> (u64, bool, 
     assert_eq!(quota_at(108_629, 1_847_991), None);
 }
 
+// Ready-record progress uses the actual extracted run_tasks iteration. The
+// clock and UART limits are deterministic seams, not native time bounds.
+#[test] fn ready_record_encoding_and_drain_are_distinct_paid_turns() {
+    let mut b=Budget::new(0);let mut state=State::pending();
+    state.pending=OutputQueue::new();state.ready=Some(0);state.blocked=false;
+    production_iterations(&mut b,&mut state,&[Step::at(1)]).unwrap();
+    assert_eq!(state.suffix(),b"frame");assert!(state.written.is_empty());
+    assert_eq!(state.ready,Some(0));assert_eq!(b.ledger.console_attempts().len(),1);
+    assert_eq!(b.settled.len(),1);
+    OWNERS.with(|o|assert_eq!(o.borrow().encodes,1));
+
+    state.write_limit=Some(2);
+    production_iterations(&mut b,&mut state,&[Step::at(2_000_000)]).unwrap();
+    assert_eq!(state.written,b"fr");assert_eq!(state.suffix(),b"ame");
+    assert_eq!(state.ready,Some(0));
+    OWNERS.with(|o|assert_eq!(o.borrow().encodes,1));
+
+    state.blocked=true;
+    production_iterations(&mut b,&mut state,&[Step::at(4_000_000)]).unwrap();
+    assert!(state.written.is_empty());assert_eq!(state.suffix(),b"ame");
+    assert_eq!(state.ready,Some(0));
+    OWNERS.with(|o|assert_eq!(o.borrow().encodes,1));
+
+    state.blocked=false;state.write_limit=None;
+    production_iterations(&mut b,&mut state,&[Step::at(6_000_000)]).unwrap();
+    assert_eq!(state.written,b"ame");assert_eq!(state.pending.pending(),0);
+    assert_eq!(state.ready,Some(1));assert_eq!(b.ledger.console_attempts().len(),4);
+    assert_eq!(b.settled.len(),4);
+    OWNERS.with(|o|assert_eq!(o.borrow().encodes,1));
+}
+
+#[test] fn ready_record_denied_encode_does_not_mutate_or_advance() {
+    let mut b=Budget::new(0);let mut state=State::pending();
+    state.pending=OutputQueue::new();state.ready=Some(0);state.blocked=false;
+    // Wall time crosses the existing half-grant checkpoint but not the
+    // original grant deadline.
+    b.ledger.return_delay=MAX_WALL_NS-100_000;
+    production_iterations(&mut b,&mut state,&[Step::at(1)]).unwrap();
+    assert_eq!(state.pending.pending(),0);assert!(state.written.is_empty());
+    assert_eq!(state.ready,Some(0));assert_eq!(b.ledger.console_attempts().len(),1);
+    assert_eq!(b.settled.len(),1);
+    OWNERS.with(|o|assert_eq!(o.borrow().encodes,0));
+}
+
+#[test] fn ready_record_exhausted_admission_never_encodes_empty_queue() {
+    let mut b=Budget::new(1_200_000);let mut state=State::pending();
+    state.pending=OutputQueue::new();state.ready=Some(0);state.blocked=false;
+    production_iterations(&mut b,&mut state,&[Step::at(2_000_000)]).unwrap();
+    assert_eq!(b.ledger.console_attempts()[0].1,Err(Error::Exhausted));
+    assert!(b.settled.is_empty());assert_eq!(state.pending.pending(),0);
+    assert!(state.written.is_empty());assert_eq!(state.ready,Some(0));
+    OWNERS.with(|o|assert_eq!(o.borrow().encodes,0));
+}
+
+#[test] fn ready_record_denied_uart_checkpoint_preserves_suffix_and_index() {
+    let mut b=Budget::new(0);let mut state=State::pending();state.blocked=false;
+    let suffix=state.suffix();
+    b.ledger.return_delay=MAX_WALL_NS-100_000;
+    production_iterations(&mut b,&mut state,&[Step::at(1)]).unwrap();
+    assert_eq!(state.suffix(),suffix);assert!(state.written.is_empty());
+    assert_eq!(state.ready,Some(3));assert_eq!(b.settled.len(),1);
+    OWNERS.with(|o|assert_eq!(o.borrow().encodes,0));
+}
+
+#[test] fn ready_record_encode_overrun_remains_a_fault_without_uart_work() {
+    let mut b=Budget::new(0);let mut state=State::pending();
+    state.pending=OutputQueue::new();state.ready=Some(0);state.blocked=false;
+    OWNERS.with(|o|o.borrow_mut().encode_cpu=Some(CONSOLE_TURN_NS));
+    assert_eq!(production_iterations(&mut b,&mut state,&[Step::at(1)]),
+        Err(Fault::Budget(CONSOLE_TURN_NS,CONSOLE_TURN_NS/2)));
+    assert_eq!(state.suffix(),b"frame");assert!(state.written.is_empty());
+    assert_eq!(state.ready,Some(0));assert_eq!(b.settled.len(),1);
+    assert!(b.ledger.inner.ordinary_closed());
+}
+
+#[test] fn ready_record_drain_overrun_does_not_advance_even_after_last_byte() {
+    let mut b=Budget::new(0);let mut state=State::pending();
+    state.pending=OutputQueue::new();state.pending.enqueue(b"x").unwrap();
+    state.ready=Some(0);state.blocked=false;state.write_cpu=CONSOLE_TURN_NS;
+    assert_eq!(production_iterations(&mut b,&mut state,&[Step::at(1)]),
+        Err(Fault::Budget(CONSOLE_TURN_NS,CONSOLE_TURN_NS/2)));
+    assert_eq!(state.pending.pending(),0);assert_eq!(state.written,b"x");
+    assert_eq!(state.ready,Some(0));assert_eq!(b.settled.len(),1);
+    OWNERS.with(|o|assert_eq!(o.borrow().encodes,0));
+    assert!(b.ledger.inner.ordinary_closed());
+}
+
 #[test] fn exhausted_console_is_attempted_once_while_other_owners_keep_running() {
     let mut b=Budget::new(1_200_000);b.idle_cpu=100;
     OWNERS.with(|o|{let mut o=o.borrow_mut();o.control=true;o.settlement=true;});
@@ -439,7 +538,7 @@ fn replay_window(events: &[i64], guarded: bool, high_water: u64) -> (u64, bool, 
         let grant=b.ledger.reserve_kernel_with_wall(0,Class::Coordination,quota,MAX_WALL_NS,1).unwrap();
         let mut queue=OutputQueue::<128>::new();
         queue.enqueue(b"abc").unwrap();
-        let mut uart=Pl011{blocked:false,written:Vec::new()};
+        let mut uart=Pl011{blocked:false,written:Vec::new(),write_limit:None,write_cpu:100};
         let mut turn=console_turn::ConsoleTurn::begin(start,grant,3,0,None);
         let margin=(quota/2).max(50_000);
         let used=quota-margin-100;

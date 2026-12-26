@@ -4500,9 +4500,12 @@ fn run_tasks(
                     let mut console_turn = console_turn::ConsoleTurn::begin(
                         start, grant, pending.pending(), command, ready_record,
                     );
-                    // Encoding and UART polling use the same original turn.
-                    // If no checkpoint fits, retain both output and input state.
-                    let encode = console_turn.permitted(resident::ConsoleStep::Encode);
+                    // A startup ready record uses separate paid encode and drain
+                    // turns. A retained suffix is already encoded: never repeat it.
+                    // Ordinary activity and command polling keep their original turn.
+                    let drain_ready = ready_record.is_some() && pending.pending() != 0;
+                    let encode =
+                        !drain_ready && console_turn.permitted(resident::ConsoleStep::Encode);
                     let result = if !encode {
                         Ok(())
                     } else if let Some(index) = ready_record {
@@ -4529,16 +4532,15 @@ fn run_tasks(
                         );
                         result
                     };
+                    // This is the phase boundary observation, including a denied
+                    // encode or a drain-only turn; it does not prove an encode ran.
                     console_turn.encoded(pending.pending());
-                    if encode && result.is_ok() {
-                        if let Some(index) = ready_record {
+                    if result.is_ok() {
+                        if drain_ready {
                             resident::drain_console_before(&mut uart, pending, &mut |step| {
                                 console_turn.permitted(step)
                             });
-                            if pending.pending() == 0 {
-                                ready_record = (index < ROLE_COUNT).then_some(index + 1);
-                            }
-                        } else {
+                        } else if encode && ready_record.is_none() {
                             resident::poll_console_before(
                                 &mut uart,
                                 pending,
@@ -4553,6 +4555,12 @@ fn run_tasks(
                         console_turn.settled(end, receipt);
                     })?;
                     result?;
+                    if drain_ready && pending.pending() == 0 {
+                        // Only an admitted drain with a successful settlement and
+                        // no remaining bytes can advance the startup record.
+                        ready_record = ready_record
+                            .and_then(|index| (index < ROLE_COUNT).then_some(index + 1));
+                    }
                     if !roster_reported && ready_record.is_none() {
                         proof_window = window + EVIDENCE_WINDOWS;
                         continue;
