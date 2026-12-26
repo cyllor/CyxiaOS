@@ -219,14 +219,65 @@ mod production {
         // ACTUAL_CALL
     }
     #[test]
-    fn invalid_rate_cannot_imply_elapsed_deadline_or_arm_secondary() {
+    fn resident_invalid_clock_is_not_an_elapsed_deadline() {
+        for quiescent in [false, true] {
+            for (deadline, frequency) in [(0, 0), (100, 0), (u64::MAX, u64::MAX)] {
+                host::reset(host::Wake::Timer);
+                timer::HZ.set(frequency);
+                assert_eq!(run(deadline, quiescent), Err(Error::Clock));
+                host::with(|s| {
+                    assert!(s.events.is_empty() && s.masked && !s.armed);
+                    assert_eq!((s.waits, s.timer_irqs, s.sgi_irqs), (0, 0, 0));
+                });
+            }
+        }
+        timer::HZ.set(1_000_000_000);
+    }
+    #[test]
+    fn secondary_invalid_clock_faults_before_arming_or_unmasking() {
+        for before_publication in [false, true] {
+            for (deadline, frequency) in [(100, 0), (u64::MAX, u64::MAX)] {
+                host::reset(host::Wake::Timer);
+                timer::HZ.set(frequency);
+                let fault = std::panic::catch_unwind(|| sleep_until(deadline, before_publication));
+                assert_eq!(fault.unwrap_err().downcast_ref::<&str>(), Some(&"unexpected worker fault"));
+                host::with(|s| {
+                    assert!(s.events.is_empty() && s.masked && !s.armed);
+                    assert_eq!((s.waits, s.timer_irqs, s.sgi_irqs), (0, 0, 0));
+                });
+                assert!(!IDLE_ARMED[0].load(Ordering::Relaxed));
+            }
+        }
+        timer::HZ.set(1_000_000_000);
+    }
+    #[test]
+    fn resident_deadline_uses_real_upward_rounding() {
+        for quiescent in [false, true] {
+            host::reset(host::Wake::Timer);
+            timer::HZ.set(1_000_000_000);
+            assert_eq!(run(0, quiescent), Ok(false));
+            host::with(|s| assert!(s.events.is_empty() && s.masked && !s.armed));
+            host::reset(host::Wake::Timer);
+            timer::HZ.set(62_500_000);
+            assert_eq!(run(177, quiescent), Ok(true));
+            host::with(|s| {
+                assert_eq!((s.now, s.waits, s.timer_irqs), (12, 1, u64::from(!quiescent)));
+                assert!(s.masked && !s.armed);
+                assert_eq!(&s.events[..2], &["arm", "wfi"]);
+            });
+        }
+        timer::HZ.set(1_000_000_000);
+    }
+    #[test]
+    fn secondary_deadline_uses_real_upward_rounding() {
         host::reset(host::Wake::Timer);
-        timer::HZ.set(0);
-        assert_eq!(run(100, false), Err(Error::Clock));
-        secondary_wait(true);
-        host::with(|s| assert!(s.events.is_empty() && s.masked && !s.armed));
-        timer::HZ.set(u64::MAX);
-        assert_eq!(run(u64::MAX, false), Err(Error::Clock));
+        timer::HZ.set(62_500_000);
+        sleep_until(177, true);
+        host::with(|s| {
+            assert_eq!((s.now, s.deadline, s.waits, s.timer_irqs), (12, 12, 1, 0));
+            assert!(s.masked && !s.armed);
+            assert_eq!(s.events, ["arm", "wfi", "disable", "enable", "mask", "disable"]);
+        });
         timer::HZ.set(1_000_000_000);
     }
     #[test]
@@ -643,7 +694,7 @@ mod native {
             ran = subprocess.run([str(binary), "--test-threads=1"],
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("12 passed; 0 failed", ran.stdout)
+            self.assertIn("15 passed; 0 failed", ran.stdout)
             print(ran.stdout)
 
 
