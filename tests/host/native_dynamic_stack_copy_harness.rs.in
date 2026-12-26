@@ -75,6 +75,15 @@ mod owner_context {
 }
 mod copy_window {
     use super::*;
+    pub unsafe fn copy_in(physical: u64, actor: Identity, asid: u8, out: &mut [u8]) -> Result<(), SvcError> {
+        let b = SELECTED.get().ok_or(SvcError::Unauthorized)?;
+        if Some(b) != CANONICAL.get() || b.subject() != actor || b.asid() != u16::from(asid) {
+            return Err(SvcError::Unauthorized);
+        }
+        COPY_COUNT.set(COPY_COUNT.get() + 1);
+        unsafe { std::ptr::copy_nonoverlapping(physical as *const u8, out.as_mut_ptr(), out.len()); }
+        Ok(())
+    }
     // Host backing copy replaces the architectural temporary mapping and
     // FrameMeta pin. Assert the selected registration survives every fragment.
     pub unsafe fn copy_out_and_check(physical: u64, actor: Identity, asid: u8, bytes: &[u8]) -> Result<bool, SvcError> {
@@ -194,6 +203,7 @@ fn build_initial_stack(out: &mut [u8; 2 * PAGE], base: u64, _: &(), _: &(), entr
 }
 fn observe(at: usize, value: u64) { assert_eq!(at, 2); OBSERVED.set(value); }
 impl Group {
+    // ACTUAL_TASK_REPLY
     fn stage6(&mut self, context: &mut user::Context) -> Result<bool, i64> {
         let space = self.owner;
         match self.dynamic.stage {
@@ -234,6 +244,24 @@ impl Group {
         (backing, group, user::Context { pc: 1, sp: 2, tpidr_el0: 3 })
     }
     fn fixed_stack(group: &Group) -> u64 { group.owner.layout.stack_top - ROLE_STACK_BYTES as u64 }
+    #[test] fn native_abi3_task_buffers_use_the_registered_fixed_stack() {
+        let (mut backing, mut group, _) = fixture();
+        let space = group.owner;
+        let start = fixed_stack(&group) + PAGE as u64 - 16;
+        let mut header = [0u8; 40];
+        backing.stack[PAGE - 16..PAGE + 24].fill(0x73);
+        let key = group.vm.root_key();
+        assert_eq!(group.vm.with_space(key, |vm| copy_in(space, vm, start, &mut header)), Ok(()));
+        assert_eq!(header, [0x73; 40]);
+        assert_eq!(COPY_COUNT.get(), 2);
+        assert_eq!(group.check_task_reply(start, 48), Ok(()));
+        assert_eq!(group.check_task_reply(space.layout.stack_top - 8, 48), Err(Errno::Fault));
+        assert_eq!(group.check_task_reply(IMAGE, 48), Err(Errno::Fault));
+        REGISTRATION_BUSY.set(true);
+        assert_eq!(group.check_task_reply(start, 48), Err(Errno::Again));
+        assert_eq!(COPY_COUNT.get(), 2);
+        assert_eq!(SELECTED.get(), None);
+    }
     #[test] fn publication_starts_after_the_first_checked_pin_and_survives_partial_failure() {
         let (mut backing, mut group, _) = fixture();
         let space = group.owner;

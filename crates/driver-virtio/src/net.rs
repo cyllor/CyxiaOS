@@ -601,6 +601,76 @@ mod tests {
     }
 
     #[test]
+    fn native_binding_loss_rejects_tx_and_holds_both_queues_without_a_reset() {
+        let mac = [2, 0x11, 0x22, 0x33, 0x44, 0x55];
+        let h = host(u64::MAX);
+        // SAFETY: the test exclusively owns the mapped fake device and queues.
+        let t = unsafe { Transport::attach(h.mmio.address(), 4096).unwrap() };
+        let mut net = BatchedNet::initialize_native(
+            t,
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            mac,
+            &h,
+        )
+        .unwrap();
+        net.send(&[0; 14], &h).unwrap();
+        assert!(net.fenced_chains().is_none());
+        let before = net.notify_stats();
+        // Status still says DRIVER_OK, but the function no longer matches.
+        h.mmio.put32(8, 2);
+        assert_eq!(net.send(&[0; 14], &h), Err(Error::Device));
+        assert_eq!(net.notify_stats().published, before.published);
+        let held = net.fenced_chains().unwrap();
+        assert_eq!(
+            held.iter().flatten().flatten().count(),
+            usize::from(before.inflight)
+        );
+        assert!(held[0][0].is_some() && held[1][0].is_some());
+        assert!(net.stopped_chains().is_none());
+        assert_eq!(h.mmio.get32(0x70), 15, "never write to the replacement");
+        h.mmio.put32(8, 1);
+        assert_eq!(net.poll_tx(&h), Err(Error::Device));
+        assert_eq!(net.stop_native(19, &h), Err(Error::Device));
+        assert_eq!(net.fenced_chains(), Some(held));
+        assert!(!net.tx_quiescent());
+    }
+
+    #[test]
+    fn native_stop_stops_polling_at_the_paid_checkpoint_and_keeps_custody() {
+        let mac = [2, 0x11, 0x22, 0x33, 0x44, 0x55];
+        let mut h = host(u64::MAX);
+        h.keep_rx_ready_on_reset = true;
+        // SAFETY: the test exclusively owns the mapped fake device and queues.
+        let t = unsafe { Transport::attach(h.mmio.address(), 4096).unwrap() };
+        let mut net = BatchedNet::initialize_native(
+            t,
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            mac,
+            &h,
+        )
+        .unwrap();
+        net.send(&[0; 14], &h).unwrap();
+        net.fence_native(&h);
+        let before = net.fenced_chains();
+        let mut checks = 0;
+        let stopped = net.stop_native_with_checkpoint(19, &h, || {
+            checks += 1;
+            if checks < 3 {
+                Ok(())
+            } else {
+                Err(Error::Exhausted)
+            }
+        });
+        assert_eq!(stopped, Err(Error::Exhausted));
+        assert_eq!(checks, 3);
+        assert_eq!(net.stopped_chains(), before);
+        assert_eq!(net.stop_native(19, &h), Err(Error::Busy));
+        assert!(!net.tx_quiescent());
+    }
+
+    #[test]
     fn native_stop_proves_both_queues_and_keeps_inflight_dma_accounted() {
         let mac = [2, 0x11, 0x22, 0x33, 0x44, 0x55];
         let h = host(u64::MAX);
@@ -616,8 +686,12 @@ mod tests {
         net.send(&[0; 14], &h).unwrap();
         let owned = net.notify_stats().inflight;
         assert!(net.stopped_chains().is_none());
+        net.fence_native(&h);
+        let before_reset = net.fenced_chains().unwrap();
+        assert!(net.stopped_chains().is_none());
         let proofs = net.stop_native(19, &h).unwrap();
         let custody = net.stopped_chains().unwrap();
+        assert_eq!(custody, before_reset);
         assert_eq!(
             custody.iter().flatten().flatten().count(),
             usize::from(owned)

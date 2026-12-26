@@ -1,10 +1,8 @@
-//! Candidate-only F10 `CostRead` / `MeasurementStatus` pure model (R7.10).
+//! CPU0 cost projection and the F10 CostRead / MeasurementStatus model.
 //!
-//! This is an unlinked, source-level model of the minimum cost-observation
-//! slice. It has no production caller, adds no syscall or ABI entry, and does
-//! not alter scheduling, CPU accounting, the ordinary dispatch path or any
-//! existing budget decision. The R7.10 design is Proposed/UNBOUND and its
-//! runtime evidence remains NOT_RUN.
+//! The signed resident consumes CpuActivitySampler after reconciliation of
+//! the continuous CPU0 ledger. The generic fact table below is separate and
+//! cannot issue credits or change the underlying account.
 //!
 //! Modelled: every fact is keyed by scope, unit, window and clock generation
 //! and carries its source, quality and value. Windows are half-open
@@ -21,8 +19,7 @@
 //!
 //! Not modelled: real clock/sensor acquisition, calibration and error,
 //! quality floors (P-F10-01 stays UNBOUND), authorization, protected storage,
-//! linearization, lifetime, accounting dedup across overlapping windows, or
-//! the runtime plumbing that would call this. Nothing here proves a gate.
+//! linearization or lifetime of the generic table.
 
 /// Version of this source-level candidate model (not a wire/ABI version).
 pub const COST_OBSERVATION_MODEL_VERSION: u16 = 1;
@@ -390,5 +387,108 @@ impl CostObservation {
             }
         }
         Ok(CostRead::NotMeasurable)
+    }
+}
+
+/// A snapshot of CPU0's continuous cursor after the original ledger debit
+/// has reconciled with the PMU. No field represents spendable credit.
+/// `wall_ns` is the upper edge of the accounting bracket, never a deadline
+/// observation. Boot identity scopes the counters to one signed session.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CpuCounters {
+    pub boot_epoch: u64,
+    pub frequency_hz: u64,
+    pub virtual_counter: bool,
+    pub wall_ns: u64,
+    pub observed_ns: u64,
+    pub scheduler_ns: u64,
+    pub service_ns: u64,
+}
+
+/// Non-overlapping CPU0 activity. Scheduler CPU is direct work, paid
+/// resident turns are shared services, and residual EL1 costs stay
+/// unattributed. These are CPU nanoseconds, never wall time or Joules.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CpuActivity {
+    pub boot_epoch: u64,
+    pub frequency_hz: u64,
+    pub virtual_counter: bool,
+    pub window: MeasurementWindow,
+    pub direct_cpu_ns: u64,
+    pub shared_service_cpu_ns: u64,
+    pub unattributed_cpu_ns: u64,
+    covered_cpu_ns: u64,
+}
+
+impl CpuActivity {
+    pub const fn covered_cpu_ns(&self) -> u64 {
+        self.covered_cpu_ns
+    }
+
+    /// Accounting uses the profile's PMU conversion and charge boundaries.
+    /// Neither the PMU conversion nor the generic timer is calibrated here.
+    pub const fn quality(&self) -> Quality {
+        Quality::Estimated
+    }
+
+    pub const fn clock_quality(&self) -> Quality {
+        Quality::Unknown
+    }
+
+    pub const fn energy_status(&self) -> MeasurementStatus {
+        MeasurementStatus::NotMeasurable
+    }
+}
+
+/// One serialized reader per continuous accounting origin. A gap needs a
+/// new baseline. Keep the prior watermark to refuse replay across a gap.
+#[derive(Default)]
+pub struct CpuActivitySampler {
+    watermark: Option<CpuCounters>,
+    gap: bool,
+}
+
+impl CpuActivitySampler {
+    pub fn observe(&mut self, point: Option<CpuCounters>) -> Option<CpuActivity> {
+        let contiguous = !core::mem::replace(&mut self.gap, true);
+        let end = point?;
+        if end.boot_epoch == 0 || end.boot_epoch == u64::MAX || end.frequency_hz == 0 {
+            return None;
+        }
+        end.observed_ns
+            .checked_sub(end.scheduler_ns)?
+            .checked_sub(end.service_ns)?;
+        let Some(start) = self.watermark else {
+            self.watermark = Some(end);
+            self.gap = false;
+            return None;
+        };
+        if end.boot_epoch != start.boot_epoch
+            || end.frequency_hz != start.frequency_hz
+            || end.virtual_counter != start.virtual_counter
+            || end.wall_ns <= start.wall_ns
+        {
+            return None;
+        }
+        let covered_cpu_ns = end.observed_ns.checked_sub(start.observed_ns)?;
+        let direct_cpu_ns = end.scheduler_ns.checked_sub(start.scheduler_ns)?;
+        let shared_service_cpu_ns = end.service_ns.checked_sub(start.service_ns)?;
+        let unattributed_cpu_ns = covered_cpu_ns
+            .checked_sub(direct_cpu_ns)?
+            .checked_sub(shared_service_cpu_ns)?;
+        self.watermark = Some(end);
+        let window = MeasurementWindow::new(start.wall_ns, end.wall_ns);
+        window.span_ns()?;
+        self.gap = false;
+        contiguous.then_some(CpuActivity {
+            boot_epoch: end.boot_epoch,
+            frequency_hz: end.frequency_hz,
+            virtual_counter: end.virtual_counter,
+            window,
+            direct_cpu_ns,
+            shared_service_cpu_ns,
+            unattributed_cpu_ns,
+            covered_cpu_ns,
+        })
     }
 }

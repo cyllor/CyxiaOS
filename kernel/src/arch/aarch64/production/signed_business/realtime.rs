@@ -27,18 +27,18 @@ const RECORDS: usize = 192;
 
 #[path = "realtime/observation.rs"]
 mod observation;
-use observation::{Event, Trace};
+use observation::{Event, ReleaseCursor, Trace};
 
 #[unsafe(link_section = ".bss.sec_n")]
 static TRACES: [Trace<RECORDS>; CPUS] = [const { Trace::new() }; CPUS];
 static LOCAL_RT: AtomicBool = AtomicBool::new(false);
 static NEXT_QUEUE: AtomicUsize = AtomicUsize::new(0);
-static LAST_RELEASE: [AtomicU64; CPUS] = [const { AtomicU64::new(u64::MAX) }; CPUS];
+static RELEASES: [ReleaseCursor; CPUS] = [const { ReleaseCursor::new() }; CPUS];
 static STOPPED: [AtomicBool; CPUS] = [const { AtomicBool::new(false) }; CPUS];
 static NEXT_EVENT: [AtomicU64; CPUS] = [const { AtomicU64::new(u64::MAX) }; CPUS];
 pub(super) const TRACE_BYTES: usize = core::mem::size_of::<[Trace<RECORDS>; CPUS]>()
     + core::mem::size_of::<AtomicUsize>()
-    + core::mem::size_of::<[AtomicU64; CPUS]>()
+    + core::mem::size_of::<[ReleaseCursor; CPUS]>()
     + core::mem::size_of::<[AtomicU64; CPUS]>()
     + core::mem::size_of::<[AtomicBool; CPUS]>();
 
@@ -52,6 +52,7 @@ fn emit(label: &'static str, slot: usize, b: u64, c: u64) {
         "RT_COMPLETE" => 6,
         "RT_STOP" => 7,
         "RT_TAIL" => 9,
+        "RT_MISSED" => 10,
         _ => return,
     };
     // A worker and CPU0 recovery can settle consecutive turns of one
@@ -116,6 +117,7 @@ pub(super) fn admitted(slot: usize, task: ObjectKey, contract: PeriodicContract)
     if slot == 0 {
         LOCAL_RT.store(true, Ordering::Release);
     }
+    RELEASES[slot].admit(contract.anchor_ns);
     emit("RT_ADMIT", slot, task.id, contract.period_ns);
     emit("RT_LIMIT", slot, contract.budget_ns, contract.deadline_ns);
     emit(
@@ -163,6 +165,18 @@ fn root_slot(key: ObjectKey) -> Option<usize> {
     })
 }
 
+fn missed(slot: usize, status: &RealtimeStatus) {
+    if let Some((first, count)) = RELEASES[slot].missed(
+        status.missed_releases,
+        status.contract.period_ns,
+        status.next_release_ns,
+        status.nominal_ns,
+        status.completed,
+    ) {
+        emit("RT_MISSED", slot, first, count);
+    }
+}
+
 pub(super) fn dispatched(scheduler: &Scheduler, dispatch: Dispatch) {
     let Some(slot) = root_slot(dispatch.thread) else {
         return;
@@ -170,8 +184,9 @@ pub(super) fn dispatched(scheduler: &Scheduler, dispatch: Dispatch) {
     let Ok(Some(status)) = scheduler.realtime_status(dispatch.thread) else {
         return;
     };
+    missed(slot, &status);
     if let (Some(nominal), Some(deadline)) = (status.nominal_ns, status.deadline_ns)
-        && LAST_RELEASE[slot].swap(nominal, Ordering::Relaxed) != nominal
+        && RELEASES[slot].released(nominal, status.next_release_ns)
     {
         emit("RT_RELEASE", slot, nominal, deadline);
     }
@@ -203,6 +218,7 @@ pub(super) fn terminal(scheduler: &Scheduler, task: ObjectKey) -> bool {
     let Ok(Some(status)) = scheduler.realtime_status(task) else {
         return false;
     };
+    missed(slot, &status);
     stopped(slot, status);
     status.failure.is_some()
 }
@@ -227,6 +243,9 @@ pub(super) fn unusable(
     let Some(status) = scheduler.realtime_status(dispatch.thread)? else {
         return Ok(false);
     };
+    if let Some(slot) = root_slot(dispatch.thread) {
+        missed(slot, &status);
+    }
     if status.contract.budget_ns.saturating_sub(status.consumed_ns) != dispatch.reserved_ns {
         return Ok(false);
     }
@@ -398,6 +417,7 @@ pub(super) fn queue_trace(pending: &mut OutputQueue<128>) -> Result<(), Error> {
                     7 => "RT_STOP",
                     8 => "RT_TRACE_LOST",
                     9 => "RT_TAIL",
+                    10 => "RT_MISSED",
                     _ => return Err(Error::Invalid),
                 };
                 let mut text = [0; 112];

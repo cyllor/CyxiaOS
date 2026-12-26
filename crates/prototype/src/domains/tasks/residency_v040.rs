@@ -53,6 +53,13 @@
 //!   view needs the exact `expected_map_generation` CAS, has at most
 //!   `MAX_BUFFER_PAGES` pages, and total live AI-buffer pages are capped at
 //!   `MAX_AI_BUFFER_PAGES`. Any shortage is rejected before mutation.
+//!   Cross-domain staging holds destination capacity while the source lease
+//!   stays resident. Same-domain views do not reserve another physical copy.
+//! * A device access reservation binds once at the F08 model submit gate.
+//!   Its exact binding is required for retirement, even after a failed
+//!   submit completion. A missing fence retains both source and target.
+//!   Aborting a stopped, independent staging copy leaves its original
+//!   lease active, so a failed transfer does not discard the source.
 //! * A device target without a `Supported` capability fact is explicitly
 //!   `Unknown` or `Unsupported`; the model never rewrites the target to a CPU
 //!   domain. Invalid mode/lease/range combinations are refused rather than
@@ -76,27 +83,27 @@
 //!   `ResidencyRequest` recycles the first terminal record that has no active
 //!   lease or non-retired buffer reference. `Granted` tickets (a page
 //!   reservation) and `Finalized` tickets (an active lease) are never
-//!   recycled. Recycling forgets the old request key: unlike the retired
-//!   buffer case, the old `ResidencyRequest` is evaluated again and can be
-//!   admitted and charged afresh -- it is not answered `Stale`. Request-key
-//!   idempotency therefore lasts only while the terminal ticket record is
-//!   resident; callers must use a fresh request key after its record has been
-//!   recycled. An old `AccessLease` generation is still `Stale`, because
-//!   lease generations never restart.
+//!   recycled. Evicted request ids are retained in an exact coalescing set
+//!   and return `Stale` even if their KV generation is still current.
+//!   Exhausting that set refuses replacement before charging.
+//!   Lease generations never restart.
 //!
 //! # Not modelled (remaining gaps)
 //!
 //! No ordinary-page allocator, real backing/page-table/TLB/cache state,
-//! F08 device submission/completion/fence evidence, F12 combined grants and
+//! physical F08 submission/completion/fence evidence, F12 combined grants and
 //! in-flight/peak accounting, F13 authorization revocation, F01 capability or
 //! F05 persistence. There is no data-plane access implementation: `read`/
 //! `write` are lease permission checks only. A ticket cannot be cancelled
 //! before finalize; publishing a successor retires its still-`Granted`
-//! tickets instead. Ticket reclamation keeps no request-key tombstone, so it
-//! gives up request-key idempotency for the recycled record (documented
-//! above). `HoldUnknown` has no aging/reclamation policy. All limits and
+//! tickets instead. Retired ids live only for this model's lifetime.
+//! `HoldUnknown` has no aging/reclamation policy. All limits and
 //! generations are local model constants or caller-supplied values, not
 //! frozen deployment parameters or wire encodings.
+
+mod transfer;
+use cyxia_contracts::device_access::BoundAccess;
+pub use transfer::DeviceAccess;
 
 /// Version of this source-level candidate model (not an ABI/wire schema).
 pub const RESIDENCY_MODEL_VERSION: u16 = 1;
@@ -472,6 +479,14 @@ struct BufferRecord {
     request: AiBufferPrepare,
     view: BufferView,
     pins: u16,
+    staged: bool,
+    binding: Option<BoundAccess>,
+}
+
+enum BufferClose {
+    Unbound,
+    Complete(BoundAccess),
+    AbortStaging(BoundAccess),
 }
 
 fn pages_for_bytes(bytes: u64) -> Result<usize, ResidencyError> {
@@ -497,12 +512,48 @@ fn validate_version(version: &KVVersion) -> Result<usize, ResidencyError> {
     Ok(pages)
 }
 
+/// Same id namespace as ticket_index. Do not assume ids are issued in
+/// order. A high eviction cannot invalidate a still-unused lower id.
+/// Consecutive evictions consume only one inclusive range.
+struct RetiredRequests([Option<(u64, u64)>; MAX_TICKETS]);
+
+impl RetiredRequests {
+    fn contains(&self, id: u64) -> bool {
+        self.0
+            .iter()
+            .flatten()
+            .any(|&(lo, hi)| lo <= id && id <= hi)
+    }
+
+    fn record(&mut self, id: u64) -> Result<(), ResidencyError> {
+        let mut merged = (id, id);
+        for slot in &mut self.0 {
+            if let Some((lo, hi)) = *slot
+                && (hi.checked_add(1) == Some(id) || id.checked_add(1) == Some(lo))
+            {
+                merged = (lo.min(merged.0), hi.max(merged.1));
+                *slot = None;
+            }
+        }
+        // Failure is possible only if no slot was cleared above. The set
+        // and the original terminal ticket then remain unchanged.
+        let free = self
+            .0
+            .iter_mut()
+            .find(|s| s.is_none())
+            .ok_or(ResidencyError::Capacity)?;
+        *free = Some(merged);
+        Ok(())
+    }
+}
+
 /// Bounded pure model of the F03 residency and AI-buffer interface families.
 pub struct ResidencyModel {
     domains: [Option<DomainRecord>; MAX_DOMAINS],
     keys: [Option<KeyRecord>; MAX_KV_KEYS],
     versions: [Option<VersionRecord>; MAX_VERSIONS],
     tickets: [Option<ResidencyTicket>; MAX_TICKETS],
+    retired_requests: RetiredRequests,
     leases: [Option<AccessLease>; MAX_LEASES],
     buffers: [Option<BufferRecord>; MAX_BUFFERS],
     next_lease_generation: u64,
@@ -523,6 +574,7 @@ impl ResidencyModel {
             keys: [None; MAX_KV_KEYS],
             versions: [None; MAX_VERSIONS],
             tickets: [None; MAX_TICKETS],
+            retired_requests: RetiredRequests([None; MAX_TICKETS]),
             leases: [None; MAX_LEASES],
             buffers: [None; MAX_BUFFERS],
             next_lease_generation: 0,
@@ -588,9 +640,8 @@ impl ResidencyModel {
     }
 
     /// Slot for a fresh residency ticket: an unused slot first, otherwise the
-    /// first terminal unreferenced ticket record. A reused slot is overwritten
-    /// with the new request record; see the module docs for the old request
-    /// key tradeoff.
+    /// first terminal unreferenced record. Retain its id immediately
+    /// before publishing the replacement and its charge.
     fn ticket_slot(&self) -> Option<usize> {
         self.tickets.iter().position(Option::is_none).or_else(|| {
             self.tickets.iter().position(|ticket| {
@@ -906,6 +957,9 @@ impl ResidencyModel {
                 Err(ResidencyError::Conflict)
             };
         }
+        if self.retired_requests.contains(request.request) {
+            return Err(ResidencyError::Stale);
+        }
         let ticket_slot = self.ticket_slot().ok_or(ResidencyError::Capacity)?;
         let key_index = self
             .key_index(request.version.key)
@@ -944,6 +998,7 @@ impl ResidencyModel {
         } else if domain
             .residency_pages
             .checked_add(pages)
+            .and_then(|used| used.checked_add(self.staging_pages(request.target)))
             .is_none_or(|used| used > domain.capacity_pages)
         {
             Some(ResidencyDenial::Capacity)
@@ -964,6 +1019,9 @@ impl ResidencyModel {
             lease_generation: 0,
             finalize: None,
         };
+        if let Some(old) = self.tickets[ticket_slot] {
+            self.retired_requests.record(old.request)?;
+        }
         if denial.is_some() {
             ticket.state = ResidencyState::Denied;
         } else {
@@ -984,6 +1042,9 @@ impl ResidencyModel {
         expected_version: KVVersion,
         proof: TargetProof,
     ) -> Result<ResidencyFinalizeOutcome, ResidencyError> {
+        if self.retired_requests.contains(request) {
+            return Err(ResidencyError::Stale);
+        }
         let ticket_index = self.ticket_index(request).ok_or(ResidencyError::NotFound)?;
         let ticket = self.tickets[ticket_index].ok_or(ResidencyError::NotFound)?;
         match ticket.state {
@@ -1126,6 +1187,17 @@ impl ResidencyModel {
         }
         if record.state == VersionState::Retired {
             return Err(ResidencyError::Stale);
+        }
+        if self.buffers.iter().flatten().any(|buffer| {
+            let view = buffer.view;
+            view.lease_generation == lease_generation
+                && view.state != BufferState::Retired
+                && buffer.binding.is_some()
+                && offset < view.offset + view.bytes
+                && view.offset < end
+                && (kind == AccessKind::Write || view.mode == AccessMode::ReadWrite)
+        }) {
+            return Err(ResidencyError::Busy);
         }
         if kind == AccessKind::Write {
             if lease.mode != AccessMode::ReadWrite || record.kv.mode != AccessMode::ReadWrite {
@@ -1300,6 +1372,16 @@ impl ResidencyModel {
         {
             return Err(ResidencyError::Capacity);
         }
+        let staged = lease.target != request.target;
+        if staged
+            && domain
+                .residency_pages
+                .checked_add(self.staging_pages(request.target))
+                .and_then(|used| used.checked_add(pages))
+                .is_none_or(|used| used > domain.capacity_pages)
+        {
+            return Err(ResidencyError::Capacity);
+        }
         let map_generation = request
             .expected_map_generation
             .checked_add(1)
@@ -1329,6 +1411,8 @@ impl ResidencyModel {
             request,
             view,
             pins: 0,
+            staged,
+            binding: None,
         });
         Ok(view)
     }
@@ -1346,6 +1430,9 @@ impl ResidencyModel {
             BufferState::Retired => return Err(ResidencyError::Stale),
             BufferState::HoldUnknown => return Err(ResidencyError::Unknown),
             BufferState::Prepared => {}
+        }
+        if record.binding.is_some() {
+            return Err(ResidencyError::Busy);
         }
         record.pins = record.pins.checked_add(1).ok_or(ResidencyError::Capacity)?;
         Ok(record.pins)
@@ -1376,6 +1463,37 @@ impl ResidencyModel {
         view: &BufferView,
         proof: BufferRetireProof,
     ) -> Result<BufferRetireOutcome, ResidencyError> {
+        self.retire_buffer(view, BufferClose::Unbound, proof)
+    }
+
+    /// Only the submitted generation may settle an admitted view. The
+    /// supplied evidence still comes from the trusted stop/visibility owner.
+    pub fn ai_buffer_retire_bound(
+        &mut self,
+        view: &BufferView,
+        access: BoundAccess,
+        proof: BufferRetireProof,
+    ) -> Result<BufferRetireOutcome, ResidencyError> {
+        self.retire_buffer(view, BufferClose::Complete(access), proof)
+    }
+
+    /// Discard a failed cross-domain copy. Only its destination is released
+    /// after stop. The original source lease stays charged and usable.
+    pub fn ai_buffer_abort_staging(
+        &mut self,
+        view: &BufferView,
+        access: BoundAccess,
+        proof: BufferRetireProof,
+    ) -> Result<BufferRetireOutcome, ResidencyError> {
+        self.retire_buffer(view, BufferClose::AbortStaging(access), proof)
+    }
+
+    fn retire_buffer(
+        &mut self,
+        view: &BufferView,
+        close: BufferClose,
+        proof: BufferRetireProof,
+    ) -> Result<BufferRetireOutcome, ResidencyError> {
         let index = self
             .buffer_index(view.request)
             .ok_or(ResidencyError::Stale)?;
@@ -1385,6 +1503,16 @@ impl ResidencyModel {
         }
         if record.view.state == BufferState::Retired {
             return Err(ResidencyError::Stale);
+        }
+        match close {
+            BufferClose::Unbound if record.binding.is_some() => return Err(ResidencyError::Busy),
+            BufferClose::Complete(access) | BufferClose::AbortStaging(access)
+                if record.binding != Some(access) =>
+            {
+                return Err(ResidencyError::Stale);
+            }
+            BufferClose::AbortStaging(_) if !record.staged => return Err(ResidencyError::Invalid),
+            _ => {}
         }
         if proof.map_generation != record.view.map_generation
             || proof.lease_generation != record.view.lease_generation
@@ -1418,7 +1546,9 @@ impl ResidencyModel {
         if let Some(record) = self.buffers[index].as_mut() {
             record.view.state = BufferState::Retired;
         }
-        self.release_lease_inner(lease_index)?;
+        if !matches!(close, BufferClose::AbortStaging(_)) {
+            self.release_lease_inner(lease_index)?;
+        }
         self.ai_buffer_pages = self
             .ai_buffer_pages
             .checked_sub(pages)

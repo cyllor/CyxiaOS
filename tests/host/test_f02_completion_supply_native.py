@@ -164,6 +164,49 @@ fn default_full_ninety_ms_promise_has_no_room_for_completion_reserve() {
 }
 
 #[test]
+fn paired_realtime_deadline_bounds_on_cpu0_and_worker() {
+    assert_eq!(completion_supply::admission_completion_ns(), TURN);
+    for cpu in [0, CPU] {
+        for (deadline_ns, delay, expected) in [
+            (NATIVE, 0, NATIVE - TURN),
+            (NATIVE + TURN - 1, 0, NATIVE - 1),
+            (NATIVE + TURN, 0, NATIVE),
+            (NATIVE + TURN, 1, NATIVE - 1),
+            (NATIVE + TURN + 1, 1, NATIVE),
+        ] {
+            let mut s = Scheduler::new();
+            s.register_group(key(0x100)).unwrap();
+            let cap = completion_supply::admission_budget_ns(CPU_BUDGET_NS);
+            let (spec, placement) = if cpu == 0 {
+                (cpu0_spec(cap), cpu0_layout())
+            } else {
+                (root_spec(cpu as u16, cap), layout())
+            };
+            // Probe the dispatcher directly even for inputs now rejected by
+            // the signed-root policy. A late arrival still shortens a turn.
+            s.stage_realtime(
+                spec, PeriodicContract {
+                    anchor_ns: 0, period_ns: 100 * MS, deadline_ns,
+                    budget_ns: NATIVE, priority: 3,
+                }, placement, 0,
+            ).unwrap();
+            assert_eq!(s.activate_staged_realtime(7, 0), Ok(1));
+            let mut paired = None;
+            let d = completion_supply::dispatch(
+                &mut s, cpu, placement, delay, NATIVE, HEADROOM, &mut paired,
+            ).unwrap().unwrap();
+            assert_eq!(d.reason, DispatchReason::Realtime);
+            assert_eq!(d.reserved_ns, expected);
+            assert_eq!(s.cpu_spent_ns(cpu), Ok(expected + TURN));
+            completion_supply::cancel_prepayment(&mut s, d, paired).unwrap();
+            s.cancel_unstarted(d, delay).unwrap();
+            assert_eq!(s.cpu_spent_ns(cpu), Ok(0));
+            assert_eq!(s.realtime_status(d.thread).unwrap().unwrap().consumed_ns, 0);
+        }
+    }
+}
+
+#[test]
 fn admitted_rt_contract_charges_completion_without_funding_another_job() {
     let mut s = Scheduler::new();
     s.register_group(key(0x100)).unwrap();
@@ -541,6 +584,7 @@ class CompletionSupplyNativeTests(unittest.TestCase):
             for case in (
                 "candidate_profile_prepays_and_settles_business_then_measured_completion",
                 "default_full_ninety_ms_promise_has_no_room_for_completion_reserve",
+                "paired_realtime_deadline_bounds_on_cpu0_and_worker",
                 "admitted_rt_contract_charges_completion_without_funding_another_job",
                 "proven_not_entered_paired_grant_settles_zero_business_and_paid_completion",
                 "entered_paired_grant_with_unknown_zero_cost_keeps_its_reservation",

@@ -20,10 +20,31 @@ pub(crate) struct RegisteredDma {
     pub queues: u16,
 }
 
-pub(super) fn register(mmio_pa: u64, device_id: u32, queue: u32) -> Result<(), Error> {
+// One MMIO function has one reset register. The two net queues share it
+// and stop together. No second device identity can reserve the same domain.
+// Run before claiming any new pinned frames, then recheck at publication.
+pub(super) fn preflight(mmio_pa: u64, device_id: u32, queue: u32) -> Result<(), Error> {
     if cyxia_arch_aarch64::cpu::registered_slot() != Some(0) {
         return Err(Error::Busy);
     }
+    if mmio_pa == 0
+        || !mmio_pa.is_multiple_of(VIRTIO_MMIO_BYTES as u64)
+        || !matches!((device_id, queue), (1, 0 | 1) | (2 | 4, 0))
+    {
+        return Err(Error::Unsupported);
+    }
+    for held in registered_dma().into_iter().flatten() {
+        if (held.mmio_pa == mmio_pa) != (held.device_id == device_id)
+            || (held.mmio_pa == mmio_pa && held.queues & (1 << queue) != 0)
+        {
+            return Err(Error::Busy);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn register(mmio_pa: u64, device_id: u32, queue: u32) -> Result<(), Error> {
+    preflight(mmio_pa, device_id, queue)?;
     let slot = DEVICE_IDS
         .iter()
         .position(|id| *id == device_id)
@@ -31,9 +52,6 @@ pub(super) fn register(mmio_pa: u64, device_id: u32, queue: u32) -> Result<(), E
     let registered = &REGISTERED[slot];
     let previous = registered.load(Ordering::Acquire);
     let queue_bit = 1 << queue;
-    if (previous != 0 && previous & !QUEUE_MASK != mmio_pa) || previous & queue_bit != 0 {
-        return Err(Error::Busy);
-    }
     registered.store(mmio_pa | previous | queue_bit, Ordering::Release);
     Ok(())
 }

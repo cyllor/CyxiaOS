@@ -1,6 +1,7 @@
 //! Pure host model for the R7.10 AR79-04 cold anonymous refill states.
 //!
-//! This model owns only the K/W bookkeeping and its separate charges. It does
+//! Memory::reserve_cold/restore_cold opt in to this K/W bookkeeping and
+//! copy completed content into an ordinary private frame. This module does
 //! not own page tables, TLB/cache invalidation, real backing content, ABI
 //! fault codes or the expected handlers. `F05` backing, `F08` real I/O and
 //! stop, `F12` protection and `F14` fault results are not connected. Callers
@@ -65,6 +66,8 @@ pub enum ColdState {
     Resident,
     EvictPrepared,
     Writeback,
+    WriteFailed,
+    WriteUnknown,
     EvictCommitted,
     Nonresident,
     FaultWait,
@@ -99,6 +102,20 @@ impl ColdWaiterState {
 pub struct ColdEvictProof {
     pub backing_complete: bool,
     pub refill_and_stop_guaranteed: bool,
+}
+
+/// The same backing and slot can be written again after a failed eviction.
+/// K alone cannot identify which write was stopped or completed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColdWriteTicket {
+    key: ColdKey,
+    epoch: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColdWriteFailure {
+    Failed,
+    Unknown,
 }
 
 /// Opaque witness for one admitted real read. The epoch separates refill
@@ -364,26 +381,82 @@ impl ColdRefill {
         Ok(())
     }
 
+    /// No write was admitted, so the original page can resume immediately.
+    pub fn cancel_prepared_evict(&mut self, key: ColdKey) -> Result<(), Error> {
+        let entry = self.entry_mut(key)?;
+        if entry.state != ColdState::EvictPrepared {
+            return Err(Error::Conflict);
+        }
+        entry.state = ColdState::Resident;
+        Ok(())
+    }
+
     /// `EVICT_PREPARED -> WRITEBACK`, charging one I/O unit first. A failed
     /// admission leaves the entry prepared and the charge unchanged.
-    pub fn begin_writeback(&mut self, key: ColdKey) -> Result<(), Error> {
+    pub fn begin_writeback(&mut self, key: ColdKey) -> Result<ColdWriteTicket, Error> {
         if self.state(key).ok_or(Error::NotFound)? != ColdState::EvictPrepared {
             return Err(Error::Conflict);
         }
         if self.usage().io >= self.limits.io {
             return Err(Error::Budget);
         }
+        let epoch = self.next_epoch.checked_add(1).ok_or(Error::Overflow)?;
+        self.next_epoch = epoch;
         let entry = self.entry_mut(key)?;
+        entry.epoch = epoch;
         entry.state = ColdState::Writeback;
         entry.io_charged = true;
+        Ok(ColdWriteTicket { key, epoch })
+    }
+
+    fn write_entry_mut(&mut self, ticket: ColdWriteTicket) -> Result<&mut ColdEntry, Error> {
+        let entry = self.entry_mut(ticket.key).map_err(|_| Error::Stale)?;
+        if entry.epoch != ticket.epoch {
+            return Err(Error::Stale);
+        }
+        Ok(entry)
+    }
+
+    /// An error or indeterminate write is not a stop. Keep the I/O slot,
+    /// version and resident source, including any earlier refill charge.
+    pub fn fail_writeback(
+        &mut self,
+        ticket: ColdWriteTicket,
+        reason: ColdWriteFailure,
+    ) -> Result<(), Error> {
+        let entry = self.write_entry_mut(ticket)?;
+        if entry.state != ColdState::Writeback {
+            return Err(Error::Conflict);
+        }
+        entry.state = match reason {
+            ColdWriteFailure::Failed => ColdState::WriteFailed,
+            ColdWriteFailure::Unknown => ColdState::WriteUnknown,
+        };
+        entry.stop_required = true;
+        Ok(())
+    }
+
+    /// Called after the I/O owner confirms that this attempt can no longer
+    /// access the page or slot. Discard the uncommitted backend result.
+    pub fn confirm_write_stop(&mut self, ticket: ColdWriteTicket) -> Result<(), Error> {
+        let entry = self.write_entry_mut(ticket)?;
+        if !matches!(
+            entry.state,
+            ColdState::WriteFailed | ColdState::WriteUnknown
+        ) {
+            return Err(Error::Conflict);
+        }
+        entry.io_charged = false;
+        entry.stop_required = false;
+        entry.state = ColdState::Resident;
         Ok(())
     }
 
     /// `WRITEBACK -> EVICT_COMMITTED` after the caller has confirmed the real
     /// backing content and its generation. The writeback I/O is retired; the
     /// source page is still retained until nonresident publication.
-    pub fn commit_writeback(&mut self, key: ColdKey) -> Result<(), Error> {
-        let entry = self.entry_mut(key)?;
+    pub fn commit_writeback(&mut self, ticket: ColdWriteTicket) -> Result<(), Error> {
+        let entry = self.write_entry_mut(ticket)?;
         if entry.state != ColdState::Writeback {
             return Err(Error::Conflict);
         }
@@ -395,8 +468,8 @@ impl ColdRefill {
     /// `EVICT_COMMITTED -> NONRESIDENT`. The source page is retired, so the
     /// source content and any target-page charge retained from an earlier
     /// refill are released together. There is no zero-filled "content".
-    pub fn publish_nonresident(&mut self, key: ColdKey) -> Result<(), Error> {
-        let entry = self.entry_mut(key)?;
+    pub fn publish_nonresident(&mut self, ticket: ColdWriteTicket) -> Result<(), Error> {
+        let entry = self.write_entry_mut(ticket)?;
         if entry.state != ColdState::EvictCommitted {
             return Err(Error::Conflict);
         }
@@ -571,7 +644,8 @@ impl ColdRefill {
                     entry.held = Some(content);
                     Ok(ColdReadCompletion::Held)
                 } else {
-                    entry.read = None;
+                    // Keep the exact completed read identity for a later
+                    // private mapping copy. State rejects a second completion.
                     entry.state = ColdState::Resident;
                     entry.content = Some(content);
                     entry.held = None;
@@ -582,7 +656,7 @@ impl ColdRefill {
             }
             ColdReadOutcome::Failed => {
                 entry.state = ColdState::FaultTerminal;
-                entry.read = None;
+                // Preserve the failed read id for its own terminal waiter.
                 entry.content = None;
                 entry.held = None;
                 entry.stop_required = false;
@@ -598,6 +672,34 @@ impl ColdRefill {
                 Err(Error::Io)
             }
         }
+    }
+
+    /// Verify the exact completed source before the VM may touch its target.
+    /// The exclusive VM call keeps this waiter stable through publication.
+    pub(super) fn ready_for_install(
+        &self,
+        waiter: ColdWaiterKey,
+        ticket: ColdReadTicket,
+    ) -> Result<u64, Error> {
+        let w = self.waiters[self.active_waiter_index(waiter)?].ok_or(Error::Stale)?;
+        if w.backing != ticket.key {
+            return Err(Error::Stale);
+        }
+        let index = self.entry_index(w.backing).ok_or(Error::Stale)?;
+        let entry = self.entries[index].as_ref().ok_or(Error::Stale)?;
+        if entry.epoch != ticket.epoch || entry.read != Some(ticket.read) {
+            return Err(Error::Stale);
+        }
+        if w.state == ColdWaiterState::Failed && entry.state == ColdState::FaultTerminal {
+            return Err(Error::Io);
+        }
+        if w.state != ColdWaiterState::Refilling {
+            return Err(Error::Stale);
+        }
+        if entry.state != ColdState::Resident || entry.stop_required {
+            return Err(Error::NotReady);
+        }
+        entry.content.ok_or(Error::NotReady)
     }
 
     /// Cancel exactly one W. Another pending W is never cancelled. If the

@@ -674,6 +674,19 @@ impl FindingCustody {
             security_epoch: current.scope.security_epoch,
             finding_seq,
         };
+        // The same protected evidence may reappear in a newer snapshot.
+        // Retain the original review claim through audit ACK until the
+        // observation expires. A duplicate gets its own record-only outcome.
+        let reviewed = self.rows.iter().flatten().any(|r| {
+            let prior = r.observation;
+            r.review_eligible
+                && current.scope.now_ns < r.expires_ns
+                && prior.scope.boot_epoch == key.boot_epoch
+                && prior.scope.security_epoch == key.security_epoch
+                && prior.scope.domain_id == current.scope.domain_id
+                && prior.scope.target == current.scope.target
+                && prior.evidence_digest == current.evidence_digest
+        });
         let row = self
             .rows
             .iter_mut()
@@ -696,6 +709,7 @@ impl FindingCustody {
         row.review_eligible = row.mode == FindingMode::Assisted
             && mode == FindingMode::Assisted
             && offline_review_allowed
+            && !reviewed
             && f.hint == 1;
         // Retain the context tombstone until expiry so a reread of the same
         // snapshot cannot reserve another evaluation and reissue its finding.
@@ -1088,6 +1102,52 @@ mod tests {
         assert_eq!((q.occupied(), q.high_water), (0, 3));
     }
 
+    #[test]
+    fn new_snapshot_of_reviewed_evidence_cannot_reissue_an_inquiry() {
+        let mut q = FindingCustody::new(ROLE7, ROLE11, 1, 2).unwrap();
+        for (i, digest, review) in [(0u64, 1, true), (1, 1, false), (2, 2, true)] {
+            let mut o = registered();
+            o.scope.snapshot_seq += i;
+            o.scope.now_ns += i;
+            o.evidence_digest[0] = digest;
+            let mut b = wire();
+            b[24..32].copy_from_slice(&(3 + i).to_le_bytes());
+            b[32..40].copy_from_slice(&o.scope.snapshot_seq.to_le_bytes());
+            b[72] = digest;
+            let now = o.scope.now_ns;
+            q.reserve(ROLE7, o, FindingMode::Assisted).unwrap();
+            q.submit(ROLE7, &b, now).unwrap();
+            let target = q
+                .consume(ROLE11, 3 + i, o, FindingMode::Assisted, true)
+                .unwrap();
+            assert_eq!(target.request_review, review);
+            let outcome = if review {
+                FindingResolution::IndependentRuleRejected
+            } else {
+                assert_eq!(
+                    q.finalize_for_key(
+                        ROLE11,
+                        target.key,
+                        FindingResolution::IndependentRuleEntered,
+                        now
+                    ),
+                    Err(Error::Denied)
+                );
+                FindingResolution::Recorded
+            };
+            let disp = q
+                .finalize_for_key(ROLE11, target.key, outcome, now)
+                .unwrap();
+            assert_eq!(disp.finding_digest, finding_sha256(&b));
+            q.acknowledge_disposition_for_key(
+                ROLE11,
+                target.key,
+                finding_sha256(&disp.encode().unwrap()),
+                now,
+            )
+            .unwrap();
+        }
+    }
     #[test]
     fn shadow_and_offline_downgrade_never_enqueue_review() {
         for (registered_mode, current_mode, authorized) in [

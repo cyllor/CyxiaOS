@@ -4,7 +4,7 @@
 //! executing CPU without changing its actor, backing, ASID or accounting.
 //! Closing the shared epoch denies new turns without discarding live grants.
 //! Only a separately signed task group may create a child or map owned pages.
-use super::super::{AFFINITIES, GATES, ONLINE, Page, STOPPED, fatal, signed_exec_trap};
+use super::super::{AFFINITIES, CPU_FACTS, GATES, ONLINE, Page, STOPPED, fatal, signed_exec_trap};
 use super::frames::with_static_table_ledger;
 #[cfg(any(cyxia_business_task_services, cyxia_file_owner_package))]
 use super::role_loader::high_leaf;
@@ -302,13 +302,14 @@ mod wake_route_candidate;
 // Charges the mailboxes, the reliable-wake handshake words above and the
 // bounded wait attribution probe as one preallocated settlement table.
 pub(super) const SETTLEMENT_METADATA_BYTES: usize = {
+    let fixed = settlement::METADATA_BYTES + core::mem::size_of_val(&CPU_FACTS);
     #[cfg(cyxia_mobile_roots)]
     {
-        settlement::METADATA_BYTES + pool::METADATA_BYTES
+        fixed + pool::METADATA_BYTES
     }
     #[cfg(not(cyxia_mobile_roots))]
     {
-        settlement::METADATA_BYTES
+        fixed
     }
 };
 #[cfg(feature = "unified-cpu-pool")]
@@ -1245,8 +1246,13 @@ fn stage_pie_with_stack(
     result
 }
 
-// A signed boot has immutable dense-slot / MPIDR bindings. Only CPUs
-// with a registered affinity and a live gate of this generation can run.
+// A signed boot has immutable dense-slot / MPIDR bindings. Even a scalar
+// ABI3 task requires the complete user.S context format on its target.
+fn context_cpu(slot: usize) -> Option<crate::smp::cpu_inventory::BootCpu> {
+    let mpidr = AFFINITIES.get(slot)?.load(Ordering::Acquire);
+    CPU_FACTS.context(slot, mpidr)
+}
+
 // Scheduler::dispatch additionally rejects quarantined CPUs and rechecks
 // task affinity, credit and ownership under its exclusive gate. The
 // resident passes general=true at a safe local boundary for either class.
@@ -1275,7 +1281,7 @@ pub(super) fn signed_layout(epoch: u64, general: bool) -> CpuLayout {
     };
     for slot in unified_slots::RECORD_SLOTS {
         let bit = 1u64 << slot;
-        if online & bit != 0 && AFFINITIES[slot].load(Ordering::Acquire) != u64::MAX {
+        if online & bit != 0 && context_cpu(slot).is_some() {
             healthy |= bit;
         }
         let view = GATES[slot].view();
@@ -1457,7 +1463,11 @@ fn access_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
         let mut end = None;
         let result = V040_SIGNED_SCHEDULER_OBSERVATIONS.measure(
             || {
-                end = super::role_loader::read_clock_quality_v3().ok();
+                let epoch = EPOCH.load(Ordering::Acquire);
+                end = super::role_loader::read_clock_quality_v3()
+                    .ok()
+                    .filter(|_| is_live_epoch(epoch))
+                    .and_then(|read| read.in_signed_boot(epoch, timer::USES_VIRTUAL_COUNTER));
                 end
             },
             run,
@@ -1563,6 +1573,10 @@ pub(super) fn prepare(
             selector: slot as u16,
             linux,
             minimum_turn_ns: native_turn::NATIVE_TURN_NS,
+            #[cfg(cyxia_completion_supply)]
+            completion_ns: completion_supply::admission_completion_ns(),
+            #[cfg(not(cyxia_completion_supply))]
+            completion_ns: 0,
         };
         // One ordinary root, one receipt. Only a direct platform reservation
         // can install a serial domain; a catalog cannot consume that ledger.
@@ -2326,7 +2340,11 @@ fn park() -> ! {
 }
 
 fn sleep_until(deadline_ns: u64, before_publication: bool) {
-    let ticks = (u128::from(deadline_ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000);
+    let frequency = timer::frequency();
+    if frequency == 0 {
+        return;
+    }
+    let ticks = (u128::from(deadline_ns) * u128::from(frequency)).div_ceil(1_000_000_000);
     if let Ok(deadline) = u64::try_from(ticks) {
         let armed = &IDLE_ARMED[business_record(cpu::slot())];
         armed.store(!before_publication, Ordering::Relaxed);
@@ -2972,6 +2990,22 @@ pub(super) fn cpu0_trace_owner() -> (u64, bool) {
     (id, rt)
 }
 
+/// The receipt carries the absolute nanosecond deadline. Only the physical
+/// comparator consumes the floor-rounded tick value. A zero comparison
+/// refuses entry while the owner still settles this dispatch normally.
+fn turn_deadline(now_ns: u64, wall_ns: u64, latest_ns: u64) -> (u64, u64) {
+    let Some(end_ns) = now_ns.checked_add(wall_ns) else {
+        return (latest_ns, 0);
+    };
+    let deadline_ns = end_ns.min(latest_ns);
+    let frequency = timer::frequency();
+    if frequency == 0 || deadline_ns <= now_ns {
+        return (deadline_ns, 0);
+    }
+    let ticks = u128::from(deadline_ns) * u128::from(frequency) / 1_000_000_000;
+    (deadline_ns, u64::try_from(ticks).unwrap_or(0))
+}
+
 /// One bounded native turn. All mobile roots and the local signed RT root
 /// use the production Scheduler, timer capture and stopped receipt path.
 fn root_turn(
@@ -3046,6 +3080,9 @@ fn root_turn(
             Option<cyxia_prototype::domains::tasks::Dispatch>,
             cyxia_prototype::domains::Error,
         > {
+            let Some(incarnation) = context_cpu(slot) else {
+                return Ok(None);
+            };
             let placement = signed_layout(epoch, slot == 0);
             if !is_live_epoch(epoch)
                 || placement.business_mask & (1 << slot) == 0
@@ -3133,6 +3170,8 @@ fn root_turn(
                 if grant.thread != task
                     || usize::from(grant.cpu) != slot
                     || grant.core_generation != epoch
+                    || context_cpu(slot) != Some(incarnation)
+                    || !on_signed_cpu(slot)
                 {
                     #[cfg(cyxia_completion_supply)]
                     completion_supply::cancel_prepayment(scheduler, grant, paired_completion)?;
@@ -3177,11 +3216,8 @@ fn root_turn(
     let wall = native_turn::timer_interval(wall);
     #[cfg(all(not(feature = "v0303-realtime"), cyxia_mobile_roots))]
     let wall = wall.min(MAX_SLICE_NS);
-    let deadline = u64::try_from(
-        u128::from(now.saturating_add(wall)) * u128::from(timer::frequency()) / 1_000_000_000,
-    )
-    .map_err(|_| Error::Clock)?;
-    let mut entered = wall != 0 && EPOCH.load(Ordering::Acquire) == epoch;
+    let (deadline_ns, deadline) = turn_deadline(now, wall, latest);
+    let mut entered = deadline > timer::ticks() && EPOCH.load(Ordering::Acquire) == epoch;
     let mut failed = false;
     let mut next = RunState::Runnable;
     #[cfg(cyxia_business_realtime)]
@@ -3250,7 +3286,7 @@ fn root_turn(
     request.failed = failed;
     request.wall_ns = wall;
     request.exit_margin_ns = EXIT_MARGIN_NS;
-    request.deadline_ns = deadline;
+    request.deadline_ns = deadline_ns;
     // Forward the exact debit once, even when the scheduler must consume
     // the stopped request later. Taking the receipt never reopens this span.
     let cost = request.cost_ns;
@@ -3915,12 +3951,8 @@ pub(crate) fn worker(slot: usize) -> ! {
             let wall = remaining.min(latest.saturating_sub(now));
             #[cfg(cyxia_business_realtime)]
             let wall = native_turn::timer_interval(wall);
-            let deadline_ns = now.saturating_add(wall);
-            let deadline = u64::try_from(
-                u128::from(deadline_ns) * u128::from(timer::frequency()) / 1_000_000_000,
-            )
-            .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            let turn = if wall != 0 && is_live_epoch(epoch) {
+            let (deadline_ns, deadline) = turn_deadline(now, wall, latest);
+            let turn = if deadline > timer::ticks() && is_live_epoch(epoch) {
                 task_services::parallel::drive(
                     slot,
                     dispatch.thread,
@@ -4015,9 +4047,8 @@ pub(crate) fn worker(slot: usize) -> ! {
         let wall = remaining.min(latest.saturating_sub(now));
         #[cfg(feature = "v0303-realtime")]
         let wall = native_turn::timer_interval(wall);
-        let deadline =
-            (u128::from(now.saturating_add(wall)) * u128::from(timer::frequency())) / 1_000_000_000;
-        let mut entered = wall != 0 && EPOCH.load(Ordering::Acquire) == epoch;
+        let (deadline_ns, deadline) = turn_deadline(now, wall, latest);
+        let mut entered = deadline > timer::ticks() && EPOCH.load(Ordering::Acquire) == epoch;
         let mut failed = false;
         #[cfg(cyxia_business_realtime)]
         let mut periodic_sleep = None;
@@ -4033,7 +4064,6 @@ pub(crate) fn worker(slot: usize) -> ! {
             if !entered {
                 break 'turn RunState::Runnable;
             }
-            let deadline = u64::try_from(deadline).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
             #[cfg(cyxia_file_owner_package)]
             if owner_turn {
                 #[cfg(feature = "v0303-dynamic-runtime-trial")]
@@ -4200,7 +4230,7 @@ pub(crate) fn worker(slot: usize) -> ! {
         request.exit_margin_ns = exit_margin;
         #[cfg(target_os = "none")]
         {
-            request.deadline_ns = u64::try_from(deadline).unwrap_or(u64::MAX);
+            request.deadline_ns = deadline_ns;
         }
         #[cfg(cyxia_business_realtime)]
         {

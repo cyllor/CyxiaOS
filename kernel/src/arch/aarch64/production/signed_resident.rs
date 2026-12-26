@@ -1,7 +1,7 @@
 //! Native CPU0 role lifecycle after signed boot admission.
 //!
-//! The eight lifecycle roles start after the disk's boot/security pair is
-//! confirmed. Independently authorized network packages are handed to a
+//! The signed roster starts after the disk's boot/security pair is confirmed.
+//! Cold OFF stages only its local owners. Authorized network packages go to a
 //! business CPU after confirmation of the same policy.
 //! The locked per-vCPU QEMU PMU provides CPU debits, while the physical
 //! timer enforces separate wall deadlines. The default catalog path keeps
@@ -32,7 +32,7 @@ use super::{net_entropy::Entropy, net_resident::Resident, network_worker};
 #[cfg(cyxia_startup_catalog)]
 use super::{signed_control, signed_syscalls};
 use crate::machine::enqueue_resident_frame;
-#[cfg(cyxia_startup_catalog)]
+#[cfg(all(cyxia_startup_catalog, not(cyxia_control_plane_disabled)))]
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
 use core::sync::atomic::AtomicU64;
@@ -42,7 +42,7 @@ use cyxia_kernel_core::control_plane::attachment::{Attachment, Session};
 use cyxia_kernel_core::control_plane::role_budget_v0199::{RecoveryOrder, RecoveryWork};
 #[cfg(cyxia_business_package)]
 use cyxia_kernel_core::control_plane::role_budget_v0199::KERNEL_COORDINATION_LIMIT_NS;
-#[cfg(cyxia_startup_catalog)]
+#[cfg(all(cyxia_startup_catalog, not(cyxia_control_plane_disabled)))]
 use cyxia_kernel_core::control_plane::security_finding::{
     FINDING_REVIEW_POOL_BYTES, FindingCustody,
 };
@@ -58,6 +58,7 @@ use cyxia_kernel_core::{
         apply_report_v1::{BINDING_BYTES, ExecutorBindingV1, MAX_BINDINGS},
         control_pool_v0199::{Contract, Row, check_charges},
         control_rpc_v1::CONTROL_RPC_POOL_BYTES,
+        cost_observation_v040::CpuCounters,
         pie_image_v0199::ROLE_STACK_BYTES,
         role_budget_v0199::{CLASS_LIMITS, Class, Cpu0BudgetLedger, Settlement, Turn, WINDOW_NS},
         role_manifest_v0199::ValidatedLifecycleManifest,
@@ -82,9 +83,11 @@ mod snapshots;
 #[cfg(feature = "v0303-dynamic-runtime-trial")]
 #[path = "signed_resident/fence_observation.rs"]
 mod fence_observation;
+#[path = "signed_resident/activity.rs"]
+mod activity;
 
 const fn kernel_metadata_charge() -> usize {
-    let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES;
+    let bytes = core::mem::size_of::<DenialCounters>() + IRQ_TIMING_BYTES + activity::METADATA_BYTES;
     #[cfg(feature = "v0303-group-parallel-trial")]
     let bytes = bytes + console_turn::METADATA_BYTES;
     #[cfg(cyxia_business_package)]
@@ -149,6 +152,9 @@ static KERNEL_METADATA_REPORT: [u64; 4] = [
     kernel_metadata_charge() as u64,
     Row::KernelMetadata.limit_bytes() as u64,
 ];
+
+// The signed scratch profile keeps its original complete lifecycle roster.
+const COLD_OFF: bool = cfg!(cyxia_startup_catalog) && !crate::CONTROL_PLANE_ENABLED;
 
 pub(super) const fn role_dispatch_enabled(role: Role, local: bool) -> bool {
     cyxia_kernel_core::control_plane::attachment::dispatch_enabled(
@@ -368,12 +374,12 @@ fn record_decision_total(grant: Turn, receipt: Settlement, returned: u64, start:
 #[unsafe(link_section = ".bss.sec_n")]
 static mut V020_SIGNED_DENIALS: DenialCounters = DenialCounters::new();
 
-#[cfg(cyxia_startup_catalog)]
+#[cfg(all(cyxia_startup_catalog, not(cyxia_control_plane_disabled)))]
 #[unsafe(no_mangle)]
 #[unsafe(link_section = ".bss.sec_n")]
 static mut V020_SIGNED_FINDING_POOL: MaybeUninit<FindingCustody> = MaybeUninit::uninit();
 
-#[cfg(cyxia_startup_catalog)]
+#[cfg(all(cyxia_startup_catalog, not(cyxia_control_plane_disabled)))]
 fn with_finding_custody<T>(access: impl FnOnce(&mut FindingCustody) -> T) -> T {
     // SAFETY: only the serialized CPU0 foreground calls this after roster
     // installation. It cannot enter EL0 or another owner while borrowed.
@@ -382,6 +388,9 @@ fn with_finding_custody<T>(access: impl FnOnce(&mut FindingCustody) -> T) -> T {
 
 #[cfg(cyxia_startup_catalog)]
 fn suspend_finding_role(member: NativeRole) -> Result<(), Error> {
+    #[cfg(cyxia_control_plane_disabled)]
+    let _ = member;
+    #[cfg(not(cyxia_control_plane_disabled))]
     if matches!(member.role, Role::Security | Role::Supervisor) {
         with_finding_custody(|custody| custody.suspend_role(member.role, member.actor))?;
     }
@@ -785,6 +794,7 @@ impl Services {
             selector,
             policy,
         )?;
+        #[cfg(not(cyxia_control_plane_disabled))]
         if finding_owner {
             with_finding_custody(|custody| {
                 custody.restore_role(next.role, old.actor, next.actor, policy.boot_epoch())
@@ -816,28 +826,6 @@ impl Services {
         policy: &ConfirmedBootPolicy<'_>,
     ) -> Result<(), Error> {
         let boot_epoch = policy.boot_epoch();
-        let [security, supervisor] = [Role::Security, Role::Supervisor].map(|role| {
-            let actor = members
-                .iter()
-                .find(|member| member.role == role)
-                .ok_or(Error::Denied)?
-                .actor;
-            if policy.service_generation(role) != Ok(actor.generation) {
-                return Err(Error::Denied);
-            }
-            Ok(actor)
-        });
-        let security = security?;
-        let supervisor = supervisor?;
-        // SAFETY: only CPU0 initializes the protected storage during the
-        // one-shot signed startup, before any role or other CPU can use it.
-        let storage = unsafe { &mut *addr_of_mut!(V020_SIGNED_FINDING_POOL) };
-        storage.write(FindingCustody::unbound()).bind(
-            security,
-            supervisor,
-            boot_epoch,
-            security.generation,
-        )?;
         if self.grants != RoleServices::NONE {
             // The verified roster keeps every identity. A detached role has
             // no execution turn to accept or drain a newly opened IPC route.
@@ -862,8 +850,39 @@ impl Services {
                 .ok_or(Error::Denied)?,
             );
         }
+        #[cfg(not(cyxia_control_plane_disabled))]
+        {
+            let [security, supervisor] = [Role::Security, Role::Supervisor].map(|role| {
+                let actor = members
+                    .iter()
+                    .find(|member| member.role == role)
+                    .ok_or(Error::Denied)?
+                    .actor;
+                if policy.service_generation(role) != Ok(actor.generation) {
+                    return Err(Error::Denied);
+                }
+                Ok(actor)
+            });
+            let security = security?;
+            let supervisor = supervisor?;
+            // SAFETY: only CPU0 initializes the protected storage during the
+            // one-shot signed startup, before any role or other CPU can use it.
+            let storage = unsafe { &mut *addr_of_mut!(V020_SIGNED_FINDING_POOL) };
+            storage.write(FindingCustody::unbound()).bind(
+                security,
+                supervisor,
+                boot_epoch,
+                security.generation,
+            )?;
+        }
         for (index, member) in members.iter().copied().enumerate() {
             let selector = self.selector(index);
+            if COLD_OFF && signed_control::optional_source(member.role) {
+                if selector != 0 || member != NativeRole::detached(ROLES[index], member.actor)? {
+                    return Err(Error::Denied);
+                }
+                continue;
+            }
             if signed_control::optional_source(member.role) && selector != 0 {
                 if ROLES[index] != member.role
                     || policy.service_generation(member.role) != Ok(member.actor.generation)
@@ -1280,6 +1299,9 @@ struct Continuous {
     initial_spent: u64,
     // PMU reconciliation only. Scheduler owns the sole GENERAL debit.
     scheduler_ns: u64,
+    // Sum of existing resident settlement receipts. No spending authority.
+    service_ns: u64,
+    limit_optional_reentry: bool,
     idle_ns: u64,
     trace: budget_trace::Trace,
 }
@@ -1317,6 +1339,8 @@ impl Budget {
             initial_tick: cursor.cpu_tick,
             initial_spent: 0,
             scheduler_ns: 0,
+            service_ns: 0,
+            limit_optional_reentry: true,
             idle_ns: 0,
             trace: budget_trace::Trace::new(cursor, 0, 0, 0),
         });
@@ -1335,6 +1359,8 @@ impl Budget {
             initial_tick: cursor.cpu_tick,
             initial_spent,
             scheduler_ns: 0,
+            service_ns: 0,
+            limit_optional_reentry: true,
             idle_ns: 0,
             trace: budget_trace::Trace::new(cursor, boot_epoch, opening_window, initial_spent),
         });
@@ -1528,6 +1554,9 @@ impl Budget {
         record_decision_total(grant, receipt, returned, start.wall, end.wall);
         if let Some(continuous) = self.continuous.as_mut() {
             continuous.cursor = end;
+            continuous.service_ns = continuous.service_ns
+                .checked_add(receipt.actual_ns)
+                .ok_or(Error::Exhausted)?;
             continuous.trace.record(end, Some(grant), returned);
         }
         observe(end, receipt);
@@ -1618,6 +1647,19 @@ impl Budget {
             return Err(Error::Clock);
         }
         Ok(charged)
+    }
+
+    fn cpu_counters(&self, boot_epoch: u64, frequency_hz: u64) -> Option<CpuCounters> {
+        let continuous = self.continuous.as_ref()?;
+        Some(CpuCounters {
+            boot_epoch,
+            frequency_hz,
+            virtual_counter: timer::USES_VIRTUAL_COUNTER,
+            wall_ns: continuous.cursor.wall,
+            observed_ns: self.evidence_debit().ok()?,
+            scheduler_ns: continuous.scheduler_ns,
+            service_ns: continuous.service_ns,
+        })
     }
 
     fn queue_evidence(&mut self, pending: &mut OutputQueue<128>) -> Result<(), Error> {
@@ -1942,7 +1984,11 @@ impl Task {
             #[cfg(cyxia_business_package)]
             decision_svc: None,
             #[cfg(cyxia_startup_catalog)]
-            recovery: RoleRecovery::Live,
+            recovery: if COLD_OFF && signed_control::optional_source(ROLES[index]) {
+                RoleRecovery::Isolated
+            } else {
+                RoleRecovery::Live
+            },
         }
     }
 
@@ -2415,19 +2461,34 @@ fn load_signed_roles(
     actors: &[Identity; ROLE_COUNT],
     services: &mut Services,
 ) -> Result<([NativeRole; ROLE_COUNT], Execution), Fault> {
+    let mut members = [None; ROLE_COUNT];
     let execution = startup_work(budget, 2, || {
         #[cfg(cyxia_startup_catalog)]
         if !frames::role_storage_registered() {
             return Err(Error::Denied);
         }
         recovery::init_signed(policy).map_err(|_| Error::Denied)?;
+        // Check all absent payloads and vacant slots under this same prepaid
+        // turn. They receive no role load, mapping or startup turn of their own.
+        #[cfg(cyxia_startup_catalog)]
+        if COLD_OFF {
+            for (index, &role) in ROLES.iter().enumerate() {
+                if signed_control::optional_source(role) {
+                    members[index] = Some(super::role_loader::detached_role(index, actors[index])?);
+                }
+            }
+        }
         Execution::configure().ok_or(Error::Denied)
     })??;
 
     // Each package owns a separate prepaid Recovery turn. The cohort stays
-    // unpublished until every package is loaded and its full inventory passes.
-    let mut members = [None; ROLE_COUNT];
+    // unpublished until all selected packages and the full inventory pass.
+    // The final Supervisor turn also pays for service installation.
+    const _: () = assert!(matches!(ROLES[ROLE_COUNT - 1], Role::Supervisor));
     for (index, actor) in actors.iter().enumerate() {
+        if members[index].is_some() {
+            continue;
+        }
         startup_work(budget, 3 + index as u64, || {
             members[index] = Some(load_role_with_identity(
                 index,
@@ -2484,11 +2545,13 @@ fn turn(
     // empty parked receivers before issuing a new role grant. A sticky queue
     // head, latched timeout or fence restores eligibility, not authority:
     // the actual SVC retry must still pass every normal dispatch check.
+    // start.wall includes the final PMU bracket tick. Only a fresh counter
+    // read can establish expiry, just as on send and before sleeping.
     #[cfg(cyxia_startup_catalog)]
     if services
         .objects
         .as_mut()
-        .is_some_and(|objects| objects.receive_parked(index, start.wall))
+        .is_some_and(|objects| objects.receive_parked(index, now_ns()))
     {
         return Ok(false);
     }
@@ -2568,6 +2631,7 @@ fn turn(
             &grant,
             &start,
             &mut charge,
+            budget.continuous.as_ref().is_none_or(|c| c.limit_optional_reentry),
             #[cfg(cyxia_business_package)]
             fresh_domain,
             execution,
@@ -2670,6 +2734,9 @@ fn turn(
                 suspend_finding_role(member)?;
                 if let Some(objects) = services.objects.as_mut() {
                     objects.retire(index).map_err(|_| Error::Denied)?;
+                    objects
+                        .recover_stopped(index, member)
+                        .map_err(|_| Error::Denied)?;
                 }
             }
             task.context = user::Context::empty();
@@ -2753,6 +2820,18 @@ fn recover_role_step(
                 recovery::record_role_failure(old.actor, esr, far)?;
             }
             retire_stopped_role(index, old).map_err(|_| SvcError::Unauthorized)?;
+            if let Some(objects) = services.objects.as_mut() {
+                // The old root is now invalidated. Keep all receipt custody
+                // inside the recovery grant, before a replacement can load.
+                if !closed {
+                    // An earlier independent detach may have failed before
+                    // Services::retire reached the private object routes.
+                    objects.retire(index).map_err(|_| SvcError::Conflict)?;
+                }
+                objects
+                    .recover_stopped(index, old)
+                    .map_err(|_| SvcError::Conflict)?;
+            }
             if closed {
                 Ok(RoleRecovery::Retired(stopped_evidence(index, old, stop)))
             } else {
@@ -2795,7 +2874,7 @@ fn recover_role_step(
             let policy = boot.policy()?;
             let mut next = *manifest;
             next.members[index] = member;
-            next.validated_lifecycle()
+            next.validated_boot_lifecycle(!COLD_OFF)
                 .map_err(|_| SvcError::Unauthorized)?;
             services.restore(index, old, member, selector, &policy)?;
             *manifest = next;
@@ -3081,6 +3160,7 @@ fn run_quantum(
     grant: &Turn,
     start: &Sample,
     charge: &mut QuantumCharge,
+    limit_optional_reentry: bool,
     #[cfg(cyxia_business_package)] fresh_domain: bool,
     execution: &Execution,
     services: &mut Services,
@@ -3100,6 +3180,9 @@ fn run_quantum(
         #[cfg(cyxia_business_package)]
         Class::Decision if native_decision => (CONTROL_DECISION_EXIT_NS, 4),
         Class::Decision => (150_000, 1),
+        // Keep the first admitted entry, original reservation, stop margin
+        // and settlement. Defer only additional OPTIONAL entries on pressure.
+        Class::Optional if limit_optional_reentry => (250_000, 1),
         // This role may copy and authenticate a complete audit RPC on return.
         // Leave the same EL0 time as the ordinary Supervisor turn and
         // charge the extra copy, hash and settlement to its coordination slot.
@@ -3719,6 +3802,7 @@ fn run_tasks(
     V0301_SIGNED_ORDINARY_START_NS.store(now_ns(), Ordering::Release);
     let mut uart = resident::attach_console(info);
     let mut next_window = now_ns() / WINDOW_NS;
+    let mut activity = activity::Feedback::default();
     let mut proof_window = next_window + EVIDENCE_WINDOWS;
     let mut console_window = next_window;
     let mut console_retry_after = 0;
@@ -3862,10 +3946,36 @@ fn run_tasks(
                 refresh_control_snapshot_if_due(budget, now_ns() / WINDOW_NS)?;
             }
             let policy = boot.policy().map_err(|_| Error::Denied)?;
-            let live = manifest.validated_lifecycle()?;
+            let live = manifest.validated_boot_lifecycle(!COLD_OFF)?;
             // A paid storage operation can cross a window before dispatch.
             // Schedule the roles for the actual window of their grants.
-            let role_window = now_ns() / WINDOW_NS;
+            let frequency_hz = timer::frequency();
+            let cursor = budget.sample_gap()?;
+            let role_now = now_ns();
+            let role_window = role_now / WINDOW_NS;
+            let counters = if cursor.wall / WINDOW_NS == role_window
+                && frequency_hz == timer::frequency()
+            {
+                budget.cpu_counters(boot_epoch, frequency_hz)
+            } else {
+                None
+            };
+            let foreground = pending.pending() != 0 || command != 0;
+            #[cfg(cyxia_business_package)]
+            let foreground = foreground
+                || signed_business::settlement_pending()
+                || signed_business::local_demand(role_now)
+                || (control_open && signed_control::native_pending());
+            let recovering = arena_pending || budget.ledger.spent(Class::Recovery) != 0;
+            #[cfg(cyxia_file_read_client)]
+            let recovering = recovering || signed_business::file_runtime_pending();
+            #[cfg(cyxia_startup_catalog)]
+            let recovering = recovering || recovery::has_pending_persistence()
+                || tasks.iter().any(|task| task.recovery.pending());
+            let limited = activity.update(role_window, counters, foreground, recovering);
+            if let Some(continuous) = budget.continuous.as_mut() {
+                continuous.limit_optional_reentry = limited;
+            }
             next_window = role_window + 1;
             #[cfg(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))]
             recovery_schedule.roles_completed(role_window);
@@ -4706,8 +4816,12 @@ fn wait_until(
     #[cfg(cyxia_startup_catalog)] probe: &mut budget_trace::WaitProbe,
     #[cfg(cyxia_startup_catalog)] mut observe: impl FnMut(usize, u64, u64),
 ) -> Result<bool, Error> {
+    let frequency = timer::frequency();
+    if frequency == 0 {
+        return Err(Error::Clock);
+    }
     let deadline = u64::try_from(
-        (u128::from(deadline_ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000),
+        (u128::from(deadline_ns) * u128::from(frequency)).div_ceil(1_000_000_000),
     )
     .map_err(|_| Error::Clock)?;
     if timer::ticks() >= deadline {
@@ -5136,14 +5250,16 @@ pub(super) fn run(info: &BootInfo) -> ! {
     let role_backing = core::mem::size_of::<[super::Backing; ROLE_COUNT]>();
     let role_runtime = core::mem::size_of::<[super::Tables; ROLE_COUNT]>() + super::COPY;
     let endpoint_bytes = core::mem::size_of::<Services>();
+    #[cfg(cyxia_startup_catalog)]
+    let endpoint_bytes = endpoint_bytes + signed_syscalls::WAIT_OBSERVATION_BYTES;
     #[cfg(cyxia_business_task_services)]
     let bbm_bytes = signed_business::BBM_PROTECTED_BYTES;
     #[cfg(not(cyxia_business_task_services))]
     let bbm_bytes = 0;
     let kernel_metadata_bytes = kernel_metadata_charge();
-    #[cfg(cyxia_startup_catalog)]
+    #[cfg(all(cyxia_startup_catalog, not(cyxia_control_plane_disabled)))]
     let finding_bytes = FINDING_REVIEW_POOL_BYTES;
-    #[cfg(not(cyxia_startup_catalog))]
+    #[cfg(any(not(cyxia_startup_catalog), cyxia_control_plane_disabled))]
     let finding_bytes = 0;
     let executor_bytes = if cfg!(cyxia_business_package) {
         MAX_BINDINGS * BINDING_BYTES
@@ -5188,7 +5304,12 @@ pub(super) fn run(info: &BootInfo) -> ! {
     {
         fence(info, budget, OutputQueue::new(), Error::Exhausted.into());
     }
+    // Keep the fixed physical slot layout fully charged. Detached members
+    // have no private mapping to charge during manifest validation.
+    let vacant_backing = members.iter().filter(|m| m.thread_count == 0).count()
+        * core::mem::size_of::<super::Backing>();
     let other_protected_pool_bytes = role_runtime
+        + vacant_backing
         + kernel_metadata_bytes
         + endpoint_bytes
         + bbm_bytes
@@ -5204,8 +5325,22 @@ pub(super) fn run(info: &BootInfo) -> ! {
         other_protected_pool_bytes,
         other_control_ns_per_100ms: 10_000_000,
     };
-    if let Err(error) = manifest.validated_lifecycle() {
+    if let Err(error) = manifest.validated_boot_lifecycle(!COLD_OFF) {
         fence(info, budget, OutputQueue::new(), error.into());
+    }
+    #[cfg(cyxia_startup_catalog)]
+    {
+        // Roster bit positions, independently of selectors or dispatch. An
+        // absent member passed the no-payload and vacant-registration checks.
+        let loaded = members.iter().enumerate().fold(0u64, |mask, (i, member)| {
+            mask | (u64::from(member.thread_count) << i)
+        });
+        report_recovery(
+            "V040_SIGNED_ROLE_LOAD",
+            loaded,
+            ROLE_COUNT as u64 - u64::from(loaded.count_ones()),
+            policy.boot_epoch(),
+        );
     }
     #[cfg(cyxia_startup_catalog)]
     if let Some(NetworkDeployment::Revoked(manifest)) = deployment {
@@ -5270,7 +5405,7 @@ pub(super) fn run(info: &BootInfo) -> ! {
             };
         let control_readiness = if requires_control {
             let live = manifest
-                .validated_lifecycle()
+                .validated_boot_lifecycle(!COLD_OFF)
                 .expect("validated startup members");
             match await_deterministic_control(
                 &policy,

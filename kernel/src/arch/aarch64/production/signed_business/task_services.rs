@@ -12,6 +12,8 @@ use cyxia_kernel_core::{
     },
 };
 
+#[path = "task_services/child_admission.rs"]
+mod child_admission;
 #[cfg(cyxia_linux_process)]
 #[path = "task_services/linux_process.rs"]
 mod linux_process;
@@ -1151,7 +1153,9 @@ impl Group {
         check_selector(args[0], epoch, SPAWN_SLOT)?;
         let mut bytes = Zeroizing::new([0; SPAWN_HEADER_BYTES + MAX_ARGS_BYTES]);
         let bytes = &mut bytes[..args[2] as usize];
-        copy_in_pool(self.owner, &self.vm, self.vm.root_key(), args[1], bytes)?;
+        self.vm.with_space(self.vm.root_key(), |vm| {
+            copy_in(self.owner, vm, args[1], bytes)
+        })?;
         let package = word(bytes, 0);
         let group = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
         let request_id = word(bytes, 16);
@@ -1166,15 +1170,7 @@ impl Group {
         if package != self.grant.package_id || group != self.grant.group_id {
             return Err(Errno::Auth);
         }
-        visit_pool_span(
-            self.owner,
-            &self.vm,
-            self.vm.root_key(),
-            args[3],
-            args[4],
-            true,
-            |_, _, _| Ok(()),
-        )?;
+        self.check_task_reply(args[3], args[4])?;
         let digest = Sha256::digest(&*bytes).into();
         if let Some(receipt) = self.receipt {
             if request_id != receipt.request_id {
@@ -1218,8 +1214,10 @@ impl Group {
         let outcome = try_scheduler(|scheduler| {
             let now = now_ns();
             let placement = layout(epoch);
-            let authorize = |_: &d02::Request| {
-                if !is_live_epoch(epoch)
+            let authorize = |candidate: &d02::Request| {
+                if candidate != &req
+                    || !is_live_epoch(epoch)
+                    || super::super::signed_control::publications_fenced()
                     || placement.business_mask & placement.healthy_mask & (1 << GROUP_CPU) == 0
                 {
                     return Err(Error::Denied);
@@ -1272,28 +1270,44 @@ impl Group {
                 fatal(BUSINESS_FAULT);
             }
             self.pending = None;
-            let result = (|| {
-                if !is_live_epoch(epoch) {
-                    return Err(Errno::Stale);
-                }
+            let parent = ObjectKey { id: req.caller.id, generation: req.caller.generation };
+            let result = child_admission::admit(
+                scheduler,
+                parent,
+                ThreadSpec {
+                    key: child,
+                    group,
+                    cpu: GROUP_CPU as u16,
+                    allowed_mask: 1 << GROUP_CPU,
+                    minimum_ns: 0,
+                    budget_ns,
+                },
+                placement,
+                now_ns(),
+                || {
+                    use cyxia_prototype::domains::Error as ScheduleError;
+                    let live = layout(epoch);
+                    if !is_live_epoch(epoch) {
+                        return Err(ScheduleError::Stale);
+                    }
+                    if super::super::signed_control::publications_fenced()
+                        || recovery::audit_degraded()
+                    {
+                        return Err(ScheduleError::Auth);
+                    }
+                    Ok(live)
+                },
+            )
+            .map_err(|error| match error {
+                cyxia_prototype::domains::Error::Stale => Errno::Stale,
+                cyxia_prototype::domains::Error::Auth => Errno::Auth,
+                _ => Errno::Busy,
+            });
+            if result.is_ok() {
                 self.child_context.sp = registers.sp;
                 self.child_context.regs[0] = registers.x0;
                 self.child_context.regs[1] = registers.x1;
-                scheduler
-                    .admit(
-                        ThreadSpec {
-                            key: child,
-                            group,
-                            cpu: GROUP_CPU as u16,
-                            allowed_mask: 1 << GROUP_CPU,
-                            minimum_ns: 0,
-                            budget_ns,
-                        },
-                        placement,
-                        now_ns(),
-                    )
-                    .map_err(|_| Errno::Busy)
-            })();
+            }
             let done = now_ns();
             let outcome = if result.is_ok() {
                 d02::Outcome::Created(self.child.actor)
@@ -1349,7 +1363,16 @@ impl Group {
         Ok(registers)
     }
 
-    fn task_info_out(&self, addr: u64) -> Result<(), Errno> {
+    // Native ABI3 accepts task buffers on the fixed owner stack and in the
+    // dynamic VM. Use the live owner binding and check every leaf, just as
+    // for reserve replies. VmPool::fragment only covers dynamic mappings.
+    fn check_task_reply(&mut self, address: u64, capacity: u64) -> Result<(), Errno> {
+        self.vm.with_space(self.vm.root_key(), |vm| {
+            visit_span(self.owner, Some(vm), address, capacity, true, |_, _, _| Ok(()))
+        })
+    }
+
+    fn task_info_out(&mut self, addr: u64) -> Result<(), Errno> {
         let entry = self.receipt.ok_or(Errno::Stale)?;
         let epoch = self.owner.actor.generation;
         let state: u16 = if entry.terminal.is_some() {
@@ -1372,7 +1395,9 @@ impl Group {
         row[24..28].copy_from_slice(&entry.terminal.map_or(0, |(code, _)| code).to_le_bytes());
         row[32..36].copy_from_slice(&cpu.to_le_bytes());
         row[40..48].copy_from_slice(&entry.request_id.to_le_bytes());
-        copy_out_pool(self.owner, &self.vm, self.vm.root_key(), addr, &row)
+        self.vm.with_space(self.vm.root_key(), |vm| {
+            copy_out(self.owner, Some(vm), addr, &row)
+        })
     }
 
     fn check_child(&self, cap: u64, generation: u64) -> Result<(), Errno> {
@@ -1384,34 +1409,18 @@ impl Group {
         Ok(())
     }
 
-    fn query(&self, [cap, generation, address, capacity, _, _]: [u64; 6]) -> Result<(), Errno> {
+    fn query(&mut self, [cap, generation, address, capacity, _, _]: [u64; 6]) -> Result<(), Errno> {
         self.check_child(cap, generation)?;
-        visit_pool_span(
-            self.owner,
-            &self.vm,
-            self.vm.root_key(),
-            address,
-            capacity,
-            true,
-            |_, _, _| Ok(()),
-        )?;
+        self.check_task_reply(address, capacity)?;
         self.task_info_out(address)
     }
 
     fn join(
-        &self,
+        &mut self,
         [cap, generation, deadline_ns, reply, capacity, _]: [u64; 6],
     ) -> Result<Option<Join>, Errno> {
         self.check_child(cap, generation)?;
-        visit_pool_span(
-            self.owner,
-            &self.vm,
-            self.vm.root_key(),
-            reply,
-            capacity,
-            true,
-            |_, _, _| Ok(()),
-        )?;
+        self.check_task_reply(reply, capacity)?;
         if !self.has_child() {
             self.task_info_out(reply)?;
             return Ok(None);
@@ -1461,22 +1470,29 @@ impl Group {
             return;
         }
         let now = now_ns();
-        let child = self.child_key();
-        if self.child_sleep.is_some_and(|deadline| now >= deadline)
-            && self.wake_retained(child)
-        {
-            self.child_sleep = None;
-        }
-        let Some(wait) = self.join else { return };
-        if wait.ready || (self.has_child() && now < wait.deadline_ns) {
+        let sleep_due = self.child_sleep.is_some_and(|deadline| now >= deadline);
+        let join_due = self.join.is_some_and(|wait| {
+            !wait.ready && (!self.has_child() || now >= wait.deadline_ns)
+        });
+        if !sleep_due && !join_due {
             return;
         }
-        let key = thread(GROUP_CPU, self.owner.actor.generation);
-        if self.wake_retained(key) {
-            self.join = Some(Join {
-                ready: true,
-                ..wait
-            });
+        // A simultaneous timeout and child wake need just one scheduler
+        // acquisition. A busy peer retains its own wait and original deadline.
+        let intents = [
+            sleep_due.then(|| self.child_key()),
+            join_due.then(|| thread(GROUP_CPU, self.owner.actor.generation)),
+        ];
+        let ack = match try_scheduler(|s| s.wake_retained_batch(&intents, now_ns())) {
+            Some(Ok(mask)) => mask,
+            None => return,
+            Some(Err(_)) => fatal(BUSINESS_FAULT),
+        };
+        if ack & 1 != 0 {
+            self.child_sleep = None;
+        }
+        if ack & 2 != 0 && let Some(wait) = self.join.as_mut() {
+            wait.ready = true;
         }
     }
 

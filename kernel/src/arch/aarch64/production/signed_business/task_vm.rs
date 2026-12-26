@@ -2986,7 +2986,13 @@ impl Vm<'_> {
         } else {
             None
         };
-        let shared = source.is_some_and(|page| page.kind == BackingKind::SharedMemory);
+        // SharedMemory has mutable shared semantics. A private file mapping
+        // may borrow the immutable source only while it is read-only. The
+        // protect path breaks that alias before allowing a private write.
+        let shared = source.is_some_and(|page| match page.kind {
+            BackingKind::SharedMemory => true,
+            BackingKind::FileSnapshot => !protection.writable(),
+        });
         let shared_frame = if shared {
             match self.header.backings.shared_frame(source.unwrap()) {
                 Ok(frame) => frame,
@@ -3058,6 +3064,15 @@ impl Vm<'_> {
                     .prepare_range(ledger, &mut self.table_budget, index, 1, 0, || {
                         admit_vm(subject, deadline_ns)
                     })?;
+                // Another alias can finish a copy while this row is waiting
+                // on the copy window. Retire our unpublished reservation
+                // before transferring the row to the canonical frame.
+                if let Some(handle) = state.reserved_handle(&self.header.pending_frames)? {
+                    let unused = frame_for(ledger, handle);
+                    reclaim(ledger, unused)?;
+                    state.clear_reserved(&mut self.header.pending_frames);
+                    state.reserved_committed = false;
+                }
                 frame
             } else if let Some(handle) = state.reserved_handle(&self.header.pending_frames)? {
                 // An eager or continued reservation already owns its path.
@@ -3103,6 +3118,16 @@ impl Vm<'_> {
                     state.reserved_committed = true;
                 }
                 if let Some(page) = source {
+                    if page.kind == BackingKind::FileSnapshot {
+                        self.header.backings.fill_snapshot(
+                            ledger,
+                            page,
+                            frame,
+                            subject,
+                            self.header.owner,
+                            asid,
+                        )?;
+                    }
                     if shared {
                         self.header.backings.install_shared_frame(
                             ledger,
@@ -3113,15 +3138,6 @@ impl Vm<'_> {
                         // The source now owns this frame even if publication
                         // of an alias is interrupted. Never reclaim it twice.
                         state.clear_reserved(&mut self.header.pending_frames);
-                    } else {
-                        self.header.backings.fill_snapshot(
-                            ledger,
-                            page,
-                            frame,
-                            subject,
-                            self.header.owner,
-                            asid,
-                        )?;
                     }
                 }
             }

@@ -1,3 +1,6 @@
+use super::memory_cold::{
+    ColdCancelOutcome, ColdKey, ColdReadTicket, ColdRefill, ColdWaiterKey, ColdWaiterState,
+};
 use super::{UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp};
 pub const PAGE_BYTES: u64 = 4096;
@@ -25,6 +28,33 @@ pub trait MemoryBackend {
     fn load_cache(&mut self, object: ObjectKey, page: u64, frame: usize) -> Result<(), Error>;
     /// Success proves even an uncertain/failed load has no outstanding writer.
     fn drop_cache(&mut self, handle: CacheHandle) -> Result<(), Error>;
+}
+
+/// Explicit opt-in for a synchronous copy from a completed, stable staging
+/// page. Verify the full ticket and content identity before copying all bytes.
+/// No writer may retain the destination after this call, including on error.
+pub trait ColdPageBackend: MemoryBackend {
+    fn copy_refill(
+        &mut self,
+        ticket: ColdReadTicket,
+        content: u64,
+        frame: usize,
+    ) -> Result<(), Error>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColdMapping {
+    owner: ObjectKey,
+    waiter: ColdWaiterKey,
+    backing: ColdKey,
+}
+
+impl ColdMapping {
+    /// Use for the terminal notification and its eventual drain, after
+    /// restore or cancellation has settled this region's obligation.
+    pub const fn waiter(self) -> ColdWaiterKey {
+        self.waiter
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -88,6 +118,7 @@ struct Region {
     pages: usize,
     writable: bool,
     draining: bool,
+    cold: bool,
     // Bumped on each read-only alias install/release. A caller's expected
     // generation is a compare-and-swap token, not a reused slot number.
     map_generation: u64,
@@ -388,6 +419,7 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             pages,
             writable,
             draining: false,
+            cold: false,
             map_generation: 0,
         });
         Ok(())
@@ -406,6 +438,9 @@ impl<const P: usize, const R: usize> Memory<P, R> {
         }
         if write && !r.writable {
             return Err(Error::Auth);
+        }
+        if r.cold {
+            return Err(Error::NotReady);
         }
         let page = address / PAGE_BYTES * PAGE_BYTES;
         if let Some(alias) = self
@@ -440,6 +475,18 @@ impl<const P: usize, const R: usize> Memory<P, R> {
                 };
             }
         }
+        self.install_anonymous(oi, r, page, backend, |backend, frame| backend.zero(frame))
+    }
+
+    fn install_anonymous<B: MemoryBackend>(
+        &mut self,
+        oi: usize,
+        r: Region,
+        page: u64,
+        backend: &mut B,
+        initialize: impl FnOnce(&mut B, usize) -> Result<(), Error>,
+    ) -> Result<usize, Error> {
+        let key = r.owner;
         let owner = self.owners[oi].ok_or(Error::Stale)?;
         if owner.used >= owner.quota {
             return Err(Error::Budget);
@@ -456,8 +503,10 @@ impl<const P: usize, const R: usize> Memory<P, R> {
         } else {
             self.free_frame(owner.progress)?
         };
-        backend.zero(frame)?;
-        self.counters.zeroed_pages = self.counters.zeroed_pages.saturating_add(1);
+        initialize(backend, frame)?;
+        if !r.cold {
+            self.counters.zeroed_pages = self.counters.zeroed_pages.saturating_add(1);
+        }
         self.frames[frame].kind = Kind::Anonymous {
             owner: key,
             address: page,
@@ -475,6 +524,116 @@ impl<const P: usize, const R: usize> Memory<P, R> {
         };
         Ok(frame)
     }
+
+    /// Reserve one private ordinary page and join its existing backing read.
+    /// The original region conflict check runs before any waiter admission.
+    /// Until restoration or cancellation, ordinary faults cannot zero-fill it.
+    pub fn reserve_cold(
+        &mut self,
+        owner: ObjectKey,
+        address: u64,
+        writable: bool,
+        backing: ColdKey,
+        request_key: u64,
+        cold: &mut ColdRefill,
+    ) -> Result<ColdMapping, Error> {
+        let account = self.owners[self.owner(owner)?].ok_or(Error::Stale)?;
+        if account.progress || account.committed {
+            return Err(Error::Auth);
+        }
+        let map_gen = self.shared_lease.checked_add(1).ok_or(Error::Overflow)?;
+        self.reserve(owner, address, 1, writable)?;
+        let ri = self.region(owner, address)?;
+        let waiter = ColdWaiterKey {
+            map_id: address,
+            map_gen,
+            request_key,
+        };
+        if let Err(error) = cold.request_refill(backing, waiter) {
+            self.regions[ri] = None;
+            return Err(error);
+        }
+        let region = self.regions[ri].as_mut().ok_or(Error::Stale)?;
+        region.cold = true;
+        region.map_generation = map_gen;
+        self.shared_lease = map_gen;
+        Ok(ColdMapping {
+            owner,
+            waiter,
+            backing,
+        })
+    }
+
+    fn cold_region(&self, map: ColdMapping) -> Result<usize, Error> {
+        let ri = self
+            .region(map.owner, map.waiter.map_id)
+            .map_err(|_| Error::Stale)?;
+        let r = self.regions[ri].ok_or(Error::Stale)?;
+        if !r.cold
+            || r.draining
+            || r.base != map.waiter.map_id
+            || r.map_generation != map.waiter.map_gen
+        {
+            return Err(Error::Stale);
+        }
+        Ok(ri)
+    }
+
+    /// The staging page remains separately charged to K. This private copy
+    /// uses the normal owner quota, frame allocator, publication and revoke.
+    pub fn restore_cold(
+        &mut self,
+        map: ColdMapping,
+        ticket: ColdReadTicket,
+        cold: &mut ColdRefill,
+        backend: &mut impl ColdPageBackend,
+    ) -> Result<usize, Error> {
+        let ri = self.cold_region(map)?;
+        let region = self.regions[ri].ok_or(Error::Stale)?;
+        let oi = self.owner(map.owner)?;
+        let owner = self.owners[oi].ok_or(Error::Stale)?;
+        if owner.progress || owner.committed || ticket.key != map.backing {
+            return Err(Error::Stale);
+        }
+        if self.frames.iter().any(|f| {
+            matches!(f.kind,
+            Kind::Anonymous { owner, address, .. } if owner == map.owner && address == region.base)
+        }) {
+            // A previous map may have had effects despite returning an error.
+            // Require ordinary revoke before the frame can be reused.
+            return Err(Error::Conflict);
+        }
+        let content = cold.ready_for_install(map.waiter, ticket)?;
+        let frame =
+            self.install_anonymous(oi, region, region.base, backend, |backend, frame| {
+                backend.copy_refill(ticket, content, frame)
+            })?;
+        cold.finish_waiter(map.waiter, region.map_generation, true)?;
+        self.regions[ri].as_mut().ok_or(Error::Stale)?.cold = false;
+        Ok(frame)
+    }
+
+    /// Close admission before normal unmap. A final in-flight cancellation
+    /// leaves the original I/O owner responsible for confirming exact stop.
+    pub fn cancel_cold(
+        &mut self,
+        map: ColdMapping,
+        cold: &mut ColdRefill,
+    ) -> Result<Option<ColdCancelOutcome>, Error> {
+        let ri = self.cold_region(map)?;
+        let outcome = match cold.waiter_state(map.waiter) {
+            Some(ColdWaiterState::FaultWait | ColdWaiterState::Refilling) => {
+                Some(cold.cancel_waiter(map.waiter)?)
+            }
+            Some(_) => None,
+            None => return Err(Error::Stale),
+        };
+        let r = self.regions[ri].as_mut().ok_or(Error::Stale)?;
+        r.draining = true;
+        r.cold = false;
+        Ok(outcome)
+    }
+
     pub fn resident(&self, key: ObjectKey, address: u64) -> Result<usize, Error> {
         self.owner(key)?;
         let r = self.regions[self.region(key, address)?].ok_or(Error::NotFound)?;
@@ -573,7 +732,7 @@ impl<const P: usize, const R: usize> Memory<P, R> {
         self.owner(owner)?;
         let ri = self.region(owner, address)?;
         let region = self.regions[ri].ok_or(Error::NotFound)?;
-        if region.draining {
+        if region.draining || region.cold {
             return Err(Error::Busy);
         }
         if region.writable {
@@ -745,6 +904,9 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             .iter()
             .position(|r| r.is_some_and(|r| r.owner == key && r.base == base))
             .ok_or(Error::NotFound)?;
+        if self.regions[ri].is_some_and(|r| r.cold) {
+            return Err(Error::Busy);
+        }
         if self.shared_aliases.iter().flatten().any(|a| {
             a.owner == key
                 && a.address >= base
@@ -1004,35 +1166,51 @@ impl<const P: usize, const R: usize> Memory<P, R> {
     ) -> Result<ReclaimProgress, Error> {
         self.time(now)?;
         let (grant, batch) = self.cache_limits(now);
-        let resident = self.stats().cache_pages;
-        let stale = self
-            .frames
-            .iter()
-            .filter(|f| matches!(f.kind, Kind::Cache { stale: true, .. }))
-            .count();
-        let wanted = resident
+        // A failed synchronous load still owns its frame until drop_cache
+        // proves stop. Both it and stale pages need idle cleanup even below
+        // the grant. Neither debt is paid by dropping a healthy cache hit.
+        let mut resident = 0usize;
+        let mut cleanup = 0usize;
+        for frame in &self.frames {
+            match frame.kind {
+                Kind::Cache { stale, .. } => cleanup += usize::from(stale),
+                Kind::LoadingCache { .. } => cleanup += 1,
+                _ => continue,
+            }
+            resident += 1;
+        }
+        let pressure = resident
             .saturating_sub(grant)
-            .max(pressure_pages.min(resident))
-            .max(stale);
-        let limit = wanted.min(batch);
+            .max(pressure_pages.min(resident));
         self.counters.reclaim_calls = self.counters.reclaim_calls.saturating_add(1);
         let mut released = 0;
-        for offset in 0..P {
-            if released == limit {
-                break;
-            }
-            let i = (self.reclaim_cursor + offset) % P;
-            let f = self.frames[i];
-            if let Kind::Cache {
-                object,
-                page,
-                refs: 0,
-                dirty: false,
-                pinned: false,
-                ..
-            }
-            | Kind::LoadingCache { object, page } = f.kind
-            {
+        let start = self.reclaim_cursor;
+        // Each successful cleanup also relieves pressure. Only a remaining
+        // pressure target permits the second pass over clean, live pages.
+        for cleanup_pass in [true, false] {
+            let limit = batch.min(if cleanup_pass { cleanup } else { pressure });
+            for offset in 0..P {
+                if released >= limit {
+                    break;
+                }
+                let i = (start + offset) % P;
+                let f = self.frames[i];
+                let (object, page) = match f.kind {
+                    Kind::Cache {
+                        object,
+                        page,
+                        refs: 0,
+                        dirty: false,
+                        pinned: false,
+                        stale,
+                    } if stale == cleanup_pass => (object, page),
+                    Kind::LoadingCache { object, page } if cleanup_pass => (object, page),
+                    _ => continue,
+                };
+                // An uncertain stop retains this exact generation. Resume
+                // from the next candidate so one blocked load cannot starve
+                // every other cleanup attempt.
+                self.reclaim_cursor = (i + 1) % P;
                 backend.drop_cache(CacheHandle {
                     frame: i,
                     generation: f.generation,
@@ -1040,17 +1218,16 @@ impl<const P: usize, const R: usize> Memory<P, R> {
                     page,
                 })?;
                 self.frames[i].kind = Kind::Free;
+                cleanup -= usize::from(cleanup_pass);
                 released += 1;
                 self.counters.reclaimed_pages = self.counters.reclaimed_pages.saturating_add(1);
             }
         }
-        if P != 0 {
-            self.reclaim_cursor = (self.reclaim_cursor + batch) % P;
-        }
+        let remaining = pressure.saturating_sub(released).max(cleanup);
         Ok(ReclaimProgress {
             released,
-            remaining: wanted.saturating_sub(released),
-            blocked: released < limit,
+            remaining,
+            blocked: remaining != 0 && released < batch,
         })
     }
     pub fn owner_pages(&self, key: ObjectKey) -> Result<usize, Error> {

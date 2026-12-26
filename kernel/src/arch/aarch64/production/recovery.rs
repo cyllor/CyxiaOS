@@ -64,6 +64,9 @@ use sha2::{Digest, Sha256};
 #[cfg(cyxia_startup_catalog)]
 #[path = "recovery/durable.rs"]
 mod durable;
+#[cfg(cyxia_resident_net)]
+#[path = "recovery/network.rs"]
+pub(super) mod network;
 #[cfg(cyxia_startup_catalog)]
 pub(super) use durable::{
     MeteredDisk, ack_durable, audit_degraded, audit_transport_online, check_durable_ack, close_audit_reader,

@@ -12,6 +12,11 @@ use super::{
     offline_config_v1::VerifiedOfflineConfig,
 };
 
+mod checkpoint;
+mod effect;
+pub use checkpoint::CheckpointFileRef;
+pub use effect::{BoundEffect, EffectBinding};
+
 pub const FILE_QUERY_RESULT: u16 = 11;
 pub const RECEIPT_KEY_BYTES: usize = 56;
 const RECEIPT_KEY_OFFSET: usize = 8;
@@ -95,6 +100,7 @@ pub struct MountedReceiptQuery<'a> {
     fs_uuid: [u8; 16],
     boot_epoch: u64,
     principals: [u64; GROUP_COUNT],
+    principal_generations: [u64; GROUP_COUNT],
     service_generation: Option<u64>,
 }
 
@@ -115,14 +121,16 @@ impl<'a> MountedReceiptQuery<'a> {
         let service_generation = (generation != 0
             && security.isolated_service_bitmap & (1 << FILE_SERVICE_SLOT) == 0)
             .then_some(generation);
-        Self::from_principals(
+        let mut view = Self::from_principals(
             receipts,
             index_block,
             security.fs_uuid,
             security.last_boot_epoch,
             config.principals().map(|principal| principal.id),
             service_generation,
-        )
+        )?;
+        view.principal_generations = config.principals().map(|principal| principal.generation);
+        Ok(view)
     }
 
     fn from_principals(
@@ -153,6 +161,7 @@ impl<'a> MountedReceiptQuery<'a> {
             fs_uuid,
             boot_epoch,
             principals,
+            principal_generations: [0; GROUP_COUNT],
             service_generation,
         })
     }
@@ -188,14 +197,21 @@ impl<'a> MountedReceiptQuery<'a> {
         frame: &[u8],
         reply: &mut [u8],
     ) -> Result<usize, Error> {
-        if caller.principal_id == 0 || caller.boot_epoch == 0 || caller.service_generation == 0 {
-            return Err(Error::Unauthorized);
-        }
-        if caller.boot_epoch != self.boot_epoch
-            || caller.service_generation != self.service_generation.ok_or(Error::Unauthorized)?
-        {
-            return Err(Error::Stale);
-        }
+        self.serve_expected(caller, selector, frame, reply, None)
+    }
+
+    /// Resolve a local admission only against its original operation digest.
+    /// A cold holder without an admission still uses the full receipt key.
+    /// ISSUED and pre-bind cancellation have no operation to compare.
+    pub fn serve_expected(
+        &self,
+        caller: ReceiptQueryCaller,
+        selector: u64,
+        frame: &[u8],
+        reply: &mut [u8],
+        expected_operation: Option<[u8; 32]>,
+    ) -> Result<usize, Error> {
+        self.check_caller(caller)?;
         let request = Request::decode(frame, selector)?;
         if request.op != FILE_QUERY_RESULT {
             return Err(Error::Invalid);
@@ -204,6 +220,38 @@ impl<'a> MountedReceiptQuery<'a> {
         if key.request_id() != Some(request.request_id) {
             return Err(Error::Invalid);
         }
+        let receipt = self.for_principal(caller, key)?;
+        if let Some(operation) = expected_operation {
+            let unbound = matches!(receipt.status, 1 | 6) && receipt.operation_digest == [0; 32];
+            if operation == [0; 32] || !unbound && receipt.operation_digest != operation {
+                return Err(Error::Conflict);
+            }
+        }
+        reply
+            .get_mut(..REPLY_HEADER)
+            .ok_or(Error::Capacity)?
+            .copy_from_slice(&encode_receipt_reply(caller, receipt));
+        Ok(REPLY_HEADER)
+    }
+
+    fn check_caller(&self, caller: ReceiptQueryCaller) -> Result<(), Error> {
+        if caller.principal_id == 0 || caller.boot_epoch == 0 || caller.service_generation == 0 {
+            return Err(Error::Unauthorized);
+        }
+        if caller.boot_epoch != self.boot_epoch
+            || caller.service_generation != self.service_generation.ok_or(Error::Unauthorized)?
+        {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    fn for_principal(
+        &self,
+        caller: ReceiptQueryCaller,
+        key: ReceiptKey,
+    ) -> Result<FileReceiptV4, Error> {
+        key.validate()?;
         if key.fs_uuid != self.fs_uuid
             || self.principals[key.group_id as usize] != caller.principal_id
         {
@@ -213,11 +261,7 @@ impl<'a> MountedReceiptQuery<'a> {
         if receipt.owner_principal_id != caller.principal_id {
             return Err(Error::Unauthorized);
         }
-        reply
-            .get_mut(..REPLY_HEADER)
-            .ok_or(Error::Capacity)?
-            .copy_from_slice(&encode_receipt_reply(caller, receipt));
-        Ok(REPLY_HEADER)
+        Ok(receipt)
     }
 }
 
@@ -545,6 +589,23 @@ mod tests {
         let decoded = Reply::decode(&PARTIAL_REPLY).unwrap();
         assert!(decoded.output.is_empty());
         assert_eq!(decoded.new_cap_selector, 0);
+    }
+
+    #[test]
+    fn admitted_effect_query_never_substitutes_another_operation() {
+        let (receipts, index) = mounted_image(BOUND, 0);
+        let view = mounted_view(&receipts, &index, UUID, CALLER.boot_epoch).unwrap();
+        let mut reply = [0xa5; REPLY_HEADER];
+        for wrong in [[0; 32], [0x42; 32]] {
+            assert_eq!(
+                view.serve_expected(CALLER, 0, &QUERY, &mut reply, Some(wrong)),
+                Err(Error::Conflict)
+            );
+            assert_eq!(reply, [0xa5; REPLY_HEADER]);
+        }
+        view.serve_expected(CALLER, 0, &QUERY, &mut reply, Some([0x41; 32]))
+            .unwrap();
+        assert_eq!(Reply::decode(&reply).unwrap().state, UNKNOWN);
     }
 
     #[test]

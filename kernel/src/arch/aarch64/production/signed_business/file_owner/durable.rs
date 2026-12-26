@@ -161,6 +161,7 @@ pub(super) enum Command {
     Query {
         caller: ReceiptQueryCaller,
         frame: [u8; QUERY_BYTES],
+        expected_operation: Option<[u8; 32]>,
     },
     Ack {
         caller: ReceiptQueryCaller,
@@ -229,8 +230,9 @@ pub(super) fn fence() {
 }
 
 /// CPU0 has closed the client view and excluded CPU3 from this mailbox.
-/// Preserve queued mutations and uncertain results. A completed copyout
-/// may be dropped because its durable receipt remains independently queryable.
+/// Preserve queued mutations, uncertain results and ownership transfers.
+/// A ticket or ACK still in this mailbox has no substitute at the new
+/// view. Read-only results have no transfer to settle and can be dropped.
 pub(super) fn retire_before_view_change() -> Result<(), Error> {
     if cyxia_arch_aarch64::cpu::registered_slot() != Some(0) || FENCED.load(Ordering::Acquire) {
         return Err(Error::Stale);
@@ -242,11 +244,13 @@ pub(super) fn retire_before_view_change() -> Result<(), Error> {
             // SAFETY: under the closed view there is no CPU3 consumer. The
             // CPU0 writer is serialized and DONE initialized the result.
             let result = unsafe { (*addr_of_mut!(RESULT)).assume_init_ref() };
-            if matches!(result, Err(Error::Unknown)) {
-                return Err(Error::Unknown);
-            }
-            if matches!(result, Ok(ResultBody::Synced { .. })) {
-                return Err(Error::Busy);
+            match result {
+                Err(Error::Unknown) => return Err(Error::Unknown),
+                Err(_)
+                | Ok(
+                    ResultBody::Fetched | ResultBody::ResolvedNamespace(_) | ResultBody::Query(_),
+                ) => {}
+                Ok(_) => return Err(Error::Busy),
             }
             // SAFETY: CPU3 will only read a result after a new DONE.
             unsafe { (*addr_of_mut!(RESULT)).assume_init_drop() };
@@ -430,7 +434,11 @@ pub(in super::super::super) fn turn(
             Command::Namespace(job) => {
                 mutate_namespace(writer, mounted, config, job, live_epoch, audit_inode)
             }
-            Command::Query { caller, frame } => query(writer, mounted, config, *caller, frame)
+            Command::Query {
+                caller,
+                frame,
+                expected_operation,
+            } => query(writer, mounted, config, *caller, frame, *expected_operation)
                 .map(|reply| Some(ResultBody::Query(reply))),
             Command::Ack {
                 caller,
@@ -634,6 +642,7 @@ fn query<I: EpochBlockIo>(
     config: &VerifiedOfflineConfig<'_>,
     caller: ReceiptQueryCaller,
     frame: &[u8; QUERY_BYTES],
+    expected_operation: Option<[u8; 32]>,
 ) -> Result<[u8; REPLY_HEADER], Error> {
     use cyxia_kernel_core::security::file_media_v0199::DATA_START;
     // Both signed production layouts validate this fixed receipt home.
@@ -646,7 +655,7 @@ fn query<I: EpochBlockIo>(
     writer.read_committed(base + (RECEIPT_STORE_BYTES / BLOCK) as u32, &mut index)?;
     let view = MountedReceiptQuery::new(&receipts, &index, config, &mounted.security)?;
     let mut reply = [0; REPLY_HEADER];
-    view.serve(caller, 0, frame, &mut reply)?;
+    view.serve_expected(caller, 0, frame, &mut reply, expected_operation)?;
     Ok(reply)
 }
 

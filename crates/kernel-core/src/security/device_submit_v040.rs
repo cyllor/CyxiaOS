@@ -15,6 +15,9 @@
 //!   differing field is `Conflict`. An old authorization, device or queue
 //!   generation is `Stale`; a missing/unsupported capability is never
 //!   permission. A full queue/credit bound rejects with no partial effect.
+//! * [`DeviceSubmitModel::submit_with_access`] additionally binds a protected
+//!   F03 reservation at that same admission point. An exact retry must present
+//!   the original binding. A queue completion alone never settles the view.
 //! * [`DeviceSubmitModel::query_completion`] only returns a fact that was
 //!   published through [`DeviceSubmitModel::publish_completion`]; otherwise
 //!   the answer is `Pending`. The immutable fact is `(seq, outcome)`, and an
@@ -48,7 +51,7 @@
 //!
 //! Every `MAX_*` value is a local candidate bound, not a frozen design value.
 //! This is not a gate: there is no production caller, syscall number, wire
-//! structure, CDI/LKC/DPT, driver, DMA, IOMMU, IRQ, F03/F12/F13/F14
+//! structure, CDI/LKC/DPT, driver, DMA, IOMMU, IRQ, F12/F13/F14
 //! integration, hardware truth, deadline/timer, retirement or credit release.
 //! The design remains Proposed and formal execution is NOT_RUN.
 
@@ -56,6 +59,7 @@ use crate::security::device_query_v040::CapabilityFact;
 pub use crate::security::device_query_v040::{
     Authorization, CAP_QUEUE, CAP_SYNC, CapabilitySupport, DeviceIdentity, SCOPE_DEVICE_RESET,
 };
+use cyxia_contracts::device_access::{AccessIntent, AccessReservation, BoundAccess};
 
 /// Schema version of this source-level pure model (not an ABI or wire schema).
 pub const DEVICE_SUBMIT_MODEL_VERSION: u16 = 1;
@@ -136,6 +140,20 @@ pub struct SubmitRef {
     pub input_version: u64,
     pub deadline: u64,
     pub credits: u16,
+}
+
+impl SubmitRef {
+    fn bind(self, intent: AccessIntent) -> BoundAccess {
+        BoundAccess {
+            intent,
+            submit_id: self.submit_id,
+            request_digest: self.request_digest,
+            device_generation: self.device_generation,
+            capability_version: self.capability_version,
+            queue_id: self.queue_id,
+            queue_generation: self.queue_generation,
+        }
+    }
 }
 
 /// Whether a Submit call admitted a fresh submission or replayed one.
@@ -378,6 +396,7 @@ struct QueueRecord {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct SubmissionRecord {
     submit: SubmitRef,
+    access: Option<AccessIntent>,
     state_version: u64,
     completion: Option<CompletionFact>,
     cancel_requested: bool,
@@ -704,6 +723,26 @@ impl DeviceSubmitModel {
     /// consuming anything; a differing binding is `Conflict`. A rejected
     /// admission changes no queue usage, counter or submission record.
     pub fn submit(&mut self, request: &SubmitRequest) -> Result<SubmitReceipt, SubmitDenial> {
+        self.submit_inner(request, None)
+    }
+
+    /// The trusted F03 owner is borrowed through the original admission
+    /// point. No device slot, sequence or credit is consumed on bind failure.
+    pub fn submit_with_access(
+        &mut self,
+        request: &SubmitRequest,
+        reservation: &mut impl AccessReservation,
+    ) -> Result<(SubmitReceipt, BoundAccess), SubmitDenial> {
+        let intent = reservation.intent();
+        let receipt = self.submit_inner(request, Some((intent, reservation)))?;
+        Ok((receipt, receipt.submit.bind(intent)))
+    }
+
+    fn submit_inner(
+        &mut self,
+        request: &SubmitRequest,
+        access: Option<(AccessIntent, &mut dyn AccessReservation)>,
+    ) -> Result<SubmitReceipt, SubmitDenial> {
         if request.identity.persistent_id == 0
             || request.device_generation == 0
             || request.capability_version == 0
@@ -753,13 +792,28 @@ impl DeviceSubmitModel {
             return Err(SubmitDenial::Stale);
         }
 
+        let intent = access.as_ref().map(|(intent, _)| *intent);
+        if intent.is_some_and(|view| {
+            view.owner != queue.owner
+                || view.device != request.identity.persistent_id
+                || view.request != request.submit_key
+                || view.version != request.input_version
+        }) {
+            return Err(SubmitDenial::Denied);
+        }
+
         // A retry is not a new admission: it is answered before the closed
         // and capacity checks and never reserves another slot/credit.
         if let Some(index) = self.submission_index_by_key(request.submit_key) {
             let Some(record) = self.submissions[index] else {
                 return Err(SubmitDenial::Stale);
             };
-            if submit_matches(&record.submit, request) {
+            if submit_matches(&record.submit, request)
+                && record.access == intent
+                && access.as_ref().is_none_or(|(view, reservation)| {
+                    reservation.binding() == Some(record.submit.bind(*view))
+                })
+            {
                 return Ok(SubmitReceipt {
                     submit: record.submit,
                     disposition: SubmitDisposition::Replayed,
@@ -804,8 +858,16 @@ impl DeviceSubmitModel {
             deadline: request.deadline,
             credits: request.credits,
         };
+        // All fallible queue checks have succeeded. No callback, checkpoint
+        // or further failure separates a successful bind from publication.
+        if let Some((view, reservation)) = access
+            && !reservation.try_bind(submit.bind(view))
+        {
+            return Err(SubmitDenial::Conflict);
+        }
         self.submissions[slot] = Some(SubmissionRecord {
             submit,
+            access: intent,
             state_version: INITIAL_STATE_VERSION,
             completion: None,
             cancel_requested: false,

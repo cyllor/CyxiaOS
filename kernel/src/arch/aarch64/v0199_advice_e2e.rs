@@ -2,7 +2,7 @@
 //!
 //! This exercises the full causal chain on real CPU0 EL0 traps:
 //!   EL0 AdviceEnvelope v1 --SVC 0x50--> EL1 supervisor copyin/verify
-//!     -> fixed::Pair::submit_operations_wire + EvidenceLedger::record
+//!     -> fixed::Pair::submit_recorded_operations
 //!     -> RuleProfile v2 review (review_with_rule_profile)
 //!     -> DecisionRecord v3 + AdviceDisposition v1 + PlanV2 (trusted EL1)
 //!     --SVC 0x50 register--> SvcV3Bridge::register_assisted_one
@@ -14,7 +14,7 @@
 //! * The advice INTAKE (0x50 carrying a 152-byte envelope) has no dedicated
 //!   SvcV3Bridge method; the bridge only exposes register/publish/read
 //!   endpoints. The fixture's EL1 glue therefore authenticates the caller and
-//!   calls fixed::Pair::submit_operations_wire + EvidenceLedger::record
+//!   calls fixed::Pair::submit_recorded_operations
 //!   directly. That is exactly what a production supervisor adapter must do;
 //!   it is NOT a fake chain, but it is glue rather than a bridge entry point.
 //! * The REGISTER (0x50, 496B) and PUBLISH (0x41) endpoints ARE driven through
@@ -513,9 +513,8 @@ impl Fixture {
                 let ledger = unsafe { &mut *ledger_ptr() };
                 let ok = self
                     .pair
-                    .submit_operations_wire(member.actor, &copy, &trusted)
-                    .is_ok()
-                    && ledger.record(OPS, &copy, &trusted).is_ok();
+                    .submit_recorded_operations(member.actor, &copy, &trusted, ledger)
+                    .is_ok();
                 if ok {
                     self.advice_wire = copy;
                 }

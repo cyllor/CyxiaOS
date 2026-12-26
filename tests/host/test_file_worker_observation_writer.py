@@ -60,7 +60,7 @@ mod file_owner {
 """, 1)
     dispatch = block(business[business.index("let dispatched = try_scheduler"):], "|scheduler| {")
     settle = settlement_closure(business, finish)
-    sampling = business[business.index("        let mut entered = wall != 0"):
+    sampling = business[business.rindex("let (deadline_ns, deadline) = turn_deadline("):
                         business.index("        let mut request = settlement::Request::new(dispatch, next, entered);")]
     # Activate the same service branches in this nested host module, without
     # changing the older CPU2 harness's cfg/retirement seams. Service bodies
@@ -101,6 +101,7 @@ mod file_owner {
     )
     harness = harness.replace("// ACTUAL_DISPATCH", dispatch.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1))
     harness = harness.replace("// ACTUAL_SETTLEMENT", settle.replace("|scheduler|", "|scheduler: &mut Scheduler|", 1))
+    harness = harness.replace("// ACTUAL_TURN_DEADLINE", block(business, "fn turn_deadline("))
     harness = harness.replace("// ACTUAL_SAMPLED_TURN", sampling)
     harness = harness.replace("// ACTUAL_WAKE", wake)
     harness = harness.replace("// ACTUAL_EXIT", exit_route)

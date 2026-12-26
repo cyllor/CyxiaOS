@@ -437,6 +437,37 @@ mod native_view_gate {
     }
 
     #[test]
+    fn native_retirement_matches_the_issued_row_and_advances_only_once() {
+        let old = native_view_record();
+        let label = Label::OperationsView;
+        let mut gate = NativeViewCandidateGate::new(&old, label, 4).unwrap();
+        let mut changed = old;
+        changed.target.generation += 1;
+        assert_eq!(
+            gate.needs_revocation(&changed, label),
+            Err(BridgeDenial::StaleObservation)
+        );
+        assert_eq!(gate.needs_revocation(&old, label), Ok(true));
+        assert_eq!(gate.revoke(), Ok(5));
+        assert_eq!(gate.needs_revocation(&old, label), Ok(false));
+        let mut next = old;
+        next.cap_id += 1;
+        next.holder.generation += 1;
+        let rebound = gate.rebind(&next, label).unwrap();
+        assert_eq!(
+            rebound.needs_revocation(&old, label),
+            Err(BridgeDenial::StaleObservation)
+        );
+        assert_eq!(rebound.needs_revocation(&next, label), Ok(true));
+
+        let mut last = NativeViewCandidateGate::new(&old, label, u64::MAX).unwrap();
+        assert_eq!(last.needs_revocation(&old, label), Ok(true));
+        assert!(last.revoke().is_err());
+        assert!(last.is_closed());
+        assert_eq!(last.needs_revocation(&old, label), Ok(false));
+    }
+
+    #[test]
     fn native_rebind_requires_retirement_and_the_next_signed_role_generation() {
         let old = native_view_record();
         let mut next = old;

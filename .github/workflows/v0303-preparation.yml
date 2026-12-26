@@ -137,6 +137,13 @@ jobs:
           git rev-parse HEAD^{tree} > "$ARTIFACT_ROOT/tree.txt"
           python3 --version > "$ARTIFACT_ROOT/python.txt"
           python3 -B -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"'
+      - name: Bind the R7.12 index and exercise F15 selection and replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tools/verify_r712_consumer.py --index > "$ARTIFACT_ROOT/r712-index.json"
+          python3 -B -m unittest -v tests.host.test_r712_consumer tests.host.test_r712_work_packages \
+            2>&1 | tee "$ARTIFACT_ROOT/r712-consumer-tests.log"
       - name: Check integrated design identities and refreshed skills
         shell: bash
         run: |

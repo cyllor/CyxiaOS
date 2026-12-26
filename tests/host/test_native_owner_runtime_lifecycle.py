@@ -424,8 +424,8 @@ class NativeRuntimeLifecycleTests(unittest.TestCase):
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            # Nine wake cases, two shared-contract cases, two owner-telemetry cases.
-            self.assertIn("test result: ok. 13 passed; 0 failed; 0 ignored;", ran.stdout)
+            # Ten wake cases, two shared-contract cases, two owner-telemetry cases.
+            self.assertIn("test result: ok. 14 passed; 0 failed; 0 ignored;", ran.stdout)
 
     def test_actual_clone_discharges_only_an_admitted_unused_root(self):
         rustc = os.environ.get("RUSTC", "rustc")

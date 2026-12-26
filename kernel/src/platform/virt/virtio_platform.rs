@@ -364,6 +364,13 @@ fn board_queue_dma(
     if !matches!((device, index), (1, 0 | 1) | (2 | 4, 0)) {
         return Err(Error::Unsupported);
     }
+    #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+    if crate::smp::CPU_FACTS.device(transport_pa).is_none() {
+        return Err(Error::Address);
+    }
+    if !retained {
+        dma_stop::preflight(transport_pa, device, index)?;
+    }
     #[cfg(any(feature = "v020-production-diagnostic", cyxia_startup_catalog))]
     {
         let offset = (transport_pa - VIRTIO_MMIO.start) as u32;

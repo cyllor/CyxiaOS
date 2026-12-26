@@ -2,9 +2,9 @@
 //!
 //! Trusted staging imports immutable snapshot bytes or a shared-object
 //! definition. No Linux fd is translated into file-owner private state. File
-//! snapshots are copied through the protected copy window into newly committed
-//! private frames. A shared object owns one canonical FrameMeta frame per page
-//! and holds Share references independently of every alias's Mapping reference.
+//! snapshot readers share a verified, immutable copy per object generation and
+//! page. Writable private mappings always get independent frames. Each cached
+//! frame holds one Share independently of every alias's Mapping reference.
 
 use super::*;
 use cyxia_kernel_core::security::memory::mapped_backing::{
@@ -31,7 +31,7 @@ enum Content {
     // completed file-service snapshot with at least this lifetime. No caller
     // user pointer is ever converted into this slice.
     Snapshot(&'static [u8]),
-    Shared([Option<SharedFrame>; MAX_BACKING_PAGES]),
+    Shared,
 }
 
 #[derive(Clone, Copy)]
@@ -42,6 +42,7 @@ struct Source {
     physical_owner: Option<Owner>,
     fd: Option<u32>,
     content: Content,
+    frames: [Option<SharedFrame>; MAX_BACKING_PAGES],
     retiring: bool,
 }
 
@@ -109,6 +110,7 @@ impl NativeBackings {
             physical_owner: None,
             fd: Some(fd),
             content: Content::Snapshot(bytes),
+            frames: [None; MAX_BACKING_PAGES],
             retiring: false,
         });
         Ok(())
@@ -136,7 +138,8 @@ impl NativeBackings {
             binding,
             physical_owner: None,
             fd: Some(fd),
-            content: Content::Shared([None; MAX_BACKING_PAGES]),
+            content: Content::Shared,
+            frames: [None; MAX_BACKING_PAGES],
             retiring: false,
         });
         Ok(())
@@ -176,7 +179,8 @@ impl NativeBackings {
             binding,
             physical_owner: Some(source_owner),
             fd: Some(fd),
-            content: Content::Shared([None; MAX_BACKING_PAGES]),
+            content: Content::Shared,
+            frames: [None; MAX_BACKING_PAGES],
             retiring: false,
         });
         for (index, frame) in frames.iter().copied().enumerate() {
@@ -193,10 +197,7 @@ impl NativeBackings {
                 self.retire_object(ledger, binding.object())?;
                 return Err(error);
             }
-            let Content::Shared(owned) = &mut self.sources[slot].as_mut().unwrap().content else {
-                return Err(SvcError::Conflict);
-            };
-            owned[index] = Some(SharedFrame {
+            self.sources[slot].as_mut().unwrap().frames[index] = Some(SharedFrame {
                 frame,
                 share_held: true,
                 reclaim_on_release: false,
@@ -243,7 +244,8 @@ impl NativeBackings {
             binding,
             physical_owner: None,
             fd: None,
-            content: Content::Shared([None; MAX_BACKING_PAGES]),
+            content: Content::Shared,
+            frames: [None; MAX_BACKING_PAGES],
             retiring: false,
         });
         Ok(lease)
@@ -311,8 +313,10 @@ impl NativeBackings {
             .publish_protection(lease, holder, current_authority, aggregate)
     }
 
-    fn source(&self, page: PageSource) -> Result<Source, SvcError> {
-        let source = self.sources[self.index(page.object).map_err(native)?].unwrap();
+    fn source(&self, page: PageSource) -> Result<&Source, SvcError> {
+        let source = self.sources[self.index(page.object).map_err(native)?]
+            .as_ref()
+            .unwrap();
         if source.retiring
             || source.binding.kind() != page.kind
             || !page.offset.is_multiple_of(PAGE as u64)
@@ -336,14 +340,12 @@ impl NativeBackings {
     /// Returns the existing physical object, not a new allocation per alias.
     pub(super) fn shared_frame(&self, page: PageSource) -> Result<Option<Frame>, SvcError> {
         let source = self.source(page)?;
-        let Content::Shared(frames) = source.content else {
-            return Err(SvcError::Invalid);
-        };
-        if page.valid_bytes != PAGE as u64 {
+        // A snapshot's final page has a checked byte count and zero tail.
+        if page.kind == Kind::SharedMemory && page.valid_bytes != PAGE as u64 {
             return Err(SvcError::Invalid);
         }
         let index = usize::try_from(page.offset / PAGE as u64).map_err(|_| SvcError::Invalid)?;
-        let frame = frames.get(index).ok_or(SvcError::Invalid)?;
+        let frame = source.frames.get(index).ok_or(SvcError::Invalid)?;
         Ok(frame.map(|owned| owned.frame))
     }
 
@@ -368,10 +370,8 @@ impl NativeBackings {
         {
             return Err(SvcError::Unauthorized);
         }
-        let Content::Shared(frames) = &mut self.sources[index].as_mut().unwrap().content else {
-            return Err(SvcError::Invalid);
-        };
-        let slot = &mut frames[(page.offset / PAGE as u64) as usize];
+        let slot =
+            &mut self.sources[index].as_mut().unwrap().frames[(page.offset / PAGE as u64) as usize];
         ledger.retain(frame.handle, Reference::Share, |pa| {
             if pa != frame.address {
                 return Err(SvcError::Stale);
@@ -451,7 +451,8 @@ impl NativeBackings {
         let source = self.sources[index].unwrap();
         if source.fd.is_some()
             || source.retiring
-            || !matches!(source.content, Content::Shared(frames) if frames.iter().all(Option::is_none))
+            || !matches!(source.content, Content::Shared)
+            || source.frames.iter().any(Option::is_some)
         {
             return Err(BackingError::Again);
         }
@@ -520,38 +521,45 @@ impl NativeBackings {
             self.registry.retire(object).map_err(native)?;
             self.sources[index].as_mut().unwrap().retiring = true;
         }
-        if let Content::Shared(frames) = &mut self.sources[index].as_mut().unwrap().content {
-            for slot in frames.iter_mut() {
-                let Some(owned) = slot.as_mut() else {
-                    continue;
-                };
-                if owned.share_held {
-                    ledger.release_ref(owned.frame.handle, Reference::Share, |pa| {
-                        if pa != owned.frame.address {
-                            return Err(SvcError::Stale);
-                        }
-                        Ok(())
-                    })?;
-                    owned.share_held = false;
-                }
-                if owned.reclaim_on_release {
-                    // External Share/Mapping/Pin/DMA custody keeps the source
-                    // owner and its charge alive. Leave ALLOCATED until the
-                    // entire reference set drains, so another holder's valid
-                    // shared lease can still fault a new physical alias.
-                    ledger.check_unreferenced(owned.frame.handle)?;
-                    reclaim(ledger, owned.frame)?;
-                }
-                *slot = None;
-                if bounded {
-                    // The source and its registry retirement remain owned.
-                    // A later no-work pass closes the source after every
-                    // Share and physical-frame obligation has settled.
-                    return Err(SvcError::Busy);
-                }
+        self.drain_frames(ledger, index, bounded)?;
+        self.sources[index] = None;
+        Ok(())
+    }
+
+    fn drain_frames(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        index: usize,
+        bounded: bool,
+    ) -> Result<(), SvcError> {
+        for slot in &mut self.sources[index].as_mut().unwrap().frames {
+            let Some(owned) = slot.as_mut() else {
+                continue;
+            };
+            if owned.share_held {
+                ledger.release_ref(owned.frame.handle, Reference::Share, |pa| {
+                    if pa != owned.frame.address {
+                        return Err(SvcError::Stale);
+                    }
+                    Ok(())
+                })?;
+                owned.share_held = false;
+            }
+            if owned.reclaim_on_release {
+                // External Share/Mapping/Pin/DMA custody keeps the source
+                // owner and its charge alive. Leave ALLOCATED until the
+                // entire reference set drains, so another holder's valid
+                // shared lease can still fault a new physical alias.
+                ledger.check_unreferenced(owned.frame.handle)?;
+                reclaim(ledger, owned.frame)?;
+            }
+            *slot = None;
+            if bounded {
+                // Preserve the source and continuation until a later
+                // no-work pass confirms that all copies have retired.
+                return Err(SvcError::Busy);
             }
         }
-        self.sources[index] = None;
         Ok(())
     }
 
@@ -582,12 +590,20 @@ impl NativeBackings {
         bounded: bool,
     ) -> Result<(), SvcError> {
         let index = self.index(object).map_err(native)?;
-        let source = self.sources[index].unwrap();
-        if !source.retiring
-            && (source.fd.is_some()
-                || self.registry.mapping_references(object).map_err(native)? != 0)
-        {
-            return Ok(());
+        let source = self.sources[index].as_ref().unwrap();
+        if !source.retiring {
+            if self.registry.mapping_references(object).map_err(native)? != 0 {
+                return Ok(());
+            }
+            if source.fd.is_some() {
+                // With no surviving lease a clean snapshot can be reloaded
+                // from the immutable source. A shared-memory object's bytes
+                // are authoritative and must survive while its FD is open.
+                return match source.content {
+                    Content::Snapshot(_) => self.drain_frames(ledger, index, bounded),
+                    Content::Shared => Ok(()),
+                };
+            }
         }
         self.retire_object_inner(ledger, object, bounded)
     }
@@ -642,15 +658,9 @@ impl NativeBackings {
         self.sources
             .iter()
             .flatten()
-            .map(|source| match &source.content {
-                Content::Snapshot(_) => 0,
-                Content::Shared(frames) => frames
-                    .iter()
-                    .flatten()
-                    .filter(|owned| owned.reclaim_on_release)
-                    .count() as u64,
-            })
-            .sum()
+            .flat_map(|source| source.frames.iter().flatten())
+            .filter(|owned| owned.reclaim_on_release)
+            .count() as u64
     }
 
     /// Exit completion includes source metadata and every retained shared
@@ -659,12 +669,7 @@ impl NativeBackings {
         self.sources
             .iter()
             .flatten()
-            .map(|source| {
-                1 + match &source.content {
-                    Content::Snapshot(_) => 0,
-                    Content::Shared(frames) => frames.iter().flatten().count(),
-                }
-            })
+            .map(|source| 1 + source.frames.iter().flatten().count())
             .sum()
     }
 }
@@ -834,10 +839,10 @@ impl Vm<'_> {
         {
             return Err(SvcError::Unauthorized);
         }
-        let Content::Shared(frames) = &source.content else {
+        let Content::Shared = &source.content else {
             return Err(SvcError::Unauthorized);
         };
-        let held = frames[0].ok_or(SvcError::Stale)?;
+        let held = source.frames[0].ok_or(SvcError::Stale)?;
         if !held.share_held
             || !held.reclaim_on_release
             || held.frame.handle.owner() != owner.frames()

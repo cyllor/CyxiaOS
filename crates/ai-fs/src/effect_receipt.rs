@@ -1,4 +1,6 @@
-//! Candidate F05 EffectReceiptBind / ReceiptQuery minimal pure model.
+//! F05 EffectReceiptBind and ReceiptQuery. With `file-effects`, the
+//! protected owner can use a verified native FILE binding and consume the
+//! FSYNC completion. The default bounded store uses opaque evidence.
 //!
 //! This is a bounded, no-heap, fixed-capacity state machine for the receipt
 //! subset described by `F05_Workspace_FS.md` lines 27, 39, 45 and 132, and the
@@ -59,6 +61,11 @@
 //!
 //! Design status remains Proposed / UNBOUND / NOT_RUN. These model checks are
 //! not a formal gate result, native evidence or a durability claim.
+
+#[cfg(feature = "file-effects")]
+mod file;
+#[cfg(feature = "file-effects")]
+pub use file::FileBinding;
 
 /// Maximum retained effect receipts (terminal and unresolved together).
 pub const MAX_RECEIPTS: usize = 4;
@@ -260,6 +267,8 @@ struct ReceiptRecord {
     knowledge: Knowledge,
     durable: bool,
     evidence: Option<EvidenceRef>,
+    #[cfg(feature = "file-effects")]
+    file: Option<FileBinding>,
 }
 
 /// Bounded effect-receipt store. Rejected calls leave every record unchanged.
@@ -441,6 +450,8 @@ impl EffectReceiptStore {
             knowledge: Knowledge::Prepared,
             durable: false,
             evidence: None,
+            #[cfg(feature = "file-effects")]
+            file: None,
         };
         self.records[slot] = Some(record);
         self.next_receipt_id = next_receipt_id;

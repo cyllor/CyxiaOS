@@ -536,3 +536,149 @@
                 EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 3));
             }
         }
+
+        #[test]
+        fn backing_linux_snapshot_reuses_readers_and_splits_on_write_upgrade() {
+            for hidden in [false, true] {
+                let mut v = backing_vm(Some(true), false);
+                let read = backing_map(3, PAGE as u64, 1, Protection::Read, false);
+                let a = complete(v.linux_vm(SPACE, 123, 1, read));
+                let b = complete(v.linux_vm(SPACE, 123, 2, read));
+                assert!(v.fault(SPACE, &current_fault(&v, a, false)));
+                assert!(v.fault(SPACE, &current_fault(&v, b, false)));
+                let frame = backing_frame(&v, a);
+                assert_eq!(frame.handle, backing_frame(&v, b).handle);
+                assert_eq!(v.usage().unwrap().committed_pages, 3);
+                assert_eq!(v.header.backings.committed_pages(), 1);
+                assert_eq!(backing_read(frame, 2), 0x93);
+                assert_eq!(backing_read(frame, 3), 0);
+                LEDGER.with(|l| {
+                    let l = l.borrow();
+                    assert_eq!(l.shares, [frame.handle]);
+                    assert_eq!(l.retained, [frame.handle, frame.handle]);
+                });
+                v.header.backings.close(SPACE.actor, 3).unwrap();
+                if hidden {
+                    let hide = linux_vm::Call::Mprotect {
+                        address: a, length: PAGE as u64, protection: Protection::None,
+                    };
+                    assert_eq!(v.linux_vm(SPACE, 123, 3, hide), Ok(linux::Outcome::Pending));
+                    complete(v.linux_vm(SPACE, 124, 3, hide));
+                }
+                let upgrade = linux_vm::Call::Mprotect {
+                    address: a, length: PAGE as u64, protection: Protection::ReadWrite,
+                };
+                assert_eq!(v.linux_vm(SPACE, 123, 4, upgrade), Ok(linux::Outcome::Pending));
+                LEDGER.with(|l| {
+                    let l = l.borrow();
+                    assert_eq!(l.pins, [frame.handle]);
+                    assert_eq!(l.retained.len(), 2);
+                });
+                complete(v.linux_vm(SPACE, 124, 4, upgrade));
+                assert_eq!(v.tables.leaf(SPACE, a), Ok(0));
+                LEDGER.with(|l| {
+                    let l = l.borrow();
+                    assert!(l.pins.is_empty());
+                    assert_eq!(l.retained, [frame.handle]);
+                });
+                assert!(v.fault(SPACE, &current_fault(&v, a, true)));
+                let private = backing_frame(&v, a);
+                assert_ne!(private.handle, frame.handle);
+                assert_eq!(backing_read(private, 1), 0x92);
+                backing_write(private, 1, 0x53);
+                assert_eq!(backing_read(backing_frame(&v, b), 1), 0x92);
+                assert_eq!(BACKING_BYTES[PAGE + 1], 0x92);
+                assert_eq!(v.usage().unwrap().committed_pages, 4);
+                finish_unmap(&mut v, 5, linux_vm::Call::Munmap { address: a, length: PAGE as u64 });
+                assert_eq!(v.usage().unwrap().committed_pages, 3);
+                finish_unmap(&mut v, 6, linux_vm::Call::Munmap { address: b, length: PAGE as u64 });
+                assert_eq!(v.usage().unwrap().committed_pages, 2);
+                assert_eq!(v.header.backings.custody_count(), 0);
+                v.retire(); backing_assert_empty(&v);
+            }
+        }
+
+        #[test]
+        fn backing_linux_snapshot_revoke_during_upgrade_keeps_old_custody() {
+            let mut v = backing_vm(Some(true), false);
+            let a = complete(v.linux_vm(SPACE, 123, 1,
+                backing_map(3, 0, 1, Protection::Read, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, a, false)));
+            let frame = backing_frame(&v, a);
+            let upgrade = linux_vm::Call::Mprotect {
+                address: a, length: PAGE as u64, protection: Protection::ReadWrite,
+            };
+            EFFECTS.with(|e| e.borrow_mut().busy_after_tlbi = true);
+            assert_eq!(v.linux_vm(SPACE, 123, 2, upgrade), Ok(linux::Outcome::Pending));
+            assert_eq!(v.linux_vm(SPACE, 124, 2, upgrade), Ok(linux::Outcome::Pending));
+            v.header.backings.revoke(BACKING_FILE).unwrap();
+            assert_eq!(v.linux_vm(SPACE, 125, 2, upgrade), Err(linux_vm::Error::Access));
+            assert_eq!(v.tables.leaf(SPACE, a), Ok(0));
+            LEDGER.with(|l| {
+                let l = l.borrow();
+                assert!(l.pins.is_empty());
+                assert_eq!(l.retained, [frame.handle]);
+                assert_eq!(l.shares, [frame.handle]);
+            });
+            v.retire(); backing_assert_empty(&v);
+        }
+
+        #[test]
+        fn backing_linux_snapshot_busy_copy_race_and_last_mapping_reclaim() {
+            let mut v = backing_vm(Some(true), false);
+            let read = backing_map(3, 0, 1, Protection::Read, false);
+            let a = complete(v.linux_vm(SPACE, 123, 1, read));
+            let b = complete(v.linux_vm(SPACE, 123, 2, read));
+            EFFECTS.with(|e| e.borrow_mut().backing_copy_error_once = Some(SvcError::Busy));
+            assert!(v.fault(SPACE, &current_fault(&v, a, false)));
+            assert_eq!(v.tables.leaf(SPACE, a), Ok(0));
+            assert_eq!(v.header.backings.committed_pages(), 0);
+            assert_eq!(v.usage().unwrap().committed_pages, 3);
+            assert!(v.fault(SPACE, &current_fault(&v, b, false)));
+            assert_eq!(v.usage().unwrap().committed_pages, 4);
+            assert!(v.fault(SPACE, &current_fault(&v, a, false)));
+            let frame = backing_frame(&v, a);
+            assert_eq!(frame.handle, backing_frame(&v, b).handle);
+            assert_eq!(v.usage().unwrap().committed_pages, 3);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 1));
+            finish_unmap(&mut v, 3, linux_vm::Call::Munmap { address: a, length: PAGE as u64 });
+            assert_eq!(v.usage().unwrap().committed_pages, 3);
+            finish_unmap(&mut v, 4, linux_vm::Call::Munmap { address: b, length: PAGE as u64 });
+            // The FD stays usable, but the last lease ending releases clean
+            // snapshot copies. Reuse must go through a new checked fill.
+            assert_eq!(v.usage().unwrap().committed_pages, 2);
+            assert_eq!(v.header.backings.custody_count(), 1);
+            let c = complete(v.linux_vm(SPACE, 123, 5, read));
+            assert!(v.fault(SPACE, &current_fault(&v, c, false)));
+            assert_eq!(backing_read(backing_frame(&v, c), 0), 0x7f);
+            assert_eq!(v.usage().unwrap().committed_pages, 3);
+            v.retire(); backing_assert_empty(&v);
+        }
+
+        #[test]
+        fn backing_linux_snapshot_shutdown_keeps_pinned_copy_charged_once() {
+            let mut v = backing_vm(Some(false), false);
+            let read = backing_map(3, 0, 1, Protection::Read, false);
+            let a = complete(v.linux_vm(SPACE, 123, 1, read));
+            let b = complete(v.linux_vm(SPACE, 123, 2, read));
+            assert!(v.fault(SPACE, &current_fault(&v, a, false)));
+            assert!(v.fault(SPACE, &current_fault(&v, b, false)));
+            let held = backing_frame(&v, a).handle;
+            assert_eq!(held, backing_frame(&v, b).handle);
+            v.header.backings.close(SPACE.actor, 3).unwrap();
+            with_business_ledger(|l|l.retain(held, Reference::Pin, |_|Ok(()))).unwrap();
+            for _ in 0..2 {
+                assert_eq!(v.try_retire(), Err(Errno::Again));
+                assert_eq!(v.header.backings.committed_pages(), 1);
+                LEDGER.with(|l| {
+                    let l = l.borrow();
+                    assert_eq!(l.pins, [held]);
+                    assert!(l.shares.is_empty());
+                    assert!(l.retained.is_empty());
+                });
+            }
+            with_business_ledger(|l|l.release_ref(held, Reference::Pin, |_|Ok(()))).unwrap();
+            v.try_retire().unwrap(); v.try_retire().unwrap();
+            backing_assert_empty(&v);
+            EFFECTS.with(|e| assert_eq!(e.borrow().reclaimed.len(), 3));
+        }

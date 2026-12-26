@@ -140,7 +140,11 @@ pub fn now_ns() -> u64 {
         .min(u128::from(u64::MAX)) as u64
 }
 fn ticks_from_ns(ns: u64) -> Result<u64, Error> {
-    u64::try_from((u128::from(ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000))
+    let frequency = timer::frequency();
+    if frequency == 0 {
+        return Err(Error::Format);
+    }
+    u64::try_from((u128::from(ns) * u128::from(frequency)).div_ceil(1_000_000_000))
         .map_err(|_| Error::Overflow)
 }
 pub fn init(info: &BootInfo) -> Result<(), Error> {

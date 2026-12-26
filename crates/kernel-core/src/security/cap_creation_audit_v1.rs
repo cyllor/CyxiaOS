@@ -1,12 +1,10 @@
-//! Candidate-only F13 creation authorization and audit projection model.
+//! F13 creation authorization and audit projection helpers.
 //!
-//! This is an unlinked, source-level candidate for `F13.AuthorizeCreation`,
-//! `F13.AuditProjection` and the small critical-audit capacity gate that
-//! precedes audited sensitive actions. It is **not** an F13 implementation:
-//! no syscall, dispatcher, `StaticControlCaps` lookup, `authorize_cap_use`,
-//! admission, publication or real audit path calls it. Compiling it changes
-//! no existing authority decision and no existing rights bit. The design
-//! remains Proposed and F13 stays NOT_RUN.
+//! The signed task-query leaf owner keeps one protected [`AuditRecord`]
+//! per grant for revocation and checks [`AuditRecord::project_for`] on
+//! replay. Its records live in the boot roster, independently of the
+//! candidate [`CriticalAudit`] ring. No rights or wire format change.
+//! The design remains Proposed and F13 stays NOT_RUN.
 //!
 //! Modelled invariants:
 //!
@@ -501,8 +499,13 @@ impl AuditRecord {
             && matches!(self.retention, RetentionClass::Critical)
     }
 
-    fn fact(&self) -> AuditFact {
-        AuditFact {
+    /// Project a record held in either the audit ring or a dedicated
+    /// owner slot. The caller supplies an already authorized observer.
+    pub fn project_for(&self, observer: &AuditObserver) -> Option<AuditFact> {
+        if !self.is_well_formed() || self.actor != observer.actor || self.scope != observer.scope {
+            return None;
+        }
+        Some(AuditFact {
             event_id: self.event_id,
             actor: self.actor,
             object: self.object,
@@ -511,7 +514,7 @@ impl AuditRecord {
             decision: self.decision,
             result: self.result,
             retention: self.retention,
-        }
+        })
     }
 }
 
@@ -756,8 +759,8 @@ pub fn audit_projection(
         return Ok(projection);
     }
     for record in audit.records() {
-        if record.actor == observer.actor && record.scope == observer.scope {
-            projection.facts[projection.len] = record.fact();
+        if let Some(fact) = record.project_for(observer) {
+            projection.facts[projection.len] = fact;
             projection.len += 1;
             if projection.len == cap {
                 break;

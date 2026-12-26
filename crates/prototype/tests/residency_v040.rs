@@ -1468,7 +1468,7 @@ fn terminal_ticket_slots_are_recycled_but_granted_and_finalized_are_kept() {
 }
 
 #[test]
-fn recycled_ticket_forgets_its_request_key_and_lease_generation_keeps_going() {
+fn recycled_ticket_fences_same_generation_replay_and_lease_generation_keeps_going() {
     let mut model = ResidencyModel::new();
     model.register_cpu_domain(CPU, 32).unwrap();
     let version = kv(1, 1, 1, 1, AccessMode::ReadOnly);
@@ -1502,17 +1502,22 @@ fn recycled_ticket_forgets_its_request_key_and_lease_generation_keeps_going() {
     assert!(model.ticket(10).is_none());
     assert_eq!(model.domain_usage(CPU).unwrap().residency_pages, 1);
 
-    // Documented tradeoff: the old record is gone, so the exact request key
-    // 10 is re-evaluated and admitted afresh (a new charge), not `Stale`.
-    // Callers must not replay a request whose terminal record was recycled.
-    let replay = model
-        .residency_request(request(10, version, CPU, AccessMode::ReadOnly))
-        .unwrap();
-    assert_eq!(replay.state, ResidencyState::Granted);
-    assert_eq!(replay.request, 10);
-    assert_ne!(replay, fresh);
+    // Neither an exact replay nor a change of payload may take a new slot
+    // while the very same KV generation is still current.
+    for mode in [AccessMode::ReadOnly, AccessMode::ReadWrite] {
+        assert_eq!(
+            model.residency_request(request(10, version, CPU, mode)),
+            Err(ResidencyError::Stale)
+        );
+    }
+    assert_eq!(
+        model.residency_finalize(10, version, target_proof(version)),
+        Err(ResidencyError::Stale)
+    );
+    assert!(model.ticket(10).is_none());
+    assert_eq!(model.ticket(11).unwrap().state, ResidencyState::Retired);
     assert_eq!(model.ticket(18).unwrap(), fresh);
-    assert_eq!(model.domain_usage(CPU).unwrap().residency_pages, 2);
+    assert_eq!(model.domain_usage(CPU).unwrap().residency_pages, 1);
 
     // Old lease tokens stay `Stale`: lease generations never restart even
     // though a ticket record was recycled.
@@ -1530,13 +1535,13 @@ fn recycled_ticket_forgets_its_request_key_and_lease_generation_keeps_going() {
         );
     }
 
-    // Finalizing the re-admitted request mints the next generation.
+    // Only the new request mints the next generation.
     let lease = model
-        .residency_finalize(10, version, target_proof(version))
+        .residency_finalize(18, version, target_proof(version))
         .unwrap()
         .lease;
     assert_eq!(lease.lease_generation, MAX_TICKETS as u64 + 1);
-    assert_eq!(model.lease(lease.lease_generation).unwrap().request, 10);
+    assert_eq!(model.lease(lease.lease_generation).unwrap().request, 18);
     assert_eq!(
         model.access_check(
             lease.lease_generation,
@@ -1576,8 +1581,69 @@ fn recycled_ticket_forgets_its_request_key_and_lease_generation_keeps_going() {
         BufferState::Retired
     );
     assert_eq!(model.ai_buffer_pages(), 0);
-    assert_eq!(model.ticket(10).unwrap().state, ResidencyState::Retired);
+    assert_eq!(model.ticket(18).unwrap().state, ResidencyState::Retired);
+    assert_eq!(model.domain_usage(CPU).unwrap().residency_pages, 0);
+}
+
+#[test]
+fn evicted_denial_does_not_turn_into_a_grant_even_after_capacity_returns() {
+    let mut model = ResidencyModel::new();
+    model.register_cpu_domain(CPU, 1).unwrap();
+    let version = kv(1, 1, 1, 1, AccessMode::ReadOnly);
+    model.register_version(version).unwrap();
+    let lease = grant(&mut model, 1, version, CPU, AccessMode::ReadOnly);
+    let ask = |id| request(id, version, CPU, AccessMode::ReadOnly);
+    for id in 2..=64 {
+        assert_eq!(
+            model.residency_request(ask(id)).unwrap().denial,
+            Some(ResidencyDenial::Capacity)
+        );
+    }
+    assert!(model.ticket(2).is_none());
+    model.access_lease_release(lease.lease_generation).unwrap();
+    assert_eq!(model.residency_request(ask(2)), Err(ResidencyError::Stale));
+    assert_eq!(model.domain_usage(CPU).unwrap().residency_pages, 0);
+    let fresh = model.residency_request(ask(65)).unwrap();
+    assert!(fresh.granted());
+    assert_eq!(model.residency_request(ask(65)), Ok(fresh));
     assert_eq!(model.domain_usage(CPU).unwrap().residency_pages, 1);
+}
+
+#[test]
+fn sparse_evictions_preserve_gaps_and_fail_before_forgetting_any_id() {
+    let mut model = ResidencyModel::new();
+    model.register_cpu_domain(CPU, 8).unwrap();
+    let version = kv(1, 1, 1, 1, AccessMode::ReadOnly);
+    model.register_version(version).unwrap();
+    let ask = |id| request(id, version, CPU, AccessMode::ReadOnly);
+    // Hold every slot but the first. The first eviction of MAX must not
+    // invalidate a lower id. Later we bridge two ranges with id 3.
+    let initial = grant(&mut model, u64::MAX, version, CPU, AccessMode::ReadOnly);
+    model
+        .access_lease_release(initial.lease_generation)
+        .unwrap();
+    for id in 100..100 + MAX_TICKETS as u64 - 1 {
+        assert!(model.residency_request(ask(id)).unwrap().granted());
+    }
+    for id in [2, 4, 3, 6, 8, 10, 12, 14, 16, 18] {
+        let current = grant(&mut model, id, version, CPU, AccessMode::ReadOnly);
+        model
+            .access_lease_release(current.lease_generation)
+            .unwrap();
+    }
+    let before = model.domain_usage(CPU).unwrap();
+    assert_eq!(
+        model.residency_request(ask(20)),
+        Err(ResidencyError::Capacity)
+    );
+    assert_eq!(model.ticket(18).unwrap().state, ResidencyState::Retired);
+    for old in [u64::MAX, 2, 3, 4, 6, 8, 10, 12, 14, 16] {
+        assert_eq!(
+            model.residency_request(ask(old)),
+            Err(ResidencyError::Stale)
+        );
+    }
+    assert_eq!(model.domain_usage(CPU).unwrap(), before);
 }
 
 #[test]

@@ -134,6 +134,7 @@ impl BatchedNet {
         if self.state != DeviceState::Live {
             return Err(Error::Device);
         }
+        self.recheck_binding()?;
         if let Some((request, _)) = self.hooks
             && let Some(c) = request(p.now_ns())
             && c.version != self.command_version
@@ -147,7 +148,24 @@ impl BatchedNet {
         }
         Ok(())
     }
+    fn recheck_binding(&mut self) -> Result<(), Error> {
+        if self.state == DeviceState::RecoveryFenced {
+            return Err(Error::Device);
+        }
+        if self.strict_features && self.transport.recheck_mmio_binding(1).is_err() {
+            // Do not write FAILED or reset a different function. Even a later
+            // matching header cannot restore this queue's lost binding.
+            self.state = DeviceState::RecoveryFenced;
+            self.rx.fence();
+            self.tx.fence();
+            return Err(Error::Device);
+        }
+        Ok(())
+    }
     fn fail(&mut self, p: &impl Platform) {
+        if self.recheck_binding().is_err() {
+            return;
+        }
         self.state = DeviceState::Failed;
         self.rx.poison(&mut self.transport, p);
         self.tx.poison(&mut self.transport, p);
@@ -160,6 +178,18 @@ impl BatchedNet {
         boot_epoch: u64,
         platform: &impl Platform,
     ) -> Result<[ResetProof; 2], Error> {
+        self.stop_native_with_checkpoint(boot_epoch, platform, || Ok(()))
+    }
+
+    /// The resident owner can spend only the remainder of this cleanup turn.
+    /// Check immediately before reset and before each MMIO observation. A
+    /// grant refusal after fencing is terminal and leaves both queues pinned.
+    pub fn stop_native_with_checkpoint(
+        &mut self,
+        boot_epoch: u64,
+        platform: &impl Platform,
+        checkpoint: impl FnMut() -> Result<(), Error>,
+    ) -> Result<[ResetProof; 2], Error> {
         if !self.strict_features {
             return Err(Error::Unsupported);
         }
@@ -169,11 +199,12 @@ impl BatchedNet {
         if self.state == DeviceState::ResetAttempted {
             return Err(Error::Busy);
         }
+        self.recheck_binding()?;
         self.state = DeviceState::ResetAttempted;
         self.rx.fence();
         self.tx.fence();
         self.transport
-            .observe_mmio_reset(1, &[0, 1], platform, || Ok(()))
+            .observe_mmio_reset(1, &[0, 1], platform, checkpoint)
             .map(|observed| {
                 [0, 1].map(|id| ResetProof::for_first_generation(boot_epoch, 1, id, observed))
             })
@@ -184,6 +215,12 @@ impl BatchedNet {
         if self.state == DeviceState::Live {
             self.fail(platform);
         }
+    }
+    /// Snapshot the software chain tables after closing admission. This never
+    /// polls or releases DMA. A snapshot by itself cannot certify either stop.
+    pub fn fenced_chains(&self) -> Option<[[Option<RetainedChain>; MAX_CHAINS]; 2]> {
+        (self.state != DeviceState::Live)
+            .then(|| [self.rx.retained_chains(), self.tx.retained_chains()])
     }
     /// Return RX and TX custody in queue-ID order after the terminal reset
     /// attempt. A published chain has no verified completion at this point.

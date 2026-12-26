@@ -1,15 +1,7 @@
-//! Candidate-only F02 park/wake, placement and result-commit pure model
-//! (R7.10).
-//!
-//! This is an **unlinked host-side model** for the remaining F02 interface
-//! slice named by `docs/design/v0.4/r7.10/modules/F02_Execution_Scheduler.md`
-//! (`F02.MakeRunnable`, `F02.ParkCommit`, `F02.ComputePlacement` and
-//! `F02.ComputeResultCommit`) and the A02 wait contract in
-//! `17_Common_Contracts.md`. It is not an F02 implementation and is connected
-//! to no gate: nothing in the default `Scheduler`, dispatcher, syscall path,
-//! F12 budget ledger, F13 grant path or F08 device path calls it. It adds no
-//! syscall number, changes no scheduler policy and does not promote R7.10
-//! (Proposed) or any NOT_RUN gate.
+//! F02 park/wake, placement and unique result commit. SchedulerWaits
+//! serializes wait intents with real worker eligibility. The explicit
+//! agent_graph_v040 CPU path consumes the result CAS after CPU settlement.
+//! Placement remains a standalone candidate calculation.
 //!
 //! # Modelled invariants
 //!
@@ -84,12 +76,9 @@
 //!
 //! # Not modelled (remaining gaps)
 //!
-//! No real scheduler queue, dispatcher, syscall or protected table; no lock,
-//! atomic/memory order, notify slot, or concurrent-protocol proof (all
-//! sequences here are interleavings supplied by the caller). Wait and
-//! terminal generations are minted by this host model rather than consumed
-//! from F04's WaitRecord, and a `TerminalRef` is a shape-checked caller
-//! witness, not an authenticated F04 fact. Placement candidates are
+//! Callers serialize operations and authenticate terminal witnesses.
+//! SchedulerWaits consumes an external wait generation while standalone
+//! ParkModel tests can mint a local generation. Placement candidates are
 //! synthetic: no F01 qualification, F13 right, F12 budget or F08 capability is
 //! checked and no capacity is reserved; thresholds/hints are model inputs,
 //! not frozen deployment parameters. Result commit does not check graph
@@ -98,6 +87,9 @@
 //! F08 device completion, or a real physical-stop proof. `admit_node` is a
 //! local node ticket, not `GraphAdmit`; F12/F13/F04/F09/F08 integration is
 //! absent. All bounds are host-model storage limits only.
+
+mod scheduler_waits;
+pub use scheduler_waits::SchedulerWaits;
 
 /// Version of this source-level candidate model.
 pub const COMPUTE_RESULT_MODEL_VERSION: u16 = 1;
@@ -297,10 +289,11 @@ impl ParkModel {
         if !actor.is_valid() || task.id == 0 || task.generation == 0 {
             return Err(ParkError::Invalid);
         }
-        if task.id > MAX_PARK_TASKS as u64 {
-            return Err(ParkError::NotFound);
-        }
-        let index = (task.id - 1) as usize;
+        let index = self
+            .tasks
+            .iter()
+            .position(|slot| slot.is_some_and(|r| r.task.id == task.id))
+            .ok_or(ParkError::NotFound)?;
         let Some(record) = self.tasks[index] else {
             return Err(ParkError::NotFound);
         };
@@ -319,11 +312,8 @@ impl ParkModel {
         if !actor.is_valid() || task.id == 0 || task.generation == 0 {
             return Err(ParkError::Invalid);
         }
-        if task.id > MAX_PARK_TASKS as u64 {
-            return Err(ParkError::Capacity);
-        }
-        let index = (task.id - 1) as usize;
-        if let Some(existing) = self.tasks[index] {
+        // Native task ids are opaque and need not fit in the slot count.
+        if let Some(existing) = self.tasks.iter().flatten().find(|r| r.task.id == task.id) {
             if existing.owner != actor {
                 return Err(ParkError::Denied);
             }
@@ -332,6 +322,11 @@ impl ParkModel {
             }
             return Err(ParkError::Stale);
         }
+        let index = self
+            .tasks
+            .iter()
+            .position(Option::is_none)
+            .ok_or(ParkError::Capacity)?;
         self.tasks[index] = Some(ParkTaskRecord {
             task,
             owner: actor,
@@ -357,6 +352,16 @@ impl ParkModel {
         task: TaskRef,
         wait_ref: u64,
     ) -> Result<ParkToken, ParkError> {
+        self.begin_wait(actor, task, wait_ref, None)
+    }
+
+    fn begin_wait(
+        &mut self,
+        actor: Caller,
+        task: TaskRef,
+        wait_ref: u64,
+        external_generation: Option<u64>,
+    ) -> Result<ParkToken, ParkError> {
         if wait_ref == 0 {
             return Err(ParkError::Invalid);
         }
@@ -369,10 +374,14 @@ impl ParkModel {
             ParkState::ParkIntent | ParkState::Parked => return Err(ParkError::InvalidState),
             ParkState::Running | ParkState::Runnable => {}
         }
-        let wait_generation = record
-            .wait_generation
-            .checked_add(1)
-            .ok_or(ParkError::GenerationExhausted)?;
+        let wait_generation = match external_generation {
+            Some(generation) if generation > record.wait_generation => generation,
+            Some(_) => return Err(ParkError::Stale),
+            None => record
+                .wait_generation
+                .checked_add(1)
+                .ok_or(ParkError::GenerationExhausted)?,
+        };
         let park_epoch = self
             .next_park_epoch
             .checked_add(1)

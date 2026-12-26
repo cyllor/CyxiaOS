@@ -15,6 +15,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).parent))
 from test_chromium_native_vm import ROOT, block, declaration
 from tests.host.test_native_arena_recovery import scheduler_source
+from tests.host.test_process_vm_owner import activity_storage
 
 RESIDENT = ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs"
 OBSERVER = RESIDENT.with_suffix("") / "fence_observation.rs"
@@ -35,6 +36,7 @@ def source(historical=False):
     kaslr = re.search(r'b"V020_STARTUP[^"\n]*kaslr_unavailable[^"\n]*"', resident).group()
     reasons += "\nconst KASLR_UNAVAILABLE:&[u8]=" + kaslr + ";"
     types = "\n".join((
+        activity_storage(),
         block(control, "pub enum Error {", True), block(control, "pub struct Identity {", True),
         block(resident, "enum RoleStop {", True), block(resident, "enum Fault {"),
         block(resident, "struct DecisionTotals {", True),
@@ -170,6 +172,7 @@ fn invoke(operation:impl FnOnce())->Handoff{
 }
 #[test]fn metadata_charges_all_and_only_enabled_observer_storage(){
  let mut expected=core::mem::size_of::<DenialCounters>()+IRQ_TIMING_BYTES+budget_trace::WAIT_TRACE_BYTES
+  +core::mem::size_of_val(&activity::REPORT)
   +core::mem::size_of::<AtomicU64>() // CPU0 scratch read pause in every startup catalog
  +core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()+signed_business::SETTLEMENT_METADATA_BYTES
  +core::mem::size_of::<[DecisionTotals;2]>()+core::mem::size_of::<[[u64;5];3]>()+core::mem::size_of::<AtomicU64>();

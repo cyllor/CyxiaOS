@@ -415,7 +415,10 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
         ]),
         "// ACTUAL_EXECUTION_ROUTINES": "\n".join([
             re.search(r"(?m)^static ACTIVE:.*;$", business).group(0),
-            re.search(r"(?m)^static STOPPED_ROOTS:.*;$", business).group(0),
+            re.search(
+                r"(?m)^static STOPPED_ROOTS:\s*\[[^\]]+\]\s*=\s*\[[^\]]+\];$",
+                business,
+            ).group(0),
             declaration(business, "CPU0_GENERAL_RECORD"),
             declaration(business, "TRACKED_CPUS"),
             re.search(r"(?m)^static TRACKED_ACTIVE:.*;$", business).group(0),

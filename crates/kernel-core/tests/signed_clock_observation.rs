@@ -138,3 +138,51 @@ fn signed_scheduler_observation_is_inside_the_charged_owner_section() {
     assert!(observation < read && read < release);
     assert!(resident.contains("bytes + signed_business::CLOCK_OBSERVATION_BYTES"));
 }
+
+#[test]
+fn restarted_counter_only_qualifies_intervals_inside_the_new_calibration() {
+    use cyxia_kernel_core::v0302::time_quality_v040::{ClockReader, TimeError};
+
+    let stats = AccessObservations::new();
+    let mut reader = ClockReader::new(domain(1, 1, 100));
+    let before = reader.read_ticks(100).unwrap();
+    let slower = Frequency::hz(500_000_000).unwrap();
+    assert_eq!(
+        reader.resume(ClockGeneration(1), slower),
+        Err(TimeError::SameGeneration)
+    );
+    assert_eq!(reader.domain(), domain(1, 1, 100));
+    reader.resume(ClockGeneration(2), slower).unwrap();
+    let after = reader.read_ticks(55).unwrap();
+    assert_eq!(after.time_ns(), 110);
+    assert_eq!(after.error_ns(), None);
+    assert_eq!(
+        reader.restore_calibration(domain(2, 1, 30).read_ns(120)),
+        Err(TimeError::Stale)
+    );
+
+    let calibrated = ClockDomain::new(
+        after.clock_domain(),
+        after.generation(),
+        slower,
+        domain(2, 1, 30).quality(),
+    );
+    reader
+        .restore_calibration(calibrated.read_ticks(60).unwrap())
+        .unwrap();
+    let start = reader.read_ticks(65).unwrap();
+    let end = reader.read_ticks(70).unwrap();
+    let expired = reader.read_ticks(75).unwrap();
+    let mut calls = 0;
+    for pair in [
+        [before, after],
+        [after, start],
+        [start, end],
+        [end, expired],
+    ] {
+        let mut reads = pair.into_iter();
+        stats.measure(|| reads.next(), || calls += 1);
+    }
+    assert_eq!(calls, 4);
+    assert_eq!(stats.snapshot(), (1, 3, 12));
+}

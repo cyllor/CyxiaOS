@@ -399,6 +399,17 @@ impl NativeViewCandidateGate {
         self.root.revoke()
     }
 
+    /// The protected owner checks the exact issued row before retiring it.
+    /// A replay for an already fenced row must preserve its watermark.
+    pub fn needs_revocation(
+        &self,
+        record: &CapRecordV3,
+        label: Label,
+    ) -> Result<bool, BridgeDenial> {
+        let current = self.current_root(record, label)?;
+        Ok(!self.is_closed() && self.watermark() == current.root_revocation_generation)
+    }
+
     fn current_root(
         &self,
         record: &CapRecordV3,

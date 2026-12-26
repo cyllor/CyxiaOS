@@ -1,8 +1,5 @@
-//! Host tests for the unlinked F01 HAL R7.10 candidate model.
-//!
-//! These are pure host-model tests, not native/QEMU/G1/TestRegistry evidence
-//! and not an F01 gate. The design remains Proposed and runtime NOT_RUN.
-//! Nothing in the default build calls the model and no syscall is added.
+//! Host tests for F01 capability and topology queries. The signed boot
+//! consumer is exercised separately in f01_boot_qualification.
 
 use cyxia_kernel_core::security::hal_capability_v040::SupportState::{
     Supported, Unknown, Unsupported,
@@ -723,4 +720,167 @@ fn ai_path_support_requires_current_topology_and_verified_facts() {
     let cpu_only = publisher.eligibility(&next, &eligible_gen(21)).unwrap();
     assert_eq!(cpu_only.len(), 1);
     assert_eq!(cpu_only.candidates()[0].cpu, CpuId::new(0));
+}
+
+#[test]
+fn current_generation_cannot_substitute_different_cpu_facts() {
+    let allowed = [cpu(0)];
+    let drained = [CpuRecord {
+        health: HealthState::Draining,
+        ..cpu(0)
+    }];
+    let real = TopologyView::new(1, PLATFORM, 11, &drained).unwrap();
+    let other = TopologyView::new(1, PLATFORM, 11, &allowed).unwrap();
+    let owner = TopologyPublisher::bootstrap(&real);
+    assert!(!owner.is_current(&other));
+    assert_eq!(
+        owner.eligibility(&other, &eligible_gen(11)),
+        Err(HalError::StaleGeneration)
+    );
+}
+
+#[test]
+fn bounded_readers_keep_the_old_version_until_the_last_concurrent_release() {
+    let rows = [cpu(0), cpu(1), cpu(2)];
+    let old = TopologyView::new(1, PLATFORM, 20, &rows[..1]).unwrap();
+    let next = TopologyView::new(1, PLATFORM, 21, &rows[1..2]).unwrap();
+    let last = TopologyView::new(1, PLATFORM, 22, &rows[2..]).unwrap();
+    let mut owner = TopologyPublisher::bootstrap(&old);
+    owner.with_readers::<3, _>(|gate| {
+        let first = gate.pin(&old).unwrap();
+        let second = gate.pin(&old).unwrap();
+        std::thread::scope(|threads| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let reader = threads.spawn(move || {
+                rx.recv().unwrap();
+                assert_eq!(second.view().cpus(), &[cpu(0)]);
+            });
+            gate.replace(20, &next, || Ok(next)).unwrap();
+            let current = gate.pin(&next).unwrap();
+            assert!(matches!(gate.pin(&next), Err(HalError::CapacityExceeded)));
+            assert_eq!(
+                gate.owner().eligibility(first.view(), &eligible_gen(20)),
+                Err(HalError::StaleGeneration)
+            );
+            drop(first);
+            assert_eq!(gate.retired_generation(), Some(20));
+            assert_eq!(
+                gate.replace(21, &last, || panic!("no room")),
+                Err(HalError::CapacityExceeded)
+            );
+            tx.send(()).unwrap();
+            reader.join().unwrap();
+            assert_eq!(gate.retired_generation(), None);
+            assert_eq!(gate.replace(21, &last, || Ok(last)), Ok(22));
+            assert_eq!(gate.retired_generation(), Some(21));
+            drop(current);
+            assert_eq!(gate.retired_generation(), None);
+        });
+    });
+    assert_eq!(
+        owner
+            .eligibility(&last, &eligible_gen(22))
+            .unwrap()
+            .candidates()[0]
+            .cpu,
+        CpuId::new(2)
+    );
+}
+
+#[test]
+fn failed_readback_fences_cpu_and_ai_until_monotonic_recovery() {
+    let rows = [cpu(0), cpu(1)];
+    let initial = TopologyView::new(1, PLATFORM, 9, &rows[..1]).unwrap();
+    let proposed = TopologyView::new(1, PLATFORM, 10, &rows[1..]).unwrap();
+    let mismatch = TopologyView::new(1, PLATFORM, 10, &rows[..1]).unwrap();
+    let rollback = TopologyView::new(1, PLATFORM, 11, &rows[..1]).unwrap();
+    let path = AiPathView::new(
+        1,
+        PLATFORM,
+        9,
+        PATH,
+        DevicePresence::Absent,
+        Unsupported,
+        FactQuality::Measured,
+        &[],
+    )
+    .unwrap();
+    let mut owner = TopologyPublisher::bootstrap(&initial);
+    owner.with_readers::<2, _>(|gate| {
+        let prior = gate.pin(&initial).unwrap();
+        assert_eq!(
+            gate.replace(9, &proposed, || Ok(mismatch)),
+            Err(HalError::StaleGeneration)
+        );
+        assert_eq!(prior.view().cpus(), &[cpu(0)]);
+        assert_eq!(
+            gate.owner().validate_ai_path(&path),
+            Err(HalError::StaleGeneration)
+        );
+        assert_eq!(
+            gate.owner().eligibility(&initial, &eligible_gen(9)),
+            Err(HalError::StaleGeneration)
+        );
+        assert!(matches!(gate.pin(&initial), Err(HalError::StaleGeneration)));
+        assert_eq!(
+            gate.replace(9, &proposed, || panic!("late ACK")),
+            Err(HalError::NonMonotonicGeneration)
+        );
+        assert_eq!(gate.replace(9, &rollback, || Ok(rollback)), Ok(11));
+    });
+    assert!(owner.is_current(&rollback));
+}
+
+#[test]
+fn forgotten_reference_and_generation_wrap_cannot_reopen_the_publisher() {
+    let rows = [cpu(0)];
+    let first = TopologyView::new(1, PLATFORM, 1, &rows).unwrap();
+    let last = TopologyView::new(1, PLATFORM, u64::MAX, &rows).unwrap();
+    let mut owner = TopologyPublisher::bootstrap(&first);
+    owner.with_readers::<1, _>(|gate| std::mem::forget(gate.pin(&first).unwrap()));
+    assert_eq!(owner.publish(1, &last), Err(HalError::CapacityExceeded));
+    assert!(!owner.is_current(&first));
+    let mut full = TopologyPublisher::bootstrap(&last);
+    full.with_readers::<1, _>(|gate| {
+        assert_eq!(
+            gate.replace(u64::MAX, &first, || panic!("wrap")),
+            Err(HalError::NonMonotonicGeneration)
+        );
+        assert!(gate.owner().is_current(&last));
+    });
+}
+
+#[test]
+fn admission_failure_and_lost_observation_have_different_recovery_boundaries() {
+    let rows = [cpu(0), cpu(1)];
+    let initial = TopologyView::new(1, PLATFORM, 30, &rows).unwrap();
+    let next = TopologyView::new(1, PLATFORM, 31, &rows[..1]).unwrap();
+    let recovery = TopologyView::new(1, PLATFORM, 32, &rows).unwrap();
+    let mut owner = TopologyPublisher::bootstrap(&initial);
+    owner.with_readers::<0, _>(|gate| {
+        assert!(matches!(
+            gate.pin(&initial),
+            Err(HalError::CapacityExceeded)
+        ));
+        assert_eq!(
+            gate.replace(30, &next, || panic!(
+                "capacity must precede hardware changes"
+            )),
+            Err(HalError::CapacityExceeded)
+        );
+    });
+    assert!(owner.is_current(&initial));
+    owner.with_readers::<1, _>(|gate| {
+        assert_eq!(
+            gate.replace(30, &next, || Err(HalError::UnverifiedPath)),
+            Err(HalError::UnverifiedPath)
+        );
+    });
+    assert_eq!(owner.current_generation(), 30);
+    assert_eq!(owner.attempted_generation(), 31);
+    assert_eq!(owner.publish(30, &recovery), Err(HalError::StaleGeneration));
+    owner.with_readers::<1, _>(|gate| {
+        assert_eq!(gate.replace(30, &recovery, || Ok(recovery)), Ok(32));
+    });
+    assert!(owner.is_current(&recovery));
 }

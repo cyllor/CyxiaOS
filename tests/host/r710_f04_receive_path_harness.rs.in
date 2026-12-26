@@ -24,6 +24,15 @@ mod control_plane {
 }
 
 mod security {
+/*__SECURITY_ERROR__*/
+    pub mod syscall {
+        use super::Error;
+/*__QUERY__*/
+    }
+    pub mod cap_creation_audit_v1 {
+        use crate::control_plane::Identity;
+/*__AUDIT_TYPES__*/
+    }
     pub mod ipc_receive_v3 {
 /*__RECV_TOP__*/
         impl<const N: usize> DirectionalEndpoint<N> {
@@ -41,8 +50,10 @@ mod security {
 
 mod production {
     use crate::control_plane::{Identity, control_rpc_v1::Error};
+    use crate::security::{Error as SecurityError, cap_creation_audit_v1 as audit};
+    use crate::security::syscall::{ObjectObservation, query_admission};
     use crate::security::ipc_receive_v3::{
-        DirectionalEndpoint, Endpoint, FRAME_BYTES, PAYLOAD_BYTES,
+        DirectionalEndpoint, Endpoint, Message, ReceiveTicket, FRAME_BYTES, PAYLOAD_BYTES,
     };
     #[cfg(feature = "v040-ipc-wait-bridge-trial")]
     use crate::security::ipc_wait_bridge_v040::RecvWaitBridge;
@@ -54,6 +65,10 @@ mod production {
     const EFAULT: i64 = -12;
     const ROLE_COUNT: usize = 8;
     const MAX_ROUTES: usize = 8;
+    const TASK_QUERY_CAP: u32 = 0x100;
+    const SYSTEM_GROUP: u32 = 0xffff;
+    const TASK_INFO_BYTES: usize = 48;
+    const RUNNING: u16 = 4;
     const IPC_SEND_CAP: u32 = 0x200;
     const IPC_RECV_CAP: u32 = 0x300;
     const ABI_VERSION: u16 = 3;
@@ -73,6 +88,14 @@ mod production {
 
     thread_local! {
         static MISSING_PEER: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+        static PROVED_STOP: std::cell::Cell<Option<(usize, Identity)>> = const { std::cell::Cell::new(None) };
+        static GATE_NOW: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    fn now_ns() -> u64 { GATE_NOW.with(|c| c.get()) }
+
+    fn role_stop_verified(index: usize, old: Identity) -> bool {
+        PROVED_STOP.with(|proof| proof.get() == Some((index, old)))
     }
 
     fn registered_role_abi(index: usize, _member: NativeRole, _root: u64) -> Option<u16> {
@@ -92,21 +115,18 @@ mod production {
 
 /*__ROUTE_TYPE__*/
 
-    pub(super) struct Objects {
-        epoch: u64,
-        members: [NativeRole; ROLE_COUNT],
-        task_query_mask: u8,
-        revoked_task_query: [Option<u64>; ROLE_COUNT],
-        routes: [Option<Route>; MAX_ROUTES],
-    }
+/*__OBJECTS__*/
+/*__TASK_SLOT__*/
 
     impl Objects {
 /*__NEW__*/
+/*__TASK_METHODS__*/
 /*__ROUTE_SLOT__*/
 /*__CHECK_EPOCH__*/
 /*__ROUTE__*/
 /*__SEND__*/
 /*__RETIRE__*/
+/*__RECOVER_STOPPED__*/
 /*__RECEIVE_PARKED__*/
 /*__RECEIVE_DEADLINE__*/
 /*__RECEIVE__*/
@@ -118,6 +138,8 @@ mod production {
     struct CopyHost {
         mode: CopyMode,
         copies: usize,
+        input: Vec<u8>,
+        reads: usize,
         captured: Vec<u8>,
     }
 
@@ -125,6 +147,8 @@ mod production {
         static COPY: RefCell<CopyHost> = RefCell::new(CopyHost {
             mode: CopyMode::Exact,
             copies: 0,
+            input: Vec::new(),
+            reads: 0,
             captured: Vec::new(),
         });
     }
@@ -134,6 +158,8 @@ mod production {
             let mut c = c.borrow_mut();
             c.mode = CopyMode::Exact;
             c.copies = 0;
+            c.input.clear();
+            c.reads = 0;
             c.captured.clear();
         });
     }
@@ -146,11 +172,17 @@ mod production {
         fn verify_signed(
             _caller: &SignedCaller, _address: u64, length: usize, write: bool,
         ) -> Result<Self, i64> {
-            if !write || length == 0 { return Err(EFAULT); }
+            if length == 0 { return Err(EFAULT); }
             Ok(Self { _length: length })
         }
-        fn copy_in(&self, _payload: &mut [u8]) -> Result<(), i64> {
-            unreachable!("send probes use zero-length messages")
+        fn copy_in(&self, payload: &mut [u8]) -> Result<(), i64> {
+            COPY.with(|c| {
+                let mut c = c.borrow_mut();
+                c.reads += 1;
+                if c.input.len() != payload.len() { return Err(EFAULT); }
+                payload.copy_from_slice(&c.input);
+                Ok(())
+            })
         }
         fn copy_out_and_check(&self, buffer: &[u8]) -> Result<bool, i64> {
             COPY.with(|c| {
@@ -239,6 +271,268 @@ mod production {
             let caller = SignedCaller { index: SENDER, member: objects.members[SENDER] };
             let cap = (EPOCH << 32) | u64::from(IPC_SEND_CAP + route_number(SENDER, RECEIVER));
             objects.send(&caller, [cap, 0, 0, request, 0, 1], now)
+        }
+
+        fn sender(objects: &Objects) -> SignedCaller {
+            SignedCaller { index: SENDER, member: objects.members[SENDER] }
+        }
+
+        fn blocking_args(request: u64, deadline: u64) -> [u64; 6] {
+            let cap = (EPOCH << 32) | u64::from(IPC_SEND_CAP + route_number(SENDER, RECEIVER));
+            [cap, 0x9000, 3, request, deadline, 0]
+        }
+
+        #[test]
+        fn every_task_leaf_has_one_protected_revocation_record_and_one_deny_gate() {
+            let (fixture, _) = test_objects();
+            let mut members = fixture.members;
+            members[0].actor.generation += 1;
+            let grant = ObjectGrant { task_query_mask: u8::MAX, ipc_peers: [0; ROLE_COUNT] };
+            let mut objects = Objects::new(Some(grant), &members, EPOCH).unwrap();
+            for (serial, index) in (0..ROLE_COUNT).rev().enumerate() {
+                let cap = (EPOCH << 32) | u64::from(task_slot(index));
+                let member = members[index];
+                let query = |objects: &Objects| objects.task_info(index, member, cap, member.actor.generation);
+                assert!(query(&objects).is_ok());
+                let args = [cap, EPOCH, 900, 0, 0, 0];
+                let mut stale = args;
+                stale[1] += 1;
+                assert_eq!(objects.revoke(index, stale), Err(Error::Stale as i64));
+                assert!(objects.revoked_task_query[index].is_none());
+                assert_eq!(objects.revoke(index, args), Ok(0));
+                assert_eq!(query(&objects), Err(Error::Stale as i64));
+                let record = objects.revoked_task_query[index].unwrap();
+                let scope = audit::AuditScope { domain: u64::from(SYSTEM_GROUP), scope_id: cap };
+                let observer = audit::AuditObserver { actor: member.actor, scope };
+                let fact = record.project_for(&observer).unwrap();
+                assert_eq!(fact.event_id, serial as u64 + 1);
+                assert_eq!(fact.object, member.actor);
+                assert_eq!(fact.epoch, EPOCH);
+                assert_eq!(fact.result, audit::AuditResult::Revoked);
+                assert_eq!(fact.decision, audit::AuditDecision::Allow);
+                assert_eq!(fact.retention, audit::RetentionClass::Critical);
+                assert_eq!(record.detail.raw_payload, args[2]);
+                assert_eq!(objects.revoke(index, args), Ok(0));
+                let mut conflict = args;
+                conflict[2] += 1;
+                assert_eq!(objects.revoke(index, conflict), Err(Error::Stale as i64));
+                assert_eq!(objects.revoked_task_query[index], Some(record));
+                objects.retire(index).unwrap();
+                assert_eq!(objects.revoke(index, args), Err(E_AUTH));
+                assert_eq!(objects.revoked_task_query[index], Some(record));
+            }
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn full_sender_parks_on_frozen_payload_and_only_a_real_dequeue_wakes_it() {
+            reset_copy();
+            let (mut objects, rx) = test_objects();
+            let tx = sender(&objects);
+            let args = blocking_args(2, 100);
+            send_message(&mut objects, 1, b"first");
+            COPY.with(|c| c.borrow_mut().input = b"old".to_vec());
+            assert_eq!(objects.send(&tx, args, 10), Ok(BLOCKED));
+            assert!(objects.receive_parked(SENDER, 11));
+            assert_eq!(objects.receive_deadline(|| 12), Some(100));
+            COPY.with(|c| c.borrow_mut().input = b"new".to_vec());
+            assert_eq!(objects.send(&tx, args, 20), Ok(BLOCKED));
+            assert_eq!(objects.send(&tx, blocking_args(2, 101), 21), Err(Error::Conflict as i64));
+            assert_eq!(objects.send(&tx, blocking_args(3, 100), 22), Err(Error::Conflict as i64));
+            set_copy(CopyMode::Fault);
+            assert_eq!(objects.receive(&rx, recv_args(80, 0, 1), 30), Err(Error::Fault as i64));
+            assert!(objects.receive_parked(SENDER, 31));
+            set_copy(CopyMode::Exact);
+            assert_eq!(objects.receive(&rx, recv_args(80, 0, 1), 32), Ok(45));
+            assert!(!objects.receive_parked(SENDER, 33));
+            assert_eq!(objects.receive_deadline(|| 101), None);
+            assert_eq!(objects.send(&tx, args, 102), Ok(0));
+            assert_eq!(COPY.with(|c| c.borrow().reads), 1);
+            assert_eq!(objects.receive(&rx, recv_args(0, 2, 1), 103), Ok(0));
+            assert_eq!(objects.receive(&rx, recv_args(120, 0, 2), 104), Ok(43));
+            assert_eq!(&copied_bytes()[40..], b"old");
+            assert_eq!(queue(&objects).pending(), 0);
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn copy_crossing_the_deadline_cannot_let_a_late_send_or_dequeue_win() {
+            reset_copy();
+            let (mut objects, rx) = test_objects();
+            let tx = sender(&objects);
+            let receive = recv_args(50, 0, 1);
+            assert_eq!(objects.receive(&rx, receive, 10), Ok(BLOCKED));
+            COPY.with(|c| c.borrow_mut().input = b"one".to_vec());
+            GATE_NOW.with(|c| c.set(50));
+            assert_eq!(objects.send(&tx, blocking_args(1, 200), 49), Ok(0));
+            assert_eq!(objects.receive(&rx, receive, 55), Err(Error::Timeout as i64));
+            let send = blocking_args(2, 100);
+            assert_eq!(objects.send(&tx, send, 60), Ok(BLOCKED));
+            GATE_NOW.with(|c| c.set(100));
+            assert_eq!(objects.receive(&rx, recv_args(150, 0, 1), 99), Ok(43));
+            assert_eq!(objects.send(&tx, send, 101), Err(Error::Timeout as i64));
+            assert_eq!(queue(&objects).pending(), 0);
+            GATE_NOW.with(|c| c.set(0));
+        }
+
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn sender_timeout_is_latched_before_late_dequeue_or_receiver_exit() {
+            for timer_first in [false, true] {
+                reset_copy();
+                let (mut objects, rx) = test_objects();
+                let tx = sender(&objects);
+                send_message(&mut objects, 1, b"first");
+                COPY.with(|c| c.borrow_mut().input = b"new".to_vec());
+                let args = blocking_args(2, 100);
+                assert_eq!(objects.send(&tx, args, 10), Ok(BLOCKED));
+                if timer_first {
+                    assert_eq!(objects.receive_deadline(|| 100), None);
+                    objects.retire(RECEIVER).unwrap();
+                } else {
+                    assert_eq!(objects.receive(&rx, recv_args(120, 0, 1), 100), Ok(45));
+                }
+                assert!(!objects.receive_parked(SENDER, 101));
+                assert_eq!(objects.send(&tx, args, 110), Err(Error::Timeout as i64));
+                assert_eq!(queue(&objects).pending(), usize::from(timer_first));
+                assert_eq!(objects.send(&tx, blocking_args(2, 200), 111),
+                    if timer_first { Err(Error::Stale as i64) } else { Ok(0) });
+            }
+        }
+
+        #[test]
+        fn nonblocking_sender_and_legacy_retry_do_not_park() {
+            reset_copy();
+            let (mut objects, _) = test_objects();
+            let tx = sender(&objects);
+            send_message(&mut objects, 1, b"first");
+            COPY.with(|c| c.borrow_mut().input = b"old".to_vec());
+            assert_eq!(send_empty(&mut objects, 2, 11), Err(Error::Again as i64));
+            #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+            assert_eq!(objects.send(&tx, blocking_args(2, 100), 12), Ok(BLOCKED));
+            assert!(!objects.receive_parked(SENDER, 13));
+            assert_eq!(objects.receive_deadline(|| 13), None);
+        }
+
+        #[test]
+        fn full_roster_preserves_ack_and_custody_while_all_ordinary_slots_are_busy() {
+            reset_copy();
+            let (fixture, _) = test_objects();
+            let members = fixture.members;
+            let peers = std::array::from_fn(|tx| role_bit((tx + 1) % ROLE_COUNT));
+            let grant = ObjectGrant { task_query_mask: 0, ipc_peers: peers };
+            let mut objects = Objects::new(Some(grant), &members, EPOCH).unwrap();
+            let caller = |index: usize| SignedCaller { index, member: members[index] };
+            let selector = |base, tx| {
+                (EPOCH << 32) | u64::from(base + route_number(tx, (tx + 1) % ROLE_COUNT))
+            };
+            for tx in 0..ROLE_COUNT {
+                let rx = (tx + 1) % ROLE_COUNT;
+                let send = |request| [selector(IPC_SEND_CAP, tx), 0x9000, 3, request, 0, 1];
+                let mut receive = recv_args(0, 1, 1);
+                receive[0] = selector(IPC_RECV_CAP, tx);
+                COPY.with(|c| c.borrow_mut().input = vec![tx as u8, 1, 1]);
+                assert_eq!(objects.send(&caller(tx), send(1), 10), Ok(0));
+                assert_eq!(objects.send(&caller(tx), send(1), 11), Ok(0));
+                assert_eq!(objects.receive(&caller(rx), receive, 12), Ok(43));
+                assert_eq!(&copied_bytes()[40..], &[tx as u8, 1, 1]);
+                COPY.with(|c| c.borrow_mut().input = vec![tx as u8, 2, 2]);
+                assert_eq!(objects.send(&caller(tx), send(2), 13), Ok(0));
+                assert_eq!(objects.send(&caller(tx), send(1), 14), Err(Error::Conflict as i64));
+                assert_eq!(objects.send(&caller(tx), send(3), 15), Err(Error::Again as i64));
+                receive[5] = 2;
+                assert_eq!(objects.receive(&caller(rx), receive, 16), Err(Error::Busy as i64));
+            }
+            assert!(objects.routes.iter().all(|r| r.as_ref().is_some_and(
+                |r| r.completion_held && r.queue.pending() == 1
+            )));
+            for tx in (0..ROLE_COUNT).step_by(2) {
+                let mut ack = recv_args(0, 2, 1);
+                ack[0] = selector(IPC_RECV_CAP, tx);
+                let rx = caller((tx + 1) % ROLE_COUNT);
+                assert_eq!(objects.receive(&rx, ack, 17), Ok(0));
+                assert_eq!(objects.receive(&rx, ack, 18), Ok(0));
+            }
+            for (index, old) in members.into_iter().enumerate() {
+                objects.retire(index).unwrap();
+                PROVED_STOP.with(|proof| proof.set(Some((index, old.actor))));
+                objects.recover_stopped(index, old).unwrap();
+            }
+            for (tx, route) in objects.routes.iter().flatten().enumerate() {
+                assert!(route.queue.drained());
+                assert!(!route.completion_held);
+                let prior = route.custody.receive.map(|(ticket, done)| (ticket.seq(), done));
+                assert_eq!(prior, (tx % 2 != 0).then_some((1, true)));
+                let head = route.custody.head.unwrap();
+                assert_eq!(head.request_id(), 2);
+                assert_eq!(&head.bytes()[40..], &[tx as u8, 2, 2]);
+            }
+            assert_eq!(copy_attempts(), ROLE_COUNT);
+        }
+
+        #[test]
+        fn stopped_route_transfers_exact_ticket_head_and_credit_once_without_ack() {
+            for departed in [SENDER, RECEIVER] {
+                for copied in [false, true] {
+                    reset_copy();
+                    let (mut objects, rx) = test_objects();
+                    let old = objects.members[departed];
+                    assert_eq!(objects.receive(&rx, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+                    send_message(&mut objects, 1, b"first");
+                    if !copied { set_copy(CopyMode::Fault); }
+                    assert_eq!(objects.receive(&rx, recv_args(100, 0, 1), 12),
+                        if copied { Ok(45) } else { Err(Error::Fault as i64) });
+                    if copied { send_message(&mut objects, 2, b"second"); }
+                    PROVED_STOP.with(|p| p.set(Some((departed, old.actor))));
+                    assert_eq!(objects.recover_stopped(departed, old), Err(Error::Busy));
+                    objects.retire(departed).unwrap();
+                    PROVED_STOP.with(|p| p.set(None));
+                    assert_eq!(objects.recover_stopped(departed, old), Err(Error::Stale));
+                    assert!(held(&objects));
+                    assert_eq!(seq_retired(&objects), 0);
+                    assert_eq!(objects.receive(&rx, recv_args(0, 2, 1), 13), Err(Error::Stale as i64));
+                    PROVED_STOP.with(|p| p.set(Some((departed, old.actor))));
+                    objects.recover_stopped(departed, old).unwrap();
+                    assert!(!held(&objects));
+                    assert!(queue(&objects).drained());
+                    assert_eq!(seq_retired(&objects), 1);
+                    let custody = &objects.routes[0].as_ref().unwrap().custody;
+                    let (ticket, done) = custody.receive.unwrap();
+                    assert_eq!(done, copied);
+                    assert_eq!(ticket.seq(), 1);
+                    assert_eq!(ticket.message().request_id(), 1);
+                    assert_eq!(custody.head.unwrap().request_id(), if copied { 2 } else { 1 });
+                    assert_eq!(custody.stopped, Some(old.actor));
+                    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+                    assert_eq!(wait_of(&objects).model().completion_count(), usize::from(copied));
+                    objects.retire(departed).unwrap();
+                    objects.recover_stopped(departed, old).unwrap();
+                    assert_eq!(objects.routes[0].as_ref().unwrap().custody.receive, Some((ticket, done)));
+                    assert_eq!(objects.receive(&rx, recv_args(0, 2, 1), 14), Err(Error::Stale as i64));
+                    assert_eq!(copy_attempts(), 1);
+                }
+            }
+        }
+
+        #[test]
+        fn a_queued_head_is_preserved_with_no_receive_or_replacement_grant() {
+            reset_copy();
+            let (mut objects, _) = test_objects();
+            send_message(&mut objects, 1, b"pending");
+            let old = objects.members[SENDER];
+            objects.retire(SENDER).unwrap();
+            let mut next = old;
+            next.actor.generation += 1;
+            PROVED_STOP.with(|p| p.set(Some((SENDER, next.actor))));
+            assert_eq!(objects.recover_stopped(SENDER, next), Err(Error::Stale));
+            assert_eq!(queue(&objects).pending(), 1);
+            PROVED_STOP.with(|p| p.set(Some((SENDER, old.actor))));
+            objects.recover_stopped(SENDER, old).unwrap();
+            assert!(queue(&objects).drained());
+            let custody = &objects.routes[0].as_ref().unwrap().custody;
+            assert_eq!(&custody.head.unwrap().bytes()[40..], b"pending");
+            assert_eq!(custody.receive, None);
+            assert_eq!(send_empty(&mut objects, 2, 30), Err(Error::Stale as i64));
         }
 
         #[cfg(feature = "v040-ipc-wait-bridge-trial")]

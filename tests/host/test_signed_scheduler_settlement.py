@@ -536,7 +536,7 @@ fn only_fresh_general_dispatches_wait_for_refill() {
                           ran.stdout + ran.stderr)
 
     def test_unified_cpu_pool_candidate_admitted_recovery_model(self):
-        self.run_cases(source_program(), 32,
+        self.run_cases(source_program(), 33,
                        ("--cfg", 'feature="unified-cpu-pool"'))
 
     def test_service_supply_requires_real_paid_ledger_turn(self):

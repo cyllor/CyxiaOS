@@ -104,6 +104,21 @@ impl Attachment {
         }
     }
 
+    /// Check the original authenticated sender and boot as well as liveness.
+    /// In particular, another role's live session cannot speak for this one.
+    pub(super) fn validate_source(
+        &self,
+        captured: Session,
+        holder: Identity,
+        boot: u64,
+    ) -> Result<(), Error> {
+        self.validate(captured)?;
+        if captured.holder != holder || captured.selector.get() >> 16 != boot {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
     /// Kernel view of the authenticated capability used to fence work carried
     /// by a different role (the native deterministic controller).
     pub fn current(&self) -> Option<Session> {

@@ -1,4 +1,4 @@
-//! Opt-in F12 service-window gate for ordinary scheduler admission and
+//! Opt-in F12 service-window gate for scheduler admission and
 //! lifecycle accounting.
 //!
 //! The pure `WindowLedger` owns the window identity, supply quality and the
@@ -17,17 +17,19 @@
 //! explicit deficit). `cancel_unstarted` returns that dispatch's unused
 //! active reservation to `P`; `remove` cancels the thread's still-unconsumed
 //! promise (`P→F`) without erasing `S`. `resize_dispatch` shifts only the
-//! active reservation by the same delta. A thread is ordinary when
-//! `Thread::realtime` is None: RT admission and RT dispatch/settlement keep
-//! their independent contract and do not consult this ledger.
+//! active reservation by the same delta. The scope is fixed at construction.
+//! `new_with_window_ledger` covers ordinary threads on a dedicated supply.
+//! `new_with_shared_window_ledger` covers ordinary and periodic parents, plus
+//! their separately prepaid completion intervals on the same supply. Periodic
+//! jobs still obey their own Q, D and releases. A new job never refills the
+//! thread's physical promise. The two checks do not mint two spendable grants.
 //!
 //! No number is created here: `WindowKey`, `WindowSupply`, `C_W^lo` and
 //! `R_close` all come from the caller's ledger. The default constructors and
 //! the signed_business default profile never attach a window. This is not the
 //! complete F12 ledger: deficit-driven supply revision, quarantine of
 //! unconsumed active capacity and an automatic scheduler rollover are not
-//! applied to the attached ledger yet. Only ordinary (non-RT) threads are in
-//! scope; RT keeps its independent contract.
+//! applied to the attached ledger yet.
 //!
 //! Dispatch intersects the scheduler period with the attached supply window.
 //! Expiry prevents a new activation or enlargement; it does not retire any
@@ -36,7 +38,7 @@
 //! `WindowLedger<1>` holds a single caller-chosen `[start,end)` account. The
 //! adapter can move to a caller-supplied successor window through
 //! [`WindowAdmission::rotate`] / [`Scheduler::rotate_window_ledger`] only at a
-//! quiescent boundary: the old window has ended, no ordinary thread remains
+//! quiescent boundary: the old window has ended, no thread remains
 //! and every old `U` obligation is settled or cancelled. The complete old
 //! ledger stays intact (including its `S` and `deficit`) in the returned
 //! [`SealedWindow`]; it is never folded into the successor's supply. An
@@ -57,7 +59,7 @@ use cyxia_kernel_core::v0302::budget::window_ledger::{
 };
 
 /// One caller-supplied window account used as an additional admission gate
-/// and for the ordinary-thread lifecycle accounting.
+/// and for lifecycle accounting within its declared scope.
 ///
 /// The `WindowLedger<1>` must already have this exact key registered. The
 /// scheduler never registers a window or supplies a quality or capacity value.
@@ -72,6 +74,7 @@ pub struct WindowAdmission {
     // and removal move exactly the amount that this thread owns, never
     // another thread's promise and never the whole per-CPU quota.
     committed: [u64; MAX_THREADS],
+    shared: bool,
 }
 
 /// The retired window returned by [`WindowAdmission::rotate`].
@@ -117,7 +120,71 @@ impl WindowAdmission {
             key,
             ledger,
             committed: [0; MAX_THREADS],
+            shared: false,
         })
+    }
+
+    /// An ordinary-only ledger represents an independent physical partition.
+    /// The shared mode cannot be toggled after construction or at rollover.
+    pub(super) fn covers(&self, ordinary: bool) -> bool {
+        ordinary || self.shared
+    }
+
+    /// Issue both debits or neither. A completion is extra CPU supply. It
+    /// cannot be borrowed from any parent's unspent promise, including the
+    /// parent of this particular dispatch.
+    pub(super) fn activate_pair(
+        &mut self,
+        slot: usize,
+        business: u64,
+        completion: u64,
+    ) -> Result<bool, Error> {
+        if !self.shared || completion == 0 {
+            self.activate_dispatch(slot, business)?;
+            return Ok(true);
+        }
+        let mut next = self.clone();
+        match next
+            .ledger
+            .admit(next.key, completion)
+            .map_err(map_window_error)
+        {
+            Ok(()) => {}
+            Err(Error::Budget) => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        next.activate_dispatch(slot, business)?;
+        next.ledger
+            .activate(next.key, completion)
+            .map_err(map_window_error)?;
+        *self = next;
+        Ok(true)
+    }
+
+    /// The scheduler first validates the exact single-use CompletionReservation.
+    /// A zero here is only issued by release_unused_completion after a proven
+    /// stop and before service entry. Missing measurements retain the debt.
+    pub(super) fn finish_completion(&mut self, reserved: u64, actual: u64) -> Result<(), Error> {
+        if !self.shared {
+            return Ok(());
+        }
+        let mut next = self.ledger.clone();
+        let used = actual.min(reserved);
+        if used != 0 {
+            next.consume(self.key, used).map_err(map_window_error)?;
+            next.complete(self.key, used).map_err(map_window_error)?;
+        }
+        if used < reserved {
+            let unused = reserved - used;
+            next.release_active_unconsumed(self.key, unused)
+                .map_err(map_window_error)?;
+            next.cancel(self.key, unused).map_err(map_window_error)?;
+        } else if actual > reserved {
+            next.charge_overrun(self.key, actual - reserved)
+                .map_err(map_window_error)?;
+        }
+        self.ledger = next;
+        Ok(())
     }
 
     /// The exact window identity this gate consults.
@@ -177,7 +244,7 @@ impl WindowAdmission {
         (end, maximum_ns.min(self.remaining_promise(slot)))
     }
 
-    /// `P→A`: the ordinary dispatch of `slot` starts `amount` of its promise.
+    /// `P→A`: the dispatch of `slot` starts `amount` of its promise.
     ///
     /// The caller has already passed every scheduler admission check. The
     /// ledger then checks its own promised aggregate; the per-slot
@@ -193,7 +260,7 @@ impl WindowAdmission {
             .map_err(map_window_error)
     }
 
-    /// Settle one ordinary dispatch: consume and retire the measured part,
+    /// Settle one tracked dispatch: consume and retire the measured part,
     /// return the unused active remainder to `P`, and record any measured
     /// overrun above the thread's whole admitted promise in `S`.
     ///
@@ -441,6 +508,24 @@ impl Scheduler {
         Ok(scheduler)
     }
 
+    /// Use one certified supply for all ordinary and periodic parents and
+    /// their paid completion turns. A caller must supply the *common* clock,
+    /// ancestor, domain, class and lower bound. Never pool disjoint supplies.
+    /// Like the dedicated constructor, this creates no clock or guarantee.
+    pub fn new_with_shared_window_ledger(
+        profile: SchedulingProfile,
+        key: WindowKey,
+        ledger: WindowLedger<1>,
+    ) -> Result<Self, Error> {
+        let mut scheduler = Self::new_with_window_ledger(profile, key, ledger)?;
+        scheduler
+            .window_admission
+            .as_mut()
+            .ok_or(Error::NotReady)?
+            .shared = true;
+        Ok(scheduler)
+    }
+
     /// Attach one window gate to a scheduler that has not admitted or spent
     /// anything yet.
     ///
@@ -498,7 +583,7 @@ impl Scheduler {
             .rotate(next_key, next_ledger, now)
     }
 
-    /// Explicitly assign all remaining ordinary promises to the next
+    /// Explicitly assign all remaining tracked promises to the next
     /// window. The caller identifies each responsibility due there by its
     /// exact live thread key. Amounts come only from the scheduler slots,
     /// which stay bound to those incarnations across this operation.

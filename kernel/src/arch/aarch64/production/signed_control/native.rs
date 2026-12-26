@@ -477,23 +477,39 @@ pub(super) fn retire_role(
     selector: u64,
 ) -> Result<(), SecurityError> {
     with_control(|state| {
-        if let Some(cap) = state.views[index] {
+        let view_retirement = if let Some(cap) = state.views[index] {
             if cap.holder != old.actor || cap.cap_id != selector {
                 return Err(SecurityError::Unauthorized);
             }
+            // Stage only the matching issued row. A missing or inconsistent
+            // candidate must never prevent withdrawal of a real grant. Keep
+            // rebind disabled in that case and finish any owner fences below.
+            #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+            let retired = state.view_gates[index].and_then(|mut gate| {
+                let label = snapshot_label(old.role)?;
+                if gate.needs_revocation(&cap, label).ok()?
+                    && gate.revoke().is_err()
+                    && !gate.is_closed()
+                {
+                    return None;
+                }
+                Some(gate)
+            });
             state
                 .snapshots
                 .revoke_view(old.actor, selector)
                 .map_err(|_| SecurityError::Unauthorized)?;
-            #[cfg(feature = "v040-cap-validate-native-gate-trial")]
-            if let Some(gate) = state.view_gates[index].as_mut() {
-                // At watermark exhaustion `revoke` closes the root; the view
-                // is retired below either way, so the old record cannot be
-                // used again.
-                let _ = gate.revoke();
-            }
             state.views[index] = None;
-        }
+            #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+            {
+                state.view_gates[index] = retired;
+                retired.map(|_| ()).ok_or(SecurityError::Unauthorized)
+            }
+            #[cfg(not(feature = "v040-cap-validate-native-gate-trial"))]
+            Ok(())
+        } else {
+            Ok(())
+        };
         if old.role == Role::Supervisor
             && let Some(owners) = state.owners
         {
@@ -513,7 +529,7 @@ pub(super) fn retire_role(
                     return Err(SecurityError::Unauthorized);
                 }
                 if publications_fenced() {
-                    return Ok(());
+                    return view_retirement;
                 }
                 #[cfg(cyxia_business_task_services)]
                 signed_business::fence_vm_admission();
@@ -536,7 +552,7 @@ pub(super) fn retire_role(
                 PUBLICATIONS_FENCED.store(true, Ordering::Release);
             }
         }
-        Ok(())
+        view_retirement
     })
 }
 

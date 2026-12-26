@@ -11,6 +11,9 @@
 pub use crate::accounting::wall_ns_from_ticks;
 use core::arch::asm;
 
+/// Select the diagnostic domain with the same cfg as the counter read.
+pub const USES_VIRTUAL_COUNTER: bool = cfg!(feature = "virtual-timer");
+
 /// Frequency of the generic timer used for monotonic time.
 pub fn frequency() -> u64 {
     let value;

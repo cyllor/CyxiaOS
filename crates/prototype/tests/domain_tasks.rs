@@ -1187,6 +1187,57 @@ fn clean_cache_reclaim_is_bounded_and_preserves_dirty_pinned_and_referenced_page
     assert_eq!(m.reclaim_step(8, 0, &mut b).unwrap().released, 3);
 }
 #[test]
+fn invalidation_drains_only_stale_pages_and_retains_blocked_debt_under_pressure() {
+    let mut m = Memory::<8>::new();
+    let mut b = Backing::new(8);
+    let healthy = m.cache_page(key(1), 0, 0, &mut b).unwrap();
+    let pinned = m.cache_page(key(2), 0, 0, &mut b).unwrap();
+    let stale = m.cache_page(key(2), 1, 0, &mut b).unwrap();
+    m.pin_cache(pinned, true).unwrap();
+    m.invalidate_cache(key(2));
+    let first = m.reclaim_step(0, 0, &mut b).unwrap();
+    assert_eq!(
+        (first.released, first.remaining, first.blocked),
+        (1, 1, true)
+    );
+    assert_eq!(m.hold_cache(stale), Err(Error::Stale));
+    assert_eq!(m.lookup_cache(key(1), 0, 0), Ok(Some(healthy)));
+    assert_eq!(m.reclaim_step(0, 0, &mut b).unwrap().released, 0);
+    let pressure = m.reclaim_step(1, 0, &mut b).unwrap();
+    assert_eq!(
+        (pressure.released, pressure.remaining, pressure.blocked),
+        (1, 1, true)
+    );
+    assert_eq!(m.lookup_cache(key(1), 0, 0), Ok(None));
+    m.pin_cache(pinned, false).unwrap();
+    let final_step = m.reclaim_step(0, 0, &mut b).unwrap();
+    assert_eq!(
+        (
+            final_step.released,
+            final_step.remaining,
+            final_step.blocked
+        ),
+        (1, 0, false)
+    );
+    assert_eq!(m.stats().free_pages, 8);
+}
+#[test]
+fn failed_cache_load_enters_idle_cleanup_only_after_stop_callback() {
+    let mut m = Memory::<4>::new();
+    let mut b = Backing::new(4);
+    let healthy = m.cache_page(key(1), 0, 0, &mut b).unwrap();
+    b.fail_load = true;
+    assert_eq!(m.cache_page(key(2), 0, 0, &mut b), Err(Error::Io));
+    b.fail_drop = true;
+    assert_eq!(m.reclaim_step(0, 0, &mut b), Err(Error::Busy));
+    assert_eq!(m.stats().free_pages, 2);
+    assert_eq!(m.cache_page(key(2), 0, 0, &mut b), Err(Error::NotReady));
+    b.fail_drop = false;
+    assert_eq!(m.reclaim_step(0, 0, &mut b).unwrap().released, 1);
+    assert_eq!(m.stats().free_pages, 3);
+    assert_eq!(m.lookup_cache(key(1), 0, 0), Ok(Some(healthy)));
+}
+#[test]
 fn failed_cache_load_keeps_backing_until_callback_proves_stop() {
     let mut m = Memory::<4>::new();
     let mut b = Backing::new(4);

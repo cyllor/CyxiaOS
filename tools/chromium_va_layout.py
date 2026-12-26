@@ -12,6 +12,14 @@ from pathlib import Path
 
 
 REFERENCE_SOURCES = frozenset((
+    "kernel/src/arch/aarch64/smp/cpu_inventory.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_services/child_admission.rs",
+    "kernel/src/arch/aarch64/production/signed_resident/activity.rs",
+    "kernel/src/arch/aarch64/production/recovery/network.rs",
+    "crates/prototype/src/domains/tasks/scheduler/window_admission.rs",
+    "crates/contracts/src/resource/device_access.rs",
+    "crates/kernel-core/src/security/file_receipt_query_v4/effect.rs",
+    "crates/kernel-core/src/security/file_receipt_query_v4/checkpoint.rs",
     "crates/kernel-core/src/control_plane/d02_owner_v0199.rs",
     "crates/contracts/src/task_capacity.rs",
     "crates/kernel-core/src/control_plane/cpu0_v0199.rs",

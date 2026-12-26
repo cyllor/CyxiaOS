@@ -2,6 +2,10 @@
 //! Queue owners consume completions and clear the device level in thread context.
 use super::Board;
 use crate::machine::panic_stop::{CPU_CAPACITY, irq_cpu};
+use crate::smp::{
+    CPU_FACTS,
+    cpu_inventory::{BootCpu, BootDevice},
+};
 use core::{
     num::NonZeroU64,
     sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
@@ -38,14 +42,17 @@ static LINES: [Line; 32] = [const {
 pub(crate) struct SpiTopology {
     cpus: CpuTopology<CPU_CAPACITY>,
     refs: [Option<CpuRef>; CPU_CAPACITY],
+    incarnations: [Option<BootCpu>; CPU_CAPACITY],
 }
 impl SpiTopology {
     pub(crate) fn from_boot() -> Result<Self, Error> {
         static CLAIMED: AtomicBool = AtomicBool::new(false);
         let mut cpus = CpuTopology::new(0, NonZeroU64::MIN);
         let mut refs = [None; CPU_CAPACITY];
+        let mut incarnations = [None; CPU_CAPACITY];
         for (slot, reference) in refs.iter_mut().enumerate() {
             let Some(id) = irq_cpu(slot) else { continue };
+            incarnations[slot] = Some(CPU_FACTS.irq(slot, id).ok_or(Error::Device)?);
             let cpu = cpus.discover(id, 0).map_err(|_| Error::Device)?;
             // irq_cpu requires this CPU's verified kernel entry, exception
             // slot and banked GIC registration, published by SMP bring-up.
@@ -65,7 +72,11 @@ impl SpiTopology {
         CLAIMED
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::Busy)?;
-        Ok(Self { cpus, refs })
+        Ok(Self {
+            cpus,
+            refs,
+            incarnations,
+        })
     }
 
     pub(crate) fn cpu(&self, slot: usize) -> Result<CpuRef, Error> {
@@ -120,6 +131,7 @@ impl SpiTopology {
 
 pub(crate) struct DeviceIrq {
     line: &'static Line,
+    binding: BootDevice,
     irq: u32,
     generation: u32,
     waiting: bool,
@@ -143,6 +155,13 @@ impl DeviceIrq {
     // Only the owner of the claimed function constructs a route. Lines remain
     // reserved across driver exit/reset until a separate handoff proves stop.
     pub(super) fn claim(irq: u32, mapping: usize, gic: &Gic) -> Result<Self, Error> {
+        let base = (mapping as u64)
+            .checked_sub(crate::HIGH)
+            .ok_or(Error::Address)?;
+        let binding = CPU_FACTS
+            .device(base)
+            .filter(|d| d.irq == irq)
+            .ok_or(Error::Device)?;
         gic.spi_target_mask(irq).map_err(|_| Error::Unsupported)?;
         if gic.enabled(irq) || gic.active(irq) {
             return Err(Error::Busy);
@@ -155,6 +174,7 @@ impl DeviceIrq {
                 Ok(_) => {
                     return Ok(Self {
                         line,
+                        binding,
                         irq,
                         generation: 0,
                         waiting: false,
@@ -277,6 +297,13 @@ impl DeviceIrq {
             return Err(Error::Unsupported);
         }
         let slot = topology.slot(target_cpu)?;
+        let incarnation = topology.incarnations[slot].ok_or(Error::Unsupported)?;
+        if self.binding.topology != incarnation.topology
+            || irq_cpu(slot) != Some(target_cpu.id())
+            || CPU_FACTS.irq(slot, target_cpu.id()) != Some(incarnation)
+        {
+            return Err(Error::Unsupported);
+        }
         let (device, queue) = self.observe(owner)?;
         if self.storm_masked() {
             return Err(Error::Busy);

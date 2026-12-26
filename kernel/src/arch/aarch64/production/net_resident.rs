@@ -69,6 +69,8 @@ fn record(index: usize, value: u64) {
 
 struct Ingress {
     nic: VirtioPort<'static, Board, BatchedNet>,
+    boot_epoch: u64,
+    connection_epoch: u64,
     parser: Parser,
     listener: Listener,
     syn_budget: SynListenerBudget,
@@ -76,6 +78,31 @@ struct Ingress {
     listening: bool,
     deadline_ns: u64,
     available: bool,
+}
+
+impl Ingress {
+    fn fence(&mut self) {
+        self.available = false;
+        self.syn_budget.close();
+        self.parser.discard_frame();
+        Self::retain(self.nic.net, self.boot_epoch, self.connection_epoch);
+    }
+
+    fn retain(device: &mut BatchedNet, boot_epoch: u64, connection_epoch: u64) {
+        device.fence_native(&Board);
+        if super::recovery::network::retain(device, boot_epoch, connection_epoch).is_err() {
+            // Keep both pools pinned even if the immutable handoff is occupied.
+            record(7, Error::Busy as u64 + 1);
+        }
+    }
+}
+
+impl Drop for Ingress {
+    fn drop(&mut self) {
+        // Also cover startup failures after advertising the pinned RX ring
+        // but before publishing the service. Repeated sealing is idempotent.
+        self.fence();
+    }
 }
 
 impl Port for Ingress {
@@ -189,6 +216,7 @@ pub(super) struct Resident {
     peer: [u8; 4],
     epoch: u64,
     connection: Connection,
+    reset_pending: bool,
 }
 
 impl Resident {
@@ -210,7 +238,10 @@ impl Resident {
         checkpoint()?;
         let device =
             net_device::open_resident(info, identity.boot_epoch(), listener.mac, checkpoint)?;
-        checkpoint()?;
+        if let Err(error) = checkpoint() {
+            Ingress::retain(device, identity.boot_epoch(), 0);
+            return Err(error);
+        }
         let parser = Parser::load_image(
             identity.ingress_image(),
             listener.mac,
@@ -218,6 +249,21 @@ impl Resident {
             listener.peer_ipv4,
             listener.listen_port,
         );
+        let ingress = Ingress {
+            nic: VirtioPort {
+                net: device,
+                platform: &Board,
+            },
+            boot_epoch: identity.boot_epoch(),
+            connection_epoch: 0,
+            parser,
+            listener,
+            syn_budget,
+            syn_openings: 0,
+            listening: false,
+            deadline_ns: 0,
+            available: false,
+        };
         checkpoint()?;
         let verifier = Verifier::load(identity, checkpoint)?;
         // SAFETY: the unique device claim also grants the single boot owner
@@ -238,27 +284,9 @@ impl Resident {
             peer_port: 0,
             random_seed: seed,
         };
-        let mut stream = Tcp::new_with_open_peer(
-            Ingress {
-                nic: VirtioPort {
-                    net: device,
-                    platform: &Board,
-                },
-                parser,
-                listener,
-                syn_budget,
-                syn_openings: 0,
-                listening: false,
-                deadline_ns: 0,
-                available: false,
-            },
-            config,
-            sec_n_broker::now_ms(),
-            rx,
-            tx,
-            sockets,
-        )
-        .map_err(|_| Error::Response)?;
+        let mut stream =
+            Tcp::new_with_open_peer(ingress, config, sec_n_broker::now_ms(), rx, tx, sockets)
+                .map_err(|_| Error::Response)?;
         stream.listen().map_err(|_| Error::Response)?;
         // The approved Signer image receives the key immediately before the
         // owner is ready to hand off. No later initialization touches EL0.
@@ -276,6 +304,7 @@ impl Resident {
             peer: listener.peer_ipv4,
             epoch: 0,
             connection: Connection::Listening,
+            reset_pending: false,
         })
     }
 
@@ -288,6 +317,19 @@ impl Resident {
             return Ok(());
         }
         if self.signer.is_none() {
+            // Only another prepaid dispatch may drive MMIO reset. An
+            // externally retired worker retains custody without spinning.
+            if core::mem::take(&mut self.reset_pending) {
+                let port = self.stream.port_mut();
+                let _ = super::recovery::network::stop_once(
+                    port.nic.net,
+                    &Board,
+                    port.boot_epoch,
+                    port.connection_epoch,
+                    deadline_ns.saturating_sub(DEPART_MARGIN_NS),
+                );
+                return Ok(());
+            }
             if self.verifier.scrub_step() {
                 record(2, SCRUBBED);
                 return Err(Error::Device);
@@ -383,6 +425,7 @@ impl Resident {
                     return Err(Error::Response);
                 }
                 self.epoch = self.epoch.checked_add(1).ok_or(Error::Exhausted)?;
+                self.stream.port_mut().connection_epoch = self.epoch;
                 self.verifier.begin(
                     self.epoch,
                     u32::from_be_bytes(self.peer),
@@ -464,10 +507,8 @@ impl Resident {
         // backing. Retain the queue memory and all outstanding leases.
         if let Some(signer) = self.signer.take() {
             self.stream.abort();
-            let port = self.stream.port_mut();
-            port.syn_budget.close();
-            port.parser.discard_frame();
-            port.nic.net.fence_native(&Board);
+            self.stream.port_mut().fence();
+            self.reset_pending = true;
             self.verifier.revoke();
             signer.discard();
             self.entropy.close();

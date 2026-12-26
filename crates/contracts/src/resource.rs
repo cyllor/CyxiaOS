@@ -1,5 +1,7 @@
 use crate::*;
 
+pub mod device_access;
+
 /// Shared 100 ms accounting window in ResourceSchema.v1.
 pub const CPU_ACCOUNTING_WINDOW_NS: u64 = 100_000_000;
 

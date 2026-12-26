@@ -772,6 +772,54 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
 }
 
 #[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_recovery_keeps_the_original_debit_in_all_twelve_directions() {
+    // Exercise all physical source/consumer pairs through the real mailbox
+    // and scheduler. The host Turn seam models supply. The default CPU0
+    // ledger is independently tested and cannot issue remote Recovery turns.
+    for source in 0..4 {
+        CPU.set(source);
+        try_scheduler(|scheduler| {
+            let group = key(900 + source as u64);
+            scheduler.register_group(group).unwrap();
+            scheduler.admit(ThreadSpec { key: key(256 + source as u64), group, cpu: source as u16,
+                allowed_mask: 1 << source, minimum_ns: 0, budget_ns: 20_000_000 },
+                layout(7), now_ns()).unwrap();
+        }).unwrap();
+    }
+    let mut debits = [0; 4];
+    let mut transfers = 0;
+    for source in 0..4 {
+        for target in 0..4 {
+            if source == target { continue; }
+            CPU.set(source);
+            let dispatch = try_scheduler(|scheduler| {
+                scheduler.dispatch(source, layout(7), now_ns(), 2_000_000).unwrap().unwrap()
+            }).unwrap();
+            let cost = 30_000 + transfers;
+            WALL_NOW.fetch_add(cost, Ordering::AcqRel);
+            suspend(dispatch, cost);
+            assert!(recover_admitted(target, false, 100_000).unwrap().is_none());
+            assert_eq!(inspect(|s| s.active(source)), Some(dispatch));
+            let applied = recover_admitted(target, true, 100_000).unwrap().unwrap();
+            assert!(recover_admitted(target, true, 100_000).unwrap().is_none());
+            assert_eq!(inspect(|s| s.active(source)), None);
+            settlement::complete(applied);
+            let receipt = receive(source);
+            assert_eq!(receipt.request.dispatch, dispatch);
+            assert_eq!(receipt.request.cost_ns, cost);
+            assert_eq!(receipt.result, Ok(()));
+            assert!(!settlement::occupied());
+            debits[source] += cost;
+            for (cpu, &spent) in debits.iter().enumerate() {
+                assert_eq!(inspect(|s| s.cpu_spent_ns(cpu)), Ok(spent));
+            }
+            transfers += 1;
+        }
+    }
+    assert_eq!(transfers, 12);
+}
+
+#[cfg(feature = "unified-cpu-pool")]
 #[test] fn unified_candidate_peer_consumes_mailbox_once_with_original_dispatch() {
     let dispatch = grant(2);
     suspend(dispatch, 70_000);

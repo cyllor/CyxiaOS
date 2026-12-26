@@ -246,6 +246,12 @@ fn probe(mut sleeping_until:Option<u64>,owner:bool)->(u64,u64,bool,Option<u64>){
 
 mod sampled_turn {
 use super::*;
+mod timer {
+ pub use super::super::timer::cpu_elapsed_ns;
+ pub fn ticks()->u64{100}
+ pub fn frequency()->u64{1_000_000_000}
+}
+// ACTUAL_TURN_DEADLINE
 const SETUP:u64=111_111;
 const STOPPED:u64=1_800_111;
 const HANDLED:u64=1_900_111;
@@ -296,7 +302,7 @@ fn run(mode:Mode,event:Return,expected_path:u64,expected_before:u64){
  let mut executor=Exec{event,refused:matches!(mode,Mode::Refused)};let exec=&mut executor;
  let owner_turn=matches!(mode,Mode::FileOwner);let exit_margin=500_000;
  let wall=if matches!(mode,Mode::NotEntered){0}else{1_388_889};let now=100u64;
- let latest=100_000_000-exit_margin;let deadline=u128::from(now+wall);let mut sleeping_until=0;
+ let latest=100_000_000-exit_margin;let mut sleeping_until=0;
  let mut group_storage=Group{continuation:matches!(mode,Mode::Continuation)};
  let mut group=matches!(mode,Mode::GroupChild|Mode::Continuation).then_some(&mut group_storage);
  CPU_NS.store(SETUP,Ordering::Release);

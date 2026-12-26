@@ -17,6 +17,43 @@ use super::{
 };
 
 impl Scheduler {
+    /// Consume up to eight independently retained notifications under the
+    /// caller's existing scheduler gate. A set bit acknowledges that exact
+    /// input, including an already-runnable task. An outstanding dispatch
+    /// or paired completion leaves only that notification with its owner.
+    /// No new runnable queue, grant, or notification record is allocated.
+    pub fn wake_retained_batch(
+        &mut self,
+        intents: &[Option<super::ObjectKey>],
+        now: u64,
+    ) -> Result<u8, Error> {
+        if intents.len() > u8::BITS as usize {
+            return Err(Error::Capacity);
+        }
+        // Reject stale/duplicate entries before changing any peer. The
+        // exclusive gate keeps the thread incarnations stable throughout.
+        for (i, &intent) in intents.iter().enumerate() {
+            let Some(key) = intent else { continue };
+            if intents[..i].contains(&intent) {
+                return Err(Error::Conflict);
+            }
+            let slot = self.thread(key)?;
+            if self.threads[slot].ok_or(Error::Stale)?.state == RunState::Exited {
+                return Err(Error::Stale);
+            }
+        }
+        let mut ack = 0;
+        for (i, &intent) in intents.iter().enumerate() {
+            let Some(key) = intent else { continue };
+            match self.set_runnable(key, true, now) {
+                Ok(()) => ack |= 1 << i,
+                Err(Error::Busy) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(ack)
+    }
+
     /// Validate a frozen owner record against the immutable stop proof before
     /// spending or returning a prepaid turn. Idempotent stop confirmation does
     /// not re-run its callback, so it cannot validate a later record by itself.
@@ -176,6 +213,25 @@ impl CompletionSupply {
     ) -> Result<(), Error> {
         self.check_turn(execution_cpu, turn)?;
         scheduler.complete_completion(execution_cpu, turn, receipt.actual_ns, receipt.finished_ns)
+    }
+
+    /// Validate the paired service measurement before a graph consumer
+    /// charges its business receipt. A missing or reversed service receipt
+    /// must leave the original pair available for an exact retry.
+    pub(crate) fn check_completion_receipt(
+        &self,
+        execution_cpu: usize,
+        turn: CompletionTurn,
+        receipt: CompletionReceipt,
+    ) -> Result<(), Error> {
+        self.check_turn(execution_cpu, turn)?;
+        if receipt.actual_ns == 0 {
+            return Err(Error::NotReady);
+        }
+        if !super::completion_time_valid(turn.started_ns, receipt.finished_ns) {
+            return Err(Error::Range);
+        }
+        Ok(())
     }
 
     fn check_turn(&self, execution_cpu: usize, turn: CompletionTurn) -> Result<(), Error> {

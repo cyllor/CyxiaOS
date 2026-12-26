@@ -27,27 +27,45 @@ const TURN_NS: u64 = 250_000;
 const _: () = assert!(TURN_NS <= WINDOW_RESERVE_NS);
 
 pub(super) const fn admission_reserve_ns() -> u64 {
-    if cfg!(feature = "unified-cpu-pool") {
-        0
-    } else {
-        WINDOW_RESERVE_NS
-    }
+    WINDOW_RESERVE_NS
 }
 
 pub(super) const fn admission_budget_ns(budget_ns: u64) -> u64 {
     budget_ns.saturating_sub(admission_reserve_ns())
 }
 
-// The optional CpuRef candidate still lacks protected inventory. Its
-// explicit feature does not authorize this local adapter by itself.
-#[cfg(feature = "unified-cpu-pool")]
-fn unified_qualification_allows(_slot: usize, _placement: CpuLayout) -> bool {
-    false
+/// One paired dispatch reserves only its own settlement, not the whole
+/// window's service budget.
+pub(super) const fn admission_completion_ns() -> u64 {
+    TURN_NS
 }
 
-#[cfg(not(feature = "unified-cpu-pool"))]
-fn unified_qualification_allows(_slot: usize, _placement: CpuLayout) -> bool {
-    true
+// This native profile has immutable dense slots for one boot. The CPU's
+// sealed MPIDR/context binding and the signed publication epoch are distinct
+// identities. Neither is derived from the other or from a user observation.
+// A topology that allows slot reuse would need a retained instance token.
+#[cfg(feature = "unified-cpu-pool")]
+fn unified_qualification_allows(slot: usize, placement: CpuLayout) -> bool {
+    if slot >= u64::BITS as usize
+        || !super::on_signed_cpu(slot)
+        || !super::is_live_epoch(placement.generation)
+    {
+        return false;
+    }
+    let Some(cpu) = super::context_cpu(slot) else {
+        return false;
+    };
+    let bit = 1u64 << slot;
+    let current = super::signed_layout(placement.generation, slot == 0);
+    current.generation == placement.generation
+        && current.business_mask
+            & current.healthy_mask
+            & placement.business_mask
+            & placement.healthy_mask
+            & bit
+            != 0
+        && super::context_cpu(slot) == Some(cpu)
+        && super::is_live_epoch(placement.generation)
 }
 
 pub(super) fn dispatch(
@@ -62,14 +80,11 @@ pub(super) fn dispatch(
     if out.is_some() {
         return Err(ScheduleError::Busy);
     }
+    #[cfg(feature = "unified-cpu-pool")]
     if !unified_qualification_allows(slot, placement) {
-        return scheduler.dispatch_with_window_headroom(
-            slot,
-            placement,
-            now,
-            maximum_ns,
-            headroom_ns,
-        );
+        // A paired deployment cannot retry through an uncharged turn.
+        // Old grants remain collectible by the original settlement path.
+        return Ok(None);
     }
     let Some(pair) = scheduler.dispatch_with_completion_reserve(
         slot,
@@ -77,7 +92,7 @@ pub(super) fn dispatch(
         now,
         maximum_ns,
         headroom_ns,
-        TURN_NS,
+        admission_completion_ns(),
     )?
     else {
         return Ok(None);

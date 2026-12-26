@@ -281,6 +281,23 @@ fn no_intent_or_unexpired_wait_cannot_make_a_thread_runnable(){
 }
 
 #[test]
+fn concurrent_sleep_and_join_preserve_only_the_unsettled_wake(){
+    let mut g=setup();let child=start(1);
+    g.child_sleep=Some(1);g.join=Some(join());
+    LOCK.set(false);g.wake();
+    assert_eq!(CALLS.get(),1);
+    assert_eq!(g.child_sleep,Some(1));assert!(!g.join.unwrap().ready);
+    LOCK.set(true);g.wake();
+    assert_eq!(CALLS.get(),2);
+    assert_eq!(g.child_sleep,Some(1));assert!(g.join.unwrap().ready);
+    assert_active(child);let parent=dispatch(0).unwrap();
+    settle(child,RunState::Blocked);
+    g.wake();assert_eq!(CALLS.get(),3);assert_eq!(g.child_sleep,None);
+    assert_active(parent);assert_eq!(dispatch(1).unwrap().thread,child.thread);
+    g.wake();assert_eq!(CALLS.get(),3);
+}
+
+#[test]
 fn vfork_signal_cannot_spend_a_parent_dispatch_before_the_loan_ends(){
     for exec in [true,false] {
         let mut g=setup();

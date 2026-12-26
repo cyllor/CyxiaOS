@@ -31,6 +31,7 @@ class FileOwnerColdAck(unittest.TestCase):
                 '[package]\nname="file-owner-cold-ack-host"\nversion="0.1.0"\n'
                 'edition="2024"\n[lib]\npath="harness.rs"\n[dependencies]\n'
                 f'cyxia-kernel-core={{path={json.dumps(str(CORE))}}}\n'
+                f'cyxia-ai-fs={{path={json.dumps(str(ROOT / "crates/ai-fs"))},features=["file-effects"]}}\n'
                 'sha2="=0.10.9"\n[workspace]\n'
             )
             result = subprocess.run(

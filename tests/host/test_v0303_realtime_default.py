@@ -298,6 +298,16 @@ class StartupWaitDiagnostics(unittest.TestCase):
 
 
 class RealtimeDefaultTests(unittest.TestCase):
+    def test_missed_release_is_terminal_even_after_reported_trace_loss(self):
+        missed = ('RT_MISSED', 2, 2_500_000_000, 1)
+        with self.assertRaisesRegex(GuestContractFailure, 'missed RT release'):
+            decode(uart([missed]))
+        events = rows() + [('RT_TRACE_LOST', 2, 1, 0), missed]
+        self.assertTrue(periodic_capture_ready([missed]))
+        self.assertTrue(periodic_job_boundary([missed]))
+        with self.assertRaisesRegex(ValueError, 'missed RT release'):
+            check(events, 'periodic', 'off')
+
     def test_reference_topology_cross_checks_qmp_and_signed_roster(self):
         from tools.verify_v0303_realtime_default import reference_topology
         transcript = reference_qmp()

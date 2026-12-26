@@ -982,3 +982,133 @@ fn carry_requires_an_idle_boundary_and_fresh_guaranteed_successor() {
     assert_eq!(scheduler.window_admission().unwrap().key(), window_key());
     assert_eq!(window_state(&scheduler), (0, 8, 8, 0, 0, 8));
 }
+
+fn shared_window(ledger: WindowLedger<1>) -> Scheduler {
+    let mut s = Scheduler::new_with_shared_window_ledger(profile(), window_key(), ledger).unwrap();
+    s.register_group(key(50)).unwrap();
+    s
+}
+
+fn periodic(budget_ns: u64) -> cyxia_contracts::realtime::PeriodicContract {
+    cyxia_contracts::realtime::PeriodicContract {
+        anchor_ns: 0,
+        period_ns: 1000,
+        deadline_ns: 200,
+        budget_ns,
+        priority: 2,
+    }
+}
+
+#[test]
+fn shared_lower_bound_charges_periodic_parent_once_and_preserves_the_job_limit() {
+    let mut s = shared_window(ledger(14, 40));
+    s.admit(task(1, 6), ALL, 0).unwrap();
+    // Q=4 does not make a nine-unit parent commitment fit the eight free units.
+    assert_eq!(
+        s.stage_realtime(task(2, 9), periodic(4), ALL, 0),
+        Err(Error::Budget)
+    );
+    assert_eq!(s.thread_count(), 1);
+    s.stage_realtime(task(2, 8), periodic(4), ALL, 0).unwrap();
+    s.activate_staged_realtime(ALL.generation, 0).unwrap();
+    assert_eq!(window_state(&s), (0, 14, 14, 0, 0, 14));
+    let d = s.dispatch(0, ALL, 0, 50).unwrap().unwrap();
+    assert_eq!((d.thread, d.reserved_ns), (key(2), 4));
+    assert_eq!(window_state(&s), (0, 14, 10, 4, 4, 14));
+    let d = s.resize_dispatch(d, 2).unwrap();
+    assert_eq!(window_state(&s), (0, 14, 12, 2, 2, 14));
+    s.cancel_unstarted(d, 0).unwrap();
+    assert_eq!(window_state(&s), (0, 14, 14, 0, 0, 14));
+    let d = s.dispatch(0, ALL, 0, 50).unwrap().unwrap();
+    s.complete(d, 3, RunState::Blocked, 3).unwrap();
+    assert_eq!(window_state(&s), (3, 11, 11, 0, 0, 14));
+    s.remove(key(2)).unwrap();
+    assert_eq!(window_state(&s), (3, 6, 6, 0, 0, 14));
+    assert_eq!(s.admit(task(3, 6), ALL, 3), Err(Error::Budget));
+}
+
+#[test]
+fn shared_lower_bound_never_treats_unknown_or_expired_supply_as_rt_credit() {
+    let mut s = shared_window(unknown_ledger(60, 70));
+    assert_eq!(
+        s.admit_realtime(task(1, 8), periodic(8), ALL, 0),
+        Err(Error::NotReady)
+    );
+    let mut s = shared_window(ledger(6, 10));
+    s.admit(task(1, 6), ALL, 0).unwrap();
+    assert_eq!(
+        s.admit_realtime(task(2, 8), periodic(8), ALL, 0),
+        Err(Error::Budget)
+    );
+    s.remove(key(1)).unwrap();
+    s.admit_realtime(task(2, 6), periodic(6), ALL, 0).unwrap();
+    assert_eq!(s.dispatch(0, ALL, 1000, 6), Ok(None));
+    // Both accepted parents count towards cumulative admissions, even after removal.
+    assert_eq!(window_state(&s), (0, 6, 6, 0, 0, 12));
+    let next = next_window_key(2);
+    s.carry_window_promises(
+        window_key(),
+        next,
+        window_ledger_for(next, 6),
+        &[key(2)],
+        1000,
+    )
+    .unwrap();
+    let d = s.dispatch(0, ALL, 1000, 6).unwrap().unwrap();
+    assert_eq!(d.reason, DispatchReason::Realtime);
+    s.complete(d, 5, RunState::Blocked, 1005).unwrap();
+    assert_eq!(window_state(&s), (5, 1, 1, 0, 0, 0));
+}
+
+#[test]
+fn shared_lower_bound_prepays_completion_atomically_and_keeps_it_until_settled() {
+    use cyxia_prototype::domains::tasks::ExecutionStop;
+    let mut s = shared_window(ledger(10, 18));
+    s.admit_realtime(task(1, 8), periodic(8), ALL, 0).unwrap();
+    assert_eq!(
+        s.dispatch_with_completion_reserve(0, ALL, 0, 5, 0, 3),
+        Ok(None)
+    );
+    assert_eq!(s.active(0), None);
+    assert_eq!(window_state(&s), (0, 8, 8, 0, 0, 8));
+    let p = s
+        .dispatch_with_completion_reserve(0, ALL, 0, 5, 0, 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(window_state(&s), (0, 10, 3, 7, 7, 10));
+    s.confirm_dispatch_stopped(p.completion(), |_| Ok(ExecutionStop::Returned))
+        .unwrap();
+    let turn = s.begin_completion(0, p.completion(), ALL, 4).unwrap();
+    s.settle_dispatch(p.dispatch(), 4, RunState::Blocked, 4, true)
+        .unwrap();
+    assert_eq!(window_state(&s), (4, 6, 4, 2, 2, 10));
+    assert_eq!(s.complete_completion(0, turn, 0, 5), Err(Error::NotReady));
+    assert_eq!(s.remove(key(1)), Err(Error::Busy));
+    assert_eq!(window_state(&s), (4, 6, 4, 2, 2, 10));
+    s.complete_completion(0, turn, 1, 5).unwrap();
+    assert_eq!(s.complete_completion(0, turn, 1, 5), Err(Error::Stale));
+    assert_eq!(window_state(&s), (5, 4, 4, 0, 0, 10));
+}
+
+#[test]
+fn shared_lower_bound_returns_only_unused_service_on_proven_cancellation() {
+    use cyxia_prototype::domains::tasks::ExecutionStop;
+    let mut s = shared_window(ledger(10, 16));
+    s.admit(task(1, 8), ALL, 0).unwrap();
+    let p = s
+        .dispatch_with_completion_reserve(0, ALL, 0, 6, 0, 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        s.release_unused_completion(p.dispatch(), p.completion()),
+        Err(Error::NotReady)
+    );
+    assert_eq!(window_state(&s), (0, 10, 2, 8, 8, 10));
+    s.confirm_dispatch_stopped(p.completion(), |_| Ok(ExecutionStop::NotEntered))
+        .unwrap();
+    s.release_unused_completion(p.dispatch(), p.completion())
+        .unwrap();
+    s.cancel_unstarted(p.dispatch(), 0).unwrap();
+    assert_eq!(window_state(&s), (0, 8, 8, 0, 0, 10));
+    s.admit(task(2, 2), ALL, 0).unwrap();
+}

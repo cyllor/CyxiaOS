@@ -21,3 +21,12 @@ fn deadline_monotonic() {
         Err(ClockError::Overflow)
     );
 }
+
+#[test]
+fn late_interrupt_keeps_phase_and_skips_all_missed_periods() {
+    assert_eq!(next_deadline(100, 10, 206), Ok(210));
+    assert_eq!(next_deadline(100, 10, 210), Ok(220));
+    assert_eq!(next_deadline(0, 3, u64::MAX - 1), Ok(u64::MAX));
+    assert_eq!(next_deadline(0, 3, u64::MAX), Err(ClockError::Overflow));
+    assert_eq!(next_deadline(1, 0, 1), Err(ClockError::Invalid));
+}

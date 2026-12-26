@@ -2,8 +2,11 @@
 //! belong to the CPU0 foreground owner for the lifetime of this boot.
 
 use super::{
-    E_AUTH, EFAULT, NativeRole, ROLE_COUNT, copy_window::VerifiedSpan, now_ns, role_asid,
-    role_loader::registered_role_abi, signed_resident::SignedCaller,
+    E_AUTH, EFAULT, Identity, NativeRole, ROLE_COUNT,
+    copy_window::VerifiedSpan,
+    now_ns, role_asid,
+    role_loader::{registered_role_abi, role_stop_verified},
+    signed_resident::SignedCaller,
 };
 #[cfg(feature = "v040-ipc-wait-bridge-trial")]
 use cyxia_kernel_core::security::ipc_wait_bridge_v040::RecvWaitBridge;
@@ -12,8 +15,8 @@ use cyxia_kernel_core::security::ipc_wait_v040::{TerminalReason, WaitState};
 use cyxia_kernel_core::{
     control_plane::control_rpc_v1::Error,
     security::{
-        Error as SecurityError,
-        ipc_receive_v3::{DirectionalEndpoint, Endpoint, PAYLOAD_BYTES},
+        Error as SecurityError, cap_creation_audit_v1 as audit,
+        ipc_receive_v3::{DirectionalEndpoint, Endpoint, Message, PAYLOAD_BYTES, ReceiveTicket},
         syscall::{ObjectObservation, Syscall, TASK_QUERY_BY_CAP, query_admission},
         syscall_v3::{
             ABI_VERSION, READ_VECTOR_HEADER_BYTES, READ_VECTOR_REPLY_MAX, READ_VECTOR_REQUEST_MAX,
@@ -50,10 +53,34 @@ struct Route {
     // This endpoint owns one dedicated completion credit. Reserve and ACK
     // mutate it in the same CPU0 turn that changes the receive slot.
     completion_held: bool,
+    custody: RouteCustody,
     // Candidate one-slot wait state for the blocking recv_seq path. It is
     // part of the CPU0-owned route, never a second queue or an ABI field.
     #[cfg(feature = "v040-ipc-wait-bridge-trial")]
     wait: RecvWaitBridge<1, 1>,
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    pending_send: Option<PendingSend>,
+}
+
+// The boot roster never reopens a fenced route. A protected slot in the
+// same Services charge retains each exact liability after supervisor handoff.
+// DONE may coexist with a newer head. RESERVED still names the current head.
+#[derive(Default)]
+struct RouteCustody {
+    stopped: Option<Identity>,
+    receive: Option<(ReceiveTicket, bool)>,
+    head: Option<Message>,
+}
+
+// The fixed sender has at most one stopped SVC. The route owns its bounded
+// continuation until that SVC resumes or its holder exits. No user borrow
+// or kernel stack survives the yield. The queue remains the only admission
+// and deduplication authority.
+#[cfg(feature = "v040-ipc-wait-bridge-trial")]
+struct PendingSend {
+    args: [u64; 6],
+    bytes: [u8; PAYLOAD_BYTES],
+    timed_out: bool,
 }
 
 impl Route {
@@ -80,14 +107,34 @@ impl Route {
         None
     }
 
+    // Only the original sender can consume a newly vacant slot. Check the
+    // deadline before a dequeue too, so a late dequeue cannot erase expiry.
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    fn sender_deadline(&mut self, now: u64) -> Option<u64> {
+        let send = self.pending_send.as_mut()?;
+        if send.timed_out || self.queue.pending() == 0 {
+            return None;
+        }
+        let deadline = send.args[4];
+        if now >= deadline {
+            send.timed_out = true;
+            return None;
+        }
+        Some(deadline)
+    }
+
     fn fence(&mut self, departed: usize) -> Result<(), Error> {
         self.queue.fence();
         #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
         let _ = departed;
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        if departed == self.sender || !self.pending_send.as_ref().is_some_and(|s| s.timed_out) {
+            self.pending_send = None;
+        }
         // Once credit was taken, recovery owns the ticket and any completion
         // evidence, including a copy that faulted before DONE.
         #[cfg(feature = "v040-ipc-wait-bridge-trial")]
-        if !self.completion_held {
+        if !self.completion_held && self.custody.receive.is_none() {
             // A sender exit closes the queue but cannot replace a timeout
             // already selected for a live receiver. Its own exit retires it.
             if departed == self.sender
@@ -102,13 +149,160 @@ impl Route {
         }
         Ok(())
     }
+
+    /// Only the metered, stopped-role recovery step may take this route.
+    /// Both endpoints are synchronous under the same foreground owner. No
+    /// user span survives a turn, and a fence prevents any future copy/ACK.
+    fn recover(&mut self, stopped: Identity) -> Result<(), Error> {
+        if self.completion_held {
+            if self.custody.receive.is_some() {
+                return Err(Error::Conflict);
+            }
+            let epoch = self.queue.endpoint().generation;
+            self.queue.recover_receive(|ticket, done| {
+                if ticket.message().endpoint_generation() != epoch {
+                    return Err(Error::Stale);
+                }
+                self.custody.stopped = Some(stopped);
+                self.custody.receive = Some((ticket, done));
+                Ok(())
+            })?;
+            // Transfer before returning the native credit. A copied wait's
+            // original unacknowledged fact stays with the supervisor in
+            // this permanently closed route. Never fabricate a consumer ACK.
+            self.completion_held = false;
+            #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+            if matches!(self.custody.receive, Some((_, false))) {
+                self.wait.retire_fenced_receive(&self.queue)?;
+            }
+        }
+        if self.queue.pending() != 0 {
+            self.queue.recover_head(|head| {
+                if self.custody.head.is_some()
+                    || matches!(&self.custody.receive, Some((ticket, false)) if ticket.message() != head)
+                {
+                    return Err(Error::Conflict);
+                }
+                self.custody.stopped.get_or_insert(stopped);
+                self.custody.head = Some(*head);
+                Ok(())
+            })?;
+        }
+        self.queue.drained().then_some(()).ok_or(Error::Busy)
+    }
 }
+
+/// One latest wait per signed role, read only from a stopped guest. The
+/// CPU0 owner supplies the same timestamps it already used for admission
+/// and selection. No user address, payload, raw capability or extra timer
+/// read is retained. Nothing here can cause a wake, grant or completion.
+#[cfg(feature = "v040-ipc-wait-bridge-trial")]
+mod wait_observation {
+    use super::{BLOCKED, IPC_RECV_CAP, IPC_SEND_CAP, ROLE_COUNT};
+    use core::sync::atomic::{AtomicU64, Ordering};
+
+    const WRITING: u64 = 1;
+    const PARKED: u64 = 2;
+    const ELIGIBLE: u64 = 3;
+    const RETRIED: u64 = 4;
+    const RETRIED_WITHOUT_SAMPLE: u64 = 5;
+
+    // State, overwritten, boot/endpoint epoch, holder generation, direction,
+    // roster route, request seq, deadline, park, first eligibility check,
+    // actual SVC retry, returned result. Only RETRIED has all three times.
+    type Row = [AtomicU64; 12];
+    #[used]
+    #[unsafe(export_name = "V040_SIGNED_IPC_WAITS")]
+    pub(super) static ROWS: [Row; ROLE_COUNT] =
+        [const { [const { AtomicU64::new(0) }; 12] }; ROLE_COUNT];
+
+    pub(super) fn eligible(index: usize, now: u64) {
+        if let Some(row) = ROWS.get(index)
+            && row[0].load(Ordering::Relaxed) == PARKED
+        {
+            row[9].store(now, Ordering::Relaxed);
+            row[0].store(ELIGIBLE, Ordering::Release);
+        }
+    }
+
+    pub(super) fn observe(
+        index: usize,
+        epoch: u64,
+        generation: u64,
+        send: bool,
+        args: [u64; 6],
+        now: u64,
+        result: i64,
+    ) {
+        let (base, seq, deadline, flags) = if send {
+            (IPC_SEND_CAP, args[3], args[4], args[5])
+        } else {
+            (IPC_RECV_CAP, args[5], args[3], args[4])
+        };
+        if flags != 0 || args[0] >> 32 != epoch {
+            return;
+        }
+        // Objects::permits already resolved the selector in this namespace.
+        let Some(route) = (args[0] as u32).checked_sub(base) else {
+            return;
+        };
+        let key = [
+            epoch,
+            generation,
+            if send { 1 } else { 2 },
+            u64::from(route),
+            seq,
+            deadline,
+        ];
+        let row = &ROWS[index];
+        let state = row[0].load(Ordering::Relaxed);
+        let pending = matches!(state, PARKED | ELIGIBLE)
+            && row[2..8]
+                .iter()
+                .zip(key)
+                .all(|(v, k)| v.load(Ordering::Relaxed) == k);
+        if result == BLOCKED && !pending {
+            // One serialized writer. Mark replacement before changing any
+            // identity fields, so a stop mid-update is visibly incomplete.
+            row[0].swap(WRITING, Ordering::AcqRel);
+            let lost = row[1].load(Ordering::Relaxed);
+            row[1].store(
+                lost.saturating_add(u64::from(state != 0)),
+                Ordering::Relaxed,
+            );
+            for (cell, value) in row[2..8].iter().zip(key) {
+                cell.store(value, Ordering::Relaxed);
+            }
+            row[8].store(now, Ordering::Relaxed);
+            for cell in &row[9..] {
+                cell.store(0, Ordering::Relaxed);
+            }
+            row[0].store(PARKED, Ordering::Release);
+        } else if result != BLOCKED && pending {
+            row[10].store(now, Ordering::Relaxed);
+            row[11].store(result as u64, Ordering::Relaxed);
+            let phase = if state == ELIGIBLE {
+                RETRIED
+            } else {
+                RETRIED_WITHOUT_SAMPLE
+            };
+            row[0].store(phase, Ordering::Release);
+        }
+    }
+}
+
+#[cfg(feature = "v040-ipc-wait-bridge-trial")]
+pub(super) const WAIT_OBSERVATION_BYTES: usize = core::mem::size_of_val(&wait_observation::ROWS);
+#[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+pub(super) const WAIT_OBSERVATION_BYTES: usize = 0;
 
 pub(super) struct Objects {
     epoch: u64,
     members: [NativeRole; ROLE_COUNT],
     task_query_mask: u8,
-    revoked_task_query: [Option<u64>; ROLE_COUNT],
+    // Exactly one precharged protected receipt for every possible leaf.
+    // It is also the denial gate. No ordinary audit queue is needed to stop.
+    revoked_task_query: [Option<audit::AuditRecord>; ROLE_COUNT],
     routes: [Option<Route>; MAX_ROUTES],
 }
 
@@ -154,8 +348,11 @@ impl Objects {
                     receiver,
                     queue,
                     completion_held: false,
+                    custody: RouteCustody::default(),
                     #[cfg(feature = "v040-ipc-wait-bridge-trial")]
                     wait: RecvWaitBridge::new(boot_epoch),
+                    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+                    pending_send: None,
                 });
                 slot += 1;
             }
@@ -201,7 +398,20 @@ impl Objects {
             Syscall::SubmitReadVector => self.vector(caller, call.args, now),
             _ => Err(E_AUTH),
         };
-        result.unwrap_or_else(|errno| errno)
+        let result = result.unwrap_or_else(|errno| errno);
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        if matches!(call.operation, Syscall::IpcSend | Syscall::IpcRecv) {
+            wait_observation::observe(
+                index,
+                self.epoch,
+                caller.member.actor.generation,
+                call.operation == Syscall::IpcSend,
+                call.args,
+                now,
+                result,
+            );
+        }
+        result
     }
 
     /// Retain queued messages and receive receipts in the closed endpoint.
@@ -216,15 +426,49 @@ impl Objects {
         Ok(())
     }
 
-    /// One stopped SVC per fixed roster role. Only a still-empty enrolled
-    /// receive can suppress a turn. No task or notification slot is added.
-    pub(super) fn receive_parked(&mut self, index: usize, now: u64) -> bool {
-        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
-        return self
+    /// The scheduler's stop proof is distinct from merely fencing a queue.
+    /// A restarted role has no grants on the old routes and cannot take an
+    /// earlier holder's outstanding ticket.
+    pub(super) fn recover_stopped(&mut self, index: usize, old: NativeRole) -> Result<(), Error> {
+        let member = self.members.get(index).ok_or(Error::Stale)?;
+        if !role_stop_verified(index, old.actor) {
+            return Err(Error::Stale);
+        }
+        let mut related = self
             .routes
             .iter_mut()
             .flatten()
-            .any(|route| route.receiver == index && route.parked_until(now).is_some());
+            .filter(|route| route.sender == index || route.receiver == index);
+        if *member != old {
+            return if member.actor.id == old.actor.id
+                && member.actor.generation < old.actor.generation
+                && related.all(|route| route.queue.drained())
+            {
+                Ok(())
+            } else {
+                Err(Error::Stale)
+            };
+        }
+        for route in related {
+            route.recover(old.actor)?;
+        }
+        Ok(())
+    }
+
+    /// One stopped SVC per fixed roster role. Both empty receives and full
+    /// sends share the resident eligibility check and the same physical timer.
+    pub(super) fn receive_parked(&mut self, index: usize, now: u64) -> bool {
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        {
+            let parked = self.routes.iter_mut().flatten().any(|route| {
+                route.receiver == index && route.parked_until(now).is_some()
+                    || route.sender == index && route.sender_deadline(now).is_some()
+            });
+            if !parked {
+                wait_observation::eligible(index, now);
+            }
+            parked
+        }
         #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
         {
             let _ = (index, now);
@@ -242,7 +486,7 @@ impl Objects {
             .routes
             .iter_mut()
             .flatten()
-            .filter_map(|r| r.parked_until(now))
+            .filter_map(|r| r.parked_until(now).or_else(|| r.sender_deadline(now)))
             .min();
         #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
         {
@@ -315,17 +559,46 @@ impl Objects {
         if args[1] != self.epoch {
             return Err(Error::Stale as i64);
         }
-        let receipt = &mut self.revoked_task_query[index];
-        match *receipt {
-            Some(request) if request == args[2] => Ok(0),
-            Some(_) => Err(Error::Stale as i64),
-            None => {
-                // The catalog grants a leaf. Nothing can derive from it;
-                // this update is both the deny gate and the revoke receipt.
-                *receipt = Some(args[2]);
+        let actor = self.members[index].actor;
+        let scope = audit::AuditScope {
+            domain: u64::from(SYSTEM_GROUP),
+            scope_id: args[0],
+        };
+        if let Some(record) = &self.revoked_task_query[index] {
+            let observer = audit::AuditObserver { actor, scope };
+            let fact = record.project_for(&observer).ok_or(Error::Stale as i64)?;
+            return if fact.object == actor
+                && fact.epoch == self.epoch
+                && fact.decision == audit::AuditDecision::Allow
+                && fact.result == audit::AuditResult::Revoked
+                && record.detail.raw_payload == args[2]
+            {
                 Ok(0)
-            }
+            } else {
+                Err(Error::Stale as i64)
+            };
         }
+        // These eight boot-local slots are append-only, even on role
+        // retirement. Event order belongs to CPU0, independent of the
+        // caller's request number. A task leaf names the caller's own task.
+        let record = audit::AuditRecord {
+            event_id: self.revoked_task_query.iter().flatten().count() as u64 + 1,
+            actor,
+            object: actor,
+            scope,
+            epoch: self.epoch,
+            decision: audit::AuditDecision::Allow,
+            result: audit::AuditResult::Revoked,
+            retention: audit::RetentionClass::Critical,
+            detail: audit::AuditDetail {
+                raw_payload: args[2],
+            },
+        };
+        if !record.is_well_formed() {
+            return Err(E_AUTH);
+        }
+        self.revoked_task_query[index] = Some(record);
+        Ok(0)
     }
 
     fn route_slot(&self, index: usize, capability: u64, send: bool) -> Option<usize> {
@@ -360,21 +633,47 @@ impl Objects {
     }
 
     fn send(&mut self, caller: &SignedCaller, args: [u64; 6], now: u64) -> Result<i64, i64> {
-        let (route, true) = self.route(caller.index, args[0], true)? else {
-            return Err(Error::Stale as i64);
-        };
+        let (route, peer_registered) = self.route(caller.index, args[0], true)?;
         // Bit0 selects nonblocking; the frozen ABI allows no other bit here.
         if args[5] & !1 != 0 {
             return Err(Error::Unsupported as i64);
         }
-        let mut buffer = [0; PAYLOAD_BYTES];
         let count = args[2] as usize;
-        let payload = &mut buffer[..count];
-        if count != 0 {
+        let mut buffer = [0; PAYLOAD_BYTES];
+        let payload = buffer.get_mut(..count).ok_or(Error::Format as i64)?;
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        let resumed = if let Some(send) = &route.pending_send {
+            if send.args != args {
+                return Err(Error::Conflict as i64);
+            }
+            if route.sender_deadline(now).is_some() {
+                return Ok(BLOCKED);
+            }
+            let pending = route.pending_send.take().ok_or(Error::Conflict as i64)?;
+            if pending.timed_out {
+                return Err(Error::Timeout as i64);
+            }
+            payload.copy_from_slice(&pending.bytes[..count]);
+            true
+        } else {
+            false
+        };
+        #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+        let resumed = false;
+        if !peer_registered {
+            return Err(Error::Stale as i64);
+        }
+        if !resumed && count != 0 {
             VerifiedSpan::verify_signed(caller, args[1], count, false)?.copy_in(payload)?;
         }
-        // Resolve an already-due empty wait before a later send can hide
-        // that fact. A previously queued head still wins over the timer.
+        // Input copy can cross the deadline. Sample again at the queue
+        // gate before publishing a message or arming a full-queue wait.
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        let now = if route.wait.current_receive().is_some() || args[5] == 0 {
+            now.max(now_ns())
+        } else {
+            now
+        };
         #[cfg(feature = "v040-ipc-wait-bridge-trial")]
         let _ = route.parked_until(now);
         let accepted = route
@@ -389,8 +688,14 @@ impl Objects {
                 now,
             )
             .map_err(|error| error as i64)?;
-        // A blocking sender with a full queue yields and retries the same
-        // request after the receiver frees space (or times out).
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        if !accepted {
+            route.pending_send = Some(PendingSend {
+                args,
+                bytes: buffer,
+                timed_out: false,
+            });
+        }
         Ok(if accepted { 0 } else { BLOCKED })
     }
 
@@ -515,6 +820,11 @@ impl Objects {
         let exact = out
             .copy_out_and_check(ticket.message().bytes())
             .unwrap_or(false);
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        if route.pending_send.is_some() {
+            // The slot only becomes vacant at finish_copy, after copyout.
+            let _ = route.sender_deadline(now.max(now_ns()));
+        }
         let copied = route.queue.finish_copy(ticket, exact);
         #[cfg(feature = "v040-ipc-wait-bridge-trial")]
         if let Ok(len) = copied

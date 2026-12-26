@@ -28,7 +28,10 @@ else:
 CASES = ("cpu0-rt", "migration")
 ROOTS = ("0", "1", "2", "3")
 PROGRESS_SYMBOL = "V0303_SIGNED_POOL_PROGRESS"
+TRANSFER_SYMBOL = "V040_SIGNED_POOL_TRANSFERS"
 ROW = struct.Struct("<8Q")
+TRANSFER = struct.Struct("<10Q")
+PAIRS = tuple((a, b) for a in range(4) for b in range(4) if a != b)
 PERIOD, PHASE, DEADLINE, BUDGET = 2_000_000_000, 1_000_000_000, 1_800_000_000, 30_000_000
 TERMS = 16_384
 SUM = TERMS * (TERMS + 1) // 2
@@ -44,7 +47,7 @@ def plan(cases, *, domain_budget_trial=False):
             "control_plane": "off", "profile": "REF-A53-QEMU-4", "terms": TERMS,
             "cpu0_rt": {"manifest_version": 2, "minimum_jobs": rt.MINIMUM_JOBS, **RT_POLICY},
             "migration": {"snapshots": 2, "roots": 4, "required_cpu_mask_per_root": 15,
-                          "requires_bidirectional_cpu0": True},
+                          "requires_bidirectional_cpu0": True, "directed_pairs": len(PAIRS)},
             "timeout_seconds": rt.TIMEOUT_SECONDS, "hardware_qualification": False,
             "formal_verdict": False}
 
@@ -58,12 +61,14 @@ def compile_workload(rustc, output, case):
     if case == "cpu0-rt":
         return rt.compile_periodic_business(rustc, output, TERMS, PERIOD)
     require(case == "migration", "unknown CPU pool workload")
-    # Keep a register and stack copy of one counter over timer and Yield
-    # returns. Exclusive access guards a checksum iteration. A duplicate
-    # entry or a stale context leaves a sticky error word before trapping.
+    # Check scalar and vector state, FP controls and flags across Yield.
+    # Word 3 counts verified returns. A duplicate entry or a stale context
+    # leaves a sticky error word before trapping.
     source = f'''#![no_std]
 core::arch::global_asm!(r#"
 .section .text
+.arch_extension fp
+.arch_extension simd
 .global _start
 _start:
     sub sp, sp, #64
@@ -99,6 +104,14 @@ _start:
     add x21, x21, #1
     str x21, [x19, #8]
     stlr xzr, [x25]
+    mov v0.d[0], x21
+    mvn x27, x21
+    mov v31.d[1], x27
+    and x27, x21, #3
+    lsl x27, x27, #22
+    msr fpcr, x27
+    and x27, x21, #31
+    msr fpsr, x27
     mov x0, #0
     mov x1, #0
     mov x2, #0
@@ -107,6 +120,22 @@ _start:
     mov x5, #0
     mov x8, #2
     svc #0
+    mov x27, v0.d[0]
+    cmp x27, x21
+    b.ne 3f
+    mov x27, v31.d[1]
+    mvn x27, x27
+    cmp x27, x21
+    b.ne 3f
+    mrs x27, fpcr
+    and x28, x21, #3
+    cmp x27, x28, lsl #22
+    b.ne 3f
+    mrs x27, fpsr
+    and x28, x21, #31
+    cmp x27, x28
+    b.ne 3f
+    str x21, [x19, #24]
     b 1b
 3:
     str x26, [x19, #56]
@@ -126,6 +155,10 @@ def probe_locations(kernel, case):
         require(record["size"] == len(ROOTS) * ROW.size and record["pa"] % 8 == 0,
                 "invalid stopped scheduler witness extent")
         locations["progress"] = {"pa": record["pa"], "size": record["size"]}
+        record = rt.symbol(raw, TRANSFER_SYMBOL, loads)
+        require(record["size"] == len(PAIRS) * TRANSFER.size and record["pa"] % 8 == 0,
+                "invalid settled CPU transfer extent")
+        locations["transfers"] = {"pa": record["pa"], "size": record["size"]}
     intervals = sorted((loc["pa"], loc["pa"] + loc["size"]) for loc in locations.values())
     require(all(a[1] <= b[0] for a, b in zip(intervals, intervals[1:])),
             "probe addresses overlap")
@@ -139,7 +172,10 @@ def computation(raw, migration):
             and count > 0 and 0 < iteration <= TERMS and error == 0,
             "EL0 computation, saved context or reentry check failed")
     if migration:
-        require(wake == 0 and owner in (0, 1), "invalid GENERAL probe lock or ABI")
+        require(0 < wake <= count <= wake + 1 and owner in (0, 1),
+                "invalid GENERAL probe lock or missing FP/SIMD return")
+        return {"completed": count, "sum": total, "context_returns": wake,
+                "iteration": iteration, "inside_checksum": bool(owner)}
     else:
         require(wake > 0 and owner == 0, "invalid periodic sleep evidence")
     return {"completed": count, "sum": total, "wake_ns": wake, "iteration": iteration,
@@ -199,6 +235,41 @@ def pool_rows(raw, epoch):
     return result
 
 
+def direct_transfers(snapshots, first, last, epoch):
+    """Read only committed rows. A stop may interrupt an unpublished writer."""
+    require(all(len(item["transfers"]) == len(PAIRS) * TRANSFER.size for item in snapshots),
+            "truncated directed transfers")
+    before, after = (TRANSFER.iter_unpack(item["transfers"]) for item in snapshots)
+    result, incarnations, sources, destinations = [], {}, set(), set()
+    counts = [0] * len(ROOTS)
+    for pair, previous, record in zip(PAIRS, before, after):
+        gen, root, src, dst, src_gen, dst_gen, old_seq, seq, cost, reserved = record
+        require(gen == epoch and (src, dst) == pair and root < len(ROOTS),
+                "missing direct transfer or wrong boot")
+        for cpu, stamp in ((src, src_gen), (dst, dst_gen)):
+            require(0 < stamp <= len(ROOTS) and incarnations.setdefault(cpu, stamp) == stamp,
+                    "stale CPU incarnation")
+        require(0 < old_seq < seq <= last[root]["sequence"] and old_seq not in sources
+                and (seq != last[root]["sequence"] or dst == last[root]["last_cpu"])
+                and seq not in destinations and 0 < cost <= reserved <= rt.NATIVE_TURN_NS
+                and cost <= last[root]["cpu_ns"], "invalid source or target dispatch")
+        sources.add(old_seq)
+        destinations.add(seq)
+        counts[root] += 1
+        require(counts[root] <= last[root]["migrations"], "more direct moves than exchanges")
+        if previous[0]:
+            mask = (1 << src) | (1 << dst)
+            require(record == previous and seq <= first[root]["sequence"]
+                    and first[root]["cpu_mask"] & mask == mask,
+                    "committed transfer changed or preceded its dispatch")
+        result.append({"generation": gen, "root": root, "source": src, "target": dst,
+                       "source_incarnation": src_gen, "target_incarnation": dst_gen,
+                       "source_sequence": old_seq, "target_sequence": seq,
+                       "cpu_ns": cost, "reserved_ns": reserved})
+    require(len(set(incarnations.values())) == len(ROOTS), "aliased CPU incarnations")
+    return result
+
+
 def check_migration(snapshots, epoch):
     first, last = (pool_rows(snapshot["progress"], epoch) for snapshot in snapshots)
     for slot, (before, after) in enumerate(zip(first, last)):
@@ -209,6 +280,7 @@ def check_migration(snapshots, epoch):
             require(row["probe"]["completed"] <= row["turns"] + 1, "duplicate EL0 execution")
         require(all(after[key] > before[key] for key in ("turns", "cpu_ns", "sequence"))
                 and after["probe"]["completed"] > before["probe"]["completed"]
+                and after["probe"]["context_returns"] > before["probe"]["context_returns"]
                 and after["cpu_mask"] & before["cpu_mask"] == before["cpu_mask"]
                 and after["migrations"] >= before["migrations"],
                 "a GENERAL root stopped progressing or lost execution history")
@@ -218,7 +290,8 @@ def check_migration(snapshots, epoch):
             "every logical root must settle on CPU0 and all three peers")
     require(any(end["migrations"] > start["migrations"] for start, end in zip(first, last)),
             "no migration between stopped samples")
-    return {"initial": first, "roots": last}
+    return {"initial": first, "roots": last,
+            "transfers": direct_transfers(snapshots, first, last, epoch)}
 
 
 def check_guest(case, events, snapshots):
@@ -228,7 +301,7 @@ def check_guest(case, events, snapshots):
                 and all(type(cell) is int and 0 <= cell < 1 << 64 for cell in row[1:])
                 for row in events), "invalid UART event")
     migration = case == "migration"
-    keys = set(ROOTS) | ({"progress"} if migration else set())
+    keys = set(ROOTS) | ({"progress", "transfers"} if migration else set())
     require(len(snapshots) == (2 if migration else 1)
             and all(set(item) == keys for item in snapshots), "missing stopped guest evidence")
 
@@ -260,13 +333,13 @@ def check_guest(case, events, snapshots):
 
 def periodic_boundary(events):
     trace = [row[0] for row in events if row[0].startswith("RT_")]
-    if any(label in trace for label in ("RT_TAIL", "RT_STOP", "RT_TRACE_LOST")):
+    if any(label in trace for label in ("RT_TAIL", "RT_STOP", "RT_TRACE_LOST", "RT_MISSED")):
         return True
     return (trace.count("RT_COMPLETE") >= rt.MINIMUM_JOBS and trace[-1] == "RT_COMPLETE"
             and sum(row[0] == "V020_SIGNED_BUSINESS_PROGRESS" for row in events) >= 3)
 
 
-def migration_ready(raw, first):
+def migration_ready(raw, first, transfers):
     """An active read can request a stop but cannot replace a stopped sample."""
     require(len(raw) == ROW.size * len(ROOTS), "short active progress read")
     rows = list(ROW.iter_unpack(raw))
@@ -274,7 +347,9 @@ def migration_ready(raw, first):
         return True
     if first is None:
         return all(row[0] >= 2 for row in rows)
-    return (all(row[2] == 15 for row in rows)
+    require(len(transfers) == len(PAIRS) * TRANSFER.size, "short active transfer read")
+    return (all(move[0] for move in TRANSFER.iter_unpack(transfers))
+            and all(row[2] == 15 for row in rows)
             and any(row[4] > before[4] for row, before in zip(rows, ROW.iter_unpack(first)))
             and all(row[0] >= before[0] + 2
                     for row, before in zip(rows, ROW.iter_unpack(first))))
@@ -325,7 +400,9 @@ def observe(qmp, directory, locations, case, deadline):
                 if reports >= max(3, sampled + 1):
                     sampled = reports
                     ready = migration_ready(dump("progress", "active-progress.bin"),
-                                            snapshots[0]["progress"] if snapshots else None)
+                                            snapshots[0]["progress"] if snapshots else None,
+                                            dump("transfers", "active-transfers.bin")
+                                            if snapshots else None)
             if ready:
                 sample = freeze_complete_capture(qmp, read_serial, decoder, snapshot, deadline)
                 if case == "cpu0-rt":
@@ -361,7 +438,7 @@ def stopped_inventory(transcript, serial, events, locations, case):
             if command == "pmemsave":
                 args = msg["arguments"]
                 name = Path(args["filename"]).name
-                if name == "active-progress.bin" and case == "migration":
+                if name in ("active-progress.bin", "active-transfers.bin") and case == "migration":
                     continue
                 loc = next((g[name] for g in groups if name in g), None)
                 require(stopped and loc and args.get("val") == loc["pa"]

@@ -63,6 +63,77 @@ fn target() -> RestoreTarget {
     }
 }
 
+#[test]
+fn checkpoint_keeps_the_consumption_boundary_even_after_the_collector_is_gone() {
+    use cyxia_kernel_core::security::checkpoint_cut_v040::{
+        CutEdge, ReplayDenial, ReplayDomain, ReplayManifest,
+    };
+
+    let build = |consumed| {
+        let participants = [1, 2].map(|owner| CutParticipant {
+            owner,
+            generation: 3,
+            required_admitted: 1,
+        });
+        let mut collector = CutCollector::new(CUT_EPOCH, &participants).unwrap();
+        collector
+            .add_edge(CutEdge {
+                source_owner: 1,
+                target_owner: 2,
+                source_seq: 1,
+                target_consumed_seq: consumed,
+                notify_key: 61,
+            })
+            .unwrap();
+        for participant in participants {
+            collector
+                .collect(owner_cut(participant.owner, participant.generation))
+                .unwrap();
+        }
+        let CutDecision::Committed(cut) = collector.try_commit() else {
+            panic!("closed cut");
+        };
+        let mut coordinator = CheckpointCoordinator::new(ROOT).unwrap();
+        coordinator.prepare(Some(&cut), &request(&[1, 2])).unwrap();
+        coordinator
+            .commit(21, &commit_request(ROOT + 1, &[]))
+            .unwrap()
+    };
+    let pending = build(0);
+    let consumed = build(1);
+    assert_ne!(
+        pending, consumed,
+        "different pending notifications collapsed at commit"
+    );
+    let auth = RestoreAuthorization {
+        authorization_id: 1,
+        authorization_epoch: 11,
+        target: target(),
+        allowed_scope: RESTORE_ALL,
+    };
+    let replay = |checkpoint| {
+        let plan = RestorePlan::plan(checkpoint, &target(), Some(&auth)).unwrap();
+        ReplayManifest::new(
+            plan.cut(),
+            CUT_EPOCH,
+            ReplayDomain::isolated_read_only(4),
+            &[],
+            &[],
+        )
+        .unwrap()
+    };
+    let mut restored = replay(&pending);
+    assert_eq!(restored.notify_dependency(61).unwrap().source_seq, 1);
+    assert_eq!(
+        restored.notify_dependency(61),
+        Err(ReplayDenial::AlreadyNotified)
+    );
+    assert_eq!(
+        replay(&consumed).notify_dependency(61),
+        Err(ReplayDenial::DependencyConsumed)
+    );
+}
+
 fn request(
     required_owners: &[u64],
 ) -> cyxia_kernel_core::security::checkpoint_plan_v040::CheckpointPrepareRequest<'_> {
@@ -134,6 +205,7 @@ fn prepare_freezes_cut_identity_owner_set_and_budgets() {
     assert_eq!(intent.owners(), cut.owners());
     assert_eq!(intent.obligation_count(), 1);
     assert_eq!(intent.obligations(), cut.obligations());
+    assert_eq!(intent.cut(), &cut);
     assert!(intent.has_unknown_effects());
     assert_eq!(intent.scope(), 9);
     assert_eq!(intent.agent_ref(), Some(9));
@@ -392,6 +464,7 @@ fn abort_releases_only_preparation_and_keeps_obligations() {
     assert_eq!(abort.cut_id(), CUT_EPOCH);
     assert_eq!(abort.retained_obligation_count(), 2);
     assert_eq!(abort.retained_obligations(), cut.obligations());
+    assert_eq!(abort.cut(), &cut);
     assert!(abort.preparation_released());
     assert_eq!(coordinator.pending_count(), 0);
     assert_eq!(coordinator.checkpoint_count(), 0);
@@ -519,6 +592,86 @@ fn restore_plan_requires_current_target_and_fresh_authorization() {
 }
 
 #[test]
+fn reserve_power_group_checks_live_owner_deadline_and_every_contract() {
+    use cyxia_kernel_core::{
+        control_plane::{
+            cost_observation_v040::ScopeId,
+            energy_policy_v040::{
+                ConfigOwnerRef, GroupPower, ModeAuthority, ModeCapability, ModeRequest, ModeState,
+                PolicyMode,
+            },
+        },
+        security::{Error, device_query_v040::DeviceIoModel},
+    };
+    let obligations = [CutObligation {
+        owner: 1,
+        key: 7,
+        durable_ref: 70,
+    }];
+    let cut = complete_cut(&[(1, 3)], &obligations);
+    let mut coordinator = CheckpointCoordinator::new(ROOT).unwrap();
+    let request = request(&[1]);
+    coordinator.prepare(Some(&cut), &request).unwrap();
+    let manifest = coordinator
+        .commit(
+            request.checkpoint_id,
+            &commit_request(ROOT + 1, &obligations),
+        )
+        .unwrap();
+    let stops = [OwnerStopProof {
+        owner: 1,
+        generation: 3,
+        evidence_ref: 701,
+    }];
+    let power = power_request(&obligations, &stops);
+    let authority = ModeAuthority {
+        scope: ScopeId::new(request.scope),
+        owner: ConfigOwnerRef::new(1, 3),
+        policy_version: 1,
+        config_generation: 4,
+        capability: ModeCapability::Supported,
+    };
+    let mut state = ModeState::new();
+    state
+        .submit(
+            ModeRequest {
+                scope: authority.scope,
+                owner: authority.owner,
+                policy_version: authority.policy_version,
+                config_generation: authority.config_generation,
+                expires_at_ns: 120,
+                mode: PolicyMode::Normal,
+                request_key: 41,
+            },
+            &authority,
+            1,
+        )
+        .unwrap();
+    state.owner_commit(&authority, 2).unwrap();
+    state
+        .owner_readback(&authority, PolicyMode::Normal, None)
+        .unwrap();
+    let mut devices = DeviceIoModel::new();
+    let mut group = GroupPower::new(state, &mut devices);
+    let reserve = |group: &mut GroupPower<'_>, now| {
+        PowerCheckpointPlan::reserve_group(&manifest, &power, group, now)
+    };
+    assert_eq!(reserve(&mut group, 5), Err(Error::Conflict));
+    group.admit_obligation(7).unwrap();
+    assert_eq!(reserve(&mut group, request.deadline), Err(Error::Stale));
+    assert!(!group.suspended());
+    let plan = reserve(&mut group, 6).unwrap();
+    assert!(group.suspended());
+    assert!(!plan.confirms_physical_stop());
+    assert_eq!(reserve(&mut group, 7), Err(Error::Busy));
+    assert!(group.admit_obligation(8).is_err());
+    group.set_suspended(false).unwrap();
+    group.admit_obligation(8).unwrap();
+    assert_eq!(reserve(&mut group, 8), Err(Error::Conflict));
+    assert!(!group.suspended());
+}
+
+#[test]
 fn power_checkpoint_plan_requires_verified_suspend_and_stop_evidence() {
     let obligations = [CutObligation {
         owner: 1,
@@ -637,6 +790,7 @@ fn power_checkpoint_plan_requires_verified_suspend_and_stop_evidence() {
     );
 
     let plan = PowerCheckpointPlan::plan(&manifest, &good).unwrap();
+    assert_eq!(plan.cut(), &cut);
     assert_eq!(plan.checkpoint_id(), 61);
     assert_eq!(plan.cut_id(), CUT_EPOCH);
     assert_eq!(plan.checkpoint_generation(), 2);

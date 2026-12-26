@@ -408,8 +408,8 @@ impl Scheduler {
         {
             return Ok(Admission::Deferred(Error::Busy));
         }
-        // RT keeps its independent contract: the optional F12 service-window
-        // ledger gates only ordinary thread admission and lifecycle.
+        // Keep the RT contract and stage the full parent budget against a
+        // shared F12 window when present. Dedicated ordinary supply is separate.
         let result = self.admit_inner(spec, layout, now, false)?;
         if matches!(result, Admission::Reserved(_)) {
             let i = self.thread(spec.key).expect("admit inserted exact thread");

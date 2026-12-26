@@ -75,7 +75,20 @@ fn membership_candidate_is_not_wired_into_boot_or_control_paths() {
     assert!(ROLE_LOADER.contains("cpu_mask: profile::CONTROL_MASK"));
     assert!(ROLE_LOADER.contains("LifecycleBinding::new(member, asid, syscall_abi)"));
     assert!(SIGNED_CONTROL.contains("member.cpu_mask == CONTROL_MASK"));
-    assert!(SIGNED_RESIDENT.contains("validated_lifecycle()"));
+    // Signed boot selects the inventory once. ON must still pass the
+    // complete roster validator and OFF checks its own confirmed membership.
+    assert!(SIGNED_RESIDENT.contains("manifest.validated_boot_lifecycle(!COLD_OFF)"));
+    assert!(SIGNED_RESIDENT.contains("next.validated_boot_lifecycle(!COLD_OFF)"));
+    let boot = ROLE_MANIFEST
+        .split_once("pub fn validated_boot_lifecycle(")
+        .unwrap()
+        .1
+        .split_once("pub fn validate(")
+        .unwrap()
+        .0;
+    assert!(boot.contains("if enabled {\n            return self.validated_lifecycle();"));
+    assert!(boot.contains("ControlCpuMembership::from_online_mask(self.online_mask)?"));
+    assert!(boot.contains("self.validate_members(false, membership, true)?"));
     // The boot manifest is still constructed with the legacy single-CPU mask
     // and checked through the default validate() entry point.
     assert_eq!((CONTROL_CPU, CONTROL_MASK), (0, 1));
@@ -152,12 +165,19 @@ fn round17_candidate_uses_membership_mask_while_default_cpu0_gates_stay() {
             .0
             .contains("!control_cpu_admitted(&next)")
     );
-    assert_eq!(
-        ROLE_LOADER
-            .matches("registered_slot() != Some(profile::CONTROL_CPU)")
-            .count(),
-        3
-    );
+    for entry in [
+        "load_role_with_identity",
+        "detached_role",
+        "admit_linux_runtime_candidate",
+        "role_stop_verified",
+    ] {
+        let (_, tail) = ROLE_LOADER.split_once(&format!("fn {entry}(")).unwrap();
+        let body = tail.split_once("\n}").unwrap().0;
+        assert!(
+            body.contains("registered_slot() != Some(profile::CONTROL_CPU)"),
+            "{entry} must run on the registered control CPU"
+        );
+    }
     assert!(ROLE_LOADER.contains("cpu_mask: profile::CONTROL_MASK,"));
     assert!(ROLE_MANIFEST.contains("pub const fn admits_cpu"));
     assert!(ROLE_MANIFEST.contains("pub const REQUIRED_ONLINE"));

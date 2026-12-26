@@ -44,6 +44,8 @@ pub struct BlockReceiptV1 {
     pub operation: Operation,
     pub deadline_ns: u64,
     pub transferred_bytes: usize,
+    /// Local observations preserved across delivery retries for this key.
+    pub timing: crate::queue::CompletionTiming,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -92,6 +94,7 @@ struct Entry {
     key: BlockRequestKeyV1,
     request: Option<Request>,
     token: Option<Token>,
+    timing: Option<crate::queue::CompletionTiming>,
     status: RequestStatus,
 }
 
@@ -172,6 +175,7 @@ impl BlockSessionV1 {
             key,
             request: None,
             token: None,
+            timing: None,
             status: RequestStatus::Prepared,
         });
         self.last_issued = sequence;
@@ -333,6 +337,7 @@ impl BlockSessionV1 {
                 if matches!(done.operation, Operation::Read(_)) {
                     device.copy_retained_read(done.token, done.operation, output)?;
                 }
+                entry.timing = Some(done.timing);
                 entry.status = RequestStatus::Completed(done.operation);
                 return Ok(Some(done.operation));
             }
@@ -366,6 +371,7 @@ impl BlockSessionV1 {
             submit_id,
             operation,
             deadline_ns: request.deadline_ns,
+            timing: entry.timing.ok_or(Error::Response)?,
             transferred_bytes: if operation == Operation::Flush {
                 0
             } else {

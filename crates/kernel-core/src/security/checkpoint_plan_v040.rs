@@ -6,7 +6,7 @@
 //! `RestorePlan` and `PowerCheckpointPlan`. It deliberately complements
 //! [`super::checkpoint_cut_v040`] instead of duplicating it: preparation
 //! consumes the already-committed [`CutManifest`] (frozen cut id, closed
-//! owner watermarks and kept UNKNOWN obligations) from `F06.CutCollect` and
+//! owner watermarks, causal edges and kept UNKNOWN obligations) from `F06.CutCollect` and
 //! does not reimplement cut collection or replay.
 //!
 //! Modelled invariants:
@@ -227,21 +227,6 @@ pub struct CheckpointPrepareRequest<'a> {
     pub authorization_epoch: u64,
 }
 
-const EMPTY_OWNER_CUT: OwnerCut = OwnerCut {
-    owner: 0,
-    generation: 0,
-    admitted: 0,
-    completed: 0,
-    delivered: 0,
-    acknowledged: 0,
-};
-
-const EMPTY_OBLIGATION: CutObligation = CutObligation {
-    owner: 0,
-    key: 0,
-    durable_ref: 0,
-};
-
 /// Frozen result of a successful candidate `CheckpointPrepare`.
 ///
 /// It contains no authority and cannot be constructed outside this module:
@@ -252,12 +237,8 @@ const EMPTY_OBLIGATION: CutObligation = CutObligation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CheckpointIntent {
     checkpoint_id: u64,
-    cut_id: u64,
+    cut: CutManifest,
     root_generation: u64,
-    owners: [OwnerCut; CHECKPOINT_MAX_OWNERS],
-    owner_count: u8,
-    obligations: [CutObligation; CHECKPOINT_MAX_OBLIGATIONS],
-    obligation_count: u8,
     scope: u64,
     agent_ref: Option<u64>,
     deadline: u64,
@@ -268,13 +249,19 @@ pub struct CheckpointIntent {
 }
 
 impl CheckpointIntent {
+    /// The exact committed owner facts, including consumed and outstanding
+    /// notification keys. No second lookup by epoch can substitute a different cut.
+    pub const fn cut(&self) -> &CutManifest {
+        &self.cut
+    }
+
     pub const fn checkpoint_id(&self) -> u64 {
         self.checkpoint_id
     }
 
     /// The committed cut id frozen from `CutManifest::cut_epoch`.
     pub const fn cut_id(&self) -> u64 {
-        self.cut_id
+        self.cut.cut_epoch()
     }
 
     pub const fn root_generation(&self) -> u64 {
@@ -282,23 +269,23 @@ impl CheckpointIntent {
     }
 
     pub const fn owner_count(&self) -> usize {
-        self.owner_count as usize
+        self.cut.owner_count()
     }
 
     pub fn owners(&self) -> &[OwnerCut] {
-        &self.owners[..self.owner_count as usize]
+        self.cut.owners()
     }
 
     pub const fn obligation_count(&self) -> usize {
-        self.obligation_count as usize
+        self.cut.obligation_count()
     }
 
     pub fn obligations(&self) -> &[CutObligation] {
-        &self.obligations[..self.obligation_count as usize]
+        self.cut.obligations()
     }
 
     pub const fn has_unknown_effects(&self) -> bool {
-        self.obligation_count != 0
+        self.cut.has_unknown_effects()
     }
 
     pub const fn scope(&self) -> u64 {
@@ -352,13 +339,9 @@ pub struct CheckpointCommitRequest<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CheckpointManifest {
     checkpoint_id: u64,
-    cut_id: u64,
+    cut: CutManifest,
     generation: u64,
     parent_generation: u64,
-    owners: [OwnerCut; CHECKPOINT_MAX_OWNERS],
-    owner_count: u8,
-    obligations: [CutObligation; CHECKPOINT_MAX_OBLIGATIONS],
-    obligation_count: u8,
     scope: u64,
     agent_ref: Option<u64>,
     deadline: u64,
@@ -371,12 +354,18 @@ pub struct CheckpointManifest {
 }
 
 impl CheckpointManifest {
+    /// The exact committed owner facts, including consumed and outstanding
+    /// notification keys. No second lookup by epoch can substitute a different cut.
+    pub const fn cut(&self) -> &CutManifest {
+        &self.cut
+    }
+
     pub const fn checkpoint_id(&self) -> u64 {
         self.checkpoint_id
     }
 
     pub const fn cut_id(&self) -> u64 {
-        self.cut_id
+        self.cut.cut_epoch()
     }
 
     pub const fn generation(&self) -> u64 {
@@ -388,23 +377,23 @@ impl CheckpointManifest {
     }
 
     pub const fn owner_count(&self) -> usize {
-        self.owner_count as usize
+        self.cut.owner_count()
     }
 
     pub fn owners(&self) -> &[OwnerCut] {
-        &self.owners[..self.owner_count as usize]
+        self.cut.owners()
     }
 
     pub const fn obligation_count(&self) -> usize {
-        self.obligation_count as usize
+        self.cut.obligation_count()
     }
 
     pub fn obligations(&self) -> &[CutObligation] {
-        &self.obligations[..self.obligation_count as usize]
+        self.cut.obligations()
     }
 
     pub const fn has_unknown_effects(&self) -> bool {
-        self.obligation_count != 0
+        self.cut.has_unknown_effects()
     }
 
     pub const fn scope(&self) -> u64 {
@@ -450,27 +439,31 @@ impl CheckpointManifest {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CheckpointAbort {
     checkpoint_id: u64,
-    cut_id: u64,
-    obligations: [CutObligation; CHECKPOINT_MAX_OBLIGATIONS],
-    obligation_count: u8,
+    cut: CutManifest,
 }
 
 impl CheckpointAbort {
+    /// The exact committed owner facts, including consumed and outstanding
+    /// notification keys. No second lookup by epoch can substitute a different cut.
+    pub const fn cut(&self) -> &CutManifest {
+        &self.cut
+    }
+
     pub const fn checkpoint_id(&self) -> u64 {
         self.checkpoint_id
     }
 
     pub const fn cut_id(&self) -> u64 {
-        self.cut_id
+        self.cut.cut_epoch()
     }
 
     /// The old obligations are retained, not released by the abort.
     pub const fn retained_obligation_count(&self) -> usize {
-        self.obligation_count as usize
+        self.cut.obligation_count()
     }
 
     pub fn retained_obligations(&self) -> &[CutObligation] {
-        &self.obligations[..self.obligation_count as usize]
+        self.cut.obligations()
     }
 
     /// The prepared intent itself was released; obligations were not.
@@ -630,19 +623,10 @@ impl CheckpointCoordinator {
             return Err(CheckpointPlanError::Capacity);
         }
 
-        let mut owners = [EMPTY_OWNER_CUT; CHECKPOINT_MAX_OWNERS];
-        owners[..cut.owner_count()].copy_from_slice(cut.owners());
-        let mut obligations = [EMPTY_OBLIGATION; CHECKPOINT_MAX_OBLIGATIONS];
-        obligations[..cut.obligation_count()].copy_from_slice(cut.obligations());
-
         let intent = CheckpointIntent {
             checkpoint_id: request.checkpoint_id,
-            cut_id: cut.cut_epoch(),
+            cut: *cut,
             root_generation: request.root_generation,
-            owners,
-            owner_count: cut.owner_count() as u8,
-            obligations,
-            obligation_count: cut.obligation_count() as u8,
             scope: request.scope,
             agent_ref: request.agent_ref,
             deadline: request.deadline,
@@ -730,13 +714,9 @@ impl CheckpointCoordinator {
 
         let manifest = CheckpointManifest {
             checkpoint_id: intent.checkpoint_id,
-            cut_id: intent.cut_id,
+            cut: intent.cut,
             generation: request.next_generation,
             parent_generation: intent.root_generation,
-            owners: intent.owners,
-            owner_count: intent.owner_count,
-            obligations: intent.obligations,
-            obligation_count: intent.obligation_count,
             scope: intent.scope,
             agent_ref: intent.agent_ref,
             deadline: intent.deadline,
@@ -771,14 +751,9 @@ impl CheckpointCoordinator {
             .ok_or(CheckpointPlanError::NoPreparedCheckpoint)?;
         let intent = self.intents[index].ok_or(CheckpointPlanError::NoPreparedCheckpoint)?;
         self.intents[index] = None;
-        let mut obligations = [EMPTY_OBLIGATION; CHECKPOINT_MAX_OBLIGATIONS];
-        obligations[..intent.obligation_count as usize]
-            .copy_from_slice(&intent.obligations[..intent.obligation_count as usize]);
         Ok(CheckpointAbort {
             checkpoint_id: intent.checkpoint_id,
-            cut_id: intent.cut_id,
-            obligations,
-            obligation_count: intent.obligation_count,
+            cut: intent.cut,
         })
     }
 }
@@ -814,8 +789,7 @@ pub struct RestorePlan {
     authorization_id: u64,
     authorization_epoch: u64,
     restore_scope: u32,
-    obligations: [CutObligation; CHECKPOINT_MAX_OBLIGATIONS],
-    obligation_count: u8,
+    cut: CutManifest,
 }
 
 impl RestorePlan {
@@ -856,8 +830,6 @@ impl RestorePlan {
             return Err(CheckpointPlanError::NothingAuthorized);
         }
 
-        let mut obligations = [EMPTY_OBLIGATION; CHECKPOINT_MAX_OBLIGATIONS];
-        obligations[..checkpoint.obligation_count()].copy_from_slice(checkpoint.obligations());
         Ok(Self {
             checkpoint_id: checkpoint.checkpoint_id(),
             checkpoint_generation: checkpoint.generation(),
@@ -865,9 +837,14 @@ impl RestorePlan {
             authorization_id: authorization.authorization_id,
             authorization_epoch: authorization.authorization_epoch,
             restore_scope,
-            obligations,
-            obligation_count: checkpoint.obligation_count() as u8,
+            cut: checkpoint.cut,
         })
+    }
+
+    /// The exact committed owner facts, including consumed and outstanding
+    /// notification keys. No second lookup by epoch can substitute a different cut.
+    pub const fn cut(&self) -> &CutManifest {
+        &self.cut
     }
 
     pub const fn checkpoint_id(&self) -> u64 {
@@ -897,15 +874,15 @@ impl RestorePlan {
     }
 
     pub const fn obligation_count(&self) -> usize {
-        self.obligation_count as usize
+        self.cut.obligation_count()
     }
 
     pub fn obligations(&self) -> &[CutObligation] {
-        &self.obligations[..self.obligation_count as usize]
+        self.cut.obligations()
     }
 
     pub const fn has_unknown_effects(&self) -> bool {
-        self.obligation_count != 0
+        self.cut.has_unknown_effects()
     }
 
     /// A restore plan is never a capability; a new execution identity must
@@ -980,17 +957,63 @@ pub struct PowerCheckpointRequest<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PowerCheckpointPlan {
     checkpoint_id: u64,
-    cut_id: u64,
+    cut: CutManifest,
     checkpoint_generation: u64,
     platform: SuspendPlatformProof,
     dispatch: DispatchCloseProof,
     stops: [OwnerStopProof; CHECKPOINT_MAX_OWNERS],
     stop_count: u8,
-    obligations: [CutObligation; CHECKPOINT_MAX_OBLIGATIONS],
-    obligation_count: u8,
 }
 
 impl PowerCheckpointPlan {
+    /// Freeze a selected F10 scope whose configuration owner also holds the
+    /// F06 owner certificate. The deadline and mode expiry use the same
+    /// monotonic nanosecond clock. Every accepted contract in that scope
+    /// needs an exact retained obligation. No physical transition occurs
+    /// here. The F10 owner releases its gate after an independent safe thaw.
+    pub fn reserve_group(
+        checkpoint: &CheckpointManifest,
+        request: &PowerCheckpointRequest<'_>,
+        group: &mut crate::control_plane::energy_policy_v040::GroupPower<'_>,
+        now_ns: u64,
+    ) -> Result<Self, Error> {
+        let plan = Self::plan(checkpoint, request).map_err(|error| error.as_error())?;
+        let state = group.state();
+        let effective = state.effective().ok_or(Error::Busy)?;
+        if now_ns >= checkpoint.deadline() || now_ns >= effective.expires_at_ns {
+            return Err(Error::Stale);
+        }
+        if effective.scope.raw() != checkpoint.scope()
+            || !checkpoint.owners().iter().any(|owner| {
+                owner.owner == effective.owner.id && owner.generation == effective.owner.generation
+            })
+        {
+            return Err(Error::Unauthorized);
+        }
+        if state.desired() != Some(effective)
+            || state.committed() != Some(effective)
+            || state.degradation().is_some()
+        {
+            return Err(Error::Busy);
+        }
+        let mut covered = 0;
+        for obligation in checkpoint
+            .obligations()
+            .iter()
+            .filter(|o| o.owner == effective.owner.id)
+        {
+            if state.accepted_obligation(obligation.key).is_none() {
+                return Err(Error::Conflict);
+            }
+            covered += 1;
+        }
+        if covered != state.accepted_obligation_count() {
+            return Err(Error::Conflict);
+        }
+        group.set_suspended(true).map_err(|_| Error::Busy)?;
+        Ok(plan)
+    }
+
     /// Only a verified suspend path with a matching platform proof, a closed
     /// new-dispatch proof, unchanged obligations and complete owner stop
     /// evidence produces a plan.
@@ -1069,19 +1092,21 @@ impl PowerCheckpointPlan {
             evidence_ref: 0,
         }; CHECKPOINT_MAX_OWNERS];
         stops[..request.stops.len()].copy_from_slice(request.stops);
-        let mut obligations = [EMPTY_OBLIGATION; CHECKPOINT_MAX_OBLIGATIONS];
-        obligations[..checkpoint.obligation_count()].copy_from_slice(checkpoint.obligations());
         Ok(Self {
             checkpoint_id: checkpoint.checkpoint_id(),
-            cut_id: checkpoint.cut_id(),
+            cut: checkpoint.cut,
             checkpoint_generation: checkpoint.generation(),
             platform,
             dispatch: request.dispatch,
             stops,
             stop_count: request.stops.len() as u8,
-            obligations,
-            obligation_count: checkpoint.obligation_count() as u8,
         })
+    }
+
+    /// The exact committed owner facts, including consumed and outstanding
+    /// notification keys. No second lookup by epoch can substitute a different cut.
+    pub const fn cut(&self) -> &CutManifest {
+        &self.cut
     }
 
     pub const fn checkpoint_id(&self) -> u64 {
@@ -1089,7 +1114,7 @@ impl PowerCheckpointPlan {
     }
 
     pub const fn cut_id(&self) -> u64 {
-        self.cut_id
+        self.cut.cut_epoch()
     }
 
     pub const fn checkpoint_generation(&self) -> u64 {
@@ -1113,15 +1138,15 @@ impl PowerCheckpointPlan {
     }
 
     pub const fn obligation_count(&self) -> usize {
-        self.obligation_count as usize
+        self.cut.obligation_count()
     }
 
     pub fn obligations(&self) -> &[CutObligation] {
-        &self.obligations[..self.obligation_count as usize]
+        self.cut.obligations()
     }
 
     pub const fn has_unknown_effects(&self) -> bool {
-        self.obligation_count != 0
+        self.cut.has_unknown_effects()
     }
 
     /// Always false: this plan is not a physical stop, an `ENTERED` fact or

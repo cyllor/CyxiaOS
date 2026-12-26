@@ -60,6 +60,11 @@ unsafe impl Platform for Host {
     fn barrier(&self) {
         let m = self.mmio;
         unsafe {
+            if m.get32(0x70) == 0 {
+                // Conforming device: whole-function reset clears both queues.
+                self.ready.borrow_mut().fill(0);
+                m.put32(0x44, 0);
+            }
             let selector = m.get32(0x14);
             m.put32(
                 0x10,
@@ -91,6 +96,10 @@ unsafe impl Platform for Host {
 /// Bring up a real BatchedNet against the fake device, wrapped in custody.
 /// Returns the custody owner, the fake platform and the TX DMA base address.
 fn fixture() -> (CustodyNet, Host, usize) {
+    device_fixture(false)
+}
+
+fn device_fixture(native: bool) -> (CustodyNet, Host, usize) {
     let mmio = Box::leak(Box::new(Page::new()));
     unsafe {
         mmio.put32(0, 0x74726976);
@@ -113,7 +122,12 @@ fn fixture() -> (CustodyNet, Host, usize) {
     let rx = Box::leak(Box::new(BatchMemory::zeroed()));
     let tx = Box::leak(Box::new(BatchMemory::zeroed()));
     let tx_base = tx as *mut _ as usize;
-    let net = BatchedNet::initialize(transport, rx, tx, &host).unwrap();
+    let net = if native {
+        BatchedNet::initialize_native(transport, rx, tx, tcp_config().mac, &host)
+    } else {
+        BatchedNet::initialize(transport, rx, tx, &host)
+    }
+    .unwrap();
     (CustodyNet::new(net), host, tx_base)
 }
 
@@ -438,4 +452,46 @@ mod service_evidence {
         service.finish(&adapter, active, &server).unwrap();
         assert_eq!(service.active_count(), 0);
     }
+}
+
+#[path = "../../../kernel/src/arch/aarch64/production/recovery/network.rs"]
+mod network_hold;
+
+#[test]
+fn resident_handoff_preserves_pinned_generations_and_rejects_late_dma() {
+    let (mut device, host, tx) = device_fixture(true);
+    device.send_queued(&[0x55; 64], &host).unwrap();
+    device.flush_tx(&host).unwrap();
+    let net = device.inner_mut();
+    assert!(network_hold::held(17, 4).is_none());
+    assert_eq!(network_hold::retain(net, 17, 4), Err(DriverError::Busy));
+    net.fence_native(&host);
+    network_hold::retain(net, 17, 4).unwrap();
+    let held = network_hold::held(17, 4).unwrap();
+    assert_eq!(Some(*held), net.fenced_chains());
+    assert!(held[0][0].is_some() && held[1][0].is_some());
+    assert!(network_hold::held(18, 4).is_none());
+    assert!(network_hold::held(17, 5).is_none());
+    assert!(network_hold::retain(net, 17, 5).is_err());
+    network_hold::retain(net, 17, 4).unwrap();
+    // SAFETY: only the mock NIC writes its old used ring after software stopped.
+    unsafe { complete_tx(tx) };
+    assert_eq!(net.poll_tx(&host), Err(DriverError::Device));
+    assert!(net.stopped_chains().is_none());
+    assert_eq!(network_hold::held(17, 4), Some(held));
+    assert_eq!(net.fenced_chains().as_ref(), Some(held));
+    assert!(network_hold::stop_result(17, 4).is_none());
+    assert_eq!(
+        network_hold::stop_once(net, &host, 17, 5, 10),
+        Err(DriverError::Busy)
+    );
+    assert!(net.stopped_chains().is_none());
+    let stopped = network_hold::stop_once(net, &host, 17, 4, 10).unwrap();
+    assert_eq!(network_hold::stop_result(17, 4), Some(Ok(stopped)));
+    assert!(network_hold::stop_result(17, 5).is_none());
+    assert_ne!(stopped[0], stopped[1]);
+    assert_eq!(net.stopped_chains().as_ref(), Some(held));
+    host.clock.set(20);
+    assert_eq!(network_hold::stop_once(net, &host, 17, 4, 10), Ok(stopped));
+    assert!(!net.tx_quiescent());
 }

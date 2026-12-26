@@ -18,6 +18,28 @@ class SignedControlOff(unittest.TestCase):
         native = RESIDENT.with_name("signed_control.rs").read_text()
         body = r"""
 const CONTROL_PLANE_ENABLED: bool = cfg!(enable_optional);
+mod role_loader {
+    use cyxia_kernel_core::control_plane::{
+        Error, Identity, role_manifest_v0199::{NativeRole, Role, ROLES, ROLE_COUNT},
+    };
+    use std::sync::atomic::{AtomicU8, AtomicU16, Ordering};
+    struct Package { role_id: u16, bytes: &'static [u8], relative: &'static [u8] }
+    static CATALOG: std::sync::LazyLock<[Package; ROLE_COUNT]> = std::sync::LazyLock::new(||
+        ROLES.map(|role| Package {
+            role_id: role.id(),
+            bytes: if crate::CONTROL_PLANE_ENABLED || matches!(role.id(), 2 | 8 | 11) {
+                &[1]
+            } else { &[] },
+            relative: &[],
+        }));
+    static PIE_ASID: [AtomicU8; ROLE_COUNT] = [const { AtomicU8::new(0) }; ROLE_COUNT];
+    static PIE_SYSCALL_ABI: [AtomicU16; ROLE_COUNT] = [const { AtomicU16::new(0) }; ROLE_COUNT];
+    mod profile { pub const CONTROL_CPU: usize = 0; }
+    #[derive(Clone,Copy)] enum Registration { Vacant }
+    fn registration(_: usize) -> *const Registration { &Registration::Vacant }
+    // DETACHED
+}
+mod cpu { pub fn registered_slot() -> Option<usize> { Some(0) } }
 mod resident {
     use cyxia_kernel_core::{
         control_plane::{Error, Identity, attachment::Attachment, role_manifest_v0199::*},
@@ -48,6 +70,61 @@ mod resident {
     }
     impl Services {
         // SERVICES
+        fn install(&mut self, members: &[NativeRole; ROLE_COUNT],
+                   _: &ConfirmedBootPolicy<'_>) -> Result<(), Error> {
+            assert_eq!(members.iter().filter(|m| m.thread_count != 0).count(),
+                       if crate::CONTROL_PLANE_ENABLED { 8 } else { 3 });
+            Ok(())
+        }
+        fn snapshot_startup_arg(&self, _: usize, _: u64) -> u64 { 0 }
+    }
+    impl RoleServices {
+        fn uses_objects(&self, _: usize) -> bool { false }
+    }
+    struct ConfirmedBootPolicy<'a>(&'a u64);
+    impl ConfirmedBootPolicy<'_> { fn boot_epoch(&self) -> u64 { *self.0 } }
+    type Budget = Vec<u64>;
+    type Fault = Error;
+    const COLD_OFF: bool = !crate::CONTROL_PLANE_ENABLED;
+    struct Execution;
+    impl Execution { fn configure() -> Option<Self> { Some(Self) } }
+    mod frames { pub fn role_storage_registered() -> bool { true } }
+    mod recovery {
+        pub fn init_signed(_: &super::ConfirmedBootPolicy<'_>) -> Result<(), ()> { Ok(()) }
+    }
+    fn startup_work<T>(budget: &mut Budget, step: u64, work: impl FnOnce() -> T) -> Result<T, Fault> {
+        budget.push(step);
+        Ok(work())
+    }
+    enum RoleLaunch {
+        Lifecycle { cap_selector: u64, snapshot_endpoint: u64, object_epoch: Option<u64> }
+    }
+    fn load_role_with_identity(index: usize, generation: u64, _: RoleLaunch) -> Result<NativeRole, Error> {
+        let mut loaded = member(ROLES[index]);
+        assert!(crate::CONTROL_PLANE_ENABLED || matches!(loaded.role.id(), 2 | 8 | 11));
+        loaded.actor.generation = generation;
+        loaded.ttbr0_root += 4096 * index as u64;
+        loaded.private_rw.base += 4096 * (ROLE_COUNT + index) as u64;
+        Ok(loaded)
+    }
+    // LOAD
+    #[test]
+    fn real_staging_loop_charges_and_loads_only_selected_images() {
+        let mut steps = vec![];
+        let actors = ROLES.map(|role| Identity { id: role.id() as u64, generation: 23 });
+        let mut services = Services::new(RoleServices(ROLES.map(Role::allowed_caps)), 5).unwrap();
+        let (members, _) = load_signed_roles(
+            &mut steps, &ConfirmedBootPolicy(&5), &actors, &mut services).unwrap();
+        assert_eq!(steps, if crate::CONTROL_PLANE_ENABLED {
+            (2..=10).collect::<Vec<_>>()
+        } else { vec![2, 5, 6, 10] });
+        assert_eq!(members.map(|m| m.actor), actors);
+        let manifest = NativeRoleManifest {
+            members, online_mask: REQUIRED_ONLINE_MASK, other_control_ns_per_100ms: 0,
+            other_protected_pool_bytes: 0,
+        };
+        manifest.validated_boot_lifecycle(crate::CONTROL_PLANE_ENABLED).unwrap();
+        assert!(super::role_loader::detached_role(2, actors[2]).is_err());
     }
     const AUDIT_RIGHTS: u64 = AUDIT_READ | AUDIT_ACK;
     fn publications_fenced() -> bool { false }
@@ -76,6 +153,25 @@ mod resident {
                 assert_eq!(authorized(&controller, SNAPSHOT, cap, Syscall::ReadSnapshot, cap),
                            slot == Some(CONTROL_CPU) && placed, "slot={slot:?} mask={mask}");
             }
+        }
+    }
+    #[test]
+    fn real_optional_grants_cannot_publish_or_replay_a_detached_source() {
+        for role in [Role::Operations, Role::Security] {
+            let m = member(role);
+            let selector = 0x1c000;
+            let mut gate = Attachment::bind(1, m.actor, selector).unwrap();
+            let first = gate.capture(m.actor, selector).unwrap();
+            for operation in [Syscall::ServiceCall, Syscall::SubmitPlan, Syscall::QueryPlan] {
+                assert!(!authorized(&m, role.allowed_caps(), selector, operation, selector));
+            }
+            gate.detach(m.actor, selector).unwrap();
+            let mut next = m.actor;
+            next.generation += 1;
+            gate.restore(1, m.actor, next, selector + 1).unwrap();
+            assert!(gate.validate(first).is_err());
+            assert!(gate.capture(m.actor, selector).is_err());
+            assert!(gate.capture(next, selector + 1).is_ok());
         }
     }
     #[test]
@@ -130,6 +226,9 @@ mod resident {
     }
 }
 """
+        loader = RESIDENT.with_name("role_loader.rs").read_text()
+        body = body.replace("// DETACHED", function(loader, "pub(super) fn detached_role("))
+        body = body.replace("// LOAD", function(resident, "fn load_signed_roles("))
         body = body.replace("// SERVICES", "\n".join((
             function(resident, "fn new(grants: RoleServices"),
             function(resident, "fn selector(&self, index: usize)"),

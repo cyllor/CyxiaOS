@@ -425,8 +425,28 @@ fn run_soft() -> ! {
         Model::Parallel { width: 2 },
         [node(1, a, 0), node(2, b, 0), node(3, a, 3)],
     );
-    // This kernel image is the only source of the immutable test contract.
-    let mut task = Task::admit(contract, &topology, &mut registry, |c| c.grant == grant).unwrap();
+    // The image prepares CPU0 for the local branch and join, and CPU1 for
+    // the remote branch. These are soft limits for this isolated exercise.
+    let worker = |cpu, normal_ns| WorkerWindow {
+        cpu,
+        supply: 0..PERIOD,
+        normal_ns,
+    };
+    let deployment = SoftDeployment {
+        grant,
+        model: Model::Parallel { width: 2 },
+        cadence: Cadence {
+            timebase: ONE,
+            anchor_ns: anchor,
+            period_ns: Nz::new(PERIOD).unwrap(),
+        },
+        topology_epoch: topology.epoch(),
+        code_generation: ONE,
+        counter_generation: ONE,
+        frequency_hz: Nz::new(timer::cpu_frequency()).unwrap(),
+        workers: &[worker(a, 2 * NODE_Q), worker(b, NODE_Q)],
+    };
+    let mut task = Task::admit_soft(contract, &topology, &mut registry, &deployment).unwrap();
     report(
         "RT_PROFILE",
         u64::from(cfg!(cyxia_control_plane_disabled)),
@@ -521,7 +541,17 @@ fn run_soft() -> ! {
             ..node(4, a, 0)
         }],
     );
-    let mut serial = Task::admit(contract, &topology, &mut registry, |c| c.grant == grant).unwrap();
+    let reference = SoftDeployment {
+        grant,
+        model: Model::Serial,
+        cadence: Cadence {
+            anchor_ns: anchor,
+            ..deployment.cadence
+        },
+        workers: &[worker(a, 3 * NODE_Q)],
+        ..deployment
+    };
+    let mut serial = Task::admit_soft(contract, &topology, &mut registry, &reference).unwrap();
     let (job, owner_start) = release(&mut serial, anchor, &mut timer, &topology, a);
     let mut ctx = computation(4, TERMS, 1);
     ctx.regs[5] = TERMS;

@@ -706,6 +706,10 @@ impl Scheduler {
             .control_spent
             .checked_sub(reservation.reserved_ns)
             .ok_or(Error::Conflict)?;
+        #[cfg(feature = "unified-cpu-pool")]
+        if let Some(window) = self.window_admission.as_mut() {
+            window.finish_completion(reservation.reserved_ns, 0)?;
+        }
         c.spent = spent;
         c.control_spent = control;
         c.completion = None;
@@ -793,6 +797,10 @@ impl Scheduler {
             .checked_add(1)
             .and_then(|window| window.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
+        #[cfg(feature = "unified-cpu-pool")]
+        if let Some(window) = self.window_admission.as_mut() {
+            window.finish_completion(reservation.reserved_ns, actual_ns)?;
+        }
         let c = &mut self.cpus[cpu];
         c.spent = c
             .spent
@@ -1248,10 +1256,10 @@ impl Scheduler {
         spec: ThreadSpec,
         layout: CpuLayout,
         now: u64,
-        window_gate: bool,
+        ordinary: bool,
     ) -> Result<Admission, Error> {
         #[cfg(not(feature = "unified-cpu-pool"))]
-        let _ = window_gate;
+        let _ = ordinary;
         let profile = self.profile;
         self.time(now)?;
         valid_key(spec.key)?;
@@ -1339,12 +1347,11 @@ impl Scheduler {
         // It is an extra condition; all existing profile and pool checks
         // above still apply and default schedulers keep a None gate.
         #[cfg(feature = "unified-cpu-pool")]
-        if window_gate {
-            if let Some(window) = self.window_admission.as_mut() {
-                if let Err(error) = window.admit(now, i, spec.budget_ns) {
-                    return Ok(Admission::Deferred(error));
-                }
-            }
+        if let Some(window) = self.window_admission.as_mut()
+            && window.covers(ordinary)
+            && let Err(error) = window.admit(now, i, spec.budget_ns)
+        {
+            return Ok(Admission::Deferred(error));
         }
         let admitted_key = spec.key;
         self.threads[i] = Some(Thread {
@@ -1403,7 +1410,7 @@ impl Scheduler {
         {
             return Err(Error::Busy);
         }
-        // Removing an ordinary thread cancels only its still-unconsumed
+        // Removing a tracked thread cancels only its still-unconsumed
         // window promise (P→F); the window's already consumed S stays put.
         // The Busy checks above prove that no active reservation remains.
         #[cfg(feature = "unified-cpu-pool")]
@@ -1578,8 +1585,8 @@ impl Scheduler {
             // A longer supply window can outlive a profile roll. A thread
             // with no remaining promise must not block an eligible peer.
             #[cfg(feature = "unified-cpu-pool")]
-            if t.realtime.is_none()
-                && let Some(window) = &self.window_admission
+            if let Some(window) = &self.window_admission
+                && window.covers(t.realtime.is_none())
                 && window.remaining_promise(i) == 0
             {
                 continue;
@@ -1653,7 +1660,7 @@ impl Scheduler {
             .ok_or(Error::Overflow)?;
         #[cfg(feature = "unified-cpu-pool")]
         let (end, maximum_ns) = match &self.window_admission {
-            Some(window) if t.realtime.is_none() => {
+            Some(window) if window.covers(t.realtime.is_none()) => {
                 window.dispatch_bounds(i, now, end, headroom_ns, maximum_ns)
             }
             _ => (end, maximum_ns),
@@ -1711,17 +1718,15 @@ impl Scheduler {
                 0
             },
         };
-        // Optional F12 window accounting: the selected ordinary thread's
-        // promise now legally enters active for exactly this reservation.
-        // Every fallible check is already past, and the sequence was
-        // reserved above. RT keeps its independent contract. A later
-        // parent-attach failure returns this through
-        // `cancel_unstarted_local` (active-unconsumed back to promised).
+        // Move the selected promise into active and prepay any shared
+        // completion before publishing either grant. The domain adapter
+        // rejects paired dispatches before selection.
         #[cfg(feature = "unified-cpu-pool")]
-        if t.realtime.is_none() {
-            if let Some(window) = self.window_admission.as_mut() {
-                window.activate_dispatch(i, reserved)?;
-            }
+        if let Some(window) = self.window_admission.as_mut()
+            && window.covers(t.realtime.is_none())
+            && !window.activate_pair(i, reserved, completion_ns)?
+        {
+            return Ok(None);
         }
         self.stats.maximum_wait_ns = self.stats.maximum_wait_ns.max(dispatch.waited_ns);
         let old_extra = t.spent.saturating_sub(t.spec.minimum_ns);
@@ -1827,7 +1832,7 @@ impl Scheduler {
             .ok_or(Error::Overflow)?;
         #[cfg(feature = "unified-cpu-pool")]
         let (end, maximum_ns) = match &self.window_admission {
-            Some(window) if t.realtime.is_none() => {
+            Some(window) if window.covers(t.realtime.is_none()) => {
                 window.dispatch_bounds(i, now, end, 0, maximum_ns)
             }
             _ => (end, maximum_ns),
@@ -1862,13 +1867,13 @@ impl Scheduler {
             policy_version: 0,
         };
         // Broker service still consumes the caller's already admitted
-        // ordinary-thread promise: move the same reservation into active
-        // before recording the service credit. RT service is not gated here.
+        // thread promise. Move the same reservation into active
+        // before recording the service credit.
         #[cfg(feature = "unified-cpu-pool")]
-        if t.realtime.is_none() {
-            if let Some(window) = self.window_admission.as_mut() {
-                window.activate_dispatch(i, reserved)?;
-            }
+        if let Some(window) = self.window_admission.as_mut()
+            && window.covers(t.realtime.is_none())
+        {
+            window.activate_dispatch(i, reserved)?;
         }
         let extra = t.spent.saturating_sub(t.spec.minimum_ns);
         t.spent += reserved;
@@ -1986,12 +1991,12 @@ impl Scheduler {
             }
         }
         // The in-flight dispatch's window reservation must shrink or grow by
-        // the same delta. Only an ordinary thread has a window commitment.
+        // the same delta. The window scope is fixed at construction.
         #[cfg(feature = "unified-cpu-pool")]
-        if t.realtime.is_none() {
-            if let Some(window) = self.window_admission.as_mut() {
-                window.resize_dispatch(i, d.reserved_ns, reserved_ns, self.last_now)?;
-            }
+        if let Some(window) = self.window_admission.as_mut()
+            && window.covers(t.realtime.is_none())
+        {
+            window.resize_dispatch(i, d.reserved_ns, reserved_ns, self.last_now)?;
         }
         let extra = t
             .spent
@@ -2056,10 +2061,10 @@ impl Scheduler {
         // active-unconsumed reservation to the thread's promise; no S is
         // charged and the thread can still be dispatched again.
         #[cfg(feature = "unified-cpu-pool")]
-        if t.realtime.is_none() {
-            if let Some(window) = self.window_admission.as_mut() {
-                window.release_unstarted(i, d.reserved_ns)?;
-            }
+        if let Some(window) = self.window_admission.as_mut()
+            && window.covers(t.realtime.is_none())
+        {
+            window.release_unstarted(i, d.reserved_ns)?;
         }
         t.spent = base;
         self.cpus[cpu].spent = cpu_base;
@@ -2137,17 +2142,13 @@ impl Scheduler {
         // account untouched; the copy is committed only with the real charge
         // below (including a measured overrun, which still returns Budget).
         #[cfg(feature = "unified-cpu-pool")]
-        let window_next = if ordinary {
-            match self.window_admission.as_ref() {
-                Some(window) => {
-                    let mut next = window.clone();
-                    next.settle_dispatch(i, d.reserved_ns, actual_ns)?;
-                    Some(next)
-                }
-                None => None,
+        let window_next = match self.window_admission.as_ref() {
+            Some(window) if window.covers(ordinary) => {
+                let mut next = window.clone();
+                next.settle_dispatch(i, d.reserved_ns, actual_ns)?;
+                Some(next)
             }
-        } else {
-            None
+            _ => None,
         };
         // No native stack copy of Scheduler: once all rejection checks
         // above pass, a real charge must be recorded even on overrun.

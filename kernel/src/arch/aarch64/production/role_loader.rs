@@ -379,7 +379,7 @@ pub(super) fn load_role_with_identity(
 ) -> Result<NativeRole, Error> {
     let role = *ROLES.get(index).ok_or(Error::Invalid)?;
     let pkg = &CATALOG[index];
-    if pkg.role_id != role.id() || pkg.bytes.len() > COPY || generation == 0 {
+    if pkg.role_id != role.id() || pkg.bytes.is_empty() || pkg.bytes.len() > COPY || generation == 0 {
         return Err(Error::Denied);
     }
     let _load = PACKAGE_LOAD.acquire()?;
@@ -581,6 +581,27 @@ fn registration(index: usize) -> *mut Registration {
             .cast::<Registration>()
             .add(index)
     }
+}
+
+/// Confirm a truly absent optional image and vacant registration before
+/// accepting its signed identity as a cold OFF roster entry.
+#[cfg(cyxia_startup_catalog)]
+pub(super) fn detached_role(index: usize, actor: Identity) -> Result<NativeRole, Error> {
+    let role = *ROLES.get(index).ok_or(Error::Invalid)?;
+    let package = &CATALOG[index];
+    if crate::CONTROL_PLANE_ENABLED
+        || super::cpu::registered_slot() != Some(profile::CONTROL_CPU)
+        || package.role_id != role.id()
+        || !package.bytes.is_empty()
+        || !package.relative.is_empty()
+        || PIE_ASID[index].load(Ordering::Acquire) != 0
+        || PIE_SYSCALL_ABI[index].load(Ordering::Acquire) != 0
+        // SAFETY: the checked boot owner has sole access before publication.
+        || !matches!(unsafe { registration(index).read() }, Registration::Vacant)
+    {
+        return Err(Error::Denied);
+    }
+    NativeRole::detached(role, actor)
 }
 
 /// Publish only a binding usable on this resident's actual owner. A valid

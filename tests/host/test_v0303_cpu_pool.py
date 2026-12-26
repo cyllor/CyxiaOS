@@ -34,7 +34,7 @@ def periodic():
 
 def probe(completed, *, migration=False, error=0):
     return struct.pack("<8Q", rt.PROBE_MAGIC, completed, pool.SUM,
-                       0 if migration else 20_000_000_000, pool.TERMS, 42, 0, error)
+                       completed if migration else 20_000_000_000, pool.TERMS, 42, 0, error)
 
 
 def general():
@@ -51,7 +51,14 @@ def snapshot(second=False, override=None):
     if override:
         slot, field, value = override
         rows[slot][field] = value
+    transfers = bytearray(12 * 80)
+    if second:
+        for index, (source, target) in enumerate((a, b) for a in range(4)
+                                                 for b in range(4) if a != b):
+            struct.pack_into("<10Q", transfers, 80 * index, 7, source, source, target,
+                             source + 1, target + 1, 80 + 2 * index, 81 + 2 * index, 10, 50)
     return {**{str(i): probe(count, migration=True) for i in range(4)},
+            "transfers": bytes(transfers),
             "progress": b"".join(struct.pack("<8Q", *row) for row in rows)}
 
 
@@ -113,10 +120,33 @@ class CpuPoolEvidence(unittest.TestCase):
         result = pool.check_guest("migration", general(), [snapshot(), snapshot(True)])
         self.assertEqual([row["cpu_mask"] for row in result["roots"]], [15] * 4)
         self.assertEqual(result["roots"][1]["migrations"], 6)
+        self.assertEqual(len(result["transfers"]), 12)
+        self.assertEqual(result["roots"][0]["probe"]["context_returns"], 40)
+        for count in (0, 38, 41):
+            missing = bytearray(probe(40, migration=True))
+            struct.pack_into("<Q", missing, 24, count)
+            with self.assertRaises(ValueError):
+                pool.check_guest("migration", general(), [snapshot(), {**snapshot(True), "0": missing}])
         for edit in [(0, 0, 10), (0, 1, 0), (0, 2, 2), (0, 2, 19), (0, 3, 4), (2, 2, 7),
                      (0, 4, 0), (0, 5, 50), (0, 5, 201), (0, 6, 6), (0, 7, 1), (1, 2, 2)]:
             with self.subTest(edit=edit), self.assertRaises(ValueError):
                 pool.check_guest("migration", general(), [snapshot(), snapshot(True, edit)])
+
+    def test_full_cpu_masks_cannot_substitute_for_direct_settled_transfers(self):
+        first, last = snapshot(), snapshot(True)
+        self.assertFalse(pool.migration_ready(last["progress"], first["progress"],
+                                              first["transfers"]))
+        # An all-CPU0 star, stale epoch, wrong incarnation, duplicate target
+        # sequence or missing charge must fail even with four full masks.
+        for field, value in [(0, 0), (0, 6), (1, 4), (2, 0), (3, 1), (4, 4), (5, 1),
+                             (6, 89), (7, 91), (7, 201), (7, 202), (8, 0), (9, 0)]:
+            transfers = bytearray(last["transfers"])
+            struct.pack_into("<Q", transfers, 4 * 80 + field * 8, value)
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                pool.check_guest("migration", general(), [first, {**last, "transfers": transfers}])
+        first["transfers"] = last["transfers"]
+        with self.assertRaises(ValueError):
+            pool.check_guest("migration", general(), [first, last])
 
     def test_static_placements_and_partial_or_corrupt_captures_are_inconclusive(self):
         for samples in [[], [snapshot()], [snapshot(), snapshot()], [snapshot(), {}]]:
@@ -133,8 +163,10 @@ class CpuPoolEvidence(unittest.TestCase):
     def test_candidates_do_not_certify_movement_or_an_open_rt_job(self):
         self.assertTrue(pool.periodic_boundary(periodic()))
         self.assertFalse(pool.periodic_boundary(periodic() + [("RT_RELEASE", 0, 4, 5)]))
-        self.assertFalse(pool.migration_ready(snapshot()["progress"], snapshot()["progress"]))
-        self.assertTrue(pool.migration_ready(snapshot(True)["progress"], snapshot()["progress"]))
+        self.assertFalse(pool.migration_ready(snapshot()["progress"], snapshot()["progress"],
+                                              snapshot()["transfers"]))
+        self.assertTrue(pool.migration_ready(snapshot(True)["progress"], snapshot()["progress"],
+                                             snapshot(True)["transfers"]))
 
     def test_stopped_addresses_must_match_the_probes_and_their_sampling_order(self):
         records = []

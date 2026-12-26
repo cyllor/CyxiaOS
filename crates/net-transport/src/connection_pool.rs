@@ -4,9 +4,9 @@
 //! exact-key reuse, per-slot generation, bounded capacity and revocation that
 //! stops new reuse while leaving in-flight tickets releasable for drain.
 //!
-//! It is **not** wired to the native socket path. The authoritative network
-//! authority remains `kernel/src/desktop/network::Service` and its owner/OFD
-//! admission; `crates/net-transport/src/admission.rs` remains the single
+//! The opt-in tool adapter claims one real TCP socket per generation.
+//! Desktop network admission remains with the owner and OFD checks in
+//! `kernel/src/desktop/network::Service`. `crates/net-transport/src/admission.rs` remains the single
 //! production connection-credit ledger for the Echo service. This candidate
 //! does not create a capability, validate an F13 grant or dial anything: the
 //! caller must derive `ConnectionKey` from the current F13/F12 owner state and
@@ -82,6 +82,8 @@ struct Slot {
     generation: u64,
     state: ConnectionState,
     refs: u32,
+    #[cfg(feature = "tool-effects")]
+    socket_attached: bool,
 }
 
 /// Fixed-capacity pool. All operations are bounded by `N` and never allocate.
@@ -148,6 +150,65 @@ impl<const N: usize> ConnectionPool<N> {
         Ok(self.find(ticket)?.state)
     }
 
+    /// Check a freshly authorized endpoint against the admitted generation.
+    /// The trusted owner must derive the entire key again at the send gate.
+    pub fn validate_current(
+        &self,
+        ticket: ConnectionTicket,
+        current: ConnectionKey,
+    ) -> Result<(), Error> {
+        let slot = self.find(ticket)?;
+        if slot.state != ConnectionState::Open || slot.key != current {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    /// One dial per pool generation. Reuse shares the established socket;
+    /// a failed dial needs a fresh ticket even for an identical endpoint.
+    #[cfg(feature = "tool-effects")]
+    pub(crate) fn attach_socket(
+        &mut self,
+        ticket: ConnectionTicket,
+        current: ConnectionKey,
+    ) -> Result<(), Error> {
+        self.validate_current(ticket, current)?;
+        let slot = self.slots[ticket.slot].as_mut().ok_or(Error::Stale)?;
+        if slot.socket_attached {
+            return Err(Error::Stale);
+        }
+        slot.socket_attached = true;
+        Ok(())
+    }
+
+    /// Consume the socket owner's final lease on verified close. Other
+    /// borrowers must have released their references before this transition.
+    #[cfg(feature = "tool-effects")]
+    pub(crate) fn retire_socket(
+        &mut self,
+        ticket: ConnectionTicket,
+        admitted: ConnectionKey,
+    ) -> Result<(), Error> {
+        let slot = self.find(ticket)?;
+        if !slot.socket_attached
+            || slot.key != admitted
+            || slot.state != ConnectionState::Draining
+            || slot.refs != 1
+        {
+            return Err(Error::Stale);
+        }
+        self.slots[ticket.slot] = None;
+        Ok(())
+    }
+
+    /// Suppress new leases on this exact generation before draining its
+    /// streams. Repeated closes must not revoke a successor at the same index.
+    pub(crate) fn begin_drain(&mut self, ticket: ConnectionTicket) -> Result<(), Error> {
+        self.find(ticket)?;
+        self.slots[ticket.slot].as_mut().ok_or(Error::Stale)?.state = ConnectionState::Draining;
+        Ok(())
+    }
+
     /// Number of outstanding leases for this exact slot generation.
     pub fn references(&self, ticket: ConnectionTicket) -> Result<u32, Error> {
         Ok(self.find(ticket)?.refs)
@@ -187,6 +248,8 @@ impl<const N: usize> ConnectionPool<N> {
             generation,
             state: ConnectionState::Open,
             refs: 1,
+            #[cfg(feature = "tool-effects")]
+            socket_attached: false,
         });
         Ok(Acquired {
             ticket: ConnectionTicket {
@@ -206,6 +269,12 @@ impl<const N: usize> ConnectionPool<N> {
             .and_then(Option::as_mut)
             .ok_or(Error::Stale)?;
         if slot.generation != ticket.generation {
+            return Err(Error::Stale);
+        }
+        // A logical borrower cannot surrender the attached TCP owner's
+        // reference. Only its terminal link witness can do that.
+        #[cfg(feature = "tool-effects")]
+        if slot.socket_attached && slot.refs == 1 {
             return Err(Error::Stale);
         }
         slot.refs = slot.refs.checked_sub(1).ok_or(Error::Stale)?;

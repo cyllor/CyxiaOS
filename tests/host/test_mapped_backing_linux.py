@@ -26,6 +26,10 @@ CASES = (
     "backing_linux_failed_commit_or_snapshot_copy_keeps_unpublished_custody",
     "backing_linux_shared_tail_without_data_yields_for_each_source_frame",
     "backing_linux_fcntl_seals_guard_shared_descriptor_writers_and_replay",
+    "backing_linux_snapshot_reuses_readers_and_splits_on_write_upgrade",
+    "backing_linux_snapshot_revoke_during_upgrade_keeps_old_custody",
+    "backing_linux_snapshot_busy_copy_race_and_last_mapping_reclaim",
+    "backing_linux_snapshot_shutdown_keeps_pinned_copy_charged_once",
 )
 
 
@@ -53,7 +57,7 @@ class LinuxMappedBackingConsumerTests(unittest.TestCase):
         # These fixtures derive their successful leaves from returned VAs.
         # The legacy suite above retains its separate page-zero/guard-layout
         # checks; changing that geometry would not preserve those premises.
-        cases = (CASES[0], CASES[1], CASES[10], CASES[11])
+        cases = (CASES[0], CASES[1], CASES[10], CASES[11], *CASES[13:])
         result = execute(source.replace(setup, browser, 1), "mapped-backing-linux-browser",
                          cases, extra_inputs=(Path(__file__), TEMPLATE))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

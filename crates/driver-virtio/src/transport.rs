@@ -716,21 +716,27 @@ impl Transport {
             Backend::Pci(ref pci) if pci.regions.device_id == 2 => {
                 p.recheck_pci_block_binding(pci.regions.common.base)
             }
-            Backend::Mmio(region, registration) => {
-                // SAFETY: the block session retains exclusive custody of this mapping.
-                let current = unsafe { Self::probe_mmio(region)? };
-                if current.device_id() != 2 {
-                    return Err(Error::Device);
-                }
-                if let Some(driver) = registration {
-                    driver
-                        .recheck(current.function())
-                        .map_err(|_| Error::Device)?;
-                }
-                Ok(())
-            }
+            Backend::Mmio(..) => self.recheck_mmio_binding(2),
             _ => Err(Error::Device),
         }
+    }
+
+    /// A READY status alone cannot identify the previously bound function.
+    pub(crate) fn recheck_mmio_binding(&self, expected_id: u32) -> Result<(), Error> {
+        let Backend::Mmio(region, registration) = self.backend else {
+            return Err(Error::Unsupported);
+        };
+        // SAFETY: the transport retains exclusive custody of this live mapping.
+        let current = unsafe { Self::probe_mmio(region)? };
+        if current.device_id() != expected_id {
+            return Err(Error::Device);
+        }
+        if let Some(driver) = registration {
+            driver
+                .recheck(current.function())
+                .map_err(|_| Error::Device)?;
+        }
+        Ok(())
     }
 
     /// The exclusive block driver negotiates a single request queue, index 0.

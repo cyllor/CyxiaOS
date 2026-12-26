@@ -3,6 +3,40 @@ from tools import ci_native_observations as obs
 
 
 class NativeObservations(unittest.TestCase):
+    def test_optional_sessions_and_denials_do_not_imply_model_effects(self):
+        sample = obs.realtime(
+            'V0303_SIGNED_ATTACHMENT a=1 b=3 c=77\n'
+            'V020_SIGNED_RESIDENT_PROGRESS a=12 b=3 c=769\n'
+            'V0302_SIGNED_SOURCE_DETACHED a=6 b=3 c=5046273\n'
+            'V0302_SIGNED_SOURCE_REATTACHED a=6 b=4 c=5046274\n')
+        self.assertEqual(sample['attachment'], dict(enabled=1, endpoint_mask=3, boot_epoch=77))
+        self.assertEqual(sample['role_denials'], [dict(window=12, role_mask=3)])
+        self.assertEqual(sample['source_changes'], [
+            dict(role=6, generation=3, boot_epoch=77, attached=False),
+            dict(role=6, generation=4, boot_epoch=77, attached=True)])
+        self.assertNotIn('applied', sample)
+
+    def test_skipped_jobs_and_loss_do_not_manufacture_completion(self):
+        sample = obs.realtime(
+            'V040_SIGNED_ROLE_LOAD a=140 b=5 c=22\n'
+            'RT_ADMIT a=2 b=258 c=50\nRT_ANCHOR a=2 b=100 c=2\n'
+            'RT_MISSED a=2 b=100 c=2\nRT_TRACE_LOST a=2 b=3 c=0\n'
+            'RT_RELEASE a=2 b=200 c=220\nRT_COMPLETE a=2 b=213 c=250\n'
+            'RT_RELEASE a=2 b=250 c=270\nRT_STOP a=2 b=2 c=11\n'
+            'RT_MISSED a=0 b=800 c=1\n')
+        self.assertEqual(sample['role_load'], dict(mask=140, detached=5, boot_epoch=22))
+        self.assertEqual(sample['first_release_delta_ns'], 100)
+        self.assertEqual(sample['rt_loss_watermark'], 3)
+        self.assertEqual(sample['rt_missed'], [
+            dict(slot=2, first_nominal_ns=100, count=2),
+            dict(slot=0, first_nominal_ns=800, count=1)])
+        observed = sample['rt_by_slot']['2']
+        self.assertEqual((observed['released'], observed['completed'], observed['missed'],
+                          observed['stopped'], observed['loss_watermark']), (2, 1, 2, 1, 3))
+        self.assertEqual(observed['first_completion_ns'], 213)
+        self.assertEqual(sample['rt_by_slot']['0']['completed'], 0)
+        self.assertNotIn('first_completion_ns', sample['rt_by_slot']['0'])
+
     def test_cpu0_and_migration(self):
         rows = obs.realtime('RT_ANCHOR a=0 b=42 c=10\nRT_RELEASE a=0 b=2000000042 c=3800000042\n'
                             'V020_SIGNED_RESIDENT_OVERRUN a=0 b=3579121 c=3486033\n')

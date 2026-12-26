@@ -31,10 +31,11 @@ def source_program():
         declaration((ROOT / "crates/kernel-core/src/control_plane/cpu0_v0199.rs").read_text(),
                     "BUSINESS_THREAD_ID_BASE"),
         '#[path = "' + str(ADAPTER.with_name("unified_slots.rs")) + '"] mod unified_slots;',
+        '#[path = "' + str(ADAPTER.with_suffix("") / "observation.rs") + '"] mod observation;',
     ))
     implementation = "\n".join(block(native, signature) for signature in (
         "pub(super) struct Turn {", "fn root_slot(", "fn stopped(", "pub(super) fn settle_dispatch(", "fn settled(",
-        "pub(super) fn terminal(", "pub(super) fn unusable(",
+        "fn missed(", "pub(super) fn dispatched(", "pub(super) fn terminal(", "pub(super) fn unusable(",
     ))
     # Count status observations without substituting the scheduler's answer.
     sig = "pub fn realtime_status(&self, key: ObjectKey) -> Result<Option<RealtimeStatus>, Error> {"
@@ -73,12 +74,15 @@ static EVENTS:Mutex<Vec<Event>>=Mutex::new(Vec::new());
 fn is_live_epoch(epoch:u64)->bool {epoch==EPOCH && LIVE.load(Ordering::Acquire)}
 mod adapter {
     use super::*;
+    use super::observation::ReleaseCursor;
+    static RELEASES:[ReleaseCursor;BUSINESS_CORES+1]=[const {ReleaseCursor::new()};BUSINESS_CORES+1];
     static STOPPED:[AtomicBool;BUSINESS_CORES+1]=[const {AtomicBool::new(false)};BUSINESS_CORES+1];
     fn emit(label:&'static str,slot:usize,b:u64,c:u64) {
         EVENTS.lock().unwrap().push((label,slot,b,c));
     }
     pub(super) fn reset() {
         for flag in &STOPPED {flag.store(false,Ordering::Release);}
+        for cursor in &RELEASES {cursor.admit(0);}
     }
     #[test]
     fn resolves_cpu0_by_immutable_thread_identity() {
@@ -111,6 +115,24 @@ fn setup(rt:bool)->(Scheduler,Dispatch) {
     } else {s.admit(spec,layout(),0).unwrap();}
     let d=s.dispatch(SLOT,layout(),0,MS).unwrap().unwrap();
     (s,d)
+}
+
+#[test]
+fn adapter_emits_one_missed_range_before_the_next_native_release() {
+    let (mut s,first)=setup(true);
+    adapter::dispatched(&s,first);
+    s.complete(first,MS,RunState::Blocked,MS).unwrap();
+    s.finish_realtime_job(task(),50*MS,MS).unwrap();
+    s.set_runnable(task(),true,70*MS).unwrap();
+    assert_eq!(s.dispatch(SLOT,layout(),70*MS,MS).unwrap(),None);
+    assert!(!adapter::terminal(&s,task()));
+    assert!(!adapter::terminal(&s,task()));
+    assert_eq!(events(),vec![("RT_RELEASE",SLOT,0,20*MS),("RT_MISSED",SLOT,50*MS,1)]);
+    let next=s.dispatch(SLOT,layout(),205*MS,MS).unwrap().unwrap();
+    adapter::dispatched(&s,next);
+    adapter::dispatched(&s,next);
+    assert_eq!(&events()[2..],&[("RT_MISSED",SLOT,100*MS,2),("RT_RELEASE",SLOT,200*MS,220*MS)]);
+    assert_eq!(s.active(SLOT),Some(next));
 }
 
 #[test]

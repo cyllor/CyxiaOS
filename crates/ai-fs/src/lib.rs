@@ -10,6 +10,7 @@ pub mod events;
 pub mod model_cache;
 pub mod output_object;
 mod ownership;
+pub mod versions;
 pub mod workspace;
 #[rustfmt::skip]
 mod weights;

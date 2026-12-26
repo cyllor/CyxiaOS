@@ -76,6 +76,10 @@ pub struct Timers {
     // A slot whose counter reaches u64::MAX is permanently unusable: the
     // counter is never wrapped and register must not hand the slot out again.
     generations: [u64; TIMER_CAPACITY],
+    // The same ObjectKey can return in another slot. A stable high-water
+    // mark per id bucket prevents an old notification from matching there.
+    // Collisions only skip numbers. Exhaustion closes the whole bucket.
+    generation_floors: [u64; TIMER_CAPACITY],
     stamp: PolicyStamp,
     coalesce_us: u16,
     now: u64,
@@ -95,6 +99,7 @@ impl Timers {
         Self {
             entries: [None; TIMER_CAPACITY],
             generations: [0; TIMER_CAPACITY],
+            generation_floors: [0; TIMER_CAPACITY],
             stamp: PolicyStamp {
                 version: 0,
                 snapshot_ns: 0,
@@ -136,6 +141,9 @@ impl Timers {
         }
         if self.entries.iter().flatten().any(|e| e.key.id == key.id) {
             return Err(Error::Exists);
+        }
+        if self.generation_floors[key.id as usize % TIMER_CAPACITY] == u64::MAX {
+            return Err(Error::Overflow);
         }
         // A free slot whose arm-generation counter is exhausted is skipped:
         // handing it out would produce a registration that can never be armed
@@ -212,7 +220,11 @@ impl Timers {
         } else {
             deadline
         };
-        let generation = self.generations[i].checked_add(1).ok_or(Error::Overflow)?;
+        let bucket = key.id as usize % TIMER_CAPACITY;
+        let generation = self.generations[i]
+            .max(self.generation_floors[bucket])
+            .checked_add(1)
+            .ok_or(Error::Overflow)?;
         let arm = TimerArm {
             key,
             deadline_ns: deadline,
@@ -222,6 +234,7 @@ impl Timers {
         };
         backend.arm(arm)?;
         self.generations[i] = generation;
+        self.generation_floors[bucket] = generation;
         let entry = self.entries[i].as_mut().unwrap();
         entry.arm = Some(arm);
         entry.arm_generation = arm.arm_generation;

@@ -105,13 +105,14 @@ FORBIDDEN_FEATURES = {"v0303-realtime-selftest", "v0303-realtime-strict-selftest
 REQUIRED_CFGS = {"cyxia_startup_catalog", "cyxia_signed_resident", "cyxia_business_package",
                  "cyxia_business_realtime"}
 RT_LABELS = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR", "RT_RELEASE", "RT_SETTLE",
-             "RT_COMPLETE", "RT_STOP", "RT_TAIL", "RT_TRACE_LOST"}
+             "RT_COMPLETE", "RT_STOP", "RT_TAIL", "RT_TRACE_LOST", "RT_MISSED"}
 BOOT_LABELS = {"SMP_BOOT_OK", "CYXIA_CONTROL_PLANE", "V020_SIGNED_BUSINESS_READY",
                "V020_SIGNED_BUSINESS_PROGRESS", "V020_SIGNED_CONTROL_READY",
                "V0303_CPU0_GENERAL_PROGRESS", "V0303_CPU0_RT_PROGRESS"}
 # Terminal failure rows are never evidence of a passing observation: they must
-# fail closed even though they are neither RT_ profile rows nor boot markers.
+# fail closed even after a reported trace gap.
 FAILURE_ROWS = {
+    "RT_MISSED": "missed RT release without dispatch",
     "V020_SIGNED_REPORT_LOSS": "signed deferred report loss",
     "V020_SIGNED_RECOVERY_REPORT_LOSS": "signed recovery report loss",
     "V020_SIGNED_RESIDENT_OVERRUN": "signed resident budget overrun",
@@ -666,7 +667,7 @@ def periodic_capture_ready(events):
     job boundary, because check() rejects an open trailing job.  Terminal
     evidence still selects the boundary immediately so check() reports it.
     """
-    if any(row[0] in ("RT_STOP", "RT_TAIL") for row in events):
+    if any(row[0] in ("RT_STOP", "RT_TAIL", "RT_MISSED") for row in events):
         return True
     anchor = next((index for index, row in enumerate(events)
                    if row[0] == "RT_ANCHOR"), None)
@@ -1386,6 +1387,65 @@ def root_probe_locations(kernel):
 
 STARTUP_WAIT = "V020_SIGNED_STARTUP_WAIT_TRACE"
 WAIT_V2 = struct.Struct("<53Q")  # 5 header words + latest and maximum, 24 words each
+IPC_WAITS = "V040_SIGNED_IPC_WAITS"
+IPC_WAIT_ROW = struct.Struct("<11Qq")
+CPU_ACTIVITY = "V040_SIGNED_CPU_ACTIVITY"
+CPU_ACTIVITY_ROW = struct.Struct("<16Q")
+
+
+def decode_cpu_activity(raw):
+    """Only the latest reconciled CPU0 interval can report CPU nanoseconds."""
+    require(len(raw) == CPU_ACTIVITY_ROW.size, "invalid CPU0 activity extent")
+    (state, attempts, missing, limited, boot, frequency, start, end, covered,
+     direct, shared, residual, virtual, estimated, unknown_clock, absent_energy) = CPU_ACTIVITY_ROW.unpack(raw)
+    require(state in (0, 1, 2), "invalid CPU0 activity state")
+    row = dict(scope="CPU0", authoritative=False, state=("unseen_or_incomplete", "gap", "present")[state])
+    if state == 0:
+        return row
+    require(0 < missing <= attempts and limited in (0, 1), "invalid CPU0 coverage")
+    row.update(attempts=attempts, missing=missing, limited_optional_reentry=bool(limited))
+    if state == 1:
+        return row  # Old payload words can still contain a prior interval.
+    require((missing < attempts or attempts == (1 << 64) - 1)
+            and 0 < boot < (1 << 64) - 1 and frequency > 0 and virtual in (0, 1)
+            and 0 < end - start <= 1_000_000_000, "invalid CPU0 interval")
+    require(covered == direct + shared + residual, "unreconciled CPU0 activity")
+    require((estimated, unknown_clock, absent_energy) == (1, 1, 1), "unsupported CPU0 observation quality")
+    row.update(boot_epoch=boot, frequency_hz=frequency, counter="CNTVCT" if virtual else "CNTPCT",
+               start_ns=start, end_ns=end, covered_cpu_ns=covered, direct_cpu_ns=direct,
+               shared_service_cpu_ns=shared, unattributed_cpu_ns=residual,
+               activity_quality="ESTIMATED", clock_quality="UNKNOWN", energy_status="NOT_MEASURABLE")
+    return row
+
+
+def decode_ipc_waits(raw):
+    """Decode latest CPU0 observations. Eligibility is a check, never an inferred wake time."""
+    require(len(raw) == 8 * IPC_WAIT_ROW.size, "invalid stopped IPC observation extent")
+    result = []
+    phases = ("empty", "incomplete", "parked", "eligible", "retried", "retried_without_sample")
+    for slot, fields in enumerate(IPC_WAIT_ROW.iter_unpack(raw)):
+        state, lost, boot, gen, direction, route, seq, deadline, park, ready, retry, code = fields
+        require(state < len(phases), "invalid IPC observation phase")
+        if not state:
+            continue
+        row = dict(slot=slot, state=phases[state])
+        result.append(row)
+        if state == 1:
+            continue  # The owner was stopped during replacement.
+        sender, receiver = divmod(route, 8)
+        require(boot and gen and seq and sender < 8 and sender != receiver
+                and ((direction == 1 and sender == slot) or (direction == 2 and receiver == slot)),
+                "invalid IPC wait identity")
+        row.update(overwritten=lost, boot_epoch=boot, actor_generation=gen, route=route,
+                   direction="send" if direction == 1 else "receive", sequence=seq,
+                   deadline_ns=deadline, park_ns=park)
+        if state in (3, 4):
+            require(ready >= park, "regressed IPC eligibility clock")
+            row["first_eligible_check_ns"] = ready
+        if state in (4, 5):
+            require(retry >= (ready if state == 4 else park), "regressed IPC retry clock")
+            row.update(retry_ns=retry, result=code)
+    return result
 
 
 def decode_startup_wait(raw, expected_sha256):
@@ -1592,6 +1652,26 @@ def capture_failure_observations(qmp, kernel, output):
             require(len(data) == location["size"], "partial stopped role observation")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["errors"][name] = str(error)
+    # Optional, last, and within the original stop allowance. No live guest
+    # polling, additional stop, or change to the job verdict.
+    if stopped.get("status") == "paused":
+        for name, size, key, decoder in (
+            (IPC_WAITS, len(ROLES) * IPC_WAIT_ROW.size, "ipc_waits", decode_ipc_waits),
+            (CPU_ACTIVITY, CPU_ACTIVITY_ROW.size, "cpu_activity", decode_cpu_activity),
+        ):
+            try:
+                require(time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+                location = symbol(raw, name, loads)
+                require(location["size"] == size, "unexpected stopped observation layout")
+                require(time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+                path = output / (name + ".bin")
+                qmp.execute("pmemsave", {"val": location["pa"], "size": size, "filename": str(path)})
+                data = path.read_bytes()
+                result["reports"][name] = dict(file=path.name, location=location, bytes=len(data),
+                    sha256=sha256(data).hexdigest(), complete=len(data) == size, authoritative=False)
+                result[key] = decoder(data)
+            except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+                result["errors"][name] = str(error)
     return result
 
 

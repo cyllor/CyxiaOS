@@ -374,6 +374,8 @@ pub struct ExperienceCounts {
     pub first_valid_token: u64,
     pub first_valid_byte: u64,
     pub first_valid_frame: u64,
+    /// Confirmed empty output only. Missing observations are never zeros.
+    pub zero_output: u64,
     pub correct_terminal: u64,
     pub partial: u64,
     pub fail: u64,
@@ -518,6 +520,7 @@ pub enum ViewError {
     Capacity,
     DuplicateAdmission,
     DuplicateTerminal,
+    ConflictingOutput,
     DuplicateFirstValidByte,
     DuplicateFirstValidFrame,
     DuplicateInput,
@@ -548,6 +551,7 @@ struct RequestRecord {
     terminal: Option<TerminalFact>,
     censored: bool,
     measurement_missing: bool,
+    confirmed_empty: bool,
 }
 
 impl RequestRecord {
@@ -565,6 +569,7 @@ impl RequestRecord {
             terminal: None,
             censored: false,
             measurement_missing: false,
+            confirmed_empty: false,
         }
     }
 }
@@ -693,6 +698,9 @@ impl EdgeExperienceView {
     ) -> Result<(), ViewError> {
         Self::check_clock(delivered)?;
         let record = self.existing_mut(key)?;
+        if record.confirmed_empty {
+            return Err(ViewError::ConflictingOutput);
+        }
         if record.token_count == MAX_TOKENS_PER_REQUEST {
             return Err(ViewError::TokenCapacity);
         }
@@ -708,6 +716,9 @@ impl EdgeExperienceView {
     ) -> Result<(), ViewError> {
         Self::check_clock(delivered)?;
         let record = self.existing_mut(key)?;
+        if record.confirmed_empty {
+            return Err(ViewError::ConflictingOutput);
+        }
         if record.first_valid_byte.is_some() {
             return Err(ViewError::DuplicateFirstValidByte);
         }
@@ -722,6 +733,9 @@ impl EdgeExperienceView {
     ) -> Result<(), ViewError> {
         Self::check_clock(delivered)?;
         let record = self.existing_mut(key)?;
+        if record.confirmed_empty {
+            return Err(ViewError::ConflictingOutput);
+        }
         if record.first_valid_frame.is_some() {
             return Err(ViewError::DuplicateFirstValidFrame);
         }
@@ -750,6 +764,44 @@ impl EdgeExperienceView {
             return Err(ViewError::DuplicatePresentation);
         }
         record.presented = Some(at);
+        Ok(())
+    }
+
+    /// Commit one complete response from an output-only byte stream. The owner
+    /// supplies the business outcome. Byte delivery alone says nothing about
+    /// semantic tokens, frame presentation or business success.
+    pub fn record_byte_stream_outcome(
+        &mut self,
+        key: RequestKey,
+        kind: TerminalKind,
+        at: Timestamp,
+        bytes: u64,
+        first: Option<Timestamp>,
+    ) -> Result<(), ViewError> {
+        Self::check_clock(at)?;
+        if let Some(first) = first {
+            Self::check_clock(first)?;
+        }
+        let record = self.existing_mut(key)?;
+        if record.terminal.is_some() {
+            return Err(ViewError::DuplicateTerminal);
+        }
+        if record.censored {
+            return Err(ViewError::AlreadyCensored);
+        }
+        if (bytes == 0
+            && (first.is_some()
+                || record.first_valid_byte.is_some()
+                || record.token_count > 0
+                || record.first_valid_frame.is_some()))
+            || matches!((first, record.first_valid_byte), (Some(a), Some(b)) if a != b)
+        {
+            return Err(ViewError::ConflictingOutput);
+        }
+        record.first_valid_byte = first.or(record.first_valid_byte);
+        record.measurement_missing |= bytes != 0 && record.first_valid_byte.is_none();
+        record.confirmed_empty = bytes == 0 && kind != TerminalKind::Unknown;
+        record.terminal = Some(TerminalFact { kind, at });
         Ok(())
     }
 
@@ -819,6 +871,9 @@ impl EdgeExperienceView {
             }
             if record.first_valid_frame.is_some() {
                 counts.first_valid_frame += 1;
+            }
+            if record.confirmed_empty {
+                counts.zero_output += 1;
             }
             match record.terminal {
                 None => {

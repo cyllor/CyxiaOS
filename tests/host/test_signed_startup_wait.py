@@ -186,7 +186,8 @@ mod production {
     #[derive(Debug, PartialEq, Eq)] enum Error { Clock }
     mod timer {
         use super::host;
-        pub fn frequency() -> u64 { 1_000_000_000 }
+        std::thread_local! { pub static HZ: std::cell::Cell<u64> = const { std::cell::Cell::new(1_000_000_000) }; }
+        pub fn frequency() -> u64 { HZ.get() }
         pub fn ticks() -> u64 { host::with(|s| s.now) }
         pub fn cpu_ticks() -> u64 { 0 }
         pub unsafe fn arm(deadline: u64) {
@@ -216,6 +217,17 @@ mod production {
     fn run(deadline: u64, quiescent: bool) -> Result<bool, Error> {
     let mut probe = budget_trace::WaitProbe;
         // ACTUAL_CALL
+    }
+    #[test]
+    fn invalid_rate_cannot_imply_elapsed_deadline_or_arm_secondary() {
+        host::reset(host::Wake::Timer);
+        timer::HZ.set(0);
+        assert_eq!(run(100, false), Err(Error::Clock));
+        secondary_wait(true);
+        host::with(|s| assert!(s.events.is_empty() && s.masked && !s.armed));
+        timer::HZ.set(u64::MAX);
+        assert_eq!(run(u64::MAX, false), Err(Error::Clock));
+        timer::HZ.set(1_000_000_000);
     }
     #[test]
     fn quiescent_timer_wakeup_does_not_execute_an_irq() {
@@ -631,7 +643,7 @@ mod native {
             ran = subprocess.run([str(binary), "--test-threads=1"],
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("11 passed; 0 failed", ran.stdout)
+            self.assertIn("12 passed; 0 failed", ran.stdout)
             print(ran.stdout)
 
 

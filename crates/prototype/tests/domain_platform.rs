@@ -1040,3 +1040,31 @@ fn wave5_irq_bucket_matches_wide_reference_at_product_overflow() {
         assert_eq!(delta.p99_us, (us < 4096).then_some(us as u64));
     }
 }
+
+#[test]
+fn timer_relocated_registration_refuses_old_delivery_and_drain() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(400);
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let old = timers.arm(timer, 10, 0, &mut clock).unwrap();
+    assert_eq!(timers.poll(10, 1, &mut clock), Ok(1));
+    timers.complete_fire(timer, old.arm_generation).unwrap();
+    timers.close(timer, &mut clock).unwrap();
+
+    // Another key occupies the old slot before this same key returns.
+    timers.register(key(401), TimerClass::Soft, 0).unwrap();
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let new = timers.arm(timer, 20, 10, &mut clock).unwrap();
+    assert_eq!(timers.poll(20, 1, &mut clock), Ok(1));
+    assert!(!timers.delivery_permitted(timer, old.arm_generation));
+    assert!(new.arm_generation > old.arm_generation);
+    assert_eq!(timers.close(timer, &mut clock), Ok(TimerClose::Draining));
+    assert_eq!(
+        timers.complete_fire(timer, old.arm_generation),
+        Err(Error::Stale)
+    );
+    assert_eq!(timers.state(timer), Some(TimerState::Pending));
+    timers.complete_fire(timer, new.arm_generation).unwrap();
+    assert_eq!(timers.state(timer), None);
+}

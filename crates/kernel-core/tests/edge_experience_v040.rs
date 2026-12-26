@@ -698,3 +698,42 @@ fn observation_loss_is_retained_and_cannot_silently_overflow() {
     );
     assert_eq!(full.counts().observation_lost, u64::MAX);
 }
+
+#[test]
+fn empty_output_is_explicit_and_inconsistent_facts_are_atomic() {
+    let mut view = selected_view(ProbeSet::new());
+    let key = |id| RequestKey::new(SCOPE, RequestId::new(id));
+    for id in 1..=5 {
+        view.record_offered(key(id), ts(1)).unwrap();
+    }
+    view.record_byte_stream_outcome(key(1), TerminalKind::Fail, ts(7), 0, None)
+        .unwrap();
+    assert_eq!(
+        view.record_valid_token(key(1), ts(3)),
+        Err(ViewError::ConflictingOutput)
+    );
+    view.record_byte_stream_outcome(key(2), TerminalKind::Unknown, ts(7), 0, None)
+        .unwrap();
+    view.record_byte_stream_outcome(key(3), TerminalKind::Partial, ts(7), 8, None)
+        .unwrap();
+    view.record_first_valid_frame(key(4), ts(4)).unwrap();
+    assert_eq!(
+        view.record_byte_stream_outcome(key(4), TerminalKind::Success, ts(7), 0, None),
+        Err(ViewError::ConflictingOutput)
+    );
+    view.record_terminal(key(5), TerminalKind::Success, ts(7))
+        .unwrap();
+    let counts = view.counts();
+    assert_eq!(
+        (counts.offered, counts.zero_output, counts.still_inflight),
+        (5, 1, 1)
+    );
+    assert_eq!(
+        (
+            counts.first_valid_byte,
+            counts.measurement_missing,
+            counts.unknown
+        ),
+        (0, 1, 1)
+    );
+}

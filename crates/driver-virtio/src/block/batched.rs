@@ -27,6 +27,7 @@ pub struct BlockCompletion {
     pub operation: Operation,
     pub notify_version: u64,
     pub latency_ns: u64,
+    pub timing: crate::queue::CompletionTiming,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -867,6 +868,7 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
                 operation,
                 notify_version: c.version,
                 latency_ns: c.latency_ns,
+                timing: c.timing,
             }));
         }
         if self.pending.iter().flatten().any(|(_, _, start)| {
@@ -1696,6 +1698,41 @@ mod tests {
         assert_eq!(b.free(), 5);
         assert!(!b.is_quiescent());
     }
+    #[test]
+    fn used_observation_precedes_ack_and_keeps_ambiguous_deadlines_unknown() {
+        let (mut block, p, memory) = fixture();
+        p.clock.set(20);
+        let token = block
+            .begin(Operation::Read(0), &[0; 512], true, true, &p)
+            .unwrap();
+        // SAFETY: the test device returns this exact outstanding read.
+        unsafe { complete(memory, token.slot(), true, 0) };
+        p.clock.set(100);
+        let completion = block
+            .poll_with_checkpoint(&mut [0; 512], &p, &mut || {
+                p.clock.set(p.clock.get() + 10);
+                Ok::<_, ()>(())
+            })
+            .unwrap()
+            .unwrap();
+        let timing = completion.timing;
+        assert_eq!(timing.prepared_ns, 20);
+        assert!(timing.used_observed_ns >= 100);
+        assert!(timing.ack_ns > timing.used_observed_ns);
+        assert_eq!(completion.latency_ns, timing.ack_ns - 20);
+        assert_eq!(
+            timing.by_deadline(timing.used_observed_ns, Some(0)),
+            Some(true)
+        );
+        assert_eq!(timing.by_deadline(timing.used_observed_ns, Some(1)), None);
+        assert_eq!(timing.by_deadline(18, Some(1)), Some(false));
+        assert_eq!(timing.by_deadline(20, Some(0)), None);
+        assert_eq!(timing.by_deadline(u64::MAX, None), None);
+        assert_eq!(timing.by_deadline(u64::MAX, Some(u64::MAX)), None);
+        assert!(!block.is_quiescent());
+        block.acknowledge_completion(completion).unwrap();
+    }
+
     #[test]
     fn predeadline_empty_poll_cannot_timeout_after_completion_during_ack() {
         let (mut b, p, m) = fixture();
@@ -3545,6 +3582,12 @@ mod tests {
         assert_eq!(s.poll(key, &mut out, &p), Ok(Some(op)));
         assert_eq!(out, [0x5a; 512]);
         let receipt = s.receipt(key).unwrap();
+        assert_eq!(receipt.timing.used_observed_ns, 100);
+        assert_eq!(
+            receipt.timing.by_deadline(receipt.deadline_ns, Some(0)),
+            Some(true)
+        );
+        p.clock.set(150);
         assert_eq!(
             (receipt.key, receipt.operation, receipt.deadline_ns),
             (key, op, 100)

@@ -647,6 +647,38 @@ fn reset_makes_old_generation_stale_but_keeps_capture_obligations() {
 }
 
 #[test]
+fn overlapping_power_groups_require_one_owner_even_after_device_reset() {
+    let mut model = setup_power();
+    let c = DeviceIdentity {
+        persistent_id: 0xC003,
+    };
+    add_device(&mut model, c, 0xC3, GEN, CAP_VERSION);
+    let other = PowerGroup {
+        group_id: GROUP_ID + 1,
+        ..power_group()
+    };
+    assert_eq!(
+        model.register_power_group(other, &[c, B]),
+        Err(DeviceDenial::Conflict)
+    );
+    let reset = auth(B, SCOPE_DEVICE_RESET, GEN, 1);
+    model.install_authorization(reset).unwrap();
+    model
+        .request_reset(&DeviceResetRequest {
+            authority: reset,
+            identity: B,
+            device_generation: GEN,
+        })
+        .unwrap();
+    assert_eq!(
+        model.register_power_group(other, &[B]),
+        Err(DeviceDenial::Conflict)
+    );
+    // Rejected attempts consumed neither the group ID nor the free member.
+    assert_eq!(model.register_power_group(other, &[c]), Ok(()));
+}
+
+#[test]
 fn power_apply_requires_current_capability_epochs_and_group_authorization() {
     let mut model = DeviceIoModel::new();
     add_device(&mut model, A, 0xA1, GEN, CAP_VERSION);
@@ -935,4 +967,85 @@ fn reset_keeps_power_obligations_and_makes_group_generation_stale() {
         Err(DeviceDenial::Stale)
     );
     assert_eq!(model.power_obligation_count(), 1);
+}
+
+#[test]
+fn power_readback_tracks_members_and_reconciles_only_the_original_transition() {
+    use PowerMemberOutcome::*;
+    let mut owner = setup_power();
+    let request = power_request(power_auth(GROUP_ID, CONTROL_EPOCH, 1));
+    assert_eq!(owner.check_power_request(&request), Ok(2));
+    assert_eq!(
+        owner.check_power_request(&PowerApplyRequest {
+            proposal_version: request.proposal_version + 1,
+            ..request
+        }),
+        Err(DeviceDenial::Stale)
+    );
+    assert_eq!(owner.power_obligation_count(), 0);
+    let read = |identity, outcome| PowerMemberReadback {
+        identity,
+        device_generation: GEN,
+        capability_version: CAP_VERSION,
+        outcome,
+    };
+    let a = read(A, Applied);
+    let b = read(B, Applied);
+    let receipt = owner
+        .apply_power_readback(&request, &[read(B, Unknown), a])
+        .unwrap();
+    let key = receipt.obligation_ref.unwrap();
+    let initial = owner.power_obligation(key).unwrap();
+    assert_eq!(initial.members[0].unwrap().identity, B);
+    for invalid in [
+        &[a][..],
+        &[a, a],
+        &[
+            a,
+            PowerMemberReadback {
+                device_generation: GEN + 1,
+                ..b
+            },
+        ],
+        &[
+            a,
+            PowerMemberReadback {
+                capability_version: CAP_VERSION + 1,
+                ..b
+            },
+        ],
+    ] {
+        assert!(
+            owner
+                .reconcile_power_readback(&request, key, invalid)
+                .is_err()
+        );
+        assert_eq!(owner.power_obligation(key), Some(initial));
+    }
+    let changed = PowerApplyRequest {
+        affected_contracts: 1,
+        ..request
+    };
+    assert!(
+        owner
+            .reconcile_power_readback(&changed, key, &[a, b])
+            .is_err()
+    );
+    assert!(owner.apply_power_readback(&request, &[a, b]).is_err());
+    let retry = owner
+        .reconcile_power_readback(&request, key, &[a, read(B, Failed)])
+        .unwrap();
+    assert_eq!(retry.status, PowerApplyStatus::Pending);
+    assert_eq!(retry.obligation_ref, Some(key));
+    assert_eq!(owner.power_obligation_count(), 1);
+    let complete = owner
+        .reconcile_power_readback(&request, key, &[b, a])
+        .unwrap();
+    assert_eq!(complete.status, PowerApplyStatus::Applied);
+    assert_eq!(complete.obligation_ref, None);
+    assert_eq!(owner.power_obligation_count(), 0);
+    assert_eq!(
+        owner.reconcile_power_readback(&request, key, &[b, a]),
+        Err(DeviceDenial::Stale)
+    );
 }

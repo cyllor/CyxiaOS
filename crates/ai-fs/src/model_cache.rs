@@ -1,4 +1,4 @@
-//! Candidate F05-D3 ModelCacheLookup / ModelCachePublish minimal pure model.
+//! Bounded model artifacts and publication leases for a pinned file.
 //!
 //! This is a bounded, no-heap, fixed-capacity state machine for the immutable
 //! model-artifact cache subset of F05-D3 (F05_Workspace_FS.md lines 56-57 and
@@ -29,11 +29,13 @@
 //! model fact, not an F13 authorization decision; real owners supply and
 //! revoke them.
 //!
-//! This candidate is **not** wired to the default F05 owner: it adds no
-//! syscall/ABI number, file, OFD, range mapping, page cache, F12 ledger, F13
-//! decision, staging/single-flight claim, journal or persistence proof. The
-//! design remains Proposed / UNBOUND / NOT_RUN and the capacities below are
-//! model bounds, not frozen P-F05-03 profile values.
+//! [`ModelCache::lookup_or_build`] uses a pinned RAM inode and a reserved
+//! slot. The outer owner authenticates the builder and verifies provenance.
+//! No compiler, executable authority or durable storage is provided here.
+
+mod build;
+pub use build::{BuildLease, BuildRequest, BuildRole};
+use build::{Claim, Origin};
 
 /// Maximum cache entries (index records) in this bounded model.
 pub const MAX_CACHE_ENTRIES: usize = 4;
@@ -42,7 +44,7 @@ pub const MAX_MODELS: usize = 4;
 /// Maximum concurrent reader leases for one cache entry.
 pub const MAX_READERS_PER_ENTRY: u16 = 4;
 /// Maximum artifact bytes retained per cache entry.
-pub const MAX_ARTIFACT_BYTES: usize = 16;
+pub const MAX_ARTIFACT_BYTES: usize = crate::FILE_BYTES;
 
 /// Exact model-cache lookup/publish key.
 ///
@@ -179,14 +181,14 @@ pub enum ModelCacheError {
     BufferTooSmall,
 }
 
-#[derive(Clone, Copy)]
 struct Entry {
     key: ModelCacheKey,
+    origin: Option<Origin>,
     version_id: u64,
     weight_digest: u64,
     evidence: PublishEvidence,
     readers: u16,
-    length: u8,
+    length: usize,
     data: [u8; MAX_ARTIFACT_BYTES],
 }
 
@@ -204,12 +206,15 @@ impl Entry {
 struct ModelState {
     model_key: u64,
     build_generation: u64,
+    managed: bool,
 }
 
 /// Bounded model-artifact cache. Every operation validates before its single
 /// state transition; rejected calls leave all tables unchanged.
 pub struct ModelCache {
     entries: [Option<Entry>; MAX_CACHE_ENTRIES],
+    pending: [Option<Claim>; MAX_CACHE_ENTRIES],
+    next_claim: u64,
     models: [Option<ModelState>; MAX_MODELS],
     next_version_id: u64,
     current_reader_generation: u64,
@@ -224,7 +229,9 @@ impl Default for ModelCache {
 impl ModelCache {
     pub fn new() -> Self {
         Self {
-            entries: [None; MAX_CACHE_ENTRIES],
+            entries: [const { None }; MAX_CACHE_ENTRIES],
+            pending: [None; MAX_CACHE_ENTRIES],
+            next_claim: 1,
             models: [None; MAX_MODELS],
             next_version_id: 1,
             current_reader_generation: 1,
@@ -251,19 +258,29 @@ impl ModelCache {
     fn entry_index(&self, key: &ModelCacheKey) -> Option<usize> {
         self.entries
             .iter()
-            .position(|entry| entry.is_some_and(|entry| entry.key == *key))
+            .position(|entry| entry.as_ref().is_some_and(|entry| entry.key == *key))
     }
 
     fn entry_index_by_id(&self, version_id: u64) -> Option<usize> {
-        self.entries
-            .iter()
-            .position(|entry| entry.is_some_and(|entry| entry.version_id == version_id))
+        self.entries.iter().position(|entry| {
+            entry
+                .as_ref()
+                .is_some_and(|entry| entry.version_id == version_id)
+        })
     }
 
     fn model_index(&self, model_key: u64) -> Option<usize> {
         self.models
             .iter()
             .position(|state| state.is_some_and(|state| state.model_key == model_key))
+    }
+
+    fn free_entry(&self) -> Result<usize, ModelCacheError> {
+        self.entries
+            .iter()
+            .zip(&self.pending)
+            .position(|(entry, claim)| entry.is_none() && claim.is_none())
+            .ok_or(ModelCacheError::Capacity)
     }
 
     /// F05.ModelCacheLookup: exact key plus the expected weight digest.
@@ -286,8 +303,10 @@ impl ModelCache {
         let Some(entry_index) = self.entry_index(key) else {
             return LookupOutcome::Miss;
         };
-        let entry = self.entries[entry_index].expect("entry_index returns an occupied slot");
-        if !entry.evidence.is_proven() {
+        let entry = self.entries[entry_index]
+            .as_ref()
+            .expect("entry_index returns an occupied slot");
+        if !entry.evidence.is_proven() || entry.origin.is_some() {
             return LookupOutcome::Miss;
         }
         if entry.weight_digest != expected_digest {
@@ -309,6 +328,17 @@ impl ModelCache {
         evidence: PublishEvidence,
         data: &[u8],
     ) -> Result<PublishOutcome, ModelCacheError> {
+        self.publish_inner(key, weight_digest, evidence, data, None)
+    }
+
+    fn publish_inner(
+        &mut self,
+        key: ModelCacheKey,
+        weight_digest: u64,
+        evidence: PublishEvidence,
+        data: &[u8],
+        reserved: Option<(usize, Origin)>,
+    ) -> Result<PublishOutcome, ModelCacheError> {
         if !evidence.is_proven() {
             return Err(ModelCacheError::Unproven);
         }
@@ -325,9 +355,14 @@ impl ModelCache {
             if key.build_generation != state.build_generation {
                 return Err(ModelCacheError::Stale);
             }
+            if state.managed && reserved.is_none() {
+                return Err(ModelCacheError::Conflict);
+            }
         }
         if let Some(index) = self.entry_index(&key) {
-            let entry = self.entries[index].expect("entry_index returns an occupied slot");
+            let entry = self.entries[index]
+                .as_ref()
+                .expect("entry_index returns an occupied slot");
             if entry.weight_digest != weight_digest {
                 return Err(ModelCacheError::Conflict);
             }
@@ -339,11 +374,10 @@ impl ModelCache {
 
         let version_id = self.next_version_id;
         let next_version_id = version_id.checked_add(1).ok_or(ModelCacheError::Capacity)?;
-        let entry_slot = self
-            .entries
-            .iter()
-            .position(|entry| entry.is_none())
-            .ok_or(ModelCacheError::Capacity)?;
+        let entry_slot = match reserved {
+            Some((slot, _)) => slot,
+            None => self.free_entry()?,
+        };
         let new_model_slot = match existing_model {
             Some(_) => None,
             None => Some(
@@ -358,11 +392,12 @@ impl ModelCache {
         stored[..data.len()].copy_from_slice(data);
         let entry = Entry {
             key,
+            origin: reserved.map(|(_, origin)| origin),
             version_id,
             weight_digest,
             evidence,
             readers: 0,
-            length: data.len() as u8,
+            length: data.len(),
             data: stored,
         };
         let version = entry.reference();
@@ -371,6 +406,7 @@ impl ModelCache {
             self.models[slot] = Some(ModelState {
                 model_key: key.model_key,
                 build_generation: key.build_generation,
+                managed: false,
             });
         }
         self.entries[entry_slot] = Some(entry);
@@ -386,11 +422,24 @@ impl ModelCache {
     /// a new reference. A lease made before a build-generation advance stays
     /// readable (see [`Self::read`]).
     pub fn retain(&mut self, version: &ModelVersionRef) -> Result<CacheLease, ModelCacheError> {
+        self.retain_verified(version, None)
+    }
+
+    fn retain_verified(
+        &mut self,
+        version: &ModelVersionRef,
+        origin: Option<Origin>,
+    ) -> Result<CacheLease, ModelCacheError> {
         let index = self
             .entry_index_by_id(version.version_id)
             .ok_or(ModelCacheError::UnknownVersion)?;
-        let entry = self.entries[index].expect("entry_index_by_id returns an occupied slot");
-        if entry.key != version.key || entry.weight_digest != version.weight_digest {
+        let entry = self.entries[index]
+            .as_ref()
+            .expect("entry_index_by_id returns an occupied slot");
+        if entry.key != version.key
+            || entry.weight_digest != version.weight_digest
+            || entry.origin != origin
+        {
             return Err(ModelCacheError::UnknownVersion);
         }
         if version.key.reader_generation != self.current_reader_generation {
@@ -424,13 +473,21 @@ impl ModelCache {
         let index = self
             .entry_index_by_id(lease.version.version_id)
             .ok_or(ModelCacheError::UnknownVersion)?;
-        let entry = self.entries[index].expect("entry_index_by_id returns an occupied slot");
+        let entry = self.entries[index]
+            .as_ref()
+            .expect("entry_index_by_id returns an occupied slot");
         if entry.key != lease.version.key || entry.weight_digest != lease.version.weight_digest {
             return Err(ModelCacheError::UnknownVersion);
         }
-        let length = usize::from(entry.length);
+        let length = entry.length;
         if out.len() < length {
             return Err(ModelCacheError::BufferTooSmall);
+        }
+        if entry
+            .origin
+            .is_some_and(|origin| !origin.matches(&entry.data[..length]))
+        {
+            return Err(ModelCacheError::Unproven);
         }
         out[..length].copy_from_slice(&entry.data[..length]);
         Ok(length)
@@ -442,7 +499,9 @@ impl ModelCache {
         let index = self
             .entry_index_by_id(lease.version.version_id)
             .ok_or(ModelCacheError::UnknownVersion)?;
-        let entry = self.entries[index].expect("entry_index_by_id returns an occupied slot");
+        let entry = self.entries[index]
+            .as_ref()
+            .expect("entry_index_by_id returns an occupied slot");
         if entry.key != lease.version.key || entry.weight_digest != lease.version.weight_digest {
             return Err(ModelCacheError::UnknownVersion);
         }
@@ -463,7 +522,9 @@ impl ModelCache {
         let index = self
             .entry_index_by_id(version.version_id)
             .ok_or(ModelCacheError::UnknownVersion)?;
-        let entry = self.entries[index].expect("entry_index_by_id returns an occupied slot");
+        let entry = self.entries[index]
+            .as_ref()
+            .expect("entry_index_by_id returns an occupied slot");
         if entry.key != version.key || entry.weight_digest != version.weight_digest {
             return Err(ModelCacheError::UnknownVersion);
         }
@@ -488,7 +549,7 @@ impl ModelCache {
     pub fn reclaim_stale(&mut self) -> usize {
         let mut reclaimed = 0;
         for index in 0..self.entries.len() {
-            let Some(entry) = self.entries[index] else {
+            let Some(entry) = self.entries[index].as_ref() else {
                 continue;
             };
             if entry.readers != 0 {
@@ -554,6 +615,7 @@ impl ModelCache {
         self.models[slot] = Some(ModelState {
             model_key,
             build_generation: new_generation,
+            managed: false,
         });
         Ok(())
     }

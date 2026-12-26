@@ -1,13 +1,7 @@
-//! Candidate-only F02 Agent identity/binding and bounded graph admission
-//! pure model (R7.10).
-//!
-//! This is an **unlinked host-side model** of a small part of the F02
-//! interface families: `AgentCreate`, `AgentBind` / `BindingChange`,
-//! `GraphAdmit`, `GraphRevisionPublish`, `PhaseHintUpdate` and `GangResize`.
-//! It is not an F02 implementation and is connected to no gate: nothing in
-//! the default `Scheduler`, dispatcher, syscall path, F12 budget ledger or
-//! F13 grant path calls it. It changes no scheduler policy, adds no syscall
-//! number, and does not promote R7.10 (Proposed) or any NOT_RUN gate.
+//! F02 Agent identity, binding and bounded graph admission. The explicit
+//! CPU consumer in [`execution`] uses already-admitted GENERAL workers and
+//! the existing scheduler's paired completion supply. Ordinary tasks have
+//! no dependency on an Agent, graph, or additional ABI.
 //!
 //! The model trusts the caller-supplied [`Tenant`], task/agent ownership and
 //! time values as already verified facts. It cannot authenticate them. Its
@@ -56,17 +50,17 @@
 //!
 //! # Not modelled (remaining gaps)
 //!
-//! No protected mutable table, interleaving/memory ordering, real identity
-//! authentication, supervisor relation, actual CPU settlement or stop proof,
-//! F12 budget/parallel lease, graph attempt/result scheduling, F13 grants,
-//! persistence/recovery, or hardware/stop behaviour is modelled here. The
+//! Authority, supervisor relation, external grants, persistence/recovery
+//! and hardware stop proofs remain the trusted owners' responsibility. The
 //! creation-key idempotency horizon ends when a closed generation is retired;
 //! durable replay across retirement is not provided. Node admission
 //! references are validated values, not cryptographic capabilities: a copied
 //! valid reference remains valid. The phase-hint TTL and all bounds are model
-//! constants only and are not frozen deployment parameters. The publish
-//! `bundle` is shape-checked (non-zero) but not retained; node "generation"
-//! is the model's admission-ticket serial, not a wire-format field.
+//! constants only and are not frozen deployment parameters. The published
+//! bundle is retained for exact worker admission. Node generation is the
+//! admission-ticket serial, not a wire-format field.
+
+pub mod execution;
 
 /// Version of this source-level candidate model.
 pub const AGENT_GRAPH_MODEL_VERSION: u16 = 1;
@@ -394,6 +388,28 @@ struct TaskRecord {
     hint: Option<HintRecord>,
 }
 
+impl TaskRecord {
+    fn prepare_binding(&mut self, agent: AgentRef) -> Result<BindingRecord, AgentGraphError> {
+        let binding = BindingRef {
+            task: self.task,
+            generation: self.next_binding_generation,
+        };
+        self.next_binding_generation = binding
+            .generation
+            .checked_add(1)
+            .ok_or(AgentGraphError::GenerationExhausted)?;
+        self.current_binding = Some(binding);
+        self.hint = None;
+        Ok(BindingRecord {
+            binding,
+            agent,
+            tenant: self.tenant,
+            state: BindingState::Active,
+            outstanding_refs: 0,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct BindingRecord {
     binding: BindingRef,
@@ -456,6 +472,8 @@ struct GraphRecord {
     graph: u64,
     tenant: Tenant,
     version: u64,
+    bundle: u64,
+    cpu_claimed: bool,
     node_count: usize,
     edge_count: usize,
 }
@@ -470,8 +488,8 @@ struct GangRecord {
     member_count: usize,
 }
 
-/// Fixed-storage pure candidate model. It is not reachable from any scheduler,
-/// dispatcher or syscall path.
+/// Fixed owner storage. The execution slice holds references to existing
+/// workers, never a second scheduler or private CPU credit.
 pub struct AgentGraphModel {
     agents: [AgentSlot; MAX_AGENT_SLOTS],
     tasks: [Option<TaskRecord>; MAX_TASK_SLOTS],
@@ -480,6 +498,7 @@ pub struct AgentGraphModel {
     graphs: [Option<GraphRecord>; MAX_PUBLISHED_GRAPHS],
     gangs: [Option<GangRecord>; MAX_GANGS],
     next_ticket: u64,
+    execution: Option<execution::Run>,
 }
 
 impl Default for AgentGraphModel {
@@ -589,6 +608,7 @@ impl AgentGraphModel {
             graphs: [None; MAX_PUBLISHED_GRAPHS],
             gangs: [None; MAX_GANGS],
             next_ticket: 0,
+            execution: None,
         }
     }
 
@@ -902,32 +922,13 @@ impl AgentGraphModel {
         task_index: usize,
         agent: AgentRef,
     ) -> Result<BindingRef, AgentGraphError> {
-        let task = self.tasks[task_index]
-            .ok_or(AgentGraphError::NotFound)?
-            .task;
-        let generation = self.tasks[task_index]
-            .ok_or(AgentGraphError::NotFound)?
-            .next_binding_generation;
-        let next_generation = generation
-            .checked_add(1)
-            .ok_or(AgentGraphError::GenerationExhausted)?;
         let index = self.free_binding_slot().ok_or(AgentGraphError::Capacity)?;
-        let binding = BindingRef { task, generation };
-        let record = self.task_record(task)?;
-        self.bindings[index] = Some(BindingRecord {
-            binding,
-            agent,
-            tenant: record.tenant,
-            state: BindingState::Active,
-            outstanding_refs: 0,
-        });
-        let mutable = self.tasks[task_index]
+        let task = self.tasks[task_index]
             .as_mut()
             .ok_or(AgentGraphError::NotFound)?;
-        mutable.next_binding_generation = next_generation;
-        mutable.current_binding = Some(binding);
-        mutable.hint = None;
-        Ok(binding)
+        let record = task.prepare_binding(agent)?;
+        self.bindings[index] = Some(record);
+        Ok(record.binding)
     }
 
     /// Bind an agent to an unbound task. The agent must be `Ready` and the
@@ -955,6 +956,13 @@ impl AgentGraphModel {
         }
         if agent_record.lifecycle != AgentLifecycle::Ready {
             return Err(AgentGraphError::NotReady);
+        }
+        if self
+            .execution
+            .as_ref()
+            .is_some_and(|run| run.agent() == agent)
+        {
+            return Err(AgentGraphError::OutstandingReferences);
         }
         self.install_binding(task_index, agent)
     }
@@ -985,6 +993,9 @@ impl AgentGraphModel {
             return Err(AgentGraphError::Invalid);
         }
         if let Some(old) = expected {
+            if self.execution.as_ref().is_some_and(|run| run.owns(old)) {
+                return Err(AgentGraphError::OutstandingReferences);
+            }
             let proof = settlement.ok_or(AgentGraphError::SettlementRequired)?;
             if proof.token == 0 || proof.binding != old {
                 return Err(AgentGraphError::SettlementRequired);
@@ -1004,6 +1015,13 @@ impl AgentGraphModel {
             }
             if agent_record.lifecycle != AgentLifecycle::Ready {
                 return Err(AgentGraphError::NotReady);
+            }
+            if self
+                .execution
+                .as_ref()
+                .is_some_and(|run| run.agent() == agent)
+            {
+                return Err(AgentGraphError::OutstandingReferences);
             }
             if self.free_binding_slot().is_none() {
                 return Err(AgentGraphError::Capacity);
@@ -1477,6 +1495,13 @@ impl AgentGraphModel {
         if expected_version != current {
             return Err(AgentGraphError::CasConflict);
         }
+        if self
+            .execution
+            .as_ref()
+            .is_some_and(|run| run.graph() == graph)
+        {
+            return Err(AgentGraphError::OutstandingReferences);
+        }
         match ticket.state {
             TicketState::Pending => {}
             TicketState::Superseded => return Err(AgentGraphError::Stale),
@@ -1511,6 +1536,8 @@ impl AgentGraphModel {
             graph,
             tenant: actor,
             version: ticket.graph_version,
+            bundle,
+            cpu_claimed: false,
             node_count: ticket.node_count,
             edge_count: ticket.edge_count,
         });

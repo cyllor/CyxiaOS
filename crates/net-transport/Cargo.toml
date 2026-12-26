@@ -5,6 +5,12 @@ edition.workspace = true
 
 [features]
 default = []
+# Output-only byte streams. No semantic token inference or guest ABI.
+edge-observation = ["dep:cyxia-kernel-core"]
+# Trusted protocol owners only. Never enabled by the Echo service.
+tool-effects = ["smoltcp", "dep:cyxia-ai-fs"]
+# FILE journal-backed sends are opt-in and use the existing F05 store.
+tool-file-effects = ["tool-effects", "cyxia-ai-fs/file-effects"]
 tls = ["dep:cyxia-contracts", "dep:rustls", "dep:ring", "dep:getrandom", "smoltcp"]
 # Bounded native Ethernet/IPv4/TCP. The TLS feature includes the SEC-N
 # NativeSocket implementation over this stack.
@@ -38,6 +44,8 @@ name = "udp_contract"
 required-features = ["udp"]
 
 [dependencies]
+cyxia-kernel-core = { path = "../kernel-core", default-features = false, optional = true }
+cyxia-ai-fs = { path = "../ai-fs", optional = true }
 cyxia-contracts = { path = "../contracts", optional = true }
 cyxia-driver-virtio = { path = "../driver-virtio", optional = true }
 smoltcp = { version = "=0.14.0", default-features = false, features = ["medium-ethernet", "proto-ipv4", "socket-tcp"], optional = true }
@@ -46,6 +54,7 @@ ring = { version = "=0.17.14", default-features = false, features = ["alloc", "l
 getrandom = { version = "=0.2.17", default-features = false, features = ["custom"], optional = true }
 
 [dev-dependencies]
+sha2 = { version = "=0.10.9", default-features = false }
 cyxia-ai-fs = { path = "../ai-fs" }
 cyxia-posix = { path = "../posix", features = ["inet-sockets"] }
 cyxia-kernel-core = { path = "../kernel-core" }
