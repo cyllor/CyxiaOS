@@ -1270,6 +1270,19 @@ def run(args):
                                     "terminal_stack_capture_errors"):
                     if observation in captured:
                         report[observation] = captured[observation]
+                if args.case == "runtime-arena":
+                    from native_owner_arena_fixture import bind_progress_to_signed_build
+                    try:
+                        report["arena_constructor_build_observation"] = bind_progress_to_signed_build(
+                            (output / "guest/native-arena-progress-diagnostic.bin").read_bytes(),
+                            (output / "kernel.elf").read_bytes(),
+                            (output / "source-inputs.json").read_bytes(),
+                            (output / "fixture/catalog/lifecycle-packages.sig").read_bytes(),
+                            report, captured)
+                    except OSError:
+                        report["arena_constructor_build_observation"] = {
+                            "authoritative": False, "causal_phase_proof": False,
+                            "capture_status": "UNBOUND", "returned_errno": "UNKNOWN"}
                 if "error" in captured:
                     report["guest_error"] = captured["error"]
                 if args.case == "runtime-parallel" and report["status"] == "FAIL":

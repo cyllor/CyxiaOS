@@ -155,6 +155,85 @@ class ArenaFixtureTests(unittest.TestCase):
             bad=words.copy();bad[offset]=value
             with self.subTest(offset=offset),self.assertRaises(ValueError):arena.decode_progress(struct.pack('<73Q',*bad))
 
+
+    def test_signed_build_binds_only_the_summary_phase(self):
+        # Synthetic metadata exercises the host interpretation; it is not Guest proof.
+        import json
+        raw_words=[0]*73
+        raw_words[:8]=[arena.PROGRESS_MAGIC,1,8,0,1,900,1,0]
+        raw_words[8:24]=[0,1,1,1,288,1,3,3,0,(1<<64)-12,4,0,1,1,1,1]
+        raw_words[-1]=8
+        raw=struct.pack('<73Q',*raw_words)
+        signature=bytes(range(64));kernel=b'fixture'+signature
+        digest=sha256(kernel).hexdigest()
+        source={name:'a'*64 for name in ('tools/native_owner_native_ci.py','kernel/Cargo.toml',
+                  'kernel/src/arch/aarch64/production/signed_business/task_services/native_runtime/arena.rs',
+                  'tools/native_owner_arena_fixture.py')}
+        manifest=json.dumps(source).encode()
+        features=[arena.FEATURE]
+        build={'features':features,'package_id':'synthetic','message_sha256':'b'*64}
+        summary={'case':'runtime-arena','feature':arena.FEATURE,'status':'FAIL',
+                 'source_commit':'c'*40,'source_tree':'d'*40,
+                 'source_manifest_sha256':sha256(manifest).hexdigest(),
+                 'builds':{'unsigned':{**build,'cfgs':[],'elf_sha256':'e'*64},
+                           'signed':{**build,'cfgs':['cyxia_lifecycle_package_signature'],'elf_sha256':digest}}}
+        location={'va':1,'pa':2,'size':arena.PROGRESS_BYTES}
+        guest={'feature':arena.FEATURE,'guest_execution':True,'status':'FAIL',
+               'kernel':{'sha256':digest,'bytes':len(kernel)},
+               'judge_sha256':source['tools/native_owner_native_ci.py'],
+               'extra_report_locations':{'arena-progress-diagnostic':location},
+               'native_observations':{'arena_progress':arena.decode_progress(raw)}}
+        with patch('elf64.decode',return_value={'segments':[{'type':1,'flags':2}]}), \
+                patch.object(arena,'symbol',return_value=location):
+            for ipc,expected in ((False,'admit'),(True,'memory')):
+                s=deepcopy(summary);g=deepcopy(guest)
+                if ipc:
+                    for stage in ('signed','unsigned'):
+                        s['builds'][stage]['features']=[arena.FEATURE,'v0303-native-ipc-trial']
+                bound=arena.bind_progress_to_signed_build(raw,kernel,manifest,signature,s,g)
+                self.assertEqual(bound['capture_status'],'BOUND_OBSERVATION')
+                self.assertEqual(bound['phase_name'],expected)
+                self.assertEqual(bound['failure_role'],'INACTIVE_FALLBACK')
+                self.assertIsNone(bound['pending_abort_errno'])
+                self.assertEqual(bound['returned_errno'],'UNKNOWN')
+                self.assertFalse(bound['authoritative'])
+                self.assertFalse(bound['causal_phase_proof'])
+                self.assertEqual(g['native_observations'],guest['native_observations'])
+                self.assertEqual(g['status'],'FAIL');self.assertEqual(s['status'],'FAIL')
+            for phase,ipc,expected in ((5,False,'abort'),(5,True,'ready'),(6,True,'abort')):
+                words=raw_words.copy();words[15]=phase
+                updated=struct.pack('<73Q',*words);s=deepcopy(summary);g=deepcopy(guest)
+                g['native_observations']['arena_progress']=arena.decode_progress(updated)
+                if ipc:
+                    for stage in ('signed','unsigned'):
+                        s['builds'][stage]['features']=[arena.FEATURE,'v0303-native-ipc-trial']
+                bound=arena.bind_progress_to_signed_build(updated,kernel,manifest,signature,s,g)
+                self.assertEqual(bound['phase_name'],expected)
+                self.assertEqual(bound['pending_abort_errno'],-12 if expected=='abort' else None)
+                self.assertEqual(bound['returned_errno'],'UNKNOWN')
+            for mode in ('raw','kernel','manifest','signature','missing-build','feature','guest-hash',
+                         'location','capture','judge','capture-error','unsigned','cfg'):
+                with self.subTest(mode=mode):
+                    a,b,c,d,s,g=raw,kernel,manifest,signature,deepcopy(summary),deepcopy(guest)
+                    if mode=='raw':a=raw[:-1]
+                    elif mode=='kernel':b=kernel+b'!'
+                    elif mode=='manifest':c=manifest+b' '
+                    elif mode=='signature':d=signature[:-1]
+                    elif mode=='missing-build':del s['builds']
+                    elif mode=='feature':s['builds']['signed']['features']=['other']
+                    elif mode=='guest-hash':g['kernel']['sha256']='0'*64
+                    elif mode=='location':g['extra_report_locations']['arena-progress-diagnostic']['size']=0
+                    elif mode=='capture':g['native_observations']['arena_progress']['constructor']['phase']=4
+                    elif mode=='judge':g['judge_sha256']='0'*64
+                    elif mode=='capture-error':g['native_observation_capture_errors']={'arena-progress-diagnostic':'read error'}
+                    elif mode=='unsigned':s['builds']['unsigned']['elf_sha256']=digest
+                    elif mode=='cfg':s['builds']['signed']['cfgs']=[]
+                    bound=arena.bind_progress_to_signed_build(a,b,c,d,s,g)
+                    self.assertEqual(bound['capture_status'],'UNBOUND')
+                    self.assertEqual(bound['returned_errno'],'UNKNOWN')
+                    self.assertFalse(bound['authoritative'])
+                    self.assertEqual(s['status'],'FAIL');self.assertEqual(g['status'],'FAIL')
+
     def test_constructor_failure_is_pending_only_in_abort_and_never_proves_delivery(self):
         words=[0]*73;words[:8]=[arena.PROGRESS_MAGIC,1,8,0,1,900,1,0];words[-1]=8
         words[8:24]=[0,1,1,1,288,1,3,0,0,(1<<64)-12,3,0,1,1,1,1]
