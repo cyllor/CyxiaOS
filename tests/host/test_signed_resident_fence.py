@@ -30,9 +30,12 @@ def source(historical=False):
     # The legacy fence/handoff harness never settles a ledger. Preserve the
     # production supplemental observer unmodified, compile its exact imported
     # enum/receipt/constants with explicit non-callable ledger owner seams.
+    limits_at = role_budget.index("pub const CLASS_LIMITS:")
+    class_limits = role_budget[limits_at:role_budget.index("];", limits_at) + 2]
     coordination_types = "\n".join((
-        *(declaration(role_budget, name) for name in (
-            "LIMIT_NS", "CLASS_LIMITS", "KERNEL_COORDINATION_LIMIT_NS")),
+        declaration(role_budget, "LIMIT_NS"),
+        class_limits,
+        declaration(role_budget, "KERNEL_COORDINATION_LIMIT_NS"),
         block(role_budget, "pub enum Class {", True),
         block(role_budget, "pub struct Settlement {", True),
         "pub use cyxia_contracts::CPU_ACCOUNTING_WINDOW_NS as WINDOW_NS;",
