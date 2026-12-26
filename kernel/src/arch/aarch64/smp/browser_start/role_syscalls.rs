@@ -3,7 +3,7 @@
 use super::{
     Data, Fd, Process, Result, STREAM, State, URANDOM, browser_unix, owner, role_runtime, timer,
 };
-use cyxia_posix::process_identity::{SIGCHLD, WNOHANG, WNOWAIT};
+use cyxia_posix::process_identity::{ExitStatus, SIGCHLD, WNOHANG, WNOWAIT};
 use cyxia_posix::unix::Handle;
 
 const WEXITED: u64 = 4;
@@ -146,12 +146,16 @@ impl Process<'_> {
         if w.output != 0 {
             if w.info {
                 let mut info = [0; 128];
-                let code = status.if_exited().ok_or(-5i64)?;
-                // siginfo_t on Linux/AArch64, SIGCHLD, CLD_EXITED. Only
+                let (cause, code) = match (status.if_exited(), status.if_signaled()) {
+                    (Some(code), _) => (1, code), // CLD_EXITED
+                    (_, Some(sig)) => (2, sig),   // CLD_KILLED, no core file
+                    _ => return Err(-5),
+                };
+                // siginfo_t on Linux/AArch64, SIGCHLD. Only
                 // measured EL0 ticks count toward the child's user time.
                 for (off, value) in [
                     (0, SIGCHLD as u32),
-                    (8, 1),
+                    (8, cause),
                     (16, pid as u32),
                     (20, owner::USER),
                     (24, u32::from(code)),
@@ -451,6 +455,22 @@ impl Process<'_> {
     }
 
     pub(super) fn retire_role(&mut self, code: u8) -> Result<()> {
+        self.retire_with_status(ExitStatus::exited(code))
+    }
+
+    // Only independently owned EL0 renderers can be discarded mid-session.
+    // Never consume a pending publication or trust a corrupt image here.
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(super) fn isolate_renderer(&mut self, signal: u8, safe: bool) -> Result<bool> {
+        if !safe || !matches!(signal, 5 | 6 | 11) || !owner::renderer(self.p.owner.pid) {
+            return Ok(false);
+        }
+        let status = ExitStatus::signaled(signal, false).map_err(|e| -(e as i64))?;
+        self.retire_with_status(status)?;
+        Ok(true)
+    }
+
+    fn retire_with_status(&mut self, status: ExitStatus) -> Result<()> {
         let root = self.vm.root();
         if self.p.owner.pid == owner::PID || !self.p.owner.alive(root) {
             return Err(-13);
@@ -466,7 +486,7 @@ impl Process<'_> {
         self.p.fd.fill(None);
         self.p.display.fill(false);
         self.p.descriptions.fill(0);
-        self.p.owner.record_exit(root, code)?;
+        self.p.owner.record_exit(root, status)?;
         #[cfg(feature = "fusion-chromium-internet")]
         if owner::renderer(self.p.owner.pid) {
             // The exit receipt outlives the mappings. Do not recycle the PID.

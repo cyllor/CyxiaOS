@@ -2,7 +2,7 @@
 //!
 //! Each `Vm` describes process-local backing slots and one bounded user virtual window
 //! (8 MiB normally, 16 MiB with `large-memory`, 48 MiB for the ARM
-//! Wayland trial, 64 MiB with `full-os`). The kernel
+//! Wayland trial, 64 MiB with `full-os`, 80 MiB for Fusion Internet). The kernel
 //! resolves each live slot to exclusively owned physical backing; the virtual
 //! capacity does not reserve that much RAM. Slots are never physical addresses.
 //! Allocations default to RW/NX;
@@ -38,7 +38,17 @@ pub const BASE: u64 = 0x04000000;
 pub const BASE: u64 = cyxia_contracts::user_layout::ImageProfile::FullOsV3
     .layout()
     .heap_base;
-pub const END: u64 = BASE + (PAGE_COUNT * PAGE_SIZE) as u64;
+// Fusion has room for eight additional 2 MiB translation tables per
+// desktop process. Only the VA span grows. PAGE_COUNT still caps owned
+// frames, grants, physical slot indices and the boot profile.
+pub const VIRTUAL_PAGES: usize = PAGE_COUNT
+    + if cfg!(feature = "fusion-chromium-internet") {
+        4096
+    } else {
+        0
+    };
+const _: () = assert!(VIRTUAL_PAGES < u16::MAX as usize && VIRTUAL_PAGES.is_multiple_of(512));
+pub const END: u64 = BASE + (VIRTUAL_PAGES * PAGE_SIZE) as u64;
 pub const PAGE_SIZE: usize = 4096;
 #[cfg(not(feature = "large-memory"))]
 pub const PAGE_COUNT: usize = if cfg!(feature = "browser-wayland-session") {
@@ -196,9 +206,9 @@ impl core::iter::FusedIterator for Fragments<'_> {}
 
 /// Metadata for one process's externally owned, exclusively backed live slots.
 pub struct Vm {
-    slots: [u16; PAGE_COUNT],
-    protections: [u8; PAGE_COUNT],
-    may_write: [bool; PAGE_COUNT],
+    slots: [u16; VIRTUAL_PAGES],
+    protections: [u8; VIRTUAL_PAGES],
+    may_write: [bool; VIRTUAL_PAGES],
     physical_in_use: [u64; SLOT_WORDS],
     // All words below this cursor are full. Unmapping can reopen any word.
     first_free_word: usize,
@@ -215,9 +225,9 @@ impl Default for Vm {
 impl Vm {
     pub const fn new() -> Self {
         Self {
-            slots: [UNMAPPED; PAGE_COUNT],
-            protections: [0; PAGE_COUNT],
-            may_write: [false; PAGE_COUNT],
+            slots: [UNMAPPED; VIRTUAL_PAGES],
+            protections: [0; VIRTUAL_PAGES],
+            may_write: [false; VIRTUAL_PAGES],
             physical_in_use: [0; SLOT_WORDS],
             first_free_word: 0,
             virtual_free: FreeRanges::new(),
@@ -356,6 +366,26 @@ impl Vm {
         self.reserve_at(first, page_count, batch)
     }
 
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub fn allocate_heap_into(&mut self, pages: usize, batch: &mut PageBatch) -> Result<(), Errno> {
+        // Keep long-lived small allocations away from transient image buffers.
+        // Both directions search the entire heap. No partition or extra grant.
+        const LARGE: usize = (512 * 1024) / PAGE_SIZE;
+        if pages < LARGE {
+            return self.allocate_into(pages, batch);
+        }
+        batch.count = 0;
+        batch.start = 0;
+        if pages > self.free() {
+            return Err(Errno::Nomem);
+        }
+        let first = self
+            .virtual_free
+            .last_fit(&self.slots, pages)
+            .ok_or(Errno::Nomem)?;
+        self.reserve_at(first, pages, batch)
+    }
+
     /// Reserve an exact, previously unmapped virtual range for eager fork.
     /// This never replaces live mappings (it is not MAP_FIXED). Allocation and
     /// page-policy metadata remain unchanged on error; scratch is emptied.
@@ -374,7 +404,7 @@ impl Vm {
             return Err(Errno::Inval);
         }
         let first = ((start - BASE) / PAGE_SIZE as u64) as usize;
-        if page_count > PAGE_COUNT - first {
+        if page_count > VIRTUAL_PAGES - first {
             return Err(Errno::Inval);
         }
         if self.slots[first..first + page_count]
@@ -463,7 +493,7 @@ impl Vm {
             return Err(Errno::Inval);
         }
         let first = ((start - BASE) / PAGE_SIZE as u64) as usize;
-        if page_count > PAGE_COUNT - first {
+        if page_count > VIRTUAL_PAGES - first {
             return Err(Errno::Inval);
         }
         let range = first..first + page_count;
@@ -635,25 +665,119 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "fusion-chromium-internet")]
+    #[test]
+    fn fusion_virtual_headroom_never_creates_a_physical_grant() {
+        let mut vm = Vm::new();
+        let mut batch = PageBatch::new();
+        vm.allocate_heap_into(769, &mut batch).unwrap();
+        let high = batch.start();
+        assert!(high >= BASE + (PAGE_COUNT * PAGE_SIZE) as u64);
+        vm.seal_readonly(high, 769 * PAGE_SIZE).unwrap();
+        assert_eq!(vm.validate_access(END - 1, 1, true), Err(Errno::Fault));
+        let mut child = Vm::new();
+        child.allocate_at_into(high, 769, &mut batch).unwrap();
+        child.inherit_protections(&vm, high, 769).unwrap();
+        assert_eq!(child.protect(high, PAGE_SIZE, 3), Err(Errno::Access));
+        vm.allocate_into(PAGE_COUNT - 769, &mut batch).unwrap();
+        assert_eq!(vm.free(), 0);
+        assert_eq!(vm.largest_free_run(), 4096);
+        assert_eq!(vm.allocate_heap_into(128, &mut batch), Err(Errno::Nomem));
+        assert_eq!(batch.page_count(), 0);
+        vm.unmap_into(high, 769, &mut batch).unwrap();
+        assert_eq!(vm.validate(high, 1), Err(Errno::Fault));
+        vm.allocate_heap_into(769, &mut batch).unwrap();
+        assert_eq!(batch.start(), high);
+    }
+
+    #[cfg(feature = "fusion-chromium-internet")]
+    #[test]
+    fn fusion_reverse_search_matches_a_linear_scan_through_fragmentation() {
+        let mut vm = Vm::new();
+        let mut batch = PageBatch::new();
+        for i in (0..VIRTUAL_PAGES).step_by(419) {
+            vm.allocate_at_into(BASE + (i * PAGE_SIZE) as u64, 1, &mut batch)
+                .unwrap();
+        }
+        for n in [1, 17, 63, 64, 65, 128, 129, 417, 418, 419, PAGE_COUNT] {
+            let mut run = 0;
+            let expected = vm.slots.iter().rposition(|&v| {
+                run = if v == UNMAPPED { run + 1 } else { 0 };
+                run == n
+            });
+            assert_eq!(vm.virtual_free.last_fit(&vm.slots, n), expected);
+        }
+        let free = vm.free();
+        assert_eq!(vm.allocate_heap_into(419, &mut batch), Err(Errno::Nomem));
+        assert_eq!(batch.page_count(), 0);
+        assert_eq!(vm.free(), free);
+        vm.allocate_heap_into(418, &mut batch).unwrap();
+        let address = batch.start();
+        vm.unmap_into(address, 418, &mut batch).unwrap();
+        vm.allocate_heap_into(418, &mut batch).unwrap();
+        assert_eq!(batch.start(), address);
+    }
+
+    #[cfg(feature = "fusion-chromium-internet")]
+    #[test]
+    fn fusion_resize_retains_a_run_for_the_next_surface() {
+        // Synthetic free-range shape matching the failed 769-page mmap.
+        for separate in [false, true] {
+            let mut vm = Vm::new();
+            let mut batch = PageBatch::new();
+            let mut surfaces = [0; 3];
+            let mut remaining = PAGE_COUNT - 2331;
+            while remaining > 0 {
+                let n = remaining.min(32);
+                vm.allocate_heap_into(n, &mut batch).unwrap();
+                remaining -= n;
+            }
+            for start in &mut surfaces {
+                if separate {
+                    vm.allocate_heap_into(763, &mut batch).unwrap();
+                } else {
+                    vm.allocate_into(763, &mut batch).unwrap();
+                }
+                *start = batch.start();
+                vm.allocate_heap_into(1, &mut batch).unwrap();
+            }
+            for start in surfaces {
+                vm.unmap_into(start, 763, &mut batch).unwrap();
+            }
+            assert_eq!(vm.free(), 2328);
+            if separate {
+                vm.allocate_heap_into(769, &mut batch).unwrap();
+                assert_eq!(batch.start(), END - 769 * PAGE_SIZE as u64);
+            } else {
+                // A first-fit layout still has the original holes, but now
+                // can fall through to the unmapped virtual extension.
+                assert_eq!(vm.largest_free_run(), VIRTUAL_PAGES - PAGE_COUNT + 39);
+                vm.allocate_into(769, &mut batch).unwrap();
+                assert_eq!(batch.start(), BASE + ((PAGE_COUNT - 39) * PAGE_SIZE) as u64);
+            }
+        }
+    }
+
     #[test]
     fn largest_free_run_distinguishes_fragmentation_from_free_capacity() {
         let mut vm = Vm::new();
         let mut batch = PageBatch::new();
         vm.allocate_into(PAGE_COUNT, &mut batch).unwrap();
-        assert_eq!(vm.largest_free_run(), 0);
+        assert_eq!(vm.largest_free_run(), VIRTUAL_PAGES - PAGE_COUNT);
+        assert_eq!(vm.free(), 0);
         vm.unmap_into(BASE, 3, &mut batch).unwrap();
         vm.unmap_into(BASE + 8 * PAGE_SIZE as u64, 5, &mut batch)
             .unwrap();
         assert_eq!(vm.free(), 8);
-        assert_eq!(vm.largest_free_run(), 5);
+        assert_eq!(vm.largest_free_run(), 5.max(VIRTUAL_PAGES - PAGE_COUNT));
         vm.allocate_into(4, &mut batch).unwrap();
-        assert_eq!(vm.largest_free_run(), 3);
+        assert_eq!(vm.largest_free_run(), 3.max(VIRTUAL_PAGES - PAGE_COUNT));
         vm.protect(BASE + 3 * PAGE_SIZE as u64, 5 * PAGE_SIZE, 0)
             .unwrap();
-        assert_eq!(vm.largest_free_run(), 3); // PROT_NONE still owns its pages.
+        assert_eq!(vm.largest_free_run(), 3.max(VIRTUAL_PAGES - PAGE_COUNT)); // PROT_NONE still owns its pages.
         vm.unmap_into(BASE + 3 * PAGE_SIZE as u64, 5, &mut batch)
             .unwrap();
-        assert_eq!(vm.largest_free_run(), 8);
+        assert_eq!(vm.largest_free_run(), 8.max(VIRTUAL_PAGES - PAGE_COUNT));
     }
 
     #[test]
@@ -669,10 +793,18 @@ mod tests {
             vm.validate_access(batch.start(), 515 * PAGE_SIZE, true),
             Ok(())
         );
-        assert_eq!((BASE, END, PAGE_COUNT), (0x0c00_0000, 0x1000_0000, 16384));
+        assert_eq!((BASE, PAGE_COUNT), (0x0c00_0000, 16384));
+        assert_eq!(
+            END,
+            if cfg!(feature = "fusion-chromium-internet") {
+                0x1100_0000
+            } else {
+                0x1000_0000
+            }
+        );
         vm.unmap_into(BASE, 8192 + 515, &mut batch).unwrap();
         assert_eq!(vm.used(), 0);
-        assert_eq!(vm.largest_free_run(), PAGE_COUNT);
+        assert_eq!(vm.largest_free_run(), VIRTUAL_PAGES);
     }
 
     #[test]
@@ -726,7 +858,10 @@ mod tests {
         );
         vm.allocate_into(PAGE_COUNT, &mut batch).unwrap();
         assert_eq!(batch.page_count(), PAGE_COUNT);
-        assert_eq!(batch.iter().last().unwrap().address, END - PAGE_SIZE as u64);
+        assert_eq!(
+            batch.iter().last().unwrap().address,
+            BASE + ((PAGE_COUNT - 1) * PAGE_SIZE) as u64
+        );
         vm.unmap_into(BASE, PAGE_COUNT, &mut batch).unwrap();
         assert_eq!(vm.free(), PAGE_COUNT);
     }
@@ -894,9 +1029,14 @@ mod tests {
         for i in (0..PAGE_COUNT).step_by(2) {
             vm.unmap(BASE + (i * PAGE_SIZE) as u64, 1).unwrap();
         }
+        assert_eq!(vm.free(), PAGE_COUNT / 2);
+        let mut batch = PageBatch::new();
+        for i in (PAGE_COUNT..VIRTUAL_PAGES).step_by(2) {
+            vm.allocate_at_into(BASE + (i * PAGE_SIZE) as u64, 1, &mut batch)
+                .unwrap();
+        }
         let before = vm.slots;
         let physical_before = vm.physical_in_use;
-        assert_eq!(vm.free(), PAGE_COUNT / 2);
         assert_eq!(vm.allocate(2), Err(Errno::Nomem));
         assert_eq!(vm.slots, before);
         assert_eq!(vm.physical_in_use, physical_before);
@@ -1018,13 +1158,22 @@ mod tests {
             assert_eq!(vm.validate(address, len), Err(Errno::Fault));
         }
         assert_eq!(vm.validate(BASE, PAGE_COUNT * PAGE_SIZE), Ok(()));
-        assert_eq!(vm.validate(END - 1, 1), Ok(()));
+        assert_eq!(
+            vm.validate(BASE + (PAGE_COUNT * PAGE_SIZE) as u64 - 1, 1),
+            Ok(())
+        );
     }
 
     #[test]
     fn last_page_and_iterator_end_are_exact() {
         let mut vm = Vm::new();
-        vm.allocate(PAGE_COUNT).unwrap();
+        let mut batch = PageBatch::new();
+        vm.allocate_at_into(
+            END - (PAGE_COUNT * PAGE_SIZE) as u64,
+            PAGE_COUNT,
+            &mut batch,
+        )
+        .unwrap();
         let mut fragments = vm.fragments(END - 1, 1).unwrap();
         assert_eq!(
             fragments.next(),

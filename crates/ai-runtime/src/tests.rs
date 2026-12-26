@@ -53,7 +53,7 @@ fn cosmic_unix_domain_is_bounded_and_keeps_original_admission_scores() {
 #[test]
 fn fusion_shared_object_policy_exhausts_the_full_handle_index_domain() {
     let (id, capacity) = FUSION_SHARED_OBJECT_MODEL;
-    assert_eq!(capacity, 256);
+    assert_eq!(capacity, 512);
     for free in 0..=capacity {
         for request in 1..=capacity {
             assert_eq!(
@@ -62,7 +62,7 @@ fn fusion_shared_object_policy_exhausts_the_full_handle_index_domain() {
             );
         }
     }
-    for (free, request) in [(257, 1), (256, 0), (256, 257)] {
+    for (free, request) in [(capacity + 1, 1), (capacity, 0), (capacity, capacity + 1)] {
         assert_eq!(
             fusion_shared_object_policy(free, request),
             Err(Error::Invalid)

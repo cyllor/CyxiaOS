@@ -632,7 +632,7 @@ fn resource_policy_revalidates_the_committed_exec_after_initial_entry() {
             assert_eq!(child.mojo_handle(), Some(0x102));
             assert_eq!(child.handle(8192, &mut req), Err(-13));
         }
-        child.record_exit(8192, 0).unwrap();
+        child.record_exit(8192, cyxia_posix::process_identity::ExitStatus::exited(0)).unwrap();
         assert!(!child.resource_bound(8192));
         put(&mut req, 3, 6);
         assert_eq!(child.handle(8192, &mut req), Err(-13));

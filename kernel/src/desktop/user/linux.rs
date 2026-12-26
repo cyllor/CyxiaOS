@@ -1701,6 +1701,22 @@ impl Runner {
                     super::super::hex(pages as u64);
                     super::super::hex(self.heap.free() as u64);
                     let usage = self.heap.usage();
+                    #[cfg(feature = "fusion-chromium-internet")]
+                    {
+                        crate::shell::report(
+                            "MMAP_DENIED_PID_NEED_FREE",
+                            self.status.pid as u64,
+                            pages as u64,
+                            self.heap.free() as u64,
+                        );
+                        crate::shell::report(
+                            "MMAP_DENIED_USED_ALLOCS_LARGEST",
+                            self.heap.used() as u64,
+                            usage.allocations as u64,
+                            usage.largest_free as u64,
+                        );
+                        self.heap.report_pool_free();
+                    }
                     super::super::log(b"MMAP_USAGE used,peak,allocations,peak_allocations,largest_free MECHANISM\n");
                     for value in [
                         self.heap.used(),

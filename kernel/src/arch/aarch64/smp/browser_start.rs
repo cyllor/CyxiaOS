@@ -153,7 +153,15 @@ mod session;
 #[cfg(feature = "fusion-chromium-internet")]
 static SESSION: session::Gate = session::Gate::new();
 
-pub(super) fn run(
+#[cfg(feature = "fusion-chromium-internet")]
+pub(super) fn run(info: &BootInfo, pump: &mut impl FnMut(bool) -> bool) {
+    session::run_bounded(|retry| run_once(info, pump, retry));
+}
+
+#[cfg(not(feature = "fusion-chromium-internet"))]
+pub(super) use run_once as run;
+
+pub(super) fn run_once(
     info: &BootInfo,
     #[cfg(feature = "v0303-browser-start-selftest")] irq: u32,
     #[cfg(any(
@@ -161,12 +169,13 @@ pub(super) fn run(
         feature = "v0303-browser-wayland-selftest"
     ))]
     pump: &mut impl FnMut(bool) -> bool,
-) {
+    #[cfg(feature = "fusion-chromium-internet")] retry: bool,
+) -> bool {
     #[cfg(feature = "fusion-chromium-internet")]
     {
         // The first session owns the loader's 64 KiB record. Subsequent
         // sessions must draw a new record after the previous one was wiped.
-        let Some(first) = SESSION.begin() else { return };
+        let Some(first) = SESSION.begin() else { return false };
         if first {
             renderer_bank::install();
             seal_medium(info);
@@ -177,10 +186,13 @@ pub(super) fn run(
             };
             if crate::entropy::fill(bytes).is_err() {
                 crate::log(b"Chromium test finished. No fresh entropy. Cold boot required.");
-                return;
+                return false;
             }
         }
-        report("V5_SESSION_START", u64::from(first), 0, 0);
+        report("V5_SESSION_START", u64::from(first), u64::from(retry), 0);
+        if retry {
+            report("V5_WL_RECOVERY", 2, 1, 0);
+        }
     }
     #[cfg(not(feature = "fusion-chromium-internet"))]
     seal_medium(info);
@@ -213,6 +225,8 @@ pub(super) fn run(
     #[cfg(feature = "v0303-browser-start-selftest")]
     gic().enable(irq).unwrap();
     let owner = unsafe { vm::Vm::acquire() };
+    #[cfg(feature = "fusion-chromium-internet")]
+    let mut display_oom = false;
     let result = process::launch(
         &mut image,
         owner,
@@ -223,6 +237,8 @@ pub(super) fn run(
             feature = "v0303-browser-wayland-selftest"
         ))]
         pump,
+        #[cfg(feature = "fusion-chromium-internet")]
+        &mut display_oom,
     );
     for vm in owner {
         vm.finish()
@@ -241,7 +257,18 @@ pub(super) fn run(
             // context or borrow of a previous thread bank remains live.
             unsafe { process::release_threads() };
             SESSION.drained();
+            if display_oom && !retry {
+                // No actors or stream borrows remain. Give COSMIC turns to
+                // process disconnect and drop the old client's mappings.
+                for _ in 0..32 {
+                    if pump(false) {
+                        return false;
+                    }
+                }
+                return true;
+            }
             crate::log(b"Chromium test finished. Click Chromium or press F4 to reopen.");
+            false
         }
         #[cfg(not(feature = "fusion-chromium-internet"))]
         Ok(code) => stop(0, code, image.verified as u64),

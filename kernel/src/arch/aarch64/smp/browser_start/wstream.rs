@@ -537,15 +537,10 @@ impl Process<'_> {
                     | (u64::from(prefix.is_some()) << 25);
                 report("V5_WL_CANVAS", canvas_diag, info.size as u64, handle);
                 let Some(required) = prefix else {
-                    if bytes.len() == 56 {
-                        let field = |n| u32::from_le_bytes(bytes[n..n + 4].try_into().unwrap());
-                        report(
-                            "V5_WL_PREFIX",
-                            field(0).into(),
-                            field(4).into(),
-                            field(12).into(),
-                        );
-                    }
+                    // Only header metadata. Never dump a client payload.
+                    let header = |i: usize| bytes.get(i..i + 4)
+                        .map_or(0, |v| u32::from_le_bytes(v.try_into().unwrap()) as u64);
+                    report("V5_WL_PREFIX", bytes.len() as u64, header(0), header(4));
                     wl_deny!(6);
                 };
                 if !peer_matches
@@ -557,7 +552,7 @@ impl Process<'_> {
                 {
                     wl_deny!(6);
                 }
-                // Reserve a leading destroy, if present, together with both
+                // Reserve all leading destroys atomically together with both
                 // allocation requests before staging the one-use SCM_RIGHTS.
                 pool.require_write_room(actor, stream, required)
                     .map_err(errno)?;
@@ -911,8 +906,11 @@ impl Process<'_> {
             .inspect_err(|e| report("V5_MEMFD_ERROR", actor, fd as u64, e.unsigned_abs()))?;
         let cloexec = if flags & 1 != 0 { CLOEXEC } else { 0 };
         #[cfg(feature = "fusion-chromium-internet")]
-        if handle & 255 == 128 {
-            report("V5_MEMFD_GROW", actor, fd as u64, handle & 255);
+        {
+            let index = cyxia_posix::shared_memory::slot_index(handle);
+            if matches!(index, 128 | 256 | 384) {
+                report("V5_MEMFD_GROW", actor, fd as u64, index as u64);
+            }
         }
         let native = match wl.install_memfd(handle, cloexec as u32) {
             Ok(v) => v,

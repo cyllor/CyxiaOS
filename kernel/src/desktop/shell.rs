@@ -90,7 +90,7 @@ fn phys(va: u64) -> u64 {
     feature = "v0303-browser-x11-selftest",
     feature = "v0303-browser-wayland-selftest"
 ))]
-fn report(label: &str, a: u64, b: u64, c: u64) {
+pub(crate) fn report(label: &str, a: u64, b: u64, c: u64) {
     let mut out = Output {
         bytes: [0; 96],
         len: 0,
