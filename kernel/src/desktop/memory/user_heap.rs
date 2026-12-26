@@ -267,18 +267,16 @@ impl Heap {
         if pages == 0 || pages > vm::PAGE_COUNT {
             return Err(Errno::Inval);
         }
-        // Both profiles retain the independently validated 2048-page request
-        // domain. Pool growth does not authorize larger individual requests.
-        if pages > 2048 || pages > self.free() as usize {
+        if pages > self.free() as usize {
             return Err(Errno::Nomem);
         }
         let slot = self.free_allocation_slot().ok_or(Errno::Nomem)?;
         let owner = self.owner.ok_or(Errno::Perm)?;
         attempt.proposed(MODEL_ID);
         #[cfg(not(any(feature = "full-os", feature = "v0303-browser-wayland-selftest")))]
-        let policy = cyxia_ai_runtime::anonymous_memory_policy;
+        let policy = cyxia_ai_runtime::private_mapping_admission;
         #[cfg(any(feature = "full-os", feature = "v0303-browser-wayland-selftest"))]
-        let policy = cyxia_ai_runtime::full_os_pool_anonymous_memory_policy;
+        let policy = cyxia_ai_runtime::pool_mapping_admission;
         let effective_free = self.free();
         #[cfg(feature = "full-os")]
         let effective_free = effective_free.min(pool::snapshot()?.free as u32);

@@ -6,13 +6,9 @@ use cyxia_posix::{Errno, limits::ObjectProfile};
 const THREADS_PER_PROCESS: usize = super::threads::MAX_THREADS;
 #[cfg(not(feature = "ported"))]
 const THREADS_PER_PROCESS: usize = 1;
-const THREADS: usize = if cfg!(feature = "cosmic-session") {
-    256
-} else {
-    super::SLOTS * THREADS_PER_PROCESS
-};
-static THREAD_LIMIT: AtomicUsize = AtomicUsize::new(THREADS);
-static PER_PROCESS_LIMIT: AtomicUsize = AtomicUsize::new(THREADS_PER_PROCESS);
+// No independent quota for already resident context banks. Boot only
+// publishes a runner once its private page-table pool is available.
+static THREAD_LIMIT: AtomicUsize = AtomicUsize::new(0);
 static LIVE_THREADS: AtomicUsize = AtomicUsize::new(0);
 
 pub(crate) fn scale(maximum: usize, minimum: usize, percent: u64) -> usize {
@@ -21,6 +17,10 @@ pub(crate) fn scale(maximum: usize, minimum: usize, percent: u64) -> usize {
 }
 
 pub(crate) fn configure(percent: u64) -> Result<ObjectProfile, Errno> {
+    let slots = crate::address_space::process_slots();
+    if slots == 0 || slots > super::SLOTS {
+        return Err(Errno::Inval);
+    }
     let limit = |maximum, minimum| scale(maximum, minimum, percent);
     let build = cyxia_posix::limits::PROFILE;
     let objects = ObjectProfile {
@@ -39,8 +39,7 @@ pub(crate) fn configure(percent: u64) -> Result<ObjectProfile, Errno> {
             limit(cyxia_posix::unix::CONNECTIONS, 70),
         )?;
     }
-    THREAD_LIMIT.store(limit(THREADS, 128), Ordering::Relaxed);
-    PER_PROCESS_LIMIT.store(limit(THREADS_PER_PROCESS, 12), Ordering::Relaxed);
+    THREAD_LIMIT.store(slots * THREADS_PER_PROCESS, Ordering::Relaxed);
     Ok(objects)
 }
 
@@ -48,7 +47,7 @@ pub(crate) fn thread_limit() -> usize {
     THREAD_LIMIT.load(Ordering::Relaxed)
 }
 pub(crate) fn per_process_thread_limit() -> usize {
-    PER_PROCESS_LIMIT.load(Ordering::Relaxed)
+    THREADS_PER_PROCESS
 }
 pub(super) fn thread_available() -> bool {
     LIVE_THREADS.load(Ordering::Relaxed) < thread_limit()

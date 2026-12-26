@@ -597,7 +597,8 @@ impl Process<'_> {
                 // Charge actual dispatch intervals only. Waiting on another
                 // thread or a desktop turn contributes no process CPU time.
                 let t = if clock == 3 {
-                    self.p.threads[self.p.current].ticks
+                    let thread = &self.p.threads[self.p.current];
+                    thread.ticks - thread.ticks_at_start
                 } else {
                     self.p.threads.iter().map(|t| t.ticks).sum()
                 };

@@ -105,7 +105,30 @@ fn group_policy_binds_three_roles_and_one_aggregate_vm_envelope() {
         assert!(!lifecycle.retire_acknowledged_thread_receipt);
         assert!(!lifecycle.reuse_retired_identity);
         assert!(!lifecycle.evict_terminal_receipt);
-        assert_eq!(lifecycle.child_identities_per_group_boot, 32);
+        // The active group is limited by real retirement storage and the
+        // disjoint actor namespace. Authenticating a group adds no slots.
+        let capacity = lifecycle.retired_task_summaries_per_owner as u64;
+        assert_eq!(lifecycle.child_identities_per_group_boot, capacity);
+        assert!(capacity > 32);
+        let first = 0x120;
+        assert_eq!(
+            verified.next_arena_cursor(first, first + 32, 900),
+            Some(first + 33)
+        );
+        assert_eq!(
+            verified.next_arena_cursor(first, first + capacity, 900),
+            None
+        );
+        assert_eq!(verified.next_arena_cursor(first, first - 1, 900), None);
+        assert_eq!(
+            verified.next_arena_cursor(first, first, first + 1),
+            Some(first + 1)
+        );
+        assert_eq!(
+            verified.next_arena_cursor(first, first + 1, first + 1),
+            None
+        );
+        assert_eq!(verified.next_arena_cursor(first, u64::MAX, u64::MAX), None);
         let group = verified.group_policy().unwrap();
         let browser = group.role(0).unwrap();
         let zygote = group.role(1).unwrap();

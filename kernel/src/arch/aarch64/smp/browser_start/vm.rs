@@ -143,7 +143,8 @@ pub(super) struct Vm {
     index: usize,
     view: [Area; AREAS],
     count: usize,
-    tables: usize,
+    tables: usize, // high-water mark, including detached tables
+    free_tables: [u64; TABLES.div_ceil(64)],
     next: usize,
     free: usize,
     recycled: [u16; FRAMES],
@@ -175,6 +176,7 @@ static mut OWNERS: [Vm; ROOTS] = [const {
         }; AREAS],
         count: 0,
         tables: 1,
+        free_tables: [0; TABLES.div_ceil(64)],
         next: 0,
         free: 0,
         recycled: [0; FRAMES],
@@ -234,6 +236,75 @@ impl Vm {
     pub(super) fn root(&self) -> u64 {
         phys(self.tables() as u64)
     }
+    // Only run on pressure. The root is inactive and its ASID drained, as
+    // required for all edits in this owner. Keep the current walk's parent
+    // linked even when its last empty child is detached. An inaccessible
+    // leaf can still own a frame, so only a completely zero table is free.
+    fn reclaim_empty_tables(&mut self, parent: u64) {
+        let root = self.root();
+        let end = root + self.tables as u64 * PAGE;
+        let mut detached = false;
+        // SAFETY: every nonzero entry in the first two levels was installed
+        // by pte() as a table descriptor into this root's private bank.
+        unsafe {
+            for i in 0..512 {
+                let top = ((HIGH + root) as *mut u64).add(i);
+                let middle = top.read_volatile() & PA;
+                if middle == 0 {
+                    continue;
+                }
+                assert!(root < middle && middle < end);
+                let mut empty = true;
+                for j in 0..512 {
+                    let entry = ((HIGH + middle) as *mut u64).add(j);
+                    let leaf = entry.read_volatile() & PA;
+                    if leaf == 0 {
+                        continue;
+                    }
+                    assert!(root < leaf && leaf < end);
+                    let words = (HIGH + leaf) as *const u64;
+                    if (0..512).any(|k| words.add(k).read_volatile() != 0) {
+                        empty = false;
+                        continue;
+                    }
+                    entry.write_volatile(0);
+                    let index = ((leaf - root) / PAGE) as usize;
+                    self.free_tables[index / 64] |= 1 << (index % 64);
+                    detached = true;
+                }
+                if empty && middle != parent {
+                    top.write_volatile(0);
+                    let index = ((middle - root) / PAGE) as usize;
+                    self.free_tables[index / 64] |= 1 << (index % 64);
+                    detached = true;
+                }
+            }
+        }
+        if detached {
+            // Complete invalidation before handing a page to a new path.
+            barrier();
+        }
+    }
+
+    fn take_table(&mut self, parent: u64) -> Option<usize> {
+        if self.tables < TABLES {
+            let index = self.tables;
+            self.tables += 1;
+            return Some(index);
+        }
+        if self.free_tables.iter().all(|&word| word == 0) {
+            self.reclaim_empty_tables(parent);
+        }
+        let (i, word) = self
+            .free_tables
+            .iter_mut()
+            .enumerate()
+            .find(|(_, w)| **w != 0)?;
+        let bit = word.trailing_zeros() as usize;
+        *word &= *word - 1;
+        Some(i * 64 + bit)
+    }
+
     fn pte(&mut self, va: u64, create: bool) -> Result<Option<*mut u64>> {
         if va >= 1 << 39 {
             return Err(-14);
@@ -251,12 +322,11 @@ impl Vm {
                 if !create {
                     return Ok(None);
                 }
-                if self.tables >= TABLES {
+                let Some(index) = self.take_table(table) else {
                     report("V5_VM_FAIL", 1, self.tables as u64, va);
                     return Err(-12);
-                }
-                table = root + self.tables as u64 * PAGE;
-                self.tables += 1;
+                };
+                table = root + index as u64 * PAGE;
                 unsafe { slot.write_volatile(table | 3) }
             } else {
                 table = val & PA;
@@ -785,6 +855,7 @@ impl Vm {
         // No other root shares these tables. End the entire bounded trial,
         // including any partial installation, before returning backing.
         unsafe { ptr::write_bytes(self.tables(), 0, self.tables) }
+        self.free_tables.fill(0);
         barrier();
         if LIMITS[self.index] != 0 {
             unsafe { ptr::write_bytes((HIGH + self.pool()) as *mut u8, 0, self.next * 4096) }

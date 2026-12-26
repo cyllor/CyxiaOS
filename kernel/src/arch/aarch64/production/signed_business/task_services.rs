@@ -122,10 +122,6 @@ pub(super) const THREAD_LIFETIMES: u64 =
 const _: () = assert!(
     CHILD_ID + THREAD_LIFETIMES == cyxia_kernel_core::control_plane::cpu0_v0199::NETWORK_WORKER_THREAD_ID
 );
-#[cfg(feature = "v0303-group-arena-trial")]
-pub(super) const CHILD_LIFETIMES: u64 =
-    cyxia_kernel_core::security::startup_catalog_v0199::native_owner::NATIVE_LIFECYCLE_LIMITS
-        .child_identities_per_group_boot;
 #[cfg(feature = "v0303-native-owner-trial")]
 static NATIVE_CHILD_ID: AtomicU64 = AtomicU64::new(0);
 // These protected slots name the signed owner's SPAWN_GROUP/bit 0 grant,
@@ -558,8 +554,8 @@ pub(super) struct Group {
 #[unsafe(link_section = ".bss.sec_n")]
 pub(super) static mut CHILD_BACKING: Backing = Backing::ZERO;
 static mut GROUP: core::mem::MaybeUninit<Group> = core::mem::MaybeUninit::uninit();
-static mut D02: d02::Owner = d02::Owner::with_profile(d02::D02Profile::for_capacity(
-    cyxia_contracts::task_capacity::TaskCapacity::REFERENCE,
+static mut D02: d02::Owner = d02::Owner::with_profile(d02::D02Profile::shared_scheduler(
+    super::TASK_CAPACITY,
 ));
 static GROUP_PREPARED: AtomicBool = AtomicBool::new(false);
 static GROUP_READY: AtomicU64 = AtomicU64::new(0);
