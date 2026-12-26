@@ -88,10 +88,11 @@ impl Vm {
         fd_writable: bool,
         private: bool,
     ) -> Result<u64> {
-        if !matches!(
+        if !(matches!(
             owner::ACTORS[self.index],
-            owner::PID | owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-        ) || area.exec
+            owner::PID | owner::GRAPHICS | owner::NETWORK
+        ) || owner::renderer(owner::ACTORS[self.index]))
+            || area.exec
             || area.prot > 3
         {
             return Err(-13);

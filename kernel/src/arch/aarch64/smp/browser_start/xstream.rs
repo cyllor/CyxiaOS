@@ -19,10 +19,9 @@ impl Process<'_> {
     fn stream_handle(&self, fd: u64) -> Result<Handle> {
         let f = self.get(fd)?;
         #[cfg(feature = "v0303-browser-wayland-selftest")]
-        let inherited = matches!(
-            self.p.owner.pid,
-            owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-        ) && !self.p.display[fd as usize]
+        let inherited = (matches!(self.p.owner.pid, owner::GRAPHICS | owner::NETWORK)
+            || owner::renderer(self.p.owner.pid))
+            && !self.p.display[fd as usize]
             && ((fd == super::wstream::launch_fd(self.p.owner.pid)
                 && self.p.owner.mojo_handle() == Some(f.pos))
                 || self.broker_local(fd, f.pos)

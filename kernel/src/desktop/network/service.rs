@@ -524,6 +524,26 @@ mod tests {
     }
 
     #[test]
+    fn parallel_https_connections_preserve_reserved_slots() {
+        let config = NetConfig::checked([10, 0, 2, 15], 24, [10, 0, 2, 2]).unwrap();
+        let mut service = Service::new(sink_stack(AddressSource::Static(config)), true);
+        for i in 0..=SLOTS - 4 {
+            let socket = service
+                .socket(12, NativeNetAuthority::InternetClient)
+                .unwrap();
+            let result = service.connect(12, socket, [93, 184, 216, 34], 443);
+            if i == SLOTS - 4 {
+                assert_eq!(result, Err(Errno::Nobufs));
+            } else {
+                assert!(
+                    matches!(result, Ok(()) | Err(Errno::Again)),
+                    "{i}: {result:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn internet_client_can_bind_and_listen_general_tcp() {
         let config = NetConfig::checked([10, 0, 2, 15], 24, [10, 0, 2, 2]).unwrap();
         let mut service = Service::new(sink_stack(AddressSource::Static(config)), true);

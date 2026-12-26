@@ -104,7 +104,7 @@ impl Vm {
             2 => Ok((Kind::Private, 3)),
             // Keep writable and executable epochs distinct. Only the
             // registered renderer may own a code allocation.
-            4 | 5 if owner::ACTORS[self.index] == owner::RENDERER && lo >= AUX && hi <= END_AUX => {
+            4 | 5 if owner::renderer(owner::ACTORS[self.index]) && lo >= AUX && hi <= END_AUX => {
                 if permission == 5 {
                     Ok((Kind::FutureCode, 0))
                 } else {
@@ -148,7 +148,7 @@ impl Vm {
         // is a one-way RW -> R transition, outside every JIT reservation.
         if q.action == 2
             && q.permission == 1
-            && owner::ACTORS[self.index] == owner::RENDERER
+            && owner::renderer(owner::ACTORS[self.index])
             && self.writer().is_none()
             && let Some(i) = self.slot(lo)
         {
@@ -276,7 +276,7 @@ impl Vm {
                 };
                 let pa = unsafe { pte.read_volatile() } & PA;
                 if pa != 0 {
-                    if !(self.pool()..self.pool_end()).contains(&pa) {
+                    if !self.owns_private(pa) {
                         return Err(-13);
                     }
                     visit(self, va, pte, pa);
@@ -434,7 +434,7 @@ impl Vm {
             reply[168..176].copy_from_slice(&value.to_le_bytes());
             return Ok(());
         }
-        if owner::ACTORS[self.index] != owner::RENDERER {
+        if !owner::renderer(owner::ACTORS[self.index]) {
             return Err(-13);
         }
         let (lo, hi) = (q.address, q.address + q.length);

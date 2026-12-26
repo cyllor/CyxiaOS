@@ -15,6 +15,7 @@ enum ServerMode {
     Silent,
     BadXid,
     UnusableRouter,
+    ShortLease,
     Truncated,
     Nak,
 }
@@ -138,7 +139,11 @@ fn dhcp_reply(frame: &[u8], mode: ServerMode, dns: Option<[[u8; 4]; 3]>) -> Opti
                 .collect()
         }),
         max_size: None,
-        lease_duration: Some(86_400),
+        lease_duration: Some(if mode == ServerMode::ShortLease {
+            90
+        } else {
+            86_400
+        }),
         renew_duration: None,
         rebind_duration: None,
         additional_options: &[],
@@ -605,6 +610,61 @@ fn rejected_reconnect_does_not_mutate_the_current_configuration() {
 #[cfg(feature = "dhcpv4")]
 mod dhcp {
     use super::*;
+
+    struct Bridge(HubPort);
+    impl Port for Bridge {
+        const BRIDGED_DHCP: bool = true;
+        fn send(&mut self, frame: &[u8]) -> Result<(), device::Error> {
+            self.0.send(frame)
+        }
+        fn receive(&mut self, out: &mut [u8; MTU]) -> Result<Option<usize>, device::Error> {
+            self.0.receive(out)
+        }
+    }
+
+    #[test]
+    fn bridge_preserves_long_lease_but_revokes_short_lease_and_dns() {
+        for (mode, seconds, assigned) in [
+            (ServerMode::Normal, 305, true),
+            (ServerMode::ShortLease, 95, false),
+        ] {
+            let hub = Shared::default();
+            hub.borrow_mut().dhcp = Some(mode);
+            hub.borrow_mut().dhcp_dns = Some([[10, 0, 2, 9], [0; 4], [0; 4]]);
+            let (rx, tx, storage) = arena::<2>();
+            let mut set = TcpSet::new(
+                Bridge(HubPort {
+                    hub: hub.clone(),
+                    a: true,
+                }),
+                link(A_MAC, 7),
+                AddressSource::Dhcp,
+                0,
+                rx,
+                tx,
+                storage,
+            )
+            .unwrap();
+            for n in 1..=30 {
+                set.poll(n * 100).unwrap();
+            }
+            assert_eq!(set.dhcp_state(), DhcpState::Assigned);
+            hub.borrow_mut().dhcp = Some(ServerMode::Silent);
+            for n in 4..=seconds {
+                set.poll(n * 1000).unwrap();
+            }
+            assert_eq!(set.acquired().is_some(), assigned);
+            assert_eq!(!set.dns_servers().is_empty(), assigned);
+            assert_eq!(
+                set.dhcp_state(),
+                if assigned {
+                    DhcpState::Assigned
+                } else {
+                    DhcpState::Pending
+                }
+            );
+        }
+    }
 
     fn dhcp_set(hub: &Shared) -> TcpSet<'static, HubPort, 2> {
         let (rx, tx, storage) = arena::<2>();

@@ -49,6 +49,11 @@ _start:
 .if {fusion}
  .if {ram_l2_high}
  str x0, [x1, #2096] // 6 GiB, CPU0 COSMIC direct map
+ // Set up an empty table before the high root becomes read-only.
+ // Only a matching Internet loader may supply private renderer frames.
+ ldr x2, =fusion_renderer_l2
+ orr x2, x2, #3
+ str x2, [x1, #2088] // 5 GiB
  .else
  // Fusion RAM starts 256 MiB into slot 258. In the normal root
  // the copy window occupies only the first L2 entry of this slot.
@@ -374,6 +379,10 @@ __window_tables_ro_end:
 dev_l2: .skip 4096
 .if {fusion}
 fusion_fb: .skip 8192
+ .if {ram_l2_high}
+ .global fusion_renderer_l2
+fusion_renderer_l2: .skip 4096
+ .endif
 .endif
 ram_l2: .skip {ram_l2_bytes}
 .global ram_l3

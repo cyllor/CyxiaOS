@@ -9,7 +9,14 @@ pub(super) const GRAPHICS: u64 = 384;
 pub(super) const NETWORK: u64 = 448;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 pub(super) const RENDERER: u64 = 512;
-#[cfg(feature = "v0303-browser-wayland-selftest")]
+#[cfg(feature = "fusion-chromium-internet")]
+pub(super) const ACTORS: [u64; 12] = [
+    PID, CHILD, GRAPHICS, NETWORK, RENDERER, 576, 640, 704, 768, 832, 896, 960,
+];
+#[cfg(all(
+    feature = "v0303-browser-wayland-selftest",
+    not(feature = "fusion-chromium-internet")
+))]
 pub(super) const ACTORS: [u64; 5] = [PID, CHILD, GRAPHICS, NETWORK, RENDERER];
 #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
 pub(super) const ACTORS: [u64; 2] = [PID, CHILD];
@@ -21,6 +28,15 @@ pub(super) use roles::ExecPlan;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 #[path = "memory_owner.rs"]
 pub(super) mod memory_owner;
+
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+pub(super) fn renderer_slot(pid: u64) -> Option<usize> {
+    ACTORS[4..].iter().position(|&id| id == pid)
+}
+#[cfg(feature = "v0303-browser-wayland-selftest")]
+pub(super) fn renderer(pid: u64) -> bool {
+    renderer_slot(pid).is_some()
+}
 
 pub(super) const USER: u32 = 1000;
 pub(super) const ENDPOINT: u64 = 1023;
@@ -38,7 +54,7 @@ pub(super) struct Registration {
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     resource_bound: bool,
     #[cfg(feature = "v0303-browser-wayland-selftest")]
-    launched: u8,
+    launched: u16,
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     exec: Option<roles::ExecBinding>,
     #[cfg(feature = "v0303-browser-wayland-selftest")]
@@ -83,7 +99,12 @@ impl Registration {
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     pub(super) fn ready_zygote(&self) -> bool {
-        self.alive(self.root) && self.entered && self.pid == CHILD && self.launched == 0
+        self.alive(self.root) && self.entered && self.pid == CHILD && self.next_renderer().is_some()
+    }
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    fn next_renderer(&self) -> Option<u64> {
+        // A new actor always receives a fresh root. Never recycle a retired PID.
+        ACTORS.get(4 + self.launched.count_ones() as usize).copied()
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     pub(super) fn graphics_active(&self, root: u64) -> bool {

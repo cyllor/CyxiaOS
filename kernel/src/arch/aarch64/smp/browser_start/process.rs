@@ -1,6 +1,9 @@
 //! Browser and generic Zygote use the pinned AArch64 Linux ABI.
 //! Linux numbers never dispatch into the native table. No network, arbitrary process
 //! creation, generic IOCTL, writable package or anonymous execute authority.
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "pair_retry.rs"]
+mod pair_retry;
 use super::media::{ELFS, FILES, Media};
 use super::vm::{Area, HEAP, HIGH_MAP, LOW, STACK, Vm, down, up};
 use super::*;
@@ -512,10 +515,9 @@ impl Process<'_> {
                 let f = self.get(fd)?;
                 #[cfg(feature = "v0303-browser-wayland-selftest")]
                 if self.p.owner.pid != owner::PID
-                    && (!matches!(
-                        self.p.owner.pid,
-                        owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-                    ) || !self.p.store.granted(idx)
+                    && (!(matches!(self.p.owner.pid, owner::GRAPHICS | owner::NETWORK)
+                        || owner::renderer(self.p.owner.pid))
+                        || !self.p.store.granted(idx)
                         || f.flags & 3 != 0
                         || p & 6 != 0)
                 {
@@ -637,7 +639,11 @@ impl Process<'_> {
         }
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if get(40) != 0 {
-            return self.wayland_fork_message(fd, get(16), get(32), get(40));
+            let result = self.wayland_fork_message(fd, get(16), get(32), get(40));
+            if let Err(e) = result {
+                report("V5_FORK_ERROR", self.p.owner.pid, fd, e.unsigned_abs());
+            }
+            return result;
         }
         #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         if get(40) != 0 {
@@ -737,11 +743,28 @@ impl Process<'_> {
         };
         let mut len = (b as usize).min(limit - self.p.random);
         if len == 0 && b > 0 {
-            // TEST-ONLY T14: BoringSSL in full Chrome consumes the 24 KiB
-            // browser entropy slice. Wrap the static pool for this manual
-            // test instead of returning EAGAIN.
-            self.p.random = 0;
-            len = (b as usize).min(limit);
+            // TEST-ONLY T14: BoringSSL in full Chrome can exhaust the
+            // browser entropy slice. Only the original offline manual
+            // test wraps the static pool instead of returning EAGAIN.
+            #[cfg(not(feature = "fusion-chromium-internet"))]
+            {
+                self.p.random = 0;
+                len = (b as usize).min(limit);
+            }
+            #[cfg(feature = "fusion-chromium-internet")]
+            {
+                // Refill only this actor's consumed slice from fresh boot bytes.
+                let (start, _) = role_runtime::entropy(self.p.owner.pid)?;
+                let size = limit - start as usize;
+                // SAFETY: CPU0 is between EL0 entries and this partition is
+                // exclusive to the current actor. No earlier read is in flight.
+                let dst = unsafe {
+                    core::slice::from_raw_parts_mut((HIGH + ENTROPY + start) as *mut u8, size)
+                };
+                crate::entropy::fill(dst).map_err(|_| -11i64)?;
+                self.p.random = start as usize;
+                len = (b as usize).min(size);
+            }
         }
         let buf = unsafe {
             core::slice::from_raw_parts((HIGH + ENTROPY + self.p.random as u64) as *const u8, len)
@@ -1804,8 +1827,7 @@ fn prepare(
             feature = "v0303-browser-wayland-selftest",
             feature = "v0303-browser-wayland-chrome-selftest"
         ))]
-        // The trial admits one renderer. Reserve it for the requested page,
-        // otherwise speculative toolbar WebUI consumes the slot at startup.
+        // Keep speculative toolbar WebUI from consuming a renderer at startup.
         #[cfg(not(feature = "fusion-chromium-internet"))]
         b"--disable-features=ConditionallySkipGpuChannelFlush,SpareRendererForSitePerProcess,AudioServiceOutOfProcess,PassHistogramSharedMemoryOnLaunch,PreloadTopChromeWebUI",
         // Fusion trial only: request interpreter execution to limit V8
@@ -1830,6 +1852,14 @@ fn prepare(
         b"--disable-quic",
         #[cfg(feature = "fusion-chromium-internet")]
         b"--num-raster-threads=1",
+        // Encourage reuse while allowing Chromium to isolate different sites.
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--renderer-process-limit=1",
+        // Reserve the bounded fork slots for pages, not background extensions.
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-extensions",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-component-extensions-with-background-pages",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--window-size=800,560",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
@@ -1856,12 +1886,14 @@ fn prepare(
         b"--no-first-run",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--no-default-browser-check",
-        // TEST-ONLY T14: V5 has no fork(2), so Chrome's syscall broker cannot
-        // fork. The browser command line must carry the sandbox-off switches
-        // (children inherit them through Chrome's own kSwitchNames propagation).
+        // Only the offline T14 trial overrides the sandbox settings because
+        // V5 lacks fork(2) for the syscall broker. Omitting these switches on
+        // Fusion does not provide Linux namespaces or seccomp isolation.
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         b"--no-sandbox",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         b"--disable-gpu-sandbox",
         b"--no-unsandboxed-zygote",
         // Use Chromium's built-in Linux theme. The signed closure has no Qt
@@ -2032,6 +2064,17 @@ fn prepare(
     Ok((state, ctx))
 }
 
+#[cfg(feature = "fusion-chromium-internet")]
+pub(super) unsafe fn release_threads() {
+    unsafe { threads::release_all() }
+}
+
+#[cfg(feature = "fusion-chromium-internet")]
+fn report_ipc(tag: &str) {
+    let (live, peak, _) = crate::user_heap::socket_pages::stats();
+    report(tag, live, peak, browser_unix::pages_for(&owner::ACTORS));
+}
+
 pub(super) fn launch(
     m: &mut Media,
     vms: &mut [Vm; owner::ACTORS.len()],
@@ -2043,6 +2086,10 @@ pub(super) fn launch(
     ))]
     pump: &mut impl FnMut(bool) -> bool,
 ) -> Result<u64> {
+    #[cfg(feature = "fusion-chromium-internet")]
+    report_ipc("V5_IPC_START");
+    #[cfg(feature = "fusion-chromium-internet")]
+    let (mut retries, mut recovered, mut exhausted) = (0, 0, 0);
     let [first, second, _others @ ..] = vms;
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     let roles = unsafe { role_runtime::acquire() };
@@ -2061,7 +2108,7 @@ pub(super) fn launch(
     )?;
     #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
     {
-        // CPU0 owns this once-only trial. The region ends at shm::START
+        // CPU0 owns the active session. The region ends at shm::START
         // and is excluded from all VM frame budgets. No child inherits it.
         browser.profile=Some(unsafe{profile_store::Store::initialize((HIGH+PROFILE_BASE) as *mut u8)});
     }
@@ -2460,6 +2507,40 @@ pub(super) fn launch(
                     launch_until = timer::ticks() + 2 * hz;
                 }
                 #[cfg(feature = "fusion-chromium-internet")]
+                if nr == 199
+                    && ctx.regs[0] == 1
+                    && ctx.regs[1] & !0x80800 == 1
+                    && ctx.regs[2] == 0
+                {
+                    let thread = &mut proc.p.threads[proc.p.current];
+                    let pending = thread.pair_retry.pending();
+                    let delay = thread.pair_retry.delay(r, hz, proc.vm.writer().is_none());
+                    if let Err(e) = r {
+                        if let Some(ticks) = delay {
+                            retries += 1;
+                            thread.state = State::PairWait(timer::ticks().saturating_add(ticks));
+                            report("V5_IPC_RETRY", proc.p.owner.pid, e.unsigned_abs(), ticks);
+                            continue;
+                        }
+                        if matches!(e, -11 | -12 | -28) {
+                            exhausted += 1;
+                            if owner::renderer(proc.p.owner.pid) && proc.vm.writer().is_none() {
+                                // Normal teardown preserves the other roles and wait receipts.
+                                report("V5_IPC_RETIRE", proc.p.owner.pid, e.unsigned_abs(), calls);
+                                if let Err(e) = proc.retire_role(125) {
+                                    code = Err(e);
+                                    break;
+                                }
+                                role_exited = true;
+                                continue;
+                            }
+                        }
+                        report("V5_IPC_DENY", proc.p.owner.pid, e.unsigned_abs(), calls);
+                    } else if pending {
+                        recovered += 1;
+                    }
+                }
+                #[cfg(feature = "fusion-chromium-internet")]
                 if let Err(e @ (-12 | -23 | -24 | -28)) = r {
                     report("V5_RESOURCE_ERR", proc.p.owner.pid, nr, e.unsigned_abs());
                 }
@@ -2571,6 +2652,10 @@ pub(super) fn launch(
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     let drained = {
         let mut drained = role_runtime::close(&mut browser);
+        #[cfg(feature = "fusion-chromium-internet")]
+        if let Some(wl) = browser.wl.take() {
+            drained = drained.and(browser_unix::return_browser(wl));
+        }
         if let Some(data) = child.as_mut() {
             drained = drained.and(role_runtime::close(data));
         }
@@ -2584,6 +2669,11 @@ pub(super) fn launch(
         drained
     };
     ipc.finish();
+    #[cfg(feature = "fusion-chromium-internet")]
+    {
+        report("V5_IPC_PAIRS", retries, recovered, exhausted);
+        report_ipc("V5_IPC_END");
+    }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     drained?;
     #[cfg(feature = "fusion-chromium-internet")]
@@ -2598,7 +2688,7 @@ pub(super) fn launch(
         }
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
-    if role_exited && code.is_ok() {
+    if role_exited && code.is_ok() && !cfg!(feature = "fusion-chromium-internet") {
         return Err(-10);
     }
     code

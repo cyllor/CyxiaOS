@@ -65,10 +65,7 @@ pub(super) fn pin_display(data: &mut Data, raw: u64) -> Result<()> {
 // native OFD collector. This does not authorize traffic during handoff.
 pub(super) fn pin_mojo(data: &mut Data, raw: u64) -> Result<()> {
     let pid = data.owner.pid;
-    if !matches!(
-        pid,
-        owner::PID | owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-    ) {
+    if !(matches!(pid, owner::PID | owner::GRAPHICS | owner::NETWORK) || owner::renderer(pid)) {
         return Err(-13);
     }
     browser_unix::inspect(|pool| {
@@ -163,14 +160,14 @@ pub(super) fn finish(data: &mut Data) -> Result<()> {
 }
 
 pub(super) fn launch_fd(pid: u64) -> u64 {
-    if pid == owner::RENDERER {
+    if owner::renderer(pid) {
         super::ipc::FORK_MOJO
     } else {
         5
     }
 }
 fn exec_files(pid: u64) -> [usize; 2] {
-    if matches!(pid, owner::CHILD | owner::RENDERER) {
+    if pid == owner::CHILD || owner::renderer(pid) {
         super::ipc::FORK_FILES
     } else {
         [6, 10]
@@ -231,11 +228,11 @@ pub(super) fn check_files(data: &Data, files: [u64; 2]) -> Result<()> {
 /// inside the user launch request is ever interpreted as a physical address.
 pub(super) fn import_files(child: &mut Data, parent: &Data, files: [u64; 2]) -> Result<()> {
     let pid = child.owner.pid;
-    if !matches!(
+    if !(matches!(
         (parent.owner.pid, pid),
         (owner::PID, owner::GRAPHICS | owner::NETWORK | owner::CHILD)
-            | (owner::CHILD, owner::RENDERER)
-    ) || child.wl.is_some()
+    ) || (parent.owner.pid == owner::CHILD && owner::renderer(pid)))
+        || child.wl.is_some()
         || exec_files(pid)
             .iter()
             .any(|&i| child.fd[i].is_some() || child.display[i] || child.descriptions[i] != 0)
@@ -273,10 +270,11 @@ pub(super) fn import_files(child: &mut Data, parent: &Data, files: [u64; 2]) -> 
 }
 
 pub(super) fn abort_files(child: &mut Data) -> Result<()> {
-    if !matches!(
+    if !(matches!(
         child.owner.pid,
-        owner::CHILD | owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-    ) {
+        owner::CHILD | owner::GRAPHICS | owner::NETWORK
+    ) || owner::renderer(child.owner.pid))
+    {
         return Err(-13);
     }
     finish(child)?;
@@ -309,7 +307,7 @@ impl Process<'_> {
         } else {
             return None;
         };
-        if !matches!(role, owner::GRAPHICS | owner::NETWORK | owner::RENDERER) {
+        if !(matches!(role, owner::GRAPHICS | owner::NETWORK) || owner::renderer(role)) {
             return None;
         }
         self.p
@@ -379,9 +377,8 @@ impl Process<'_> {
         font: &[u8],
     ) -> Result<u64> {
         use cyxia_posix::shared_memory::{SEAL_SEAL, SEAL_WRITE};
-        if self.p.owner.pid != owner::PID
-            || self.mojo_peer(pool, stream) != Some(owner::RENDERER as u32)
-        {
+        let destination = u64::from(self.mojo_peer(pool, stream).ok_or(-13i64)?);
+        if self.p.owner.pid != owner::PID || !owner::renderer(destination) {
             return Err(-13);
         }
         let wl = self.p.wl.as_deref_mut().ok_or(-13i64)?;
@@ -418,12 +415,7 @@ impl Process<'_> {
         );
         release(wl.close_display_memfd(fd).map_err(errno)?)?;
         let n = sent?;
-        report(
-            "V5_FONT_SEND",
-            owner::PID,
-            owner::RENDERER,
-            font.len() as u64,
-        );
+        report("V5_FONT_SEND", owner::PID, destination, font.len() as u64);
         Ok(n as u64)
     }
 
@@ -463,7 +455,7 @@ impl Process<'_> {
         self.read(control.address, &mut wire[..control.size])?;
         let (mut fds, count) = parse_control(&wire[..control.size]).map_err(errno)?;
         let launch = !control.display && !control.broker && actor == PID;
-        if launch && count == 1 && u64::from(control.peer) == owner::RENDERER {
+        if launch && count == 1 && owner::renderer(u64::from(control.peer)) {
             let source = self.get(fds[0] as u64)?;
             if let Some(font) = self.font_bytes(source)? {
                 return self.send_font(pool, stream, bytes, font);
@@ -471,12 +463,12 @@ impl Process<'_> {
         }
         let renderer = cfg!(feature = "v0303-browser-wayland-chrome-selftest")
             && actor == PID
-            && u64::from(control.peer) == owner::RENDERER
+            && owner::renderer(u64::from(control.peer))
             && !control.display;
         if renderer
             && ((control.broker && count == 3) || (launch && count == 2 && bytes.len() == 208))
         {
-            return self.refer_renderer(pool, stream, bytes, &fds[..count]);
+            return self.refer_renderer(pool, stream, control.peer, bytes, &fds[..count]);
         }
         if (launch || (control.broker && renderer))
             && count == 2
@@ -635,7 +627,7 @@ impl Process<'_> {
         // only the complete write carrying this ticket, never a byte suffix.
         let referral_range = if cfg!(feature = "v0303-browser-wayland-chrome-selftest")
             && actor == PID
-            && u64::from(control.peer) == owner::RENDERER
+            && owner::renderer(u64::from(control.peer))
             && !control.broker
         {
             pool.next_rights_range(actor, stream).map_err(errno)?
@@ -655,7 +647,7 @@ impl Process<'_> {
             } else if cfg!(feature = "v0303-browser-wayland-chrome-selftest")
                 && control.peer == PID
                 && control.broker
-                && u64::from(actor) == owner::RENDERER
+                && owner::renderer(u64::from(actor))
             {
                 BrowserRights::Referral
             } else {
@@ -782,10 +774,11 @@ impl Process<'_> {
 
     pub(super) fn wayland_memfd(&self, fd: u64) -> Result<(u64, bool)> {
         let f = self.get(fd)?;
-        if !matches!(
+        if !(matches!(
             self.p.owner.pid,
-            owner::PID | owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-        ) || f.index != MEMFD
+            owner::PID | owner::GRAPHICS | owner::NETWORK
+        ) || owner::renderer(self.p.owner.pid))
+            || f.index != MEMFD
         {
             return Err(-13);
         }

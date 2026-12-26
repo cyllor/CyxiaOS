@@ -26,7 +26,7 @@
         },
         {
           "path": "kernel/Cargo.toml",
-          "sha256": "efd110359c6dfa59609902c989393cec604d779ed4b5c07568db9038dcc35b61"
+          "sha256": "20fd2f688e8d4d7f9b3d8e82936ba55add49e1e2f256770728ba4fb9eaecb445"
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
@@ -62,7 +62,7 @@
         },
         {
           "path": "kernel/Cargo.toml",
-          "sha256": "efd110359c6dfa59609902c989393cec604d779ed4b5c07568db9038dcc35b61"
+          "sha256": "20fd2f688e8d4d7f9b3d8e82936ba55add49e1e2f256770728ba4fb9eaecb445"
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
@@ -106,7 +106,7 @@
         },
         {
           "path": "kernel/Cargo.toml",
-          "sha256": "efd110359c6dfa59609902c989393cec604d779ed4b5c07568db9038dcc35b61"
+          "sha256": "20fd2f688e8d4d7f9b3d8e82936ba55add49e1e2f256770728ba4fb9eaecb445"
         },
         {
           "path": "crates/kernel-core/Cargo.toml",

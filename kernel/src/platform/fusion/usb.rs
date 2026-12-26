@@ -67,6 +67,8 @@ pub(crate) struct Host {
     pub x: u16,
     pub y: u16,
     pub down: bool,
+    // Signed vertical Wheel and horizontal AC Pan detents, for one poll only.
+    pub wheel: [i8; 2],
     keys: [u8; 6],
     #[cfg(feature = "fusion-cosmic")]
     pub last_report: [u8; 8],
@@ -318,6 +320,7 @@ impl Host {
             x: 859,
             y: 578,
             down: false,
+            wheel: [0; 2],
             keys: [0; 6],
             #[cfg(feature = "fusion-cosmic")]
             last_report: [0; 8],
@@ -334,6 +337,7 @@ impl Host {
         Ok(h)
     }
     pub(crate) fn poll(&mut self) -> u32 {
+        self.wheel = [0; 2];
         let mut key = 0;
         for _ in 0..8 {
             let Some(e) = self.event() else { break };
@@ -372,10 +376,12 @@ impl Host {
                     self.x = self.x.saturating_add_signed(x as i16).min(1023);
                     self.y = self.y.saturating_add_signed(y as i16).min(767);
                     self.down = b[0] & 1 != 0;
+                    self.wheel = [b[6] as i8, b[7] as i8];
                 } else if x <= 32767 && y <= 32767 {
                     self.x = x >> 5;
                     self.y = (y as u32 * 768 / 32768) as u16;
                     self.down = b[0] & 1 != 0;
+                    self.wheel = [b[6] as i8, b[7] as i8];
                 }
             }
             self.submit(j);
@@ -406,6 +412,7 @@ fn hid_completions() {
         x: 0,
         y: 0,
         down: false,
+        wheel: [0; 2],
         keys: [0; 6],
     };
     for j in 0..3 {
@@ -466,6 +473,19 @@ fn hid_completions() {
     assert_eq!((host.x, host.y, host.down), (512, 684, true));
     complete(&mut host, 2, [0; 8], ok, false);
     assert_eq!((host.x, host.y, host.down), (512, 684, false));
+    // Stationary wheel, empty poll and simultaneous relative motion + click.
+    complete(&mut host, 1, [0, 0, 0, 64, 0, 114, 254, 3], ok, false);
+    assert_eq!(host.wheel, [-2, 3]);
+    assert_eq!((host.x, host.y, host.down), (512, 684, false));
+    host.poll();
+    assert_eq!(host.wheel, [0, 0]);
+    complete(&mut host, 2, [1, 0, 2, 0, 0, 0, 1, 255], ok, false);
+    assert_eq!(host.wheel, [1, -1]);
+    assert_eq!((host.x, host.y, host.down), (514, 684, true));
+    complete(&mut host, 2, [0, 0, 254, 255, 0, 0, 1, 255], ok, true);
+    assert_eq!(host.wheel, [0, 0]);
+    complete(&mut host, 2, [0, 0, 254, 255, 0, 0, 0, 0], ok, false);
+    assert_eq!(host.wheel, [0, 0]);
     let key = [2, 0, 4, 0, 0, 0, 0, 0];
     assert_eq!(complete(&mut host, 0, key, ok, false), 0x204);
     assert_eq!(complete(&mut host, 0, key, ok, false), 0);

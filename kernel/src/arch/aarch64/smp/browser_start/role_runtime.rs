@@ -22,13 +22,24 @@ static mut ROLES: [Slot; owner::ACTORS.len() - 2] = [const {
 
 // SAFETY: single CPU0 session. No borrow crosses a callback to this launcher.
 pub(super) unsafe fn acquire() -> &'static mut [Slot] {
-    unsafe { &mut *ptr::addr_of_mut!(ROLES) }
+    let roles = unsafe { &mut *ptr::addr_of_mut!(ROLES) };
+    #[cfg(feature = "fusion-chromium-internet")]
+    for slot in roles.iter_mut() {
+        assert!(slot.live.is_none());
+        slot.attempted = false;
+    }
+    roles
 }
 
 pub(super) fn entropy(pid: u64) -> Result<(u64, usize)> {
     // Distinct AT_RANDOM, request nonce and random-device cursors. Never
     // consume a different role's preloaded entropy on exhaustion.
+    #[cfg(not(feature = "fusion-chromium-internet"))]
     let bounds = [0usize, 24576, 32768, 40960, 49152, 65536];
+    #[cfg(feature = "fusion-chromium-internet")]
+    let bounds = [
+        0usize, 16384, 20480, 24576, 32768, 36864, 40960, 45056, 49152, 53248, 57344, 61440, 65536,
+    ];
     let i = owner::ACTORS.iter().position(|&p| p == pid).ok_or(-13i64)?;
     Ok((bounds[i] as u64, bounds[i + 1]))
 }
@@ -181,7 +192,7 @@ impl Process<'_> {
         ctx: &user::Context,
     ) -> Result<(Data, user::Context)> {
         if self.p.owner.pid != owner::CHILD
-            || plan.pid != owner::RENDERER
+            || !owner::renderer(plan.pid)
             || self.p.threads.iter().enumerate().any(|(i, t)| {
                 i != self.p.current && !matches!(t.state, State::Dead | State::Unused)
             })

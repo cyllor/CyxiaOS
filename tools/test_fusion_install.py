@@ -22,6 +22,18 @@ class FusionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cosmic.start_url(host, True)
 
+    def test_wheel_catalog_still_requires_an_exact_digest(self):
+        import fusion_cosmic as cosmic
+        catalog = Path('catalog-arm')
+        with patch('ci_chromium_desktop.tree_digest', return_value=cosmic.WHEEL_CATALOG) as digest, \
+                patch.object(cosmic.subprocess, 'run') as build:
+            cosmic.build(catalog, True, True)
+            self.assertEqual(build.call_args.kwargs['env']['CYXIA_SYSROOT'], str(catalog))
+            digest.return_value = '0' * 64
+            with self.assertRaises(ValueError):
+                cosmic.build(catalog, True, True)
+            build.assert_called_once()
+
     def test_bridged_cosmic_is_explicit(self):
         import fusion_cosmic as cosmic
         self.assertEqual(cosmic.profile(False, False), 'fusion-cosmic')

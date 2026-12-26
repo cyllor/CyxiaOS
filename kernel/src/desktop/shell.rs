@@ -230,7 +230,14 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
             if launch {
                 // The outer executor needs its turn back even when only
                 // one desktop runner is ready.
-                browser_start::run(info, &mut |early| turn(DispatchTurn::Shared { early }))
+                browser_start::run(info, &mut |early| turn(DispatchTurn::Shared { early }));
+                #[cfg(feature = "fusion-chromium-internet")]
+                {
+                    // Clicks while the window was open are not launch requests
+                    // for the next session. CPU0 has not polled new input yet.
+                    let _ = crate::graphics::launch_requested();
+                    super::user::BROWSER_REQUEST.store(false, Ordering::Release);
+                }
             }
         }
         // Keep dispatching ready workers without donating a tick to WFI.

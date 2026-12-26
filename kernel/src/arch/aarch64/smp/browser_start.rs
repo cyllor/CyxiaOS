@@ -36,6 +36,9 @@ pub(crate) const RESERVED_TASK_IDS: core::ops::Range<u32> = {
 };
 #[path = "browser_start/process.rs"]
 mod process;
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "browser_start/renderer_bank.rs"]
+mod renderer_bank;
 #[path = "browser_start/scratch.rs"]
 mod scratch;
 #[path = "browser_start/shm.rs"]
@@ -107,6 +110,10 @@ fn stop(code: u64, a: u64, b: u64) -> ! {
 // Only CPU0 has a workload. Secondary CPUs remain parked from initial CPU_ON.
 // These are private static TTBR1 Stage-1 leaves on this board.
 fn direct(pa: u64) -> *mut u64 {
+    #[cfg(feature = "fusion-chromium-internet")]
+    if renderer_bank::RANGE.contains(&pa) {
+        return renderer_bank::leaf(pa);
+    }
     assert!(pa >= PRIVATE && pa < END && pa % PAGE == 0);
     crate::machine::kernel_address::direct_leaf(pa)
 }
@@ -140,6 +147,12 @@ fn seal_medium(info: &BootInfo) {
     }
 }
 
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "browser_start/session.rs"]
+mod session;
+#[cfg(feature = "fusion-chromium-internet")]
+static SESSION: session::Gate = session::Gate::new();
+
 pub(super) fn run(
     info: &BootInfo,
     #[cfg(feature = "v0303-browser-start-selftest")] irq: u32,
@@ -151,16 +164,27 @@ pub(super) fn run(
 ) {
     #[cfg(feature = "fusion-chromium-internet")]
     {
-        // Sealed medium, entropy records and actor banks are boot-scoped.
-        use core::sync::atomic::{AtomicBool, Ordering};
-        static USED: AtomicBool = AtomicBool::new(false);
-        if USED.swap(true, Ordering::AcqRel) {
-            // Retain the original diagnostic even on repeated launch clicks.
-            return;
+        // The first session owns the loader's 64 KiB record. Subsequent
+        // sessions must draw a new record after the previous one was wiped.
+        let Some(first) = SESSION.begin() else { return };
+        if first {
+            renderer_bank::install();
+            seal_medium(info);
+        } else {
+            // SAFETY: CPU0 owns the inactive browser arena until launch.
+            let bytes = unsafe {
+                core::slice::from_raw_parts_mut((HIGH + ENTROPY) as *mut u8, 65536)
+            };
+            if crate::entropy::fill(bytes).is_err() {
+                crate::log(b"Chromium test finished. No fresh entropy. Cold boot required.");
+                return;
+            }
         }
+        report("V5_SESSION_START", u64::from(first), 0, 0);
     }
-    report("V5_BOOT", MEDIA, PRIVATE, END);
+    #[cfg(not(feature = "fusion-chromium-internet"))]
     seal_medium(info);
+    report("V5_BOOT", MEDIA, PRIVATE, END);
     let mut image = match media::Media::open() {
         Ok(s) => s,
         Err(e) => stop(1, e.unsigned_abs(), 0),
@@ -212,7 +236,13 @@ pub(super) fn run(
     }
     match result {
         #[cfg(feature = "fusion-chromium-internet")]
-        Ok(_) => crate::log(b"Chromium test finished. Cold boot to start a new session."),
+        Ok(_) => {
+            // SAFETY: launch returned after draining the actors. No EL0
+            // context or borrow of a previous thread bank remains live.
+            unsafe { process::release_threads() };
+            SESSION.drained();
+            crate::log(b"Chromium test finished. Click Chromium or press F4 to reopen.");
+        }
         #[cfg(not(feature = "fusion-chromium-internet"))]
         Ok(code) => stop(0, code, image.verified as u64),
         Err(e) => stop(3, e.unsigned_abs(), image.verified as u64),

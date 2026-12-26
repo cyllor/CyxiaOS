@@ -85,8 +85,16 @@ mod role_runtime {
         Ok(())
     }
 }
+#[cfg(feature = "fusion-chromium-internet")]
+thread_local! {
+    static RETIRED_ROOT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
 struct Vm(u64);
 impl Vm {
+    #[cfg(feature = "fusion-chromium-internet")]
+    fn finish(&self) {
+        RETIRED_ROOT.with(|root| assert_eq!(root.replace(Some(self.root())), None));
+    }
     fn root(&self) -> u64 {
         self.0
     }
@@ -282,6 +290,13 @@ fn renderer_has_a_zygote_parent_until_the_registered_zygote_exits() {
     parent.retire_role(0).unwrap();
     proc.ipc.select(4);
     assert_eq!(proc.call(173, &[]), Ok(1));
+    #[cfg(feature = "fusion-chromium-internet")]
+    {
+        assert_eq!(RETIRED_ROOT.with(|root| root.get()), None);
+        proc.retire_role(0).unwrap();
+        assert_eq!(proc.retire_role(0), Err(-13));
+        assert_eq!(RETIRED_ROOT.with(|root| root.take()), Some(child_root.root()));
+    }
     proc.ipc.finish();
 }
 
