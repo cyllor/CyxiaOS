@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from tests.host.test_chromium_sdk import image
 from tools import chromium_runtime_package as package
@@ -22,6 +23,63 @@ def objects(n):
 
 
 class BrowserBundle(unittest.TestCase):
+    def test_browser_validation_binds_optional_coordination_export(self):
+        # A small bounded ELF with one writable LOAD and one defined object.
+        # No QEMU or guest verdict is synthesized by this wiring test.
+        name = fixture.sdk.COORDINATION_OVERRUN_SYMBOL.encode()
+        kernel = bytearray(1024)
+        kernel[:16] = b"\x7fELF\x02\x01\x01".ljust(16, b"\0")
+        struct.pack_into("<HHIQQQIHHHHHH", kernel, 16,
+                         2, 183, 1, 0, 64, 128, 0, 64, 56, 1, 64, 4, 0)
+        struct.pack_into("<II6Q", kernel, 64, 1, 6, 512, 0x1000, 0x2000, 144, 144, 8)
+        strings = b"\0" + name + b"\0"
+        struct.pack_into("<IIQQQQIIQQ", kernel, 128 + 64,
+                         0, 1, 3, 0x1000, 512, 144, 0, 0, 8, 0)
+        # Section 2 is the string table; section 3 the symbol table.
+        struct.pack_into("<IIQQQQIIQQ", kernel, 128 + 2 * 64,
+                         0, 3, 0, 0, 384, len(strings), 0, 0, 1, 0)
+        struct.pack_into("<IIQQQQIIQQ", kernel, 128 + 3 * 64,
+                         0, 2, 0, 0, 448, 48, 2, 1, 8, 24)
+        kernel[384:384 + len(strings)] = strings
+        struct.pack_into("<IBBHQQ", kernel, 472, 1, 0x11, 0, 1, 0x1000, 144)
+        sdk, process = fixture.sdk, fixture.process
+        for cls in (fixture.BrowserWorkload, fixture.EpollWorkload):
+            with self.subTest(workload=cls.__name__), tempfile.TemporaryDirectory() as directory:
+                catalog = Path(directory)
+                trial = cls({})
+                config, bootstrap, owner, sig = b"unit-config", bytes(32), b"unit-owner", b"unit-signature"
+                rows = [{"path": "/unit"}]
+                files = {"business-task-services.bin": trial.task_grant(),
+                         "native-owner-runtime.bin": owner,
+                         "business-task-services.sig": sig, "native-owner-runtime.sig": sig}
+                files.update({name: name.encode() for name in (*sdk.OUTPUT_NAMES[:2], *sdk.OWNER_OUTPUT_NAMES)})
+                for filename, value in files.items():
+                    (catalog / filename).write_bytes(value)
+                elf = bytes(kernel) + b"".join(files.values())
+                prepared = {"kind": trial.input_kind, "feature": trial.feature,
+                            "production_authority": False, "guest_execution": False,
+                            "source_sha256": {str(p.relative_to(sdk.ROOT)): "unit"
+                                for p in (*trial.extra_sources, trial.source, Path(process.__file__).resolve())},
+                            "native_inputs": {"objects": []}}
+                with mock.patch.object(process, "identity", return_value={"sha256": "unit"}), \
+                     mock.patch.object(sdk, "authenticated_catalog", return_value=(config, bootstrap)), \
+                     mock.patch.object(sdk.native_owner, "encode_manifest", return_value=owner), \
+                     mock.patch.object(sdk, "verify_signature"), \
+                     mock.patch.object(trial, "verify_catalog", return_value=(rows, bytes(fixture.PAGE))), \
+                     mock.patch.object(sdk, "verify_file_inputs"):
+                    with self.assertRaisesRegex(ValueError, "object receipt changed"):
+                        trial.validate_inputs(catalog, prepared, elf)
+                    self.assertNotIn(sdk.COORDINATION_OVERRUN_NAME, trial.extra_reports)
+                    self.assertIsNone(trial.coordination_location)
+                    prepared["native_inputs"]["objects"] = rows
+                    trial.validate_inputs(catalog, prepared, elf)
+                self.assertEqual(trial.coordination_elf_sha256, sha256(elf).hexdigest())
+                self.assertEqual(trial.coordination_location, {"va": 0x1000, "pa": 0x2000, "size": 144})
+                self.assertEqual(trial.extra_reports[sdk.COORDINATION_OVERRUN_NAME],
+                                 (sdk.COORDINATION_OVERRUN_SYMBOL, 144))
+                self.assertIn(sdk.COORDINATION_OVERRUN_NAME, trial.optional_observation_reports)
+                self.assertIn(sdk.COORDINATION_OVERRUN_NAME, trial.failure_only_observation_reports)
+
     def test_signed_inputs_have_disjoint_ordinals_and_alias_free_geometry(self):
         for count in range(3, 7):
             manifest, data, table = fixture.assemble(objects(count), bytes([7]) * 32)
