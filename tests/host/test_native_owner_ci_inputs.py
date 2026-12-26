@@ -243,6 +243,66 @@ class QemuHandoffTests(unittest.TestCase):
         self.assertEqual(observation["path_tools"]["cc"]["sha256"], sha256(b"tool").hexdigest())
         self.assertNotIn(str(relocated), json.dumps(observation))
 
+    def test_meson_projection_is_allowlisted_and_bound_to_raw_digest(self):
+        build = self.source / "build"
+        path = build / self.inputs.MESON_OPTIONS_FILE
+        def row(name, value, section="core", kind="combo", machine="any"):
+            return {"name": name, "value": value, "section": section, "type": kind,
+                    "machine": machine, "description": "/sensitive/private", "choices": ["/private/path"]}
+        rows = [
+            row("buildtype", "release"), row("optimization", "3"),
+            row("debug", False, kind="boolean"), row("b_lto", True, "base", "boolean"),
+            row("b_lto_threads", 0, "base", "integer"), row("b_ndebug", "if-release", "base"),
+            row("b_pie", True, "base", "boolean"), row("default_library", "static"),
+            row("foreign-option", "/private/sensitive"), row("c_args", ["-Dsecret=private"], "compiler", "array"),
+            row("subproject:buildtype", "debug"), row(":buildtype", "debug"),
+            row("strip", "true", kind="boolean"), row("unity_size", True, kind="integer"),
+            row("unity", "/malicious/path"), row("b_pch", True, "base", "boolean", "host"),
+        ]
+        path.write_text(json.dumps(rows))
+        full = self.inputs.build_observation(self.source)
+        projection = full["meson_unqualified_options"]
+        self.assertEqual(projection["status"], "OBSERVED")
+        options = projection["options"]
+        self.assertEqual(set(options), set(self.inputs.MESON_OPTIONS))
+        for name, value in (("buildtype", "release"), ("optimization", "3"), ("debug", False),
+                            ("b_lto", True), ("b_lto_threads", 0), ("b_ndebug", "if-release"),
+                            ("b_pie", True), ("default_library", "static")):
+            self.assertEqual(options[name], {"status": "OBSERVED", "value": value})
+        for name in ("strip", "unity_size", "unity", "b_pch", "b_lto_mode"):
+            self.assertEqual(options[name], {"status": "UNAVAILABLE"})
+        for secret in ("private", "foreign-option", "c_args", "subproject:buildtype", "/malicious"):
+            self.assertNotIn(secret, json.dumps(projection))
+        identity = full["generated_files"][self.inputs.MESON_OPTIONS_FILE]
+        self.assertEqual(identity["sha256"], sha256(path.read_bytes()).hexdigest())
+        path.write_text(json.dumps(list(reversed(rows))))
+        self.assertEqual(self.inputs.build_observation(self.source)["meson_unqualified_options"], projection)
+        self.assertEqual(self.inputs.meson_option_projection(build, identity), {"status": "UNAVAILABLE"})
+
+    def test_meson_projection_rejects_malformed_duplicate_unsafe_and_large(self):
+        build = self.source / "build"
+        path = build / self.inputs.MESON_OPTIONS_FILE
+        good = {"name": "debug", "value": True, "section": "core", "machine": "any",
+                "type": "boolean", "description": "debug"}
+        for raw in (b"not json", b"{}", b"[1]", b'[{"name": "x", "name": "debug"}]',
+                    json.dumps([good, good]).encode()):
+            with self.subTest(raw=raw):
+                path.write_bytes(raw)
+                result = self.inputs.build_observation(self.source)
+                self.assertEqual(result["meson_unqualified_options"], {"status": "UNAVAILABLE"})
+                self.assertEqual(result["generated_files"][self.inputs.MESON_OPTIONS_FILE]["sha256"],
+                                 sha256(raw).hexdigest())
+        path.write_bytes(json.dumps([good]).encode())
+        with patch.object(self.inputs, "MAX_MESON_OPTIONS_BYTES", 4):
+            self.assertEqual(self.inputs.build_observation(self.source)["meson_unqualified_options"],
+                             {"status": "UNAVAILABLE"})
+        moved = self.source.parent / "outside-options.json"
+        path.rename(moved)
+        path.symlink_to(moved)
+        result = self.inputs.build_observation(self.source)
+        self.assertEqual(result["meson_unqualified_options"], {"status": "UNAVAILABLE"})
+        self.assertEqual(result["generated_files"][self.inputs.MESON_OPTIONS_FILE], {"status": "UNAVAILABLE"})
+
 
 class ClangHandoffTests(unittest.TestCase):
     def test_consumers_reverify_download_before_installing(self):
