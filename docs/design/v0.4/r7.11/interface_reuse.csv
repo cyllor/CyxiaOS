@@ -1,0 +1,16 @@
+﻿interfaces,extension,status,clause
+F08.Submit;F08.QueryCompletion;F08.CancelDrain,原对象实际受理、设备访问引用和停止/完成；ComputeJob 不另建队列,Reuse candidate; current symbol mapping UNBOUND,EA02/EA03/EA09
+F12.BundlePrepare;F12.BundleFinalize;F12.BindAdmission;F12.Settle,组合容量、峰值及恢复供给，唯一账本,Reuse candidate; current symbol mapping UNBOUND,EA02/EA03/EA04/EA05
+F04.WaitEnroll;F02.ParkCommit;F02.MakeRunnable,原通知锁存及一次调度资格，不刷新 deadline,Reuse candidate; current symbol mapping UNBOUND,EA02
+F03.MapSharedReadOnly;F03.ResidencyRequest;F03.ResidencyFinalize;F03.ReclaimRequest,物理 backing、固定版本和迁移退休原语,Reuse candidate; current symbol mapping UNBOUND,EA03/EA04/EA06
+F13.CapabilityValidate;F13.Revoke;F07.ConnectionAcquire,新输入/外发前当前实际门；F07.StreamSubmit 验证数据目的/recipient，不仅连接；撤销不是停止,Reuse candidate; current symbol mapping UNBOUND,EA07/EA08
+F06.CheckpointPrepare;F06.CutCollect;F06.CheckpointCommit;F05.ReceiptQuery,原切点、持久收据与恢复查询,Reuse candidate; current symbol mapping UNBOUND,EA09
+F11.AttachmentChange;F11.AdviceSubmit,仅可选控制面真实 ON/OFF 与 Advice，模式实际配置入口另映射 F10.ModeRequest；不同权威,Reuse candidate; current symbol mapping UNBOUND,EA10
+F15.BenchmarkManifest;F15.EvidenceEvaluate,原真实证据及门，不另设正式 proof_class,Reuse candidate; current symbol mapping UNBOUND,EA11/EA12
+F02.GraphAdmit;F02.GraphRevisionPublish;F02.ComputeResultCommit;F04.ResultAck,逻辑作业及一次发布、依赖门；真实设备完成与旧尝试独立,Proposed / UNBOUND,EA02/R3-B01
+F03.AIBufferPrepare;F03.AIBufferRetire;F08.Submit;F08.QueryCompletion,真实访问租约/全别名/设备停止及可见性；物理责任独立,Proposed / UNBOUND,EA03/R3-B02
+F10.ModeRequest;F10.EdgePolicyProposal;F08.DevicePowerApply;HAL.AIPathView,配置 authority 与真实域 authority 分离，F10 提议不执行,Proposed / UNBOUND,EA05/EA10/R3-B04/R3-B12
+F02.GraphAdmit;F02.ComputeResultCommit;F04.SubmitAsync;F04.CompletionPoll;F04.ResultAck,原节点门固定 STREAM attempt vs BUFFERED 终态；实际 F04 逐 chunk 运输，普通请求专业完成直达,Proposed / UNBOUND,R4-C01
+F03.AIBufferPrepare;F03.AIBufferRetire;F08.Submit;F12.BundlePrepare;F12.BindAdmission,一次性 access reservation、实际冲突粒度与 A03 admission marker、真实 KV 分段峰值,Proposed / UNBOUND,R4-C02/C07
+F13.AuthorizeCreation;F13.CapabilityValidate;F13.Revoke;F07.StreamSubmit;F04.BufferTransfer,实际 COMPUTE_ONLY/信息域与真实出口，不信任自报派生标签,Proposed / UNBOUND,R4-C03/C04
+HAL.AIPathView;F10.EdgePolicyProposal;F08.DevicePowerApply;F06.PowerCheckpointPlan,交叠控制组及转换互斥；F06/F10 仍仅计划/提议；真实 authority 生效,Proposed / UNBOUND,R4-C05/C06

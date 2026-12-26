@@ -8,9 +8,15 @@
 
 [实施与验证记录](../implementation/)和[移植记录](../ports/)单独维护。查看[本轮 CyxAudit 复核](../implementation/v0303-consolidated-audit-20261214.md)或[复跑静态检查](v0.30.3/04_实施阶段与开放事项.md#verify)。
 
-历史版本、融合前的 V0.30.3 专项和初稿已[打包归档](../archive/design/README.md)。日常修改只进入 `v0.30.3/`。原路径在归档内保留，供校验与追溯。
+历史版本、融合前的 V0.30.3 专项和初稿已[打包归档](../archive/design/README.md)。V0.30.3 基线维护进入 `v0.30.3/`；V0.4 设计版本进入 `v0.4/`。原路径在归档内保留，供校验与追溯。
 
-## V0.4 Agent-Native / R7.10（设计整改候选）
+## V0.4 Agent-Native / R7.11（当前设计候选）
+
+[总体架构与模块级设计](v0.4/r7.11/README.md) · [总体契约](v0.4/r7.11/00_Contract.md) · [实施与验收](v0.4/r7.11/16_Integration.md#r711-integration) · [统一 ICD](v0.4/r7.11/18_ICD.md) · [架构图](v0.4/r7.11/architecture_R7.11.svg) · [设计清单](v0.4/r7.11/manifest.json)
+
+R7.11 将 V0.30.3 原生实时合同、28 项需求、66 用例及 278 原子证据义务融入 F01–F15，原统一执行路径、CDCF、LAX、安全与正式门不变；静态设计自查通过，独立复审及实际运行待完成。实际 Profile/Registry/Judge 均 UNBOUND。V0.30.3 继承基线与原源码不修改。
+
+## V0.4 Agent-Native / R7.10（历史设计候选）
 
 [总体架构与模块级设计](v0.4/r7.10/README.md) · [总体契约](v0.4/r7.10/00_Contract.md) · [实施与验收](v0.4/r7.10/16_Integration.md) · [统一 ICD](v0.4/r7.10/18_ICD.md) · [架构图](v0.4/r7.10/architecture_R7.10.svg) · [设计清单](v0.4/r7.10/manifest.json)
 
