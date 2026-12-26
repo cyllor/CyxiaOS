@@ -11,6 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "kernel/src/arch/aarch64/production/signed_business/role_worker.rs"
+PARENT_SOURCE = SOURCE.parent.parent / "signed_business.rs"
 
 
 def function(source, name):
@@ -31,7 +32,7 @@ HARNESS = r"""
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::cell::Cell;
 const BUSINESS_RECORDS: usize = 4;
-const WALL_NS: u64 = 10_000_000;
+// WALL_NS_ACTUAL
 mod smp { pub mod cpu_inventory {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct BootCpu { pub topology: u64, pub generation: u64 }
@@ -167,7 +168,12 @@ class RoleWorkerDeadlineObservation(unittest.TestCase):
         end = source.index("pub(super) fn split(", start)
         # Keep the actual statics, failure enum, recorder, and failed() helper.
         prelude = source[start:end]
-        program = HARNESS.replace("// ACTUAL", "#[used]\nstatic FAILURE: [AtomicU64; BUSINESS_RECORDS] = "
+        wall = re.search(r"^const HEADROOM_NS: u64 = ([0-9_]+);$",
+                         PARENT_SOURCE.read_text(), re.MULTILINE)
+        self.assertIsNotNone(wall)
+        self.assertIn("const WALL_NS: u64 = HEADROOM_NS;", source)
+        program = HARNESS.replace("// WALL_NS_ACTUAL",
+                                  f"const WALL_NS: u64 = {wall.group(1)};").replace("// ACTUAL", "#[used]\nstatic FAILURE: [AtomicU64; BUSINESS_RECORDS] = "
                                   "[const { AtomicU64::new(0) }; BUSINESS_RECORDS];\n"
                                   "static LOAD: [AtomicU64; BUSINESS_RECORDS] = "
                                   "[const { AtomicU64::new(0) }; BUSINESS_RECORDS];\n"
