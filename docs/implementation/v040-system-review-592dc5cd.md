@@ -38,3 +38,10 @@ Apple M3，aarch64-apple-darwin，Rust 1.95.0，release。将同一份 `crates/p
 首跑默认 3,418,375 → 15,500 ns，Fusion 27,611,167 → 43,333 ns。仅测密集占用下元数据选槽，未含物理清零、授权、页表、整机吞吐与尾延迟。未固定频率或独占 CPU。碎片场景仍可能扫描多个字。
 
 建议按代码提交分开回退并冷启动匹配的内核和用户态。内存优化可单独撤回，RAMFS 边界修复独立。合入判断以当前分支实测和 PR 检查为准，未执行的实体、生产与长期压力场景保留待验。
+
+## PR #461 复验记录
+
+- 在上述代码树上对默认工作区成员执行 `cargo test --locked --offline --no-fail-fast --features cyxia-kernel-core/v0301-candidate,cyxia-kernel-core/v0302-candidate,cyxia-net-transport/tls`，4,622 通过，0 失败，1 忽略。另以已有 R7.12 本地测试目录的启动配置和独立临时输出目录运行 `export_native_power_cases`，改用绝对路径后通过。它只导出用例，未做实体掉电试验。
+- Fusion POSIX 库 403 项、R7.12 宿主 73 项通过。AArch64 默认、v0302-candidate、附加 v020-production-diagnostic、v0303-app-net 以及 x86_64 os-runtime 的内核交叉检查均通过。编译检查不证明原生运行成功。
+- [首轮 Chromium 检查](https://github.com/cyllor/CyxiaOS/actions/runs/51962252211/job/160657938574) 检出了旧源码摘要。同步 RAMFS 与 POSIX 两个入口摘要、上游锁、候选记录和设计镜像，不变更验收状态。复跑 Chromium 相关测试 257 项和交叉回归 126 项，均通过，两组有重叠。配置仍为 CANDIDATE，38 项中 29 项未绑定。
+- 首轮原生执行出现超时，基线也存在同类记录。不同任务间的同类报错不足以判定有相同根因。以 [PR #461](https://github.com/cyllor/CyxiaOS/pull/461) 最新提交的独立检查和原始记录为准。
