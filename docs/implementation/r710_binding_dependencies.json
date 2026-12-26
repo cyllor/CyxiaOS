@@ -6,11 +6,11 @@
       "dependencies": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
-          "sha256": "cf042de0b9f466cc85e94128ef47a8f01eb7a1d34785496d211f1c0bf959685f"
+          "sha256": "78d83443f03ddaac48d46718e20a430e01beaf38d84aecc62e3fb0fe2ce0cfae"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
-          "sha256": "0d4f6444eab0152ab9f481c4e4b1f19923dc5f69aaa07270567c69eb5f9cfde2"
+          "sha256": "b64d91108c6455459d7b8d39e6357ed2065a66f833016d81e01cb327f8cc1320"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_v040.rs",
@@ -34,11 +34,11 @@
       "dependencies": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
-          "sha256": "cf042de0b9f466cc85e94128ef47a8f01eb7a1d34785496d211f1c0bf959685f"
+          "sha256": "78d83443f03ddaac48d46718e20a430e01beaf38d84aecc62e3fb0fe2ce0cfae"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
-          "sha256": "0d4f6444eab0152ab9f481c4e4b1f19923dc5f69aaa07270567c69eb5f9cfde2"
+          "sha256": "b64d91108c6455459d7b8d39e6357ed2065a66f833016d81e01cb327f8cc1320"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_v040.rs",

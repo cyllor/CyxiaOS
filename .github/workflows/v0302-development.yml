@@ -211,6 +211,29 @@ jobs:
             tests.host.test_f02_gap_regressions \
             2>&1 | tee artifacts/v0302-host/f02-host.log
           grep -Eq '^Ran 27 tests in ' artifacts/v0302-host/f02-host.log
+      - name: Verify R7.10 integrated production-path and owner contracts (host evidence only)
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/v0302-host
+          PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
+            tests.host.test_r710_implementation_binding \
+            tests.host.test_r710_f04_waitenroll_binding \
+            tests.host.test_r710_f04_receive_path \
+            tests.host.test_r710_historical_guard \
+            tests.host.test_f12_signed_admission_reserves \
+            tests.host.test_snapshot_file_abi \
+            2>&1 | tee artifacts/v0302-host/r710-production-host.log
+          cargo test --locked --offline -p cyxia-kernel-core --test time_quality_v040 \
+            2>&1 | tee artifacts/v0302-host/r710-time-quality.log
+          cargo test --locked --offline -p cyxia-prototype --test domain_tasks \
+            affinity_recheck_respects_local_quarantine_until_recovery \
+            2>&1 | tee artifacts/v0302-host/r710-affinity-default.log
+          cargo test --locked --offline -p cyxia-prototype --features unified-cpu-pool --test domain_tasks \
+            affinity_recheck_respects_local_quarantine_until_recovery \
+            2>&1 | tee artifacts/v0302-host/r710-affinity-unified.log
+          grep -Eq '^test result: ok\. 1 passed; 0 failed;' artifacts/v0302-host/r710-affinity-default.log
+          grep -Eq '^test result: ok\. 1 passed; 0 failed;' artifacts/v0302-host/r710-affinity-unified.log
       - name: Replay signed startup media and dynamic FILE recovery
         run: |
           set -euo pipefail
