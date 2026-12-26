@@ -370,13 +370,21 @@ def decode_block_budget_observation(raw):
             "incomplete block budget observation")
     require(row["active"] in (0, 1) and row["frozen"] in (0, 1)
             and not (row["active"] and row["frozen"]), "invalid block observation state")
-    # A bounded zero-check READ can own four blocks / eight 2 KiB chains.
-    # Only its begin/copy/ACK boundaries carry the additional part ordinals;
-    # drain/poll use MAX, and writes/flushes keep their existing bounds.
+    # Legacy bounded zero-check READ used four blocks / eight 2 KiB chains.
+    # v4 whole-range READ uses a rolling queue of 4 KiB blocks on the exact
+    # 512 MiB scratch medium (131072 blocks, 8 sectors/block, 4 sectors/part).
+    # Only begin/copy/ACK have a range part ordinal, not drain/poll or writes.
+    # This validates diagnostic coordinates, not command completion or authority.
+    range_read_part = (row["version"] == 4 and row["operation_kind"] == 1
+                       and row["outer_phase"] in (2, 3, 8, 9, 10, 11)
+                       and row["first_sector"] % 8 == 0
+                       and row["first_sector"] <= 131072 * 8 - 8
+                       and 8 <= row["part_ordinal"] < (131072 * 8 - row["first_sector"]) // 4)
     require(row["operation_kind"] in (0, 1, 2, 3)
             and (row["part_ordinal"] in (0, 1, (1 << 64) - 1)
                  or (row["operation_kind"] == 1 and 2 <= row["part_ordinal"] <= 7
-                     and row["outer_phase"] in (2, 3, 8, 9, 10, 11)))
+                     and row["outer_phase"] in (2, 3, 8, 9, 10, 11))
+                 or range_read_part)
             and row["outer_phase"] in (0, *range(2, 12))
             and row["driver_stage"] in (0, *poll_stages, 29, 30, 31, *begin_stages)
             and row["poll_checkpoint_ordinal"] <= min(max_poll_checkpoints, row["checkpoint_ordinal"])
