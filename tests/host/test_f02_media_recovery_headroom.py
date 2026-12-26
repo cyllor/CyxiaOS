@@ -12,9 +12,10 @@ startup media zero scan was still running.
 This is a deterministic arithmetic replay of the production admission rule
 against captured turn costs, not a new workload claim. The production Rust
 branches themselves are exercised by tests/host/test_signed_runtime_recovery.py.
-The same media top-up now applies to boot media in the dynamic-trial build
-(selector: operation_margin_ns == MEDIA_OPERATION_MARGIN_NS); dynamic FILE
-keeps its STARTUP margin and 4ms try_reserve_runtime_recovery floor.
+The captured top-up arithmetic is historical, not a current boot-latency claim.
+Current boot media uses a full Recovery grant in all profiles; non-startup
+snapshot media keeps its measured top-up path. Dynamic FILE keeps its STARTUP
+margin and 4ms try_reserve_runtime_recovery floor.
 """
 from __future__ import annotations
 
@@ -95,7 +96,7 @@ class ForkVmMediaRecoveryReplay(unittest.TestCase):
         self.assertLess(measured, self.media_margin + 1_000_000)
         self.assertLess(sum(acts), RECOVERY_NS * old_windows)
 
-    def test_media_topup_replay_fits_the_unchanged_deadline(self):
+    def test_historical_media_topup_replay_fits_the_unchanged_deadline(self):
         acts = self.fixture["first_turn_actual_ns"]
         self.assertEqual(self.media_margin, 3_500_000)
         self.assertEqual(self.topup_floor, 2_000_000)
@@ -147,24 +148,26 @@ class ForkVmMediaRecoveryReplay(unittest.TestCase):
         self.assertIn("const MEDIA_OPERATION_MARGIN_NS: u64 = 3_500_000;", flat)
         self.assertIn("const RECOVERY_NS: u64 = CLASS_LIMITS[Class::Recovery as usize];", flat)
 
-    def test_dynamic_build_boot_media_uses_the_same_topup_selector(self):
+    def test_dynamic_build_boot_media_excludes_partial_and_runtime_retains_topup(self):
         source = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
         flat = re.sub(r"\s+", " ", source)
-        # Realtime and mobile roots wait for a fresh window. Ordinary and
-        # dynamic boot media still share the margin selector and refill gate.
+        # All boot media wait for a full grant. Non-startup media still
+        # shares the runtime margin selector and existing refill gate.
         eligible = "not(any(cyxia_business_realtime, cyxia_mobile_roots))"
         self.assertIn(
-            f"let media_partial = cfg!({eligible}) "
+            f"let media_partial = !self.startup_media && cfg!({eligible}) "
             "&& self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;", flat)
         self.assertIn(
             f"#[cfg(all(cyxia_startup_catalog, {eligible}))] if !separate "
-            "&& self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS "
+            "&& !self.startup_media && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS "
             "&& wall_margin_ns > self.operation_margin_ns", flat)
         self.assertIn(
             f"#[cfg(all(cyxia_startup_catalog, {eligible}))] fn try_reserve_media_recovery(", flat)
         self.assertIn("try_reserve_media_recovery(start.wall / WINDOW_NS)?", flat)
+        self.assertIn("RecoveryBatches::new_startup_media(&mut budget)", flat)
+        self.assertIn("(!self.startup_media || grant.reserved_ns() == RECOVERY_NS)", flat)
         # The old exclusion of (cyxia_file_read_client && dynamic) remains only
-        # on the runtime Recovery election gate, not on boot media top-up.
+        # on the runtime Recovery election gate, not on snapshot media top-up.
         exclusion = 'not(all(cyxia_file_read_client, feature = "v0303-dynamic-runtime-trial"))'
         self.assertEqual(flat.count(exclusion), 1)
         self.assertLess(flat.index(exclusion), flat.index("let recovery_ready = true;"))
@@ -173,9 +176,9 @@ class ForkVmMediaRecoveryReplay(unittest.TestCase):
         self.assertIn("try_reserve_runtime_recovery(start.wall / WINDOW_NS)?", flat)
         self.assertIn("const MIN_FILE_RECOVERY_NS: u64 = 2 * STARTUP_OPERATION_MARGIN_NS;", flat)
 
-    def test_dynamic_build_replay_has_the_same_captured_topup_capacity(self):
-        # The selector change does not alter the captured arithmetic: with the
-        # dynamic cfg the production Rust tests in
+    def test_historical_dynamic_replay_has_the_same_captured_topup_capacity(self):
+        # Historical arithmetic is retained for the top-up path, not evidence
+        # of current boot timing. The production Rust tests in
         # tests/host/test_signed_runtime_recovery.py replay the same media
         # branch (Four new dynamic cases: half-wall, CPU-limited, 2ms floor,
         # and the FILE margin/4ms floor control).
