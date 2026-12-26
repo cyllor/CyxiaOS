@@ -20,6 +20,69 @@ PACK = "qemu-source.pack"
 LOGS = ("qemu-configure.log", "qemu-build.log")
 MANIFEST = "qemu-manifest.json"
 
+# Post-build provenance only. These fixed paths are never distributed, are
+# not inputs to restore, and do not prove which invocation produced a binary.
+BUILD_FILES = ("build.ninja", "compile_commands.json",
+               "meson-info/intro-compilers.json", "meson-info/intro-buildoptions.json")
+PATH_TOOLS = ("cc", "ld", "ninja")
+MAX_OBSERVED_BYTES = 128 * 1024 * 1024
+
+
+def observed_digest(path, *, within=None):
+    """Hash only a bounded regular file; never export its path or contents."""
+    try:
+        path = Path(path)
+        resolved = path.resolve(strict=True)
+        if within is not None and (path.is_symlink() or not resolved.is_relative_to(within)):
+            return {"status": "UNAVAILABLE"}
+        if not resolved.is_file():
+            return {"status": "UNAVAILABLE"}
+        size = resolved.stat().st_size
+        if not 0 < size <= MAX_OBSERVED_BYTES:
+            return {"status": "UNAVAILABLE"}
+        # A fixed, bounded read also rejects a file changing size while read.
+        from hashlib import sha256
+        value = sha256()
+        observed = 0
+        with resolved.open("rb") as stream:
+            while chunk := stream.read(1 << 20):
+                observed += len(chunk)
+                if observed > MAX_OBSERVED_BYTES:
+                    return {"status": "UNAVAILABLE"}
+                value.update(chunk)
+        if observed != size:
+            return {"status": "UNAVAILABLE"}
+        return {"status": "OBSERVED", "bytes": observed, "sha256": value.hexdigest()}
+    except (OSError, RuntimeError):
+        return {"status": "UNAVAILABLE"}
+
+
+def build_observation(source):
+    """Optional, non-authoritative observation of post-build host inputs."""
+    try:
+        root = source.resolve(strict=True)
+        build_path = root / "build"
+        build = build_path.resolve(strict=True)
+        if build_path.is_symlink() or build.parent != root or not build.is_dir():
+            raise OSError("build directory is not a direct source child")
+    except (OSError, RuntimeError):
+        files = {name: {"status": "UNAVAILABLE"} for name in BUILD_FILES}
+    else:
+        files = {name: observed_digest(build / name, within=build) for name in BUILD_FILES}
+    tools = {}
+    for name in PATH_TOOLS:
+        try:
+            path = shutil.which(name)
+        except OSError:
+            path = None
+        tools[name] = observed_digest(path) if path is not None else {"status": "UNAVAILABLE"}
+    return {
+        "authoritative": False,
+        "interpretation": "POST_BUILD_DIGESTS_NOT_INVOCATION_OR_REPRODUCIBILITY_PROOF",
+        "generated_files": files,
+        "path_tools": tools,
+    }
+
 
 def package(source, dist):
     binary = source / "build" / BINARY
@@ -32,6 +95,7 @@ def package(source, dist):
     shutil.copyfile(binary, dist / BINARY)
     build_ci.write_json(dist / MANIFEST, {
         "identity": identity,
+        "build_observation": build_observation(source),
         "producer": {key: os.environ.get(key) for key in
                      ("EXPECTED_SOURCE", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")},
         "files": {name: build_ci.digest(dist / name) for name in (PACK, *LOGS)},
