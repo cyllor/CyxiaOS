@@ -78,6 +78,15 @@ FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
 FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
 FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
 FAILURE_WORKER_REGISTERS_MAX_BYTES = 64 * 1024
+
+BUSINESS_RECEIPT_DETAIL_SYMBOL = "GENERAL_BUDGET_RECEIPT_DETAIL"
+BUSINESS_RETIRE_REASON_SYMBOL = "V020_SIGNED_BUSINESS_RETIRE_REASON"
+BUSINESS_RECEIPT_DETAIL_FILE = "failure-business-receipt-detail.bin"
+BUSINESS_RETIRE_REASON_FILE = "failure-business-retire-reason.bin"
+BUSINESS_RECEIPT_DETAIL_BYTES = 256
+BUSINESS_RETIRE_REASON_BYTES = 32
+BUSINESS_RECEIPT_FIELDS = ("wall_ns", "exit_margin_ns", "deadline_word", "cost_ns",
+                           "setup_ns", "before_settle_ns", "entered_word", "failed_word")
 CONSOLE_TURN_OBSERVATION_SYMBOL = "V0303_CONSOLE_TURN_OBSERVATION"
 CONSOLE_TURN_OBSERVATION_FILE = "failure-console-turn-observation.bin"
 BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
@@ -328,6 +337,82 @@ def capture_stopped_worker_registers(qmp, output, cpus):
             observation["register_format_valid"] = True
     except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError, AttributeError) as error:
         errors[key] = str(error)[:1024]
+    return observations, errors
+
+
+
+def decode_business_receipt_detail(raw):
+    """Decode the existing worker receipt array as a stopped diagnostic only."""
+    require(len(raw) == BUSINESS_RECEIPT_DETAIL_BYTES,
+            "unexpected business receipt detail extent")
+    words = struct.unpack("<32Q", raw)
+    rows = []
+    for cpu_slot in range(4):
+        row = dict(zip(BUSINESS_RECEIPT_FIELDS, words[cpu_slot * 8:(cpu_slot + 1) * 8], strict=True))
+        require(row["entered_word"] in (0, 1) and row["failed_word"] in (0, 1),
+                "invalid business receipt detail flag")
+        rows.append({"cpu_slot": cpu_slot, **row})
+    return {"authoritative": False, "recorded": any(words),
+            "snapshot_may_straddle_publication": True,
+            "static_bytes": BUSINESS_RECEIPT_DETAIL_BYTES,
+            "source_layout": "signed_business.rs:GENERAL_BUDGET_RECEIPT_DETAIL; settlement_finish.rs:finish",
+            "deadline_word_unit": "SOURCE_DEPENDENT_UNINTERPRETED", "rows": rows}
+
+
+def decode_business_retire_reason(raw):
+    require(len(raw) == BUSINESS_RETIRE_REASON_BYTES,
+            "unexpected business retire reason extent")
+    words = struct.unpack("<4Q", raw)
+    return {"authoritative": False, "recorded": any(words),
+            "snapshot_may_straddle_publication": True,
+            "static_bytes": BUSINESS_RETIRE_REASON_BYTES,
+            "source_layout": "signed_business.rs:RETIRE_REASON",
+            "rows": [{"cpu_slot": slot, "reason_word": word} for slot, word in enumerate(words)]}
+
+
+def capture_failure_business_observations(elf, parsed, capture):
+    """Optional exact-ELF worker records; only used after the guest failed and stopped."""
+    observations, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, filename, extent, decoder in (
+            (BUSINESS_RECEIPT_DETAIL_SYMBOL, BUSINESS_RECEIPT_DETAIL_FILE,
+             BUSINESS_RECEIPT_DETAIL_BYTES, decode_business_receipt_detail),
+            (BUSINESS_RETIRE_REASON_SYMBOL, BUSINESS_RETIRE_REASON_FILE,
+             BUSINESS_RETIRE_REASON_BYTES, decode_business_retire_reason)):
+        try:
+            linked = name
+            if name == BUSINESS_RECEIPT_DETAIL_SYMBOL:
+                names = set(re.findall(
+                    rb"\x00(_ZN12cyxia_kernel3smp10production15signed_business29GENERAL_BUDGET_RECEIPT_DETAIL17h[0-9a-f]{16}E)(?=\x00)",
+                    elf))
+                if not names:
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
+                    continue
+                require(len(names) == 1, "ambiguous business receipt detail symbol spelling")
+                linked = names.pop().decode("ascii")
+            try:
+                location = symbol(elf, linked, loads)
+            except ValueError as error:
+                if name == BUSINESS_RETIRE_REASON_SYMBOL and str(error) == "missing symbol " + linked:
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
+                    continue
+                raise
+            require(type(location["size"]) is int and location["size"] == extent
+                    and type(location["va"]) is int and location["va"] % 8 == 0
+                    and type(location["pa"]) is int and location["pa"] % 8 == 0,
+                    "unexpected optional business observation extent/alignment")
+            location = terminal_mapped_range(loads, location, extent, linked, flags=6)
+            raw = capture(filename, location)
+            observations[name] = {"authoritative": False, "linked_symbol": linked,
+                                  "elf_sha256": sha256(elf).hexdigest(), "location": location,
+                                  "file": filename, "bytes": len(raw),
+                                  "sha256": sha256(raw).hexdigest(), "complete": len(raw) == extent}
+            require(len(raw) == extent, "partial optional business observation")
+            observations[name]["observation"] = decoder(raw)
+        except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+            errors[name] = str(error)
     return observations, errors
 
 
@@ -1326,6 +1411,9 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     if registers or register_errors:
                         result["failure_worker_registers"] = registers
                         result["failure_worker_register_capture_errors"] = register_errors
+                    business, business_errors = capture_failure_business_observations(elf, parsed, capture_stack)
+                    result["failure_business_observations"] = business
+                    result["failure_business_observation_errors"] = business_errors
             finally:
                 qmp.deadline = previous
 

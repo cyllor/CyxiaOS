@@ -570,13 +570,18 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     fail_shutdown=False, fail_stop=False, short_terminal=False,
                     stopped_read_delay=0.0, initial_qmp_deadline=None,
                     inline_response=None, inline_error=None, live_report=None,
-                    stopped_report=None, inline_delay=0.0):
+                    stopped_report=None, inline_delay=0.0, business_observations=False):
         if software_fault:
             parsed, symbols, stack_name = TerminalStackTests.layout()
         else:
             parsed, symbols = TerminalDiagnosticTests.layout()
             stack_name = b""
         base = parsed["segments"][0]
+        business_name = "_ZN12cyxia_kernel3smp10production15signed_business29GENERAL_BUDGET_RECEIPT_DETAIL17h0123456789abcdefE"
+        if business_observations:
+            for name, offset, size in ((business_name, 0xA000, 256),
+                                        (fixture.BUSINESS_RETIRE_REASON_SYMBOL, 0xA100, 32)):
+                symbols[name] = {"va": base["va"] + offset, "pa": base["pa"] + offset, "size": size}
         if budget_trace is not None:
             extent = len(budget_trace)
             symbols[fixture.FAILURE_BUDGET_TRACE_SYMBOL] = {
@@ -701,7 +706,8 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                               ("offline-config.bin", b"synthetic-config")):
                 (catalog / name).write_bytes(raw)
             kernel, binary = root / "kernel", root / "qemu"
-            kernel.write_bytes(b"synthetic-linux synthetic-config" + stack_name)
+            kernel.write_bytes(b"synthetic-linux synthetic-config" + stack_name
+                               + (b"\x00" + business_name.encode() + b"\x00" if business_observations else b""))
             binary.write_bytes(b"not an executable guest")
             source = ROOT / "tools/fixtures/v0303-linux-process.S"
             prepared = {"kind": "ISOLATED_NATIVE_LINUX_PROCESS_TEST_INPUT",
@@ -741,6 +747,30 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     for name in ("report-latest.bin", "report.bin")
                     if (root / "capture" / name).exists()}
         return result, commands, now[0]
+
+    def test_business_observations_only_after_failure_without_changing_verdict(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP g=1 o=0 a=f u=0\n")
+        baseline, _, _ = self.run_fixture([panic])
+        result, commands, elapsed = self.run_fixture([panic], business_observations=True)
+        for key in ("status", "error", "terminal_failure"):
+            self.assertEqual(result[key], baseline[key])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_business_observation_errors"], {})
+        for evidence in result["failure_business_observations"].values():
+            self.assertTrue(evidence["complete"])
+            self.assertFalse(evidence["authoritative"])
+            self.assertFalse(evidence["observation"]["recorded"])
+        names = [fixture.BUSINESS_RECEIPT_DETAIL_FILE, fixture.BUSINESS_RETIRE_REASON_FILE]
+        reads = [(name, deadline, running) for command, name, deadline, _, running in self.last_qmp_attempts
+                 if command == "pmemsave" and name in names]
+        self.assertEqual(reads, [(name, elapsed + 5.0, False) for name in names])
+        self.assertEqual([name for command, name, *_ in self.last_qmp_attempts if command == "pmemsave"][-2:], names)
+        self.assertNotIn("cont", [command for command, _ in commands])
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        successful, _, _ = self.run_fixture([control], business_observations=True)
+        self.assertEqual(successful["status"], "PASS")
+        self.assertNotIn("failure_business_observations", successful)
+        self.assertFalse(any(name in names for _, name, *_ in self.last_qmp_attempts))
 
     @staticmethod
     def inline_dump(raw, address):
@@ -1268,6 +1298,129 @@ class FailureStartupOptionalCoverageTests(unittest.TestCase):
         self.assertEqual(observations, {})
         self.assertEqual(len(errors), 4)
         self.assertTrue(all(value == "malformed exact ELF" for value in errors.values()))
+
+
+
+class BusinessFailureOptionalCaptureTests(unittest.TestCase):
+    linked = "_ZN12cyxia_kernel3smp10production15signed_business29GENERAL_BUDGET_RECEIPT_DETAIL17h0123456789abcdefE"
+
+    def collect(self, change=None):
+        parsed, _ = TerminalDiagnosticTests.layout()
+        load = parsed["segments"][0]
+        detail = {"va": load["va"] + 0x9000, "pa": load["pa"] + 0x9000, "size": 256}
+        reason = {"va": load["va"] + 0x9100, "pa": load["pa"] + 0x9100, "size": 32}
+        elf = b"exact-kernel\x00" + self.linked.encode() + b"\x00"
+        if change == "extent":
+            detail["size"] = 248
+        elif change == "reason_extent":
+            reason["size"] = 24
+        elif change == "misaligned":
+            detail["va"] += 1
+            detail["pa"] += 1
+        elif change == "outside":
+            detail["va"] = load["va"] + load["mem"]
+            detail["pa"] = load["pa"] + load["mem"]
+        elif change == "wrong_pa":
+            detail["pa"] += 8
+        elif change == "readonly":
+            load["flags"], load["mem"] = 4, 0x9100
+            parsed["segments"].append({"type": 1, "flags": 6, "va": reason["va"],
+                                       "pa": reason["pa"], "mem": 32})
+        elif change == "ambiguous_load":
+            parsed["segments"].append(dict(load, mem=0x9100))
+        elif change == "ambiguous_spelling":
+            elf += self.linked.replace("0123456789abcdef", "1111111111111111").encode() + b"\x00"
+        elif change == "missing":
+            elf = b"exact-kernel"
+        words = [0] * 32
+        words[16:24] = [1, 2, 123456, 3055847, 8643, 3052236, 0, 0]
+        if change == "malformed":
+            words[22] = 2
+        raw = struct.pack("<32Q", *words)
+        if change == "short":
+            raw = raw[:-8]
+        reasons = struct.pack("<4Q", 0, 0, 0x1006, 0)
+        if change == "short_reason":
+            reasons = reasons[:-8]
+        filenames = {fixture.BUSINESS_RECEIPT_DETAIL_FILE: raw,
+                     fixture.BUSINESS_RETIRE_REASON_FILE: reasons}
+        captures = []
+
+        def lookup(exact, name, loads):
+            self.assertEqual(exact, elf)
+            self.assertEqual(loads, parsed["segments"])
+            if change == "missing":
+                raise ValueError("missing symbol " + name)
+            if name == self.linked:
+                if change == "ambiguous_symbol":
+                    raise ValueError("ambiguous symbol " + name)
+                return detail
+            self.assertEqual(name, fixture.BUSINESS_RETIRE_REASON_SYMBOL)
+            return reason
+
+        def capture(filename, mapped):
+            captures.append(filename)
+            return filenames[filename]
+
+        with patch.object(fixture, "symbol", side_effect=lookup):
+            observations, errors = fixture.capture_failure_business_observations(elf, parsed, capture)
+        return observations, errors, captures, elf, raw, reasons
+
+    def test_exact_mapped_receipt_and_reason_are_diagnostic_only(self):
+        observations, errors, captures, elf, raw, reasons = self.collect()
+        self.assertEqual(errors, {})
+        self.assertEqual(captures, [fixture.BUSINESS_RECEIPT_DETAIL_FILE, fixture.BUSINESS_RETIRE_REASON_FILE])
+        for name, evidence in observations.items():
+            self.assertFalse(evidence["authoritative"])
+            self.assertTrue(evidence["complete"])
+            self.assertEqual(evidence["elf_sha256"], sha256(elf).hexdigest())
+            self.assertFalse(evidence["observation"]["authoritative"])
+            self.assertEqual(evidence["sha256"], sha256(raw if name == fixture.BUSINESS_RECEIPT_DETAIL_SYMBOL else reasons).hexdigest())
+        detail = observations[fixture.BUSINESS_RECEIPT_DETAIL_SYMBOL]["observation"]
+        self.assertTrue(detail["snapshot_may_straddle_publication"])
+        self.assertEqual(detail["deadline_word_unit"], "SOURCE_DEPENDENT_UNINTERPRETED")
+        self.assertEqual(detail["rows"][2]["deadline_word"], 123456)
+        self.assertEqual(observations[fixture.BUSINESS_RETIRE_REASON_SYMBOL]["observation"]["rows"][2]["reason_word"], 0x1006)
+
+    def test_bad_receipt_mapping_never_reads_it(self):
+        for change in ("extent", "misaligned", "outside", "wrong_pa", "readonly",
+                       "ambiguous_load", "ambiguous_spelling", "ambiguous_symbol"):
+            with self.subTest(change=change):
+                observations, errors, captures, *_ = self.collect(change)
+                self.assertNotIn(fixture.BUSINESS_RECEIPT_DETAIL_SYMBOL, observations)
+                self.assertIn(fixture.BUSINESS_RECEIPT_DETAIL_SYMBOL, errors)
+                self.assertEqual(captures, [fixture.BUSINESS_RETIRE_REASON_FILE])
+
+    def test_reason_extent_or_partial_preserves_receipt_and_raw_short_reason(self):
+        for change in ("reason_extent", "short_reason"):
+            with self.subTest(change=change):
+                observations, errors, captures, _, _, reasons = self.collect(change)
+                self.assertTrue(observations[fixture.BUSINESS_RECEIPT_DETAIL_SYMBOL]["complete"])
+                self.assertIn(fixture.BUSINESS_RETIRE_REASON_SYMBOL, errors)
+                if change == "short_reason":
+                    evidence = observations[fixture.BUSINESS_RETIRE_REASON_SYMBOL]
+                    self.assertFalse(evidence["complete"])
+                    self.assertEqual(evidence["sha256"], sha256(reasons).hexdigest())
+                    self.assertNotIn("observation", evidence)
+                else:
+                    self.assertNotIn(fixture.BUSINESS_RETIRE_REASON_SYMBOL, observations)
+
+    def test_optional_missing_and_bad_raw_stay_non_authoritative(self):
+        observations, errors, captures, *_ = self.collect("missing")
+        self.assertFalse(errors)
+        self.assertFalse(captures)
+        self.assertEqual(set(observations), {fixture.BUSINESS_RECEIPT_DETAIL_SYMBOL,
+                                             fixture.BUSINESS_RETIRE_REASON_SYMBOL})
+        for evidence in observations.values():
+            self.assertEqual(evidence, {"authoritative": False, "capture_status": "NOT_LINKED_IN_EXACT_ELF"})
+        for change in ("malformed", "short"):
+            with self.subTest(change=change):
+                observations, errors, captures, _, raw, _ = self.collect(change)
+                evidence = observations[fixture.BUSINESS_RECEIPT_DETAIL_SYMBOL]
+                self.assertEqual(evidence["complete"], change == "malformed")
+                self.assertEqual(evidence["sha256"], sha256(raw).hexdigest())
+                self.assertNotIn("observation", evidence)
+                self.assertIn(fixture.BUSINESS_RECEIPT_DETAIL_SYMBOL, errors)
 
 
 if __name__ == "__main__":
