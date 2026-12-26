@@ -21,9 +21,9 @@ python3 -B tools/fusion_cosmic.py --fixture "$FIXTURE" artifacts/CyxiaOS-COSMIC.
 
 ### en0 桥接和 Chromium 联网测试
 
-**仅用于隔离的开发虚拟机。** Chromium 158 测试包关闭了 Chromium 沙箱和 GPU 沙箱。不要登录、输入个人信息或打开不可信链接。证书校验保持启用。默认版本不授予浏览器联网权限。
+**仅用于隔离的开发虚拟机。** Fusion 联网版启动 Chromium 158 时已移除 `--no-sandbox` 和 `--disable-gpu-sandbox`。实测 `chrome://sandbox` 仍显示第一层沙箱为 None，PID 命名空间、网络命名空间和 Seccomp-BPF 均为 No。启动警告消失不代表沙箱生效。不要登录、输入个人信息或打开不可信链接。证书校验保持启用。默认版本不授予浏览器联网权限。
 
-- 仅加 `--bridge-en0` 会构建 `fusion-e1000e`，启用网卡、DHCP 和 ICMP 回应。工具从 Fusion 的 networking 文件读取 en0 对应的 vmnet，缺少映射或映射不唯一时停止。
+- 仅加 `--bridge-en0` 会构建 `fusion-e1000e`，启用网卡、DHCP 和 ICMP 回应。工具从 Fusion 的 networking 文件读取 en0 对应的 vmnet，缺少映射或映射不唯一时停止。Fusion 桥接版按 DHCP 服务器授予的租期配置地址，最长 24 小时。短租约到期或收到有效 NAK 时，内核撤销地址、默认路由和 DNS，重新申请。参考板仍保留 300 秒租期上限。
 - 同时指定 `--internet-medium` 会构建 `fusion-chromium-internet`。目录内须有匹配 `chrome_internet_medium.rs` 的 `browser.v5` 和 `binding.json`。构建时验证散列、文件页、入口和根绑定。该包另含 NSS、证书和中文字体子集。
 - 在桌面按 F8 查看当前网络快照，再按一次关闭。等到 `dhcp=assigned` 后按 F4。省略 `--start-host` 时以空白页启动。指定时只接受域名，启动时访问其 HTTPS 首页。
 

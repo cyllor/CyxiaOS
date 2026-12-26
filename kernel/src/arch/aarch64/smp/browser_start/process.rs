@@ -1883,12 +1883,14 @@ fn prepare(
         b"--no-first-run",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--no-default-browser-check",
-        // TEST-ONLY T14: V5 has no fork(2), so Chrome's syscall broker cannot
-        // fork. The browser command line must carry the sandbox-off switches
-        // (children inherit them through Chrome's own kSwitchNames propagation).
+        // Only the offline T14 trial overrides the sandbox settings because
+        // V5 lacks fork(2) for the syscall broker. Omitting these switches on
+        // Fusion does not provide Linux namespaces or seccomp isolation.
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         b"--no-sandbox",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         b"--disable-gpu-sandbox",
         b"--no-unsandboxed-zygote",
         // Use Chromium's built-in Linux theme. The signed closure has no Qt

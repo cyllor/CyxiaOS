@@ -29,7 +29,7 @@ pub const IDLE_TIMEOUT_SECS: u64 = 60;
 /// smoltcp retries DISCOVER forever; this set fails closed after this long
 /// without a usable lease.
 pub const DHCP_ACQUIRE_DEADLINE_MS: u64 = 60_000;
-/// Upper bound applied to any server-provided lease.
+/// Lease ceiling for the reference profile. Bridged ports use a LAN ceiling.
 pub const DHCP_MAX_LEASE_SECS: u64 = 300;
 /// Ingress/egress rounds per poll; every poll is bounded.
 pub const TURN_FRAME_BUDGET: usize = 8;
