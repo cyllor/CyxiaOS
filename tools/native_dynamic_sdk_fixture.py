@@ -1089,7 +1089,9 @@ def decode_coordination_overrun_observation(raw, resident):
     valid_window = window in (ended // 100_000_000, max(0, ended - 1) // 100_000_000)
     ordered_after = after[0] >= after[1] >= after[2]
     if after_valid:
-        require(after[0] != COORDINATION_OVERRUN_UNKNOWN and valid_window and ordered_after,
+        # The validity bit distinguishes observed u64::MAX from the raw
+        # unknown sentinel; checked ledger sums can legitimately equal MAX.
+        require(valid_window and ordered_after,
                 "invalid current-window coordination counters")
     else:
         require(after[0] == COORDINATION_OVERRUN_UNKNOWN or not valid_window or not ordered_after,

@@ -237,6 +237,19 @@ class CoordinationOverrunReaderTests(unittest.TestCase):
         self.assertEqual(out["accounted_window"], 1158)
         self.assertEqual(out["prior_unavailable_credit_ns"]["kernel_coordination"], 199_715)
         self.assertEqual(out["after_unavailable_credit_ns"]["kernel_coordination"], 2_100_000)
+        flagged_max = self.words()
+        flagged_max[9] = UNOBSERVED
+        flagged_max[12] = UNOBSERVED - self.ACTUAL
+        row = decoder(self.pack(flagged_max), self.parent())
+        self.assertTrue(row["after_valid"])
+        self.assertTrue(row["prior_valid"])
+        self.assertEqual(row["after_unavailable_credit_ns"]["total"], UNOBSERVED)
+        self.assertEqual(row["prior_unavailable_credit_ns"]["total"], UNOBSERVED - self.ACTUAL)
+        flagged_max[6] = 1; flagged_max[8] = 1; flagged_max[12:15] = [UNOBSERVED] * 3
+        row = decoder(self.pack(flagged_max), self.parent(crossed=True))
+        self.assertTrue(row["after_valid"])
+        self.assertFalse(row["prior_valid"])
+        self.assertEqual(row["after_unavailable_credit_ns"]["total"], UNOBSERVED)
         for parent in (None, self.parent(used=1), self.parent(crossed=True),
                        fixture.decode_resident_fence_observation(report(state=1))):
             row = decoder(self.pack(), parent)
@@ -282,9 +295,9 @@ class CoordinationOverrunReaderTests(unittest.TestCase):
         impossible_unknown[12:15] = [UNOBSERVED] * 3
         with self.assertRaises(ValueError):
             decoder(self.pack(impossible_unknown), self.parent())
-        ambiguous_total = self.words(); ambiguous_total[9] = UNOBSERVED
+        inconsistent_max = self.words(); inconsistent_max[9] = UNOBSERVED
         with self.assertRaises(ValueError):
-            decoder(self.pack(ambiguous_total), self.parent())
+            decoder(self.pack(inconsistent_max), self.parent())
         no_excess = self.words()
         no_excess[9:12] = [3_000_000, 2_000_000, 2_000_000]
         no_excess[12:15] = [value - self.ACTUAL for value in no_excess[9:12]]
