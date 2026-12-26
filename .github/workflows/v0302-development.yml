@@ -223,6 +223,7 @@ jobs:
             tests.host.test_r710_historical_guard \
             tests.host.test_f12_signed_admission_reserves \
             tests.host.test_startup_media_recovery_admission \
+            tests.host.test_settlement_wake_handshake \
             tests.host.test_snapshot_file_abi \
             2>&1 | tee artifacts/v0302-host/r710-production-host.log
           cargo test --locked --offline -p cyxia-kernel-core --test time_quality_v040 \

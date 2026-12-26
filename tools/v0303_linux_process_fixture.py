@@ -80,6 +80,12 @@ FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
 FAILURE_WORKER_REGISTERS_MAX_BYTES = 64 * 1024
 CONSOLE_TURN_OBSERVATION_SYMBOL = "V0303_CONSOLE_TURN_OBSERVATION"
 CONSOLE_TURN_OBSERVATION_FILE = "failure-console-turn-observation.bin"
+WAIT_ATTRIBUTION_SYMBOL = "V0303_SETTLEMENT_WAIT_ATTRIBUTION"
+WAIT_ATTRIBUTION_FILE = "failure-settlement-wait-attribution.bin"
+WAIT_ATTRIBUTION_MAGIC = 0x4359585741545431
+WAIT_ATTRIBUTION_BYTES = 92 * 8
+WAIT_ATTRIBUTION_PHASES = ("timer_armed", "wfi_returned", "before_irq_unmask",
+                           "after_irq_handlers", "irqs_masked", "timer_disabled")
 BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
 BLOCK_BUDGET_OBSERVATION_FILE = "failure-block-budget-observation.bin"
 BLOCK_BUDGET_OBSERVATION_MAGIC = 0x4359584242473031
@@ -237,6 +243,80 @@ def capture_failure_budget_trace(elf, parsed, capture):
     return evidence, {}
 
 
+def decode_wait_attribution(raw):
+    """Decode the existing CPU0 wait observation, never a budget proof.
+
+    The two sampled records are latest and maximum, not an event history.
+    A completed wait has all six measured phases; an aborted settlement
+    handshake has none. The producer may record a regressed CPU counter
+    using its u64::MAX sentinel. Keep that uncertainty explicit. Neither
+    these samples nor the failing guest's other records authorize a
+    retrospective accounting split.
+    """
+    require(len(raw) == WAIT_ATTRIBUTION_BYTES, "unexpected wait attribution extent")
+    words = struct.unpack("<92Q", raw)
+    result = {"authoritative": False, "recorded": any(words),
+              "static_bytes": WAIT_ATTRIBUTION_BYTES,
+              "selection": "LATEST_AND_MAXIMUM_FINISHED_CPU0_WAIT",
+              "retroactive_split_authorized": False}
+    if not any(words):
+        return result
+    magic, version, sequence, count, maximum_count = words[:5]
+    require(magic == WAIT_ATTRIBUTION_MAGIC and version == 1
+            and not any(words[5:8]), "unsupported wait attribution header")
+    require(sequence != 0 and sequence % 2 == 0 and count > 0
+            and sequence == (count * 2) & ((1 << 64) - 1)
+            and 0 < maximum_count <= count, "incomplete wait attribution publication")
+
+    def record(row):
+        deadline, start_wall, start_cpu, flags = row[:4]
+        (end_wall, end_cpu, actual, wake_before, wake_after,
+         wake_irq_delta, aborted, irqs_end) = row[34:42]
+        require(flags & ~3 == 0 and aborted in (0, 1),
+                "invalid wait attribution flags")
+        cpu_uncertain = end_cpu < start_cpu
+        require(end_wall >= start_wall
+                and actual == ((1 << 64) - 1 if cpu_uncertain else end_cpu - start_cpu),
+                "inconsistent wait attribution endpoint")
+        samples = [row[4 + 5*i:9 + 5*i] for i in range(6)]
+        phases = []
+        if aborted:
+            require(not any(row[4:34]), "aborted wait attribution has phase samples")
+        else:
+            previous_wall, previous_cpu = start_wall, start_cpu
+            for name, sample in zip(WAIT_ATTRIBUTION_PHASES, samples, strict=True):
+                before, cpu, after, pc, irqs = sample
+                require(any(sample) and previous_wall <= before <= after <= end_wall,
+                        "inconsistent wait attribution phase wall samples")
+                if not cpu_uncertain:
+                    require(previous_cpu <= cpu <= end_cpu,
+                            "inconsistent wait attribution phase CPU samples")
+                phases.append({
+                    "name": ("timer_deasserted_before_irq_unmask"
+                             if name == "before_irq_unmask" and flags & 1 else name),
+                    "wall_before_ns": before, "cpu_tick": cpu, "wall_after_ns": after,
+                    "sampling_pc": pc, "irq_count": irqs,
+                })
+                previous_wall, previous_cpu = after, cpu
+        return {"deadline_ns": deadline, "start_wall_ns": start_wall,
+                "start_cpu_tick": start_cpu, "quiescent_boot": bool(flags & 1),
+                "general_only_build": bool(flags & 2), "aborted": bool(aborted),
+                "end_wall_ns": end_wall, "end_cpu_tick": end_cpu,
+                "actual_cpu_ticks": None if cpu_uncertain else actual,
+                "cpu_counter_uncertain": cpu_uncertain, "phases": phases,
+                "wake_sequence_before": wake_before, "wake_sequence_after": wake_after,
+                "settlement_wake_count_delta": wake_irq_delta, "final_irq_count": irqs_end}
+
+    latest, maximum = words[8:50], words[50:92]
+    latest_record, maximum_record = record(latest), record(maximum)
+    require(maximum[36] >= latest[36]
+            and (maximum_count != count or maximum == latest),
+            "inconsistent wait attribution maximum")
+    result.update(sequence=sequence, count=count, maximum_count=maximum_count,
+                  latest=latest_record, maximum=maximum_record)
+    return result
+
+
 def capture_failure_startup_observations(elf, parsed, capture):
     """Optional exact-ELF observations; never inputs to a PASS verifier."""
     observations, errors = {}, {}
@@ -244,12 +324,14 @@ def capture_failure_startup_observations(elf, parsed, capture):
     for name, filename in (("V020_SIGNED_STARTUP_WAIT_TRACE", "failure-startup-wait-trace.bin"),
                            ("V020_IRQ_TIMING", "failure-irq-timing.bin"),
                            (BLOCK_BUDGET_OBSERVATION_SYMBOL, BLOCK_BUDGET_OBSERVATION_FILE),
-                           (CONSOLE_TURN_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_FILE)):
+                           (CONSOLE_TURN_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_FILE),
+                           (WAIT_ATTRIBUTION_SYMBOL, WAIT_ATTRIBUTION_FILE)):
         try:
             try:
                 location = symbol(elf, name, loads)
             except ValueError as error:
-                if name in (BLOCK_BUDGET_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_SYMBOL) and str(error) == "missing symbol " + name:
+                if (name in (BLOCK_BUDGET_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_SYMBOL,
+                             WAIT_ATTRIBUTION_SYMBOL) and str(error) == "missing symbol " + name):
                     # Optional observers are absent outside their enabled compositions.
                     observations[name] = {"authoritative": False,
                                           "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
@@ -260,6 +342,8 @@ def capture_failure_startup_observations(elf, parsed, capture):
                     "unexpected optional startup observation extent")
             if name in (BLOCK_BUDGET_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_SYMBOL):
                 require(extent == 256, "unexpected optional budget observation extent")
+            if name == WAIT_ATTRIBUTION_SYMBOL:
+                require(extent == WAIT_ATTRIBUTION_BYTES, "unexpected wait attribution extent")
             location = terminal_mapped_range(loads, location, extent, name)
             raw = capture(filename, location)
             observations[name] = {"authoritative": False, "location": location,
@@ -268,6 +352,8 @@ def capture_failure_startup_observations(elf, parsed, capture):
             require(len(raw) == extent, "partial optional startup observation")
             if name == BLOCK_BUDGET_OBSERVATION_SYMBOL:
                 observations[name]["observation"] = decode_block_budget_observation(raw)
+            if name == WAIT_ATTRIBUTION_SYMBOL:
+                observations[name]["observation"] = decode_wait_attribution(raw)
         except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
             errors[name] = str(error)
     return observations, errors

@@ -91,8 +91,8 @@
     },
     {
       "path": "verification/browser/profile_binding_candidates.json",
-      "bytes": 326892,
-      "sha256": "78eb995a1166f09bf725620819861ca5c36947a4f41c8bcdbece6fe00e90cf1c"
+      "bytes": 328048,
+      "sha256": "035a280f7464a4fca8a36e7d019f5756b0e1a75ca94035aaf63d78bd18233d81"
     },
     {
       "path": "verification/browser/verification_plan.json",
