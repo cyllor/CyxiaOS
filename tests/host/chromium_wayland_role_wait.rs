@@ -295,7 +295,10 @@ fn renderer_has_a_zygote_parent_until_the_registered_zygote_exits() {
         assert_eq!(RETIRED_ROOT.with(|root| root.get()), None);
         proc.retire_role(0).unwrap();
         assert_eq!(proc.retire_role(0), Err(-13));
-        assert_eq!(RETIRED_ROOT.with(|root| root.take()), Some(child_root.root()));
+        assert_eq!(
+            RETIRED_ROOT.with(|root| root.take()),
+            Some(child_root.root())
+        );
     }
     proc.ipc.finish();
 }
@@ -639,4 +642,66 @@ fn one_shot_is_disarmed_only_by_delivery_and_rearmed_only_by_mod() {
     assert_eq!(proc.collect(12, 32, 1), Ok(1));
     assert_eq!(proc.control(12, 2, 13, 0), Ok(0));
     proc.ipc.finish();
+}
+
+#[cfg(feature = "fusion-chromium-internet")]
+#[test]
+fn renderer_fault_is_local_and_waitable_once() {
+    let _guard = CHANNELS.lock().unwrap();
+    let ipc = unsafe { ipc::Channels::acquire() };
+    let (mut parent, mut child) = registered(owner::CHILD, 2, RENDERER);
+    let root = Vm(ROOT);
+    let child_root = Vm(8192);
+    ipc.select(1);
+    ipc.pair(6, 7, false, false).unwrap();
+    ipc.select(4);
+    ipc.pair(10, 11, false, false).unwrap();
+    let mut proc = Process {
+        p: &mut child,
+        vm: &child_root,
+        ipc,
+        child: None,
+        roles: None,
+        bytes: [0; 256],
+    };
+    assert_eq!(proc.isolate_renderer(11, false), Ok(false));
+    assert_eq!(proc.isolate_renderer(0, true), Ok(false));
+    assert!(proc.ipc.exists(10));
+    assert_eq!(proc.isolate_renderer(11, true), Ok(true));
+    assert!(!proc.ipc.exists(10));
+    assert!(proc.p.threads.iter().all(|t| t.state == State::Dead));
+    assert_eq!(proc.isolate_renderer(11, true), Err(-13));
+    assert_eq!(RETIRED_ROOT.with(|r| r.take()), Some(8192));
+    ipc.select(1);
+    let mut slots = [
+        Slot { live: None },
+        Slot { live: None },
+        Slot {
+            live: Some((child, ())),
+        },
+    ];
+    let mut vms = [Vm(4096), Vm(12288), child_root];
+    let mut zygote = Process {
+        p: &mut parent,
+        vm: &root,
+        ipc,
+        child: None,
+        roles: Some(Staging {
+            slots: &mut slots,
+            vms: &mut vms,
+        }),
+        bytes: [0; 256],
+    };
+    assert_eq!(zygote.isolate_renderer(11, true), Ok(false));
+    assert!(zygote.ipc.exists(6));
+    let pid = owner::RENDERER;
+    assert_eq!(zygote.call(95, &[1, pid, 220, 4]), Err(-14));
+    assert_eq!(zygote.call(95, &[1, pid, 8, 0x1000004]), Ok(0));
+    assert_eq!(&zygote.bytes[16..20], &2u32.to_le_bytes());
+    assert_eq!(&zygote.bytes[32..36], &11u32.to_le_bytes());
+    assert_eq!(zygote.call(260, &[pid, 8, 0]), Ok(pid));
+    assert_eq!(&zygote.bytes[8..12], &11u32.to_le_bytes());
+    assert_eq!(zygote.call(260, &[pid, 8, 1]), Err(-10));
+    assert!(zygote.ipc.exists(7));
+    ipc.finish();
 }

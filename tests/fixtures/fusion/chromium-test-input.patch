@@ -1,0 +1,43 @@
+diff --git a/kernel/src/platform/fusion/graphics.rs b/kernel/src/platform/fusion/graphics.rs
+index 1276f342..b0441422 100644
+--- a/kernel/src/platform/fusion/graphics.rs
++++ b/kernel/src/platform/fusion/graphics.rs
+@@ -258,6 +258,7 @@ fn linux_key(k: u8) -> u16 {
+         ][(k - 40) as usize],
+         #[cfg(feature = "fusion-e1000e")]
+         65 => 0,
++        58..=60 | 62 | 64 | 66 | 67 => 0,
+         58..=67 => k as u16 + 1,
+         68 => 87,
+         69 => 88,
+@@ -271,6 +272,30 @@ pub fn poll() {
+     };
+     let (x, y, down) = (h.x, h.y, h.down);
+     let key = h.poll() as u8;
++    // Temporary guest mouse harness
++    match key {
++        58 => {
++            h.x = 805;
++            h.y = 134;
++        }
++        66 => {
++            h.x = 385;
++            h.y = 370;
++            h.wheel = [-3, 0];
++        }
++        67 => h.wheel = [3, 0],
++        62 => {
++            h.x = 146;
++            h.y = 205;
++        }
++        59 => {
++            h.x = 973;
++            h.y = 52;
++        }
++        60 => h.down = true,
++        64 => h.down = false,
++        _ => {}
++    }
+     #[cfg(feature = "fusion-e1000e")]
+     if key == 65 {
+         overlay::toggle();

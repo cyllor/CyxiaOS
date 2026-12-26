@@ -167,7 +167,7 @@ fn primary_services(info: BootInfo) -> ! {
                 ))]
                 log(b"USER_HEAP_RESERVED 192MiB BOOTSTRAP\n");
                 #[cfg(feature = "fusion-chromium-internet")]
-                log(b"USER_HEAP_RESERVED 128MiB BOOTSTRAP\n");
+                log(b"USER_HEAP_RESERVED 160MiB BOOTSTRAP\n");
                 #[cfg(all(
                     feature = "v0303-browser-wayland-selftest",
                     not(feature = "v0303-desktop-chrome-selftest")

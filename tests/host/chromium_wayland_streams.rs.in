@@ -961,9 +961,19 @@ mod user {
                 p.write(3300, &invalid).unwrap();
                 assert_eq!(p.call(211, &[7, 3000, 0x4000]), Err(-13));
             }
-            allocation = resize(51, 0, 128);
+            // A fast resize can retire several buffers in one flush.
+            // An invalid suffix cannot consume even the first destroy.
+            wstream::trace::observe(client.raw(), true, &create(4, 52, 53, 128), &[length as u32]);
+            let batch = |id| [super::message(51, 0, &[]), resize(id, 0, 128)].concat();
+            p.words(3100, &[3300, 64]);
+            for id in [51, 52, 99] {
+                p.write(3300, &batch(id)).unwrap();
+                assert_eq!(p.call(211, &[7, 3000, 0x4000]), Err(-13));
+                assert_eq!(table.snapshot().inflight_messages, 0);
+            }
+            allocation = batch(53);
             p.write(3300, &allocation).unwrap();
-            let fill = vec![0; cyxia_posix::unix::BUFFER_BYTES - 48];
+            let fill = vec![0; cyxia_posix::unix::BUFFER_BYTES - 56];
             unix::with(|s| s.write(PID, client, &fill)).unwrap();
             assert_eq!(p.call(211, &[7, 3000, 0x4000]), Err(-11));
             assert_eq!(table.snapshot().inflight_messages, 0);
@@ -1535,6 +1545,90 @@ fn wayland_wire_observation() {
             "{label}"
         );
     }
+    // 52-byte title, 8-byte retirement and 48-byte allocation in one
+    // send. Prefix checks are read-only even if the following send stalls.
+    let resize = |id, op| [
+        named(id, op, &[], &"x".repeat(39), &[]),
+        message(10, 0, &[]),
+        message(4, 0, &[36, 4096]),
+        message(36, 0, &[37, 0, 32, 32, 128, 0]),
+    ].concat();
+    let batch = resize(8, 2);
+    assert_eq!(batch.len(), 108);
+    for bad in [resize(7, 2), resize(8, 1), resize(4, 2)] {
+        assert_eq!(wstream::trace::canvas_prefix(RAW, &bad, 4096), None);
+    }
+    let mut committed = batch.clone();
+    committed[52..60].copy_from_slice(&message(6, 6, &[]));
+    assert_eq!(wstream::trace::canvas_prefix(RAW, &committed, 4096), Some(108));
+    committed[52..60].copy_from_slice(&message(10, 6, &[]));
+    assert_eq!(wstream::trace::canvas_prefix(RAW, &committed, 4096), None);
+    let mut invalid = batch.clone();
+    invalid[51] = 1;
+    assert_eq!(wstream::trace::canvas_prefix(RAW, &invalid, 4096), None);
+    for len in 0..108 {
+        assert_eq!(wstream::trace::canvas_prefix(RAW, &batch[..len], 4096), None);
+    }
+    for _ in 0..2 {
+        assert_eq!(wstream::trace::canvas_prefix(RAW, &batch, 4096), Some(108));
+    }
+    let activate = |surface, token| [
+        named(25, 2, &[], &"a".repeat(32), &[surface]),
+        message(token, 4, &[]),
+        batch[60..].to_vec(),
+    ].concat();
+    let combined = activate(6, 54);
+    assert_eq!(combined.len(), 108);
+    let check = |b: &[u8]| wstream::trace::canvas_prefix(RAW, b, 4096);
+    assert_eq!(check(&combined), None);
+    receive(&named(2, 0, &[14], "xdg_activation_v1", &[1]));
+    sent(&named(2, 0, &[14], "xdg_activation_v1", &[1, 25]));
+    assert_eq!(check(&combined), None);
+    sent(&message(25, 1, &[54]));
+    assert_eq!(check(&activate(8, 54)), None);
+    assert_eq!(check(&activate(6, 10)), None);
+    assert_eq!(check(&combined), Some(108));
+    sent(&combined[..60]);
+    assert_eq!(check(&combined), None);
+    receive(&message(1, 1, &[54]));
+    assert_eq!(check(&combined), None);
+    // Attach without commit does not replace the submitted frame. A
+    // release can be fragmented and applies only once, even after a swap.
+    let create = |id| message(14, 0, &[id, 0, 32, 32, 128, 0]);
+    observe(RAW, true, &message(4, 0, &[14, 4096]), &[4096]);
+    sent(&create(15));
+    sent(&message(6, 1, &[15, 0, 0]));
+    assert_eq!(count("V5_WL_SWAP"), 0);
+    sent(&message(6, 6, &[]));
+    assert_eq!(count("V5_WL_SWAP"), 1);
+    assert_eq!(count("V5_WL_RELEASE"), 0);
+    let release = message(10, 0, &[]);
+    receive(&release[..7]);
+    assert_eq!(count("V5_WL_RELEASE"), 0);
+    receive(&release[7..]);
+    receive(&release);
+    assert_eq!(count("V5_WL_RELEASE"), 1);
+    sent(&message(6, 1, &[10, 0, 0]));
+    sent(&message(6, 6, &[]));
+    assert_eq!(count("V5_WL_SWAP"), 2);
+    sent(&message(15, 0, &[]));
+    receive(&message(15, 0, &[]));
+    assert_eq!(count("V5_WL_RELEASE"), 1);
+    sent(&create(15));
+    assert_eq!(count("V5_WL_BUFFER"), 2);
+    receive(&message(1, 1, &[15]));
+    sent(&create(15));
+    assert_eq!(count("V5_WL_BUFFER"), 3);
+    sent(&message(6, 1, &[15, 0, 0]));
+    sent(&message(6, 1, &[0, 0, 0]));
+    sent(&message(6, 6, &[]));
+    // The initial null attach committed on an empty surface. This one
+    // detaches buffer 10, not the superseded pending buffer 15.
+    assert_eq!(count("V5_WL_DETACH"), 2);
+    for previous in [0, 10] {
+        assert!(EVENTS.lock().unwrap().contains(&("V5_WL_DETACH".into(), RAW, 6, previous)));
+    }
+    assert_eq!(count("V5_WL_COMMIT"), 3);
     sent(&message(8, 0, &[]));
     receive(&message(1, 1, &[8]));
     sent(&named(8, 2, &[], "Cyxia input ready", &[]));
@@ -1548,8 +1642,20 @@ fn wayland_wire_observation() {
     receive(&event(13, 30, 1));
     assert_eq!(count("V5_WL_BUTTON"), 2);
     assert_eq!(count("V5_WL_KEY"), 2);
+    let oom = named(1, 0, &[4, 2], "out of memory", &[]);
+    sent(&oom);
+    receive(&named(1, 0, &[4, 1], "invalid method", &[]));
+    receive(&message(1, 0, &[4, 2, 4096]));
+    assert!(!wstream::trace::out_of_memory(RAW));
+    receive(&oom[..12]);
+    assert!(!wstream::trace::out_of_memory(RAW));
+    receive(&oom[12..]);
+    assert!(wstream::trace::out_of_memory(RAW));
+    assert!(!wstream::trace::out_of_memory(RAW + 1));
     stop(RAW);
+    assert!(!wstream::trace::out_of_memory(RAW));
     start(RAW);
+    assert!(!wstream::trace::out_of_memory(RAW));
     sent(&[0; 8]);
     sent(&message(1, 1, &[33]));
     assert_eq!(count("V5_WL_REG"), 1);

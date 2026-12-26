@@ -59,6 +59,9 @@ pub fn allocate_at<const N: usize>(
     account(true, pages);
     let reservation = match start {
         Some(start) => vm.allocate_at_into(start, pages, batch),
+        #[cfg(feature = "fusion-chromium-internet")]
+        None => vm.allocate_heap_into(pages, batch),
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         None => vm.allocate_into(pages, batch),
     };
     let result = reservation.and_then(|()| {

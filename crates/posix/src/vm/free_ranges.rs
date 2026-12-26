@@ -1,9 +1,9 @@
-use super::{PAGE_COUNT, UNMAPPED};
+use super::{UNMAPPED, VIRTUAL_PAGES};
 
 const LEAF_PAGES: usize = 64;
-const BLOCKS: usize = PAGE_COUNT / LEAF_PAGES;
+const BLOCKS: usize = VIRTUAL_PAGES / LEAF_PAGES;
 const LEAVES: usize = BLOCKS.next_power_of_two();
-const _: () = assert!(PAGE_COUNT.is_multiple_of(LEAF_PAGES));
+const _: () = assert!(VIRTUAL_PAGES.is_multiple_of(LEAF_PAGES));
 
 #[derive(Clone, Copy)]
 struct Span {
@@ -89,7 +89,7 @@ impl FreeRanges {
         usize::from(self.spans[1].longest)
     }
 
-    pub(super) fn first_fit(&self, slots: &[u16; PAGE_COUNT], pages: usize) -> Option<usize> {
+    pub(super) fn first_fit(&self, slots: &[u16; VIRTUAL_PAGES], pages: usize) -> Option<usize> {
         if pages > self.longest() {
             return None;
         }
@@ -119,7 +119,39 @@ impl FreeRanges {
         None
     }
 
-    pub(super) fn refresh(&mut self, slots: &[u16; PAGE_COUNT], start: usize, pages: usize) {
+    // Mirror first_fit on the same tree. A right-hand run ends later
+    // than a crossing run, which in turn ends later than a left-hand run.
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(super) fn last_fit(&self, slots: &[u16; VIRTUAL_PAGES], pages: usize) -> Option<usize> {
+        if pages == 0 || pages > self.longest() {
+            return None;
+        }
+        let mut node = 1;
+        let mut start = 0;
+        while node < LEAVES {
+            let left = self.spans[2 * node];
+            let right = self.spans[2 * node + 1];
+            let middle = start + usize::from(left.pages);
+            if pages <= usize::from(right.longest) {
+                start = middle;
+                node = 2 * node + 1;
+            } else if pages <= usize::from(left.suffix + right.prefix) {
+                return Some(middle + usize::from(right.prefix) - pages);
+            } else {
+                node *= 2;
+            }
+        }
+        let mut run = 0;
+        for (offset, &slot) in slots[start..start + LEAF_PAGES].iter().enumerate().rev() {
+            run = if slot == UNMAPPED { run + 1 } else { 0 };
+            if run == pages {
+                return Some(start + offset);
+            }
+        }
+        None
+    }
+
+    pub(super) fn refresh(&mut self, slots: &[u16; VIRTUAL_PAGES], start: usize, pages: usize) {
         let end = start + pages;
         let mut first = LEAVES + start / LEAF_PAGES;
         let mut last = LEAVES + (end - 1) / LEAF_PAGES;

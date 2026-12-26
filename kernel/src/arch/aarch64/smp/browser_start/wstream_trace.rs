@@ -1,11 +1,12 @@
-//! Passive Wayland wire observations for the AArch64 browser self-test.
+//! Connection-local Wayland object state for display diagnostics and canvas admission.
 //! Decode committed bytes only. Loss of framing or capacity stops observation
-//! of that socket without changing its traffic or its return values.
+//! of that socket. No new GPU referral is admitted without a live trace.
 use super::report;
 
 const PREFIX: usize = 96;
 const FIRST_SERVER_ID: u32 = 0xff00_0000;
 const SESSIONS: usize = 2;
+const OBJECTS: usize = 96;
 
 #[derive(Clone, Copy)]
 struct Frame {
@@ -72,6 +73,8 @@ enum Object {
     Compositor,
     Shm,
     Manager,
+    Activation,
+    ActivationToken,
     Seat,
     Input {
         keyboard: bool,
@@ -79,7 +82,9 @@ enum Object {
         down: bool,
     },
     Surface {
-        pending: u32,
+        // None means unchanged, Some(0) explicitly detaches on commit.
+        pending: Option<u32>,
+        current: u32,
     },
     Xdg {
         surface: u32,
@@ -89,7 +94,11 @@ enum Object {
     },
     Top,
     Pool(u32),
-    Buffer,
+    Buffer {
+        busy: bool,
+    },
+    // Client IDs cannot name another allocation until wl_display.delete_id.
+    Retired,
 }
 
 #[derive(Clone, Copy)]
@@ -102,18 +111,22 @@ struct Global {
 
 struct Trace {
     raw: u64,
+    #[cfg(any(test, feature = "fusion-chromium-internet"))]
+    no_memory: bool,
     directions: [Frame; 2],
     globals: [Option<Global>; 12],
-    objects: [(u32, Object); 96],
+    objects: [(u32, Object); OBJECTS],
     capacities: [u32; cyxia_posix::ancillary::MAX_RIGHTS],
     rights: usize,
 }
 impl Trace {
     const EMPTY: Self = Self {
         raw: 0,
+        #[cfg(any(test, feature = "fusion-chromium-internet"))]
+        no_memory: false,
         directions: [Frame::EMPTY; 2],
         globals: [None; 12],
-        objects: [(0, Object::Empty); 96],
+        objects: [(0, Object::Empty); OBJECTS],
         capacities: [0; cyxia_posix::ancillary::MAX_RIGHTS],
         rights: 0,
     };
@@ -153,7 +166,14 @@ impl Trace {
                 continue;
             }
             match &mut entry.1 {
-                Object::Surface { pending } if *pending == id => *pending = 0,
+                Object::Surface { pending, current } => {
+                    if *pending == Some(id) {
+                        *pending = None;
+                    }
+                    if *current == id {
+                        *current = 0;
+                    }
+                }
                 Object::Input { surface, down, .. } if *surface == id => {
                     *surface = 0;
                     *down = false;
@@ -184,6 +204,7 @@ impl Trace {
             Some(b"wl_shm") => 2,
             Some(b"xdg_wm_base") => 3,
             Some(b"wl_seat") => 4,
+            Some(b"xdg_activation_v1") => 5,
             _ => return,
         };
         let name = word(packet, 8);
@@ -216,7 +237,8 @@ impl Trace {
                     1 => Object::Compositor,
                     2 => Object::Shm,
                     3 => Object::Manager,
-                    _ => Object::Seat,
+                    4 => Object::Seat,
+                    _ => Object::Activation,
                 },
             )
         {
@@ -233,8 +255,13 @@ impl Trace {
             match (sent, op, len) {
                 (true, 1, 12) if self.add(a, Object::Registry) => self.emit("V5_WL_REG", a, 0),
                 (false, 1, 12) => self.remove(a),
-                #[cfg(feature = "fusion-chromium-internet")]
-                (false, 0, 20..) => self.emit("V5_WL_DISPLAY_ERR", a, b),
+                #[cfg(any(test, feature = "fusion-chromium-internet"))]
+                (false, 0, 20..) => {
+                    // wl_display.error(object, code, message). Only the
+                    // authenticated compositor can send this event.
+                    self.no_memory = a != 0 && b == 2 && string(bytes, 16, 0).is_some();
+                    self.emit("V5_WL_DISPLAY_ERR", a, b);
+                }
                 _ => {}
             }
             return;
@@ -243,6 +270,14 @@ impl Trace {
         use Object::*;
         // Request and event opcodes from wayland.xml and stable/xdg-shell.xml.
         match (self.objects[i].1, sent, op, len) {
+            // xdg-activation-v1.xml. Track the object identity only. Token
+            // contents and activation policy belong to the compositor.
+            (Activation, true, 1, 12) => {
+                self.add(a, ActivationToken);
+            }
+            (ActivationToken, true, 4, 8) | (Activation, true, 0, 8) => {
+                self.objects[i].1 = Retired;
+            }
             (Seat, true, 0 | 1, 12) => {
                 let keyboard = op == 1;
                 if self.add(
@@ -343,7 +378,15 @@ impl Trace {
                     }
                 }
             }
-            (Compositor, true, 0, 12) if self.add(a, Surface { pending: 0 }) => {
+            (Compositor, true, 0, 12)
+                if self.add(
+                    a,
+                    Surface {
+                        pending: None,
+                        current: 0,
+                    },
+                ) =>
+            {
                 self.emit("V5_WL_SURFACE", a, id)
             }
             (Manager, true, 2, 16)
@@ -454,30 +497,68 @@ impl Trace {
                     && h > 0
                     && u64::from(w) * 4 <= u64::from(stride)
                     && u64::from(stride) * u64::from(h) + u64::from(b) <= u64::from(size)
-                    && self.add(a, Buffer)
+                    && self.add(a, Buffer { busy: false })
                 {
                     self.emit("V5_WL_BUFFER", a, id);
                 }
             }
-            (Surface { .. }, true, 1, 20) => {
+            (Surface { current, .. }, true, 1, 20) => {
                 let valid = self
                     .find(a)
-                    .is_some_and(|j| matches!(self.objects[j].1, Buffer));
+                    .is_some_and(|j| matches!(self.objects[j].1, Buffer { .. }));
                 self.objects[i].1 = Surface {
-                    pending: if valid { a } else { 0 },
+                    pending: (valid || a == 0).then_some(a),
+                    current,
                 };
                 if valid {
-                    self.emit("V5_WL_ATTACH", id, a)
+                    self.emit("V5_WL_ATTACH", id, a);
                 }
             }
-            (Surface { pending }, true, 6, 8) if pending != 0 => {
-                self.objects[i].1 = Surface { pending: 0 };
-                if self.objects.iter().any(|(_,object)|matches!(object,Xdg{surface,top,acked:true,..} if *surface==id && *top!=0)){
-                    self.emit("V5_WL_COMMIT",id,pending)
+            (
+                Surface {
+                    pending: Some(next),
+                    current,
+                },
+                true,
+                6,
+                8,
+            ) => {
+                self.objects[i].1 = Surface {
+                    pending: None,
+                    current: next,
+                };
+                if next == 0 {
+                    self.emit("V5_WL_DETACH", id, current);
+                    return;
+                }
+                if let Some(j) = self.find(next) {
+                    self.objects[j].1 = Buffer { busy: true };
+                }
+                // A swap does not authorize reuse of the old frame. Only a
+                // release from this connection retires its outstanding use.
+                if current != 0 && current != next {
+                    self.emit("V5_WL_SWAP", current, next);
+                }
+                if self.objects.iter().any(|(_, object)| {
+                    matches!(object, Xdg { surface, top, acked: true, .. } if *surface == id && *top != 0)
+                }) {
+                    self.emit("V5_WL_COMMIT", id, next);
                 }
             }
-            (Surface { .. } | Buffer | Xdg { .. } | Top | Manager, true, 0, 8)
-            | (Shm | Pool(_), true, 1, 8)
+            (Buffer { busy: true }, false, 0, 8) => {
+                self.objects[i].1 = Buffer { busy: false };
+                self.emit("V5_WL_RELEASE", id, 0);
+            }
+            (Buffer { .. }, true, 0, 8) | (Pool(_), true, 1, 8) => {
+                // Destroy invalidates the protocol ID, not the backing.
+                // The receiver's OFD and mappings own their own references.
+                let busy = matches!(self.objects[i].1, Buffer { busy: true });
+                self.remove(id);
+                self.objects[i] = (id, Retired);
+                self.emit("V5_WL_RETIRE", id, u32::from(busy));
+            }
+            (Surface { .. } | Xdg { .. } | Top | Manager, true, 0, 8)
+            | (Shm, true, 1, 8)
             | (Compositor, true, 2, 8) => self.remove(id),
             _ => {}
         }
@@ -521,6 +602,15 @@ pub(in super::super) fn start(raw: u64) {
         }
     })
 }
+#[cfg(any(test, feature = "fusion-chromium-internet"))]
+pub(in super::super) fn out_of_memory(raw: u64) -> bool {
+    let mut found = false;
+    with(|all| {
+        found = raw != 0 && all.iter().any(|s| s.raw == raw && s.no_memory);
+    });
+    found
+}
+
 pub(in super::super) fn stop(raw: u64) {
     with(|all| {
         if let Some(s) = all.iter_mut().find(|s| s.raw == raw) {
@@ -529,23 +619,107 @@ pub(in super::super) fn stop(raw: u64) {
     })
 }
 
-/// Return the complete prefix that must be committed with the GPU fd.
-/// A resize can batch one wl_buffer.destroy ahead of the adjacent
-/// create_pool and create_buffer requests. That request consumes no fd.
-/// Validate against the same live connection without advancing the trace.
-pub(super) fn canvas_prefix(raw: u64, bytes: &[u8], size: u32) -> Option<usize> {
+/// Validate side-effect-free against the same display and reserve the
+/// entire prefix. Never search the payload for an allocation signature.
+pub(in super::super) fn canvas_prefix(raw: u64, bytes: &[u8], size: u32) -> Option<usize> {
     if raw == 0 || size == 0 || bytes.len() < 48 {
         return None;
     }
-    let (destroy, bytes) = if bytes.len() == 56 && word(bytes, 4) == 8 << 16 {
-        (Some(word(bytes, 0)), &bytes[8..])
-    } else {
-        (None, bytes)
-    };
+    let mut result = None;
+    with(|all| {
+        if let Some(s) = all.iter().find(|s| s.raw == raw) {
+            result = allocation(s, bytes, size);
+            #[cfg(feature = "fusion-chromium-internet")]
+            if result.is_none() || result.is_some_and(|n| n >= 100) {
+                let mut rest = bytes;
+                for label in ["V5_WL_BATCH1", "V5_WL_BATCH2", "V5_WL_BATCH3"] {
+                    if rest.len() < 8 {
+                        break;
+                    }
+                    let id = word(rest, 0);
+                    let header = word(rest, 4);
+                    let len = (header >> 16) as usize;
+                    let kind = match s.find(id).map(|i| s.objects[i].1) {
+                        Some(Object::Top) => 1,
+                        Some(Object::Surface { .. }) => 2,
+                        Some(Object::Shm) => 3,
+                        Some(Object::Pool(_)) => 4,
+                        Some(Object::Buffer { .. }) => 5,
+                        Some(Object::Xdg { .. }) => 6,
+                        Some(Object::Retired) => 7,
+                        Some(Object::Activation) => 9,
+                        Some(Object::ActivationToken) => 10,
+                        Some(_) => 8,
+                        None => 0,
+                    };
+                    report(label, id.into(), header.into(), kind);
+                    if len < 8 || len > rest.len() || len % 4 != 0 {
+                        break;
+                    }
+                    rest = &rest[len..];
+                }
+            }
+        }
+    });
+    result
+}
+
+fn allocation(s: &Trace, mut bytes: &[u8], size: u32) -> Option<usize> {
+    if s.rights != 0
+        || s.directions[1].used != 0
+        || s.objects.iter().filter(|e| e.0 == 0).take(2).count() != 2
+    {
+        return None;
+    }
+    let total = bytes.len();
+    let mut retired = [false; OBJECTS];
+    while bytes.len() >= 48 {
+        let slot = s.find(word(bytes, 0))?;
+        let header = word(bytes, 4);
+        let len = (header >> 16) as usize;
+        // These requests never consume an fd or introduce a new object.
+        // A title is an opaque, length-delimited string. Never record it.
+        match (s.objects[slot].1, header & 0xffff, len) {
+            (Object::Shm, 0, 16) => break,
+            // A pending title/size update can be committed immediately
+            // before the next allocation in the very same display flush.
+            (Object::Surface { .. }, 6, 8) => {}
+            (Object::Activation, 2, 20..) => {
+                let packet = bytes.get(..len)?;
+                let value = string(packet, 8, 4)?;
+                let surface = s.find(word(packet, len - 4))?;
+                if value.is_empty()
+                    || value.contains(&0)
+                    || core::str::from_utf8(value).is_err()
+                    || !matches!(s.objects[surface].1, Object::Surface { .. })
+                {
+                    return None;
+                }
+            }
+            (Object::ActivationToken, 4, 8)
+            | (Object::Buffer { .. }, 0, 8)
+            | (Object::Pool(_), 1, 8)
+                if !retired[slot] =>
+            {
+                retired[slot] = true
+            }
+            (Object::Top, 2, 16..) => {
+                let title = string(bytes.get(..len)?, 8, 0)?;
+                if title.contains(&0) || core::str::from_utf8(title).is_err() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+        bytes = bytes.get(len..)?;
+    }
+    if bytes.len() < 48 {
+        return None;
+    }
     if word(bytes, 4) != 16 << 16 || word(bytes, 20) != 32 << 16 {
         return None;
     }
-    let (shm, pool, buffer) = (word(bytes, 0), word(bytes, 8), word(bytes, 24));
+    let (pool, buffer) = (word(bytes, 8), word(bytes, 24));
     let (w, h, stride, format) = (
         word(bytes, 32),
         word(bytes, 36),
@@ -564,22 +738,10 @@ pub(super) fn canvas_prefix(raw: u64, bytes: &[u8], size: u32) -> Option<usize> 
     {
         return None;
     }
-    let mut valid = false;
-    with(|all| {
-        valid = all.iter().any(|s| {
-            s.raw == raw
-                && s.rights == 0
-                && s.directions[1].used == 0
-                && destroy.is_none_or(|id| {
-                    s.find(id).is_some_and(|i| matches!(s.objects[i].1, Object::Buffer))
-                })
-                && s.find(shm)
-                    .is_some_and(|i| matches!(s.objects[i].1, Object::Shm))
-                && s.find(pool).is_none()
-                && s.find(buffer).is_none()
-        });
-    });
-    valid.then_some(if destroy.is_some() { 56 } else { 48 })
+    if s.find(pool).is_some() || s.find(buffer).is_some() {
+        return None;
+    }
+    Some(total - bytes.len() + 48)
 }
 
 pub(in super::super) fn observe(raw: u64, sent: bool, bytes: &[u8], sizes: &[u32]) {

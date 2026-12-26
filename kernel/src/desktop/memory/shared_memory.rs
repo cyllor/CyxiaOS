@@ -10,7 +10,7 @@ use cyxia_kernel_core::grants::{
 };
 use cyxia_posix::{
     Errno,
-    shared_memory::{BACKING_PAGES as PAGES, Backings, Batch, Info, OBJECTS, PAGE_SIZE},
+    shared_memory::{BACKING_PAGES as PAGES, Backings, Batch, Info, OBJECTS, PAGE_SIZE, slot_index},
 };
 
 #[cfg(any(feature = "large-memory", feature = "v0303-browser-wayland-selftest"))]
@@ -97,7 +97,7 @@ impl Store {
         let growth = size
             .div_ceil(PAGE_SIZE)
             .saturating_sub(old.div_ceil(PAGE_SIZE));
-        let owner = self.owners[(handle & 255) as usize].ok_or(Errno::Io)?;
+        let owner = self.owners[slot_index(handle)].ok_or(Errno::Io)?;
         let grant = if growth != 0 {
             attempt.proposed(8194);
             let (allowed, model) = cyxia_ai_runtime::anonymous_memory_policy(
@@ -204,7 +204,7 @@ pub fn create(owner: Owner, allow_sealing: bool) -> Result<u64, Errno> {
             return Err(Errno::Nomem);
         }
         let h = s.backing.create(allow_sealing)?;
-        s.owners[(h & 255) as usize] = Some(owner);
+        s.owners[slot_index(h)] = Some(owner);
         ai::record(Domain::SharedObjects, |c| c.grant(1));
         Ok(h)
     });
@@ -247,7 +247,7 @@ pub fn release_description(handle: u64) -> Result<(), Errno> {
     with(|s| {
         if s.backing.close_description(handle, &mut s.batch)? {
             s.release_batch()?;
-            s.owners[(handle & 255) as usize] = None;
+            s.owners[slot_index(handle)] = None;
             ai::record(Domain::SharedObjects, |c| c.release(1));
         }
         Ok(())
@@ -257,7 +257,7 @@ pub fn drop_mapping(handle: u64, may_write: bool) -> Result<(), Errno> {
     with(|s| {
         if s.backing.drop_mapping(handle, may_write, &mut s.batch)? {
             s.release_batch()?;
-            s.owners[(handle & 255) as usize] = None;
+            s.owners[slot_index(handle)] = None;
             ai::record(Domain::SharedObjects, |c| c.release(1));
         }
         Ok(())

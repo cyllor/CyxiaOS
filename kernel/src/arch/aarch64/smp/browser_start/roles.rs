@@ -595,12 +595,12 @@ impl Registration {
             }
     }
 
-    pub(in super::super) fn record_exit(&mut self, root: u64, code: u8) -> Result<()> {
+    pub(in super::super) fn record_exit(&mut self, root: u64, status: ExitStatus) -> Result<()> {
         if !self.alive(root) || self.pid == PID {
             return Err(-13);
         }
         self.exit
-            .record_exit(ExitStatus::exited(code))
+            .record_exit(status)
             .map_err(|e| -(e as i64))?;
         self.entered = false;
         self.resource_bound = false;

@@ -32,6 +32,7 @@ pub fn trace(line: &[u8]) -> bool {
             b"V5_GC_DISCARD",
             b"V5_EXIT_BY",
             b"V5_ROLE_EXIT",
+            b"V5_ROLE_ISOLATED",
             b"V5_ROLE_REFUSED",
             b"V5_ROLE_DENIED",
             b"V5_ROLE_COMMIT",
@@ -43,7 +44,11 @@ pub fn trace(line: &[u8]) -> bool {
             b"V5_OBSERVATION_END",
             b"MMAP_DENIED",
             b"V5_WL_DENY",
+            b"V5_WL_PREFIX",
+            b"V5_WL_BATCH",
+            b"V5_WL_CANVAS",
             b"V5_WL_EOF",
+            b"V5_WL_RECOVERY",
             b"V5_WL_DISPLAY_ERR",
             b"V5_WL_SIZE",
             b"V5_WL_CLOSE",
@@ -142,7 +147,12 @@ mod overlay {
     pub(super) fn remember(line: &[u8]) {
         // Only foreground V5 messages are recorded, never IRQ diagnostics.
         let notes = unsafe { &mut *core::ptr::addr_of_mut!(NOTES) };
-        let row = ROWS.load(Relaxed);
+        let mut row = ROWS.load(Relaxed);
+        // Keep one sample per failure category for the current session.
+        // A trap backtrace and renderer teardown alone can fill the ring.
+        if line.starts_with(b"V5_SESSION_START ") {
+            row = 0;
+        }
         // Repeated writes to a full diagnostic sink must not push the
         // preceding error out of the overlay. Preserve distinct failures.
         if row > 0 && line.starts_with(b"V5_RESOURCE_ERR ") && line.len() < 96 {
@@ -151,8 +161,40 @@ mod overlay {
                 return;
             }
         }
-        if row == notes.len() {
-            notes.rotate_left(1);
+        const KEEP: &[&[u8]] = &[
+            b"MMAP_DENIED_PID_",
+            b"MMAP_DENIED_USED_",
+            b"MMAP_DENIED_POOL_",
+            b"MMAP_DENIED_ALIAS_NEED_",
+            b"MMAP_DENIED_ALIAS_GAP ",
+            b"V5_MEMFD_ERROR ",
+            b"V5_RESIZE_ERR ",
+            b"V5_PIN_FULL ",
+            b"V5_WL_EOF ",
+            b"V5_WL_RECOVERY ",
+            b"V5_WL_DISPLAY_ERR ",
+            b"V5_WL_DENY ",
+            b"V5_WL_PREFIX ",
+            b"V5_WL_BATCH1 ",
+            b"V5_WL_BATCH2 ",
+            b"V5_WL_BATCH3 ",
+            b"V5_WL_CANVAS ",
+            b"V5_WL_TRACE_STOP ",
+            b"V5_ROLE_ISOLATED ",
+        ];
+        let replace = KEEP
+            .iter()
+            .find(|tag| line.starts_with(tag))
+            .and_then(|tag| notes[..row].iter().position(|n| n.starts_with(tag)));
+        if let Some(i) = replace {
+            notes[i..row].rotate_left(1);
+            row -= 1;
+        } else if row == notes.len() {
+            let i = notes
+                .iter()
+                .position(|n| !KEEP.iter().any(|tag| n.starts_with(tag)))
+                .unwrap_or(0);
+            notes[i..].rotate_left(1);
         }
         let dst = &mut notes[row.min(LINES - 1)];
         dst.fill(0);

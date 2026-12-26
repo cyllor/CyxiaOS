@@ -6,17 +6,17 @@ use cyxia_ai_runtime::accounting::Attempt;
 pub(super) use cyxia_posix::shared_memory::{BASE, END};
 use cyxia_posix::{
     FileInfo,
-    shared_memory::{Mapping, Maps, PAGE_SIZE, PAGES},
+    shared_memory::{Mapping, Maps, PAGE_SIZE, VIRTUAL_PAGES},
 };
 pub(super) struct SharedMappings {
     maps: Maps,
-    tables: [Table; PAGES / 512],
+    tables: [Table; VIRTUAL_PAGES / 512],
 }
 impl SharedMappings {
     pub const fn new() -> Self {
         Self {
             maps: Maps::new(),
-            tables: [const { Table::empty() }; PAGES / 512],
+            tables: [const { Table::empty() }; VIRTUAL_PAGES / 512],
         }
     }
     /// Process creation must either retain every alias or reject the operation
@@ -25,7 +25,7 @@ impl SharedMappings {
         self.maps.iter().next().is_none()
     }
     #[cfg(target_arch = "aarch64")]
-    pub fn roots(&self) -> [(usize, u64); PAGES / 512] {
+    pub fn roots(&self) -> [(usize, u64); VIRTUAL_PAGES / 512] {
         core::array::from_fn(|i| {
             (
                 (BASE / 0x200000) as usize + i,
@@ -81,13 +81,39 @@ impl SharedMappings {
                 return Err(Errno::Nomem);
             }
             crate::shared_memory::hold_mapping(handle, offset, len, may_write)?;
-            self.maps.insert(m).expect("preflighted shared mapping");
-            self.publish(m).expect("validated shared RAM PTE");
+            // The range is unoccupied and no guest runs during publication.
+            // Roll back only this new alias, never the previous frame.
+            if let Err(error) = self.publish(m).and_then(|()| self.maps.insert(m)) {
+                self.clear_entries(m);
+                crate::shared_memory::drop_mapping(handle, may_write)?;
+                return Err(error);
+            }
             ai::record(Domain::SharedMappings, |c| c.grant(1));
             Ok(m.start)
         })();
         ai::admission(Domain::SharedMappings, attempt, &result);
+        #[cfg(feature = "fusion-chromium-internet")]
+        if result == Err(Errno::Nomem) {
+            crate::shell::report(
+                "MMAP_DENIED_ALIAS_GAP",
+                handle,
+                self.maps.largest_gap() as u64,
+                self.maps.remaining_pages() as u64,
+            );
+            crate::shell::report(
+                "MMAP_DENIED_ALIAS_NEED_FREE_SLOTS",
+                len.div_ceil(PAGE_SIZE) as u64,
+                self.maps.remaining_pages() as u64,
+                self.maps.free() as u64,
+            );
+        }
         result
+    }
+    fn clear_entries(&mut self, m: Mapping) {
+        for page in 0..m.pages() {
+            let i = ((m.start - BASE) / PAGE_SIZE as u64) as usize + page;
+            self.tables[i / 512].remove(i % 512);
+        }
     }
     pub fn unmap(&mut self, address: u64, pages: usize) -> Result<(), Errno> {
         // Teardown has already retired this owner's complete hardware root.
@@ -101,10 +127,7 @@ impl SharedMappings {
     ) -> Result<(), Errno> {
         let m = self.maps.whole(address, pages)?;
         revoke(address, pages);
-        for page in 0..m.pages() {
-            let i = ((m.start - BASE) / PAGE_SIZE as u64) as usize + page;
-            self.tables[i / 512].remove(i % 512);
-        }
+        self.clear_entries(m);
         // The owner revoked these hardware PTEs after every AP returned.
         // Revoke first; another process's alias retains its mapping reference.
         self.maps.remove(address, pages)?;

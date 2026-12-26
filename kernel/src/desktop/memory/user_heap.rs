@@ -44,7 +44,7 @@ const ALLOCATIONS: usize = 1024;
 #[cfg(not(any(feature = "full-os", feature = "v0303-browser-wayland-selftest")))]
 const ALLOCATIONS: usize = 512;
 const _: () = assert!(ALLOCATIONS.is_multiple_of(64));
-const TABLES: usize = vm::PAGE_COUNT / 512;
+const TABLES: usize = vm::VIRTUAL_PAGES / 512;
 #[cfg(any(feature = "full-os", feature = "v0303-browser-wayland-selftest"))]
 const MODEL_ID: u64 = cyxia_ai_runtime::FULL_OS_POOL_ANON_MODEL_ID;
 #[cfg(not(any(feature = "full-os", feature = "v0303-browser-wayland-selftest")))]
@@ -150,7 +150,7 @@ impl Usage {
         peak_pages: 0,
         allocations: 0,
         peak_allocations: 0,
-        largest_free: vm::PAGE_COUNT as u32,
+        largest_free: vm::VIRTUAL_PAGES as u32,
     };
 }
 impl Heap {
@@ -199,6 +199,17 @@ impl Heap {
     }
     pub fn free(&self) -> u32 {
         self.ledger.snapshot().free
+    }
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub fn report_pool_free(&self) {
+        if let Ok(s) = pool::snapshot() {
+            crate::shell::report(
+                "MMAP_DENIED_POOL_FREE_USED",
+                s.free as u64,
+                s.used as u64,
+                0,
+            );
+        }
     }
     pub fn usage(&self) -> Usage {
         self.usage

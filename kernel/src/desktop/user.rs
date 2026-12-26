@@ -114,7 +114,7 @@ const _: () = assert!(
         && cyxia_posix::unix::CONNECTIONS == cyxia_posix::unix::ENDPOINTS / 2
         && cyxia_posix::shared_memory::OBJECTS
             == if cfg!(feature = "fusion-chromium-internet") {
-                256
+                512
             } else if cfg!(feature = "v0303-desktop-chrome-selftest") {
                 128
             } else if cfg!(feature = "cosmic-notifications-applet-v1") {
