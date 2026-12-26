@@ -20,8 +20,20 @@ static LOAD: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSIN
 #[used]
 #[unsafe(export_name = "V040_ROLE_FAILURE")]
 static FAILURE: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];
+// Optional failure evidence from the exact physical credit, only after
+// complete_control accepted its settlement. No success-path clock sample,
+// deadline extension, admission, or credit is derived from this record.
+const DEADLINE_DETAIL_MAGIC: u64 = 0x4359_5852_444c_3031;
+const DEADLINE_DETAIL_WORDS: usize = 14;
+#[used]
+#[unsafe(export_name = "V040_ROLE_DEADLINE_DETAIL")]
+static DEADLINE_DETAIL: [AtomicU64; DEADLINE_DETAIL_WORDS] =
+    [const { AtomicU64::new(0) }; DEADLINE_DETAIL_WORDS];
+
 pub(in super::super) const ROLE_WORKER_METADATA_BYTES: usize =
-    core::mem::size_of_val(&LOAD) + core::mem::size_of_val(&FAILURE);
+    core::mem::size_of_val(&LOAD)
+        + core::mem::size_of_val(&FAILURE)
+        + core::mem::size_of_val(&DEADLINE_DETAIL);
 
 #[repr(u64)]
 enum Failure {
@@ -31,6 +43,43 @@ enum Failure {
     Deadline,
     Gate,
     Execution,
+}
+
+#[cold]
+fn record_deadline_failure(
+    credit: ControlCredit,
+    instance: crate::smp::cpu_inventory::BootCpu,
+    deadline_ns: u64,
+    end: u64,
+    actual: u64,
+) {
+    // A stopped host may observe state 1, which is explicitly incomplete.
+    // Only the first failure may publish; other workers cannot overwrite it.
+    if DEADLINE_DETAIL[0]
+        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let words = [
+        DEADLINE_DETAIL_MAGIC,
+        1,
+        u64::from(credit.cpu),
+        instance.topology,
+        instance.generation,
+        credit.sequence,
+        credit.core_generation,
+        credit.window,
+        credit.started_ns,
+        deadline_ns,
+        end,
+        credit.reserved_ns,
+        actual,
+    ];
+    for (field, value) in DEADLINE_DETAIL[1..].iter().zip(words) {
+        field.store(value, Ordering::Relaxed);
+    }
+    DEADLINE_DETAIL[0].store(2, Ordering::Release);
 }
 
 #[cold]
@@ -117,6 +166,7 @@ fn settle(
     credit: ControlCredit,
     started: u64,
     deadline_ns: u64,
+    instance: crate::smp::cpu_inventory::BootCpu,
     same_instance: impl Fn() -> bool,
 ) -> Option<(u64, u64, u64)> {
     let slot = usize::from(credit.cpu);
@@ -143,6 +193,7 @@ fn settle(
                     return failed(slot, Failure::Scheduler);
                 }
                 if end > deadline_ns {
+                    record_deadline_failure(credit, instance, deadline_ns, end, actual);
                     return failed(slot, Failure::Deadline);
                 }
                 Some((credit.started_ns, end, actual))
@@ -234,7 +285,7 @@ pub(super) fn step(slot: usize, epoch: u64) -> bool {
         let Some(credit) = pending.take() else {
             fatal(BUSINESS_FAULT);
         };
-        let result = settle(credit, started, deadline, same_instance);
+        let result = settle(credit, started, deadline, instance, same_instance);
         paid = result.map(|(_, _, actual)| actual);
         result
     };

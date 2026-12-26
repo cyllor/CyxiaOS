@@ -78,6 +78,15 @@ FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
 FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
 FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
 FAILURE_WORKER_REGISTERS_MAX_BYTES = 64 * 1024
+
+BUSINESS_RECEIPT_DETAIL_SYMBOL = "GENERAL_BUDGET_RECEIPT_DETAIL"
+BUSINESS_RETIRE_REASON_SYMBOL = "V020_SIGNED_BUSINESS_RETIRE_REASON"
+BUSINESS_RECEIPT_DETAIL_FILE = "failure-business-receipt-detail.bin"
+BUSINESS_RETIRE_REASON_FILE = "failure-business-retire-reason.bin"
+BUSINESS_RECEIPT_DETAIL_BYTES = 256
+BUSINESS_RETIRE_REASON_BYTES = 32
+BUSINESS_RECEIPT_FIELDS = ("wall_ns", "exit_margin_ns", "deadline_word", "cost_ns",
+                           "setup_ns", "before_settle_ns", "entered_word", "failed_word")
 CONSOLE_TURN_OBSERVATION_SYMBOL = "V0303_CONSOLE_TURN_OBSERVATION"
 CONSOLE_TURN_OBSERVATION_FILE = "failure-console-turn-observation.bin"
 BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
@@ -328,6 +337,200 @@ def capture_stopped_worker_registers(qmp, output, cpus):
             observation["register_format_valid"] = True
     except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError, AttributeError) as error:
         errors[key] = str(error)[:1024]
+    return observations, errors
+
+
+
+def decode_business_receipt_detail(raw):
+    """Decode the existing worker receipt array as a stopped diagnostic only."""
+    require(len(raw) == BUSINESS_RECEIPT_DETAIL_BYTES,
+            "unexpected business receipt detail extent")
+    words = struct.unpack("<32Q", raw)
+    rows = []
+    for cpu_slot in range(4):
+        row = dict(zip(BUSINESS_RECEIPT_FIELDS, words[cpu_slot * 8:(cpu_slot + 1) * 8], strict=True))
+        require(row["entered_word"] in (0, 1) and row["failed_word"] in (0, 1),
+                "invalid business receipt detail flag")
+        rows.append({"cpu_slot": cpu_slot, **row})
+    return {"authoritative": False, "recorded": any(words),
+            "snapshot_may_straddle_publication": True,
+            "static_bytes": BUSINESS_RECEIPT_DETAIL_BYTES,
+            "source_layout": "signed_business.rs:GENERAL_BUDGET_RECEIPT_DETAIL; settlement_finish.rs:finish",
+            "deadline_word_unit": "SOURCE_DEPENDENT_UNINTERPRETED", "rows": rows}
+
+
+def decode_business_retire_reason(raw):
+    require(len(raw) == BUSINESS_RETIRE_REASON_BYTES,
+            "unexpected business retire reason extent")
+    words = struct.unpack("<4Q", raw)
+    return {"authoritative": False, "recorded": any(words),
+            "snapshot_may_straddle_publication": True,
+            "static_bytes": BUSINESS_RETIRE_REASON_BYTES,
+            "source_layout": "signed_business.rs:RETIRE_REASON",
+            "rows": [{"cpu_slot": slot, "reason_word": word} for slot, word in enumerate(words)]}
+
+
+def capture_failure_business_observations(elf, parsed, capture):
+    """Optional exact-ELF worker records; only used after the guest failed and stopped."""
+    observations, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, filename, extent, decoder in (
+            (BUSINESS_RECEIPT_DETAIL_SYMBOL, BUSINESS_RECEIPT_DETAIL_FILE,
+             BUSINESS_RECEIPT_DETAIL_BYTES, decode_business_receipt_detail),
+            (BUSINESS_RETIRE_REASON_SYMBOL, BUSINESS_RETIRE_REASON_FILE,
+             BUSINESS_RETIRE_REASON_BYTES, decode_business_retire_reason)):
+        try:
+            linked = name
+            if name == BUSINESS_RECEIPT_DETAIL_SYMBOL:
+                names = set(re.findall(
+                    rb"\x00(_ZN12cyxia_kernel3smp10production15signed_business29GENERAL_BUDGET_RECEIPT_DETAIL17h[0-9a-f]{16}E)(?=\x00)",
+                    elf))
+                if not names:
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
+                    continue
+                require(len(names) == 1, "ambiguous business receipt detail symbol spelling")
+                linked = names.pop().decode("ascii")
+            try:
+                location = symbol(elf, linked, loads)
+            except ValueError as error:
+                if name == BUSINESS_RETIRE_REASON_SYMBOL and str(error) == "missing symbol " + linked:
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
+                    continue
+                raise
+            require(type(location["size"]) is int and location["size"] == extent
+                    and type(location["va"]) is int and location["va"] % 8 == 0
+                    and type(location["pa"]) is int and location["pa"] % 8 == 0,
+                    "unexpected optional business observation extent/alignment")
+            location = terminal_mapped_range(loads, location, extent, linked, flags=6)
+            raw = capture(filename, location)
+            observations[name] = {"authoritative": False, "linked_symbol": linked,
+                                  "elf_sha256": sha256(elf).hexdigest(), "location": location,
+                                  "file": filename, "bytes": len(raw),
+                                  "sha256": sha256(raw).hexdigest(), "complete": len(raw) == extent}
+            require(len(raw) == extent, "partial optional business observation")
+            observations[name]["observation"] = decoder(raw)
+        except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+            errors[name] = str(error)
+    return observations, errors
+
+
+ROLE_FAILURE_SYMBOL = "V040_ROLE_FAILURE"
+ROLE_FAILURE_FILE = "failure-role-worker-reasons.bin"
+ROLE_FAILURE_BYTES = 32
+ROLE_HANDOFF_SYMBOL = "V040_ROLE_HANDOFF"
+ROLE_HANDOFF_FILE = "failure-role-handoff-counters.bin"
+ROLE_HANDOFF_BYTES = 280
+ROLE_DEADLINE_SYMBOL = "V040_ROLE_DEADLINE_DETAIL"
+ROLE_DEADLINE_FILE = "failure-role-deadline-detail.bin"
+ROLE_DEADLINE_BYTES = 112
+ROLE_DEADLINE_MAGIC = 0x43595852444C3031
+
+
+def decode_role_deadline_observation(raw):
+    """First-latched late-settlement tuple; not a cause or terminal proof."""
+    require(len(raw) == ROLE_DEADLINE_BYTES, "unexpected role deadline extent")
+    words = struct.unpack("<14Q", raw)
+    state = words[0]
+    info = {"authoritative": False, "first_fault_proof": False,
+            "causal_phase_proof": False, "static_bytes": ROLE_DEADLINE_BYTES,
+            "source_layout": "signed_business/role_worker.rs:DEADLINE_DETAIL",
+            "publication_state": state, "recorded": False}
+    if state == 0:
+        require(not any(words), "unpublished role deadline tuple is not zero")
+        return {**info, "capture_status": "UNRECORDED"}
+    if state == 1:
+        return {**info, "capture_status": "INCOMPLETE_PUBLICATION"}
+    require(state == 2 and words[1] == ROLE_DEADLINE_MAGIC and words[2] == 1,
+            "unsupported role deadline record")
+    require(1 <= words[3] < 4 and words[10] > words[9] and words[11] > words[10]
+            and words[12] > 0 and 0 < words[13] <= words[11] - words[9],
+            "invalid published role deadline tuple")
+    names = ("cpu_slot", "boot_cpu_topology", "boot_cpu_generation",
+             "credit_sequence", "credit_core_generation", "credit_window",
+             "credit_started_ns", "deadline_ns", "pre_completion_end_ns",
+             "reserved_cpu_ns", "accepted_actual_cpu_ns")
+    return {**info, "capture_status": "PUBLISHED", "recorded": True,
+            "raw_words": list(words), **dict(zip(names, words[3:])),
+            "wall_late_ns": words[11] - words[10]}
+
+
+def decode_role_failure_observation(raw):
+    """Existing per-physical-slot failure-only stores; not first-latched."""
+    require(len(raw) == ROLE_FAILURE_BYTES, "unexpected role failure extent")
+    words = struct.unpack("<4Q", raw)
+    reason_labels = ("UNRECORDED", "Instance", "Clock", "Scheduler",
+                     "Deadline", "Gate", "Execution")
+    require(all(word < len(reason_labels) for word in words),
+            "unsupported role worker failure word")
+    return {"authoritative": False, "first_fault_proof": False,
+            "recorded": any(words), "static_bytes": ROLE_FAILURE_BYTES,
+            "source_layout": "signed_business/role_worker.rs:FAILURE",
+            "zero_does_not_exclude_other_fatal_paths": True,
+            "rows": [{"cpu_slot": slot, "reason_word": word, "label": reason_labels[word]}
+                     for slot, word in enumerate(words)]}
+
+
+def decode_role_handoff_observation(raw):
+    """Existing relaxed counters, not an atomic transaction or acceptance proof."""
+    require(len(raw) == ROLE_HANDOFF_BYTES, "unexpected role handoff extent")
+    words = struct.unpack("<35Q", raw)
+    return {
+        "authoritative": False, "recorded": any(words),
+        "consistent_snapshot_proof": False,
+        "role_handoff_or_qualification_proof": False,
+        "source_layout": "signed_resident/role_handoff.rs:COUNTS",
+        "static_bytes": ROLE_HANDOFF_BYTES, "raw_words": list(words),
+        "published_offers": words[0], "withdrawals": words[1],
+        "merged_remote_paid_receipts": words[2], "returned_endpoint_results": words[3],
+        "architectural_entries_by_slot": list(words[4:8]),
+        "architectural_captures_by_slot": list(words[8:12]),
+        "settled_actor_cpu_ns_by_slot": list(words[12:16]),
+        "zero_answer_endpoint_results_by_slot": list(words[16:20]),
+        "local_settled_grants": words[20],
+        "remote_context_grants_by_slot": list(words[21:25]),
+        "remote_returns_by_slot": list(words[25:29]),
+        "successful_nonempty_sends_by_slot": list(words[29:33]),
+        "remote_preflight_denials": words[33],
+        "remote_endpoint_turns_without_answer": words[34],
+    }
+
+
+def capture_failure_role_observations(elf, parsed, capture):
+    """Only inspect the exact exported statics in the failed stopped ELF."""
+    observations, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, filename, extent, decoder in (
+            (ROLE_FAILURE_SYMBOL, ROLE_FAILURE_FILE, ROLE_FAILURE_BYTES,
+             decode_role_failure_observation),
+            (ROLE_HANDOFF_SYMBOL, ROLE_HANDOFF_FILE, ROLE_HANDOFF_BYTES,
+             decode_role_handoff_observation),
+            (ROLE_DEADLINE_SYMBOL, ROLE_DEADLINE_FILE, ROLE_DEADLINE_BYTES,
+             decode_role_deadline_observation)):
+        try:
+            try:
+                location = symbol(elf, name, loads)
+            except ValueError as error:
+                if str(error) == "missing symbol " + name:
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
+                    continue
+                raise
+            require(type(location["size"]) is int and location["size"] == extent
+                    and type(location["va"]) is int and location["va"] % 8 == 0
+                    and type(location["pa"]) is int and location["pa"] % 8 == 0,
+                    "unexpected optional role observation extent/alignment")
+            location = terminal_mapped_range(loads, location, extent, name, flags=6)
+            raw = capture(filename, location)
+            observations[name] = {"authoritative": False, "linked_symbol": name,
+                                  "elf_sha256": sha256(elf).hexdigest(), "location": location,
+                                  "file": filename, "bytes": len(raw),
+                                  "sha256": sha256(raw).hexdigest(), "complete": len(raw) == extent}
+            require(len(raw) == extent, "partial optional role observation")
+            observations[name]["observation"] = decoder(raw)
+        except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+            errors[name] = str(error)[:1024]
     return observations, errors
 
 
@@ -1326,6 +1529,12 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     if registers or register_errors:
                         result["failure_worker_registers"] = registers
                         result["failure_worker_register_capture_errors"] = register_errors
+                    business, business_errors = capture_failure_business_observations(elf, parsed, capture_stack)
+                    result["failure_business_observations"] = business
+                    result["failure_business_observation_errors"] = business_errors
+                    roles, role_errors = capture_failure_role_observations(elf, parsed, capture_stack)
+                    result["failure_role_observations"] = roles
+                    result["failure_role_observation_errors"] = role_errors
             finally:
                 qmp.deadline = previous
 
