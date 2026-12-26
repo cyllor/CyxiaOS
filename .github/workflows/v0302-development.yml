@@ -53,6 +53,7 @@ jobs:
             2>&1 | tee artifacts/v0302-host/workspace.log
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest \
             tools.test_v0303_ci_efficiency \
+            tests.host.test_ci_pinned_inputs \
             tests.host.test_native_build_parallel_ci tests.host.test_native_dynamic_parallel_ci \
             tests.host.test_realtime_parallel_ci \
             tools.test_os_signal_restart tools.test_os_x86 tools.test_verify_v0302_x86 tools.test_verify_v020_resident \
