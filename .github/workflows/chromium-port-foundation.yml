@@ -2,7 +2,7 @@ name: Chromium port foundation
 
 on:
   push:
-    branches: ['ci/resume-content-shell-3d694279-j10']
+    branches: ['work/v0.4.0-20261225']
     paths:
       - 'ports/chromium/**'
       - 'Cargo.toml'

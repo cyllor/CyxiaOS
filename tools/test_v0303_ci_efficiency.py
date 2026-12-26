@@ -128,6 +128,76 @@ class Workflows(unittest.TestCase):
         self.assertIn("github.event_name == 'push' && steps.sdk-inputs.outputs.cache-hit != 'true'", text)
         self.assertEqual(text.count("path: artifacts/chromium-sdk/inputs"), 2)
 
+    def test_v040_native_workflows_route_postmerge_push_to_current_main(self):
+        main = "'work/v0.4.0-20261225'"
+        historical = "'ci/resume-content-shell-3d694279-j10'"
+        for name in ("native-dynamic-sdk", "native-owner-executors", "linux-process-native",
+                     "chromium-port-foundation", "chromium-runtime-sdk"):
+            with self.subTest(name=name):
+                text = (WORKFLOWS / (name + ".yml")).read_text()
+                # A comment may precede the branch line; inspect actual push
+                # indentation rather than assuming the first line.
+                push = re.split(r"(?m)^  [a-z_]+:", text.split("\n  push:\n", 1)[1], 1)[0]
+                branch_line, = re.findall(r"(?m)^    branches: .*", push)
+                self.assertIn(main, branch_line)
+                self.assertNotIn(historical, branch_line)
+
+    def test_v040_explicit_source_and_artifacts_bind_same_merge(self):
+        # The historical topic PR branch may keep its own head binding.
+        # For the V0.4 main, use the actual GitHub merge commit everywhere.
+        source = ("(github.event_name == 'pull_request' && "
+                  "github.base_ref != 'work/v0.4.0-20261225' && "
+                  "github.event.pull_request.head.sha) || github.sha")
+        hosted_source = ("(github.event_name == 'pull_request' && "
+                         "(github.base_ref != 'work/v0.4.0-20261225' || "
+                         "github.event.pull_request.head.repo.full_name != github.repository) && "
+                         "github.event.pull_request.head.sha) || github.sha")
+        for name, expected_source, count in (("native-dynamic-sdk", source, 12),
+                                              ("native-owner-executors", hosted_source, 8),
+                                              ("chromium-runtime-sdk", hosted_source, 3)):
+            with self.subTest(name=name):
+                text = (WORKFLOWS / (name + ".yml")).read_text()
+                self.assertEqual(text.count(expected_source), count)
+                self.assertEqual(text.count("github.event.pull_request.head.sha"), count)
+                self.assertNotIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", text)
+        for name in ("linux-process-native", "chromium-port-foundation"):
+            text = (WORKFLOWS / (name + ".yml")).read_text()
+            self.assertNotIn("github.event.pull_request.head.sha", text)
+            self.assertIn("git rev-parse HEAD HEAD^{tree}", text)
+
+    def test_v040_dynamic_gate_admits_same_repo_pr_and_keeps_runner_isolated(self):
+        text = (WORKFLOWS / "native-dynamic-sdk.yml").read_text()
+        jobs = job_bodies(text)
+        same_repo_main = ("github.base_ref == 'work/v0.4.0-20261225' && "
+                          "github.event.pull_request.head.repo.full_name == github.repository")
+        legacy_exclusion = ("github.base_ref != 'work/v0.4.0-20261225' && "
+                            "github.base_ref != 'ci/resume-content-shell-3d694279-j10' && "
+                            "(github.head_ref")
+        main_push = ("github.event_name == 'push' && "
+                     "github.ref == 'refs/heads/work/v0.4.0-20261225'")
+        for name in ("host-contracts", "runtime-inputs", "qemu-inputs", "native-cases", "dynamic-sdk"):
+            with self.subTest(name=name):
+                gate, = re.findall(r"(?m)^    if: .*", jobs[name])
+                self.assertIn(main_push, gate)
+                self.assertIn(same_repo_main, gate)
+                self.assertIn(legacy_exclusion, gate)
+        self.assertIn("always() &&", jobs["dynamic-sdk"])
+        self.assertIn("needs: [host-contracts, runtime-inputs, qemu-inputs, native-cases]", jobs["dynamic-sdk"])
+        runner, = re.findall(r"(?m)^    runs-on: .*cyxia-timing-ubuntu24.*", text)
+        # A V0.4 push does not inherit authorization for the historical host.
+        self.assertIn("github.event_name == 'push'", runner)
+        self.assertIn("github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10'", runner)
+        self.assertIn("vars.CYXIA_TIMING_READY == 'true'", runner)
+        self.assertTrue(runner.endswith("|| 'ubuntu-24.04' }}"))
+
+    def test_v040_owner_cache_save_remains_trusted_push_only(self):
+        text = (WORKFLOWS / "native-owner-executors.yml").read_text()
+        guards = re.findall(r"(?m)^        if: .*cache-hit != 'true'.*", text)
+        branch_guards = [guard for guard in guards if "github.ref ==" in guard]
+        self.assertEqual(len(branch_guards), 3)
+        for guard in branch_guards:
+            self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/work/v0.4.0-20261225'", guard)
+
 
 class UbuntuDependencyInputs(unittest.TestCase):
     """Execute the real shell helper with offline package-manager endpoints."""

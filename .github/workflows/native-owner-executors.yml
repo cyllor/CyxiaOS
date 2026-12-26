@@ -2,7 +2,7 @@ name: Native owner executors
 
 on:
   push:
-    branches: ['work/v0303-group-*', 'work/v0303-native-owner-*', 'ci/resume-content-shell-3d694279-j10']
+    branches: ['work/v0303-group-*', 'work/v0303-native-owner-*', 'work/v0.4.0-20261225']
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -197,7 +197,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/cargo-cache
       - uses: ./.github/actions/native-fixture-tools
@@ -206,7 +206,7 @@ jobs:
       - name: Pin the actual source and Rust compiler
         id: toolchain
         env:
-          EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}
         run: |
           set -euo pipefail
           mkdir -p artifacts/native-owner-host
@@ -331,7 +331,7 @@ jobs:
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
-          name: native-owner-host-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          name: native-owner-host-${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
           path: artifacts/native-owner-host/
           if-no-files-found: error
           retention-days: 14
@@ -340,14 +340,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}
     outputs:
       artifact: ${{ steps.source.outputs.artifact }}
       manifest: ${{ steps.verify.outputs.manifest }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - name: Bind shared inputs to the checked-out source and producer attempt
         id: source
@@ -400,13 +400,13 @@ jobs:
           manifest=$(python3 -B tools/native_owner_ci_inputs.py verify)
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
       - name: Save the verified QEMU build from integration
-        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10' && steps.qemu.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0.4.0-20261225' && steps.qemu.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/native-owner-inputs/qemu
           key: ${{ steps.qemu.outputs.cache-primary-key }}
       - name: Save verified Clang from integration
-        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10' && steps.clang.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0.4.0-20261225' && steps.clang.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/native-owner-inputs/clang.tar.xz
@@ -427,13 +427,13 @@ jobs:
       matrix:
         case: [jit, jit-tombstone, runtime-fork, runtime-fork-vm, runtime-arena, runtime-epoll, runtime-thread, runtime-continuation, runtime-parallel, provider, provider-dynamic, runtime-linux-fork, runtime-vfork, runtime-vfork-exec]
     env:
-      EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/cargo-cache
       - name: Bind source and verify the orchestration rejection paths
@@ -501,7 +501,7 @@ jobs:
           shutil.copyfile(root / 'cxx-sources/cxx-source-receipt.json', evidence / 'provider-cxx-sources.json')
           PY
       - name: Save only verified sysroot and C++ archives from one provider
-        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/resume-content-shell-3d694279-j10' && matrix.case == 'provider' && steps.provider.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/work/v0.4.0-20261225' && matrix.case == 'provider' && steps.provider.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: ${{ runner.temp }}/native-owner-provider/inputs
@@ -597,7 +597,7 @@ jobs:
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         if: always()
         with:
-          name: native-owner-${{ matrix.case }}-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          name: native-owner-${{ matrix.case }}-${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
           # Keep the actual QEMU, PUBLIC inputs, kernel, reports and UART/QMP.
           # On failure the original disks remain untouched and their .raw.gz
           # copies plus uncompressed byte counts/digests are retained as well.
