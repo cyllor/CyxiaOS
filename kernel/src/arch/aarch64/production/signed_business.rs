@@ -2418,7 +2418,7 @@ fn park() -> ! {
 fn sleep_until(deadline_ns: u64, before_publication: bool) {
     let frequency = timer::frequency();
     if frequency == 0 {
-        return;
+        fatal(BUSINESS_FAULT);
     }
     let ticks = (u128::from(deadline_ns) * u128::from(frequency)).div_ceil(1_000_000_000);
     if let Ok(deadline) = u64::try_from(ticks) {
@@ -2466,6 +2466,8 @@ fn sleep_until(deadline_ns: u64, before_publication: bool) {
             cpu::disable_timer();
         }
         armed.store(false, Ordering::Relaxed);
+    } else {
+        fatal(BUSINESS_FAULT);
     }
 }
 
