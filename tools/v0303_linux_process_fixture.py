@@ -21,6 +21,7 @@ import tempfile
 import time
 
 from elf64 import decode, require, symbol
+from scratch_first_error_observation import capture_scratch_first_error
 from package_v020_file_volume import prepare as prepare_volume
 from test_v020_signed_scratch_vector import LABEL, sign_scratch_fixture, unsigned_bytes
 from verify_ed25519 import signature as verify_signature
@@ -1570,6 +1571,9 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     roles, role_errors = capture_failure_role_observations(elf, parsed, capture_stack)
                     result["failure_role_observations"] = roles
                     result["failure_role_observation_errors"] = role_errors
+                    first_error, first_error_errors = capture_scratch_first_error(elf, qmp, capture_stack)
+                    result["failure_scratch_first_error"] = first_error
+                    result["failure_scratch_first_error_capture_errors"] = first_error_errors
             finally:
                 qmp.deadline = previous
 
