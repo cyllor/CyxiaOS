@@ -422,6 +422,38 @@ ROLE_FAILURE_BYTES = 32
 ROLE_HANDOFF_SYMBOL = "V040_ROLE_HANDOFF"
 ROLE_HANDOFF_FILE = "failure-role-handoff-counters.bin"
 ROLE_HANDOFF_BYTES = 280
+ROLE_DEADLINE_SYMBOL = "V040_ROLE_DEADLINE_DETAIL"
+ROLE_DEADLINE_FILE = "failure-role-deadline-detail.bin"
+ROLE_DEADLINE_BYTES = 112
+ROLE_DEADLINE_MAGIC = 0x43595852444C3031
+
+
+def decode_role_deadline_observation(raw):
+    """First-latched late-settlement tuple; not a cause or terminal proof."""
+    require(len(raw) == ROLE_DEADLINE_BYTES, "unexpected role deadline extent")
+    words = struct.unpack("<14Q", raw)
+    state = words[0]
+    info = {"authoritative": False, "first_fault_proof": False,
+            "causal_phase_proof": False, "static_bytes": ROLE_DEADLINE_BYTES,
+            "source_layout": "signed_business/role_worker.rs:DEADLINE_DETAIL",
+            "publication_state": state, "recorded": False}
+    if state == 0:
+        require(not any(words), "unpublished role deadline tuple is not zero")
+        return {**info, "capture_status": "UNRECORDED"}
+    if state == 1:
+        return {**info, "capture_status": "INCOMPLETE_PUBLICATION"}
+    require(state == 2 and words[1] == ROLE_DEADLINE_MAGIC and words[2] == 1,
+            "unsupported role deadline record")
+    require(words[3] < 4 and words[10] > words[9] and words[11] > words[10]
+            and words[12] > 0 and words[13] > 0,
+            "invalid published role deadline tuple")
+    names = ("cpu_slot", "boot_cpu_topology", "boot_cpu_generation",
+             "credit_sequence", "credit_core_generation", "credit_window",
+             "credit_started_ns", "deadline_ns", "pre_completion_end_ns",
+             "reserved_cpu_ns", "accepted_actual_cpu_ns")
+    return {**info, "capture_status": "PUBLISHED", "recorded": True,
+            "raw_words": list(words), **dict(zip(names, words[3:])),
+            "wall_late_ns": words[11] - words[10]}
 
 
 def decode_role_failure_observation(raw):
@@ -473,7 +505,9 @@ def capture_failure_role_observations(elf, parsed, capture):
             (ROLE_FAILURE_SYMBOL, ROLE_FAILURE_FILE, ROLE_FAILURE_BYTES,
              decode_role_failure_observation),
             (ROLE_HANDOFF_SYMBOL, ROLE_HANDOFF_FILE, ROLE_HANDOFF_BYTES,
-             decode_role_handoff_observation)):
+             decode_role_handoff_observation),
+            (ROLE_DEADLINE_SYMBOL, ROLE_DEADLINE_FILE, ROLE_DEADLINE_BYTES,
+             decode_role_deadline_observation)):
         try:
             try:
                 location = symbol(elf, name, loads)

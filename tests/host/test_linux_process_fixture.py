@@ -789,7 +789,10 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         reads = [(name, deadline, running) for command, name, deadline, _, running
                  in self.last_qmp_attempts if command == "pmemsave" and name in names]
         self.assertEqual(reads, [(name, elapsed + 5.0, False) for name in names])
-        for record in result["failure_role_observations"].values():
+        self.assertEqual(result["failure_role_observations"][fixture.ROLE_DEADLINE_SYMBOL]["capture_status"],
+                         "NOT_LINKED_IN_EXACT_ELF")
+        for name in (fixture.ROLE_FAILURE_SYMBOL, fixture.ROLE_HANDOFF_SYMBOL):
+            record = result["failure_role_observations"][name]
             self.assertTrue(record["complete"])
             self.assertFalse(record["observation"]["recorded"])
         self.assertNotIn("cont", [command for command, _ in commands])
@@ -1510,7 +1513,7 @@ class RoleHandoffCaptureTests(unittest.TestCase):
         if bad_failure:
             fail = struct.pack("<4Q", 0, 99, 0, 0)
         def lookup(elf, name, loads):
-            if missing == name:
+            if missing == name or name == fixture.ROLE_DEADLINE_SYMBOL:
                 raise ValueError("missing symbol " + name)
             offset = fail_offset if name == self.FAILURE else 0xB200
             return {"va": same_va + offset, "pa": same_pa + offset,
@@ -1532,7 +1535,9 @@ class RoleHandoffCaptureTests(unittest.TestCase):
         fail, handoff = self.inputs()
         self.assertEqual(obs[self.FAILURE]["sha256"], sha256(fail).hexdigest())
         self.assertEqual(obs[self.HANDOFF]["sha256"], sha256(handoff).hexdigest())
-        for record in obs.values():
+        self.assertEqual(obs[fixture.ROLE_DEADLINE_SYMBOL]["capture_status"], "NOT_LINKED_IN_EXACT_ELF")
+        for name in (self.FAILURE, self.HANDOFF):
+            record = obs[name]
             self.assertTrue(record["complete"])
             self.assertFalse(record["authoritative"])
             self.assertEqual(record["elf_sha256"], sha256(b"exact-role-elf").hexdigest())
@@ -1553,6 +1558,54 @@ class RoleHandoffCaptureTests(unittest.TestCase):
         self.assertFalse(obs[self.HANDOFF]["complete"])
         self.assertNotIn("observation", obs[self.FAILURE])
         self.assertNotIn("observation", obs[self.HANDOFF])
+
+    def test_role_deadline_first_latched_record_and_partial_publication(self):
+        words = [2, fixture.ROLE_DEADLINE_MAGIC, 1, 1, 4, 12, 77, 9, 1,
+                 100, 5100, 5200, 2000, 300]
+        pack = lambda row: struct.pack("<14Q", *row)
+        result = fixture.decode_role_deadline_observation(pack(words))
+        self.assertTrue(result["recorded"])
+        self.assertFalse(result["authoritative"])
+        self.assertFalse(result["first_fault_proof"])
+        self.assertFalse(result["causal_phase_proof"])
+        self.assertEqual(result["wall_late_ns"], 100)
+        self.assertEqual(result["accepted_actual_cpu_ns"], 300)
+        self.assertEqual(result["credit_sequence"], 77)
+        self.assertEqual(fixture.decode_role_deadline_observation(bytes(112))["capture_status"],
+                         "UNRECORDED")
+        incomplete = words.copy(); incomplete[0] = 1
+        result = fixture.decode_role_deadline_observation(pack(incomplete))
+        self.assertEqual(result["capture_status"], "INCOMPLETE_PUBLICATION")
+        self.assertFalse(result["recorded"])
+        self.assertNotIn("wall_late_ns", result)
+        for index, value in ((0, 0), (0, 3), (1, 0), (2, 2), (3, 4),
+                             (9, 5100), (11, 5100), (12, 0), (13, 0)):
+            with self.subTest(index=index, value=value):
+                bad = words.copy(); bad[index] = value
+                with self.assertRaises(ValueError):
+                    fixture.decode_role_deadline_observation(pack(bad))
+        with self.assertRaises(ValueError):
+            fixture.decode_role_deadline_observation(bytes(111))
+
+    def test_role_deadline_symbol_capture_valid_and_partial_independent(self):
+        parsed, _ = TerminalDiagnosticTests.layout()
+        load = parsed["segments"][0]
+        words = [2, fixture.ROLE_DEADLINE_MAGIC, 1, 1, 4, 12, 77, 9, 1,
+                 100, 5100, 5200, 2000, 300]
+        raw = struct.pack("<14Q", *words)
+        def lookup(elf, name, loads):
+            if name != fixture.ROLE_DEADLINE_SYMBOL:
+                raise ValueError("missing symbol " + name)
+            return {"va": load["va"] + 0xB000, "pa": load["pa"] + 0xB000, "size": 112}
+        for data in (raw, raw[:-8]):
+            with self.subTest(extent=len(data)), patch.object(fixture, "symbol", side_effect=lookup):
+                observations, errors = fixture.capture_failure_role_observations(
+                    b"exact-deadline-elf", parsed, lambda filename, location: data)
+                record = observations[fixture.ROLE_DEADLINE_SYMBOL]
+                self.assertEqual(record["sha256"], sha256(data).hexdigest())
+                self.assertEqual(record["complete"], len(data) == 112)
+                self.assertEqual(bool(errors), len(data) != 112)
+                self.assertEqual("observation" in record, len(data) == 112)
 
 
 if __name__ == "__main__":
