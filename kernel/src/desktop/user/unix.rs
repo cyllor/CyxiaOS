@@ -169,7 +169,7 @@ pub(crate) mod browser_unix {
     type Files = cyxia_posix::Process<'static>;
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     const OFD_BANKS: usize = if cfg!(feature = "fusion-chromium-internet") {
-        8
+        12
     } else {
         5
     };

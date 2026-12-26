@@ -38,7 +38,7 @@ pub(super) fn entropy(pid: u64) -> Result<(u64, usize)> {
     let bounds = [0usize, 24576, 32768, 40960, 49152, 65536];
     #[cfg(feature = "fusion-chromium-internet")]
     let bounds = [
-        0usize, 24576, 32768, 40960, 49152, 53248, 57344, 61440, 65536,
+        0usize, 16384, 20480, 24576, 32768, 36864, 40960, 45056, 49152, 53248, 57344, 61440, 65536,
     ];
     let i = owner::ACTORS.iter().position(|&p| p == pid).ok_or(-13i64)?;
     Ok((bounds[i] as u64, bounds[i + 1]))

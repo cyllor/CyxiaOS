@@ -466,6 +466,12 @@ impl Process<'_> {
         self.p.fd.fill(None);
         self.p.display.fill(false);
         self.p.descriptions.fill(0);
-        self.p.owner.record_exit(root, code)
+        self.p.owner.record_exit(root, code)?;
+        #[cfg(feature = "fusion-chromium-internet")]
+        if owner::renderer(self.p.owner.pid) {
+            // The exit receipt outlives the mappings. Do not recycle the PID.
+            self.vm.finish();
+        }
+        Ok(())
     }
 }

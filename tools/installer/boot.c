@@ -88,9 +88,9 @@ Status efi_main(void *image, System *sys) {
         return fail(sys, EFI_ERROR(9));
     }
 #if defined(FUSION_COSMIC) && defined(FUSION_CHROMIUM_INTERNET)
-    // Dedicated non-overlapping private banks for four renderers.
-    uint64_t renderer_base = 0x158000000ULL;
-    if (boot->allocate_pages(2, 2, 4 * 40960, &renderer_base)) {
+    // One dynamic private frame pool for all Fusion renderers.
+    uint64_t renderer_base = 0x144000000ULL;
+    if (boot->allocate_pages(2, 2, 960 * 256, &renderer_base)) {
         SAY("CyxiaOS: renderer memory unavailable.\r\n");
         return fail(sys, EFI_ERROR(9));
     }

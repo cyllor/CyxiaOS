@@ -14,6 +14,9 @@ mod clock {
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/ipc.rs"]
 mod ipc;
 #[cfg(feature = "fusion-chromium-internet")]
+#[path = "../../kernel/src/arch/aarch64/smp/browser_start/renderer_frames.rs"]
+mod renderer_frames;
+#[cfg(feature = "fusion-chromium-internet")]
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/session.rs"]
 mod session;
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/owner.rs"]
@@ -466,7 +469,7 @@ fn fork_handoff_pins_generations_and_delivers_only_the_renderers_real_pid() {
 fn renderer_launch_slots_are_bounded_and_not_replayed() {
     let (mut parent, mut message) = request(owner::CHILD, 2, RENDERER);
     let expected = if cfg!(feature = "fusion-chromium-internet") {
-        4
+        8
     } else {
         1
     };
@@ -899,6 +902,21 @@ fn canonical_role_arguments_bind_only_the_signed_image_and_exact_keys() {
         };
         let validate = |args: &[&str]| check(args, Snapshot::Default);
         validate(&args).unwrap();
+        // Only a Fusion renderer may carry Chromium's New Tab Page marker.
+        let mut ntp = args.clone();
+        ntp.push("--ntp-process");
+        assert_eq!(
+            validate(&ntp).is_ok(),
+            role == 2 && cfg!(feature = "fusion-chromium-internet"),
+            "NTP marker for role {role}"
+        );
+        ntp.push("--ntp-process");
+        assert!(validate(&ntp).is_err());
+        for invalid in ["--ntp-process=1", "--ntp-process-extra"] {
+            let mut changed = args.clone();
+            changed.push(invalid);
+            assert!(validate(&changed).is_err());
+        }
         if role == 4 {
             check(&args, Snapshot::Context).unwrap();
         } else {

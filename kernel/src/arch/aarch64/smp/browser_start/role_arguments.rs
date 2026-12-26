@@ -47,7 +47,7 @@ fn allowed(role: u64, snapshot: Snapshot, key: &[u8], val: Option<&[u8]>) -> boo
         #[cfg(feature = "fusion-chromium-internet")]
         (b"disable-features", Some(b"AudioServiceOutOfProcess,ConditionallySkipGpuChannelFlush,PassHistogramSharedMemoryOnLaunch,PreloadTopChromeWebUI,SpareRendererForSitePerProcess,V8Maglev,V8MemoryReducer,V8OptimizeJavascript,V8Sparkplug,V8Turbofan"))=>true,
         #[cfg(feature = "fusion-chromium-internet")]
-        (b"disable-extensions", None) => role == 2,
+        (b"disable-extensions" | b"ntp-process", None) => role == 2,
         (b"gpu-recent-crash-count", Some(b"0")) => role == 4,
         (b"gpu-preferences", Some(v)) => {
             role == 4

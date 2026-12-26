@@ -276,7 +276,7 @@ impl Vm {
                 };
                 let pa = unsafe { pte.read_volatile() } & PA;
                 if pa != 0 {
-                    if !(self.pool()..self.pool_end()).contains(&pa) {
+                    if !self.owns_private(pa) {
                         return Err(-13);
                     }
                     visit(self, va, pte, pa);

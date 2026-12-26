@@ -10,7 +10,9 @@ pub(super) const NETWORK: u64 = 448;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 pub(super) const RENDERER: u64 = 512;
 #[cfg(feature = "fusion-chromium-internet")]
-pub(super) const ACTORS: [u64; 8] = [PID, CHILD, GRAPHICS, NETWORK, RENDERER, 576, 640, 704];
+pub(super) const ACTORS: [u64; 12] = [
+    PID, CHILD, GRAPHICS, NETWORK, RENDERER, 576, 640, 704, 768, 832, 896, 960,
+];
 #[cfg(all(
     feature = "v0303-browser-wayland-selftest",
     not(feature = "fusion-chromium-internet")
@@ -52,7 +54,7 @@ pub(super) struct Registration {
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     resource_bound: bool,
     #[cfg(feature = "v0303-browser-wayland-selftest")]
-    launched: u8,
+    launched: u16,
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     exec: Option<roles::ExecBinding>,
     #[cfg(feature = "v0303-browser-wayland-selftest")]

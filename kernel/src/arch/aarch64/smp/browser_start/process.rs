@@ -740,11 +740,28 @@ impl Process<'_> {
         };
         let mut len = (b as usize).min(limit - self.p.random);
         if len == 0 && b > 0 {
-            // TEST-ONLY T14: BoringSSL in full Chrome consumes the 24 KiB
-            // browser entropy slice. Wrap the static pool for this manual
-            // test instead of returning EAGAIN.
-            self.p.random = 0;
-            len = (b as usize).min(limit);
+            // TEST-ONLY T14: BoringSSL in full Chrome can exhaust the
+            // browser entropy slice. Only the original offline manual
+            // test wraps the static pool instead of returning EAGAIN.
+            #[cfg(not(feature = "fusion-chromium-internet"))]
+            {
+                self.p.random = 0;
+                len = (b as usize).min(limit);
+            }
+            #[cfg(feature = "fusion-chromium-internet")]
+            {
+                // Refill only this actor's consumed slice from fresh boot bytes.
+                let (start, _) = role_runtime::entropy(self.p.owner.pid)?;
+                let size = limit - start as usize;
+                // SAFETY: CPU0 is between EL0 entries and this partition is
+                // exclusive to the current actor. No earlier read is in flight.
+                let dst = unsafe {
+                    core::slice::from_raw_parts_mut((HIGH + ENTROPY + start) as *mut u8, size)
+                };
+                crate::entropy::fill(dst).map_err(|_| -11i64)?;
+                self.p.random = start as usize;
+                len = (b as usize).min(size);
+            }
         }
         let buf = unsafe {
             core::slice::from_raw_parts((HIGH + ENTROPY + self.p.random as u64) as *const u8, len)

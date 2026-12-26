@@ -65,6 +65,7 @@ pub fn trace(line: &[u8]) -> bool {
             b"V5_MEMFD_GROW",
             b"V5_PIN_FULL",
             b"V5_PRIVATE_FULL",
+            b"V5_POOL_",
             b"V5_RESIZE_ERR",
             b"Chromium test finished.",
         ]
