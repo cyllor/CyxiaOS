@@ -2490,6 +2490,19 @@ impl Scheduler {
         layout: CpuLayout,
         now: u64,
     ) -> Result<(), Error> {
+        self.relocate_with_owner_transition(key, cpu, layout, now, false)
+    }
+
+    fn relocate_with_owner_transition(
+        &mut self,
+        key: ObjectKey,
+        cpu: usize,
+        layout: CpuLayout,
+        now: u64,
+        owner_transition: bool,
+    ) -> Result<(), Error> {
+        #[cfg(not(feature = "unified-cpu-pool"))]
+        let _ = owner_transition;
         let profile = self.profile;
         self.time(now)?;
         let i = self.thread(key)?;
@@ -2523,6 +2536,16 @@ impl Scheduler {
             || self.completion_slots & (1 << i) != 0
         {
             return Err(Error::Busy);
+        }
+        // A settled grant does not relinquish the persistent execution owner.
+        // Only the private, proof-checked owner transition may move it.
+        #[cfg(feature = "unified-cpu-pool")]
+        if !owner_transition
+            && self.owners[i].as_ref().is_some_and(|owner| {
+                owner.thread().id == key.id && owner.thread().generation == key.generation
+            })
+        {
+            return Err(Error::Unsupported);
         }
         self.roll(old, now)?;
         self.roll(cpu, now)?;
