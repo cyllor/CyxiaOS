@@ -47,6 +47,9 @@ pub trait InetBackend {
     fn accept(&mut self, listener: ConnId) -> Result<Option<ConnId>, Errno>;
     fn send(&mut self, id: ConnId, bytes: &[u8]) -> Result<usize, Errno>;
     fn recv(&mut self, id: ConnId, buf: &mut [u8]) -> Result<usize, Errno>;
+    fn peek(&mut self, _id: ConnId, _buf: &mut [u8]) -> Result<usize, Errno> {
+        Err(Errno::Opnotsupp)
+    }
     fn shutdown_write(&mut self, id: ConnId) -> Result<(), Errno>;
     fn close(&mut self, id: ConnId);
     fn local_address(&self, address: [u8; 4]) -> bool {
@@ -383,6 +386,11 @@ impl<B: InetBackend> InetSockets<B> {
     pub fn recv(&mut self, owner: u32, handle: Handle, buf: &mut [u8]) -> Result<usize, Errno> {
         let id = self.connected(owner, handle)?;
         self.backend.recv(id, buf)
+    }
+
+    pub fn peek(&mut self, owner: u32, handle: Handle, buf: &mut [u8]) -> Result<usize, Errno> {
+        let id = self.connected(owner, handle)?;
+        self.backend.peek(id, buf)
     }
 
     /// SOCK_DGRAM sendto: the endpoint is explicit, so no connect phase or

@@ -29,13 +29,27 @@ impl Process<'_> {
         let Some(file) = self.m.name(f.index).strip_prefix(NAME) else {
             return Ok(None);
         };
-        if !matches!(
+        let internet_font = cfg!(all(
+            feature = "v0303-desktop-chrome-selftest",
+            feature = "v0303-cosmic-net-internet"
+        )) && matches!(
             file,
-            b"/Arimo-Regular.ttf"
-                | b"/Arimo-Bold.ttf"
-                | b"/Tinos-Regular.ttf"
-                | b"/Cousine-Regular.ttf"
-        ) {
+            b"/CyxiaTestSC1.otf"
+                | b"/CyxiaTestSC2.otf"
+                | b"/CyxiaTestSC3.otf"
+                | b"/CyxiaTestSC4.otf"
+                | b"/CyxiaTestSC5.otf"
+                | b"/CyxiaTestSC6.otf"
+        );
+        if !internet_font
+            && !matches!(
+                file,
+                b"/Arimo-Regular.ttf"
+                    | b"/Arimo-Bold.ttf"
+                    | b"/Tinos-Regular.ttf"
+                    | b"/Cousine-Regular.ttf"
+            )
+        {
             return Ok(None);
         }
         let len = self.m.size(f.index) as usize;

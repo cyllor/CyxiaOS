@@ -12,7 +12,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from doctor import RUST_BIN, env
+from desktop_test_support import process_identity, thread_capacity
 from test_governance_billing_priority import function
 
 
@@ -25,16 +27,12 @@ def production_fixture():
                                usermem.index('pub const POOL_PAGES:')]
     receipt_capacity = spawn[spawn.index('#[cfg(feature = "cosmic-session")]'):
                              spawn.index('#[derive(Clone, Copy)]')]
-    thread_capacity = [line for line in threads.splitlines()
-                       if line.startswith('pub(super) const MAX_THREADS:')]
-    if len(thread_capacity) != 1:
-        raise ValueError('Ambiguous production thread capacity')
     collect = function(spawn, '    pub(super) fn collect_children(')
     source = (ROOT / 'tests/host/child_collection_harness.rs').read_text()
     return (source.replace('// PROCESS_CAPACITY', process_capacity)
         .replace('// RECEIPT_CAPACITY', receipt_capacity)
-        .replace('// THREAD_CAPACITY', thread_capacity[0])
-        .replace('// ERRNO', function(posix, 'pub enum Errno'))
+        .replace('// THREAD_CAPACITY', thread_capacity(threads))
+        .replace('// PROCESS_IDENTITY', process_identity())
         .replace('// USER_STATE', function(posix, 'pub enum UserState') + '\n' + function(posix, 'impl UserState'))
         .replace('// RECEIPT_TYPES', '#[derive(Clone, Copy)]\n' + function(spawn, 'struct Receipt')
                  + '\n' + function(spawn, 'pub(super) struct Children') + '\n' + function(spawn, 'impl Children'))

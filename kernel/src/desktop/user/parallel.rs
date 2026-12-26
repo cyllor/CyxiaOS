@@ -202,17 +202,7 @@ impl Runner {
             self.finish(fs, ledger, ipc, UserState::Fault, 139);
             return None;
         }
-        let (budget_ms, model) =
-            cyxia_ai_runtime::user_cpu_policy(self.thread.cpu_bound, competing.min(8))
-                .expect("bounded existing process quantum policy");
-        // The foreground services syscalls only after every dispatched peer
-        // returns. Extend an isolated desktop job's quantum, but preserve the
-        // model's interactive quantum when another process is ready to run.
-        let budget_ms = if cfg!(feature = "cosmic-session") && competing == 0 {
-            budget_ms * 8
-        } else {
-            budget_ms
-        };
+        let (budget_ms, model) = self.dispatch_quantum(competing);
         #[cfg(feature = "v0302-candidate")]
         let execution = self.start_execution(target)?;
         ai::record(AiDomain::CpuQuantum, |c| c.proposal(model));

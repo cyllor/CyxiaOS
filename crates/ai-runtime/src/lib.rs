@@ -844,6 +844,22 @@ pub fn session_process_memory_policy(free: u32, requested: u32) -> Result<(bool,
     Ok((score >= 0, SESSION_PROCESS_MODEL_ID))
 }
 
+/// The combined desktop has one fixed eight-page base request per process.
+/// Reuse the small memory model within its trained window. With this request
+/// its boundary matches the two-page reserve exactly, including the last slot.
+/// Other session grants (e.g. child receipts) keep their original policy.
+pub const DESKTOP_PROCESS_MODEL_ID: u64 = 0x200e;
+pub fn desktop_process_memory_policy(free: u32) -> Result<(bool, u64), Error> {
+    if free > SESSION_LEDGER_PAGES {
+        return Err(Error::Invalid);
+    }
+    let allowed = model::memory(
+        (free as usize).min(PAGES),
+        SESSION_PROCESS_BASE_GRANT as usize,
+    );
+    Ok((allowed, DESKTOP_PROCESS_MODEL_ID))
+}
+
 /// Anonymous user memory admission. Features are conservative 16-page units,
 /// within the separately trained 0..256 free / 1..128 request domain. This model
 /// has no authority to exceed actual capacity or per-process mapping limits.
@@ -959,6 +975,8 @@ pub fn user_cpu_policy(cpu_bound: bool, competing: usize) -> Result<(u64, u64), 
     Ok((if score >= 0 { 4 } else { 1 }, 0x3002))
 }
 
+pub const USER_STARVATION_MS: u64 = 100;
+
 #[derive(Clone, Copy, Debug)]
 pub struct UserCandidate {
     pub waiting_ms: u64,
@@ -1011,7 +1029,7 @@ fn rank_user_candidates(
     decay_cpu_work: bool,
 ) -> Option<UserDispatch> {
     let oldest = candidates.iter().flatten().map(|c| c.waiting_ms).max();
-    let guard = oldest.is_some_and(|age| age >= 100);
+    let guard = oldest.is_some_and(|age| age >= USER_STARVATION_MS);
     let mut best: Option<(usize, i32, u64)> = None;
     for (index, candidate) in candidates.iter().enumerate() {
         let Some(candidate) = candidate else {

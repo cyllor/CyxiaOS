@@ -17,6 +17,23 @@ mod ipc;
 mod media;
 #[path = "browser_start/owner.rs"]
 mod owner;
+
+// Reserve the bootstrap pair's interleaved TIDs below 384, then one
+// 64-ID bank per auxiliary actor. Thread creation enforces TASKS <= 63.
+#[cfg(any(feature = "v0303-browser-x11-selftest", feature = "v0303-browser-wayland-selftest"))]
+pub(crate) const RESERVED_TASK_IDS: core::ops::Range<u32> = {
+    let mut end = 384;
+    let mut i = 0;
+    while i < owner::ACTORS.len() {
+        let actor = owner::ACTORS[i];
+        assert!(actor >= owner::PID && actor < 0x1000_0000 - 64);
+        if actor + 64 > end {
+            end = actor + 64;
+        }
+        i += 1;
+    }
+    owner::PID as u32..end as u32
+};
 #[path = "browser_start/process.rs"]
 mod process;
 #[path = "browser_start/scratch.rs"]
@@ -130,7 +147,7 @@ pub(super) fn run(
         feature = "v0303-browser-x11-selftest",
         feature = "v0303-browser-wayland-selftest"
     ))]
-    pump: &mut impl FnMut() -> bool,
+    pump: &mut impl FnMut(bool) -> bool,
 ) -> ! {
     report("V5_BOOT", MEDIA, PRIVATE, END);
     seal_medium(info);
