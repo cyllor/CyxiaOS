@@ -18,6 +18,9 @@ use cyxia_posix::{
 #[cfg(feature = "full-os")]
 #[path = "user_heap/pool.rs"]
 mod pool;
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "user_heap/socket_pages.rs"]
+pub(crate) mod socket_pages;
 #[path = "user_heap/transaction.rs"]
 mod transaction;
 #[cfg(feature = "full-os")]

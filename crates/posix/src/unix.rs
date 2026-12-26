@@ -1,4 +1,4 @@
-//! Bounded pathname/abstract AF_UNIX/SOCK_STREAM mechanism, with no host OS or allocator.
+//! Bounded pathname/abstract AF_UNIX/SOCK_STREAM mechanism, with kernel-supplied storage.
 //!
 //! The kernel serializes calls, authenticates owners, authorizes pathname access
 //! and obtains AI admission before allocating endpoints, bindings or connections.
@@ -6,11 +6,14 @@
 //! already resolved canonical absolute byte strings; this namespace is not a VFS.
 //! No descriptor passing, dup or blocking waits are
 //! implemented. Check/register/wake for poll must be serialized by the kernel.
+mod pages;
 use crate::{
     Errno,
     credentials::{Credentials, PeerCredentials},
     epoll::{HUP, IN, OUT, RDHUP},
 };
+use pages::{DefaultStorage, Storage};
+pub use pages::{Page, Provider};
 #[cfg(feature = "browser-wayland-session")]
 mod introduction;
 #[cfg(feature = "browser-wayland-session")]
@@ -31,14 +34,18 @@ pub const ENDPOINTS: usize = 64;
 #[cfg(feature = "cosmic-applets-v1")]
 // v3 object profile: the NetworkManager shim needs headroom beyond the 128/64
 // v1/v2 pool (the nmrs connections are among these AF_UNIX connections).
-pub const ENDPOINTS: usize = 160;
+pub const ENDPOINTS: usize = if cfg!(feature = "fusion-chromium-internet") {
+    // Leave room for 32 additional local Mojo pairs alongside the desktop.
+    224
+} else {
+    160
+};
 #[cfg(not(feature = "large-memory"))]
 pub const CONNECTIONS: usize = ENDPOINTS / 2;
 #[cfg(all(feature = "large-memory", not(feature = "cosmic-applets-v1")))]
 pub const CONNECTIONS: usize = 32;
 #[cfg(feature = "cosmic-applets-v1")]
-// v3 object profile: 160 endpoints / 80 connections.
-pub const CONNECTIONS: usize = 80;
+pub const CONNECTIONS: usize = ENDPOINTS / 2;
 const _: () = assert!(ENDPOINTS <= 256);
 pub const BUFFER_BYTES: usize = 4096;
 pub const PATH_BYTES: usize = 108;
@@ -192,7 +199,7 @@ struct Endpoint {
 }
 struct Slot {
     generation: u64,
-    endpoint: Option<Endpoint>,
+    endpoint: Option<Page<Endpoint>>,
     wakes: u32,
     // The opt-in browser may keep its original reference until exec returns.
     // No second slot or new endpoint generation is created for that handoff.
@@ -234,7 +241,7 @@ pub(crate) struct RightsQueue {
     pub ticket: crate::ancillary::Ticket,
 }
 struct Stream {
-    bytes: [u8; BUFFER_BYTES],
+    bytes: Page<[u8; BUFFER_BYTES]>,
     head: usize,
     len: usize,
     sequence: u64,
@@ -242,9 +249,9 @@ struct Stream {
     marker_count: usize,
 }
 impl Stream {
-    const fn new() -> Self {
+    fn new(bytes: Page<[u8; BUFFER_BYTES]>) -> Self {
         Self {
-            bytes: [0; BUFFER_BYTES],
+            bytes,
             head: 0,
             len: 0,
             sequence: 0,
@@ -316,7 +323,12 @@ impl Stream {
         for marker in self.markers[..self.marker_count].iter().flatten() {
             sink(marker.ticket);
         }
-        *self = Self::new();
+        self.bytes.fill(0);
+        self.markers.fill(None);
+        self.marker_count = 0;
+        self.head = 0;
+        self.len = 0;
+        self.sequence = 0;
     }
 }
 struct Connection {
@@ -332,25 +344,37 @@ struct Connection {
     previously_used: bool,
 }
 impl Connection {
-    const fn new(names: [Option<Pathname>; 2], credentials: [PeerCredentials; 2]) -> Self {
-        Self {
-            names,
-            credentials,
-            open: [true; 2],
-            read_shutdown: [false; 2],
-            write_shutdown: [false; 2],
-            incoming: [const { Stream::new() }; 2],
-            #[cfg(feature = "browser-wayland-session")]
-            introduction: None,
-            #[cfg(feature = "browser-wayland-session")]
-            previously_used: false,
-        }
+    fn allocate(
+        storage: &Storage,
+        payer: u32,
+        names: [Option<Pathname>; 2],
+        credentials: [PeerCredentials; 2],
+    ) -> Result<Page<Self>, Errno> {
+        let stream = || (storage.ring)(payer, [0; BUFFER_BYTES]).map(Stream::new);
+        (storage.connection)(
+            payer,
+            Self {
+                names,
+                credentials,
+                open: [true; 2],
+                read_shutdown: [false; 2],
+                write_shutdown: [false; 2],
+                incoming: [stream()?, stream()?],
+                #[cfg(feature = "browser-wayland-session")]
+                introduction: None,
+                #[cfg(feature = "browser-wayland-session")]
+                previously_used: false,
+            },
+        )
     }
 }
 
 pub struct UnixSockets {
+    storage: Storage,
+    #[cfg(feature = "fusion-chromium-internet")]
+    quota: usize,
     endpoints: [Slot; ENDPOINTS],
-    connections: [Option<Connection>; CONNECTIONS],
+    connections: [Option<Page<Connection>>; CONNECTIONS],
     bindings: [Option<Binding>; ENDPOINTS],
     endpoint_limit: usize,
     connection_limit: usize,
@@ -362,7 +386,13 @@ impl Default for UnixSockets {
 }
 impl UnixSockets {
     pub const fn new() -> Self {
+        Self::with_provider::<DefaultStorage>()
+    }
+    pub const fn with_provider<P: Provider>() -> Self {
         Self {
+            storage: Storage::new::<P>(),
+            #[cfg(feature = "fusion-chromium-internet")]
+            quota: (ENDPOINTS + 3 * CONNECTIONS) * 3 / 4,
             endpoints: [const { Slot::new() }; ENDPOINTS],
             connections: [const { None }; CONNECTIONS],
             bindings: [None; ENDPOINTS],
@@ -428,7 +458,7 @@ impl UnixSockets {
             .ok_or(Errno::Overflow)?;
         Ok(Handle((generation << 8) | slot as u64))
     }
-    fn install(&mut self, handle: Handle, endpoint: Endpoint) {
+    fn install(&mut self, handle: Handle, endpoint: Page<Endpoint>) {
         let slot = &mut self.endpoints[handle.slot()];
         #[cfg(feature = "browser-wayland-session")]
         {
@@ -445,7 +475,7 @@ impl UnixSockets {
         if handle.generation() == 0 || slot.generation != handle.generation() {
             return Err(Errno::Badf);
         }
-        slot.endpoint.ok_or(Errno::Badf)
+        slot.endpoint.as_deref().copied().ok_or(Errno::Badf)
     }
     fn owned(&self, owner: u32, handle: Handle) -> Result<Endpoint, Errno> {
         let endpoint = self.live(handle)?;
@@ -485,7 +515,7 @@ impl UnixSockets {
     }
     fn wake_connection(&mut self, connection: usize, side: usize, mask: u32) {
         for slot in &mut self.endpoints {
-            if slot.endpoint.is_some_and(|endpoint| {
+            if slot.endpoint.as_deref().is_some_and(|endpoint| {
                 matches!(
                     endpoint.kind,
                     Kind::Connected { connection: c, side: s }
@@ -512,8 +542,10 @@ impl UnixSockets {
         }
         let slot = self.free_endpoint(None)?;
         let handle = self.fresh_handle(slot)?;
-        self.install(
-            handle,
+        #[cfg(feature = "fusion-chromium-internet")]
+        self.charge(owner, 1, 0)?;
+        let endpoint = (self.storage.endpoint)(
+            owner,
             Endpoint {
                 owner,
                 actor: credentials.pid,
@@ -522,7 +554,8 @@ impl UnixSockets {
                 name: None,
                 kind: Kind::Unconnected,
             },
-        );
+        )?;
+        self.install(handle, endpoint);
         Ok(handle)
     }
 
@@ -542,10 +575,12 @@ impl UnixSockets {
         let b = self.free_endpoint(Some(a))?;
         let connection = self.free_connection()?;
         let handles = [self.fresh_handle(a)?, self.fresh_handle(b)?];
-        self.connections[connection] = Some(Connection::new([None; 2], [credentials; 2]));
-        for (side, handle) in handles.iter().enumerate() {
-            self.install(
-                *handle,
+        #[cfg(feature = "fusion-chromium-internet")]
+        self.charge(owner, 2, 1)?;
+        // Commit only after both endpoints, both rings and metadata exist.
+        let end = |side| {
+            (self.storage.endpoint)(
+                owner,
                 Endpoint {
                     owner,
                     actor: credentials.pid,
@@ -554,8 +589,14 @@ impl UnixSockets {
                     name: None,
                     kind: Kind::Connected { connection, side },
                 },
-            );
-        }
+            )
+        };
+        let left = end(0)?;
+        let right = end(1)?;
+        let channel = Connection::allocate(&self.storage, owner, [None; 2], [credentials; 2])?;
+        self.connections[connection] = Some(channel);
+        self.install(handles[0], left);
+        self.install(handles[1], right);
         Ok(handles)
     }
 
@@ -612,7 +653,10 @@ impl UnixSockets {
         });
         endpoint.bound = true;
         endpoint.name = Some(path);
-        self.endpoints[handle.slot()].endpoint = Some(endpoint);
+        *self.endpoints[handle.slot()]
+            .endpoint
+            .as_deref_mut()
+            .unwrap() = endpoint;
         Ok(())
     }
 
@@ -706,7 +750,10 @@ impl UnixSockets {
         };
         endpoint.actor = actor;
         endpoint.credentials = credentials;
-        self.endpoints[handle.slot()].endpoint = Some(endpoint);
+        *self.endpoints[handle.slot()]
+            .endpoint
+            .as_deref_mut()
+            .unwrap() = endpoint;
         Ok(())
     }
 
@@ -773,13 +820,16 @@ impl UnixSockets {
             side: 0,
         };
         listener.kind = Kind::Listening(pending);
-        // All validation/admission-capacity failures precede this commit.
-        self.connections[connection] = Some(Connection::new(
+        #[cfg(feature = "fusion-chromium-internet")]
+        self.charge(owner, 1, 1)?;
+        let channel = Connection::allocate(
+            &self.storage,
+            owner,
             [client.name, listener.name],
             [credentials.peer(actor), listener.credentials],
-        ));
-        self.install(
-            server_handle,
+        )?;
+        let server = (self.storage.endpoint)(
+            owner,
             Endpoint {
                 owner: listener.owner,
                 actor: listener.actor,
@@ -791,9 +841,17 @@ impl UnixSockets {
                     side: 1,
                 },
             },
-        );
-        self.endpoints[handle.slot()].endpoint = Some(client);
-        self.endpoints[listener_handle.slot()].endpoint = Some(listener);
+        )?;
+        self.connections[connection] = Some(channel);
+        self.install(server_handle, server);
+        *self.endpoints[handle.slot()]
+            .endpoint
+            .as_deref_mut()
+            .unwrap() = client;
+        *self.endpoints[listener_handle.slot()]
+            .endpoint
+            .as_deref_mut()
+            .unwrap() = listener;
         self.endpoints[handle.slot()].wakes |= OUT;
         self.endpoints[listener_handle.slot()].wakes |= IN;
         Ok(())
@@ -823,8 +881,14 @@ impl UnixSockets {
         endpoint.kind = Kind::Connected { connection, side };
         endpoint.owner = new_owner;
         listener.kind = Kind::Listening(pending);
-        self.endpoints[accepted.slot()].endpoint = Some(endpoint);
-        self.endpoints[handle.slot()].endpoint = Some(listener);
+        *self.endpoints[accepted.slot()]
+            .endpoint
+            .as_deref_mut()
+            .unwrap() = endpoint;
+        *self.endpoints[handle.slot()]
+            .endpoint
+            .as_deref_mut()
+            .unwrap() = listener;
         // Bytes may already have arrived while the endpoint was pending.
         // Delivery still intersects these hints with the current poll result.
         self.endpoints[accepted.slot()].wakes |= IN | OUT;
@@ -875,7 +939,7 @@ impl UnixSockets {
         child: u32,
     ) -> Result<(), Errno> {
         let (index, side) = self.stream(creator, handle)?;
-        let socket = self.connections[index].as_mut().ok_or(Errno::Badf)?;
+        let socket = self.connections[index].as_deref_mut().ok_or(Errno::Badf)?;
         if side != 1
             || socket.introduction.is_some()
             || child == 0
@@ -964,7 +1028,7 @@ impl UnixSockets {
         let (index, side) = self.stream(sender, handle)?;
         let socket = self.connections[index].as_ref().ok_or(Errno::Badf)?;
         let slot = &mut self.endpoints[handle.slot()];
-        let first = slot.endpoint.ok_or(Errno::Badf)?.owner;
+        let first = slot.endpoint.as_deref().copied().ok_or(Errno::Badf)?.owner;
         if side != 1
             || socket.introduction.is_some()
             || child == 0
@@ -1035,7 +1099,7 @@ impl UnixSockets {
             .iter()
             .enumerate()
             .find_map(|(i, slot)| {
-                let endpoint = slot.endpoint?;
+                let endpoint = slot.endpoint.as_deref()?;
                 matches!(endpoint.kind,Kind::Connected{connection,side:other}
                 if connection==index && other==side^1)
                 .then_some(Handle((slot.generation << 8) | i as u64))
@@ -1120,7 +1184,7 @@ impl UnixSockets {
             return Err(Errno::Inval);
         }
         let (slot, side) = self.io_stream(owner, handle)?;
-        let connection = self.connections[slot].as_mut().ok_or(Errno::Badf)?;
+        let connection = self.connections[slot].as_deref_mut().ok_or(Errno::Badf)?;
         let read_changed = how != 1 && !connection.read_shutdown[side];
         let write_changed = how != 0 && !connection.write_shutdown[side];
         if how != 1 {
@@ -1173,7 +1237,7 @@ impl UnixSockets {
         out: &mut [u8],
     ) -> Result<(usize, Option<crate::ancillary::Ticket>), Errno> {
         let (slot, side) = self.io_stream(owner, handle)?;
-        let connection = self.connections[slot].as_mut().ok_or(Errno::Badf)?;
+        let connection = self.connections[slot].as_deref_mut().ok_or(Errno::Badf)?;
         if connection.read_shutdown[side] {
             return Ok((0, None));
         }
@@ -1219,7 +1283,7 @@ impl UnixSockets {
         ticket: Option<crate::ancillary::Ticket>,
     ) -> Result<usize, Errno> {
         let (slot, side) = self.io_stream(owner, handle)?;
-        let connection = self.connections[slot].as_mut().ok_or(Errno::Badf)?;
+        let connection = self.connections[slot].as_deref_mut().ok_or(Errno::Badf)?;
         if bytes.is_empty() {
             return if ticket.is_some() {
                 Err(Errno::Inval)
@@ -1339,7 +1403,7 @@ impl UnixSockets {
         let mut queues = [None; crate::ancillary::MESSAGES];
         let mut count = 0;
         for (index, slot) in self.endpoints.iter().enumerate() {
-            let Some(endpoint) = slot.endpoint else {
+            let Some(endpoint) = slot.endpoint.as_deref() else {
                 continue;
             };
             let (connection, side) = match endpoint.kind {
@@ -1361,7 +1425,7 @@ impl UnixSockets {
                     .iter()
                     .enumerate()
                     .find_map(|(i, slot)| {
-                        let e = slot.endpoint?;
+                        let e = slot.endpoint.as_deref()?;
                         let Kind::Listening(pending) = e.kind else {
                             return None;
                         };
@@ -1423,9 +1487,13 @@ impl UnixSockets {
             if self.drop_exec_reference(slot, owner) {
                 continue;
             }
-            if self.endpoints[slot].endpoint.is_some_and(|endpoint| {
-                endpoint.owner == owner && !matches!(endpoint.kind, Kind::PendingAccept { .. })
-            }) {
+            if self.endpoints[slot]
+                .endpoint
+                .as_deref()
+                .is_some_and(|endpoint| {
+                    endpoint.owner == owner && !matches!(endpoint.kind, Kind::PendingAccept { .. })
+                })
+            {
                 self.close_slot(slot, &mut |_| {});
             }
         }
@@ -1458,7 +1526,7 @@ impl UnixSockets {
                 }
             }
             Kind::Connected { connection, side } | Kind::PendingAccept { connection, side } => {
-                if let Some(stream) = self.connections[connection].as_mut() {
+                if let Some(stream) = self.connections[connection].as_deref_mut() {
                     stream.open[side] = false;
                     // Discard bytes addressed to the closing endpoint. Already
                     // sent bytes in its peer's ring are preserved until drained.
@@ -1480,7 +1548,7 @@ mod tests {
 
     #[test]
     fn stream_ring_copies_and_clears_across_the_wrap() {
-        let mut stream = Stream::new();
+        let mut stream = Stream::new(DefaultStorage::allocate(1, [0; BUFFER_BYTES]).unwrap());
         let mut out = [0u8; BUFFER_BYTES];
         assert_eq!(
             stream.write(&[3; BUFFER_BYTES - 2], None),
@@ -1624,3 +1692,10 @@ mod tests {
         sockets.close(10, d).unwrap();
     }
 }
+
+#[cfg(all(
+    test,
+    feature = "fusion-chromium-internet",
+    feature = "cosmic-applets-v1"
+))]
+mod page_tests;

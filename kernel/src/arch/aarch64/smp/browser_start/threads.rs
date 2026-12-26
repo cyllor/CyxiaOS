@@ -20,6 +20,8 @@ pub(super) enum State {
     Ready,
     #[cfg(feature = "fusion-chromium-internet")]
     JitFetch,
+    #[cfg(feature = "fusion-chromium-internet")]
+    PairWait(u64),
     Futex(u64, u32, u64),
     Poll(u64, u64, u64, u64),
     Epoll(u64, u64, u64, u64),
@@ -37,6 +39,8 @@ pub(super) enum State {
     Dead,
 }
 pub(super) struct Thread {
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(super) pair_retry: pair_retry::Retry,
     #[cfg(any(
         feature = "v0303-browser-x11-selftest",
         feature = "v0303-browser-wayland-selftest"
@@ -57,6 +61,8 @@ impl Thread {
             ))]
             ticks: 0,
             saved: user::Context::empty(),
+            #[cfg(feature = "fusion-chromium-internet")]
+            pair_retry: pair_retry::Retry::new(),
             state: State::Unused,
             clear: 0,
             blocked: 0,
@@ -301,6 +307,21 @@ impl Process<'_> {
                 } else {
                     target.regs[0] = (-9i64) as u64;
                 }
+                self.p.threads[i].state = State::Ready;
+            }
+            #[cfg(feature = "fusion-chromium-internet")]
+            if let State::PairWait(end) = state {
+                if timer::ticks() < end {
+                    continue;
+                }
+                // Registers were left intact on park. Re-execute SVC, including
+                // all output buffer, identity, quota and admission checks.
+                let retry = if i == self.p.current {
+                    &mut *ctx
+                } else {
+                    &mut self.p.threads[i].saved
+                };
+                retry.pc -= 4;
                 self.p.threads[i].state = State::Ready;
             }
             #[cfg(feature = "fusion-chromium-internet")]

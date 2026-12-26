@@ -1,6 +1,9 @@
 //! Browser and generic Zygote use the pinned AArch64 Linux ABI.
 //! Linux numbers never dispatch into the native table. No network, arbitrary process
 //! creation, generic IOCTL, writable package or anonymous execute authority.
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "pair_retry.rs"]
+mod pair_retry;
 use super::media::{ELFS, FILES, Media};
 use super::vm::{Area, HEAP, HIGH_MAP, LOW, STACK, Vm, down, up};
 use super::*;
@@ -2066,6 +2069,12 @@ pub(super) unsafe fn release_threads() {
     unsafe { threads::release_all() }
 }
 
+#[cfg(feature = "fusion-chromium-internet")]
+fn report_ipc(tag: &str) {
+    let (live, peak, _) = crate::user_heap::socket_pages::stats();
+    report(tag, live, peak, browser_unix::pages_for(&owner::ACTORS));
+}
+
 pub(super) fn launch(
     m: &mut Media,
     vms: &mut [Vm; owner::ACTORS.len()],
@@ -2077,6 +2086,10 @@ pub(super) fn launch(
     ))]
     pump: &mut impl FnMut(bool) -> bool,
 ) -> Result<u64> {
+    #[cfg(feature = "fusion-chromium-internet")]
+    report_ipc("V5_IPC_START");
+    #[cfg(feature = "fusion-chromium-internet")]
+    let (mut retries, mut recovered, mut exhausted) = (0, 0, 0);
     let [first, second, _others @ ..] = vms;
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     let roles = unsafe { role_runtime::acquire() };
@@ -2494,6 +2507,40 @@ pub(super) fn launch(
                     launch_until = timer::ticks() + 2 * hz;
                 }
                 #[cfg(feature = "fusion-chromium-internet")]
+                if nr == 199
+                    && ctx.regs[0] == 1
+                    && ctx.regs[1] & !0x80800 == 1
+                    && ctx.regs[2] == 0
+                {
+                    let thread = &mut proc.p.threads[proc.p.current];
+                    let pending = thread.pair_retry.pending();
+                    let delay = thread.pair_retry.delay(r, hz, proc.vm.writer().is_none());
+                    if let Err(e) = r {
+                        if let Some(ticks) = delay {
+                            retries += 1;
+                            thread.state = State::PairWait(timer::ticks().saturating_add(ticks));
+                            report("V5_IPC_RETRY", proc.p.owner.pid, e.unsigned_abs(), ticks);
+                            continue;
+                        }
+                        if matches!(e, -11 | -12 | -28) {
+                            exhausted += 1;
+                            if owner::renderer(proc.p.owner.pid) && proc.vm.writer().is_none() {
+                                // Normal teardown preserves the other roles and wait receipts.
+                                report("V5_IPC_RETIRE", proc.p.owner.pid, e.unsigned_abs(), calls);
+                                if let Err(e) = proc.retire_role(125) {
+                                    code = Err(e);
+                                    break;
+                                }
+                                role_exited = true;
+                                continue;
+                            }
+                        }
+                        report("V5_IPC_DENY", proc.p.owner.pid, e.unsigned_abs(), calls);
+                    } else if pending {
+                        recovered += 1;
+                    }
+                }
+                #[cfg(feature = "fusion-chromium-internet")]
                 if let Err(e @ (-12 | -23 | -24 | -28)) = r {
                     report("V5_RESOURCE_ERR", proc.p.owner.pid, nr, e.unsigned_abs());
                 }
@@ -2622,6 +2669,11 @@ pub(super) fn launch(
         drained
     };
     ipc.finish();
+    #[cfg(feature = "fusion-chromium-internet")]
+    {
+        report("V5_IPC_PAIRS", retries, recovered, exhausted);
+        report_ipc("V5_IPC_END");
+    }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     drained?;
     #[cfg(feature = "fusion-chromium-internet")]

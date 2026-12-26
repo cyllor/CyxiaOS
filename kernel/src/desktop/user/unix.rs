@@ -4,6 +4,10 @@ use cyxia_posix::{
     Errno, epoll,
     unix::{Handle, Ready, UnixSockets},
 };
+#[cfg(feature = "fusion-chromium-internet")]
+static mut SOCKETS: UnixSockets =
+    UnixSockets::with_provider::<crate::user_heap::socket_pages::SocketFrames>();
+#[cfg(not(feature = "fusion-chromium-internet"))]
 static mut SOCKETS: UnixSockets = UnixSockets::new();
 #[cfg(target_arch = "x86_64")]
 pub(super) fn set_boot_limits(endpoints: usize, connections: usize) -> Result<(), Errno> {
@@ -16,12 +20,18 @@ const ADMISSION_MODEL: u64 = cyxia_ai_runtime::COSMIC_UNIX_MODEL_ID;
 const ADMISSION_MODEL: u64 = 8193;
 #[cfg(feature = "cosmic-workspace-applets-v1")]
 const _: () =
-    assert!(cyxia_posix::unix::ENDPOINTS == cyxia_ai_runtime::COSMIC_UNIX_MODEL_CAPACITY as usize);
+    assert!(cyxia_posix::unix::ENDPOINTS >= cyxia_ai_runtime::COSMIC_UNIX_MODEL_CAPACITY as usize);
 
 pub(super) fn status(out: &mut impl core::fmt::Write) {
     // CPU0 snapshot only: reading counters must not sample epoll or clear wakes.
     let capacity = unsafe { (&*core::ptr::addr_of!(SOCKETS)).capacity() };
-    writeln!(out, "UNIX_POOL endpoints={} free_endpoints={} connections={} free_connections={} free_bindings={} backing=BOOTSTRAP\r",
+    #[cfg(feature = "fusion-chromium-internet")]
+    {
+        let (pages, peak, refused) = crate::user_heap::socket_pages::stats();
+        writeln!(out, "UNIX_PAGES live={pages} peak={peak} refused={refused} backing=FRAME_POOL\r").unwrap();
+    }
+    let backing = if cfg!(feature = "fusion-chromium-internet") { "FRAME_POOL" } else { "BOOTSTRAP" };
+    writeln!(out, "UNIX_POOL endpoints={} free_endpoints={} connections={} free_connections={} free_bindings={} backing={backing}\r",
         capacity.endpoints, capacity.free_endpoints,
         capacity.connections, capacity.free_connections, capacity.free_bindings).unwrap();
 }
@@ -93,7 +103,12 @@ pub(super) fn admit<T>(
             if needed != 0 {
                 attempt.proposed(ADMISSION_MODEL);
                 #[cfg(feature = "cosmic-workspace-applets-v1")]
-                let decision = cyxia_ai_runtime::cosmic_unix_policy(free as u32, needed);
+                // The model already saturates above 32. Keep its validated
+                // input domain and enforce actual free slots in the pool.
+                let decision = cyxia_ai_runtime::cosmic_unix_policy(
+                    (free as u32).min(cyxia_ai_runtime::COSMIC_UNIX_MODEL_CAPACITY),
+                    needed,
+                );
                 #[cfg(not(feature = "cosmic-workspace-applets-v1"))]
                 let decision = cyxia_ai_runtime::user_memory_policy(free as u32, needed);
                 let (allowed, model) = decision.map_err(|_| Errno::Io)?;
@@ -147,6 +162,13 @@ pub(crate) mod browser_unix {
         f: impl FnOnce(&mut UnixSockets) -> Result<T, Errno>,
     ) -> Result<T, i64> {
         super::admit(1, 0, 0, f).map_err(errno)
+    }
+
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(crate) fn pages_for(actors: &[u64]) -> u64 {
+        // SAFETY: read-only foreground snapshot, outside all pool calls.
+        let pool = unsafe { &*core::ptr::addr_of!(super::SOCKETS) };
+        actors.iter().map(|pid| pool.pages_for(*pid as u32) as u64).sum()
     }
 
     pub(crate) fn pair<T>(f: impl FnOnce(&mut UnixSockets) -> Result<T, Errno>) -> Result<T, i64> {

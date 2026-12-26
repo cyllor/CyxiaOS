@@ -39,6 +39,7 @@ pub fn trace(line: &[u8]) -> bool {
             b"V5_FORK_SENT",
             b"V5_FORK_RECEIVED",
             b"V5_FORK_ERROR",
+            b"V5_IPC_",
             b"V5_OBSERVATION_END",
             b"MMAP_DENIED",
             b"V5_WL_DENY",

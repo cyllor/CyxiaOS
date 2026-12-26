@@ -14,6 +14,9 @@ mod clock {
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/ipc.rs"]
 mod ipc;
 #[cfg(feature = "fusion-chromium-internet")]
+#[path = "../../kernel/src/arch/aarch64/smp/browser_start/pair_retry.rs"]
+mod pair_retry;
+#[cfg(feature = "fusion-chromium-internet")]
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/renderer_frames.rs"]
 mod renderer_frames;
 #[cfg(feature = "fusion-chromium-internet")]
