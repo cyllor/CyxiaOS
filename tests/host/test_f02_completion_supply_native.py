@@ -679,7 +679,7 @@ class CompletionSupplyNativeTests(unittest.TestCase):
         root_turn = block(business, "fn root_turn(")
         self.assertRegex(
             root_turn,
-            r"let cost = cost\s*\.checked_add\(receipt\.completion_ns\)"
+            r"let cost = cost\s*\.\s*checked_add\(receipt\.completion_ns\)"
             r"\s*\.ok_or\(Error::Clock\)\?;",
         )
         self.assertIn("completion_supply::admission_budget_ns(budget_ns)", business)

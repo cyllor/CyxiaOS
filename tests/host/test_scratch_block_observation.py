@@ -471,6 +471,30 @@ class BlockObservationDecodeTests(unittest.TestCase):
                     ValueError, "invalid block observation fields"):
                 fixture.decode_block_budget_observation(struct.pack("<32Q", *words))
 
+    def test_v4_whole_range_read_coordinates_remain_non_authoritative(self):
+        # Captured #435 provider zero-scan ordinal 7328 from sector 64.
+        # v4 alone can represent range-sized chains; older records retain limits.
+        words = refusal_words()
+        words[1] = 4
+        words[3:7] = [1, 0, 1, 64]
+        words[7:12] = [7328, 3, 0, 227004, 0]
+        for index in (12, 14, 15, 17, 18, 20, 27, 28):
+            words[index] = 0
+        for part in (8, 7328, 262127):
+            good = words.copy()
+            good[7] = part
+            result = fixture.decode_block_budget_observation(struct.pack("<32Q", *good))
+            self.assertEqual(result["part_ordinal"], part)
+            self.assertFalse(result["authoritative"])
+            self.assertFalse(result["ordinals_are_request_identities"])
+        for index, value in ((7, 262128), (6, 65), (6, 1048576),
+                             (5, 2), (8, 4), (1, 3), (7, (1 << 64) - 2)):
+            bad = words.copy()
+            bad[index] = value
+            with self.subTest(index=index, value=value), self.assertRaisesRegex(
+                    ValueError, "invalid block observation fields"):
+                fixture.decode_block_budget_observation(struct.pack("<32Q", *bad))
+
     def test_explicit_drain_boundaries_are_not_poll_ordinals_or_publication_proof(self):
         for stage, boundary in ((29, "status_checked_before_capacity"),
                                 (30, "complete_capacity_snapshot_before_retry_or_publish"),
@@ -534,9 +558,10 @@ class BlockObservationDecodeTests(unittest.TestCase):
             return fixture.capture_failure_startup_observations(b"exact-elf", {"segments": [load]},
                                                                lambda *_: raw)
 
-    def test_absent_profile_adds_no_block_observation_or_error(self):
+    def test_absent_profile_records_not_linked_without_capture_error(self):
         captured, errors = self.capture(b"", missing=True)
-        self.assertNotIn(fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL, captured)
+        self.assertEqual(captured[fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL],
+                         {"authoritative": False, "capture_status": "NOT_LINKED_IN_EXACT_ELF"})
         self.assertNotIn(fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL, errors)
 
     def test_malformed_record_retains_raw_hash_and_original_terminal_failure(self):

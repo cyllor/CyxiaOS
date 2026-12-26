@@ -12,6 +12,7 @@ from pathlib import Path
 
 
 REFERENCE_SOURCES = frozenset((
+    "crates/prototype/src/domains/tasks/scheduler/owner_stop.rs",
     "crates/prototype/src/domains/tasks/compute_result_v040.rs",
     "crates/prototype/src/domains/tasks/compute_result_v040/retained_batch.rs",
     "crates/kernel-core/src/security/file_service_v4/bindings.rs",

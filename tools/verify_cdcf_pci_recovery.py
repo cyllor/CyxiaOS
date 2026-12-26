@@ -91,8 +91,37 @@ def stats(qmp):
     return {key: values[key] for key in COUNTERS}
 
 
+def observe_early_uart_failure(directory, console, qmp, error):
+    """Capture only post-timeout diagnostics; never wait again for the prompt."""
+    started_ns = time.monotonic_ns()
+    raw = bytes(console.raw)
+    observation = dict(
+        status='DIAGNOSTIC_ONLY', prompt_timeout=str(error),
+        host_monotonic_started_ns=started_ns,
+        serial_bytes_at_timeout=len(raw), serial_sha256_at_timeout=pc.sha_bytes(raw),
+        queries={},
+    )
+    original_deadline = qmp.deadline
+    original_timeout = qmp.sock.gettimeout()
+    deadline = time.monotonic() + 3
+    qmp.deadline = deadline if original_deadline is None else min(original_deadline, deadline)
+    try:
+        for command in ('query-status', 'query-cpus-fast', 'query-blockstats'):
+            try:
+                observation['queries'][command] = dict(status='OBSERVED', result=qmp.execute(command))
+            except Exception as query_error:
+                observation['queries'][command] = dict(
+                    status='UNKNOWN', error=f'{type(query_error).__name__}: {query_error}')
+    finally:
+        qmp.deadline = original_deadline
+        qmp.sock.settimeout(original_timeout)
+    observation['host_monotonic_ended_ns'] = time.monotonic_ns()
+    pc.write_json(directory / 'early-uart-failure.json', observation)
+
+
 @contextmanager
-def guest(directory, build, disk, qemu, *, fault=False, nbd_socket=None):
+def guest(directory, build, disk, qemu, *, fault=False, nbd_socket=None,
+          diagnose_early_uart=False, startup_pattern=os_smoke.PROMPT):
     directory.mkdir()
     with tempfile.TemporaryDirectory(prefix='cdcf-pci-') as temp, (
             directory / 'qemu-stderr.log').open('wb') as stderr:
@@ -125,7 +154,16 @@ def guest(directory, build, disk, qemu, *, fault=False, nbd_socket=None):
             qmp = Qmp(os_smoke.connect(sockets / 'q.sock', process))
             pc.require('QMP' in qmp.receive(time.monotonic() + 10), 'missing QMP greeting')
             qmp.execute('qmp_capabilities')
-            console.until(os_smoke.PROMPT)
+            try:
+                console.until(startup_pattern)
+            except TimeoutError as error:
+                if diagnose_early_uart:
+                    try:
+                        observe_early_uart_failure(directory, console, qmp, error)
+                    except Exception as diagnostic_error:
+                        print(f'CDCF early UART observation unavailable: {diagnostic_error}',
+                              file=sys.stderr)
+                raise
             yield console, qmp
         finally:
             try:

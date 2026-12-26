@@ -37,3 +37,20 @@ ports/cosmic/native-network-applet-v1/native.patch whitespace=-trailing-space
 ports/cosmic/native-network-applet-v1/icons/LICENSE whitespace=-trailing-space
 ports/chromium/patches/chromium/0004-cyxiaos-chrome-native-runtime.patch whitespace=-blank-at-eol,-blank-at-eof
 ports/cosmic/native-compositor-performance-v1/clipped-surface.patch whitespace=-blank-at-eol
+
+
+# Exact R7.11/R7.12 source CSV newline encoding; retain CRLF, still detect actual trailing spaces.
+docs/design/v0.4/r7.11/interface_cases.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.11/interface_reuse.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.11/verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/audit_closure_matrix.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/benchmark_profiles.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/cross_module_cases.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/implementation_map.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/interface_cases.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/interface_catalog.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/interface_reuse.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/profile_parameters.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/requirements_traceability.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv whitespace=cr-at-eol
+docs/design/v0.4/r7.12/verification_matrix.csv whitespace=cr-at-eol

@@ -1,4 +1,9 @@
+import hashlib
+from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
+
+import verify_cdcf_pci_recovery as pci
 
 from verify_cdcf_pci_recovery import require_pinned_qemu_version, verify_block_stats
 
@@ -55,3 +60,41 @@ class QemuVersionTests(unittest.TestCase):
         ):
             with self.subTest(banner=banner), self.assertRaises(ValueError):
                 require_pinned_qemu_version(banner)
+
+
+class EarlyUartEvidenceTests(unittest.TestCase):
+    def test_timeout_observation_retains_exact_serial_and_unknown_queries(self):
+        console = Mock()
+        console.raw = bytearray(b'early boot bytes')
+        qmp = Mock()
+        qmp.deadline = None
+        qmp.sock.gettimeout.return_value = 0.75
+        deadlines = []
+
+        def response(command):
+            deadlines.append(qmp.deadline)
+            if command == 'query-cpus-fast':
+                raise TimeoutError('no response')
+            return {'command': command}
+
+        qmp.execute.side_effect = response
+        original = TimeoutError('guest output: prompt')
+        with patch.object(pci.pc, 'write_json') as write, \
+                patch.object(pci.pc, 'sha_bytes', side_effect=lambda raw: hashlib.sha256(raw).hexdigest()):
+            pci.observe_early_uart_failure(Path('fixture'), console, qmp, original)
+        path, result = write.call_args.args
+        self.assertEqual(path, Path('fixture/early-uart-failure.json'))
+        self.assertEqual(result['status'], 'DIAGNOSTIC_ONLY')
+        self.assertEqual(result['prompt_timeout'], str(original))
+        self.assertEqual(result['serial_bytes_at_timeout'], len(console.raw))
+        self.assertEqual(result['serial_sha256_at_timeout'], hashlib.sha256(console.raw).hexdigest())
+        self.assertEqual([call.args[0] for call in qmp.execute.call_args_list],
+                         ['query-status', 'query-cpus-fast', 'query-blockstats'])
+        self.assertEqual(result['queries']['query-cpus-fast']['status'], 'UNKNOWN')
+        self.assertEqual(result['queries']['query-blockstats']['status'], 'OBSERVED')
+        self.assertEqual(len(set(deadlines)), 1)
+        self.assertIsNone(qmp.deadline)
+        qmp.sock.settimeout.assert_called_once_with(0.75)
+        console.pump.assert_not_called()
+        console.until.assert_not_called()
+        self.assertEqual(console.raw, b'early boot bytes')

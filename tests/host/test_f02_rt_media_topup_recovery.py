@@ -15,10 +15,10 @@ threshold and the next blocked interval crossed the whole reservation. The
 prior passing RT default baseline (192c8c70) had no `try_reserve_media_recovery`
 and used only full 8ms Recovery turns, which absorb a 3.54ms actual.
 
-Fix: skip partial media top-up for realtime and mobile roots, restoring
-the prior full-turn RT behavior. Other startup media and the dynamic
-trial keep their existing top-up path; MIN_MEDIA_TOPUP_NS=2ms, the 8ms
-Recovery class limit and the 2ms coordination limit are unchanged.
+Current fix: all startup media uses full Recovery turns. Realtime and mobile
+roots still exclude partial media top-up; non-startup snapshot and dynamic
+FILE retain the existing eligible refill paths. MIN_MEDIA_TOPUP_NS=2ms,
+the 8ms Recovery class limit and the 2ms coordination limit are unchanged.
 """
 from __future__ import annotations
 
@@ -104,19 +104,22 @@ class RtMediaTopupReplay(unittest.TestCase):
         self.assertEqual(self.topup_floor, 2_000_000)
         source = (ROOT / "kernel/src/arch/aarch64/production/signed_resident.rs").read_text()
         flat = re.sub(r"\s+", " ", source)
-        # Realtime is excluded from the media partial-top-up selector and the
-        # top-up block; other startup media keeps the existing path.
+        # Realtime and mobile are excluded from the media partial-top-up
+        # selector and block; all startup media additionally excludes partial.
         self.assertIn(
-            "let media_partial = cfg!(not(any(cyxia_business_realtime, cyxia_mobile_roots))) "
+            "let media_partial = !self.startup_media "
+            "&& cfg!(not(any(cyxia_business_realtime, cyxia_mobile_roots))) "
             "&& self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS;", flat)
         self.assertIn(
             "#[cfg(all(cyxia_startup_catalog, not(any(cyxia_business_realtime, cyxia_mobile_roots))))] "
-            "if !separate && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS "
+            "if !separate && !self.startup_media && self.operation_margin_ns == MEDIA_OPERATION_MARGIN_NS "
             "&& wall_margin_ns > self.operation_margin_ns", flat)
         self.assertIn(
             "#[cfg(all(cyxia_startup_catalog, not(any(cyxia_business_realtime, cyxia_mobile_roots))))] "
             "fn try_reserve_media_recovery(", flat)
-        # The existing non-realtime top-up contract is unchanged.
+        self.assertIn("RecoveryBatches::new_startup_media(&mut budget)", flat)
+        self.assertIn("(!self.startup_media || grant.reserved_ns() == RECOVERY_NS)", flat)
+        # The existing eligible non-startup top-up contract is unchanged.
         self.assertIn("self.operation_margin_ns.min(grant.reserved_ns() / 2)", flat)
         self.assertIn("const MIN_MEDIA_TOPUP_NS: u64 = STARTUP_OPERATION_MARGIN_NS;", flat)
         self.assertIn("const RECOVERY_NS: u64 = CLASS_LIMITS[Class::Recovery as usize];", flat)

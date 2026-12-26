@@ -717,6 +717,15 @@ fn owner_custody_sequence_and_epoch_are_continuous_across_dispatches_and_migrati
         .settle_owned(&mut stopped, receipt(100, RunState::Runnable, 2, true))
         .unwrap();
 
+    // Settling a dispatch does not relinquish the persistent execution owner.
+    assert_eq!(
+        scheduler.relocate(key(256), 1, layout(), 2),
+        Err(Error::Unsupported)
+    );
+    assert_eq!(scheduler.thread_cpu(key(256)), Ok(0));
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(100));
+    assert_eq!(scheduler.cpu_spent_ns(1), Ok(0));
+
     let second = scheduler
         .dispatch_owned(0, layout(), 3, JOB_NS, 0, OwnerEpoch::FIRST)
         .unwrap()

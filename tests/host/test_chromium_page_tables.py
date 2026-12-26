@@ -361,6 +361,22 @@ def input_hashes():
     return {str(path.relative_to(ROOT)): digest(path.read_bytes()) for path in sorted(set(files))}
 
 
+def atomic_array_static(source, name):
+    """Extract an exact native static, including a rustfmt-wrapped initializer."""
+    header = rf"(?m)^static {re.escape(name)}:"
+    if len(re.findall(header, source)) != 1:
+        raise AssertionError(f"expected exactly one static declaration: {name}")
+    pattern = (
+        header + r"[ \t]*\[AtomicU64;[ \t]*[A-Z_][A-Z_0-9]*\][ \t]*="
+        r"[ \t]*(?:\r?\n[ \t]+)?\[const \{ AtomicU64::new\(0\) \};"
+        r"[ \t]*[A-Z_][A-Z_0-9]*\];[ \t]*$"
+    )
+    matches = re.findall(pattern, source)
+    if len(matches) != 1:
+        raise AssertionError(f"unsupported static declaration shape: {name}")
+    return matches[0]
+
+
 def harness_source(module_path, fixed_path, window_path, alias_source=None, business_source=None):
     native, business, services, window, aliases, smp, file_owner = (
         p.read_text() for p in (NATIVE, BUSINESS, SERVICES, WINDOW, ALIASES, SMP, FILE_OWNER))
@@ -414,15 +430,12 @@ def harness_source(module_path, fixed_path, window_path, alias_source=None, busi
             declaration(file_owner, "ASID"),
         ]),
         "// ACTUAL_EXECUTION_ROUTINES": "\n".join([
-            re.search(r"(?m)^static ACTIVE:.*;$", business).group(0),
-            re.search(
-                r"(?m)^static STOPPED_ROOTS:\s*\[[^\]]+\]\s*=\s*\[[^\]]+\];$",
-                business,
-            ).group(0),
+            atomic_array_static(business, "ACTIVE"),
+            atomic_array_static(business, "STOPPED_ROOTS"),
             declaration(business, "CPU0_GENERAL_RECORD"),
             declaration(business, "TRACKED_CPUS"),
-            re.search(r"(?m)^static TRACKED_ACTIVE:.*;$", business).group(0),
-            re.search(r"(?m)^static TRACKED_STOPPED:.*;$", business).group(0),
+            atomic_array_static(business, "TRACKED_ACTIVE"),
+            atomic_array_static(business, "TRACKED_STOPPED"),
             block(business, "struct Stopped {"),
             block(business, "pub(super) fn is_live_epoch("),
             block(business, "pub(crate) fn verify_captured_root("),
@@ -693,6 +706,21 @@ def execute(directory, dependencies, table_source, filters=(), variant="actual",
     if compiled.returncode and not compile_only:
         raise AssertionError(compiled.stdout + compiled.stderr)
     return compiled if compile_only else result
+
+
+class AtomicArrayStaticExtractionTests(unittest.TestCase):
+    def test_preserves_single_line_and_wrapped_source(self):
+        single = "static ACTIVE: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];"
+        wrapped = single.replace(" = ", " =\n    ").replace("static ACTIVE:", "static STOPPED_ROOTS:")
+        source = single + "\n" + wrapped + "\nstatic OTHER: u64 = 0;\n"
+        self.assertEqual(atomic_array_static(source, "ACTIVE"), single)
+        self.assertEqual(atomic_array_static(source, "STOPPED_ROOTS"), wrapped)
+
+    def test_rejects_missing_duplicate_or_incomplete_definition(self):
+        source = "static ACTIVE: [AtomicU64; BUSINESS_RECORDS] = [const { AtomicU64::new(0) }; BUSINESS_RECORDS];"
+        for invalid in ("", source + "\n" + source, source[:-1]):
+            with self.subTest(source=invalid), self.assertRaises(AssertionError):
+                atomic_array_static(invalid, "ACTIVE")
 
 
 class ChromiumPageTableTests(unittest.TestCase):

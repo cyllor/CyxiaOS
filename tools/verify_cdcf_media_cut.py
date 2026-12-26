@@ -2,6 +2,7 @@
 """Cold-boot the native two-slot checkpoint after NBD cache loss and torn sectors."""
 import argparse
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -128,7 +129,7 @@ def capture_nbd(build, qemu, directory, seed, *, cut=0, phase='before'):
 def cold_read(build, qemu, directory, disk, generation):
     value, slot = (OLD, 0) if generation == 1 else (NEW, 1)
     before = pc.sha(disk)
-    with guest(directory, build, disk, qemu) as (console, qmp):
+    with guest(directory, build, disk, qemu, diagnose_early_uart=True) as (console, qmp):
         console.until(f'STORAGE_RECOVERED generation={generation} slot={slot} BOOTSTRAP'.encode())
         show_file(console, value)
         usage = stats(qmp)
@@ -136,6 +137,36 @@ def cold_read(build, qemu, directory, disk, generation):
                    if key != 'rd_operations'), 'cold verification wrote the disk or failed I/O')
     pc.require(before == pc.sha(disk), 'cold boot modified the disk')
     return dict(generation=generation, slot=slot, disk_sha256=before, qmp=usage)
+
+
+RECOVERY_TERMINAL = rb'^STORAGE_RECOVERY_REQUIRED EIO normal_service=blocked diagnostic=unavailable\r?\n'
+
+
+def require_torn_recovery(raw, reason):
+    reasons = list(re.finditer(
+        rb'^STORAGE_RECOVERY_REQUIRED reason=([a-z_]+) EIO normal_service=blocked\r?\n',
+        raw, re.MULTILINE))
+    terminals = list(re.finditer(RECOVERY_TERMINAL, raw, re.MULTILINE))
+    pc.require([match[1] for match in reasons] == [reason.encode()],
+               'missing or wrong storage recovery reason')
+    pc.require(len(terminals) == 1 and reasons[0].end() <= terminals[0].start(),
+               'missing, ambiguous or unordered terminal recovery evidence')
+    pc.require(not re.search(os_smoke.PROMPT, raw) and b'STORAGE_RECOVERED ' not in raw
+               and b'STORAGE_EMPTY ' not in raw,
+               'ordinary service entered despite torn checkpoint')
+
+
+def cold_recovery_required(build, qemu, directory, disk, reason, min_reads):
+    before = pc.sha(disk)
+    with guest(directory, build, disk, qemu, diagnose_early_uart=True,
+               startup_pattern=RECOVERY_TERMINAL) as (console, qmp):
+        require_torn_recovery(bytes(console.raw), reason)
+        usage = stats(qmp)
+        pc.require(usage['rd_operations'] >= min_reads and all(value == 0 for key, value in usage.items()
+                   if key != 'rd_operations'), 'recovery verification wrote the disk or failed I/O')
+        pc.require(not console.commands, 'unexpected recovery guest command')
+    pc.require(before == pc.sha(disk), 'recovery-required boot modified the disk')
+    return dict(state='RECOVERY_REQUIRED', reason=reason, disk_sha256=before, qmp=usage)
 
 
 def observe_seed_stats(qmp, result, stage):
@@ -219,7 +250,11 @@ def run(build, output, qemu):
                     pass
                 else:
                     raise ValueError('torn second generation still validates')
-                cold = cold_read(build, qemu, directory / 'reboot', disk, 1)
+                reason = 'header_relation' if name == 'torn-header' else 'payload_crc'
+                # Two header reads, plus at least one payload read for CRC.
+                min_reads = 2 if name == 'torn-header' else 3
+                cold = cold_recovery_required(build, qemu, directory / 'reboot',
+                                              disk, reason, min_reads)
                 result['cases'][name] = dict(offset=offset, new_prefix_bytes=SECTOR // 2,
                                              torn_sector_sha256=pc.sha_bytes(mixed), cold=cold)
             pc.require(seed.read_bytes() == preimage and stable.read_bytes() == completed, 'reference images changed')
