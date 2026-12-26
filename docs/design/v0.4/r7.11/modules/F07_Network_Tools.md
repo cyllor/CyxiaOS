@@ -3,7 +3,7 @@
 **R7.11 唯一实施入口（2026-12-26）**：全面继承 R7.10 唯一原生执行合同；实时采用 r711_* 对原 RT-R01–28、RT-T01–66 及 278 原子义务的精确恢复，非实时继续消费 r710_*。原 RT/PAR 门及其适用条件不变；不新增生产路径、调度器、Runtime 或公共 ABI。实际 Profile、Registry、Judge、符号、平台均 UNBOUND；全部实际运行 NOT_RUN；历史原型证据不得当作当前证据。
 
 
-**上游** R1 §10；V0.30.3 F07 网络主体、TLS、SEC-N 与局部执行；AO-08。  
+**上游** R1 §10；V0.30.3 F07 网络主体、TLS、SEC-N 与局部执行；AO-08。\
 **依赖** F04/F08/F09/F12/F13，F05 大输出及持久记录，服务适配器在受保护用户态。M3。
 
 ### 内部模块
@@ -239,4 +239,3 @@ if send/result UNKNOWN: retain original receipt; no automatic new request
 网络收发属于独立的服务与干扰来源，限制每周期事件、缓冲和处理预算。未绑定外部链路和对端最坏时延时，只能声明本地完成端点，TCP 进度或 DHCP 租约不得当作端到端截止证明。
 
 详见[实时需求](../16_Integration.md#rt-4)与[取证计划](../16_Integration.md#rt-matrix)。
-

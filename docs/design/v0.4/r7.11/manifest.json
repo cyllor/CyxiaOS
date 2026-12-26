@@ -227,8 +227,8 @@
   "files": [
     {
       "path": "00_Contract.md",
-      "sha256": "0623ea8b3c1ff4b0026e1b3b382c60dcc4354211ff19362a77d14555d7a47030",
-      "bytes": 69679
+      "sha256": "0ec678fe8b9daa5942aff51540e0fe19d7adc6701b0acf9b2acae06517a87adf",
+      "bytes": 69676
     },
     {
       "path": "16_Integration.md",
@@ -297,78 +297,78 @@
     },
     {
       "path": "modules/F01_HAL.md",
-      "sha256": "3dd639cdbbab7be86c5ad059e74b88f0d582cead66f9145e028335cb485080e6",
-      "bytes": 25281
+      "sha256": "0286997bfa2766b11403394aaad318c3872bbd7403ba6f780eaf4af39dfac949",
+      "bytes": 25280
     },
     {
       "path": "modules/F02_Execution_Scheduler.md",
-      "sha256": "692ad2bf97743364c5f8a4a5967d03d1bd0b2849dbd9c83edfa8a388a7758354",
-      "bytes": 105760
+      "sha256": "e67ff996c25240aef5843e139209a3dae8263ab8a079059a9a5eaf3f4d1b0cb3",
+      "bytes": 105758
     },
     {
       "path": "modules/F03_Memory_KV.md",
-      "sha256": "9d5965f8c73bf689d30b997345afeafe5fbf453eda751b85644394b87a5d50f3",
-      "bytes": 47455
+      "sha256": "8bd3fcf1c548695ee34ca84b98dc811d07e912eed7655c0b5241f06c87294dee",
+      "bytes": 47453
     },
     {
       "path": "modules/F04_ABI_IPC.md",
-      "sha256": "8f696f8a4d813170d0836d7d39f23970c75f44bc5f9f9909cb7a01595633b9ca",
-      "bytes": 34835
+      "sha256": "eae640fcbbee08954402d4b24f91bea497d626905d48cfd17349971b4187ecdd",
+      "bytes": 34833
     },
     {
       "path": "modules/F05_Workspace_FS.md",
-      "sha256": "8ef68420c44effd407bbc8fb3adfcf37d8eb55ef8d29cbecc85807849a32066e",
-      "bytes": 30370
+      "sha256": "392ddb80b2f1134066e682cf3cac210aad082cf0335a29d993f23339226b94ff",
+      "bytes": 30369
     },
     {
       "path": "modules/F06_Checkpoint_Recovery.md",
-      "sha256": "0a2693138162e30445a9de37669d43338785413a82d7274fd64aabd7fa578725",
-      "bytes": 26666
+      "sha256": "b3aa45f65ddeb814c40c172e0a0e974fdfa85feda5905f7d24e7cc5b0bf6502a",
+      "bytes": 26665
     },
     {
       "path": "modules/F07_Network_Tools.md",
-      "sha256": "8d8021ed527c4847aa23b744110c6ca422beb0b32bb22edef023fd04bebeccaf",
-      "bytes": 25886
+      "sha256": "081880c928cf0685f98b1ff27e179cb5f0a2cdfbca43bcb331e2ee57a681a00e",
+      "bytes": 25884
     },
     {
       "path": "modules/F08_Device_Inference_IO.md",
-      "sha256": "95a058a51d1f79bbcd84dbe32d739f867bd11deeb6e0c6a7888eda3f5f341088",
-      "bytes": 46223
+      "sha256": "c4c6d141cc34460a1c737f87a64c4444aaa20564a9d22ccc9dc7a18ab0528fc9",
+      "bytes": 46221
     },
     {
       "path": "modules/F09_Time_Deadline.md",
-      "sha256": "0a2ae746eb260a429a0f8e46d118ce33b6603e1a6efa54e745b4be1ef3afaf96",
-      "bytes": 22211
+      "sha256": "ec75b4ee12fd4038efcca638df2c8a72f1f8dba646274773d0528a785118f925",
+      "bytes": 22210
     },
     {
       "path": "modules/F10_Energy_Background.md",
-      "sha256": "d3047838dfdbd17be8c76ff36703d7dd24f4f11ec12cab977502d2131c5ed5ec",
-      "bytes": 25367
+      "sha256": "49f060fcaddebfbe5c1b505fd0d0d62b11bc3d77ee4d6010e6c6081c9d39e078",
+      "bytes": 25366
     },
     {
       "path": "modules/F11_AI_Control.md",
-      "sha256": "a7b95081a55989f7107146db7ae9807084505215572220d03f5ce85020893554",
-      "bytes": 23083
+      "sha256": "e3c48a46d572274196f2432ed15a242c9fa954e0214a528ea7557da2eabf4271",
+      "bytes": 23082
     },
     {
       "path": "modules/F12_Resource_Ledger.md",
-      "sha256": "8bbc5936c1f7b7a4399af33d162f89c6f743b313054e02cee9af2526b7462fd8",
-      "bytes": 50326
+      "sha256": "89c9904e9df59c74ae50d6415cd5ef1be06ce4be58858ed08d6f4e9d8e85cc7a",
+      "bytes": 50325
     },
     {
       "path": "modules/F13_Security_Isolation.md",
-      "sha256": "fb3b3ac11ea450b4c0bc1354f32ab1c6f808cd72d9cc31c15f94f58cd97cb18b",
-      "bytes": 31246
+      "sha256": "b34a7d155f93fb670638379277e5acf44c85235a68a87ab77d028f9c4ce64ec7",
+      "bytes": 31245
     },
     {
       "path": "modules/F14_Observability_Recovery.md",
-      "sha256": "4c4145c6e579889f6a87a4047acf5ab98e7eced38fd849bb9475e3130573616e",
-      "bytes": 32764
+      "sha256": "a05bc2cc9626e0af1705d807365770b813c832ab97f7faa1c5177982ed0d17f0",
+      "bytes": 32763
     },
     {
       "path": "modules/F15_Validation.md",
-      "sha256": "b31feacc1397f0b6e90fdc43800cba7c2659c07fad7769f4d17a85b670d186a1",
-      "bytes": 44729
+      "sha256": "c79fc45dce027a86550b23261016b78d03c3901851f512fc4de1fa1c6eb00ec4",
+      "bytes": 44727
     },
     {
       "path": "profile_parameters.csv",
@@ -1505,5 +1505,158 @@
     "actual_judge": null,
     "independent_review": "PENDING",
     "source_sections": 51
+  },
+  "repository_mirror_normalization": {
+    "original_commit": "6fa4211cdef154727d10f903b8be9ffd8833fcf3",
+    "original_tree": "f9cc28ca9493c8fa7032f695dc094df474e994ba",
+    "original_archive_sha256": "63eb64a7f1afe90f3a534cd3465e77e53cbcb1002299da0e6eb75449f5470f87",
+    "original_manifest_sha256": "ee758b29b4d7f051d8749223db37d7a59938211fd695d5e966ac4907462f2bb8",
+    "transform": "Equivalent CommonMark hard break: replace exactly two trailing ASCII spaces with one backslash on the 18 recorded lines per revision; remove only a single blank EOF line in the six recorded R7.11 mirrors. No change to CSV, schema, tests, ABI, runtime, proof or formal gate.",
+    "files": [
+      {
+        "path": "00_Contract.md",
+        "hard_breaks": 3,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "0623ea8b3c1ff4b0026e1b3b382c60dcc4354211ff19362a77d14555d7a47030",
+        "original_bytes": 69679,
+        "mirror_sha256": "0ec678fe8b9daa5942aff51540e0fe19d7adc6701b0acf9b2acae06517a87adf",
+        "mirror_bytes": 69676
+      },
+      {
+        "path": "modules/F01_HAL.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "3dd639cdbbab7be86c5ad059e74b88f0d582cead66f9145e028335cb485080e6",
+        "original_bytes": 25281,
+        "mirror_sha256": "0286997bfa2766b11403394aaad318c3872bbd7403ba6f780eaf4af39dfac949",
+        "mirror_bytes": 25280
+      },
+      {
+        "path": "modules/F02_Execution_Scheduler.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 1,
+        "original_sha256": "692ad2bf97743364c5f8a4a5967d03d1bd0b2849dbd9c83edfa8a388a7758354",
+        "original_bytes": 105760,
+        "mirror_sha256": "e67ff996c25240aef5843e139209a3dae8263ab8a079059a9a5eaf3f4d1b0cb3",
+        "mirror_bytes": 105758
+      },
+      {
+        "path": "modules/F03_Memory_KV.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 1,
+        "original_sha256": "9d5965f8c73bf689d30b997345afeafe5fbf453eda751b85644394b87a5d50f3",
+        "original_bytes": 47455,
+        "mirror_sha256": "8bd3fcf1c548695ee34ca84b98dc811d07e912eed7655c0b5241f06c87294dee",
+        "mirror_bytes": 47453
+      },
+      {
+        "path": "modules/F04_ABI_IPC.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 1,
+        "original_sha256": "8f696f8a4d813170d0836d7d39f23970c75f44bc5f9f9909cb7a01595633b9ca",
+        "original_bytes": 34835,
+        "mirror_sha256": "eae640fcbbee08954402d4b24f91bea497d626905d48cfd17349971b4187ecdd",
+        "mirror_bytes": 34833
+      },
+      {
+        "path": "modules/F05_Workspace_FS.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "8ef68420c44effd407bbc8fb3adfcf37d8eb55ef8d29cbecc85807849a32066e",
+        "original_bytes": 30370,
+        "mirror_sha256": "392ddb80b2f1134066e682cf3cac210aad082cf0335a29d993f23339226b94ff",
+        "mirror_bytes": 30369
+      },
+      {
+        "path": "modules/F06_Checkpoint_Recovery.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "0a2693138162e30445a9de37669d43338785413a82d7274fd64aabd7fa578725",
+        "original_bytes": 26666,
+        "mirror_sha256": "b3aa45f65ddeb814c40c172e0a0e974fdfa85feda5905f7d24e7cc5b0bf6502a",
+        "mirror_bytes": 26665
+      },
+      {
+        "path": "modules/F07_Network_Tools.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 1,
+        "original_sha256": "8d8021ed527c4847aa23b744110c6ca422beb0b32bb22edef023fd04bebeccaf",
+        "original_bytes": 25886,
+        "mirror_sha256": "081880c928cf0685f98b1ff27e179cb5f0a2cdfbca43bcb331e2ee57a681a00e",
+        "mirror_bytes": 25884
+      },
+      {
+        "path": "modules/F08_Device_Inference_IO.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 1,
+        "original_sha256": "95a058a51d1f79bbcd84dbe32d739f867bd11deeb6e0c6a7888eda3f5f341088",
+        "original_bytes": 46223,
+        "mirror_sha256": "c4c6d141cc34460a1c737f87a64c4444aaa20564a9d22ccc9dc7a18ab0528fc9",
+        "mirror_bytes": 46221
+      },
+      {
+        "path": "modules/F09_Time_Deadline.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "0a2ae746eb260a429a0f8e46d118ce33b6603e1a6efa54e745b4be1ef3afaf96",
+        "original_bytes": 22211,
+        "mirror_sha256": "ec75b4ee12fd4038efcca638df2c8a72f1f8dba646274773d0528a785118f925",
+        "mirror_bytes": 22210
+      },
+      {
+        "path": "modules/F10_Energy_Background.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "d3047838dfdbd17be8c76ff36703d7dd24f4f11ec12cab977502d2131c5ed5ec",
+        "original_bytes": 25367,
+        "mirror_sha256": "49f060fcaddebfbe5c1b505fd0d0d62b11bc3d77ee4d6010e6c6081c9d39e078",
+        "mirror_bytes": 25366
+      },
+      {
+        "path": "modules/F11_AI_Control.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "a7b95081a55989f7107146db7ae9807084505215572220d03f5ce85020893554",
+        "original_bytes": 23083,
+        "mirror_sha256": "e3c48a46d572274196f2432ed15a242c9fa954e0214a528ea7557da2eabf4271",
+        "mirror_bytes": 23082
+      },
+      {
+        "path": "modules/F12_Resource_Ledger.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "8bbc5936c1f7b7a4399af33d162f89c6f743b313054e02cee9af2526b7462fd8",
+        "original_bytes": 50326,
+        "mirror_sha256": "89c9904e9df59c74ae50d6415cd5ef1be06ce4be58858ed08d6f4e9d8e85cc7a",
+        "mirror_bytes": 50325
+      },
+      {
+        "path": "modules/F13_Security_Isolation.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "fb3b3ac11ea450b4c0bc1354f32ab1c6f808cd72d9cc31c15f94f58cd97cb18b",
+        "original_bytes": 31246,
+        "mirror_sha256": "b34a7d155f93fb670638379277e5acf44c85235a68a87ab77d028f9c4ce64ec7",
+        "mirror_bytes": 31245
+      },
+      {
+        "path": "modules/F14_Observability_Recovery.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 0,
+        "original_sha256": "4c4145c6e579889f6a87a4047acf5ab98e7eced38fd849bb9475e3130573616e",
+        "original_bytes": 32764,
+        "mirror_sha256": "a05bc2cc9626e0af1705d807365770b813c832ab97f7faa1c5177982ed0d17f0",
+        "mirror_bytes": 32763
+      },
+      {
+        "path": "modules/F15_Validation.md",
+        "hard_breaks": 1,
+        "trailing_blank_lines_removed": 1,
+        "original_sha256": "b31feacc1397f0b6e90fdc43800cba7c2659c07fad7769f4d17a85b670d186a1",
+        "original_bytes": 44729,
+        "mirror_sha256": "c79fc45dce027a86550b23261016b78d03c3901851f512fc4de1fa1c6eb00ec4",
+        "mirror_bytes": 44727
+      }
+    ]
   }
 }
