@@ -372,8 +372,8 @@
     },
     {
       "path": "r710_static_evidence.json",
-      "sha256": "dcd0ddb1885de2d79f280bf9ce0786d784b063f7cae954a0d51498208aeae33a",
-      "bytes": 219261
+      "sha256": "e0b818f1da514589dde000e7399368a3b9c5a9250cda2265bf105a6404fce652",
+      "bytes": 219305
     },
     {
       "path": "requirements_traceability.csv",
@@ -387,8 +387,8 @@
     },
     {
       "path": "verify_r710.py",
-      "sha256": "21e7caba49fc43b57e4c753d9c33c73187d2cdd210170e4e11a3577da9612908",
-      "bytes": 11997
+      "sha256": "933b7d52c5e90f5b76c1f21e20d926012b5ce8edde21b8eddf4aaf8f913b9b8c",
+      "bytes": 16510
     }
   ],
   "r4_audit": {
@@ -1341,6 +1341,7 @@
       "capacity_integer_cases": 10010,
       "field_count": 262,
       "metric_count": 110,
+      "configuration_stage_combinations": 5180,
       "checks": [
         "case intent/feature counterexamples",
         "9 mandatory edges cannot be disabled",

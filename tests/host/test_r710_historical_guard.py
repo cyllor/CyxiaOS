@@ -18,6 +18,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -101,6 +102,41 @@ class R710HistoricalGuard(unittest.TestCase):
             if digest != entry["sha256"]:
                 mismatches.append((entry["path"], "sha256", digest, entry["sha256"]))
         self.assertEqual(mismatches, [])
+
+    def test_optimized_python_cannot_report_success(self):
+        result = subprocess.run(
+            [sys.executable, "-O", "-B", str(VERIFY)],
+            cwd=ROOT, text=True, capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("R710_INPUT_INTEGRITY", result.stderr)
+        self.assertNotIn("STATIC_DESIGN_SELF_CHECK_PASS", result.stdout)
+
+    def test_tampered_design_input_is_rejected_before_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copied = Path(tmp) / "r710"
+            shutil.copytree(DESIGN, copied)
+            input_path = copied / "README.md"
+            with input_path.open("ab") as stream:
+                stream.write(b"\n")
+            result = subprocess.run(
+                [sys.executable, "-B", str(copied / "verify_r710.py")],
+                cwd=ROOT, text=True, capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("R710_INPUT_INTEGRITY", result.stderr)
+            self.assertIn("README.md", result.stderr)
+            self.assertNotIn("STATIC_DESIGN_SELF_CHECK_PASS", result.stdout)
+
+    def test_configuration_stage_matrix_is_complete_and_not_runtime_proof(self):
+        result = run_verify()
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        evidence = json.loads(result.stdout)
+        schema = json.loads((DESIGN / "r710_schema.json").read_text(encoding="utf-8"))
+        n = len(schema["feature_facts"])
+        self.assertEqual(evidence["configuration_stage_combinations"], 5 * (1 + n + n * (n - 1) // 2))
+        self.assertEqual(evidence["runtime"], "NOT_RUN")
+        self.assertIs(evidence["formal_verdict"], False)
 
     def test_require_historical_exits_2_when_input_missing(self):
         result = run_verify("--require-historical")
