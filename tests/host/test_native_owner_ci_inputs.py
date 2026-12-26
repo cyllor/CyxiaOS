@@ -130,6 +130,10 @@ class QemuHandoffTests(unittest.TestCase):
         (self.source / "build").mkdir()
         (self.source / "build/qemu-system-aarch64").write_bytes(b"binary")
         (self.source / "build/private").write_bytes(b"never distribute")
+        (self.source / "build/build.ninja").write_bytes(b"fixed build recipe\n")
+        (self.source / "build/meson-info").mkdir()
+        (self.source / "build/meson-info/intro-compilers.json").write_bytes(b"compiler identity")
+        (self.source / "build/compile_commands.json").symlink_to(root / "tools/qemu/test.patch")
         for name in ("qemu-configure.log", "qemu-build.log"):
             (self.dist / name).write_text("fixture\n")
         self.inputs.package(self.source, self.dist)
@@ -178,6 +182,66 @@ class QemuHandoffTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.restore()
         self.assertFalse((self.target / "build/qemu-system-aarch64").exists())
+
+    def test_post_build_observation_is_bound_optional_and_does_not_distribute_files(self):
+        manifest = self.dist / self.inputs.MANIFEST
+        receipt = json.loads(manifest.read_text())
+        observation = receipt["build_observation"]
+        self.assertFalse(observation["authoritative"])
+        self.assertEqual(observation["interpretation"],
+                         "POST_BUILD_DIGESTS_NOT_INVOCATION_OR_REPRODUCIBILITY_PROOF")
+        files = observation["generated_files"]
+        self.assertEqual(files["build.ninja"], {
+            "status": "OBSERVED", "bytes": len(b"fixed build recipe\n"),
+            "sha256": sha256(b"fixed build recipe\n").hexdigest()})
+        self.assertEqual(files["meson-info/intro-compilers.json"]["sha256"],
+                         sha256(b"compiler identity").hexdigest())
+        self.assertEqual(files["compile_commands.json"], {"status": "UNAVAILABLE"})
+        self.assertEqual(files["meson-info/intro-buildoptions.json"], {"status": "UNAVAILABLE"})
+        self.assertEqual(set(observation["path_tools"]), set(self.inputs.PATH_TOOLS))
+        self.assertNotIn(str(self.source), json.dumps(observation))
+        # Optional fields neither expand the distribution nor grant authority.
+        self.assertEqual(set(p.name for p in self.dist.iterdir()),
+                         {self.inputs.BINARY, self.inputs.PACK, *self.inputs.LOGS, self.inputs.MANIFEST})
+        receipt["build_observation"]["generated_files"]["build.ninja"]["sha256"] = "0" * 64
+        self.inputs.build_ci.write_json(manifest, receipt)
+        self.assertNotEqual(self.inputs.verify(self.dist), self.digest)
+        with self.assertRaises(ValueError):
+            self.restore()
+        self.assertFalse(self.target.exists())
+        # Legacy exact producer receipts remain compatible.
+        del receipt["build_observation"]
+        self.inputs.build_ci.write_json(manifest, receipt)
+        self.digest = self.inputs.verify(self.dist)
+        self.restore()
+        self.assertFalse((self.target / "build/build.ninja").exists())
+        self.assertNotIn("build_observation", json.loads((self.evidence / self.inputs.MANIFEST).read_text()))
+
+    def test_observed_tool_missing_or_oversize_remains_non_gating(self):
+        build = self.source / "build"
+        tool = build / "fake-cc"
+        tool.write_bytes(b"test executable")
+        with patch.object(self.inputs.shutil, "which", side_effect=lambda name: str(tool) if name == "cc" else None):
+            observation = self.inputs.build_observation(self.source)
+        self.assertEqual(observation["path_tools"]["cc"], {
+            "status": "OBSERVED", "bytes": 15, "sha256": sha256(b"test executable").hexdigest()})
+        self.assertEqual(observation["path_tools"]["ld"], {"status": "UNAVAILABLE"})
+        with patch.object(self.inputs, "MAX_OBSERVED_BYTES", 4):
+            self.assertEqual(self.inputs.observed_digest(tool), {"status": "UNAVAILABLE"})
+
+    def test_relocated_build_directory_never_exports_generated_hashes(self):
+        build = self.source / "build"
+        relocated = self.source.parent / "relocated-build"
+        build.rename(relocated)
+        build.symlink_to(relocated, target_is_directory=True)
+        fake_tool = self.source.parent / "fake-tool"
+        fake_tool.write_bytes(b"tool")
+        with patch.object(self.inputs.shutil, "which", side_effect=lambda name: str(fake_tool) if name == "cc" else None):
+            observation = self.inputs.build_observation(self.source)
+        self.assertEqual(observation["generated_files"],
+                         {name: {"status": "UNAVAILABLE"} for name in self.inputs.BUILD_FILES})
+        self.assertEqual(observation["path_tools"]["cc"]["sha256"], sha256(b"tool").hexdigest())
+        self.assertNotIn(str(relocated), json.dumps(observation))
 
 
 class ClangHandoffTests(unittest.TestCase):
