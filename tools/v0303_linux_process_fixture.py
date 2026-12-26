@@ -426,6 +426,10 @@ ROLE_DEADLINE_SYMBOL = "V040_ROLE_DEADLINE_DETAIL"
 ROLE_DEADLINE_FILE = "failure-role-deadline-detail.bin"
 ROLE_DEADLINE_BYTES = 112
 ROLE_DEADLINE_MAGIC = 0x43595852444C3031
+ROLE_DEADLINE_GATE_SYMBOL = "V040_ROLE_DEADLINE_GATE"
+ROLE_DEADLINE_GATE_FILE = "failure-role-deadline-gate.bin"
+ROLE_DEADLINE_GATE_BYTES = 40
+ROLE_DEADLINE_GATE_MAGIC = 0x4359585244473031
 
 
 def decode_role_deadline_observation(raw):
@@ -454,6 +458,34 @@ def decode_role_deadline_observation(raw):
     return {**info, "capture_status": "PUBLISHED", "recorded": True,
             "raw_words": list(words), **dict(zip(names, words[3:])),
             "wall_late_ns": words[11] - words[10]}
+
+
+def decode_role_deadline_gate_observation(raw, parent):
+    """Supplement published by the exact V1 latch; not time or cause attribution."""
+    require(len(raw) == ROLE_DEADLINE_GATE_BYTES, "unexpected role deadline gate extent")
+    words = struct.unpack("<5Q", raw)
+    info = {"authoritative": False, "causal_phase_proof": False,
+            "static_bytes": ROLE_DEADLINE_GATE_BYTES, "recorded": False,
+            "source_layout": "signed_business/role_worker.rs:DEADLINE_GATE",
+            "raw_words": list(words)}
+    if not parent or parent.get("capture_status") != "PUBLISHED":
+        if parent and parent.get("capture_status") == "UNRECORDED":
+            require(not any(words), "unpublished role deadline gate tuple is not zero")
+        return {**info, "capture_status": "NO_PUBLISHED_V1"}
+    require(words[0] == ROLE_DEADLINE_GATE_MAGIC and words[1] == 1,
+            "unsupported role deadline gate tuple")
+    count, first, last = words[2:]
+    require(count <= 108, "role deadline gate count exceeds exact source bound")
+    if count == 0:
+        require(first == 0 and last == 0, "zero role deadline retries have wall samples")
+    else:
+        require(parent["credit_started_ns"] <= first <= last < parent["deadline_ns"]
+                and (count != 1 or first == last),
+                "invalid role deadline failed-claim wall samples")
+    return {**info, "capture_status": "PUBLISHED", "recorded": True,
+            "failed_claim_count": count, "first_failed_claim_wall_ns": first,
+            "last_failed_claim_wall_ns": last, "parent_credit_sequence": parent["credit_sequence"],
+            "parent_cpu_slot": parent["cpu_slot"]}
 
 
 def decode_role_failure_observation(raw):
@@ -507,7 +539,10 @@ def capture_failure_role_observations(elf, parsed, capture):
             (ROLE_HANDOFF_SYMBOL, ROLE_HANDOFF_FILE, ROLE_HANDOFF_BYTES,
              decode_role_handoff_observation),
             (ROLE_DEADLINE_SYMBOL, ROLE_DEADLINE_FILE, ROLE_DEADLINE_BYTES,
-             decode_role_deadline_observation)):
+             decode_role_deadline_observation),
+            (ROLE_DEADLINE_GATE_SYMBOL, ROLE_DEADLINE_GATE_FILE, ROLE_DEADLINE_GATE_BYTES,
+             lambda raw: decode_role_deadline_gate_observation(
+                 raw, observations.get(ROLE_DEADLINE_SYMBOL, {}).get("observation")))):
         try:
             try:
                 location = symbol(elf, name, loads)
