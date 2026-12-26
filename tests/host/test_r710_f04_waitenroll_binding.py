@@ -224,6 +224,25 @@ def _catalog_gated(clean: str, masked: str, offset: int) -> bool:
     )
 
 
+def _signed_syscalls_reference_offsets(clean: str, masked: str, path: Path) -> list[int]:
+    """Count module graph edges, not the owner's exact child path literal."""
+    positions = [match.start() for match in re.finditer(r"\bsigned_syscalls\b", clean)]
+    if path != SIGNED_SYSCALLS:
+        return positions
+    child = re.compile(
+        r'^#\[cfg\(all\(\s*feature\s*=\s*"v040-role-handoff"\s*,\s*'
+        r'cyxia_business_package\s*,\s*cyxia_startup_catalog\s*\)\)\]\s*'
+        r'#\[path\s*=\s*"(?P<owner>signed_syscalls)/endpoint_handoff\.rs"\]\s*'
+        r'mod\s+endpoint_handoff\s*;',
+        re.M,
+    )
+    matches = list(child.finditer(clean))
+    # Exempt only one real canonical declaration (not text inside a string).
+    if len(matches) == 1 and masked[matches[0].start()] == "#":
+        positions.remove(matches[0].start("owner"))
+    return positions
+
+
 def _code_files() -> list[Path]:
     return sorted((KERNEL / "src").rglob("*.rs"))
 
@@ -323,6 +342,25 @@ class F04WaitEnrollDefaultPathEvidence(unittest.TestCase):
                 % (helper, FEATURE),
             )
 
+    def test_signed_syscalls_child_path_is_not_a_module_graph_edge(self):
+        child = ('#[cfg(all(feature = "v040-role-handoff", cyxia_business_package, '
+                 'cyxia_startup_catalog))]\n'
+                 '#[path = "signed_syscalls/endpoint_handoff.rs"]\n'
+                 'mod endpoint_handoff;')
+
+        def offsets(text, path=SIGNED_SYSCALLS):
+            return _signed_syscalls_reference_offsets(
+                _mask_rust(text, strings=False), _mask_rust(text, strings=True), path
+            )
+
+        self.assertEqual(offsets(child), [])
+        self.assertEqual(len(offsets(child, SIGNED_RESIDENT)), 1)
+        self.assertEqual(len(offsets(child + "\nuse super::signed_syscalls;")), 1)
+        self.assertEqual(len(offsets(child.replace("endpoint_handoff.rs", "other.rs"))), 1)
+        self.assertEqual(len(offsets(child.replace("cyxia_startup_catalog", "other_cfg"))), 1)
+        self.assertEqual(len(offsets(child + "\n" + child)), 2)
+        self.assertEqual(len(offsets('const X: &str = r#"\n' + child + '\n"#;')), 1)
+
     def test_signed_syscalls_is_only_in_the_startup_catalog_module_graph(self):
         smp = _mask_rust(SMP.read_text(encoding="utf-8"), strings=False)
         catalog_arm = re.search(
@@ -378,10 +416,7 @@ class F04WaitEnrollDefaultPathEvidence(unittest.TestCase):
             relative = path.relative_to(ROOT).as_posix()
             if re.search(r"\bmod\s+signed_syscalls\s*;", clean):
                 declarations.append(relative)
-            positions = [
-                match.start()
-                for match in re.finditer(r"\bsigned_syscalls\b", clean)
-            ]
+            positions = _signed_syscalls_reference_offsets(clean, masked, path)
             if positions:
                 referencers[relative] = [
                     offset
