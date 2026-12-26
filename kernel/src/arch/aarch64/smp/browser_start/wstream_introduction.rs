@@ -71,6 +71,20 @@ impl Introductions {
         self.links[COMPOSITOR_GPU].is_some_and(|link| link.sides == 3)
     }
 
+    // Called only for a reaped renderer, before publishing its successor.
+    // Forget the browser's routing metadata, never a peer's actual OFDs.
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(in super::super) fn forget_renderer(&mut self, index: usize, pid: u32) {
+        for node in &mut self.nodes {
+            if node.is_some_and(|n| n.actor == pid) {
+                *node = None;
+            }
+        }
+        self.referral_channel[index] = None;
+        self.referred[index] = None;
+        self.links[index * LINKS..(index + 1) * LINKS].fill(None);
+    }
+
     pub(super) fn note_broker(&mut self, actor: u32, raw: u64, bytes: &[u8]) {
         if cfg!(feature = "v0303-browser-wayland-chrome-selftest")
             && let Some(index) = owner::renderer_slot(actor.into())

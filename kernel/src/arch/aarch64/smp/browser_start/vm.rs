@@ -16,48 +16,9 @@ const TABLES: usize = 768;
 const AREAS: usize = 4096; // TEST-ONLY T14: Chrome VMA count exceeds content_shell (1536); 8192 exceeds boot arena
 const PA: u64 = 0x0000_ffff_ffff_f000;
 const ROOTS: usize = owner::ACTORS.len();
-const TOTAL: usize = ((PROFILE_BASE - PRIVATE) / PAGE) as usize;
-#[cfg(not(feature = "v0303-browser-wayland-selftest"))]
-const LIMITS: [usize; ROOTS] = [TOTAL / 2; ROOTS];
-// Disjoint physical reservations in ACTORS order. Nothing in the socket or
-// page-fault path may borrow another role's pages or compositor storage.
-// Leave the renderer the remainder after 22/12/15/15 MiB for the browser,
-// zygote, GPU and network. The context snapshot build needs more private
-// pages during the first interactive paint than the default snapshot build.
-#[cfg(all(feature = "v0303-browser-wayland-selftest", not(feature = "v0303-browser-wayland-chrome-selftest")))]
-const LIMITS: [usize; ROOTS] = [5632, 3072, 3840, 3840, TOTAL - 16384];
-// The full Chrome trial carves 16 MiB out of the otherwise idle network
-// reservation for the browser's private profile. No VM maps this region.
-#[cfg(feature = "fusion-chromium-internet")]
-const LIMITS: [usize; ROOTS] = {
-    // Only the four non-renderer roles use the linear u16 free lists.
-    let mut sizes = [0; ROOTS];
-    sizes[0] = 32768;
-    sizes[1] = 6144;
-    sizes[2] = 8192;
-    sizes[3] = 6144;
-    sizes
-};
-#[cfg(all(
-    feature = "v0303-browser-wayland-chrome-selftest",
-    not(feature = "fusion-chromium-internet")
-))]
-const LIMITS: [usize; ROOTS] = [20480, 6144, 6144, 4096, TOTAL - 36864];
-const FRAMES: usize = {
-    let mut i = 0;
-    let mut reserved = 0;
-    let mut largest = 0;
-    while i < ROOTS && (!cfg!(feature = "fusion-chromium-internet") || i < 4) {
-        assert!(LIMITS[i] > 0 && LIMITS[i] <= u16::MAX as usize);
-        if LIMITS[i] > largest {
-            largest = LIMITS[i];
-        }
-        reserved += LIMITS[i];
-        i += 1;
-    }
-    assert!(reserved <= TOTAL);
-    largest
-};
+#[path = "private_pool.rs"]
+mod private_pool;
+
 pub(super) const LOW: u64 = 338 << 30;
 pub(super) const HIGH_MAP: u64 = 344 << 30;
 pub(super) const HEAP: u64 = 345 << 30;
@@ -145,9 +106,8 @@ pub(super) struct Vm {
     count: usize,
     tables: usize, // high-water mark, including detached tables
     free_tables: [u64; TABLES.div_ceil(64)],
-    next: usize,
-    free: usize,
-    recycled: [u16; FRAMES],
+    lease: Option<private_pool::Lease>,
+    allocated: usize,
     pub(super) private: usize,
     pub(super) peak: usize,
     pub(super) faults: usize,
@@ -177,9 +137,8 @@ static mut OWNERS: [Vm; ROOTS] = [const {
         count: 0,
         tables: 1,
         free_tables: [0; TABLES.div_ceil(64)],
-        next: 0,
-        free: 0,
-        recycled: [0; FRAMES],
+        lease: None,
+        allocated: 0,
         private: 0,
         peak: 0,
         faults: 0,
@@ -198,9 +157,9 @@ impl Vm {
     fn display_frame(&self, pa: u64) -> bool {
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if (matches!(
-            owner::ACTORS[self.index],
+            owner::actor_at(self.index),
             owner::PID | owner::GRAPHICS | owner::NETWORK
-        ) || owner::renderer(owner::ACTORS[self.index]))
+        ) || owner::renderer(owner::actor_at(self.index)))
             && (PRIVATE - DISPLAY_BYTES..PRIVATE).contains(&pa)
         {
             return true;
@@ -208,25 +167,12 @@ impl Vm {
         let _ = pa;
         false
     }
-    fn pool(&self) -> u64 {
-        assert!(LIMITS[self.index] != 0);
-        PRIVATE + LIMITS[..self.index].iter().sum::<usize>() as u64 * PAGE
-    }
     fn owns_private(&self, pa: u64) -> bool {
-        #[cfg(feature = "fusion-chromium-internet")]
-        if self.index >= 4 {
-            return renderer_bank::owns(self.index, pa);
-        }
-        let start = self.pool();
-        (start..start + LIMITS[self.index] as u64 * PAGE).contains(&pa)
+        private_pool::owns(self.lease, pa)
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     pub(super) fn available_private(&self) -> u64 {
-        #[cfg(feature = "fusion-chromium-internet")]
-        if self.index >= 4 {
-            return renderer_bank::available() as u64 * PAGE;
-        }
-        (LIMITS[self.index] - self.private) as u64 * PAGE
+        private_pool::available() as u64 * PAGE
     }
     fn tables(&self) -> *mut Table {
         ptr::addr_of_mut!(TABLES_RAM)
@@ -336,41 +282,30 @@ impl Vm {
         unreachable!()
     }
     fn alloc(&mut self) -> Result<u64> {
-        #[cfg(feature = "fusion-chromium-internet")]
-        if self.index >= 4 {
-            let Some(pa) = renderer_bank::allocate(self.index) else {
-                report("V5_PRIVATE_FULL", owner::ACTORS[self.index], self.private as u64, self.resident as u64);
-                return Err(-12);
-            };
-            self.next += 1;
-            self.private += 1;
-            self.peak = self.peak.max(self.private);
-            if self.private == 40961 {
-                report("V5_POOL_GROW", owner::ACTORS[self.index], self.private as u64, renderer_bank::available() as u64);
-            }
-            return Ok(pa);
-        }
-        let i = if self.free > 0 {
-            self.free -= 1;
-            self.recycled[self.free] as usize
-        } else {
-            if self.next == LIMITS[self.index] {
-                #[cfg(feature = "v0303-browser-wayland-selftest")]
-                report(
-                    "V5_PRIVATE_FULL",
-                    owner::ACTORS[self.index],
-                    self.private as u64,
-                    self.resident as u64,
-                );
-                return Err(-12);
-            }
-            self.next += 1;
-            self.next - 1
+        let Some(pa) = private_pool::allocate(self.index, &mut self.lease) else {
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            report(
+                "V5_PRIVATE_FULL",
+                owner::actor_at(self.index),
+                self.private as u64,
+                self.resident as u64,
+            );
+            return Err(-12);
         };
+        self.allocated = self.allocated.saturating_add(1);
         self.private += 1;
         self.peak = self.peak.max(self.private);
-        let pa = self.pool() + i as u64 * PAGE;
-        unsafe { ptr::write_bytes((HIGH + pa) as *mut u8, 0, 4096) }
+        #[cfg(feature = "fusion-chromium-internet")]
+        if self.private == 40961 {
+            // Historical diagnostic threshold only. All roots draw from
+            // the same free balance before and after this observation.
+            report(
+                "V5_POOL_GROW",
+                owner::actor_at(self.index),
+                self.private as u64,
+                private_pool::available() as u64,
+            );
+        }
         Ok(pa)
     }
     fn slot(&self, va: u64) -> Option<usize> {
@@ -471,20 +406,18 @@ impl Vm {
             if pa == 0 {
                 continue;
             }
+            if protection.is_some() && private_pool::contains(pa) && !self.owns_private(pa) {
+                return Err(-13);
+            }
             unsafe { slot.write_volatile(0) }
             if let Some(p) = protection {
                 unsafe { slot.write_volatile(descriptor(pa, p)) }
             } else {
                 self.resident -= 1;
-                if self.owns_private(pa) {
-                    #[cfg(feature = "fusion-chromium-internet")]
-                    if self.index >= 4 {
-                        renderer_bank::release(self.index, pa);
-                        self.private -= 1;
-                        continue;
-                    }
-                    self.recycled[self.free] = ((pa - self.pool()) / PAGE) as u16;
-                    self.free += 1;
+                // CPU0 has disconnected this root and completed its
+                // dynamic-ASID invalidation on return from user::enter.
+                // No stale translation can outlive the scrub below.
+                if private_pool::release(self.lease, pa) {
                     self.private -= 1;
                 } else {
                     assert!(
@@ -531,7 +464,7 @@ impl Vm {
             "V5_DISCARD",
             length,
             (before - self.resident) as u64,
-            self.free as u64,
+            private_pool::available() as u64,
         );
         Ok(0)
     }
@@ -656,7 +589,11 @@ impl Vm {
             return Err(-13);
         }
         if old != 0 {
-            return Ok(old & PA);
+            let pa = old & PA;
+            if private_pool::contains(pa) && !self.owns_private(pa) {
+                return Err(-13);
+            }
+            return Ok(pa);
         }
         let ft = a.offset + (va - a.origin);
         if a.file_map && ft >= a.end {
@@ -675,8 +612,8 @@ impl Vm {
             // A non-browser RAM VMA can only originate from a read-only
             // Store::import_from grant validated at mmap. Zygote is a courier.
             #[cfg(feature = "v0303-browser-wayland-selftest")]
-            let granted = (matches!(owner::ACTORS[self.index], owner::GRAPHICS | owner::NETWORK)
-                || owner::renderer(owner::ACTORS[self.index]))
+            let granted = (matches!(owner::actor_at(self.index), owner::GRAPHICS | owner::NETWORK)
+                || owner::renderer(owner::actor_at(self.index)))
                 && a.file_map
                 && a.readonly
                 && a.prot & 6 == 0;
@@ -788,10 +725,10 @@ impl Vm {
         {
             return Err(-13);
         }
-        if owner::ACTORS[self.index] != owner::CHILD
-            || !owner::renderer(owner::ACTORS[child.index])
+        if owner::actor_at(self.index) != owner::CHILD
+            || !owner::renderer(owner::actor_at(child.index))
             || child.count != 0
-            || child.next != 0
+            || child.lease.is_some()
             || child.tables != 1
             || self.pins.iter().any(Option::is_some)
             || self.view[..self.count].iter().any(|a| {
@@ -799,6 +736,11 @@ impl Vm {
             })
         {
             return Err(-13);
+        }
+        // The parent retains its frames. No other root can consume the
+        // free balance while CPU0 copies this private snapshot.
+        if self.private > private_pool::available() {
+            return Err(-12);
         }
         child.view[..self.count].copy_from_slice(&self.view[..self.count]);
         child.count = self.count;
@@ -815,8 +757,8 @@ impl Vm {
                     if area.exec || area.prot & 4 != 0 {
                         return Err(-13);
                     }
-                    let fresh = child.alloc()?;
                     let target = child.pte(va, true)?.ok_or(-12i64)?;
+                    let fresh = child.alloc()?;
                     unsafe {
                         ptr::copy_nonoverlapping(
                             (HIGH + pa) as *const u8,
@@ -841,7 +783,12 @@ impl Vm {
         Ok(())
     }
     pub(super) fn finish(&mut self) {
-        if self.count == 0 && self.next == 0 && self.tables == 1 {
+        if self.count == 0 && self.lease.is_none() && self.tables == 1 {
+            // A writer ticket may exist even without any resident frame.
+            #[cfg(feature = "v0303-browser-wayland-selftest")]
+            {
+                self.publication = publication::Publication::empty();
+            }
             return;
         }
         report(
@@ -852,36 +799,41 @@ impl Vm {
         );
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         self.restore_linear_map();
-        // No other root shares these tables. End the entire bounded trial,
-        // including any partial installation, before returning backing.
+        // Disconnect this root, including any partial installation, before
+        // returning backing. Other roots retain their pages and bindings.
         unsafe { ptr::write_bytes(self.tables(), 0, self.tables) }
         self.free_tables.fill(0);
         barrier();
-        if LIMITS[self.index] != 0 {
-            unsafe { ptr::write_bytes((HIGH + self.pool()) as *mut u8, 0, self.next * 4096) }
-        } else {
+        if let Some(owner) = self.lease.take() {
+            let freed = private_pool::retire(owner);
+            assert_eq!(freed, self.private);
             #[cfg(feature = "fusion-chromium-internet")]
-            {
-                let freed = renderer_bank::retire(self.index);
-                assert_eq!(freed, self.private);
-                report("V5_POOL_FREE", owner::ACTORS[self.index], freed as u64, renderer_bank::available() as u64);
-            }
+            report(
+                "V5_POOL_FREE",
+                owner::actor_at(self.index),
+                freed as u64,
+                private_pool::available() as u64,
+            );
         }
         self.count = 0;
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if let Err(e) = self.unpin_unused() {
             stop(7, self.index as u64, e.unsigned_abs());
         }
+        report(
+            "V5_RETIRED",
+            self.allocated as u64,
+            (self.allocated - self.private) as u64,
+            0,
+        );
         self.resident = 0;
         self.private = 0;
-        report("V5_RETIRED", self.next as u64, self.free as u64, 0);
-        #[cfg(feature = "fusion-chromium-internet")]
+        self.tables = 1;
+        self.allocated = 0;
+        self.faults = 0;
+        self.peak = 0;
+        #[cfg(feature = "v0303-browser-wayland-selftest")]
         {
-            self.tables = 1;
-            self.next = 0;
-            self.free = 0;
-            self.faults = 0;
-            self.peak = 0;
             self.publication = publication::Publication::empty();
         }
     }

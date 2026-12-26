@@ -60,6 +60,27 @@ mod threads {
         }
     }
     #[test]
+    fn replacement_renderer_cannot_take_ids_from_adjacent_processes() {
+        let pid = user::allocate_tid().unwrap();
+        let neighbour = user::allocate_tid().unwrap();
+        let mut data = Data {
+            threads: [const { Thread::empty() }; TASKS],
+            current: 0,
+            owner: Owner { pid: pid.into() },
+        };
+        data.threads[0].state = State::Ready;
+        let mut p = Process { p: &mut data, vm: Vm, m: (), fail: false };
+        let mut ctx = user::Context::empty();
+        ctx.regs[0] = 0x3d0f00;
+        ctx.regs[1] = 4096;
+        ctx.regs[4] = 8;
+        let worker = p.clone_thread(&ctx).unwrap();
+        assert!(worker > u64::from(neighbour));
+        assert!(!p.live_tid(neighbour.into()));
+        assert!(p.live_tid(pid.into()) && p.live_tid(worker));
+    }
+
+    #[test]
     fn sequential_clones_do_not_consume_lifetime_slots() {
         let mut data = Data {
             threads: [const { Thread::empty() }; TASKS],

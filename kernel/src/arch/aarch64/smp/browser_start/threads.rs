@@ -100,8 +100,19 @@ pub(super) unsafe fn release_all() {
         taken.store(false, Ordering::Release);
     }
 }
+// SAFETY: CPU0 has removed this role's Data, including its exclusive
+// reference to the bank. No other slot can hold that reference.
+#[cfg(feature = "fusion-chromium-internet")]
+pub(super) unsafe fn release_renderer(slot: usize) {
+    assert!(slot >= 4 && USED[slot].load(Ordering::Acquire));
+    for thread in unsafe { &mut *core::ptr::addr_of_mut!(BANKS[slot]) } {
+        *thread = Thread::empty();
+    }
+    USED[slot].store(false, Ordering::Release);
+}
+
 pub(super) fn acquire(pid: u64) -> Option<&'static mut [Thread; TASKS]> {
-    let slot = owner::ACTORS.iter().position(|&actor| actor == pid)?;
+    let slot = owner::actor_slot(pid)?;
     if USED[slot].swap(true, Ordering::AcqRel) {
         return None;
     }
@@ -152,7 +163,9 @@ impl Process<'_> {
             feature = "v0303-browser-x11-selftest",
             feature = "v0303-browser-wayland-selftest"
         ))]
-        if self.p.threads[index].state == State::Dead {
+        if self.p.threads[index].state == State::Dead || self.p.owner.pid >= 0x1000_0000 {
+            // Replacement PIDs and all their workers use the boot-wide
+            // allocator. No adjacent TIDs are reserved for a fresh PID.
             child.replacement_tid = crate::user::allocate_tid().ok_or(-11i64)?;
             // The process clock includes retired workers. The new thread's
             // own CPU clock starts at zero.
