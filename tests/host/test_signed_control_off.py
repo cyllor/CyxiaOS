@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tests.host.test_signed_startup_wait import RESIDENT, ROOT, function
+from tests.host.test_signed_startup_wait import RESIDENT, ROOT, default_control_authorization, function
 from tests.host.test_v0303_realtime_default import rows, uart
 from tools.verify_v0303_realtime_default import check, decode, payload_row
 
@@ -58,6 +58,16 @@ mod resident {
             ttbr0_root: 4096, private_rw: PrivateRegion { base: 8192, bytes: 4096 },
             caps: 0, control_ns_per_100ms: 1, cpu_mask: CONTROL_MASK, thread_count: 1,
             endpoint_id: 0,
+        }
+    }
+    #[test]
+    fn local_snapshot_requires_exact_default_cpu_mask() {
+        let mut controller = member(Role::DeterministicController);
+        let cap = 0x1c000;
+        for mask in [CONTROL_MASK, 0, 2, CONTROL_MASK | 2] {
+            controller.cpu_mask = mask;
+            assert_eq!(authorized(&controller, SNAPSHOT, cap, Syscall::ReadSnapshot, cap),
+                       mask == CONTROL_MASK);
         }
     }
     #[test]
@@ -119,8 +129,7 @@ mod resident {
         )))
         body = body.replace("// OPERATIONS", "\n".join((
             function(resident, "pub(super) const fn role_dispatch_enabled"),
-            function(native, "const fn service_rights"),
-            function(native, "pub(super) fn authorized"),
+            default_control_authorization(native),
         )))
         with tempfile.TemporaryDirectory(prefix="cyx-local-off-") as directory:
             work = Path(directory)

@@ -72,7 +72,9 @@
 //! snapshot-view table owns one candidate [`NativeViewCandidateGate`] per
 //! bound view. Its `read_snapshot` path calls `validate` before the protected
 //! snapshot copy and `admit` again immediately before it; `retire_role` bumps
-//! that view's watermark. The gate is candidate single-owner CPU0 state in
+//! that view's watermark. Recovery binds the same view label and target
+//! to the next holder generation and a fresh selector in the same boot.
+//! The gate is candidate single-owner CPU0 state in
 //! the protected control block: not durable, not cross-CPU linearized, and it
 //! only adds a check.
 
@@ -304,7 +306,15 @@ pub fn bridge_native_snapshot_view(
     root_revocation_generation: u64,
 ) -> Result<FamilyRecord, BridgeDenial> {
     let bridged = bridge_snapshot_record(record, label, root_revocation_generation)?;
-    if !bridged.is_well_formed() {
+    // FamilyRecord does not encode source_role or deny_generation. Accept
+    // only the native row shape issued by NativeControl::bind_view.
+    let (role, _, _, _) = label
+        .requirement(record.source_role)
+        .map_err(BridgeDenial::Table)?;
+    if !bridged.is_well_formed()
+        || record.source_role != u32::from(role.id())
+        || record.deny_generation != 0
+    {
         return Err(BridgeDenial::Unsupported);
     }
     Ok(bridged)
@@ -323,13 +333,14 @@ pub fn bridge_native_snapshot_view(
 pub struct NativeViewCandidateGate {
     root: RootRevocation,
     root_record: FamilyRecord,
+    label: Label,
 }
 
 #[cfg(feature = "v040-cap-validate-bridge-trial")]
 impl NativeViewCandidateGate {
     /// Bind one native snapshot-view record at the view table's candidate
-    /// watermark. A zero watermark is refused; a re-bound view passes the
-    /// previous gate's `watermark()` so the counter never moves backwards.
+    /// watermark. A zero watermark is refused. Resident recovery must use
+    /// [`Self::rebind`] on the previous gate.
     pub fn new(
         record: &CapRecordV3,
         label: Label,
@@ -339,7 +350,31 @@ impl NativeViewCandidateGate {
         Ok(Self {
             root: RootRevocation::new(root_record.cap_id, initial_watermark),
             root_record,
+            label,
         })
+    }
+
+    /// Stage a replacement for a retired signed view. The resident allocates
+    /// increasing low-16-bit selectors within the boot and advances the
+    /// authenticated holder by exactly one generation. Keep the revoked gate
+    /// intact until the protected store has accepted the replacement grant.
+    pub fn rebind(&self, record: &CapRecordV3, label: Label) -> Result<Self, BridgeDenial> {
+        if self.is_closed() {
+            return Err(BridgeDenial::Family(FamilyDenial::RootClosed));
+        }
+        let old = self.root_record;
+        if self.watermark() <= old.root_revocation_generation
+            || label != self.label
+            || record.record_generation != old.record_generation
+            || record.target != old.target
+            || record.holder.id != old.holder.id
+            || old.holder.generation.checked_add(1) != Some(record.holder.generation)
+            || record.cap_id <= old.cap_id
+            || record.cap_id >> 16 != old.cap_id >> 16
+        {
+            return Err(BridgeDenial::StaleObservation);
+        }
+        Self::new(record, label, self.watermark())
     }
 
     pub const fn root_cap_id(&self) -> u64 {
@@ -374,7 +409,7 @@ impl NativeViewCandidateGate {
             label,
             self.root_record.root_revocation_generation,
         )?;
-        if current != self.root_record {
+        if label != self.label || current != self.root_record {
             return Err(BridgeDenial::StaleObservation);
         }
         Ok(current)

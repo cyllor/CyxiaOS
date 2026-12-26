@@ -91,8 +91,19 @@ rft=V['RF-T16']['other_consumers'][0]['selection']
 assert eval3(rft,{'original_scope:RF-T16':True,'planned_affected_owner_switch':True,'actual_affected_owner_switch':False}) is True
 assert eval3(rft,{'original_scope:RF-T16':True,'planned_affected_owner_rollback_enable':True}) is True
 names=set(schema['feature_facts'])|{'CPU'}
-def profile(yes):return {name:name in {'CPU','PLATFORM_IO',*yes} for name in names}
-configs=[('CPU-only','M1',[]),('network-stream','M3',['NETWORK','NETWORK_STREAM']),('KV-CPU','M2',['KV_CPU']),('device','M4',['DEVICE']),('cold','M2',['COLD_ANON']),('buffered-graph','M2',['GRAPH_CPU']),('stream-graph','M2',['GRAPH_CPU','GRAPH_CPU_STREAM']),('durable-root','M2',['DURABLE_ROOT']),('device-stream','M4',['DEVICE','GRAPH_DEVICE','GRAPH_DEVICE_STREAM'])]
+# PLATFORM_IO is explicit. In particular a missing-device negative case
+# must not turn an otherwise CPU-only baseline into an I/O deployment.
+configs=[
+    ('CPU-only','M1',[]),
+    ('network-stream','M3',['PLATFORM_IO','NETWORK','NETWORK_STREAM']),
+    ('KV-CPU','M2',['PLATFORM_IO','KV_CPU']),
+    ('device','M4',['PLATFORM_IO','DEVICE']),
+    ('cold','M2',['PLATFORM_IO','COLD_ANON']),
+    ('buffered-graph','M2',['PLATFORM_IO','GRAPH_CPU']),
+    ('stream-graph','M2',['PLATFORM_IO','GRAPH_CPU','GRAPH_CPU_STREAM']),
+    ('durable-root','M2',['PLATFORM_IO','DURABLE_ROOT']),
+    ('device-stream','M4',['PLATFORM_IO','DEVICE','GRAPH_DEVICE','GRAPH_DEVICE_STREAM']),
+]
 # Expand the original nine examples with a finite independent matrix:
 # CPU-only (with PLATFORM_IO explicitly false), every single feature, and
 # every pair with its transitive parents, across all five implementation stages.
@@ -157,7 +168,8 @@ for name,definition in schema['feature_facts'].items():
 
 report={}
 for n,stage,yes in configs:
-    f=profile(yes)
+    assert set(yes)<=names
+    f={name:name in {'CPU',*yes} for name in names}
     for k,feature in schema['feature_facts'].items():
         if f[k]:assert all(f[a] for a in feature['parents'])
     chosen={k for k,s in S.items() if s['stage']<=stage and eval3(s['selection'],f) is True}
@@ -177,15 +189,15 @@ for n,stage,yes in configs:
 def check_case(k,f,expect):
     f={**f,'case_scope:'+k:True}
     assert disposition(C[k],f)==expect,(k,expect,disposition(C[k],f))
-base=profile([])
+base=closed_profile([])
 check_case('R7-F04-D4-T01-QUEUE-RESERVE',base,'SELECTED_UNBOUND')
 for val in (False,None):
     check_case('R7-F08-D1-T02-DEVICE-MISSING',{**base,'DEVICE':val,'PLATFORM_IO':False},'SELECTED_UNBOUND')
     check_case('R7-F01-D2-T02-ISA-FALLBACK',{**base,'ISA_EXTENSION':val},'SELECTED_UNBOUND')
-check_case('R7-F02-D3-T01-CPU-STREAM',profile(['GRAPH_CPU']),'CONFIG_CONFLICT')
-check_case('R7-F02-D3-T01-CPU-STREAM',profile(['GRAPH_CPU','GRAPH_CPU_STREAM']),'SELECTED_UNBOUND')
-check_case('R7-F05-D4-T02-POWER-LOSS',profile(['COLD_ANON']),'CONFIG_CONFLICT')
-check_case('R7-F05-D4-T02-POWER-LOSS',profile(['DURABLE_ROOT']),'SELECTED_UNBOUND')
+check_case('R7-F02-D3-T01-CPU-STREAM',closed_profile(['GRAPH_CPU']),'CONFIG_CONFLICT')
+check_case('R7-F02-D3-T01-CPU-STREAM',closed_profile(['GRAPH_CPU','GRAPH_CPU_STREAM']),'SELECTED_UNBOUND')
+check_case('R7-F05-D4-T02-POWER-LOSS',closed_profile(['COLD_ANON']),'CONFIG_CONFLICT')
+check_case('R7-F05-D4-T02-POWER-LOSS',closed_profile(['DURABLE_ROOT']),'SELECTED_UNBOUND')
 check_case('R7-F05-D4-T02-POWER-LOSS',{**base,'DURABLE_ROOT':None},'NOT_RUN')
 hard=[('F03-D4.2','F05-D4.2'),('F03-D4.2','F08-D2.1'),('F03-D4.2','F12-D2.2'),('F05-D4.2','F12-D2.2'),('F02-D3.2','F08-D1.2'),('F02-D3.2','F03-D3.1'),('F02-D3.2','F08-D2.2'),('F02-D3.2','F12-D4.3'),('F04-D3.3','F02-D3.1')]
 for src,dst in hard:

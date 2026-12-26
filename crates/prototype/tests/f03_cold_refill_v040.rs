@@ -203,6 +203,172 @@ fn full_waiter_queue_is_capacity_without_new_reservation_or_overwrite() {
 }
 
 #[test]
+fn sequential_withdrawals_do_not_exhaust_waiter_slots() {
+    let mut cold = nonresident();
+    for id in 0..MAX_COLD_WAITERS as u64 {
+        let w = waiter(id);
+        cold.request_refill(K, w).unwrap();
+        assert_eq!(cold.cancel_waiter(w), Ok(ColdCancelOutcome::Withdrawn));
+        assert_eq!(cold.usage(), ColdResources::default());
+    }
+    assert_eq!(cold.request_refill(K, waiter(100)), Ok(()));
+    assert_eq!(cold.usage().notifications, 1);
+    assert_eq!(cold.reads_started(), 0);
+}
+
+#[test]
+fn only_terminal_waiters_can_be_recycled_and_keys_have_no_global_order() {
+    let mut cold = nonresident();
+    for id in 0..MAX_COLD_WAITERS as u64 {
+        cold.request_refill(K, waiter(id)).unwrap();
+    }
+    let ticket = cold.start_read(K).unwrap();
+    let old = waiter(2);
+    assert_eq!(
+        cold.cancel_waiter(old),
+        Ok(ColdCancelOutcome::OthersWaiting)
+    );
+    // A smaller request key, even for the same mapping, is a distinct W.
+    let fresh = ColdWaiterKey {
+        request_key: 1,
+        ..old
+    };
+    cold.request_refill(K, fresh).unwrap();
+    let usage = cold.usage();
+    assert_eq!(cold.request_refill(K, old), Err(Error::Stale));
+    assert_eq!(cold.cancel_waiter(old), Err(Error::Stale));
+    assert_eq!(cold.usage(), usage);
+    assert_eq!(cold.reads_started(), 1);
+    cold.complete_read(ticket, ColdReadOutcome::Ready(0x33))
+        .unwrap();
+    assert_eq!(
+        cold.finish_waiter(old, old.map_gen, true),
+        Err(Error::Stale)
+    );
+    for w in [waiter(0), waiter(1), fresh, waiter(3)] {
+        assert_eq!(cold.finish_waiter(w, w.map_gen, true), Ok(0x33));
+    }
+    assert_eq!(cold.usage().notifications, 0);
+}
+
+#[test]
+fn full_retirement_history_keeps_terminals_until_callbacks_are_drained() {
+    let mut cold = nonresident();
+    let count = 2 * MAX_COLD_WAITERS as u64;
+    for id in 0..count {
+        let w = waiter(id);
+        cold.request_refill(K, w).unwrap();
+        cold.cancel_waiter(w).unwrap();
+    }
+    assert_eq!(cold.request_refill(K, waiter(count)), Err(Error::Capacity));
+    assert_eq!(cold.usage(), ColdResources::default());
+    for id in 0..count {
+        assert_eq!(
+            cold.waiter_state(waiter(id)),
+            Some(ColdWaiterState::Cancelled)
+        );
+    }
+    for id in 0..100 {
+        cold.confirm_waiter_drained(waiter(id)).unwrap();
+        assert_eq!(cold.waiter_state(waiter(id)), None);
+        let next = waiter(count + id);
+        cold.request_refill(K, next).unwrap();
+        assert_eq!(cold.confirm_waiter_drained(next), Err(Error::Busy));
+        assert_eq!(cold.cancel_waiter(next), Ok(ColdCancelOutcome::Withdrawn));
+        assert_eq!(cold.usage(), ColdResources::default());
+    }
+}
+
+#[test]
+fn draining_a_cancelled_waiter_does_not_release_the_backing_stop_obligation() {
+    let mut cold = nonresident();
+    cold.request_refill(K, W1).unwrap();
+    let ticket = cold.start_read(K).unwrap();
+    assert_eq!(cold.cancel_waiter(W1), Ok(ColdCancelOutcome::StopRequired));
+    let before = cold.usage();
+    cold.confirm_waiter_drained(W1).unwrap();
+    assert_eq!(cold.usage(), before);
+    assert_eq!(cold.request_refill(K, W1), Err(Error::Busy));
+    cold.confirm_stop(K).unwrap();
+    cold.request_refill(K, W1).unwrap();
+    let current = cold.start_read(K).unwrap();
+    assert_eq!(
+        cold.complete_read(ticket, ColdReadOutcome::Ready(1)),
+        Err(Error::Stale)
+    );
+    cold.complete_read(current, ColdReadOutcome::Ready(2))
+        .unwrap();
+    assert_eq!(cold.finish_waiter(W1, W1.map_gen, true), Ok(2));
+}
+
+#[test]
+fn completed_mapping_and_read_failures_free_slots_without_losing_their_results() {
+    let mut cold = nonresident();
+    let other = key(5);
+    to_nonresident(&mut cold, other);
+    for w in [W1, W2, W3] {
+        cold.request_refill(K, w).unwrap();
+    }
+    let read = cold.start_read(K).unwrap();
+    cold.complete_read(read, ColdReadOutcome::Ready(1)).unwrap();
+    assert_eq!(cold.finish_waiter(W1, W1.map_gen, true), Ok(1));
+    assert_eq!(cold.finish_waiter(W2, W2.map_gen, false), Err(Error::Auth));
+    assert_eq!(
+        cold.finish_waiter(W3, W3.map_gen + 1, true),
+        Err(Error::Stale)
+    );
+    cold.request_refill(other, waiter(9)).unwrap();
+    let read = cold.start_read(other).unwrap();
+    assert_eq!(
+        cold.complete_read(read, ColdReadOutcome::Failed),
+        Err(Error::Io)
+    );
+
+    cold.prepare_evict(K, PROOF).unwrap();
+    cold.begin_writeback(K).unwrap();
+    cold.commit_writeback(K).unwrap();
+    cold.publish_nonresident(K).unwrap();
+    for id in 0..MAX_COLD_WAITERS as u64 {
+        cold.request_refill(K, waiter(id)).unwrap();
+    }
+    for (w, result) in [
+        (W1, ColdWaiterState::Installed),
+        (W2, ColdWaiterState::Unauthorized),
+        (W3, ColdWaiterState::Stale),
+        (waiter(9), ColdWaiterState::Failed),
+    ] {
+        assert_eq!(cold.waiter_state(w), Some(result));
+        assert_eq!(cold.cancel_waiter(w), Err(Error::Stale));
+    }
+    assert_eq!(cold.usage().notifications, MAX_COLD_WAITERS);
+    assert_eq!(cold.state(other), Some(ColdState::FaultTerminal));
+}
+
+#[test]
+fn a_second_eviction_must_wait_for_each_refilled_mapping() {
+    let mut cold = nonresident();
+    cold.request_refill(K, W1).unwrap();
+    cold.request_refill(K, W2).unwrap();
+    let ticket = cold.start_read(K).unwrap();
+    cold.complete_read(ticket, ColdReadOutcome::Ready(0x11))
+        .unwrap();
+    assert_eq!(cold.cancel_waiter(W2), Ok(ColdCancelOutcome::OthersWaiting));
+    let usage = cold.usage();
+    assert_eq!(cold.prepare_evict(K, PROOF), Err(Error::Busy));
+    assert_eq!(cold.state(K), Some(ColdState::Resident));
+    assert_eq!(cold.content(K), Some(0x11));
+    assert_eq!(cold.waiter_state(W1), Some(ColdWaiterState::Refilling));
+    assert_eq!(cold.usage(), usage);
+    assert_eq!(cold.finish_waiter(W1, W1.map_gen, true), Ok(0x11));
+    assert_eq!(cold.usage().notifications, 0);
+    cold.prepare_evict(K, PROOF).unwrap();
+    cold.begin_writeback(K).unwrap();
+    cold.commit_writeback(K).unwrap();
+    cold.publish_nonresident(K).unwrap();
+    assert_eq!(cold.usage(), ColdResources::default());
+}
+
+#[test]
 fn same_key_waiters_join_one_real_read_but_get_independent_terminal_states() {
     let mut cold = nonresident();
     cold.request_refill(K, W1).unwrap();

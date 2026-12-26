@@ -233,6 +233,30 @@ pub struct WaitModel<const WAITS: usize, const COMPLETIONS: usize> {
     completions: [Option<Completion>; COMPLETIONS],
 }
 
+impl<const COMPLETIONS: usize> WaitModel<1, COMPLETIONS> {
+    /// The route owner has permanently fenced this endpoint and proved
+    /// there is no reserved receive. End its sole observer without opening
+    /// another generation or resetting any delivery or retirement watermark.
+    pub(super) fn retire_fenced_observer(&mut self) -> Result<(), Error> {
+        if self.completion_count() != 0 {
+            return Err(Error::Busy);
+        }
+        if let Some(wait) = self.waits[0].as_mut() {
+            if wait.delivery.is_some()
+                || wait.state == WaitState::Terminal(TerminalReason::Completed)
+            {
+                return Err(Error::Busy);
+            }
+            if wait.state == WaitState::Enrolled {
+                wait.state = WaitState::Terminal(TerminalReason::Cancelled);
+            }
+            let (id, generation) = (wait.wait_ref, wait.wait_generation);
+            self.retire_wait(id, generation)?;
+        }
+        Ok(())
+    }
+}
+
 impl<const WAITS: usize, const COMPLETIONS: usize> WaitModel<WAITS, COMPLETIONS> {
     pub const fn new(endpoint_generation: u64) -> Self {
         Self {

@@ -59,6 +59,16 @@ mod realtime;
 #[cfg(feature = "scheduler-gate-probe")]
 #[path = "signed_business/scheduler_gate_probe.rs"]
 mod scheduler_gate_probe;
+#[cfg(feature = "v040-time-quality-candidate")]
+#[path = "signed_business/clock_observation.rs"]
+mod clock_observation;
+#[cfg(feature = "v040-time-quality-candidate")]
+#[unsafe(no_mangle)]
+static V040_SIGNED_SCHEDULER_OBSERVATIONS: clock_observation::AccessObservations =
+    clock_observation::AccessObservations::new();
+#[cfg(feature = "v040-time-quality-candidate")]
+pub(super) const CLOCK_OBSERVATION_BYTES: usize =
+    core::mem::size_of_val(&V040_SIGNED_SCHEDULER_OBSERVATIONS);
 // The shared wake route table is charged with the settlement handshake
 // state below, so GENERAL-only builds account for it as well.
 #[cfg(cyxia_business_realtime)]
@@ -1427,7 +1437,14 @@ pub(super) fn try_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> Opti
 fn access_scheduler<T>(access: impl FnOnce(&mut Scheduler) -> T) -> T {
     // SAFETY: foreground code has acquired HELD. IRQs never enter this gate,
     // and no closure retains a reference to the scheduler after returning.
-    let result = access(unsafe { &mut *addr_of_mut!(SCHEDULER) });
+    let run = || access(unsafe { &mut *addr_of_mut!(SCHEDULER) });
+    #[cfg(feature = "v040-time-quality-candidate")]
+    let result = V040_SIGNED_SCHEDULER_OBSERVATIONS.measure(
+        || super::role_loader::read_clock_quality_v3().ok(),
+        run,
+    );
+    #[cfg(not(feature = "v040-time-quality-candidate"))]
+    let result = run();
     release_scheduler();
     result
 }
@@ -1524,6 +1541,79 @@ pub(super) fn prepare(
             Admitted::Serial(_) => return Err(Error::Denied),
         }
     };
+    // Reject impossible promises before staging page tables, binding file
+    // clients or preparing task services. The boot owner serializes this
+    // phase; the scheduler still checks the actual placement and contract.
+    let budget_ns = SIGNED_PROFILE.business_budget_ns();
+    // Preserve headroom for measured settlement on every execution CPU,
+    // including the resident. The signed RT budget must still fit this cap.
+    #[cfg(cyxia_completion_supply)]
+    let budget_ns = {
+        let remaining = completion_supply::admission_budget_ns(budget_ns);
+        if remaining == 0 {
+            return Err(Error::Exhausted);
+        }
+        remaining
+    };
+    #[cfg(cyxia_resident_net)]
+    let budget_ns = if network_worker::owns_slot(slot) && network_worker::staged(epoch) {
+        budget_ns
+            .checked_sub(network_worker::BUDGET_NS)
+            .ok_or(Error::Exhausted)?
+    } else {
+        budget_ns
+    };
+    #[cfg(cyxia_business_task_services)]
+    let budget_ns = if slot == GROUP_CPU
+        || (cfg!(feature = "v0303-group-parallel-trial") && slot == GROUP_CPU + 1)
+    {
+        // Every non-root arena context is admitted on CPU3. Leave room for
+        // the signed finite context inventory before promising this worker's
+        // share; one child reserve would strand the next live descendant.
+        // CPU2 retains its original reserve for the independent-child path.
+        let child_slots = 1u64;
+        #[cfg(feature = "v0303-group-arena-trial")]
+        let child_slots = if slot == GROUP_CPU + 1 {
+            u64::from(
+                package
+                    .grant
+                    .native_owner_profile()
+                    .max_contexts()
+                    .checked_sub(1)
+                    .ok_or(Error::Invalid)?,
+            )
+        } else {
+            child_slots
+        };
+        let child_reserve = package
+            .grant
+            .child_budget_ns
+            .checked_mul(child_slots)
+            .ok_or(Error::Exhausted)?;
+        budget_ns
+            .checked_sub(child_reserve)
+            .ok_or(Error::Exhausted)?
+    } else {
+        budget_ns
+    };
+    #[cfg(cyxia_file_owner_package)]
+    let budget_ns = if slot == file_owner::CPU {
+        budget_ns
+            .checked_sub(package.file_owner.budget_ns())
+            .ok_or(Error::Exhausted)?
+    } else {
+        budget_ns
+    };
+    // Every enabled owner has reserved from the same candidate ceiling. A
+    // zero remainder must fail before registering or admitting an ordinary
+    // group; it is not an independent service-supply guarantee.
+    if budget_ns == 0 {
+        return Err(Error::Exhausted);
+    }
+    #[cfg(cyxia_business_realtime)]
+    if realtime_contract.is_some_and(|contract| contract.budget_ns > budget_ns) {
+        return Err(Error::Denied);
+    }
     let storage = backing(business_record(slot));
     let args = &[][..];
     #[cfg(cyxia_file_read_client)]
@@ -1632,72 +1722,6 @@ pub(super) fn prepare(
     } else {
         group
     };
-    let budget_ns = SIGNED_PROFILE.business_budget_ns();
-    // Preserve headroom for measured settlement on every execution CPU,
-    // including the resident. The signed RT budget must still fit this cap.
-    #[cfg(cyxia_completion_supply)]
-    let budget_ns = {
-        let remaining = completion_supply::admission_budget_ns(budget_ns);
-        if remaining == 0 {
-            return Err(Error::Exhausted);
-        }
-        remaining
-    };
-    #[cfg(cyxia_resident_net)]
-    let budget_ns = if network_worker::owns_slot(slot) && network_worker::staged(epoch) {
-        budget_ns
-            .checked_sub(network_worker::BUDGET_NS)
-            .ok_or(Error::Exhausted)?
-    } else {
-        budget_ns
-    };
-    #[cfg(cyxia_business_task_services)]
-    let budget_ns = if slot == GROUP_CPU
-        || (cfg!(feature = "v0303-group-parallel-trial") && slot == GROUP_CPU + 1)
-    {
-        // Every non-root arena context is admitted on CPU3. Leave room for
-        // the signed finite context inventory before promising this worker's
-        // share; one child reserve would strand the next live descendant.
-        // CPU2 retains its original reserve for the independent-child path.
-        let child_slots = 1u64;
-        #[cfg(feature = "v0303-group-arena-trial")]
-        let child_slots = if slot == GROUP_CPU + 1 {
-            u64::from(
-                package
-                    .grant
-                    .native_owner_profile()
-                    .max_contexts()
-                    .checked_sub(1)
-                    .ok_or(Error::Invalid)?,
-            )
-        } else {
-            child_slots
-        };
-        let child_reserve = package
-            .grant
-            .child_budget_ns
-            .checked_mul(child_slots)
-            .ok_or(Error::Exhausted)?;
-        budget_ns
-            .checked_sub(child_reserve)
-            .ok_or(Error::Exhausted)?
-    } else {
-        budget_ns
-    };
-    #[cfg(cyxia_file_owner_package)]
-    let budget_ns = if slot == file_owner::CPU {
-        budget_ns
-            .checked_sub(package.file_owner.budget_ns())
-            .ok_or(Error::Exhausted)?
-    } else {
-        budget_ns
-    };
-    // Every enabled owner has reserved from the same candidate ceiling. A
-    // zero remainder must fail before registering or admitting an ordinary
-    // group; it is not an independent service-supply guarantee.
-    if budget_ns == 0 {
-        return Err(Error::Exhausted);
-    }
     try_scheduler(|scheduler| {
         if PREPARED.load(Ordering::Relaxed) == 0 {
             scheduler.register_group(ordinary_group)?;

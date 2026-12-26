@@ -8,7 +8,7 @@ use super::{
 #[cfg(feature = "v040-ipc-wait-bridge-trial")]
 use cyxia_kernel_core::security::ipc_wait_bridge_v040::RecvWaitBridge;
 #[cfg(feature = "v040-ipc-wait-bridge-trial")]
-use cyxia_kernel_core::security::ipc_wait_v040::WaitState;
+use cyxia_kernel_core::security::ipc_wait_v040::{TerminalReason, WaitState};
 use cyxia_kernel_core::{
     control_plane::control_rpc_v1::Error,
     security::{
@@ -59,6 +59,37 @@ struct Route {
 impl Route {
     fn number(&self) -> u32 {
         route_number(self.sender, self.receiver)
+    }
+
+    /// A queued head is sticky until this receiver finishes its copy. The
+    /// same owner serializes enrollment, send, timer and role selection, so
+    /// there is no gap between checking an empty queue and publishing a wait.
+    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+    fn parked_until(&mut self, now: u64) -> Option<u64> {
+        let wait = self.wait.current_receive()?;
+        if wait.state != WaitState::Enrolled
+            || wait.endpoint_generation != self.queue.endpoint().generation
+            || !self.queue.waits_for_message(wait.expected_completion_seq)
+        {
+            return None;
+        }
+        if now < wait.absolute_deadline {
+            return Some(wait.absolute_deadline);
+        }
+        self.wait.expire_empty_receive(now);
+        None
+    }
+
+    fn fence(&mut self) -> Result<(), Error> {
+        self.queue.fence();
+        // An unreserved wait has no delivery to preserve. Once the native
+        // credit was taken, recovery owns the ticket and any completion
+        // evidence together, including a copy that faulted before DONE.
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        if !self.completion_held {
+            self.wait.retire_fenced_receive(&self.queue)?;
+        }
+        Ok(())
     }
 }
 
@@ -164,19 +195,48 @@ impl Objects {
 
     /// Retain queued messages and receive receipts in the closed endpoint.
     /// Replacement of the role root does not reissue these object grants.
-    pub(super) fn retire(&mut self, index: usize) {
+    pub(super) fn retire(&mut self, index: usize) -> Result<(), Error> {
         self.task_query_mask &= !role_bit(index);
         for route in self.routes.iter_mut().flatten() {
             if route.sender == index || route.receiver == index {
-                route.queue.fence();
-                #[cfg(feature = "v040-ipc-wait-bridge-trial")]
-                {
-                    // No actor can retry this fenced route. Clear the
-                    // candidate wait state with it; native completion
-                    // credit and the retired watermark are not reclaimed.
-                    route.wait = RecvWaitBridge::new(route.queue.endpoint().generation);
-                }
+                route.fence()?;
             }
+        }
+        Ok(())
+    }
+
+    /// One stopped SVC per fixed roster role. Only a still-empty enrolled
+    /// receive can suppress a turn. No task or notification slot is added.
+    pub(super) fn receive_parked(&mut self, index: usize, now: u64) -> bool {
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        return self
+            .routes
+            .iter_mut()
+            .flatten()
+            .any(|route| route.receiver == index && route.parked_until(now).is_some());
+        #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+        {
+            let _ = (index, now);
+            false
+        }
+    }
+
+    /// Refresh all eight bounded routes before sleeping. Due waits become
+    /// terminal once and cease contributing a wake, even without role credit.
+    pub(super) fn receive_deadline(&mut self, clock: impl FnOnce() -> u64) -> Option<u64> {
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        let now = clock();
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        return self
+            .routes
+            .iter_mut()
+            .flatten()
+            .filter_map(|r| r.parked_until(now))
+            .min();
+        #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
+        {
+            let _ = clock;
+            None
         }
     }
 
@@ -275,7 +335,7 @@ impl Objects {
         let member = self.members[peer];
         let root = member.ttbr0_root | (u64::from(role_asid(peer)) << 48);
         if registered_role_abi(peer, member, root) != Some(ABI_VERSION) {
-            route.queue.fence();
+            route.fence().map_err(|error| error as i64)?;
             return Err(Error::Stale as i64);
         }
         Ok(route)
@@ -293,6 +353,10 @@ impl Objects {
         if count != 0 {
             VerifiedSpan::verify_signed(caller, args[1], count, false)?.copy_in(payload)?;
         }
+        // Resolve an already-due empty wait before a later send can hide
+        // that fact. A previously queued head still wins over the timer.
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        let _ = route.parked_until(now);
         let accepted = route
             .queue
             .send_wait(
@@ -345,6 +409,19 @@ impl Objects {
             return Err(Error::Unsupported as i64);
         }
 
+        // A timer may have won while this stopped role lacked CPU credit.
+        // Return the original timeout once, without reserving a late head.
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        if route.wait.current_receive().is_some_and(|wait| {
+            wait.state == WaitState::Terminal(TerminalReason::TimedOut)
+                && wait.expected_completion_seq == args[5]
+        }) {
+            route
+                .wait
+                .timeout_blocking_recv(generation, args[5], now)
+                .map_err(|error| error as i64)?;
+            return Err(Error::Timeout as i64);
+        }
         let capacity = args[2] as usize;
         let out = VerifiedSpan::verify_signed(caller, args[1], capacity, true)?;
         #[cfg(feature = "v040-ipc-wait-bridge-trial")]

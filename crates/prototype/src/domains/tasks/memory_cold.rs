@@ -182,6 +182,9 @@ pub struct ColdRefill {
     limits: ColdResources,
     entries: [Option<ColdEntry>; MAX_COLD_ENTRIES],
     waiters: [Option<ColdWaiter>; MAX_COLD_WAITERS],
+    // Keep exact terminal identities until their W-only callbacks have drained.
+    // Request keys from different faults need not be ordered.
+    retired: [Option<(ColdWaiterKey, ColdWaiterState)>; MAX_COLD_WAITERS],
     next_epoch: u64,
     next_read: u64,
     reads_started: u64,
@@ -193,6 +196,7 @@ impl ColdRefill {
             limits,
             entries: [None; MAX_COLD_ENTRIES],
             waiters: [None; MAX_COLD_WAITERS],
+            retired: [None; MAX_COLD_WAITERS],
             next_epoch: 0,
             next_read: 0,
             reads_started: 0,
@@ -251,6 +255,28 @@ impl ColdRefill {
         self.waiter_index(waiter)
             .and_then(|i| self.waiters[i])
             .map(|entry| entry.state)
+            .or_else(|| {
+                self.retired_index(waiter)
+                    .and_then(|i| self.retired[i])
+                    .map(|(_, state)| state)
+            })
+    }
+
+    /// The owner has consumed the terminal result and drained all old W-only
+    /// callbacks. Only that confirmation allows the same W to be used again.
+    /// It never releases K's read, stop, or resident-page obligations.
+    pub fn confirm_waiter_drained(&mut self, waiter: ColdWaiterKey) -> Result<(), Error> {
+        if let Some(index) = self.retired_index(waiter) {
+            self.retired[index] = None;
+            return Ok(());
+        }
+        let index = self.waiter_index(waiter).ok_or(Error::NotFound)?;
+        let w = self.waiters[index].as_ref().ok_or(Error::NotFound)?;
+        if w.state.pending() || w.notified {
+            return Err(Error::Busy);
+        }
+        self.waiters[index] = None;
+        Ok(())
     }
 
     /// Count of real reads started. This is intentionally incremented only
@@ -269,6 +295,19 @@ impl ColdRefill {
         self.waiters
             .iter()
             .position(|entry| entry.is_some_and(|entry| entry.key == waiter))
+    }
+
+    fn retired_index(&self, waiter: ColdWaiterKey) -> Option<usize> {
+        self.retired
+            .iter()
+            .position(|slot| slot.is_some_and(|(key, _)| key == waiter))
+    }
+
+    fn active_waiter_index(&self, waiter: ColdWaiterKey) -> Result<usize, Error> {
+        if self.retired_index(waiter).is_some() {
+            return Err(Error::Stale);
+        }
+        self.waiter_index(waiter).ok_or(Error::NotFound)
     }
 
     /// Insert a resident entry to start a lifecycle. This is setup only; no
@@ -304,16 +343,24 @@ impl ColdRefill {
 
     /// `RESIDENT -> EVICT_PREPARED`. The source page is retained. Without the
     /// caller's complete-backing and refill/stop assertions the entry stays
-    /// `RESIDENT` and no charge is taken.
+    /// `RESIDENT` and no charge is taken. A completed read still pins this
+    /// content until every pending W has either finished or cancelled.
     pub fn prepare_evict(&mut self, key: ColdKey, proof: ColdEvictProof) -> Result<(), Error> {
-        let entry = self.entry_mut(key)?;
-        if entry.state != ColdState::Resident {
+        if self.state(key).ok_or(Error::NotFound)? != ColdState::Resident {
             return Err(Error::Conflict);
+        }
+        if self
+            .waiters
+            .iter()
+            .flatten()
+            .any(|w| w.backing == key && w.state.pending())
+        {
+            return Err(Error::Busy);
         }
         if !proof.backing_complete || !proof.refill_and_stop_guaranteed {
             return Err(Error::Budget);
         }
-        entry.state = ColdState::EvictPrepared;
+        self.entry_mut(key)?.state = ColdState::EvictPrepared;
         Ok(())
     }
 
@@ -364,9 +411,9 @@ impl ColdRefill {
     /// Admit one W for `key`. With no read in flight the first W changes
     /// `NONRESIDENT -> FAULT_WAIT` and takes one target-page, metadata, I/O
     /// and notification charge. A later W joins the same K without another
-    /// target-page, metadata or I/O charge. A full waiter table returns
-    /// `Capacity`; a missing charge returns `Budget`; neither creates a
-    /// reservation nor overwrites an existing W.
+    /// target-page, metadata or I/O charge. Reuse only terminal slots whose
+    /// result can be retained. A full active queue or retirement history
+    /// returns `Capacity`; neither that nor `Budget` retires another W.
     pub fn request_refill(&mut self, key: ColdKey, waiter: ColdWaiterKey) -> Result<(), Error> {
         if !key.valid() || !waiter.valid() {
             return Err(Error::Format);
@@ -392,10 +439,18 @@ impl ColdRefill {
         if self.waiter_index(waiter).is_some() {
             return Err(Error::Exists);
         }
+        if self.retired_index(waiter).is_some() {
+            return Err(Error::Stale);
+        }
         let waiter_index = self
             .waiters
             .iter()
             .position(Option::is_none)
+            .or_else(|| {
+                self.waiters
+                    .iter()
+                    .position(|slot| slot.is_some_and(|w| !w.state.pending() && !w.notified))
+            })
             .ok_or(Error::Capacity)?;
         let usage = self.usage();
         if usage.notifications >= self.limits.notifications {
@@ -407,6 +462,14 @@ impl ColdRefill {
                 || usage.io >= self.limits.io)
         {
             return Err(Error::Budget);
+        }
+        if let Some(old) = self.waiters[waiter_index] {
+            let slot = self
+                .retired
+                .iter_mut()
+                .find(|slot| slot.is_none())
+                .ok_or(Error::Capacity)?;
+            *slot = Some((old.key, old.state));
         }
         if !joining {
             let entry = self.entries[entry_index].as_mut().ok_or(Error::NotFound)?;
@@ -537,7 +600,7 @@ impl ColdRefill {
     /// stays `REFILLING` with `stop_required == true` until the caller either
     /// confirms the real stop or completes and holds the result.
     pub fn cancel_waiter(&mut self, waiter: ColdWaiterKey) -> Result<ColdCancelOutcome, Error> {
-        let waiter_index = self.waiter_index(waiter).ok_or(Error::NotFound)?;
+        let waiter_index = self.active_waiter_index(waiter)?;
         let (backing, waiter_state) = {
             let entry = self.waiters[waiter_index].as_ref().ok_or(Error::NotFound)?;
             (entry.backing, entry.state)
@@ -605,7 +668,7 @@ impl ColdRefill {
         current_map_gen: u64,
         allowed: bool,
     ) -> Result<u64, Error> {
-        let waiter_index = self.waiter_index(waiter).ok_or(Error::NotFound)?;
+        let waiter_index = self.active_waiter_index(waiter)?;
         let (backing, waiter_state, map_gen) = {
             let entry = self.waiters[waiter_index].as_ref().ok_or(Error::NotFound)?;
             (entry.backing, entry.state, entry.key.map_gen)

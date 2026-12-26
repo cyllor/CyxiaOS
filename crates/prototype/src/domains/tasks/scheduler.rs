@@ -223,8 +223,9 @@ pub struct Dispatch {
     pub window: u64,
     pub started_ns: u64,
     pub reserved_ns: u64,
-    /// Absolute native timer bound: the aligned window end or an earlier
-    /// admitted RT release/deadline. CPU credit remains `reserved_ns`.
+    /// Absolute native timer bound: the aligned end, any earlier ordinary
+    /// supply end or admitted RT event, less any prepaid completion time.
+    /// CPU credit remains `reserved_ns`.
     pub stop_at_ns: u64,
     pub reason: DispatchReason,
     pub waited_ns: u64,
@@ -1574,6 +1575,15 @@ impl Scheduler {
             {
                 continue;
             }
+            // A longer supply window can outlive a profile roll. A thread
+            // with no remaining promise must not block an eligible peer.
+            #[cfg(feature = "unified-cpu-pool")]
+            if t.realtime.is_none()
+                && let Some(window) = &self.window_admission
+                && window.remaining_promise(i) == 0
+            {
+                continue;
+            }
             // Soft priority cannot displace an already admitted minimum.
             // Skip this candidate when all remaining wall/CPU supply is
             // needed by peers, then continue selecting their minimum work.
@@ -1641,6 +1651,13 @@ impl Scheduler {
             .checked_add(1)
             .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
+        #[cfg(feature = "unified-cpu-pool")]
+        let (end, maximum_ns) = match &self.window_admission {
+            Some(window) if t.realtime.is_none() => {
+                window.dispatch_bounds(i, now, end, headroom_ns, maximum_ns)
+            }
+            _ => (end, maximum_ns),
+        };
         let stop_at_ns = end.min(realtime_event).saturating_sub(completion_ns);
         let mut reserved = maximum_ns
             .min(stop_at_ns.saturating_sub(now))
@@ -1808,6 +1825,13 @@ impl Scheduler {
             .checked_add(1)
             .and_then(|w| w.checked_mul(profile.window_ns()))
             .ok_or(Error::Overflow)?;
+        #[cfg(feature = "unified-cpu-pool")]
+        let (end, maximum_ns) = match &self.window_admission {
+            Some(window) if t.realtime.is_none() => {
+                window.dispatch_bounds(i, now, end, 0, maximum_ns)
+            }
+            _ => (end, maximum_ns),
+        };
         let stop_at_ns = end.min(realtime_event);
         let reserved = maximum_ns
             .min(physical)
@@ -1966,7 +1990,7 @@ impl Scheduler {
         #[cfg(feature = "unified-cpu-pool")]
         if t.realtime.is_none() {
             if let Some(window) = self.window_admission.as_mut() {
-                window.resize_dispatch(i, d.reserved_ns, reserved_ns)?;
+                window.resize_dispatch(i, d.reserved_ns, reserved_ns, self.last_now)?;
             }
         }
         let extra = t

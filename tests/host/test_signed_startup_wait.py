@@ -25,6 +25,16 @@ def function(source, signature):
     return source[start:end]
 
 
+def default_control_authorization(control):
+    """Include the real CPU gate for host fixtures built without unified-cpu-pool."""
+    default_gate = '#[cfg(not(feature = "unified-cpu-pool"))]\nfn control_cpu_admitted('
+    return "\n".join((
+        function(control, "const fn service_rights("),
+        function(control[control.index(default_gate):], "fn control_cpu_admitted("),
+        function(control, "pub(super) fn authorized("),
+    ))
+
+
 def model_mask(wait):
     masked = r'core::arch::asm!\(\s*"msr daifset, #2",\s*"isb",\s*options\(nomem, nostack, preserves_flags\),?\s*\);'
     wait, count = re.subn(masked, "host::mask_irqs();", wait)

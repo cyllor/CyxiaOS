@@ -372,8 +372,8 @@
     },
     {
       "path": "r710_static_evidence.json",
-      "sha256": "e0b818f1da514589dde000e7399368a3b9c5a9250cda2265bf105a6404fce652",
-      "bytes": 219305
+      "sha256": "b1325c58657ed49ee6c486d146faa3c2964ae862ba42d1e4ebf80468251fe6d0",
+      "bytes": 217709
     },
     {
       "path": "requirements_traceability.csv",
@@ -387,8 +387,8 @@
     },
     {
       "path": "verify_r710.py",
-      "sha256": "933b7d52c5e90f5b76c1f21e20d926012b5ce8edde21b8eddf4aaf8f913b9b8c",
-      "bytes": 16510
+      "sha256": "6e6dcfebfc8985344b169782807ff7c2293e38f7343c89b435e0d2d8f4eacbad",
+      "bytes": 16823
     }
   ],
   "r4_audit": {
@@ -1355,8 +1355,8 @@
     },
     "configs": {
       "CPU-only": {
-        "slices": 44,
-        "required_edges": 266,
+        "slices": 41,
+        "required_edges": 242,
         "conditional_unbound": 4,
         "scope_compatible_cases": 69
       },

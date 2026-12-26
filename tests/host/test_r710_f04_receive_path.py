@@ -3,18 +3,20 @@
 Unlike `test_r710_f04_waitenroll_binding.py` (source text only), this test pulls
 the current repository source into a temporary Rust program and runs it:
 
-* `Objects::{new, route_slot, check_epoch, route, receive}` are extracted
+* The signed route and the actual send, receive, timer, eligibility and
+  retirement methods are extracted
   verbatim from `kernel/src/arch/aarch64/production/signed_syscalls.rs`;
 * the queue side of `ipc_receive_v3.rs` (the part before its `svc` adapter)
   and the complete `ipc_wait_v040.rs` / `ipc_wait_bridge_v040.rs` sources are
   embedded, together with the real `control_rpc_v1::Error` enum;
 * a small host mock supplies `SignedCaller`/`NativeRole`, `ObjectGrant`,
   `VerifiedSpan` (copyout outcome), the absolute clock and the `now` argument.
-  The test calls `receive` repeatedly, like the scheduler-driven retry loop.
+  The tests exercise the role eligibility and deadline predicates, including
+  a timer wake racing a real queue send and a role exiting during a wait.
 
 The same harness is compiled twice with `rustc --test`: once with
-`--cfg feature="v040-ipc-wait-bridge-trial"` (13 tests) and once without it
-(6 tests, the pre-wait `BLOCKED` retry path).  Feature on, the real
+`--cfg feature="v040-ipc-wait-bridge-trial"` (17 tests) and once without it
+(7 tests, the pre-wait `BLOCKED` retry path).  Feature on, the real
 `Objects::receive` calls the real `RecvWaitBridge` / `WaitModel` on the real
 `DirectionalEndpoint`; the feature-off build compiles the old receive body.
 
@@ -45,8 +47,8 @@ HARNESS = Path(__file__).with_name("r710_f04_receive_path_harness.rs.in")
 
 FEATURE = "v040-ipc-wait-bridge-trial"
 # `#[test]` functions in the harness source for each cfg configuration.
-FEATURE_ON_TESTS = 13
-FEATURE_OFF_TESTS = 6
+FEATURE_ON_TESTS = 17
+FEATURE_OFF_TESTS = 7
 
 
 def _brace_end(source: str, opening: int) -> int:
@@ -144,6 +146,13 @@ class F04ReceivePathEvidence(unittest.TestCase):
             "/*__ROUTE_SLOT__*/": _object_method(signed, "route_slot"),
             "/*__CHECK_EPOCH__*/": _object_method(signed, "check_epoch"),
             "/*__ROUTE__*/": _object_method(signed, "route"),
+            "/*__ROUTE_TYPE__*/": signed[
+                signed.index("struct Route {"):signed.index("pub(super) struct Objects {")
+            ],
+            "/*__SEND__*/": _object_method(signed, "send"),
+            "/*__RETIRE__*/": _object_method(signed, "retire"),
+            "/*__RECEIVE_PARKED__*/": _object_method(signed, "receive_parked"),
+            "/*__RECEIVE_DEADLINE__*/": _object_method(signed, "receive_deadline"),
             "/*__RECEIVE__*/": _object_method(signed, "receive"),
         }
         harness = HARNESS.read_text(encoding="utf-8")
@@ -215,6 +224,17 @@ class F04ReceivePathEvidence(unittest.TestCase):
         self.assertEqual(harness.count(receive), 1)
         self.assertIn("harness_hi", harness)
         self.assertIn("harness_retired", harness)
+
+        # The Rust harness executes the owner predicates. Check separately
+        # that the real scheduler consults them before a grant and at WFI.
+        resident = SIGNED_SYSCALLS.with_name("signed_resident.rs").read_text(encoding="utf-8")
+        turn = resident[resident.index("fn turn("):resident.index("fn stopped_evidence(")]
+        self.assertLess(turn.index("objects.receive_parked(index, start.wall)"),
+                        turn.index("budget.ledger.reserve_indexed_role_with_wall("))
+        run = resident[resident.index("fn run_tasks("):resident.index("fn queue_ready(")]
+        timer = run.index("objects.receive_deadline(now_ns)")
+        self.assertLess(run.index("wake = wake.min(deadline)", timer),
+                        run.index("budget.idle_until(wake)"))
 
     def test_feature_on_runs_the_actual_objects_receive_path(self):
         out = self._compile_and_run(True, FEATURE_ON_TESTS)

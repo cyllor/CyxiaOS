@@ -586,3 +586,43 @@ fn acknowledge_and_retire_requires_a_mapped_completion() {
     );
     assert_eq!(bridge.model().completion_count(), 0);
 }
+
+#[test]
+fn fenced_wait_retirement_requires_closed_unreserved_owner_and_preserves_history() {
+    let mut bridge = RecvWaitBridge::<1, 1>::new(GEN);
+    let mut queue = endpoint::<1>();
+    bridge.retire_completion_through(GEN, 1).unwrap();
+    let first = bridge.enroll_blocking_recv(GEN, 2, 100, 10).unwrap();
+    assert_eq!(bridge.retire_fenced_receive(&queue), Err(Error::Busy));
+    let mut stale = DirectionalEndpoint::<1>::new(
+        Endpoint {
+            generation: GEN + 1,
+            ..ENDPOINT
+        },
+        SENDER,
+    )
+    .unwrap();
+    stale.fence();
+    assert_eq!(bridge.retire_fenced_receive(&stale), Err(Error::Stale));
+    assert_eq!(bridge.current_receive().unwrap().wait_ref, first.wait_ref);
+    queue.send(SENDER, GEN, 11, b"queued").unwrap();
+    queue.fence();
+    bridge.retire_fenced_receive(&queue).unwrap();
+    bridge.retire_fenced_receive(&queue).unwrap();
+    assert_eq!(queue.pending(), 1);
+    assert_eq!(bridge.model().retired_completion_seq(), 1);
+    assert_eq!(bridge.model().wait_count(), 0);
+    assert!(bridge.mapped_wait_ref(GEN, 2).is_none());
+
+    let mut queue = endpoint::<1>();
+    let mut bridge = RecvWaitBridge::<1, 1>::new(GEN);
+    bridge.enroll_blocking_recv(GEN, 1, 100, 10).unwrap();
+    queue.send(SENDER, GEN, 11, b"reserved").unwrap();
+    let ticket = queue
+        .reserve_receive(RECEIVER, GEN, 1, FRAME_BYTES, false, 100, 15, || Ok(()))
+        .unwrap();
+    queue.fence();
+    assert_eq!(bridge.retire_fenced_receive(&queue), Err(Error::Busy));
+    assert_eq!(bridge.current_receive().unwrap().state, WaitState::Enrolled);
+    assert_eq!(ticket.seq(), 1);
+}

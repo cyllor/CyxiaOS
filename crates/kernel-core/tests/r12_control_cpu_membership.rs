@@ -183,3 +183,74 @@ fn default_membership_covers_every_online_cpu_while_explicit_narrowing_still_den
         Err(Error::Denied)
     );
 }
+
+#[test]
+fn loader_checks_current_owner_placement_before_both_live_writes_and_registry_reads() {
+    // The boot membership check allows CPU1-only roles. The resident owner
+    // must still authenticate that binding on the CPU publishing it.
+    use cyxia_kernel_core::control_plane::role_manifest_v0199::LifecycleBinding;
+    let mut member = manifest().members[0];
+    member.actor.id = u64::from(member.role.id());
+    member.caps = 0;
+    member.endpoint_id = 0;
+    let root = member.ttbr0_root | (0xa0u64 << 48);
+    for mask in [0b0001, 0b0010, 0b0110, 0b1001, 0b1111] {
+        member.cpu_mask = mask;
+        let binding = LifecycleBinding::new(member, 0xa0, 3).unwrap();
+        for cpu in 0..4 {
+            assert_eq!(
+                binding.authenticate_binding(member, root, cpu).is_some(),
+                mask & (1 << cpu) != 0
+            );
+        }
+        assert!(binding.authenticate_binding(member, root, 64).is_none());
+        assert!(
+            binding
+                .authenticate_binding(member, root ^ (1 << 48), CONTROL_CPU)
+                .is_none()
+        );
+    }
+
+    let publish = ROLE_LOADER
+        .split_once("fn publish_lifecycle_registration(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let write = "registration(index).write(Registration::Live(binding))";
+    assert_eq!(ROLE_LOADER.matches(write).count(), 1);
+    assert_eq!(
+        ROLE_LOADER
+            .matches("publish_lifecycle_registration(index, member, asid, binding)?;")
+            .count(),
+        2
+    );
+    let before_write = publish.split_once(write).unwrap().0;
+    assert!(before_write.contains("super::cpu::registered_slot().ok_or(Error::Denied)?"));
+    assert!(before_write.contains("cpu != profile::CONTROL_CPU"));
+    assert!(before_write.contains("binding.authenticate_binding(member, ttbr0, cpu).is_none()"));
+
+    let linux = ROLE_LOADER
+        .split_once("pub(super) fn admit_linux_runtime_candidate(")
+        .unwrap()
+        .1;
+    let before_install = linux
+        .split_once("publish_lifecycle_registration(")
+        .unwrap()
+        .0;
+    assert!(before_install.contains("registration(index).read() }, Registration::Vacant"));
+
+    let lookup = ROLE_LOADER
+        .split_once("pub(super) fn registered_role_binding(")
+        .unwrap()
+        .1
+        .split_once("&*registration(index)")
+        .unwrap()
+        .0;
+    let (_, placement_check) = lookup
+        .split_once("if cpu != profile::CONTROL_CPU || ROLES.get(index)")
+        .unwrap();
+    assert!(placement_check.contains("#[cfg(feature = \"unified-cpu-pool\")]"));
+    assert!(!lookup.contains("#[cfg(not(feature = \"unified-cpu-pool\"))]"));
+}

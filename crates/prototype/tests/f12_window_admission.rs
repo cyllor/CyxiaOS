@@ -661,3 +661,167 @@ fn rotated_window_uses_the_callers_next_supply_and_unknown_quality_fails_closed(
     );
     assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
 }
+
+fn scheduler_with_supply_end(end_ns: u64) -> Scheduler {
+    let key_for_supply = WindowKey {
+        end_ns,
+        ..window_key()
+    };
+    let mut scheduler = Scheduler::new_with_window_ledger(
+        profile(),
+        key_for_supply,
+        window_ledger_for(key_for_supply, 100),
+    )
+    .unwrap();
+    scheduler.register_group(key(50)).unwrap();
+    scheduler
+}
+
+#[test]
+fn expired_supply_defers_ordinary_dispatch_without_moving_the_promise() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 50), ALL, 0).unwrap();
+    for now in [TEST_WINDOW_NS, TEST_WINDOW_NS + 1] {
+        assert_eq!(scheduler.dispatch(0, ALL, now, 20), Ok(None));
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(window_state(&scheduler), (0, 50, 50, 0, 0, 50));
+    }
+    scheduler.remove(key(1)).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 50));
+}
+
+#[test]
+fn expired_supply_defers_broker_service_without_moving_the_promise() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    scheduler.set_runnable(key(1), false, 0).unwrap();
+    assert_eq!(
+        scheduler.dispatch_service(key(1), 1, ALL, TEST_WINDOW_NS, 10),
+        Ok(None)
+    );
+    assert_eq!(scheduler.active(1), None);
+    assert_eq!(window_state(&scheduler), (0, 40, 40, 0, 0, 40));
+}
+
+#[test]
+fn shorter_supply_bounds_the_timer_and_grant_but_not_late_settlement() {
+    let mut scheduler = scheduler_with_supply_end(500);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    let d = scheduler.dispatch(0, ALL, 499, 20).unwrap().unwrap();
+    assert_eq!((d.reserved_ns, d.stop_at_ns), (1, 500));
+    assert_eq!(scheduler.resize_dispatch(d, 2), Err(Error::Budget));
+    scheduler
+        .settle_dispatch(d, 1, RunState::Runnable, 501, true)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (1, 39, 39, 0, 0, 40));
+    assert_eq!(scheduler.dispatch(0, ALL, 501, 1), Ok(None));
+}
+
+#[test]
+fn shorter_supply_refunds_partial_exact_service_and_caps_broker_dispatch() {
+    let mut scheduler = scheduler_with_supply_end(500);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    scheduler.set_runnable(key(1), false, 0).unwrap();
+    assert_eq!(
+        scheduler.dispatch_service_exact(key(1), 1, ALL, 499, 2),
+        Ok(None)
+    );
+    assert_eq!(window_state(&scheduler), (0, 40, 40, 0, 0, 40));
+    let d = scheduler
+        .dispatch_service(key(1), 1, ALL, 499, 20)
+        .unwrap()
+        .unwrap();
+    assert_eq!((d.reserved_ns, d.stop_at_ns), (1, 500));
+    scheduler
+        .settle_dispatch(d, 1, RunState::Blocked, 500, true)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (1, 39, 39, 0, 0, 40));
+}
+
+#[test]
+fn shorter_supply_must_fit_headroom_and_prepaid_completion() {
+    let mut scheduler = scheduler_with_supply_end(500);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    assert_eq!(
+        scheduler.dispatch_with_window_headroom(0, ALL, 490, 20, 11),
+        Ok(None)
+    );
+    assert_eq!(
+        scheduler.dispatch_with_completion_reserve(0, ALL, 490, 20, 10, 10),
+        Ok(None)
+    );
+    assert_eq!(window_state(&scheduler), (0, 40, 40, 0, 0, 40));
+    let pair = scheduler
+        .dispatch_with_completion_reserve(0, ALL, 490, 20, 10, 3)
+        .unwrap()
+        .unwrap();
+    let d = pair.dispatch();
+    assert_eq!((d.reserved_ns, d.stop_at_ns), (7, 497));
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(10));
+}
+
+#[test]
+fn growing_an_active_grant_rechecks_latest_time_but_shrinking_remains_legal() {
+    let mut scheduler = scheduler_with_supply_end(500);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    let d = scheduler.dispatch(0, ALL, 480, 5).unwrap().unwrap();
+    assert_eq!(scheduler.dispatch(1, ALL, 495, 10), Ok(None));
+    assert_eq!(scheduler.resize_dispatch(d, 6), Err(Error::Budget));
+    assert_eq!(scheduler.dispatch(1, ALL, 500, 10), Ok(None));
+    assert_eq!(scheduler.resize_dispatch(d, 6), Err(Error::Budget));
+    assert_eq!(window_state(&scheduler), (0, 40, 35, 5, 5, 40));
+    let smaller = scheduler.resize_dispatch(d, 3).unwrap();
+    scheduler.cancel_unstarted(smaller, 501).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 40, 40, 0, 0, 40));
+}
+
+#[test]
+fn ordinary_window_expiry_does_not_defer_an_independent_periodic_release() {
+    use cyxia_contracts::realtime::PeriodicContract;
+
+    let mut scheduler = scheduler_with_supply_end(500);
+    let contract = PeriodicContract {
+        anchor_ns: 500,
+        period_ns: 500,
+        deadline_ns: 200,
+        budget_ns: 100,
+        priority: 1,
+    };
+    scheduler
+        .admit_realtime(task_on(2, 0, 100), contract, ALL, 500)
+        .unwrap();
+    let d = scheduler.dispatch(0, ALL, 500, 50).unwrap().unwrap();
+    assert_eq!(d.reason, DispatchReason::Realtime);
+    assert_eq!(d.reserved_ns, 50);
+    scheduler.complete(d, 50, RunState::Runnable, 550).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+}
+
+#[test]
+fn rolling_a_shorter_scheduler_period_does_not_renew_a_supply_promise() {
+    let mut scheduler = scheduler_with_supply_end(2 * TEST_WINDOW_NS);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    scheduler.admit(task(2, 30), ALL, 0).unwrap();
+    let first = scheduler.dispatch(0, ALL, 0, 30).unwrap().unwrap();
+    assert_eq!(first.thread, key(1));
+    scheduler
+        .complete(first, 30, RunState::Blocked, 30)
+        .unwrap();
+    // The scheduler period rolls. Only the original 10 is still available
+    // to this thread, although its profile allows a fresh 40 each period.
+    let service = scheduler
+        .dispatch_service(key(1), 1, ALL, TEST_WINDOW_NS, 40)
+        .unwrap()
+        .unwrap();
+    assert_eq!(service.reserved_ns, 10);
+    scheduler
+        .complete(service, 10, RunState::Runnable, 1010)
+        .unwrap();
+    let other = scheduler.dispatch(0, ALL, 1010, 30).unwrap().unwrap();
+    assert_eq!(other.thread, key(2));
+    scheduler
+        .complete(other, 30, RunState::Runnable, 1040)
+        .unwrap();
+    assert_eq!(scheduler.dispatch(0, ALL, 1040, 30), Ok(None));
+    assert_eq!(window_state(&scheduler), (70, 0, 0, 0, 0, 70));
+}

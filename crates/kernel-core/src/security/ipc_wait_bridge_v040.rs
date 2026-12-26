@@ -54,8 +54,9 @@
 //! `acknowledge_and_retire` for exactly that sequence: the acknowledged
 //! completion fact, its terminal waits and the bridge mapping are retired,
 //! so the 1+1 bounded slots serve the next sequence without replacing the
-//! bridge or restarting wait ids. This is a candidate protocol, not the
-//! final F04 owner: there is no F02 park/notify and no F04 syscall surface.
+//! bridge or restarting wait ids. The serialized signed role scheduler uses
+//! the one-slot wait and queue head for eligibility. This does not provide
+//! general multi-CPU park tokens or add an F04 syscall surface.
 //!
 //! Remaining differences that keep this bridge candidate-only:
 //!
@@ -73,10 +74,10 @@
 //!   `(generation, recv_seq)` table is a candidate mapping, not a second
 //!   queue or an ABI field.
 use crate::control_plane::control_rpc_v1::Error;
-use crate::security::ipc_receive_v3::ReceiveTicket;
+use crate::security::ipc_receive_v3::{DirectionalEndpoint, ReceiveTicket};
 use crate::security::ipc_wait_v040::{
     AckOutcome, CancelWaitResult, DeliveryRef, TerminalReason, WaitEnrollRequest, WaitEnrollResult,
-    WaitModel, WaitState,
+    WaitModel, WaitRecord, WaitState,
 };
 
 /// The bridge's own bounded `(endpoint_generation, recv_seq)` binding.
@@ -110,13 +111,42 @@ impl RecvWait {
 /// Candidate adapter around a [`WaitModel`].
 ///
 /// `WAITS` bounds both the model's wait table and this bridge's mapping
-/// table, so no extra capacity is assumed. No default path constructs this
-/// type.
+/// table, so no extra capacity is assumed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RecvWaitBridge<const WAITS: usize, const COMPLETIONS: usize> {
     model: WaitModel<WAITS, COMPLETIONS>,
     mappings: [Option<RecvWaitMapping>; WAITS],
     next_wait_ref: u64,
+}
+
+impl<const COMPLETIONS: usize> RecvWaitBridge<1, COMPLETIONS> {
+    /// Permanent owner teardown only. A caller cannot use this to withdraw
+    /// a wait on a live queue, or to relinquish a receive held by recovery.
+    pub fn retire_fenced_receive(&mut self, queue: &DirectionalEndpoint<1>) -> Result<(), Error> {
+        if queue.endpoint().generation != self.model.endpoint_generation() {
+            return Err(Error::Stale);
+        }
+        if !queue.fenced_without_reservation() {
+            return Err(Error::Busy);
+        }
+        self.model.retire_fenced_observer()?;
+        self.mappings[0] = None;
+        Ok(())
+    }
+
+    /// This single-receiver route has at most one wait. The scheduler reads
+    /// the actual record instead of maintaining another timer or wait table.
+    pub fn current_receive(&self) -> Option<&WaitRecord> {
+        self.model.wait(self.mappings[0]?.wait_ref)
+    }
+
+    /// The route owner has established that the exact sequence is still
+    /// waiting for a message. Latch expiry until the stopped receiver can
+    /// consume the timeout under its own admitted turn. A stale timer wake
+    /// can only inspect the *current* record and its own absolute deadline.
+    pub fn expire_empty_receive(&mut self, now: u64) {
+        self.model.expire(now);
+    }
 }
 
 impl<const WAITS: usize, const COMPLETIONS: usize> RecvWaitBridge<WAITS, COMPLETIONS> {

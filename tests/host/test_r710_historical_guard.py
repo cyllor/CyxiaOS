@@ -138,6 +138,28 @@ class R710HistoricalGuard(unittest.TestCase):
         self.assertEqual(evidence["runtime"], "NOT_RUN")
         self.assertIs(evidence["formal_verdict"], False)
 
+    def test_cpu_only_has_no_implicit_platform_io_and_retains_diagnostics(self):
+        result = run_verify()
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        cpu = json.loads(result.stdout)["configs"]["CPU-only"]
+        self.assertEqual(cpu["exit"], "NOT_RUN")
+        self.assertFalse(any(k.startswith("F08-") for k in cpu["selected_slices"]))
+        self.assertIn("R7-F08-D1-T02-DEVICE-MISSING", cpu["scope_compatible_atomic_candidates"])
+        self.assertIn("R7-F04-D4-T01-QUEUE-RESERVE", cpu["scope_compatible_atomic_candidates"])
+        # A target absent from this selection does not waive the source's
+        # obligation to establish whether it actually consumes that target.
+        self.assertEqual(cpu["unbound_conditional_edges"], [
+            [src, dst] for src in ("F05-D1.1", "F05-D4.1") for dst in ("F08-D1.1", "F08-D2.1")
+        ])
+        saved = json.loads(STATIC_EVIDENCE.read_text(encoding="utf-8"))
+        self.assertEqual(saved["configs"]["CPU-only"], cpu)
+        self.assertEqual(self.manifest["r710_static_check"]["configs"]["CPU-only"], {
+            "slices": len(cpu["selected_slices"]),
+            "required_edges": len(cpu["required_edges"]),
+            "conditional_unbound": len(cpu["unbound_conditional_edges"]),
+            "scope_compatible_cases": len(cpu["scope_compatible_atomic_candidates"]),
+        })
+
     def test_require_historical_exits_2_when_input_missing(self):
         result = run_verify("--require-historical")
         self.assertEqual(result.returncode, 2, result.stderr[-2000:])

@@ -123,9 +123,9 @@ pub(super) fn read_clock_v3() -> Result<i64, Error> {
 
 /// Candidate-only F09 `TimeRead` view of the same generic-timer sample as
 /// `read_clock_v3`. The v3 syscall path is unchanged and does not call this:
-/// its x0 result stays the u64 nanosecond value. The only consumer is the
-/// same feature's `production::meter::metered` policy-lock observation, which
-/// classifies the completed section by the read quality.
+/// its x0 result stays the u64 nanosecond value. Both the diagnostic
+/// policy-lock meter and the signed scheduler observation consume this
+/// sample without deriving a budget or deadline from it.
 ///
 /// The timer exposes ticks and frequency but no calibrated error bound or
 /// validity span, so the read carries `TimeQuality::Unknown` (never a made-up
@@ -538,9 +538,7 @@ pub(super) fn load_role_with_identity(
     #[cfg(cyxia_signed_resident)]
     if lifecycle {
         let binding = LifecycleBinding::new(member, asid, syscall_abi)?;
-        // SAFETY: verified mappings and the fresh context are committed by
-        // the sole CPU0 owner. No exception hook reads this registry.
-        unsafe { registration(index).write(Registration::Live(binding)) };
+        publish_lifecycle_registration(index, member, asid, binding)?;
         #[cfg(cyxia_startup_catalog)]
         PIE_ASID[index].store(asid, Ordering::Release);
         PIE_SYSCALL_ABI[index].store(syscall_abi, Ordering::Release);
@@ -585,6 +583,30 @@ fn registration(index: usize) -> *mut Registration {
     }
 }
 
+/// Publish only a binding usable on this resident's actual owner. A valid
+/// online placement may still exclude this CPU. The ABI comes from the
+/// already verified binding, including for an opt-in Linux personality.
+#[cfg(cyxia_signed_resident)]
+fn publish_lifecycle_registration(
+    index: usize,
+    member: NativeRole,
+    asid: u8,
+    binding: LifecycleBinding,
+) -> Result<(), Error> {
+    let cpu = super::cpu::registered_slot().ok_or(Error::Denied)?;
+    let ttbr0 = member.ttbr0_root | (u64::from(asid) << 48);
+    if cpu != profile::CONTROL_CPU
+        || ROLES.get(index) != Some(&member.role)
+        || binding.authenticate_binding(member, ttbr0, cpu).is_none()
+    {
+        return Err(Error::Denied);
+    }
+    // SAFETY: both loaders hold PACKAGE_LOAD and have checked the slot
+    // lifecycle. Only the resident owner reads or writes this table.
+    unsafe { registration(index).write(Registration::Live(binding)) };
+    Ok(())
+}
+
 #[cfg(cyxia_signed_resident)]
 pub(super) fn registered_role_abi(
     index: usize,
@@ -613,23 +635,17 @@ pub(super) fn registered_role_binding(
     captured_ttbr0: u64,
 ) -> Option<AbiBinding> {
     let cpu = super::cpu::registered_slot()?;
-    // V0.4 R-12 round17 candidate (default-off `unified-cpu-pool`): use the
-    // validated member's own cpu_mask placement against the executing CPU.
-    #[cfg(not(feature = "unified-cpu-pool"))]
+    // A member mask is not a transfer of ownership of the non-atomic
+    // registry. Require the actual owner even in a unified-pool build.
     if cpu != profile::CONTROL_CPU || ROLES.get(index) != Some(&member.role) {
         return None;
     }
     #[cfg(feature = "unified-cpu-pool")]
-    if !ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)
-        || ROLES.get(index) != Some(&member.role)
-    {
+    if !ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu) {
         return None;
     }
-    // SAFETY: the signed resident loop and every registration writer still
-    // run only on CPU0 today (`signed_resident::run` asserts it); the round17
-    // membership candidate changes only the placement predicate, not the
-    // single-writer ownership. The borrow ends at this check, before the next
-    // opportunity to publish or retire a binding.
+    // SAFETY: owner checked above. This borrow ends before the next
+    // opportunity to publish or retire a binding on that CPU.
     match unsafe { &*registration(index) } {
         Registration::Live(binding) => binding.authenticate_binding(*member, captured_ttbr0, cpu),
         _ => None,
@@ -673,14 +689,18 @@ pub(super) fn admit_linux_runtime_candidate(
         return Err(Error::Denied);
     }
     let _load = PACKAGE_LOAD.acquire()?;
+    // No Linux retirement/restart protocol exists yet. Never replace a live
+    // registration or reuse a stopped slot outside the native restart gate.
+    // SAFETY: the resident owner and role index were checked above.
+    if !matches!(unsafe { registration(index).read() }, Registration::Vacant) {
+        return Err(Error::Denied);
+    }
     // (1) Authenticate the immutable package against the frozen candidate.
     let verified = VerifiedLinuxRuntime::verify(frozen, input).map_err(|_| Error::Denied)?;
     // (2) Protected task registration: the owner-installed Linux constructor
     //     binds this exact holder generation to the staged root and ASID.
     let binding = LifecycleBinding::linux_candidate(member, asid, &verified)?;
-    // SAFETY: CPU0 exclusively owns this registration slot; no exception hook
-    // reads it. The candidate is unwired: production never calls this path.
-    unsafe { registration(index).write(Registration::Live(binding)) };
+    publish_lifecycle_registration(index, member, asid, binding)?;
     // Linux has no native ABI version; native-only consumers fail closed.
     PIE_SYSCALL_ABI[index].store(0, Ordering::Release);
     Ok(())

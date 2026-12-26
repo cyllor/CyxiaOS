@@ -90,6 +90,8 @@ const fn kernel_metadata_charge() -> usize {
     #[cfg(cyxia_business_package)]
     let bytes = bytes + core::mem::size_of::<cyxia_prototype::domains::tasks::Scheduler>()
         + signed_business::SETTLEMENT_METADATA_BYTES;
+    #[cfg(all(cyxia_business_package, feature = "v040-time-quality-candidate"))]
+    let bytes = bytes + signed_business::CLOCK_OBSERVATION_BYTES;
     #[cfg(cyxia_business_realtime)]
     let bytes = bytes + signed_business::REALTIME_METADATA_BYTES;
     #[cfg(cyxia_startup_catalog)]
@@ -754,7 +756,7 @@ impl Services {
         }
         suspend_finding_role(old).map_err(|_| SvcError::Unauthorized)?;
         if let Some(objects) = self.objects.as_mut() {
-            objects.retire(index);
+            objects.retire(index).map_err(|_| SvcError::Conflict)?;
         }
         signed_control::retire_role(index, old, self.selector(index))
     }
@@ -2064,8 +2066,8 @@ impl Task {
                 #[cfg(cyxia_startup_catalog)]
                 if result == signed_syscalls::BLOCKED {
                     // A blocking native IPC call has no reply yet. Restore
-                    // the SVC PC and yield this admitted turn; the next
-                    // admitted turn repeats the identical syscall with the
+                    // the SVC PC and yield this admitted turn. Once runnable
+                    // the next admitted turn repeats the same syscall with the
                     // same registers. x0 keeps the endpoint capability and
                     // is never written with the internal yield marker.
                     let Some(pc) = ctx.pc.checked_sub(4) else {
@@ -2478,6 +2480,18 @@ fn turn(
     if start.wall / WINDOW_NS != window || start.wall < task.wake_ns {
         return Ok(false);
     }
+    // Under the same foreground owner as Objects::receive and send, skip
+    // empty parked receivers before issuing a new role grant. A sticky queue
+    // head, latched timeout or fence restores eligibility, not authority:
+    // the actual SVC retry must still pass every normal dispatch check.
+    #[cfg(cyxia_startup_catalog)]
+    if services
+        .objects
+        .as_mut()
+        .is_some_and(|objects| objects.receive_parked(index, start.wall))
+    {
+        return Ok(false);
+    }
     let (class, domain, quota) = reservation(member.role, round);
     // CPU-pool captures measured up to 1,823,539 ns for the Supervisor's
     // stopped-context return. Prepay that tail from the existing signed
@@ -2655,7 +2669,7 @@ fn turn(
             {
                 suspend_finding_role(member)?;
                 if let Some(objects) = services.objects.as_mut() {
-                    objects.retire(index);
+                    objects.retire(index).map_err(|_| Error::Denied)?;
                 }
             }
             task.context = user::Context::empty();
@@ -4284,6 +4298,16 @@ fn run_tasks(
                     wake = signed_business::local_realtime_wake(now_ns(), wake);
                 }
             }
+        }
+        // Share the resident's physical timer. Latch due receives without
+        // granting an extra role turn or repeating an expired timer wake.
+        #[cfg(cyxia_startup_catalog)]
+        if let Some(deadline) = services
+            .objects
+            .as_mut()
+            .and_then(|objects| objects.receive_deadline(now_ns))
+        {
+            wake = wake.min(deadline);
         }
         // Role dispatch and new console polls are once per aligned window.
         // Pending frames and accepted actions have bounded retry intervals.

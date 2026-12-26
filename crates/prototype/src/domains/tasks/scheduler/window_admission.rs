@@ -29,6 +29,10 @@
 //! applied to the attached ledger yet. Only ordinary (non-RT) threads are in
 //! scope; RT keeps its independent contract.
 //!
+//! Dispatch intersects the scheduler period with the attached supply window.
+//! Expiry prevents a new activation or enlargement; it does not retire any
+//! old promise or prevent an eventual refund or measured settlement.
+//!
 //! `WindowLedger<1>` holds a single caller-chosen `[start,end)` account. The
 //! adapter can move to a caller-supplied successor window through
 //! [`WindowAdmission::rotate`] / [`Scheduler::rotate_window_ledger`] only at a
@@ -151,6 +155,28 @@ impl WindowAdmission {
         Ok(())
     }
 
+    /// A rolled scheduler period does not renew this supply or its promises.
+    pub(super) fn remaining_promise(&self, slot: usize) -> u64 {
+        self.committed[slot]
+    }
+
+    /// Intersect both the wall deadline and the thread's own credit.
+    /// An execution envelope that cannot fit leaves no time for a grant.
+    pub(super) fn dispatch_bounds(
+        &self,
+        slot: usize,
+        now: u64,
+        aligned_end: u64,
+        headroom_ns: u64,
+        maximum_ns: u64,
+    ) -> (u64, u64) {
+        let end = aligned_end.min(self.key.end_ns);
+        if now < self.key.start_ns || now >= end || end - now < headroom_ns {
+            return (now, 0);
+        }
+        (end, maximum_ns.min(self.remaining_promise(slot)))
+    }
+
     /// `P→A`: the ordinary dispatch of `slot` starts `amount` of its promise.
     ///
     /// The caller has already passed every scheduler admission check. The
@@ -240,12 +266,18 @@ impl WindowAdmission {
         slot: usize,
         old_reserved: u64,
         new_reserved: u64,
+        now: u64,
     ) -> Result<(), Error> {
         let committed = *self.committed.get(slot).ok_or(Error::Range)?;
         if old_reserved > committed || new_reserved > committed {
             return Err(Error::Conflict);
         }
         if new_reserved > old_reserved {
+            // As with the scheduler's peer-minimum check, do not assume
+            // any of the active grant has already executed.
+            if new_reserved > self.key.end_ns.saturating_sub(now) {
+                return Err(Error::Budget);
+            }
             self.ledger
                 .activate(self.key, new_reserved - old_reserved)
                 .map_err(map_window_error)

@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tests.host.test_signed_startup_wait import ROOT, RESIDENT, function
+from tests.host.test_signed_startup_wait import ROOT, RESIDENT, default_control_authorization, function
 from tools.g1_if03_admission_oracle import validate
 
 
@@ -17,8 +17,8 @@ def source():
     bridge = (ROOT / "crates/kernel-core/src/control_plane/svc_bridge_v3.rs").read_text()
     fixture = function(bridge, "fn verified_role2_register_and_role8_publish_once_through_svc_v3_gate")
     inputs = fixture[fixture.index("let rules_bytes"):fixture.index("let role2 =")]
+    adapter = adapter.replace("// AUTHORIZATION", default_control_authorization(control))
     for marker, code, signatures in (
-        ("AUTHORIZATION", control, ("const fn service_rights(", "pub(super) fn authorized(")),
         ("RESIDENT", resident, ("const fn role_dispatch_enabled(",
                                 "enum CallOwner {", "fn call_owner(")),
         ("METHODS", resident, ("fn new(grants: RoleServices", "fn selector(&self, index:",

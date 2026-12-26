@@ -16,7 +16,9 @@ SUPPLY = BUSINESS.with_suffix("") / "completion_supply.rs"
 PREAMBLE = r'''
 #![allow(dead_code, unused_variables)]
 #[derive(Debug, PartialEq, Eq)]
-enum Error { Invalid, Exhausted }
+enum Error { Invalid, Exhausted, Denied }
+#[derive(Clone, Copy)]
+struct Contract { budget_ns: u64 }
 const GROUP_CPU: usize = 2;
 mod network_worker {
     pub const BUDGET_NS: u64 = 5_000_000;
@@ -38,6 +40,14 @@ TESTS = r'''
 fn package(child: u64, contexts: u16, file: u64) -> Package {
     Package { grant: Grant { child_budget_ns: child, contexts },
               file_owner: FileOwner(file) }
+}
+#[test]
+#[cfg(cyxia_business_realtime)]
+fn rt_promise_fits_only_after_every_owner_has_reserved() {
+    let p = package(0, 1, 0);
+    let check = |q| preflight(90_000_000, 1, 1, &p, Some(Contract { budget_ns: q }));
+    assert_eq!(check(89_000_000), Ok(89_000_000));
+    assert_eq!(check(89_000_001), Err(Error::Denied));
 }
 #[test]
 fn ordinary_zero_is_never_admitted() {
@@ -80,16 +90,23 @@ class SignedAdmissionReserves(unittest.TestCase):
         self.assertEqual(text.count(anchor), 1)
         # Supply the ceiling fixture at the existing immutable profile source;
         # all subsequent reserve expressions are taken from actual production.
-        block = text.split(anchor, 1)[1].split("    try_scheduler(|scheduler| {", 1)[0]
+        prepare = text.split("pub(super) fn prepare(", 1)[1].split("fn publish_prepared_context(", 1)[0]
+        # Exercise the exact code before any backing, client or service
+        # staging. The harness has no substitutes for those side effects.
+        end = "    let storage = backing(business_record(slot));"
+        self.assertLess(prepare.index(anchor), prepare.index(end))
+        block = prepare.split(anchor, 1)[1].split(end, 1)[0]
         self.assertIn("budget_ns == 0", block)
         supply = SUPPLY.read_text()
         functions = supply.split("const WINDOW_RESERVE_NS:", 1)[1].split("// The optional CpuRef candidate", 1)[0]
         source = PREAMBLE + "\nmod completion_supply { const WINDOW_RESERVE_NS:" + functions + "}\n"
-        source += "fn remaining(budget_ns:u64, slot:usize, epoch:u64, package:&Package) -> Result<u64,Error> {\n"
+        source += "fn remaining(budget_ns:u64, slot:usize, epoch:u64, package:&Package) -> Result<u64,Error> { preflight(budget_ns, slot, epoch, package, None) }\n"
+        source += "fn preflight(budget_ns:u64, slot:usize, epoch:u64, package:&Package, realtime_contract:Option<Contract>) -> Result<u64,Error> {\n"
         source += block + "\nOk(budget_ns)\n}\n" + TESTS
         profiles = (
             (),
             ("cyxia_completion_supply",),
+            ("cyxia_completion_supply", "cyxia_business_realtime"),
             ("cyxia_resident_net", "cyxia_business_task_services", "cyxia_file_owner_package",
              'feature="v0303-group-parallel-trial"', 'feature="v0303-group-arena-trial"'),
         )

@@ -269,13 +269,6 @@ impl NativeControl {
         {
             return Err(Error::Denied);
         }
-        if let Some(bound) = self.views[index] {
-            return if bound.cap_id == selector && bound.holder == member.actor {
-                Ok(())
-            } else {
-                Err(Error::Denied)
-            };
-        }
         let (view, allowed_fields) = snapshot_view(member.role).ok_or(Error::Denied)?;
         let cap = CapRecordV3 {
             cap_id: selector,
@@ -292,6 +285,27 @@ impl NativeControl {
             owner_group: u32::MAX,
             record_generation: boot_epoch,
         };
+        if let Some(bound) = self.views[index] {
+            // A retried restore can reuse only the exact live grant. Never
+            // turn a stale or missing gate into a fresh initial binding.
+            if bound != cap || !authorized(&member, caps, selector, Syscall::ReadSnapshot, selector)
+            {
+                return Err(Error::Denied);
+            }
+            #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+            self.view_gates[index]
+                .as_ref()
+                .ok_or(Error::Denied)?
+                .validate(
+                    &cap,
+                    snapshot_label(member.role).ok_or(Error::Denied)?,
+                    member.actor,
+                    target.object,
+                    SNAPSHOT_READ,
+                )
+                .map_err(|denial| capability_error(denial.as_error()))?;
+            return Ok(());
+        }
         let grant = ViewGrant {
             cap: selector,
             holder: member.actor,
@@ -309,17 +323,13 @@ impl NativeControl {
         #[cfg(feature = "v040-cap-validate-native-gate-trial")]
         let view_gate = {
             let label = snapshot_label(member.role).ok_or(Error::Denied)?;
-            let watermark = match self.view_gates[index] {
-                Some(gate) => {
-                    if gate.is_closed() {
-                        return Err(Error::Exhausted);
-                    }
-                    gate.watermark()
-                }
-                None => 1,
-            };
-            NativeViewCandidateGate::new(&cap, label, watermark)
-                .map_err(|denial| capability_error(denial.as_error()))?
+            match self.view_gates[index].as_ref() {
+                Some(gate) if gate.is_closed() => return Err(Error::Exhausted),
+                Some(gate) => gate.rebind(&cap, label),
+                None if self.setup.is_none() => NativeViewCandidateGate::new(&cap, label, 1),
+                None => return Err(Error::Denied),
+            }
+            .map_err(|denial| capability_error(denial.as_error()))?
         };
         self.snapshots.register_protected_view(grant, |_| {
             if !authorized(&member, caps, selector, Syscall::ReadSnapshot, selector) {

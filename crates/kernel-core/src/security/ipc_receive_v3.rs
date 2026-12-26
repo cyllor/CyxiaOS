@@ -480,6 +480,11 @@ impl<const N: usize> DirectionalEndpoint<N> {
     pub fn fence(&mut self) {
         self.closed = true;
     }
+    /// Queued messages stay in custody. A reserved or copied head still
+    /// belongs to the recovery owner, even after the endpoint is fenced.
+    pub(super) fn fenced_without_reservation(&self) -> bool {
+        self.closed && self.receive_slot.reservation.is_none()
+    }
     /// The actual supervisor proves the stopped holder, pending output
     /// pins and retained obligation. Old endpoints never reopen here.
     /// For Reserved, the old queue head is untouched; Done needs exact
