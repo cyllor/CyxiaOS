@@ -416,6 +416,11 @@ class F04WaitEnrollDefaultPathEvidence(unittest.TestCase):
             relative = path.relative_to(ROOT).as_posix()
             if re.search(r"\bmod\s+signed_syscalls\s*;", clean):
                 declarations.append(relative)
+            # The explicit child path names the directory, not a use of
+            # the parent module. Keep checking every other occurrence.
+            if path == SIGNED_SYSCALLS:
+                child = '#[path = "signed_syscalls/endpoint_handoff.rs"]'
+                self.assertIn(child + "\nmod endpoint_handoff;", clean)
             positions = _signed_syscalls_reference_offsets(clean, masked, path)
             if positions:
                 referencers[relative] = [

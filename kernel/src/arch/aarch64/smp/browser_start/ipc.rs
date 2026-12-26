@@ -66,7 +66,7 @@ impl Channels {
     }
     pub(super) fn select(&mut self, slot: usize) {
         self.selected = slot;
-        self.actor = ACTORS[slot] as u32;
+        self.actor = super::owner::actor_at(slot) as u32;
     }
     // Only these two explicitly remapped packet ends cross exec. The
     // underlying Pipes retain their generation and per-actor references.
@@ -324,7 +324,7 @@ impl Channels {
             self.directories = None;
             self.fork_args.fill(0);
         }
-        for pid in ACTORS {
+        for pid in (0..ACTORS.len()).map(super::owner::actor_at) {
             self.pipes.close_owner(pid as u32);
             #[cfg(feature = "v0303-browser-start-selftest")]
             self.local.close_owner(pid as u32);
@@ -496,7 +496,7 @@ impl Channels {
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 impl Channels {
     pub(super) fn retire_role(&mut self, pid: u64) -> Result<()> {
-        if pid == PID || pid != ACTORS[self.selected] || self.retired[self.selected] {
+        if pid == PID || pid != super::owner::actor_at(self.selected) || self.retired[self.selected] {
             return Err(-13);
         }
         self.retired[self.selected] = true;
@@ -509,6 +509,20 @@ impl Channels {
         }
         Ok(())
     }
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(super) fn renderer_drained(&self, index: usize) -> bool {
+        self.selected == 0
+            && index >= 4
+            && self.retired[index]
+            && self.ends[index].iter().all(Option::is_none)
+    }
+
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(super) fn reopen_renderer(&mut self, index: usize) {
+        assert!(self.renderer_drained(index));
+        self.retired[index] = false;
+    }
+
     pub(super) fn zygote_retired(&self) -> bool {
         self.retired[1]
     }

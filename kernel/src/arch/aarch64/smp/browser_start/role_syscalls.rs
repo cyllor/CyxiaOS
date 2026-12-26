@@ -95,7 +95,7 @@ impl Process<'_> {
             let (vm, slot, _) = self.child.as_mut()?;
             (vm.root(), slot.as_mut()?)
         } else {
-            let at = owner::ACTORS[2..].iter().position(|&v| v == pid)?;
+            let at = owner::actor_slot(pid)?.checked_sub(2)?;
             let stage = self.roles.as_mut()?;
             let (data, _) = stage.slots.get_mut(at)?.live.as_mut()?;
             (stage.vms.get(at)?.root(), data)
@@ -116,7 +116,7 @@ impl Process<'_> {
     // waiter when the first thread has consumed the only matching receipt.
     pub(super) fn wait_target(&mut self, target: u64) -> Result<Option<u64>> {
         let mut found = false;
-        for &pid in &owner::ACTORS[1..] {
+        for pid in (1..owner::ACTORS.len()).map(owner::actor_at) {
             if target != ANY && target != pid {
                 continue;
             }
@@ -488,10 +488,9 @@ impl Process<'_> {
         self.p.descriptions.fill(0);
         self.p.owner.record_exit(root, status)?;
         #[cfg(feature = "fusion-chromium-internet")]
-        if owner::renderer(self.p.owner.pid) {
-            // The exit receipt outlives the mappings. Do not recycle the PID.
-            self.vm.finish();
-        }
+        // The root address and wait receipt remain stable after its frames
+        // are returned. All stopped roles can give back their private pages.
+        self.vm.finish();
         Ok(())
     }
 }

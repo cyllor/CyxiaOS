@@ -230,10 +230,10 @@ impl Scheduler {
             return Err(Error::Stale);
         }
         let index = self.group(key)?;
-        let mut active_slots = 0u64;
+        let mut active_slots = Slots::EMPTY;
         let mut active_cpus = 0u64;
         for active in self.active_dispatches().filter(|a| a.grant.group == key) {
-            active_slots |= 1u64 << active.slot;
+            active_slots.insert(usize::from(active.slot));
             active_cpus |= 1u64 << active.grant.cpu;
         }
         let policy = self.groups[index].ok_or(Error::Stale)?;
@@ -246,14 +246,14 @@ impl Scheduler {
             weight_version: policy.stamp.version,
         };
         let mut queued_runnable = 0;
-        for slot in indices(self.occupied) {
+        for slot in self.occupied.indices() {
             let Some(thread) = self.threads[slot].as_ref().filter(|t| t.spec.group == key) else {
                 continue;
             };
             group.threads += 1;
             if thread.state == RunState::Runnable {
                 group.runnable += 1;
-                if active_slots & (1u64 << slot) == 0
+                if !active_slots.contains(slot)
                     && thread.realtime.as_ref().is_none_or(RealtimeState::ready)
                 {
                     queued_runnable += 1;

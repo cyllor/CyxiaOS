@@ -87,6 +87,11 @@ use threads::Thread;
     feature = "v0303-browser-x11-selftest",
     feature = "v0303-browser-wayland-selftest"
 ))]
+pub(crate) use threads::allocate_tid;
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 pub(crate) use unix::browser_unix;
 #[cfg(target_arch = "x86_64")]
 #[path = "user/parallel.rs"]

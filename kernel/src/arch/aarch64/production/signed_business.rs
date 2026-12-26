@@ -723,10 +723,10 @@ const _: () = assert!(SIGNED_PROFILE.control_budget_ns() == 70_000_000);
 const _: () = assert!(SIGNED_PROFILE.parent_budget_ns() == SIGNED_PARENT_BUDGET_NS);
 const _: () = assert!(SIGNED_DEPLOYMENT_BUDGET.cpu_count() == 4);
 const _: () = assert!(SIGNED_DEPLOYMENT_BUDGET.parallel_permits() == 4);
-static mut SCHEDULER: Scheduler = Scheduler::new_with_capacity(
-    SIGNED_PROFILE,
-    cyxia_contracts::task_capacity::TaskCapacity::REFERENCE,
-);
+// D02 and the scheduler must observe the same physical registry.
+const TASK_CAPACITY: cyxia_contracts::task_capacity::TaskCapacity =
+    cyxia_contracts::task_capacity::TaskCapacity::STORAGE;
+static mut SCHEDULER: Scheduler = Scheduler::new_with_capacity(SIGNED_PROFILE, TASK_CAPACITY);
 
 pub(super) fn is_live_epoch(epoch: u64) -> bool {
     epoch != 0 && epoch != CLOSED && EPOCH.load(Ordering::Acquire) == epoch

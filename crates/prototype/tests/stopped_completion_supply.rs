@@ -691,3 +691,82 @@ fn proven_no_entry_refunds_business_only_after_paid_completion_has_started() {
     assert_eq!(scheduler.cpu_window_usage(0, 32), Ok((20, 0)));
     assert_eq!(scheduler.policy_receipt(dispatch.group), Ok(0));
 }
+
+#[test]
+fn last_group_and_last_slot_keep_exact_custody_until_completion() {
+    use cyxia_contracts::task_capacity::TaskCapacity;
+    exercise_completion_slot(TaskCapacity::STORAGE);
+    // The extended build must reject the next admission at the active
+    // prefix, even when the last word still holds physically backed slots.
+    if TaskCapacity::STORAGE != TaskCapacity::BASELINE {
+        exercise_completion_slot(TaskCapacity::new(17, 97, 64).unwrap());
+    }
+}
+
+fn exercise_completion_slot(cap: cyxia_contracts::task_capacity::TaskCapacity) {
+    use cyxia_prototype::domains::tasks::SchedulingProfile;
+    let mut scheduler = Scheduler::new_with_capacity(SchedulingProfile::REFERENCE, cap);
+    let group = |i: usize| key(1_000 + i as u64);
+    for i in 0..cap.groups() {
+        scheduler.register_group(group(i)).unwrap();
+    }
+    assert_eq!(
+        scheduler.register_group(group(cap.groups())),
+        Err(Error::Capacity)
+    );
+    // Only the last slot is runnable on CPU1. Its completion must not
+    // fence the CPU0 worker with the same index in another word.
+    let last = cap.threads() - 1;
+    let spec = |i: usize| ThreadSpec {
+        key: key(1 + i as u64),
+        group: group(if i == last { cap.groups() - 1 } else { 0 }),
+        cpu: u16::from(i == last),
+        allowed_mask: 3,
+        minimum_ns: 0,
+        budget_ns: 100,
+    };
+    for i in 0..cap.threads() {
+        scheduler.admit(spec(i), layout(), 0).unwrap();
+    }
+    let pending = spec(cap.threads());
+    assert_eq!(scheduler.admit(pending, layout(), 0), Err(Error::Capacity));
+    let tail = spec(last);
+    let pair = scheduler
+        .dispatch_with_completion_reserve(1, layout(), 1, 10, 0, 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(pair.dispatch().thread, tail.key);
+    assert_eq!(
+        scheduler
+            .group_resource_observation(tail.group, 1)
+            .unwrap()
+            .queued_runnable,
+        0
+    );
+    scheduler
+        .confirm_dispatch_stopped(pair.completion(), |_| Ok(ExecutionStop::Returned))
+        .unwrap();
+    let turn = scheduler
+        .begin_completion(1, pair.completion(), layout(), 8)
+        .unwrap();
+    scheduler
+        .settle_dispatch(pair.dispatch(), 7, RunState::Exited, 8, true)
+        .unwrap();
+    assert_eq!(scheduler.remove(tail.key), Err(Error::Busy));
+    let low = spec(last % 64);
+    if last >= 64 {
+        scheduler.remove(low.key).unwrap();
+        scheduler.admit(low, layout(), 8).unwrap();
+        assert_eq!(scheduler.remove(tail.key), Err(Error::Busy));
+    }
+    scheduler.complete_completion(1, turn, 1, 9).unwrap();
+    scheduler.remove(tail.key).unwrap();
+    scheduler.admit(pending, layout(), 9).unwrap();
+    assert_eq!(scheduler.thread_count(), cap.threads());
+    assert_eq!(
+        scheduler.complete_completion(1, turn, 1, 9),
+        Err(Error::Stale)
+    );
+    assert_eq!(scheduler.cpu_spent_ns(1), Ok(8));
+    assert_eq!(scheduler.thread_cpu_ns(pending.key), Ok(0));
+}

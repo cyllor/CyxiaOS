@@ -29,9 +29,30 @@ pub(super) use roles::ExecPlan;
 #[path = "memory_owner.rs"]
 pub(super) mod memory_owner;
 
+// ACTORS describes storage and bootstrap PIDs. Only CPU0 changes bindings,
+// between EL0 entries. Old PIDs must not resolve via a reused slot.
+#[cfg(feature = "fusion-chromium-internet")]
+static REPLACEMENTS: [core::sync::atomic::AtomicU32; ACTORS.len() - 4] =
+    [const { core::sync::atomic::AtomicU32::new(0) }; ACTORS.len() - 4];
+
+pub(super) fn actor_at(slot: usize) -> u64 {
+    #[cfg(feature = "fusion-chromium-internet")]
+    if slot >= 4 {
+        let current = REPLACEMENTS[slot - 4].load(core::sync::atomic::Ordering::Acquire);
+        if current != 0 {
+            return u64::from(current);
+        }
+    }
+    ACTORS[slot]
+}
+
+pub(super) fn actor_slot(pid: u64) -> Option<usize> {
+    (0..ACTORS.len()).find(|&i| actor_at(i) == pid)
+}
+
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 pub(super) fn renderer_slot(pid: u64) -> Option<usize> {
-    ACTORS[4..].iter().position(|&id| id == pid)
+    actor_slot(pid)?.checked_sub(4)
 }
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 pub(super) fn renderer(pid: u64) -> bool {
@@ -103,8 +124,9 @@ impl Registration {
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     fn next_renderer(&self) -> Option<u64> {
-        // A new actor always receives a fresh root. Never recycle a retired PID.
-        ACTORS.get(4 + self.launched.count_ones() as usize).copied()
+        (4..ACTORS.len())
+            .find(|&slot| self.launched & (1 << (slot - 2)) == 0)
+            .map(actor_at)
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     pub(super) fn graphics_active(&self, root: u64) -> bool {

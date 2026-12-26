@@ -595,6 +595,43 @@ impl Registration {
             }
     }
 
+    // A successful consuming wait is the only transition out of zombie
+    // custody. A failed copy-out or WNOWAIT cannot make a root available.
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(in super::super) fn reaped_renderer(&self, child: &Self, root: u64) -> bool {
+        self.pid == CHILD
+            && self.entered
+            && self.alive(self.root)
+            && child.root == root
+            && child.exit.is_reaped()
+            && child.identity[40..] == self.identity[40..]
+            && child.exec.as_ref().is_some_and(|e| {
+                e.committed && e.role == 2 && e.parent == self.root
+            })
+            && super::renderer(child.pid)
+            && self.launched & (1 << launch_bit(2, child.pid)) != 0
+    }
+
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(in super::super) fn replace_renderer(
+        &mut self,
+        child: &Self,
+        root: u64,
+        fresh: u32,
+    ) -> Result<()> {
+        if !self.reaped_renderer(child, root)
+            || !(0x1000_0000..0x4000_0000).contains(&fresh)
+            || u64::from(fresh) <= child.pid
+            || super::actor_slot(fresh.into()).is_some()
+        {
+            return Err(-13);
+        }
+        let index = super::renderer_slot(child.pid).ok_or(-13i64)?;
+        super::REPLACEMENTS[index].store(fresh, core::sync::atomic::Ordering::Release);
+        self.launched &= !(1 << (index + 2));
+        Ok(())
+    }
+
     pub(in super::super) fn record_exit(&mut self, root: u64, status: ExitStatus) -> Result<()> {
         if !self.alive(root) || self.pid == PID {
             return Err(-13);

@@ -53,7 +53,7 @@
 //! explicit [`Scheduler::resume_shared_window`] can cross an inactive gap.
 //! It must authenticate the supply and clock separately from the budget.
 
-use super::{Error, MAX_THREADS, ObjectKey, Scheduler, SchedulingProfile};
+use super::{Error, MAX_THREADS, ObjectKey, Scheduler, SchedulingProfile, Slots};
 use cyxia_contracts::task_capacity::TaskCapacity;
 use cyxia_kernel_core::v0302::budget::window_ledger::{
     SupplyQuality, WindowAccount, WindowError, WindowKey, WindowLedger,
@@ -663,7 +663,7 @@ impl Scheduler {
         if self.window_admission.is_some() {
             return Err(Error::Conflict);
         }
-        if self.occupied != 0 || self.ledger_cpus != 0 || self.sequence != 0 {
+        if self.occupied != Slots::EMPTY || self.ledger_cpus != 0 || self.sequence != 0 {
             return Err(Error::Busy);
         }
         self.window_admission = Some(WindowAdmission::new(key, ledger)?);
@@ -697,7 +697,10 @@ impl Scheduler {
         if self.window_admission.is_none() {
             return Err(Error::NotReady);
         }
-        if self.occupied != 0 || self.dispatch_cpus != 0 || self.completion_slots != 0 {
+        if self.occupied != Slots::EMPTY
+            || self.dispatch_cpus != 0
+            || self.completion_slots != Slots::EMPTY
+        {
             return Err(Error::Busy);
         }
         self.window_admission
@@ -727,24 +730,23 @@ impl Scheduler {
         if window.key != expected {
             return Err(Error::Stale);
         }
-        if self.dispatch_cpus != 0 || (!window.shared && self.completion_slots != 0) {
+        if self.dispatch_cpus != 0 || (!window.shared && self.completion_slots != Slots::EMPTY) {
             return Err(Error::Busy);
         }
         window.prepare_successor(next_key, &mut next_ledger, now)?;
         if owners.is_empty() || owners.len() > MAX_THREADS {
             return Err(Error::Range);
         }
-        let mut seen = 0u64;
+        let mut seen = Slots::EMPTY;
         let mut total = 0u64;
         let mut services = 0u64;
         for &key in owners {
             let slot = self.thread(key)?;
-            let bit = 1u64 << slot;
             let promise = window.remaining_promise(slot);
-            if seen & bit != 0 || (promise == 0 && self.completion_slots & bit == 0) {
+            if seen.contains(slot) || (promise == 0 && !self.completion_slots.contains(slot)) {
                 return Err(Error::Conflict);
             }
-            let service = if self.completion_slots & bit != 0 {
+            let service = if self.completion_slots.contains(slot) {
                 // begin_completion requires a confirmed stop on the original
                 // CPU. Only settlement can retire business while retaining a
                 // started turn. Recheck the original reservation and owner.
@@ -773,14 +775,17 @@ impl Scheduler {
             }
             total = total.checked_add(promise).ok_or(Error::Budget)?;
             services = services.checked_add(service).ok_or(Error::Budget)?;
-            seen |= bit;
+            seen.insert(slot);
         }
-        if self.completion_slots & !seen != 0
+        if self
+            .completion_slots
+            .indices()
+            .any(|slot| !seen.contains(slot))
             || window
                 .committed
                 .iter()
                 .enumerate()
-                .any(|(slot, &amount)| amount != 0 && seen & (1u64 << slot) == 0)
+                .any(|(slot, &amount)| amount != 0 && !seen.contains(slot))
         {
             return Err(Error::Conflict);
         }
@@ -855,9 +860,9 @@ impl Scheduler {
         {
             return Err(Error::NotReady);
         }
-        if self.occupied == 0
+        if self.occupied == Slots::EMPTY
             || self.dispatch_cpus != 0
-            || self.completion_slots != 0
+            || self.completion_slots != Slots::EMPTY
             || self
                 .cpus
                 .iter()
@@ -933,7 +938,7 @@ impl Scheduler {
         next.shared = true;
         let mut total = 0u64;
         let mut services = 0u64;
-        for i in super::indices(self.occupied) {
+        for i in self.occupied.indices() {
             let budget = self.threads[i].ok_or(Error::Stale)?.spec.budget_ns;
             if budget
                 .checked_add(completion_per_root)

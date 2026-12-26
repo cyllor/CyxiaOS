@@ -121,11 +121,38 @@ impl VerifiedNativeOwnerRuntime {
         if self.group.is_some() {
             limits.retire_acknowledged_thread_receipt = false;
             limits.retire_acknowledged_arena_receipt = self.processes >= 2 && self.contexts >= 2;
+            // Arena retirements can be out of order. Budget one identity
+            // fence per birth even if none can be coalesced. The two
+            // constructors are mutually exclusive for a verified runtime.
+            let fences = limits.retired_task_summaries_per_owner as u64;
+            limits.child_identities_per_group_boot = if !limits.retire_acknowledged_arena_receipt {
+                0
+            } else if fences < SAME_ROOT_THREAD_LIFETIMES {
+                fences
+            } else {
+                SAME_ROOT_THREAD_LIFETIMES
+            };
         }
         if limits.retire_acknowledged_thread_receipt {
             limits.child_identities_per_group_boot = SAME_ROOT_THREAD_LIFETIMES;
         }
         limits
+    }
+
+    /// Check the identity to be issued, then return its exclusive successor.
+    /// The successor can equal a reserved ID, but must never be issued itself.
+    /// This does not grant a process, role, scheduler slot or VM reservation.
+    #[cfg(feature = "v0303-group-arena-trial")]
+    pub fn next_arena_cursor(self, first: u64, id: u64, group: u64) -> Option<u64> {
+        let limits = self.lifecycle_limits();
+        if !limits.retire_acknowledged_arena_receipt
+            || id.checked_sub(first)? >= limits.child_identities_per_group_boot
+            || id >= group
+            || id >= crate::control_plane::cpu0_v0199::NETWORK_WORKER_THREAD_ID
+        {
+            return None;
+        }
+        id.checked_add(1)
     }
 
     pub const fn execution_model(self) -> u32 {

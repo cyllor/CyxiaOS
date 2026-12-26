@@ -111,7 +111,23 @@ const _: () = assert!(CPU_BUDGET_NS + IRQ_MAINTENANCE_RESERVE_NS == WINDOW_NS);
 pub const CONTROL_BUDGET_NS: u64 = SchedulingProfile::LEGACY.control_budget_ns();
 /// Legacy fairness-recovery age (one aligned window).
 pub const FAIR_WAIT_NS: u64 = SchedulingProfile::LEGACY.fair_wait_ns();
-/// Fixed default scheduler storage cap, independent of admitted RT count.
+// Preserve the reference metadata guard. Provisioning extra task slots
+// charges every dependent array, including 64 per-CPU home sets, two
+// per-CPU group ledgers and the rounded-up identity index. Telemetry and
+// optional unified owner storage are accounted separately below.
+const CPU_STORAGE_GROWTH: usize =
+    (MAX_GROUPS - TaskCapacity::BASELINE.groups()) * 2 * core::mem::size_of::<u64>()
+        + core::mem::size_of::<Slots>()
+        - core::mem::size_of::<u64>();
+const TASK_STORAGE_GROWTH: usize = 64 * CPU_STORAGE_GROWTH
+    + (MAX_GROUPS - TaskCapacity::BASELINE.groups())
+        * (core::mem::size_of::<Option<Group>>() + core::mem::size_of::<ObjectKey>())
+    + (MAX_THREADS - TaskCapacity::BASELINE.threads())
+        * (core::mem::size_of::<Option<Thread>>() + core::mem::size_of::<Option<ObjectKey>>())
+    + (THREAD_INDEX_SLOTS - 2 * TaskCapacity::BASELINE.threads())
+    + 3 * (core::mem::size_of::<Slots>() - core::mem::size_of::<u64>());
+
+/// Provisioned scheduler storage cap, independent of admitted RT count.
 /// The 64-bit baseline is 41,680 bytes. RT adds 64 x 136-byte job slots,
 /// 64 x 24-byte retained identity slots and 64 x 8-byte dispatch stop times:
 /// 10,752 bytes, for a total of 52,432. Native metadata admission charges the
@@ -124,6 +140,7 @@ pub const FAIR_WAIT_NS: u64 = SchedulingProfile::LEGACY.fair_wait_ns();
 /// per-thread or per-CPU variable storage.
 #[cfg(not(feature = "unified-cpu-pool"))]
 pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
+    + TASK_STORAGE_GROWTH
     + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
     + core::mem::size_of::<Option<CompletionDebt>>() * 64
     + core::mem::size_of::<u64>();
@@ -135,6 +152,7 @@ pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
 /// feature and is None in the default signed scheduler.
 #[cfg(feature = "unified-cpu-pool")]
 pub const SCHEDULER_METADATA_LIMIT_BYTES: usize = 52_432
+    + TASK_STORAGE_GROWTH
     + core::mem::size_of::<GroupTelemetry>() * MAX_GROUPS
     + core::mem::size_of::<Option<CompletionDebt>>() * 64
     + core::mem::size_of::<u64>()
@@ -353,7 +371,7 @@ struct Cpu {
     // accounting until its own measured completion, including across windows.
     completion: Option<CompletionDebt>,
     // All assigned slots, including blocked and exited-but-not-removed threads.
-    home_slots: u64,
+    home_slots: Slots,
     control_spent: u64,
     carry_window: u64,
     carry_spent: u64,
@@ -370,7 +388,7 @@ impl Cpu {
         groups: [0; MAX_GROUPS],
         credit: None,
         completion: None,
-        home_slots: 0,
+        home_slots: Slots::EMPTY,
         control_spent: 0,
         carry_window: u64::MAX,
         carry_spent: 0,
@@ -406,12 +424,74 @@ pub struct GroupObservation {
     /// Installed policy version, retained even after its weight expires.
     pub weight_version: u64,
 }
-const _: () = assert!(MAX_THREADS <= u64::BITS as usize);
 
-/// Two open-addressing slots per possible thread. This is a derived index,
+// Task slot sets are distinct from CPU masks. The owner snapshots a set by
+// value before walking it so state transitions can remove the current slot.
+// Only valid array indices can be inserted, including in a partial last word.
+
+const WORD_BITS: usize = u64::BITS as usize;
+const WORDS: usize = MAX_THREADS.div_ceil(WORD_BITS);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Slots([u64; WORDS]);
+
+impl Slots {
+    const EMPTY: Self = Self([0; WORDS]);
+
+    fn single(slot: usize) -> Self {
+        let mut result = Self::EMPTY;
+        result.insert(slot);
+        result
+    }
+
+    fn insert(&mut self, slot: usize) {
+        assert!(slot < MAX_THREADS);
+        self.0[slot / WORD_BITS] |= 1 << (slot % WORD_BITS);
+    }
+
+    fn remove(&mut self, slot: usize) {
+        assert!(slot < MAX_THREADS);
+        self.0[slot / WORD_BITS] &= !(1 << (slot % WORD_BITS));
+    }
+
+    fn contains(&self, slot: usize) -> bool {
+        slot < MAX_THREADS && self.0[slot / WORD_BITS] & (1 << (slot % WORD_BITS)) != 0
+    }
+
+    fn count(&self) -> usize {
+        self.0.iter().map(|w| w.count_ones() as usize).sum()
+    }
+
+    /// MAX_THREADS is the exhausted sentinel. The owner additionally compares
+    /// against the configured prefix before reserving any CPU or receipt.
+    fn first_vacant(&self) -> usize {
+        for (word, &bits) in self.0.iter().enumerate() {
+            if bits != u64::MAX {
+                return word * WORD_BITS + bits.trailing_ones() as usize;
+            }
+        }
+        MAX_THREADS
+    }
+
+    fn intersection(self, other: Self) -> Self {
+        Self(core::array::from_fn(|i| self.0[i] & other.0[i]))
+    }
+
+    fn indices(self) -> impl Iterator<Item = usize> {
+        self.0
+            .into_iter()
+            .enumerate()
+            .flat_map(|(word, bits)| indices(bits).map(move |bit| word * WORD_BITS + bit))
+    }
+}
+
+// The hash table has a power-of-two mask even for partial final bitmap words.
+const _: () = assert!(MAX_THREADS <= THREAD_INDEX_EMPTY as usize);
+
+/// At least two open-addressing slots per possible thread. This is a derived index,
 /// maintained only under the scheduler's exclusive owner; the thread table
 /// remains authoritative and every hit is checked against its full key.
-const THREAD_INDEX_SLOTS: usize = MAX_THREADS * 2;
+const THREAD_INDEX_SLOTS: usize = (MAX_THREADS * 2).next_power_of_two();
 const THREAD_INDEX_EMPTY: u8 = u8::MAX;
 
 fn thread_index_hash(key: ObjectKey) -> usize {
@@ -453,7 +533,7 @@ pub struct Scheduler {
     // Derived indexes maintained under the same owner gate as the tables.
     // occupied is the disjoint union of all Cpu::home_slots. dispatch_cpus
     // includes outstanding business grants on brokers outside later layouts.
-    occupied: u64,
+    occupied: Slots,
     dispatch_cpus: u64,
     // Fixed-size open-addressing index for the thread table. Entries are
     // hints only: thread() always checks the full key and incarnation and
@@ -461,9 +541,9 @@ pub struct Scheduler {
     thread_index: [u8; THREAD_INDEX_SLOTS],
     // Includes paired threads whose business result is already settled but
     // whose completion work still owns the slot and its original identity.
-    completion_slots: u64,
+    completion_slots: Slots,
     // A remote receipt can leave a thread carry without a home CPU carry.
-    carry_slots: u64,
+    carry_slots: Slots,
     threads: [Option<Thread>; MAX_THREADS],
     // Retained until boot ends. Removing/recreating an RT identity must not
     // create a fresh per-job allowance or revive revoked authority.
@@ -517,11 +597,11 @@ impl Scheduler {
             group_keys: [EMPTY_KEY; MAX_GROUPS],
             group_count: 0,
             telemetry: [GroupTelemetry::EMPTY; MAX_GROUPS],
-            occupied: 0,
+            occupied: Slots::EMPTY,
             dispatch_cpus: 0,
             thread_index: [THREAD_INDEX_EMPTY; THREAD_INDEX_SLOTS],
-            completion_slots: 0,
-            carry_slots: 0,
+            completion_slots: Slots::EMPTY,
+            carry_slots: Slots::EMPTY,
             threads: [None; MAX_THREADS],
             realtime_bindings: [None; MAX_THREADS],
             realtime_live: 0,
@@ -641,7 +721,7 @@ impl Scheduler {
             .get(slot)
             .and_then(Option::as_ref)
             .ok_or(Error::Stale)?;
-        if self.completion_slots & (1 << slot) == 0
+        if !self.completion_slots.contains(slot)
             || thread.spec.key != debt.thread
             || thread.spec.cpu != reservation.cpu
         {
@@ -713,7 +793,7 @@ impl Scheduler {
         c.spent = spent;
         c.control_spent = control;
         c.completion = None;
-        self.completion_slots &= !(1 << debt.slot);
+        self.completion_slots.remove(usize::from(debt.slot));
         Ok(())
     }
     /// A read-only distinction between execution custody and accounting debt.
@@ -815,7 +895,7 @@ impl Scheduler {
             || c.spent > profile.business_budget_ns()
             || c.control_spent > profile.control_budget_ns();
         c.completion = None;
-        self.completion_slots &= !(1 << debt.slot);
+        self.completion_slots.remove(usize::from(debt.slot));
         self.last_now = self.last_now.max(finished_ns);
         // As for business accounting, preserve real late-window cost even
         // when the original interval also exceeded its own reservation.
@@ -962,11 +1042,11 @@ impl Scheduler {
             probe = (probe + 1) & mask;
         }
     }
-    fn threads_in(&self, mask: u64) -> impl Iterator<Item = &Thread> {
-        indices(mask).filter_map(|i| self.threads[i].as_ref())
+    fn threads_in(&self, mask: Slots) -> impl Iterator<Item = &Thread> {
+        mask.indices().filter_map(|i| self.threads[i].as_ref())
     }
     fn home_threads(&self, cpu: usize) -> impl Iterator<Item = &Thread> {
-        self.threads_in(self.cpus.get(cpu).map_or(0, |c| c.home_slots))
+        self.threads_in(self.cpus.get(cpu).map_or(Slots::EMPTY, |c| c.home_slots))
     }
     /// Unspent home-CPU promises, including any still-refundable service
     /// grant executing on another CPU. The latter debits the caller's thread
@@ -1048,13 +1128,13 @@ impl Scheduler {
                 c.carry_control_spent = 0;
                 c.carry_groups = [0; MAX_GROUPS];
             }
-            for i in indices(c.home_slots & self.carry_slots) {
+            for i in c.home_slots.intersection(self.carry_slots).indices() {
                 let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
                 if t.carry_window == window {
                     t.spent = t.spent.saturating_add(t.carry_spent);
                     t.carry_window = u64::MAX;
                     t.carry_spent = 0;
-                    self.carry_slots &= !(1 << i);
+                    self.carry_slots.remove(i);
                 }
             }
             return Ok(());
@@ -1085,7 +1165,7 @@ impl Scheduler {
             c.carry_control_spent = 0;
             c.carry_groups = [0; MAX_GROUPS];
         }
-        for i in indices(c.home_slots) {
+        for i in c.home_slots.indices() {
             let t = self.threads[i].as_mut().ok_or(Error::Stale)?;
             t.spent = if t.carry_window == window {
                 t.carry_spent
@@ -1095,7 +1175,7 @@ impl Scheduler {
             if t.carry_window <= window {
                 t.carry_window = u64::MAX;
                 t.carry_spent = 0;
-                self.carry_slots &= !(1 << i);
+                self.carry_slots.remove(i);
             }
         }
         Ok(())
@@ -1121,7 +1201,7 @@ impl Scheduler {
             }
             let old = t.carry_spent;
             t.carry_spent = t.carry_spent.saturating_add(actual_ns);
-            self.carry_slots |= 1 << thread;
+            self.carry_slots.insert(thread);
             (
                 usize::from(t.spec.cpu),
                 t.group,
@@ -1359,7 +1439,7 @@ impl Scheduler {
         {
             return Ok(Admission::Deferred(Error::Budget));
         }
-        let i = self.occupied.trailing_ones() as usize;
+        let i = self.occupied.first_vacant();
         if i >= self.capacity.threads() {
             return Ok(Admission::Deferred(Error::Capacity));
         }
@@ -1387,8 +1467,8 @@ impl Scheduler {
             last_dispatch: 0,
             realtime: None,
         });
-        self.occupied |= 1 << i;
-        self.cpus[cpu].home_slots |= 1 << i;
+        self.occupied.insert(i);
+        self.cpus[cpu].home_slots.insert(i);
         self.thread_index_insert(admitted_key, i);
         Ok(Admission::Reserved(ThreadReservation {
             key: spec.key,
@@ -1400,7 +1480,7 @@ impl Scheduler {
     pub fn set_runnable(&mut self, key: ObjectKey, ready: bool, now: u64) -> Result<(), Error> {
         self.time(now)?;
         let i = self.thread(key)?;
-        if self.completion_slots & (1 << i) != 0
+        if self.completion_slots.contains(i)
             || self.active_dispatches().any(|a| a.grant.thread == key)
         {
             return Err(Error::Busy);
@@ -1426,7 +1506,7 @@ impl Scheduler {
     pub fn remove(&mut self, key: ObjectKey) -> Result<(), Error> {
         let i = self.thread(key)?;
         let t = self.threads[i].ok_or(Error::Stale)?;
-        if self.completion_slots & (1 << i) != 0
+        if self.completion_slots.contains(i)
             || self.active_dispatches().any(|a| a.grant.thread == key)
         {
             return Err(Error::Busy);
@@ -1441,9 +1521,9 @@ impl Scheduler {
         // CPU/group spending survives slot reuse. Exit never creates free credit.
         self.thread_index_remove(i);
         self.threads[i] = None;
-        self.cpus[usize::from(t.spec.cpu)].home_slots &= !(1 << i);
-        self.occupied &= !(1 << i);
-        self.carry_slots &= !(1 << i);
+        self.cpus[usize::from(t.spec.cpu)].home_slots.remove(i);
+        self.occupied.remove(i);
+        self.carry_slots.remove(i);
         if t.realtime.is_some() {
             self.realtime_live -= 1;
         }
@@ -1591,7 +1671,7 @@ impl Scheduler {
         // Preserve the same strict tiers and tie breaks without separate
         // scans to discover whether any minimum or overdue thread exists.
         let mut chosen: Option<(usize, u8)> = None;
-        for i in indices(self.cpus[cpu].home_slots) {
+        for i in self.cpus[cpu].home_slots.indices() {
             let t = self.threads[i].as_ref().ok_or(Error::Stale)?;
             // The index only narrows the search. Placement remains authoritative.
             if usize::from(t.spec.cpu) != cpu {
@@ -1771,7 +1851,7 @@ impl Scheduler {
                 started_ns: None,
                 realtime_entered: false,
             });
-            self.completion_slots |= 1 << i;
+            self.completion_slots.insert(i);
         }
         self.install_active(dispatch, home_cpu, i);
         self.sequence = sequence;
@@ -1828,7 +1908,7 @@ impl Scheduler {
         }
         if self.cpus[cpu].credit.is_some()
             || self.cpus[cpu].completion.is_some()
-            || self.completion_slots & (1 << i) != 0
+            || self.completion_slots.contains(i)
             || self.active_dispatches().any(|a| a.grant.thread == caller)
         {
             return Err(Error::Busy);
@@ -2388,7 +2468,7 @@ impl Scheduler {
         if usize::from(t.spec.cpu) != cpu
             || t.spec.allowed_mask != allowed_mask
             || allowed_mask & (1 << cpu) == 0
-            || c.home_slots & (1 << i) == 0
+            || !c.home_slots.contains(i)
         {
             return Err(Error::Auth);
         }
@@ -2397,7 +2477,7 @@ impl Scheduler {
         }
         if c.credit.is_some()
             || c.completion.is_some()
-            || self.completion_slots & (1 << i) != 0
+            || self.completion_slots.contains(i)
             || self.active_dispatches().any(|a| a.grant.thread == key)
         {
             return Err(Error::Busy);
@@ -2478,7 +2558,7 @@ impl Scheduler {
             let i = self.thread(key)?;
             let t = self.threads[i].as_ref().ok_or(Error::Stale)?;
             let c = &self.cpus[cpu];
-            if usize::from(t.spec.cpu) != cpu || c.home_slots & (1 << i) == 0 {
+            if usize::from(t.spec.cpu) != cpu || !c.home_slots.contains(i) {
                 return Err(Error::Stale);
             }
             if t.spec.allowed_mask & pair != pair {
@@ -2495,10 +2575,10 @@ impl Scheduler {
             }) {
                 return Err(Error::Unsupported);
             }
-            if c.home_slots != 1 << i
+            if c.home_slots != Slots::single(i)
                 || c.credit.is_some()
                 || c.completion.is_some()
-                || self.completion_slots & (1 << i) != 0
+                || self.completion_slots.contains(i)
                 || self.active_dispatches().any(|a| a.grant.thread == key)
             {
                 return Err(Error::Busy);
@@ -2531,8 +2611,8 @@ impl Scheduler {
             return Err(Error::Stale);
         };
         core::mem::swap(&mut left.spec.cpu, &mut right.spec.cpu);
-        self.cpus[first_cpu].home_slots = 1 << b;
-        self.cpus[second_cpu].home_slots = 1 << a;
+        self.cpus[first_cpu].home_slots = Slots::single(b);
+        self.cpus[second_cpu].home_slots = Slots::single(a);
         self.last_now = now;
         Ok(())
     }
@@ -2587,7 +2667,7 @@ impl Scheduler {
         if self.active_dispatches().any(|a| a.grant.thread == key)
             || self.cpus[cpu].credit.is_some()
             || self.cpus[cpu].completion.is_some()
-            || self.completion_slots & (1 << i) != 0
+            || self.completion_slots.contains(i)
         {
             return Err(Error::Busy);
         }
@@ -2639,8 +2719,8 @@ impl Scheduler {
         self.cpus[cpu].groups[t.group] = self.cpus[cpu].groups[t.group]
             .saturating_add(t.spent.saturating_sub(t.spec.minimum_ns));
         self.threads[i].as_mut().ok_or(Error::Stale)?.spec.cpu = cpu as u16;
-        self.cpus[old].home_slots &= !(1 << i);
-        self.cpus[cpu].home_slots |= 1 << i;
+        self.cpus[old].home_slots.remove(i);
+        self.cpus[cpu].home_slots.insert(i);
         Ok(())
     }
     /// Constant-time trusted scheduler quarantine snapshot for native
@@ -2753,7 +2833,7 @@ impl Scheduler {
         self.remaining_promises(cpu, None)
     }
     pub fn thread_count(&self) -> usize {
-        self.occupied.count_ones() as usize
+        self.occupied.count()
     }
     pub fn thread_cpu_ns(&self, key: ObjectKey) -> Result<u64, Error> {
         Ok(self.threads[self.thread(key)?].ok_or(Error::Stale)?.actual)
@@ -3129,16 +3209,16 @@ mod tests {
     use super::*;
     // Rebuild the indexes independently from the authoritative records.
     fn check_indexes(s: &Scheduler) {
-        let mut occupied = 0u64;
-        let mut pending = 0u64;
-        let mut homes = [0u64; 64];
+        let mut occupied = Slots::EMPTY;
+        let mut pending = Slots::EMPTY;
+        let mut homes = [Slots::EMPTY; 64];
         for (i, entry) in s.threads.iter().enumerate() {
             if let Some(t) = entry {
-                occupied |= 1 << i;
+                occupied.insert(i);
                 if t.carry_window != u64::MAX {
-                    pending |= 1 << i;
+                    pending.insert(i);
                 }
-                homes[usize::from(t.spec.cpu)] |= 1 << i;
+                homes[usize::from(t.spec.cpu)].insert(i);
             }
         }
         assert_eq!(s.occupied, occupied);
@@ -3162,11 +3242,11 @@ mod tests {
             }
             indexed += 1;
             let i = usize::from(*index);
-            assert!(occupied & (1 << i) != 0);
+            assert!(occupied.contains(i));
             let t = s.threads[i].unwrap();
             assert_eq!(s.thread(t.spec.key).unwrap(), i);
         }
-        assert_eq!(indexed, occupied.count_ones() as usize);
+        assert_eq!(indexed, occupied.count());
     }
 
     #[test]
@@ -3179,7 +3259,10 @@ mod tests {
             assert!(core::mem::size_of::<Dispatch>() <= 96 + 8);
             assert!(
                 core::mem::size_of::<Cpu>()
-                    <= 504 + 8 + core::mem::size_of::<Option<CompletionDebt>>()
+                    <= 504
+                        + 8
+                        + CPU_STORAGE_GROWTH
+                        + core::mem::size_of::<Option<CompletionDebt>>()
             );
         }
         let mut s = Scheduler::new();
@@ -3192,7 +3275,7 @@ mod tests {
         let spec = |i: usize| ThreadSpec {
             key: key(10 + i as u64),
             group: key(1),
-            cpu: i as u16,
+            cpu: (i % 64) as u16,
             allowed_mask: u64::MAX,
             minimum_ns: 1,
             budget_ns: 100,
@@ -3210,14 +3293,15 @@ mod tests {
         };
         assert_eq!(s.prepare_admission(replacement, layout, 0), Ok(None));
         check_indexes(&s);
-        for i in (0..MAX_THREADS).step_by(2) {
+        let last = MAX_THREADS - 1;
+        for i in (0..last).step_by(2) {
             s.remove(spec(i).key).unwrap();
             check_indexes(&s);
         }
         s.admit(replacement, layout, 0).unwrap();
         assert_eq!(s.thread(replacement.key), Ok(0));
-        let tail = spec(MAX_THREADS - 1);
-        assert_eq!(s.thread(tail.key), Ok(MAX_THREADS - 1));
+        let tail = spec(last);
+        assert_eq!(s.thread(tail.key), Ok(last));
         let grant = s.dispatch(0, layout, 0, 1).unwrap().unwrap();
         assert_eq!(s.relocate(tail.key, 0, layout, 0), Err(Error::Busy));
         check_indexes(&s);
@@ -3232,7 +3316,7 @@ mod tests {
             s.complete(moved, 101, RunState::Blocked, WINDOW_NS + 1),
             Err(Error::Budget)
         );
-        assert_eq!(s.carry_slots, 1 << (MAX_THREADS - 1));
+        assert_eq!(s.carry_slots, Slots::single(last));
         check_indexes(&s);
         s.remove(tail.key).unwrap();
         check_indexes(&s);

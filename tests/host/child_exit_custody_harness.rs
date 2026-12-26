@@ -21,12 +21,61 @@ mod process_arch {
 }
 mod address_space {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    static TABLE_SLOTS: AtomicUsize = AtomicUsize::new(0);
+    pub(super) static TABLE_SLOTS: AtomicUsize = AtomicUsize::new(0);
     pub fn set_process_slots(slots: usize) {
         assert!(slots <= cyxia_posix::usermem::MAX_PROCESSES);
         TABLE_SLOTS.store(slots, Ordering::Release);
     }
     // PROCESS_SLOTS
+}
+#[cfg(feature = "full-os")]
+mod boot {
+    use cyxia_posix::Errno;
+    const SLOTS: usize = 40;
+    mod threads { pub const MAX_THREADS: usize = 16; }
+    mod objects {
+        pub struct Table;
+        pub fn table() -> Table { Table }
+        impl Table {
+            pub fn set_boot_limits(&self, _: cyxia_posix::limits::ObjectProfile)
+                -> Result<(), super::Errno> { Ok(()) }
+        }
+    }
+    mod pipes {
+        pub fn set_boot_limit(_: usize) -> Result<(), super::Errno> { Ok(()) }
+    }
+    mod unix {
+        pub fn set_boot_limits(_: usize, _: usize) -> Result<(), super::Errno> { Ok(()) }
+    }
+    // BOOT_CAPACITY
+
+    #[test]
+    fn only_backed_process_slots_supply_thread_contexts() {
+        use crate::address_space::TABLE_SLOTS;
+        use std::sync::atomic::Ordering;
+        let original = TABLE_SLOTS.swap(0, Ordering::Release);
+        assert!(!capacity::thread_available());
+        for invalid in [0, SLOTS + 1] {
+            TABLE_SLOTS.store(invalid, Ordering::Release);
+            assert!(matches!(capacity::configure(100), Err(Errno::Inval)));
+        }
+        for (slots, percent) in [(1, 100), (24, 0), (SLOTS, 100)] {
+            TABLE_SLOTS.store(slots, Ordering::Release);
+            capacity::configure(percent).unwrap();
+            let contexts = slots * threads::MAX_THREADS;
+            assert_eq!(capacity::thread_limit(), contexts);
+            assert_eq!(capacity::per_process_thread_limit(), threads::MAX_THREADS);
+            for _ in 0..contexts {
+                assert!(capacity::thread_available());
+                capacity::thread_started();
+            }
+            assert!(!capacity::thread_available());
+            capacity::threads_released(1);
+            assert!(capacity::thread_available());
+            capacity::threads_released(contexts - 1);
+        }
+        TABLE_SLOTS.store(original, Ordering::Release);
+    }
 }
 mod exec_memory {
     pub const PROFILE: () = ();
@@ -419,7 +468,7 @@ mod kernel {
             assert_eq!(s.runners[0].thread.context.result, Some(2));
             let c = counters(AiDomain::SpawnReceipt);
             assert_eq!((c.requests, c.approved, c.committed, c.grant_units, c.release_units),
-                       (1, 1, 1, 2, 1));
+                       (1, u64::from(!cfg!(feature = "full-os")), 1, 2, 1));
         }
 
         #[test]
@@ -514,7 +563,8 @@ mod kernel {
         fn spawn_admission_reclaims_auto_receipts_before_evaluating_capacity() {
             let objects = OpenDescriptions::new();
             let mut s = fixture(&objects, true);
-            for i in 1..8 {
+            let occupied = if cfg!(feature = "full-os") { RECEIPTS } else { 8 };
+            for i in 1..occupied {
                 s.children.receipts[i] = Some(Receipt { parent: 1, child: 100 + i as u32,
                     status: Some(0), auto_reap: false, change: None,
                     identity: s.runners[0].identity.unwrap().child(100 + i as u32).unwrap() });
@@ -525,8 +575,10 @@ mod kernel {
             assert_eq!(result, Ok(3), "auto-reaped receipts did not reach admission");
             assert!(receipt(&s, 2).is_none());
             assert!(receipt(&s, 3).is_some());
+            assert_eq!(s.admit_child_receipt(&mut Attempt::default()), Err(Errno::Again));
             let c = counters(AiDomain::SpawnReceipt);
-            assert_eq!((c.approved, c.denied, c.grant_units, c.release_units), (1, 0, 9, 1));
+            assert_eq!((c.approved, c.denied, c.grant_units, c.release_units),
+                       (u64::from(!cfg!(feature = "full-os")), 0, occupied as u64 + 1, 1));
         }
 
         #[test]
@@ -603,8 +655,8 @@ mod kernel {
             assert_eq!(receipt(&s, 2).unwrap().status, Some(19 << 8));
             assert_eq!(counters(AiDomain::Process).release_units, 16);
             let c = counters(AiDomain::SpawnReceipt);
-            assert_eq!((c.approved, c.failed, c.committed, c.grant_units, c.release_units),
-                       (1, 1, 0, 1, 0));
+            assert_eq!((c.approved, c.failed, c.capacity, c.committed, c.grant_units, c.release_units),
+                       if cfg!(feature = "full-os") { (0, 0, 1, 0, 1, 0) } else { (1, 1, 0, 0, 1, 0) });
             wait(&mut s, 2, 0, false);
             assert_eq!(s.runners[0].thread.context.result, Some(2));
             assert_eq!(s.runners[0].threads.shared.pending.calls.len(), 1);

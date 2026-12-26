@@ -249,7 +249,7 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
     files['revoke-order.rs'] = ((HERE / 'page_mapping_revoke_cases.rs').read_text()
         .replace('// @HEAP_LIMITS@', heap_limits)
         .replace('// @HEAP_UNMAP@', heap_unmap)
-        .replace('// @SHARED_UNMAP@', shared_unmap + '\n' + shared_clear_entries))
+        .replace('// @SHARED_UNMAP@', shared_clear_entries + '\n' + shared_unmap))
     files["transactions.rs"] = '''#![allow(dead_code)]
 extern crate self as cyxia_arch_x86_64;
 extern crate self as cyxia_posix;
