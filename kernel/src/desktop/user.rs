@@ -108,7 +108,8 @@ const USER_POOL: u32 = POOL_PAGES;
 #[cfg(feature = "cosmic-workspace-applets-v1")]
 const _: () = assert!(
     cyxia_posix::OPEN_MAX == 128
-        && cyxia_posix::open_description::CAPACITY == 512
+        && cyxia_posix::open_description::CAPACITY
+            == if cfg!(feature = "v0303-desktop-chrome-selftest") { 1024 } else { 512 }
         && cyxia_posix::unix::ENDPOINTS == 160
         && cyxia_posix::unix::CONNECTIONS == 80
         && cyxia_posix::shared_memory::OBJECTS
@@ -129,9 +130,17 @@ const _: () = assert!(core::mem::size_of::<Arena>() == MAPPED_PAGES as usize * 4
 const _: () = assert!(
     cyxia_posix::usermem::MAX_PROCESSES == cyxia_ai_runtime::SESSION_PROCESS_SLOTS as usize
 );
-/// Admission model reported by the native process start markers; matches the
-/// policy selected in Runner::start (session 8200 vs demo 8193).
-#[cfg(feature = "cosmic-session")]
+#[cfg(feature = "v0303-desktop-chrome-selftest")]
+const _: () = {
+    assert!(USER_POOL == cyxia_ai_runtime::SESSION_LEDGER_PAGES);
+    assert!(MAPPED_PAGES == cyxia_ai_runtime::SESSION_PROCESS_BASE_GRANT);
+    assert!(SESSION_RESERVE_PAGES == cyxia_ai_runtime::SESSION_PROCESS_RESERVE as usize);
+};
+#[cfg(not(feature = "v0303-desktop-chrome-selftest"))]
+const _: () = assert!(SESSION_RESERVE_PAGES == 0);
+#[cfg(feature = "v0303-desktop-chrome-selftest")]
+const PROCESS_ADMISSION_MODEL: u64 = cyxia_ai_runtime::DESKTOP_PROCESS_MODEL_ID;
+#[cfg(all(feature = "cosmic-session", not(feature = "v0303-desktop-chrome-selftest")))]
 const PROCESS_ADMISSION_MODEL: u64 = cyxia_ai_runtime::SESSION_PROCESS_MODEL_ID;
 #[cfg(not(feature = "cosmic-session"))]
 const PROCESS_ADMISSION_MODEL: u64 = 8193;
@@ -298,8 +307,20 @@ impl Runner {
         }
     }
 }
+// An early service poll may wake interactive work but must not restart a
+// compute quantum before the other executor gets its share of CPU0.
+#[cfg(target_arch = "aarch64")]
+#[derive(Clone, Copy)]
+pub(crate) enum DispatchTurn {
+    Standalone,
+    Shared { early: bool },
+}
+
 struct Supervisor {
     runners: [Runner; SLOTS],
+    // Page-aligned, kernel-only backing for the session ledger's reserve.
+    #[cfg(feature = "v0303-desktop-chrome-selftest")]
+    _reserve: [Table; SESSION_RESERVE_PAGES],
     // CPU0 publishes occupancy after start and clears it on terminal dispatch
     // or explicit kill.
     occupied_runners: u64,
@@ -314,6 +335,8 @@ struct Supervisor {
 }
 static mut SUPERVISOR: Supervisor = Supervisor {
     runners: [const { Runner::new() }; SLOTS],
+    #[cfg(feature = "v0303-desktop-chrome-selftest")]
+    _reserve: [const { Table([0; 512]) }; SESSION_RESERVE_PAGES],
     occupied_runners: 0,
     ledger: GrantLedger::new(PageCount(USER_POOL)),
     ipc: LocalIpc::new(),
@@ -384,19 +407,18 @@ impl Runner {
             self.net_config_authority = crate::network::config::ConfigAuthority::None;
         }
         self.thread.reset();
-        let objects = objects::table().snapshot();
-        if objects.capacity - objects.live - objects.retired < 3 {
-            return Err(Errno::Mfile);
-        }
+        objects::table().preflight_stdio()?;
         process_arch::make_writable(self.arena.base_ptr() as u64, CODE_BYTES)?;
         let entry = cyxia_posix::image::load_for(image, &mut self.arena, process_arch::IMAGE_ABI)?;
-        // The session profile selects the versioned session admission domain
-        // (model 8200, 322-page ledger); the demo path keeps model 8193 unchanged.
-        #[cfg(feature = "cosmic-session")]
-        attempt.proposed(cyxia_ai_runtime::SESSION_PROCESS_MODEL_ID);
-        #[cfg(not(feature = "cosmic-session"))]
-        attempt.proposed(8193);
-        #[cfg(feature = "cosmic-session")]
+        attempt.proposed(PROCESS_ADMISSION_MODEL);
+        #[cfg(feature = "v0303-desktop-chrome-selftest")]
+        let (admitted, model) = {
+            let free = ledger.snapshot().free;
+            let (allowed, model) = cyxia_ai_runtime::desktop_process_memory_policy(free)
+                .map_err(|_| Errno::Io)?;
+            (allowed && free >= MAPPED_PAGES + SESSION_RESERVE_PAGES as u32, model)
+        };
+        #[cfg(all(feature = "cosmic-session", not(feature = "v0303-desktop-chrome-selftest")))]
         let (admitted, model) =
             cyxia_ai_runtime::session_process_memory_policy(ledger.snapshot().free, MAPPED_PAGES)
                 .map_err(|_| Errno::Io)?;
@@ -1169,6 +1191,20 @@ impl Runner {
         }
         false
     }
+    // One quantum rule for synchronous and parallel dispatch. A runnable
+    // sibling shares the selected address space and also needs a turn.
+    fn dispatch_quantum(&self, competing: usize) -> (u64, u64) {
+        #[cfg(feature = "cosmic-session")]
+        let competing = competing + usize::from(self.has_runnable_sibling());
+        let (ms, model) = cyxia_ai_runtime::user_cpu_policy(self.thread.cpu_bound, competing.min(8))
+            .expect("bounded process quantum policy");
+        if cfg!(feature = "cosmic-session") && competing == 0 {
+            (ms * 8, model)
+        } else {
+            (ms, model)
+        }
+    }
+
     fn tick(
         &mut self,
         fs: &mut FileSystem,
@@ -1192,15 +1228,8 @@ impl Runner {
         }
         #[cfg(feature = "ported")]
         let thread_decision = self.threads.shared.dispatch.take();
-        let (budget, model) =
-            cyxia_ai_runtime::user_cpu_policy(self.thread.cpu_bound, competing.min(8)).unwrap();
-        // COSMIC session: many-thread async runtimes collapse under 1/4ms quanta +
-        // per-dispatch wake overhead; larger quanta/caps restore throughput (demo unchanged).
-        let budget = if cfg!(feature = "cosmic-session") {
-            budget * 8
-        } else {
-            budget
-        };
+        let (budget, model) = self.dispatch_quantum(competing);
+        let deadline = start.saturating_add(budget);
         const SYSCALL_CAP: usize = if cfg!(feature = "cosmic-session") {
             512
         } else {
@@ -1208,9 +1237,13 @@ impl Runner {
         };
         ai::record(AiDomain::CpuQuantum, |c| c.proposal(model));
         let mut entered = false;
-        // AI controls 1/4ms dispatch budget; IRQ exits bound uncooperative code.
-        // At most 32 syscall returns per dispatch is an independent safety cap.
+        // IRQs bound user execution. Check the same dispatch deadline on
+        // every re-entry, including signal/fault retries. Keep the independent
+        // syscall cap even if the clock has not advanced.
         for _ in 0..SYSCALL_CAP {
+            if entered && now() >= deadline {
+                break;
+            }
             #[cfg(feature = "ported")]
             match self.deliver_signal() {
                 Ok(None) => {}
@@ -1271,7 +1304,7 @@ impl Runner {
                 process_arch::enter(
                     &mut self.thread.context,
                     root,
-                    now_ns().saturating_add(budget * 1_000_000),
+                    deadline.saturating_mul(1_000_000),
                 )
             };
             ai::record(AiDomain::CpuQuantum, |c| c.returned());
@@ -1289,7 +1322,6 @@ impl Runner {
                 || !self.thread.active
                 || self.thread.waiting.is_some()
                 || self.thread.context.syscall_number() == yield_number
-                || now().saturating_sub(start) >= budget
             {
                 break;
             }
@@ -1955,16 +1987,18 @@ impl Supervisor {
         if slot >= slots {
             return Err(Errno::Again);
         }
-        // The one-shot browser trial owns the PID/TID range starting at 258.
-        // Never alias an existing socket owner after repeated desktop launches.
+        // IDs are monotonic for the entire boot, including after slot reuse.
+        // Skip the protected task banks without exhausting every later PID.
+        let pid = self.next_pid;
         #[cfg(any(
             feature = "v0303-browser-x11-selftest",
             feature = "v0303-browser-wayland-selftest"
         ))]
-        if self.next_pid >= 258 {
-            return Err(Errno::Again);
-        }
-        let pid = self.next_pid;
+        let pid = if crate::shell::RESERVED_TASK_IDS.contains(&pid) {
+            crate::shell::RESERVED_TASK_IDS.end
+        } else {
+            pid
+        };
         let next = pid
             .checked_add(1)
             .filter(|p| *p < 0x1000_0000)
@@ -2073,7 +2107,12 @@ impl Supervisor {
         }
     }
 
-    fn poll(&mut self, shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
+    fn poll(
+        &mut self,
+        shell: &mut cyxia_shell::Shell,
+        out: &mut impl Write,
+        #[cfg(target_arch = "aarch64")] turn: DispatchTurn,
+    ) {
         // Shell mutations and final OFD releases feed the same committed journal.
         objects::table().observe_filesystem(shell.fs_mut());
         #[cfg(feature = "ported")]
@@ -2168,8 +2207,18 @@ impl Supervisor {
         }
         let candidates = core::array::from_fn::<_, SLOTS, _>(|i| {
             let runner = &self.runners[i];
+            let waiting_ms = time.saturating_sub(runner.thread.ready_since);
+            #[cfg(target_arch = "aarch64")]
+            if matches!(turn, DispatchTurn::Shared { early: true })
+                && runner.thread.cpu_bound
+                && waiting_ms < cyxia_ai_runtime::USER_STARVATION_MS
+            {
+                // Defer only this early poll. Do not reset ready_since or
+                // charge a slice. All peers re-enter at the next full turn.
+                return None;
+            }
             (runner.status.state == UserState::Running).then_some(cyxia_ai_runtime::UserCandidate {
-                waiting_ms: time.saturating_sub(runner.thread.ready_since),
+                waiting_ms,
                 cpu_bound: runner.thread.cpu_bound,
             })
         });
@@ -2185,7 +2234,8 @@ impl Supervisor {
                 .filter(|t| t.state == cyxia_ai_runtime::TaskState::Ready && !t.paused)
                 .count()
                 + ready
-                - 1;
+                - 1
+                + usize::from(matches!(turn, DispatchTurn::Shared { .. }));
             let runner = &mut self.runners[decision.index];
             if runner.tick(shell.fs_mut(), &mut self.ledger, &mut self.ipc, competing) {
                 runner.status.rank_model = decision.model;
@@ -2275,7 +2325,11 @@ impl Supervisor {
         }
     }
 }
-pub fn poll(shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
+pub fn poll(
+    shell: &mut cyxia_shell::Shell,
+    out: &mut impl Write,
+    #[cfg(target_arch = "aarch64")] turn: DispatchTurn,
+) {
     #[cfg(any(
         feature = "v0303-browser-x11-selftest",
         feature = "v0303-browser-wayland-selftest"
@@ -2287,12 +2341,17 @@ pub fn poll(shell: &mut cyxia_shell::Shell, out: &mut impl Write) {
     // Context+ProcessSpace jobs cross to APs, and the whole phase is drained
     // before this service accesses user memory or process metadata again.
     unsafe {
-        (&mut *core::ptr::addr_of_mut!(SUPERVISOR)).poll(shell, out);
+        (&mut *core::ptr::addr_of_mut!(SUPERVISOR)).poll(
+            shell,
+            out,
+            #[cfg(target_arch = "aarch64")]
+            turn,
+        );
     }
 }
 /// CPU0 only, outside the drained AP phase. This hint does not select a thread,
 /// wake waiters, or change grants; ordinary policy still decides the next job.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", feature = "cosmic-session"))]
 pub fn runnable() -> bool {
     let supervisor = unsafe { &*core::ptr::addr_of!(SUPERVISOR) };
     supervisor

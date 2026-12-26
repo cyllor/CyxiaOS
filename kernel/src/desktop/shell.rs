@@ -55,6 +55,11 @@ mod browser_start;
     feature = "v0303-browser-x11-selftest",
     feature = "v0303-browser-wayland-selftest"
 ))]
+pub(crate) use browser_start::RESERVED_TASK_IDS;
+#[cfg(any(
+    feature = "v0303-browser-x11-selftest",
+    feature = "v0303-browser-wayland-selftest"
+))]
 use cyxia_arch_aarch64::{mmu, timer, user};
 #[cfg(any(
     feature = "v0303-browser-x11-selftest",
@@ -124,7 +129,8 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
     }
     shell.banner(&mut out).unwrap();
     out.flush();
-    let mut turn = || {
+    use super::user::DispatchTurn;
+    let mut turn = |dispatch| {
         #[cfg(any(
             feature = "v0303-browser-x11-selftest",
             feature = "v0303-browser-wayland-selftest"
@@ -165,7 +171,7 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
         }
         #[cfg(feature = "v0303-desktop-chrome-selftest")]
         let _ = crate::network::poll_turn(now);
-        super::user::poll(shell, &mut out);
+        super::user::poll(shell, &mut out, dispatch);
         super::storage::poll(shell, &mut out);
         super::ai::poll(shell, &mut out);
         out.flush();
@@ -185,20 +191,28 @@ pub fn run(info: &cyxia_contracts::BootInfo) -> ! {
             feature = "v0303-browser-x11-selftest",
             feature = "v0303-browser-wayland-selftest"
         )))]
-        turn();
+        turn(DispatchTurn::Standalone);
         #[cfg(any(
             feature = "v0303-browser-x11-selftest",
             feature = "v0303-browser-wayland-selftest"
         ))]
         {
-            let launch = turn();
+            let launch = turn(DispatchTurn::Standalone);
             // The dock can start the single browser instance. Once running,
             // only the harness's serial Ctrl-] may request teardown via turn.
             #[cfg(feature = "v0303-desktop-chrome-selftest")]
             let launch = launch || super::user::BROWSER_REQUEST.swap(false, Ordering::Acquire);
             if launch {
-                browser_start::run(info, &mut turn)
+                // The outer executor needs its turn back even when only
+                // one desktop runner is ready.
+                browser_start::run(info, &mut |early| turn(DispatchTurn::Shared { early }))
             }
+        }
+        // Keep dispatching ready workers without donating a tick to WFI.
+        // Each turn still services input, device completions and timers.
+        #[cfg(feature = "cosmic-session")]
+        if super::user::runnable() {
+            continue;
         }
         cyxia_arch_aarch64::timer::idle();
     }

@@ -19,7 +19,18 @@ pub const MAX_PROCESSES: usize = if BROWSER_X11_SESSION { 3 } else { 8 };
 // Model 8193 leaves a minimum reserve. In the browser trial each desktop
 // runner backs one extra page in ExecMemory, outside its user mappings.
 pub const PROCESS_RESERVE_PAGES: usize = BROWSER_X11_SESSION as usize;
-pub const POOL_PAGES: u32 = (MAPPED_PAGES + PROCESS_RESERVE_PAGES as u32) * MAX_PROCESSES as u32;
+// The combined desktop backs its reserve once in the supervisor, independent
+// of the number of live processes. These pages never enter a user root.
+pub const SESSION_RESERVE_PAGES: usize = if cfg!(all(
+    feature = "cosmic-app-library-v1",
+    feature = "browser-wayland-session"
+)) {
+    2
+} else {
+    0
+};
+pub const POOL_PAGES: u32 = (MAPPED_PAGES + PROCESS_RESERVE_PAGES as u32) * MAX_PROCESSES as u32
+    + SESSION_RESERVE_PAGES as u32;
 #[repr(C, align(4096))]
 pub struct Arena {
     bytes: [u8; MAPPED_PAGES as usize * 4096],

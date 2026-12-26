@@ -4,9 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static CHECKS: AtomicUsize = AtomicUsize::new(0);
 static SWAPS: AtomicUsize = AtomicUsize::new(0);
 static RELEASES: AtomicUsize = AtomicUsize::new(0);
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)]
-// ERRNO
+// PROCESS_IDENTITY
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // USER_STATE
 mod user {
@@ -30,7 +28,8 @@ mod user {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Wait {
         Child {
-            pid: i32,
+            target: process_identity::WaitTarget,
+            options: u32,
             status: u64,
             nonblock: bool,
         },
@@ -63,6 +62,7 @@ mod user {
     #[derive(Clone, Copy)]
     struct IdleWait { has_child: bool }
     struct Shared {
+        job: process_identity::JobControl,
         idle_wait: Option<IdleWait>,
         parked_active: u16,
     }
@@ -159,7 +159,7 @@ mod user {
                         thread: thread(10, i < active),
                         threads: Group {
                             parked: core::array::from_fn(|i| thread(11 + i as u32, false)),
-                            shared: Shared { parked_active: 0, idle_wait: None },
+                            shared: Shared { job: process_identity::JobControl::new(), parked_active: 0, idle_wait: None },
                         },
                         copy_fault: false,
                         writes: vec![],
@@ -176,12 +176,15 @@ mod user {
                 child,
                 status,
                 auto_reap: false,
+                identity: process_identity::Identity::session_leader(child).unwrap(),
+                change: None,
             }
         }
         fn wait(thread: &mut Thread, child: i32, nonblock: bool) {
             thread.active = true;
             thread.waiting = Some(Wait::Child {
-                pid: child,
+                target: process_identity::WaitTarget::decode(child, 100).unwrap(),
+                options: u32::from(nonblock),
                 status: 0x1000,
                 nonblock,
             });
