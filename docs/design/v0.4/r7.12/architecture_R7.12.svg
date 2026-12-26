@@ -1,0 +1,276 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1785" viewBox="0 0 2000 1785" role="img" aria-labelledby="title desc"><title id="title">CyxiaOS V0.4 R7.12 总体系统架构</title><desc id="desc">原生和同指令集 Linux 应用通过受保护 ABI 进入同一原生执行与确定性底座。F01 至 F15 责任域覆盖 RT、内存、IPC、存储、网络、CDCF、资源账与安全等；可选 AI 仅建议，F15 和 DPT 不在业务热路径。</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#7891A5"/></marker></defs>
+<rect x="0" y="0" width="2000" height="1785" rx="0" fill="#F4F7FA" stroke="none" stroke-width="1"/>
+<rect x="0" y="0" width="2000" height="110" rx="0" fill="#14334B" stroke="none" stroke-width="1"/>
+<rect x="0" y="0" width="12" height="110" rx="0" fill="#2BB2A2" stroke="none" stroke-width="1"/>
+<text x="52" y="54" font-family="Noto Sans CJK SC, sans-serif" font-size="44" font-weight="700" fill="#FFFFFF" text-anchor="start">CyxiaOS</text>
+<text x="263" y="54" font-family="Noto Sans CJK SC, sans-serif" font-size="32" font-weight="600" fill="#A8DCDA" text-anchor="start">V0.4 R7.12</text>
+<text x="53" y="87" font-family="Noto Sans CJK SC, sans-serif" font-size="23" font-weight="400" fill="#E3EDF5" text-anchor="start">Agent-Native OS  /  总体系统架构</text>
+<text x="1945" y="50" font-family="Noto Sans CJK SC, sans-serif" font-size="26" font-weight="600" fill="#FFFFFF" text-anchor="end">统一原生执行 · 确定性保障</text>
+<text x="1945" y="84" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#B4CAD9" text-anchor="end">设计候选  ·  2026-12-26</text>
+<rect x="50" y="130" width="1900" height="164" rx="12" fill="#FFFFFF" stroke="#C7D6E1" stroke-width="1.5"/>
+<text x="77" y="158" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">应用与执行环境</text>
+<text x="1922" y="158" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="500" fill="#5D7587" text-anchor="end">受保护 EL0  ·  已有应用软件</text>
+<rect x="77" y="171" width="665" height="103" rx="9" fill="#EAF1F8" stroke="#C3D8E7" stroke-width="1.2"/>
+<text x="100" y="203" font-family="Noto Sans CJK SC, sans-serif" font-size="26" font-weight="700" fill="#14334B" text-anchor="start">原生应用 / Agent / 端侧 AI</text>
+<text x="100" y="233" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#365A79" text-anchor="start">现有程序、工具与既有模型推理引擎</text>
+<text x="100" y="258" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#5D7587" text-anchor="start">Native ABI · 无需专用 Agent SDK</text>
+<rect x="759" y="171" width="665" height="103" rx="9" fill="#E8F5F2" stroke="#BBDBD4" stroke-width="1.2"/>
+<text x="782" y="203" font-family="Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#15665A" text-anchor="start">同 ISA Linux 应用 / Agent / 端侧 AI</text>
+<text x="782" y="233" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#15665A" text-anchor="start">实际支持的既有 loader / libc / 应用依赖</text>
+<text x="782" y="258" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#5D7587" text-anchor="start">LAX（原 LAC）· 真实兼容能力按 Profile 验证</text>
+<rect x="1442" y="171" width="480" height="103" rx="9" fill="#F7F9FC" stroke="#D6E0E8" stroke-width="1.2"/>
+<text x="1464" y="201" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">应用语义留在 EL0</text>
+<text x="1464" y="229" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#5D7587" text-anchor="start">规划 / Prompt / 模型 / 算子 / RAG</text>
+<text x="1464" y="254" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="600" fill="#197E76" text-anchor="start">不新增编排框架或 AI Runtime</text>
+<rect x="50" y="320" width="1900" height="960" rx="14" fill="#FFFFFF" stroke="#A6C0D0" stroke-width="2"/>
+<rect x="50" y="320" width="1900" height="43" rx="10" fill="#14334B" stroke="none" stroke-width="1"/>
+<rect x="50" y="347" width="1900" height="16" rx="0" fill="#14334B" stroke="none" stroke-width="1"/>
+<text x="77" y="350" font-family="Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="start">CyxiaOS 原生 OS 底座</text>
+<text x="1920" y="349" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#E2EDF5" text-anchor="end">EL1 强制机制 + 既有受保护系统服务  |  逻辑职责视图</text>
+<rect x="77" y="381" width="1347" height="123" rx="10" fill="#F2F6FA" stroke="#CAD9E4" stroke-width="1.2"/>
+<text x="99" y="408" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700" fill="#14334B" text-anchor="start">受保护 ABI 与可信装载</text>
+<text x="1402" y="408" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="500" fill="#5D7587" text-anchor="end">F02 装载 / F04 ABI 分派</text>
+<rect x="99" y="421" width="639" height="63" rx="7" fill="#FFFFFF" stroke="#B5CADB" stroke-width="1.3"/>
+<text x="119" y="449" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#24618E" text-anchor="start">Native ABI</text>
+<text x="119" y="473" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#5D7587" text-anchor="start">认证、身份绑定、真实调用号解码</text>
+<rect x="756" y="421" width="647" height="63" rx="7" fill="#FFFFFF" stroke="#A9CFC7" stroke-width="1.3"/>
+<text x="776" y="449" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#197E76" text-anchor="start">LAX  ·  Linux ABI / UAPI</text>
+<text x="776" y="473" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#5D7587" text-anchor="start">受保护 ABI 绑定 · 同 ISA · 不运行 Linux 内核</text>
+<path d="M409 274 L409 306 L409 316" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1091 274 L1091 306 L1091 316" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M409 366 L409 380" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1091 366 L1091 380" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M418 484 L418 515" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1080 484 L1080 515" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="77" y="523" width="1347" height="57" rx="8" fill="#D9E8F1" stroke="#B6CCD9" stroke-width="1.2"/>
+<text x="99" y="548" font-family="Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700" fill="#14334B" text-anchor="start">U-NATIVE · 统一原生对象入口集合</text>
+<text x="99" y="570" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#365A79" text-anchor="start">同一对象与 owner  ·  授权 / 额度 / 受理 / 执行 / 完成 / 退休</text>
+<text x="1402" y="551" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#365A79" text-anchor="end">非中央 dispatcher / 非双路径</text>
+<path d="M294 580 L294 603" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M749 580 L749 603" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1205 580 L1205 603" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="77" y="609" width="437" height="181" rx="10" fill="#F6F3FA" stroke="#CBDAE4" stroke-width="1.3"/>
+<rect x="77" y="609" width="5" height="181" rx="3" fill="#6A5193" stroke="none" stroke-width="1"/>
+<rect x="92" y="623" width="58" height="30" rx="6" fill="#6A5193" stroke="none" stroke-width="1"/>
+<text x="121.0" y="645" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">F02</text>
+<text x="161" y="647" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">执行与 CPU 调度</text>
+<rect x="423" y="622" width="76" height="30" rx="6" fill="#365A79" stroke="none" stroke-width="1"/>
+<text x="461.0" y="644" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">SEC-P</text>
+<text x="97" y="681" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">Agent / Task / ThreadGroup</text>
+<text x="97" y="708" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">统一运行队列 · 亲和 · 批处理 / 唤醒</text>
+<text x="97" y="735" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="600" fill="#6A5193" text-anchor="start">保障：GENERAL / RT_SOFT / RT_STRICT</text>
+<text x="97" y="762" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="600" fill="#6A5193" text-anchor="start">模型：SERIAL_V1 / PARALLEL_DAG_V1</text>
+<rect x="532" y="609" width="437" height="181" rx="10" fill="#F8FBFD" stroke="#CBDAE4" stroke-width="1.3"/>
+<rect x="532" y="609" width="5" height="181" rx="3" fill="#24618E" stroke="none" stroke-width="1"/>
+<rect x="547" y="623" width="58" height="30" rx="6" fill="#24618E" stroke="none" stroke-width="1"/>
+<text x="576.0" y="645" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">F03</text>
+<text x="616" y="647" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">内存与地址空间</text>
+<rect x="878" y="622" width="76" height="30" rx="6" fill="#365A79" stroke="none" stroke-width="1"/>
+<text x="916.0" y="644" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">SEC-M</text>
+<text x="552" y="681" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">VM / 物理页 / KV Cache 驻留</text>
+<text x="552" y="708" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">NUMA · CoW · 冷页分层 · 访问租约</text>
+<text x="552" y="735" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="600" fill="#6A5193" text-anchor="start">实时工作集预留 / 干扰约束</text>
+<text x="552" y="762" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#5D7587" text-anchor="start">原生页权威 · 不复制内存池</text>
+<rect x="987" y="609" width="437" height="181" rx="10" fill="#F8FBFD" stroke="#CBDAE4" stroke-width="1.3"/>
+<rect x="987" y="609" width="5" height="181" rx="3" fill="#24618E" stroke="none" stroke-width="1"/>
+<rect x="1002" y="623" width="58" height="30" rx="6" fill="#24618E" stroke="none" stroke-width="1"/>
+<text x="1031.0" y="645" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">F04</text>
+<text x="1071" y="647" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">系统调用与 IPC</text>
+<rect x="1333" y="622" width="76" height="30" rx="6" fill="#365A79" stroke="none" stroke-width="1"/>
+<text x="1371.0" y="644" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">SEC-S</text>
+<text x="1007" y="681" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">syscall / ABI / 稳定输入输出</text>
+<text x="1007" y="708" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">异步等待 · 事件通知 · 完成运输</text>
+<text x="1007" y="735" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">合法共享 / 批量 / 低复制</text>
+<text x="1007" y="762" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="600" fill="#6A5193" text-anchor="start">有界通信与真实完成语义</text>
+<rect x="77" y="804" width="437" height="140" rx="10" fill="#F5FBF9" stroke="#CBDAE4" stroke-width="1.3"/>
+<rect x="77" y="804" width="5" height="140" rx="3" fill="#197E76" stroke="none" stroke-width="1"/>
+<rect x="92" y="818" width="58" height="30" rx="6" fill="#197E76" stroke="none" stroke-width="1"/>
+<text x="121.0" y="840" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">F05</text>
+<text x="161" y="842" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">文件与持久事务</text>
+<rect x="423" y="817" width="76" height="30" rx="6" fill="#197E76" stroke="none" stroke-width="1"/>
+<text x="461.0" y="839" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">SEC-F</text>
+<text x="97" y="876" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">VFS / 版本化工作区 / 模型制品</text>
+<text x="97" y="903" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">页缓存 · CoW · 持久事务</text>
+<text x="97" y="930" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#5D7587" text-anchor="start">实际持久化确认</text>
+<rect x="532" y="804" width="437" height="140" rx="10" fill="#F5FBF9" stroke="#CBDAE4" stroke-width="1.3"/>
+<rect x="532" y="804" width="5" height="140" rx="3" fill="#197E76" stroke="none" stroke-width="1"/>
+<rect x="547" y="818" width="58" height="30" rx="6" fill="#197E76" stroke="none" stroke-width="1"/>
+<text x="576.0" y="840" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">F06</text>
+<text x="616" y="842" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">快照与可信恢复</text>
+<rect x="878" y="817" width="76" height="30" rx="6" fill="#197E76" stroke="none" stroke-width="1"/>
+<text x="916.0" y="839" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">SEC-F</text>
+<text x="552" y="876" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">不可变快照 · 可信切点与恢复</text>
+<text x="552" y="903" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">状态保管 · 回滚 · 原收据</text>
+<text x="552" y="930" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#5D7587" text-anchor="start">保留未结责任；不重置截止</text>
+<rect x="987" y="804" width="437" height="140" rx="10" fill="#F5FBF9" stroke="#CBDAE4" stroke-width="1.3"/>
+<rect x="987" y="804" width="5" height="140" rx="3" fill="#197E76" stroke="none" stroke-width="1"/>
+<rect x="1002" y="818" width="58" height="30" rx="6" fill="#197E76" stroke="none" stroke-width="1"/>
+<text x="1031.0" y="840" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">F07</text>
+<text x="1071" y="842" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">网络与工具 I/O</text>
+<rect x="1333" y="817" width="76" height="30" rx="6" fill="#197E76" stroke="none" stroke-width="1"/>
+<text x="1371.0" y="839" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">SEC-N</text>
+<text x="1007" y="876" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">原生网络与认证隔离</text>
+<text x="1007" y="903" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#355067" text-anchor="start">连接复用 · 安全流式传输 · 背压</text>
+<text x="1007" y="930" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#5D7587" text-anchor="start">外部模型/API：不默认硬实时</text>
+<path d="M523 580 L523 797 L523 860 L515 860" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M523 860 L531 860" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M978 580 L978 860 L986 860" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1416 580 L1432 588 L1432 983 L1425 983" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M294 944 L294 956" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1205 944 L1205 956" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="77" y="958" width="1347" height="191" rx="10" fill="#EAF5F2" stroke="#B2D3CB" stroke-width="1.5"/>
+<rect x="92" y="972" width="58" height="30" rx="6" fill="#197E76" stroke="none" stroke-width="1"/>
+<text x="121.0" y="994" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">F08</text>
+<text x="161" y="995" font-family="Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" fill="#15665A" text-anchor="start">原生设备管理、IRQ 与推理 I/O  ·  CDCF</text>
+<rect x="1332" y="971" width="75" height="30" rx="6" fill="#197E76" stroke="none" stroke-width="1"/>
+<text x="1369.5" y="993" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">SEC-D</text>
+<rect x="98" y="1012" width="300" height="94" rx="8" fill="#FFFFFF" stroke="#B8D4CE" stroke-width="1.2"/>
+<text x="248" y="1043" font-family="Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700" fill="#197E76" text-anchor="middle">CDI</text>
+<text x="248" y="1070" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#5D7587" text-anchor="middle">统一设备服务 / 驱动源码契约</text>
+<text x="248" y="1093" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="middle">真实受保护 UAPI 按需进入</text>
+<path d="M398 1059 L427 1059" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="434" y="1012" width="406" height="94" rx="8" fill="#FFFFFF" stroke="#B8D4CE" stroke-width="1.2"/>
+<text x="637" y="1041" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700" fill="#15665A" text-anchor="middle">实际驱动绑定 · 每设备功能唯一</text>
+<text x="637" y="1068" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="400" fill="#5D7587" text-anchor="middle">原生 Rust / PORT_RUST</text>
+<text x="637" y="1093" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#5D7587" text-anchor="middle">LKC_SOURCE · Linux 源码 API 子集</text>
+<path d="M840 1059 L869 1059" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="876" y="1012" width="528" height="94" rx="8" fill="#197E76" stroke="#197E76" stroke-width="1"/>
+<text x="1140" y="1041" font-family="Noto Sans CJK SC, sans-serif" font-size="24" font-weight="700" fill="#FFFFFF" text-anchor="middle">唯一 F08 设备执行门</text>
+<text x="1140" y="1068" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#E4F4EF" text-anchor="middle">队列 / DMA / 中断 / 真实完成 / 复位</text>
+<text x="1140" y="1093" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#E4F4EF" text-anchor="middle">设备界独立证明，不以 CPU 完成替代</text>
+<text x="99" y="1135" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="500" fill="#15665A" text-anchor="start">LKC 仅源码语义适配 · 不加载 Linux 内核或 .ko · 合法普通 CPU 任务不依赖 CDCF</text>
+<rect x="1442" y="381" width="480" height="768" rx="10" fill="#F7F9FC" stroke="#CBD8E2" stroke-width="1.2"/>
+<text x="1464" y="408" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700" fill="#14334B" text-anchor="start">共享确定性保障与治理</text>
+<text x="1464" y="431" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="start">约束由各专业 owner 在真实门执行</text>
+<rect x="1458" y="442" width="448" height="98" rx="8" fill="#F6F2FA" stroke="#D0DCE5" stroke-width="1.15"/>
+<rect x="1471" y="453" width="54" height="30" rx="6" fill="#6A5193" stroke="none" stroke-width="1"/>
+<text x="1498.0" y="475" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">F12</text>
+<text x="1536" y="475" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">唯一多维资源账本</text>
+<text x="1473" y="499" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">CPU / 内存 / I/O / 额度 · 原子准入</text>
+<text x="1473" y="522" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">父 grant / 跨核子租约 · 恢复供给</text>
+<rect x="1458" y="548" width="448" height="98" rx="8" fill="#FFFFFF" stroke="#D0DCE5" stroke-width="1.15"/>
+<rect x="1471" y="559" width="54" height="30" rx="6" fill="#365A79" stroke="none" stroke-width="1"/>
+<text x="1498.0" y="581" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">F13</text>
+<text x="1536" y="581" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">统一安全底座与审计</text>
+<text x="1473" y="605" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">Capability / 权限衰减 / 撤销 / 审计</text>
+<text x="1473" y="628" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">安全六专项：各专业门本地强制</text>
+<rect x="1458" y="654" width="448" height="98" rx="8" fill="#F6F2FA" stroke="#D0DCE5" stroke-width="1.15"/>
+<rect x="1471" y="665" width="54" height="30" rx="6" fill="#6A5193" stroke="none" stroke-width="1"/>
+<text x="1498.0" y="687" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">F09</text>
+<text x="1536" y="687" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">时钟与实时期限</text>
+<text x="1473" y="711" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">可信时间 · 名义释放 · 绝对截止</text>
+<text x="1473" y="734" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">预算计量与真实设备时间关联</text>
+<rect x="1458" y="760" width="448" height="98" rx="8" fill="#FFFFFF" stroke="#D0DCE5" stroke-width="1.15"/>
+<rect x="1471" y="771" width="54" height="30" rx="6" fill="#365A79" stroke="none" stroke-width="1"/>
+<text x="1498.0" y="793" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">F10</text>
+<text x="1536" y="793" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">能耗与后台预算</text>
+<text x="1473" y="817" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">DVFS / 热 / 背景压力 · 真实供给</text>
+<text x="1473" y="840" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">受保护已承诺 RT 与普通服务底线</text>
+<rect x="1458" y="866" width="448" height="98" rx="8" fill="#FFFFFF" stroke="#D0DCE5" stroke-width="1.15"/>
+<rect x="1471" y="877" width="54" height="30" rx="6" fill="#365A79" stroke="none" stroke-width="1"/>
+<text x="1498.0" y="899" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">F14</text>
+<text x="1536" y="899" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">可观测与故障恢复</text>
+<text x="1473" y="923" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">因果证据 · 超期 / UNKNOWN · 停止</text>
+<text x="1473" y="946" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" fill="#355067" text-anchor="start">保管旧责任 · 原生 owner 收尾</text>
+<rect x="1458" y="972" width="448" height="158" rx="8" fill="#F1F5F8" stroke="#A5BCCB" stroke-width="1.5" stroke-dasharray="7 5"/>
+<rect x="1471" y="985" width="54" height="30" rx="6" fill="#597186" stroke="none" stroke-width="1"/>
+<text x="1498.0" y="1007" font-family="Noto Sans CJK SC, sans-serif" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">F11</text>
+<text x="1536" y="1007" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">可选 AI 双脑</text>
+<text x="1890" y="1007" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="#197E76" text-anchor="end">OFF 可运行</text>
+<text x="1473" y="1036" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="500" fill="#365A79" text-anchor="start">运营脑 Advice  /  安全脑 Finding</text>
+<text x="1473" y="1063" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#5D7587" text-anchor="start">仅经授权观察与提出建议</text>
+<text x="1473" y="1090" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#5D7587" text-anchor="start">无派发、授权、预算、实际复位权</text>
+<text x="1473" y="1115" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#197E76" text-anchor="start">不进入确定性执行热路径</text>
+<path d="M1425 617 L1441 617" fill="none" stroke="#9CADBB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M1425 728 L1441 728" fill="none" stroke="#9CADBB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M1425 839 L1441 839" fill="none" stroke="#9CADBB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M1425 950 L1441 950" fill="none" stroke="#9CADBB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M1425 1070 L1441 1070" fill="none" stroke="#9CADBB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M77 693 L64 693 L64 1215 L76 1215" fill="none" stroke="#7891A5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M750 790 L750 797 L64 797" fill="none" stroke="#7891A5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1138 1149 L1138 1167" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="77" y="1171" width="1845" height="88" rx="10" fill="#DDEAF3" stroke="#A7C0D2" stroke-width="1.5"/>
+<rect x="94" y="1185" width="58" height="30" rx="6" fill="#24618E" stroke="none" stroke-width="1"/>
+<text x="123.0" y="1207" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="#ffffff" text-anchor="middle">F01</text>
+<text x="165" y="1208" font-family="Noto Sans CJK SC, sans-serif" font-size="25" font-weight="700" fill="#14334B" text-anchor="start">原生启动与 HAL  ·  硬件能力及共享物理域</text>
+<text x="99" y="1239" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="400" fill="#365A79" text-anchor="start">真实拓扑 / ISA / CPU 上下文 / 页表与缓存 / IRQ 与时间 / 实际设备与控制域</text>
+<text x="1900" y="1208" font-family="Noto Sans CJK SC, sans-serif" font-size="19" font-weight="600" fill="#365A79" text-anchor="end">CPU / VM 直接连接 · 能力有证才启用</text>
+<path d="M1000 1259 L1000 1294" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="50" y="1301" width="1900" height="112" rx="11" fill="#E8EFF5" stroke="#BFCDD8" stroke-width="1.3"/>
+<text x="77" y="1328" font-family="Noto Sans CJK SC, sans-serif" font-size="21" font-weight="700" fill="#14334B" text-anchor="start">物理平台</text>
+<text x="1922" y="1328" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="400" fill="#5D7587" text-anchor="end">CPU 优先 · GPU/NPU/CXL 等按真实硬件与独立能力门启用</text>
+<rect x="77" y="1340" width="294" height="59" rx="7" fill="#FFFFFF" stroke="#CCD9E4" stroke-width="1"/>
+<text x="224" y="1364" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700" fill="#14334B" text-anchor="middle">CPU / SMP</text>
+<text x="224" y="1387" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="middle">统一可调度核心</text>
+<rect x="386" y="1340" width="294" height="59" rx="7" fill="#FFFFFF" stroke="#CCD9E4" stroke-width="1"/>
+<text x="533" y="1364" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700" fill="#14334B" text-anchor="middle">DRAM / HBM</text>
+<text x="533" y="1387" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="middle">内存与显存</text>
+<rect x="695" y="1340" width="294" height="59" rx="7" fill="#FFFFFF" stroke="#CCD9E4" stroke-width="1"/>
+<text x="842" y="1364" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700" fill="#14334B" text-anchor="middle">GPU / NPU</text>
+<text x="842" y="1387" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="middle">异构加速（条件）</text>
+<rect x="1004" y="1340" width="294" height="59" rx="7" fill="#FFFFFF" stroke="#CCD9E4" stroke-width="1"/>
+<text x="1151" y="1364" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700" fill="#14334B" text-anchor="middle">NVMe / 存储</text>
+<text x="1151" y="1387" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="middle">实际 I/O</text>
+<rect x="1313" y="1340" width="294" height="59" rx="7" fill="#FFFFFF" stroke="#CCD9E4" stroke-width="1"/>
+<text x="1460" y="1364" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700" fill="#14334B" text-anchor="middle">NIC / 网络</text>
+<text x="1460" y="1387" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="middle">网络与 DMA</text>
+<rect x="1622" y="1340" width="294" height="59" rx="7" fill="#FFFFFF" stroke="#CCD9E4" stroke-width="1"/>
+<text x="1769" y="1364" font-family="Noto Sans CJK SC, sans-serif" font-size="20" font-weight="700" fill="#14334B" text-anchor="middle">IRQ / 计时器</text>
+<text x="1769" y="1387" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="middle">时基与中断</text>
+<rect x="50" y="1428" width="1900" height="236" rx="10" fill="#FFFFFF" stroke="#B9CBD8" stroke-width="1.4"/>
+<text x="77" y="1460" font-family="Noto Sans CJK SC, sans-serif" font-size="22" font-weight="700" fill="#14334B" text-anchor="start">关键协作关系  ·  按实际请求选择，不是固定执行序列</text>
+<text x="1920" y="1460" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="600" fill="#6A5193" text-anchor="end">保障等级与执行模型正交；严格准入需匹配 RTA / 并行分析及实体证据</text>
+<rect x="77" y="1477" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="162.0" y="1500" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F05 / F07</text>
+<rect x="317" y="1477" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="402.0" y="1500" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F08</text>
+<path d="M247 1494 L315 1494" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="507" y="1499" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="start">实际块 / NIC 设备请求</text>
+<rect x="1010" y="1477" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="1095.0" y="1500" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F08</text>
+<rect x="1250" y="1477" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="1335.0" y="1500" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F05 / F07</text>
+<path d="M1180 1494 L1248 1494" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="1440" y="1499" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="start">真实完成返回、停止与收据</text>
+<rect x="77" y="1520" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="162.0" y="1543" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F03</text>
+<rect x="317" y="1520" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="402.0" y="1543" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F08</text>
+<path d="M247 1537 L315 1537" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="507" y="1542" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="start">已授权映射 / DMA 引用</text>
+<rect x="1010" y="1520" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="1095.0" y="1543" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F08</text>
+<rect x="1250" y="1520" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="1335.0" y="1543" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F03</text>
+<path d="M1180 1537 L1248 1537" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="1440" y="1542" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="start">真实停止、解除映射与退休</text>
+<rect x="77" y="1563" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="162.0" y="1586" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">各真实 owner</text>
+<rect x="317" y="1563" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="402.0" y="1586" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F11</text>
+<path d="M247 1580 L315 1580" fill="none" stroke="#197E76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<text x="507" y="1585" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="start">授权观察（可选）</text>
+<rect x="1010" y="1563" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="1095.0" y="1586" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F11</text>
+<rect x="1250" y="1563" width="170" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="1335.0" y="1586" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">各真实 owner</text>
+<path d="M1180 1580 L1248 1580" fill="none" stroke="#197E76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<text x="1440" y="1585" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="start">建议；独立确定性裁决</text>
+<text x="77" y="1639" font-family="Noto Sans CJK SC, sans-serif" font-size="18" font-weight="500" fill="#365A79" text-anchor="start">GENERAL 普通任务不限作业内宽度；SERIAL_V1 当次作业宽度 1；PARALLEL_DAG_V1 固定有限 DAG。F09/F12/F13 的约束在各专业门强制。</text>
+<rect x="50" y="1680" width="1900" height="67" rx="10" fill="#FFFFFF" stroke="#9BB3C5" stroke-width="1.3" stroke-dasharray="7 5"/>
+<rect x="77" y="1695" width="135" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="144.5" y="1718" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F14</text>
+<path d="M212 1712 L244 1712" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<rect x="247" y="1695" width="135" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="314.5" y="1718" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F15</text>
+<text x="400" y="1718" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="500" fill="#5D7587" text-anchor="start">因果事实 → 独立验收；原 RT / LAX / CDCF / SEC · OS-only</text>
+<path d="M1010 1689 L1010 1736" fill="none" stroke="#D5DFE7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1035" y="1695" width="135" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="1102.5" y="1718" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">DPT</text>
+<path d="M1170 1712 L1202 1712" fill="none" stroke="#7891A5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<rect x="1205" y="1695" width="160" height="34" rx="5" fill="#EAF1F8" stroke="#CFDBE5" stroke-width="1"/>
+<text x="1285.0" y="1718" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="600" fill="#14334B" text-anchor="middle">F08 驱动构建</text>
+<text x="1380" y="1718" font-family="Noto Sans CJK SC, sans-serif" font-size="17" font-weight="500" fill="#5D7587" text-anchor="start">离线源码 / 差分 / 许可；不参与热路径</text>
+<text x="53" y="1770" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" fill="#5D7587" text-anchor="start">实线：实际请求、接口绑定、完成返回（方向见箭头）    虚线：约束 / 授权观察 / 建议 / 工程证据    SEC-P/M/S/F/N/D：专业强制</text>
+<text x="1945" y="1770" font-family="Noto Sans CJK SC, sans-serif" font-size="16" font-weight="500" fill="#5D7587" text-anchor="end">R7.12 逻辑设计 · 非实测支持声明</text>
+</svg>
