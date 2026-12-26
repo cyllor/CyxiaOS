@@ -315,28 +315,28 @@ impl Objects {
         let generation = route.queue.endpoint().generation;
         let credit = &mut route.completion_held;
         if args[4] == 2 {
+            // Prepare the candidate retirement in a private copy, only after
+            // the native endpoint has checked its identity and Done phase.
+            // Publish it with the native ACK under this same CPU0 owner.
+            #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+            let mut staged_wait = route.wait;
             route
                 .queue
                 .ack(caller.member.actor, generation, args[5], || {
                     if !*credit {
                         return Err(Error::Conflict);
                     }
+                    #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+                    if staged_wait.mapped_wait_ref(generation, args[5]).is_some() {
+                        staged_wait.acknowledge_and_retire(generation, args[5])?;
+                    }
                     *credit = false;
                     Ok(())
                 })
                 .map_err(|error| error as i64)?;
             #[cfg(feature = "v040-ipc-wait-bridge-trial")]
-            if route.wait.mapped_wait_ref(generation, args[5]).is_some() {
-                // Native ACK retires the receive slot. Retire only this
-                // sequence's acknowledged completion and its terminal wait;
-                // the same bridge keeps its monotonic wait ids and serves
-                // the next sequence without restarting or losing sticky
-                // completion state. A duplicate native ACK has no mapping
-                // and is handled by the endpoint's own retired-ACK path.
-                route
-                    .wait
-                    .acknowledge_and_retire(generation, args[5])
-                    .map_err(|error| error as i64)?;
+            {
+                route.wait = staged_wait;
             }
             return Ok(0);
         }

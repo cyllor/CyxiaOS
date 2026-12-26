@@ -13,7 +13,7 @@ the current repository source into a temporary Rust program and runs it:
   The test calls `receive` repeatedly, like the scheduler-driven retry loop.
 
 The same harness is compiled twice with `rustc --test`: once with
-`--cfg feature="v040-ipc-wait-bridge-trial"` (12 tests) and once without it
+`--cfg feature="v040-ipc-wait-bridge-trial"` (13 tests) and once without it
 (6 tests, the pre-wait `BLOCKED` retry path).  Feature on, the real
 `Objects::receive` calls the real `RecvWaitBridge` / `WaitModel` on the real
 `DirectionalEndpoint`; the feature-off build compiles the old receive body.
@@ -45,7 +45,7 @@ HARNESS = Path(__file__).with_name("r710_f04_receive_path_harness.rs.in")
 
 FEATURE = "v040-ipc-wait-bridge-trial"
 # `#[test]` functions in the harness source for each cfg configuration.
-FEATURE_ON_TESTS = 12
+FEATURE_ON_TESTS = 13
 FEATURE_OFF_TESTS = 6
 
 
@@ -203,7 +203,8 @@ class F04ReceivePathEvidence(unittest.TestCase):
             "complete_recv",
             "acknowledge_and_retire",
         ):
-            self.assertIn(".wait." + helper + "(", compact)
+            receiver = "staged_wait." if helper == "acknowledge_and_retire" else ".wait."
+            self.assertIn(receiver + helper + "(", compact)
         self.assertIn("route.queue.finish_copy(ticket, exact)", receive)
         self.assertIn("copy_out_and_check(ticket.message().bytes())", receive)
         self.assertIn("if args[4] == 2", receive)

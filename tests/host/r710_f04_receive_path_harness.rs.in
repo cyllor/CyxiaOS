@@ -599,6 +599,34 @@ mod production {
             assert_eq!(seq_retired(&objects), 2);
         }
 
+        #[cfg(feature = "v040-ipc-wait-bridge-trial")]
+        #[test]
+        fn pending_copy_ack_keeps_enrolled_wait_until_native_completion() {
+            reset_copy();
+            let (mut objects, caller) = test_objects();
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 10), Ok(BLOCKED));
+            send_message(&mut objects, 1, b"ack");
+            set_copy(CopyMode::Inexact);
+            assert_eq!(
+                objects.receive(&caller, recv_args(100, 0, 1), 20),
+                Err(Error::Fault as i64)
+            );
+            let before = *wait_of(&objects);
+            assert_eq!(
+                objects.receive(&caller, recv_args(0, 2, 1), 30),
+                Err(Error::Busy as i64)
+            );
+            assert_eq!(*wait_of(&objects), before);
+            assert_eq!(seq_retired(&objects), 0);
+            assert!(held(&objects));
+            set_copy(CopyMode::Exact);
+            assert_eq!(objects.receive(&caller, recv_args(100, 0, 1), 40), Ok(43));
+            assert_eq!(objects.receive(&caller, recv_args(0, 2, 1), 50), Ok(0));
+            assert_eq!(wait_of(&objects).model().retired_completion_seq(), 1);
+            assert_eq!(seq_retired(&objects), 1);
+            assert!(!held(&objects));
+        }
+
         // ---------------- feature off: the pre-wait native receive path ----------------
 
         #[cfg(not(feature = "v040-ipc-wait-bridge-trial"))]
