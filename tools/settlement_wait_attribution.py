@@ -71,8 +71,9 @@ def decode_record(row):
         before, tick, after, pc, irq = row[4 + i * 5:9 + i * 5]
         absent = not any((before, tick, after, pc, irq))
         if not absent:
+            require(pc != 0, "missing PC for present wait phase")
             uncertain |= not (previous_wall <= before <= after <= end_wall
-                              and previous_cpu <= tick <= end_cpu and pc != 0)
+                              and previous_cpu <= tick <= end_cpu)
             previous_wall, previous_cpu = after, tick
         phases[name] = None if absent else dict(wall_before_ns=before, cpu_tick=tick,
                                                wall_after_ns=after, pc=pc, irq_count=irq)

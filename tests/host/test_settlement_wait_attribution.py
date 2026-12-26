@@ -78,6 +78,20 @@ class WaitAttributionControls(unittest.TestCase):
         with self.assertRaises(ValueError):
             decode_raw(observation()[:-1])
 
+    def test_present_phase_requires_pc_but_clock_regression_is_uncertain(self):
+        words=list(struct.unpack("<92Q",observation()))
+        for offset in (8,50):
+            words[offset+7]=0
+        with self.assertRaisesRegex(ValueError,"missing PC"):
+            decode_raw(struct.pack("<92Q",*words))
+        words=list(struct.unpack("<92Q",observation()))
+        for offset in (8,50):
+            words[offset+9]=98  # clock regression in second phase
+            words[offset+13]=2  # retained IRQ count, not a rejection
+        result=decode_raw(struct.pack("<92Q",*words))
+        self.assertTrue(result["latest"]["clock_uncertain"])
+        self.assertEqual(result["latest"]["phases"]["wfi_returned"]["irq_count"],2)
+
     def capture(self, raw, *, running=False, expired=False, absent=False):
         calls=[]
         qmp=SimpleNamespace(deadline=time.monotonic()+(-1 if expired else 30),
