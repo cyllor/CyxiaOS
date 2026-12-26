@@ -480,13 +480,14 @@ fn reservation_is_real_and_static_errors_remain_terminal_under_dynamic_pressure(
 fn occupied_scheduler_slots_wait_for_real_retirement_without_evicting_identity() {
     let mut s = Scheduler::new();
     s.register_group(key(5)).unwrap();
-    for id in 1..=64 {
+    let slots = s.capacity().threads();
+    for id in 1..=slots as u64 {
         s.admit(spec(id, 0, 1_000), layout(), 0).unwrap();
     }
     let pending = spec(900, 10_000_000, 10_000_000);
     assert_eq!(s.prepare_admission(pending, layout(), 0), Ok(None));
-    assert_eq!(s.thread_count(), 64);
-    for id in 1..=64 {
+    assert_eq!(s.thread_count(), slots);
+    for id in 1..=slots as u64 {
         assert_eq!(s.thread_cpu_ns(key(id)), Ok(0));
     }
     let d = s.dispatch(3, layout(), 0, 100).unwrap().unwrap();
@@ -500,7 +501,7 @@ fn occupied_scheduler_slots_wait_for_real_retirement_without_evicting_identity()
         .unwrap()
         .unwrap();
     assert_eq!(reservation.key(), pending.key);
-    assert_eq!(s.thread_count(), 64);
+    assert_eq!(s.thread_count(), slots);
     assert_eq!(
         s.cpu_spent_ns(3),
         Ok(100),

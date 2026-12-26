@@ -720,13 +720,33 @@ fn shared_capacity_drives_d02_storage_and_registry_pressure_without_recycling_re
 #[test]
 fn shared_scheduler_lends_free_slots_without_relaxing_registry_or_token_checks() {
     use cyxia_contracts::task_capacity::TaskCapacity;
-    use cyxia_kernel_core::control_plane::d02_owner_v0199::D02Profile;
 
-    let cap = TaskCapacity::new(2, 10, 2).unwrap();
+    check_registry(TaskCapacity::new(2, 10, 2).unwrap());
+    check_registry(TaskCapacity::STORAGE);
+}
+
+fn check_registry(cap: cyxia_contracts::task_capacity::TaskCapacity) {
+    use cyxia_kernel_core::control_plane::d02_owner_v0199::D02Profile;
     let profile = D02Profile::shared_scheduler(cap);
     let mut owner = owner_with(profile.limits());
     owner.register_group(GROUP_A, || Ok(())).unwrap();
-    for id in 1..=9 {
+    for id in 1..cap.groups() {
+        owner
+            .register_group(
+                Identity {
+                    id: 100 + id as u64,
+                    generation: 1,
+                },
+                || Ok(()),
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        owner.register_group(GROUP_B, || panic!()),
+        Err(Error::Exhausted)
+    );
+    let full = cap.threads() as u64;
+    for id in 1..full {
         let now = id * WINDOW_NS;
         let req = request(CALLER, GROUP_A, id);
         assert_eq!(owner.submit(req, now, |_| Ok(())), Ok(State::Queued));
@@ -753,16 +773,16 @@ fn shared_scheduler_lends_free_slots_without_relaxing_registry_or_token_checks()
             )
             .unwrap();
     }
-    let now = 10 * WINDOW_NS;
-    let req = request(CALLER, GROUP_A, 10);
+    let now = full * WINDOW_NS;
+    let req = request(CALLER, GROUP_A, full);
     owner.submit(req, now, |_| Ok(())).unwrap();
     assert!(
         owner
-            .start_one_with_registry(now, 10, |_| true, |_| panic!())
+            .start_one_with_registry(now, cap.threads(), |_| true, |_| panic!())
             .unwrap()
             .is_none()
     );
-    assert_eq!(owner.query(CALLER, 10), Ok(State::Queued));
+    assert_eq!(owner.query(CALLER, full), Ok(State::Queued));
     assert_eq!(
         profile.limits().default_group_tokens,
         D02Limits::LEGACY.default_group_tokens

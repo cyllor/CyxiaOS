@@ -186,6 +186,13 @@ class DriverBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'feature wiring'):
             self.inputs()
 
+    def test_task_storage_cannot_enable_driver_features(self):
+        path = self.root / 'crates/contracts/Cargo.toml'
+        path.write_text(path.read_text().replace('task-storage-wide = []',
+                                                 'task-storage-wide = ["port-rust-rng"]'))
+        with self.assertRaisesRegex(ValueError, 'feature wiring'):
+            self.inputs()
+
     def test_actual_rustc_dep_info_finds_path_modules_and_embedded_files(self):
         src = self.root / 'probe.rs'
         src.write_text('#[path="private.rs"] pub mod component;\n'

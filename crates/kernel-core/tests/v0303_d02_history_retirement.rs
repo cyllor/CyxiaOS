@@ -247,11 +247,19 @@ fn malformed_result_clock_and_owner_incarnation_never_release_a_row() {
 
 #[test]
 #[cfg(target_pointer_width = "64")]
-fn history_storage_is_fixed_and_charged_separately_from_the_128_receipt_rows() {
-    assert_eq!(MAX_RETAINED_RECEIPTS, 128);
-    assert_eq!(MAX_HISTORY_CALLERS, 16);
-    assert_eq!(MAX_RETIRED_TASK_IDENTITIES, 64);
-    assert_eq!(HISTORY_METADATA_BYTES, 3456);
+fn history_storage_is_charged_separately_from_full_receipt_rows() {
+    use cyxia_contracts::task_capacity::TaskCapacity;
+    let storage = TaskCapacity::STORAGE;
+    assert_eq!(MAX_RETAINED_RECEIPTS, storage.retained_receipts());
+    assert_eq!(MAX_HISTORY_CALLERS, storage.groups());
+    assert_eq!(MAX_RETIRED_TASK_IDENTITIES, storage.threads());
+    assert_eq!(
+        HISTORY_METADATA_BYTES,
+        120 * storage.groups() + 24 * storage.threads()
+    );
+    if storage == TaskCapacity::BASELINE {
+        assert_eq!(HISTORY_METADATA_BYTES, 3456);
+    }
     println!(
         "D02 owner bytes={} new history bytes={} full rows={}",
         core::mem::size_of::<Owner>(),
@@ -302,14 +310,15 @@ fn summarized_actor_generation_rejects_late_old_identity_from_any_caller() {
         },
         ..request(1)
     };
-    let now = 513 * WINDOW;
+    let last = 4 * MAX_RETAINED_RECEIPTS as u64;
+    let now = (last + 1) * WINDOW;
     assert_eq!(
-        complete(&mut o, other, Outcome::Created(actor(1, 512)), now),
+        complete(&mut o, other, Outcome::Created(actor(1, last)), now),
         State::Unknown
     );
     assert_eq!(o.receipt_capacity().unknown, 1);
     assert_eq!(
-        o.retire_acknowledged(other, State::Created(actor(1, 512)), now, |_, _| panic!()),
+        o.retire_acknowledged(other, State::Created(actor(1, last)), now, |_, _| panic!()),
         Err(Error::Busy)
     );
     assert_eq!(
@@ -317,13 +326,13 @@ fn summarized_actor_generation_rejects_late_old_identity_from_any_caller() {
             other.caller,
             other.request_id,
             Completion {
-                outcome: Outcome::Created(actor(1, 513)),
+                outcome: Outcome::Created(actor(1, last + 1)),
                 completed_ns: now,
             },
             now,
             |_, _, _, _| Ok(())
         ),
-        Ok(State::Created(actor(1, 513)))
+        Ok(State::Created(actor(1, last + 1)))
     );
 }
 

@@ -668,8 +668,10 @@ fn staged_realtime_waits_for_shared_activation_after_arbitrary_startup_delay() {
 fn sparse_activation_keeps_the_highest_slot_after_peer_removal() {
     let mut s = scheduler();
     let last = cyxia_prototype::domains::tasks::MAX_THREADS as u64;
+    // Keep the aggregate budget within one CPU even on wider deployments.
+    let filler = MS.min(70 * MS / last);
     for id in 1..last {
-        s.admit(spec(id, MS), layout(), 0).unwrap();
+        s.admit(spec(id, filler), layout(), 0).unwrap();
     }
     s.stage_realtime(spec(last, 10 * MS), rt(5 * MS, 8), layout(), 0)
         .unwrap();
