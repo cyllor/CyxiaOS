@@ -97,7 +97,7 @@ RUN_CASES = {"periodic-on": ("periodic", "on"), "periodic-off": ("periodic", "of
 PUBLIC_KEY = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 REQUIRED_FEATURES = {"default", "v0199-local-native", "v020-production", "v0303-realtime",
                      "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial",
-                     "v040-cap-validate-native-gate-trial"}
+                     "v040-cap-validate-native-gate-trial", "v040-role-handoff"}
 DOMAIN_TRIAL = "v0303-domain-budget-trial"
 FORBIDDEN_FEATURES = {"v0303-realtime-selftest", "v0303-realtime-strict-selftest",
                       "v020-production-diagnostic", "v0303-linux-vm-trial",
@@ -1063,7 +1063,23 @@ def compile_business(rustc, output, case):
     return compile_periodic_business(rustc, output, TERMS[case], PERIOD_NS)
 
 
-def compile_periodic_business(rustc, output, terms, period_ns):
+def compile_periodic_business(rustc, output, terms, period_ns, *, absolute=False):
+    # Keep the original release fixture byte-identical. The optional B02
+    # comparison uses the first Clock sample as the local phase. A missed
+    # target is a sticky probe failure, never a silently skipped period.
+    advance = """    ldr x26, [x19, #24]
+    cmp x26, #0
+    csel x26, x0, x26, eq
+    adds x26, x26, x25
+    b.vs 3f
+    cmp x26, x0
+    b.hi 4f
+3:
+    mov x26, #1
+    str x26, [x19, #56]
+    brk #0
+4:
+    mov x0, x26""" if absolute else "    add x0, x0, x25"
     source = f'''#![no_std]
 core::arch::global_asm!(r#"
 .section .text
@@ -1101,7 +1117,7 @@ _start:
     mov x8, #4
     svc #0
     ldr x25, ={period_ns}
-    add x0, x0, x25
+{advance}
     str x0, [x19, #24]
     mov x8, #3
     svc #0
@@ -1179,15 +1195,16 @@ def control_rules():
     return header + entry + struct.pack("<HHIHHI", 0, 1, 0, 1, 0, 0)
 
 
-def prepare(output, rustc, case, control_plane="off"):
+def periodic_policy(catalog, package_digest):
     from v0303_realtime_catalog import write_fixture
 
-    def policy(catalog, package_digest):
-        return write_fixture(catalog, [{"selector": 2, "package_digest": package_digest,
-            "phase_ns": 0, "period_ns": PERIOD_NS, "deadline_ns": DEADLINE_NS,
-            "budget_ns": BUDGET_NS, "priority": ANCHOR_PRIORITY}])
+    return write_fixture(catalog, [{"selector": 2, "package_digest": package_digest,
+        "phase_ns": 0, "period_ns": PERIOD_NS, "deadline_ns": DEADLINE_NS,
+        "budget_ns": BUDGET_NS, "priority": ANCHOR_PRIORITY}])
 
-    return prepare_signed_fixture(output, rustc, case, control_plane, compile_business, policy)
+
+def prepare(output, rustc, case, control_plane="off"):
+    return prepare_signed_fixture(output, rustc, case, control_plane, compile_business, periodic_policy)
 
 
 def prepare_signed_fixture(output, rustc, case, control_plane, workload, policy):

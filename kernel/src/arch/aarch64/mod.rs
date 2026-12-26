@@ -1,11 +1,13 @@
 //! ARM boot/exception integration. Board devices and runtime profiles are registered separately.
+use crate::clock;
 #[cfg(feature = "graphics")]
 use crate::graphics;
+#[cfg(not(feature = "fusion-resident"))]
+use crate::interrupts;
 #[cfg(all(feature = "selftest", not(feature = "smp-selftest")))]
 use crate::selftest;
 #[cfg(feature = "smp-selftest")]
 use crate::smp;
-use crate::{clock, interrupts};
 #[cfg(all(feature = "ported", not(feature = "selftest")))]
 use crate::{entropy, exec_memory, shared_memory};
 #[cfg(not(feature = "selftest"))]
@@ -18,6 +20,13 @@ mod console;
 #[cfg(any(cyxia_startup_catalog, feature = "v020-production-diagnostic"))]
 pub(crate) mod copy_window;
 mod exceptions;
+#[cfg(any(
+    feature = "fusion-resident",
+    feature = "fusion-session",
+    feature = "fusion-cosmic"
+))]
+#[path = "../../platform/fusion/mod.rs"]
+pub(crate) mod fusion;
 pub(crate) mod kernel_address;
 pub(crate) mod panic_stop;
 #[cfg(any(cyxia_business_package, feature = "v0303-asid-retire-selftest"))]
@@ -62,6 +71,7 @@ pub(crate) use exceptions::hex;
 
 pub(crate) const HIGH: u64 = cyxia_platform_virt::HIGH_BASE;
 pub(crate) const SOFTWARE_PAN: u8 = cfg!(any(
+    feature = "fusion-session",
     feature = "v020-production",
     feature = "v0303-browser-start-selftest",
     feature = "v0303-browser-x11-selftest",
@@ -110,6 +120,9 @@ pub(crate) const SMP_EXEC_STACK_BYTES: usize = if BOUNDED_DEFAULT_STACKS {
 };
 core::arch::global_asm!(
     include_str!("../../../../crates/arch-aarch64/src/entry.S"),
+    fusion = const cfg!(any(feature = "fusion-resident", feature = "fusion-session", feature = "fusion-cosmic")) as u8,
+    fusion_net = const cfg!(feature = "fusion-e1000e") as u8,
+    session = const cfg!(any(feature = "fusion-session", feature = "fusion-cosmic")) as u8,
     ram_base = const cyxia_platform_virt::RAM_BASE,
     entry = const cyxia_platform_virt::ENTRY,
     gic_base = const 0x08000000,
@@ -139,6 +152,7 @@ static CYXIA_BOOT_PROFILE: [u64; 3] = [
 ];
 core::arch::global_asm!(
     include_str!("../../../../crates/arch-aarch64/src/vectors.S"),
+    fusion = const cfg!(any(feature = "fusion-resident", feature = "fusion-session", feature = "fusion-cosmic")) as u8,
     irq_timing = const cfg!(any(feature = "smp-selftest", feature = "v0303-realtime")) as u8,
     irq_vector_ack = const cfg!(all(feature = "smp-selftest", not(feature = "prototype-runtime"))) as u8,
     legacy_guard_probe = const cfg!(all(

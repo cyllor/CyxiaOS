@@ -21,6 +21,11 @@ compile_error!(
     "V0.20 aarch64 boot requires the default v020-production profile, an explicit smp-selftest fixture, or the retired legacy-desktop feature"
 );
 
+#[cfg(not(any(
+    feature = "fusion-resident",
+    feature = "fusion-session",
+    feature = "fusion-cosmic"
+)))]
 fn read_boot_info() -> BootInfo {
     let ptr = (HIGH + cyxia_platform_virt::RAM_BASE) as *const u8;
     let header = unsafe { core::slice::from_raw_parts(ptr, 40) };
@@ -45,20 +50,38 @@ fn read_boot_info() -> BootInfo {
 extern "C" fn boot_entry() -> ! {
     #[cfg(feature = "v0199-control-bringup")]
     let budget = smp::BudgetMeter::begin_boot();
+    #[cfg(any(
+        feature = "fusion-resident",
+        feature = "fusion-session",
+        feature = "fusion-cosmic"
+    ))]
+    let info = fusion::boot();
+    #[cfg(not(any(
+        feature = "fusion-resident",
+        feature = "fusion-session",
+        feature = "fusion-cosmic"
+    )))]
     let info = read_boot_info();
-    let u = info.uart.unwrap();
-    UART.store(u.base.0 + HIGH, Ordering::Relaxed);
-    // The only configuration write. Subsequent log/console handles attach without
-    // resetting incoming bytes. All console operations run on CPU0 foreground.
-    let _ = unsafe {
-        cyxia_driver_pl011::Pl011::new(UartResource {
-            base: PhysAddr(u.base.0 + HIGH),
-            len: u.len,
-        })
+    #[cfg(not(any(
+        feature = "fusion-resident",
+        feature = "fusion-session",
+        feature = "fusion-cosmic"
+    )))]
+    {
+        let u = info.uart.unwrap();
+        UART.store(u.base.0 + HIGH, Ordering::Relaxed);
+        // The only configuration write. Subsequent log/console handles attach without
+        // resetting incoming bytes. All console operations run on CPU0 foreground.
+        let _ = unsafe {
+            cyxia_driver_pl011::Pl011::new(UartResource {
+                base: PhysAddr(u.base.0 + HIGH),
+                len: u.len,
+            })
+        }
+        .unwrap();
+        log(b"BOOT_ENTRY v1 EL1 CPU0 BOOTSTRAP\n");
+        log(b"PLATFORM_OK DTB RAM UART GIC TIMER BOOTSTRAP\n");
     }
-    .unwrap();
-    log(b"BOOT_ENTRY v1 EL1 CPU0 BOOTSTRAP\n");
-    log(b"PLATFORM_OK DTB RAM UART GIC TIMER BOOTSTRAP\n");
     #[cfg(feature = "v020-el1-kaslr")]
     log(match kaslr::relocate(&info) {
         kaslr::Failure::Entropy => b"V020_KASLR state=SECURE_DEGRADED reason=boot_entropy\n",
@@ -110,7 +133,10 @@ fn boot_loaded(
         budget,
     );
     #[cfg(all(feature = "legacy-desktop", not(feature = "smp-selftest")))]
-    primary_services(info)
+    #[cfg(not(feature = "fusion-session"))]
+    primary_services(info);
+    #[cfg(feature = "fusion-session")]
+    interrupts::start(&info)
 }
 #[cfg(all(feature = "legacy-desktop", not(feature = "smp-selftest")))]
 fn primary_services(info: BootInfo) -> ! {
@@ -135,8 +161,13 @@ fn primary_services(info: BootInfo) -> ! {
             Ok(()) => {
                 #[cfg(feature = "v0303-browser-x11-selftest")]
                 log(b"USER_HEAP_RESERVED 24MiB BOOTSTRAP\n");
-                #[cfg(feature = "v0303-desktop-chrome-selftest")]
+                #[cfg(all(
+                    feature = "v0303-desktop-chrome-selftest",
+                    not(feature = "fusion-chromium-internet")
+                ))]
                 log(b"USER_HEAP_RESERVED 192MiB BOOTSTRAP\n");
+                #[cfg(feature = "fusion-chromium-internet")]
+                log(b"USER_HEAP_RESERVED 128MiB BOOTSTRAP\n");
                 #[cfg(all(
                     feature = "v0303-browser-wayland-selftest",
                     not(feature = "v0303-desktop-chrome-selftest")
@@ -177,6 +208,7 @@ fn primary_services(info: BootInfo) -> ! {
         #[cfg(feature = "ported")]
         match shared_memory::init(&mut info) {
             Ok(()) => match cyxia_posix::shared_memory::BACKING_PAGES {
+                16_384 => log(b"SHARED_MEMORY_RESERVED 64MiB BOOTSTRAP\n"),
                 8192 => log(b"SHARED_MEMORY_RESERVED 32MiB BOOTSTRAP\n"),
                 4096 => log(b"SHARED_MEMORY_RESERVED 16MiB BOOTSTRAP\n"),
                 _ => log(b"SHARED_MEMORY_RESERVED BOOTSTRAP\n"),

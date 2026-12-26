@@ -358,10 +358,22 @@ class SettlementHeadroomTests(unittest.TestCase):
             paid,
         )
         self.assertIn("return Err(SvcError::Busy);", paid)
-        # The A09 default-off candidate adds a feature-gated CPU0 fallback and
-        # admitted-CPU branch beside the unchanged default recovery path.
-        self.assertEqual(paid.count("settlement_recovery_step("), 2)
-        self.assertEqual(paid.count("budget.ledger.reserve_kernel_with_wall("), 2)
+        # Both builds prepay once. The unified branch rechecks the
+        # registered CPU and gives this same grant to the admitted path.
+        reserve = "budget.ledger.reserve_kernel_with_wall("
+        legacy = "signed_business::settlement_recovery_step(&mut checkpoint)"
+        admitted = "signed_business::settlement_recovery_admitted("
+        for call in (reserve, legacy, admitted):
+            self.assertEqual(paid.count(call), 1)
+        self.assertIn('#[cfg(not(feature = "unified-cpu-pool"))]\n    let result = ' + legacy, paid)
+        self.assertIn('#[cfg(feature = "unified-cpu-pool")]\n    let result = ' + admitted, paid)
+        self.assertLess(paid.index("match cpu::registered_slot()"), paid.index(reserve))
+        self.assertIn("Some(_) => return Ok(())", paid[:paid.index(reserve)])
+        self.assertLess(paid.index(reserve), paid.index(legacy))
+        self.assertLess(paid.index(reserve), paid.index(admitted))
+        self.assertIn("slot == 0 && cpu::registered_slot() == Some(slot), grant, &mut checkpoint,",
+                      " ".join(paid[paid.index(admitted):].split()))
+        self.assertLess(paid.index(admitted), paid.index("budget.settle(grant, start, 0)?"))
         self.assertLess(
             paid.index("budget.settle(grant, start, 0)?"),
             paid.index("signed_business::settlement_recovery_complete(completion)"),

@@ -3,13 +3,17 @@ use super::state;
 use super::{NativeNetAuthority, SLOTS, Service, Status};
 use crate::virtio_platform::Board;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use cyxia_driver_virtio::{Platform, QueueMemory, Transport, net::Net};
+use cyxia_driver_virtio::{Platform, Transport};
+#[cfg(not(feature = "fusion-e1000e"))]
+use cyxia_driver_virtio::{QueueMemory, net::Net};
+#[cfg(not(feature = "fusion-e1000e"))]
+use cyxia_net_transport::device::VirtioPort;
 #[cfg(not(feature = "v0303-cosmic-net-dhcp"))]
 use cyxia_net_transport::tcp_set::NetConfig;
 #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
 use cyxia_net_transport::tcp_set::{UDP_BUFFER_SIZE, UDP_METADATA_SLOTS, UdpPacketMetadata};
 use cyxia_net_transport::{
-    device::{self, MTU, Port, VirtioPort},
+    device::{self, MTU, Port},
     tcp_set::{AddressSource, Link, SLOT_BUFFER_SIZE, SocketStorage, TcpSet, UDP_SLOTS},
 };
 use cyxia_posix::{Errno, inet::Endpoint};
@@ -22,7 +26,9 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 static HANDLED_CONFIG_GENERATION: AtomicU64 = AtomicU64::new(0);
 static PLATFORM: Board = Board;
 // These bootstrap pools are never released/reused, including attach failure.
+#[cfg(not(feature = "fusion-e1000e"))]
 static mut RX_QUEUE: QueueMemory = QueueMemory::zeroed();
+#[cfg(not(feature = "fusion-e1000e"))]
 static mut TX_QUEUE: QueueMemory = QueueMemory::zeroed();
 static mut RX: [[u8; SLOT_BUFFER_SIZE]; SLOTS] = [[0; SLOT_BUFFER_SIZE]; SLOTS];
 static mut TX: [[u8; SLOT_BUFFER_SIZE]; SLOTS] = [[0; SLOT_BUFFER_SIZE]; SLOTS];
@@ -38,6 +44,7 @@ static mut UDP_RX_META: [[UdpPacketMetadata; UDP_METADATA_SLOTS]; UDP_SLOTS] =
 #[cfg(any(feature = "openssh-server", feature = "v0303-cosmic-net-internet"))]
 static mut UDP_TX_META: [[UdpPacketMetadata; UDP_METADATA_SLOTS]; UDP_SLOTS] =
     [[const { UdpPacketMetadata::EMPTY }; UDP_METADATA_SLOTS]; UDP_SLOTS];
+#[cfg(not(feature = "fusion-e1000e"))]
 static mut NET: Option<Net> = None;
 static mut SERVICE: Option<Service<'static, RuntimePort>> = None;
 
@@ -61,6 +68,9 @@ fn acquire() -> Result<Guard, Errno> {
 }
 
 struct RuntimePort {
+    #[cfg(feature = "fusion-e1000e")]
+    physical: Option<crate::machine::fusion::ethernet::Ethernet>,
+    #[cfg(not(feature = "fusion-e1000e"))]
     physical: Option<VirtioPort<'static, Board>>,
 }
 impl Port for RuntimePort {
@@ -103,7 +113,19 @@ pub fn init_transport(transport: Option<Transport>) -> Result<(), Errno> {
     if random_seed == 0 {
         return Err(Errno::Again);
     }
+    #[cfg(feature = "fusion-e1000e")]
+    let (physical, mac, port, source) = {
+        let _ = transport;
+        let nic = crate::machine::fusion::ethernet::Ethernet::attach();
+        let (mac, source) = match &nic {
+            Some(nic) => (nic.mac, AddressSource::Dhcp),
+            None => ([2, 0, 0, 0, 0, 1], AddressSource::Loopback),
+        };
+        (nic.is_some(), mac, RuntimePort { physical: nic }, source)
+    };
+    #[cfg(not(feature = "fusion-e1000e"))]
     let physical = transport.is_some();
+    #[cfg(not(feature = "fusion-e1000e"))]
     let (mac, port, source) = if let Some(transport) = transport {
         // SAFETY: one STARTED owner on CPU0. Queue pages are static and remain
         // pinned after every error; no other service receives these references.

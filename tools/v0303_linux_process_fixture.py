@@ -416,6 +416,90 @@ def capture_failure_business_observations(elf, parsed, capture):
     return observations, errors
 
 
+ROLE_FAILURE_SYMBOL = "V040_ROLE_FAILURE"
+ROLE_FAILURE_FILE = "failure-role-worker-reasons.bin"
+ROLE_FAILURE_BYTES = 32
+ROLE_HANDOFF_SYMBOL = "V040_ROLE_HANDOFF"
+ROLE_HANDOFF_FILE = "failure-role-handoff-counters.bin"
+ROLE_HANDOFF_BYTES = 280
+
+
+def decode_role_failure_observation(raw):
+    """Existing per-physical-slot failure-only stores; not first-latched."""
+    require(len(raw) == ROLE_FAILURE_BYTES, "unexpected role failure extent")
+    words = struct.unpack("<4Q", raw)
+    reason_labels = ("UNRECORDED", "Instance", "Clock", "Scheduler",
+                     "Deadline", "Gate", "Execution")
+    require(all(word < len(reason_labels) for word in words),
+            "unsupported role worker failure word")
+    return {"authoritative": False, "first_fault_proof": False,
+            "recorded": any(words), "static_bytes": ROLE_FAILURE_BYTES,
+            "source_layout": "signed_business/role_worker.rs:FAILURE",
+            "zero_does_not_exclude_other_fatal_paths": True,
+            "rows": [{"cpu_slot": slot, "reason_word": word, "label": reason_labels[word]}
+                     for slot, word in enumerate(words)]}
+
+
+def decode_role_handoff_observation(raw):
+    """Existing relaxed counters, not an atomic transaction or acceptance proof."""
+    require(len(raw) == ROLE_HANDOFF_BYTES, "unexpected role handoff extent")
+    words = struct.unpack("<35Q", raw)
+    return {
+        "authoritative": False, "recorded": any(words),
+        "consistent_snapshot_proof": False,
+        "role_handoff_or_qualification_proof": False,
+        "source_layout": "signed_resident/role_handoff.rs:COUNTS",
+        "static_bytes": ROLE_HANDOFF_BYTES, "raw_words": list(words),
+        "published_offers": words[0], "withdrawals": words[1],
+        "merged_remote_paid_receipts": words[2], "returned_endpoint_results": words[3],
+        "architectural_entries_by_slot": list(words[4:8]),
+        "architectural_captures_by_slot": list(words[8:12]),
+        "settled_actor_cpu_ns_by_slot": list(words[12:16]),
+        "zero_answer_endpoint_results_by_slot": list(words[16:20]),
+        "local_settled_grants": words[20],
+        "remote_context_grants_by_slot": list(words[21:25]),
+        "remote_returns_by_slot": list(words[25:29]),
+        "successful_nonempty_sends_by_slot": list(words[29:33]),
+        "remote_preflight_denials": words[33],
+        "remote_endpoint_turns_without_answer": words[34],
+    }
+
+
+def capture_failure_role_observations(elf, parsed, capture):
+    """Only inspect the exact exported statics in the failed stopped ELF."""
+    observations, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, filename, extent, decoder in (
+            (ROLE_FAILURE_SYMBOL, ROLE_FAILURE_FILE, ROLE_FAILURE_BYTES,
+             decode_role_failure_observation),
+            (ROLE_HANDOFF_SYMBOL, ROLE_HANDOFF_FILE, ROLE_HANDOFF_BYTES,
+             decode_role_handoff_observation)):
+        try:
+            try:
+                location = symbol(elf, name, loads)
+            except ValueError as error:
+                if str(error) == "missing symbol " + name:
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
+                    continue
+                raise
+            require(type(location["size"]) is int and location["size"] == extent
+                    and type(location["va"]) is int and location["va"] % 8 == 0
+                    and type(location["pa"]) is int and location["pa"] % 8 == 0,
+                    "unexpected optional role observation extent/alignment")
+            location = terminal_mapped_range(loads, location, extent, name, flags=6)
+            raw = capture(filename, location)
+            observations[name] = {"authoritative": False, "linked_symbol": name,
+                                  "elf_sha256": sha256(elf).hexdigest(), "location": location,
+                                  "file": filename, "bytes": len(raw),
+                                  "sha256": sha256(raw).hexdigest(), "complete": len(raw) == extent}
+            require(len(raw) == extent, "partial optional role observation")
+            observations[name]["observation"] = decoder(raw)
+        except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+            errors[name] = str(error)[:1024]
+    return observations, errors
+
+
 def decode_block_budget_observation(raw):
     """Read the optional first-refusal slot; never a budget/success verifier.
 
@@ -1414,6 +1498,9 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     business, business_errors = capture_failure_business_observations(elf, parsed, capture_stack)
                     result["failure_business_observations"] = business
                     result["failure_business_observation_errors"] = business_errors
+                    roles, role_errors = capture_failure_role_observations(elf, parsed, capture_stack)
+                    result["failure_role_observations"] = roles
+                    result["failure_role_observation_errors"] = role_errors
             finally:
                 qmp.deadline = previous
 

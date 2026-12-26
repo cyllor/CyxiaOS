@@ -4,7 +4,11 @@ use super::log;
 use core::sync::atomic::{AtomicU64, Ordering};
 use cyxia_arch_aarch64::timer;
 use cyxia_contracts::*;
-use cyxia_driver_gicv2::{Gic, IrqAck};
+#[cfg(any(feature = "fusion-session", feature = "fusion-cosmic"))]
+use crate::machine::fusion::Gic;
+#[cfg(not(any(feature = "fusion-session", feature = "fusion-cosmic")))]
+use cyxia_driver_gicv2::Gic;
+use cyxia_driver_gicv2::IrqAck;
 static mut GIC: Option<Gic> = None;
 static PERIOD: AtomicU64 = AtomicU64::new(0);
 static DEADLINE: AtomicU64 = AtomicU64::new(0);
@@ -49,7 +53,11 @@ pub fn handle() {
             unsafe { timer::arm(next) };
             TEST_PROGRESS.irqs.fetch_add(1, Ordering::Relaxed);
         } else {
+            #[cfg(not(any(feature = "fusion-session", feature = "fusion-cosmic")))]
             gic().mask(id).unwrap();
+            #[cfg(any(feature = "fusion-session", feature = "fusion-cosmic"))]
+            super::halt();
+            #[cfg(not(any(feature = "fusion-session", feature = "fusion-cosmic")))]
             TEST_PROGRESS.unknown.fetch_add(1, Ordering::Relaxed);
         }
         gic().end(ack);
@@ -57,8 +65,11 @@ pub fn handle() {
 }
 pub fn start(info: &BootInfo) -> ! {
     let mut r = info.gic.unwrap();
-    assert_eq!(r.distributor.0, 0x08000000);
-    assert_eq!(r.cpu.0, 0x08010000);
+    #[cfg(not(any(feature = "fusion-session", feature = "fusion-cosmic")))]
+    {
+        assert_eq!(r.distributor.0, 0x08000000);
+        assert_eq!(r.cpu.0, 0x08010000);
+    }
     r.distributor.0 += HIGH;
     r.cpu.0 += HIGH;
     unsafe {
@@ -103,7 +114,9 @@ pub fn start(info: &BootInfo) -> ! {
         log(b"IRQ_SELFTEST_OK WFI REGISTERS UNKNOWN_MASKED\n");
         TEST_PROGRESS.ready.store(1, Ordering::Relaxed);
     }
-    #[cfg(not(feature = "selftest"))]
+    #[cfg(feature = "fusion-session")]
+    crate::machine::fusion::session::run();
+    #[cfg(not(any(feature = "selftest", feature = "fusion-session")))]
     super::shell::run(info);
     #[cfg(feature = "selftest")]
     loop {

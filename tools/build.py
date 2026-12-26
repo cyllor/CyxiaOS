@@ -6,13 +6,17 @@ import cdcf_dpt
 from doctor import ROOT,RUST_BIN,TARGET,env,inspect
 from check_elf import inspect_elf
 
-def build(profile='dev', selftest=True):
+def build(profile='dev', selftest=True, *, legacy_shell=False):
     if not inspect()['ready']:
         raise RuntimeError('Pinned environment mismatch; run tools/doctor.py')
     args = [str(RUST_BIN / 'cargo'), 'build', '--offline', '--locked',
             '-p', 'cyxia-kernel', '--bin', 'cyxia-kernel', '--target', TARGET,
             '--message-format=json-render-diagnostics']
-    if selftest:
+    if legacy_shell:
+        if selftest:
+            raise ValueError('interactive shell cannot run selftests')
+        args += ['--no-default-features', '--features', 'legacy-desktop']
+    elif selftest:
         args += ['--features', 'selftest']
     if profile == 'release':
         args.append('--release')

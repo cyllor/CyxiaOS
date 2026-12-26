@@ -98,6 +98,17 @@ impl<'call> VerifiedSpan<'call> {
         length: usize,
         write: bool,
     ) -> Result<Self, i64> {
+        Self::verify_signed_ipc(caller, address, length, write).map_err(|_| EFAULT)
+    }
+
+    // Nonblocking IPC can retry a busy frame ledger before reserving any
+    // queue state. Other services retain their original error contract.
+    pub(super) fn verify_signed_ipc(
+        caller: &'call SignedCaller,
+        address: u64,
+        length: usize,
+        write: bool,
+    ) -> Result<Self, i64> {
         if !caller.registered() {
             return Err(EFAULT);
         }
@@ -237,9 +248,16 @@ impl<'call> VerifiedSpan<'call> {
         if !root_matches
             || physical < cyxia_platform_virt::ENTRY
             || end > cyxia_platform_virt::KERNEL_POOL_END
-            || !frames::statically_pinned_control_span(physical..end)
         {
             return Err(EFAULT);
+        }
+        match frames::statically_pinned_control_span(physical..end) {
+            Ok(true) => {}
+            #[cfg(cyxia_startup_catalog)]
+            Err(Error::Busy) if matches!(origin, Origin::Signed(_)) => {
+                return Err(cyxia_kernel_core::control_plane::control_rpc_v1::Error::Again as i64);
+            },
+            _ => return Err(EFAULT),
         }
         Ok(Self {
             physical,

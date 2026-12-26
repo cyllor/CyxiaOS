@@ -242,7 +242,7 @@ impl BootInventory {
     /// A lifecycle task needs the complete EL0 context save format. Only
     /// a sealed, online CPU with all required features is a placement option.
     /// No slot on its own grants access to the role or the writer's tables.
-    #[cfg(feature = "unified-cpu-pool")]
+    #[cfg(any(feature = "unified-cpu-pool", feature = "v040-role-handoff"))]
     pub(crate) fn context_mask(&self) -> u64 {
         let view = self.published.load(Ordering::Acquire);
         view & (view >> 8) & ((1 << CPU_CAPACITY) - 1)

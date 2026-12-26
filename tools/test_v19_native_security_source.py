@@ -608,7 +608,7 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertEqual(features["default"],
                          ["v0199-local-native", "v020-production", "v0303-realtime",
                           "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial",
-                          "v040-cap-validate-native-gate-trial"])
+                          "v040-cap-validate-native-gate-trial", "v040-role-handoff"])
         enabled = set()
         pending = list(features["default"])
         while pending:

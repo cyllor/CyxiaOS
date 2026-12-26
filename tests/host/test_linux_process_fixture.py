@@ -570,7 +570,8 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     fail_shutdown=False, fail_stop=False, short_terminal=False,
                     stopped_read_delay=0.0, initial_qmp_deadline=None,
                     inline_response=None, inline_error=None, live_report=None,
-                    stopped_report=None, inline_delay=0.0, business_observations=False):
+                    stopped_report=None, inline_delay=0.0, business_observations=False,
+                    role_observations=False):
         if software_fault:
             parsed, symbols, stack_name = TerminalStackTests.layout()
         else:
@@ -581,6 +582,10 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         if business_observations:
             for name, offset, size in ((business_name, 0xA000, 256),
                                         (fixture.BUSINESS_RETIRE_REASON_SYMBOL, 0xA100, 32)):
+                symbols[name] = {"va": base["va"] + offset, "pa": base["pa"] + offset, "size": size}
+        if role_observations:
+            for name, offset, size in (("V040_ROLE_FAILURE", 0xB000, 32),
+                                       ("V040_ROLE_HANDOFF", 0xB100, 280)):
                 symbols[name] = {"va": base["va"] + offset, "pa": base["pa"] + offset, "size": size}
         if budget_trace is not None:
             extent = len(budget_trace)
@@ -770,6 +775,28 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         successful, _, _ = self.run_fixture([control], business_observations=True)
         self.assertEqual(successful["status"], "PASS")
         self.assertNotIn("failure_business_observations", successful)
+        self.assertFalse(any(name in names for _, name, *_ in self.last_qmp_attempts))
+
+    def test_role_observations_only_after_failure_without_new_allowance(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP g=1 o=0 a=f u=0\n")
+        baseline, _, _ = self.run_fixture([panic])
+        result, commands, elapsed = self.run_fixture([panic], role_observations=True)
+        for key in ("status", "error", "terminal_failure"):
+            self.assertEqual(result[key], baseline[key])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["failure_role_observation_errors"], {})
+        names = [fixture.ROLE_FAILURE_FILE, fixture.ROLE_HANDOFF_FILE]
+        reads = [(name, deadline, running) for command, name, deadline, _, running
+                 in self.last_qmp_attempts if command == "pmemsave" and name in names]
+        self.assertEqual(reads, [(name, elapsed + 5.0, False) for name in names])
+        for record in result["failure_role_observations"].values():
+            self.assertTrue(record["complete"])
+            self.assertFalse(record["observation"]["recorded"])
+        self.assertNotIn("cont", [command for command, _ in commands])
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        successful, _, _ = self.run_fixture([control], role_observations=True)
+        self.assertEqual(successful["status"], "PASS")
+        self.assertNotIn("failure_role_observations", successful)
         self.assertFalse(any(name in names for _, name, *_ in self.last_qmp_attempts))
 
     @staticmethod
@@ -1421,6 +1448,111 @@ class BusinessFailureOptionalCaptureTests(unittest.TestCase):
                 self.assertEqual(evidence["sha256"], sha256(raw).hexdigest())
                 self.assertNotIn("observation", evidence)
                 self.assertIn(fixture.BUSINESS_RECEIPT_DETAIL_SYMBOL, errors)
+
+
+class RoleHandoffCaptureTests(unittest.TestCase):
+    FAILURE = "V040_ROLE_FAILURE"
+    HANDOFF = "V040_ROLE_HANDOFF"
+
+    @staticmethod
+    def inputs():
+        fail = struct.pack("<4Q", 0, 5, 0, 0)
+        count = struct.pack("<35Q", *range(1, 36))
+        return fail, count
+
+    def test_role_failure_is_per_slot_reason_not_first_fault_proof(self):
+        fail, _ = self.inputs()
+        result = fixture.decode_role_failure_observation(fail)
+        self.assertFalse(result["authoritative"])
+        self.assertFalse(result["first_fault_proof"])
+        self.assertTrue(result["recorded"])
+        self.assertEqual(result["rows"][1], {"cpu_slot": 1, "reason_word": 5, "label": "Gate"})
+        self.assertEqual(result["rows"][0]["label"], "UNRECORDED")
+        self.assertFalse(fixture.decode_role_failure_observation(bytes(32))["recorded"])
+        with self.assertRaises(ValueError):
+            fixture.decode_role_failure_observation(struct.pack("<4Q", 0, 7, 0, 0))
+
+    def test_role_handoff_raw_array_no_consistency_or_runtime_claim(self):
+        _, counts = self.inputs()
+        result = fixture.decode_role_handoff_observation(counts)
+        self.assertFalse(result["authoritative"])
+        self.assertFalse(result["consistent_snapshot_proof"])
+        self.assertFalse(result["role_handoff_or_qualification_proof"])
+        self.assertEqual(result["raw_words"], list(range(1, 36)))
+        self.assertEqual(result["published_offers"], 1)
+        self.assertEqual(result["architectural_entries_by_slot"], [5, 6, 7, 8])
+        self.assertEqual(result["architectural_captures_by_slot"], [9, 10, 11, 12])
+        self.assertEqual(result["settled_actor_cpu_ns_by_slot"], [13, 14, 15, 16])
+        self.assertEqual(result["local_settled_grants"], 21)
+        self.assertEqual(result["remote_context_grants_by_slot"], [22, 23, 24, 25])
+        self.assertEqual(result["remote_returns_by_slot"], [26, 27, 28, 29])
+        self.assertEqual(result["successful_nonempty_sends_by_slot"], [30, 31, 32, 33])
+        self.assertEqual(result["remote_preflight_denials"], 34)
+        self.assertFalse(fixture.decode_role_handoff_observation(bytes(280))["recorded"])
+        for fn, extent in ((fixture.decode_role_failure_observation, 31),
+                           (fixture.decode_role_handoff_observation, 279)):
+            with self.assertRaises(ValueError):
+                fn(bytes(extent))
+
+    def capture(self, *, missing=None, fail_flags=6, fail_extent=32,
+                fail_offset=0xB000, short_handoff=False, bad_failure=False):
+        parsed, _ = TerminalDiagnosticTests.layout()
+        load = parsed["segments"][0]
+        same_va = load["va"]
+        same_pa = load["pa"]
+        # Separate loads to prove failure record rejection cannot hide handoff.
+        parsed["segments"] = [
+            {**load, "mem": 0xB100, "flags": fail_flags},
+            {**load, "va": same_va + 0xB100, "pa": same_pa + 0xB100, "mem": 0xF00},
+        ]
+        calls = []
+        fail, handoff = self.inputs()
+        if bad_failure:
+            fail = struct.pack("<4Q", 0, 99, 0, 0)
+        def lookup(elf, name, loads):
+            if missing == name:
+                raise ValueError("missing symbol " + name)
+            offset = fail_offset if name == self.FAILURE else 0xB200
+            return {"va": same_va + offset, "pa": same_pa + offset,
+                    "size": fail_extent if name == self.FAILURE else 280}
+        def read(filename, mapped):
+            calls.append(filename)
+            if filename == fixture.ROLE_FAILURE_FILE:
+                return fail
+            return handoff[:-8] if short_handoff else handoff
+        with patch.object(fixture, "symbol", side_effect=lookup):
+            observations, errors = fixture.capture_failure_role_observations(
+                b"exact-role-elf", parsed, read)
+        return observations, errors, calls
+
+    def test_independent_optional_bounds_and_malformed_prefix(self):
+        obs, errors, calls = self.capture()
+        self.assertEqual(errors, {})
+        self.assertEqual(calls, [fixture.ROLE_FAILURE_FILE, fixture.ROLE_HANDOFF_FILE])
+        fail, handoff = self.inputs()
+        self.assertEqual(obs[self.FAILURE]["sha256"], sha256(fail).hexdigest())
+        self.assertEqual(obs[self.HANDOFF]["sha256"], sha256(handoff).hexdigest())
+        for record in obs.values():
+            self.assertTrue(record["complete"])
+            self.assertFalse(record["authoritative"])
+            self.assertEqual(record["elf_sha256"], sha256(b"exact-role-elf").hexdigest())
+        for kw in ({"fail_flags": 4}, {"fail_extent": 24}, {"fail_offset": 0xB001}):
+            with self.subTest(kw=kw):
+                obs, errors, calls = self.capture(**kw)
+                self.assertIn(self.FAILURE, errors)
+                self.assertNotIn(self.FAILURE, obs)
+                self.assertEqual(calls, [fixture.ROLE_HANDOFF_FILE])
+                self.assertTrue(obs[self.HANDOFF]["complete"])
+        obs, errors, calls = self.capture(missing=self.FAILURE)
+        self.assertEqual(obs[self.FAILURE]["capture_status"], "NOT_LINKED_IN_EXACT_ELF")
+        self.assertEqual(errors, {})
+        self.assertEqual(calls, [fixture.ROLE_HANDOFF_FILE])
+        obs, errors, calls = self.capture(bad_failure=True, short_handoff=True)
+        self.assertEqual(set(errors), {self.FAILURE, self.HANDOFF})
+        self.assertTrue(obs[self.FAILURE]["complete"])
+        self.assertFalse(obs[self.HANDOFF]["complete"])
+        self.assertNotIn("observation", obs[self.FAILURE])
+        self.assertNotIn("observation", obs[self.HANDOFF])
 
 
 if __name__ == "__main__":

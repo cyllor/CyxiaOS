@@ -2814,7 +2814,6 @@ impl Scheduler {
         required_ns: u64,
         headroom_ns: u64,
     ) -> Result<Option<ControlCredit>, Error> {
-        let profile = self.profile;
         if cpu >= 64
             || layout.generation == 0
             || layout.healthy_mask & (1u64 << cpu) == 0
@@ -2822,6 +2821,82 @@ impl Scheduler {
         {
             return Err(Error::Auth);
         }
+        self.prepay_control(cpu, layout, now, required_ns, headroom_ns)
+    }
+
+    /// A sublimit on existing physical control supply. An unmaterialized
+    /// child or FILE reservation must never become extra role credit.
+    #[cfg(feature = "unified-cpu-pool")]
+    pub const WORKER_ROLE_LIMIT_NS: u64 = 2_000_000;
+
+    /// Project the aligned ledger without rolling it. Paired completion
+    /// charges and late control carry conservatively reduce the amount
+    /// available to roles. No time sample can release an outstanding credit.
+    #[cfg(feature = "unified-cpu-pool")]
+    pub fn worker_role_remaining_ns(&self, cpu: usize, now: u64) -> Result<u64, Error> {
+        let c = self.cpus.get(cpu).ok_or(Error::Range)?;
+        if c.credit.is_some() || c.completion.is_some() || self.recovery_cpu_blocked(cpu) {
+            return Err(Error::Busy);
+        }
+        if c.quarantine_generation != 0 {
+            return Err(Error::NotReady);
+        }
+        if now < self.last_now {
+            return Err(Error::Stale);
+        }
+        let window = now / self.profile.window_ns();
+        let mut spent = if c.window == window {
+            c.control_spent
+        } else {
+            0
+        };
+        if c.carry_window == window {
+            spent = spent.saturating_add(c.carry_control_spent);
+        }
+        Ok(Self::WORKER_ROLE_LIMIT_NS
+            .min(self.profile.control_budget_ns())
+            .saturating_sub(spent))
+    }
+
+    /// A fixed GENERAL worker may temporarily lend its execution permit
+    /// to a signed role. The caller holds the actual worker permit through
+    /// complete_control. The real business layout and root stay installed.
+    /// No mobile, RT or domain reservation can be reinterpreted as supply.
+    #[cfg(feature = "unified-cpu-pool")]
+    pub fn reserve_worker_role(
+        &mut self,
+        cpu: usize,
+        root: ObjectKey,
+        layout: CpuLayout,
+        now: u64,
+        required_ns: u64,
+        headroom_ns: u64,
+    ) -> Result<Option<ControlCredit>, Error> {
+        if cpu == 0 || !layout.permits(cpu) || layout.generation != root.generation {
+            return Err(Error::Auth);
+        }
+        let spec = self.live_thread_spec(root)?;
+        if usize::from(spec.cpu) != cpu || spec.allowed_mask != 1 << cpu {
+            return Err(Error::Auth);
+        }
+        if self.domain.is_some() || self.home_threads(cpu).any(|t| t.realtime.is_some()) {
+            return Err(Error::Unsupported);
+        }
+        if required_ns > self.worker_role_remaining_ns(cpu, now)? {
+            return Ok(None);
+        }
+        self.prepay_control(cpu, layout, now, required_ns, headroom_ns)
+    }
+
+    fn prepay_control(
+        &mut self,
+        cpu: usize,
+        layout: CpuLayout,
+        now: u64,
+        required_ns: u64,
+        headroom_ns: u64,
+    ) -> Result<Option<ControlCredit>, Error> {
+        let profile = self.profile;
         self.check_recovery_floor(cpu, layout.generation)?;
         if required_ns == 0
             || required_ns > profile.control_budget_ns()

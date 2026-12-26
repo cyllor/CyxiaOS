@@ -181,6 +181,15 @@ impl State {
             page_retirement: None,
         }
     }
+    /// The scheduler applies this gate to every real thread before root entry.
+    /// While an RW/NX scope is open, only that protected writer can execute
+    /// static code. All JIT pages remain NX even for that writer.
+    pub(super) fn allows_entry(&self, thread: Identity) -> bool {
+        !self.closed && self.stopping.is_none()
+            && self.pending.is_none() && self.retirement.is_none()
+            && (!self.writable || self.writer == Some(thread))
+    }
+
     fn writer_matches(&self, request: Request) -> bool {
         self.writable && self.writer == Some(request.writer)
             && self.ticket == request.ticket && request.session_id == self.ticket.session_id
@@ -201,13 +210,8 @@ impl Vm<'_> {
         self.header.jit.retirement.is_some()
     }
 
-    /// The scheduler applies this gate to every real thread before root entry.
-    /// While an RW/NX scope is open, only that protected writer can execute
-    /// static code. All JIT pages remain NX even for that writer.
     pub(in super::super) fn jit_allows_entry(&self, thread: Identity) -> bool {
-        !self.header.jit.closed && self.header.jit.stopping.is_none()
-            && self.header.jit.pending.is_none() && self.header.jit.retirement.is_none()
-            && (!self.header.jit.writable || self.header.jit.writer == Some(thread))
+        self.header.jit.allows_entry(thread)
     }
 
     /// Exec may rotate the protected session only after all code and writer

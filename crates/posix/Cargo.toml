@@ -28,6 +28,7 @@ full-os = ["large-memory", "cyxia-ai-fs/full-os"]
 # count (see usermem::MAX_PROCESSES). Builds on full-os; the demo and existing
 # full-os builds are unchanged because this feature is opt-in and new.
 cosmic-session = ["full-os"]
+fusion-display-64m = ["browser-wayland-session", "cosmic-session"]
 # Versioned applet FD/object metadata; old large-memory/full-os/session limits remain.
 cosmic-applets-v1 = ["cosmic-session"]
 cosmic-notifications-applet-v1 = ["cosmic-applets-v1"]

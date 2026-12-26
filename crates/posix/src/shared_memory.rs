@@ -11,7 +11,14 @@ const DESKTOP_CHROME: bool = cfg!(all(
     feature = "browser-wayland-session",
     feature = "cosmic-session"
 ));
-pub const BACKING_PAGES: usize = if DESKTOP_CHROME { 8192 } else { PAGES };
+// A live resize keeps old surfaces until the compositor releases them.
+pub const BACKING_PAGES: usize = if cfg!(feature = "fusion-display-64m") {
+    16_384
+} else if DESKTOP_CHROME {
+    8192
+} else {
+    PAGES
+};
 // The compositor referral and simultaneous GPU resize can exhaust 96
 // metadata slots even when pages are available. Keep the same page pool.
 pub const OBJECTS: usize = if DESKTOP_CHROME {
@@ -777,6 +784,35 @@ mod tests {
         b.resize(h, 1, &mut batch).unwrap();
         b.add_seals(h, SEAL_SEAL).unwrap();
         assert_eq!(b.add_seals(h, 0), Err(Errno::Perm));
+    }
+    #[cfg(feature = "fusion-display-64m")]
+    #[test]
+    fn fusion_resize_keeps_old_surfaces_until_release() {
+        let mut b = Backings::new();
+        let mut batch = Batch::new();
+        // Fill the former 32 MiB budget with mapped buffers whose FDs closed.
+        let mut old = [0; 4];
+        for h in &mut old {
+            *h = b.create(false).unwrap();
+            let size = OBJECT_PAGES * PAGE_SIZE;
+            b.resize(*h, size, &mut batch).unwrap();
+            b.hold_mapping(*h, 0, size, true).unwrap();
+            b.close_description(*h, &mut batch).unwrap();
+        }
+        let before = b.free_pages();
+        for size in [2_097_152, 2_703_360] {
+            let h = b.create(false).unwrap();
+            b.resize(h, size, &mut batch).unwrap();
+            b.hold_mapping(h, 0, size, true).unwrap();
+            b.close_description(h, &mut batch).unwrap();
+            assert_eq!(b.free_pages(), before - size.div_ceil(PAGE_SIZE));
+            b.drop_mapping(h, true, &mut batch).unwrap();
+            assert_eq!(b.free_pages(), before);
+        }
+        for h in old {
+            b.drop_mapping(h, true, &mut batch).unwrap();
+        }
+        assert_eq!(b.free_pages(), BACKING_PAGES);
     }
     #[test]
     fn exhausted_pool_bad_ranges_and_stale_handles_are_atomic() {

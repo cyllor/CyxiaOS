@@ -73,6 +73,41 @@ CASES = r"""
             (key, context)
         }
         #[test]
+        fn pool_fault_cost_enter_stop_does_not_project_sparse_state() {
+            let mut pool = fault_cost_pool();
+            let key = pool.root_key();
+            let stale = pool.cost_stale_key();
+            let before = pool.with_space(key, |vm| vm.usage()).unwrap();
+            assert_eq!(pool.with_execution(stale, |_| Ok(())), Err(Errno::Stale));
+            let original = OWNER_CONTEXT.with(|c| c.borrow_mut().take());
+            assert_eq!(pool.with_execution(key, |_| Ok(())), Err(Errno::Auth));
+            let (binding, cpu, epoch) = original.unwrap();
+            // Matching actor and ASID cannot authorize a different incarnation.
+            let reused = OwnerBinding::new(binding.subject(), binding.frames(),
+                binding.root_pa(), binding.asid(), binding.asid_generation() + 1).unwrap();
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = Some((reused, cpu, epoch)));
+            assert_eq!(pool.with_execution(key, |_| Ok(())), Err(Errno::Stale));
+            OWNER_CONTEXT.with(|c| *c.borrow_mut() = original);
+            crate::sparse_row_cost::reset();
+            pool.with_execution(key, |vm| {
+                assert!(vm.jit_allows_entry(SPACE.actor));
+                assert_eq!(vm.observe_enter(cpu, epoch + 1), Err(SvcError::Unauthorized));
+                assert_eq!(vm.observe_enter(cpu + 1, epoch), Err(SvcError::Unauthorized));
+                vm.observe_enter(cpu, epoch).unwrap();
+                Ok(())
+            }).unwrap();
+            pool.with_execution(key, |vm| {
+                assert_eq!(vm.observe_stopped(cpu, epoch + 1), Err(SvcError::Unauthorized));
+                vm.observe_stopped(cpu, epoch).unwrap();
+                Ok(())
+            }).unwrap();
+            stop_requests::simulated_complete_user_return(binding, epoch);
+            let visits = crate::sparse_row_cost::total();
+            println!("pool_execution rows={visits} capacity={SPARSE_PAGE_SLOTS}");
+            assert_eq!(visits, 0);
+            assert_eq!(pool.with_space(key, |vm| vm.usage()), Ok(before));
+        }
+        #[test]
         fn pool_fault_cost_first_touch_separates_reservation_from_commit_and_make() {
             let mut pool = fault_cost_pool();
             let (key, context) = fault_cost_prepare(&mut pool);
@@ -339,7 +374,8 @@ def source(directory):
     methods = ("fn index(&self, key:", "fn header(", "pub(in super::super) fn space(",
                "pub(in super::super) const fn root_key(",
                "fn stored_usage(", "fn completion_debt(", "fn withheld_pages(",
-               "fn table_promises(", "pub(in super::super) fn with_space<T>")
+               "fn table_promises(", "fn with_bound<T>", "pub(in super::super) fn with_execution<T>",
+               "pub(in super::super) fn with_space<T>")
     bodies = "\n".join(block(pool, marker) for marker in methods)
     bodies = bodies.replace("pub(in super::super)", "pub(super)")
     actual = actual.replace("        // Only final storage", "        impl VmPool {\n" + bodies + "\n}\n" + POOL_FIXTURE + "\n        // Only final storage", 1)

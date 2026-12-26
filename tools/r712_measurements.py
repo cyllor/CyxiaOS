@@ -30,6 +30,8 @@ OUTCOMES = {"REJECTED", "FAILED", "CANCELLED", "TIMEOUT", "PARTIAL", "UNKNOWN", 
 # Local OFF periodic fixture rebuilt with compile_periodic_business(1_000_000, 500_000_000).
 PERIODIC_SOURCE = "cd0eba1a37c862506765e208bdad64d0bd491612e05405329ad15225cebc8ddf"
 PERIODIC_IMAGE = "f084c2afc92d312eff2f3b78b18c3965e53675749f836352c3a347451fb34deb"
+ABSOLUTE_SOURCE = "523abd237f528abf101f935fd21e969ad1e1364affb0f3de2b02138788197027"
+ABSOLUTE_IMAGE = "c9b543a09815cdec6ddcd9c7244a9070df85d3be192fa7a5e8b37b1b9bbc93c5"
 
 
 @lru_cache(maxsize=1)
@@ -431,6 +433,12 @@ def periodic_observations(root):
     capture = root / "capture"
     report = parse((capture / "run.json").read_bytes())
     plan = parse((root / "plan.json").read_bytes())
+    # Older plans predate the explicit pacing field. They must still match
+    # the original relative fixture, never the new phase-locked program.
+    pacing = plan.get("pacing", "relative")
+    require(pacing in ("relative", "absolute"), "unregistered pacing")
+    source_id, image_id = ((ABSOLUTE_SOURCE, ABSOLUTE_IMAGE) if pacing == "absolute"
+                           else (PERIODIC_SOURCE, PERIODIC_IMAGE))
     require(report["case"] == "periodic" and report["control_plane_contract"] == "off"
             and report["formal_verdict"] is False and report["status"] in ("OBSERVED", "FAIL")
             and report["darwin_diagnostic"] is True
@@ -439,18 +447,19 @@ def periodic_observations(root):
             and plan["control_plane"] == "off" and plan["formal_verdict"] is False
             and plan["kernel_sha256"] == report["kernel_sha256"]
             and plan["qemu"]["binary_sha256"] == report["qemu_sha256"]
-            and plan["build"]["source_sha256"] == PERIODIC_SOURCE
-            and plan["build"]["package_sha256"] == PERIODIC_IMAGE, "periodic plan mismatch")
+            and plan["build"]["source_sha256"] == source_id
+            and plan["build"]["package_sha256"] == image_id, "periodic plan mismatch")
     image = (root / "business-package.elf").read_bytes()
     kernel = (root / "kernel.elf").read_bytes()
-    require(native.digest(root / "business.rs") == PERIODIC_SOURCE and sha256(image).hexdigest() == PERIODIC_IMAGE
+    require(native.digest(root / "business.rs") == source_id and sha256(image).hexdigest() == image_id
             and image in kernel and sha256(kernel).hexdigest() == report["kernel_sha256"], "periodic code mismatch")
     serial = (capture / "serial.bin").read_bytes()
     require(sha256(serial).hexdigest() == report["serial_sha256"], "periodic UART mismatch")
     if report["status"] == "FAIL":
         # There may be no stopped snapshot, even when progress was seen on the UART.
         result = uart_observations(serial) if serial else dict(BOUNDARY, status="NOT_MEASURABLE", missing=["UART"])
-        result.update(variant="B02:CPU", kernel_sha256=report["kernel_sha256"], workload_sha256=PERIODIC_IMAGE,
+        result.update(variant="B02:CPU", pacing=pacing, source_sha256=source_id,
+                      kernel_sha256=report["kernel_sha256"], workload_sha256=image_id,
                       producer_status=report["status"], producer_error=report.get("error"))
         result["missing"].append("completed_capture")
         return result
@@ -474,11 +483,11 @@ def periodic_observations(root):
                for slot, data in probes.items()}
     ordinary = {slot: row for slot, row in checked.items() if slot != native.RT_PROBE_SLOT}
     result = uart_observations(serial)
-    result.update(variant="B02:CPU", producer_status=report["status"],
+    result.update(variant="B02:CPU", pacing=pacing, producer_status=report["status"],
                   scope="local concurrent signed periodic RT_SOFT and GENERAL",
                   topology=topology, qemu_sha256=report["qemu_sha256"], trace_loss=trace["trace_loss"],
-                  epoch=trace["epoch"], kernel_sha256=report["kernel_sha256"], workload_sha256=PERIODIC_IMAGE,
-                  source_sha256=PERIODIC_SOURCE, probe_sha256=report["probe_sha256"], qmp_sha256=report["qmp_sha256"],
+                  epoch=trace["epoch"], kernel_sha256=report["kernel_sha256"], workload_sha256=image_id,
+                  source_sha256=source_id, probe_sha256=report["probe_sha256"], qmp_sha256=report["qmp_sha256"],
                   rt_readback=checked[native.RT_PROBE_SLOT], completed_rt_jobs=trace["completed_jobs"],
                   ordinary_progress=trace["ordinary_progress"],
                   ordinary=dict(readbacks=ordinary, latest_sums_checked=len(ordinary), correct_per_second=None,
@@ -497,6 +506,10 @@ def m1_observations(path):
             and raw["status"] in ("PASS", "FAIL"), "not a G04 readback")
     probes = raw.get("probes", {})
     slots = {"0", "1", "2", "3"}
+    if "stopped_readback" in raw:
+        require(raw["stopped_readback"] is True or
+                (raw["stopped_readback"] is False and raw["status"] == "FAIL" and not probes),
+                "unconfirmed M1 readback reported as complete")
     require(set(probes) <= slots and (raw["status"] == "FAIL" or set(probes) == slots), "wrong root set")
     if probes:
         require(raw["model_sha256"] == sha256(m1.MODEL.read_bytes()).hexdigest()
@@ -507,10 +520,20 @@ def m1_observations(path):
         blob = path.with_name(f"root-{key}.bin").read_bytes()
         decoded = m1.probe(blob, key)
         require(json.dumps(decoded, sort_keys=True) == json.dumps(row, sort_keys=True), "readback mismatch")
+        start, end = decoded["start_ns"], decoded["inference_end_ns"]
+        resumed, done = decoded["resumed_ns"], decoded["done_ns"]
+        # The signed fixture requests Sleep(end + 2 ms). No probe records
+        # when the SVC actually blocked or whether it was already overdue.
+        target = end + 2_000_000
+        pacing = (dict(planned_sleeps=5, period_ns=100_000_000, offset_ns=5_000_000, actual_wait_ns=None)
+                  if key == "3" else None)
         roots[key] = dict(correct=decoded["correct"], readback_sha256=sha256(blob).hexdigest(),
-                          predictions=decoded["predictions"],
-                          inference_wall_ns=decoded["inference_end_ns"] - decoded["start_ns"],
-                          through_wake_wall_ns=decoded["resumed_ns"] - decoded["start_ns"])
+                          predictions=decoded["predictions"], model_cpu_ns=None, file_pacing=pacing,
+                          load_and_batch_wall_ns=end - start, sleep_target_ns=target,
+                          batch_end_to_resumed_wall_ns=resumed - end, resumed_after_target_ns=resumed - target,
+                          resumed_to_done_wall_ns=done - resumed, start_to_done_wall_ns=done - start,
+                          # Keep these original inclusive fields for existing consumers.
+                          inference_wall_ns=end - start, through_wake_wall_ns=resumed - start)
     # A failed boot can leave QMP samples taken before the final stop. Never add them to the denominator.
     unconfirmed = {}
     if raw["status"] == "FAIL" and raw.get("model_sha256") == sha256(m1.MODEL.read_bytes()).hexdigest():
@@ -527,7 +550,9 @@ def m1_observations(path):
                 producer_status=raw["status"], producer_error=raw.get("error"), kernel_sha256=raw.get("kernel_sha256"),
                 qemu_sha256=raw.get("qemu_sha256"), model_sha256=raw.get("model_sha256"),
                 input_sha256=raw.get("workload", {}).get("input_sha256"), package_sha256=raw.get("package_sha256"),
-                missing=["concurrent_rt", "rt.supply", "ordinary_cpu_ns", "clock_error_bound"], roots=roots,
+                missing=["concurrent_rt", "rt.supply", "ordinary_cpu_ns", "clock_error_bound",
+                         "model_cpu_ns", "file_pacing.actual_wait_ns"], roots=roots,
+                stopped_readback=raw.get("stopped_readback"),
                 unconfirmed_readbacks=unconfirmed, observed=len(roots), unobserved=4 - len(roots),
                 correct=sum(row["correct"] for row in roots.values()))
 

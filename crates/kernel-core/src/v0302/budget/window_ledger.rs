@@ -88,11 +88,34 @@ impl WindowKey {
     pub fn follows(self, previous: Self) -> bool {
         self.window_id != previous.window_id
             && self.start_ns == previous.end_ns
-            && self.clock_ref == previous.clock_ref
+            && self.same_scope(previous)
+    }
+
+    fn same_scope(self, previous: Self) -> bool {
+        self.clock_ref == previous.clock_ref
             && self.clock_generation == previous.clock_generation
             && self.domain == previous.domain
             && self.class == previous.class
             && self.ancestor == previous.ancestor
+    }
+
+    /// A gap between two validated, fixed-period accounts. Both the time
+    /// span and sequence must describe the same number of complete periods.
+    /// This checks identity only; it never certifies service in the gap.
+    pub fn resumes_after_gap(self, previous: Self) -> bool {
+        let Some(width) = previous.end_ns.checked_sub(previous.start_ns) else {
+            return false;
+        };
+        width != 0
+            && self.same_scope(previous)
+            && self.start_ns > previous.end_ns
+            && previous.start_ns.is_multiple_of(width)
+            && self.end_ns.checked_sub(self.start_ns) == Some(width)
+            && self
+                .window_id
+                .checked_sub(previous.window_id)
+                .and_then(|periods| periods.checked_mul(width))
+                == Some(self.start_ns - previous.start_ns)
     }
 
     /// Reject an incomplete or malformed window identity.
@@ -417,6 +440,36 @@ impl WindowLedger<1> {
         if !to.follows(from) {
             return Err(WindowError::ScopeMismatch);
         }
+        self.move_partition(from, next, to, promised, active)
+    }
+
+    /// Resume only the complete inactive P of a quiescent fixed-period
+    /// scheduler. The caller has fenced new service since expiry and owns a
+    /// fresh attestation for `to`. Neither time nor skipped periods mint U.
+    /// Active service and custody cannot cross a gap by this operation.
+    pub fn resume_promised(
+        &mut self,
+        from: WindowKey,
+        next: &mut Self,
+        to: WindowKey,
+        promised: u64,
+    ) -> Result<(), WindowError> {
+        from.validate()?;
+        to.validate()?;
+        if !to.resumes_after_gap(from) {
+            return Err(WindowError::ScopeMismatch);
+        }
+        self.move_partition(from, next, to, promised, 0)
+    }
+
+    fn move_partition(
+        &mut self,
+        from: WindowKey,
+        next: &mut Self,
+        to: WindowKey,
+        promised: u64,
+        active: u64,
+    ) -> Result<(), WindowError> {
         let amount = promised.checked_add(active).ok_or(WindowError::Overflow)?;
         let mut old = self.account(from).ok_or(WindowError::UnknownWindow)?;
         old.check()?;

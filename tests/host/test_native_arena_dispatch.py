@@ -45,7 +45,7 @@ class NativeArenaDispatchTests(unittest.TestCase):
         early_drop = actual.replace("    finish(|group| {", "    drop(active);\n    finish(|group| {", 1)
         early_drop = early_drop.replace("    drop(active);\n    let _active", "    let _active")
         missing_capture = actual.replace(
-            "            group.runtime_vm_call(space, |view| view.observe_stopped(cpu, generation).map_err(service_errno))?;",
+            "            group.vm.with_execution(as_key, |view| view.observe_stopped(cpu, generation).map_err(service_errno))?;",
             "            // negative control: omit the actual VM stop capture")
         variants = (
             ("actual", actual, (

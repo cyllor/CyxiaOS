@@ -696,3 +696,76 @@ fn exact_service_handoff_preserves_old_consumption_and_deficit_without_fresh_gra
         Err(WindowError::InsufficientUnconsumed)
     );
 }
+
+#[test]
+fn gap_resumption_binds_scope_and_sequence_and_never_moves_active_work() {
+    let from = WindowKey {
+        start_ns: 0,
+        end_ns: 1000,
+        ..key(1)
+    };
+    let to = WindowKey {
+        start_ns: 2000,
+        end_ns: 3000,
+        ..key(3)
+    };
+    let make = |w: WindowKey| {
+        let mut l = WindowLedger::<1>::new(10, w.window_id);
+        l.register_window(w, WindowSupply::guaranteed(10, 10))
+            .unwrap();
+        l
+    };
+    let mut old = make(from);
+    old.admit(from, 10).unwrap();
+    let before = old.account(from);
+    for wrong in [
+        WindowKey { window_id: 2, ..to },
+        WindowKey {
+            window_id: u64::MAX,
+            ..to
+        },
+        WindowKey {
+            start_ns: 2001,
+            end_ns: 3001,
+            ..to
+        },
+        WindowKey { end_ns: 3001, ..to },
+        WindowKey {
+            clock_generation: NonZeroU64::new(8),
+            ..to
+        },
+        WindowKey {
+            clock_ref: 33,
+            ..to
+        },
+        WindowKey { domain: 1, ..to },
+        WindowKey { class: 1, ..to },
+        WindowKey { ancestor: 1, ..to },
+    ] {
+        let mut next = make(wrong);
+        assert_eq!(
+            old.resume_promised(from, &mut next, wrong, 10),
+            Err(WindowError::ScopeMismatch)
+        );
+        assert_eq!(old.account(from), before);
+        assert!(next.account(wrong).unwrap().is_fresh());
+    }
+    let mut next = make(to);
+    assert_eq!(
+        old.transfer_promised(from, &mut next, to, 10),
+        Err(WindowError::ScopeMismatch)
+    );
+    old.activate(from, 2).unwrap();
+    assert_eq!(
+        old.resume_promised(from, &mut next, to, 8),
+        Err(WindowError::InvalidState)
+    );
+    old.consume(from, 2).unwrap();
+    let _receipt = old.quarantine(from, 2).unwrap();
+    assert_eq!(
+        old.resume_promised(from, &mut next, to, 8),
+        Err(WindowError::InvalidState)
+    );
+    assert_eq!(old.account(from).unwrap().custody(), 2);
+    assert!(next.account(to).unwrap().is_fresh());
+}

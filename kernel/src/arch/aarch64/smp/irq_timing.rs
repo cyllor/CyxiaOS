@@ -5,7 +5,7 @@ use core::arch::asm;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 use cyxia_arch_aarch64::timer;
 use cyxia_contracts::irq_handler_ticks_in_budget;
-#[cfg(not(feature = "prototype-runtime"))]
+#[cfg(not(any(feature = "prototype-runtime", feature = "fusion-resident")))]
 use cyxia_driver_gicv2::Gic;
 use cyxia_driver_gicv2::IrqAck;
 
@@ -22,10 +22,12 @@ pub struct Arrival {
 }
 
 #[cfg(not(feature = "prototype-runtime"))]
+#[cfg(not(feature = "fusion-resident"))]
 #[unsafe(no_mangle)]
 static CYXIA_GICC_IAR: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(not(feature = "prototype-runtime"))]
+#[cfg(not(feature = "fusion-resident"))]
 pub(super) fn register_iar(gic: &Gic) {
     CYXIA_GICC_IAR.store(gic.acknowledge_register() as u64, Ordering::Release);
 }
@@ -236,6 +238,9 @@ impl Timing {
                 // Before the handler reprograms the source. This earlier
                 // anchor includes delivery latency and the assembly prologue.
                 unsafe {
+                    #[cfg(feature = "fusion-resident")]
+                    asm!("mrs {}, cntv_cval_el0", out(reg) compare, options(nostack, preserves_flags));
+                    #[cfg(not(feature = "fusion-resident"))]
                     asm!("mrs {}, cntp_cval_el0", out(reg) compare, options(nostack, preserves_flags));
                 }
                 (u64::from(id), Some(compare))
@@ -262,6 +267,9 @@ impl Drop for Timing {
         // Drain EOIR and the completion event before taking the end sample.
         // Lower-EL IRQ samples also include publication of the captured frame.
         unsafe {
+            #[cfg(feature = "fusion-resident")]
+            asm!("dsb sy", "isb", "mrs {}, cntvct_el0", out(reg) completed, options(nostack, preserves_flags));
+            #[cfg(not(feature = "fusion-resident"))]
             asm!("dsb sy", "isb", "mrs {}, cntpct_el0", out(reg) completed, options(nostack, preserves_flags));
         }
         let frequency = u32::try_from(timer::frequency()).unwrap_or(0);

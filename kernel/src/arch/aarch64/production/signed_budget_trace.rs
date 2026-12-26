@@ -361,6 +361,12 @@ impl Trace {
         }
         for (cell, class) in header[14..20].iter().zip(CLASSES) {
             let mut debit = ledger.lifetime_spent(class);
+            // The prefix is a CPU0 PMU witness. A stopped worker's class
+            // charge is included only in the shared budget, never this PMU.
+            #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+            {
+                debit = debit.checked_sub(ledger.remote_lifetime_spent(class))?;
+            }
             if class == Class::Recovery {
                 debit -= self.opening_recovery;
             }

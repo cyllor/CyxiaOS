@@ -340,7 +340,7 @@ fn drive_context(
                     let child = group.vm.registration(child_key).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
                     let result = owner_context::with_registration(child, || {
                         let (_, cpu, generation) = owner_context::authorize(group.child.actor)?;
-                        group.vm.with_space(child_key, |view| Ok(view.observe_enter(cpu, generation)))
+                        group.vm.with_execution(child_key, |view| Ok(view.observe_enter(cpu, generation)))
                             .map_err(vm_service_error)?
                     });
                     match result {
@@ -411,7 +411,7 @@ fn drive_context(
             owner_context::with_registration(registration, || -> Result<(), SvcError> {
                 let (binding, cpu, generation) = owner_context::authorize(group.child.actor)?;
                 let child_key = group.vm.legacy_child_key().ok_or(SvcError::Stale)?;
-                group.vm.with_space(child_key, |view| Ok(view.observe_stopped(cpu, generation)))
+                group.vm.with_execution(child_key, |view| Ok(view.observe_stopped(cpu, generation)))
                     .map_err(vm_service_error)??;
                 stop_requests::returned(binding, generation, stopped.root_asid)
             })

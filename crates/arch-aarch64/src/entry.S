@@ -46,7 +46,17 @@ _start:
  ldr x0, =ram_l2
  orr x0, x0, #3
  ldr x1, =high_l1
+.if {fusion}
+ .if {ram_l2_high}
+ str x0, [x1, #2096] // 6 GiB, CPU0 COSMIC direct map
+ .else
+ // Fusion RAM starts 256 MiB into slot 258. In the normal root
+ // the copy window occupies only the first L2 entry of this slot.
+ str x0, [x1, #2064]
+ .endif
+.else
  str x0, [x1, #2056]
+.endif
 .if {el1_kaslr}
  ldr x2, =el1_kaslr_l2
  orr x2, x2, #3
@@ -111,9 +121,16 @@ _start:
  ldr x8, [x1, #2048]
  str x8, [x2, #2048]
  str x8, [x3, #2048]
+.if {fusion}
+ ldr x8, =ram_l2
+ orr x8, x8, #3
+ str x8, [x2, #2064]
+ str x8, [x3, #2064]
+.else
  ldr x8, [x1, #2056]
  str x8, [x2, #2056]
  str x8, [x3, #2056]
+.endif
  orr x8, x4, #3
  str x8, [x3, #2072]
  orr x8, x5, #3
@@ -138,10 +155,46 @@ _start:
  ldr x2, =ram_l2
  add x2, x2, #4096
  orr x2, x2, #3
+ .if {fusion}
+ str x2, [x0, #2104]
+ .else
  str x2, [x0, #2064]
+ .endif
 .endif
  // Device blocks, PXN + UXN, AF, AttrIndx 1. No normal-memory alias.
  ldr x0, =dev_l2
+.if {fusion}
+ // MADT GICD + GICR and the 3 MiB GOP framebuffer. Both device
+ // ranges are privileged and execute-never, outside the RAM alias.
+ ldr x1, =0x006000002c000405
+ str x1, [x0, #2816]
+ .if {session}
+ // MCFG buses 2/3 and Fusion PCI BARs. Device, EL1 only, NX.
+ ldr x1, =0x0060000040200405
+ str x1, [x0, #1040]
+ ldr x1, =0x006000003fc00405
+ str x1, [x0, #4080]
+ .if {fusion_net}
+ // Fusion E1000E ECAM bus 4 and 32-bit BAR0, privileged Device NX.
+ ldr x1, =0x0060000040400405
+ str x1, [x0, #1048]
+ ldr x1, =0x006000003fa00405
+ str x1, [x0, #4072]
+ .endif
+ .endif
+ ldr x1, =fusion_fb
+ orr x2, x1, #3
+ str x2, [x0, #1024]
+ add x2, x2, #4096
+ str x2, [x0, #1032]
+ ldr x2, =0x0060000070000407
+ mov x3, #768
+.Lfusion_fb:
+ str x2, [x1], #8
+ add x2, x2, #4096
+ subs x3, x3, #1
+ b.ne .Lfusion_fb
+.else
  ldr x1, ={gic_base}
  ldr x2, =0x0060000000000405
  orr x1, x1, x2
@@ -153,10 +206,19 @@ _start:
  ldr x1, =0x0a000000
  orr x1, x1, x2
  str x1, [x0, #640]
+.endif
  ldr x0, =ram_l2
+.if {fusion} && !{ram_l2_high}
+ add x0, x0, #1024
+ ldr x4, =__copy_window_l2
+ add x4, x4, #1024
+.endif
  ldr x1, =ram_l3
  mov x2, #{ram_table_count}
 5: orr x3, x1, #3
+.if {fusion} && !{ram_l2_high}
+ str x3, [x4], #8
+.endif
  str x3, [x0], #8
  add x1, x1, #4096
  subs x2, x2, #1
@@ -310,6 +372,9 @@ __window_maintenance_l3_end:
 __window_tables_ro_end:
 .endif
 dev_l2: .skip 4096
+.if {fusion}
+fusion_fb: .skip 8192
+.endif
 ram_l2: .skip {ram_l2_bytes}
 .global ram_l3
 ram_l3: .skip {ram_tables_bytes}

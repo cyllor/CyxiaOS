@@ -10,13 +10,21 @@ test = false
 bench = false
 
 [features]
+# VMware Fusion ARM64, single CPU, unsigned resident startup.
+# Isolated development image, never a fallback from signed or resident startup.
+# Explicit test-only InternetClient trial, requires the NSS/CJK browser medium.
+fusion-chromium-internet = ["fusion-e1000e", "v0303-cosmic-net-internet", "cyxia-posix/fusion-display-64m"]
+fusion-e1000e = ["fusion-cosmic", "cyxia-net-transport/icmp-echo-reply"]
+fusion-cosmic = ["v0303-desktop-chrome-hvf", "cyxia-platform-virt/fusion"]
+fusion-session = ["legacy-desktop", "cyxia-platform-virt/fusion", "cyxia-arch-aarch64/virtual-timer", "cyxia-arch-aarch64/software-pan"]
+fusion-resident = ["v020-production", "v0302-candidate", "cyxia-platform-virt/fusion", "cyxia-arch-aarch64/virtual-timer"]
 openssh-server = ["ported", "large-memory", "dep:cyxia-net-transport", "cyxia-net-transport/smoltcp", "cyxia-net-transport/udp", "cyxia-posix/inet-sockets"]
 # V0.20 canonical default: resident AArch64 startup.
 # With no deployment startup authority, it runs trusted read-only diagnostics.
 # The isolated fixed-CPU0 fixture stays reachable via
 # --no-default-features --features smp-selftest; the retired CPU0 desktop path
 # requires the explicit legacy-desktop feature.
-default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial"]
+default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial", "v040-role-handoff"]
 # Without smp-selftest this denotes the legacy-desktop reference profile.
 v0199-local-native = ["legacy-desktop"]
 selftest = ["legacy-desktop"]
@@ -190,6 +198,8 @@ v0303-control-table-trial = ["v0302-candidate"]
 # completion-supply eligibility-model dependency, and the W08 settlement
 # wake-route seam. Default off; no mask/CPU0/default gate change.
 unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]
+# Signed role handoff uses a per-worker physical reservation.
+v040-role-handoff = ["cyxia-kernel-core/v040-role-handoff", "cyxia-prototype/unified-cpu-pool"]
 # Independent signed ABI3 experiment. Keep the kernel's older A09 feature
 # and the production defaults unchanged.
 v0303-domain-budget-trial = ["cyxia-kernel-core/unified-cpu-pool", "cyxia-prototype/unified-cpu-pool"]

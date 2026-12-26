@@ -338,7 +338,7 @@ mod production {
         pub(super) struct Vm { pub(super) execution: ExecutionSet<4> }
         impl Vm {
             fn root_key(&self) -> usize { 0 }
-            fn with_space<T>(&mut self, key: usize, access: impl FnOnce(&mut Self) -> Result<T, Errno>) -> Result<T, Errno> {
+            fn with_execution<T>(&mut self, key: usize, access: impl FnOnce(&mut Self) -> Result<T, Errno>) -> Result<T, Errno> {
                 if key != 0 { return Err(Errno::Stale); }
                 access(self)
             }

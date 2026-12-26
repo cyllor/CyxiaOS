@@ -11,7 +11,11 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, GicResource, PhysAddr};
-use cyxia_driver_gicv2::{Gic, IrqAck};
+#[cfg(feature = "fusion-resident")]
+use crate::machine::fusion::Gic;
+#[cfg(not(feature = "fusion-resident"))]
+use cyxia_driver_gicv2::Gic;
+use cyxia_driver_gicv2::IrqAck;
 #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
 #[path = "smp/cpu_inventory.rs"]
 pub(crate) mod cpu_inventory;
@@ -576,7 +580,15 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
                 gic.end(ack);
             }
             #[cfg(feature = "v0302-cdcf-device-irqs")]
-            IrqAck::Active { .. } if crate::virtio_platform::irq::handle(gic, slot, ack) => return,
+            IrqAck::Active { .. } if crate::virtio_platform::irq::handle(gic, slot, ack) => {
+                // A tagged EL0 stop must finish user::capture even when an
+                // SPI, rather than the slice timer, interrupted the worker.
+                if kind != 9 || !cfg!(all(
+                    feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog
+                )) {
+                    return;
+                }
+            }
             IrqAck::Active { id, .. } if id == timer_irq => {
                 let period = None;
                 #[cfg(cyxia_business_package)]
@@ -678,6 +690,12 @@ pub fn exception(frame: &mut super::ExceptionFrame, kind: u64, irq: Option<IrqAr
 
 #[cfg(any(cyxia_business_package, cyxia_resident_net))]
 fn verify_business_trap(slot: usize, _frame: &super::ExceptionFrame, _kind: u64) {
+    // The authorized dispatcher has already checked CPU0. A remote role
+    // consumes only the translation check here, never the IRQ or EL0 return.
+    #[cfg(all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))]
+    if slot != 0 && production::verify_remote_role_capture(slot, _frame, _kind) {
+        return;
+    }
     #[cfg(cyxia_business_task_services)]
     if production::signed_business::verify_tracked_capture(slot, _kind, _frame.spsr) {
         return;
@@ -826,6 +844,7 @@ fn bring_up_production(info: &BootInfo) {
         *core::ptr::addr_of_mut!(RESOURCE) = Some(resource);
         *core::ptr::addr_of_mut!(GICS).cast::<Option<Gic>>() = Some(controller);
         #[cfg(not(feature = "prototype-runtime"))]
+        #[cfg(not(feature = "fusion-resident"))]
         irq_timing::register_iar(gic());
         #[cfg(feature = "v020-production-diagnostic")]
         init_memory();
@@ -1315,6 +1334,7 @@ pub fn run(
         *core::ptr::addr_of_mut!(RESOURCE) = Some(resource);
         *core::ptr::addr_of_mut!(GICS).cast::<Option<Gic>>() = Some(Gic::new(resource).unwrap());
         #[cfg(not(feature = "prototype-runtime"))]
+        #[cfg(not(feature = "fusion-resident"))]
         irq_timing::register_iar(gic());
         init_memory();
         #[cfg(feature = "register-v15-selftest")]

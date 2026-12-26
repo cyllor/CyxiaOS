@@ -167,7 +167,7 @@ fn drive_context(
             }
             let observed = owner_context::with_registration(registration, || -> Result<(), Errno> {
                 let (_, cpu, generation) = owner_context::authorize(space.actor).map_err(service_errno)?;
-                group.vm.with_space(as_key, |view| {
+                group.vm.with_execution(as_key, |view| {
                     if !view.jit_allows_entry(space.actor) { return Err(Errno::Again); }
                     view.observe_enter(cpu, generation).map_err(service_errno)
                 })
@@ -193,7 +193,8 @@ fn drive_context(
         group.runtime_select_key(key, core::ptr::from_ref(context) as usize).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
         let observed = (|| -> Result<(), Errno> {
             let (binding, cpu, generation) = owner_context::authorize(space.actor).map_err(service_errno)?;
-            group.runtime_vm_call(space, |view| view.observe_stopped(cpu, generation).map_err(service_errno))?;
+            let as_key = group.vm.key_for_space(space)?;
+            group.vm.with_execution(as_key, |view| view.observe_stopped(cpu, generation).map_err(service_errno))?;
             stop_requests::returned(binding, generation, stopped.root_asid).map_err(service_errno)
         })();
         observed.unwrap_or_else(|_| fatal(BUSINESS_FAULT));

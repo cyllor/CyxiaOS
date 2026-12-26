@@ -49,6 +49,7 @@ fn enqueue_resident_frame(queue:&mut OutputQueue<128>,bytes:&[u8])->Result<(),Pl
 mod resident {
     use super::*;
     // ACTUAL_CONSOLE_CONSTANTS
+    type ResidentConsole = Pl011;
     // ACTUAL_CONSOLE
 }
 mod console_turn {
