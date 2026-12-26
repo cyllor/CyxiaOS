@@ -22,6 +22,7 @@ import time
 
 from elf64 import decode, require, symbol
 from scratch_first_error_observation import capture_scratch_first_error
+from settlement_wait_attribution import capture_wait_attribution
 from package_v020_file_volume import prepare as prepare_volume
 from test_v020_signed_scratch_vector import LABEL, sign_scratch_fixture, unsigned_bytes
 from verify_ed25519 import signature as verify_signature
@@ -1574,6 +1575,9 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     first_error, first_error_errors = capture_scratch_first_error(elf, qmp, capture_stack)
                     result["failure_scratch_first_error"] = first_error
                     result["failure_scratch_first_error_capture_errors"] = first_error_errors
+                    wait, wait_errors = capture_wait_attribution(elf, qmp, capture_stack)
+                    result["failure_wait_attribution"] = wait
+                    result["failure_wait_attribution_capture_errors"] = wait_errors
             finally:
                 qmp.deadline = previous
 
