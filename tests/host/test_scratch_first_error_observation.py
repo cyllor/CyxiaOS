@@ -12,7 +12,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 from scratch_first_error_observation import discover, capture_scratch_first_error
 
 
-def elf(*, flags=6, extent=8, info=0x11, missing=False, duplicate=False, odd=False, alias=False):
+def elf(*, flags=6, extent=8, info=0x11, missing=False, duplicate=False, odd=False, alias=False,
+        alias_pa=None, duplicate_load=False):
     raw = bytearray(1024)
     names = [b"_ZN12cyxia_kernel3smp11scratch_blk" + field + b"17h0123456789abcdefE.0"
              for field in (b"15LAST_ERROR_CODE", b"17LAST_ERROR_SECTOR", b"15LAST_ERROR_SITE")]
@@ -22,18 +23,24 @@ def elf(*, flags=6, extent=8, info=0x11, missing=False, duplicate=False, odd=Fal
         offsets.append(len(strings))
         strings += name + b"\0"
     struct.pack_into("<16sHHIQQQIHHHHHH", raw, 0, b"\x7fELF\x02\x01\x01".ljust(16, b"\0"),
-                     2, 183, 1, 0x1000, 64, 768, 0, 64, 56, 1, 64, 4, 0)
+                     2, 183, 1, 0x1000, 64, 768, 0, 64, 56, 2 if alias_pa is not None or duplicate_load else 1, 64, 4, 0)
     struct.pack_into("<IIQQQQQQ", raw, 64, 1, flags, 0, 0x1000, 0x2000, 0, 2048, 8)
+    if alias_pa is not None:
+        # A second, different virtual mapping overlaps the physical object
+        # independently of the symbol's original virtual address.
+        struct.pack_into("<IIQQQQQQ", raw, 120, 1, 6, 0, 0x4000, alias_pa, 0, 8, 8)
+    elif duplicate_load:
+        struct.pack_into("<IIQQQQQQ", raw, 120, 1, flags, 0, 0x1000, 0x2000, 0, 2048, 8)
     count = 2 if missing else 3
     for i in range(count):
         va = 0x1040 + (0 if alias else 8 * i) + (1 if odd else 0)
-        struct.pack_into("<IBBHQQ", raw, 152 + 24 * i, offsets[i], info, 0, 1, va, extent)
+        struct.pack_into("<IBBHQQ", raw, 216 + 24 * i, offsets[i], info, 0, 1, va, extent)
     if duplicate:
-        struct.pack_into("<IBBHQQ", raw, 152 + 24 * count, offsets[0], info, 0, 1, 0x1080, extent)
+        struct.pack_into("<IBBHQQ", raw, 216 + 24 * count, offsets[0], info, 0, 1, 0x1080, extent)
         count += 1
     raw[320:320 + len(strings)] = strings
     struct.pack_into("<IIQQQQIIQQ", raw, 832, 0, 8, 3, 0x1000, 0, 2048, 0, 0, 8, 0)
-    struct.pack_into("<IIQQQQIIQQ", raw, 896, 0, 2, 0, 0, 128, 24 * (count + 1), 3, 1, 8, 24)
+    struct.pack_into("<IIQQQQIIQQ", raw, 896, 0, 2, 0, 0, 192, 24 * (count + 1), 3, 1, 8, 24)
     struct.pack_into("<IIQQQQIIQQ", raw, 960, 0, 3, 0, 0, 320, len(strings), 0, 0, 1, 0)
     return bytes(raw)
 
@@ -45,6 +52,14 @@ class ScratchFirstErrorControls(unittest.TestCase):
                        {"missing": True}, {"duplicate": True}, {"odd": True}, {"alias": True}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 discover(elf(**kwargs))
+
+    def test_physical_pt_load_overlap_rejects_different_virtual_mapping(self):
+        self.assertEqual(set(discover(elf(alias_pa=0x2900))), {"code", "sector", "site"})
+        for alias_pa in (0x2040, 0x203c):
+            with self.subTest(alias_pa=alias_pa), self.assertRaisesRegex(ValueError, "physical overlap"):
+                discover(elf(alias_pa=alias_pa))
+        with self.assertRaisesRegex(ValueError, "unique writable"):
+            discover(elf(duplicate_load=True))
 
     def run_capture(self, *, values=(6, 33016, 13, 6, 33016, 13), running=False, expired=False):
         commands = []

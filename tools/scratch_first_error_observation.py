@@ -57,6 +57,13 @@ def discover(elf):
             require(len(containing) == 1 and containing[0]["flags"] & 7 == 6
                     and location["size"] == 8 and location["pa"] % 8 == 0,
                     "scratch first-error object is not unique writable non-executable storage")
+            # A differently mapped LOAD can still alias these physical bytes.
+            # Exclude even partial overlaps before allowing stopped readback.
+            pa = location["pa"]
+            physical = [load for load in loads if load["mem"] > 0
+                        and load["pa"] < pa + extent and pa < load["pa"] + load["mem"]]
+            require(len(physical) == 1 and physical[0] is containing[0],
+                    "scratch first-error object has physical overlap")
             matches[field] = {"symbol": full.decode("ascii"), "location": location}
     require(set(matches) == set(_FIELDS), "scratch first-error symbols absent or incomplete")
     locations = [matches[field]["location"]["pa"] for field in _FIELDS]
