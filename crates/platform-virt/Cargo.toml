@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [features]
+fusion = []
 large-memory = []
 prototype-memory = []
 # TEST-ONLY: 1.5 GiB AArch64 guest for the full unstripped Chrome V5 trial.

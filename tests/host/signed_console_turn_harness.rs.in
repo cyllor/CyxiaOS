@@ -13,6 +13,7 @@ mod production {
     mod resident {
         use super::*;
         // ACTUAL_CONSTANTS
+        type ResidentConsole = Pl011;
         // ACTUAL_CONSOLE
         pub(super) fn pending_status()->usize{STATUS_PENDING}
         pub(super) fn matched_status()->usize{STATUS.len()}

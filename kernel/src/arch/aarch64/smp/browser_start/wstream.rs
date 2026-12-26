@@ -1014,7 +1014,8 @@ impl Process<'_> {
                 if length > i64::MAX as u64 {
                     return Err(-22);
                 }
-                shared_memory::resize(handle, length as usize).map_err(errno)?;
+                shared_memory::resize(handle, length as usize).map_err(errno)
+                    .inspect_err(|e| report("V5_RESIZE_ERR", self.p.owner.pid, length, e.unsigned_abs()))?;
                 Ok(0)
             }
             62 => {

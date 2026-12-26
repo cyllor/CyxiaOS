@@ -8,7 +8,7 @@
   "independent_of_rust_candidate": true,
   "scope": "G1-IF-01 positive_negative_vectors + independent_oracle preparation candidate only; does not close either gap",
   "design_status": "Proposed",
-  "design_revision": "consolidated-r1 (docs/design/v0.30.3/manifest.json binding unchanged)",
+  "design_revision": "consolidated-r1 (manifest source-only rebind after browser candidate refresh; G1 semantics unchanged)",
   "related_gap_kinds": [
     "positive_negative_vectors",
     "independent_oracle"
@@ -113,7 +113,7 @@
     ],
     "design_manifest": {
       "path": "docs/design/v0.30.3/manifest.json",
-      "sha256": "44f31603acfc31de411a711755f9afb448ad6e4ce1dff19551d9802f47329354",
+      "sha256": "7e45475c00f5e712bab4118a0f34bb5607180e1419e87b3dc305a511a0e5288b",
       "expected": {
         "version": "V0.30.3",
         "revision": "consolidated-r1",

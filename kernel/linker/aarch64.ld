@@ -2,7 +2,8 @@ ENTRY(_start)
 HIGH = 0xffffffc000000000;
 PHDRS { boot PT_LOAD FLAGS(5); tables PT_LOAD FLAGS(6); text PT_LOAD FLAGS(5); ro PT_LOAD FLAGS(4); data PT_LOAD FLAGS(6); }
 SECTIONS {
- . = 0x40200000;
+ RAM_ORIGIN = DEFINED(__fusion_cosmic) ? 0x180000000 : DEFINED(__fusion) ? 0x90000000 : 0x40000000;
+ . = RAM_ORIGIN + 0x200000;
  .boot : {
    KEEP(*(.text.boot.primary)) KEEP(*(.text.boot)) KEEP(*(.text.boot.secondary))
    KEEP(*(.text.boot.fault_vectors))
@@ -79,7 +80,7 @@ SECTIONS {
  . = ALIGN(4096);
  .test_progress (NOLOAD) : AT(ADDR(.test_progress)-HIGH) { KEEP(*(.test_progress)) . = ALIGN(4096); } :data
  __kernel_end = .;
- ASSERT(__kernel_end - HIGH <= (DEFINED(__desktop_trial) ? 0x54000000 : 0x44000000), "kernel exceeds boot/DMA arena")
+ ASSERT(__kernel_end - HIGH <= (DEFINED(__desktop_trial) ? RAM_ORIGIN + 0x14000000 : RAM_ORIGIN + 0x4000000), "kernel exceeds boot/DMA arena")
  __bss_phys_start = __bss_start-HIGH;
  __bss_phys_end = __bss_end-HIGH;
  __text_phys_start = __text_start-HIGH;

@@ -1,0 +1,4 @@
+# CyxiaOS Setup. Each install flushes the volume and verifies it on disk.
+check chromium
+install cyxiaos
+install chromium

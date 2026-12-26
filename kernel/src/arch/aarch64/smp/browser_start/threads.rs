@@ -2,7 +2,11 @@
 //! only mutator, so compare-and-queue is atomic with respect to both tasks.
 //! A blocked syscall is not returned to EL0 until its condition is resolved.
 use super::*;
-pub(super) const TASKS: usize = if cfg!(any(
+pub(super) const TASKS: usize = if cfg!(feature = "fusion-chromium-internet") {
+    // A fresh profile already needs 37 browser threads. Dead thread IDs
+    // cannot be recycled within a trial. Stay inside the reserved TID bank.
+    63
+} else if cfg!(any(
     feature = "v0303-browser-x11-selftest",
     feature = "v0303-browser-wayland-selftest"
 )) {

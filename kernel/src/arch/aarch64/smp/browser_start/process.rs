@@ -1811,6 +1811,17 @@ fn prepare(
         // seconds per frame. Request the final UI state on the first paint.
         #[cfg(feature = "v0303-desktop-chrome-selftest")]
         b"--animation-duration-scale=0",
+        // Keep the single-vCPU network and renderer budgets for navigation.
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-background-networking",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-component-update",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-sync",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-quic",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--num-raster-threads=1",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--window-size=800,560",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
@@ -1864,7 +1875,17 @@ fn prepare(
             feature = "v0303-desktop-chrome-selftest",
             feature = "v0303-cosmic-net-internet"
         )) {
-            b"about:blank"
+            #[cfg(feature = "fusion-chromium-internet")]
+            {
+                // A first document can also be requested before creation of the
+                // sole renderer. Keep the usual empty omnibox by default.
+                match option_env!("CYXIA_FUSION_START_URL") {
+                    Some(url) if url.starts_with("https://") && url.len() <= 256 => url.as_bytes(),
+                    _ => b"about:blank",
+                }
+            }
+            #[cfg(not(feature = "fusion-chromium-internet"))]
+            { b"about:blank" }
         } else {
             include_bytes!("page.url")
         },
@@ -2070,6 +2091,8 @@ pub(super) fn launch(
     ))]
     let mut next_desktop = timer::ticks();
     let mut code = Err(-110);
+    #[cfg(feature = "fusion-chromium-internet")]
+    let mut user_fault = false;
     let budget = if cfg!(feature = "v0303-desktop-chrome-hvf") {
         // Hardware virtualization can dispatch several hundred thousand
         // turns per second. Keep a finite cap and the same 900 s deadline.
@@ -2335,8 +2358,17 @@ pub(super) fn launch(
                 } else {
                     1
                 };
-                if !matches!(ctx.esr & 63, 4..=7) || proc.vm.page(proc.m, ctx.far, access).is_err()
-                {
+                let resolved = if matches!(ctx.esr & 63, 4..=7) {
+                    proc.vm.page(proc.m, ctx.far, access)
+                } else {
+                    Err(-14)
+                };
+                if let Err(_error) = resolved {
+                    #[cfg(feature = "fusion-chromium-internet")]
+                    {
+                        report("V5_PAGE_ERR", proc.p.owner.pid, proc.tid(), _error.unsigned_abs());
+                        user_fault = matches!(_error, -12 | -13 | -14) && !proc.m.corrupt;
+                    }
                     report("V5_FAULT", ctx.pc, ctx.far, ctx.esr);
                     code = Err(-14);
                     break;
@@ -2408,6 +2440,10 @@ pub(super) fn launch(
                 // bootstrap quantum to the cold child, until it blocks.
                 if nr == 211 && proc.p.owner.pid == owner::PID && r.is_ok() && launch_until == 0 {
                     launch_until = timer::ticks() + 2 * hz;
+                }
+                #[cfg(feature = "fusion-chromium-internet")]
+                if let Err(e @ (-12 | -23 | -24 | -28)) = r {
+                    report("V5_RESOURCE_ERR", proc.p.owner.pid, nr, e.unsigned_abs());
                 }
                 let val = r.unwrap_or_else(|e| e as u64);
                 if proc.p.threads[proc.p.current].state != State::Ready {
@@ -2532,6 +2568,17 @@ pub(super) fn launch(
     ipc.finish();
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     drained?;
+    #[cfg(feature = "fusion-chromium-internet")]
+    {
+        // Only a completed teardown may return to the desktop. Preserve
+        // the failure code in the diagnostic. Early errors still fail closed.
+        if matches!(code, Err(-4 | -110)) || (user_fault && code == Err(-14)) {
+            report("V5_PEAK_BZG", vms[0].peak as u64, vms[1].peak as u64, vms[2].peak as u64);
+            report("V5_PEAK_NR", vms[3].peak as u64, vms[4].peak as u64, 0);
+            report("V5_SESSION_END", code.unwrap_err().unsigned_abs(), calls, 0);
+            return Ok(1);
+        }
+    }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     if role_exited && code.is_ok() {
         return Err(-10);

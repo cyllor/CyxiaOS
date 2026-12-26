@@ -19,6 +19,8 @@ smoltcp = ["dep:smoltcp", "dep:cyxia-driver-virtio"]
 # slice only. Adds smoltcp's dedicated DHCP dispatch path (UDP 67/68); never the
 # general UDP socket. The SEC-N closure above stays unchanged.
 dhcpv4 = ["smoltcp", "smoltcp/socket-dhcpv4"]
+# Let the host check reachability of the bridged development VM.
+icmp-echo-reply = ["smoltcp", "smoltcp/auto-icmp-echo-reply"]
 # Candidate 802.11 capability gate only. No driver or control operation is
 # implemented; see src/wifi_control.rs and the Wi-Fi slice report.
 wifi-control = []

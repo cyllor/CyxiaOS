@@ -23,7 +23,20 @@ def inspect_linked_kernel(b):
     return _inspect_kernel(b, (2, 3), linked_only=True)
 
 
-def _inspect_kernel(b, kinds, *, linked_only):
+def inspect_fusion_kernel(b):
+    """Strict ET_EXEC, separate from the virt loader contract."""
+    return _inspect_kernel(b, (2,), linked_only=False, fusion=True)
+
+
+def inspect_fusion_cosmic(b):
+    """Separate 2 GiB ARM64 COSMIC guest above the Fusion low-memory holes."""
+    return _inspect_kernel(b, (2,), linked_only=False, fusion=True, cosmic=True)
+
+
+def _inspect_kernel(b, kinds, *, linked_only, fusion=False, cosmic=False):
+    origin, limit = (0x90200000, 0x94000000) if fusion else (0x40200000, 0x54000000)
+    if cosmic:
+        origin, limit = 0x180200000, 0x194000000
     def need(ok,msg):
         if not ok: raise ValueError(msg)
     need(len(b)>=64,'truncated header')
@@ -31,7 +44,7 @@ def _inspect_kernel(b, kinds, *, linked_only):
     ident,kind,machine,version,entry=h[:5]
     need(ident[:7]==b'\x7fELF\x02\x01\x01' and kind in kinds and machine==183 and version==1,'not AArch64 executable')
     decoded=elf64.decode(b)
-    if linked_only:
+    if linked_only or fusion:
         need(all(segment['type'] != 3 for segment in decoded['segments']),
              'linked kernel must not request an interpreter')
     loads=[]
@@ -39,7 +52,7 @@ def _inspect_kernel(b, kinds, *, linked_only):
         if segment['type']!=1:continue
         fl,off,va,pa,fs,ms,al=(segment[key] for key in ('flags','offset','va','pa','size','mem','align'))
         if ms==0:continue
-        need(0x40200000<=pa<pa+ms<=0x54000000,'load outside reserved kernel pool / DTB collision')
+        need(origin<=pa<pa+ms<=limit,'load outside reserved kernel pool / DTB collision')
         need(not (fl&2 and fl&1),'writable executable segment')
         need(al in (0,1) or (al&(al-1)==0 and va%al==off%al),'invalid segment alignment')
         for s in loads:
@@ -59,10 +72,10 @@ def _inspect_kernel(b, kinds, *, linked_only):
     entry_loads=[s for s in loads if s['flags']&1 and s['va']<=entry
                  and entry+4<=s['va']+s['size']]
     need(len(entry_loads)==1,'entry not executable')
-    need(entry==0x40200000,'incorrect bare-metal entry')
+    need(entry==origin,'incorrect bare-metal entry')
     s=entry_loads[0]
-    need(s['pa']+entry-s['va']==0x40200000,'incorrect physical boot entry')
-    if any(s["pa"]+s["mem"]>0x44000000 for s in loads):
+    need(s['pa']+entry-s['va']==origin,'incorrect physical boot entry')
+    if not fusion and any(s["pa"]+s["mem"]>0x44000000 for s in loads):
         rec = elf64.symbol(b, "CYXIA_BOOT_PROFILE", loads)
         need(rec["size"] == 24 and any(
              0 <= rec["pa"] - s["pa"] <= s["size"]-24

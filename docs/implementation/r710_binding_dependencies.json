@@ -6,7 +6,7 @@
       "dependencies": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
-          "sha256": "b39f90c6ec01fbbca2d55485a732d98f820a109cec81ad06f8e3c97218cb1678"
+          "sha256": "b0e67a50eba0caa2cec86473db93e56beb169d11607601eac6383d6330603e9a"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
@@ -26,7 +26,7 @@
         },
         {
           "path": "kernel/Cargo.toml",
-          "sha256": "8706d2240ee574171e800af2e3d3d1a0f34be30a658552ee1028bb27efa0f05d"
+          "sha256": "efd110359c6dfa59609902c989393cec604d779ed4b5c07568db9038dcc35b61"
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
@@ -42,7 +42,7 @@
       "dependencies": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
-          "sha256": "b39f90c6ec01fbbca2d55485a732d98f820a109cec81ad06f8e3c97218cb1678"
+          "sha256": "b0e67a50eba0caa2cec86473db93e56beb169d11607601eac6383d6330603e9a"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
@@ -62,7 +62,7 @@
         },
         {
           "path": "kernel/Cargo.toml",
-          "sha256": "8706d2240ee574171e800af2e3d3d1a0f34be30a658552ee1028bb27efa0f05d"
+          "sha256": "efd110359c6dfa59609902c989393cec604d779ed4b5c07568db9038dcc35b61"
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
@@ -106,7 +106,7 @@
         },
         {
           "path": "kernel/Cargo.toml",
-          "sha256": "8706d2240ee574171e800af2e3d3d1a0f34be30a658552ee1028bb27efa0f05d"
+          "sha256": "efd110359c6dfa59609902c989393cec604d779ed4b5c07568db9038dcc35b61"
         },
         {
           "path": "crates/kernel-core/Cargo.toml",
