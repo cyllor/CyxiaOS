@@ -14,7 +14,7 @@ on:
       - 'docs/implementation/v0303-v8-native-jit-wiring.md'
       - '.github/workflows/chromium-runtime-sdk.yml'
   push:
-    branches: ['ci/resume-content-shell-3d694279-j10']
+    branches: ['work/v0.4.0-20261225']
     paths:
       - 'ports/chromium/**'
       - 'tools/chromium_*.py'
@@ -42,11 +42,11 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}
           persist-credentials: false
       - name: Bind the exact source and record host tools
         env:
-          EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+          EXPECTED_SOURCE: ${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
@@ -117,7 +117,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
         with:
-          name: chromium-target-runtime-sdk-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          name: chromium-target-runtime-sdk-${{ (github.event_name == 'pull_request' && (github.base_ref != 'work/v0.4.0-20261225' || github.event.pull_request.head.repo.full_name != github.repository) && github.event.pull_request.head.sha) || github.sha }}-${{ github.run_attempt }}
           if-no-files-found: error
           retention-days: 30
           path: |
