@@ -24,6 +24,17 @@ pub fn wall_ns_from_ticks(ticks: u64, frequency: u64) -> Option<u64> {
     u64::try_from(ns).ok()
 }
 
+/// Convert a wall-clock deadline into ticks, rounding upward so a valid
+/// timer is never armed before the requested nanosecond deadline.
+/// Invalid frequency or an unrepresentable deadline is a caller fault.
+#[inline]
+pub fn wall_ticks_ceil_from_ns(ns: u64, frequency: u64) -> Option<u64> {
+    if frequency == 0 {
+        return None;
+    }
+    u64::try_from((u128::from(ns) * u128::from(frequency)).div_ceil(1_000_000_000)).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,6 +65,28 @@ mod tests {
         }
         assert_eq!(wall_ns_from_ticks(0, 0), None);
         assert_eq!(wall_ns_from_ticks(u64::MAX, 0), None);
+    }
+
+    #[test]
+    fn wall_deadline_ticks_round_up_and_reject_invalid_conversion() {
+        assert_eq!(wall_ticks_ceil_from_ns(0, 62_500_000), Some(0));
+        assert_eq!(wall_ticks_ceil_from_ns(1, 62_500_000), Some(1));
+        assert_eq!(wall_ticks_ceil_from_ns(16, 62_500_000), Some(1));
+        assert_eq!(wall_ticks_ceil_from_ns(17, 62_500_000), Some(2));
+        let at_limit = wall_ticks_ceil_from_ns(u64::MAX, 1_000_000_000);
+        assert_eq!(at_limit, Some(u64::MAX));
+        assert_eq!(wall_ticks_ceil_from_ns(u64::MAX, 1_000_000_001), None);
+        assert_eq!(wall_ticks_ceil_from_ns(0, 0), None);
+        assert_eq!(wall_ticks_ceil_from_ns(u64::MAX, 0), None);
+        for frequency in [1, 3, 24_000_000, 62_500_000, 1_000_000_000, u64::MAX] {
+            for ns in [0, 1, 16, 17, 999_999_999, 1_000_000_000, u64::MAX] {
+                let numerator = u128::from(ns) * u128::from(frequency);
+                let rounded = u128::from(numerator % 1_000_000_000 != 0);
+                let exact = numerator / 1_000_000_000 + rounded;
+                let actual = wall_ticks_ceil_from_ns(ns, frequency);
+                assert_eq!(actual, u64::try_from(exact).ok());
+            }
+        }
     }
 
     #[test]

@@ -2269,36 +2269,36 @@ fn park() -> ! {
 }
 
 fn sleep_until(deadline_ns: u64, before_publication: bool) {
-    let ticks = (u128::from(deadline_ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000);
-    if let Ok(deadline) = u64::try_from(ticks) {
-        let armed = &IDLE_ARMED[business_record(cpu::slot())];
-        armed.store(!before_publication, Ordering::Relaxed);
-        // SAFETY: the registered secondary owns this timer with IRQs masked.
-        unsafe { timer::arm(deadline) };
-        if before_publication {
-            // EPOCH is sampled again on return. Until publication no dispatch
-            // depends on a periodic tick. Wake once, deassert this timer PPI,
-            // then admit pending SGIs even on an early or simultaneous wake.
-            timer::idle();
-            unsafe { cpu::disable_timer() };
-        }
-        unsafe { timer::enable_irqs() };
-        if !before_publication {
-            // A periodic EL1 rearm covers a runtime tick delivered just
-            // before WFI, including an earlier realtime deadline.
-            timer::idle();
-        }
-        // Restore the mask and disarm before any following EL0 transition.
-        unsafe {
-            core::arch::asm!(
-                "msr daifset, #2",
-                "isb",
-                options(nomem, nostack, preserves_flags)
-            );
-            cpu::disable_timer();
-        }
-        armed.store(false, Ordering::Relaxed);
+    let Some(deadline) = timer::wall_ticks_ceil_from_ns(deadline_ns, timer::frequency()) else {
+        fatal(BUSINESS_FAULT);
+    };
+    let armed = &IDLE_ARMED[business_record(cpu::slot())];
+    armed.store(!before_publication, Ordering::Relaxed);
+    // SAFETY: the registered secondary owns this timer with IRQs masked.
+    unsafe { timer::arm(deadline) };
+    if before_publication {
+        // EPOCH is sampled again on return. Until publication no dispatch
+        // depends on a periodic tick. Wake once, deassert this timer PPI,
+        // then admit pending SGIs even on an early or simultaneous wake.
+        timer::idle();
+        unsafe { cpu::disable_timer() };
     }
+    unsafe { timer::enable_irqs() };
+    if !before_publication {
+        // A periodic EL1 rearm covers a runtime tick delivered just
+        // before WFI, including an earlier realtime deadline.
+        timer::idle();
+    }
+    // Restore the mask and disarm before any following EL0 transition.
+    unsafe {
+        core::arch::asm!(
+            "msr daifset, #2",
+            "isb",
+            options(nomem, nostack, preserves_flags)
+        );
+        cpu::disable_timer();
+    }
+    armed.store(false, Ordering::Relaxed);
 }
 
 /// The SMP PPI handler re-arms a secondary's idle wait. The worker masks
