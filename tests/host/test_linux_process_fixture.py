@@ -1578,8 +1578,8 @@ class RoleHandoffCaptureTests(unittest.TestCase):
         self.assertEqual(result["capture_status"], "INCOMPLETE_PUBLICATION")
         self.assertFalse(result["recorded"])
         self.assertNotIn("wall_late_ns", result)
-        for index, value in ((0, 0), (0, 3), (1, 0), (2, 2), (3, 4),
-                             (9, 5100), (11, 5100), (12, 0), (13, 0)):
+        for index, value in ((0, 0), (0, 3), (1, 0), (2, 2), (3, 0), (3, 4),
+                             (9, 5100), (11, 5100), (12, 0), (13, 0), (13, 5101)):
             with self.subTest(index=index, value=value):
                 bad = words.copy(); bad[index] = value
                 with self.assertRaises(ValueError):

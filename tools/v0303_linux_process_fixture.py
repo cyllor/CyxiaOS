@@ -444,8 +444,8 @@ def decode_role_deadline_observation(raw):
         return {**info, "capture_status": "INCOMPLETE_PUBLICATION"}
     require(state == 2 and words[1] == ROLE_DEADLINE_MAGIC and words[2] == 1,
             "unsupported role deadline record")
-    require(words[3] < 4 and words[10] > words[9] and words[11] > words[10]
-            and words[12] > 0 and words[13] > 0,
+    require(1 <= words[3] < 4 and words[10] > words[9] and words[11] > words[10]
+            and words[12] > 0 and 0 < words[13] <= words[11] - words[9],
             "invalid published role deadline tuple")
     names = ("cpu_slot", "boot_cpu_topology", "boot_cpu_generation",
              "credit_sequence", "credit_core_generation", "credit_window",
