@@ -1,0 +1,41 @@
+{
+  "status": "PASS_STATIC_DESIGN_SELF_CHECK",
+  "runtime": "NOT_RUN",
+  "formal_verdict": "UNBOUND",
+  "independent_review": "PENDING",
+  "historical_preservation": "ALL_ORIGINAL_FIELDS_AND_ROWS_PRESERVED",
+  "original_files": 5,
+  "original_requirements": 28,
+  "original_cases": 66,
+  "original_obligations": 278,
+  "obligations_by_kind": {
+    "ANALYTIC_BOUND": 66,
+    "HARDWARE_TIMING": 43,
+    "QEMU_NATIVE": 94,
+    "STATIC_MODEL_HOST": 75
+  },
+  "obligations_by_producer_stage": {
+    "RT-P0": 5,
+    "RT-P1": 75,
+    "RT-P2": 17,
+    "RT-P3": 35,
+    "RT-P4": 2,
+    "RT-PAR0": 19,
+    "RT-PAR1": 70,
+    "RT-PAR2": 37,
+    "RT-PAR3": 18
+  },
+  "source_sections": 51,
+  "modules": 15,
+  "interfaces": 89,
+  "work_packages": 60,
+  "slices": 115,
+  "mixed_candidates": 4,
+  "assertions": [
+    "exact source Git blob/SHA-256; original objects and per-case scopes preserved",
+    "distinct evidence categories and original consumer gates; no execution result",
+    "no new formal IDs; no additional ordinary task eligibility",
+    "source requirements linked to all original cases; reference-only slice anchors",
+    "model arithmetic fixtures only; not actual RT evidence"
+  ]
+}

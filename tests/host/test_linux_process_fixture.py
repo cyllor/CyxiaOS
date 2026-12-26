@@ -976,6 +976,52 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         self.assertEqual(elapsed, 0)
         self.assertNotIn("cont", [command for command, _ in commands])
 
+    def test_secure_degraded_retains_validated_resident_witness_without_changing_failure(self):
+        frames = [
+            LinuxProcessCaptureTests.frame(
+                b"V020_SIGNED_RESIDENT_COORD_OVERRUN a=2897599 b=43845747696 c=0\n"),
+            LinuxProcessCaptureTests.frame(
+                b"unrelated text\n"
+                b"V020_STARTUP state=SECURE_DEGRADED "
+                b"reason=signed_roles_fenced command=status\n", seq=2),
+        ]
+        result, commands, _ = self.run_fixture(frames)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["terminal_failure"]["marker"], "SECURE_DEGRADED")
+        self.assertEqual(result["terminal_failure"]["phase"], "before_linux_retirement")
+        self.assertTrue(result["terminal_failure"]["validated_uart_frame"])
+        self.assertEqual(result["terminal_failure"]["validated_uart_detail"], {
+            "authoritative": False,
+            "reason": "signed_roles_fenced",
+            "preceding_signed_resident_witness": {
+                "label": "V020_SIGNED_RESIDENT_COORD_OVERRUN",
+                "a": 2897599, "b": 43845747696, "c": 0,
+            },
+        })
+        self.assertNotIn("cont", [command for command, _ in commands])
+
+    def test_uart_detail_excludes_unrelated_or_incomplete_lines(self):
+        banner = (b"V020_STARTUP state=SECURE_DEGRADED "
+                  b"reason=signed_roles_fenced command=status")
+        witness = b"V020_SIGNED_RESIDENT_COORD_OVERRUN a=10 b=20 c=0\n"
+        self.assertEqual(fixture.terminal_failure_uart_detail(
+            "SECURE_DEGRADED", witness + banner), {})
+        self.assertEqual(fixture.terminal_failure_uart_detail(
+            "PANIC_STOP", witness + banner + b"\n"), {})
+        self.assertEqual(fixture.terminal_failure_uart_detail(
+            "SECURE_DEGRADED", banner + b"\n" + witness + banner + b"\n"), {})
+        known_reason_only = {"authoritative": False, "reason": "signed_roles_fenced"}
+        self.assertEqual(fixture.terminal_failure_uart_detail(
+            "SECURE_DEGRADED", witness + b"other\n" * 9 + banner + b"\n"),
+            known_reason_only)
+        self.assertEqual(fixture.terminal_failure_uart_detail(
+            "SECURE_DEGRADED",
+            b"V020_SIGNED_RESIDENT_FAULT a=18446744073709551616 b=0 c=0\n"
+            + banner + b"\n"), known_reason_only)
+        self.assertEqual(fixture.terminal_failure_uart_detail(
+            "SECURE_DEGRADED", b"application text\n" + banner + b"\n"),
+            known_reason_only)
+
     def test_panic_before_success_or_in_final_drain_rejects_a_valid_protected_report(self):
         control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
         panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP g=1 o=0 a=f u=0\n", seq=2)
@@ -1181,6 +1227,47 @@ class FailureBudgetTraceBoundsTests(unittest.TestCase):
                         lambda *args: self.fail("invalid optional extent must not read guest memory"))
                 self.assertEqual(evidence, {})
                 self.assertIn("cpu0-budget-trace", errors)
+
+
+
+class FailureStartupOptionalCoverageTests(unittest.TestCase):
+    def test_exact_missing_optional_observers_are_not_capture_errors(self):
+        parsed, _ = TerminalDiagnosticTests.layout()
+        load = parsed["segments"][0]
+        location = {"va": load["va"] + 0x9000, "pa": load["pa"] + 0x9000,
+                    "size": 8}
+        optional = (fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL,
+                    fixture.CONSOLE_TURN_OBSERVATION_SYMBOL)
+        captured = []
+
+        def lookup(_elf, name, _loads):
+            if name in optional:
+                raise ValueError("missing symbol " + name)
+            return location
+
+        def capture(filename, mapped):
+            captured.append(filename)
+            return bytes(mapped["size"])
+
+        with patch.object(fixture, "symbol", side_effect=lookup):
+            observations, errors = fixture.capture_failure_startup_observations(
+                b"exact-kernel", parsed, capture)
+        self.assertEqual(errors, {})
+        self.assertEqual(captured, ["failure-startup-wait-trace.bin", "failure-irq-timing.bin"])
+        for name in optional:
+            self.assertEqual(observations[name], {"authoritative": False,
+                "capture_status": "NOT_LINKED_IN_EXACT_ELF"})
+        self.assertTrue(observations["V020_SIGNED_STARTUP_WAIT_TRACE"]["complete"])
+        self.assertTrue(observations["V020_IRQ_TIMING"]["complete"])
+
+    def test_other_symbol_failure_stays_a_capture_error(self):
+        parsed, _ = TerminalDiagnosticTests.layout()
+        with patch.object(fixture, "symbol", side_effect=ValueError("malformed exact ELF")):
+            observations, errors = fixture.capture_failure_startup_observations(
+                b"exact-kernel", parsed, lambda *args: self.fail("unresolved symbol must not read memory"))
+        self.assertEqual(observations, {})
+        self.assertEqual(len(errors), 4)
+        self.assertTrue(all(value == "malformed exact ELF" for value in errors.values()))
 
 
 if __name__ == "__main__":

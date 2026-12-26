@@ -21,6 +21,8 @@ on:
       - 'docs/implementation/r710_candidate_coverage.csv'
       - 'tools/verify_r710_candidate_coverage.py'
       - 'tools/verify_r710_implementation_binding.py'
+      - 'tools/verify_r712_implementation_binding.py'
+      - 'tests/host/test_r712_implementation_binding.py'
       - 'tests/host/test_r710_*.py'
       - 'tests/host/test_r710_candidate_coverage.py'
       - 'docs/archive/design/**'
@@ -71,6 +73,8 @@ on:
       - 'docs/implementation/r710_candidate_coverage.csv'
       - 'tools/verify_r710_candidate_coverage.py'
       - 'tools/verify_r710_implementation_binding.py'
+      - 'tools/verify_r712_implementation_binding.py'
+      - 'tests/host/test_r712_implementation_binding.py'
       - 'tests/host/test_r710_*.py'
       - 'tests/host/test_r710_candidate_coverage.py'
       - 'docs/archive/design/**'
@@ -184,6 +188,45 @@ jobs:
           python3 -B -m unittest tests.host.test_r710_candidate_coverage \
             tests.host.test_r710_historical_guard
           python3 -B -c 'import json; r=json.load(open("docs/design/v0.4/r7.10/manifest.json")); assert r["runtime_status"]=="NOT_RUN" and r["formal_verdict"] is False'
+      - name: Verify the V0.4 R7.12 design index and original R7.11 history (offline only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=docs/design/v0.4/r7.12
+          historical=docs/design/v0.4/r7.11
+          python3 -B -m unittest tests.host.test_r712_implementation_binding
+          if [ ! -d "$current" ]; then
+            # Earlier integration candidates can lack the still-unmerged design.
+            # Absence is not a static PASS, and an advertised R7.12 must exist.
+            if grep -q 'R7\.12' docs/design/README.md; then
+              echo "R7.12 advertised but design directory missing" >&2
+              exit 1
+            fi
+            printf '%s\n' '{"status":"NOT_RUN_DESIGN_NOT_PRESENT","runtime":"NOT_RUN","formal_verdict":false}' \
+              > "$ARTIFACT_ROOT/r712-static-check.json"
+            echo "::warning title=R7.12 NOT_RUN::exact design directory not present in this checkout"
+            exit 0
+          fi
+          test -f "$current/verify_r712.py"
+          test -d "$historical"
+          python3 -B "$current/verify_r712.py" "$historical" \
+            > "$ARTIFACT_ROOT/r712-static-check.json"
+          python3 -B - "$ARTIFACT_ROOT/r712-static-check.json" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert r["status"] == "PASS_STATIC_DESIGN_SELF_CHECK"
+          assert r["runtime"] == "NOT_RUN" and r["formal_verdict"] is False
+          assert r["independent_review"] == "PENDING"
+          assert r["historical"] == "ALL_R711_CSV_ORIGINAL_FIELDS_AND_ROWS_PLUS_ORIGINAL_SCHEMAS_PRESERVED"
+          counts = r["counts"]
+          assert counts["RT_cases"] == 66 and counts["original_obligations"] == 278
+          assert counts["RT_profile_pointers"] == 195
+          assert counts["verification_rows"] == counts["non_rt_verification"] + counts["RT_cases"] == 527
+          assert r["fixture_runs"] == 2000 and r["specific_negative_fixtures"] == 72
+          assert len(r["mutations_rejected"]) == 8
+          PY
+          python3 -B tools/verify_r712_implementation_binding.py \
+            > "$ARTIFACT_ROOT/r712-implementation-binding-check.json"
       - name: Check integrated LAC metadata and phase-dependency negative controls
         shell: bash
         run: |

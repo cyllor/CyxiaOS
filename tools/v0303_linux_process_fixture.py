@@ -145,6 +145,56 @@ def guest_failure_marker(serial, raw_serial=b""):
     return None
 
 
+def terminal_failure_uart_detail(marker, serial):
+    """Bounded, non-authoritative detail from complete validated UART lines.
+
+    Only the existing signed startup reason and preceding resident witness
+    are retained. No raw UART, unrelated application text, or new QMP read is
+    consumed. A diagnostic does not alter failure classification.
+    """
+    if marker != "SECURE_DEGRADED":
+        return {}
+    # serial contains only validated frame payloads. Ignore partial boundary
+    # lines and parse only a bounded suffix; no raw-frame evidence is used.
+    tail = serial[-4096:]
+    if len(serial) > len(tail):
+        _, _, tail = tail.partition(b"\n")
+    lines = tail.split(b"\n")[:-1][-32:]
+    reason_pattern = (
+        rb"V020_STARTUP state=SECURE_DEGRADED reason="
+        rb"(signed_media_unavailable|signed_roles_fenced|kaslr_unavailable|"
+        rb"lifecycle_packages_unqualified|network_policy_rejected|"
+        rb"role_services_unqualified|snapshot_authority_unqualified|"
+        rb"business_package_unqualified) command=status"
+    )
+    witness_pattern = (
+        rb"(V020_SIGNED_RESIDENT_(?:FAULT|OVERRUN|DEADLINE|COORD_OVERRUN|"
+        rb"EXIT|ROLE_FAULT)) a=([0-9]{1,20}) b=([0-9]{1,20}) c=([0-9]{1,20})"
+    )
+    banners = [(index, re.fullmatch(reason_pattern, line))
+               for index, line in enumerate(lines)]
+    banners = [(index, reason) for index, reason in banners if reason is not None]
+    if len(banners) != 1:
+        # Multiple complete banners in the retained window are ambiguous.
+        return {}
+    index, reason = banners[0]
+    detail = {"authoritative": False, "reason": reason.group(1).decode("ascii")}
+    if detail["reason"] == "signed_roles_fenced":
+        for line in reversed(lines[max(0, index - 8):index]):
+            witness = re.fullmatch(witness_pattern, line)
+            if witness is None:
+                continue
+            values = [int(value) for value in witness.groups()[1:]]
+            if any(value >= 1 << 64 for value in values):
+                break
+            detail["preceding_signed_resident_witness"] = {
+                "label": witness.group(1).decode("ascii"),
+                **dict(zip(("a", "b", "c"), values, strict=True)),
+            }
+            break
+    return detail
+
+
 def terminal_mapped_range(loads, location, extent, name, flags=4):
     va, pa = location["va"], location["pa"]
     require(type(va) is int and type(pa) is int
@@ -201,6 +251,8 @@ def capture_failure_startup_observations(elf, parsed, capture):
             except ValueError as error:
                 if name in (BLOCK_BUDGET_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_SYMBOL) and str(error) == "missing symbol " + name:
                     # Optional observers are absent outside their enabled compositions.
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
                     continue
                 raise
             extent = location["size"]
@@ -318,13 +370,21 @@ def decode_block_budget_observation(raw):
             "incomplete block budget observation")
     require(row["active"] in (0, 1) and row["frozen"] in (0, 1)
             and not (row["active"] and row["frozen"]), "invalid block observation state")
-    # A bounded zero-check READ can own four blocks / eight 2 KiB chains.
-    # Only its begin/copy/ACK boundaries carry the additional part ordinals;
-    # drain/poll use MAX, and writes/flushes keep their existing bounds.
+    # Legacy bounded zero-check READ used four blocks / eight 2 KiB chains.
+    # v4 whole-range READ uses a rolling queue of 4 KiB blocks on the exact
+    # 512 MiB scratch medium (131072 blocks, 8 sectors/block, 4 sectors/part).
+    # Only begin/copy/ACK have a range part ordinal, not drain/poll or writes.
+    # This validates diagnostic coordinates, not command completion or authority.
+    range_read_part = (row["version"] == 4 and row["operation_kind"] == 1
+                       and row["outer_phase"] in (2, 3, 8, 9, 10, 11)
+                       and row["first_sector"] % 8 == 0
+                       and row["first_sector"] <= 131072 * 8 - 8
+                       and 8 <= row["part_ordinal"] < (131072 * 8 - row["first_sector"]) // 4)
     require(row["operation_kind"] in (0, 1, 2, 3)
             and (row["part_ordinal"] in (0, 1, (1 << 64) - 1)
                  or (row["operation_kind"] == 1 and 2 <= row["part_ordinal"] <= 7
-                     and row["outer_phase"] in (2, 3, 8, 9, 10, 11)))
+                     and row["outer_phase"] in (2, 3, 8, 9, 10, 11))
+                 or range_read_part)
             and row["outer_phase"] in (0, *range(2, 12))
             and row["driver_stage"] in (0, *poll_stages, 29, 30, 31, *begin_stages)
             and row["poll_checkpoint_ordinal"] <= min(max_poll_checkpoints, row["checkpoint_ordinal"])
@@ -1270,8 +1330,14 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                 qmp.deadline = previous
 
         def failure_snapshot(marker, phase):
-            result.setdefault("terminal_failure", {"marker": marker, "phase": phase,
-                "validated_uart_frame": marker.encode("ascii") in serial})
+            if "terminal_failure" not in result:
+                terminal = {"marker": marker, "phase": phase,
+                            "validated_uart_frame": marker.encode("ascii") in serial}
+                if terminal["validated_uart_frame"]:
+                    detail = terminal_failure_uart_detail(marker, serial)
+                    if detail:
+                        terminal["validated_uart_detail"] = detail
+                result["terminal_failure"] = terminal
             if not terminal_snapshot_attempted:
                 try:
                     stop_snapshot()

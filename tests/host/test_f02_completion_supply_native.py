@@ -508,7 +508,7 @@ class CompletionSupplyNativeTests(unittest.TestCase):
         self.assertIn("completion_supply::settle(", settlement)
         self.assertIn("completion_supply::recover(", settlement)
         self.assertIn("realtime::settled(", settlement)
-        self.assertIn("cost.checked_add(receipt.completion_ns)", business)
+        self.assertRegex(business, r"\bcost\s*\.\s*checked_add\(receipt\.completion_ns\)")
         self.assertIn("completion_supply::admission_budget_ns(budget_ns)", business)
         self.assertIn("pub(super) const fn admission_budget_ns", module)
         self.assertIn("pub(super) const fn admission_reserve_ns", module)

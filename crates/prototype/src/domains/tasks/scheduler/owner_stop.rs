@@ -619,7 +619,7 @@ impl Scheduler {
             receipt.ran_workload,
         );
         self.finish_owner_charge(stopped, slot, result)?;
-        self.relocate(dispatch.thread, target_cpu, layout, now)?;
+        self.relocate_with_owner_transition(dispatch.thread, target_cpu, layout, now, true)?;
         let proof = stopped.proof.take().ok_or(OwnerError::NoInFlight)?;
         let owner = self.owners[slot].as_mut().ok_or(OwnerError::NoInFlight)?;
         owner.commit_migration(proof, target, target_now)?;

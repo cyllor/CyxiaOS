@@ -68,6 +68,18 @@ fn halt_if_recovery_required(out: &mut Output) {
     );
     // Protected read-only diagnostics are not implemented. Never enter the
     // shell or accept ordinary file service while recovery is required.
+    // COM1 is configured for 115200 baud, 8-N-1 (10 bits per byte).
+    // Bound best-effort diagnostics by nominal wire time plus one existing
+    // OS idle interval. This is neither delivery nor real-time certification.
+    let initial = crate::machine::log_pending();
+    let wire_ns = (initial as u64 * 10 * 1_000_000_000).div_ceil(115_200);
+    cyxia_kernel_core::console::drain_terminal_diagnostics(
+        initial,
+        wire_ns + 1_000_000,
+        crate::machine::runtime::now_ns,
+        crate::machine::flush_logs,
+        |deadline| crate::machine::runtime::idle_until(deadline).is_ok(),
+    );
     crate::halt();
 }
 struct SystemIo;
