@@ -1,0 +1,35 @@
+{
+  "status": "PASS_STATIC_DESIGN_SELF_CHECK",
+  "runtime": "NOT_RUN",
+  "formal_verdict": false,
+  "independent_review": "PENDING",
+  "counts": {
+    "RT_cases": 66,
+    "original_obligations": 278,
+    "RT_profile_pointers": 195,
+    "verification_rows": 527,
+    "non_rt_verification": 461,
+    "cross_module_cases": 502,
+    "requirements": 93,
+    "work_packages": 60,
+    "slices": 115,
+    "interfaces": 89,
+    "parameters": 60,
+    "benchmarks": 17,
+    "audit_records": 117,
+    "mixed_variants": 8
+  },
+  "fixture_runs": 2000,
+  "specific_negative_fixtures": 72,
+  "mutations_rejected": [
+    "missing obligation",
+    "wrong gate",
+    "wrong scope",
+    "null pointer wrong path",
+    "fabricated value",
+    "wrong figure hash",
+    "missing probe",
+    "missing owner anchor"
+  ],
+  "historical": "ALL_R711_CSV_ORIGINAL_FIELDS_AND_ROWS_PLUS_ORIGINAL_SCHEMAS_PRESERVED"
+}

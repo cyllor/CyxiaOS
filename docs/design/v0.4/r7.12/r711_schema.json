@@ -1,0 +1,488 @@
+{
+  "revision": "R7.11",
+  "baseline": "R7.10",
+  "repository_source_head": "5f291939f6450d757f83666d72b0e8441eaf9eee",
+  "source_files": [
+    {
+      "path": "verification/rt/CyxiaOS_RT_Evidence_Plan_R1_2.json",
+      "sha256": "7e148a6609ffb6ffa0d7d67479b51a1bbc4646b959fe35c7e5dd69bd609c6467",
+      "git_blob": "a1e6b87250c605e1d6af335653cfe6cb325f2141",
+      "bytes": 411180,
+      "original_path": "docs/design/v0.30.3/verification/rt/CyxiaOS_RT_Evidence_Plan_R1_2.json"
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json",
+      "sha256": "ef458db385c5a1a40b1c020de92610215b0fda304d3dafac4bd2cc5a024835da",
+      "git_blob": "c777caaf6eeb60621e1e76fb97b142b04dfaed76",
+      "bytes": 84484,
+      "original_path": "docs/design/v0.30.3/verification/rt/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json"
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "sha256": "154a6bf86803bb6f43a16c3695874857573c893abc0166e2fb1c249861f7bbaa",
+      "git_blob": "48aa944980f19ea6774a1ab3658e616a2c743fc4",
+      "bytes": 37084,
+      "original_path": "docs/design/v0.30.3/verification/rt/CyxiaOS_RT_Profile_Candidate_R1_2.json"
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv",
+      "sha256": "141eb6589aed1199cd73dff067c07e0a12d268dbfc6d622f5f7d186d5e1b1f35",
+      "git_blob": "6ce6d9bbdab286a5f8cc00683b77bf1352c2ee7e",
+      "bytes": 48404,
+      "original_path": "docs/design/v0.30.3/verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv"
+    },
+    {
+      "path": "verification/rt/source_evidence.json",
+      "sha256": "e2c2e43d6dcac7cdb355a00542b6fbe8ffbd03fbd6bc506c9755ab7a1698c854",
+      "git_blob": "de93be803e4e8649cfd353ab4629872f324da7ce",
+      "bytes": 7318,
+      "original_path": "docs/design/v0.30.3/verification/rt/source_evidence.json"
+    }
+  ],
+  "source_sections": [
+    {
+      "source": "15-F01_-HAL.md",
+      "sha256": "ce87de178b509d045ce9f1066456e54d15ae47d2f41a950caa52750d46dc5a19",
+      "start": 299,
+      "end": 304,
+      "destination": "modules/F01_HAL.md",
+      "title": "实时配置的跨册约束"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 39,
+      "end": 48,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "实时（RT）：保障模式、执行模型与阻塞依赖"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 49,
+      "end": 65,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "WP07：承接默认实时接线并限定阻塞依赖（原 R1 WP07）"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 89,
+      "end": 206,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "V0.30.3 正常签名任务的默认实时支持（原 实时·默认）"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 207,
+      "end": 314,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "V0.30.3 实时专项 R1.2 并行作业原型（原 实时·R1.2）"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 315,
+      "end": 420,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "V0.30.3 十任务固定优先级调度与严格实时准入（原 实时·严格）"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 838,
+      "end": 871,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "RT §5 任务合同与时间语义"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 872,
+      "end": 899,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "RT §6 调度、预算与供给"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 900,
+      "end": 970,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "RT §7 准入算法与响应时间分析"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 971,
+      "end": 981,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "PAR §1 目标与配置边界"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 982,
+      "end": 998,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "PAR §2 工作负载选择与方案比较"
+    },
+    {
+      "source": "14-F02_CPU-.md",
+      "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "start": 999,
+      "end": 1029,
+      "destination": "modules/F02_Execution_Scheduler.md",
+      "title": "PAR §3 有限静态 DAG 合同"
+    },
+    {
+      "source": "13-F03_-.md",
+      "sha256": "bb375688deaa14d4a3df113ad8242bb4e8e7b3feb8be27333c2a00f2d49bd4b1",
+      "start": 340,
+      "end": 360,
+      "destination": "modules/F03_Memory_KV.md",
+      "title": "RT §8 内存、锁与 IPC"
+    },
+    {
+      "source": "12-F04_-IPC.md",
+      "sha256": "e3c85316842c59bba6166d2be801dff2fc223e073f2799079ce6eef616c6250b",
+      "start": 455,
+      "end": 464,
+      "destination": "modules/F04_ABI_IPC.md",
+      "title": "RT R1.2 · 8.3 通信"
+    },
+    {
+      "source": "12-F04_-IPC.md",
+      "sha256": "e3c85316842c59bba6166d2be801dff2fc223e073f2799079ce6eef616c6250b",
+      "start": 465,
+      "end": 475,
+      "destination": "modules/F04_ABI_IPC.md",
+      "title": "RT §14 Linux 实时兼容次序"
+    },
+    {
+      "source": "11-F05_-.md",
+      "sha256": "09baebeb87ba44bbc860b6a7ced109aa26a7b9c1df622776228db6cf2d8dd34f",
+      "start": 465,
+      "end": 470,
+      "destination": "modules/F05_Workspace_FS.md",
+      "title": "实时配置的跨册约束"
+    },
+    {
+      "source": "10-F06_-.md",
+      "sha256": "230515757020633550b86b03cdab6b90fde7a4b1088897c076ec3d369ad07e27",
+      "start": 217,
+      "end": 222,
+      "destination": "modules/F06_Checkpoint_Recovery.md",
+      "title": "实时配置的跨册约束"
+    },
+    {
+      "source": "09-F07_-.md",
+      "sha256": "6c323a86e2d919af61cbe3d542bf7f24e82dafb0111734f53c15db51118a0990",
+      "start": 307,
+      "end": 313,
+      "destination": "modules/F07_Network_Tools.md",
+      "title": "实时配置的跨册约束"
+    },
+    {
+      "source": "08-F08_-IO.md",
+      "sha256": "2f4bf6af086fdb4477dafd79da01d810f4431421120cd980054bbf52e29e35f7",
+      "start": 466,
+      "end": 480,
+      "destination": "modules/F08_Device_Inference_IO.md",
+      "title": "RT §9 IRQ、驱动与设备"
+    },
+    {
+      "source": "07-F09_-.md",
+      "sha256": "1bda3ed4aaa948932262a5c75c0d056489bcdb2fd42cc20da3638237b1f7a20e",
+      "start": 110,
+      "end": 121,
+      "destination": "modules/F09_Time_Deadline.md",
+      "title": "RT R1.2 · 5.2 三种时间必须分开"
+    },
+    {
+      "source": "07-F09_-.md",
+      "sha256": "1bda3ed4aaa948932262a5c75c0d056489bcdb2fd42cc20da3638237b1f7a20e",
+      "start": 122,
+      "end": 133,
+      "destination": "modules/F09_Time_Deadline.md",
+      "title": "RT §12 平台时间配置"
+    },
+    {
+      "source": "06-F10_-.md",
+      "sha256": "692c560aaa539e500b87d57e128d7258ab91c2bb0b2f0526e98afd210a6361d3",
+      "start": 93,
+      "end": 98,
+      "destination": "modules/F10_Energy_Background.md",
+      "title": "实时配置的跨册约束"
+    },
+    {
+      "source": "05-F11_AI-.md",
+      "sha256": "0a0b976e911929966748543d83637ab168cfcb496e725bac52ead041fc7c70c0",
+      "start": 686,
+      "end": 697,
+      "destination": "modules/F11_AI_Control.md",
+      "title": "RT §10 与 Chromium、JIT、AI 及普通负载共存"
+    },
+    {
+      "source": "04-F12_-.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "start": 422,
+      "end": 432,
+      "destination": "modules/F12_Resource_Ledger.md",
+      "title": "RT R1.2 · 6.2 发额与重补"
+    },
+    {
+      "source": "04-F12_-.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "start": 433,
+      "end": 442,
+      "destination": "modules/F12_Resource_Ledger.md",
+      "title": "RT R1.2 · 6.3 耗尽与停止"
+    },
+    {
+      "source": "04-F12_-.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "start": 443,
+      "end": 450,
+      "destination": "modules/F12_Resource_Ledger.md",
+      "title": "RT R1.2 · 6.4 完成与恢复服务"
+    },
+    {
+      "source": "04-F12_-.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "start": 451,
+      "end": 468,
+      "destination": "modules/F12_Resource_Ledger.md",
+      "title": "RT R1.2 · 6.5 跨周期保管容量与持续服务"
+    },
+    {
+      "source": "04-F12_-.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "start": 469,
+      "end": 480,
+      "destination": "modules/F12_Resource_Ledger.md",
+      "title": "RT R1.2 · 6.6 并行作业的唯一预算与派发"
+    },
+    {
+      "source": "04-F12_-.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "start": 481,
+      "end": 490,
+      "destination": "modules/F12_Resource_Ledger.md",
+      "title": "RT R1.2 · 8.2 锁与优先级反转"
+    },
+    {
+      "source": "04-F12_-.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "start": 491,
+      "end": 523,
+      "destination": "modules/F12_Resource_Ledger.md",
+      "title": "PAR §4 分析模型、供给与准入"
+    },
+    {
+      "source": "04-F12_-.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "start": 524,
+      "end": 546,
+      "destination": "modules/F12_Resource_Ledger.md",
+      "title": "PAR §5 跨核预算与真实计量"
+    },
+    {
+      "source": "04-F12_-.md",
+      "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725",
+      "start": 547,
+      "end": 556,
+      "destination": "modules/F12_Resource_Ledger.md",
+      "title": "PAR §7 有界资源、控制面 OFF 与共享负载"
+    },
+    {
+      "source": "03-F13_-.md",
+      "sha256": "fa086d865bceb030958123669f6347b6fec45c72792ab4ebf20a62b126bb6d8c",
+      "start": 813,
+      "end": 818,
+      "destination": "modules/F13_Security_Isolation.md",
+      "title": "实时配置的跨册约束"
+    },
+    {
+      "source": "02-F14_-.md",
+      "sha256": "899e4ad33b98d23e1e21423b3d2e11c845097780c173533b51791f3d10b66d50",
+      "start": 192,
+      "end": 242,
+      "destination": "modules/F14_Observability_Recovery.md",
+      "title": "RT §11 生命周期、故障与迁移"
+    },
+    {
+      "source": "02-F14_-.md",
+      "sha256": "899e4ad33b98d23e1e21423b3d2e11c845097780c173533b51791f3d10b66d50",
+      "start": 243,
+      "end": 268,
+      "destination": "modules/F14_Observability_Recovery.md",
+      "title": "PAR §6 分支生命周期、停止与完成"
+    },
+    {
+      "source": "01-F15_-.md",
+      "sha256": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f",
+      "start": 1605,
+      "end": 1624,
+      "destination": "modules/F15_Validation.md",
+      "title": "RT §17 验证计划与证据规则"
+    },
+    {
+      "source": "01-F15_-.md",
+      "sha256": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f",
+      "start": 1625,
+      "end": 1642,
+      "destination": "modules/F15_Validation.md",
+      "title": "PAR §8 实施阶段与独立证据"
+    },
+    {
+      "source": "16-01_-.md",
+      "sha256": "d750435f2a558572036cc415bee6bcaa4a7c5c4f7089a195c051131a8d9abaa6",
+      "start": 928,
+      "end": 966,
+      "destination": "00_Contract.md",
+      "title": "RT §1 设计结论与继承边界"
+    },
+    {
+      "source": "16-01_-.md",
+      "sha256": "d750435f2a558572036cc415bee6bcaa4a7c5c4f7089a195c051131a8d9abaa6",
+      "start": 967,
+      "end": 999,
+      "destination": "00_Contract.md",
+      "title": "RT §3 总体架构与唯一所有者"
+    },
+    {
+      "source": "17-04_-.md",
+      "sha256": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f",
+      "start": 122,
+      "end": 140,
+      "destination": "16_Integration.md",
+      "title": "RT §2 R1.2 设计输入时的实现证据与接入约束"
+    },
+    {
+      "source": "17-04_-.md",
+      "sha256": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f",
+      "start": 141,
+      "end": 160,
+      "destination": "16_Integration.md",
+      "title": "RT §15 从当前代码接入的工作包"
+    },
+    {
+      "source": "17-04_-.md",
+      "sha256": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f",
+      "start": 161,
+      "end": 188,
+      "destination": "16_Integration.md",
+      "title": "RT §16 阶段与退出条件"
+    },
+    {
+      "source": "17-04_-.md",
+      "sha256": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f",
+      "start": 189,
+      "end": 212,
+      "destination": "16_Integration.md",
+      "title": "RT §19 待绑定参数及消费点"
+    },
+    {
+      "source": "17-04_-.md",
+      "sha256": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f",
+      "start": 213,
+      "end": 224,
+      "destination": "16_Integration.md",
+      "title": "PAR §9 配置与开放项"
+    },
+    {
+      "source": "18-03_-.md",
+      "sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "start": 1523,
+      "end": 1562,
+      "destination": "16_Integration.md",
+      "title": "RT §4 需求与不变量"
+    },
+    {
+      "source": "18-03_-.md",
+      "sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "start": 1563,
+      "end": 1592,
+      "destination": "16_Integration.md",
+      "title": "RT §20 来源、决定与复验"
+    },
+    {
+      "source": "18-03_-.md",
+      "sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "start": 1593,
+      "end": 1602,
+      "destination": "16_Integration.md",
+      "title": "PAR 方法来源"
+    },
+    {
+      "source": "18-03_-.md",
+      "sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "start": 1603,
+      "end": 1676,
+      "destination": "16_Integration.md",
+      "title": "9 实时用例与证据分母"
+    },
+    {
+      "source": "19-02_-.md",
+      "sha256": "77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489",
+      "start": 370,
+      "end": 392,
+      "destination": "18_ICD.md",
+      "title": "RT §13 候选接口与失败语义"
+    },
+    {
+      "source": "19-02_-.md",
+      "sha256": "77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489",
+      "start": 393,
+      "end": 418,
+      "destination": "18_ICD.md",
+      "title": "RT §18 设计文档同步映射"
+    },
+    {
+      "source": "19-02_-.md",
+      "sha256": "77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489",
+      "start": 419,
+      "end": 554,
+      "destination": "18_ICD.md",
+      "title": "实时架构决定 RT-ADR01–10"
+    }
+  ],
+  "selection": {
+    "non_rt": "r710_* unchanged",
+    "rt": "r711_proof_graph for exactly original 66 rows; original plan scope and gates authoritative; actual protected RT contract and matching configuration; GENERAL no RT-specific obligation",
+    "reference_only_slices": "navigation only; no new graph or device prerequisite",
+    "configuration_result": "instantiate independently per declared execution model and actual configuration; COMMON_CONTRACT not cross-model PASS"
+  },
+  "original_counts": {
+    "requirements": 28,
+    "cases": 66,
+    "obligations": 278,
+    "by_kind": {
+      "ANALYTIC_BOUND": 66,
+      "HARDWARE_TIMING": 43,
+      "QEMU_NATIVE": 94,
+      "STATIC_MODEL_HOST": 75
+    },
+    "by_stage": {
+      "RT-P0": 5,
+      "RT-P1": 75,
+      "RT-P2": 17,
+      "RT-P3": 35,
+      "RT-P4": 2,
+      "RT-PAR0": 19,
+      "RT-PAR1": 70,
+      "RT-PAR2": 37,
+      "RT-PAR3": 18
+    }
+  },
+  "actual_registry": null,
+  "actual_judge": null,
+  "actual_profile": null,
+  "runtime": "NOT_RUN",
+  "formal_gate_changes": 0,
+  "new_formal_ids": 0,
+  "mixed_candidates": 4,
+  "formal_evidence_rules": "original source plan result_rules/aggregation_rules/scope_profiles/consumer_gates authoritative; historical fixtures not actual evidence"
+}

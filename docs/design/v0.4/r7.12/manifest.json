@@ -1,0 +1,1559 @@
+{
+  "design": "V0.4-R7.12-LLD-DRAFT",
+  "date": "2026-12-26",
+  "status": "PROPOSED_STATIC_REPAIR_PENDING_INDEPENDENT_REVIEW",
+  "runtime_status": "NOT_RUN",
+  "formal_verdict": false,
+  "source": {
+    "R1": {
+      "name": "CyxiaOS_V0.4_Agent_Native_底层优化架构设计_R1_DRAFT.md",
+      "sha256": "ab77005bf54ba776e825af018b5ee596dd0ef48846012ab5ef40a0c358db0438"
+    },
+    "V0303": [
+      {
+        "name": "01-F15_-.md",
+        "sha256": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f"
+      },
+      {
+        "name": "02-F14_-.md",
+        "sha256": "899e4ad33b98d23e1e21423b3d2e11c845097780c173533b51791f3d10b66d50"
+      },
+      {
+        "name": "03-F13_-.md",
+        "sha256": "fa086d865bceb030958123669f6347b6fec45c72792ab4ebf20a62b126bb6d8c"
+      },
+      {
+        "name": "04-F12_-.md",
+        "sha256": "df47ebb4e31f9d5793e14e5400016b49589e2631efc8140457a629c6355c9725"
+      },
+      {
+        "name": "05-F11_AI-.md",
+        "sha256": "0a0b976e911929966748543d83637ab168cfcb496e725bac52ead041fc7c70c0"
+      },
+      {
+        "name": "06-F10_-.md",
+        "sha256": "692c560aaa539e500b87d57e128d7258ab91c2bb0b2f0526e98afd210a6361d3"
+      },
+      {
+        "name": "07-F09_-.md",
+        "sha256": "1bda3ed4aaa948932262a5c75c0d056489bcdb2fd42cc20da3638237b1f7a20e"
+      },
+      {
+        "name": "08-F08_-IO.md",
+        "sha256": "2f4bf6af086fdb4477dafd79da01d810f4431421120cd980054bbf52e29e35f7"
+      },
+      {
+        "name": "09-F07_-.md",
+        "sha256": "6c323a86e2d919af61cbe3d542bf7f24e82dafb0111734f53c15db51118a0990"
+      },
+      {
+        "name": "10-F06_-.md",
+        "sha256": "230515757020633550b86b03cdab6b90fde7a4b1088897c076ec3d369ad07e27"
+      },
+      {
+        "name": "11-F05_-.md",
+        "sha256": "09baebeb87ba44bbc860b6a7ced109aa26a7b9c1df622776228db6cf2d8dd34f"
+      },
+      {
+        "name": "12-F04_-IPC.md",
+        "sha256": "e3c85316842c59bba6166d2be801dff2fc223e073f2799079ce6eef616c6250b"
+      },
+      {
+        "name": "13-F03_-.md",
+        "sha256": "bb375688deaa14d4a3df113ad8242bb4e8e7b3feb8be27333c2a00f2d49bd4b1"
+      },
+      {
+        "name": "14-F02_CPU-.md",
+        "sha256": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b"
+      },
+      {
+        "name": "15-F01_-HAL.md",
+        "sha256": "ce87de178b509d045ce9f1066456e54d15ae47d2f41a950caa52750d46dc5a19"
+      },
+      {
+        "name": "16-01_-.md",
+        "sha256": "d750435f2a558572036cc415bee6bcaa4a7c5c4f7089a195c051131a8d9abaa6"
+      },
+      {
+        "name": "17-04_-.md",
+        "sha256": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f"
+      },
+      {
+        "name": "18-03_-.md",
+        "sha256": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00"
+      },
+      {
+        "name": "19-02_-.md",
+        "sha256": "77e0e9757996122ee29b5fc8d6844c1dfb4b26203ca951d1fd44d9433e36a489"
+      }
+    ],
+    "audit_R1": {
+      "name": "CyxiaOS_V0.4_CyxAudit_R1.md",
+      "sha256": "46b95b3cb75088d61ad0e6bb51b2a58c74f7bf67d1fe9cad44c9c2c452f27144"
+    },
+    "R3": {
+      "name": "CyxiaOS_V0.4_R3_Agent_Edge_AI_LLD_分册包.zip",
+      "sha256": "531e08faa4689de574e7b082f5c89514a8564043992ee013c1adb07c4518caf4"
+    },
+    "audit_R3": {
+      "name": "CyxiaOS_V0.4_R3_Edge_AI_CyxAudit_复核报告.md",
+      "sha256": "acb2887dc5b69d4fb7390d892934ea4b0ddf3f4b6d61fe5187f26e524372a367"
+    },
+    "R4": {
+      "name": "CyxiaOS_V0.4_R4_总体架构与模块化详细设计_分册包.zip",
+      "sha256": "7fd8e1cae6eabbf6d8e9936e50e0d957d801c3508810cfd03791562b86b6cd37"
+    },
+    "R6_revision": {
+      "name": "CyxiaOS_V0.4_R6_总体架构与模块级详细设计_分册包.zip",
+      "sha256": "392892a3df17bdb1fba61edeffbf4fcf397bd566af84dc8dcb99f76ad50e9937"
+    },
+    "R6_audit": {
+      "name": "CyxiaOS_V0.4_R6_CyxAudit_分册详细设计复核报告.md",
+      "sha256": "75f661d5c9e2624dd42ea57af420e02ec41019b33d74ac95a236d484cbc0bdbb"
+    },
+    "R7_revision": {
+      "name": "CyxiaOS_V0.4_R7_总体架构与模块级详细设计_优化版.zip",
+      "sha256": "2c6b19fb4dd936be8e48feee6e8207eacfff0d909484549bdaf5ad7a4313f26e"
+    },
+    "R7_1_revision": {
+      "name": "CyxiaOS_V0.4_R7.1_总体架构与模块级详细设计_原则复核版.zip",
+      "sha256": "05f5be813f3ea753392d7a60c68f6c0ffb2178769282514ef39b5fe44d77f2ef"
+    }
+  },
+  "revision_inputs": [
+    {
+      "name": "CyxiaOS_V0.4_R1_LLD_模块化详细设计.md",
+      "sha256": "9531fdb706fc1b18a5d70c40d38a134baa37c812121cff61192fafb49fba71c4"
+    },
+    {
+      "name": "CyxiaOS_V0.4_R1_LLD_分册包.zip",
+      "sha256": "480c50322a6d278ab2440db5ba2ac1fa3356791ea0f447b3d495eae777f28b9c"
+    },
+    {
+      "name": "CyxiaOS_V0.4_R1_LLD_复核报告_R2.md",
+      "sha256": "4d0fb1508b13f6536c942c768e061d13a3bfcec7851813f87d6570d5929cf65e"
+    },
+    {
+      "name": "CyxiaOS_V0.4_R1_LLD_复核问题清单_R2.csv",
+      "sha256": "d1364a78dbbbd4545bd2aea0e98b115c53a31557fd99d9647c6c6b8fa67febeb"
+    },
+    {
+      "name": "CyxiaOS_V0.4_R2_LLD_分册包.zip",
+      "sha256": "4e5c7acd46f7535e11d4991c3624909bc4b15c94f24a006d21c9deef9d7e7d4c"
+    },
+    {
+      "name": "CyxiaOS_V0.4_R5_总体架构与模块化详细设计_审核优化版.zip",
+      "sha256": "123831834d5477616406f251d7fa1bf3c9bd2d6527c48e0b36bf79bffe2b8ef6"
+    },
+    {
+      "name": "CyxiaOS_V0.4_R7.8_总体架构与模块级详细设计_第一性原理优化版.zip",
+      "sha256": "7eceaa3fb48b272dcec97a5f5633f316c29c65a069f91a2e2abdefa88c2feb7a"
+    },
+    {
+      "name": "CyxiaOS_V0.4_R7.8_第一性原理整改复审报告.md",
+      "sha256": "fbe6a8142d9e356861a09447df4f5eab22034c9fc29e379624272ca736ed1565"
+    },
+    {
+      "name": "CyxiaOS_V0.4_R7.9_总体架构与模块级详细设计_工程闭环优化版.zip",
+      "sha256": "829826c1955cee0847778333180fa5c6a2802f4909d3b6c47fe5c5d7d3ac8524"
+    },
+    {
+      "name": "CyxiaOS_V0.4_R7.9_独立设计复审报告.md",
+      "sha256": "9bb8a2d6fab99e4a4cfb26c4c4d0fec11e07060ea50ff8ff19fdfabca515590a"
+    }
+  ],
+  "counts": {
+    "modules": 15,
+    "interfaces": 89,
+    "base_verification_groups": 51,
+    "cross_module_cases": 502,
+    "interface_cases": 267,
+    "benchmarks": 17,
+    "requirements": 27,
+    "audit_findings": 117,
+    "implementation_work_packages": 60,
+    "parameter_groups": 60,
+    "r6_cases": 120,
+    "r7_atomic_cases": 172,
+    "r6_parent_families": 120,
+    "inherited_requirements": 26,
+    "principle_traceability_records": 1,
+    "r71_kop_open_findings": 10,
+    "r72_atomic_cases": 9,
+    "r72_review_findings": 8,
+    "r73_atomic_cases": 7,
+    "r74_atomic_cases": 6,
+    "inherited_cdcf_candidates": 20,
+    "verification_index_rows": 527,
+    "r75_new_formal_ids": 0,
+    "inherited_lac_requirements": 10,
+    "inherited_lac_test_groups": 19,
+    "inherited_lac_application_workflows": 14,
+    "inherited_lac_profiles": 5,
+    "inherited_lac_stages": 7,
+    "inherited_lac_adrs": 8,
+    "requirement_index_rows": 93,
+    "r76_new_formal_ids": 0,
+    "inherited_security_single_tests": 84,
+    "inherited_security_joint_tests": 13,
+    "inherited_security_invariants": 12,
+    "r77_new_formal_ids": 0,
+    "r78_fp_findings": 16,
+    "r78_review_candidates": 16,
+    "r78_new_formal_ids": 0,
+    "r78_inherited_main_catalog_rows": 207,
+    "r78_rt_atomic_obligations_source_count": 278,
+    "r79_review_findings": 7,
+    "r79_review_candidates": 7,
+    "r79_new_formal_ids": 0,
+    "r79_slice_keys": 115,
+    "r79_original_BR_index_rows": 28,
+    "r79_field_records": 254,
+    "r79_metric_records": 108,
+    "r710_review_findings": 6,
+    "r710_review_candidates": 6,
+    "r710_new_formal_ids": 0,
+    "r710_slice_keys": 115,
+    "r710_field_records": 262,
+    "r710_metric_records": 110,
+    "r710_browser_prior_edges": 158,
+    "r710_browser_exit_edges": 124,
+    "r711_rt_requirements": 28,
+    "r711_rt_cases": 66,
+    "r711_rt_obligations": 278,
+    "r711_mixed_review_candidates": 4,
+    "r711_new_formal_ids": 0,
+    "r712_review_findings": 8,
+    "r712_rt_pointer_bindings": 195,
+    "r712_rt_obligation_bridges": 278,
+    "r712_mixed_variants": 8,
+    "r712_new_formal_ids": 0
+  },
+  "files": [
+    {
+      "path": "00_Contract.md",
+      "sha256": "461d99b2f4968623f5ae5811316876949bb99766ce503fe58d2e2f6a305b52ff",
+      "bytes": 70320
+    },
+    {
+      "path": "16_Integration.md",
+      "sha256": "dd9f9b23b426472db51439a42929719022eba974b5eaf2e84a9f776158c0c82d",
+      "bytes": 190681
+    },
+    {
+      "path": "17_Common_Contracts.md",
+      "sha256": "f35a55ab80b6986b00882b60337350a64c9db772c1a0d807e49cbaedaea47a91",
+      "bytes": 49498
+    },
+    {
+      "path": "18_ICD.md",
+      "sha256": "ef03318d8fab16d289c10207b8108be324171f886c05a2eb8d74ba8be1e42a9f",
+      "bytes": 48224
+    },
+    {
+      "path": "README.md",
+      "sha256": "a96862749fa23eecf06cdfd8fb7d82e07cbeb3a59c368cc3bffb8164924ea1ea",
+      "bytes": 12469
+    },
+    {
+      "path": "architecture_R7.10.svg",
+      "sha256": "24659b4caa1a8f86cd7bd8690ec0e2e6aab59c206a077a8bdb2e6ada01b8f223",
+      "bytes": 18967
+    },
+    {
+      "path": "architecture_R7.11.svg",
+      "sha256": "0bc9806e29a0a19d63a9b4fc7bc5491852057f29f12ae2f75cdc8886791c6b50",
+      "bytes": 18955
+    },
+    {
+      "path": "architecture_R7.12.png",
+      "sha256": "23847589c4853c1d0cad2bd5da6422f07d2759f78a236a11d3332596e7b51ba0",
+      "bytes": 1332919
+    },
+    {
+      "path": "architecture_R7.12.svg",
+      "sha256": "aa5c5ea3d0a19f460de3d0e736042237ba3b9ff32abfcd8dba0b105f04a9c13d",
+      "bytes": 41426
+    },
+    {
+      "path": "audit_closure_matrix.csv",
+      "sha256": "d215eabee20a0b2a9adae02762654ca5919656930dbcadf5206ff74ebbe21da4",
+      "bytes": 120378
+    },
+    {
+      "path": "benchmark_profiles.csv",
+      "sha256": "22661abb0b5437bc77db4be32b0458c069414162f9343d3b88ba2bed38c0b87f",
+      "bytes": 289127
+    },
+    {
+      "path": "cross_module_cases.csv",
+      "sha256": "3ccdb10e7994521ba856d246d11979ae22660ca4333d4a1be37ddd3d67cfbafc",
+      "bytes": 3205934
+    },
+    {
+      "path": "implementation_map.csv",
+      "sha256": "e3d705c0965b625a1ad31c681a08d7fe627048b38cb07568f7805f10b6bed095",
+      "bytes": 1171043
+    },
+    {
+      "path": "interface_cases.csv",
+      "sha256": "8900122ff0f0af78ab004f7445646bc8bde3d698f02ab47c7815664b78872a3a",
+      "bytes": 124084
+    },
+    {
+      "path": "interface_catalog.csv",
+      "sha256": "c4c2103367ac969b5f20624da32ed4f060659d18a267851aab5b23a8a33d37f9",
+      "bytes": 498858
+    },
+    {
+      "path": "interface_reuse.csv",
+      "sha256": "c3e733455bb83a5cc80293d372a2e8558892386d73651e98f0e62c8750144473",
+      "bytes": 2942
+    },
+    {
+      "path": "modules/F01_HAL.md",
+      "sha256": "4133e3e7422a86d0b67c3d1a31370235a1d2206d1d97816c3cf0118628c8044b",
+      "bytes": 25938
+    },
+    {
+      "path": "modules/F02_Execution_Scheduler.md",
+      "sha256": "52482474bfec5c2cafd704b8a1181a2e4824e274f1bdcbe9281bf60bdb8d6f21",
+      "bytes": 108030
+    },
+    {
+      "path": "modules/F03_Memory_KV.md",
+      "sha256": "4032ec92c44b4d4bb006972cf795d02fb17244ba8965f12727708a3cedc4272d",
+      "bytes": 48091
+    },
+    {
+      "path": "modules/F04_ABI_IPC.md",
+      "sha256": "e6ed806c2daa54fe81106b5338668a604d542c48749ce50490e0ea80266d9d4b",
+      "bytes": 35385
+    },
+    {
+      "path": "modules/F05_Workspace_FS.md",
+      "sha256": "f521b7129fe4df5a60795c26743f98a0888fa4c826c0716833c1478638461082",
+      "bytes": 30974
+    },
+    {
+      "path": "modules/F06_Checkpoint_Recovery.md",
+      "sha256": "f5bf9c6dec5c5e713da02eb1004ccfd474a3eb83165bc2fdd921e6ce322ae896",
+      "bytes": 27271
+    },
+    {
+      "path": "modules/F07_Network_Tools.md",
+      "sha256": "41497b94940dabc92658dad744469ff5edb7841f920a0b06bcad5b8c594e8278",
+      "bytes": 26485
+    },
+    {
+      "path": "modules/F08_Device_Inference_IO.md",
+      "sha256": "fb5906f67ffc5646c3cf3730e4c98878ec21c985f0fa105205b158efa43e3112",
+      "bytes": 46859
+    },
+    {
+      "path": "modules/F09_Time_Deadline.md",
+      "sha256": "710349dad02f99319fdc6730cc2d79ce7bec9c35a97eee8c864a0df529c62c8f",
+      "bytes": 22862
+    },
+    {
+      "path": "modules/F10_Energy_Background.md",
+      "sha256": "1ceebf045b438a4693a3f4736b418c4821d53c4a004d5ece8583710dd2f035e5",
+      "bytes": 25873
+    },
+    {
+      "path": "modules/F11_AI_Control.md",
+      "sha256": "7cd757701d3f8e6b6ec1b361afebeafc54fb9cfd415247f4247c4cbcf9ac4f51",
+      "bytes": 23621
+    },
+    {
+      "path": "modules/F12_Resource_Ledger.md",
+      "sha256": "0390c60a4bf7f30bda4e223d6c8f90b8cad42c8c39f078689551802b9a1850b7",
+      "bytes": 51173
+    },
+    {
+      "path": "modules/F13_Security_Isolation.md",
+      "sha256": "6956adf2ca30daec152c71da9379dab0d2ab5f26a7f05e27274a55b3c86284db",
+      "bytes": 31839
+    },
+    {
+      "path": "modules/F14_Observability_Recovery.md",
+      "sha256": "1d11fc7196dec76f46c1fef27d95c711201d34410257b8dad3a2e5d1e74bcb31",
+      "bytes": 33390
+    },
+    {
+      "path": "modules/F15_Validation.md",
+      "sha256": "02342bad48172d4731c09af703177da4a5b0004707739fee392a51c644efa843",
+      "bytes": 45505
+    },
+    {
+      "path": "profile_parameters.csv",
+      "sha256": "095c24353bd7f96ad26bddee226fa660ff756d379109e375d5bb6f04c283e918",
+      "bytes": 565189
+    },
+    {
+      "path": "r710_schema.json",
+      "sha256": "87d2c74a1589c1ad53e9c671a4320a1961fa7bd6f679025cd6d1a0fdb572f399",
+      "bytes": 20155
+    },
+    {
+      "path": "r710_static_evidence.json",
+      "sha256": "215f26cb9e492e716a0087be92a363202a71ccd2dc584c329b78e9fb40b262e0",
+      "bytes": 219176
+    },
+    {
+      "path": "r711_schema.json",
+      "sha256": "ed674fe3eba92332752991d7501a3bf098c9d8582230eb1e1db85e0d7539571a",
+      "bytes": 17111
+    },
+    {
+      "path": "r711_static_evidence.json",
+      "sha256": "349c807a7ddca73bcc35456d8ffad40edff9d6088e6515d1f8fd18154913c045",
+      "bytes": 1187
+    },
+    {
+      "path": "r712_schema.json",
+      "sha256": "ac43bec88a34c6d4a9c62e14d790e274a0bcb7d77dc7b11acd6c4d0802b02943",
+      "bytes": 866999
+    },
+    {
+      "path": "r712_static_evidence.json",
+      "sha256": "96bca11135eb2feefe21305b3e95a233c0a9f43e4e9a7c74fc1f92961b47700b",
+      "bytes": 886
+    },
+    {
+      "path": "requirements_traceability.csv",
+      "sha256": "0686e1c1bc6aef3d53f049d0f8b7876d374947573eeb8bfb6a2186570e3b48f9",
+      "bytes": 133830
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Evidence_Plan_R1_2.json",
+      "sha256": "7e148a6609ffb6ffa0d7d67479b51a1bbc4646b959fe35c7e5dd69bd609c6467",
+      "bytes": 411180
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json",
+      "sha256": "ef458db385c5a1a40b1c020de92610215b0fda304d3dafac4bd2cc5a024835da",
+      "bytes": 84484
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Profile_Candidate_R1_2.json",
+      "sha256": "154a6bf86803bb6f43a16c3695874857573c893abc0166e2fb1c249861f7bbaa",
+      "bytes": 37084
+    },
+    {
+      "path": "verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv",
+      "sha256": "141eb6589aed1199cd73dff067c07e0a12d268dbfc6d622f5f7d186d5e1b1f35",
+      "bytes": 48404
+    },
+    {
+      "path": "verification/rt/source_evidence.json",
+      "sha256": "e2c2e43d6dcac7cdb355a00542b6fbe8ffbd03fbd6bc506c9755ab7a1698c854",
+      "bytes": 7318
+    },
+    {
+      "path": "verification_matrix.csv",
+      "sha256": "b9ef3161b9673e260cd0357e0ba8e4b4469e54747a5648a9bafb6c5312156981",
+      "bytes": 3624015
+    },
+    {
+      "path": "verify_r710.py",
+      "sha256": "aedb7933bddb306b08b0bb3b7ba6ab104f581696a9e61df75ed55541296d7fcc",
+      "bytes": 9877
+    },
+    {
+      "path": "verify_r711.py",
+      "sha256": "50e2920a600c9814df9bea0a4d01f2c15685064988ec304775b9dfd86f82d4b0",
+      "bytes": 6136
+    },
+    {
+      "path": "verify_r712.py",
+      "sha256": "0a71c6d09127b80aec2e91e3e953638375fd5bbdbd250f00920d12552c58ee61",
+      "bytes": 17876
+    }
+  ],
+  "r4_audit": {
+    "phase": "design",
+    "p0": 0,
+    "p1": 6,
+    "p2": 6,
+    "response": "STATIC_CLOSURE_CANDIDATE",
+    "runtime": "NOT_RUN",
+    "records": "16_Integration.md; audit_closure_matrix.csv"
+  },
+  "r6_detail": {
+    "scope": "F01–F15 integrated detail, four work packages each",
+    "structural_verification": "performed on package; independent audit pending",
+    "runtime": "NOT_RUN",
+    "freeze": "UNBOUND"
+  },
+  "r7_detail": {
+    "audit_findings": 15,
+    "p1": 5,
+    "p2": 10,
+    "response": "STATIC_CLOSURE_CANDIDATE",
+    "runtime": "NOT_RUN",
+    "freeze": "UNBOUND",
+    "new_atomic_cases": 172,
+    "parent_families": 120,
+    "formal_verdict": false,
+    "scope": "F01–F15 integrated; no separate domain or new syscall",
+    "static_checks": [
+      "89 interfaces/267 interface cases/51 base groups unchanged",
+      "60 work packages/60 parameter groups preserved",
+      "275 inherited case rows retain all old fields; 120 parent families mapped to 172 distinct R7 cases",
+      "41 old audit rows plus 15 R6 responses",
+      "all R7 runtime NOT_RUN; actual symbols/judges UNBOUND"
+    ]
+  },
+  "r71_principle_review": {
+    "principle_id": "KOP-01",
+    "user_confirmed_statement": "R7 的重点是从内核执行、调度、内存、I/O、安全和资源治理层面改善 Agent 的运行效率，而不是增加应用层 Agent 编排框架。",
+    "scope": "F01–F15; 60 work packages; 17 benchmarks; targeted design-only review",
+    "review_conclusion": "总体方向符合；整改后复审",
+    "p0": 0,
+    "p1": 0,
+    "p2": 10,
+    "status": "OPEN",
+    "static_coverage_gap": 1,
+    "design_risk_pending": 9,
+    "runtime": "NOT_RUN",
+    "formal_verdict": false,
+    "no_new_formal_gate": true,
+    "inherited_r7_findings_status": "unchanged; independent full recheck not performed"
+  },
+  "r72_principle_review": {
+    "principle_id": "KOP-01",
+    "user_confirmed_statement": "R7 的重点是从内核执行、调度、内存、I/O、安全和资源治理层面改善 Agent 和端侧 AI的运行效率，而不是增加应用层 Agent 编排框架 和 RUNTIME。",
+    "scope": "15 modules, 89 logical interfaces, 60 work packages, 17 benchmarks; targeted design-only",
+    "p1": 2,
+    "p2": 6,
+    "static_design_conflict": 1,
+    "p1_pending_interface_scope_risk": 1,
+    "p2_static_coverage_gaps": 2,
+    "static_closure_candidates": 2,
+    "open": 6,
+    "runtime": "NOT_RUN",
+    "formal_verdict": false,
+    "base_path": "existing externally supplied AI application/runtime, supported original native/compat ABI; no obligatory AI SDK, graph/KV metadata or new AI Runtime",
+    "no_new_runtime_component": true,
+    "r71_findings_inherited": true
+  },
+  "r73_remediation": {
+    "parent_name": "CyxiaOS_V0.4_R7.2_总体架构与模块级详细设计_Runtime独立性复核版.zip",
+    "parent_sha256": "18045a2746826a580bdcefc9bf2794ef77ffba34f77f4eaae8dbe281c2a80f21",
+    "findings_total": 8,
+    "static_closure_candidates": 8,
+    "formal_closed": 0,
+    "runtime": "NOT_RUN",
+    "new_atomic_cases": 7,
+    "revised_existing_cases": [
+      "R7-F03-D4-T01-RECLAIM-CPU",
+      "R72-KOP-S05"
+    ],
+    "case_total": 463,
+    "interface_ids_preserved": 89,
+    "work_packages": 60,
+    "benchmarks": 17,
+    "audit_rows": 74,
+    "design_scope": "no new application Agent orchestration/AI Runtime; existing external programs only; all actual symbols/platforms UNBOUND",
+    "logical_candidate_scope_revision": "F03.ResidencyRequest KV-only; F06.CheckpointPrepare scope-first agent optional; actual ABI unchanged"
+  },
+  "r74_unified_execution": {
+    "parent_name": "CyxiaOS_V0.4_R7.3_总体架构与模块级详细设计_审核优化版.zip",
+    "parent_sha256": "6d0b3a334d59ca29c3a0db8e6db4b7864d832155d289b27a47c60f0037466f53",
+    "principle": "KOP-01g",
+    "logical_execution_contract": "U-NATIVE",
+    "production_path_modes": 0,
+    "central_selector_added": false,
+    "new_application_runtime": false,
+    "hardware_semantics_preserved": true,
+    "legacy_fast_slow_protect_complete_recover_preserved": true,
+    "new_atomic_cases": 6,
+    "preserved_historical_cases": 463,
+    "interface_ids_preserved": 89,
+    "work_packages": 60,
+    "audit_rows": 74,
+    "status": "Proposed",
+    "runtime": "NOT_RUN",
+    "formal_verdict": false
+  },
+  "r75_cdcf_integration": {
+    "parent": {
+      "file": "CyxiaOS_V0.4_R7.4_总体架构与模块级详细设计_统一执行路径版.zip",
+      "sha256": "4c29cbaa232482d5d261066dc7861775a048ccda793bdab901d4ebba320b25c6"
+    },
+    "original_source": {
+      "F08": "V0.30.3 F08 §8.11A.1–.12",
+      "F08_sha256": "2f4bf6af086fdb4477dafd79da01d810f4431421120cd980054bbf52e29e35f7",
+      "F15": "V0.30.3 F15 §11.13",
+      "F15_sha256": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f"
+    },
+    "scope": "existing F08 authority; CDI/LKC source contract; DPT offline; unified path and KOP-01 retained",
+    "candidate_ids": [
+      "CDCF-T01",
+      "CDCF-T02",
+      "CDCF-T03",
+      "CDCF-T04",
+      "CDCF-T05",
+      "CDCF-T06",
+      "CDCF-T07",
+      "CDCF-T08",
+      "CDCF-T09",
+      "CDCF-T10",
+      "CDCF-T11",
+      "CDCF-T12",
+      "CDCF-T13",
+      "CDCF-T14",
+      "CDCF-T15",
+      "CDCF-T16",
+      "CDCF-T17",
+      "CDCF-T18",
+      "CDCF-T19",
+      "CDCF-T20"
+    ],
+    "candidate_proof": "original unchanged",
+    "new_formal_ids": 0,
+    "runtime_status": "NOT_RUN",
+    "formal_verdict": false
+  },
+  "r76_lax_integration": {
+    "parent": {
+      "file": "CyxiaOS_V0.4_R7.5_总体架构与模块级详细设计_CDCF融合版.zip",
+      "sha256": "f6ab2d9eedc2dd18920cc630c302ed64bc36558e10d5b0642e4afa5449da4f0e"
+    },
+    "original_source": "V0.30.3 01 §26–31; 03 §1; 04 §1; F15 原LAC §14–19; F02/F04与各专业原分册",
+    "source_sha256": {
+      "16-01_-.md": "d750435f2a558572036cc415bee6bcaa4a7c5c4f7089a195c051131a8d9abaa6",
+      "18-03_-.md": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "17-04_-.md": "02cefa6b81479486ba842fb2ab503f59532d4ae1098c8a883e1ee2223d82b39f",
+      "01-F15_-.md": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f",
+      "14-F02_CPU-.md": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "12-F04_-IPC.md": "e3c85316842c59bba6166d2be801dff2fc223e073f2799079ce6eef616c6250b"
+    },
+    "display_name": "LAX (original LAC; no machine or protocol rename)",
+    "requirement_ids": [
+      "LA-R01",
+      "LA-R02",
+      "LA-R03",
+      "LA-R04",
+      "LA-R05",
+      "LA-R06",
+      "LA-R07",
+      "LA-R08",
+      "LA-R09",
+      "LA-R10"
+    ],
+    "test_ids": [
+      "LA-T01",
+      "LA-T02",
+      "LA-T03",
+      "LA-T04",
+      "LA-T05",
+      "LA-T06",
+      "LA-T07",
+      "LA-T08",
+      "LA-T09",
+      "LA-T10",
+      "LA-T11",
+      "LA-T12",
+      "LA-T13",
+      "LA-T14",
+      "LA-T15",
+      "LA-T16",
+      "LA-T17",
+      "LA-T18",
+      "LA-T19"
+    ],
+    "application_ids": [
+      "LA-A01",
+      "LA-A02",
+      "LA-A03",
+      "LA-A04",
+      "LA-A05",
+      "LA-A06",
+      "LA-A07",
+      "LA-A08",
+      "LA-A09",
+      "LA-A10",
+      "LA-A11",
+      "LA-A12",
+      "LA-A13",
+      "LA-A14"
+    ],
+    "profiles": [
+      "LA64-STATIC-v1",
+      "LA64-CLI-v1",
+      "LA64-NET-v1",
+      "LA64-DESKTOP-v1",
+      "LX64-CLI-v1"
+    ],
+    "stage_ids": [
+      "L0",
+      "L1",
+      "L2",
+      "L3",
+      "L4",
+      "L5",
+      "L6"
+    ],
+    "adr_ids": [
+      "LA-ADR-001",
+      "LA-ADR-002",
+      "LA-ADR-003",
+      "LA-ADR-004",
+      "LA-ADR-005",
+      "LA-ADR-006",
+      "LA-ADR-007",
+      "LA-ADR-008"
+    ],
+    "scope": "protected same-ISA ABI frontend and existing native owners; CDCF boundary retained; KOP-01/U-NATIVE unchanged",
+    "new_formal_ids": 0,
+    "runtime_status": "NOT_RUN",
+    "formal_verdict": false,
+    "architecture_diagram": "architecture_R7.6.svg"
+  },
+  "r77_security_integration": {
+    "parent": {
+      "file": "CyxiaOS_V0.4_R7.6_总体架构与模块级详细设计_LAX_CDCF融合版.zip",
+      "sha256": "ec4ec7e891835fbb70ea8705a04d54997d04c890b56b7264bf4855984e400378"
+    },
+    "source_clauses": [
+      "V0.30.3 F13 安0 / 安0.16–0.17",
+      "F15 安7.1–7.4",
+      "03 原127目录",
+      "F02/F03/F04/F05/F07/F08 原SEC专业断言"
+    ],
+    "source_sha256": {
+      "03-F13_-.md": "fa086d865bceb030958123669f6347b6fec45c72792ab4ebf20a62b126bb6d8c",
+      "01-F15_-.md": "b0d77d314ab9e2ff37840314bd7a5ead396f7e7e2bf4a042d0af0847b3eaef8f",
+      "18-03_-.md": "8dd4db1726a0c1f6b3fc4e90483c6c9ec0d31527bca2eec2b9d84f7ed7566f00",
+      "14-F02_CPU-.md": "8fe676edc57a3374664299b5880c55b0fc86de1ce2246ef93db2b2b5b5689c3b",
+      "13-F03_-.md": "bb375688deaa14d4a3df113ad8242bb4e8e7b3feb8be27333c2a00f2d49bd4b1",
+      "12-F04_-IPC.md": "e3c85316842c59bba6166d2be801dff2fc223e073f2799079ce6eef616c6250b",
+      "11-F05_-.md": "09baebeb87ba44bbc860b6a7ced109aa26a7b9c1df622776228db6cf2d8dd34f",
+      "09-F07_-.md": "6c323a86e2d919af61cbe3d542bf7f24e82dafb0111734f53c15db51118a0990",
+      "08-F08_-IO.md": "2f4bf6af086fdb4477dafd79da01d810f4431421120cd980054bbf52e29e35f7"
+    },
+    "single_ids": [
+      "SEC-P01",
+      "SEC-P02",
+      "SEC-P03",
+      "SEC-P04",
+      "SEC-P05",
+      "SEC-P06",
+      "SEC-P07",
+      "SEC-P08",
+      "SEC-P09",
+      "SEC-P10",
+      "SEC-P11",
+      "SEC-P12",
+      "SEC-P13",
+      "SEC-M01",
+      "SEC-M02",
+      "SEC-M03",
+      "SEC-M04",
+      "SEC-M05",
+      "SEC-M06",
+      "SEC-M07",
+      "SEC-M08",
+      "SEC-M09",
+      "SEC-M10",
+      "SEC-M11",
+      "SEC-M12",
+      "SEC-M13",
+      "SEC-M14",
+      "SEC-M15",
+      "SEC-S01",
+      "SEC-S02",
+      "SEC-S03",
+      "SEC-S04",
+      "SEC-S05",
+      "SEC-S06",
+      "SEC-S07",
+      "SEC-S08",
+      "SEC-S09",
+      "SEC-S10",
+      "SEC-S11",
+      "SEC-S12",
+      "SEC-S13",
+      "SEC-F01",
+      "SEC-F02",
+      "SEC-F03",
+      "SEC-F04",
+      "SEC-F05",
+      "SEC-F06",
+      "SEC-F07",
+      "SEC-F08",
+      "SEC-F09",
+      "SEC-F10",
+      "SEC-F11",
+      "SEC-F12",
+      "SEC-F13",
+      "SEC-N01",
+      "SEC-N02",
+      "SEC-N03",
+      "SEC-N04",
+      "SEC-N05",
+      "SEC-N06",
+      "SEC-N07",
+      "SEC-N08",
+      "SEC-N09",
+      "SEC-N10",
+      "SEC-N11",
+      "SEC-N12",
+      "SEC-N13",
+      "SEC-N14",
+      "SEC-N15",
+      "SEC-N16",
+      "SEC-D01",
+      "SEC-D02",
+      "SEC-D03",
+      "SEC-D04",
+      "SEC-D05",
+      "SEC-D06",
+      "SEC-D07",
+      "SEC-D08",
+      "SEC-D09",
+      "SEC-D10",
+      "SEC-D11",
+      "SEC-D12",
+      "SEC-D13",
+      "SEC-D14"
+    ],
+    "joint_ids": [
+      "J01",
+      "J02",
+      "J03",
+      "J04",
+      "J05",
+      "J06",
+      "J07",
+      "J08",
+      "J09",
+      "J10",
+      "J11",
+      "J12",
+      "J13"
+    ],
+    "invariant_ids": [
+      "SEC-I01",
+      "SEC-I02",
+      "SEC-I03",
+      "SEC-I04",
+      "SEC-I05",
+      "SEC-I06",
+      "SEC-I07",
+      "SEC-I08",
+      "SEC-I09",
+      "SEC-I10",
+      "SEC-I11",
+      "SEC-I12"
+    ],
+    "proof_obligations": {
+      "RUNTIME_QEMU": 97,
+      "MODEL_CHECK": 59,
+      "STATIC_EL1": 38,
+      "ARCH_A53": 22
+    },
+    "scope": "84 SEC and 13 J are original 127 stable IDs subset; retain other 30 A/E/H plus original applicable catalogs; no new formal IDs/proofs, no central proxy; shared F13, native owner execution, F12/F14/F15 and optional F11; LAX/CDCF trace only",
+    "architecture_diagram": "architecture_R7.7.svg",
+    "runtime_status": "NOT_RUN",
+    "formal_verdict": false
+  },
+  "r78_first_principles_optimization": {
+    "parent": {
+      "file": "CyxiaOS_V0.4_R7.7_总体架构与模块级详细设计_安全六专项融合版.zip",
+      "sha256": "f288f9ba92de17c4f5272231f7165ec44304cb5a2b783d29ab751619846ddda6"
+    },
+    "audit": {
+      "file": "CyxiaOS_V0.4_R7.7_第一性原理全量设计审核报告.md",
+      "sha256": "72ac22ee6e7d8294fc054c497ff4bc8e0aa9d40813eb28257aaa1c1627d5134e"
+    },
+    "findings": {
+      "FP-01": {
+        "severity": "P1",
+        "mods": [
+          "F01",
+          "F02",
+          "F03",
+          "F04",
+          "F14",
+          "F15"
+        ],
+        "stage": "M0 M1",
+        "response": "同义负载先测关键路径、CPU服务与实际复制/驻留/等待、保护成本；校准确认独立，固定净收益门及回归预算",
+        "acceptance": "同源外部CPU推理、工具型及普通程序均记录全请求分母、有效结果、成本与负收益；无收益不启用"
+      },
+      "FP-02": {
+        "severity": "P1",
+        "mods": [
+          "F01",
+          "F02",
+          "F03",
+          "F04",
+          "F05",
+          "F06",
+          "F07",
+          "F08",
+          "F09",
+          "F10",
+          "F11",
+          "F12",
+          "F13",
+          "F14",
+          "F15"
+        ],
+        "stage": "M0 M1",
+        "response": "现有工作包与接口CSV新增唯一现行字段，逐WP拆分直接必需/条件子片、原阶段和实际依赖；历史列只追溯",
+        "acceptance": "60WP/89接口有效视图；CPU-only、冷OFF、无Agent/Graph/KV/Cache可选能力时仍有基础设计闭包；实际映射待绑定"
+      },
+      "FP-03": {
+        "severity": "P2",
+        "mods": [
+          "F02",
+          "F04",
+          "F12",
+          "F13",
+          "F15"
+        ],
+        "stage": "M1 M2",
+        "response": "原Task/资源域优先；AgentRef/Graph新状态须有原语不足与删除/成本记录，不强制普通进程",
+        "acceptance": "无归因对象仍合法运行退出；有归因分别核实真实生命周期、相同安全语义、成本和必要性"
+      },
+      "FP-04": {
+        "severity": "P2",
+        "mods": [
+          "F02",
+          "F09",
+          "F12",
+          "F15"
+        ],
+        "stage": "M1",
+        "response": "原优先级与老化/服务合同先选合格同级集合，候选排序按非负额外时间、有误差的净收益及原队列平局规则",
+        "acceptance": "时钟原点/迁核/持续混跑不改变应有资格；实际前后台进度、RT与全分母时延，未知回原策略"
+      },
+      "FP-05": {
+        "severity": "P1",
+        "mods": [
+          "F03",
+          "F05",
+          "F06",
+          "F09",
+          "F12",
+          "F15"
+        ],
+        "stage": "M2",
+        "response": "原VM透明冷匿名页；优先真实块设备后备的有限易失swap，版本化slot、回填/取消/完整性、压力及独立供给；实际介质未证不启用",
+        "acceptance": "现有程序私有脏页正确再访问，多会话峰值与p99、写放大、启动/退出/故障及原保留不变量同语义对照"
+      },
+      "FP-06": {
+        "severity": "P2",
+        "mods": [
+          "F03",
+          "F05",
+          "F08",
+          "F12",
+          "F15"
+        ],
+        "stage": "M2 M4",
+        "response": "普通VM独立，显式KV仅真实受保护外部参与者，容量/语义/额外搬运和源目标峰值分别证；不按命中率单独裁决",
+        "acceptance": "普通CPU无KV接口，显式功能实测精确共享、结果质量同义、迁移净收益与故障保管"
+      },
+      "FP-07": {
+        "severity": "P2",
+        "mods": [
+          "F04",
+          "F05",
+          "F07",
+          "F08",
+          "F15"
+        ],
+        "stage": "M1 M3 M4",
+        "response": "按真实拷贝、等待、pin/sync、批量过期与协议层时间分账；已有上层协议复用不归OS",
+        "acceptance": "小/大块、微突发/慢消费者同语义配对，首有效/最终结果、真正权限、错误与实际完成不退"
+      },
+      "FP-08": {
+        "severity": "P2",
+        "mods": [
+          "F03",
+          "F04",
+          "F05",
+          "F06",
+          "F12",
+          "F14",
+          "F15"
+        ],
+        "stage": "M2",
+        "response": "有限静止对象切面优先，旧义务传递与新受理分开；按真实有限scope、切面日志/保留预算，应用恢复仅已有状态契约",
+        "acceptance": "范围内关闭新生产者而旧完成有路，不能静止可撤回；局部故障不伪成功、不重放效果"
+      },
+      "FP-09": {
+        "severity": "P1",
+        "mods": [
+          "F01",
+          "F02",
+          "F03",
+          "F04",
+          "F05",
+          "F06",
+          "F07",
+          "F08",
+          "F09",
+          "F12",
+          "F13",
+          "F14",
+          "F15"
+        ],
+        "stage": "M0 M1 M2 M3 M4",
+        "response": "F12原账本逐类关键供给向量、实际依赖图、已受理fan-out上界及独立保管；拒绝无闭合供给的新受理",
+        "acceptance": "普通池与可选控制耗尽，已有义务真实完成/停止或实际保管；无未处理循环，无关合法scope仅按真实共享限制拒绝"
+      },
+      "FP-10": {
+        "severity": "P1",
+        "mods": [
+          "F03",
+          "F04",
+          "F08",
+          "F13",
+          "F15"
+        ],
+        "stage": "M0 M1 M3 M4",
+        "response": "原SEC-I03强制复制保持；稳定控制/副作用输入复制，候选只读负载共享须明确原规则不要求复制或经原ADR证等价，否则走既有复制",
+        "acceptance": "同安全语义，真实专业门验证稳定输入、引用寿命和停止，未批准的复制例外禁用；SEC原证明保留"
+      },
+      "FP-11": {
+        "severity": "P2",
+        "mods": [
+          "F01",
+          "F02",
+          "F04",
+          "F08",
+          "F15"
+        ],
+        "stage": "M0 M1 M4",
+        "response": "CPU先选实际已有程序/平台，逐ISA独立；设备逐真实驱动/固件/UAPI/后端；LAX/CDCF复用原owner",
+        "acceptance": "真实合法程序有效输出、等待退出，按来源分类；实体设备实际运行/停止，不以模拟替代"
+      },
+      "FP-12": {
+        "severity": "P2",
+        "mods": [
+          "F01",
+          "F03",
+          "F09",
+          "F10",
+          "F12",
+          "F14",
+          "F15"
+        ],
+        "stage": "M1 M5",
+        "response": "有效带宽、物理域控制、整机能量热稳态、真实误差和过渡成本分离；无真实控制证据静态",
+        "acceptance": "按同义热稳态和混跑负载记录J/正确完成、输出率与前后台进度/违约，非稳态单列"
+      },
+      "FP-13": {
+        "severity": "P2",
+        "mods": [
+          "F10",
+          "F11",
+          "F12",
+          "F13",
+          "F14",
+          "F15"
+        ],
+        "stage": "M1 M5",
+        "response": "继承默认配置不擅改；附件独立预算、观测费用、建议收益，证据不足不扩大可选工作；OFF本地底座独立",
+        "acceptance": "冷DETACHED/SHADOW/ASSISTED真实成本，SHADOW无策略生效，合法本地新任务与旧义务不依附"
+      },
+      "FP-14": {
+        "severity": "P2",
+        "mods": [
+          "F09",
+          "F14",
+          "F15"
+        ],
+        "stage": "M0 M1",
+        "response": "独立指标名：arrival/admitted TTFT、每请求TPOT、逐token ITL、首有效字节/帧、最终正确完成；实际测点及分母",
+        "acceptance": "真实已有输出可观察，单输出和部分失败独立，缺语义不可测，统计权重及误差固定；无需SDK"
+      },
+      "FP-15": {
+        "severity": "P1",
+        "mods": [
+          "F15",
+          "F01",
+          "F02",
+          "F03",
+          "F04",
+          "F05",
+          "F06",
+          "F07",
+          "F08",
+          "F09",
+          "F10",
+          "F11",
+          "F12",
+          "F13",
+          "F14"
+        ],
+        "stage": "M0 G0 G1",
+        "response": "补原207设计ID等可定位原文、证明条件与原门；历史空字段显式继承，RT278原子计划缺原件不造ID",
+        "acceptance": "源行/摘要与原ID一一绑定，验证视图不重复计；缺机器registry和实际Judge标UNBOUND，不放行未证门"
+      },
+      "FP-16": {
+        "severity": "P2",
+        "mods": [
+          "F01",
+          "F10",
+          "F12",
+          "F15"
+        ],
+        "stage": "M0 M1",
+        "response": "C_eff定义为当前域/窗总有效供给；只扣一次H，净量不能直接当C_eff；逐字段单位与待绑定值",
+        "acceptance": "参考10/8/6、缩容/恢复、分片/祖先/跨窗与实物资源守恒，独立保留不可双计"
+      }
+    },
+    "counts_by_verification_domain": {
+      "V04_CANDIDATE_51": 51,
+      "CDCF_20": 20,
+      "LAC_GROUP_19": 19,
+      "STABLE_127": 127,
+      "V302_MAIN_52": 52,
+      "V303_ARCH_8": 8,
+      "LAC_WORKFLOW_14": 14,
+      "BROWSER_GROUP_28": 28,
+      "BROWSER_CASE_124": 124,
+      "RF_CASE_18": 18,
+      "RT_CASE_66": 66
+    },
+    "independent_review": "PENDING",
+    "runtime_status": "NOT_RUN",
+    "formal_closed": 0,
+    "actual_source_symbols_platform_parameters_judge": "UNBOUND",
+    "RT_atomic_plan": "278 obligations listed across 66 RT source cases; original atomic plan JSON unavailable; direct consumers blocked until bound",
+    "ordinary_selection_static_example": {
+      "flags": [
+        "ACTUAL_EXISTING_PLATFORM_IO",
+        "CPU_ORDINARY"
+      ],
+      "selected_count": 44,
+      "explicit_feature_count": 0,
+      "runtime": false
+    },
+    "historical_csv_columns": "all previous rows/columns verified exact; current R7.8 added fields only",
+    "new_runtime": false,
+    "new_formal_ids": 0
+  },
+  "r79_static_check": {
+    "historical_rows_preserved": {
+      "benchmark_profiles.csv": 17,
+      "implementation_map.csv": 60,
+      "requirements_traceability.csv": 37,
+      "audit_closure_matrix.csv": 90,
+      "verification_matrix.csv": 527,
+      "cross_module_cases.csv": 485,
+      "interface_reuse.csv": 15,
+      "interface_catalog.csv": 89,
+      "interface_cases.csv": 267,
+      "profile_parameters.csv": 60
+    },
+    "selection_examples": {
+      "CPU_cold_OFF": {
+        "horizon": "M1",
+        "selected": [
+          "F01-D1.1",
+          "F01-D1.2",
+          "F01-D2.1",
+          "F01-D4.1",
+          "F02-D1.1",
+          "F02-D2.1",
+          "F03-D1.1",
+          "F04-D1.1",
+          "F04-D2.1",
+          "F04-D3.1",
+          "F04-D4.1",
+          "F05-D1.1",
+          "F05-D4.1",
+          "F08-D1.1",
+          "F08-D2.1",
+          "F08-D3.1",
+          "F09-D1.1",
+          "F09-D1.2",
+          "F09-D2.1",
+          "F09-D3.1",
+          "F10-D1.1",
+          "F10-D2.1",
+          "F11-D1.2",
+          "F11-D4.1",
+          "F12-D1.1",
+          "F12-D1.2",
+          "F12-D2.1",
+          "F12-D3.1",
+          "F12-D4.1",
+          "F13-D1.1",
+          "F13-D2.1",
+          "F13-D3.1",
+          "F13-D4.1",
+          "F14-D1.1",
+          "F14-D2.1",
+          "F14-D3.1",
+          "F14-D4.1",
+          "F15-D1.1",
+          "F15-D2.1",
+          "F15-D2.2",
+          "F15-D3.1",
+          "F15-D3.2",
+          "F15-D4.1",
+          "F15-D4.2"
+        ],
+        "required_edge_count": 266,
+        "conditional_edges_require_actual_consumption_binding": 4,
+        "all_actual_bindings": "UNBOUND",
+        "runtime": "NOT_RUN"
+      },
+      "network": {
+        "horizon": "M3",
+        "selected": [
+          "F01-D1.1",
+          "F01-D1.2",
+          "F01-D2.1",
+          "F01-D4.1",
+          "F02-D1.1",
+          "F02-D2.1",
+          "F03-D1.1",
+          "F03-D4.1",
+          "F04-D1.1",
+          "F04-D2.1",
+          "F04-D3.1",
+          "F04-D4.1",
+          "F04-D4.2",
+          "F05-D1.1",
+          "F05-D4.1",
+          "F07-D1.1",
+          "F07-D2.1",
+          "F07-D3.1",
+          "F07-D4.1",
+          "F08-D1.1",
+          "F08-D2.1",
+          "F08-D3.1",
+          "F09-D1.1",
+          "F09-D1.2",
+          "F09-D2.1",
+          "F09-D3.1",
+          "F10-D1.1",
+          "F10-D2.1",
+          "F11-D1.2",
+          "F11-D4.1",
+          "F12-D1.1",
+          "F12-D1.2",
+          "F12-D2.1",
+          "F12-D3.1",
+          "F12-D4.1",
+          "F13-D1.1",
+          "F13-D2.1",
+          "F13-D3.1",
+          "F13-D3.2",
+          "F13-D4.1",
+          "F14-D1.1",
+          "F14-D2.1",
+          "F14-D2.2",
+          "F14-D3.1",
+          "F14-D4.1",
+          "F15-D1.1",
+          "F15-D2.1",
+          "F15-D2.2",
+          "F15-D3.1",
+          "F15-D3.2",
+          "F15-D4.1",
+          "F15-D4.2"
+        ],
+        "required_edge_count": 319,
+        "conditional_edges_require_actual_consumption_binding": 9,
+        "all_actual_bindings": "UNBOUND",
+        "runtime": "NOT_RUN"
+      },
+      "explicit_CPU_KV": {
+        "horizon": "M2",
+        "selected": [
+          "F01-D1.1",
+          "F01-D1.2",
+          "F01-D2.1",
+          "F01-D4.1",
+          "F02-D1.1",
+          "F02-D2.1",
+          "F03-D1.1",
+          "F03-D2.1",
+          "F03-D4.1",
+          "F04-D1.1",
+          "F04-D2.1",
+          "F04-D3.1",
+          "F04-D4.1",
+          "F05-D1.1",
+          "F05-D4.1",
+          "F08-D1.1",
+          "F08-D2.1",
+          "F08-D3.1",
+          "F09-D1.1",
+          "F09-D1.2",
+          "F09-D2.1",
+          "F09-D3.1",
+          "F10-D1.1",
+          "F10-D2.1",
+          "F11-D1.2",
+          "F11-D4.1",
+          "F12-D1.1",
+          "F12-D1.2",
+          "F12-D2.1",
+          "F12-D2.2",
+          "F12-D3.1",
+          "F12-D4.1",
+          "F13-D1.1",
+          "F13-D2.1",
+          "F13-D3.1",
+          "F13-D4.1",
+          "F14-D1.1",
+          "F14-D2.1",
+          "F14-D3.1",
+          "F14-D4.1",
+          "F15-D1.1",
+          "F15-D2.1",
+          "F15-D2.2",
+          "F15-D3.1",
+          "F15-D3.2",
+          "F15-D4.1",
+          "F15-D4.2"
+        ],
+        "required_edge_count": 286,
+        "conditional_edges_require_actual_consumption_binding": 5,
+        "all_actual_bindings": "UNBOUND",
+        "runtime": "NOT_RUN"
+      },
+      "selected_device": {
+        "horizon": "M4",
+        "selected": [
+          "F01-D1.1",
+          "F01-D1.2",
+          "F01-D2.1",
+          "F01-D3.1",
+          "F01-D4.1",
+          "F02-D1.1",
+          "F02-D2.1",
+          "F02-D4.2",
+          "F03-D1.1",
+          "F03-D3.1",
+          "F03-D4.1",
+          "F03-D4.3",
+          "F04-D1.1",
+          "F04-D2.1",
+          "F04-D3.1",
+          "F04-D3.4",
+          "F04-D4.1",
+          "F05-D1.1",
+          "F05-D4.1",
+          "F08-D1.1",
+          "F08-D1.2",
+          "F08-D2.1",
+          "F08-D2.2",
+          "F08-D3.1",
+          "F08-D3.2",
+          "F09-D1.1",
+          "F09-D1.2",
+          "F09-D2.1",
+          "F09-D3.1",
+          "F09-D4.1",
+          "F10-D1.1",
+          "F10-D2.1",
+          "F11-D1.2",
+          "F11-D4.1",
+          "F12-D1.1",
+          "F12-D1.2",
+          "F12-D2.1",
+          "F12-D3.1",
+          "F12-D4.1",
+          "F12-D4.3",
+          "F13-D1.1",
+          "F13-D2.1",
+          "F13-D3.1",
+          "F13-D3.3",
+          "F13-D4.1",
+          "F14-D1.1",
+          "F14-D2.1",
+          "F14-D3.1",
+          "F14-D3.3",
+          "F14-D4.1",
+          "F14-D4.2",
+          "F15-D1.1",
+          "F15-D2.1",
+          "F15-D2.2",
+          "F15-D3.1",
+          "F15-D3.2",
+          "F15-D4.1",
+          "F15-D4.2"
+        ],
+        "required_edge_count": 372,
+        "conditional_edges_require_actual_consumption_binding": 4,
+        "all_actual_bindings": "UNBOUND",
+        "runtime": "NOT_RUN"
+      }
+    },
+    "capacity_small_integer_check": "PASS (design arithmetic only)",
+    "original_RT_atomic_plan": "MISSING",
+    "actual_registry": "UNBOUND",
+    "actual_runtime": "NOT_RUN"
+  },
+  "r710_static_check": {
+    "summary": {
+      "status": "STATIC_DESIGN_SELF_CHECK_PASS",
+      "runtime": "NOT_RUN",
+      "formal_verdict": false,
+      "independent_review": "PENDING",
+      "historical_preservation": "ALL_HISTORICAL_CSV_ROWS_AND_FIELDS_PRESERVED",
+      "prior_by_admission": {
+        "B3": 46,
+        "B4": 91,
+        "B2": 21
+      },
+      "exit_by_producer": {
+        "B2": 34,
+        "B3": 36,
+        "B4": 33,
+        "B1": 21
+      },
+      "capacity_integer_cases": 10010,
+      "field_count": 262,
+      "metric_count": 110,
+      "checks": [
+        "case intent/feature counterexamples",
+        "9 mandatory edges cannot be disabled",
+        "proof roles and counts",
+        "RF planned activation",
+        "field uniqueness and binding",
+        "capacity algebra and lower bound counterexample",
+        "measurements timing/scope fixtures",
+        "15 current entry anchors"
+      ]
+    },
+    "configs": {
+      "CPU-only": {
+        "slices": 44,
+        "required_edges": 266,
+        "conditional_unbound": 4,
+        "scope_compatible_cases": 69
+      },
+      "network-stream": {
+        "slices": 52,
+        "required_edges": 324,
+        "conditional_unbound": 4,
+        "scope_compatible_cases": 80
+      },
+      "KV-CPU": {
+        "slices": 47,
+        "required_edges": 287,
+        "conditional_unbound": 4,
+        "scope_compatible_cases": 78
+      },
+      "device": {
+        "slices": 58,
+        "required_edges": 372,
+        "conditional_unbound": 4,
+        "scope_compatible_cases": 87
+      },
+      "cold": {
+        "slices": 48,
+        "required_edges": 297,
+        "conditional_unbound": 4,
+        "scope_compatible_cases": 70
+      },
+      "buffered-graph": {
+        "slices": 46,
+        "required_edges": 283,
+        "conditional_unbound": 4,
+        "scope_compatible_cases": 74
+      },
+      "stream-graph": {
+        "slices": 47,
+        "required_edges": 290,
+        "conditional_unbound": 4,
+        "scope_compatible_cases": 78
+      },
+      "durable-root": {
+        "slices": 47,
+        "required_edges": 287,
+        "conditional_unbound": 4,
+        "scope_compatible_cases": 71
+      },
+      "device-stream": {
+        "slices": 59,
+        "required_edges": 383,
+        "conditional_unbound": 4,
+        "scope_compatible_cases": 88
+      }
+    },
+    "scope": "offline design arithmetic/consistency only; no runtime/formal proof",
+    "actual_registry": "UNBOUND",
+    "original_rt_atomic_plan": "MISSING",
+    "independent_review": "PENDING"
+  },
+  "r711_rt_integration": {
+    "source_files": [
+      {
+        "path": "verification/rt/CyxiaOS_RT_Evidence_Plan_R1_2.json",
+        "sha256": "7e148a6609ffb6ffa0d7d67479b51a1bbc4646b959fe35c7e5dd69bd609c6467",
+        "git_blob": "a1e6b87250c605e1d6af335653cfe6cb325f2141",
+        "bytes": 411180,
+        "original_path": "docs/design/v0.30.3/verification/rt/CyxiaOS_RT_Evidence_Plan_R1_2.json"
+      },
+      {
+        "path": "verification/rt/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json",
+        "sha256": "ef458db385c5a1a40b1c020de92610215b0fda304d3dafac4bd2cc5a024835da",
+        "git_blob": "c777caaf6eeb60621e1e76fb97b142b04dfaed76",
+        "bytes": 84484,
+        "original_path": "docs/design/v0.30.3/verification/rt/CyxiaOS_RT_Parallel_Profile_Candidate_R1_2.json"
+      },
+      {
+        "path": "verification/rt/CyxiaOS_RT_Profile_Candidate_R1_2.json",
+        "sha256": "154a6bf86803bb6f43a16c3695874857573c893abc0166e2fb1c249861f7bbaa",
+        "git_blob": "48aa944980f19ea6774a1ab3658e616a2c743fc4",
+        "bytes": 37084,
+        "original_path": "docs/design/v0.30.3/verification/rt/CyxiaOS_RT_Profile_Candidate_R1_2.json"
+      },
+      {
+        "path": "verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv",
+        "sha256": "141eb6589aed1199cd73dff067c07e0a12d268dbfc6d622f5f7d186d5e1b1f35",
+        "git_blob": "6ce6d9bbdab286a5f8cc00683b77bf1352c2ee7e",
+        "bytes": 48404,
+        "original_path": "docs/design/v0.30.3/verification/rt/CyxiaOS_RT_Verification_Matrix_R1_2.csv"
+      },
+      {
+        "path": "verification/rt/source_evidence.json",
+        "sha256": "e2c2e43d6dcac7cdb355a00542b6fbe8ffbd03fbd6bc506c9755ab7a1698c854",
+        "git_blob": "de93be803e4e8649cfd353ab4629872f324da7ce",
+        "bytes": 7318,
+        "original_path": "docs/design/v0.30.3/verification/rt/source_evidence.json"
+      }
+    ],
+    "original_rt_atomic_plan": "RESTORED_EXACT_GIT_BLOBS",
+    "runtime": "NOT_RUN",
+    "actual_registry": null,
+    "actual_judge": null,
+    "independent_review": "PENDING",
+    "source_sections": 51
+  },
+  "r712_review_repair": {
+    "source_report_sha256": "4a0c0343fd6c2efb1ebea793d32125aea471c08ead12d1871472e82ff82433e8",
+    "source_design_manifest_sha256": "ee758b29b4d7f051d8749223db37d7a59938211fd695d5e966ac4907462f2bb8",
+    "current_entry": "16 §19 + r712_schema.json + verify_r712.py",
+    "static_status": "PASS_STATIC_DESIGN_SELF_CHECK",
+    "formal_verdict": false,
+    "original_rt_source_preserved": true,
+    "figure": {
+      "svg": "architecture_R7.12.svg",
+      "png": "architecture_R7.12.png",
+      "sha256": "aa5c5ea3d0a19f460de3d0e736042237ba3b9ff32abfcd8dba0b105f04a9c13d",
+      "view": "logical responsibility; no actual deployment/feature claim",
+      "png_sha256": "23847589c4853c1d0cad2bd5da6422f07d2759f78a236a11d3332596e7b51ba0"
+    },
+    "independent_review": "PENDING",
+    "runtime": "NOT_RUN",
+    "static_fixtures": 2000,
+    "negative_fixtures": 72,
+    "mutations_rejected": 8
+  }
+}
