@@ -2042,6 +2042,11 @@ fn prepare(
     Ok((state, ctx))
 }
 
+#[cfg(feature = "fusion-chromium-internet")]
+pub(super) unsafe fn release_threads() {
+    unsafe { threads::release_all() }
+}
+
 pub(super) fn launch(
     m: &mut Media,
     vms: &mut [Vm; owner::ACTORS.len()],
@@ -2071,7 +2076,7 @@ pub(super) fn launch(
     )?;
     #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
     {
-        // CPU0 owns this once-only trial. The region ends at shm::START
+        // CPU0 owns the active session. The region ends at shm::START
         // and is excluded from all VM frame budgets. No child inherits it.
         browser.profile=Some(unsafe{profile_store::Store::initialize((HIGH+PROFILE_BASE) as *mut u8)});
     }
@@ -2581,6 +2586,10 @@ pub(super) fn launch(
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     let drained = {
         let mut drained = role_runtime::close(&mut browser);
+        #[cfg(feature = "fusion-chromium-internet")]
+        if let Some(wl) = browser.wl.take() {
+            drained = drained.and(browser_unix::return_browser(wl));
+        }
         if let Some(data) = child.as_mut() {
             drained = drained.and(role_runtime::close(data));
         }
@@ -2608,7 +2617,7 @@ pub(super) fn launch(
         }
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
-    if role_exited && code.is_ok() {
+    if role_exited && code.is_ok() && !cfg!(feature = "fusion-chromium-internet") {
         return Err(-10);
     }
     code

@@ -66,17 +66,28 @@ impl Thread {
 }
 // Separate static banks keep aggregate EL1 stack bounded independently
 // of thread capacity. A failed setup cannot reacquire the same bank.
+use core::sync::atomic::{AtomicBool, Ordering};
+const BANK_COUNT: usize = owner::ACTORS.len();
+static USED: [AtomicBool; BANK_COUNT] = [const { AtomicBool::new(false) }; BANK_COUNT];
+static mut BANKS: [[Thread; TASKS]; BANK_COUNT] =
+    [const { [const { Thread::empty() }; TASKS] }; BANK_COUNT];
+
+#[cfg(feature = "fusion-chromium-internet")]
+pub(super) unsafe fn release_all() {
+    for (slot, taken) in USED.iter().enumerate() {
+        // SAFETY: after launch returns all Data owners have been dropped.
+        for thread in unsafe { &mut *core::ptr::addr_of_mut!(BANKS[slot]) } {
+            *thread = Thread::empty();
+        }
+        taken.store(false, Ordering::Release);
+    }
+}
 pub(super) fn acquire(pid: u64) -> Option<&'static mut [Thread; TASKS]> {
-    use core::sync::atomic::{AtomicBool, Ordering};
-    const BANK_COUNT: usize = owner::ACTORS.len();
-    static USED: [AtomicBool; BANK_COUNT] = [const { AtomicBool::new(false) }; BANK_COUNT];
-    static mut BANKS: [[Thread; TASKS]; BANK_COUNT] =
-        [const { [const { Thread::empty() }; TASKS] }; BANK_COUNT];
     let slot = owner::ACTORS.iter().position(|&actor| actor == pid)?;
     if USED[slot].swap(true, Ordering::AcqRel) {
         return None;
     }
-    // SAFETY: once-only token for a disjoint bank. No other references.
+    // SAFETY: session-exclusive token for a disjoint bank. No other references.
     Some(unsafe { &mut *core::ptr::addr_of_mut!(BANKS[slot]) })
 }
 impl Process<'_> {

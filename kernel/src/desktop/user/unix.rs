@@ -217,11 +217,21 @@ pub(crate) mod browser_unix {
 
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     pub(crate) fn return_exec(files: &'static mut Files) -> Result<(), i64> {
+        return_bank(files, 1..TAKEN.len())
+    }
+
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(crate) fn return_browser(files: &'static mut Files) -> Result<(), i64> {
+        return_bank(files, 0..1)
+    }
+
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    fn return_bank(files: &'static mut Files, mut range: core::ops::Range<usize>) -> Result<(), i64> {
         if (0..files.fd_limit()).any(|i| files.backend_owner(i as i32).is_ok()) {
             return Err(-16);
         }
         let slots = core::ptr::addr_of_mut!(FILES).cast::<Files>();
-        let i = (1..TAKEN.len())
+        let i = range
             .find(|&i| core::ptr::eq(files, slots.wrapping_add(i)))
             .ok_or(-13i64)?;
         TAKEN[i].store(false, Ordering::Release);

@@ -22,7 +22,13 @@ static mut ROLES: [Slot; owner::ACTORS.len() - 2] = [const {
 
 // SAFETY: single CPU0 session. No borrow crosses a callback to this launcher.
 pub(super) unsafe fn acquire() -> &'static mut [Slot] {
-    unsafe { &mut *ptr::addr_of_mut!(ROLES) }
+    let roles = unsafe { &mut *ptr::addr_of_mut!(ROLES) };
+    #[cfg(feature = "fusion-chromium-internet")]
+    for slot in roles.iter_mut() {
+        assert!(slot.live.is_none());
+        slot.attempted = false;
+    }
+    roles
 }
 
 pub(super) fn entropy(pid: u64) -> Result<(u64, usize)> {

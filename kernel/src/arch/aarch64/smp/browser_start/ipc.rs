@@ -60,7 +60,7 @@ fn errno(e: Errno) -> i64 {
     -(e as i64)
 }
 impl Channels {
-    // SAFETY: single acquisition by CPU0. No interrupt code can use LOCAL.
+    // SAFETY: exclusive CPU0 acquisition for this session. No interrupt code can use LOCAL.
     pub(super) unsafe fn acquire() -> &'static mut Self {
         unsafe { &mut *core::ptr::addr_of_mut!(LOCAL) }
     }
@@ -329,6 +329,7 @@ impl Channels {
             #[cfg(feature = "v0303-browser-start-selftest")]
             self.local.close_owner(pid as u32);
         }
+        self.select(0);
         self.ends.fill([None; SLOTS]);
         self.sender.fill(None);
         self.packets.fill(None);

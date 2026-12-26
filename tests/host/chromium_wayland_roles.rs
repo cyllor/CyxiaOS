@@ -13,6 +13,9 @@ mod clock {
 }
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/ipc.rs"]
 mod ipc;
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "../../kernel/src/arch/aarch64/smp/browser_start/session.rs"]
+mod session;
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/owner.rs"]
 mod owner;
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/v8_snapshot.rs"]

@@ -188,7 +188,7 @@ static mut OWNERS: [Vm; ROOTS] = [const {
     }
 }; ROOTS];
 impl Vm {
-    // SAFETY: called exactly once by CPU0, with the secondary gates closed.
+    // SAFETY: called once per session by CPU0, with the secondary gates closed.
     pub(super) unsafe fn acquire() -> &'static mut [Self; ROOTS] {
         let roots = unsafe { &mut *ptr::addr_of_mut!(OWNERS) };
         for (i, root) in roots.iter_mut().enumerate() {
@@ -773,6 +773,15 @@ impl Vm {
         self.resident = 0;
         self.private = 0;
         report("V5_RETIRED", self.next as u64, self.free as u64, 0);
+        #[cfg(feature = "fusion-chromium-internet")]
+        {
+            self.tables = 1;
+            self.next = 0;
+            self.free = 0;
+            self.faults = 0;
+            self.peak = 0;
+            self.publication = publication::Publication::empty();
+        }
     }
 }
 fn descriptor(pa: u64, p: u64) -> u64 {

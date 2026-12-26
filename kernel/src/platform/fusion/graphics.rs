@@ -57,6 +57,8 @@ pub fn trace(line: &[u8]) -> bool {
             b"V5_STREAM_ERRNO",
             b"V5_RESOURCE_ERR",
             b"V5_FAILED_BY",
+            b"CHROMIUM_DOCK_ACTIVATE",
+            b"V5_SESSION_START",
             b"V5_SESSION_END",
             b"V5_ARG_REFUSED",
             b"V5_MEMFD_ERROR",
