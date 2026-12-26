@@ -6,7 +6,7 @@
 //! This trial admits a static task at boot, not online replacements or ABI input.
 mod contract;
 pub mod strict;
-pub use contract::{Contract, Model, Node, Screen};
+pub use contract::{Contract, Model, Node, Screen, SoftDeployment, WorkerWindow};
 
 use super::{Execution, Owner, TaskPlacement};
 pub use crate::v0302::budget::realtime::{JobKey, Ticket};
@@ -113,6 +113,7 @@ pub struct Pending {
 
 pub struct Task<const N: usize> {
     contract: Contract<N>,
+    topology_epoch: NonZeroU64,
     grant: JobGrant<N>,
     placements: [TaskPlacement; N],
     branches: [Branch; N],
@@ -136,6 +137,20 @@ fn requirements(code_generation: NonZeroU64) -> Requirements<'static> {
 }
 
 impl<const N: usize> Task<N> {
+    /// For boot-owned fixed profiles only. The grant's configuration epoch
+    /// identifies the protected graph. Recheck its independently prepared
+    /// workers and clock before reaching the single F12 registration point.
+    pub fn admit_soft<const C: usize, const R: usize>(
+        contract: Contract<N>,
+        topology: &CpuTopology<C>,
+        registry: &mut GrantRegistry<R>,
+        deployment: &SoftDeployment<'_>,
+    ) -> Result<Self, Error> {
+        Self::admit(contract, topology, registry, |c| {
+            c.fits(deployment, topology.epoch())
+        })
+    }
+
     /// The trusted local owner checks the exact graph, scope, mapping, CPU
     /// placement, supply and current authority under the same admission gate.
     /// Registration is last, so no failed preparation consumes a grant.
@@ -170,6 +185,7 @@ impl<const N: usize> Task<N> {
             .map_err(|_| Error::Registration)?;
         Ok(Self {
             contract,
+            topology_epoch: topology.epoch(),
             grant,
             placements,
             branches: [Branch::Waiting; N],
@@ -203,21 +219,42 @@ impl<const N: usize> Task<N> {
         })
     }
 
+    /// Every fixed node is mandatory. A waiting or unentered branch has no
+    /// sealed result in transit and cannot run after its only window. Use
+    /// the owner's watermark even when older stops arrive out of order.
+    fn lost_node_window(&self) -> bool {
+        self.state == State::Active
+            && self.contract.model != Model::Serial
+            && self
+                .branches
+                .iter()
+                .zip(&self.contract.nodes)
+                .any(|(branch, node)| {
+                    matches!(branch, Branch::Waiting | Branch::Issued(_))
+                        && self.last_ns - self.nominal_ns >= node.supply.end
+                })
+    }
+
     fn observe(&mut self, now: Instant) -> Result<u64, Error> {
         if now.timebase != self.contract.cadence.timebase || now.time.0 < self.last_ns {
             self.close();
             return Err(Error::Clock);
         }
         self.last_ns = now.time.0;
+        if self.state == State::Active
+            && self.last_ns >= self.nominal_ns + self.contract.deadline_ns
+        {
+            self.fence(true);
+        } else if self.lost_node_window() {
+            self.close();
+            return Err(Error::Supply);
+        }
         Ok(self.last_ns)
     }
 
     /// Periodic only. Jump directly to the current slot and never catch up.
     pub fn release(&mut self, now: Instant) -> Result<JobKey, Error> {
         let t = self.observe(now)?;
-        if self.state == State::Active && t >= self.nominal_ns + self.contract.deadline_ns {
-            self.fence(true);
-        }
         if self.revoked
             || !matches!(
                 self.state,
@@ -261,11 +298,18 @@ impl<const N: usize> Task<N> {
     /// a miss: an already sealed completion may still be in transit.
     pub fn check_deadline(&mut self, now: Instant) -> Result<(), Error> {
         let t = self.observe(now)?;
-        if self.state == State::Active && t >= self.nominal_ns + self.contract.deadline_ns {
-            self.fence(true);
-        }
         if self.state != State::Active {
             return Err(Error::Closed);
+        }
+        // An expired running branch may already have sealed its result.
+        // Pause new issues and entries pending its exact stop and debit.
+        if self.contract.model != Model::Serial
+            && self
+                .branches
+                .iter()
+                .any(|branch| matches!(branch, Branch::Running(run) if t >= run.stop_at.time.0))
+        {
+            return Err(Error::Busy);
         }
         Ok(())
     }
@@ -299,6 +343,21 @@ impl<const N: usize> Task<N> {
             && self.grant.holds(ticket)
     }
 
+    /// Every waiting node, including a join with outstanding predecessors,
+    /// needs at least one more lease. Running or issued nodes still own
+    /// theirs. Recheck only when a retirement can add a waiting node.
+    fn insufficient_leases(&self) -> bool {
+        let remaining = self.grant.remaining_leases();
+        if remaining >= N {
+            return false;
+        }
+        self.branches
+            .iter()
+            .filter(|b| matches!(b, Branch::Waiting))
+            .count()
+            > remaining
+    }
+
     pub fn input(&self, ticket: Ticket, predecessor: usize) -> Result<u64, Error> {
         if self.state != State::Active
             || !self.issued(ticket)
@@ -324,6 +383,13 @@ impl<const N: usize> Task<N> {
     ) -> Result<Run, Error> {
         if !self.issued(ticket) || ticket.cpu() != cpu {
             return Err(Error::Stale);
+        }
+        // A local CPU can remain eligible while another worker loses supply.
+        // A pending stop must not mask this revocation. Fence the whole job
+        // and retain every lease until its individual stop.
+        if self.contract.model != Model::Serial && topology.epoch() != self.topology_epoch {
+            self.close();
+            return Err(Error::Ineligible);
         }
         self.check_deadline(now)?;
         let i = ticket.node();
@@ -371,7 +437,7 @@ impl<const N: usize> Task<N> {
         }
         self.grant.retire(ticket, None);
         self.branches[ticket.node()] = Branch::Waiting;
-        if self.grant.exhausted() {
+        if self.insufficient_leases() {
             self.close();
         }
         self.finish_stop();
@@ -495,7 +561,9 @@ impl<const N: usize> Task<N> {
         if expired {
             self.fence(true);
         }
-        if self.grant.exhausted() && self.branches.contains(&Branch::Waiting) {
+        if self.lost_node_window()
+            || (self.branches[i] == Branch::Waiting && self.insufficient_leases())
+        {
             self.close();
         }
         self.finish_stop();

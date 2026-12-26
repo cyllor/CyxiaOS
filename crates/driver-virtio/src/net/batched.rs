@@ -1,5 +1,5 @@
 //! Eight independently owned RX and TX buffers, with private TX publication.
-use super::{BUFFER, HEADER, MAX_FRAME, Net};
+use super::{BUFFER, HEADER, MAX_FRAME, Net, NicBinding};
 use crate::{
     DiagnosticStage as Stage, Error, Platform, Transport,
     queue::{
@@ -15,12 +15,13 @@ use crate::{
 pub struct TxReceipt {
     pub token: Token,
     pub version: u64,
+    pub timing: crate::queue::CompletionTiming,
 }
 pub struct BatchedNet {
     transport: Transport,
     rx: BatchQueue,
     tx: BatchQueue,
-    mac: [u8; 6],
+    binding: NicBinding,
     strict_features: bool,
     received: Option<(Token, usize)>,
     completed_tx: Option<TxReceipt>,
@@ -72,29 +73,36 @@ impl BatchedNet {
         p: &impl Platform,
         checkpoint: &mut dyn FnMut() -> Result<(), Error>,
     ) -> Result<Self, Error> {
-        if t.device_id() != 1 {
-            return Err(Error::Device);
-        }
+        t.recheck_net_binding()?;
         let strict_features = expected_mac.is_some();
         Net::negotiate(&mut t, p, !strict_features, checkpoint)?;
+        let mut admitted = None;
         let configured =
             (|t: &mut Transport, rx: &'static mut BatchMemory, tx: &'static mut BatchMemory| {
-                let mac = Net::read_mac(t, p)?;
-                if expected_mac.is_some_and(|expected| expected != mac) {
+                let mut binding = Net::read_mac(t, p)?;
+                if expected_mac.is_some_and(|expected| expected != binding.mac) {
                     return Err(Error::Device);
                 }
+                admitted = Some(binding.mac);
                 checkpoint()?;
+                binding.recheck(t, p)?;
                 let rx = BatchQueue::configure(t, rx, 0, p)?;
                 checkpoint()?;
+                binding.recheck(t, p)?;
                 let tx = BatchQueue::configure(t, tx, 1, p)?;
+                binding.recheck(t, p)?;
                 t.start(p)?;
-                Ok((mac, rx, tx))
+                Ok((binding, rx, tx))
             })(&mut t, rx, tx);
-        let (mac, rx, tx) = match configured {
+        let (binding, rx, tx) = match configured {
             Ok(configured) => configured,
             Err(error) => {
-                t.fail();
-                p.barrier();
+                if t.recheck_net_binding().is_ok()
+                    && admitted.is_none_or(|mac| Net::read_mac(&t, p).is_ok_and(|v| v.mac == mac))
+                {
+                    t.fail();
+                    p.barrier();
+                }
                 return Err(error);
             }
         };
@@ -102,7 +110,7 @@ impl BatchedNet {
             transport: t,
             rx,
             tx,
-            mac,
+            binding,
             strict_features,
             received: None,
             completed_tx: None,
@@ -112,6 +120,7 @@ impl BatchedNet {
             command_version: 0,
         };
         for _ in 0..net.rx.capacity() {
+            net.recheck_binding(p)?;
             if let Err(error) = net
                 .rx
                 .enqueue(&mut net.transport, &[], BUFFER, false, true, p)
@@ -134,6 +143,7 @@ impl BatchedNet {
         if self.state != DeviceState::Live {
             return Err(Error::Device);
         }
+        self.recheck_binding(p)?;
         if let Some((request, _)) = self.hooks
             && let Some(c) = request(p.now_ns())
             && c.version != self.command_version
@@ -147,7 +157,24 @@ impl BatchedNet {
         }
         Ok(())
     }
+    fn recheck_binding(&mut self, p: &impl Platform) -> Result<(), Error> {
+        if self.state == DeviceState::RecoveryFenced {
+            return Err(Error::Device);
+        }
+        if self.binding.recheck(&self.transport, p).is_err() {
+            // Do not write FAILED or reset a different function. Even a later
+            // matching header cannot restore this queue's lost binding.
+            self.state = DeviceState::RecoveryFenced;
+            self.rx.fence();
+            self.tx.fence();
+            return Err(Error::Device);
+        }
+        Ok(())
+    }
     fn fail(&mut self, p: &impl Platform) {
+        if self.recheck_binding(p).is_err() {
+            return;
+        }
         self.state = DeviceState::Failed;
         self.rx.poison(&mut self.transport, p);
         self.tx.poison(&mut self.transport, p);
@@ -160,6 +187,18 @@ impl BatchedNet {
         boot_epoch: u64,
         platform: &impl Platform,
     ) -> Result<[ResetProof; 2], Error> {
+        self.stop_native_with_checkpoint(boot_epoch, platform, || Ok(()))
+    }
+
+    /// The resident owner can spend only the remainder of this cleanup turn.
+    /// Check immediately before reset and before each MMIO observation. A
+    /// grant refusal after fencing is terminal and leaves both queues pinned.
+    pub fn stop_native_with_checkpoint(
+        &mut self,
+        boot_epoch: u64,
+        platform: &impl Platform,
+        mut checkpoint: impl FnMut() -> Result<(), Error>,
+    ) -> Result<[ResetProof; 2], Error> {
         if !self.strict_features {
             return Err(Error::Unsupported);
         }
@@ -169,11 +208,25 @@ impl BatchedNet {
         if self.state == DeviceState::ResetAttempted {
             return Err(Error::Busy);
         }
+        self.recheck_binding(platform)?;
         self.state = DeviceState::ResetAttempted;
         self.rx.fence();
         self.tx.fence();
+        let mut first = true;
         self.transport
-            .observe_mmio_reset(1, &[0, 1], platform, || Ok(()))
+            .observe_mmio_reset_since(1, &[0, 1], platform, platform.now_ns(), |transport| {
+                checkpoint()?;
+                // Revalidate after the final scheduling boundary before
+                // reset. A wrapped config generation cannot suffice here.
+                if first {
+                    transport.recheck_net_binding()?;
+                    self.binding.verify_mac(transport, platform)?;
+                    first = false;
+                } else {
+                    self.binding.recheck(transport, platform)?;
+                }
+                Ok(())
+            })
             .map(|observed| {
                 [0, 1].map(|id| ResetProof::for_first_generation(boot_epoch, 1, id, observed))
             })
@@ -184,6 +237,12 @@ impl BatchedNet {
         if self.state == DeviceState::Live {
             self.fail(platform);
         }
+    }
+    /// Snapshot the software chain tables after closing admission. This never
+    /// polls or releases DMA. A snapshot by itself cannot certify either stop.
+    pub fn fenced_chains(&self) -> Option<[[Option<RetainedChain>; MAX_CHAINS]; 2]> {
+        (self.state != DeviceState::Live)
+            .then(|| [self.rx.retained_chains(), self.tx.retained_chains()])
     }
     /// Return RX and TX custody in queue-ID order after the terminal reset
     /// attempt. A published chain has no verified completion at this point.
@@ -198,7 +257,7 @@ impl BatchedNet {
         self.state == DeviceState::Live && self.completed_tx.is_none() && self.tx.is_quiescent()
     }
     pub fn mac(&self) -> [u8; 6] {
-        self.mac
+        self.binding.mac
     }
     pub fn capacity(&self) -> usize {
         self.tx.capacity().min(self.rx.capacity())
@@ -292,6 +351,7 @@ impl BatchedNet {
                 let receipt = TxReceipt {
                     token: c.token,
                     version: c.version,
+                    timing: c.timing,
                 };
                 self.completed_tx = Some(receipt);
                 self.report(p, true);
@@ -402,11 +462,13 @@ impl BatchedNet {
         if out.len() < len {
             return Err(Error::Address);
         }
+        self.healthy(p)?;
         p.diagnostic_stage(Stage::NetRxCopy as u64);
         self.rx
             .completed_response(token)?
             .copy_range_to(HEADER, &mut out[..len]);
         checkpoint();
+        self.healthy(p)?;
         p.diagnostic_stage(Stage::NetRxRearm as u64);
         self.rx.release(token)?;
         self.received = None;
@@ -460,7 +522,10 @@ mod tests {
             transport: t,
             rx,
             tx,
-            mac: [2, 0, 0, 0, 0, 1],
+            binding: NicBinding {
+                mac: [2, 0, 0, 0, 0, 1],
+                generation: 0,
+            },
             strict_features: false,
             received: None,
             completed_tx: None,
@@ -619,7 +684,13 @@ mod tests {
         unsafe {
             used(tx, 0, 0);
         }
+        p.0.set(17);
         let receipt = n.poll_tx_receipt(&p).unwrap().unwrap();
+        assert_eq!(receipt.timing.used_observed_ns, 17);
+        assert_eq!(receipt.timing.by_deadline(17, Some(0)), Some(true));
+        let mut wrong_time = receipt;
+        wrong_time.timing.ack_ns += 1;
+        assert_eq!(n.acknowledge_tx(wrong_time, &p), Err(Error::Response));
         assert_eq!(n.tx.free(), n.tx.capacity() - 1);
         assert_eq!(n.poll_tx_receipt(&p), Err(Error::Busy));
         assert_eq!(n.poll_tx(&p), Err(Error::Busy));

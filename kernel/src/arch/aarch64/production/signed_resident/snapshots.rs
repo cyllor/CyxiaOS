@@ -279,6 +279,11 @@ impl SnapshotEndpoint {
             call.selector,
             &request,
         )?;
+        // Authorization uses the current policy. A queued call still belongs
+        // to the FILE generation that accepted it, even after a deferred turn.
+        if binding.service_generation != self.file_generation {
+            return Err(Error::Stale);
+        }
         #[cfg(feature = "v020-production-g1-shared-io-load")]
         let _io_scope = {
             use super::super::super::scratch_blk::g1_shared_io::{self, Owner};
@@ -289,7 +294,7 @@ impl SnapshotEndpoint {
             };
             g1_shared_io::scope(owner)
         };
-        let result = boot.with_runtime_writer(checkpoint, |writer, mount, _| {
+        let acquired = boot.with_runtime_writer(checkpoint, |writer, mount, _| {
             let mut pages = [[0; SUPER_BYTES]; 2];
             let current_log_epoch = writer
                 .evidence()
@@ -318,9 +323,20 @@ impl SnapshotEndpoint {
                     })
                 }
                 _ => Err(Error::Invalid),
-            }?;
-            Ok((record, mount.writes_open(), current_log_epoch))
+            };
+            Ok(record.map(|record| (record, mount.writes_open(), current_log_epoch)))
         });
+        // A pending role restart can defer writer acquisition. Only this
+        // outer Busy is pre-effect. Keep the exact request and prior receipt
+        // until another paid turn can revalidate the holder and try again.
+        let result = match acquired {
+            Err(Error::Busy) => {
+                self.pending = Some(call);
+                return Ok(());
+            }
+            Err(error) => Err(error),
+            Ok(operation) => operation,
+        };
         if let Ok((record, write_qualified, log_epoch)) = result
             && record.state.terminal()
         {

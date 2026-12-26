@@ -1,12 +1,7 @@
-//! Candidate-only F10 power/thermal, optional-budget, edge-policy and mode
-//! pure models (R7.10).
-//!
-//! This is an unlinked, source-level model of the minimum F10 slice around
-//! `PowerThermalRead`, `OptionalBudgetProposal`, `EdgePolicyProposal` and
-//! `ModeRequest`. It has no production caller, adds no syscall or ABI entry,
-//! and does not change a sensor path, scheduler, budget ledger, configuration
-//! authority, effective mode or execution path. The v0.4/r7.10 design remains
-//! Proposed/UNBOUND and every runtime gate remains NOT_RUN.
+//! F10 pressure feedback and power/thermal, optional-budget, edge-policy
+//! and mode contracts. The signed CPU0 owner uses OptionalProgress inside
+//! the original grant. Physical power control requires independent owner
+//! evidence. No hardware capability is established by this module.
 //!
 //! Modelled invariants:
 //!
@@ -40,12 +35,19 @@
 //!
 //! Deliberately not modelled: real sensor/clock acquisition and calibration,
 //! F01 ownership or F09 clock quality, F12 consumption/reservation, F13
-//! authorization, configuration transport, control-group transactions,
+//! authorization, configuration transport, physical control-group writes,
 //! per-field ABI layout, persistence, concurrency, or the actual scheduler
 //! and obligation lifecycle. Accepted obligations here are only a small
 //! witness that a mode change does not cancel them.
 
 use super::cost_observation_v040::{MeasurementWindow, Quality, ScopeId};
+
+#[path = "energy_policy_v040/experience.rs"]
+mod experience;
+#[path = "energy_policy_v040/group_power.rs"]
+mod group_power;
+pub use experience::{EnergyObservation, ModeExperience};
+pub use group_power::{GroupError, GroupPower, TransitionSupply};
 
 /// Version of this source-level candidate model (not a wire/ABI version).
 pub const ENERGY_POLICY_MODEL_VERSION: u16 = 1;
@@ -640,6 +642,7 @@ pub enum DegradationReason {
     CapabilityUnknown,
     OwnerRejected,
     TransitionIncomplete,
+    LateReadback,
 }
 
 /// Small witness that an already-accepted obligation keeps the mode and
@@ -853,5 +856,42 @@ impl ModeState {
 impl Default for ModeState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// CPU0 pressure can bound subsequent OPTIONAL entries inside an already
+/// paid turn. A pending foreground or recovery item triggers immediately.
+/// Require a complete clear interval before returning to the static bound.
+/// Never authorizes a grant, changes credit or stops an accepted operation.
+#[derive(Default)]
+pub struct OptionalProgress {
+    last_window: Option<u64>,
+    clear: bool,
+}
+
+impl OptionalProgress {
+    pub fn limit_reentry(
+        &mut self,
+        window: u64,
+        activity: Option<&super::cost_observation_v040::CpuActivity>,
+        foreground_pending: bool,
+        recovery_pending: bool,
+    ) -> bool {
+        if self.last_window.is_some_and(|last| window <= last) {
+            self.clear = false;
+            return true;
+        }
+        let continuous = self
+            .last_window
+            .replace(window)
+            .and_then(|last| last.checked_add(1))
+            == Some(window);
+        let clear = continuous
+            && !foreground_pending
+            && !recovery_pending
+            && activity.is_some_and(|sample| sample.covered_cpu_ns() != 0);
+        let limited = !clear || !self.clear;
+        self.clear = clear;
+        limited
     }
 }

@@ -586,3 +586,97 @@ fn acknowledge_and_retire_requires_a_mapped_completion() {
     );
     assert_eq!(bridge.model().completion_count(), 0);
 }
+
+#[test]
+fn fenced_wait_retirement_requires_closed_unreserved_owner_and_preserves_history() {
+    let mut bridge = RecvWaitBridge::<1, 1>::new(GEN);
+    let mut queue = endpoint::<1>();
+    bridge.retire_completion_through(GEN, 1).unwrap();
+    let first = bridge.enroll_blocking_recv(GEN, 2, 100, 10).unwrap();
+    assert_eq!(bridge.retire_fenced_receive(&queue), Err(Error::Busy));
+    let mut stale = DirectionalEndpoint::<1>::new(
+        Endpoint {
+            generation: GEN + 1,
+            ..ENDPOINT
+        },
+        SENDER,
+    )
+    .unwrap();
+    stale.fence();
+    assert_eq!(bridge.retire_fenced_receive(&stale), Err(Error::Stale));
+    assert_eq!(bridge.current_receive().unwrap().wait_ref, first.wait_ref);
+    queue.send(SENDER, GEN, 11, b"queued").unwrap();
+    queue.fence();
+    bridge.retire_fenced_receive(&queue).unwrap();
+    bridge.retire_fenced_receive(&queue).unwrap();
+    assert_eq!(queue.pending(), 1);
+    assert_eq!(bridge.model().retired_completion_seq(), 1);
+    assert_eq!(bridge.model().wait_count(), 0);
+    assert!(bridge.mapped_wait_ref(GEN, 2).is_none());
+
+    let mut queue = endpoint::<1>();
+    let mut bridge = RecvWaitBridge::<1, 1>::new(GEN);
+    bridge.enroll_blocking_recv(GEN, 1, 100, 10).unwrap();
+    queue.send(SENDER, GEN, 11, b"reserved").unwrap();
+    let ticket = queue
+        .reserve_receive(RECEIVER, GEN, 1, FRAME_BYTES, false, 100, 15, || Ok(()))
+        .unwrap();
+    queue.fence();
+    assert_eq!(bridge.retire_fenced_receive(&queue), Err(Error::Busy));
+    assert_eq!(bridge.current_receive().unwrap().state, WaitState::Enrolled);
+    assert_eq!(ticket.seq(), 1);
+}
+
+#[test]
+fn preflight_withdrawal_requires_exact_live_unreserved_owner_and_never_consumes_a_message() {
+    let mut q = endpoint::<1>();
+    let mut b = RecvWaitBridge::<1, 1>::new(GEN);
+    empty_blocking_attempt(&mut q, 1, 80, 1);
+    b.enroll_blocking_recv(GEN, 1, 80, 1).unwrap();
+    let wait = *b.current_receive().unwrap();
+    q.send(SENDER, GEN, 7, b"queued").unwrap();
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, SENDER, wait),
+        Err(Error::Auth)
+    );
+    let mut stale = wait;
+    stale.wait_generation += 1;
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, RECEIVER, stale),
+        Err(Error::Stale)
+    );
+    assert_eq!(b.current_receive(), Some(&wait));
+    b.withdraw_failed_preflight(&q, RECEIVER, wait).unwrap();
+    assert_eq!(q.pending(), 1);
+    assert_eq!(b.model().retired_completion_seq(), 0);
+    assert_eq!(b.current_receive(), None);
+    b.enroll_blocking_recv(GEN, 1, 120, 2).unwrap();
+    let next = *b.current_receive().unwrap();
+    assert_ne!(next.wait_generation, wait.wait_generation);
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, RECEIVER, wait),
+        Err(Error::Stale)
+    );
+    let mut expired = b;
+    expired.expire_empty_receive(120);
+    let timed_out = *expired.current_receive().unwrap();
+    assert_eq!(
+        expired.withdraw_failed_preflight(&q, RECEIVER, timed_out),
+        Err(Error::Busy)
+    );
+    assert_eq!(expired.current_receive(), Some(&timed_out));
+    let ticket = q
+        .reserve_receive(RECEIVER, GEN, 1, FRAME_BYTES, false, 120, 4, || Ok(()))
+        .unwrap();
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, RECEIVER, next),
+        Err(Error::Busy)
+    );
+    assert_eq!(b.current_receive(), Some(&next));
+    assert_eq!(ticket.seq(), 1);
+    q.fence();
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, RECEIVER, next),
+        Err(Error::Stale)
+    );
+}

@@ -1116,10 +1116,27 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertLess(step.index("ACTIVE_ROLE_TTBR0.load"), step.index("retire_stopped_role("))
         loader = source(arm / "role_loader.rs")
         retire = loader.split("pub(super) fn retire_stopped_role(", 1)[1].split("\n}\n", 1)[0]
-        self.assertLess(retire.index("registration(index).write(Registration::Retired"),
-                        retire.index("root.write_volatile(0)"))
-        self.assertLess(retire.index("root.write_volatile(0)"), retire.index("tlbi();"))
-        self.assertLess(retire.index("tlbi();"), retire.index("PIE_SYSCALL_ABI[index].store(0"))
+        # Both the original owner and an admitted peer must use the same
+        # disconnect sequence. The peer cannot publish completion before pay.
+        self.assertLess(retire.index("registered_role_abi(index, member, ttbr0).is_none()"),
+                        retire.index("disconnect(index, member.actor)"))
+        fallback = loader.split("pub(super) fn retire_or_collect(", 1)[1].split("\n}\n", 1)[0]
+        peer = loader.split("pub(super) fn retire_one_paid(", 1)[1].split("\n}\n", 1)[0]
+        disconnect = loader.split("unsafe fn disconnect(", 1)[1].split("\n}\n", 1)[0]
+        for body, steps in (
+            (fallback, ["slot.claim()", "writer.generation != member.actor.generation",
+                        "disconnect(index, member.actor)?", "writer.complete()",
+                        "slot.acknowledge(member.actor.generation)"]),
+            (peer, ["slot.claim()", "generation: writer.generation", "disconnect(index, actor)?",
+                    "if !pay()", "return Err(Error::Denied)", "writer.complete()"]),
+            (disconnect, ["mmu::checked_single_child_table(",
+                          "registration(index).write(Registration::Retired(_actor))",
+                          "registration(index).write(Registration::Retired)",
+                          "root.write_volatile(0)", "tlbi();", "PIE_SYSCALL_ABI[index].store(0",
+                          "PIE_CAP[index].store(0"]),
+        ):
+            positions = [body.index(step) for step in steps]
+            self.assertEqual(positions, sorted(positions))
 
     def test_arena_recovery_settles_before_completion_and_returns_before_role_step(self):
         arm = ROOT / "kernel/src/arch/aarch64/production"

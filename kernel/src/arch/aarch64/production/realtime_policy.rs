@@ -18,6 +18,8 @@ pub(crate) struct Root<'a> {
     pub selector: u16,
     pub linux: bool,
     pub minimum_turn_ns: u64,
+    /// Independently prepaid service time in the active deployment.
+    pub completion_ns: u64,
 }
 
 /// These alternatives represent distinct sources of authority, not fallback
@@ -54,12 +56,17 @@ pub(crate) fn select<const N: usize, const S: usize, const C: usize>(
     else {
         return Ok(Admitted::General);
     };
-    // Linux wait/exit lacks a periodic completion contract. The native
-    // signed root must allow a full delivery and settlement interval.
+    // Linux wait/exit lacks a periodic completion contract. The scheduler
+    // caps each grant at deadline - completion, and the native worker cannot
+    // enter on a shortened turn. Service is paid separately, outside job Q.
+    // This is a necessary bound even at zero jitter, not a timing guarantee.
     if root.linux
         || root.minimum_turn_ns == 0
         || contract.budget_ns < root.minimum_turn_ns
-        || contract.deadline_ns < root.minimum_turn_ns
+        || root
+            .minimum_turn_ns
+            .checked_add(root.completion_ns)
+            .is_none_or(|required| contract.deadline_ns < required)
     {
         return Err(Fault::Unsupported);
     }

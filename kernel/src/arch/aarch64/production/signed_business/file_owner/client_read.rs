@@ -1551,9 +1551,19 @@ impl ReadState {
             DURABLE_COPIES[2].store(word(&reply, 8), Ordering::Release);
             return Ok(());
         }
+        // A local UNKNOWN retains the admission digest. A historical query
+        // with the same projected request ID may have a different full key.
+        let key = ReceiptKey::decode(&frame[REQUEST_HEADER..]).map_err(errno)?;
+        let expected_operation = self
+            .job
+            .as_ref()
+            .filter(|job| persistent_op(job.operation) && self.ticket == Some(key))
+            .and_then(|job| job.admission)
+            .map(|(_, operation)| operation);
         durable::send(durable::Command::Query {
             caller: self.receipt_caller(),
             frame,
+            expected_operation,
         })
         .map_err(errno)?;
         self.query = Some(frame);
@@ -2609,7 +2619,7 @@ pub(super) fn admit(
                             target: state.view.frozen(),
                             authorization,
                             pages: state.view.cache,
-                            bound: false,
+                            cursor: Default::default(),
                         })
                     };
                     durable::publish_mutation(credit, command);

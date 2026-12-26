@@ -108,6 +108,12 @@ impl<const N: usize> JobGrant<N> {
         self.issued == self.maximum
     }
 
+    /// An unused or preempted lease still consumed one issuance. Replies
+    /// may arrive out of order, so a ticket serial alone is insufficient.
+    pub fn remaining_leases(&self) -> usize {
+        usize::from(self.maximum - self.issued)
+    }
+
     pub fn reserve(
         &mut self,
         node: usize,

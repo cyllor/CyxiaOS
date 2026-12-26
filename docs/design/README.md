@@ -1,5 +1,11 @@
 # CyxiaOS 设计文档
 
+## V0.4 R7.12 代码与设计对照
+
+[设计入口](v0.4/r7.12/README.md) · [总体契约](v0.4/r7.12/00_Contract.md) · [15 个分册](v0.4/r7.12/modules/) · [实施与验收 §19](v0.4/r7.12/16_Integration.md#r712-integration) · [共同合同](v0.4/r7.12/17_Common_Contracts.md) · [接口](v0.4/r7.12/18_ICD.md) · [设计清单](v0.4/r7.12/manifest.json) · [60 项开发进度](../implementation/r712-work-packages.md)
+
+R7.12 仓库镜像取自 [PR #447](https://github.com/cyllor/CyxiaOS/pull/447) 的 `13d4d0e6`。执行 `python3 -B docs/design/v0.4/r7.12/verify_r712.py` 可复核设计包，`python3 -B tools/verify_r712_consumer.py --index` 可检查工程索引。设计自检、代码验证和正式验收分别记录。
+
 ## V0.30.3 开发设计
 
 [融合设计目录](v0.30.3/README.md) · [总体架构](v0.30.3/01_总体架构设计.md) · [分册与接口](v0.30.3/02_架构决策与接口契约.md) · [需求与验收](v0.30.3/03_需求与验收追溯矩阵.md) · [实施与未决事项](v0.30.3/04_实施阶段与开放事项.md)

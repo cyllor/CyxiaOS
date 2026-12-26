@@ -377,7 +377,17 @@ impl Service {
                 }
             } else {
                 match snapshot::classify(self.headers, self.blank) {
-                    snapshot::Choice::Candidate { slot, .. } => {
+                    snapshot::Choice::Candidate { slot, header } => {
+                        // Commit::new starts at (slot 0, generation 1) and
+                        // alternates slots. Adjacency fixes the peer's parity
+                        // too. A blank peer is reachable only on the first
+                        // save, never as proof that a later root is newest.
+                        let expected_slot = ((header.generation - 1) & 1) as usize;
+                        if slot != expected_slot || (self.blank[slot ^ 1] && header.generation != 1)
+                        {
+                            self.require_recovery(buffer, out, "header_history");
+                            return Ok(());
+                        }
                         self.phase = Phase::Payload(slot, 0);
                     }
                     snapshot::Choice::Empty => {

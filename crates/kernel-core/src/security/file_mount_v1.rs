@@ -90,11 +90,42 @@ pub struct MountEvidence {
     pub system_blocks: u32,
     pub snapshot: Option<MountedSnapshots>,
     baseline_system: Option<[SystemObject; 4]>,
+    receipt_digest: [u8; 32],
 }
 
 impl MountEvidence {
     pub(super) const fn baseline_system(&self) -> Option<&[SystemObject; 4]> {
         self.baseline_system.as_ref()
+    }
+
+    /// Recheck the exact six receipt homes and the stream watermarks while
+    /// the recovery owner holds the exclusive writer. The summary alone
+    /// cannot distinguish two different sets of retained effects.
+    pub(super) fn verify_restore_receipts(
+        &self,
+        io: &mut impl EpochBlockIo,
+        scratch: &mut [u8; BLOCK],
+    ) -> Result<(), Error> {
+        if self.receipts.unresolved != 0 {
+            return Err(Error::Busy);
+        }
+        let first = self
+            .baseline_system()
+            .and_then(|system| system.iter().find(|s| s.kind == SystemKind::Receipts))
+            .ok_or(Error::Unauthorized)?
+            .first_block;
+        let mut digest = Sha256::new();
+        for offset in 0..=file_receipt_store_v0199::RECEIPT_HOME_BLOCKS {
+            io.read(
+                first.checked_add(offset as u32).ok_or(Error::Invalid)?,
+                scratch,
+            )?;
+            digest.update(&scratch[..]);
+        }
+        if self.receipt_digest != <[u8; 32]>::from(digest.finalize()) {
+            return Err(Error::Stale);
+        }
+        Ok(())
     }
 
     /// A historical root by itself grants neither write admission nor file access.
@@ -447,7 +478,11 @@ impl Workspace {
             checkpoint()?;
             digest.update(block);
         }
-        Ok(digest.finalize().into())
+        let observed: [u8; 32] = digest.finalize().into();
+        if observed != prior.receipt_digest {
+            return Err(Error::Conflict);
+        }
+        Ok(observed)
     }
 }
 impl Default for Workspace {
@@ -538,6 +573,7 @@ struct BaselinePayloads {
     boot: BootEpochStoreV1,
     security: SecurityStateStoreV2,
     receipts: ReceiptStoreSummary,
+    receipt_digest: [u8; 32],
     system: [SystemObject; 4],
 }
 fn read_baseline_payloads(
@@ -579,10 +615,14 @@ fn read_baseline_payloads(
     }
     let receipts =
         file_receipt_store_v0199::scan_receipts_with_index(&w.receipts, &w.index, sb.fs_uuid)?;
+    let mut digest = Sha256::new();
+    digest.update(&w.receipts[..]);
+    digest.update(&w.index[..]);
     Ok(BaselinePayloads {
         boot,
         security,
         receipts,
+        receipt_digest: digest.finalize().into(),
         system: *system,
     })
 }
@@ -606,6 +646,7 @@ impl BaselinePayloads {
             boot: self.boot,
             security: self.security,
             receipts: self.receipts,
+            receipt_digest: self.receipt_digest,
             usage,
             system_blocks,
             snapshot: None,
@@ -2843,10 +2884,13 @@ mod tests {
                 fs_uuid: key.fs_uuid,
             };
             let owned = mount.snapshot.unwrap();
-            let mut call = |request: &SnapshotRequest<'_>, fence, protected_inode| {
+            let mut call = |mount: &mut MountEvidence,
+                            request: &SnapshotRequest<'_>,
+                            fence,
+                            protected_inode| {
                 restore_after_restarts(
                     &mut writer,
-                    &mut mount,
+                    mount,
                     binding,
                     SnapshotGrant {
                         binding,
@@ -2864,21 +2908,44 @@ mod tests {
                     prefix,
                 )
             };
+            let mut stale = mount;
+            stale.receipt_digest[0] ^= 1;
+            assert_eq!(
+                call(&mut stale, &request, Err(Error::Unknown), None),
+                Err(Error::Stale)
+            );
+            let mut pending = mount;
+            pending.receipts.unresolved = 1;
+            assert_eq!(
+                call(&mut pending, &request, Err(Error::Unknown), None),
+                Err(Error::Busy)
+            );
             if continuing {
-                assert_eq!(call(&substitute, Ok(()), None), Err(Error::Conflict));
-                assert_eq!(call(&request, Err(Error::Busy), None), Ok(None));
                 assert_eq!(
-                    call(&request, Err(Error::Unknown), None),
+                    call(&mut mount, &substitute, Ok(()), None),
+                    Err(Error::Conflict)
+                );
+                assert_eq!(call(&mut mount, &request, Err(Error::Busy), None), Ok(None));
+                assert_eq!(
+                    call(&mut mount, &request, Err(Error::Unknown), None),
                     Err(Error::Unknown)
                 );
-                let terminal = call(&request, Ok(()), None).unwrap().unwrap();
+                let terminal = call(&mut mount, &request, Ok(()), None).unwrap().unwrap();
                 assert_eq!((terminal.key, terminal.commit_lsn), (key, expected_lsn));
             } else {
                 assert_eq!(
-                    call(&request, Ok(()), Some(u32::from(files.last().unwrap().0))),
+                    call(
+                        &mut mount,
+                        &request,
+                        Ok(()),
+                        Some(u32::from(files.last().unwrap().0))
+                    ),
                     Err(Error::Unauthorized)
                 );
-                assert_eq!(call(&request, Ok(()), None), Err(Error::Unknown));
+                assert_eq!(
+                    call(&mut mount, &request, Ok(()), None),
+                    Err(Error::Unknown)
+                );
             }
             let mut replayed_protection = [0; BLOCK];
             let mut replayed_tail = [0; BLOCK];
@@ -3926,11 +3993,25 @@ mod tests {
             }),
             Err(Error::Busy)
         );
+        // A different, well-formed stream index can have identical occupancy
+        // and no pending effects. It is still a different recovery cut.
+        let mut changed = FileStreamIndexV4::decode(&w.index).unwrap();
+        changed.generation += 1;
+        changed.encode_into(&mut w.index).unwrap();
+        assert_eq!(
+            w.confirmed_receipt_query_digest(&prior, &committed, &config),
+            Err(Error::Conflict)
+        );
     }
 
     #[test]
     fn signed_fsync_binds_then_recovers_segmented_data_and_receipt() {
         check_signed_fsync_roundtrip(121, None);
+    }
+
+    #[test]
+    fn signed_fsync_recovers_eight_mib_across_bounded_segments() {
+        check_signed_fsync_roundtrip(2048, None);
     }
 
     fn check_unified_fsync_cow_cuts(
@@ -4420,7 +4501,11 @@ mod tests {
         let growing = added_pages.is_some();
         let target_pages = initial_pages + added_pages.unwrap_or(0);
         let segmented = target_pages > 120;
-        let target_size = (target_pages - 1) * BLOCK + 17;
+        let target_size = if target_pages == 2048 {
+            target_pages * BLOCK
+        } else {
+            (target_pages - 1) * BLOCK + 17
+        };
         let initial_size = if initial_pages == 0 {
             0
         } else if growing {
@@ -4575,7 +4660,10 @@ mod tests {
 
         let mut frozen = std::vec![0; target_pages * BLOCK];
         for (index, page) in frozen[..target_size].chunks_mut(BLOCK).enumerate() {
-            page.fill(0x59 + index as u8);
+            page.fill(0x59u8.wrapping_add(index as u8));
+            if page.len() >= 4 {
+                page[..4].copy_from_slice(&(index as u32).to_le_bytes());
+            }
         }
         let pages: std::vec::Vec<&[u8; BLOCK]> = frozen
             .chunks_exact(BLOCK)
@@ -4663,6 +4751,7 @@ mod tests {
         }
         let mut committed = |writer: &mut RedoWriter<'_, FileDisk>, job: &FsyncJob<'_>, blocks| {
             let reserve = |plan: &RedoTransaction| {
+                assert!((plan.log_blocks - 2) / 2 <= 128);
                 assert_eq!(plan.log_blocks, blocks);
                 Ok(())
             };
@@ -4709,7 +4798,7 @@ mod tests {
                 .unwrap();
             assert_eq!(&raw, bits);
         }
-        let (mut writer, final_epoch) = if !segmented {
+        let (mut writer, mut final_epoch) = if !segmented {
             (writer, CHECKPOINT.log_epoch)
         } else {
             let prefix_pages = 120usize;
@@ -4784,7 +4873,39 @@ mod tests {
                 prefix.log_epoch + 1,
             )
         };
-        let final_pages = target_pages - usize::from(segmented) * 120;
+        let mut final_pages = target_pages - usize::from(segmented) * 120;
+        // Bound the log and force each further 120-page prefix through a
+        // full checkpoint and reopen before allowing the final DONE.
+        while final_pages > 120 {
+            assert!(!growing);
+            let (prefix, _) = committed(&mut writer, &job, 248);
+            final_pages -= 120;
+            assert_eq!(prefix.status, 2);
+            assert_eq!(prefix.log_epoch, final_epoch);
+            assert_eq!(
+                prefix.completed_prefix as usize,
+                (target_pages - final_pages) * BLOCK
+            );
+            let (replayed, checkpoint) =
+                recover_checkpoint_with_evidence(&mut disk, &mut journal, |io, sb| {
+                    let state = validate_signed(
+                        io,
+                        sb,
+                        &system,
+                        &config,
+                        &mut mount_workspace,
+                        |_, _, _| Ok(()),
+                    )?;
+                    assert_eq!((state.receipts.occupied, state.receipts.unresolved), (1, 1));
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(replayed.transactions, 1);
+            assert_eq!(checkpoint.checkpoint_lsn, prefix.commit_lsn);
+            assert!(retire_checkpointed_log(&mut disk, &mut journal, checkpoint).unwrap() > 0);
+            writer = RedoWriter::open(&mut disk, &mut journal, checkpoint).unwrap();
+            final_epoch += 1;
+        }
         // Data + both receipt blocks, index, inode and allocated bitmap pages.
         let bitmap_homes = if growing { bitmap_count as u32 } else { 0 };
         let final_log_blocks = 2 + 2 * (final_pages as u32 + 4 + bitmap_homes);

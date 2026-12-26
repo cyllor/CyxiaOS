@@ -75,6 +75,7 @@ on:
       - 'tools/v0303_realtime_catalog.py'
       - 'tools/verify_v0303_realtime_default.py'
       - 'tools/verify_v0303_cpu_pool.py'
+      - 'tools/qemu_darwin_threads.py'
       - 'tests/host/test_realtime_catalog_inputs.py'
       - 'tests/host/test_realtime_worker_settlement.py'
       - 'tests/host/test_realtime_publication.py'
@@ -224,6 +225,7 @@ on:
       - 'tools/v0303_realtime_catalog.py'
       - 'tools/verify_v0303_realtime_default.py'
       - 'tools/verify_v0303_cpu_pool.py'
+      - 'tools/qemu_darwin_threads.py'
       - 'tests/host/test_realtime_catalog_inputs.py'
       - 'tests/host/test_realtime_worker_settlement.py'
       - 'tests/host/test_realtime_publication.py'
@@ -710,6 +712,12 @@ jobs:
             --output "$RUNNER_TEMP/rt-default-evidence" \
             > artifacts/realtime-default-host/native-run.json
           sha256sum -c artifacts/realtime-default-host/qemu.sha256
+      - name: Replay the signed RT captures for F15 diagnostics
+        if: ${{ !cancelled() && (steps.normal-default.outcome == 'success' || steps.normal-default.outcome == 'failure') }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/verify_r712_consumer.py --require-full-default --evidence "$RUNNER_TEMP/rt-default-evidence" \
+            > artifacts/realtime-default-host/r712-replay.json
       - name: Verify CPU0 soft real-time jobs and four-way GENERAL migration
         if: ${{ !cancelled() && steps.qemu.outcome == 'success' }}
         run: |

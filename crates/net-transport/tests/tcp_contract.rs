@@ -19,6 +19,16 @@ struct TestPort {
     a: bool,
 }
 impl Port for TestPort {
+    #[cfg(feature = "tool-effects")]
+    fn tx_quiescent(&self) -> bool {
+        // Loopback fixture: peer consumption releases the final link frame.
+        let link = self.link.borrow();
+        if self.a {
+            link.b.is_empty()
+        } else {
+            link.a.is_empty()
+        }
+    }
     fn burst_capacity(&self) -> usize {
         self.link.borrow().burst.max(1)
     }
@@ -535,3 +545,323 @@ mod receive_checkpoints {
         );
     }
 }
+
+#[cfg(feature = "tool-effects")]
+#[test]
+fn tool_effect_uses_the_actual_endpoint_and_reconciles_without_resending() {
+    use cyxia_ai_fs::effect_receipt::*;
+    use cyxia_kernel_core::security::ipc_wait_v040::{DeliveryRef, WaitModel};
+    use cyxia_net_transport::{
+        connection_pool::{ConnectionKey, ConnectionPool},
+        stream_window::{
+            Error as WindowError, Poll, StreamKey, StreamLimits, StreamWindow,
+            tool::{EffectGrant, EffectRequest, SendStatus},
+        },
+        tcp::State,
+    };
+    let link = Rc::new(RefCell::new(Link::default()));
+    let (mut arx, mut atx, mut brx, mut btx) = (
+        [0; BUFFER_SIZE],
+        [0; BUFFER_SIZE],
+        [0; BUFFER_SIZE],
+        [0; BUFFER_SIZE],
+    );
+    let (mut sa, mut sb) = ([Storage::EMPTY], [Storage::EMPTY]);
+    let mut a = Tcp::new(
+        TestPort {
+            link: link.clone(),
+            a: true,
+        },
+        config(true),
+        0,
+        &mut arx,
+        &mut atx,
+        &mut sa,
+    )
+    .unwrap();
+    let mut b = Tcp::new(
+        TestPort { link, a: false },
+        config(false),
+        0,
+        &mut brx,
+        &mut btx,
+        &mut sb,
+    )
+    .unwrap();
+    b.listen().unwrap();
+    let mut pool: ConnectionPool<1> = ConnectionPool::new();
+    let current = ConnectionKey {
+        security_domain: 3,
+        subject: 4,
+        protocol: 6,
+        address: config(true).peer,
+        port: config(true).peer_port,
+        trust_generation: 2,
+        authorization_generation: 5,
+        network: 7,
+    };
+    let wrong = ConnectionKey { port: 1, ..current };
+    let stale = pool.acquire(wrong).unwrap().ticket;
+    assert_eq!(a.connect_checked(&mut pool, stale, wrong), Err(Error::Peer));
+    assert_eq!(a.state(), Ok(State::Closed));
+    pool.release(stale).unwrap();
+    let ticket = pool.acquire(current).unwrap().ticket;
+    a.connect_checked(&mut pool, ticket, current).unwrap();
+    for ms in 1..30 {
+        a.poll(ms).unwrap();
+        b.poll(ms).unwrap();
+    }
+    assert_eq!(a.state(), Ok(State::Established));
+    // A raw redial or relisten cannot discard the live owner binding.
+    assert_eq!(a.connect(), Err(Error::Peer));
+    assert_eq!(a.listen(), Err(Error::Peer));
+
+    let mut fs = EffectReceiptStore::new();
+    let caller = ReceiptCaller {
+        principal: PrincipalId(4),
+        view_generation: fs.view_generation(),
+    };
+    let service = ServiceRef(8);
+    let digest = EffectDigest(9);
+    let key = EffectKey(10);
+    let transport = TransportRef(11);
+    let prepared = fs.prepare(caller, key, digest, service).unwrap();
+    let mut window: StreamWindow<1, 1> = StreamWindow::new();
+    let stream = window
+        .open_checked(
+            &pool,
+            ticket,
+            StreamKey {
+                request_key: 3,
+                effect_key: key.0,
+            },
+            StreamLimits {
+                send_credit: 5,
+                recv_credit: 4,
+            },
+        )
+        .unwrap();
+    let request = EffectRequest {
+        stream,
+        transport,
+        deadline_ns: 1_000_000_000,
+        wire: b"frame",
+    };
+    let grant = EffectGrant {
+        connection: current,
+        caller,
+        service,
+        digest,
+        now_ns: 400_000_000,
+    };
+    let submit = |a: &mut Tcp<'_, TestPort>,
+                  window: &mut StreamWindow<1, 1>,
+                  fs: &mut EffectReceiptStore,
+                  grant| {
+        window.send_effect(a, &pool, fs, request, |authorized| {
+            assert!(authorized == request);
+            Some(grant)
+        })
+    };
+    assert_eq!(
+        submit(&mut a, &mut window, &mut fs, grant),
+        Err(WindowError::Pending)
+    );
+    fs.bind(
+        caller,
+        &prepared.receipt,
+        digest,
+        service,
+        transport,
+        Some(EvidenceRef {
+            id: 3,
+            generation: caller.view_generation,
+            kind: EvidenceKind::DurableBound,
+        }),
+    )
+    .unwrap();
+    for mismatch in [
+        EffectGrant {
+            connection: ConnectionKey {
+                authorization_generation: 6,
+                ..current
+            },
+            ..grant
+        },
+        EffectGrant {
+            connection: ConnectionKey {
+                trust_generation: 3,
+                ..current
+            },
+            ..grant
+        },
+        EffectGrant {
+            connection: wrong,
+            ..grant
+        },
+        EffectGrant {
+            service: ServiceRef(55),
+            ..grant
+        },
+        EffectGrant {
+            digest: EffectDigest(55),
+            ..grant
+        },
+        EffectGrant {
+            now_ns: 1_000_000_000,
+            ..grant
+        },
+    ] {
+        assert!(submit(&mut a, &mut window, &mut fs, mismatch).is_err());
+        assert_eq!(
+            fs.query(caller, key, digest).unwrap().knowledge,
+            Knowledge::Bound
+        );
+    }
+    // An actual full TCP queue leaves the binding usable and no attempt
+    // admitted. Drain the earlier bytes before retrying the same request.
+    let earlier = vec![0x3a; BUFFER_SIZE];
+    a.send_exact(&earlier).unwrap();
+    assert_eq!(
+        submit(&mut a, &mut window, &mut fs, grant),
+        Err(WindowError::Credit)
+    );
+    assert_eq!(
+        fs.query(caller, key, digest).unwrap().knowledge,
+        Knowledge::Bound
+    );
+    assert_eq!(window.poll(stream), Ok(Poll::Pending { next_seq: 0 }));
+    let mut drain = Vec::new();
+    for ms in 30..400 {
+        a.poll(ms).unwrap();
+        b.poll(ms).unwrap();
+        let mut data = [0; 4096];
+        if let Ok(len) = b.receive_tls(&mut data) {
+            drain.extend_from_slice(&data[..len]);
+        }
+    }
+    assert_eq!(drain, earlier);
+    assert_eq!(
+        submit(&mut a, &mut window, &mut fs, grant),
+        Ok(SendStatus::Queued)
+    );
+    let held = fs.query(caller, key, digest).unwrap();
+    assert_eq!(held.knowledge, Knowledge::Unknown);
+    assert_eq!(
+        submit(&mut a, &mut window, &mut fs, grant),
+        Ok(SendStatus::Duplicate)
+    );
+    let mut wire = Vec::new();
+    for ms in 400..450 {
+        a.poll(ms).unwrap();
+        b.poll(ms).unwrap();
+        let mut data = [0; 16];
+        if let Ok(len) = b.receive_tls(&mut data) {
+            wire.extend_from_slice(&data[..len]);
+        }
+    }
+    assert_eq!(wire, b"frame");
+    a.close(450);
+    assert_eq!(
+        window
+            .drain_checked(&mut pool, ticket)
+            .unwrap()
+            .pending_unknowns,
+        1
+    );
+    assert!(matches!(window.poll(stream), Ok(Poll::Unknown(_))));
+    assert_eq!(window.delivery(stream).unwrap().bytes, 0);
+    assert_eq!(
+        window.reconcile_effect(&fs, stream, transport, caller, |_| panic!()),
+        Err(WindowError::Pending)
+    );
+    assert_eq!(window.reclaim(stream), Err(WindowError::Pending));
+    let completed = fs
+        .complete(
+            caller,
+            &held.receipt,
+            digest,
+            Some(EvidenceRef {
+                id: 7,
+                generation: caller.view_generation,
+                kind: EvidenceKind::DurablePrefix,
+            }),
+        )
+        .unwrap();
+    assert!(
+        window
+            .reconcile_effect(&fs, stream, TransportRef(12), caller, |_| panic!())
+            .is_err()
+    );
+    assert!(
+        window
+            .reconcile_effect(
+                &fs,
+                stream,
+                transport,
+                ReceiptCaller {
+                    principal: PrincipalId(9),
+                    ..caller
+                },
+                |_| panic!()
+            )
+            .is_err()
+    );
+    // Real F04 completion storage is full. Its failure cannot release
+    // F07 custody. The original F05 evidence is used again after ResultAck.
+    let mut ipc = WaitModel::<1, 1>::new(7);
+    ipc.complete(7, 1, 99).unwrap();
+    let publish = |ipc: &mut WaitModel<1, 1>, result: ReceiptOutcome| {
+        assert_eq!(result.receipt, completed.receipt);
+        assert!(!result.knowledge.is_success());
+        ipc.complete(7, transport.0, result.receipt.receipt_id)
+            .map_err(|_| WindowError::Pending)
+    };
+    assert_eq!(
+        window.reconcile_effect(&fs, stream, transport, caller, |r| publish(&mut ipc, r)),
+        Err(WindowError::Pending)
+    );
+    assert_eq!(window.reclaim(stream), Err(WindowError::Pending));
+    let old = DeliveryRef {
+        endpoint_generation: 7,
+        completion_seq: 1,
+    };
+    ipc.acknowledge(old).unwrap();
+    ipc.retire_acked_completion(old).unwrap();
+    assert_eq!(
+        window.reconcile_effect(&fs, stream, transport, caller, |r| publish(&mut ipc, r)),
+        Ok(Knowledge::Partial)
+    );
+    assert_eq!(
+        window.reconcile_effect(&fs, stream, transport, caller, |_| panic!()),
+        Ok(Knowledge::Partial)
+    );
+    let transport_fact = ipc.completion(7, transport.0).unwrap();
+    assert_eq!(transport_fact.outcome, completed.receipt.receipt_id);
+    assert!(!transport_fact.acked);
+    ipc.acknowledge(DeliveryRef {
+        endpoint_generation: 7,
+        completion_seq: transport.0,
+    })
+    .unwrap();
+    assert_eq!(
+        fs.query(caller, key, digest).unwrap().knowledge,
+        Knowledge::Partial
+    );
+    assert!(window.mark_unknown(stream, transport.0).is_err());
+    window.reclaim(stream).unwrap();
+    assert!(window.release_drained(&mut pool, ticket).is_err());
+    assert!(pool.release(ticket).is_err());
+    assert_eq!(
+        window.release_drained_tcp(&mut pool, ticket, &a),
+        Err(WindowError::Pending)
+    );
+    assert!(window.release_drained_tcp(&mut pool, ticket, &b).is_err());
+    b.poll(451).unwrap();
+    window.release_drained_tcp(&mut pool, ticket, &a).unwrap();
+    assert!(pool.is_empty());
+}
+
+#[cfg(feature = "tool-file-effects")]
+#[path = "tcp_contract/tool_file.rs"]
+mod tool_file;

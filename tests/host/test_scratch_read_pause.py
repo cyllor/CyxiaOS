@@ -53,6 +53,8 @@ def source(boot, dynamic=True):
     if boot:
         seam = zero.SEAM.split("struct Disk<'a>")[0]
         funcs = ("drive_metered", "read_zero_batch", "check_zero_blocks_metered")
+        if not dynamic:
+            funcs += ("read_zero_range_pipeline", "check_zero_range_metered")
         seam = seam.replace("if self.empty_polls.contains(&self.polls)", "if cold(self.polls)")
         tests = BOOT if dynamic else DEFAULT_BOOT
     else:
@@ -114,12 +116,50 @@ fn cold(_:usize)->bool{
 DEFAULT_CLOCK = r"""
 use std::sync::atomic::AtomicU64;
 impl Board {fn now_ns(&self)->u64 {host::with(|s| s.now)}}
-fn cold(_:usize)->bool {
+static STALL_AFTER: AtomicUsize = AtomicUsize::new(0);
+fn cold(poll:usize)->bool {
+    let first = STALL_AFTER.load(Ordering::Relaxed);
+    if first != 0 {
+        return host::with(|s|{
+            if poll == 1 {s.now = 101_000_000;}
+            if poll <= first {return false}
+            s.now += 250_000;
+            s.now < 107_000_000
+        });
+    }
     host::with(|s| {s.now+=250_000;s.now<6_000_000})
 }
 """
 
 DEFAULT_BOOT = r"""
+#[test] fn only_a_fully_renewed_pipeline_may_defer_a_later_slow_read() {
+    // The first eight submissions predate the 100ms boundary. The fake
+    // clock crosses it on poll one, before the first slot is refilled.
+    for (completed,refuse) in [(7,false),(8,false),(8,true)] {
+        host::reset(host::Wake::Timer);
+        STALL_AFTER.store(completed,Ordering::Relaxed);
+        let mut d=ScratchBlock::default(); let mut n=0; let mut hints=0;
+        let result=check_zero_range_metered(&mut d,64,8,&mut n,&mut ||{
+            if production::scratch_idle_deadline().swap(0,Ordering::Relaxed)!=0 {
+                hints+=1;
+                if refuse {return Err(SecurityError::Budget)}
+                host::with(|s|s.now=200_000_000);
+            }
+            Ok(())
+        });
+        STALL_AFTER.store(0,Ordering::Relaxed);
+        assert_eq!(hints,usize::from(completed==8));
+        assert_eq!(d.requests.len(),16);
+        if refuse {
+            assert_eq!((result,n,d.acks.len(),d.stops),(Err(SecurityError::Budget),4,8,0));
+            assert!(d.pending.iter().all(|b|*b)&&d.retained&&d.fenced);
+        } else {
+            assert_eq!((result,n,d.acks.len(),d.stops),(Ok(true),8,16,0));
+            assert!(d.is_quiescent());
+        }
+    }
+}
+
 #[test] fn only_a_slow_read_in_the_original_window_requests_a_full_refill() {
     host::reset(host::Wake::Timer);
     let mut calls=0;

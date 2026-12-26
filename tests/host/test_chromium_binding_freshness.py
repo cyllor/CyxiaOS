@@ -20,10 +20,23 @@ from unittest.mock import patch
 
 from tools import chromium_va_layout as layout
 from tools import chromium_port as port
+from tools import chromium_profile_bindings as bindings
 
 
 PROFILES = ("upstream-linux-arm64", "cyxiaos-arm64-small-va")
 DRIFTED_INTEGRATION_SOURCE = "kernel/Cargo.toml"
+NATIVE_WINDOW_RECOVERY_AND_COLD_SOURCES = (
+    "crates/kernel-core/src/v0302/budget/window_ledger.rs",
+    "crates/prototype/src/domains/tasks/memory_cold.rs",
+    "crates/prototype/src/domains/tasks/memory_cold/ram.rs",
+    "kernel/src/arch/aarch64/production/role_loader.rs",
+    "kernel/src/arch/aarch64/production/role_loader/retirement.rs",
+    "kernel/src/arch/aarch64/production/signed_business/scheduler_domain.rs",
+    "kernel/src/arch/aarch64/production/signed_business/settlement/peer.rs",
+    "kernel/src/arch/aarch64/production/signed_business/task_vm/cold.rs",
+    "kernel/src/arch/aarch64/production/signed_business/window_certificate.rs",
+    "kernel/src/arch/aarch64/production/signed_business/window_owner.rs",
+)
 NATIVE_GROUP_CAPACITY_SOURCES = (
     "crates/kernel-core/src/control_plane/d02_policy_origin.rs",
     "crates/prototype/src/domains/tasks/scheduler/completion_supply.rs",
@@ -119,6 +132,20 @@ def run_cli(*arguments):
 
 
 class BindingFreshnessTests(unittest.TestCase):
+    def test_candidate_mirror_and_inventory_match_the_port(self):
+        # A port-only rebind can pass both native and B0 checks while leaving
+        # the preparation workflow with an older browser evidence snapshot.
+        design = port.ROOT / bindings.DESIGN_DIR
+        source = port.ROOT / bindings.DEFAULT_CANDIDATES
+        relative = "verification/browser/" + source.name
+        expected = sha256(source.read_bytes())
+        self.assertEqual(sha256((design / relative).read_bytes()), expected,
+                         "sync the browser candidate mirror before refreshing the design inventory")
+        manifest = json.loads((design / "manifest.json").read_bytes())
+        self.assertEqual([row["sha256"] for row in manifest["files"] if row["path"] == relative],
+                         [expected])
+        self.assertIn(f"{expected}  {relative}", (design / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines())
+
     def test_all_bound_native_sources_match_the_real_tree(self):
         contract = port.load_contract()
         document = layout.load_profiles(contract)
@@ -126,7 +153,7 @@ class BindingFreshnessTests(unittest.TestCase):
         self.assertEqual(len(evidence), len(layout.REFERENCE_SOURCES))
         self.assertEqual({item["path"] for item in evidence}, set(layout.REFERENCE_SOURCES))
         self.assertTrue(set((*NATIVE_GROUP_CAPACITY_SOURCES, *PAGED_STARTUP_SOURCES, *NATIVE_EPOLL_SOURCES,
-                             *NATIVE_FILE_CUSTODY_SOURCES,
+                             *NATIVE_FILE_CUSTODY_SOURCES, *NATIVE_WINDOW_RECOVERY_AND_COLD_SOURCES,
                              *DYNAMIC_STARTUP_SOURCES, *NATIVE_SIGNAL_SOURCES)) <= layout.REFERENCE_SOURCES)
         for item in evidence:
             with self.subTest(path=item["path"]):

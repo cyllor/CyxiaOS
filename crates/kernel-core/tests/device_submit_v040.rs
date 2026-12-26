@@ -1,13 +1,16 @@
 //! Host pure-model tests for the unlinked F08 R7.10 slice
 //! (`Submit` / `QueryCompletion` / `CancelDrain`).
 //!
-//! These exercise only `security::device_submit_v040::DeviceSubmitModel` with
-//! synthetic registry values. They run on a CPU-only host and do not touch
+//! These exercise `security::device_submit_v040::DeviceSubmitModel` and
+//! its F03 reservation handoff with synthetic registry values. They do not touch
 //! CDI, a physical device, DMA, IOMMU, IRQ, a syscall table, an ABI or any
 //! native QEMU/TestRegistry gate. R7.10 stays Proposed and all formal gates
 //! remain NOT_RUN. No test claims a physical stop or a real device fact.
 
 use cyxia_kernel_core::security::device_submit_v040::*;
+
+#[path = "device_submit_v040/access.rs"]
+mod access;
 
 const PRINCIPAL: u64 = 7;
 const PUBLISHER: u64 = 99;

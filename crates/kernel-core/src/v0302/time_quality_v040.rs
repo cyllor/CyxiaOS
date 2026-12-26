@@ -1,5 +1,4 @@
-//! Candidate-only, unlinked F09 R7.10 `TimeRead` / `TimestampCorrelate`
-//! time-quality and cross-domain correlation pure model.
+//! F09 R7.10 candidate `TimeRead` / `TimestampCorrelate` value model.
 //!
 //! Design anchors (all `Proposed`; formal gates and runtime stay `NOT_RUN`):
 //! `docs/design/v0.4/r7.10/modules/F09_Time_Deadline.md` line 23 (`TimeRead`
@@ -17,23 +16,24 @@
 //! an error interval that crosses a boundary is UNKNOWN, and an uncalibrated
 //! clock is not compared.
 //!
-//! This is a sequential, allocation-free value model. It is not the real F09
-//! timer/UAPI owner: the default path has no caller, no syscall number, no
-//! wire/ABI structure, no persistence and no scheduler or timer state. The
+//! The signed CPU0 activity owner uses the sequential reader to qualify
+//! its existing generic-timer observation. This module has no syscall,
+//! wire/ABI structure, persistence or scheduler/timer state. The
 //! candidate `read_clock_quality_v3` / `clock_v3_domain` adapters only convert
 //! the same generic-timer ticks and frequency that the AArch64 `read_clock_v3`
 //! path already reads into a `TimeRead` carrying `TimeQuality::Unknown` (the
-//! platform exposes no calibrated error bound or validity span). Their one
-//! consumer is the default-off `v040-time-quality-candidate` branch of the
-//! AArch64 production `meter::metered` policy-lock observation, which uses
+//! platform exposes no calibrated error bound or validity span). The
+//! default-off `v040-time-quality-candidate` AArch64 production policy-lock
+//! meter and signed scheduler access observation both use
 //! [`TimeRead::bounds_interval_with`] to decide whether a completed section
 //! can count as a bounded measurement (`Unknown` goes to the existing
-//! unmeasured bucket). No syscall result or default path uses the adapters;
-//! the candidate domain id/generation are placeholders, not a frozen F09
-//! clock_id/epoch. The model is not wired to
+//! unmeasured bucket). No syscall result uses the adapters;
+//! the unscoped candidate id/generation are placeholders. Signed reads bind
+//! the selected counter and boot session locally, without a calibrated
+//! reset epoch. The model is not wired to
 //! F01 clock hardware, F02 CPU migration, F04 ABI, F08 devices, F12 budgets,
 //! F14 recovery or the existing `v0302::time` timer model. It does not model
-//! suspend/steal/skew drift over time, hardware frequency changes, read
+//! suspend/steal/skew drift over time, unreported frequency changes, read
 //! barriers, locking, durability or capacity. A "clock jump" is
 //! only expressible as a declared new [`ClockGeneration`] (or, if it goes
 //! backwards without one, as [`TimeError::TimeRegression`]); a silent forward
@@ -49,13 +49,13 @@
 //!   the validity span from the sample. Zero/degenerate frequencies cannot
 //!   be constructed, and tick conversion is checked integer arithmetic.
 //! * [`TimeRead`] is the result of reading one domain: it preserves the
-//!   domain, generation, time, quality and (through quality) `error_ns` and
+//!   domain, generation, frequency, time, quality and (through quality) `error_ns` and
 //!   `valid_span_ns`. A wrong domain is [`TimeError::CrossDomain`]; an old
 //!   generation is [`TimeError::Stale`].
 //! * [`ClockReader`] rejects a backwards read in one generation with
 //!   [`TimeError::TimeRegression`] without moving the monotonic watermark.
-//!   A declared discontinuity installs a new generation, resets that
-//!   watermark, and makes old reads/deadlines stale through
+//!   A declared discontinuity installs a newer generation, drops calibration,
+//!   resets that watermark, and makes old reads/deadlines stale through
 //!   [`TimeRead::check_current`].
 //! * [`TimeRead::compare_same_domain`] requires the same domain and
 //!   generation. An unknown quality, or overlapping error intervals, yields
@@ -129,6 +129,13 @@ impl Frequency {
         self.denominator
     }
 
+    /// Compare rates without rounding or requiring a reduced fraction.
+    /// The product of two u64 values always fits in u128.
+    fn same_rate(self, other: Self) -> bool {
+        self.numerator_hz as u128 * other.denominator as u128
+            == other.numerator_hz as u128 * self.denominator as u128
+    }
+
     /// Convert `ticks` to nanoseconds with `ticks * 1e9 * denominator /
     /// numerator`, floor-rounded. `None` means the result cannot be
     /// represented as `u64`; it is never wrapped. No error bound is invented
@@ -187,6 +194,8 @@ pub struct ClockDomain {
     generation: ClockGeneration,
     frequency: Frequency,
     quality: TimeQuality,
+    // A post-reset owner sample certifies only its original interval.
+    calibration_start_ns: Option<u64>,
 }
 
 impl ClockDomain {
@@ -201,6 +210,7 @@ impl ClockDomain {
             generation,
             frequency,
             quality,
+            calibration_start_ns: None,
         }
     }
 
@@ -220,10 +230,44 @@ impl ClockDomain {
         self.quality
     }
 
-    /// Derive the same domain with a declared new generation. The old value
-    /// is preserved (copy), and reads from it are stale against the result.
+    /// A generation change alone provides no bound after a reset or resume.
+    /// New reads require the owner's new calibration for that epoch.
     pub const fn with_generation(self, generation: ClockGeneration) -> Self {
-        Self { generation, ..self }
+        if generation.0 == self.generation.0 {
+            self
+        } else {
+            Self {
+                generation,
+                quality: TimeQuality::Unknown,
+                calibration_start_ns: None,
+                ..self
+            }
+        }
+    }
+
+    // Later samples cannot refresh the end of a recovered calibration.
+    const fn quality_at(&self, time_ns: u64) -> TimeQuality {
+        let (
+            Some(start),
+            TimeQuality::Bounded {
+                error_ns,
+                valid_span_ns,
+            },
+        ) = (self.calibration_start_ns, self.quality)
+        else {
+            return self.quality;
+        };
+        if time_ns < start || time_ns - start > valid_span_ns {
+            return TimeQuality::Unknown;
+        }
+        let remaining = valid_span_ns - (time_ns - start);
+        if error_ns > remaining {
+            return TimeQuality::Unknown;
+        }
+        TimeQuality::Bounded {
+            error_ns,
+            valid_span_ns: remaining,
+        }
     }
 
     /// Read the domain at `time_ns` in that domain's own nanoseconds.
@@ -231,8 +275,9 @@ impl ClockDomain {
         TimeRead {
             clock_domain: self.id,
             generation: self.generation,
+            frequency: self.frequency,
             time_ns,
-            quality: self.quality,
+            quality: self.quality_at(time_ns),
         }
     }
 
@@ -257,6 +302,11 @@ pub const CLOCK_V3_DOMAIN: ClockDomainId = ClockDomainId(0);
 /// clock read has no epoch/jump source, so the adapter uses this constant and
 /// does not claim that a boot or timer reset keeps a generation.
 pub const CLOCK_V3_GENERATION: ClockGeneration = ClockGeneration(0);
+
+/// Internal domain identities selected from the actual counter register.
+/// They are not ABI or global clock identifiers.
+pub const SIGNED_CNTPCT: ClockDomainId = ClockDomainId(1);
+pub const SIGNED_CNTVCT: ClockDomainId = ClockDomainId(2);
 
 /// Candidate-only domain view for the actual generic-timer read path: the
 /// supplied frequency and [`TimeQuality::Unknown`]. `None` for a zero
@@ -298,11 +348,35 @@ pub fn read_clock_quality_v3(ticks: u64, frequency_hz: u64) -> Result<TimeRead, 
 pub struct TimeRead {
     clock_domain: ClockDomainId,
     generation: ClockGeneration,
+    frequency: Frequency,
     time_ns: u64,
     quality: TimeQuality,
 }
 
 impl TimeRead {
+    /// Scope a generic-timer diagnostic to the signed owner that sampled it.
+    /// A boot epoch separates sessions. It provides no calibration or proof
+    /// of continuity across a counter reset, so quality stays Unknown.
+    pub fn in_signed_boot(self, boot_epoch: u64, virtual_counter: bool) -> Option<Self> {
+        if boot_epoch == 0
+            || boot_epoch == u64::MAX
+            || self.clock_domain != CLOCK_V3_DOMAIN
+            || self.generation != CLOCK_V3_GENERATION
+            || self.quality != TimeQuality::Unknown
+        {
+            return None;
+        }
+        Some(Self {
+            clock_domain: if virtual_counter {
+                SIGNED_CNTVCT
+            } else {
+                SIGNED_CNTPCT
+            },
+            generation: ClockGeneration(boot_epoch),
+            ..self
+        })
+    }
+
     pub const fn clock_domain(&self) -> ClockDomainId {
         self.clock_domain
     }
@@ -336,7 +410,7 @@ impl TimeRead {
     }
 
     /// Whether this read and a later read can bound one observation interval:
-    /// same clock domain and generation, both carry a calibrated
+    /// same clock domain, generation and conversion rate, both carry a calibrated
     /// [`TimeQuality::Bounded`] quality, the later time does not go
     /// backwards, and the later read's whole error interval still fits in
     /// this sample's validity window.
@@ -347,6 +421,7 @@ impl TimeRead {
     pub fn bounds_interval_with(&self, later: &TimeRead) -> bool {
         if self.clock_domain != later.clock_domain
             || self.generation != later.generation
+            || !self.frequency.same_rate(later.frequency)
             || later.time_ns < self.time_ns
         {
             return false;
@@ -361,14 +436,18 @@ impl TimeRead {
             .is_some_and(|high| high <= valid_until_ns)
     }
 
-    /// Reject a read whose domain or generation no longer matches the
-    /// caller's actual current domain. This is the only stale-generation
-    /// check in the value model; there is no hidden current-domain pointer.
+    /// A bound cannot survive withdrawal or replacement of the calibration,
+    /// even if the owner has not advanced the generation. A sample taken
+    /// without a bound stays Unknown after later calibration.
     pub fn check_current(&self, current: &ClockDomain) -> Result<(), TimeError> {
         if self.clock_domain != current.id() {
             return Err(TimeError::CrossDomain);
         }
-        if self.generation != current.generation() {
+        if self.generation != current.generation()
+            || !self.frequency.same_rate(current.frequency())
+            || (self.quality != TimeQuality::Unknown
+                && self.quality != current.quality_at(self.time_ns))
+        {
             return Err(TimeError::Stale);
         }
         Ok(())
@@ -384,7 +463,7 @@ impl TimeRead {
         if self.clock_domain != other.clock_domain {
             return Err(TimeError::CrossDomain);
         }
-        if self.generation != other.generation {
+        if self.generation != other.generation || !self.frequency.same_rate(other.frequency) {
             return Err(TimeError::Stale);
         }
         let (Some(self_error), Some(other_error)) = (self.error_ns(), other.error_ns()) else {
@@ -434,6 +513,7 @@ pub enum DeadlineState {
 pub struct AbsoluteDeadline {
     clock_domain: ClockDomainId,
     generation: ClockGeneration,
+    frequency: Option<Frequency>,
     deadline_ns: u64,
 }
 
@@ -446,13 +526,17 @@ impl AbsoluteDeadline {
         Self {
             clock_domain,
             generation,
+            frequency: None,
             deadline_ns,
         }
     }
 
-    /// Bind a deadline to the domain and generation of a known read.
+    /// Also bind the conversion rate when the original read is available.
     pub const fn from_read(read: &TimeRead, deadline_ns: u64) -> Self {
-        Self::new(read.clock_domain(), read.generation(), deadline_ns)
+        Self {
+            frequency: Some(read.frequency),
+            ..Self::new(read.clock_domain(), read.generation(), deadline_ns)
+        }
     }
 
     pub const fn clock_domain(&self) -> ClockDomainId {
@@ -485,7 +569,11 @@ impl AbsoluteDeadline {
         if current.id() != self.clock_domain {
             return Err(TimeError::CrossDomain);
         }
-        if current.generation() != self.generation {
+        if current.generation() != self.generation
+            || self
+                .frequency
+                .is_some_and(|rate| !rate.same_rate(current.frequency()))
+        {
             return Err(TimeError::Stale);
         }
         now.check_current(current)?;
@@ -509,7 +597,7 @@ impl AbsoluteDeadline {
 pub enum TimeError {
     /// Two reads/domains were compared directly without a correlation.
     CrossDomain,
-    /// The value belongs to an older clock generation.
+    /// The generation, conversion rate or calibration changed.
     Stale,
     /// A read went backwards in one generation.
     TimeRegression,
@@ -533,6 +621,36 @@ pub struct ClockReader {
 }
 
 impl ClockReader {
+    /// Accept the signed owner's existing generic-timer observation. Keep
+    /// its watermark even across missing observations. An epoch change is
+    /// the only point at which the counter source or rate may change.
+    /// This checks local continuity and never supplies an error bound.
+    pub fn observe_signed(
+        slot: &mut Option<Self>,
+        observed: TimeRead,
+    ) -> Result<TimeRead, TimeError> {
+        if !matches!(observed.clock_domain, SIGNED_CNTPCT | SIGNED_CNTVCT)
+            || matches!(observed.generation.0, 0 | u64::MAX)
+            || observed.quality != TimeQuality::Unknown
+        {
+            return Err(TimeError::Stale);
+        }
+        let clock = slot.get_or_insert_with(|| {
+            Self::new(ClockDomain::new(
+                observed.clock_domain,
+                observed.generation,
+                observed.frequency,
+                TimeQuality::Unknown,
+            ))
+        });
+        if observed.generation > clock.domain.generation {
+            clock.resume(observed.generation, observed.frequency)?;
+            clock.domain.id = observed.clock_domain;
+        }
+        observed.check_current(&clock.domain)?;
+        clock.accept(observed)
+    }
+
     pub const fn new(domain: ClockDomain) -> Self {
         Self {
             domain,
@@ -564,20 +682,63 @@ impl ClockReader {
         if self.last_ns.is_some_and(|last| read.time_ns < last) {
             return Err(TimeError::TimeRegression);
         }
+        if read.quality == TimeQuality::Unknown {
+            self.domain.quality = TimeQuality::Unknown;
+        }
         self.last_ns = Some(read.time_ns);
         Ok(read)
     }
 
-    /// Install a declared discontinuity (jump/reset/epoch change). The new
-    /// generation gets a fresh monotonic watermark so a legitimate new time
-    /// base is not compared with the old one. A same-generation "jit" is
-    /// refused: a jump must be explicit, never hidden in the value model.
+    /// The counter owner declares a discontinuity after reset or unproved
+    /// continuity across suspend. Never recycle a generation, even on wrap:
+    /// doing so could revalidate a cached correlation or old deadline.
     pub fn advance_generation(&mut self, generation: ClockGeneration) -> Result<(), TimeError> {
+        self.resume(generation, self.domain.frequency())
+    }
+
+    /// The platform owner supplies the rate observed after restart. A new
+    /// rate permits conversion only. Old deadlines and calibration remain
+    /// unusable even when the new counter has exactly the previous rate.
+    pub fn resume(
+        &mut self,
+        generation: ClockGeneration,
+        frequency: Frequency,
+    ) -> Result<(), TimeError> {
         if generation == self.domain.generation() {
             return Err(TimeError::SameGeneration);
         }
+        if generation < self.domain.generation() {
+            return Err(TimeError::Stale);
+        }
         self.domain = self.domain.with_generation(generation);
+        self.domain.frequency = frequency;
         self.last_ns = None;
+        Ok(())
+    }
+
+    /// Restore the owner's per-read error model from its first calibrated
+    /// sample in this epoch. The owner supplies the actual bound and its
+    /// validity span. A value from the old clock cannot certify continuity.
+    /// Replacing a bound requires a new epoch, even for identical bounds.
+    pub fn restore_calibration(&mut self, sample: TimeRead) -> Result<(), TimeError> {
+        if sample.clock_domain != self.domain.id {
+            return Err(TimeError::CrossDomain);
+        }
+        if sample.generation != self.domain.generation
+            || !sample.frequency.same_rate(self.domain.frequency)
+            || self.domain.quality != TimeQuality::Unknown
+            || self.domain.calibration_start_ns.is_some()
+            || sample.quality == TimeQuality::Unknown
+        {
+            return Err(TimeError::Stale);
+        }
+        sample.valid_until_ns().ok_or(TimeError::Overflow)?;
+        if !sample.bounds_interval_with(&sample) {
+            return Err(TimeError::Stale);
+        }
+        self.accept(sample)?;
+        self.domain.quality = sample.quality;
+        self.domain.calibration_start_ns = Some(sample.time_ns);
         Ok(())
     }
 }
@@ -613,7 +774,7 @@ pub struct CorrelationPolicy {
 pub enum CorrelationUnavailable {
     /// The domains are not the two expected, distinct domains.
     DomainMismatch,
-    /// At least one read is not from its domain's current generation.
+    /// At least one read has a stale generation or conversion rate.
     Stale,
     /// A `now` read is earlier than its paired sample in the same domain.
     TimeRegression,
@@ -641,10 +802,8 @@ pub enum CorrelationUnavailable {
 /// were sampled with zero skew or that a cross-domain ordering holds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BoundedCorrelation {
-    source_domain: ClockDomainId,
-    source_generation: ClockGeneration,
-    target_domain: ClockDomainId,
-    target_generation: ClockGeneration,
+    source: ClockDomain,
+    target: ClockDomain,
     offset_ns: i128,
     max_error_ns: u64,
     source_sample_ns: u64,
@@ -657,19 +816,19 @@ pub struct BoundedCorrelation {
 
 impl BoundedCorrelation {
     pub const fn source_domain(&self) -> ClockDomainId {
-        self.source_domain
+        self.source.id()
     }
 
     pub const fn source_generation(&self) -> ClockGeneration {
-        self.source_generation
+        self.source.generation()
     }
 
     pub const fn target_domain(&self) -> ClockDomainId {
-        self.target_domain
+        self.target.id()
     }
 
     pub const fn target_generation(&self) -> ClockGeneration {
-        self.target_generation
+        self.target.generation()
     }
 
     pub const fn offset_ns(&self) -> i128 {
@@ -715,10 +874,8 @@ impl BoundedCorrelation {
     /// not earlier than their sample, and their error intervals must fit
     /// inside the validity end. An overlapping boundary is not "valid".
     pub fn is_valid_at(&self, source_now: &TimeRead, target_now: &TimeRead) -> bool {
-        if source_now.clock_domain() != self.source_domain
-            || source_now.generation() != self.source_generation
-            || target_now.clock_domain() != self.target_domain
-            || target_now.generation() != self.target_generation
+        if source_now.check_current(&self.source).is_err()
+            || target_now.check_current(&self.target).is_err()
         {
             return false;
         }
@@ -792,10 +949,10 @@ impl TimestampCorrelate {
         {
             return CorrelationOutcome::Unavailable(DomainMismatch);
         }
-        if pair.source.generation() != source_domain.generation()
-            || pair.target.generation() != target_domain.generation()
-            || source_now.generation() != source_domain.generation()
-            || target_now.generation() != target_domain.generation()
+        if pair.source.check_current(source_domain).is_err()
+            || pair.target.check_current(target_domain).is_err()
+            || source_now.check_current(source_domain).is_err()
+            || target_now.check_current(target_domain).is_err()
         {
             return CorrelationOutcome::Unavailable(Stale);
         }
@@ -847,10 +1004,8 @@ impl TimestampCorrelate {
         }
 
         CorrelationOutcome::Bounded(BoundedCorrelation {
-            source_domain: source_domain.id(),
-            source_generation: source_domain.generation(),
-            target_domain: target_domain.id(),
-            target_generation: target_domain.generation(),
+            source: *source_domain,
+            target: *target_domain,
             offset_ns: pair.target.time_ns() as i128 - pair.source.time_ns() as i128,
             max_error_ns: combined_error_ns,
             source_sample_ns: pair.source.time_ns(),

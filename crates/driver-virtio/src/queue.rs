@@ -112,12 +112,45 @@ pub struct NotifyPolicy {
 }
 pub type NotifyRequest = fn(u64) -> Option<NotifyPolicy>;
 pub type NotifyFeedback = fn(NotifyStats, u64, bool);
+
+/// Three reads of the local platform clock for one checked chain. VirtIO
+/// supplies no timestamp for the device's used-ring write. Preparation and
+/// the first nonempty used-index observation bound that write conservatively.
+/// IRQ acknowledgement includes later CPU work and is recorded separately.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CompletionTiming {
+    pub prepared_ns: u64,
+    pub used_observed_ns: u64,
+    pub ack_ns: u64,
+}
+
+impl CompletionTiming {
+    /// Only for a deadline in the same validated clock domain and generation.
+    /// Pass None without a proven clock-error bound, including clock granularity.
+    /// This describes the used-ring event, never remote or durable completion.
+    pub fn by_deadline(self, deadline_ns: u64, clock_error_ns: Option<u64>) -> Option<bool> {
+        let error = clock_error_ns?;
+        if self.prepared_ns > self.used_observed_ns || self.used_observed_ns > self.ack_ns {
+            return None;
+        }
+        let latest = self.used_observed_ns.checked_add(error)?;
+        if latest <= deadline_ns {
+            Some(true)
+        } else if self.prepared_ns.saturating_sub(error) > deadline_ns {
+            Some(false)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Completion {
     pub token: Token,
     pub len: usize,
     pub version: u64,
     pub latency_ns: u64,
+    pub timing: CompletionTiming,
 }
 
 /// Keep a refused execution grant distinct from a transport/response fault.
@@ -855,6 +888,9 @@ impl BatchQueue {
         checkpoint().map_err(PollError::Checkpoint)?;
         p.diagnostic_stage(Stage::QueueUsedSync as u64);
         let end = self.acquire_used_index(p);
+        // Capture a local upper bound before callbacks or response copying.
+        // Empty polls do not pay for a clock read.
+        let used_observed_ns = if end != self.used { p.now_ns() } else { 0 };
         checkpoint().map_err(PollError::Checkpoint)?;
         if end == self.used {
             p.diagnostic_stage(Stage::QueueIdleAck as u64);
@@ -899,12 +935,15 @@ impl BatchQueue {
             return Err(Error::Address.into());
         }
         checkpoint().map_err(PollError::Checkpoint)?;
-        if len != 0 {
+        let acquire = self
+            .dma
+            .response_acquire_len(len as usize, usize::from(s.writable));
+        if acquire != 0 {
             p.diagnostic_stage(Stage::QueuePayloadSync as u64);
             unsafe {
                 self.dma.sync(
                     self.memory.response[index].address(),
-                    len as usize,
+                    acquire,
                     DmaSync::Acquire,
                     p,
                 )
@@ -933,6 +972,7 @@ impl BatchQueue {
         p.diagnostic_stage(Stage::QueueCompletionAck as u64);
         t.acknowledge_interrupt();
         p.barrier();
+        let ack_ns = p.now_ns();
         Ok(Some(Completion {
             token: Token {
                 queue: self.instance,
@@ -941,7 +981,12 @@ impl BatchQueue {
             },
             len: len as usize,
             version: s.version,
-            latency_ns: p.now_ns().saturating_sub(s.started),
+            latency_ns: ack_ns.saturating_sub(s.started),
+            timing: CompletionTiming {
+                prepared_ns: s.started,
+                used_observed_ns,
+                ack_ns,
+            },
         }))
     }
     /// Only the CPU-owned generation is readable. The caller must bound its
@@ -1194,6 +1239,31 @@ mod tests {
         });
         q.release(token).unwrap();
         RESPONSE.set(0);
+    }
+
+    #[test]
+    fn noncoherent_short_completion_returns_the_entire_device_write_range() {
+        let (_, mut t) = modern_block();
+        let p = MappedHost::restricted();
+        let mut q =
+            BatchQueue::configure(&mut t, Box::leak(Box::new(BatchMemory::zeroed())), 0, &p)
+                .unwrap();
+        let response = q.memory.response[0].address();
+        for returned in [1, 0] {
+            let token = q.enqueue(&mut t, &[1], 129, false, true, &p).unwrap();
+            assert_eq!(q.release(token), Err(Error::Busy));
+            TRANSFERS.with_borrow_mut(std::vec::Vec::clear);
+            used(&mut q, 0, returned);
+            let mut out = [0x77; 2];
+            let completed = q.poll(&mut t, &mut out, &p).unwrap().unwrap();
+            assert_eq!(completed.token, token);
+            assert_eq!(completed.len, returned as usize);
+            assert!(out[completed.len..].iter().all(|b| *b == 0x77));
+            TRANSFERS.with_borrow(|log| {
+                assert!(log.contains(&(response, 192, DmaSync::Acquire)));
+            });
+            q.release(token).unwrap();
+        }
     }
 
     #[test]

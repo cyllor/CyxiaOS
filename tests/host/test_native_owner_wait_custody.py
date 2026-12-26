@@ -309,15 +309,28 @@ fn continuation_count(_:usize){}
 fn poll_later(){panic!("unexpected retirement deferral")}
 struct Control;
 static mut D02:Control=Control;
+mod d02 {
+    #[derive(Clone,Copy,Debug,PartialEq,Eq)]
+    pub enum State { Created(super::Identity) }
+}
+thread_local! {
+    static DENY_EXIT:Cell<bool>=const{Cell::new(false)};
+}
 impl Control{
+    fn query(&self,caller:Identity,id:u64)->Result<d02::State,Error>{
+        if (caller.id,caller.generation,id)!=(actor_key(0).id,7,9) {return Err(Error::Stale);}
+        Ok(d02::State::Created(Identity{id:actor_key(1).id,generation:7}))
+    }
     fn exited(&mut self,actor:Identity,_:u64,complete:impl FnOnce()->Result<(),Error>)->Result<(),Error>{
-        // The exact terminal observation is already published at this seam.
+        // A physical stop may be observed before logical publication.
         let row=wait_words();assert_eq!((row[6],row[7]),(actor.id,actor.generation));
-        assert_ne!(row[3]&1,0);complete()
+        assert_ne!(row[3]&1,0);complete()?;
+        if DENY_EXIT.get(){Err(Error::Stale)}else{Ok(())}
     }
 }
 fn wait_words()->[u64;32]{std::array::from_fn(|i|wait_diagnostic::WORDS[i].load(std::sync::atomic::Ordering::Acquire))}
 fn observed_group()->Group{
+    DENY_EXIT.set(false);
     for word in &wait_diagnostic::WORDS{word.store(0,std::sync::atomic::Ordering::Relaxed);}
     wait_group()
 }
@@ -350,6 +363,33 @@ fn wait_observation_terminal_is_published_by_actual_retire_child(){
     assert_eq!(row[2],row[31]);assert_eq!(row[2]%2,0);assert_eq!(row[3],1);
     assert_eq!((row[4],row[6],row[7],row[8] as i64,row[9]),(6,g.child.actor.id,7,-116,now_ns()));
     assert_eq!(g.receipt.unwrap().terminal,Some((-116,now_ns())));
+    NOW.set(now_ns()+15);
+    g.retire_child(-116);
+    assert_eq!(wait_words(),row);
+    assert_eq!(g.receipt.unwrap().terminal,Some((-116,row[9])));
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.retire_child(0))).is_err());
+    assert_eq!(g.receipt.unwrap().terminal,Some((-116,row[9])));
+}
+
+#[test]
+fn wait_observation_rejects_wrong_creation_or_failed_d02_exit_before_logical_delivery(){
+    for case in 0..5 {
+        let mut g=observed_group();
+        let child=start(1);
+        if case!=4 {settle(child,RunState::Exited);}
+        match case {
+            0=>g.receipt.as_mut().unwrap().request_id+=1,
+            1=>g.child.actor.generation+=1,
+            2=>DENY_EXIT.set(true),
+            3=>g.grant.0+=1,
+            _=>{},
+        }
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(||g.retire_child(7))).is_err());
+        assert_eq!(g.receipt.unwrap().terminal,None);
+        assert_eq!(with_scheduler(|s|s.thread_affinity(child.thread)).is_ok(),case!=2);
+        assert_eq!(g.runtime.child.as_ref().unwrap().released,case!=2);
+        if case==4 {assert_active(child);}
+    }
 }
 
 #[test]
@@ -460,7 +500,7 @@ class NativeOwnerWaitCustodyTests(unittest.TestCase):
             ran = subprocess.run([str(binary), "wait_observation_", "--test-threads=1", "--nocapture"],
                                  text=True, capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("7 passed", ran.stdout)
+            self.assertIn("8 passed", ran.stdout)
             sys.path.insert(0, str(ROOT / "tools"))
             from native_owner_native_ci import decode_wait_diagnostic
             rows = dict(re.findall(r"WAIT_DIAGNOSTIC_(SUCCESS|FAULT)=(\[[^\n]+\])", ran.stdout))

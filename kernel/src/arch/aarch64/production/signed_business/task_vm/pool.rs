@@ -486,6 +486,8 @@ impl VmPool {
             field!(owned_mapped, false);
             field!(pending_frames, PendingFrames::empty());
             field!(backings, backing::NativeBackings::new());
+            #[cfg(feature = "v040-cold-anon")]
+            field!(cold, cold::Slot::EMPTY);
             field!(mapping_authority, binding.asid_generation());
             field!(next_backing_object, 1);
             field!(pending_unmap, None);

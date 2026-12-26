@@ -12,6 +12,8 @@ use cyxia_kernel_core::{
     },
 };
 
+#[path = "task_services/child_admission.rs"]
+mod child_admission;
 #[cfg(cyxia_linux_process)]
 #[path = "task_services/linux_process.rs"]
 mod linux_process;
@@ -516,6 +518,8 @@ struct ChildReceipt {
 
 #[derive(Clone, Copy)]
 struct Join {
+    child: ObjectKey,
+    request_id: u64,
     cap: u64,
     generation: u64,
     deadline_ns: u64,
@@ -532,6 +536,7 @@ pub(super) struct Group {
     child: Space,
     child_context: user::Context,
     child_sleep: Option<u64>,
+    child_entered: bool,
     receipt: Option<ChildReceipt>,
     pending: Option<d02::Request>,
     last_spawn_id: u64,
@@ -795,6 +800,7 @@ pub(super) fn prepare(
         addr_of_mut!((*group_storage).child).write(child);
         addr_of_mut!((*group_storage).child_context).write(user::Context::empty());
         addr_of_mut!((*group_storage).child_sleep).write(None);
+        addr_of_mut!((*group_storage).child_entered).write(false);
         addr_of_mut!((*group_storage).receipt).write(None);
         addr_of_mut!((*group_storage).pending).write(None);
         addr_of_mut!((*group_storage).last_spawn_id).write(0);
@@ -1146,12 +1152,56 @@ impl Group {
         RunState::Runnable
     }
 
+    // The ABI3 grant selects a pre-sealed, private, non-mobile child.
+    // Neither the argument writer nor the dispatcher can substitute a root.
+    fn isolated_child(&self, epoch: u64) -> Option<fixed_tables::Root> {
+        let parent = self.owner.tables.and_then(RootProvenance::fixed)?;
+        let child = self.child.tables.and_then(RootProvenance::fixed)?;
+        if !prepared(epoch) || !on_signed_cpu(GROUP_CPU)
+            || self.owner.actor.id != thread(GROUP_CPU, epoch).id
+            || self.owner.actor.generation != epoch
+            || self.child.actor.id != CHILD_ID || self.child.actor.generation != epoch
+            || self.owner.backing == self.child.backing || parent.address() == child.address()
+            || self.owner.asid != OWNER_ASID || self.child.asid != CHILD_ASID
+            || self.owner.asid == self.child.asid
+            || parent.epoch() != epoch || child.epoch() != epoch
+            || !parent.bound_to(self.owner.backing, self.owner.actor, GROUP_CPU, OWNER_ASID)
+            || !child.bound_to(self.child.backing, self.child.actor, GROUP_CPU, CHILD_ASID)
+        {
+            return None;
+        }
+        Some(child)
+    }
+
+    fn child_grant(&self, request_id: u64, digest: [u8; 32]) -> (ThreadSpec, d02::Request) {
+        let epoch = self.owner.actor.generation;
+        let group = self.grant.group(epoch);
+        let spec = ThreadSpec {
+            key: self.child_key(),
+            group,
+            cpu: GROUP_CPU as u16,
+            allowed_mask: 1 << GROUP_CPU,
+            minimum_ns: 0,
+            budget_ns: self.grant.child_budget_ns,
+        };
+        let req = d02::Request {
+            caller: self.owner.actor,
+            request_id,
+            package: Identity { id: self.grant.package_id, generation: epoch },
+            group: Identity { id: group.id, generation: group.generation },
+            digest,
+        };
+        (spec, req)
+    }
+
     fn spawn(&mut self, args: [u64; 6]) -> Result<(), Errno> {
         let epoch = self.owner.actor.generation;
         check_selector(args[0], epoch, SPAWN_SLOT)?;
         let mut bytes = Zeroizing::new([0; SPAWN_HEADER_BYTES + MAX_ARGS_BYTES]);
         let bytes = &mut bytes[..args[2] as usize];
-        copy_in_pool(self.owner, &self.vm, self.vm.root_key(), args[1], bytes)?;
+        self.vm.with_space(self.vm.root_key(), |vm| {
+            copy_in(self.owner, vm, args[1], bytes)
+        })?;
         let package = word(bytes, 0);
         let group = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
         let request_id = word(bytes, 16);
@@ -1166,15 +1216,7 @@ impl Group {
         if package != self.grant.package_id || group != self.grant.group_id {
             return Err(Errno::Auth);
         }
-        visit_pool_span(
-            self.owner,
-            &self.vm,
-            self.vm.root_key(),
-            args[3],
-            args[4],
-            true,
-            |_, _, _| Ok(()),
-        )?;
+        self.check_task_reply(args[3], args[4])?;
         let digest = Sha256::digest(&*bytes).into();
         if let Some(receipt) = self.receipt {
             if request_id != receipt.request_id {
@@ -1189,21 +1231,8 @@ impl Group {
             }
             return self.task_info_out(args[3]);
         }
-        let child = self.child_key();
-        let group = self.grant.group(epoch);
-        let req = d02::Request {
-            caller: self.owner.actor,
-            request_id,
-            package: Identity {
-                id: package,
-                generation: epoch,
-            },
-            group: Identity {
-                id: group.id,
-                generation: group.generation,
-            },
-            digest,
-        };
+        let (spec, req) = self.child_grant(request_id, digest);
+        let child = spec.key;
         if let Some(pending) = self.pending
             && pending != req
         {
@@ -1213,13 +1242,17 @@ impl Group {
                 Errno::Again
             });
         }
+        if !is_live_epoch(epoch) || self.isolated_child(epoch).is_none() {
+            return Err(Errno::Stale);
+        }
         let registers = self.write_child_args(&bytes[SPAWN_HEADER_BYTES..])?;
-        let budget_ns = self.grant.child_budget_ns;
         let outcome = try_scheduler(|scheduler| {
             let now = now_ns();
             let placement = layout(epoch);
-            let authorize = |_: &d02::Request| {
-                if !is_live_epoch(epoch)
+            let authorize = |candidate: &d02::Request| {
+                if candidate != &req
+                    || !is_live_epoch(epoch)
+                    || super::super::signed_control::publications_fenced()
                     || placement.business_mask & placement.healthy_mask & (1 << GROUP_CPU) == 0
                 {
                     return Err(Error::Denied);
@@ -1272,35 +1305,39 @@ impl Group {
                 fatal(BUSINESS_FAULT);
             }
             self.pending = None;
-            let result = (|| {
-                if !is_live_epoch(epoch) {
-                    return Err(Errno::Stale);
-                }
-                self.child_context.sp = registers.sp;
-                self.child_context.regs[0] = registers.x0;
-                self.child_context.regs[1] = registers.x1;
-                scheduler
-                    .admit(
-                        ThreadSpec {
-                            key: child,
-                            group,
-                            cpu: GROUP_CPU as u16,
-                            allowed_mask: 1 << GROUP_CPU,
-                            minimum_ns: 0,
-                            budget_ns,
-                        },
-                        placement,
-                        now_ns(),
-                    )
-                    .map_err(|_| Errno::Busy)
-            })();
+            let parent = ObjectKey { id: req.caller.id, generation: req.caller.generation };
+            let result = child_admission::admit(
+                scheduler,
+                parent,
+                spec,
+                placement,
+                now_ns(),
+                || {
+                    use cyxia_prototype::domains::Error as ScheduleError;
+                    let live = layout(epoch);
+                    if !is_live_epoch(epoch) {
+                        return Err(ScheduleError::Stale);
+                    }
+                    if super::super::signed_control::publications_fenced()
+                        || recovery::audit_degraded()
+                    {
+                        return Err(ScheduleError::Auth);
+                    }
+                    Ok(live)
+                },
+            )
+            .map_err(|error| match error {
+                cyxia_prototype::domains::Error::Stale => Errno::Stale,
+                cyxia_prototype::domains::Error::Auth => Errno::Auth,
+                _ => Errno::Busy,
+            });
             let done = now_ns();
             let outcome = if result.is_ok() {
                 d02::Outcome::Created(self.child.actor)
             } else {
                 d02::Outcome::NoEffect
             };
-            d02.complete_started(
+            let state = d02.complete_started(
                 started,
                 d02::Completion {
                     outcome,
@@ -1323,6 +1360,18 @@ impl Group {
                 },
             )
             .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            // UNKNOWN retains the original credit. Never publish registers
+            // or report NoEffect if the registry cannot confirm the result.
+            if result.is_ok() {
+                d02.verify_live_creation(epoch, &req, self.child.actor)
+                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                self.child_entered = false;
+                self.child_context.sp = registers.sp;
+                self.child_context.regs[0] = registers.x0;
+                self.child_context.regs[1] = registers.x1;
+            } else if state != d02::State::Rejected {
+                fatal(BUSINESS_FAULT);
+            }
             result
         })
         .ok_or(Errno::Again)?;
@@ -1349,7 +1398,16 @@ impl Group {
         Ok(registers)
     }
 
-    fn task_info_out(&self, addr: u64) -> Result<(), Errno> {
+    // Native ABI3 accepts task buffers on the fixed owner stack and in the
+    // dynamic VM. Use the live owner binding and check every leaf, just as
+    // for reserve replies. VmPool::fragment only covers dynamic mappings.
+    fn check_task_reply(&mut self, address: u64, capacity: u64) -> Result<(), Errno> {
+        self.vm.with_space(self.vm.root_key(), |vm| {
+            visit_span(self.owner, Some(vm), address, capacity, true, |_, _, _| Ok(()))
+        })
+    }
+
+    fn task_info_out(&mut self, addr: u64) -> Result<(), Errno> {
         let entry = self.receipt.ok_or(Errno::Stale)?;
         let epoch = self.owner.actor.generation;
         let state: u16 = if entry.terminal.is_some() {
@@ -1372,7 +1430,9 @@ impl Group {
         row[24..28].copy_from_slice(&entry.terminal.map_or(0, |(code, _)| code).to_le_bytes());
         row[32..36].copy_from_slice(&cpu.to_le_bytes());
         row[40..48].copy_from_slice(&entry.request_id.to_le_bytes());
-        copy_out_pool(self.owner, &self.vm, self.vm.root_key(), addr, &row)
+        self.vm.with_space(self.vm.root_key(), |vm| {
+            copy_out(self.owner, Some(vm), addr, &row)
+        })
     }
 
     fn check_child(&self, cap: u64, generation: u64) -> Result<(), Errno> {
@@ -1384,34 +1444,18 @@ impl Group {
         Ok(())
     }
 
-    fn query(&self, [cap, generation, address, capacity, _, _]: [u64; 6]) -> Result<(), Errno> {
+    fn query(&mut self, [cap, generation, address, capacity, _, _]: [u64; 6]) -> Result<(), Errno> {
         self.check_child(cap, generation)?;
-        visit_pool_span(
-            self.owner,
-            &self.vm,
-            self.vm.root_key(),
-            address,
-            capacity,
-            true,
-            |_, _, _| Ok(()),
-        )?;
+        self.check_task_reply(address, capacity)?;
         self.task_info_out(address)
     }
 
     fn join(
-        &self,
+        &mut self,
         [cap, generation, deadline_ns, reply, capacity, _]: [u64; 6],
     ) -> Result<Option<Join>, Errno> {
         self.check_child(cap, generation)?;
-        visit_pool_span(
-            self.owner,
-            &self.vm,
-            self.vm.root_key(),
-            reply,
-            capacity,
-            true,
-            |_, _, _| Ok(()),
-        )?;
+        self.check_task_reply(reply, capacity)?;
         if !self.has_child() {
             self.task_info_out(reply)?;
             return Ok(None);
@@ -1420,6 +1464,8 @@ impl Group {
             return Err(Errno::Timeout);
         }
         Ok(Some(Join {
+            child: self.child_key(),
+            request_id: self.receipt.ok_or(Errno::Stale)?.request_id,
             cap,
             generation,
             deadline_ns,
@@ -1433,6 +1479,7 @@ impl Group {
     /// A peer may still own an active dispatch that later settles Blocked. Busy
     /// cannot change that dispatch or consume the retained wake; retry after
     /// its real settlement. Missing/stale objects and other errors still fail.
+    #[cfg(feature = "v0303-group-arena-trial")]
     fn wake_retained(&self, key: ObjectKey) -> bool {
         match try_scheduler(|scheduler| scheduler.set_runnable(key, true, now_ns())) {
             Some(Ok(())) => true,
@@ -1441,42 +1488,63 @@ impl Group {
         }
     }
 
+    fn publish_wakes(&self, batch: cyxia_prototype::domains::tasks::compute_result_v040::RetainedWakeBatch) -> u8 {
+        if batch.is_empty() {
+            return 0;
+        }
+        // Take the timestamp inside the scheduler gate. A busy peer retains
+        // its own wait and original deadline while other peers progress.
+        let group = self.grant.group(self.owner.actor.generation);
+        match try_scheduler(|s| batch.publish(s, group, now_ns())) {
+            Some(Ok(mask)) => mask,
+            None => 0,
+            Some(Err(_)) => fatal(BUSINESS_FAULT),
+        }
+    }
+
     pub(super) fn wake(&mut self) {
+        use cyxia_prototype::domains::tasks::compute_result_v040::RetainedWakeBatch;
+        // Keep all continuations with their owners. Under the group guard,
+        // collect only the worker incarnations to notify on this pass. The
+        // same context can own e.g. a completed futex and a pending signal.
+        let mut batch = RetainedWakeBatch::default();
+        let mut retain = |key| batch.retain(key).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        let owner = thread(GROUP_CPU, self.owner.actor.generation);
         #[cfg(feature = "v0303-dynamic-runtime-trial")]
         if let Some(key) = self.dynamic_wake_key() {
-            self.wake_retained(key);
+            retain(key);
         }
         #[cfg(feature = "v0303-native-owner-trial")]
         {
-            self.runtime_wake();
-            for (actor,key) in [(self.owner.actor,thread(GROUP_CPU,self.owner.actor.generation)),(self.child.actor,self.child_key())] {
-                if !self.native_owner_pending(actor) {continue;}
-                self.wake_retained(key);
+            self.runtime_wake(|key| { retain(key); });
+            for (actor, key) in [(self.owner.actor, owner), (self.child.actor, self.child_key())] {
+                if self.native_owner_pending(actor) {
+                    retain(key);
+                }
             }
         }
         #[cfg(cyxia_linux_process)]
-        if self.linux.pending() {
-            let key = thread(GROUP_CPU, self.owner.actor.generation);
-            self.wake_retained(key);
-            return;
+        let linux_pending = self.linux.pending();
+        #[cfg(not(cyxia_linux_process))]
+        let linux_pending = false;
+        if linux_pending {
+            retain(owner);
         }
         let now = now_ns();
-        let child = self.child_key();
-        if self.child_sleep.is_some_and(|deadline| now >= deadline)
-            && self.wake_retained(child)
-        {
+        let sleep_due = !linux_pending && self.child_sleep.is_some_and(|deadline| now >= deadline);
+        let join_due = !linux_pending && self.join.is_some_and(|wait| {
+            !wait.ready && (wait.child != self.child_key()
+                || self.receipt.is_none_or(|r| r.request_id != wait.request_id || r.terminal.is_some())
+                || now >= wait.deadline_ns)
+        });
+        let sleep_bit = if sleep_due { retain(self.child_key()) } else { 0 };
+        let join_bit = if join_due { retain(owner) } else { 0 };
+        let ack = self.publish_wakes(batch);
+        if ack & sleep_bit != 0 {
             self.child_sleep = None;
         }
-        let Some(wait) = self.join else { return };
-        if wait.ready || (self.has_child() && now < wait.deadline_ns) {
-            return;
-        }
-        let key = thread(GROUP_CPU, self.owner.actor.generation);
-        if self.wake_retained(key) {
-            self.join = Some(Join {
-                ready: true,
-                ..wait
-            });
+        if ack & join_bit != 0 && let Some(wait) = self.join.as_mut() {
+            wait.ready = true;
         }
     }
 
@@ -1498,7 +1566,11 @@ impl Group {
         let Some(wait) = self.join.take_if(|wait| wait.ready) else {
             return;
         };
-        let result = if self
+        let result = if wait.child != self.child_key()
+            || self.receipt.is_none_or(|r| r.request_id != wait.request_id)
+        {
+            Err(Errno::Stale)
+        } else if self
             .receipt
             .and_then(|r| r.terminal)
             .is_some_and(|(_, when)| when <= wait.deadline_ns)
@@ -1520,14 +1592,30 @@ impl Group {
         if !self.has_child() || self.child_sleep.is_some() {
             fatal(BUSINESS_FAULT);
         }
-        let context = &mut self.child_context;
-        let tables = self.child.tables.and_then(RootProvenance::fixed).unwrap_or_else(|| fatal(BUSINESS_FAULT));
-        if !tables.bound_to(self.child.backing, self.child.actor, GROUP_CPU, CHILD_ASID) {
-            fatal(BUSINESS_FAULT);
+        let epoch = self.owner.actor.generation;
+        let tables = self.isolated_child(epoch).unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        let task = self.receipt.unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        let (spec, req) = self.child_grant(task.request_id, task.digest);
+        let Some(authorized) = try_scheduler(|scheduler| {
+            // SAFETY: the scheduler gate excludes every D02 writer. A
+            // retained, retired receipt must never revive this task.
+            let d02 = unsafe { &*addr_of!(D02) };
+            d02.verify_live_creation(epoch, &req, self.child.actor)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            child_admission::check_entry(scheduler, thread(GROUP_CPU, epoch), spec, layout(epoch)).is_ok()
+        }) else {
+            return (RunState::Runnable, 0, false);
+        };
+        if !authorized || !is_live_epoch(epoch)
+            || (!self.child_entered && super::super::signed_control::publications_fenced())
+        {
+            return (RunState::Exited, Errno::Stale as i32, false);
         }
+        let context = &mut self.child_context;
         let Some(returned) = enter(super::business_record(GROUP_CPU), context, tables, exec, deadline) else {
             return (RunState::Runnable, 0, false);
         };
+        self.child_entered = true;
         let exit = context.regs[0] as i32;
         let state = match returned.event {
             signed_exec_trap::Return::Syscall => lifecycle_syscall(context, &mut self.child_sleep),
@@ -1655,24 +1743,57 @@ impl Group {
     }
 
     pub(super) fn retire_child(&mut self, code: i32) {
+        use cyxia_prototype::domains::tasks::compute_result_v040::quiesce_worker;
+        let receipt = self.receipt.unwrap_or_else(|| fatal(BUSINESS_FAULT));
+        if let Some((prior, _)) = receipt.terminal {
+            if prior != code {
+                fatal(BUSINESS_FAULT);
+            }
+            return;
+        }
+        let key = self.child_key();
+        let group = self.grant.group(self.owner.actor.generation);
+        // The group guard closes new child wakes through final publication.
+        // Verify caller, request, child, group and both scheduler intervals
+        // before touching a single child resource, including on forced exit.
+        loop {
+            match try_scheduler(|scheduler| {
+                // SAFETY: the scheduler gate serializes all D02 accesses.
+                let admissions = unsafe { &*addr_of_mut!(D02) };
+                if admissions.query(self.owner.actor, receipt.request_id)
+                    != Ok(d02::State::Created(self.child.actor))
+                {
+                    fatal(BUSINESS_FAULT);
+                }
+                quiesce_worker(scheduler, group, key, now_ns())
+            }) {
+                Some(Ok(())) => break,
+                None => poll_later(),
+                #[cfg(feature = "v0303-group-parallel-trial")]
+                Some(Err(cyxia_prototype::domains::Error::Busy)) => poll_later(),
+                Some(Err(_)) => fatal(BUSINESS_FAULT),
+            }
+        }
         #[cfg(feature = "v0303-native-owner-trial")]
         self.runtime_retire_child();
-        let key = self.child_key();
         self.disconnect_child();
         loop {
             if let Some(result) = try_scheduler(|scheduler| {
+                // SAFETY: removal and D02 exit share this scheduler gate.
+                let admissions = unsafe { &mut *addr_of_mut!(D02) };
                 scheduler.remove(key)?;
                 let at = now_ns();
                 let task = self.receipt.as_mut()
                     .expect("retired child has an exact admission receipt");
-                task.terminal = Some((code, at));
                 #[cfg(feature = "v0303-native-owner-trial")]
                 native_runtime::observe_child_terminal(self.child.actor, code, at);
-                // SAFETY: removal and D02 exit share the scheduler gate.
                 // Never repeat removal after it succeeded.
-                unsafe { &mut *addr_of_mut!(D02) }
-                    .exited(self.child.actor, at, || Ok(()))
-                    .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                admissions.exited(self.child.actor, at, || {
+                    if scheduler.thread_affinity(key).is_err() { Ok(()) } else { Err(Error::Stale) }
+                }).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                // Only a removed scheduler member with a confirmed D02
+                // exit can become a result visible to query or join.
+                task.terminal = Some((code, at));
                 Ok::<_, cyxia_prototype::domains::Error>(())
             }) {
                 #[cfg(feature = "v0303-group-parallel-trial")]

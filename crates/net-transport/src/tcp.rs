@@ -1,5 +1,7 @@
 //! A single TCP stream over native Ethernet/ARP/IPv4. The provisioned
 //! endpoint and ingress authorization bind the peer before TLS starts.
+#[cfg(feature = "tool-effects")]
+use crate::connection_pool::{ConnectionKey, ConnectionPool, ConnectionTicket};
 use crate::device::{Ethernet, Port};
 use cyxia_driver_virtio::DiagnosticStage as Stage;
 mod observe;
@@ -68,6 +70,8 @@ pub struct Tcp<'a, P> {
     last_ms: u64,
     failed: bool,
     passive_fin_acked: bool,
+    #[cfg(feature = "tool-effects")]
+    tool_ticket: Option<(ConnectionTicket, ConnectionKey)>,
 }
 
 impl<'a, P: Port> Tcp<'a, P> {
@@ -165,11 +169,17 @@ impl<'a, P: Port> Tcp<'a, P> {
             last_ms: now_ms,
             failed: false,
             passive_fin_acked: false,
+            #[cfg(feature = "tool-effects")]
+            tool_ticket: None,
         })
     }
 
     pub fn listen(&mut self) -> Result<(), Error> {
         self.healthy()?;
+        #[cfg(feature = "tool-effects")]
+        if self.tool_ticket.is_some() {
+            return Err(Error::Peer);
+        }
         self.passive_fin_acked = false;
         self.sockets
             .get_mut::<Socket>(self.socket)
@@ -179,6 +189,10 @@ impl<'a, P: Port> Tcp<'a, P> {
 
     pub fn connect(&mut self) -> Result<(), Error> {
         self.healthy()?;
+        #[cfg(feature = "tool-effects")]
+        if self.tool_ticket.is_some() {
+            return Err(Error::Peer);
+        }
         self.passive_fin_acked = false;
         self.sockets
             .get_mut::<Socket>(self.socket)
@@ -188,6 +202,111 @@ impl<'a, P: Port> Tcp<'a, P> {
                 (Ipv4Address::from(self.config.local), self.config.local_port),
             )
             .map_err(|_| Error::Socket)
+    }
+
+    /// Dial the authorized endpoint only once per slot. The caller supplies
+    /// the policy owner's freshly resolved key. A successful dial still needs
+    /// peer authentication and a separate data grant at each send.
+    #[cfg(feature = "tool-effects")]
+    pub fn connect_checked<const N: usize>(
+        &mut self,
+        pool: &mut ConnectionPool<N>,
+        ticket: ConnectionTicket,
+        current: ConnectionKey,
+    ) -> Result<(), Error> {
+        if self.tool_ticket.is_some()
+            || current.protocol != 6
+            || current.address != self.config.peer
+            || current.port != self.config.peer_port
+            || self.state()? != State::Closed
+        {
+            return Err(Error::Peer);
+        }
+        pool.attach_socket(ticket, current)
+            .map_err(|_| Error::Peer)?;
+        if let Err(error) = self.connect() {
+            let _ = pool.begin_drain(ticket);
+            return Err(error);
+        }
+        self.tool_ticket = Some((ticket, current));
+        Ok(())
+    }
+
+    #[cfg(feature = "tool-effects")]
+    fn check_tool_peer(
+        &self,
+        ticket: ConnectionTicket,
+        current: ConnectionKey,
+    ) -> Result<(), Error> {
+        let peer = IpEndpoint::new(Ipv4Address::from(current.address).into(), current.port);
+        if self.tool_ticket != Some((ticket, current))
+            || current.protocol != 6
+            || self.config.peer != current.address
+            || self.config.peer_port != current.port
+            || self.remote() != Some(peer)
+        {
+            return Err(Error::Peer);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "tool-effects")]
+    pub(crate) fn check_tool_send(
+        &self,
+        ticket: ConnectionTicket,
+        current: ConnectionKey,
+        len: usize,
+    ) -> Result<(), Error> {
+        self.check_tool_peer(ticket, current)?;
+        if self.state()? != State::Established {
+            return Err(Error::Peer);
+        }
+        self.check_send_capacity(len)
+    }
+
+    /// Offer one bounded contiguous prefix to the protocol owner. A refused
+    /// prefix consumes zero TCP bytes and stays in the original RX ring.
+    #[cfg(feature = "tool-effects")]
+    pub(crate) fn offer_tool_bytes<E>(
+        &mut self,
+        ticket: ConnectionTicket,
+        current: ConnectionKey,
+        limit: usize,
+        accept: impl FnOnce(&[u8]) -> Result<(), E>,
+    ) -> Result<Result<usize, E>, Error> {
+        self.check_tool_peer(ticket, current)?;
+        if !matches!(self.state()?, State::Established | State::CloseWait) {
+            return Err(Error::Closed);
+        }
+        let socket = self.sockets.get_mut::<Socket>(self.socket);
+        if !socket.can_recv() {
+            return Err(if socket.may_recv() {
+                Error::WouldBlock
+            } else {
+                Error::Closed
+            });
+        }
+        socket
+            .recv(|queued| {
+                let n = queued.len().min(limit);
+                match accept(&queued[..n]) {
+                    Ok(()) => (n, Ok(n)),
+                    Err(error) => (0, Err(error)),
+                }
+            })
+            .map_err(|_| Error::Socket)
+    }
+
+    /// Match the exact socket generation and wait for the final reset/FIN
+    /// to leave both the TCP endpoint and the native staging queue.
+    #[cfg(feature = "tool-effects")]
+    pub(crate) fn stopped_tool_binding(&self, ticket: ConnectionTicket) -> Option<ConnectionKey> {
+        let (attached, admitted) = self.tool_ticket?;
+        (attached == ticket
+            && self.remote().is_none()
+            && self.device.tx_staging_empty()
+            && self.terminal_tx_quiescent())
+        .then_some(admitted)
     }
 
     /// A failed stream never resumes; every operation fails closed.
@@ -406,17 +525,22 @@ impl<'a, P: Port> Tcp<'a, P> {
         socket.send_slice(bytes).map_err(|_| Error::Socket)
     }
 
-    /// All-or-nothing enqueue for an IPC message. Insufficient socket capacity
-    /// has no side effects, allowing the real IPC head to remain queued.
-    pub fn send_exact(&mut self, bytes: &[u8]) -> Result<(), Error> {
+    fn check_send_capacity(&self, len: usize) -> Result<(), Error> {
         self.healthy()?;
         let socket = self.sockets.get::<Socket>(self.socket);
         if !socket.may_send() {
             return Err(Error::Closed);
         }
-        if bytes.len() > socket.send_capacity().saturating_sub(socket.send_queue()) {
+        if len > socket.send_capacity().saturating_sub(socket.send_queue()) {
             return Err(Error::WouldBlock);
         }
+        Ok(())
+    }
+
+    /// All-or-nothing enqueue for an IPC message. Insufficient socket capacity
+    /// has no side effects, allowing the real IPC head to remain queued.
+    pub fn send_exact(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        self.check_send_capacity(bytes.len())?;
         if bytes.is_empty() {
             return Ok(());
         }

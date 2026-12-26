@@ -4,7 +4,9 @@
 //! user-copy, AArch64 build or QEMU evidence.
 use cyxia_kernel_core::{
     control_plane::{Identity, control_rpc_v1::Error},
-    security::ipc_receive_v3::{DirectionalEndpoint, Endpoint, FRAME_BYTES},
+    security::ipc_receive_v3::{
+        DirectionalEndpoint, Endpoint, FRAME_BYTES, Message, ReceiveTicket,
+    },
 };
 
 const SENDER: Identity = Identity {
@@ -23,6 +25,146 @@ const ENDPOINT: Endpoint = Endpoint {
 
 fn endpoint<const N: usize>() -> DirectionalEndpoint<N> {
     DirectionalEndpoint::new(ENDPOINT, SENDER).unwrap()
+}
+
+#[test]
+fn prepared_message_copies_only_the_payload_once_and_rechecks_the_exact_route() {
+    let mut q = endpoint::<1>();
+    q.send(SENDER, 4, 1, b"prior").unwrap();
+    let mut calls = 0;
+    let prepared = q
+        .prepare_send(SENDER, 4, 2, 512, |payload| {
+            calls += 1;
+            assert_eq!(payload.len(), 512);
+            payload.fill(0x71);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        q.send_prepared_wait(SENDER, &prepared, false, 7, 5),
+        Ok(false)
+    );
+    assert_eq!(
+        q.send_prepared_wait(SENDER, &prepared, false, 7, 7),
+        Err(Error::Timeout)
+    );
+    for different in [
+        Endpoint { id: 10, ..ENDPOINT },
+        Endpoint {
+            generation: 5,
+            ..ENDPOINT
+        },
+        Endpoint {
+            receiver: Identity {
+                generation: 4,
+                ..RECEIVER
+            },
+            ..ENDPOINT
+        },
+    ] {
+        let mut other = DirectionalEndpoint::<1>::new(different, SENDER).unwrap();
+        assert_eq!(
+            other.send_prepared_wait(SENDER, &prepared, false, 8, 7),
+            Err(Error::Stale)
+        );
+        assert_eq!(other.pending(), 0);
+    }
+    assert_eq!(
+        q.send_prepared_wait(RECEIVER, &prepared, false, 8, 7),
+        Err(Error::Auth)
+    );
+    let first = q
+        .reserve_receive(RECEIVER, 4, 1, FRAME_BYTES, true, 0, 8, || Ok(()))
+        .unwrap();
+    q.finish_copy(first, true).unwrap();
+    assert_eq!(
+        q.send_prepared_wait(SENDER, &prepared, true, 0, 9),
+        Ok(true)
+    );
+    assert_eq!(
+        q.send_prepared_wait(SENDER, &prepared, true, 0, 10),
+        Ok(true)
+    );
+    assert_eq!(q.pending(), 1);
+    q.ack(RECEIVER, 4, 1, || Ok(())).unwrap();
+    let second = q
+        .reserve_receive(RECEIVER, 4, 2, FRAME_BYTES, true, 0, 11, || Ok(()))
+        .unwrap();
+    assert_eq!(second.message().sender(), SENDER);
+    assert_eq!(second.message().request_id(), 2);
+    assert_eq!(&second.message().bytes()[40..], &[0x71; 512]);
+    assert_eq!(calls, 1);
+    q.fence();
+    assert_eq!(
+        q.send_prepared_wait(SENDER, &prepared, true, 0, 12),
+        Err(Error::Stale)
+    );
+}
+
+#[test]
+fn failed_preparation_never_enqueues_or_spends_a_request_key() {
+    let mut q = endpoint::<1>();
+    assert_eq!(
+        q.prepare_send(SENDER, 4, 1, 513, |_| panic!()).err(),
+        Some(Error::Format)
+    );
+    assert_eq!(
+        q.prepare_send(RECEIVER, 4, 1, 2, |_| panic!()).err(),
+        Some(Error::Auth)
+    );
+    assert_eq!(
+        q.prepare_send(SENDER, 4, 1, 2, |payload| {
+            payload[0] = 0xaa;
+            Err(Error::Fault)
+        })
+        .err(),
+        Some(Error::Fault)
+    );
+    assert_eq!(q.pending(), 0);
+    q.send(SENDER, 4, 1, b"ok").unwrap();
+    assert_eq!(q.pending(), 1);
+}
+
+#[test]
+fn fenced_single_route_transfers_ticket_and_next_head_or_keeps_both() {
+    for copied in [false, true] {
+        let mut q = endpoint::<1>();
+        q.send(SENDER, 4, 1, b"first").unwrap();
+        let ticket = q
+            .reserve_receive(RECEIVER, 4, 1, FRAME_BYTES, true, 0, 1, || Ok(()))
+            .unwrap();
+        if copied {
+            q.finish_copy(ticket, true).unwrap();
+            q.send(SENDER, 4, 2, b"second").unwrap();
+        }
+        assert_eq!(
+            q.transfer_fenced(|_, _| panic!("open queue")),
+            Err(Error::Busy)
+        );
+        q.fence();
+        let verify = |held: Option<(&ReceiveTicket, bool)>, head: Option<&Message>| {
+            assert_eq!(held, Some((&ticket, copied)));
+            assert_eq!(head.unwrap().request_id(), if copied { 2 } else { 1 });
+        };
+        assert_eq!(
+            q.transfer_fenced(|held, head| {
+                verify(held, head);
+                Err(Error::Capacity)
+            }),
+            Err(Error::Capacity)
+        );
+        assert_eq!(q.pending(), 1);
+        assert!(!q.drained());
+        assert_eq!(q.ack(RECEIVER, 4, 1, || panic!()), Err(Error::Stale));
+        q.transfer_fenced(|held, head| {
+            verify(held, head);
+            Ok(())
+        })
+        .unwrap();
+        assert!(q.drained());
+        assert_eq!(q.recover_receive(|_, _| panic!()), Err(Error::Stale));
+        assert_eq!(q.recover_head(|_| panic!()), Err(Error::Again));
+    }
 }
 
 #[test]

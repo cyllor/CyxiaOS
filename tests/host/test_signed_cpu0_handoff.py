@@ -14,19 +14,36 @@ def harness():
     ledger = (ROOT / "crates/kernel-core/src/control_plane/role_budget_v0199.rs").read_text()
     return "\n".join([
         ledger_source(),
+        '#[path="' + str(ROOT / "crates/kernel-core/src/control_plane/cost_observation_v040.rs")
+        + '"] mod cost; use cost::{CpuCounters, CpuActivitySampler};',
         "impl Cpu0BudgetLedger {" + function(ledger, "pub fn lifetime_total(")
         + function(ledger, "pub fn kernel_coordination_spent(") + "}",
         *(re.search(r"const " + name + r":.*?;", src)[0] for name in
           ("CONSOLE_TURN_NS", "CONSOLE_GAP_HEADROOM_NS", "MIN_CONSOLE_TURN_NS")),
         function(src, "fn console_turn_quota("),
         function(src, "fn local_turn_ready("),
+        """
+        fn turn_limits(class:Class,limit_optional_reentry:bool)->(u64,u64) {
+            #[derive(PartialEq)] enum Role { Supervisor, Other }
+            struct Member {role: Role}
+            struct Grant(Class);
+            impl Grant {
+                fn accounting_scope(&self)->(Class,){(self.0,)}
+                fn reserved_ns(&self)->u64 {500_000}
+            }
+            const LOAD_EVIDENCE:bool=false;
+            let grant=Grant(class);
+            let member=Member{role:Role::Other};
+        """,
+        function(src, "let (exit_margin_ns, trap_limit) = match grant.accounting_scope().0"),
+        ";(exit_margin_ns,trap_limit)}",
         r"""
         use std::sync::atomic::{AtomicU64, Ordering};
         static WALL:AtomicU64=AtomicU64::new(0);
         static TICK:AtomicU64=AtomicU64::new(0);
         fn set(w:u64,t:u64){WALL.store(w,Ordering::Relaxed);TICK.store(t,Ordering::Relaxed);}
         mod cpu {pub fn slot()->usize{0}}
-        mod timer {pub fn cpu_ns(t:u64)->u64{t}}
+        mod timer {pub const USES_VIRTUAL_COUNTER:bool=false;pub fn cpu_ns(t:u64)->u64{t}}
         mod budget_trace {
             #[derive(Default)]
             pub struct Trace(pub Vec<u64>);
@@ -41,7 +58,8 @@ def harness():
             use super::Turn;
         }
         #[derive(Debug)]
-        enum Fault{Operation(Error),Coordination{used:u64,ended:u64,crossed:bool}}
+        enum Fault{Operation(Error),Coordination{used:u64,ended:u64,crossed:bool},
+                   Budget{actor:u64,used:u64,prepaid:u64},Deadline{actor:u64,ended:u64,deadline:u64}}
         """,
         function(src, "impl From<Error> for Fault"),
         "mod sample {use super::*; #[derive(Clone,Copy,Debug)]",
@@ -51,10 +69,12 @@ def harness():
                 let wall=WALL.load(Ordering::Relaxed);
                 Ok(Self{wall,cpu_tick:TICK.load(Ordering::Relaxed),before:wall-1})
             }""",
-        function(src, "fn cpu_since("), function(src, "pub(super) fn account_gap("), "}",
+        function(src, "fn cpu_since("), function(src, "pub(super) fn account_gap("),
+        function(src, "pub(super) fn settle("), "}",
         function(src, "struct Continuous {"), function(src, "struct Budget {"),
         "impl Budget {", *(function(src, "fn " + name + "(") for name in (
             "sample_gap", "finish_cpu0_turn", "note_gap", "evidence_debit",
+            "cpu_counters", "settle_observing",
             "finish_realtime_publication")), "}",
         r"""
         fn start() -> Budget {
@@ -63,10 +83,38 @@ def harness():
             ledger.start_continuous(0,100,||Ok(())).unwrap();
             Budget {ledger,continuous:Some(Continuous {
                 cursor:Sample::now().unwrap(),initial_tick:0,initial_spent:0,
-                scheduler_ns:0,idle_ns:0,trace:budget_trace::Trace::default()
+                scheduler_ns:0,service_ns:0,limit_optional_reentry:true,
+                idle_ns:0,trace:budget_trace::Trace::default()
             }),quiescent_boot:false,gap_window:0,gap_window_ns:0,gap_high_water_ns:0}
         }
         pub(super) fn verify() {
+            assert_eq!(turn_limits(Class::Optional,true), (250_000,1));
+            assert_eq!(turn_limits(Class::Optional,false), (250_000,8));
+            for class in [Class::Coordination,Class::Decision,Class::Operations,
+                          Class::Recovery,Class::Security] {
+                assert_eq!(turn_limits(class,true),turn_limits(class,false));
+            }
+            // Exercise the actual grant, PMU settlement, scheduler handoff
+            // and unassigned EL1 gap. Reading these counters consumes nothing.
+            let mut b=start();
+            let mut activity=CpuActivitySampler::default();
+            assert!(activity.observe(b.cpu_counters(7,62_500_000)).is_none());
+            let opening=b.sample_gap().unwrap();
+            let grant=b.ledger.reserve_kernel_with_wall(
+                0,Class::Recovery,RECOVERY_NS,MAX_WALL_NS,opening.wall).unwrap();
+            set(200,30);
+            assert_eq!(b.settle_observing(grant,opening,0,|_,_| ()).unwrap(),30);
+            set(350,90);
+            b.finish_cpu0_turn(50).unwrap();
+            let reading=b.cpu_counters(7,62_500_000);
+            let row=activity.observe(reading).unwrap();
+            assert_eq!((row.direct_cpu_ns,row.shared_service_cpu_ns,row.unattributed_cpu_ns),
+                       (50,30,10));
+            assert_eq!(b.cpu_counters(7,62_500_000),reading);
+            assert_eq!(b.evidence_debit(),Ok(90));
+            assert_eq!(b.ledger.lifetime_total(),Ok(40));
+            b.continuous.as_mut().unwrap().scheduler_ns+=1;
+            assert!(b.cpu_counters(7,62_500_000).is_none());
             // A pending RT_RELEASE/RT_SETTLE is just diagnostic data.
             // Waiting for UART drain here prevented the next Sleep, causing
             // a deadline stop after only 227586 ns of a 30 ms job.

@@ -93,8 +93,10 @@ impl VirtioLink for Net {
     ) -> Result<Option<usize>, DriverError> {
         self.receive(o, p)
     }
-    fn finish_turn(&mut self, _: &impl Platform) -> Result<(), DriverError> {
-        Ok(())
+    fn finish_turn(&mut self, p: &impl Platform) -> Result<(), DriverError> {
+        // The last descriptor can complete after admission has closed.
+        // Poll once without requiring an extra transmit to return the credit.
+        self.poll_tx(p).map(|_| ())
     }
     fn burst_capacity(&self) -> usize {
         1
@@ -202,6 +204,13 @@ pub struct Ethernet<P> {
 }
 
 impl<P: Port> Ethernet<P> {
+    /// Administrative cancellation affects only CPU-owned staging slots.
+    /// The device retains every frame already accepted by the port.
+    pub(crate) fn cancel_staged(&mut self) {
+        self.rx.len = 0;
+        self.tx.len = 0;
+    }
+
     pub(crate) fn tx_staging_empty(&self) -> bool {
         !self.failed && self.tx.len == 0
     }

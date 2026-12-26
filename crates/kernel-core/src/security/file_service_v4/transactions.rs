@@ -18,6 +18,10 @@ use crate::security::{
 
 use super::Request;
 
+#[path = "bindings.rs"]
+mod bindings;
+pub use bindings::{BindingAccess, FileCheckpoint};
+
 #[path = "namespace.rs"]
 mod namespace;
 pub use namespace::{
@@ -70,11 +74,7 @@ impl Workspace {
         base: u32,
         owner: &Owner<'_>,
     ) -> Result<FileStreamIndexV4, Error> {
-        let pages = self.receipts.as_chunks_mut::<BLOCK>().0;
-        for (offset, raw) in pages.iter_mut().enumerate() {
-            writer.read_committed(base + offset as u32, raw)?;
-        }
-        writer.read_committed(base + pages.len() as u32, &mut self.index)?;
+        self.read_images(writer, base)?;
         scan_receipts_with_index(&self.receipts, &self.index, owner.mounted.boot.fs_uuid)?;
         let index = FileStreamIndexV4::decode(&self.index)?;
         if index.groups.map(|group| group.manifest_principal_id)
@@ -87,6 +87,18 @@ impl Workspace {
             return Err(Error::Unauthorized);
         }
         Ok(index)
+    }
+
+    fn read_images<I: EpochBlockIo>(
+        &mut self,
+        writer: &mut RedoWriter<'_, I>,
+        base: u32,
+    ) -> Result<(), Error> {
+        let pages = self.receipts.as_chunks_mut::<BLOCK>().0;
+        for (offset, raw) in pages.iter_mut().enumerate() {
+            writer.read_committed(base + offset as u32, raw)?;
+        }
+        writer.read_committed(base + pages.len() as u32, &mut self.index)
     }
 }
 

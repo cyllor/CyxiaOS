@@ -142,6 +142,32 @@ impl Ring {
     }
 }
 
+struct NicBinding {
+    mac: [u8; 6],
+    generation: u32,
+}
+
+impl NicBinding {
+    fn recheck(&mut self, t: &Transport, p: &impl Platform) -> Result<(), Error> {
+        t.recheck_net_binding()?;
+        if t.config_generation() != self.generation {
+            self.verify_mac(t, p)?;
+        }
+        Ok(())
+    }
+
+    fn verify_mac(&mut self, t: &Transport, p: &impl Platform) -> Result<(), Error> {
+        let current = Net::read_mac(t, p)?;
+        t.recheck_net_binding()?;
+        if current.mac != self.mac {
+            return Err(Error::Device);
+        }
+        // An unrelated configuration update does not revoke this MAC.
+        self.generation = current.generation;
+        Ok(())
+    }
+}
+
 /// One serialized owner, permanently pinned DMA pages, polling only. Drop and
 /// any error do not release the supplied static pages or reset the device:
 /// FAILED is not proof that DMA has stopped. Recovery needs an external reset
@@ -150,7 +176,7 @@ pub struct Net {
     transport: Transport,
     rx: Ring,
     tx: Ring,
-    mac: [u8; 6],
+    binding: NicBinding,
     received: Option<usize>,
     failed: bool,
 }
@@ -162,15 +188,15 @@ impl Net {
         tx: &'static mut QueueMemory,
         platform: &impl Platform,
     ) -> Result<Self, Error> {
-        if transport.device_id() != 1 {
-            return Err(Error::Device);
-        }
+        transport.recheck_net_binding()?;
         let configuration = Self::configure(&mut transport, rx, tx, platform);
-        let (mac, rx, tx) = match configuration {
+        let (binding, rx, tx) = match configuration {
             Ok(config) => config,
             Err(e) => {
-                transport.fail();
-                platform.barrier();
+                if transport.recheck_net_binding().is_ok() {
+                    transport.fail();
+                    platform.barrier();
+                }
                 return Err(e);
             }
         };
@@ -178,7 +204,7 @@ impl Net {
             transport,
             rx,
             tx,
-            mac,
+            binding,
             received: None,
             failed: false,
         };
@@ -201,12 +227,15 @@ impl Net {
         rx: &'static mut QueueMemory,
         tx: &'static mut QueueMemory,
         p: &impl Platform,
-    ) -> Result<([u8; 6], Ring, Ring), Error> {
+    ) -> Result<(NicBinding, Ring, Ring), Error> {
         Self::negotiate(t, p, true, &mut || Ok(()))?;
-        let mac = Self::read_mac(t, p)?;
+        let mut binding = Self::read_mac(t, p)?;
+        binding.recheck(t, p)?;
         let rx = Ring::configure(t, rx, 0, p)?;
+        binding.recheck(t, p)?;
         let tx = Ring::configure(t, tx, 1, p)?;
-        Ok((mac, rx, tx))
+        binding.recheck(t, p)?;
+        Ok((binding, rx, tx))
     }
 
     fn negotiate(
@@ -216,8 +245,12 @@ impl Net {
         checkpoint: &mut dyn FnMut() -> Result<(), Error>,
     ) -> Result<(), Error> {
         if !allow_mergeable_rx {
-            t.observe_mmio_reset(1, &[0, 1], p, &mut *checkpoint)?;
+            t.observe_mmio_reset_since(1, &[0, 1], p, p.now_ns(), |t| {
+                checkpoint()?;
+                t.recheck_mmio_binding(1)
+            })?;
             checkpoint()?;
+            t.recheck_mmio_binding(1)?;
         }
         let result = (|| {
             if allow_mergeable_rx {
@@ -252,14 +285,14 @@ impl Net {
             }
             Ok(())
         })();
-        if result.is_err() {
+        if result.is_err() && t.recheck_net_binding().is_ok() {
             t.fail();
             p.barrier();
         }
         result
     }
 
-    fn read_mac(t: &Transport, p: &impl Platform) -> Result<[u8; 6], Error> {
+    fn read_mac(t: &Transport, p: &impl Platform) -> Result<NicBinding, Error> {
         for _ in 0..8 {
             let generation = t.config_generation();
             p.barrier();
@@ -270,7 +303,7 @@ impl Net {
             p.barrier();
             if generation == t.config_generation() {
                 return if mac[0] & 1 == 0 && mac != [0; 6] {
-                    Ok(mac)
+                    Ok(NicBinding { mac, generation })
                 } else {
                     Err(Error::Response)
                 };
@@ -281,12 +314,17 @@ impl Net {
 
     fn fail(&mut self, p: &impl Platform) {
         self.failed = true;
-        self.transport.fail();
-        p.barrier();
+        if self.binding.recheck(&self.transport, p).is_ok() {
+            self.transport.fail();
+            p.barrier();
+        }
     }
 
     fn healthy(&mut self, p: &impl Platform) -> Result<(), Error> {
-        if self.failed {
+        if self.failed || self.binding.recheck(&self.transport, p).is_err() {
+            // An old completion cannot retire the descriptor after the
+            // original function or interface address has been lost.
+            self.failed = true;
             return Err(Error::Device);
         }
         if self.transport.status() != 15 {
@@ -318,7 +356,7 @@ impl Net {
         !self.failed && !self.tx.pending
     }
     pub fn mac(&self) -> [u8; 6] {
-        self.mac
+        self.binding.mac
     }
     /// Publish one complete Ethernet frame (14..=1514 bytes, without FCS).
     /// Ok means queued, not delivered; Busy never changes the in-flight packet.
@@ -355,7 +393,7 @@ impl Net {
             unsafe {
                 self.rx.dma.sync(
                     self.rx.memory.response.address(),
-                    length,
+                    self.rx.dma.response_acquire_len(length, BUFFER),
                     DmaSync::Acquire,
                     platform,
                 )
@@ -401,6 +439,7 @@ impl Net {
                 )
             };
         }
+        self.healthy(platform)?;
         self.received = None;
         self.rx.post(BUFFER, platform)?;
         if let Err(error) = self.transport.notify(self.rx.notification) {
@@ -432,6 +471,7 @@ mod tests {
         tx_max: u32,
         bad_dma: bool,
         unstable_mac: bool,
+        cache: crate::DmaCache,
         saw_driver_ok: Cell<bool>,
         early_notify: Cell<bool>,
         clock: Cell<u64>,
@@ -444,6 +484,9 @@ mod tests {
             Ok(address as u64 + u64::from(self.bad_dma))
         }
         unsafe fn sync(&self, _: usize, _: usize) {}
+        fn dma_cache(&self, _: u32) -> crate::DmaCache {
+            self.cache
+        }
         fn now_ms(&self) -> u64 {
             self.clock.get()
         }
@@ -517,6 +560,7 @@ mod tests {
             tx_max: 8,
             bad_dma: false,
             unstable_mac: false,
+            cache: crate::DmaCache::Coherent,
             saw_driver_ok: Cell::new(false),
             early_notify: Cell::new(false),
             clock: Cell::new(0),
@@ -601,6 +645,76 @@ mod tests {
     }
 
     #[test]
+    fn native_binding_loss_rejects_tx_and_holds_both_queues_without_a_reset() {
+        let mac = [2, 0x11, 0x22, 0x33, 0x44, 0x55];
+        let h = host(u64::MAX);
+        // SAFETY: the test exclusively owns the mapped fake device and queues.
+        let t = unsafe { Transport::attach(h.mmio.address(), 4096).unwrap() };
+        let mut net = BatchedNet::initialize_native(
+            t,
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            mac,
+            &h,
+        )
+        .unwrap();
+        net.send(&[0; 14], &h).unwrap();
+        assert!(net.fenced_chains().is_none());
+        let before = net.notify_stats();
+        // Status still says DRIVER_OK, but the function no longer matches.
+        h.mmio.put32(8, 2);
+        assert_eq!(net.send(&[0; 14], &h), Err(Error::Device));
+        assert_eq!(net.notify_stats().published, before.published);
+        let held = net.fenced_chains().unwrap();
+        assert_eq!(
+            held.iter().flatten().flatten().count(),
+            usize::from(before.inflight)
+        );
+        assert!(held[0][0].is_some() && held[1][0].is_some());
+        assert!(net.stopped_chains().is_none());
+        assert_eq!(h.mmio.get32(0x70), 15, "never write to the replacement");
+        h.mmio.put32(8, 1);
+        assert_eq!(net.poll_tx(&h), Err(Error::Device));
+        assert_eq!(net.stop_native(19, &h), Err(Error::Device));
+        assert_eq!(net.fenced_chains(), Some(held));
+        assert!(!net.tx_quiescent());
+    }
+
+    #[test]
+    fn native_stop_stops_polling_at_the_paid_checkpoint_and_keeps_custody() {
+        let mac = [2, 0x11, 0x22, 0x33, 0x44, 0x55];
+        let mut h = host(u64::MAX);
+        h.keep_rx_ready_on_reset = true;
+        // SAFETY: the test exclusively owns the mapped fake device and queues.
+        let t = unsafe { Transport::attach(h.mmio.address(), 4096).unwrap() };
+        let mut net = BatchedNet::initialize_native(
+            t,
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            mac,
+            &h,
+        )
+        .unwrap();
+        net.send(&[0; 14], &h).unwrap();
+        net.fence_native(&h);
+        let before = net.fenced_chains();
+        let mut checks = 0;
+        let stopped = net.stop_native_with_checkpoint(19, &h, || {
+            checks += 1;
+            if checks < 3 {
+                Ok(())
+            } else {
+                Err(Error::Exhausted)
+            }
+        });
+        assert_eq!(stopped, Err(Error::Exhausted));
+        assert_eq!(checks, 3);
+        assert_eq!(net.stopped_chains(), before);
+        assert_eq!(net.stop_native(19, &h), Err(Error::Busy));
+        assert!(!net.tx_quiescent());
+    }
+
+    #[test]
     fn native_stop_proves_both_queues_and_keeps_inflight_dma_accounted() {
         let mac = [2, 0x11, 0x22, 0x33, 0x44, 0x55];
         let h = host(u64::MAX);
@@ -616,8 +730,12 @@ mod tests {
         net.send(&[0; 14], &h).unwrap();
         let owned = net.notify_stats().inflight;
         assert!(net.stopped_chains().is_none());
+        net.fence_native(&h);
+        let before_reset = net.fenced_chains().unwrap();
+        assert!(net.stopped_chains().is_none());
         let proofs = net.stop_native(19, &h).unwrap();
         let custody = net.stopped_chains().unwrap();
+        assert_eq!(custody, before_reset);
         assert_eq!(
             custody.iter().flatten().flatten().count(),
             usize::from(owned)
@@ -729,6 +847,107 @@ mod tests {
             }
         }
         complete(&n.rx, u32::from(n.rx.id), (12 + frame.len()) as u32, 1);
+    }
+
+    #[test]
+    fn desktop_nic_lost_identity_holds_pending_tx_without_touching_replacement() {
+        for changed_mac in [false, true] {
+            let (mut n, h) = fixture();
+            h.mmio.put32(0xfc, 1);
+            n.send(&[0; 64], &h).unwrap();
+            complete(&n.tx, u32::from(n.tx.id), 0, 1);
+            if changed_mac {
+                h.mmio.put8(0x105, 0x77);
+                h.mmio.put32(0xfc, 2);
+            } else {
+                h.mmio.put32(8, 2);
+            }
+            assert_eq!(n.poll_tx(&h), Err(Error::Device));
+            assert!(n.tx.pending);
+            assert!(!n.tx_quiescent());
+            assert_eq!(h.mmio.get32(0x70), 15);
+            h.mmio.put32(8, 1);
+            h.mmio.put8(0x105, 0x55);
+            assert_eq!(n.poll_tx(&h), Err(Error::Device));
+            assert_eq!(n.send(&[0; 64], &h), Err(Error::Device));
+        }
+    }
+
+    #[test]
+    fn desktop_nic_short_rx_acquires_full_writable_descriptor() {
+        std::thread_local! {
+            static LAST: Cell<(usize,usize)> = const { Cell::new((0,0)) };
+        }
+        unsafe fn record(address: usize, bytes: usize, _: usize, op: DmaSync) {
+            if op == DmaSync::Acquire {
+                LAST.set((address, bytes));
+            }
+        }
+        let mut h = host(u64::MAX);
+        h.cache = crate::DmaCache::NonCoherent {
+            line_bytes: 64,
+            maintain: record,
+        };
+        let mut n = initialize(&h).unwrap();
+        packet(&n, 0, 0, 1, &[0x5a; 14]);
+        let mut out = [0xff; 64];
+        assert_eq!(n.receive(&mut out, &h), Ok(Some(14)));
+        assert_eq!(
+            LAST.get(),
+            (n.rx.memory.response.address(), BUFFER.next_multiple_of(64))
+        );
+        assert_eq!(out[..14], [0x5a; 14]);
+        assert_eq!(out[14..], [0xff; 50]);
+    }
+
+    #[test]
+    fn native_nic_reset_rechecks_even_wrapped_mac_generation_after_checkpoint() {
+        let h = host(u64::MAX);
+        // SAFETY: the host exclusively owns both the mapping and queues.
+        let t = unsafe { Transport::attach(h.mmio.address(), 4096).unwrap() };
+        let mut net = BatchedNet::initialize_native(
+            t,
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            [2, 0x11, 0x22, 0x33, 0x44, 0x55],
+            &h,
+        )
+        .unwrap();
+        net.send(&[1; 64], &h).unwrap();
+        let result = net.stop_native_with_checkpoint(1, &h, || {
+            h.mmio.put8(0x105, 0x56);
+            Ok(())
+        });
+        assert_eq!(result, Err(Error::Device));
+        assert_eq!(h.mmio.get32(0x70), 15);
+        let held = net.fenced_chains().unwrap();
+        assert!(held[1][0].is_some());
+        assert_eq!(net.stop_native(1, &h), Err(Error::Busy));
+        assert_eq!(net.fenced_chains(), Some(held));
+    }
+
+    #[test]
+    fn native_nic_mac_change_fences_inflight_without_writing_reset() {
+        let h = host(u64::MAX);
+        // SAFETY: the host owns the mapping and the permanent queues.
+        let t = unsafe { Transport::attach(h.mmio.address(), 4096).unwrap() };
+        let mut net = BatchedNet::initialize_native(
+            t,
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            Box::leak(Box::new(crate::queue::BatchMemory::zeroed())),
+            [2, 0x11, 0x22, 0x33, 0x44, 0x55],
+            &h,
+        )
+        .unwrap();
+        h.mmio.put32(0xfc, 1);
+        net.send(&[1; 64], &h).unwrap();
+        h.mmio.put8(0x105, 0x56);
+        h.mmio.put32(0xfc, 2);
+        assert_eq!(net.stop_native(1, &h), Err(Error::Device));
+        assert!(net.fenced_chains().is_some());
+        assert_eq!(h.mmio.get32(0x70), 15);
+        h.mmio.put8(0x105, 0x55);
+        assert_eq!(net.stop_native(1, &h), Err(Error::Device));
     }
 
     #[test]

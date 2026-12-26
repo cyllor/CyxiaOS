@@ -277,6 +277,24 @@ fn driver_reserves_an_admitted_rt_pair_without_renewing_the_job() {
         Err(Error::Busy)
     );
     assert_eq!(s.realtime_status(key(257)).unwrap(), before);
+
+    // Preflight an impossible stop before starting service. Preserve the
+    // clock failure and both prepaid debits, including for a later retry.
+    supply
+        .confirm_stop(&mut s, |_| Ok(ExecutionStop::Returned))
+        .unwrap();
+    assert_eq!(
+        s.check_stopped_completion(
+            supply.dispatch(),
+            supply.completion(),
+            ExecutionStop::Returned,
+            Some((0, 2)),
+        ),
+        Err(Error::Range)
+    );
+    assert!(s.realtime_status(key(257)).unwrap().unwrap().revoked);
+    assert_eq!(s.cpu_spent_ns(0), Ok(JOB_NS + COMPLETION_NS));
+    assert_eq!(s.active(0), Some(supply.dispatch()));
 }
 
 #[test]
@@ -321,23 +339,35 @@ fn driver_preserves_generation_identity_and_cumulative_debt_anchors() {
         .confirm_stop(&mut s, |_| Ok(ExecutionStop::Returned))
         .unwrap();
     let t2 = second.begin_completion(&mut s, 0, layout(), 40).unwrap();
-    second
-        .settle(
-            &mut s,
-            0,
-            t2,
-            BusinessReceipt {
-                actual_ns: 5,
-                state: RunState::Runnable,
-                finished_ns: 40,
-                ran_workload: true,
-            },
-            CompletionReceipt {
-                actual_ns: 7,
-                finished_ns: 48,
-            },
-        )
-        .unwrap();
+    let receipt = CompletionReceipt {
+        actual_ns: 7,
+        finished_ns: 48,
+    };
+    let business = BusinessReceipt {
+        actual_ns: 5,
+        state: RunState::Runnable,
+        finished_ns: 40,
+        ran_workload: true,
+    };
+    // A stale turn must not settle even the business side of a newer pair.
+    assert_eq!(
+        second.settle(&mut s, 0, t1, business, receipt),
+        Err(Error::Stale)
+    );
+    assert_eq!(s.active(0), Some(d2));
+    assert_eq!(
+        second.settle(&mut s, 1, t2, business, receipt),
+        Err(Error::Auth)
+    );
+    assert_eq!(s.active(0), Some(d2));
+    assert_eq!(s.cpu_spent_ns(0), Ok(30 + JOB_NS + COMPLETION_NS));
+    second.settle_business(&mut s, business).unwrap();
+    // Conversely a stale supply handle cannot endorse the current turn.
+    assert_eq!(
+        first.settle_completion(&mut s, 0, t2, receipt),
+        Err(Error::Stale)
+    );
+    second.settle_completion(&mut s, 0, t2, receipt).unwrap();
     assert_eq!(s.thread_cpu_ns(d1.thread), Ok(15));
     assert_eq!(s.cpu_spent_ns(0), Ok(30 + 12));
     // The old receipt cannot hit the new cycle's reservation.

@@ -87,7 +87,7 @@ use cyxia_kernel_core::control_plane::{
     apply_work_v1::ApplyWorkV1,
     cpu0_v0199 as profile,
     decision_record_v3::{DECISION_BYTES, DecisionRecordV3, DecisionSource},
-    feedback_v0199::CausalPair,
+    feedback_v0199::{CausalLabel, CausalPair},
     fixed::{ChoiceSource, Pair},
     plan_wire_v2::PlanV2,
     registered_gate_v3::{
@@ -956,9 +956,8 @@ fn advice_dispatch(role_index: usize, x8: u64, args: [u64; 6], _f: &ExceptionFra
             let ledger = unsafe { &mut *ledger_ptr() };
             let pair = unsafe { &mut *pair_ptr() };
             let ok = pair
-                .submit_operations_wire(member.actor, &copy, &trusted)
-                .is_ok()
-                && ledger.record(OPS, &copy, &trusted).is_ok();
+                .submit_recorded_operations(member.actor, &copy, &trusted, ledger)
+                .is_ok();
             if ok {
                 unsafe {
                     core::ptr::write_volatile(core::ptr::addr_of_mut!(ADVICE_WIRE), copy);
@@ -1739,6 +1738,7 @@ pub(crate) fn run(info: &BootInfo) -> ! {
         plan_version: PLAN_VERSION,
         now_ns: SETTLE_NS,
     };
+    let mut outcome = None;
     let summary = unsafe { &mut *gate_ptr() }
         .settle_verified_apply_reports_with_feedback(
             SUPER,
@@ -1758,7 +1758,12 @@ pub(crate) fn run(info: &BootInfo) -> ! {
                     Err(Error::Denied)
                 }
             },
-            |_| Ok(()),
+            |batch| {
+                // SAFETY: only the CPU0 foreground can access the separate
+                // ledger while the stopped EL0 issuer is being settled.
+                outcome = Some(batch.advice_outcome(SUPER, unsafe { &*ledger_ptr() })?);
+                Ok(())
+            },
         )
         .expect("terminal settlement");
     assert_eq!(summary.plan_seq, PLAN_SEQ);
@@ -1772,7 +1777,11 @@ pub(crate) fn run(info: &BootInfo) -> ! {
         .unwrap()
         .expect("terminal summary");
     assert_eq!(terminal.plan_seq, PLAN_SEQ);
-    let causal_label: u64 = if rec[102..104] == rec[156..158] { 1 } else { 2 };
+    let causal_label: u64 = match outcome.expect("verified advisory outcome") {
+        CausalLabel::NoAdoption => 0,
+        CausalLabel::AdoptedSameFallback => 1,
+        CausalLabel::AdoptedDifferentFallback => 2,
+    };
     assert_eq!(causal_label, 2, "adopted candidate differs from fallback");
     report(
         "V020_PROD_SETTLE",

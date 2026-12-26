@@ -116,6 +116,18 @@ impl<const SLOTS: usize> QueueDma<SLOTS> {
         self.base
     }
 
+    /// A short used length limits delivery, but the device held the complete
+    /// writable descriptor until completion. CPU reuse (including clearing
+    /// the tail) must first reacquire those lines on non-coherent platforms.
+    pub(crate) fn response_acquire_len(&self, written: usize, writable: usize) -> usize {
+        debug_assert!(written <= writable && writable <= PAGE);
+        match self.cache {
+            DmaCache::Coherent => written,
+            DmaCache::NonCoherent { .. } => writable,
+            DmaCache::Unavailable => unreachable!("unavailable DMA rejected at admission"),
+        }
+    }
+
     pub(crate) fn admit(
         transport: &Transport,
         index: u32,

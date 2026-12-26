@@ -406,6 +406,65 @@ fn read_only_rebind_checks_prior_media_without_replacing_live_files_or_replaying
     );
 }
 
+fn assert_unreachable_history(disk: &Rc<RefCell<Disk>>, generation: u64) {
+    disk.borrow_mut().events.clear();
+    let (mut blocked, audit) = boot_with_audit(disk);
+    assert!(storage::recovery_required(), "{audit}");
+    assert!(
+        audit.contains("STORAGE_RECOVERY_REQUIRED reason=header_history"),
+        "{audit}"
+    );
+    assert_eq!(blocked.fs_mut().status().nodes, 0);
+    assert_eq!(storage::start_checkpoint(blocked.fs_mut()), Err(Errno::Io));
+    assert_eq!(storage::checkpoint_complete(generation), Err(Errno::Io));
+    assert_eq!(
+        disk.borrow().events,
+        [
+            DeviceEvent::Read(0),
+            DeviceEvent::Read(snapshot::SLOT_SECTORS as usize)
+        ]
+    );
+}
+
+#[test]
+fn recovery_requires_a_reachable_slot_history_before_reading_payload() {
+    let disk = blank_disk();
+    let mut shell = boot(&disk);
+    let path = Path::resolve(Path::ROOT, "/file").unwrap();
+    let stride = snapshot::SLOT_SECTORS as usize;
+    for generation in 1..=3 {
+        shell
+            .fs_mut()
+            .write(path, &[generation as u8], false)
+            .unwrap();
+        assert_eq!(storage::start_checkpoint(shell.fs_mut()), Ok(generation));
+        assert_eq!(finish(&mut shell, generation), Ok(generation));
+
+        // Both header and payload CRCs remain valid after a whole-slot swap.
+        disk.borrow_mut().sectors.rotate_left(stride);
+        assert_unreachable_history(&disk, generation);
+        disk.borrow_mut().sectors.rotate_right(stride);
+
+        // Losing either header cannot make generation 2 or 3 a first save.
+        // In particular, losing 3 must not silently roll the filesystem back to 2.
+        for retained in 2..=generation {
+            let peer = retained as usize % 2 * stride;
+            let saved = disk.borrow().sectors[peer];
+            disk.borrow_mut().sectors[peer].fill(0);
+            assert_unreachable_history(&disk, retained);
+            disk.borrow_mut().sectors[peer] = saved;
+        }
+
+        // Real writer layouts: first save, newer slot 1, then newer slot 0.
+        let (restored, audit) = boot_with_audit(&disk);
+        shell = restored;
+        assert!(audit.contains(&format!("STORAGE_RECOVERED generation={generation} ")));
+        let mut data = [0];
+        assert_eq!(shell.fs_mut().read(path, &mut data), Ok(1));
+        assert_eq!(data, [generation as u8]);
+    }
+}
+
 #[test]
 fn newest_payload_crc_failure_requires_recovery_not_older_slot() {
     let disk = blank_disk();

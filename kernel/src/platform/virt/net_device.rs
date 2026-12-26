@@ -149,6 +149,6 @@ pub(crate) fn terminal_custody(boot_epoch: u64) -> Result<TerminalCustody, Error
     }
     Ok(TerminalCustody {
         reset: owner.reset.ok_or(Error::Busy)?,
-        chains: owner.net.stopped_chains().ok_or(Error::Response)?,
+        chains: owner.net.fenced_chains().ok_or(Error::Response)?,
     })
 }

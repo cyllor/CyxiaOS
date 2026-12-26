@@ -19,6 +19,13 @@ on:
       - 'docs/design/v0.30.3/**'
       - 'docs/design/v0.4/**'
       - 'docs/implementation/r710_candidate_coverage.csv'
+      - 'docs/implementation/r712-*'
+      - 'tools/verify_r712_m1.py'
+      - 'tools/fixtures/r712_m1*.rs'
+      - 'ports/control-service/core-head.bin'
+      - 'tools/r712_*.py'
+      - 'tools/verify_r712_consumer.py'
+      - 'tests/host/test_r712_*.py'
       - 'tools/verify_r710_candidate_coverage.py'
       - 'tools/verify_r710_implementation_binding.py'
       - 'tools/verify_r712_implementation_binding.py'
@@ -71,6 +78,13 @@ on:
       - 'docs/design/v0.30.3/**'
       - 'docs/design/v0.4/**'
       - 'docs/implementation/r710_candidate_coverage.csv'
+      - 'docs/implementation/r712-*'
+      - 'tools/verify_r712_m1.py'
+      - 'tools/fixtures/r712_m1*.rs'
+      - 'ports/control-service/core-head.bin'
+      - 'tools/r712_*.py'
+      - 'tools/verify_r712_consumer.py'
+      - 'tests/host/test_r712_*.py'
       - 'tools/verify_r710_candidate_coverage.py'
       - 'tools/verify_r710_implementation_binding.py'
       - 'tools/verify_r712_implementation_binding.py'
@@ -141,6 +155,20 @@ jobs:
           git rev-parse HEAD^{tree} > "$ARTIFACT_ROOT/tree.txt"
           python3 --version > "$ARTIFACT_ROOT/python.txt"
           python3 -B -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"'
+      - name: Bind the R7.12 index and exercise F15 selection and replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tools/verify_r712_consumer.py --index > "$ARTIFACT_ROOT/r712-index.json"
+          python3 -B tools/r712_work_packages.py > "$ARTIFACT_ROOT/r712-test-plan.json"
+          python3 -B -m unittest -v tests.host.test_r712_consumer tests.host.test_r712_work_packages \
+            tests.host.test_r712_collection tests.host.test_r712_evidence \
+            tests.host.test_r712_measurements tests.host.test_r712_m1 \
+            2>&1 | tee "$ARTIFACT_ROOT/r712-consumer-tests.log"
+          python3 -B tools/r712_evidence.py --wp R6-F15-D1 --wp R6-F15-D2 --wp R6-F15-D3 --wp R6-F15-D4 \
+            --run "$ARTIFACT_ROOT/r712-f15" > "$ARTIFACT_ROOT/r712-capture.json"
+          python3 -B tools/r712_evidence.py --replay "$ARTIFACT_ROOT/r712-f15" > "$ARTIFACT_ROOT/r712-replay.json"
+          cmp "$ARTIFACT_ROOT/r712-capture.json" "$ARTIFACT_ROOT/r712-replay.json"
       - name: Check integrated design identities and refreshed skills
         shell: bash
         run: |

@@ -113,7 +113,7 @@ fn contract_checks_identity_graph_capacity_and_authority_before_registration() {
     let (top, [a, b, _]) = topology();
     let good = plan([node(1, a, 0), node(2, b, 1)]);
     let mut reg = GrantRegistry::<1>::new(ONE);
-    for i in 0..12 {
+    for i in 0..14 {
         let mut p = good.clone();
         match i {
             0 => p.deadline_ns = 0,
@@ -127,6 +127,8 @@ fn contract_checks_identity_graph_capacity_and_authority_before_registration() {
             8 => p.stop_reserve_ns -= 1,
             9 => p.nodes[1].supply = 50..50,
             10 => p.cadence.anchor_ns = u64::MAX,
+            11 => p.model = Model::Parallel { width: 0 },
+            12 => p.model = Model::Parallel { width: usize::MAX },
             _ => p.code_generation = Nz::new(2).unwrap(),
         }
         assert!(
@@ -158,6 +160,174 @@ fn fixed_mapping_and_predecessor_phase_can_each_make_a_graph_impossible() {
     p.nodes[1].supply = 60..100;
     let bounds = p.analyze().unwrap();
     assert_eq!((bounds.work_ns, bounds.critical_path_ns), (20, 20));
+}
+
+#[test]
+fn overlapping_supply_is_counted_once_before_grant_registration() {
+    let (top, [a, b, _]) = topology();
+    let mut p = plan([node(1, a, 0), node(2, a, 0), node(3, b, 0)]);
+    p.nodes[0].supply = 20..30;
+    p.nodes[1].supply = 20..30;
+    p.nodes[2].supply = 20..30;
+    let mut registry = GrantRegistry::<1>::new(ONE);
+    assert_eq!(p.analyze(), Err(Error::Supply));
+    assert!(matches!(
+        Task::admit(p.clone(), &top, &mut registry, |_| true),
+        Err(Error::Supply)
+    ));
+    // Touching intervals are disjoint. A concurrent reservation on another
+    // physical CPU is independent. The failed admission consumed no grant.
+    p.nodes[1].supply = 30..40;
+    Task::admit(p, &top, &mut registry, |_| true).unwrap();
+}
+
+#[test]
+fn interval_demand_includes_jitter_predecessors_and_descendant_deadlines() {
+    let (_, [a, b, _]) = topology();
+    // Each of three 10 ns nodes fits individually and each pair fits, yet
+    // all three must run on CPU 75 within [5,34). Ignore a wider fourth node.
+    let mut p = plan([node(1, b, 0), node(2, b, 0), node(3, b, 0), node(4, b, 0)]);
+    p.nodes[0].supply = 0..25;
+    p.nodes[1].supply = 2..30;
+    p.nodes[2].supply = 9..34;
+    assert_eq!(p.analyze(), Err(Error::Supply));
+    p.nodes[2].supply.end = 35;
+    p.analyze().unwrap();
+
+    // The parent on CPU 0 releases both independent successors no earlier
+    // than t=15. Their join requires both completed at t=34 at the latest.
+    let mut p = plan([node(1, a, 0), node(2, b, 1), node(3, b, 1), node(4, a, 6)]);
+    p.nodes[3].supply.end = 44;
+    assert_eq!(p.analyze(), Err(Error::Supply));
+    p.nodes[3].supply.end = 45;
+    p.analyze().unwrap();
+}
+
+#[test]
+fn parallel_width_also_caps_the_combined_interval_across_distinct_cpus() {
+    let (_, [a, b, c]) = topology();
+    let mut p = plan([node(1, a, 0), node(2, b, 0), node(3, c, 0)]);
+    for n in &mut p.nodes {
+        n.supply = 60..74;
+    }
+    assert_eq!(p.analyze(), Err(Error::Supply));
+    p.model = Model::Parallel { width: 3 };
+    p.analyze().unwrap();
+}
+
+#[test]
+fn width_counts_work_forced_into_a_subwindow_of_a_longer_node() {
+    let (_, [a, b, c]) = topology();
+    let mut p = plan([node(1, a, 0), node(2, b, 0), node(3, c, 0)]);
+    // Two 5 ns nodes already occupy both permits throughout [25,30).
+    // The wider node can consume at most 10 ns outside that interval.
+    p.nodes[0].supply = 20..35;
+    p.nodes[0].budget_ns = 11;
+    for n in &mut p.nodes[1..] {
+        n.supply = 25..30;
+        n.budget_ns = 5;
+    }
+    assert_eq!(p.analyze(), Err(Error::Supply));
+    p.nodes[0].budget_ns = 10;
+    p.analyze().unwrap();
+}
+
+#[test]
+fn fixed_deployment_requires_matching_clock_and_worker_capacity_before_registration() {
+    let (top, [a, b, c]) = topology();
+    let mut p = plan([node(1, a, 0), node(2, b, 0), node(3, a, 0)]);
+    for node in &mut p.nodes {
+        node.budget_ns = 4;
+        node.supply = 20..30;
+    }
+    p.budget_ns = 12;
+    p.analyze().unwrap();
+    let workers = [
+        WorkerWindow {
+            cpu: a,
+            supply: 20..30,
+            normal_ns: 8,
+        },
+        WorkerWindow {
+            cpu: b,
+            supply: 20..30,
+            normal_ns: 4,
+        },
+    ];
+    let mut registry = GrantRegistry::<1>::new(ONE);
+    let two = Nz::new(2).unwrap();
+    for case in 0..17 {
+        let mut slots = workers.clone();
+        let mut deployment = SoftDeployment {
+            grant: p.grant,
+            model: p.model,
+            cadence: p.cadence,
+            topology_epoch: top.epoch(),
+            code_generation: ONE,
+            counter_generation: ONE,
+            frequency_hz: HZ,
+            workers: &[],
+        };
+        match case {
+            0 => deployment.model = Model::Serial,
+            1 => deployment.grant.authority_epoch = two,
+            2 => deployment.cadence.timebase = two,
+            3 => deployment.cadence.anchor_ns += 1,
+            4 => deployment.code_generation = two,
+            5 => deployment.topology_epoch = ONE,
+            6 => deployment.counter_generation = two,
+            7 => deployment.frequency_hz = two,
+            8 => slots[0].normal_ns = 6, // 8 required, despite 10 ns wall
+            9 => slots[0].supply = 21..31,
+            10 => slots[1].cpu = c,
+            11 => slots[1].cpu = a,
+            12 => slots[0].cpu = CpuRef::new(a.id(), a.generation().checked_add(1).unwrap()),
+            13 => slots[0].normal_ns = 11,
+            14 => deployment.cadence.period_ns = two,
+            _ => {}
+        }
+        deployment.workers = if case == 15 { &slots[..1] } else { &slots };
+        let admitted = Task::admit_soft(p.clone(), &top, &mut registry, &deployment);
+        if case < 16 {
+            assert!(matches!(admitted, Err(Error::Authority)), "case {case}");
+        } else {
+            admitted.unwrap();
+        }
+    }
+}
+
+#[test]
+fn changed_worker_supply_fences_the_entire_graph_before_local_entry() {
+    let (mut top, [a, b, _]) = topology();
+    let mut task = start(plan([node(1, a, 0), node(2, b, 0)]), &top);
+    let local = task.issue(a, at(100), 10).unwrap();
+    let remote = task.issue(b, at(100), 10).unwrap();
+    let run = task.enter(remote, b, at(101), &top).unwrap();
+    top.begin_drain(b).unwrap();
+    assert_eq!(task.enter(local, a, at(102), &top), Err(Error::Ineligible));
+    assert_eq!(task.state(), State::Stopping);
+    assert_eq!(
+        task.pending(),
+        Pending {
+            tickets: 1,
+            running: 2
+        }
+    );
+    assert_eq!(task.budget().held_ns, 20);
+    task.cancel(local, |unused| unused == local).unwrap();
+    assert_eq!(task.budget().held_ns, 10);
+    assert_eq!(task.state(), State::Stopping);
+    task.settle(
+        run,
+        interval(b, 101, 105, 4),
+        Exit::Published(2),
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(task.budget().held_ns, 0);
+    assert_eq!(task.budget().consumed_ns, 4);
+    assert_eq!(task.state(), State::Failed);
+    assert_eq!(task.output(remote.job(), 1), None);
 }
 
 #[test]
@@ -501,6 +671,127 @@ fn existing_and_realtime_grants_share_the_same_registry_in_both_orders() {
 }
 
 #[test]
+fn expired_unentered_node_fences_other_cpus_and_keeps_old_window_debts() {
+    let (top, [a, b, c]) = topology();
+    let mut p = plan([node(1, a, 0), node(2, b, 0), node(3, c, 0)]);
+    p.model = Model::Parallel { width: 3 };
+    p.nodes[0].supply.end = 20;
+    let mut task = start(p, &top);
+    let pending = task.issue(a, at(100), 10).unwrap();
+    let remote = task.issue(b, at(100), 10).unwrap();
+    let run = task.enter(remote, b, at(101), &top).unwrap();
+    assert_eq!(task.issue(c, at(120), 10), Err(Error::Supply));
+    assert_eq!(task.state(), State::Stopping);
+    assert_eq!(
+        task.pending(),
+        Pending {
+            tickets: 1,
+            running: 2
+        }
+    );
+    for boundary in [200, 300, 400] {
+        assert_eq!(task.release(at(boundary)), Err(Error::Busy));
+        assert_eq!(task.budget().held_ns, 20);
+    }
+    task.cancel(pending, |t| t == pending).unwrap();
+    assert_eq!(task.budget().held_ns, 10);
+    assert_eq!(task.cancel(pending, |_| true), Err(Error::Stale));
+    task.settle(
+        run,
+        interval(b, 101, 125, 6),
+        Exit::Published(4),
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(task.state(), State::Failed);
+    assert_eq!(task.budget().held_ns, 0);
+    assert_eq!(task.actual_ns(), 6);
+    assert_eq!(task.output(remote.job(), 1), None);
+    assert_eq!(task.release(at(500)), Err(Error::Busy));
+}
+
+#[test]
+fn preemption_or_late_predecessor_cannot_reopen_a_spent_node_window() {
+    let (top, [a, b, _]) = topology();
+    for preempted in [true, false] {
+        let mut p = plan([node(1, a, 0), node(2, b, 1)]);
+        p.nodes[if preempted { 0 } else { 1 }].supply.end = 30;
+        let mut task = start(p, &top);
+        let ticket = task.issue(a, at(100), 10).unwrap();
+        let run = task.enter(ticket, a, at(100), &top).unwrap();
+        let exit = if preempted {
+            Exit::Preempted
+        } else {
+            Exit::Published(3)
+        };
+        task.settle(run, interval(a, 100, 130, 4), exit, |_| Ok(()))
+            .unwrap();
+        assert_eq!(task.state(), State::Failed);
+        assert_eq!(task.budget().consumed_ns, 4);
+        assert_eq!(task.output(ticket.job(), 0), None);
+    }
+}
+
+#[test]
+fn pending_stop_at_a_shorter_window_holds_dispatch_until_a_sealed_return() {
+    let (top, [a, b, _]) = topology();
+    let mut p = plan([node(1, a, 0), node(2, b, 0)]);
+    p.nodes[0].supply.end = 20;
+    let mut task = start(p, &top);
+    let local = task.issue(a, at(100), 10).unwrap();
+    let run = task.enter(local, a, at(100), &top).unwrap();
+    assert_eq!(task.issue(b, at(121), 10), Err(Error::Busy));
+    assert_eq!(task.budget().held_ns, 10);
+    // The stop arrived late. Its exact sealed endpoint is inclusive.
+    task.settle(
+        run,
+        interval(a, 100, 120, 5),
+        Exit::Published(3),
+        |_| Ok(()),
+    )
+    .unwrap();
+    let next = task.issue(b, at(122), 10).unwrap();
+    let run = task.enter(next, b, at(122), &top).unwrap();
+    task.settle(
+        run,
+        interval(b, 122, 126, 4),
+        Exit::Published(4),
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(task.output(next.job(), 1), Some(4));
+    assert_eq!(task.actual_ns(), 9);
+}
+
+#[test]
+fn a_pending_window_stop_cannot_defer_a_topology_revocation() {
+    let (mut top, [a, b, _]) = topology();
+    let mut p = plan([node(1, a, 0), node(2, b, 0)]);
+    p.nodes[0].supply.end = 20;
+    let mut task = start(p, &top);
+    let first = task.issue(a, at(100), 10).unwrap();
+    let next = task.issue(b, at(100), 10).unwrap();
+    let run = task.enter(first, a, at(101), &top).unwrap();
+    assert_eq!(task.enter(next, b, at(120), &top), Err(Error::Busy));
+    assert_eq!(task.budget().held_ns, 20);
+    top.begin_drain(a).unwrap();
+    assert_eq!(task.enter(next, b, at(121), &top), Err(Error::Ineligible));
+    assert_eq!(task.state(), State::Stopping);
+    task.settle(
+        run,
+        interval(a, 101, 119, 5),
+        Exit::Published(3),
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(task.budget().held_ns, 10);
+    task.cancel(next, |t| t == next).unwrap();
+    assert_eq!(task.state(), State::Failed);
+    assert_eq!(task.actual_ns(), 5);
+    assert_eq!(task.output(first.job(), 0), None);
+}
+
+#[test]
 fn a_short_supply_window_bounds_entry_timer_and_result() {
     let (top, [a, _, _]) = topology();
     let mut p = plan([node(1, a, 0)]);
@@ -548,4 +839,85 @@ fn bounded_graph_checks_all_64_bits_and_rejects_oversized_input() {
         plan::<65>(core::array::from_fn(make)).analyze(),
         Err(Error::Invalid)
     );
+}
+
+#[test]
+fn a_fragmented_fixed_job_must_still_have_one_lease_per_waiting_node() {
+    let (top, [a, b, c]) = topology();
+    for preempted in [false, true] {
+        for enough in [false, true] {
+            let mut p = plan([node(1, a, 0), node(2, b, 0), node(3, c, 3)]);
+            p.max_leases = if enough { 4 } else { 3 };
+            let mut task = start(p, &top);
+            let first = task.issue(a, at(100), 10).unwrap();
+            let remote = task.issue(b, at(100), 10).unwrap();
+            let run = task.enter(remote, b, at(100), &top).unwrap();
+            // Return the older serial after its peer started. The owner must
+            // use total issuances, not the serial of this one reply.
+            if preempted {
+                let local = task.enter(first, a, at(100), &top).unwrap();
+                task.settle(local, interval(a, 100, 102, 2), Exit::Preempted, |_| Ok(()))
+                    .unwrap();
+            } else {
+                task.cancel(first, |t| t == first).unwrap();
+            }
+            let spent = if preempted { 2 } else { 0 };
+            assert_eq!(task.budget().consumed_ns, spent);
+            assert_eq!(task.budget().held_ns, 10);
+            assert_eq!(
+                task.pending(),
+                Pending {
+                    tickets: 0,
+                    running: 2
+                }
+            );
+            assert_eq!(task.cancel(first, |_| true), Err(Error::Stale));
+            if !enough {
+                assert_eq!(task.state(), State::Stopping);
+                assert_eq!(task.issue(a, at(103), 8), Err(Error::Closed));
+                assert_eq!(task.budget().held_ns, 10);
+                task.settle(
+                    run,
+                    interval(b, 100, 104, 4),
+                    Exit::Published(2),
+                    |_| Ok(()),
+                )
+                .unwrap();
+                assert_eq!(task.state(), State::Failed);
+                assert_eq!(task.budget().held_ns, 0);
+                assert_eq!(task.actual_ns(), u128::from(spent + 4));
+                assert_eq!(task.output(first.job(), 1), None);
+                assert!(task.release(at(200)).is_err());
+                continue;
+            }
+            assert_eq!(task.state(), State::Active);
+            let retry = task.issue(a, at(103), 10).unwrap();
+            assert_eq!(retry.job(), first.job());
+            assert_eq!(retry.reserved_ns(), 10 - spent);
+            let local = task.enter(retry, a, at(103), &top).unwrap();
+            task.settle(
+                run,
+                interval(b, 100, 104, 4),
+                Exit::Published(2),
+                |_| Ok(()),
+            )
+            .unwrap();
+            task.settle(local, interval(a, 103, 106, 3), Exit::Published(1), |_| {
+                Ok(())
+            })
+            .unwrap();
+            let join = task.issue(c, at(106), 10).unwrap();
+            assert_eq!(join.serial(), 4);
+            let sum = task.input(join, 0).unwrap() + task.input(join, 1).unwrap();
+            let last = task.enter(join, c, at(106), &top).unwrap();
+            task.settle(last, interval(c, 106, 108, 2), Exit::Published(sum), |_| {
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(task.output(first.job(), 2), Some(3));
+            assert_eq!(task.state(), State::Complete(Verdict::OnTime));
+            assert_eq!(task.budget().held_ns, 0);
+            assert_eq!(task.actual_ns(), u128::from(spent + 9));
+        }
+    }
 }

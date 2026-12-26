@@ -300,8 +300,8 @@ impl Scheduler {
                 return Err(Error::Stale);
             }
             let cpu = usize::from(t.spec.cpu);
-            self.check_recovery_floor(cpu, generation)?;
-            if rt.failure.is_some() || self.cpus[cpu].quarantine_generation != 0 {
+            self.check_activation_supply(i, cpu, generation, activation_ns)?;
+            if rt.failure.is_some() {
                 return Err(Error::NotReady);
             }
             if rt.job.is_some()
@@ -408,8 +408,8 @@ impl Scheduler {
         {
             return Ok(Admission::Deferred(Error::Busy));
         }
-        // RT keeps its independent contract: the optional F12 service-window
-        // ledger gates only ordinary thread admission and lifecycle.
+        // Keep the RT contract and stage the full parent budget against a
+        // shared F12 window when present. Dedicated ordinary supply is separate.
         let result = self.admit_inner(spec, layout, now, false)?;
         if matches!(result, Admission::Reserved(_)) {
             let i = self.thread(spec.key).expect("admit inserted exact thread");
@@ -512,6 +512,29 @@ impl Scheduler {
             .as_mut()
             .ok_or(Error::Unsupported)?
             .close(RealtimeFailure::Revoked);
+        Ok(())
+    }
+
+    /// The signed publisher checks its live epoch while holding the same
+    /// gate as the final debit. Exit has already staged success at this
+    /// point. Withhold that result on revocation, keeping all CPU charges,
+    /// earlier failures and the original activation/release anchors.
+    pub fn revoke_realtime_publication(&mut self, dispatch: &Dispatch) -> Result<(), Error> {
+        let slot = self.thread(dispatch.thread)?;
+        let t = self.threads[slot].as_mut().ok_or(Error::Stale)?;
+        let rt = t.realtime.as_mut().ok_or(Error::Unsupported)?;
+        if dispatch.reason != DispatchReason::Realtime
+            || t.last_dispatch != dispatch.sequence
+            || t.spec.cpu != dispatch.cpu
+            || rt.generation != dispatch.core_generation
+        {
+            return Err(Error::Stale);
+        }
+        rt.close(RealtimeFailure::Revoked);
+        rt.blocked_receipt_ns = None;
+        if t.state == RunState::Exited {
+            rt.completed = false;
+        }
         Ok(())
     }
 

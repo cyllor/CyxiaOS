@@ -1,11 +1,9 @@
-//! Candidate-only F14 `EdgeExperienceView` pure model (R7.10).
+//! F14 bounded experience projection for trusted request owners.
 //!
-//! This is an unlinked, source-level model of the minimum experience
-//! projection slice: per-measurement scope, the observation probes behind a
-//! claim, and the independent per-request facts it may project. It has no
-//! production caller, adds no syscall or ABI entry, and does not alter
-//! scheduling, CPU accounting, ordinary dispatch, budgets or any gate. The
-//! R7.10 design remains Proposed and runtime evidence is NOT_RUN.
+//! The opt-in F07 stream adapter records acknowledged output separately
+//! from protocol outcomes. F10 can query request-scoped feedback. The
+//! projection grants no scheduling, CPU accounting or device authority.
+//! This Rust interface does not add an ABI or establish runtime qualification.
 //!
 //! Modelled:
 //!
@@ -364,6 +362,34 @@ pub struct TerminalFact {
     pub at: Timestamp,
 }
 
+/// Owner-reported state at the last observation. An offered request alone
+/// has no execution state. No percentage or completion is extrapolated.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RequestProgress {
+    Queued,
+    Running,
+    Waiting,
+    Cancelling,
+    Terminal,
+    Unknown,
+}
+
+/// Read-only projection of one request. The caller must retain the original
+/// scope. These facts confer no scheduling, admission or device authority.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RequestObservation {
+    pub progress: RequestProgress,
+    pub offered: Timestamp,
+    pub admitted: Option<Timestamp>,
+    pub first_valid_byte: Option<Timestamp>,
+    pub first_valid_token: Option<Timestamp>,
+    pub first_valid_frame: Option<Timestamp>,
+    pub terminal: Option<TerminalFact>,
+    pub censored: bool,
+    pub measurement_missing: bool,
+    pub zero_output: bool,
+}
+
 /// Retained fact counters for one view. Independent axes are preserved:
 /// milestone counts do not partition, terminal classes do (with
 /// still-inflight and censored requests they sum to `offered`).
@@ -374,6 +400,8 @@ pub struct ExperienceCounts {
     pub first_valid_token: u64,
     pub first_valid_byte: u64,
     pub first_valid_frame: u64,
+    /// Confirmed empty output only. Missing observations are never zeros.
+    pub zero_output: u64,
     pub correct_terminal: u64,
     pub partial: u64,
     pub fail: u64,
@@ -518,6 +546,8 @@ pub enum ViewError {
     Capacity,
     DuplicateAdmission,
     DuplicateTerminal,
+    ConflictingOutput,
+    InvalidProgress,
     DuplicateFirstValidByte,
     DuplicateFirstValidFrame,
     DuplicateInput,
@@ -548,6 +578,8 @@ struct RequestRecord {
     terminal: Option<TerminalFact>,
     censored: bool,
     measurement_missing: bool,
+    confirmed_empty: bool,
+    progress: RequestProgress,
 }
 
 impl RequestRecord {
@@ -565,6 +597,8 @@ impl RequestRecord {
             terminal: None,
             censored: false,
             measurement_missing: false,
+            confirmed_empty: false,
+            progress: RequestProgress::Unknown,
         }
     }
 }
@@ -622,18 +656,78 @@ impl EdgeExperienceView {
         self.record_count
     }
 
-    fn existing_mut(&mut self, key: RequestKey) -> Result<&mut RequestRecord, ViewError> {
+    fn validate_key(&self, key: RequestKey) -> Result<(), ViewError> {
         if !key.is_valid() {
             return Err(ViewError::InvalidRequestKey);
         }
         if key.view != self.scope {
             return Err(ViewError::OutsideViewScope);
         }
+        Ok(())
+    }
+
+    fn existing_mut(&mut self, key: RequestKey) -> Result<&mut RequestRecord, ViewError> {
+        self.validate_key(key)?;
         self.records
             .iter_mut()
             .flatten()
             .find(|record| record.key == key)
             .ok_or(ViewError::RequestNotFound)
+    }
+
+    /// A cancellation request does not prove that the work stopped. Only
+    /// record_terminal or the completed stream owner can publish an outcome.
+    pub fn record_progress(
+        &mut self,
+        key: RequestKey,
+        progress: RequestProgress,
+    ) -> Result<(), ViewError> {
+        let record = self.existing_mut(key)?;
+        if record.terminal.is_some() {
+            return Err(ViewError::TerminalRecorded);
+        }
+        if record.censored {
+            return Err(ViewError::AlreadyCensored);
+        }
+        if progress == RequestProgress::Terminal
+            || (record.progress == RequestProgress::Cancelling
+                && progress != RequestProgress::Cancelling)
+        {
+            return Err(ViewError::InvalidProgress);
+        }
+        record.progress = progress;
+        Ok(())
+    }
+
+    pub fn observation(&self, key: RequestKey) -> Result<RequestObservation, ViewError> {
+        self.validate_key(key)?;
+        let row = self
+            .records
+            .iter()
+            .flatten()
+            .find(|record| record.key == key)
+            .ok_or(ViewError::RequestNotFound)?;
+        let progress = match row.terminal {
+            Some(TerminalFact {
+                kind: TerminalKind::Unknown,
+                ..
+            }) => RequestProgress::Unknown,
+            Some(_) => RequestProgress::Terminal,
+            None if row.censored => RequestProgress::Unknown,
+            None => row.progress,
+        };
+        Ok(RequestObservation {
+            progress,
+            offered: row.offered,
+            admitted: row.admitted,
+            first_valid_byte: row.first_valid_byte,
+            first_valid_token: (row.token_count > 0).then_some(row.tokens[0]),
+            first_valid_frame: row.first_valid_frame,
+            terminal: row.terminal,
+            censored: row.censored,
+            measurement_missing: row.measurement_missing,
+            zero_output: row.confirmed_empty,
+        })
     }
 
     fn check_clock(at: Timestamp) -> Result<(), ViewError> {
@@ -693,6 +787,9 @@ impl EdgeExperienceView {
     ) -> Result<(), ViewError> {
         Self::check_clock(delivered)?;
         let record = self.existing_mut(key)?;
+        if record.confirmed_empty {
+            return Err(ViewError::ConflictingOutput);
+        }
         if record.token_count == MAX_TOKENS_PER_REQUEST {
             return Err(ViewError::TokenCapacity);
         }
@@ -708,6 +805,9 @@ impl EdgeExperienceView {
     ) -> Result<(), ViewError> {
         Self::check_clock(delivered)?;
         let record = self.existing_mut(key)?;
+        if record.confirmed_empty {
+            return Err(ViewError::ConflictingOutput);
+        }
         if record.first_valid_byte.is_some() {
             return Err(ViewError::DuplicateFirstValidByte);
         }
@@ -722,6 +822,9 @@ impl EdgeExperienceView {
     ) -> Result<(), ViewError> {
         Self::check_clock(delivered)?;
         let record = self.existing_mut(key)?;
+        if record.confirmed_empty {
+            return Err(ViewError::ConflictingOutput);
+        }
         if record.first_valid_frame.is_some() {
             return Err(ViewError::DuplicateFirstValidFrame);
         }
@@ -750,6 +853,44 @@ impl EdgeExperienceView {
             return Err(ViewError::DuplicatePresentation);
         }
         record.presented = Some(at);
+        Ok(())
+    }
+
+    /// Commit one complete response from an output-only byte stream. The owner
+    /// supplies the business outcome. Byte delivery alone says nothing about
+    /// semantic tokens, frame presentation or business success.
+    pub fn record_byte_stream_outcome(
+        &mut self,
+        key: RequestKey,
+        kind: TerminalKind,
+        at: Timestamp,
+        bytes: u64,
+        first: Option<Timestamp>,
+    ) -> Result<(), ViewError> {
+        Self::check_clock(at)?;
+        if let Some(first) = first {
+            Self::check_clock(first)?;
+        }
+        let record = self.existing_mut(key)?;
+        if record.terminal.is_some() {
+            return Err(ViewError::DuplicateTerminal);
+        }
+        if record.censored {
+            return Err(ViewError::AlreadyCensored);
+        }
+        if (bytes == 0
+            && (first.is_some()
+                || record.first_valid_byte.is_some()
+                || record.token_count > 0
+                || record.first_valid_frame.is_some()))
+            || matches!((first, record.first_valid_byte), (Some(a), Some(b)) if a != b)
+        {
+            return Err(ViewError::ConflictingOutput);
+        }
+        record.first_valid_byte = first.or(record.first_valid_byte);
+        record.measurement_missing |= bytes != 0 && record.first_valid_byte.is_none();
+        record.confirmed_empty = bytes == 0 && kind != TerminalKind::Unknown;
+        record.terminal = Some(TerminalFact { kind, at });
         Ok(())
     }
 
@@ -819,6 +960,9 @@ impl EdgeExperienceView {
             }
             if record.first_valid_frame.is_some() {
                 counts.first_valid_frame += 1;
+            }
+            if record.confirmed_empty {
+                counts.zero_output += 1;
             }
             match record.terminal {
                 None => {

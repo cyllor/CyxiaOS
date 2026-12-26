@@ -415,8 +415,8 @@ mod native_view_gate {
             Err(BridgeDenial::Family(FamilyDenial::StaleGeneration))
         );
 
-        // A re-bound view (same selector, next actor generation) starts at
-        // the previous watermark, never at 1, so the old permit stays dead.
+        // Even a test fixture rebuilt with the exact old row must reject
+        // the old permit at the new watermark. Native recovery uses rebind.
         let gate =
             NativeViewCandidateGate::new(&record, Label::OperationsView, gate.watermark()).unwrap();
         assert_eq!(
@@ -434,6 +434,158 @@ mod native_view_gate {
             .unwrap();
         assert_eq!(permit.root_revocation_generation(), 2);
         assert_eq!(gate.admit(&permit, &record, Label::OperationsView), Ok(()));
+    }
+
+    #[test]
+    fn native_retirement_matches_the_issued_row_and_advances_only_once() {
+        let old = native_view_record();
+        let label = Label::OperationsView;
+        let mut gate = NativeViewCandidateGate::new(&old, label, 4).unwrap();
+        let mut changed = old;
+        changed.target.generation += 1;
+        assert_eq!(
+            gate.needs_revocation(&changed, label),
+            Err(BridgeDenial::StaleObservation)
+        );
+        assert_eq!(gate.needs_revocation(&old, label), Ok(true));
+        assert_eq!(gate.revoke(), Ok(5));
+        assert_eq!(gate.needs_revocation(&old, label), Ok(false));
+        let mut next = old;
+        next.cap_id += 1;
+        next.holder.generation += 1;
+        let rebound = gate.rebind(&next, label).unwrap();
+        assert_eq!(
+            rebound.needs_revocation(&old, label),
+            Err(BridgeDenial::StaleObservation)
+        );
+        assert_eq!(rebound.needs_revocation(&next, label), Ok(true));
+
+        let mut last = NativeViewCandidateGate::new(&old, label, u64::MAX).unwrap();
+        assert_eq!(last.needs_revocation(&old, label), Ok(true));
+        assert!(last.revoke().is_err());
+        assert!(last.is_closed());
+        assert_eq!(last.needs_revocation(&old, label), Ok(false));
+    }
+
+    #[test]
+    fn native_rebind_requires_retirement_and_the_next_signed_role_generation() {
+        let old = native_view_record();
+        let mut next = old;
+        next.holder.generation += 1;
+        next.cap_id += 8;
+        let label = Label::OperationsView;
+        let mut gate = NativeViewCandidateGate::new(&old, label, 1).unwrap();
+        let permit = gate
+            .validate(&old, label, old.holder, old.target, SNAPSHOT_READ)
+            .unwrap();
+        assert_eq!(
+            gate.rebind(&next, label),
+            Err(BridgeDenial::StaleObservation)
+        );
+        assert_eq!(gate.admit(&permit, &old, label), Ok(()));
+        gate.revoke().unwrap();
+
+        for rejected in [
+            CapRecordV3 {
+                holder: old.holder,
+                ..next
+            },
+            CapRecordV3 {
+                holder: Identity {
+                    id: 58,
+                    ..next.holder
+                },
+                ..next
+            },
+            CapRecordV3 {
+                holder: Identity {
+                    generation: next.holder.generation + 1,
+                    ..next.holder
+                },
+                ..next
+            },
+            CapRecordV3 {
+                cap_id: old.cap_id,
+                ..next
+            },
+            CapRecordV3 {
+                cap_id: old.cap_id - 1,
+                ..next
+            },
+            CapRecordV3 {
+                cap_id: next.cap_id + (1 << 16),
+                ..next
+            },
+            CapRecordV3 {
+                record_generation: next.record_generation + 1,
+                ..next
+            },
+            CapRecordV3 {
+                target: Identity {
+                    generation: 77,
+                    ..next.target
+                },
+                ..next
+            },
+        ] {
+            assert_eq!(
+                gate.rebind(&rejected, label),
+                Err(BridgeDenial::StaleObservation)
+            );
+        }
+        let changed_role = CapRecordV3 {
+            source_role: 7,
+            ..next
+        };
+        assert_eq!(
+            gate.rebind(&changed_role, Label::SecurityView),
+            Err(BridgeDenial::StaleObservation)
+        );
+        let rebound = gate.rebind(&next, label).unwrap();
+        assert_eq!(rebound.watermark(), 2);
+        assert!(rebound.admit(&permit, &next, label).is_err());
+        assert!(
+            rebound
+                .validate(&old, label, old.holder, old.target, SNAPSHOT_READ)
+                .is_err()
+        );
+        let current = rebound
+            .validate(&next, label, next.holder, next.target, SNAPSHOT_READ)
+            .unwrap();
+        assert_eq!(rebound.admit(&current, &next, label), Ok(()));
+    }
+
+    #[test]
+    fn native_view_permit_preserves_the_exact_role_and_deny_state() {
+        let record = native_view_record();
+        let label = Label::OperationsView;
+        let gate = NativeViewCandidateGate::new(&record, label, 1).unwrap();
+        let permit = gate
+            .validate(&record, label, holder(), target(), SNAPSHOT_READ)
+            .unwrap();
+        let security = CapRecordV3 {
+            source_role: 7,
+            ..record
+        };
+        let denied = CapRecordV3 {
+            deny_generation: 1,
+            ..record
+        };
+        for (row, current_label) in [
+            (record, Label::SecurityView),
+            (security, label),
+            (security, Label::SecurityView),
+            (denied, label),
+        ] {
+            assert!(gate.admit(&permit, &row, current_label).is_err());
+            assert!(
+                gate.validate(&row, current_label, holder(), target(), SNAPSHOT_READ)
+                    .is_err()
+            );
+        }
+        assert!(NativeViewCandidateGate::new(&security, label, 1).is_err());
+        assert!(NativeViewCandidateGate::new(&denied, label, 1).is_err());
+        assert_eq!(gate.admit(&permit, &record, label), Ok(()));
     }
 
     #[test]
@@ -578,6 +730,10 @@ mod native_view_gate {
         assert_eq!(gate.admit(&permit, &record, Label::OperationsView), Ok(()));
         assert_eq!(gate.revoke(), Err(FamilyDenial::Exhausted));
         assert!(gate.is_closed());
+        assert_eq!(
+            gate.rebind(&record, Label::OperationsView),
+            Err(BridgeDenial::Family(FamilyDenial::RootClosed))
+        );
         assert_eq!(gate.watermark(), u64::MAX);
         assert_eq!(
             gate.validate(

@@ -643,6 +643,28 @@ impl Owner {
     pub fn query(&self, caller: Identity, id: u64) -> Result<State, Error> {
         Ok(self.rows[self.row(caller, id)?].unwrap().state)
     }
+    /// Revalidate a creation while the registry and scheduler are both held.
+    /// A retained Created receipt remains queryable after exit, but confers no
+    /// right to run. UNKNOWN keeps its credit without permitting entry.
+    pub fn verify_live_creation(
+        &self,
+        boot: u64,
+        request: &Request,
+        child: Identity,
+    ) -> Result<(), Error> {
+        if boot == 0 || self.boot != boot || !child.valid() {
+            return Err(Error::Stale);
+        }
+        let row = self.rows[self.row(request.caller, request.request_id)?]
+            .as_ref()
+            .ok_or(Error::Stale)?;
+        if !row.occupied || row.req != *request || row.state != State::Created(child) {
+            return Err(Error::Stale);
+        }
+        self.group(request.group)?;
+        Ok(())
+    }
+
     /// Cancel only work that has never reached the native constructor.
     /// Neither elapsed time nor the requester may release UNKNOWN credit.
     pub fn cancel_queued(

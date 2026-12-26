@@ -21,6 +21,7 @@ enum ServerMode {
 
 #[derive(Default)]
 struct Hub {
+    block_a: bool,
     to_a: VecDeque<Vec<u8>>,
     to_b: VecDeque<Vec<u8>>,
     dhcp: Option<ServerMode>,
@@ -38,8 +39,15 @@ struct HubPort {
 }
 
 impl Port for HubPort {
+    // This in-process link copies frames into the peer queue synchronously.
+    fn tx_quiescent(&self) -> bool {
+        true
+    }
     fn send(&mut self, frame: &[u8]) -> Result<(), device::Error> {
         let mut hub = self.hub.borrow_mut();
+        if self.a && hub.block_a {
+            return Err(device::Error::WouldBlock);
+        }
         if self.a && is_dhcp_client_frame(frame) {
             if let Some(mode) = hub.dhcp
                 && let Some(reply) = dhcp_reply(frame, mode, hub.dhcp_dns)
@@ -519,6 +527,32 @@ fn dhcp_resolver_list_extends_internet_datagram_scope() {
     assert!(set.datagram_destination_allowed(DatagramScope::InternetDns, [10, 0, 2, 4], 53));
     assert!(!set.datagram_destination_allowed(DatagramScope::InternetDns, [10, 0, 2, 4], 54));
     assert!(!set.datagram_destination_allowed(DatagramScope::LoopbackOnly, [10, 0, 2, 4], 53));
+}
+
+#[test]
+fn desktop_link_drops_backpressured_payload_on_revocation() {
+    let hub = Shared::default();
+    let mut now = 0;
+    let (mut a, _b) = established_pair(&hub, &mut now);
+    let marker = b"revoked-generation";
+    hub.borrow_mut().block_a = true;
+    a.send(0, marker).unwrap();
+    a.poll(now + 1).unwrap();
+    assert!(!a.device.tx_staging_empty());
+    a.enable_loopback();
+    a.disconnect(now + 2);
+    assert_eq!(a.listen_at(0, [127, 0, 0, 1], 88), Err(Error::Closed));
+    assert!(!a.datagram_destination_allowed(DatagramScope::LoopbackOnly, [127, 0, 0, 1], 88));
+    hub.borrow_mut().block_a = false;
+    let new = NetConfig::checked([10, 0, 0, 9], 24, [0; 4]).unwrap();
+    a.reconnect(AddressSource::Static(new), now + 3).unwrap();
+    a.poll(now + 4).unwrap();
+    assert!(
+        !hub.borrow()
+            .to_b
+            .iter()
+            .any(|frame| frame.windows(marker.len()).any(|bytes| bytes == marker))
+    );
 }
 
 #[test]

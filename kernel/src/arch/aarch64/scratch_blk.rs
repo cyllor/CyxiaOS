@@ -607,7 +607,10 @@ fn read_zero_range_pipeline(
     let started_ns = Board.now_ns();
     budget_observation::request(KIND_READ, first);
 
-    let mut inflight: [Option<(Token, usize)>; CHAINS] = [None; CHAINS];
+    // A sliding scan can span many accounting windows. Keep the age of
+    // each live submission for the voluntary pause only. The device still
+    // owns the original request timeouts and all completion decisions.
+    let mut inflight: [Option<(Token, usize, u64)>; CHAINS] = [None; CHAINS];
     let mut acked: [Option<usize>; DONE_RING] = [None; DONE_RING];
     let mut next = 0usize;
     // Loop on the admitted-but-unacknowledged count, not the whole range: once
@@ -636,7 +639,7 @@ fn read_zero_range_pipeline(
             });
         budget_observation::after(budget_observation::Work::Begin);
         let token = begun?;
-        inflight[usize::from(token.slot())] = Some((token, next));
+        inflight[usize::from(token.slot())] = Some((token, next, started_ns));
         inflight_count += 1;
         next += 1;
     }
@@ -681,7 +684,16 @@ fn read_zero_range_pipeline(
                 device.wait_for_read_progress(&Board);
                 if empty_polls >= 8 {
                     checkpoint()?;
-                    production::pause_scratch_read(started_ns, true, checkpoint)?;
+                    // An older outstanding read still rules out deferring a
+                    // crossed window. Once all slots turn over, a stale scan
+                    // origin must not suppress the new batch's paid yield.
+                    let oldest = inflight
+                        .iter()
+                        .flatten()
+                        .map(|&(_, _, start)| start)
+                        .min()
+                        .ok_or(SecurityError::Unknown)?;
+                    production::pause_scratch_read(oldest, true, checkpoint)?;
                 }
             } else {
                 core::hint::spin_loop();
@@ -690,7 +702,7 @@ fn read_zero_range_pipeline(
         };
         empty_polls = 0;
         let slot = usize::from(completion.token.slot());
-        let Some((stored, t)) = inflight[slot] else {
+        let Some((stored, t, _)) = inflight[slot] else {
             return Err(record(0, first, KIND_READ, PHASE_MISMATCH));
         };
         let sector = first + t as u64 * SECTORS_PER_TRANSFER;
@@ -729,6 +741,7 @@ fn read_zero_range_pipeline(
         if next < total && *nonzero == 0 {
             checkpoint()?;
             let sector = first + next as u64 * SECTORS_PER_TRANSFER;
+            let submitted_ns = Board.now_ns();
             budget_observation::before(budget_observation::Work::Begin, next as u64);
             let begun = device
                 .begin_with_checkpoint(
@@ -745,7 +758,7 @@ fn read_zero_range_pipeline(
                 });
             budget_observation::after(budget_observation::Work::Begin);
             let token = begun?;
-            inflight[usize::from(token.slot())] = Some((token, next));
+            inflight[usize::from(token.slot())] = Some((token, next, submitted_ns));
             inflight_count += 1;
             next += 1;
             if next == total && !tail_drained {

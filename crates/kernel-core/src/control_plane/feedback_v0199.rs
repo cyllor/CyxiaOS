@@ -77,6 +77,22 @@ impl VerifiedFeedbackBatch<'_> {
     pub fn count(&self) -> usize {
         self.decisions.len()
     }
+    /// Report a single advisory outcome only after the executor proof and
+    /// an exact match with the supervisor's retained terminal bytes. Reading
+    /// the label grants no authority and does not recycle evidence credit.
+    pub fn advice_outcome(
+        &self,
+        supervisor: Identity,
+        ledger: &super::advice_ledger_v0199::EvidenceLedger,
+    ) -> Result<CausalLabel, Error> {
+        if self.count() != 1 {
+            return Err(Error::Invalid);
+        }
+        let pair = self.causal.ok_or(Error::NotReady)?;
+        ledger.check_outcome(supervisor, pair.advice, pair.disposition)?;
+        Ok(self.record(0)?.causal_label)
+    }
+
     fn record(&self, index: usize) -> Result<FeedbackRecord, Error> {
         let p = PlanV2::decode(self.plan_wire)?;
         p.matches_untrusted_sidecars(self.decisions)?;

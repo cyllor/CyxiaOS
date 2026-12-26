@@ -119,11 +119,11 @@ class OwnerNegativeControls(unittest.TestCase):
         # Republishing the leaf without syncing state.mapping.write must be
         # detected: the metadata would still claim the old write permission.
         source = native_vm.harness_source()
-        original = "                    self.states.get_mut(slot, offset).unwrap().set_mapping(Some(mapping));"
+        original = "state.set_mapping(next);"
         self.assertEqual(source.count(original), 1, "metadata-sync anchor must be unique")
         mutant = source.replace(
             original,
-            "            // negative control: permission metadata not synced with the leaf")
+            "if next.is_none() { state.set_mapping(None); }")
         result = native_vm.execute(mutant, "lac-l7-negative-desynced-permission-metadata", (
             "--exact",
             "production::tests::linux_committed_permissions_use_bbm_and_preserve_backing_through_none"))

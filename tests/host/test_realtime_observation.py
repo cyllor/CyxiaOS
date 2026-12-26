@@ -87,12 +87,25 @@ mod production {
             cpu::select(cpu);
             emit("RT_SETTLE",slot,debit,total);
         }
+        pub(super) fn skip(slot:usize,first:u64,count:u64) {
+            cpu::select(0);
+            emit("RT_MISSED",slot,first,count);
+        }
         pub(super) fn consume(out:&mut OutputQueue<128>)->Result<Option<String>,Error> {
             cpu::select(0);
             queue_trace(out)?;
             Ok(out.row.take())
         }
         pub(super) fn is_pending()->bool {trace_pending()}
+    }
+    #[test]
+    fn missed_releases_are_distinct_from_dropped_observations() {
+        let mut out=OutputQueue::<128>::new();
+        adapter::skip(2,60,4);
+        for value in 1..adapter::CAPACITY as u64 {adapter::publish(2,value);}
+        adapter::skip(2,900,7);
+        assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"RT_TRACE_LOST a=2 b=1 c=0");
+        assert_eq!(adapter::consume(&mut out).unwrap().unwrap(),"RT_MISSED a=2 b=60 c=4");
     }
     #[test]
     fn persistent_overflow_cannot_starve_already_recorded_events() {
@@ -229,6 +242,7 @@ class RealtimeObservation(unittest.TestCase):
     def test_actual_production_observation_paths(self):
         # Each case is a separate process because the native buffers are static.
         for case in (
+            "missed_releases_are_distinct_from_dropped_observations",
             "persistent_overflow_cannot_starve_already_recorded_events",
             "capacity_pins_192_records_and_24812_trace_bytes",
             "exactly_192_events_are_retained_without_loss",

@@ -284,6 +284,93 @@ fn service_finish_requires_device_quiescence_and_exact_session() {
 }
 
 #[test]
+fn service_turn_checks_session_before_transferring_ciphertext() {
+    let [client_pairing, server_pairing] = local_pairings();
+    let mut service = Service::new(server_pairing);
+    let mut client_buf = Buffers::new();
+    let mut server_buf = Buffers::new();
+    let mut client = client_pairing.client(&mut client_buf, 0).unwrap();
+    let mut server = service.session(&mut server_buf, 0).unwrap();
+    handshake(&mut client, &mut server);
+    let ticket = service.admit(7, 0, 16).unwrap();
+    let active = service.authenticate(ticket, &server).unwrap();
+
+    // A reconnect to the same peer owns its own ciphertext and stall budget.
+    let mut other_client_buf = Buffers::new();
+    let mut other_server_buf = Buffers::new();
+    let mut other_client = client_pairing.client(&mut other_client_buf, 0).unwrap();
+    let mut other = service.session(&mut other_server_buf, 0).unwrap();
+    handshake(&mut other_client, &mut other);
+    let ticket = service.admit(7, 1_000_000_000, 16).unwrap();
+    let fresh = service.authenticate(ticket, &other).unwrap();
+    other.send_plaintext(&echo_frame(7, [0; 4])).unwrap();
+    other.pump(1).unwrap();
+    let pending = other.pending_tls().to_vec();
+    assert!(!pending.is_empty());
+    let mut pipe = Pipe::new(4096);
+    let mut scratch = [0u8; 64];
+    assert!(matches!(
+        service.turn(&mut pipe, active, &mut other, &mut scratch, 2),
+        Err(Error::Native(native_tcp::Error::Admission(
+            AdmissionError::Unauthenticated
+        )))
+    ));
+    assert_eq!(other.pending_tls(), pending);
+    assert!(pipe.from_server.is_empty());
+    assert_eq!(service.active_count(), 2);
+    assert_eq!(service.echo_stall_turns(active), Some(0));
+    let progress = service
+        .turn(&mut pipe, fresh, &mut other, &mut scratch, 3)
+        .unwrap();
+    assert_eq!(progress.queued_ciphertext, pending.len());
+    assert_eq!(pipe.from_server, pending);
+}
+
+#[test]
+fn service_restart_drains_accepted_reply_without_reading_new_requests() {
+    let [client_pairing, server_pairing] = local_pairings();
+    let mut service = Service::new(server_pairing);
+    let mut client_buf = Buffers::new();
+    let mut server_buf = Buffers::new();
+    let mut client = client_pairing.client(&mut client_buf, 0).unwrap();
+    let mut server = service.session(&mut server_buf, 0).unwrap();
+    handshake(&mut client, &mut server);
+    let ticket = service.admit(7, 0, 16).unwrap();
+    let active = service.authenticate(ticket, &server).unwrap();
+    let frame = echo_frame(1, [1; 4]);
+    client.send_plaintext(&frame).unwrap();
+    client.pump(1).unwrap();
+    transfer(&mut client, &mut server);
+    server.pump(1).unwrap();
+    service
+        .admission
+        .dispatch_echo(active, &mut server)
+        .unwrap();
+    client.send_plaintext(&echo_frame(2, [2; 4])).unwrap();
+    client.pump(2).unwrap();
+    let mut pipe = Pipe::new(7);
+    pipe.to_server.extend_from_slice(client.pending_tls());
+    assert!(!pipe.to_server.is_empty());
+    service.begin_restart();
+    let mut scratch = [0u8; 64];
+    for now in 3..16 {
+        let progress = service
+            .turn(&mut pipe, active, &mut server, &mut scratch, now)
+            .unwrap();
+        assert_eq!(progress.received_ciphertext, 0);
+        assert_eq!(progress.echo_queued, 0);
+    }
+    assert_eq!(pipe.server_read, 0);
+    assert!(server.pending_tls().is_empty());
+    client.consume_tls(client.pending_tls().len()).unwrap();
+    client.receive_tls(&pipe.from_server).unwrap();
+    client.pump(16).unwrap();
+    assert_eq!(client.plaintext(), frame);
+    assert!(service.finish(&pipe, active, &server).is_err());
+    assert_eq!(service.active_count(), 1);
+}
+
+#[test]
 fn service_restart_retains_outstanding_credit() {
     let [client_pairing, server_pairing] = local_pairings();
     let mut service = Service::new(server_pairing);

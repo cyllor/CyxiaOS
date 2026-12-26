@@ -1,15 +1,15 @@
-//! Candidate F07 StreamSubmit / StreamPoll / ConnectionDrain pure model.
+//! Bounded F07 StreamSubmit / StreamPoll / ConnectionDrain state.
 //!
 //! This module is a no-heap state machine for the per-stream part of F07-D2
 //! and F07-D3. It models a stream identity, a strictly adjacent per-stream
 //! sequence, bounded send/receive credits, bounded accepted-chunk records,
 //! terminal facts and connection draining.
 //!
-//! It is **not** a socket, a native transport or a finished F07 implementation.
-//! It does not call an F13 data-egress gate or an F12 resource ledger, does not
-//! own a clock, and does not infer remote business commitments from a
-//! transport fact. `digest` and `len` are opaque model inputs, not a chosen
-//! hash algorithm or machine layout. No interface, ABI, syscall, profile
+//! The optional tool adapter rechecks the protocol owner's data grant and
+//! F05 binding at a native TCP send. The base window has no F13 authority,
+//! F12 resource ledger or clock and never infers a remote business
+//! commitment from a transport fact. The owner supplies the digest and length
+//! independent of any particular hash algorithm or machine layout. No interface, ABI, syscall, profile
 //! parameter or gate result is claimed by this module.
 //!
 //! `StreamSubmit` carries its original absolute F09 deadline as two trusted
@@ -48,7 +48,8 @@
 //! terminal fact. `DrainProgress::pending_unknowns` counts every retained
 //! UNKNOWN receipt whether reported or not, `is_complete` stays false while
 //! one remains, and [`StreamWindow::reclaim`] stays `Pending`. No API in
-//! this slice resolves UNKNOWN; that is the F05 receipt owner's job.
+//! the generic window resolves UNKNOWN. With tool-effects, only an original
+//! F05 terminal receipt acknowledged by the result owner can release its pin.
 //!
 //! `send_credit` is an admission budget per stream generation: accepting a
 //! chunk charges it, but this slice does not model a remote acknowledgement
@@ -57,6 +58,11 @@
 //! `checked_add`; a failed check is `Error::Credit`, not a partial mutation.
 
 #![forbid(unsafe_code)]
+
+#[cfg(feature = "edge-observation")]
+pub mod experience;
+#[cfg(feature = "tool-effects")]
+pub mod tool;
 
 use crate::connection_pool::{ConnectionPool, ConnectionState, ConnectionTicket};
 
@@ -196,6 +202,18 @@ pub enum Poll {
     },
 }
 
+/// Facts accepted by the downstream owner. A zero-length marker does not
+/// count as a first byte. The legacy untimed poll leaves timestamps absent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Delivery {
+    pub bytes: u64,
+    /// First accepted input fact, including an empty protocol marker.
+    pub first_packet_ns: Option<u64>,
+    pub first_output_ns: Option<u64>,
+    pub terminal_ns: Option<u64>,
+    pub last_ack_ns: Option<u64>,
+}
+
 /// Counts only facts still owed by streams on the drained connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DrainProgress {
@@ -224,11 +242,13 @@ struct ChunkRecord {
     /// compared on duplicate replay so a retry cannot refresh the deadline.
     deadline_ns: u64,
     delivered: bool,
-    /// A caller-declared send timeout or lost result. UNKNOWN is retained: it
-    /// is never cleared, never success and never a terminal fact.
+    /// UNKNOWN pins a send until a bound F05 terminal result is reconciled.
+    /// An unbound generic loss report must remain pending.
     unknown: bool,
     /// Whether `poll` already reported the UNKNOWN receipt for this record.
     unknown_reported: bool,
+    #[cfg(feature = "tool-effects")]
+    effect: Option<tool::Binding>,
 }
 
 #[derive(Clone, Copy)]
@@ -242,8 +262,14 @@ struct StreamSlot<const CHUNKS: usize> {
     accepting: bool,
     terminal_seq: Option<u64>,
     terminal_reported: bool,
-    /// A bounded ring per stream generation. A slot is only overwritten after
-    /// its old delivered fact leaves the retained dedup window.
+    delivery: Delivery,
+    #[cfg(feature = "edge-observation")]
+    timing: experience::OutputTiming,
+    // One immutable FILE identity per tool stream, independent of the number
+    // of reply slots and never copied into every inbound chunk.
+    #[cfg(feature = "tool-file-effects")]
+    file: Option<cyxia_ai_fs::effect_receipt::FileBinding>,
+    /// Delivery permits ring reuse only if no UNKNOWN receipt pins the slot.
     records: [Option<ChunkRecord>; CHUNKS],
 }
 
@@ -303,10 +329,9 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
     }
 
     fn is_drained(&self, connection: ConnectionTicket) -> bool {
-        self.drained
-            .iter()
-            .flatten()
-            .any(|ticket| *ticket == connection)
+        self.drained.iter().flatten().any(|ticket| {
+            ticket.slot() == connection.slot() && ticket.generation() >= connection.generation()
+        })
     }
 
     fn find_index(&self, stream: StreamRef) -> Result<usize, Error> {
@@ -371,6 +396,11 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
             accepting: true,
             terminal_seq: None,
             terminal_reported: false,
+            delivery: Delivery::default(),
+            #[cfg(feature = "edge-observation")]
+            timing: experience::OutputTiming::default(),
+            #[cfg(feature = "tool-file-effects")]
+            file: None,
             records: [None; CHUNKS],
         });
         Ok(id)
@@ -470,9 +500,19 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
         if CHUNKS == 0 {
             return Err(Error::Capacity);
         }
-        let record_index = (seq % CHUNKS as u64) as usize;
+        // Sequence zero remains the tool's original receipt even while the
+        // other slots turn over. A one-entry window has no reply capacity.
+        #[cfg(feature = "tool-effects")]
+        let reserved = usize::from(slot.records[0].is_some_and(|r| r.effect.is_some()));
+        #[cfg(not(feature = "tool-effects"))]
+        let reserved = 0;
+        if reserved == CHUNKS {
+            return Err(Error::Capacity);
+        }
+        let record_index =
+            reserved + ((seq - reserved as u64) % (CHUNKS - reserved) as u64) as usize;
         if let Some(record) = slot.records[record_index]
-            && !record.delivered
+            && (!record.delivered || record.unknown)
         {
             return Err(Error::Capacity);
         }
@@ -485,8 +525,11 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
             delivered: false,
             unknown: false,
             unknown_reported: false,
+            #[cfg(feature = "tool-effects")]
+            effect: None,
         });
         slot.next_seq = following_seq;
+        slot.delivery.first_packet_ns.get_or_insert(now_ns);
         slot.send_used = next_send;
         slot.recv_used = next_recv;
         if chunk.terminal {
@@ -523,6 +566,10 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
             .flatten()
             .find(|record| record.submit_id == submit_id)
             .ok_or(Error::Stale)?;
+        #[cfg(feature = "tool-effects")]
+        if record.effect.is_some() && !record.unknown {
+            return Err(Error::Conflict);
+        }
         record.unknown = true;
         Ok(UnknownReceipt {
             reference: ChunkRef {
@@ -541,62 +588,105 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
     /// is returned once (`Poll::Unknown`, lowest seq first) after its chunk
     /// fact and before any terminal fact; it is never reported as success.
     pub fn poll(&mut self, stream: StreamRef) -> Result<Poll, Error> {
+        self.deliver(stream, None, |_| Ok(()))
+    }
+
+    pub fn delivery(&self, stream: StreamRef) -> Result<Delivery, Error> {
+        let index = self.find_index(stream)?;
+        Ok(self.streams[index].as_ref().ok_or(Error::Stale)?.delivery)
+    }
+
+    /// Offer one ready fact to the downstream completion owner. Its bounded
+    /// enqueue must return an error without publishing on backpressure.
+    /// The fact, receive credit and delivery times then remain unchanged.
+    /// A pending poll never calls the sink.
+    pub fn deliver_to(
+        &mut self,
+        stream: StreamRef,
+        now_ns: u64,
+        sink: impl FnOnce(Poll) -> Result<(), Error>,
+    ) -> Result<Poll, Error> {
+        self.deliver(stream, Some(now_ns), sink)
+    }
+
+    fn deliver(
+        &mut self,
+        stream: StreamRef,
+        stamp: Option<u64>,
+        sink: impl FnOnce(Poll) -> Result<(), Error>,
+    ) -> Result<Poll, Error> {
         let index = self.find_index(stream)?;
         let slot = self.streams[index].as_mut().ok_or(Error::Stale)?;
         let seq = slot.poll_seq;
-        if let Some(record) = slot
+        if let (Some(now), Some(last)) = (
+            stamp,
+            slot.delivery.last_ack_ns.or(slot.delivery.first_packet_ns),
+        ) && now < last
+        {
+            return Err(Error::Stale);
+        }
+        let fact = if let Some(record) = slot
             .records
-            .iter()
+            .iter_mut()
             .flatten()
             .find(|record| record.seq == seq)
         {
-            let record = *record;
             let next_seq = seq.checked_add(1).ok_or(Error::Exhausted)?;
             let next_recv = slot
                 .recv_used
                 .checked_sub(record.chunk.len)
                 .ok_or(Error::Exhausted)?;
-            if let Some(entry) = slot
-                .records
-                .iter_mut()
-                .find(|entry| matches!(entry, Some(record) if record.seq == seq))
-            {
-                entry.as_mut().ok_or(Error::Stale)?.delivered = true;
-            }
-            slot.poll_seq = next_seq;
-            slot.recv_used = next_recv;
-            return Ok(Poll::Chunk(ChunkFact {
+            let bytes = slot
+                .delivery
+                .bytes
+                .checked_add(record.chunk.len)
+                .ok_or(Error::Exhausted)?;
+            let fact = Poll::Chunk(ChunkFact {
                 reference: ChunkRef { stream, seq },
                 digest: record.chunk.digest,
                 len: record.chunk.len,
-            }));
-        }
-        let effect_key = slot.id.key.effect_key;
-        if let Some(record) = slot
+            });
+            sink(fact)?;
+            record.delivered = true;
+            slot.poll_seq = next_seq;
+            slot.recv_used = next_recv;
+            if slot.delivery.bytes == 0 && bytes != 0 {
+                slot.delivery.first_output_ns = stamp;
+            }
+            slot.delivery.bytes = bytes;
+            fact
+        } else if let Some(record) = slot
             .records
             .iter_mut()
             .flatten()
             .filter(|record| record.unknown && !record.unknown_reported)
             .min_by_key(|record| record.seq)
         {
-            record.unknown_reported = true;
-            return Ok(Poll::Unknown(UnknownReceipt {
+            let fact = Poll::Unknown(UnknownReceipt {
                 reference: ChunkRef {
                     stream,
                     seq: record.seq,
                 },
                 submit_id: record.submit_id,
-                effect_key,
-            }));
-        }
-        if let Some(final_seq) = slot.terminal_seq
+                effect_key: slot.id.key.effect_key,
+            });
+            sink(fact)?;
+            record.unknown_reported = true;
+            fact
+        } else if let Some(final_seq) = slot.terminal_seq
             && slot.poll_seq > final_seq
             && !slot.terminal_reported
         {
+            let fact = Poll::Terminal { final_seq };
+            sink(fact)?;
             slot.terminal_reported = true;
-            return Ok(Poll::Terminal { final_seq });
-        }
-        Ok(Poll::Pending { next_seq: seq })
+            slot.delivery.terminal_ns = stamp;
+            fact
+        } else {
+            return Ok(Poll::Pending { next_seq: seq });
+        };
+        slot.delivery.last_ack_ns = stamp.or(slot.delivery.last_ack_ns);
+        Ok(fact)
     }
 
     /// Stop new submissions on this stream generation. Already accepted
@@ -613,7 +703,8 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
     /// Retained UNKNOWN receipts are counted in `pending_unknowns` (and their
     /// streams in `pending_streams`) whether or not `poll` reported them, so
     /// `is_complete` never hides an unresolved business outcome.
-    /// A tombstone is retained for the bounded lifetime of this owner table.
+    /// The generation watermark per pool slot prevents stale resurrection
+    /// without consuming another tombstone each time a slot is recycled.
     pub fn drain_connection(
         &mut self,
         connection: ConnectionTicket,
@@ -622,7 +713,8 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
             let tombstone = self
                 .drained
                 .iter()
-                .position(Option::is_none)
+                .position(|prior| prior.is_some_and(|ticket| ticket.slot() == connection.slot()))
+                .or_else(|| self.drained.iter().position(Option::is_none))
                 .ok_or(Error::Capacity)?;
             self.drained[tombstone] = Some(connection);
         }
@@ -651,6 +743,39 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
             }
         }
         Ok(progress)
+    }
+
+    /// Stop reuse and new stream work without spending data-window credit.
+    /// The pool and window belong to the same serialized protocol owner.
+    pub fn drain_checked<const N: usize>(
+        &mut self,
+        pool: &mut ConnectionPool<N>,
+        ticket: ConnectionTicket,
+    ) -> Result<DrainProgress, Error> {
+        pool.begin_drain(ticket).map_err(|_| Error::Stale)?;
+        self.drain_connection(ticket)
+    }
+
+    /// Release the protocol owner's last logical lease only after each
+    /// stream has been reclaimed. Physical socket and DMA custody stay with
+    /// their respective owners and require independent stop witnesses.
+    pub fn release_drained<const N: usize>(
+        &mut self,
+        pool: &mut ConnectionPool<N>,
+        ticket: ConnectionTicket,
+    ) -> Result<(), Error> {
+        if pool.state(ticket).map_err(|_| Error::Stale)? != ConnectionState::Draining
+            || !self.is_drained(ticket)
+            || pool.references(ticket).map_err(|_| Error::Stale)? != 1
+            || self
+                .streams
+                .iter()
+                .flatten()
+                .any(|slot| slot.id.connection == ticket)
+        {
+            return Err(Error::Pending);
+        }
+        pool.release(ticket).map_err(|_| Error::Stale)
     }
 
     /// Release a closed, fully delivered generation and its dedup history.

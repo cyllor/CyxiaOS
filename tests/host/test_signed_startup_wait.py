@@ -25,6 +25,29 @@ def function(source, signature):
     return source[start:end]
 
 
+def default_control_authorization(control, *, both_profiles=False):
+    """Use the real placement predicate with a thread-local hardware slot."""
+    default_gate = '#[cfg(not(feature = "unified-cpu-pool"))]\nfn control_cpu_admitted('
+    unified_gate = '#[cfg(feature = "unified-cpu-pool")]\nfn control_cpu_admitted('
+    placement = (function(control, unified_gate) + "\n" + function(control, default_gate)
+                 if both_profiles else
+                 function(control[control.index(default_gate):], "fn control_cpu_admitted("))
+    return "\n".join((
+        """
+        mod cpu {
+            std::thread_local! {
+                pub static SLOT: std::cell::Cell<Option<usize>> =
+                    const { std::cell::Cell::new(Some(super::CONTROL_CPU)) };
+            }
+            pub fn registered_slot() -> Option<usize> { SLOT.get() }
+        }
+        """,
+        function(control, "const fn service_rights("),
+        placement,
+        function(control, "pub(super) fn authorized("),
+    ))
+
+
 def model_mask(wait):
     masked = r'core::arch::asm!\(\s*"msr daifset, #2",\s*"isb",\s*options\(nomem, nostack, preserves_flags\),?\s*\);'
     wait, count = re.subn(masked, "host::mask_irqs();", wait)
@@ -163,7 +186,8 @@ mod production {
     #[derive(Debug, PartialEq, Eq)] enum Error { Clock }
     mod timer {
         use super::host;
-        pub fn frequency() -> u64 { 1_000_000_000 }
+        std::thread_local! { pub static HZ: std::cell::Cell<u64> = const { std::cell::Cell::new(1_000_000_000) }; }
+        pub fn frequency() -> u64 { HZ.get() }
         pub fn ticks() -> u64 { host::with(|s| s.now) }
         pub fn cpu_ticks() -> u64 { 0 }
         pub unsafe fn arm(deadline: u64) {
@@ -193,6 +217,17 @@ mod production {
     fn run(deadline: u64, quiescent: bool) -> Result<bool, Error> {
     let mut probe = budget_trace::WaitProbe;
         // ACTUAL_CALL
+    }
+    #[test]
+    fn invalid_rate_cannot_imply_elapsed_deadline_or_arm_secondary() {
+        host::reset(host::Wake::Timer);
+        timer::HZ.set(0);
+        assert_eq!(run(100, false), Err(Error::Clock));
+        secondary_wait(true);
+        host::with(|s| assert!(s.events.is_empty() && s.masked && !s.armed));
+        timer::HZ.set(u64::MAX);
+        assert_eq!(run(u64::MAX, false), Err(Error::Clock));
+        timer::HZ.set(1_000_000_000);
     }
     #[test]
     fn quiescent_timer_wakeup_does_not_execute_an_irq() {
@@ -608,7 +643,7 @@ mod native {
             ran = subprocess.run([str(binary), "--test-threads=1"],
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("11 passed; 0 failed", ran.stdout)
+            self.assertIn("12 passed; 0 failed", ran.stdout)
             print(ran.stdout)
 
 

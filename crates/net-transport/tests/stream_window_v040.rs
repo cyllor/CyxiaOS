@@ -1506,6 +1506,41 @@ fn unknown_receipt_is_retained_and_never_refunds_credit_or_permits_retry() {
 }
 
 #[test]
+fn ring_wrap_cannot_overwrite_a_delivered_unknown_even_after_reporting() {
+    let (connection, _) = two_tickets();
+    let mut window: StreamWindow<1, 1> = StreamWindow::new();
+    let key = identity(151, 1);
+    let stream = window.open(connection, key, limits(64, 64)).unwrap();
+    let body = chunk(3, 4, false);
+    let first = accepted(
+        window
+            .submit(stream, connection, key, 900, 0, body, 100, 1)
+            .unwrap(),
+    );
+    assert!(matches!(window.poll(stream), Ok(Poll::Chunk(_))));
+    let receipt = window.mark_unknown(stream, 900).unwrap();
+    for expected in [Poll::Unknown(receipt), Poll::Pending { next_seq: 1 }] {
+        assert_eq!(
+            window.submit(stream, connection, key, 901, 1, body, 100, 2),
+            Err(Error::Capacity)
+        );
+        assert_eq!(window.poll(stream), Ok(expected));
+        assert_eq!(
+            window.submit(stream, connection, key, 900, 0, body, 100, 101),
+            Ok(Submitted::Duplicate(first))
+        );
+    }
+    assert_eq!(
+        window
+            .drain_connection(connection)
+            .unwrap()
+            .pending_unknowns,
+        1
+    );
+    assert_eq!(window.reclaim(stream), Err(Error::Pending));
+}
+
+#[test]
 fn unknown_after_terminal_is_reported_before_the_transport_terminal_fact() {
     let (connection, _) = two_tickets();
     let mut window: StreamWindow<1, 8> = StreamWindow::new();
@@ -1578,4 +1613,387 @@ fn unknown_after_terminal_is_reported_before_the_transport_terminal_fact() {
     assert!(!progress.is_complete());
     assert_eq!(window.reclaim(stream), Err(Error::Pending));
     assert_eq!(window.poll(stream).unwrap(), Poll::Pending { next_seq: 2 });
+}
+
+#[test]
+fn consumer_backpressure_preserves_credit_and_each_delivery_witness() {
+    let (ticket, _) = two_tickets();
+    let key = identity(7, 11);
+    let mut window: StreamWindow<1, 1> = StreamWindow::new();
+    let stream = window.open(ticket, key, limits(8, 4)).unwrap();
+    window
+        .submit(stream, ticket, key, 12, 0, chunk(1, 4, false), 33, 7)
+        .unwrap();
+    assert_eq!(
+        window.deliver_to(stream, 9, |_| Err(Error::Pending)),
+        Err(Error::Pending)
+    );
+    assert_eq!(window.delivery(stream).unwrap().first_packet_ns, Some(7));
+    assert_eq!(window.delivery(stream).unwrap().first_output_ns, None);
+    assert_eq!(
+        window.submit(stream, ticket, key, 13, 1, chunk(2, 4, true), 33, 10),
+        Err(Error::Credit)
+    );
+    assert!(matches!(
+        window.deliver_to(stream, 11, |_| Ok(())),
+        Ok(Poll::Chunk(_))
+    ));
+    assert_eq!(window.delivery(stream).unwrap().first_output_ns, Some(11));
+    window
+        .submit(stream, ticket, key, 13, 1, chunk(2, 4, true), 33, 12)
+        .unwrap();
+    window.mark_unknown(stream, 13).unwrap();
+    assert_eq!(
+        window.deliver_to(stream, 10, |_| panic!("clock regression")),
+        Err(Error::Stale)
+    );
+    window.deliver_to(stream, 14, |_| Ok(())).unwrap();
+    assert_eq!(window.delivery(stream).unwrap().bytes, 8);
+    for (expected, time) in [("unknown", 15), ("terminal", 17)] {
+        let mut blocked = None;
+        assert_eq!(
+            window.deliver_to(stream, time, |fact| {
+                blocked = Some(fact);
+                Err(Error::Pending)
+            }),
+            Err(Error::Pending)
+        );
+        assert_eq!(window.delivery(stream).unwrap().terminal_ns, None);
+        let got = window
+            .deliver_to(stream, time + 1, |fact| {
+                assert_eq!(blocked, Some(fact));
+                Ok(())
+            })
+            .unwrap();
+        assert!(matches!(
+            (expected, got),
+            ("unknown", Poll::Unknown(_)) | ("terminal", Poll::Terminal { .. })
+        ));
+    }
+    let delivery = window.delivery(stream).unwrap();
+    assert_eq!(
+        (delivery.first_output_ns, delivery.terminal_ns),
+        (Some(11), Some(18))
+    );
+    assert_eq!(window.drain_connection(ticket).unwrap().pending_unknowns, 1);
+    assert_eq!(window.reclaim(stream), Err(Error::Pending));
+}
+
+#[test]
+fn drain_retains_the_last_lease_under_pressure_without_an_extra_slot() {
+    let current = connection_key(40123);
+    let mut pool: ConnectionPool<1> = ConnectionPool::new();
+    let mut window: StreamWindow<1, 1> = StreamWindow::new();
+    let ticket = pool.acquire(current).unwrap().ticket;
+    assert!(pool.acquire(current).unwrap().reused);
+    let key = identity(7, 11);
+    let stream = window
+        .open_checked(&pool, ticket, key, limits(8, 4))
+        .unwrap();
+    window
+        .submit(stream, ticket, key, 12, 0, chunk(1, 4, true), 33, 7)
+        .unwrap();
+    assert_eq!(
+        window
+            .drain_checked(&mut pool, ticket)
+            .unwrap()
+            .pending_chunks,
+        1
+    );
+    assert_eq!(pool.draining(), 1);
+    assert!(pool.acquire(current).is_err());
+    assert_eq!(
+        window.release_drained(&mut pool, ticket),
+        Err(Error::Pending)
+    );
+    assert_eq!(pool.references(ticket), Ok(2));
+    pool.release(ticket).unwrap();
+    assert!(matches!(window.poll(stream), Ok(Poll::Chunk(_))));
+    assert_eq!(
+        window.release_drained(&mut pool, ticket),
+        Err(Error::Pending)
+    );
+    assert!(matches!(window.poll(stream), Ok(Poll::Terminal { .. })));
+    window.reclaim(stream).unwrap();
+    window.release_drained(&mut pool, ticket).unwrap();
+    assert!(pool.is_empty());
+    let fresh = pool.acquire(current).unwrap().ticket;
+    assert_ne!(fresh, ticket);
+    assert_eq!(window.open(ticket, key, limits(8, 4)), Err(Error::Closed));
+    assert!(
+        window
+            .drain_checked(&mut pool, fresh)
+            .unwrap()
+            .is_complete()
+    );
+    window.release_drained(&mut pool, fresh).unwrap();
+    assert_eq!(window.open(ticket, key, limits(8, 4)), Err(Error::Closed));
+}
+
+#[cfg(feature = "edge-observation")]
+mod edge_observation {
+    use super::*;
+    use cyxia_kernel_core::control_plane::Identity;
+    use cyxia_kernel_core::security::edge_experience_v040::{
+        ClockDomain, ClockQuality, EdgeExperienceView, ProbeSet, RequestId, RequestKey, Selection,
+        TerminalKind, Timestamp, ViewError, ViewScope,
+    };
+    use cyxia_net_transport::stream_window::experience::{ObservationError, OutputObservation};
+
+    fn observation() -> OutputObservation {
+        let scope = ViewScope::new(
+            Identity {
+                id: 2,
+                generation: 4,
+            },
+            1,
+        );
+        OutputObservation {
+            key: RequestKey::new(scope, RequestId::new(7)),
+            connection: connection_key(40001),
+            clock: ClockDomain(1),
+            quality: ClockQuality::Exact,
+            outcome: TerminalKind::Success,
+        }
+    }
+
+    fn offered(obs: OutputObservation) -> EdgeExperienceView {
+        let mut view =
+            EdgeExperienceView::new(obs.key.view, Selection::Selected, ProbeSet::new()).unwrap();
+        view.record_offered(obs.key, Timestamp::new(2, obs.clock, obs.quality))
+            .unwrap();
+        view
+    }
+
+    #[test]
+    fn delivery_tracks_live_progress_only_after_the_sink_commits() {
+        use cyxia_kernel_core::security::edge_experience_v040::RequestProgress;
+        use cyxia_net_transport::stream_window::experience::OutputBinding;
+
+        let obs = observation();
+        let mut pool: ConnectionPool<1> = ConnectionPool::new();
+        let ticket = pool.acquire(obs.connection).unwrap().ticket;
+        let mut view = offered(obs);
+        let mut window: StreamWindow<1, 2> = StreamWindow::new();
+        let key = identity(7, 11);
+        let stream = window.open(ticket, key, limits(16, 16)).unwrap();
+        let output = OutputBinding {
+            stream,
+            key: obs.key,
+            connection: obs.connection,
+        };
+        let at = |ns| Timestamp::new(ns, obs.clock, obs.quality);
+        view.record_progress(obs.key, RequestProgress::Queued)
+            .unwrap();
+        let pending = window
+            .deliver_observed_to(output, &pool, at(4), &mut view, |_| unreachable!())
+            .unwrap();
+        assert!(matches!(pending.poll, Poll::Pending { .. }));
+        assert_eq!(
+            view.observation(obs.key).unwrap().progress,
+            RequestProgress::Waiting
+        );
+        window
+            .submit(stream, ticket, key, 12, 0, chunk(1, 3, true), 33, 7)
+            .unwrap();
+        assert_eq!(
+            window.deliver_observed_to(output, &pool, at(9), &mut view, |_| Err(Error::Capacity)),
+            Err(Error::Capacity)
+        );
+        assert_eq!(view.counts().first_valid_byte, 0);
+        let chunk = window
+            .deliver_observed_to(output, &pool, at(11), &mut view, |_| Ok(()))
+            .unwrap();
+        assert!(matches!(chunk.poll, Poll::Chunk(_)));
+        assert_eq!(chunk.observation, Ok(()));
+        let live = view.observation(obs.key).unwrap();
+        assert_eq!(live.progress, RequestProgress::Running);
+        assert_eq!(live.first_valid_byte, Some(at(11)));
+        assert!(live.first_valid_token.is_none());
+        let end = window
+            .deliver_observed_to(output, &pool, at(13), &mut view, |_| Ok(()))
+            .unwrap();
+        assert!(matches!(end.poll, Poll::Terminal { .. }));
+        assert_eq!(view.counts().still_inflight, 1);
+        assert_eq!(
+            view.observation(obs.key).unwrap().progress,
+            RequestProgress::Waiting
+        );
+        window
+            .observe_output(stream, &pool, obs, &mut view)
+            .unwrap();
+        assert_eq!(
+            view.observation(obs.key).unwrap().progress,
+            RequestProgress::Terminal
+        );
+        assert_eq!(
+            (
+                view.counts().first_valid_byte,
+                view.counts().correct_terminal
+            ),
+            (1, 1)
+        );
+    }
+
+    #[test]
+    fn broken_observation_does_not_repeat_delivery_or_reopen_cancellation() {
+        use cyxia_kernel_core::security::edge_experience_v040::RequestProgress;
+        use cyxia_net_transport::stream_window::experience::OutputBinding;
+        let obs = observation();
+        let mut pool: ConnectionPool<1> = ConnectionPool::new();
+        let ticket = pool.acquire(obs.connection).unwrap().ticket;
+        let mut view = offered(obs);
+        let mut window: StreamWindow<1, 2> = StreamWindow::new();
+        let key = identity(7, 11);
+        let stream = window.open(ticket, key, limits(16, 16)).unwrap();
+        let output = OutputBinding {
+            stream,
+            key: obs.key,
+            connection: obs.connection,
+        };
+        let at = |ns| Timestamp::new(ns, obs.clock, obs.quality);
+        view.record_progress(obs.key, RequestProgress::Cancelling)
+            .unwrap();
+        window
+            .submit(stream, ticket, key, 12, 0, chunk(1, 3, true), 33, 7)
+            .unwrap();
+        let mut wrong = output;
+        wrong.key.view.subject.generation += 1;
+        let item = window
+            .deliver_observed_to(wrong, &pool, at(8), &mut view, |_| Ok(()))
+            .unwrap();
+        assert!(matches!(item.poll, Poll::Chunk(_)));
+        assert_eq!(
+            item.observation,
+            Err(ObservationError::View(ViewError::OutsideViewScope))
+        );
+        assert_eq!(view.counts().first_valid_byte, 0);
+        let end = window
+            .deliver_observed_to(output, &pool, at(9), &mut view, |_| Ok(()))
+            .unwrap();
+        assert!(matches!(end.poll, Poll::Terminal { .. }));
+        assert_eq!(end.observation, Ok(()));
+        let live = view.observation(obs.key).unwrap();
+        assert_eq!(live.progress, RequestProgress::Cancelling);
+        assert_eq!(live.first_valid_byte, Some(at(8)));
+        assert_eq!(window.delivery(stream).unwrap().bytes, 3);
+    }
+
+    #[test]
+    fn later_acknowledgments_cannot_upgrade_an_earlier_clock_reading() {
+        use cyxia_net_transport::stream_window::experience::OutputBinding;
+        let obs = observation();
+        let mut view = offered(obs);
+        let mut pool: ConnectionPool<1> = ConnectionPool::new();
+        let ticket = pool.acquire(obs.connection).unwrap().ticket;
+        let mut window: StreamWindow<1, 2> = StreamWindow::new();
+        let key = identity(7, 11);
+        let stream = window.open(ticket, key, limits(16, 16)).unwrap();
+        let binding = OutputBinding {
+            stream,
+            key: obs.key,
+            connection: obs.connection,
+        };
+        window
+            .submit(stream, ticket, key, 12, 0, chunk(1, 3, true), 33, 7)
+            .unwrap();
+        let first = Timestamp::new(8, obs.clock, ClockQuality::Unknown);
+        let end = Timestamp::new(9, obs.clock, ClockQuality::Sampled);
+        for at in [first, end] {
+            let delivery = window
+                .deliver_observed_to(binding, &pool, at, &mut view, |_| Ok(()))
+                .unwrap();
+            assert_eq!(delivery.observation, Ok(()));
+        }
+        // The protocol can confirm success but cannot improve either timestamp.
+        window
+            .observe_output(stream, &pool, obs, &mut view)
+            .unwrap();
+        let result = view.observation(obs.key).unwrap();
+        assert_eq!(result.first_valid_byte, Some(first));
+        assert_eq!(result.terminal.unwrap().at, end);
+    }
+
+    #[test]
+    fn only_committed_output_counts_and_an_empty_marker_is_not_a_byte_or_a_token() {
+        for len in [0, 3] {
+            let mut pool: ConnectionPool<1> = ConnectionPool::new();
+            let obs = observation();
+            let mut view = offered(obs);
+            let ticket = pool.acquire(obs.connection).unwrap().ticket;
+            let mut window: StreamWindow<1, 2> = StreamWindow::new();
+            let key = identity(7, 11);
+            let stream = window.open(ticket, key, limits(16, 16)).unwrap();
+            window
+                .submit(stream, ticket, key, 12, 0, chunk(1, len, true), 33, 7)
+                .unwrap();
+            assert_eq!(
+                window.deliver_to(stream, 9, |_| Err(Error::Capacity)),
+                Err(Error::Capacity)
+            );
+            assert_eq!(
+                window.observe_output(stream, &pool, obs, &mut view),
+                Err(ObservationError::Incomplete)
+            );
+            window.deliver_to(stream, 11, |_| Ok(())).unwrap();
+            assert_eq!(
+                window.observe_output(stream, &pool, obs, &mut view),
+                Err(ObservationError::Incomplete)
+            );
+            window.deliver_to(stream, 12, |_| Ok(())).unwrap();
+            let mut wrong = obs;
+            wrong.key.request = RequestId::new(8);
+            assert_eq!(
+                window.observe_output(stream, &pool, wrong, &mut view),
+                Err(ObservationError::Binding)
+            );
+            wrong = obs;
+            wrong.connection.authorization_generation += 1;
+            assert_eq!(
+                window.observe_output(stream, &pool, wrong, &mut view),
+                Err(ObservationError::Binding)
+            );
+            assert_eq!(view.counts().still_inflight, 1);
+            window
+                .observe_output(stream, &pool, obs, &mut view)
+                .unwrap();
+            assert_eq!(
+                window.observe_output(stream, &pool, obs, &mut view),
+                Err(ObservationError::View(ViewError::DuplicateTerminal))
+            );
+            let counts = view.counts();
+            assert_eq!(counts.zero_output, u64::from(len == 0));
+            assert_eq!(counts.first_valid_byte, u64::from(len > 0));
+            assert_eq!((counts.first_valid_token, counts.correct_terminal), (0, 1));
+            pool.invalidate(obs.connection);
+            assert_eq!(
+                window.observe_output(stream, &pool, obs, &mut view),
+                Err(ObservationError::Binding)
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_receipt_cannot_confirm_an_empty_response() {
+        let mut pool: ConnectionPool<1> = ConnectionPool::new();
+        let obs = observation();
+        let mut view = offered(obs);
+        let ticket = pool.acquire(obs.connection).unwrap().ticket;
+        let mut window: StreamWindow<1, 2> = StreamWindow::new();
+        let key = identity(7, 11);
+        let stream = window.open(ticket, key, limits(16, 16)).unwrap();
+        window
+            .submit(stream, ticket, key, 12, 0, chunk(1, 0, true), 33, 7)
+            .unwrap();
+        window.mark_unknown(stream, 12).unwrap();
+        for t in [11, 12, 13] {
+            window.deliver_to(stream, t, |_| Ok(())).unwrap();
+        }
+        assert_eq!(
+            window.observe_output(stream, &pool, obs, &mut view),
+            Err(ObservationError::Incomplete)
+        );
+        assert_eq!(view.counts().still_inflight, 1);
+        assert_eq!(view.counts().zero_output, 0);
+    }
 }

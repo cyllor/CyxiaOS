@@ -698,3 +698,108 @@ fn observation_loss_is_retained_and_cannot_silently_overflow() {
     );
     assert_eq!(full.counts().observation_lost, u64::MAX);
 }
+
+#[test]
+fn empty_output_is_explicit_and_inconsistent_facts_are_atomic() {
+    let mut view = selected_view(ProbeSet::new());
+    let key = |id| RequestKey::new(SCOPE, RequestId::new(id));
+    for id in 1..=5 {
+        view.record_offered(key(id), ts(1)).unwrap();
+    }
+    view.record_byte_stream_outcome(key(1), TerminalKind::Fail, ts(7), 0, None)
+        .unwrap();
+    assert_eq!(
+        view.record_valid_token(key(1), ts(3)),
+        Err(ViewError::ConflictingOutput)
+    );
+    view.record_byte_stream_outcome(key(2), TerminalKind::Unknown, ts(7), 0, None)
+        .unwrap();
+    view.record_byte_stream_outcome(key(3), TerminalKind::Partial, ts(7), 8, None)
+        .unwrap();
+    view.record_first_valid_frame(key(4), ts(4)).unwrap();
+    assert_eq!(
+        view.record_byte_stream_outcome(key(4), TerminalKind::Success, ts(7), 0, None),
+        Err(ViewError::ConflictingOutput)
+    );
+    view.record_terminal(key(5), TerminalKind::Success, ts(7))
+        .unwrap();
+    let counts = view.counts();
+    assert_eq!(
+        (counts.offered, counts.zero_output, counts.still_inflight),
+        (5, 1, 1)
+    );
+    assert_eq!(
+        (
+            counts.first_valid_byte,
+            counts.measurement_missing,
+            counts.unknown
+        ),
+        (0, 1, 1)
+    );
+}
+
+#[test]
+fn lifecycle_is_subject_bound_and_does_not_infer_delivery_or_execution() {
+    use cyxia_kernel_core::security::edge_experience_v040::RequestProgress::*;
+    let mut view = selected_view(ProbeSet::new());
+    let key = req(1);
+    view.record_offered(key, ts(1)).unwrap();
+    assert_eq!(view.observation(key).unwrap().progress, Unknown);
+    view.record_progress(key, Queued).unwrap();
+    view.record_admitted(key, ts(2)).unwrap();
+    assert_eq!(view.observation(key).unwrap().progress, Queued);
+    for progress in [Running, Waiting, Running, Cancelling] {
+        view.record_progress(key, progress).unwrap();
+        assert_eq!(view.observation(key).unwrap().progress, progress);
+    }
+    assert!(view.record_progress(key, Running).is_err());
+    assert!(view.record_progress(key, Terminal).is_err());
+    assert_eq!(view.counts().still_inflight, 1);
+    view.record_first_valid_byte(key, ts(6)).unwrap();
+    view.record_terminal(key, TerminalKind::Cancel, ts(7))
+        .unwrap();
+    let seen = view.observation(key).unwrap();
+    assert_eq!(
+        (seen.progress, seen.first_valid_byte, seen.first_valid_token),
+        (Terminal, Some(ts(6)), None)
+    );
+    assert_eq!(seen.terminal.unwrap().kind, TerminalKind::Cancel);
+    assert_eq!(
+        view.record_progress(key, Waiting),
+        Err(ViewError::TerminalRecorded)
+    );
+    let other = RequestKey::new(OTHER_SCOPE, key.request);
+    assert_eq!(view.observation(other), Err(ViewError::OutsideViewScope));
+    assert_eq!(view.observation(req(2)), Err(ViewError::RequestNotFound));
+}
+
+#[test]
+fn unknown_and_censored_requests_keep_separate_denominators() {
+    use cyxia_kernel_core::security::edge_experience_v040::RequestProgress::*;
+    let mut view = selected_view(ProbeSet::new());
+    for id in [1, 2] {
+        view.record_offered(req(id), ts(1)).unwrap();
+        view.record_progress(req(id), Waiting).unwrap();
+    }
+    view.record_censored(req(1)).unwrap();
+    view.record_terminal(req(2), TerminalKind::Unknown, ts(7))
+        .unwrap();
+    assert_eq!(view.observation(req(1)).unwrap().progress, Unknown);
+    assert!(view.observation(req(1)).unwrap().censored);
+    assert_eq!(
+        view.record_progress(req(1), Running),
+        Err(ViewError::AlreadyCensored)
+    );
+    let unknown = view.observation(req(2)).unwrap();
+    assert_eq!(unknown.progress, Unknown);
+    assert!(!unknown.censored);
+    assert_eq!(unknown.terminal.unwrap().kind, TerminalKind::Unknown);
+    assert_eq!(
+        (
+            view.counts().unknown,
+            view.counts().censored,
+            view.counts().zero_output
+        ),
+        (1, 1, 0)
+    );
+}

@@ -1,8 +1,5 @@
-//! Host tests for the unlinked F13 creation-authorization and audit-projection
-//! candidate model.
-//!
-//! These are pure host-model tests, not native/G1/TestRegistry evidence and
-//! not an F13 gate. Nothing in the default build calls the model.
+//! Host tests for the F13 creation-authorization and audit-projection helpers.
+//! Native execution and the formal gates require separate evidence.
 
 use cyxia_kernel_core::control_plane::Identity;
 use cyxia_kernel_core::security::cap_creation_audit_v1::{
@@ -352,6 +349,27 @@ fn audit_record(
 fn append_audit(audit: &mut CriticalAudit, action: AuditAction, record: AuditRecord) {
     let reservation = audit.reserve(action).unwrap();
     audit.commit(reservation, record).unwrap();
+}
+
+#[test]
+fn reserved_record_projection_requires_the_exact_current_actor_and_scope() {
+    let mut record = audit_record(9, actor_a(), audit_scope(2), 333);
+    record.result = AuditResult::Revoked;
+    let allowed = observer(record.actor, record.scope);
+    let mut later = allowed;
+    later.actor.generation += 1;
+    assert_eq!(record.project_for(&later), None);
+    assert_eq!(
+        record.project_for(&observer(actor_a(), audit_scope(3))),
+        None
+    );
+    let fact = record.project_for(&allowed).unwrap();
+    assert_eq!(fact.object, record.object);
+    assert_eq!(fact.result, AuditResult::Revoked);
+    record.detail.raw_payload += 1;
+    assert_eq!(record.project_for(&allowed), Some(fact));
+    record.retention = RetentionClass::Ordinary;
+    assert_eq!(record.project_for(&allowed), None);
 }
 
 #[test]

@@ -164,6 +164,49 @@ fn default_full_ninety_ms_promise_has_no_room_for_completion_reserve() {
 }
 
 #[test]
+fn paired_realtime_deadline_bounds_on_cpu0_and_worker() {
+    assert_eq!(completion_supply::admission_completion_ns(), TURN);
+    for cpu in [0, CPU] {
+        for (deadline_ns, delay, expected) in [
+            (NATIVE, 0, NATIVE - TURN),
+            (NATIVE + TURN - 1, 0, NATIVE - 1),
+            (NATIVE + TURN, 0, NATIVE),
+            (NATIVE + TURN, 1, NATIVE - 1),
+            (NATIVE + TURN + 1, 1, NATIVE),
+        ] {
+            let mut s = Scheduler::new();
+            s.register_group(key(0x100)).unwrap();
+            let cap = completion_supply::admission_budget_ns(CPU_BUDGET_NS);
+            let (spec, placement) = if cpu == 0 {
+                (cpu0_spec(cap), cpu0_layout())
+            } else {
+                (root_spec(cpu as u16, cap), layout())
+            };
+            // Probe the dispatcher directly even for inputs now rejected by
+            // the signed-root policy. A late arrival still shortens a turn.
+            s.stage_realtime(
+                spec, PeriodicContract {
+                    anchor_ns: 0, period_ns: 100 * MS, deadline_ns,
+                    budget_ns: NATIVE, priority: 3,
+                }, placement, 0,
+            ).unwrap();
+            assert_eq!(s.activate_staged_realtime(7, 0), Ok(1));
+            let mut paired = None;
+            let d = completion_supply::dispatch(
+                &mut s, cpu, placement, delay, NATIVE, HEADROOM, &mut paired,
+            ).unwrap().unwrap();
+            assert_eq!(d.reason, DispatchReason::Realtime);
+            assert_eq!(d.reserved_ns, expected);
+            assert_eq!(s.cpu_spent_ns(cpu), Ok(expected + TURN));
+            completion_supply::cancel_prepayment(&mut s, d, paired).unwrap();
+            s.cancel_unstarted(d, delay).unwrap();
+            assert_eq!(s.cpu_spent_ns(cpu), Ok(0));
+            assert_eq!(s.realtime_status(d.thread).unwrap().unwrap().consumed_ns, 0);
+        }
+    }
+}
+
+#[test]
 fn admitted_rt_contract_charges_completion_without_funding_another_job() {
     let mut s = Scheduler::new();
     s.register_group(key(0x100)).unwrap();
@@ -256,6 +299,61 @@ fn entered_paired_grant_with_unknown_zero_cost_keeps_its_reservation() {
     assert_eq!(result, Err(Error::NotReady));
     assert_eq!(s.active(CPU), Some(d));
     assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + TURN));
+    assert_eq!(s.dispatch_stopped(d), Ok(true));
+    // The trusted owner can later supply the original measured cost. The
+    // rejected record must not strand the only prepaid service interval.
+    let result = completion_supply::settle(
+        &mut s, completion_supply::Stopped {
+            dispatch: d, reservation, state: RunState::Runnable,
+            entered: true, failed: false, cost_ns: 99, stopped_ns: 100,
+        }, layout(), || wall(&wall_now, 10), || cpu(&cpu_now, 1_000), &mut service,
+    );
+    assert_eq!(result, Ok(()));
+    assert_eq!(s.active(CPU), None);
+    assert_eq!(s.cpu_spent_ns(CPU), Ok(99 + 1_000));
+    assert_eq!(s.thread_cpu_ns(d.thread), Ok(99));
+}
+
+#[test]
+fn unknown_rt_cost_retains_the_original_pair_and_never_revives_the_job() {
+    let mut s = Scheduler::new();
+    s.register_group(key(0x100)).unwrap();
+    s.admit_realtime(
+        root_spec(CPU as u16, CPU_BUDGET_NS - RESERVE),
+        PeriodicContract {
+            anchor_ns: 1, period_ns: 50*MS, deadline_ns: 20*MS,
+            budget_ns: 10*MS, priority: 3,
+        }, layout(), 1,
+    ).unwrap();
+    let mut paired = None;
+    let d = completion_supply::dispatch(
+        &mut s, CPU, layout(), 1, NATIVE, HEADROOM, &mut paired,
+    ).unwrap().unwrap();
+    let reservation = paired.unwrap();
+    let wall_now = Cell::new(100);
+    let cpu_now = Cell::new(1_000);
+    let mut service = CompletionReceipt { actual_ns: 0, finished_ns: 0 };
+    for cost_ns in [0, 99] {
+        let result = completion_supply::settle(
+            &mut s, completion_supply::Stopped {
+                dispatch: d, reservation, state: RunState::Exited,
+                entered: true, failed: true, cost_ns, stopped_ns: 100,
+            }, layout(), || wall(&wall_now, 10), || cpu(&cpu_now, 1_000), &mut service,
+        );
+        let status = s.realtime_status(d.thread).unwrap().unwrap();
+        assert_eq!(status.failure, Some(domains::tasks::RealtimeFailure::Clock));
+        assert!(!status.completed);
+        assert_eq!(status.consumed_ns, cost_ns);
+        if cost_ns == 0 {
+            assert_eq!(result, Err(Error::NotReady));
+            assert_eq!(s.active(CPU), Some(d));
+            assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + TURN));
+        } else {
+            assert_eq!(result, Ok(()));
+            assert_eq!(s.active(CPU), None);
+            assert_eq!(s.cpu_spent_ns(CPU), Ok(99 + 1_000));
+        }
+    }
 }
 
 #[test]
@@ -288,6 +386,72 @@ fn recovery_cannot_transfer_running_or_started_work_or_refund_a_returned_grant()
     assert_eq!(s.active(CPU), Some(d2));
     s.settle_dispatch(d2, 2, RunState::Exited, 10, false).unwrap();
     assert_eq!(s.cpu_spent_ns(CPU), Ok(7));
+}
+
+#[test]
+fn conflicting_stop_cannot_release_or_spend_a_prepaid_turn() {
+    for entered in [false, true] {
+        let mut s = candidate(CPU_BUDGET_NS - RESERVE);
+        let mut paired = None;
+        let d = completion_supply::dispatch(
+            &mut s, CPU, layout(), 1, NATIVE, HEADROOM, &mut paired,
+        ).unwrap().unwrap();
+        let r = paired.unwrap();
+        let stop = if entered { ExecutionStop::Returned } else { ExecutionStop::NotEntered };
+        s.confirm_dispatch_stopped(r, |_| Ok(stop)).unwrap();
+        if entered {
+            assert_eq!(completion_supply::cancel_prepayment(&mut s, d, paired), Err(Error::Conflict));
+        }
+        assert_eq!(
+            completion_supply::recover(&mut s, d, r, !entered, 4, 5),
+            Err(Error::Conflict),
+        );
+        let mut receipt = CompletionReceipt { actual_ns: 0, finished_ns: 0 };
+        assert_eq!(
+            completion_supply::settle(
+                &mut s, completion_supply::Stopped {
+                    dispatch: d, reservation: r, state: RunState::Runnable,
+                    entered: !entered, failed: true, cost_ns: 2, stopped_ns: 4,
+                }, layout(), || 5, || 1, &mut receipt,
+            ),
+            Err(Error::Conflict),
+        );
+        assert_eq!(s.active(CPU), Some(d));
+        assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + TURN));
+        completion_supply::recover(&mut s, d, r, entered, 4, 6).unwrap();
+        assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE));
+        s.settle_dispatch(d, if entered { 2 } else { 0 }, RunState::Exited, 6, entered).unwrap();
+        assert_eq!(s.cpu_spent_ns(CPU), Ok(if entered { 2 } else { 0 }));
+    }
+}
+
+#[test]
+fn invalid_stop_order_does_not_consume_the_only_completion_turn() {
+    let mut s = candidate(CPU_BUDGET_NS - RESERVE);
+    let mut paired = None;
+    let d = completion_supply::dispatch(
+        &mut s, CPU, layout(), 10, NATIVE, HEADROOM, &mut paired,
+    ).unwrap().unwrap();
+    let reservation = paired.unwrap();
+    for stopped_ns in [9, 21, 20] {
+        let mut receipt = CompletionReceipt { actual_ns: 0, finished_ns: 0 };
+        let pmu = Cell::new(1);
+        let result = completion_supply::settle(
+            &mut s, completion_supply::Stopped {
+                dispatch: d, reservation, state: RunState::Runnable,
+                entered: true, failed: false, cost_ns: 2, stopped_ns,
+            }, layout(), || 20, || cpu(&pmu, 3), &mut receipt,
+        );
+        if stopped_ns == 20 {
+            assert_eq!(result, Ok(()));
+            assert_eq!(s.cpu_spent_ns(CPU), Ok(5));
+        } else {
+            assert_eq!(result, Err(Error::Range));
+            // The stop remains known even though its timestamp is unusable.
+            assert_eq!(s.dispatch_stopped(d), Ok(true));
+            assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + TURN));
+        }
+    }
 }
 
 #[test]
@@ -475,15 +639,19 @@ class CompletionSupplyNativeTests(unittest.TestCase):
             for case in (
                 "candidate_profile_prepays_and_settles_business_then_measured_completion",
                 "default_full_ninety_ms_promise_has_no_room_for_completion_reserve",
+                "paired_realtime_deadline_bounds_on_cpu0_and_worker",
                 "admitted_rt_contract_charges_completion_without_funding_another_job",
                 "proven_not_entered_paired_grant_settles_zero_business_and_paid_completion",
                 "entered_paired_grant_with_unknown_zero_cost_keeps_its_reservation",
+                "unknown_rt_cost_retains_the_original_pair_and_never_revives_the_job",
                 "a_late_gate_or_preemption_does_not_add_wall_delay_to_either_cpu_debit",
                 "business_and_service_overruns_observe_distinct_recovery_boundaries",
                 "repeated_full_service_turns_defer_only_fresh_work_until_refill",
                 "short_window_tail_never_starts_a_paired_grant",
                 "recovery_cannot_transfer_running_or_started_work_or_refund_a_returned_grant",
                 "short_job_tail_cancels_both_debits_before_entry_with_no_reissue",
+                "conflicting_stop_cannot_release_or_spend_a_prepaid_turn",
+                "invalid_stop_order_does_not_consume_the_only_completion_turn",
             ):
                 self.assertIn(case + " ... ok", ran.stdout)
             print(ran.stdout, flush=True)
@@ -508,7 +676,12 @@ class CompletionSupplyNativeTests(unittest.TestCase):
         self.assertIn("completion_supply::settle(", settlement)
         self.assertIn("completion_supply::recover(", settlement)
         self.assertIn("realtime::settled(", settlement)
-        self.assertRegex(business, r"\bcost\s*\.\s*checked_add\(receipt\.completion_ns\)")
+        root_turn = block(business, "fn root_turn(")
+        self.assertRegex(
+            root_turn,
+            r"let cost = cost\s*\.\s*checked_add\(receipt\.completion_ns\)"
+            r"\s*\.ok_or\(Error::Clock\)\?;",
+        )
         self.assertIn("completion_supply::admission_budget_ns(budget_ns)", business)
         self.assertIn("pub(super) const fn admission_budget_ns", module)
         self.assertIn("pub(super) const fn admission_reserve_ns", module)

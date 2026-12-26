@@ -10,6 +10,7 @@ pub mod events;
 pub mod model_cache;
 pub mod output_object;
 mod ownership;
+pub mod versions;
 pub mod workspace;
 #[rustfmt::skip]
 mod weights;
@@ -903,15 +904,23 @@ impl FileSystem {
         let end = offset + count;
         let old = self.nodes[i].len;
         let next = self.admit(false, end.saturating_sub(old))?;
-        let n = &mut self.nodes[i];
-        if offset > old {
-            n.data[old..offset].fill(0);
-        }
-        n.data[offset..end].copy_from_slice(&data[..count]);
-        n.len = old.max(end);
+        self.write_admitted(i, offset, &data[..count]);
         self.changed(next);
         self.record_change(i, events::Action::Modify, 0);
         Ok(count)
+    }
+
+    // The exclusive owner has already qualified the inode, bounded the
+    // range and reserved growth for the whole revision.
+    fn write_admitted(&mut self, i: usize, offset: usize, data: &[u8]) {
+        let n = &mut self.nodes[i];
+        let old = n.len;
+        let end = offset + data.len();
+        if offset > old {
+            n.data[old..offset].fill(0);
+        }
+        n.data[offset..end].copy_from_slice(data);
+        n.len = old.max(end);
     }
     /// Raw metadata mechanism; the POSIX adapter checks caller ownership.
     pub fn set_mode(&mut self, p: Path, mode: u16) -> Result<(), Error> {

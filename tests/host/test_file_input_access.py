@@ -9,7 +9,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from doctor import RUST_BIN, env
-from test_governance_billing_priority import function
+if __package__:
+    from .test_governance_billing_priority import function
+else:
+    from test_governance_billing_priority import function
 
 
 class FileInputAccess(unittest.TestCase):
@@ -17,11 +20,14 @@ class FileInputAccess(unittest.TestCase):
         memory = (ROOT / 'kernel/src/runtime/tasks/domain_tasks/memory.rs').read_text()
         files = (ROOT / 'kernel/src/runtime/files/domain_file_abi.rs').read_text()
         template = (ROOT / 'tests/host/file_input_access_harness.rs').read_text()
-        signatures = ['pub(crate) struct UserMemoryAccess', "impl UserMemoryAccess<'_>",
+        signatures = ['pub(crate) struct UserMemoryAccess', "impl UserMemoryAccess<'_>", 'impl State {',
                       'pub(crate) fn with_user_memory', 'pub(super) fn frame_ptr(',
-                      'pub(super) fn fault_page(', 'fn code_frame(', 'pub(super) fn prepare(',
-                      'pub(super) fn copy_from(', 'pub(super) fn copy_to(',
+                      'pub(super) fn fault_page(', 'fn code_frame(', 'fn copy_end(',
+                      'fn frame_owner(', 'fn frame_error(', 'fn direct_data_frame(',
+                      'fn direct_leaf(', "impl MemoryBackend for Pages<'_>",
                       'pub fn copyin(', 'pub fn copyout(']
+        template = template.replace('// POOL', function(memory, 'fn frames('))
+        template = template.replace('// ACCESS', function(memory, 'enum Access {'))
         template = template.replace('// MEMORY_BODIES', '\n'.join(
             function(memory, signature) for signature in signatures))
         template = template.replace('// FILE_BODIES', '\n'.join(
@@ -31,11 +37,14 @@ class FileInputAccess(unittest.TestCase):
             directory = Path(temporary)
             (directory / 'Cargo.toml').write_text(
                 '[package]\nname="file-input-access"\nversion="0.1.0"\nedition="2024"\n'
-                '[lib]\npath="harness.rs"\n[dependencies]\ncyxia-prototype={path='
-                + json.dumps(str(ROOT / 'crates/prototype')) + '}\n[workspace]\n')
-            command = [str(RUST_BIN / 'cargo'), 'test', '--offline',
+                '[lib]\npath="harness.rs"\n[dependencies]\n'
+                + ''.join('cyxia-' + name + '={path=' + json.dumps(str(ROOT / 'crates' / name))
+                          + '}\n' for name in ('prototype', 'kernel-core', 'contracts', 'arch-aarch64'))
+                + '[workspace]\n')
+            command = [str(RUST_BIN / 'cargo'), 'test', '--offline', '-j1',
                 '--manifest-path', str(directory / 'Cargo.toml'), '--target-dir',
-                str(ROOT / 'target/host-file-input-access'), '--', '--test-threads=1']
+                env().get('CARGO_TARGET_DIR', str(ROOT / 'target/host-file-input-access')),
+                '--', '--test-threads=1']
             # Reintroduce either former sequence of independent acquisitions.
             # Each mutation must fail its named behavior before actual source
             # is accepted; a merely absent new API is not the only RED signal.
@@ -54,7 +63,7 @@ class FileInputAccess(unittest.TestCase):
                     mutated = mutated.replace(body, body.replace(before, after))
                 (directory / 'harness.rs').write_text(mutated)
                 result = subprocess.run(command, cwd=ROOT, env=env(), capture_output=True,
-                                        text=True, timeout=120)
+                                        text=True, timeout=300)
                 output = result.stdout + result.stderr
                 if failure:
                     self.assertNotEqual(result.returncode, 0, output)

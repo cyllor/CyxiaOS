@@ -1,6 +1,22 @@
 //! Permission changes retain backing and original request identity across BBM.
 use super::*;
 
+impl Mapping {
+    // A shared frame on a MAP_PRIVATE lease is a pristine snapshot. Leave
+    // the leaf invalid on upgrade. Its next access faults in a private copy
+    // under the same versioned lease, admission checks and page budget.
+    fn protected(self, protection: Protection, lease: Option<MappingLease>) -> Option<Self> {
+        if self.shared && protection.writable() && lease.is_some_and(|lease| !lease.shared()) {
+            return None;
+        }
+        Some(Self {
+            present: protection.readable(),
+            write: protection.writable(),
+            ..self
+        })
+    }
+}
+
 impl Vm<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn protect_owned(
@@ -129,17 +145,13 @@ impl Vm<'_> {
         {
             let mapping = self.states.get(slot, offset).unwrap().mapping().unwrap();
             if mapping.present {
-                let next = Mapping {
-                    present: protection.readable(),
-                    write: protection.writable(),
-                    ..mapping
-                };
+                let next = mapping.protected(protection, *self.regions.backing(slot));
                 requests[n] = Some(TransitionRequest {
                     address_space_id: self.subject().id,
                     address_space_generation: self.header.owner_binding.asid_generation(),
                     va: self.header.base + (region.start() + offset) * PAGE as u64,
                     old_pte: managed(mapping.descriptor())?,
-                    proposed_pte: managed(next.descriptor())?,
+                    proposed_pte: managed(next.map_or(Ok(0), Mapping::descriptor))?,
                 });
             }
         }
@@ -328,6 +340,19 @@ impl Vm<'_> {
         }
         let slot = pending.receipt.region;
         let region = self.regions[slot].ok_or(Errno::Stale)?;
+        // Only the bounded private VM has a qualified RAM slot. Shared,
+        // fork/JIT-capable and extended-owner profiles retain residency.
+        #[cfg(feature = "v040-cold-anon")]
+        let allow_cold = !cfg!(feature = "v0303-native-owner-trial")
+            && pending.protection == Protection::None
+            && self.regions.backing(slot).is_none()
+            && self.header.cold.ram_available()
+            && self
+                .preflight_budget(VmUsage {
+                    committed_pages: 1,
+                    ..VmUsage::ZERO
+                })
+                .is_ok();
         let may_make = managed(with_business_ledger(|ledger| {
             with_transitions(|transitions| {
                 // Check the whole batch before any make, pin release or finish.
@@ -388,14 +413,18 @@ impl Vm<'_> {
                     .filter_map(|(n, p)| p.map(|p| (n, p)))
                 {
                     let previous = self.states.get(slot, offset).unwrap().mapping().unwrap();
-                    let mapping = Mapping {
-                        present: protection.readable(),
-                        write: protection.writable(),
-                        ..previous
+                    let next = previous.protected(protection, *self.regions.backing(slot));
+                    #[cfg(feature = "v040-cold-anon")]
+                    let cold_target = if may_make && allow_cold {
+                        self.try_cold_write(ledger, &pending, offset, previous)
+                    } else {
+                        None
                     };
+                    #[cfg(feature = "v040-cold-anon")]
+                    let next = next.filter(|_| cold_target.is_none());
                     self.tables
                         .with_leaf(ledger, region.start() + offset, |ledger, entry| {
-                            if mapping.present {
+                            if let Some(mapping) = next.filter(|mapping| mapping.present) {
                                 publish_leaf(entry, mapping, self.asid())?;
                             } else if entry.read() != 0 {
                                 return Err(SvcError::Conflict);
@@ -415,11 +444,40 @@ impl Vm<'_> {
                                     )?;
                                 }
                             }
-                            ledger.release_ref(mapping.frame.handle, Reference::Pin, |_| Ok(()))?;
+                            if next.is_none() {
+                                ledger.release_ref(
+                                    previous.frame.handle,
+                                    Reference::Mapping,
+                                    |pa| {
+                                        if pa != previous.frame.address {
+                                            return Err(SvcError::Stale);
+                                        }
+                                        Ok(())
+                                    },
+                                )?;
+                            }
+                            ledger.release_ref(
+                                previous.frame.handle,
+                                Reference::Pin,
+                                |_| Ok(()),
+                            )?;
                             Ok(())
                         })
                         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-                    self.states.get_mut(slot, offset).unwrap().set_mapping(Some(mapping));
+                    let state = self.states.get_mut(slot, offset).unwrap();
+                    state.set_mapping(next);
+                    #[cfg(feature = "v040-cold-anon")]
+                    if let Some(target) = cold_target {
+                        state.hold_reserved(target, &mut self.header.pending_frames);
+                        state.reserved_committed = false;
+                        // The old leaf, mapping and pin are all gone. Keep
+                        // the new target charged across later refaults.
+                        reclaim(ledger, previous.frame).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+                        self.header.cold.publish();
+                    }
+                    if next.is_none() && !state.has_reserved() {
+                        self.states.remove(slot, offset);
+                    }
                 }
                 if let Some(lease) = (*self.regions.backing(slot)) {
                     self.header

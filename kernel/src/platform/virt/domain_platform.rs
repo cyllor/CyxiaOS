@@ -140,15 +140,23 @@ pub fn now_ns() -> u64 {
         .min(u128::from(u64::MAX)) as u64
 }
 fn ticks_from_ns(ns: u64) -> Result<u64, Error> {
-    u64::try_from((u128::from(ns) * u128::from(timer::frequency())).div_ceil(1_000_000_000))
-        .map_err(|_| Error::Overflow)
+    let frequency = timer::frequency();
+    if frequency == 0 {
+        return Err(Error::Format);
+    }
+    let ticks = (u128::from(ns) * u128::from(frequency)).div_ceil(1_000_000_000);
+    // MAX is reserved for an empty ARMED_TICKS slot.
+    if ticks >= u128::from(u64::MAX) {
+        return Err(Error::Overflow);
+    }
+    Ok(ticks as u64)
 }
 pub fn init(info: &BootInfo) -> Result<(), Error> {
     owner();
     if READY.load(Ordering::Acquire) {
         return Err(Error::Exists);
     }
-    if info.virtio_count > info.virtio.len() {
+    if timer::frequency() == 0 || info.virtio_count > info.virtio.len() {
         return Err(Error::Format);
     }
     let mut count = 0;
@@ -504,12 +512,7 @@ fn refresh_deadline() {
         .min()
         .unwrap_or(u64::MAX);
     NEXT_TIMER.store(next, Ordering::Release);
-    let (enabled, current): (u64, u64);
-    unsafe {
-        core::arch::asm!("mrs {}, cntp_ctl_el0", out(reg) enabled, options(nostack, preserves_flags));
-        core::arch::asm!("mrs {}, cntp_cval_el0", out(reg) current, options(nostack, preserves_flags));
-    }
-    if enabled & 1 != 0 && next < current {
+    if timer::active_deadline().is_some_and(|current| next < current) {
         unsafe {
             timer::arm(next);
         }

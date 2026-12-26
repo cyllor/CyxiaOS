@@ -202,6 +202,153 @@ fn retire_first(o: &mut Owner) -> cyxia_kernel_core::control_plane::d05_owner_v0
 }
 
 #[test]
+fn d05_restarted_batch_cannot_inherit_a_retired_batch_token() {
+    let mut old = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+    let previous = retire_first(&mut old);
+    for (boot, executor, endpoint) in [
+        (2, 1, EP),
+        (1, 2, EP),
+        (
+            1,
+            1,
+            Endpoint {
+                generation: 5,
+                ..EP
+            },
+        ),
+        (1, 1, Endpoint { id: 10, ..EP }),
+        (
+            1,
+            1,
+            Endpoint {
+                receiver: Identity { generation: 4, ..R },
+                ..EP
+            },
+        ),
+    ] {
+        let receiver = endpoint.receiver;
+        let mut owner = Box::new(Owner::bind(boot, executor, endpoint, S, |_, _| Ok(())).unwrap());
+        owner.send(S, 1, b"fresh", 1, || Ok(())).unwrap();
+        let current = owner.start_batch(2).unwrap().unwrap();
+        assert_eq!(
+            owner.reserve(previous, receiver, 1, 3, || Ok(()), || Ok(())),
+            Err(OwnerError::Stale)
+        );
+        let ticket = owner
+            .reserve(current, receiver, 1, 4, || Ok(()), || Ok(()))
+            .unwrap();
+        owner.finish_copy(current, ticket, 5, |_| Ok(())).unwrap();
+        assert_eq!(
+            owner.ack(
+                previous,
+                receiver,
+                1,
+                6,
+                || Ok(()),
+                || panic!("old batch credit")
+            ),
+            Err(OwnerError::Stale)
+        );
+        owner
+            .ack(current, receiver, 1, 7, || Ok(()), || Ok(()))
+            .unwrap();
+        assert_eq!(owner.end_batch(current, 8), Ok(1));
+        assert_eq!(
+            owner.ack(previous, receiver, 1, 9, || Ok(()), || panic!("old replay")),
+            Err(OwnerError::Stale)
+        );
+        owner
+            .ack(current, receiver, 1, 10, || Ok(()), || panic!("duplicate"))
+            .unwrap();
+    }
+}
+
+#[test]
+fn d05_idle_batch_requires_verified_stop_before_fifo_handoff_or_drain() {
+    for queued in [false, true] {
+        let mut owner = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+        owner.send(S, 1, b"first", 1, || Ok(())).unwrap();
+        let batch = owner.start_batch(2).unwrap().unwrap();
+        let ticket = owner.reserve(batch, R, 1, 3, || Ok(()), || Ok(())).unwrap();
+        owner.finish_copy(batch, ticket, 4, |_| Ok(())).unwrap();
+        owner.ack(batch, R, 1, 5, || Ok(()), || Ok(())).unwrap();
+        if queued {
+            owner.send(S, 2, b"second", 6, || Ok(())).unwrap();
+        }
+        owner.fence();
+        assert!(!owner.drained());
+        assert_eq!(
+            owner.recover_idle_batch(|| Err(OwnerError::Denied)),
+            Err(OwnerError::Denied)
+        );
+        assert_eq!(
+            owner.recover_head(|_| panic!("no stop proof")),
+            Err(OwnerError::Busy)
+        );
+        owner.recover_idle_batch(|| Ok(())).unwrap();
+        if queued {
+            assert_eq!(
+                owner.recover_head(|_| Err(RpcError::Busy)),
+                Err(OwnerError::Busy)
+            );
+            assert!(!owner.drained());
+            owner
+                .recover_head(|m| {
+                    assert_eq!(m.request_id(), 2);
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert!(owner.drained());
+    }
+}
+
+#[test]
+fn d05_failed_handoff_preserves_original_ticket_and_ordered_backlog() {
+    for copied in [false, true] {
+        let mut owner = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
+        for id in 1..=32 {
+            owner.send(S, id, &id.to_le_bytes(), id, || Ok(())).unwrap();
+        }
+        let batch = owner.start_batch(33).unwrap().unwrap();
+        let ticket = owner
+            .reserve(batch, R, 1, 34, || Ok(()), || Ok(()))
+            .unwrap();
+        if copied {
+            owner.finish_copy(batch, ticket, 35, |_| Ok(())).unwrap();
+            owner.send(S, 33, b"tail", 36, || Ok(())).unwrap();
+        }
+        owner.fence();
+        assert_eq!(
+            owner.recover_receive(|_, _| Err(RpcError::Busy)),
+            Err(OwnerError::Busy)
+        );
+        assert_eq!(owner.recover_idle_batch(|| panic!()), Err(OwnerError::Busy));
+        assert_eq!(owner.recover_head(|_| panic!()), Err(OwnerError::Busy));
+        assert_eq!(owner.pending(), 32);
+        owner
+            .recover_receive(|retained, done| {
+                assert_eq!((retained, done), (ticket, copied));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            owner.recover_receive(|_, _| panic!()),
+            Err(OwnerError::Stale)
+        );
+        for index in 1..=32 {
+            owner
+                .recover_head(|m| {
+                    assert_eq!(m.request_id(), index + u64::from(copied));
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert!(owner.drained());
+    }
+}
+
+#[test]
 fn d05_retired_ack_after_empty_batch_is_idempotent() {
     let mut o = Box::new(Owner::bind(1, 1, EP, S, |_, _| Ok(())).unwrap());
     let old = retire_first(&mut o);

@@ -1,4 +1,4 @@
-//! Opt-in F12 service-window gate for ordinary scheduler admission and
+//! Opt-in F12 service-window gate for scheduler admission and
 //! lifecycle accounting.
 //!
 //! The pure `WindowLedger` owns the window identity, supply quality and the
@@ -17,43 +17,49 @@
 //! explicit deficit). `cancel_unstarted` returns that dispatch's unused
 //! active reservation to `P`; `remove` cancels the thread's still-unconsumed
 //! promise (`P→F`) without erasing `S`. `resize_dispatch` shifts only the
-//! active reservation by the same delta. A thread is ordinary when
-//! `Thread::realtime` is None: RT admission and RT dispatch/settlement keep
-//! their independent contract and do not consult this ledger.
+//! active reservation by the same delta. The scope is fixed at construction.
+//! `new_with_window_ledger` covers ordinary threads on a dedicated supply.
+//! `new_with_shared_window_ledger` covers ordinary and periodic parents, plus
+//! their separately prepaid completion intervals and control turns on the
+//! same supply. Periodic
+//! jobs still obey their own Q, D and releases. A new job never refills the
+//! thread's physical promise. The two checks do not mint two spendable grants.
 //!
 //! No number is created here: `WindowKey`, `WindowSupply`, `C_W^lo` and
 //! `R_close` all come from the caller's ledger. The default constructors and
 //! the signed_business default profile never attach a window. This is not the
 //! complete F12 ledger: deficit-driven supply revision, quarantine of
 //! unconsumed active capacity and an automatic scheduler rollover are not
-//! applied to the attached ledger yet. Only ordinary (non-RT) threads are in
-//! scope; RT keeps its independent contract.
+//! applied to the attached ledger yet.
+//!
+//! Dispatch intersects the scheduler period with the attached supply window.
+//! Expiry prevents a new activation or enlargement; it does not retire any
+//! old promise or prevent an eventual refund or measured settlement.
 //!
 //! `WindowLedger<1>` holds a single caller-chosen `[start,end)` account. The
 //! adapter can move to a caller-supplied successor window through
 //! [`WindowAdmission::rotate`] / [`Scheduler::rotate_window_ledger`] only at a
-//! quiescent boundary: the old window has ended, no ordinary thread remains
+//! quiescent boundary: the old window has ended, no thread remains
 //! and every old `U` obligation is settled or cancelled. The complete old
 //! ledger stays intact (including its `S` and `deficit`) in the returned
-//! [`SealedWindow`]; it is never folded into the successor's supply. An
-//! outstanding `U` is refused rather than dropped or carried implicitly: a
-//! real carried debt needs a multi-window ledger with `carry_debt`, which this
-//! one-window adapter does not create.
+//! [`SealedWindow`]. For late intervals without a split CPU sample, the
+//! next guaranteed lower bound excludes possible overlap. An
+//! outstanding `U` is refused by rotation. [`Scheduler::carry_window_promises`]
+//! can transfer P and a prepaid service begun wholly in the successor after
+//! the original business stopped and settled. Unproven work stays fenced.
 //!
-//! **Still not attached to the signed business scheduler.** The signed
-//! scheduler is boot-long and rolls its per-window budgets and per-thread
-//! `spent`; there is no real F09/F01/F10 supply-and-window source and no
-//! per-window thread-promise mapping. Do not wire this gate into the signed
-//! `SCHEDULER` until those exist.
+//! The opt-in signed owner calls [`Scheduler::publish_shared_window`]
+//! before releasing its staged gates and for each complete renewal.
+//! It must authenticate the supply and clock separately from the budget.
 
-use super::{Error, MAX_THREADS, Scheduler, SchedulingProfile};
+use super::{Error, MAX_THREADS, ObjectKey, Scheduler, SchedulingProfile};
 use cyxia_contracts::task_capacity::TaskCapacity;
 use cyxia_kernel_core::v0302::budget::window_ledger::{
-    WindowAccount, WindowError, WindowKey, WindowLedger,
+    SupplyQuality, WindowAccount, WindowError, WindowKey, WindowLedger,
 };
 
 /// One caller-supplied window account used as an additional admission gate
-/// and for the ordinary-thread lifecycle accounting.
+/// and for lifecycle accounting within its declared scope.
 ///
 /// The `WindowLedger<1>` must already have this exact key registered. The
 /// scheduler never registers a window or supplies a quality or capacity value.
@@ -68,6 +74,11 @@ pub struct WindowAdmission {
     // and removal move exactly the amount that this thread owns, never
     // another thread's promise and never the whole per-CPU quota.
     committed: [u64; MAX_THREADS],
+    shared: bool,
+    // A CPU sample has no split at the supply boundary. Charge it once
+    // to its grant and exclude its maximum overlap from the next lower
+    // bound, even if physical budgets roll on a different time scale.
+    successor_overlap_ns: u64,
 }
 
 /// The retired window returned by [`WindowAdmission::rotate`].
@@ -78,6 +89,7 @@ pub struct WindowAdmission {
 pub struct SealedWindow {
     key: WindowKey,
     ledger: WindowLedger<1>,
+    successor_overlap_ns: u64,
 }
 
 impl SealedWindow {
@@ -100,6 +112,12 @@ impl SealedWindow {
     pub fn consumed(&self) -> u64 {
         self.account().map_or(0, WindowAccount::consumed)
     }
+
+    /// Conservative exclusion from the successor's certified lower bound.
+    /// Already included in this window's S. Never a second CPU measurement.
+    pub const fn successor_overlap_ns(&self) -> u64 {
+        self.successor_overlap_ns
+    }
 }
 
 impl WindowAdmission {
@@ -113,7 +131,157 @@ impl WindowAdmission {
             key,
             ledger,
             committed: [0; MAX_THREADS],
+            shared: false,
+            successor_overlap_ns: 0,
         })
+    }
+
+    /// An ordinary-only ledger represents an independent physical partition.
+    /// The shared mode cannot be toggled after construction or at rollover.
+    pub(super) fn covers(&self, ordinary: bool) -> bool {
+        ordinary || self.shared
+    }
+
+    /// Startup may follow staging by more than one supply window. Require
+    /// the very same thread's original coverage at the publication point.
+    pub(super) fn validate_activation(&self, slot: usize, now: u64) -> Result<(), Error> {
+        if !self.shared {
+            return Ok(());
+        }
+        if now < self.key.start_ns || now >= self.key.end_ns || self.committed[slot] == 0 {
+            return Err(Error::NotReady);
+        }
+        if self.committed[slot] > self.key.end_ns - now {
+            return Err(Error::Budget);
+        }
+        self.check_demand()
+    }
+
+    fn check_demand(&self) -> Result<(), Error> {
+        let account = self.account().ok_or(Error::NotReady)?;
+        let supply = account.supply();
+        if supply.quality != SupplyQuality::Guaranteed {
+            return Err(Error::NotReady);
+        }
+        if account
+            .consumed()
+            .checked_add(account.unconsumed())
+            .ok_or(Error::Budget)?
+            > supply.guaranteed_lower
+        {
+            return Err(Error::Budget);
+        }
+        Ok(())
+    }
+
+    /// Protect service independently of the parents already in P or A.
+    fn reserve_service(&mut self, amount: u64) -> Result<bool, Error> {
+        let mut next = self.ledger.clone();
+        match next.admit(self.key, amount).map_err(map_window_error) {
+            Ok(()) => {}
+            Err(Error::Budget) => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        next.activate(self.key, amount).map_err(map_window_error)?;
+        self.ledger = next;
+        Ok(true)
+    }
+
+    pub(super) fn reserve_control(
+        &mut self,
+        now: u64,
+        envelope: u64,
+        minimum: u64,
+        amount: u64,
+    ) -> Result<bool, Error> {
+        if !self.shared {
+            return Ok(true);
+        }
+        if now < self.key.start_ns
+            || envelope > self.key.end_ns.saturating_sub(now).saturating_sub(minimum)
+        {
+            return Ok(false);
+        }
+        self.reserve_service(amount)
+    }
+
+    /// Check the supplied interval before a physical roll could change the
+    /// CPU's window and drop evidence on a rejected receipt.
+    pub(super) fn accepts_control_start(&self, started: u64) -> bool {
+        !self.shared || (self.key.start_ns..self.key.end_ns).contains(&started)
+    }
+
+    /// An independent control owner has already run. Record the full cost
+    /// before signalling an overdraft, including when supply is unknown.
+    pub(super) fn record_control(&mut self, actual: u64, through: u64) -> Result<bool, Error> {
+        if !self.shared || actual == 0 {
+            return Ok(false);
+        }
+        self.ledger
+            .charge_overrun(self.key, actual)
+            .map_err(map_window_error)?;
+        self.note_overlap(through, actual);
+        Ok(self.check_demand().is_err())
+    }
+
+    fn note_overlap(&mut self, through: u64, actual: u64) {
+        if through >= self.key.end_ns {
+            // Disjoint receipts have already passed checked addition to S.
+            self.successor_overlap_ns = self.successor_overlap_ns.saturating_add(actual);
+        }
+    }
+
+    /// Issue both debits or neither. A completion is extra CPU supply. It
+    /// cannot be borrowed from any parent's unspent promise, including the
+    /// parent of this particular dispatch.
+    pub(super) fn activate_pair(
+        &mut self,
+        slot: usize,
+        business: u64,
+        completion: u64,
+    ) -> Result<bool, Error> {
+        if !self.shared || completion == 0 {
+            self.activate_dispatch(slot, business)?;
+            return Ok(true);
+        }
+        let mut next = self.clone();
+        if !next.reserve_service(completion)? {
+            return Ok(false);
+        }
+        next.activate_dispatch(slot, business)?;
+        *self = next;
+        Ok(true)
+    }
+
+    /// The scheduler validates the exact CompletionReservation or ControlCredit.
+    /// For a paired turn only a proven cancellation can use a zero debit.
+    pub(super) fn finish_service(
+        &mut self,
+        reserved: u64,
+        actual: u64,
+        through: u64,
+    ) -> Result<(), Error> {
+        if !self.shared {
+            return Ok(());
+        }
+        let mut next = self.ledger.clone();
+        let used = actual.min(reserved);
+        if used != 0 {
+            next.consume(self.key, used).map_err(map_window_error)?;
+            next.complete(self.key, used).map_err(map_window_error)?;
+        }
+        if used < reserved {
+            let unused = reserved - used;
+            next.release_active_unconsumed(self.key, unused)
+                .map_err(map_window_error)?;
+            next.cancel(self.key, unused).map_err(map_window_error)?;
+        } else if actual > reserved {
+            next.charge_overrun(self.key, actual - reserved)
+                .map_err(map_window_error)?;
+        }
+        self.ledger = next;
+        self.note_overlap(through, actual);
+        Ok(())
     }
 
     /// The exact window identity this gate consults.
@@ -141,6 +309,11 @@ impl WindowAdmission {
         if now < self.key.start_ns || now >= self.key.end_ns {
             return Err(Error::NotReady);
         }
+        // Match the handoff bound for a serial parent. Even a pooled
+        // lower bound cannot give one thread concurrent execution.
+        if self.shared && new > self.key.end_ns - now {
+            return Err(Error::Budget);
+        }
         match self.committed.get(slot) {
             Some(0) => {}
             Some(_) => return Err(Error::Conflict),
@@ -151,7 +324,29 @@ impl WindowAdmission {
         Ok(())
     }
 
-    /// `P→A`: the ordinary dispatch of `slot` starts `amount` of its promise.
+    /// A rolled scheduler period does not renew this supply or its promises.
+    pub(super) fn remaining_promise(&self, slot: usize) -> u64 {
+        self.committed[slot]
+    }
+
+    /// Intersect both the wall deadline and the thread's own credit.
+    /// An execution envelope that cannot fit leaves no time for a grant.
+    pub(super) fn dispatch_bounds(
+        &self,
+        slot: usize,
+        now: u64,
+        aligned_end: u64,
+        headroom_ns: u64,
+        maximum_ns: u64,
+    ) -> (u64, u64) {
+        let end = aligned_end.min(self.key.end_ns);
+        if now < self.key.start_ns || now >= end || end - now < headroom_ns {
+            return (now, 0);
+        }
+        (end, maximum_ns.min(self.remaining_promise(slot)))
+    }
+
+    /// `P→A`: the dispatch of `slot` starts `amount` of its promise.
     ///
     /// The caller has already passed every scheduler admission check. The
     /// ledger then checks its own promised aggregate; the per-slot
@@ -167,23 +362,23 @@ impl WindowAdmission {
             .map_err(map_window_error)
     }
 
-    /// Settle one ordinary dispatch: consume and retire the measured part,
+    /// Settle one tracked dispatch: consume and retire the measured part,
     /// return the unused active remainder to `P`, and record any measured
     /// overrun above the thread's whole admitted promise in `S`.
     ///
-    /// The whole transition runs on a copy first, so a refused model step
-    /// cannot leave a half-moved account behind. `reserved` is the exact
-    /// dispatch reservation (`Dispatch::reserved_ns`, after any resize).
+    /// Stage the whole transition on a copy, returned only on success.
+    /// `reserved` is the exact dispatch reservation after any resize.
     pub(super) fn settle_dispatch(
-        &mut self,
+        &self,
         slot: usize,
         reserved: u64,
         actual: u64,
-    ) -> Result<(), Error> {
+        through: u64,
+    ) -> Result<Self, Error> {
         let mut next = self.clone();
         next.settle_dispatch_inner(slot, reserved, actual)?;
-        *self = next;
-        Ok(())
+        next.note_overlap(through, actual);
+        Ok(next)
     }
 
     fn settle_dispatch_inner(
@@ -240,12 +435,18 @@ impl WindowAdmission {
         slot: usize,
         old_reserved: u64,
         new_reserved: u64,
+        now: u64,
     ) -> Result<(), Error> {
         let committed = *self.committed.get(slot).ok_or(Error::Range)?;
         if old_reserved > committed || new_reserved > committed {
             return Err(Error::Conflict);
         }
         if new_reserved > old_reserved {
+            // As with the scheduler's peer-minimum check, do not assume
+            // any of the active grant has already executed.
+            if new_reserved > self.key.end_ns.saturating_sub(now) {
+                return Err(Error::Budget);
+            }
             self.ledger
                 .activate(self.key, new_reserved - old_reserved)
                 .map_err(map_window_error)
@@ -310,23 +511,10 @@ impl WindowAdmission {
     pub fn rotate(
         &mut self,
         next_key: WindowKey,
-        next_ledger: WindowLedger<1>,
+        mut next_ledger: WindowLedger<1>,
         now: u64,
     ) -> Result<SealedWindow, Error> {
-        next_key.validate().map_err(map_window_error)?;
-        if next_key.window_id == self.key.window_id
-            || next_key.start_ns != self.key.end_ns
-            || next_key.clock_ref != self.key.clock_ref
-            || next_key.clock_generation != self.key.clock_generation
-            || next_key.domain != self.key.domain
-            || next_key.class != self.key.class
-            || next_key.ancestor != self.key.ancestor
-        {
-            return Err(Error::Conflict);
-        }
-        if now < self.key.end_ns || now < next_key.start_ns || now >= next_key.end_ns {
-            return Err(Error::NotReady);
-        }
+        self.prepare_successor(next_key, &mut next_ledger, now)?;
         let old = self.account().ok_or(Error::NotReady)?;
         if self.committed.iter().any(|&amount| amount != 0)
             || old.unconsumed() != 0
@@ -338,26 +526,55 @@ impl WindowAdmission {
         {
             return Err(Error::Busy);
         }
-        let new = next_ledger.account(next_key).ok_or(Error::NotReady)?;
-        if new.consumed() != 0
-            || new.unconsumed() != 0
-            || new.active_unconsumed() != 0
-            || new.carried_debt() != 0
-            || new.promised() != 0
-            || new.active() != 0
-            || new.custody() != 0
-            || new.admitted_new() != 0
-            || new.deficit() != 0
-        {
+        Ok(self.replace_window(next_key, next_ledger))
+    }
+
+    fn prepare_successor(
+        &self,
+        next_key: WindowKey,
+        next_ledger: &mut WindowLedger<1>,
+        now: u64,
+    ) -> Result<(), Error> {
+        next_key.validate().map_err(map_window_error)?;
+        if !next_key.follows(self.key) {
             return Err(Error::Conflict);
         }
+        if now < next_key.start_ns || now >= next_key.end_ns {
+            return Err(Error::NotReady);
+        }
+        let next = next_ledger.account(next_key).ok_or(Error::NotReady)?;
+        if !next.is_fresh() {
+            return Err(Error::Conflict);
+        }
+        // Scheduler::time requires now >= every settled finish sample.
+        // This adjacent window must contain now. Subtract the entire CPU
+        // sample when an earlier grant could have consumed time here.
+        // Preserve quality, the diagnostic upper bound and the old S.
+        if self.successor_overlap_ns != 0 {
+            let mut supply = next.supply();
+            supply.guaranteed_lower = supply
+                .guaranteed_lower
+                .saturating_sub(self.successor_overlap_ns);
+            next_ledger
+                .revise_supply(next_key, supply)
+                .map_err(map_window_error)?;
+        }
+        Ok(())
+    }
+
+    fn replace_window(
+        &mut self,
+        next_key: WindowKey,
+        next_ledger: WindowLedger<1>,
+    ) -> SealedWindow {
         let old_key = self.key;
         self.key = next_key;
         let old_ledger = core::mem::replace(&mut self.ledger, next_ledger);
-        Ok(SealedWindow {
+        SealedWindow {
             key: old_key,
             ledger: old_ledger,
-        })
+            successor_overlap_ns: core::mem::take(&mut self.successor_overlap_ns),
+        }
     }
 }
 
@@ -404,6 +621,24 @@ impl Scheduler {
         Ok(scheduler)
     }
 
+    /// Use one certified supply for all ordinary and periodic parents and
+    /// their paid completion turns. A caller must supply the *common* clock,
+    /// ancestor, domain, class and lower bound. Never pool disjoint supplies.
+    /// Like the dedicated constructor, this creates no clock or guarantee.
+    pub fn new_with_shared_window_ledger(
+        profile: SchedulingProfile,
+        key: WindowKey,
+        ledger: WindowLedger<1>,
+    ) -> Result<Self, Error> {
+        let mut scheduler = Self::new_with_window_ledger(profile, key, ledger)?;
+        scheduler
+            .window_admission
+            .as_mut()
+            .ok_or(Error::NotReady)?
+            .shared = true;
+        Ok(scheduler)
+    }
+
     /// Attach one window gate to a scheduler that has not admitted or spent
     /// anything yet.
     ///
@@ -428,7 +663,7 @@ impl Scheduler {
     /// Rotate the optional F12 window gate to a caller-supplied successor
     /// window at a quiescent boundary.
     ///
-    /// This is the only rollover path and it invents no `WindowKey` or
+    /// This empty rollover path invents no `WindowKey` or
     /// `C_W^lo`: the caller registers the successor key and its supply in
     /// `next_ledger` first. The old window must have ended, `now` must be
     /// inside the successor, and the scheduler must have no live thread,
@@ -436,12 +671,11 @@ impl Scheduler {
     /// `dispatch_cpus == 0`, `completion_slots == 0`). The attached window
     /// account must also expose no old obligation (see
     /// [`WindowAdmission::rotate`]). An outstanding old `U` is refused rather
-    /// than dropped or carried implicitly; a real cross-window carried debt
-    /// needs a multi-window ledger's `carry_debt` and a scheduler promise
-    /// mapping that this one-window adapter does not have.
+    /// than dropped or carried implicitly. Use [`Self::carry_window_promises`]
+    /// to move a complete set of inactive promises.
     ///
     /// On success the complete old ledger (its `S` included) is returned as a
-    /// [`SealedWindow`]. Default constructors and every signed path still
+    /// [`SealedWindow`]. Default constructors and the default signed path still
     /// leave the gate `None` and keep their old behavior.
     pub fn rotate_window_ledger(
         &mut self,
@@ -460,6 +694,219 @@ impl Scheduler {
             .as_mut()
             .ok_or(Error::NotReady)?
             .rotate(next_key, next_ledger, now)
+    }
+
+    /// Explicitly assign all remaining tracked promises to the next
+    /// window. The caller identifies each responsibility due there by its
+    /// exact live thread key. Amounts come only from the scheduler slots,
+    /// which stay bound to those incarnations across this operation.
+    /// A shared account may carry the original completion turn if business
+    /// has stopped and its exact debit is final, and the service interval
+    /// began in the successor. No profile budget, RT allowance, receipt,
+    /// dispatch identity or spent credit resets. Unknown work blocks handoff.
+    pub fn carry_window_promises(
+        &mut self,
+        expected: WindowKey,
+        next_key: WindowKey,
+        mut next_ledger: WindowLedger<1>,
+        owners: &[ObjectKey],
+        now: u64,
+    ) -> Result<SealedWindow, Error> {
+        self.time(now)?;
+        let window = self.window_admission.as_ref().ok_or(Error::NotReady)?;
+        if window.key != expected {
+            return Err(Error::Stale);
+        }
+        if self.dispatch_cpus != 0 || (!window.shared && self.completion_slots != 0) {
+            return Err(Error::Busy);
+        }
+        window.prepare_successor(next_key, &mut next_ledger, now)?;
+        if owners.is_empty() || owners.len() > MAX_THREADS {
+            return Err(Error::Range);
+        }
+        let mut seen = 0u64;
+        let mut total = 0u64;
+        let mut services = 0u64;
+        for &key in owners {
+            let slot = self.thread(key)?;
+            let bit = 1u64 << slot;
+            let promise = window.remaining_promise(slot);
+            if seen & bit != 0 || (promise == 0 && self.completion_slots & bit == 0) {
+                return Err(Error::Conflict);
+            }
+            let service = if self.completion_slots & bit != 0 {
+                // begin_completion requires a confirmed stop on the original
+                // CPU. Only settlement can retire business while retaining a
+                // started turn. Recheck the original reservation and owner.
+                let cpu = usize::from(self.threads[slot].ok_or(Error::Stale)?.spec.cpu);
+                let c = self.cpus.get(cpu).ok_or(Error::Stale)?;
+                let reservation = c.completion.ok_or(Error::Stale)?.reservation;
+                let (physical, debt) = self.completion_debt(reservation)?;
+                if physical != cpu || usize::from(debt.slot) != slot || debt.thread != key {
+                    return Err(Error::Stale);
+                }
+                if c.credit.is_some()
+                    || !debt
+                        .started_ns
+                        .is_some_and(|start| next_key.start_ns <= start && start <= now)
+                {
+                    return Err(Error::Busy);
+                }
+                reservation.reserved_ns
+            } else {
+                0
+            };
+            // A serial thread cannot consume more than the wall time left,
+            // even when a pooled lower bound would allow that amount.
+            if promise.checked_add(service).ok_or(Error::Budget)? > next_key.end_ns - now {
+                return Err(Error::Budget);
+            }
+            total = total.checked_add(promise).ok_or(Error::Budget)?;
+            services = services.checked_add(service).ok_or(Error::Budget)?;
+            seen |= bit;
+        }
+        if self.completion_slots & !seen != 0
+            || window
+                .committed
+                .iter()
+                .enumerate()
+                .any(|(slot, &amount)| amount != 0 && seen & (1u64 << slot) == 0)
+        {
+            return Err(Error::Conflict);
+        }
+        let old = window.account().ok_or(Error::NotReady)?;
+        if old.unconsumed() != total.checked_add(services).ok_or(Error::Budget)?
+            || old.active() != services
+            || old.custody() != 0
+        {
+            return Err(Error::Busy);
+        }
+        let window = self.window_admission.as_mut().ok_or(Error::NotReady)?;
+        window
+            .ledger
+            .transfer_outstanding(expected, &mut next_ledger, next_key, total, services)
+            .map_err(map_window_error)?;
+        Ok(window.replace_window(next_key, next_ledger))
+    }
+
+    /// Publish the complete staged roster or renew it at an aligned boundary.
+    /// The owner supplies a fresh guaranteed window for the same shared scope.
+    /// Staging can span many scheduler periods, but no grant may precede first
+    /// publication. Subtract late physical overlap before testing the whole
+    /// roster, including space for a separate completion turn on each root.
+    ///
+    /// Transfer outstanding P once. Only the difference up to each parent's
+    /// budget is a new promise. An active or unsettled service blocks renewal.
+    /// No changes to physical charges, release clocks or per-job RT budgets.
+    pub fn publish_shared_window(
+        &mut self,
+        expected: Option<WindowKey>,
+        key: WindowKey,
+        mut ledger: WindowLedger<1>,
+        now: u64,
+        completion_per_root: u64,
+    ) -> Result<Option<SealedWindow>, Error> {
+        self.time(now)?;
+        let period = self.profile.window_ns();
+        if !key.start_ns.is_multiple_of(period)
+            || key.start_ns.checked_add(period) != Some(key.end_ns)
+            || !(key.start_ns..key.end_ns).contains(&now)
+            || !ledger.account(key).is_some_and(|a| a.is_fresh())
+        {
+            return Err(Error::NotReady);
+        }
+        if self.occupied == 0
+            || self.dispatch_cpus != 0
+            || self.completion_slots != 0
+            || self
+                .cpus
+                .iter()
+                .any(|c| c.credit.is_some() || c.completion.is_some())
+            || self.domain.is_some()
+            || self.recovery.is_some()
+        {
+            return Err(Error::Busy);
+        }
+        if self.window_admission.as_ref().map(WindowAdmission::key) != expected {
+            return Err(Error::Stale);
+        }
+        let mut carried = 0u64;
+        // All fallible work is private to these candidates until commit.
+        let retired = match self.window_admission.as_ref() {
+            None => {
+                if self.sequence != 0
+                    || self.cpus.iter().any(|c| c.spent != 0 || c.carry_spent != 0)
+                {
+                    return Err(Error::Busy);
+                }
+                None
+            }
+            Some(old) => {
+                if !old.shared || old.ledger.ledger_id() == ledger.ledger_id() {
+                    return Err(Error::Conflict);
+                }
+                old.prepare_successor(key, &mut ledger, now)?;
+                let account = old.account().ok_or(Error::NotReady)?;
+                if account.active() != 0 || account.custody() != 0 {
+                    return Err(Error::Busy);
+                }
+                for (i, &amount) in old.committed.iter().enumerate() {
+                    if amount > self.threads[i].map_or(0, |t| t.spec.budget_ns) {
+                        return Err(Error::Conflict);
+                    }
+                    carried = carried.checked_add(amount).ok_or(Error::Budget)?;
+                }
+                if carried != account.unconsumed() {
+                    return Err(Error::Conflict);
+                }
+                let mut sealed = SealedWindow {
+                    key: old.key,
+                    ledger: old.ledger.clone(),
+                    successor_overlap_ns: old.successor_overlap_ns,
+                };
+                if carried != 0 {
+                    sealed
+                        .ledger
+                        .transfer_outstanding(old.key, &mut ledger, key, carried, 0)
+                        .map_err(map_window_error)?;
+                }
+                Some(sealed)
+            }
+        };
+        let mut next = WindowAdmission::new(key, ledger)?;
+        next.shared = true;
+        let mut total = 0u64;
+        let mut services = 0u64;
+        for i in super::indices(self.occupied) {
+            let budget = self.threads[i].ok_or(Error::Stale)?.spec.budget_ns;
+            if budget
+                .checked_add(completion_per_root)
+                .ok_or(Error::Budget)?
+                > key.end_ns - now
+            {
+                return Err(Error::Budget);
+            }
+            total = total.checked_add(budget).ok_or(Error::Budget)?;
+            services = services
+                .checked_add(completion_per_root)
+                .ok_or(Error::Budget)?;
+            next.committed[i] = budget;
+        }
+        let new = total.checked_sub(carried).ok_or(Error::Conflict)?;
+        if new != 0 {
+            next.ledger.admit(key, new).map_err(map_window_error)?;
+        }
+        // Check headroom without minting prepaid turns. Each actual turn
+        // still needs its own reserve under the same owner gate.
+        if services != 0 {
+            next.ledger
+                .clone()
+                .admit(key, services)
+                .map_err(map_window_error)?;
+        }
+        next.check_demand()?;
+        self.window_admission = Some(next);
+        Ok(retired)
     }
 
     /// Read-only view of the attached window gate, if any.

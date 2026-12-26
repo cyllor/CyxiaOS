@@ -1,12 +1,9 @@
-//! Candidate-only F01 HAL R7.10 pure model.
+//! Bounded F01 capability and topology queries.
 //!
-//! This is an unlinked, source-level candidate model for four F01 logical
-//! interfaces: `HAL.CapabilityQuery`, `HAL.EligibilityView`,
-//! `HAL.TopologyPublish` and `HAL.AIPathView`. It is **not** an F01
-//! implementation and is connected to no gate: no boot path, scheduler,
-//! dispatcher, syscall, device path or formal evidence registry calls it.
-//! The R7.10 design remains Proposed and runtime NOT_RUN. Compiling this
-//! module promotes no gate, adds no syscall number and issues no authority.
+//! AArch64 boot uses [`TopologyView`] to qualify the fixed set of signed
+//! context targets. VirtIO SPI admission uses [`TopologyPublisher`] to
+//! retire a routing view after GIC readback. Hardware observations, storage
+//! and live authority remain with the platform. AI views remain models.
 //!
 //! Modelled invariants:
 //!
@@ -20,7 +17,9 @@
 //!   [`TopologyPublisher`] advances that generation only monotonically, with
 //!   an expected-generation compare-and-set. Readers of an older view still
 //!   see its old facts, but the publisher refuses to turn that view into a
-//!   candidate set after a newer view was published.
+//!   candidate set after a newer view was published. Scoped readers can hold
+//!   one previous version. A failed replacement fences both CPU and AI
+//!   eligibility until the same owner verifies a newer observation.
 //! * [`TopologyView::eligibility`] intersects caller-required features with
 //!   online, healthy, admitted, affinity, classified ISA capability and
 //!   matching generation. It returns a bounded non-empty [`CandidateSet`];
@@ -36,15 +35,15 @@
 //!
 //! Not modelled (still open): actual MMIO/CPUID/ACPI/PCI probing and
 //! authentication of its evidence; schema/wire widths and golden vectors;
-//! per-fact validity scope and expiry; snapshot reader references, retired
-//! version reclamation, reader pressure and generation exhaustion; parallel
-//! reader/writer linearization; physical domain graphs, IOMMU/DMA/stop/reset
+//! per-fact validity scope and expiry; arbitrary hotplug or concurrent writers;
+//! physical domain graphs, IOMMU/DMA/stop/reset
 //! proof and control authority; real device driver/firmware/queue capability;
-//! scheduler/device admission; and any consumer that would make these views
-//! authoritative. This module stores no resource, issues no capability and
+//! scheduler/device admission. This module stores no resource, issues no capability and
 //! never calls hardware.
 
 #![forbid(unsafe_code)]
+
+use core::sync::atomic::{AtomicU64, Ordering};
 
 /// Schema version accepted by every snapshot in this candidate model.
 ///
@@ -538,6 +537,19 @@ pub struct CpuRecord {
     pub features: FeatureReport,
 }
 
+impl CpuRecord {
+    /// Empty fixed-capacity storage. The zero generation prevents this
+    /// sentinel from being published as an observed CPU.
+    pub const UNOBSERVED: Self = Self {
+        cpu: CpuId::new(0),
+        generation: 0,
+        online: OnlineState::Unknown,
+        health: HealthState::Unknown,
+        admission: AdmissionState::Unknown,
+        features: FeatureReport::Unknown,
+    };
+}
+
 /// Workload affinity constraint.
 ///
 /// This set can only narrow the eligible intersection; it cannot make a CPU
@@ -762,27 +774,55 @@ impl<'a> TopologyView<'a> {
     }
 }
 
-/// Monotonic publisher watermark for immutable topology views.
-///
-/// The publisher does not own a view: it only tracks the latest generation
-/// and platform, so old views remain readable while the execution gate
-/// refuses them. It models neither reader references, retired versions nor
-/// generation exhaustion.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// The serial platform owner keeps the exact accepted records, so a
+/// caller cannot substitute another CPU table with the same epoch.
+/// This private storage is local to the publisher and never crosses an ABI.
+/// Readers may copy observations. A mutable publisher must remain unique.
+#[derive(Debug, Eq, PartialEq)]
 pub struct TopologyPublisher {
     version: u16,
     platform: PlatformId,
     current_generation: u64,
+    attempted_generation: u64,
+    lost_reader: bool,
+    count: usize,
+    records: [CpuRecord; HAL_TOPOLOGY_CPUS_MAX],
 }
 
 impl TopologyPublisher {
-    /// Start the watermark from an already validated initial view.
+    /// Start from a validated initial observation.
     pub fn bootstrap(initial: &TopologyView<'_>) -> Self {
+        let mut records = [CpuRecord::UNOBSERVED; HAL_TOPOLOGY_CPUS_MAX];
+        records[..initial.cpus.len()].copy_from_slice(initial.cpus);
         Self {
             version: initial.version,
             platform: initial.platform,
             current_generation: initial.generation,
+            attempted_generation: initial.generation,
+            lost_reader: false,
+            count: initial.cpus.len(),
+            records,
         }
+    }
+
+    fn verified(&self) -> bool {
+        !self.lost_reader && self.attempted_generation == self.current_generation
+    }
+
+    /// Scope N borrowed readers to this owner. Their facts remain with the
+    /// supplier and cannot be mutated while borrowed. Only the serial owner
+    /// admits readers or changes the topology. Existing readers can finish
+    /// on other CPUs without taking a hardware lock.
+    pub fn with_readers<const N: usize, T>(
+        &mut self,
+        run: impl for<'a> FnOnce(&mut TopologySession<'a, N>) -> T,
+    ) -> T {
+        let slots = [const { AtomicU64::new(0) }; N];
+        let mut session = TopologySession {
+            owner: self,
+            slots: &slots,
+        };
+        run(&mut session)
     }
 
     /// Schema version tracked by this publisher.
@@ -800,24 +840,56 @@ impl TopologyPublisher {
         self.current_generation
     }
 
+    /// Highest generation sent for application. A higher value than the
+    /// published one means readback failed and recovery must advance again.
+    pub const fn attempted_generation(&self) -> u64 {
+        self.attempted_generation
+    }
+
+    /// Last accepted observations, including during a failed transition.
+    /// New work must still pass [`Self::eligibility`] with the live owner.
+    pub fn observed_view(&self) -> TopologyView<'_> {
+        TopologyView {
+            version: self.version,
+            platform: self.platform,
+            generation: self.current_generation,
+            cpus: &self.records[..self.count],
+        }
+    }
+
     /// Whether `view` is the current, same-platform topology generation.
     pub fn is_current(&self, view: &TopologyView<'_>) -> bool {
         view.version == self.version
             && view.platform == self.platform
             && view.generation == self.current_generation
+            && self.verified()
+            && view.cpus == &self.records[..self.count]
     }
 
-    /// Publish a newer immutable view with expected-generation CAS.
+    /// Publish an already observed immutable view with expected-generation CAS.
     ///
     /// `expected_generation` must equal the current watermark and the new
     /// view's generation must be strictly greater; a reused or older
     /// generation is refused. This does not verify the trusted platform event
-    /// or change evidence; that proof is owned by the real F01 gate.
+    /// or change evidence. Use [`TopologySession::replace`] for an operation
+    /// that can fail during application or that must preserve old readers.
     pub fn publish(
         &mut self,
         expected_generation: u64,
         next: &TopologyView<'_>,
     ) -> Result<u64, HalError> {
+        self.preflight(expected_generation, next)?;
+        if !self.verified() {
+            return Err(HalError::StaleGeneration);
+        }
+        *self = Self::bootstrap(next);
+        Ok(self.current_generation)
+    }
+
+    fn preflight(&self, expected_generation: u64, next: &TopologyView<'_>) -> Result<(), HalError> {
+        if self.lost_reader {
+            return Err(HalError::CapacityExceeded);
+        }
         if expected_generation != self.current_generation {
             return Err(HalError::StaleGeneration);
         }
@@ -827,11 +899,10 @@ impl TopologyPublisher {
         if next.platform != self.platform {
             return Err(HalError::PlatformMismatch);
         }
-        if next.generation <= self.current_generation {
+        if next.generation <= self.attempted_generation {
             return Err(HalError::NonMonotonicGeneration);
         }
-        self.current_generation = next.generation;
-        Ok(self.current_generation)
+        Ok(())
     }
 
     /// Eligibility gate for the current generation only.
@@ -858,7 +929,7 @@ impl TopologyPublisher {
         if view.platform != self.platform {
             return Err(HalError::PlatformMismatch);
         }
-        if view.topology_generation != self.current_generation {
+        if !self.verified() || view.topology_generation != self.current_generation {
             return Err(HalError::StaleGeneration);
         }
         Ok(())
@@ -871,10 +942,106 @@ impl TopologyPublisher {
         if view.platform != self.platform {
             return Err(HalError::PlatformMismatch);
         }
-        if view.generation != self.current_generation {
+        if !self.is_current(view) {
             return Err(HalError::StaleGeneration);
         }
         Ok(())
+    }
+}
+
+/// Registration slots belong to one exclusive publisher scope. The owner
+/// can retain one old version while new readers use the replacement.
+pub struct TopologySession<'a, const N: usize> {
+    owner: &'a mut TopologyPublisher,
+    slots: &'a [AtomicU64; N],
+}
+
+/// A linear pin. Only dropping this exact reader releases its own slot.
+/// Losing the pin keeps the slot busy and prevents reuse after the scope.
+pub struct TopologyRead<'slot, 'facts> {
+    slot: &'slot AtomicU64,
+    view: TopologyView<'facts>,
+}
+
+impl TopologyRead<'_, '_> {
+    /// Old facts remain readable. Current eligibility goes through the owner.
+    pub fn view(&self) -> &TopologyView<'_> {
+        &self.view
+    }
+}
+
+impl Drop for TopologyRead<'_, '_> {
+    fn drop(&mut self) {
+        self.slot.store(0, Ordering::Release);
+    }
+}
+
+impl<const N: usize> Drop for TopologySession<'_, N> {
+    fn drop(&mut self) {
+        if self.slots.iter().any(|s| s.load(Ordering::Acquire) != 0) {
+            self.owner.lost_reader = true;
+        }
+    }
+}
+
+impl<'a, const N: usize> TopologySession<'a, N> {
+    /// Use the existing CPU eligibility and AI path checks for new work.
+    pub fn owner(&self) -> &TopologyPublisher {
+        self.owner
+    }
+
+    /// Accept a bounded reference to the exact current facts.
+    pub fn pin<'facts>(
+        &self,
+        view: &TopologyView<'facts>,
+    ) -> Result<TopologyRead<'a, 'facts>, HalError> {
+        self.owner.check_view(view)?;
+        for slot in self.slots {
+            if slot
+                .compare_exchange(0, view.generation, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Ok(TopologyRead { slot, view: *view });
+            }
+        }
+        Err(HalError::CapacityExceeded)
+    }
+
+    /// The last old reader's release makes the retirement slot reusable.
+    pub fn retired_generation(&self) -> Option<u64> {
+        self.slots
+            .iter()
+            .map(|s| s.load(Ordering::Acquire))
+            .find(|&g| g != 0 && g != self.owner.current_generation)
+    }
+
+    /// Reserve retirement capacity before the platform operation. A failed
+    /// or mismatched readback burns the attempted generation and closes both
+    /// execution gates. Recovery, including restoring previous settings, must
+    /// supply a fresh monotonic transaction and a matching observation.
+    pub fn replace<'facts>(
+        &mut self,
+        expected: u64,
+        proposed: &TopologyView<'facts>,
+        readback: impl FnOnce() -> Result<TopologyView<'facts>, HalError>,
+    ) -> Result<u64, HalError> {
+        self.owner.preflight(expected, proposed)?;
+        if N == 0
+            || (self.retired_generation().is_some()
+                && self
+                    .slots
+                    .iter()
+                    .any(|s| s.load(Ordering::Acquire) == expected))
+        {
+            return Err(HalError::CapacityExceeded);
+        }
+        self.owner.attempted_generation = proposed.generation;
+        let observed = readback()?;
+        if observed != *proposed {
+            return Err(HalError::StaleGeneration);
+        }
+        *self.owner = TopologyPublisher::bootstrap(&observed);
+        Ok(observed.generation)
     }
 }
 

@@ -33,11 +33,42 @@ def host():
 
 
 def realtime(text):
-    result = dict(anchor_seen=False, rt_loss_watermark=0, overruns=[])
+    result = dict(anchor_seen=False, rt_loss_watermark=0, overruns=[], rt_missed=[], rt_by_slot={})
     anchor = stopped = None
     samples = []
     for name, a, b, c in EVENT.findall(text):
         a, b, c = int(a), int(b), int(c)
+        # Count only reported scheduler facts. A missed interval has no
+        # dispatch or completion. A trace gap cannot reconstruct either.
+        if name in ('RT_RELEASE', 'RT_MISSED', 'RT_COMPLETE', 'RT_STOP', 'RT_TRACE_LOST'):
+            slot = result['rt_by_slot'].setdefault(str(a), dict(
+                released=0, missed=0, completed=0, stopped=0, loss_watermark=0))
+            if name == 'RT_RELEASE':
+                slot['released'] += 1
+            elif name == 'RT_MISSED':
+                result['rt_missed'].append(dict(slot=a, first_nominal_ns=b, count=c))
+                slot['missed'] += c
+            elif name == 'RT_COMPLETE':
+                slot['completed'] += 1
+                slot.setdefault('first_completion_ns', b)
+                slot['last_completion_ns'] = b
+            elif name == 'RT_STOP':
+                slot['stopped'] += 1
+            else:
+                slot['loss_watermark'] = max(slot['loss_watermark'], b)
+        if name == 'V040_SIGNED_ROLE_LOAD':
+            result['role_load'] = dict(mask=a, detached=b, boot_epoch=c)
+        elif name == 'V0303_SIGNED_ATTACHMENT':
+            result['attachment'] = dict(enabled=a, endpoint_mask=b, boot_epoch=c)
+        elif name in ('V0302_SIGNED_SOURCE_DETACHED', 'V0302_SIGNED_SOURCE_REATTACHED'):
+            # Expose the boot and generation only. The endpoint selector is
+            # not an outcome or an authority to replay an old submission.
+            result.setdefault('source_changes', []).append(dict(
+                role=a, generation=b, boot_epoch=c >> 16, attached=name.endswith('_REATTACHED')))
+        elif name == 'V020_SIGNED_RESIDENT_PROGRESS' and c >> 8:
+            # Activity flags identify which roles saw an authorization
+            # denial during this interval, without attributing an AI cause.
+            result.setdefault('role_denials', []).append(dict(window=a, role_mask=(c >> 8) & 255))
         if name == 'RT_ANCHOR' and anchor is None:
             result['anchor_seen'] = True
             anchor = (a, b)

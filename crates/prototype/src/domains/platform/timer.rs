@@ -60,9 +60,10 @@ struct Timer {
     class: TimerClass,
     slack: u64,
     arm: Option<TimerArm>,
-    // Persists across cancel and expiry: a later arm must not reuse an older
-    // callback's generation.
-    arm_generation: u64,
+    // Exactly one accepted callback may hold this slot. A replacement arm
+    // updates generations[] but does not retire the outstanding callback.
+    // Zero is never issued to a backend.
+    firing_generation: u64,
     state: TimerState,
     // Set by close: no further arm is accepted for this registration.
     rearm_closed: bool,
@@ -76,6 +77,10 @@ pub struct Timers {
     // A slot whose counter reaches u64::MAX is permanently unusable: the
     // counter is never wrapped and register must not hand the slot out again.
     generations: [u64; TIMER_CAPACITY],
+    // The same ObjectKey can return in another slot. A stable high-water
+    // mark per id bucket prevents an old notification from matching there.
+    // Collisions only skip numbers. Exhaustion closes the whole bucket.
+    generation_floors: [u64; TIMER_CAPACITY],
     stamp: PolicyStamp,
     coalesce_us: u16,
     now: u64,
@@ -95,6 +100,7 @@ impl Timers {
         Self {
             entries: [None; TIMER_CAPACITY],
             generations: [0; TIMER_CAPACITY],
+            generation_floors: [0; TIMER_CAPACITY],
             stamp: PolicyStamp {
                 version: 0,
                 snapshot_ns: 0,
@@ -137,6 +143,9 @@ impl Timers {
         if self.entries.iter().flatten().any(|e| e.key.id == key.id) {
             return Err(Error::Exists);
         }
+        if self.generation_floors[key.id as usize % TIMER_CAPACITY] == u64::MAX {
+            return Err(Error::Overflow);
+        }
         // A free slot whose arm-generation counter is exhausted is skipped:
         // handing it out would produce a registration that can never be armed
         // (and restarting the counter would alias a live older callback).
@@ -150,7 +159,7 @@ impl Timers {
             class,
             slack: slack_ns,
             arm: None,
-            arm_generation: 0,
+            firing_generation: 0,
             state: TimerState::Idle,
             rearm_closed: false,
             retiring: false,
@@ -159,7 +168,8 @@ impl Timers {
     }
     pub fn unregister(&mut self, key: ObjectKey) -> Result<(), Error> {
         let i = self.index(key)?;
-        if self.entries[i].unwrap().arm.is_some() {
+        let entry = self.entries[i].unwrap();
+        if entry.arm.is_some() || entry.firing_generation != 0 {
             return Err(Error::Busy);
         }
         self.entries[i] = None;
@@ -212,7 +222,11 @@ impl Timers {
         } else {
             deadline
         };
-        let generation = self.generations[i].checked_add(1).ok_or(Error::Overflow)?;
+        let bucket = key.id as usize % TIMER_CAPACITY;
+        let generation = self.generations[i]
+            .max(self.generation_floors[bucket])
+            .checked_add(1)
+            .ok_or(Error::Overflow)?;
         let arm = TimerArm {
             key,
             deadline_ns: deadline,
@@ -222,9 +236,9 @@ impl Timers {
         };
         backend.arm(arm)?;
         self.generations[i] = generation;
+        self.generation_floors[bucket] = generation;
         let entry = self.entries[i].as_mut().unwrap();
         entry.arm = Some(arm);
-        entry.arm_generation = arm.arm_generation;
         entry.state = TimerState::Armed;
         Ok(arm)
     }
@@ -235,7 +249,11 @@ impl Timers {
                 backend.cancel(key)?;
                 let entry = self.entries[i].as_mut().unwrap();
                 entry.arm = None;
-                entry.state = TimerState::Cancelled;
+                entry.state = if entry.firing_generation == 0 {
+                    TimerState::Cancelled
+                } else {
+                    TimerState::Pending
+                };
             }
             TimerState::Firing => {
                 // A callback that is already dispatched cannot be stopped;
@@ -260,36 +278,33 @@ impl Timers {
         backend: &mut impl TimerBackend,
     ) -> Result<TimerClose, Error> {
         let i = self.index(key)?;
-        match self.entries[i].unwrap().state {
-            TimerState::Firing | TimerState::Pending => {
-                let entry = self.entries[i].as_mut().unwrap();
-                entry.rearm_closed = true;
-                entry.state = TimerState::Pending;
-                entry.retiring = true;
-                Ok(TimerClose::Draining)
-            }
-            TimerState::Armed => {
-                // Commit nothing before the only fallible step succeeds.
-                backend.cancel(key)?;
-                self.entries[i] = None;
-                Ok(TimerClose::Closed)
-            }
-            _ => {
-                self.entries[i] = None;
-                Ok(TimerClose::Closed)
-            }
+        let entry = self.entries[i].as_mut().unwrap();
+        // An accepted callback can rearm its own timer before returning.
+        // Cancel that replacement first, keeping both generations on error.
+        if entry.state == TimerState::Armed {
+            backend.cancel(key)?;
         }
+        if entry.firing_generation != 0 {
+            entry.arm = None;
+            entry.rearm_closed = true;
+            entry.state = TimerState::Pending;
+            entry.retiring = true;
+            return Ok(TimerClose::Draining);
+        }
+        self.entries[i] = None;
+        Ok(TimerClose::Closed)
     }
     /// Report completion (or suppression) of one accepted callback. The
-    /// generation must still be the registration's latest one; a superseded
-    /// arm is rejected so it cannot alter a newer arm. A close waiting in
-    /// Pending retires the registration here.
+    /// generation must match the accepted fire. A superseded callback
+    /// releases its own hold and reports Stale to the newer arm. A close
+    /// waiting in Pending retires the registration here.
     pub fn complete_fire(&mut self, key: ObjectKey, generation: u64) -> Result<(), Error> {
         let i = self.index(key)?;
         let entry = self.entries[i].as_mut().unwrap();
-        if entry.arm_generation != generation {
+        if generation == 0 || entry.firing_generation != generation {
             return Err(Error::Stale);
         }
+        entry.firing_generation = 0;
         let retire = match entry.state {
             TimerState::Firing => {
                 entry.state = TimerState::Terminal;
@@ -340,7 +355,7 @@ impl Timers {
             let Some(entry) = self.entries[i] else {
                 continue;
             };
-            if entry.state != TimerState::Armed {
+            if entry.state != TimerState::Armed || entry.firing_generation != 0 {
                 continue;
             }
             let Some(arm) = entry.arm else {
@@ -352,7 +367,7 @@ impl Timers {
             attempted += 1;
             self.entries[i].as_mut().unwrap().state = TimerState::Firing;
             match backend.fire(arm) {
-                Ok(()) => {}
+                Ok(()) => self.entries[i].as_mut().unwrap().firing_generation = arm.arm_generation,
                 Err(Error::Busy | Error::Again) => {
                     self.entries[i].as_mut().unwrap().state = TimerState::Armed;
                     continue;
@@ -380,11 +395,12 @@ impl Timers {
     /// remains readable after expiry so a queued callback can be checked
     /// against the generation that produced it.
     pub fn generation(&self, key: ObjectKey) -> Option<u64> {
-        self.entries
-            .iter()
-            .flatten()
-            .find(|entry| entry.key == key)
-            .map(|entry| entry.arm_generation)
+        let i = self.index(key).ok()?;
+        Some(if self.entries[i]?.state == TimerState::Idle {
+            0
+        } else {
+            self.generations[i]
+        })
     }
     /// Whether a queued callback from this exact generation may still notify.
     /// A plain cancel during Firing keeps Pending: it cannot undo a callback
@@ -394,7 +410,10 @@ impl Timers {
         let Some(entry) = self.entries.iter().flatten().find(|entry| entry.key == key) else {
             return false;
         };
-        entry.arm_generation == generation
+        entry.firing_generation == generation
+            && entry
+                .arm
+                .is_some_and(|arm| arm.arm_generation == generation)
             && matches!(entry.state, TimerState::Firing | TimerState::Pending)
             && !entry.retiring
     }

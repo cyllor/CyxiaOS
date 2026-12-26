@@ -156,6 +156,7 @@ pub struct TcpSet<'a, P: Port, const N: usize> {
     last_ms: u64,
     next_port: u16,
     failed: bool,
+    disconnected: bool,
     loopback: bool,
     #[cfg(feature = "udp")]
     udp: [Option<SocketHandle>; UDP_SLOTS],
@@ -274,6 +275,7 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
             last_ms: now_ms,
             next_port: EPHEMERAL_FIRST,
             failed: false,
+            disconnected: false,
             loopback: false,
             #[cfg(feature = "udp")]
             udp: [None; UDP_SLOTS],
@@ -322,25 +324,49 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         self.dhcp.state = DhcpState::NotApplicable;
     }
 
-    /// Administrative disconnect: abort every TCP stream, stop DHCP and drop
-    /// IPv4 configuration/route. All slots become reusable. The one bounded
-    /// protocol turn is only a courtesy RST attempt while the old address is
-    /// still present; no further control frame is sent. The caller owns the
-    /// user-visible handle invalidation (close entries/generations) before
-    /// calling this, so a down set cannot be observed through stale handles.
+    /// Revoke the application link. The owner invalidates user handles
+    /// first. Discard unsubmitted frames before the old address's bounded
+    /// RST turns. Outstanding device-owned frames remain charged across
+    /// disconnect and must return through the original port before rebind.
     pub fn disconnect(&mut self, now_ms: u64) {
+        if self.disconnected {
+            let _ = self.poll(now_ms);
+            return;
+        }
         self.stop_dhcp();
+        #[cfg(feature = "udp")]
+        for slot in 0..UDP_SLOTS {
+            self.udp_reset(slot);
+        }
         self.abort_all();
-        // Up to three bounded turns emit the abort RSTs while the old address
-        // is still present. Stop early once a turn produced no frame.
+        self.device.cancel_staged();
+        self.device.port_mut().cancel_loopback();
         for _ in 0..3 {
             if self.poll(now_ms).is_err() || self.last_turn_frames() == 0 {
                 break;
             }
         }
+        self.device.cancel_staged();
+        self.device.port_mut().cancel_loopback();
+        for handle in self.handles {
+            let socket = self.sockets.get_mut::<Socket>(handle);
+            // smoltcp abort leaves an unsent RST tuple on a blocked
+            // interface. Reinitialize its buffers at the same local endpoint
+            // under exclusive ownership. No poll or dispatch occurs here.
+            if let Some(local) = socket.local_endpoint() {
+                if socket.listen(local).is_err() {
+                    self.failed = true;
+                }
+                socket.abort();
+                if socket.remote_endpoint().is_some() {
+                    self.failed = true;
+                }
+            }
+        }
         self.clear_configuration();
         self.slots = [Use::Free; N];
         self.next_port = EPHEMERAL_FIRST;
+        self.disconnected = true;
     }
 
     /// Replace the address source with a clean connection table. A static
@@ -367,6 +393,10 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         if self.failed {
             return Err(Error::Closed);
         }
+        if !self.device.port().rebind_ready() {
+            return Err(Error::Busy);
+        }
+        self.disconnected = false;
         match source {
             AddressSource::Static(config) => self.apply(config),
             AddressSource::Loopback => unreachable!("rejected above"),
@@ -566,13 +596,23 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
 
     /// One bounded protocol turn. The clock must be monotonic.
     pub fn poll(&mut self, now_ms: u64) -> Result<(), Error> {
-        self.healthy()?;
+        if self.failed {
+            return Err(Error::Closed);
+        }
         if now_ms < self.last_ms || now_ms > i64::MAX as u64 {
             self.fail();
             return Err(Error::Clock);
         }
         self.last_ms = now_ms;
         self.device.port_mut().begin_turn();
+        if self.disconnected {
+            // No ingress, socket dispatch or reissue while the link is down.
+            if self.device.port_mut().flush().is_err() {
+                self.fail();
+                return Err(Error::Device);
+            }
+            return Ok(());
+        }
         #[cfg(feature = "dhcpv4")]
         self.expire_dhcp(now_ms);
         let now = instant(now_ms);
@@ -610,7 +650,7 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
     }
 
     fn healthy(&self) -> Result<(), Error> {
-        if self.failed {
+        if self.failed || self.disconnected {
             Err(Error::Closed)
         } else {
             Ok(())
@@ -992,6 +1032,9 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         address: [u8; 4],
         port: u16,
     ) -> bool {
+        if self.healthy().is_err() {
+            return false;
+        }
         match scope {
             DatagramScope::LoopbackOnly => address == [127, 0, 0, 1] && port != 0,
             DatagramScope::InternetDns => {

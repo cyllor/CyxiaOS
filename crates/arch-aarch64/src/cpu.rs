@@ -30,6 +30,23 @@ pub fn affinity() -> u64 {
     }
     value & 0x0000_00ff_00ff_ffff
 }
+
+/// Execution-state and translation features observed on this CPU at EL1.
+pub fn execution_features() -> (u64, u64) {
+    let (pfr0, mmfr0);
+    // SAFETY: These are read-only EL1 identification registers. Neither
+    // instruction changes translation, trap controls or the saved context.
+    unsafe {
+        asm!(
+            "mrs {}, id_aa64pfr0_el1",
+            "mrs {}, id_aa64mmfr0_el1",
+            out(reg) pfr0,
+            out(reg) mmfr0,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    (pfr0, mmfr0)
+}
 /// # Safety
 /// Own the selected EL1 timer; call while IRQs are masked. The caller must drain
 /// any banked interrupt before treating this as a complete IRQ handoff.

@@ -284,7 +284,7 @@ pub enum Label {
     DecisionReceive,
 }
 impl Label {
-    fn requirement(self, source_role: u32) -> Result<(Role, u64, u16, u64), Error> {
+    pub(super) fn requirement(self, source_role: u32) -> Result<(Role, u64, u16, u64), Error> {
         use Label::*;
         Ok(match self {
             OperationsView => (Role::Operations, rm::SNAPSHOT, 12, SNAPSHOT_READ),

@@ -97,6 +97,50 @@ mod worker_observation {
 static PMU_STEP: AtomicU64 = AtomicU64::new(0);
 #[cfg(cyxia_completion_supply)]
 fn signed_layout(generation: u64, _: bool) -> CpuLayout { layout(generation) }
+#[cfg(all(cyxia_completion_supply, feature = "unified-cpu-pool"))]
+static ONLINE: AtomicU64 = AtomicU64::new(15);
+#[cfg(all(cyxia_completion_supply, feature = "unified-cpu-pool"))]
+fn on_signed_cpu(slot: usize) -> bool {
+    CPU.get() == slot && slot < 4 && ONLINE.load(Ordering::Acquire) & (1 << slot) != 0
+}
+#[cfg(all(cyxia_completion_supply, feature = "unified-cpu-pool"))]
+fn is_live_epoch(epoch: u64) -> bool {
+    epoch != 0 && EPOCH.load(Ordering::Acquire) == epoch
+}
+#[cfg(all(cyxia_completion_supply, feature = "unified-cpu-pool"))]
+fn context_cpu(slot: usize) -> Option<usize> {
+    (slot < 4).then_some(slot)
+}
+
+#[cfg(all(cyxia_completion_supply, feature = "unified-cpu-pool"))]
+#[test] fn stopped_worker_uses_its_original_paid_turn_only_while_qualified() {
+    let stopped = paired_request(2);
+    assert!(try_claim_settlement_scheduler());
+    assert!(settlement::submit(stopped).is_none());
+    assert!(settlement::take(2).is_none());
+    release_scheduler();
+    PMU_STEP.store(15_000, Ordering::Release);
+    WALL_NOW.store(800_001, Ordering::Release);
+    EPOCH.store(8, Ordering::Release);
+    assert!(settlement::take(2).is_none());
+    EPOCH.store(7, Ordering::Release);
+    ONLINE.store(0, Ordering::Release);
+    assert!(settlement::take(2).is_none());
+    assert!(settlement::pending());
+    assert_eq!(inspect(|s| s.active(2)), Some(stopped.dispatch));
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(4_250_000));
+    // No CPU0 or peer online. A fresh sample re-admits only the original CPU.
+    ONLINE.store(1 << 2, Ordering::Release);
+    let receipt = receive(2);
+    assert_eq!(receipt.request.dispatch, stopped.dispatch);
+    assert_eq!(receipt.result, Ok(()));
+    assert_eq!(receipt.completion_ns, 15_000);
+    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), Ok(35_000));
+    assert_eq!(inspect(|s| s.active(2)), None);
+    assert!(recover().is_none());
+    assert!(!settlement::occupied());
+}
+
 // ACTUAL_GATE
 #[path = "ACTUAL_UNIFIED_SLOTS_PATH"] mod unified_slots;
 #[path = "ACTUAL_SETTLEMENT_PATH"] mod settlement;
@@ -503,17 +547,6 @@ mod signed_business {
     #[cfg(feature = "unified-cpu-pool")]
     pub(super) use super::settlement::ServiceClass;
 }
-#[cfg(feature = "unified-cpu-pool")]
-static CANDIDATE_ADMITTED: core::sync::atomic::AtomicUsize =
-    core::sync::atomic::AtomicUsize::new(usize::MAX);
-#[cfg(feature = "unified-cpu-pool")]
-static CANDIDATE_CHECKS: core::sync::atomic::AtomicUsize =
-    core::sync::atomic::AtomicUsize::new(0);
-#[cfg(feature = "unified-cpu-pool")]
-fn settlement_candidate_admitted(slot: usize) -> bool {
-    CANDIDATE_CHECKS.fetch_add(1, Ordering::Relaxed);
-    CANDIDATE_ADMITTED.load(Ordering::Relaxed) == slot
-}
 // ACTUAL_PAID_RECOVERY
 #[test] fn resident_reserves_then_accounts_service_before_delivery() {
     let dispatch = grant(0);
@@ -772,6 +805,54 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
 }
 
 #[cfg(feature = "unified-cpu-pool")]
+#[test] fn unified_candidate_recovery_keeps_the_original_debit_in_all_twelve_directions() {
+    // Exercise all physical source/consumer pairs through the real mailbox
+    // and scheduler. The host Turn seam models supply. The default CPU0
+    // ledger is independently tested and cannot issue remote Recovery turns.
+    for source in 0..4 {
+        CPU.set(source);
+        try_scheduler(|scheduler| {
+            let group = key(900 + source as u64);
+            scheduler.register_group(group).unwrap();
+            scheduler.admit(ThreadSpec { key: key(256 + source as u64), group, cpu: source as u16,
+                allowed_mask: 1 << source, minimum_ns: 0, budget_ns: 20_000_000 },
+                layout(7), now_ns()).unwrap();
+        }).unwrap();
+    }
+    let mut debits = [0; 4];
+    let mut transfers = 0;
+    for source in 0..4 {
+        for target in 0..4 {
+            if source == target { continue; }
+            CPU.set(source);
+            let dispatch = try_scheduler(|scheduler| {
+                scheduler.dispatch(source, layout(7), now_ns(), 2_000_000).unwrap().unwrap()
+            }).unwrap();
+            let cost = 30_000 + transfers;
+            WALL_NOW.fetch_add(cost, Ordering::AcqRel);
+            suspend(dispatch, cost);
+            assert!(recover_admitted(target, false, 100_000).unwrap().is_none());
+            assert_eq!(inspect(|s| s.active(source)), Some(dispatch));
+            let applied = recover_admitted(target, true, 100_000).unwrap().unwrap();
+            assert!(recover_admitted(target, true, 100_000).unwrap().is_none());
+            assert_eq!(inspect(|s| s.active(source)), None);
+            settlement::complete(applied);
+            let receipt = receive(source);
+            assert_eq!(receipt.request.dispatch, dispatch);
+            assert_eq!(receipt.request.cost_ns, cost);
+            assert_eq!(receipt.result, Ok(()));
+            assert!(!settlement::occupied());
+            debits[source] += cost;
+            for (cpu, &spent) in debits.iter().enumerate() {
+                assert_eq!(inspect(|s| s.cpu_spent_ns(cpu)), Ok(spent));
+            }
+            transfers += 1;
+        }
+    }
+    assert_eq!(transfers, 12);
+}
+
+#[cfg(feature = "unified-cpu-pool")]
 #[test] fn unified_candidate_peer_consumes_mailbox_once_with_original_dispatch() {
     let dispatch = grant(2);
     suspend(dispatch, 70_000);
@@ -894,43 +975,29 @@ fn recover_admitted(slot: usize, admitted: bool, paid: u64)
 }
 
 #[cfg(feature = "unified-cpu-pool")]
-#[test] fn unified_candidate_caller_default_deny_is_noop_and_preserves_pending() {
+#[test] fn worker_cannot_borrow_the_resident_ledger_even_for_its_own_record() {
     let dispatch = grant(2);
     suspend(dispatch, 70_000);
-    CPU.set(1);
-    assert_eq!(CANDIDATE_ADMITTED.load(Ordering::Relaxed), usize::MAX);
     let spent_before = inspect(|s| s.cpu_spent_ns(2));
-    let checks_before = CANDIDATE_CHECKS.load(Ordering::Relaxed);
     let mut budget = Budget::new();
-    assert_eq!(settle_pending_business(&mut budget), Ok(()));
-    assert_eq!(CANDIDATE_CHECKS.load(Ordering::Relaxed), checks_before + 1);
-    assert_eq!((budget.ledger.issued, budget.ledger.last_cpu, budget.settlements),
-               (0, usize::MAX, 0));
-    assert!(settlement::pending());
-    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
-    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
+    for cpu in [1, 2, 3, usize::MAX] {
+        CPU.set(cpu);
+        assert_eq!(settle_pending_business(&mut budget), Ok(()));
+        assert_eq!((budget.ledger.issued, budget.ledger.last_cpu, budget.settlements),
+                   (0, usize::MAX, 0));
+        assert!(settlement::pending());
+        assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
+        assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
+    }
 }
 
 #[cfg(feature = "unified-cpu-pool")]
-#[test] fn unified_candidate_caller_cpu1_is_rejected_by_the_cpu0_only_ledger_before_admitted() {
-    let dispatch = grant(2);
-    suspend(dispatch, 70_000);
-    CPU.set(1);
-    CANDIDATE_ADMITTED.store(1, Ordering::Relaxed);
-    let checks_before = CANDIDATE_CHECKS.load(Ordering::Relaxed);
-    let spent_before = inspect(|s| s.cpu_spent_ns(2));
+#[test] fn actual_resident_ledger_rejects_cpu1_before_any_issue() {
     let mut budget = Budget::new();
-    assert_eq!(settle_pending_business(&mut budget),
-               Err(Fault::Operation(Error::Denied)));
-    // Only the pre-reserve eligibility probe ran. The admitted consumer
-    // (which re-checks the predicate after a successful reservation) was
-    // never entered because the ledger matches production's CPU0-only rule.
-    assert_eq!(CANDIDATE_CHECKS.load(Ordering::Relaxed), checks_before + 1);
-    assert_eq!((budget.ledger.issued, budget.ledger.last_cpu, budget.settlements),
-               (0, usize::MAX, 0));
-    assert!(settlement::pending());
-    assert_eq!(inspect(|s| s.active(2)), Some(dispatch));
-    assert_eq!(inspect(|s| s.cpu_spent_ns(2)), spent_before);
+    assert!(matches!(budget.ledger.reserve_kernel_with_wall(
+        1, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, 1
+    ), Err(Error::Denied)));
+    assert_eq!(budget.ledger.issued, 0);
 }
 
 #[cfg(feature = "unified-cpu-pool")]

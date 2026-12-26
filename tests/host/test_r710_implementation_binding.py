@@ -48,10 +48,17 @@ BOUND_ROWS = {
     ),
 }
 
+# Both paths depend on the signed roster and the resident's lifecycle owner.
+SIGNED_OWNER_PATHS = frozenset({
+    "kernel/src/arch/aarch64/production/signed_resident.rs",
+    "kernel/src/arch/aarch64/production/role_loader.rs",
+})
+
 # R3 dependency closure for the two F04 narrow BOUND rows: the ledger source
 # plus the bridge, wait model, receive queue, module wiring and feature manifest.
 F04_BOUND_DEPENDENCY_PATHS = frozenset(
     {
+        *SIGNED_OWNER_PATHS,
         "kernel/src/arch/aarch64/production/signed_syscalls.rs",
         "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
         "crates/kernel-core/src/security/ipc_wait_v040.rs",
@@ -66,6 +73,7 @@ F04_BOUND_DEPENDENCY_PATHS = frozenset(
 # dispatcher, and both feature manifests.
 F13_BOUND_DEPENDENCY_PATHS = frozenset(
     {
+        *SIGNED_OWNER_PATHS,
         "crates/kernel-core/src/security/cap_validate_bridge_v040.rs",
         "crates/kernel-core/src/security/cap_family_v1.rs",
         "crates/kernel-core/src/security/cap_record_v3.rs",
@@ -211,7 +219,7 @@ class R710ImplementationBindingGuard(unittest.TestCase):
                 "ledger": 89,
                 "bound": 3,
                 "unbound": 86,
-                "dependency_entries": 21,
+                "dependency_entries": 27,
             },
         )
         self.assertEqual(
@@ -443,6 +451,7 @@ class R710ImplementationBindingGuard(unittest.TestCase):
         ).read_text(encoding="utf-8")
         for token in (
             "NativeViewCandidateGate::new",
+            "gate.rebind(&cap, label)",
             "view_gates",
             ".validate(",
             ".admit(",

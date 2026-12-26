@@ -5,13 +5,10 @@ A09-02 eligibility observation) is a Rust integration test under
 ``crates/prototype/tests/unified_completion_supply.rs`` and runs through
 ``cargo test --features unified-cpu-pool``.
 
-This Python carrier adds the narrow *native* fail-closed check: with
-``CYXIA_COMPLETION_SUPPLY=1`` and the ``unified-cpu-pool`` Cargo feature the
-native candidate has no protected eligibility observation source yet, so the
-old unqualified paired path must not run. The actual ``completion_supply.rs``
-adapter is compiled against the real Scheduler source and must take the exact
-original ``dispatch_with_window_headroom`` fallback without leaving a
-completion reservation or an extra debit.
+The native adapter now has a sealed, immutable boot CPU inventory. Exercise
+the actual dispatch and scheduler with synthetic protected reads. No live
+slot, stale epoch, or lost qualification may fall through to unpaid dispatch.
+The generic CpuRef model remains a separate, non-production interface.
 
 These are host/source checks only. They do not run QEMU, a board, a native
 worker, or establish G1-IF-01.
@@ -88,44 +85,65 @@ fn candidate() -> Scheduler {
     s
 }
 
-/// With the unified-pool feature on, no protected eligibility observation
-/// exists in the native tree: the paired branch must be refused and the exact
-/// original dispatch path must run (with no completion reservation/debit).
+// Model only the SMP inputs. Scheduler checks and accounting are the real code.
+use std::sync::atomic::{AtomicUsize, Ordering};
+static MISSING: AtomicUsize = AtomicUsize::new(0);
+fn is_live_epoch(epoch: u64) -> bool { epoch == 7 && MISSING.load(Ordering::Relaxed)!=1 }
+fn on_signed_cpu(slot: usize) -> bool { slot == CPU && MISSING.load(Ordering::Relaxed)!=2 }
+#[derive(Clone,Copy,PartialEq,Eq)]
+struct BootCpu { topology:u64, generation:u64 }
+fn context_cpu(slot: usize) -> Option<BootCpu> {
+    (slot==CPU && MISSING.load(Ordering::Relaxed)!=3).then_some(BootCpu {topology:11,generation:4})
+}
+fn signed_layout(_epoch:u64,_general:bool) -> CpuLayout {
+    let mut live = layout();
+    match MISSING.load(Ordering::Relaxed) {
+        4 => live.healthy_mask &= !(1<<CPU),
+        5 => live.business_mask &= !(1<<CPU),
+        6 => live.generation += 1,
+        _ => (),
+    }
+    live
+}
+
 #[test]
-fn unified_feature_refuses_the_unpaired_native_candidate_and_falls_back_exactly() {
-    // With the unified-pool gate on, no paired completion path can run, so
-    // admission must not carve the 1 ms completion reserve out of the root
-    // promise: the fallback keeps the full 90 ms budget.
-    assert_eq!(completion_supply::admission_reserve_ns(), 0);
-    assert_eq!(
-        completion_supply::admission_budget_ns(CPU_BUDGET_NS),
-        CPU_BUDGET_NS,
-    );
+fn unified_signed_turn_revalidates_before_both_debits() {
     let mut s = candidate();
-    assert_eq!(s.committed_ns(CPU), CPU_BUDGET_NS);
-    assert_eq!(s.admission_observation(CPU).0, CPU_BUDGET_NS);
-    let mut paired: Option<CompletionReservation> = None;
+    let mut paired = None;
+    for unavailable in 1..=6 {
+        MISSING.store(unavailable, Ordering::Relaxed);
+        let d = completion_supply::dispatch(
+            &mut s, CPU, layout(), 1, NATIVE, HEADROOM, &mut paired,
+        ).unwrap();
+        assert!(d.is_none() && paired.is_none());
+        assert_eq!(s.active(CPU), None);
+        assert_eq!(s.cpu_spent_ns(CPU), Ok(0));
+    }
+    MISSING.store(0, Ordering::Relaxed);
+    assert_eq!(completion_supply::admission_reserve_ns(), RESERVE);
+    assert_eq!(s.committed_ns(CPU), CPU_BUDGET_NS - RESERVE);
+    assert_eq!(s.admission_observation(CPU).0, CPU_BUDGET_NS - RESERVE);
     let d = completion_supply::dispatch(
         &mut s, CPU, layout(), 1, NATIVE, HEADROOM, &mut paired,
-    ).unwrap().expect("legacy fallback must still dispatch");
-    assert!(paired.is_none(), "no unqualified paired completion supply");
+    ).unwrap().unwrap();
     assert_eq!(d.reserved_ns, NATIVE);
     assert_eq!(d.core_generation, layout().generation);
-    // Exactly the original legacy debit: neither business+reserve nor a
-    // second ledger was created.
-    assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE));
-    assert_eq!(s.active(CPU), Some(d));
-    // The unpaired grant is still cancellable by the original path.
+    assert!(paired.is_some());
+    assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + 250_000));
+    // Retirement of the old debt must not depend on new admission.
+    MISSING.store(1, Ordering::Relaxed);
+    completion_supply::cancel_prepayment(&mut s, d, paired).unwrap();
     s.cancel_unstarted(d, 2).unwrap();
     assert_eq!(s.active(CPU), None);
     assert_eq!(s.cpu_spent_ns(CPU), Ok(0));
+    MISSING.store(0, Ordering::Relaxed);
 }
 
 '''
 
 
 class CompletionUnifiedBoundaryTests(unittest.TestCase):
-    def test_feature_on_native_candidate_falls_back_without_a_paired_grant(self):
+    def test_feature_on_native_admission_requires_live_inventory(self):
         source = feature_scheduler_source()
         source += HARNESS.replace("ACTUAL_COMPLETION_SUPPLY", str(SUPPLY))
         with tempfile.TemporaryDirectory(prefix="cyx-completion-unified-") as folder:
@@ -145,7 +163,7 @@ class CompletionUnifiedBoundaryTests(unittest.TestCase):
             self.assertIn("test result: ok.", ran.stdout)
             self.assertIn("0 failed", ran.stdout)
             self.assertIn(
-                "unified_feature_refuses_the_unpaired_native_candidate_and_falls_back_exactly ... ok",
+                "unified_signed_turn_revalidates_before_both_debits ... ok",
                 ran.stdout,
             )
             print(ran.stdout, flush=True)
@@ -158,13 +176,10 @@ class CompletionUnifiedBoundaryTests(unittest.TestCase):
         prototype_cargo = PROTOTYPE_CARGO.read_text()
         build = BUILD.read_text()
 
-        # Ordinary signed roots prepay locally. The optional unified feature
-        # refuses that branch until a protected observation source is wired.
-        self.assertIn('#[cfg(feature = "unified-cpu-pool")]\nfn unified_qualification_allows', module)
-        self.assertIn("#[cfg(not(feature = \"unified-cpu-pool\"))]\nfn unified_qualification_allows", module)
-        self.assertIn("if !unified_qualification_allows(slot, placement) {", module)
-        self.assertIn("fn unified_qualification_allows(_slot: usize, _placement: CpuLayout) -> bool {\n    false\n}", module)
-        self.assertIn("dispatch_with_window_headroom(", module)
+        # The signed boot profile must not downgrade an ineligible pair.
+        self.assertIn('super::context_cpu(slot)', module)
+        self.assertIn('super::signed_layout(placement.generation, slot == 0)', module)
+        self.assertNotIn("dispatch_with_window_headroom(", module)
 
         # Model adapter is gated by the non-default feature and uses the real
         # eligibility observation + real completion sequence, not a copy.

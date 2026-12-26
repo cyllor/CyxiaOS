@@ -4403,7 +4403,17 @@ mod tests {
             verified_scope(),
             Some(pair),
             |_, _| Ok(()),
-            |batch| feedback.retain(SUPERVISOR, batch),
+            |batch| {
+                let empty = EvidenceLedger::new(ops, CONTROLLER, SUPERVISOR, 1, 1)?;
+                assert_eq!(batch.advice_outcome(ops, &ledger), Err(Error::Denied));
+                assert_eq!(batch.advice_outcome(SUPERVISOR, &empty), Err(Error::Stale));
+                assert_eq!(
+                    batch.advice_outcome(SUPERVISOR, &ledger),
+                    Ok(super::super::feedback_v0199::CausalLabel::NoAdoption)
+                );
+                assert_eq!(ledger.pending(), 1);
+                feedback.retain(SUPERVISOR, batch)
+            },
         )
         .unwrap();
         let row = feedback.read(learner, 0).unwrap().unwrap();
@@ -4417,6 +4427,15 @@ mod tests {
 
     #[test]
     fn assisted_advice_is_not_authority_and_exact_disposition_and_model_are_rechecked() {
+        assisted_flow(true);
+    }
+
+    #[test]
+    fn verified_advisory_feedback_requires_retained_receipt_and_executor_proof() {
+        assisted_flow(false);
+    }
+
+    fn assisted_flow(ack_before_publish: bool) {
         use super::super::Epochs;
         use super::super::advice_ledger_v0199::{AdviceKey, AdviceResult};
         let mut rules = profile_bytes();
@@ -4619,22 +4638,24 @@ mod tests {
             Err(Error::NotReady)
         );
         assert_eq!(ledger.pending(), 1);
-        assert_eq!(
-            ledger
-                .consume_verified(SUPERVISOR, key, |e, a, d| {
-                    assert_eq!(a, &advice);
-                    assert_eq!(d, &disp);
-                    assert_eq!(e.disposition_hash, sha256(d));
-                    assert_eq!(
-                        AdviceDispositionV1::decode(d).unwrap().decision_digest,
-                        sha256(&rec)
-                    );
-                    Ok(())
-                })
-                .unwrap()
-                .state,
-            1
-        );
+        if ack_before_publish {
+            assert_eq!(
+                ledger
+                    .consume_verified(SUPERVISOR, key, |e, a, d| {
+                        assert_eq!(a, &advice);
+                        assert_eq!(d, &disp);
+                        assert_eq!(e.disposition_hash, sha256(d));
+                        assert_eq!(
+                            AdviceDispositionV1::decode(d).unwrap().decision_digest,
+                            sha256(&rec)
+                        );
+                        Ok(())
+                    })
+                    .unwrap()
+                    .state,
+                1
+            );
+        }
         assert_eq!(
             gate.register_assisted_one(
                 CONTROLLER,
@@ -4711,5 +4732,47 @@ mod tests {
             gate.expire_unpublished(CONTROLLER, 10000),
             Err(Error::NotReady)
         );
+        claim_test_work(&mut gate, &plan);
+        let mut report = executor_report(1);
+        report[96..98].copy_from_slice(&[4, 0]);
+        let bound = [BoundReport {
+            bytes: &report,
+            origin: apply_report_v1::ReportOrigin::Kernel,
+        }];
+        let pair = super::super::feedback_v0199::CausalPair {
+            advice: &advice,
+            disposition: &disp,
+        };
+        let settled = gate.settle_verified_apply_reports_with_feedback(
+            SUPERVISOR,
+            &plan,
+            &bound,
+            &[verified_binding()],
+            verified_scope(),
+            Some(pair),
+            |_, actual| {
+                if actual.action == [4, 0] {
+                    Ok(())
+                } else {
+                    Err(Error::Denied)
+                }
+            },
+            |batch| {
+                let outcome = batch.advice_outcome(SUPERVISOR, &ledger)?;
+                assert_eq!(
+                    outcome,
+                    super::super::feedback_v0199::CausalLabel::AdoptedDifferentFallback
+                );
+                Ok(())
+            },
+        );
+        if ack_before_publish {
+            assert_eq!(settled, Err(Error::Stale));
+            assert_eq!(gate.published_count(), 1);
+        } else {
+            assert_eq!(settled.unwrap().plan_seq, 1);
+            assert_eq!(gate.published_count(), 0);
+            assert_eq!(ledger.pending(), 1);
+        }
     }
 }

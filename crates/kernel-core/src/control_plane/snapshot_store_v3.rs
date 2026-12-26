@@ -225,6 +225,37 @@ impl SnapshotStore {
         *slot = Some(g);
         Ok(())
     }
+
+    /// Confirm an already authenticated binding during restore or retirement.
+    /// A cached cap alone cannot attest that the original target owner and
+    /// its precise view still exist. This never issues or recreates a grant.
+    pub fn confirm_protected_view(
+        &self,
+        boot: u64,
+        target: Target,
+        grant: ViewGrant,
+    ) -> Result<(), Error> {
+        if self.boot == 0 {
+            return Err(Error::NotReady);
+        }
+        if self.boot != boot
+            || !self
+                .targets
+                .iter()
+                .flatten()
+                .any(|row| row.active && row.target == target)
+        {
+            return Err(Error::Stale);
+        }
+        if grant.domain != target.domain
+            || grant.target != target.object
+            || !self.grants.contains(&Some(grant))
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
     /// A resource owner can revoke an entire capture at the actual
     /// generation transition, even if no new observation is available.
     /// Older snapshots are not kept readable while waiting for sampling.

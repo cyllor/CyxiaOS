@@ -320,7 +320,7 @@ jobs:
           test "$restart_status" = 0
           test "$ipc_status" = 0
           grep -Eq '^Ran 2 tests in ' artifacts/native-owner-host/signal-restart.log
-          grep -Eq '^test result: ok\. 15 passed; 0 failed; 0 ignored;' artifacts/native-owner-host/ipc-notify.log
+          grep -Eq '^test result: ok\. 18 passed; 0 failed; 0 ignored;' artifacts/native-owner-host/ipc-notify.log
       - name: Preserve exact formatting changes after compilation
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |

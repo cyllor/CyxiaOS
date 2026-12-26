@@ -12,6 +12,11 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use cyxia_arch_aarch64::{cpu, mmu, timer, user};
 use cyxia_contracts::{BootInfo, GicResource, PhysAddr};
 use cyxia_driver_gicv2::{Gic, IrqAck};
+#[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+#[path = "smp/cpu_inventory.rs"]
+pub(crate) mod cpu_inventory;
+#[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+pub(crate) static CPU_FACTS: cpu_inventory::BootInventory = cpu_inventory::BootInventory::new();
 #[cfg(feature = "v0303-browser-start-selftest")]
 #[path = "smp/browser_start.rs"]
 mod browser_start;
@@ -748,6 +753,18 @@ unsafe fn init_secondary_stacks() {
     }
 }
 
+#[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+fn register_execution_cpu(slot: usize) {
+    let affinity = cpu::affinity();
+    let (pfr0, mmfr0) = cpu::execution_features();
+    assert!(
+        cpu::registered_slot() == Some(slot)
+            && AFFINITIES[slot].load(Ordering::Acquire) == affinity
+            && CPU_FACTS.register(slot, affinity, timer::frequency(), pfr0, mmfr0),
+        "unverified boot CPU or shared clock"
+    );
+}
+
 #[cfg(feature = "v020-production")]
 fn bring_up_production(info: &BootInfo) {
     assert_eq!(cpu::slot(), 0);
@@ -819,6 +836,8 @@ fn bring_up_production(info: &BootInfo) {
         AFFINITIES[slot].store(affinity, Ordering::Release);
     }
     crate::machine::panic_stop::register_cpu(gic(), 0, count == 1);
+    #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+    register_execution_cpu(0);
     #[cfg(cyxia_business_package)]
     production::signed_business::register_realtime_wake(gic(), 0);
     #[cfg(cyxia_business_task_services)]
@@ -844,6 +863,8 @@ fn bring_up_production(info: &BootInfo) {
     }
     let online = (1 << count) - 1;
     wait(|| ONLINE.load(Ordering::Acquire) == online);
+    #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+    assert!(CPU_FACTS.seal(info, online), "incomplete boot CPU facts");
     // SAFETY: each secondary publishes ONLINE from the high entry after
     // leaving the temporary TTBR0 root. CPU0 is the only writer of that
     // retired tree and there are no later CPU_ON calls for this boot.
@@ -981,6 +1002,8 @@ extern "C" fn secondary_entry(slot: usize) -> ! {
     }
     #[cfg(feature = "v020-production")]
     crate::machine::panic_stop::register_cpu(gic(), slot, false);
+    #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+    register_execution_cpu(slot);
     #[cfg(cyxia_business_package)]
     production::signed_business::register_realtime_wake(gic(), slot);
     #[cfg(cyxia_business_task_services)]

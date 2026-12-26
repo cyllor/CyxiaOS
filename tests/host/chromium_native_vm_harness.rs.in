@@ -336,6 +336,10 @@ mod production {
         fn address(&self, handle: Handle) -> u64 {
             FRAME_BASE + u64::from(handle.index) * PAGE as u64
         }
+        fn snapshot_cache_only(&mut self, handle: Handle) -> Result<bool, SvcError> {
+            Ok(!self.retained.contains(&handle) && !self.pins.contains(&handle)
+                && self.shares.iter().filter(|&&h| h == handle).count() == 1)
+        }
         fn check_unreferenced(&mut self, handle: Handle) -> Result<(), SvcError> {
             if self.retained.contains(&handle) || self.pins.contains(&handle)
                 || self.shares.contains(&handle) { Err(SvcError::Busy) } else { Ok(()) }

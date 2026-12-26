@@ -563,6 +563,64 @@ fn observation_interval_requires_bounded_same_domain_generation_reads() {
 }
 
 #[test]
+fn counter_rate_change_invalidates_current_read_and_cached_correlation() {
+    let a = calibrated(A, 1, 1, 100);
+    let b = calibrated(B, 1, 1, 100);
+    let shifted = ClockDomain::new(A, G1, hz(2), a.quality());
+    let pair = TimestampPair {
+        source: a.read_ns(100),
+        target: b.read_ns(300),
+        pairing_error_ns: Some(1),
+    };
+    let now = shifted.read_ns(120);
+    assert_eq!(pair.source.check_current(&shifted), Err(TimeError::Stale));
+    assert_eq!(pair.source.compare_same_domain(&now), Err(TimeError::Stale));
+    let deadline = AbsoluteDeadline::from_read(&pair.source, 115);
+    assert_eq!(deadline.status(&now, &a), Err(TimeError::Stale));
+    assert_eq!(deadline.status(&now, &shifted), Err(TimeError::Stale));
+    assert_eq!(deadline.status(&a.read_ns(120), &a), Ok(DeadlineState::Due));
+    let correlate = |domain, source_now| {
+        TimestampCorrelate::correlate(
+            domain,
+            &b,
+            pair,
+            &source_now,
+            &b.read_ns(320),
+            policy(5, 100),
+        )
+    };
+    let relation = correlate(&a, a.read_ns(120)).bounded().unwrap();
+    assert!(!relation.is_valid_at(&now, &b.read_ns(320)));
+    let changed_b = ClockDomain::new(B, G1, hz(2), b.quality());
+    assert!(!relation.is_valid_at(&a.read_ns(120), &changed_b.read_ns(320)));
+    for domain in [&a, &shifted] {
+        assert_eq!(
+            correlate(domain, now),
+            CorrelationOutcome::Unavailable(CorrelationUnavailable::Stale)
+        );
+    }
+}
+
+#[test]
+fn rational_rate_comparison_preserves_large_equivalent_scales() {
+    let a = calibrated(A, 1, 0, 100);
+    let scaled = |denominator| {
+        ClockDomain::new(
+            A,
+            G1,
+            Frequency::new(u64::MAX, denominator).unwrap(),
+            a.quality(),
+        )
+    };
+    let same = scaled(u64::MAX);
+    let changed = scaled(u64::MAX - 1);
+    let start = same.read_ns(0);
+    assert!(start.bounds_interval_with(&a.read_ns(100)));
+    assert!(start.bounds_interval_with(&same.read_ns(100)));
+    assert!(!start.bounds_interval_with(&changed.read_ns(100)));
+}
+
+#[test]
 fn unknown_clock_quality_observation_is_counted_unmeasured_not_in_budget() {
     use cyxia_kernel_core::control_plane::policy_lock_v0199::{
         CompletedSectionObservations, SectionKind,
@@ -625,4 +683,226 @@ fn qualified_observations_charge_both_endpoint_errors_without_advancing_raw_wate
     observations.record_with_uncertainty(kind, next + 1, next + 2, u64::MAX, 1);
     assert_eq!(observations.counts(), (1, 1, 1));
     assert_eq!(observations.max_elapsed_ns(), budget + 1);
+}
+
+#[test]
+fn lost_or_changed_calibration_invalidates_deadline_and_cached_relation() {
+    let a = calibrated(A, 1, 1, 100);
+    let b = calibrated(B, 1, 1, 100);
+    let pair = TimestampPair {
+        source: a.read_ns(100),
+        target: b.read_ns(300),
+        pairing_error_ns: Some(1),
+    };
+    let now = a.read_ns(120);
+    let later = b.read_ns(320);
+    let deadline = AbsoluteDeadline::from_read(&pair.source, 115);
+    let correlate = |domain: &ClockDomain| {
+        TimestampCorrelate::correlate(domain, &b, pair, &now, &later, policy(5, 100))
+    };
+    let relation = correlate(&a).bounded().unwrap();
+    for changed in [
+        unknown_domain(A),
+        calibrated(A, 1, 2, 100),
+        calibrated(A, 1, 1, 5),
+    ] {
+        assert_eq!(deadline.status(&now, &changed), Err(TimeError::Stale));
+        assert_eq!(
+            correlate(&changed).unavailable(),
+            Some(CorrelationUnavailable::Stale)
+        );
+        let after = changed.read_ns(125);
+        assert!(!relation.is_valid_at(&after, &later));
+    }
+}
+
+#[test]
+fn large_equivalent_rational_rate_does_not_overflow_intermediate_product() {
+    let scaled = Frequency::new(u64::MAX, u64::MAX).unwrap();
+    let max_seconds = u64::MAX / 1_000_000_000;
+    assert_eq!(
+        scaled.ticks_to_ns(max_seconds),
+        hz(1).ticks_to_ns(max_seconds)
+    );
+    assert_eq!(scaled.ticks_to_ns(max_seconds + 1), None);
+}
+
+#[test]
+fn signed_generic_timer_is_scoped_without_upgrading_clock_quality() {
+    let read = read_clock_quality_v3(7, 62_500_000).unwrap();
+    let first = read.in_signed_boot(42, false).unwrap();
+    let virtual_read = read.in_signed_boot(42, true).unwrap();
+    assert_eq!(first.clock_domain(), SIGNED_CNTPCT);
+    assert_eq!(virtual_read.clock_domain(), SIGNED_CNTVCT);
+    assert_eq!(
+        first.compare_same_domain(&virtual_read),
+        Err(TimeError::CrossDomain)
+    );
+    let second = read.in_signed_boot(43, false).unwrap();
+    assert_eq!(first.time_ns(), 112);
+    assert_eq!(first.generation(), ClockGeneration(42));
+    assert_eq!(first.quality(), TimeQuality::Unknown);
+    assert!(!first.bounds_interval_with(&first));
+    assert_eq!(first.compare_same_domain(&second), Err(TimeError::Stale));
+    assert!(read.in_signed_boot(0, false).is_none());
+    assert!(read.in_signed_boot(u64::MAX, false).is_none());
+    assert!(first.in_signed_boot(43, false).is_none());
+    assert!(
+        calibrated(A, 1, 0, 99)
+            .read_ns(2)
+            .in_signed_boot(42, false)
+            .is_none()
+    );
+}
+
+#[test]
+fn a_counter_restart_drops_calibration_and_cannot_replay_a_prior_epoch() {
+    let a = calibrated(A, 1, 1, 100);
+    let b = calibrated(B, 1, 1, 100);
+    let mut clock = ClockReader::new(a);
+    let old = clock.read_ns(100).unwrap();
+    let pair = TimestampPair {
+        source: old,
+        target: b.read_ns(300),
+        pairing_error_ns: Some(1),
+    };
+    let target = b.read_ns(310);
+    let cached = TimestampCorrelate::correlate(
+        &a,
+        &b,
+        pair,
+        &clock.read_ns(110).unwrap(),
+        &target,
+        policy(5, 100),
+    )
+    .bounded()
+    .unwrap();
+
+    clock.advance_generation(G2).unwrap();
+    let restarted = clock.read_ns(1).unwrap();
+    let current = clock.domain();
+    assert_eq!(current.quality(), TimeQuality::Unknown);
+    assert_eq!(restarted.error_ns(), None);
+    assert!(!cached.is_valid_at(&restarted, &target));
+    let deadline = AbsoluteDeadline::from_read(&restarted, 7);
+    assert_eq!(
+        deadline.status(&restarted, &current),
+        Ok(DeadlineState::Unknown)
+    );
+    let uncalibrated = TimestampPair {
+        source: restarted,
+        ..pair
+    };
+    assert_eq!(
+        TimestampCorrelate::correlate(
+            &current,
+            &b,
+            uncalibrated,
+            &restarted,
+            &target,
+            policy(5, 100),
+        )
+        .unavailable(),
+        Some(CorrelationUnavailable::UnknownQuality),
+    );
+    assert_eq!(clock.advance_generation(G1), Err(TimeError::Stale));
+    assert_eq!(clock.last_ns(), Some(1));
+    assert_eq!(old.check_current(&clock.domain()), Err(TimeError::Stale));
+}
+
+#[test]
+fn rollback_and_wrap_do_not_resurrect_old_correlations_or_clear_the_watermark() {
+    let mut clock = ClockReader::new(calibrated(A, u64::MAX, 1, 100));
+    clock.read_ns(150).unwrap();
+    for generation in [G1, ClockGeneration(0)] {
+        assert_eq!(clock.advance_generation(generation), Err(TimeError::Stale));
+        assert_eq!(clock.last_ns(), Some(150));
+        assert_eq!(clock.read_ns(149), Err(TimeError::TimeRegression));
+    }
+}
+
+#[test]
+fn restored_quality_is_bound_to_the_owner_sample_and_never_refreshes_its_end() {
+    let mut clock = ClockReader::new(calibrated(A, 1, 1, 100));
+    let old = clock.read_ns(500).unwrap();
+    clock.advance_generation(G2).unwrap();
+    let unknown = clock.read_ns(5).unwrap();
+    let fresh = calibrated(A, 2, 1, 20);
+    for invalid in [
+        old,
+        unknown,
+        calibrated(B, 2, 1, 20).read_ns(8),
+        ClockDomain::new(A, G2, hz(2), fresh.quality()).read_ns(8),
+        fresh.read_ns(4),
+        fresh.read_ns(u64::MAX),
+        calibrated(A, 2, 9, 8).read_ns(8),
+    ] {
+        assert!(clock.restore_calibration(invalid).is_err());
+        assert_eq!(clock.last_ns(), Some(5));
+        assert_eq!(clock.domain().quality(), TimeQuality::Unknown);
+    }
+    clock.restore_calibration(fresh.read_ns(10)).unwrap();
+    assert_eq!(clock.last_ns(), Some(10));
+    let active = clock.domain();
+    assert_eq!(active.read_ns(9).error_ns(), None);
+    assert_eq!(unknown.error_ns(), None);
+    let start = clock.read_ns(12).unwrap();
+    assert_eq!(start.valid_until_ns(), Some(30));
+    let target = calibrated(B, 1, 1, 100);
+    let pair = TimestampPair {
+        source: start,
+        target: target.read_ns(20),
+        pairing_error_ns: Some(1),
+    };
+    let later = target.read_ns(25);
+    let now = clock.read_ns(15).unwrap();
+    let relation =
+        TimestampCorrelate::correlate(&active, &target, pair, &now, &later, policy(5, 100))
+            .bounded()
+            .unwrap();
+    assert_eq!(relation.source_valid_until_ns(), 30);
+    let last = clock.read_ns(29).unwrap();
+    assert_eq!(last.valid_span_ns(), Some(1));
+    assert!(relation.is_valid_at(&last, &later));
+    let expired = clock.read_ns(30).unwrap();
+    assert_eq!(expired.quality(), TimeQuality::Unknown);
+    assert_eq!(clock.domain().quality(), TimeQuality::Unknown);
+    assert!(!relation.is_valid_at(&expired, &later));
+    assert_eq!(start.check_current(&clock.domain()), Err(TimeError::Stale));
+    assert!(clock.restore_calibration(fresh.read_ns(31)).is_err());
+    clock.advance_generation(ClockGeneration(3)).unwrap();
+    clock
+        .restore_calibration(calibrated(A, 3, 1, 20).read_ns(1))
+        .unwrap();
+    assert_eq!(clock.read_ns(3).unwrap().valid_until_ns(), Some(21));
+}
+
+#[test]
+fn signed_observation_keeps_the_counter_rate_and_watermark_across_gaps() {
+    let mut clock = None;
+    let read = |ns, epoch, frequency, virtual_counter| {
+        clock_v3_domain(frequency)
+            .unwrap()
+            .read_ns(ns)
+            .in_signed_boot(epoch, virtual_counter)
+            .unwrap()
+    };
+    let first = read(90, 10, 1000, false);
+    assert_eq!(ClockReader::observe_signed(&mut clock, first), Ok(first));
+    for stale in [
+        read(80, 10, 1000, false),
+        read(100, 10, 999, false),
+        read(100, 10, 1000, true),
+        read(100, 9, 1000, false),
+        calibrated(A, 11, 1, 10).read_ns(100),
+        read_clock_quality_v3(9, 1000).unwrap(),
+    ] {
+        assert!(ClockReader::observe_signed(&mut clock, stale).is_err());
+        assert_eq!(clock.as_ref().unwrap().last_ns(), Some(90));
+    }
+    let next = read(3, 11, 900, true);
+    assert_eq!(ClockReader::observe_signed(&mut clock, next), Ok(next));
+    assert_eq!(next.quality(), TimeQuality::Unknown);
+    assert!(ClockReader::observe_signed(&mut clock, first).is_err());
+    assert_eq!(clock.unwrap().last_ns(), Some(3));
 }

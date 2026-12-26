@@ -29,6 +29,40 @@ pub struct GroupResourceObservation {
 }
 
 impl Scheduler {
+    fn general_worker_slot(&self, group: ObjectKey, key: ObjectKey) -> Result<usize, Error> {
+        let slot = self.thread(key)?;
+        let worker = self.threads[slot].ok_or(Error::Stale)?;
+        if worker.spec.group != group || worker.realtime.is_some() {
+            return Err(Error::Auth);
+        }
+        Ok(slot)
+    }
+
+    /// A wait intent may be latched while the exact worker holds CPU credit.
+    pub(crate) fn general_worker(&self, group: ObjectKey, key: ObjectKey) -> Result<(), Error> {
+        let slot = self.general_worker_slot(group, key)?;
+        if self.threads[slot].ok_or(Error::Stale)?.state == RunState::Exited {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    /// Read the existing worker under the dispatch gate. A returned context
+    /// can still owe a paired service interval, even after business settlement.
+    pub(crate) fn settled_general_worker(
+        &self,
+        group: ObjectKey,
+        key: ObjectKey,
+    ) -> Result<RunState, Error> {
+        let slot = self.general_worker_slot(group, key)?;
+        if self.completion_slots & (1 << slot) != 0
+            || self.active_dispatches().any(|d| d.grant.thread == key)
+        {
+            return Err(Error::Busy);
+        }
+        Ok(self.threads[slot].ok_or(Error::Stale)?.state)
+    }
+
     pub fn group_resource_observation(
         &self,
         key: ObjectKey,

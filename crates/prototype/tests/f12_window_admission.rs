@@ -1,8 +1,8 @@
 //! Host vectors for the optional F12 window lower-bound admission gate.
 //!
 //! These are synthetic arithmetic vectors only: no real supply, clock,
-//! deployment or service measurement exists here. The default and signed
-//! schedulers attach no window and keep their old behavior. The whole file is
+//! deployment or service measurement exists here. The default signed
+//! scheduler attaches no window and keeps its old behavior. The whole file is
 //! compiled only with the explicit `unified-cpu-pool` feature.
 #![cfg(feature = "unified-cpu-pool")]
 
@@ -660,4 +660,763 @@ fn rotated_window_uses_the_callers_next_supply_and_unknown_quality_fails_closed(
         Err(Error::NotReady)
     );
     assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+}
+
+fn scheduler_with_supply_end(end_ns: u64) -> Scheduler {
+    let key_for_supply = WindowKey {
+        end_ns,
+        ..window_key()
+    };
+    let mut scheduler = Scheduler::new_with_window_ledger(
+        profile(),
+        key_for_supply,
+        window_ledger_for(key_for_supply, 100),
+    )
+    .unwrap();
+    scheduler.register_group(key(50)).unwrap();
+    scheduler
+}
+
+#[test]
+fn expired_supply_defers_ordinary_dispatch_without_moving_the_promise() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 50), ALL, 0).unwrap();
+    for now in [TEST_WINDOW_NS, TEST_WINDOW_NS + 1] {
+        assert_eq!(scheduler.dispatch(0, ALL, now, 20), Ok(None));
+        assert_eq!(scheduler.active(0), None);
+        assert_eq!(window_state(&scheduler), (0, 50, 50, 0, 0, 50));
+    }
+    scheduler.remove(key(1)).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 50));
+}
+
+#[test]
+fn expired_supply_defers_broker_service_without_moving_the_promise() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    scheduler.set_runnable(key(1), false, 0).unwrap();
+    assert_eq!(
+        scheduler.dispatch_service(key(1), 1, ALL, TEST_WINDOW_NS, 10),
+        Ok(None)
+    );
+    assert_eq!(scheduler.active(1), None);
+    assert_eq!(window_state(&scheduler), (0, 40, 40, 0, 0, 40));
+}
+
+#[test]
+fn shorter_supply_bounds_the_timer_and_grant_but_not_late_settlement() {
+    let mut scheduler = scheduler_with_supply_end(500);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    let d = scheduler.dispatch(0, ALL, 499, 20).unwrap().unwrap();
+    assert_eq!((d.reserved_ns, d.stop_at_ns), (1, 500));
+    assert_eq!(scheduler.resize_dispatch(d, 2), Err(Error::Budget));
+    scheduler
+        .settle_dispatch(d, 1, RunState::Runnable, 501, true)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (1, 39, 39, 0, 0, 40));
+    assert_eq!(scheduler.dispatch(0, ALL, 501, 1), Ok(None));
+}
+
+#[test]
+fn shorter_supply_refunds_partial_exact_service_and_caps_broker_dispatch() {
+    let mut scheduler = scheduler_with_supply_end(500);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    scheduler.set_runnable(key(1), false, 0).unwrap();
+    assert_eq!(
+        scheduler.dispatch_service_exact(key(1), 1, ALL, 499, 2),
+        Ok(None)
+    );
+    assert_eq!(window_state(&scheduler), (0, 40, 40, 0, 0, 40));
+    let d = scheduler
+        .dispatch_service(key(1), 1, ALL, 499, 20)
+        .unwrap()
+        .unwrap();
+    assert_eq!((d.reserved_ns, d.stop_at_ns), (1, 500));
+    scheduler
+        .settle_dispatch(d, 1, RunState::Blocked, 500, true)
+        .unwrap();
+    assert_eq!(window_state(&scheduler), (1, 39, 39, 0, 0, 40));
+}
+
+#[test]
+fn shorter_supply_must_fit_headroom_and_prepaid_completion() {
+    let mut scheduler = scheduler_with_supply_end(500);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    assert_eq!(
+        scheduler.dispatch_with_window_headroom(0, ALL, 490, 20, 11),
+        Ok(None)
+    );
+    assert_eq!(
+        scheduler.dispatch_with_completion_reserve(0, ALL, 490, 20, 10, 10),
+        Ok(None)
+    );
+    assert_eq!(window_state(&scheduler), (0, 40, 40, 0, 0, 40));
+    let pair = scheduler
+        .dispatch_with_completion_reserve(0, ALL, 490, 20, 10, 3)
+        .unwrap()
+        .unwrap();
+    let d = pair.dispatch();
+    assert_eq!((d.reserved_ns, d.stop_at_ns), (7, 497));
+    assert_eq!(scheduler.cpu_spent_ns(0), Ok(10));
+}
+
+#[test]
+fn growing_an_active_grant_rechecks_latest_time_but_shrinking_remains_legal() {
+    let mut scheduler = scheduler_with_supply_end(500);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    let d = scheduler.dispatch(0, ALL, 480, 5).unwrap().unwrap();
+    assert_eq!(scheduler.dispatch(1, ALL, 495, 10), Ok(None));
+    assert_eq!(scheduler.resize_dispatch(d, 6), Err(Error::Budget));
+    assert_eq!(scheduler.dispatch(1, ALL, 500, 10), Ok(None));
+    assert_eq!(scheduler.resize_dispatch(d, 6), Err(Error::Budget));
+    assert_eq!(window_state(&scheduler), (0, 40, 35, 5, 5, 40));
+    let smaller = scheduler.resize_dispatch(d, 3).unwrap();
+    scheduler.cancel_unstarted(smaller, 501).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 40, 40, 0, 0, 40));
+}
+
+#[test]
+fn ordinary_window_expiry_does_not_defer_an_independent_periodic_release() {
+    use cyxia_contracts::realtime::PeriodicContract;
+
+    let mut scheduler = scheduler_with_supply_end(500);
+    let contract = PeriodicContract {
+        anchor_ns: 500,
+        period_ns: 500,
+        deadline_ns: 200,
+        budget_ns: 100,
+        priority: 1,
+    };
+    scheduler
+        .admit_realtime(task_on(2, 0, 100), contract, ALL, 500)
+        .unwrap();
+    let d = scheduler.dispatch(0, ALL, 500, 50).unwrap().unwrap();
+    assert_eq!(d.reason, DispatchReason::Realtime);
+    assert_eq!(d.reserved_ns, 50);
+    scheduler.complete(d, 50, RunState::Runnable, 550).unwrap();
+    assert_eq!(window_state(&scheduler), (0, 0, 0, 0, 0, 0));
+}
+
+#[test]
+fn rolling_a_shorter_scheduler_period_does_not_renew_a_supply_promise() {
+    let mut scheduler = scheduler_with_supply_end(2 * TEST_WINDOW_NS);
+    scheduler.admit(task(1, 40), ALL, 0).unwrap();
+    scheduler.admit(task(2, 30), ALL, 0).unwrap();
+    let first = scheduler.dispatch(0, ALL, 0, 30).unwrap().unwrap();
+    assert_eq!(first.thread, key(1));
+    scheduler
+        .complete(first, 30, RunState::Blocked, 30)
+        .unwrap();
+    // The scheduler period rolls. Only the original 10 is still available
+    // to this thread, although its profile allows a fresh 40 each period.
+    let service = scheduler
+        .dispatch_service(key(1), 1, ALL, TEST_WINDOW_NS, 40)
+        .unwrap()
+        .unwrap();
+    assert_eq!(service.reserved_ns, 10);
+    scheduler
+        .complete(service, 10, RunState::Runnable, 1010)
+        .unwrap();
+    let other = scheduler.dispatch(0, ALL, 1010, 30).unwrap().unwrap();
+    assert_eq!(other.thread, key(2));
+    scheduler
+        .complete(other, 30, RunState::Runnable, 1040)
+        .unwrap();
+    assert_eq!(scheduler.dispatch(0, ALL, 1040, 30), Ok(None));
+    assert_eq!(window_state(&scheduler), (70, 0, 0, 0, 0, 70));
+}
+
+#[test]
+fn carry_moves_each_live_promise_once_without_renewing_spent_credit() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 50), ALL, 0).unwrap();
+    scheduler.admit(task_on(2, 1, 20), ALL, 0).unwrap();
+    scheduler.set_runnable(key(2), false, 0).unwrap();
+    let d = scheduler.dispatch(0, ALL, 0, 20).unwrap().unwrap();
+    scheduler.complete(d, 10, RunState::Runnable, 10).unwrap();
+
+    let next = next_window_key(2);
+    let sealed = scheduler
+        .carry_window_promises(
+            window_key(),
+            next,
+            window_ledger_for(next, 65),
+            &[key(2), key(1)],
+            1000,
+        )
+        .unwrap();
+    let old = sealed.account().unwrap();
+    assert_eq!(
+        (
+            old.consumed(),
+            old.unconsumed(),
+            old.promised(),
+            old.admitted_new()
+        ),
+        (10, 0, 0, 70)
+    );
+    assert_eq!(window_state(&scheduler), (0, 60, 60, 0, 0, 0));
+    assert_eq!(
+        scheduler
+            .carry_window_promises(
+                window_key(),
+                next,
+                window_ledger_for(next, 65),
+                &[key(1), key(2)],
+                1000
+            )
+            .err(),
+        Some(Error::Stale)
+    );
+    assert_eq!(
+        scheduler.admit(task_on(3, 2, 6), ALL, 1000),
+        Err(Error::Budget)
+    );
+    scheduler.admit(task_on(3, 2, 5), ALL, 1000).unwrap();
+    let d = scheduler.dispatch(0, ALL, 1000, 50).unwrap().unwrap();
+    assert_eq!((d.thread, d.reserved_ns), (key(1), 40));
+    scheduler.complete(d, 40, RunState::Runnable, 1040).unwrap();
+    scheduler.remove(key(3)).unwrap();
+    assert_eq!(window_state(&scheduler), (40, 20, 20, 0, 0, 5));
+
+    let third = next_window_key(3);
+    scheduler
+        .carry_window_promises(next, third, window_ledger_for(third, 20), &[key(2)], 2000)
+        .unwrap();
+    assert_eq!(scheduler.dispatch(0, ALL, 2000, 50), Ok(None));
+    let service = scheduler
+        .dispatch_service(key(2), 3, ALL, 2000, 40)
+        .unwrap()
+        .unwrap();
+    assert_eq!(service.reserved_ns, 20);
+    scheduler
+        .complete(service, 10, RunState::Blocked, 2010)
+        .unwrap();
+    scheduler.remove(key(2)).unwrap();
+    assert_eq!(window_state(&scheduler), (10, 0, 0, 0, 0, 0));
+}
+
+#[test]
+fn carry_rejects_partial_duplicate_and_stale_responsibility_sets() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 8), ALL, 0).unwrap();
+    scheduler.admit(task(2, 8), ALL, 0).unwrap();
+    let next = next_window_key(2);
+    let stale = ObjectKey {
+        generation: 4,
+        ..key(2)
+    };
+    for (keys, error) in [
+        (&[key(1)][..], Error::Conflict),
+        (&[key(1), key(1)], Error::Conflict),
+        (&[key(1), stale], Error::Stale),
+    ] {
+        assert_eq!(
+            scheduler
+                .carry_window_promises(window_key(), next, window_ledger_for(next, 16), keys, 1000)
+                .err(),
+            Some(error)
+        );
+        assert_eq!(window_state(&scheduler), (0, 16, 16, 0, 0, 16));
+    }
+
+    let mut external = ledger(100, 100);
+    external.admit(window_key(), 1).unwrap();
+    let mut scheduler = with_window(external);
+    scheduler.admit(task(1, 8), ALL, 0).unwrap();
+    assert_eq!(
+        scheduler
+            .carry_window_promises(
+                window_key(),
+                next,
+                window_ledger_for(next, 100),
+                &[key(1)],
+                1000
+            )
+            .err(),
+        Some(Error::Busy)
+    );
+    assert_eq!(window_state(&scheduler), (0, 9, 9, 0, 0, 9));
+}
+
+#[test]
+fn carry_requires_an_idle_boundary_and_fresh_guaranteed_successor() {
+    let mut scheduler = with_window(ledger(100, 100));
+    scheduler.admit(task(1, 8), ALL, 0).unwrap();
+    let next = next_window_key(2);
+    let carry = |s: &mut Scheduler, ledger, now| {
+        s.carry_window_promises(window_key(), next, ledger, &[key(1)], now)
+            .err()
+    };
+    assert_eq!(
+        carry(&mut scheduler, window_ledger_for(next, 8), 999),
+        Some(Error::NotReady)
+    );
+    let d = scheduler.dispatch(0, ALL, 999, 1).unwrap().unwrap();
+    assert_eq!(
+        carry(&mut scheduler, window_ledger_for(next, 8), 1000),
+        Some(Error::Busy)
+    );
+    scheduler.cancel_unstarted(d, 1000).unwrap();
+    for (capacity, supply, error) in [
+        (8, WindowSupply::unknown(8, 10), Error::NotReady),
+        (8, WindowSupply::guaranteed(6, 10), Error::Budget),
+        (7, WindowSupply::guaranteed(8, 10), Error::Budget),
+    ] {
+        let mut new = WindowLedger::new(capacity, 82);
+        new.register_window(next, supply).unwrap();
+        assert_eq!(carry(&mut scheduler, new, 1000), Some(error));
+        assert_eq!(window_state(&scheduler), (0, 8, 8, 0, 0, 8));
+    }
+    let mut used = window_ledger_for(next, 100);
+    used.admit(next, 1).unwrap();
+    assert_eq!(carry(&mut scheduler, used, 1000), Some(Error::Conflict));
+    assert_eq!(
+        carry(&mut scheduler, window_ledger_for(next, 100), 1999),
+        Some(Error::Budget)
+    );
+    assert_eq!(
+        carry(&mut scheduler, window_ledger_for(next, 100), 2000),
+        Some(Error::NotReady)
+    );
+    assert_eq!(scheduler.window_admission().unwrap().key(), window_key());
+    assert_eq!(window_state(&scheduler), (0, 8, 8, 0, 0, 8));
+}
+
+fn shared_window(ledger: WindowLedger<1>) -> Scheduler {
+    let mut s = Scheduler::new_with_shared_window_ledger(profile(), window_key(), ledger).unwrap();
+    s.register_group(key(50)).unwrap();
+    s
+}
+
+fn periodic(budget_ns: u64) -> cyxia_contracts::realtime::PeriodicContract {
+    cyxia_contracts::realtime::PeriodicContract {
+        anchor_ns: 0,
+        period_ns: 1000,
+        deadline_ns: 200,
+        budget_ns,
+        priority: 2,
+    }
+}
+
+#[test]
+fn shared_lower_bound_charges_periodic_parent_once_and_preserves_the_job_limit() {
+    let mut s = shared_window(ledger(14, 40));
+    s.admit(task(1, 6), ALL, 0).unwrap();
+    // Q=4 does not make a nine-unit parent commitment fit the eight free units.
+    assert_eq!(
+        s.stage_realtime(task(2, 9), periodic(4), ALL, 0),
+        Err(Error::Budget)
+    );
+    assert_eq!(s.thread_count(), 1);
+    s.stage_realtime(task(2, 8), periodic(4), ALL, 0).unwrap();
+    s.activate_staged_realtime(ALL.generation, 0).unwrap();
+    assert_eq!(window_state(&s), (0, 14, 14, 0, 0, 14));
+    let d = s.dispatch(0, ALL, 0, 50).unwrap().unwrap();
+    assert_eq!((d.thread, d.reserved_ns), (key(2), 4));
+    assert_eq!(window_state(&s), (0, 14, 10, 4, 4, 14));
+    let d = s.resize_dispatch(d, 2).unwrap();
+    assert_eq!(window_state(&s), (0, 14, 12, 2, 2, 14));
+    s.cancel_unstarted(d, 0).unwrap();
+    assert_eq!(window_state(&s), (0, 14, 14, 0, 0, 14));
+    let d = s.dispatch(0, ALL, 0, 50).unwrap().unwrap();
+    s.complete(d, 3, RunState::Blocked, 3).unwrap();
+    assert_eq!(window_state(&s), (3, 11, 11, 0, 0, 14));
+    s.remove(key(2)).unwrap();
+    assert_eq!(window_state(&s), (3, 6, 6, 0, 0, 14));
+    assert_eq!(s.admit(task(3, 6), ALL, 3), Err(Error::Budget));
+}
+
+#[test]
+fn shared_lower_bound_never_treats_unknown_or_expired_supply_as_rt_credit() {
+    let mut s = shared_window(unknown_ledger(60, 70));
+    assert_eq!(
+        s.admit_realtime(task(1, 8), periodic(8), ALL, 0),
+        Err(Error::NotReady)
+    );
+    let mut s = shared_window(ledger(6, 10));
+    s.admit(task(1, 6), ALL, 0).unwrap();
+    assert_eq!(
+        s.admit_realtime(task(2, 8), periodic(8), ALL, 0),
+        Err(Error::Budget)
+    );
+    s.remove(key(1)).unwrap();
+    s.admit_realtime(task(2, 6), periodic(6), ALL, 0).unwrap();
+    assert_eq!(s.dispatch(0, ALL, 1000, 6), Ok(None));
+    // Both accepted parents count towards cumulative admissions, even after removal.
+    assert_eq!(window_state(&s), (0, 6, 6, 0, 0, 12));
+    let next = next_window_key(2);
+    s.carry_window_promises(
+        window_key(),
+        next,
+        window_ledger_for(next, 6),
+        &[key(2)],
+        1000,
+    )
+    .unwrap();
+    let d = s.dispatch(0, ALL, 1000, 6).unwrap().unwrap();
+    assert_eq!(d.reason, DispatchReason::Realtime);
+    s.complete(d, 5, RunState::Blocked, 1005).unwrap();
+    assert_eq!(window_state(&s), (5, 1, 1, 0, 0, 0));
+}
+
+#[test]
+fn shared_lower_bound_prepays_completion_atomically_and_keeps_it_until_settled() {
+    use cyxia_prototype::domains::tasks::ExecutionStop;
+    let mut s = shared_window(ledger(10, 18));
+    s.admit_realtime(task(1, 8), periodic(8), ALL, 0).unwrap();
+    assert_eq!(
+        s.dispatch_with_completion_reserve(0, ALL, 0, 5, 0, 3),
+        Ok(None)
+    );
+    assert_eq!(s.active(0), None);
+    assert_eq!(window_state(&s), (0, 8, 8, 0, 0, 8));
+    let p = s
+        .dispatch_with_completion_reserve(0, ALL, 0, 5, 0, 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(window_state(&s), (0, 10, 3, 7, 7, 10));
+    s.confirm_dispatch_stopped(p.completion(), |_| Ok(ExecutionStop::Returned))
+        .unwrap();
+    let turn = s.begin_completion(0, p.completion(), ALL, 4).unwrap();
+    s.settle_dispatch(p.dispatch(), 4, RunState::Blocked, 4, true)
+        .unwrap();
+    assert_eq!(window_state(&s), (4, 6, 4, 2, 2, 10));
+    assert_eq!(s.complete_completion(0, turn, 0, 5), Err(Error::NotReady));
+    assert_eq!(s.remove(key(1)), Err(Error::Busy));
+    assert_eq!(window_state(&s), (4, 6, 4, 2, 2, 10));
+    s.complete_completion(0, turn, 1, 5).unwrap();
+    assert_eq!(s.complete_completion(0, turn, 1, 5), Err(Error::Stale));
+    assert_eq!(window_state(&s), (5, 4, 4, 0, 0, 10));
+}
+
+#[test]
+fn shared_lower_bound_returns_only_unused_service_on_proven_cancellation() {
+    use cyxia_prototype::domains::tasks::ExecutionStop;
+    let mut s = shared_window(ledger(10, 16));
+    s.admit(task(1, 8), ALL, 0).unwrap();
+    let p = s
+        .dispatch_with_completion_reserve(0, ALL, 0, 6, 0, 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        s.release_unused_completion(p.dispatch(), p.completion()),
+        Err(Error::NotReady)
+    );
+    assert_eq!(window_state(&s), (0, 10, 2, 8, 8, 10));
+    s.confirm_dispatch_stopped(p.completion(), |_| Ok(ExecutionStop::NotEntered))
+        .unwrap();
+    s.release_unused_completion(p.dispatch(), p.completion())
+        .unwrap();
+    s.cancel_unstarted(p.dispatch(), 0).unwrap();
+    assert_eq!(window_state(&s), (0, 8, 8, 0, 0, 10));
+    s.admit(task(2, 2), ALL, 0).unwrap();
+}
+
+const CONTROL_ONLY: CpuLayout = CpuLayout {
+    business_mask: 0b1110,
+    ..ALL
+};
+
+#[test]
+fn shared_control_competes_with_real_time_general_and_cleanup_before_execution() {
+    let mut s = shared_window(ledger(16, 50));
+    s.admit(task_on(1, 1, 6), ALL, 0).unwrap();
+    s.admit_realtime(task_on(2, 2, 4), periodic(4), ALL, 0)
+        .unwrap();
+    assert_eq!(s.reserve_control(0, CONTROL_ONLY, 0, 7), Ok(None));
+    assert_eq!(s.control_active(0), None);
+    let c = s.reserve_control(0, CONTROL_ONLY, 0, 5).unwrap().unwrap();
+    assert_eq!(window_state(&s), (0, 15, 10, 5, 5, 15));
+    assert_eq!(
+        s.dispatch_with_completion_reserve(2, ALL, 0, 4, 0, 2),
+        Ok(None)
+    );
+    s.complete_control(c, 4, 4).unwrap();
+    assert_eq!(s.complete_control(c, 4, 4), Err(Error::Stale));
+    assert_eq!(window_state(&s), (4, 10, 10, 0, 0, 15));
+    let pair = s
+        .dispatch_with_completion_reserve(2, ALL, 4, 4, 0, 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(pair.dispatch().thread, key(2));
+    assert_eq!(window_state(&s), (4, 12, 6, 6, 6, 17));
+    assert_eq!(s.reserve_control(0, CONTROL_ONLY, 4, 1), Ok(None));
+}
+
+#[test]
+fn shared_control_respects_unknown_and_short_supply_and_charges_external_cost() {
+    let mut s = shared_window(unknown_ledger(20, 20));
+    assert_eq!(
+        s.reserve_control(0, CONTROL_ONLY, 0, 1),
+        Err(Error::NotReady)
+    );
+    let k = WindowKey {
+        end_ns: 20,
+        ..window_key()
+    };
+    let mut s =
+        Scheduler::new_with_shared_window_ledger(profile(), k, window_ledger_for(k, 8)).unwrap();
+    s.register_group(key(50)).unwrap();
+    assert_eq!(
+        s.reserve_control_with_window_headroom(0, CONTROL_ONLY, 10, 2, 11),
+        Ok(None)
+    );
+    s.admit(task_on(1, 1, 5), ALL, 10).unwrap();
+    assert_eq!(
+        s.record_control_cost(0, 4, 14, ALL.generation),
+        Err(Error::Budget)
+    );
+    assert_eq!(window_state(&s), (4, 5, 5, 0, 0, 5));
+    assert_eq!(
+        s.window_admission().unwrap().account().unwrap().deficit(),
+        1
+    );
+    assert_eq!(s.admit(task_on(2, 2, 1), ALL, 14), Err(Error::Budget));
+    assert_eq!(
+        s.record_control_cost(3, 1, 21, ALL.generation),
+        Err(Error::Stale)
+    );
+    assert_eq!(window_state(&s), (4, 5, 5, 0, 0, 5));
+}
+
+#[test]
+fn shared_startup_refuses_to_publish_against_an_expired_supply() {
+    let mut s = shared_window(ledger(10, 18));
+    s.stage_realtime(task(1, 8), periodic(4), ALL, 0).unwrap();
+    assert_eq!(
+        s.activate_staged_realtime(ALL.generation, 1000),
+        Err(Error::NotReady)
+    );
+    let next = next_window_key(2);
+    s.carry_window_promises(
+        window_key(),
+        next,
+        window_ledger_for(next, 8),
+        &[key(1)],
+        1000,
+    )
+    .unwrap();
+    assert_eq!(s.activate_staged_realtime(ALL.generation, 1000), Ok(1));
+    assert_eq!(window_state(&s), (0, 8, 8, 0, 0, 0));
+}
+
+#[test]
+fn shared_completion_transfers_only_after_an_exact_stopped_business_receipt() {
+    use cyxia_prototype::domains::tasks::ExecutionStop;
+    let mut s = shared_window(ledger(10, 18));
+    s.admit(task(1, 4), ALL, 0).unwrap();
+    s.admit(task_on(2, 1, 4), ALL, 0).unwrap();
+    let pair = s
+        .dispatch_with_completion_reserve(0, ALL, 990, 4, 0, 2)
+        .unwrap()
+        .unwrap();
+    let next = next_window_key(2);
+    let carry = |s: &mut Scheduler, lo, owners: &[ObjectKey]| {
+        s.carry_window_promises(
+            window_key(),
+            next,
+            window_ledger_for(next, lo),
+            owners,
+            1000,
+        )
+    };
+    let owners = [key(1), key(2)];
+    assert_eq!(carry(&mut s, 10, &owners).err(), Some(Error::Busy));
+    s.confirm_dispatch_stopped(pair.completion(), |_| Ok(ExecutionStop::Returned))
+        .unwrap();
+    assert_eq!(carry(&mut s, 10, &owners).err(), Some(Error::Busy));
+    let turn = s.begin_completion(0, pair.completion(), ALL, 1000).unwrap();
+    assert_eq!(
+        s.settle_dispatch(pair.dispatch(), 0, RunState::Blocked, 994, true),
+        Err(Error::NotReady)
+    );
+    assert_eq!(carry(&mut s, 10, &owners).err(), Some(Error::Busy));
+    s.settle_dispatch(pair.dispatch(), 4, RunState::Blocked, 994, true)
+        .unwrap();
+    assert_eq!(carry(&mut s, 10, &[key(2)]).err(), Some(Error::Conflict));
+    assert_eq!(carry(&mut s, 5, &owners).err(), Some(Error::Budget));
+    assert_eq!(window_state(&s), (4, 6, 4, 2, 2, 10));
+    let sealed = carry(&mut s, 6, &owners).unwrap();
+    let old = sealed.account().unwrap();
+    assert_eq!((old.consumed(), old.unconsumed(), old.active()), (4, 0, 0));
+    assert_eq!(window_state(&s), (0, 6, 4, 2, 2, 0));
+    assert_eq!(s.remove(key(1)), Err(Error::Busy));
+    assert_eq!(s.admit(task_on(3, 2, 1), ALL, 1000), Err(Error::Budget));
+    assert_eq!(
+        s.complete_completion(0, turn, 0, 1001),
+        Err(Error::NotReady)
+    );
+    s.complete_completion(0, turn, 1, 1001).unwrap();
+    assert_eq!(s.complete_completion(0, turn, 1, 1001), Err(Error::Stale));
+    assert_eq!(window_state(&s), (1, 4, 4, 0, 0, 0));
+    s.admit(task_on(3, 2, 1), ALL, 1001).unwrap();
+}
+
+#[test]
+fn late_business_receipt_fences_pooled_supply_in_the_successor_without_duplicate_charging() {
+    for (finished, hold) in [(1000, 0), (1001, 4)] {
+        let mut s = shared_window(ledger(8, 12));
+        s.admit(task(1, 8), ALL, 0).unwrap();
+        let d = s.dispatch(0, ALL, 996, 4).unwrap().unwrap();
+        s.complete(d, 4, RunState::Blocked, finished).unwrap();
+        let next = next_window_key(2);
+        if hold != 0 {
+            assert_eq!(
+                s.carry_window_promises(
+                    window_key(),
+                    next,
+                    window_ledger_for(next, 7),
+                    &[key(1)],
+                    finished
+                )
+                .err(),
+                Some(Error::Budget)
+            );
+            assert_eq!(window_state(&s), (4, 4, 4, 0, 0, 8));
+        }
+        let sealed = s
+            .carry_window_promises(
+                window_key(),
+                next,
+                window_ledger_for(next, 8),
+                &[key(1)],
+                finished,
+            )
+            .unwrap();
+        assert_eq!(sealed.consumed(), 4);
+        assert_eq!(sealed.successor_overlap_ns(), hold);
+        assert_eq!(window_state(&s), (0, 4, 4, 0, 0, 0));
+        let supply = s.window_admission().unwrap().account().unwrap().supply();
+        assert_eq!(supply, WindowSupply::guaranteed(8 - hold, 8));
+        // A distinct CPU cannot spend the old grant's possible overlap.
+        assert_eq!(
+            s.admit(task_on(2, 1, 4), ALL, finished),
+            if hold == 0 {
+                Ok(())
+            } else {
+                Err(Error::Budget)
+            }
+        );
+    }
+}
+
+#[test]
+fn control_receipts_overlap_once_and_never_move_an_unsettled_control_credit() {
+    let mut s = shared_window(ledger(8, 12));
+    let credit = s.reserve_control(0, CONTROL_ONLY, 996, 4).unwrap().unwrap();
+    let next = next_window_key(2);
+    assert_eq!(
+        s.rotate_window_ledger(next, window_ledger_for(next, 8), 1000)
+            .err(),
+        Some(Error::Busy)
+    );
+    s.complete_control(credit, 3, 1001).unwrap();
+    assert_eq!(s.complete_control(credit, 3, 1001), Err(Error::Stale));
+    assert_eq!(
+        s.record_control_cost(1, 2, 1001, ALL.generation),
+        Err(Error::Budget)
+    );
+    let sealed = s
+        .rotate_window_ledger(next, window_ledger_for(next, 8), 1001)
+        .unwrap();
+    assert_eq!(sealed.consumed(), 5);
+    assert_eq!(sealed.successor_overlap_ns(), 5);
+    assert_eq!(s.reserve_control(0, CONTROL_ONLY, 1001, 4), Ok(None));
+    let c = s
+        .reserve_control(0, CONTROL_ONLY, 1001, 3)
+        .unwrap()
+        .unwrap();
+    s.complete_control(c, 3, 1004).unwrap();
+    assert_eq!(window_state(&s), (3, 0, 0, 0, 0, 3));
+    let third = next_window_key(3);
+    s.rotate_window_ledger(third, window_ledger_for(third, 8), 2000)
+        .unwrap();
+    assert!(
+        s.reserve_control(0, CONTROL_ONLY, 2000, 8)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn service_started_in_the_old_window_stays_with_its_original_turn_until_measured() {
+    use cyxia_prototype::domains::tasks::ExecutionStop;
+    let mut s = shared_window(ledger(10, 18));
+    s.admit(task(1, 8), ALL, 0).unwrap();
+    let pair = s
+        .dispatch_with_completion_reserve(0, ALL, 990, 4, 0, 2)
+        .unwrap()
+        .unwrap();
+    s.confirm_dispatch_stopped(pair.completion(), |_| Ok(ExecutionStop::Returned))
+        .unwrap();
+    let turn = s.begin_completion(0, pair.completion(), ALL, 999).unwrap();
+    s.settle_dispatch(pair.dispatch(), 4, RunState::Blocked, 994, true)
+        .unwrap();
+    let next = next_window_key(2);
+    assert_eq!(
+        s.carry_window_promises(
+            window_key(),
+            next,
+            window_ledger_for(next, 8),
+            &[key(1)],
+            1000
+        )
+        .err(),
+        Some(Error::Busy)
+    );
+    assert_eq!(window_state(&s), (4, 6, 4, 2, 2, 10));
+    s.complete_completion(0, turn, 2, 1001).unwrap();
+    let old = s
+        .carry_window_promises(
+            window_key(),
+            next,
+            window_ledger_for(next, 8),
+            &[key(1)],
+            1001,
+        )
+        .unwrap();
+    assert_eq!(old.consumed(), 6);
+    assert_eq!(old.successor_overlap_ns(), 2);
+    assert_eq!(s.admit(task_on(2, 1, 3), ALL, 1001), Err(Error::Budget));
+    s.admit(task_on(2, 1, 2), ALL, 1001).unwrap();
+    assert_eq!(window_state(&s), (0, 6, 6, 0, 0, 2));
+}
+
+#[test]
+fn stale_control_cost_cannot_roll_the_physical_cpu_before_the_supply_gate() {
+    let mut s = shared_window(ledger(10, 20));
+    s.record_control_cost(0, 2, 2, ALL.generation).unwrap();
+    assert_eq!(s.cpu_spent_ns(0), Ok(2));
+    assert_eq!(
+        s.record_control_cost(0, 2, 1002, ALL.generation),
+        Err(Error::Stale)
+    );
+    assert_eq!(s.cpu_spent_ns(0), Ok(2));
+    assert_eq!(window_state(&s), (2, 0, 0, 0, 0, 0));
+    let c = s.reserve_control(0, CONTROL_ONLY, 3, 8).unwrap().unwrap();
+    assert_eq!(c.physical_total_ns, 10);
+}
+
+#[test]
+fn shared_serial_parent_cannot_use_two_cpus_to_fill_a_short_wall_tail() {
+    let mut s = shared_window(ledger(20, 40));
+    assert_eq!(s.prepare_admission(task(1, 6), ALL, 995), Ok(None));
+    assert_eq!(
+        s.stage_realtime(task(2, 6), periodic(4), ALL, 995),
+        Err(Error::Budget)
+    );
+    assert_eq!(window_state(&s), (0, 0, 0, 0, 0, 0));
+    s.stage_realtime(task(2, 5), periodic(4), ALL, 995).unwrap();
+    assert_eq!(
+        s.activate_staged_realtime(ALL.generation, 996),
+        Err(Error::Budget)
+    );
+    assert!(
+        s.realtime_status(key(2))
+            .unwrap()
+            .unwrap()
+            .pending_activation
+    );
+    assert_eq!(window_state(&s), (0, 5, 5, 0, 0, 5));
 }

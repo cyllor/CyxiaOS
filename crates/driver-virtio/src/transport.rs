@@ -688,7 +688,7 @@ impl Transport {
         let started = platform.now_ns();
         // SAFETY: the terminal owner has exclusive access to these registers.
         let mut transport = unsafe { Self::attach(region.base, region.len)? };
-        transport.observe_mmio_reset_since(device_id, queues, platform, started, || Ok(()))
+        transport.observe_mmio_reset_since(device_id, queues, platform, started, |_| Ok(()))
     }
 
     /// Confirm a reset with all named queues disabled. The serialized owner
@@ -699,9 +699,11 @@ impl Transport {
         device_id: u32,
         queues: &[u16],
         platform: &impl Platform,
-        checkpoint: impl FnMut() -> Result<(), Error>,
+        mut checkpoint: impl FnMut() -> Result<(), Error>,
     ) -> Result<u64, Error> {
-        self.observe_mmio_reset_since(device_id, queues, platform, platform.now_ns(), checkpoint)
+        self.observe_mmio_reset_since(device_id, queues, platform, platform.now_ns(), |_| {
+            checkpoint()
+        })
     }
 
     pub(crate) fn block_reset_backend(&self) -> crate::reset::BlockResetBackend {
@@ -711,26 +713,42 @@ impl Transport {
         }
     }
 
+    pub(crate) fn recheck_net_binding(&self) -> Result<(), Error> {
+        match self.backend {
+            Backend::Mmio(..) => self.recheck_mmio_binding(1),
+            // The PCI attach contract pins this function for the whole
+            // lifetime. Its device configuration is checked by the NIC.
+            Backend::Pci(ref pci) if pci.regions.device_id == 1 => Ok(()),
+            _ => Err(Error::Device),
+        }
+    }
+
     pub(crate) fn recheck_block_binding(&self, p: &impl Platform) -> Result<(), Error> {
         match self.backend {
             Backend::Pci(ref pci) if pci.regions.device_id == 2 => {
                 p.recheck_pci_block_binding(pci.regions.common.base)
             }
-            Backend::Mmio(region, registration) => {
-                // SAFETY: the block session retains exclusive custody of this mapping.
-                let current = unsafe { Self::probe_mmio(region)? };
-                if current.device_id() != 2 {
-                    return Err(Error::Device);
-                }
-                if let Some(driver) = registration {
-                    driver
-                        .recheck(current.function())
-                        .map_err(|_| Error::Device)?;
-                }
-                Ok(())
-            }
+            Backend::Mmio(..) => self.recheck_mmio_binding(2),
             _ => Err(Error::Device),
         }
+    }
+
+    /// A READY status alone cannot identify the previously bound function.
+    pub(crate) fn recheck_mmio_binding(&self, expected_id: u32) -> Result<(), Error> {
+        let Backend::Mmio(region, registration) = self.backend else {
+            return Err(Error::Unsupported);
+        };
+        // SAFETY: the transport retains exclusive custody of this live mapping.
+        let current = unsafe { Self::probe_mmio(region)? };
+        if current.device_id() != expected_id {
+            return Err(Error::Device);
+        }
+        if let Some(driver) = registration {
+            driver
+                .recheck(current.function())
+                .map_err(|_| Error::Device)?;
+        }
+        Ok(())
     }
 
     /// The exclusive block driver negotiates a single request queue, index 0.
@@ -793,13 +811,13 @@ impl Transport {
         Err(Error::Timeout)
     }
 
-    fn observe_mmio_reset_since(
+    pub(crate) fn observe_mmio_reset_since(
         &mut self,
         device_id: u32,
         queues: &[u16],
         platform: &impl Platform,
         started: u64,
-        mut checkpoint: impl FnMut() -> Result<(), Error>,
+        mut checkpoint: impl FnMut(&Self) -> Result<(), Error>,
     ) -> Result<u64, Error> {
         if !matches!(self.backend, Backend::Mmio(..)) {
             return Err(Error::Unsupported);
@@ -811,7 +829,7 @@ impl Transport {
                 .map(|_| now)
                 .ok_or(Error::Timeout)
         };
-        checkpoint()?;
+        checkpoint(self)?;
         now_within_deadline()?;
         if device_id == 0 || self.device_id() != device_id {
             return Err(Error::Device);
@@ -819,7 +837,7 @@ impl Transport {
         self.set_status(0);
         platform.barrier();
         for _ in 0..RESET_POLL_LIMIT {
-            checkpoint()?;
+            checkpoint(self)?;
             now_within_deadline()?;
             if self.device_id() != device_id {
                 return Err(Error::Device);

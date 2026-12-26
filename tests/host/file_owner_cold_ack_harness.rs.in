@@ -4,11 +4,10 @@ include!(FIXTURE_PATH);
 
 use core::sync::atomic::{AtomicBool, Ordering};
 use cyxia_kernel_core::security::{
-    file_receipt_query_v4::{MountedReceiptQuery, RECEIPT_KEY_BYTES},
-    file_receipt_store_v0199::RECEIPT_STORE_BYTES,
+    file_receipt_query_v4::RECEIPT_KEY_BYTES,
     file_service_v4::{
         REPLY_HEADER,
-        transactions::{self, RetainedAck, ack_retained_ticket},
+        transactions::{self, BindingAccess, RetainedAck, ack_retained_ticket},
     },
     recovery_v1::{RedoTransaction, retire_checkpointed_log},
 };
@@ -18,6 +17,171 @@ const ALLOC_BYTES: usize = REQUEST_HEADER + 16;
 static FENCED: AtomicBool = AtomicBool::new(false);
 
 // OWNER_FUNCTIONS
+
+mod native_sync {
+    use super::native_sync as durable;
+    use super::*;
+    use cyxia_kernel_core::security::{
+        Error as SecurityError,
+        file_fsync_v1::{AuthorizedFsyncJob, DirtyFile, DirtyFsyncCursor, DirtyPage},
+        file_service_v4::transactions::NamespaceTarget,
+    };
+    const EAGAIN: i64 = -13;
+    const E_CONFLICT: i64 = -5;
+
+    // NATIVE_SYNC
+
+    // New baseline extents have no old page or snapshot history. Reaching
+    // either adapter in this test would invalidate that assumption.
+    fn runtime_history_owns(_: &MountEvidence, _: u32) -> Result<bool, Error> {
+        unreachable!()
+    }
+    struct Client {
+        view: ReadView,
+    }
+    impl Client {
+        fn fetch(&mut self, _: Fetch) -> Result<[u8; BLOCK], i64> {
+            unreachable!()
+        }
+        // CLIENT_WRITE
+    }
+
+    #[test]
+    fn sparse_prefixes() {
+        let config = check_policy(CONFIG);
+        let (mut disk, sb, mounted) = initialize(&config);
+        let service = owner(&config, &mounted);
+        let (_, file, key) = stage_file(&mut disk, sb, &service);
+        let caller = ReceiptQueryCaller {
+            principal_id: config.principals()[0].id,
+            boot_epoch: 1,
+            service_generation: 1,
+        };
+        let mut client = Client {
+            view: ReadView {
+                cap: CAP,
+                acl_generation: file.acl_generation,
+                rights: FILE_RIGHTS,
+                cache: [CachedPage::EMPTY; CACHE_PAGES],
+                len: 0,
+                write_seq: 0,
+                committed: FileVersion {
+                    inode: file.inode,
+                    generation: file.generation,
+                    size: 0,
+                    write_seq: 0,
+                },
+            },
+        };
+        // Both dirty pages fit in the native client's cache. The extension
+        // between them requires two 120-page commits before the final tail.
+        for (at, bytes, seq) in [(240 * BLOCK, b"last", 1), (0, b"head", 2)] {
+            client.prepare_write(at, at + bytes.len()).unwrap();
+            client.view.write(at, bytes, seq);
+        }
+        assert_eq!(client.prepare_write(BLOCK, BLOCK + 1), Err(EAGAIN));
+        let target = client.view.frozen();
+        let mut frozen = b"CYX/FILE-FSYNC-DIRTY/v1".to_vec();
+        frozen.extend_from_slice(&0u64.to_le_bytes());
+        frozen.extend_from_slice(&target.size.to_le_bytes());
+        for page in dirty_pages(&client.view.cache).0 {
+            frozen.extend_from_slice(&page.logical.to_le_bytes());
+            frozen.extend_from_slice(page.contents);
+        }
+        let digest = client.view.digest().unwrap();
+        assert_eq!(digest, <[u8; 32]>::from(Sha256::digest(&frozen)));
+        let request = frame(5, key.request_id().unwrap(), &2u64.to_le_bytes());
+        let get = frame(11, key.request_id().unwrap(), &key.encode())
+            .try_into()
+            .unwrap();
+        let (admission, ledger) = admit(&service, key, file, 1 << 13, &request, &frozen);
+        let mut job = Fsync {
+            caller,
+            key,
+            frame: request.try_into().unwrap(),
+            cap: CAP,
+            live_view_epoch: 0,
+            target,
+            authorization: FsyncAuthorization::from_execution(&admission, &ledger).unwrap(),
+            pages: client.view.cache,
+            cursor: DirtyFsyncCursor::default(),
+        };
+        let mut journal = Box::new(RecoveryWorkspace::new());
+        let mut writer = RedoWriter::open(&mut disk, &mut journal, sb).unwrap();
+        for expected in [0, 120 * BLOCK, 240 * BLOCK] {
+            assert!(
+                sync_file(&mut writer, &mounted, &config, &mut job)
+                    .unwrap()
+                    .is_none()
+            );
+            let reply = query(
+                &mut writer,
+                &mounted,
+                &config,
+                caller,
+                &get,
+                Some(admission.request().operation_digest),
+            )
+            .unwrap();
+            assert_eq!(&reply[24..26], &2u16.to_le_bytes());
+            assert_eq!(&reply[32..36], &(expected as u32).to_le_bytes());
+            let before = writer.evidence();
+            let cursor = core::mem::take(&mut job.cursor);
+            assert!(matches!(
+                sync_file(&mut writer, &mounted, &config, &mut job),
+                Err(Error::Conflict)
+            ));
+            job.cursor = cursor;
+            assert_eq!(writer.evidence(), before);
+        }
+        let Some(ResultBody::Synced {
+            receipt, evidence, ..
+        }) = sync_file(&mut writer, &mounted, &config, &mut job).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(u64::from(receipt.completed_prefix), target.size);
+        assert_eq!(receipt.output_digest, digest);
+        assert_ne!(evidence, [0; 32]);
+        let before = writer.evidence();
+        assert!(matches!(
+            sync_file(&mut writer, &mounted, &config, &mut job),
+            Err(Error::Conflict)
+        ));
+        assert_eq!(writer.evidence(), before);
+        drop(writer);
+        let (checkpoint, after, caller) = restart(&mut disk, &config, 2);
+        let mut writer = RedoWriter::open(&mut disk, &mut journal, checkpoint).unwrap();
+        let reply = query(&mut writer, &after, &config, caller, &get, None).unwrap();
+        assert_eq!(&reply[24..26], &3u16.to_le_bytes());
+        assert_eq!(&reply[80..112], &digest);
+        let mut page = [0; BLOCK];
+        let inode = read_inode(
+            &mut writer,
+            FileVersion {
+                size: target.size,
+                write_seq: 2,
+                ..target.before
+            },
+            None,
+            &mut page,
+        )
+        .unwrap();
+        for logical in 0..=240 {
+            read_data(&mut writer, &inode, logical, &mut page).unwrap();
+            match logical {
+                0 => assert_eq!(&page[..4], b"head"),
+                240 => assert_eq!(&page[..4], b"last"),
+                _ => assert_eq!(page, [0; BLOCK]),
+            }
+            assert!(page[4..].iter().all(|&b| b == 0));
+        }
+        assert!(matches!(
+            sync_file(&mut writer, &after, &config, &mut job),
+            Err(Error::Stale)
+        ));
+    }
+}
 
 fn restart(
     disk: &mut PowerDisk,
@@ -109,8 +273,89 @@ fn overwrite(
     assert_eq!(writer.evidence(), before);
 }
 
+// Consume a live FSYNC completion once. A retained FILE proof alone can
+// restore custody after loss of the tool owner's volatile state, never send.
+fn signed_effect_handoff() {
+    use cyxia_ai_fs::effect_receipt::{
+        EffectDigest, EffectKey, EffectReceiptStore, Knowledge, PrincipalId, ReceiptCaller,
+        ReceiptError, ServiceRef, TransportRef,
+    };
+    use cyxia_kernel_core::{
+        control_plane::Identity,
+        security::file_receipt_query_v4::EffectBinding,
+    };
+    let config = check_policy(CONFIG);
+    let (mut disk, sb, mount) = initialize(&config);
+    let owner = owner(&config, &mount);
+    let (_, file, key) = stage_file(&mut disk, sb, &owner);
+    let binding = EffectBinding {
+        effect_key: 13,
+        digest_ref: 14,
+        request_digest: Sha256::digest(b"bounded external operation").into(),
+        service: Identity { id: 33, generation: 3 },
+        principal: config.principals()[0],
+        object: Identity { id: 55, generation: 6 },
+        transport_ref: 81,
+    };
+    let caller = ReceiptCaller { principal: PrincipalId(binding.principal.id), view_generation: 1 };
+    let prepare = |store: &mut EffectReceiptStore| {
+        store.prepare(caller, EffectKey(13), EffectDigest(14), ServiceRef(33)).unwrap().receipt
+    };
+    let mut active = EffectReceiptStore::new();
+    let held = prepare(&mut active);
+    let mut page = [0; BLOCK];
+    binding.freeze_page(key, &mut page).unwrap();
+    let frame = frame(5, key.request_id().unwrap(), &1u64.to_le_bytes());
+    let mut frozen = (BLOCK as u64).to_le_bytes().to_vec();
+    frozen.extend_from_slice(&page);
+    let (admission, ledger) = admit(&owner, key, file, 1 << 13, &frame, &frozen);
+    let job = FsyncJob {
+        config: &config, mounted: &mount, admission: &admission, ledger: &ledger,
+        inode_id: file.inode, cap_selector: CAP, frame: &frame, key,
+        grown_size: Some(BLOCK), pages: &[&page],
+    };
+    let query_binding = |writer: &mut RedoWriter<'_, PowerDisk>, evidence: &MountEvidence| {
+        let caller = ReceiptQueryCaller {
+            principal_id: binding.principal.id, boot_epoch: evidence.boot.boot_epoch,
+            service_generation: 1,
+        };
+        let service = Owner {mounted:evidence,config:&config,service_generation:1,protected_inode:None};
+        service.bound_effect(writer, &mut Workspace::new(), BindingAccess {
+            caller, object:file, live_view_epoch:0,
+        }, key, admission.request().operation_digest, binding)
+    };
+    let mut journal = Box::new(RecoveryWorkspace::new());
+    {
+        let mut writer = RedoWriter::open(&mut disk, &mut journal, sb).unwrap();
+        let mut work = Box::new(FsyncWorkspace::new());
+        let bound = commit_segment_with_floor(&mut writer, &job, &mut work, ROOT, reserve).unwrap();
+        assert_eq!(query_binding(&mut writer, &mount), Err(Error::Unknown));
+        let done = commit_segment_with_floor(&mut writer, &job, &mut work, ROOT, reserve).unwrap();
+        let proof = query_binding(&mut writer, &mount).unwrap();
+        assert_eq!(active.bind_file(caller, &held, &proof, Some(bound)), Err(ReceiptError::EvidenceMismatch));
+        let ready = active.bind_file(caller, &held, &proof, Some(done)).unwrap();
+        assert_eq!(ready.knowledge, Knowledge::Bound);
+        assert_eq!(ready.transport_ref, TransportRef(81));
+        assert_eq!(active.file_binding(caller, &ready.receipt).unwrap().unwrap().effect, binding);
+        let sent = active.mark_unknown(caller, &ready.receipt, EffectDigest(14)).unwrap();
+        assert_eq!(sent.knowledge, Knowledge::Unknown);
+    }
+    let (checkpoint, after, _) = restart(&mut disk, &config, 2);
+    let mut writer = RedoWriter::open(&mut disk, &mut journal, checkpoint).unwrap();
+    let proof = query_binding(&mut writer, &after).unwrap();
+    let mut recovered = EffectReceiptStore::new();
+    let pending = prepare(&mut recovered);
+    let restored = recovered.bind_file(caller, &pending, &proof, None).unwrap();
+    assert_eq!(restored.knowledge, Knowledge::Unknown);
+    assert!(!restored.durable);
+    assert_eq!(recovered.retire_terminal(caller, &restored.receipt, EffectDigest(14)), Err(ReceiptError::NotTerminal));
+    assert_eq!(prepare(&mut recovered), restored.receipt);
+    assert_eq!(recovered.query(caller, EffectKey(13), EffectDigest(14)).unwrap().knowledge, Knowledge::Unknown);
+}
+
 #[test]
 fn retained_ack_cuts() {
+    signed_effect_handoff();
     let config = check_policy(CONFIG);
     let (mut initial, sb, mounted) = initialize(&config);
     let first = owner(&config, &mounted);
@@ -153,7 +398,11 @@ fn retained_ack_cuts() {
                 Err(Error::Busy)
             );
             assert!(!ready);
-            let reply = query(&mut writer, &second, &config, caller, &get).unwrap();
+            assert_eq!(
+                query(&mut writer, &second, &config, caller, &get, Some([0x59; 32])),
+                Err(Error::Conflict)
+            );
+            let reply = query(&mut writer, &second, &config, caller, &get, None).unwrap();
             assert_eq!(reply[24..26], 3u16.to_le_bytes());
             assert_eq!(reply[120..128], 1u64.to_le_bytes());
             let ack = frame(12, id, &[&key.encode()[..], &reply[80..112]].concat());
@@ -171,7 +420,7 @@ fn retained_ack_cuts() {
             );
             assert_eq!(writer.evidence(), before);
             assert_eq!(
-                query(&mut writer, &second, &config, caller, &get).unwrap(),
+                query(&mut writer, &second, &config, caller, &get, None).unwrap(),
                 reply
             );
             let result = ack_retained_ticket(
@@ -206,7 +455,7 @@ fn retained_ack_cuts() {
             let mut ready = false;
             if flushes < 2 {
                 assert_eq!(
-                    query(&mut writer, &third, &config, caller, &get).unwrap(),
+                    query(&mut writer, &third, &config, caller, &get, None).unwrap(),
                     old
                 );
                 assert_eq!(
@@ -227,7 +476,7 @@ fn retained_ack_cuts() {
                 assert_eq!(retained.request_id, id);
             }
             assert_eq!(
-                query(&mut writer, &third, &config, caller, &get),
+                query(&mut writer, &third, &config, caller, &get, None),
                 Err(Error::Stale)
             );
             assert_eq!(
@@ -284,10 +533,10 @@ fn retained_ack_cuts() {
             .try_into()
             .unwrap();
         assert_eq!(
-            query(&mut writer, &fourth, &config, caller, &get),
+            query(&mut writer, &fourth, &config, caller, &get, None),
             Err(Error::Stale)
         );
-        let reply = query(&mut writer, &fourth, &config, caller, &latest).unwrap();
+        let reply = query(&mut writer, &fourth, &config, caller, &latest, None).unwrap();
         assert_eq!(reply[24..26], 3u16.to_le_bytes());
         assert_eq!(reply[120..128], 2u64.to_le_bytes());
         assert_eq!(reply[80..112], Sha256::digest(page)[..]);

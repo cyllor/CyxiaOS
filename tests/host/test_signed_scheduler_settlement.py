@@ -536,7 +536,7 @@ fn only_fresh_general_dispatches_wait_for_refill() {
                           ran.stdout + ran.stderr)
 
     def test_unified_cpu_pool_candidate_admitted_recovery_model(self):
-        self.run_cases(source_program(), 32,
+        self.run_cases(source_program(), 33,
                        ("--cfg", 'feature="unified-cpu-pool"'))
 
     def test_service_supply_requires_real_paid_ledger_turn(self):
@@ -626,32 +626,15 @@ fn only_fresh_general_dispatches_wait_for_refill() {
                       wrapper)
         self.assertNotIn("paid_ns", wrapper)
         self.assertNotIn("request.dispatch.cpu", wrapper)
-        self.assertIn(
-            '#[cfg(feature = "unified-cpu-pool")]\nfn settlement_candidate_admitted(',
-            resident,
-        )
-        predicate = block(resident, "fn settlement_candidate_admitted(")
-        self.assertIn("false", predicate)
-        self.assertNotIn("true", predicate)
+        self.assertNotIn("fn settlement_candidate_admitted(", resident)
         paid = block(resident, "fn settle_pending_business(")
         self.assertIn('#[cfg(feature = "unified-cpu-pool")]\n    let result =', paid)
-        self.assertIn("signed_business::settlement_recovery_admitted(", paid)
         self.assertIn("signed_business::settlement_recovery_step(&mut checkpoint)", paid)
         self.assertNotIn("grant.reserved_ns()", paid)
-        self.assertIn(
-            "settlement_recovery_admitted(&mut admitted, grant, &mut checkpoint)", paid)
-        self.assertIn("if charging_cpu != 0 && !admitted(charging_cpu) {", paid)
-        self.assertIn("return Ok(());", paid)
-        self.assertLess(paid.index("!admitted(charging_cpu)"),
-                        paid.index("reserve_kernel_with_wall("))
-        # The real CPU0-only ledger rejects CPU1 before the admitted consumer
-        # is entered; only an already-reserved turn reaches that call.
-        self.assertLess(paid.rindex("reserve_kernel_with_wall("),
+        self.assertIn("slot == 0 && cpu::registered_slot() == Some(slot)", paid)
+        self.assertLess(paid.index("Some(_) => return Ok(())"), paid.index("budget.sample_gap()"))
+        self.assertLess(paid.index("reserve_kernel_with_wall("),
                         paid.index("settlement_recovery_admitted("))
-        self.assertIn(
-            "charging_cpu, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,",
-            paid,
-        )
         self.assertIn(
             "        0, Class::Recovery, SETTLEMENT_CPU_NS, SETTLEMENT_WALL_NS, start.wall,",
             paid,
@@ -662,7 +645,11 @@ fn only_fresh_general_dispatches_wait_for_refill() {
         ledger = block(harness, "fn reserve_kernel_with_wall(")
         self.assertIn("if cpu != 0 { return Err(Error::Denied); }", ledger)
         self.assertNotIn("assert!(cpu < 4", ledger)
-        self.assertIn("CANDIDATE_CHECKS.fetch_add", harness)
+        self.assertIn("worker_cannot_borrow_the_resident_ledger", harness)
+
+    def test_unified_prepaid_stopped_worker(self):
+        self.run_cases(source_program(), 41, ("--cfg", 'feature="unified-cpu-pool"',
+                                             "--cfg", "cyxia_completion_supply"))
 
     def test_idle_poll_debits_and_signed_realtime_fallback(self):
         source = poll_program()

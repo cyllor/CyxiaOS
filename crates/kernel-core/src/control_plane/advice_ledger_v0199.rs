@@ -8,6 +8,7 @@ use super::{
     Error, Identity,
     advice_disposition_v1::{AdviceDispositionV1, DISPOSITION_BYTES},
     advice_envelope_v1::{ADVICE_BYTES, AdviceEnvelopeV1, TrustedAdviceScope},
+    attachment::{Attachment, Session},
     decision_record_v3::DECISION_BYTES,
 };
 use sha2::{Digest, Sha256};
@@ -95,6 +96,46 @@ impl EvidenceLedger {
         wire: &[u8],
         trusted: &TrustedAdviceScope<'_>,
     ) -> Result<AdviceResult, Error> {
+        self.record_inner(actor, wire, trusted, None)
+    }
+
+    /// The protected controller supplies the canonical SHADOW_ONLY receipt
+    /// during the same serialized turn as intake. No mailbox, open decision
+    /// candidate or synthetic decision exists, even transiently. An earlier
+    /// receipt remains available to the audit owner after source detach.
+    pub fn record_shadow(
+        &mut self,
+        source: &Attachment,
+        captured: Session,
+        wire: &[u8],
+        trusted: &TrustedAdviceScope<'_>,
+        controller: Identity,
+        disposition: &[u8; DISPOSITION_BYTES],
+    ) -> Result<AdviceResult, Error> {
+        source.validate_source(captured, self.operations, self.boot_epoch)?;
+        if controller != self.controller {
+            return Err(Error::Denied);
+        }
+        let disp = AdviceDispositionV1::decode(disposition)?;
+        if disp.state != 5 {
+            return Err(Error::Denied);
+        }
+        disp.matches_advice(self.boot_epoch, wire)?;
+        self.record_inner(
+            self.operations,
+            wire,
+            trusted,
+            Some((disposition, disp.processed_ns)),
+        )
+    }
+
+    fn record_inner(
+        &mut self,
+        actor: Identity,
+        wire: &[u8],
+        trusted: &TrustedAdviceScope<'_>,
+        shadow: Option<(&[u8; DISPOSITION_BYTES], u64)>,
+    ) -> Result<AdviceResult, Error> {
         if actor != self.operations {
             return Err(Error::Denied);
         }
@@ -113,6 +154,11 @@ impl EvidenceLedger {
         };
         let hash = digest(wire);
         if let Some(row) = self.rows.iter().flatten().find(|v| v.key == key) {
+            if shadow
+                .is_some_and(|(receipt, _)| !row.has_terminal || row.disposition_wire != *receipt)
+            {
+                return Err(Error::Denied);
+            }
             return if row.advice_hash == hash {
                 Ok(if row.has_terminal {
                     AdviceResult::Finalized
@@ -129,6 +175,9 @@ impl EvidenceLedger {
         // A retained key is query-only, including after expiry. Only new
         // admissions require the current model/snapshot/candidate authority.
         packet.into_advice(trusted)?;
+        if shadow.is_some_and(|(_, processed)| processed != trusted.now_ns) {
+            return Err(Error::Clock);
+        }
         let at = self
             .rows
             .iter()
@@ -140,15 +189,19 @@ impl EvidenceLedger {
             key,
             advice_wire: copy,
             advice_hash: hash,
-            disposition_wire: [0; DISPOSITION_BYTES],
-            disposition_hash: [0; 32],
-            has_terminal: false,
+            disposition_wire: shadow.map_or([0; DISPOSITION_BYTES], |(d, _)| *d),
+            disposition_hash: shadow.map_or([0; 32], |(d, _)| digest(d)),
+            has_terminal: shadow.is_some(),
             received_ns: trusted.now_ns,
             controller_epoch: trusted.epochs.controller,
         });
         self.hi = key.advice_seq;
         self.last_ns = trusted.now_ns;
-        Ok(AdviceResult::Recorded)
+        Ok(if shadow.is_some() {
+            AdviceResult::Finalized
+        } else {
+            AdviceResult::Recorded
+        })
     }
     /// Controller-side read of the exact admitted AdviceKey. It is not
     /// a capability or a new inference. The decision gate independently
@@ -308,6 +361,41 @@ impl EvidenceLedger {
         self.last_ns = now_ns;
         Ok(AdviceResult::Finalized)
     }
+    /// Read-only join with the supervisor's original terminal receipt.
+    /// A valid decision sidecar alone does not prove retained custody.
+    pub(super) fn check_outcome(
+        &self,
+        actor: Identity,
+        advice: &[u8; ADVICE_BYTES],
+        disposition: &[u8; DISPOSITION_BYTES],
+    ) -> Result<(), Error> {
+        if actor != self.supervisor {
+            return Err(Error::Denied);
+        }
+        let d = AdviceDispositionV1::decode(disposition)?;
+        let key = AdviceKey {
+            boot_epoch: d.boot_epoch,
+            advisor_epoch: d.advisor_epoch,
+            advice_seq: d.advice_seq,
+        };
+        let row = self
+            .rows
+            .iter()
+            .flatten()
+            .find(|row| row.key == key)
+            .ok_or(Error::Stale)?;
+        if !row.has_terminal {
+            return Err(Error::NotReady);
+        }
+        if !matches!(d.state, 1 | 2)
+            || row.advice_wire != *advice
+            || row.disposition_wire != *disposition
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
     /// Release a terminal slot only after the independent EL1 evidence
     /// owner verifies external custody of the exact admitted and disposition
     /// bytes (and, for a decision-bearing disposition, the linked registered
@@ -441,6 +529,70 @@ mod tests {
         b[112..144].copy_from_slice(&[4u8; 32]);
         b[144..176].copy_from_slice(&digest(a));
         b
+    }
+    #[test]
+    fn shadow_receipt_is_never_an_open_decision_candidate() {
+        let mut q = EvidenceLedger::new(OPERATIONS, CONTROLLER, SUPERVISOR, 1, 1).unwrap();
+        let mut gate = Attachment::bind(1, OPERATIONS, 0x10001).unwrap();
+        let session = gate.capture(OPERATIONS, 0x10001).unwrap();
+        let frame = advice();
+        let disposition = shadow_disposition(&frame);
+        let key = AdviceKey {
+            boot_epoch: 1,
+            advisor_epoch: 1,
+            advice_seq: 1,
+        };
+        let mut invalid = disposition;
+        invalid[144] ^= 1;
+        assert_eq!(
+            q.record_shadow(&gate, session, &frame, &trusted(), CONTROLLER, &invalid),
+            Err(Error::Denied)
+        );
+        assert_eq!(
+            q.record_shadow(&gate, session, &frame, &trusted(), OPERATIONS, &disposition),
+            Err(Error::Denied)
+        );
+        let mut mismatched = trusted();
+        mismatched.model_hash = [7; 32];
+        assert_eq!(
+            q.record_shadow(
+                &gate,
+                session,
+                &frame,
+                &mismatched,
+                CONTROLLER,
+                &disposition
+            ),
+            Err(Error::Denied)
+        );
+        assert_eq!(q.pending(), 0);
+        for _ in 0..2 {
+            assert_eq!(
+                q.record_shadow(&gate, session, &frame, &trusted(), CONTROLLER, &disposition),
+                Ok(AdviceResult::Finalized)
+            );
+            assert_eq!(q.admitted_wire(CONTROLLER, key), Err(Error::Stale));
+        }
+        assert_eq!(q.pending(), 1);
+        gate.detach(OPERATIONS, 0x10001).unwrap();
+        assert_eq!(
+            q.record_shadow(&gate, session, &frame, &trusted(), CONTROLLER, &disposition),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            q.consume_verified(SUPERVISOR, key, |_, _, _| Err(Error::Busy)),
+            Err(Error::Busy)
+        );
+        let evidence = q
+            .consume_verified(SUPERVISOR, key, |_, a, d| {
+                assert_eq!(a, &frame);
+                assert_eq!(d, &disposition);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(evidence.state, 5);
+        assert_eq!(q.pending(), 0);
+        assert_eq!(q.record(OPERATIONS, &frame, &trusted()), Err(Error::Stale));
     }
     #[test]
     fn observation_cannot_relabel_original_advice_scope() {

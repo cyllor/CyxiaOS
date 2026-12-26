@@ -193,7 +193,6 @@ pub fn restore_after_restarts<I: EpochBlockIo>(
         })
         .ok_or(Error::Unauthorized)?
         .first_block;
-    let snapshots = mount.snapshot.as_mut().ok_or(Error::Unauthorized)?;
     let evidence = writer.evidence().ok_or(Error::Unknown)?;
     let sb = evidence.superblock;
     let (witness_begin, witness_txid) = prefix.witness_origin(sb)?;
@@ -201,7 +200,6 @@ pub fn restore_after_restarts<I: EpochBlockIo>(
         || evidence.incomplete_tail
         || evidence.last_commit_lsn.checked_add(1) != Some(witness_begin)
         || evidence.distinct_home_blocks != 2
-        || mount.receipts.unresolved != 0
         || mode != RestoreMode::DiscardVolatile
     {
         return Err(Error::Busy);
@@ -216,6 +214,8 @@ pub fn restore_after_restarts<I: EpochBlockIo>(
     {
         return Err(Error::Stale);
     }
+    mount.verify_restore_receipts(&mut writer.committed_view(), protection_page)?;
+    let snapshots = mount.snapshot.as_mut().ok_or(Error::Unauthorized)?;
     snapshots.verify_current(protection_page, |home, out| {
         writer.read_committed(home, out)
     })?;

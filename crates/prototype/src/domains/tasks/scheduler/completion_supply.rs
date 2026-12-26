@@ -12,9 +12,110 @@
 //!   cycle anchors are preserved — nothing here clears or re-issues them.
 
 use super::{
-    CompletionDispatch, CompletionReservation, CompletionTurn, CpuLayout, Dispatch, Error,
-    ExecutionStop, RunState, Scheduler,
+    CompletionDispatch, CompletionReservation, CompletionTurn, CpuCredit, CpuLayout, Dispatch,
+    Error, ExecutionStop, RealtimeFailure, RunState, Scheduler,
 };
+
+impl Scheduler {
+    /// Consume up to eight independently retained notifications under the
+    /// caller's existing scheduler gate. A set bit acknowledges that exact
+    /// input, including an already-runnable task. An outstanding dispatch
+    /// or paired completion leaves only that notification with its owner.
+    /// No new runnable queue, grant, or notification record is allocated.
+    pub fn wake_retained_batch(
+        &mut self,
+        intents: &[Option<super::ObjectKey>],
+        now: u64,
+    ) -> Result<u8, Error> {
+        if intents.len() > u8::BITS as usize {
+            return Err(Error::Capacity);
+        }
+        // Reject stale/duplicate entries before changing any peer. The
+        // exclusive gate keeps the thread incarnations stable throughout.
+        for (i, &intent) in intents.iter().enumerate() {
+            let Some(key) = intent else { continue };
+            if intents[..i].contains(&intent) {
+                return Err(Error::Conflict);
+            }
+            let slot = self.thread(key)?;
+            if self.threads[slot].ok_or(Error::Stale)?.state == RunState::Exited {
+                return Err(Error::Stale);
+            }
+        }
+        let mut ack = 0;
+        for (i, &intent) in intents.iter().enumerate() {
+            let Some(key) = intent else { continue };
+            match self.set_runnable(key, true, now) {
+                Ok(()) => ack |= 1 << i,
+                Err(Error::Busy) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(ack)
+    }
+
+    /// Validate a frozen owner record against the immutable stop proof before
+    /// spending or returning a prepaid turn. Idempotent stop confirmation does
+    /// not re-run its callback, so it cannot validate a later record by itself.
+    /// A selection-gate cancellation has no measured interval.
+    pub fn check_stopped_completion(
+        &mut self,
+        dispatch: Dispatch,
+        reservation: CompletionReservation,
+        stop: ExecutionStop,
+        interval: Option<(u64, u64)>,
+    ) -> Result<(), Error> {
+        self.check_stopped_receipt(dispatch, reservation, stop, interval, None)
+    }
+
+    /// A local owner also has the measured business cost before it spends
+    /// its sole service turn. Reject an unknown entered cost here so a
+    /// later exact receipt can still settle both original reservations.
+    /// A cancellation or separate recovery turn checks only the stop here.
+    pub fn check_stopped_receipt(
+        &mut self,
+        dispatch: Dispatch,
+        reservation: CompletionReservation,
+        stop: ExecutionStop,
+        interval: Option<(u64, u64)>,
+        actual_ns: Option<u64>,
+    ) -> Result<(), Error> {
+        let (cpu, debt) = self.completion_debt(reservation)?;
+        let slot = self.active_slot(&dispatch)?;
+        if usize::from(dispatch.cpu) != cpu
+            || dispatch.sequence != reservation.dispatch_sequence
+            || slot != usize::from(debt.slot)
+        {
+            return Err(Error::Stale);
+        }
+        let Some(CpuCredit::Business(active)) = self.cpus[cpu].credit else {
+            return Err(Error::Stale);
+        };
+        if active.stop.ok_or(Error::NotReady)? != stop {
+            return Err(Error::Conflict);
+        }
+        let invalid_time = interval.is_some_and(|(stopped_ns, observed_ns)| {
+            stopped_ns < dispatch.started_ns || observed_ns < stopped_ns
+        });
+        let unknown_cost = stop == ExecutionStop::Returned && actual_ns == Some(0);
+        if invalid_time || unknown_cost {
+            // Preserve the RT clock fence from settle_dispatch without first
+            // consuming the only service turn on an invalid receipt.
+            if let Some(rt) = self.threads[slot]
+                .as_mut()
+                .and_then(|t| t.realtime.as_mut())
+            {
+                rt.close(RealtimeFailure::Clock);
+            }
+            return Err(if invalid_time {
+                Error::Range
+            } else {
+                Error::NotReady
+            });
+        }
+        Ok(())
+    }
+}
 
 /// Independently measured cost of the original business interval. `finished_ns`
 /// must not be later than the completion turn start, so later wait/completion
@@ -131,7 +232,37 @@ impl CompletionSupply {
         turn: CompletionTurn,
         receipt: CompletionReceipt,
     ) -> Result<(), Error> {
+        self.check_turn(execution_cpu, turn)?;
         scheduler.complete_completion(execution_cpu, turn, receipt.actual_ns, receipt.finished_ns)
+    }
+
+    /// Validate the paired service measurement before a graph consumer
+    /// charges its business receipt. A missing or reversed service receipt
+    /// must leave the original pair available for an exact retry.
+    pub(crate) fn check_completion_receipt(
+        &self,
+        execution_cpu: usize,
+        turn: CompletionTurn,
+        receipt: CompletionReceipt,
+    ) -> Result<(), Error> {
+        self.check_turn(execution_cpu, turn)?;
+        if receipt.actual_ns == 0 {
+            return Err(Error::NotReady);
+        }
+        if !super::completion_time_valid(turn.started_ns, receipt.finished_ns) {
+            return Err(Error::Range);
+        }
+        Ok(())
+    }
+
+    fn check_turn(&self, execution_cpu: usize, turn: CompletionTurn) -> Result<(), Error> {
+        if turn.reservation != self.completion() {
+            return Err(Error::Stale);
+        }
+        if execution_cpu != usize::from(self.dispatch().cpu) {
+            return Err(Error::Auth);
+        }
+        Ok(())
     }
 
     /// The wired settle path: charge the original business interval first, then
@@ -149,6 +280,7 @@ impl CompletionSupply {
         business: BusinessReceipt,
         completion: CompletionReceipt,
     ) -> Result<(), Error> {
+        self.check_turn(execution_cpu, turn)?;
         let result = self.settle_business(scheduler, business);
         // Only a measured overrun retires the original credit on error.
         if result.is_ok() || result == Err(Error::Budget) {

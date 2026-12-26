@@ -105,13 +105,14 @@ FORBIDDEN_FEATURES = {"v0303-realtime-selftest", "v0303-realtime-strict-selftest
 REQUIRED_CFGS = {"cyxia_startup_catalog", "cyxia_signed_resident", "cyxia_business_package",
                  "cyxia_business_realtime"}
 RT_LABELS = {"RT_ADMIT", "RT_LIMIT", "RT_ANCHOR", "RT_RELEASE", "RT_SETTLE",
-             "RT_COMPLETE", "RT_STOP", "RT_TAIL", "RT_TRACE_LOST"}
+             "RT_COMPLETE", "RT_STOP", "RT_TAIL", "RT_TRACE_LOST", "RT_MISSED"}
 BOOT_LABELS = {"SMP_BOOT_OK", "CYXIA_CONTROL_PLANE", "V020_SIGNED_BUSINESS_READY",
                "V020_SIGNED_BUSINESS_PROGRESS", "V020_SIGNED_CONTROL_READY",
                "V0303_CPU0_GENERAL_PROGRESS", "V0303_CPU0_RT_PROGRESS"}
 # Terminal failure rows are never evidence of a passing observation: they must
-# fail closed even though they are neither RT_ profile rows nor boot markers.
+# fail closed even after a reported trace gap.
 FAILURE_ROWS = {
+    "RT_MISSED": "missed RT release without dispatch",
     "V020_SIGNED_REPORT_LOSS": "signed deferred report loss",
     "V020_SIGNED_RECOVERY_REPORT_LOSS": "signed recovery report loss",
     "V020_SIGNED_RESIDENT_OVERRUN": "signed resident budget overrun",
@@ -450,8 +451,8 @@ def decode(raw):
     return result
 
 
-def reference_topology(transcript, events):
-    """Bind this fixed boot to the final stopped VM, never to an EL0 CPU claim."""
+def stopped_reference_cpus(transcript):
+    """Read the stopped QMP inventory. Callers must separately verify MTTCG threads."""
     # Qmp.execute has a single outstanding numbered request. A partial-frame
     # stop may resume; only the final stop can supply the topology evidence.
     pending = None
@@ -497,7 +498,7 @@ def reference_topology(transcript, events):
             pending = None
     require(stopped and pending in (None, "quit") and cpus is not None and len(cpus) == 4,
             "missing four-vCPU reference inventory")
-    indices, threads = set(), set()
+    indices = set()
     for cpu in cpus:
         require(isinstance(cpu, dict) and cpu.get("target") == "aarch64"
                 and cpu.get("qom-type") == "cortex-a53-arm-cpu"
@@ -505,8 +506,20 @@ def reference_topology(transcript, events):
                 and type(cpu.get("thread-id")) is int and cpu["thread-id"] > 0,
                 "invalid reference CPU")
         indices.add(cpu["cpu-index"])
-        threads.add(cpu["thread-id"])
-    require(len(indices) == len(threads) == 4, "duplicate CPU or shared MTTCG thread")
+    require(len(indices) == 4, "duplicate CPU or shared MTTCG thread")
+    return cpus
+
+
+def reference_topology(transcript, events):
+    """Bind this fixed boot to the final stopped VM, never to an EL0 CPU claim."""
+    cpus = stopped_reference_cpus(transcript)
+    require(len({cpu["thread-id"] for cpu in cpus}) == 4, "duplicate CPU or shared MTTCG thread")
+    return reference_roster(cpus, events)
+
+
+def reference_roster(cpus, events):
+    """Check guest admission against the already verified stopped inventory."""
+    indices = {cpu["cpu-index"] for cpu in cpus}
     online = sum(1 << i for i in indices)
     boot = [r[1:] for r in events if r[0] == "SMP_BOOT_OK"]
     roster = [r[1:] for r in events if r[0] == "V020_SIGNED_BUSINESS_READY"]
@@ -666,7 +679,7 @@ def periodic_capture_ready(events):
     job boundary, because check() rejects an open trailing job.  Terminal
     evidence still selects the boundary immediately so check() reports it.
     """
-    if any(row[0] in ("RT_STOP", "RT_TAIL") for row in events):
+    if any(row[0] in ("RT_STOP", "RT_TAIL", "RT_MISSED") for row in events):
         return True
     anchor = next((index for index, row in enumerate(events)
                    if row[0] == "RT_ANCHOR"), None)
@@ -1386,6 +1399,107 @@ def root_probe_locations(kernel):
 
 STARTUP_WAIT = "V020_SIGNED_STARTUP_WAIT_TRACE"
 WAIT_V2 = struct.Struct("<53Q")  # 5 header words + latest and maximum, 24 words each
+IPC_WAITS = "V040_SIGNED_IPC_WAITS"
+IPC_WAIT_ROW = struct.Struct("<11Qq")
+IPC_WAIT_EDGES = "V040_SIGNED_IPC_WAIT_EDGES"
+IPC_GATE_ROW = struct.Struct("<9Q")
+CPU_ACTIVITY = "V040_SIGNED_CPU_ACTIVITY"
+CPU_ACTIVITY_ROW = struct.Struct("<16Q")
+
+
+def decode_cpu_activity(raw):
+    """Only the latest reconciled CPU0 interval can report CPU nanoseconds."""
+    require(len(raw) == CPU_ACTIVITY_ROW.size, "invalid CPU0 activity extent")
+    (state, attempts, missing, limited, boot, frequency, start, end, covered,
+     direct, shared, residual, virtual, estimated, unknown_clock, absent_energy) = CPU_ACTIVITY_ROW.unpack(raw)
+    require(state in (0, 1, 2), "invalid CPU0 activity state")
+    row = dict(scope="CPU0", authoritative=False, state=("unseen_or_incomplete", "gap", "present")[state])
+    if state == 0:
+        return row
+    require(0 < missing <= attempts and limited in (0, 1), "invalid CPU0 coverage")
+    row.update(attempts=attempts, missing=missing, limited_optional_reentry=bool(limited))
+    if state == 1:
+        return row  # Old payload words can still contain a prior interval.
+    require((missing < attempts or attempts == (1 << 64) - 1)
+            and 0 < boot < (1 << 64) - 1 and frequency > 0 and virtual in (0, 1)
+            and 0 < end - start <= 1_000_000_000, "invalid CPU0 interval")
+    require(covered == direct + shared + residual, "unreconciled CPU0 activity")
+    require((estimated, unknown_clock, absent_energy) == (1, 1, 1), "unsupported CPU0 observation quality")
+    row.update(boot_epoch=boot, frequency_hz=frequency, counter="CNTVCT" if virtual else "CNTPCT",
+               start_ns=start, end_ns=end, covered_cpu_ns=covered, direct_cpu_ns=direct,
+               shared_service_cpu_ns=shared, unattributed_cpu_ns=residual,
+               activity_quality="ESTIMATED", clock_quality="UNKNOWN", energy_status="NOT_MEASURABLE")
+    return row
+
+
+def decode_ipc_waits(raw):
+    """Decode latest CPU0 observations. Eligibility is a check, never an inferred wake time."""
+    require(len(raw) == 8 * IPC_WAIT_ROW.size, "invalid stopped IPC observation extent")
+    result = []
+    phases = ("empty", "incomplete", "parked", "eligible", "retried", "retried_without_sample")
+    for slot, fields in enumerate(IPC_WAIT_ROW.iter_unpack(raw)):
+        state, lost, boot, gen, direction, route, seq, deadline, park, ready, retry, code = fields
+        require(state < len(phases), "invalid IPC observation phase")
+        if not state:
+            continue
+        row = dict(slot=slot, state=phases[state])
+        result.append(row)
+        if state == 1:
+            continue  # The owner was stopped during replacement.
+        sender, receiver = divmod(route, 8)
+        require(boot and gen and seq and sender < 8 and sender != receiver
+                and ((direction == 1 and sender == slot) or (direction == 2 and receiver == slot)),
+                "invalid IPC wait identity")
+        row.update(overwritten=lost, boot_epoch=boot, actor_generation=gen, route=route,
+                   direction="send" if direction == 1 else "receive", sequence=seq,
+                   deadline_ns=deadline, park_ns=park)
+        if state in (3, 4):
+            require(ready >= park, "regressed IPC eligibility clock")
+            row["first_eligible_check_ns"] = ready
+        if state in (4, 5):
+            require(retry >= (ready if state == 4 else park), "regressed IPC retry clock")
+            row.update(retry_ns=retry, result=code)
+    return result
+
+
+def decode_ipc_wait_edges(raw, waits):
+    """Join the latest gate sample to the same stopped wait, never to an older slot."""
+    require(len(raw) == 8 * IPC_GATE_ROW.size, "invalid IPC gate extent")
+    current = {row["slot"]: row for row in waits}
+    observations = []
+    for slot, fields in enumerate(IPC_GATE_ROW.iter_unpack(raw)):
+        state, lost, gate, peer, seq, boot, gen, route, request = fields
+        if state == 0:
+            continue
+        row = current.get(slot)
+        require(row is not None and state <= 4, "unbound IPC gate observation")
+        if state == 1 or row["state"] == "incomplete":
+            observations.append(dict(slot=slot, state="incomplete"))
+            continue
+        require((boot, gen, route, request, lost) == (row["boot_epoch"], row["actor_generation"],
+                row["route"], row["sequence"], row["overwritten"]) and gate >= row["park_ns"],
+                "stale IPC gate observation")
+        if state == 4:
+            require(not peer and not seq and gate >= row["deadline_ns"], "invalid IPC timeout gate")
+        else:
+            expected = "receive" if state == 2 else "send"
+            require(row["direction"] == expected and peer and seq and gate < row["deadline_ns"],
+                    "invalid IPC queue transition")
+        entry = dict(row, authoritative=False, gate_sample_ns=gate,
+                     cause={2: "enqueue", 3: "dequeue", 4: "timeout"}[state],
+                     park_to_gate_ns=gate - row["park_ns"])
+        if peer:
+            entry.update(peer_generation=peer, peer_sequence=seq)
+        if "first_eligible_check_ns" in row:
+            ready = row["first_eligible_check_ns"]
+            require(gate <= ready, "IPC gate after eligibility sample")
+            entry["gate_to_check_ns"] = ready - gate
+            if "retry_ns" in row:
+                entry["check_to_retry_ns"] = row["retry_ns"] - ready
+        elif "retry_ns" in row:
+            require(gate <= row["retry_ns"], "IPC gate after retry")
+        observations.append(entry)
+    return observations
 
 
 def decode_startup_wait(raw, expected_sha256):
@@ -1592,6 +1706,30 @@ def capture_failure_observations(qmp, kernel, output):
             require(len(data) == location["size"], "partial stopped role observation")
         except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             result["errors"][name] = str(error)
+    # Optional, last, and within the original stop allowance. No live guest
+    # polling, additional stop, or change to the job verdict.
+    if stopped.get("status") == "paused":
+        for name, size, key, decoder in (
+            (IPC_WAITS, len(ROLES) * IPC_WAIT_ROW.size, "ipc_waits", decode_ipc_waits),
+            (CPU_ACTIVITY, CPU_ACTIVITY_ROW.size, "cpu_activity", decode_cpu_activity),
+            (IPC_WAIT_EDGES, len(ROLES) * IPC_GATE_ROW.size, "ipc_wait_edges",
+             lambda data: decode_ipc_wait_edges(data, result["ipc_waits"])),
+        ):
+            if name == IPC_WAIT_EDGES and not result.get("ipc_waits"):
+                continue
+            try:
+                require(time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+                location = symbol(raw, name, loads)
+                require(location["size"] == size, "unexpected stopped observation layout")
+                require(time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
+                path = output / (name + ".bin")
+                qmp.execute("pmemsave", {"val": location["pa"], "size": size, "filename": str(path)})
+                data = path.read_bytes()
+                result["reports"][name] = dict(file=path.name, location=location, bytes=len(data),
+                    sha256=sha256(data).hexdigest(), complete=len(data) == size, authoritative=False)
+                result[key] = decoder(data)
+            except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+                result["errors"][name] = str(error)
     return result
 
 
@@ -1748,7 +1886,8 @@ def record_qemu_timer_trace(path, result, output):
     return info
 
 
-def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_plane="off"):
+def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_plane="off", *,
+            darwin_diagnostic=False):
     from qmp_stdio import PipeTransport
     from run_qemu import Qmp
     from v020_production_qemu import qemu_args, shutdown
@@ -1756,6 +1895,13 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
     from verify_v13_storage_faults import copy_sparse
     from verify_smp import boot_ram_mib
     import v020_g1_genesis as genesis
+
+    if darwin_diagnostic:
+        import sys
+        require(sys.platform == "darwin" and (case, control_plane) == ("periodic", "off"),
+                "Darwin diagnostic only supports periodic OFF")
+        import qemu_darwin_threads
+        snapshots = []
 
     output.mkdir()
     locations = probe_locations(kernel)
@@ -1816,6 +1962,9 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
               "kernel_sha256": digest(kernel), "qemu_sha256": digest(qemu_binary),
               "probe_locations": locations, "hardware_qualification": False, "formal_verdict": False,
               "host_telemetry": dict(HOST_TELEMETRY)}
+    if darwin_diagnostic:
+        require(command[command.index("-accel") + 1] == "tcg,thread=multi", "expected MTTCG")
+        result.update(darwin_diagnostic=True, linux_treatment="NOT_RUN")
     raw_serial, serial, events, probes = bytearray(), bytearray(), [], {}
     decoder = FrameDecoder()
     proc = transport = qmp = pid = None
@@ -1864,13 +2013,15 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
             transport = PipeTransport(proc)
             qmp = Qmp(transport, deadline=deadline)
             require("QMP" in qmp.receive(deadline), "missing QMP greeting")
-            if pid is not None:
+            if not darwin_diagnostic and pid is not None:
                 result["qemu_thread_nice_after_greeting"] = thread_nice_snapshot(pid)
             qmp.execute("qmp_capabilities")
             # From here on the vCPUs exist and the guest has been running; the
             # flag means the registered observation window was entered.
             result["guest_execution"] = True
-            if pid is not None:
+            if darwin_diagnostic:
+                snapshots.append(qemu_darwin_threads.snapshot(pid))
+            elif pid is not None:
                 result["qemu_capabilities_monotonic"] = time.monotonic()
                 if not renice_main_after_vcpu_ready(pid, result):
                     raise TreatmentInvalidFailure("main-only renice was not verified")
@@ -2010,13 +2161,20 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                     qmp.execute("query-status")
                     qmp.execute("query-cpus-fast")
                     observed = decode(bytes(raw_serial))
-                    result["topology"] = reference_topology(qmp.transcript, observed)
+                    if darwin_diagnostic:
+                        snapshots.append(qemu_darwin_threads.snapshot(pid))
+                        cpus = stopped_reference_cpus(qmp.transcript)
+                        tids = qemu_darwin_threads.verify(cpus, snapshots)
+                        result["topology"] = dict(reference_roster(cpus, observed), darwin_tcg_tids=tids)
+                    else:
+                        result["topology"] = reference_topology(qmp.transcript, observed)
                     verdict = judge_guest_contract(check, observed, case, control_plane)
                     probe_results = {slot: judge_guest_contract(
                         verify_probe, value, case,
                         verdict["completed_jobs"] if slot == RT_PROBE_SLOT else 1,
                         slot=slot) for slot, value in probes.items()}
-                    result.update(status="PASS", verdict=verdict, probes=probe_results)
+                    result.update(status="OBSERVED" if darwin_diagnostic else "PASS",
+                                  verdict=verdict, probes=probe_results)
                     break
                 require(proc.poll() is None, "QEMU exited before the registered outcome")
                 if host_sched is not None:
@@ -2041,7 +2199,7 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
         finally:
             if qmp:
                 qmp.deadline = None
-            if pid is not None and proc is not None and proc.poll() is None:
+            if not darwin_diagnostic and pid is not None and proc is not None and proc.poll() is None:
                 result["qemu_thread_nice_before_shutdown"] = thread_nice_snapshot(pid)
             if host_sched is not None:
                 host_sched.observe(phase="shutdown")
@@ -2059,7 +2217,10 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                            "corrupt": decoder.corrupt, "pending_bytes": len(decoder.buffer)}
     result["serial_sha256"] = sha256(raw_serial).hexdigest()
     result["probe_sha256"] = {slot: sha256(value).hexdigest() for slot, value in probes.items()}
-    if result["status"] == "PASS" and (result.get("qemu_exit") != 0 or decoder.buffer):
+    if darwin_diagnostic:
+        write_json(output / "darwin-threads.json", snapshots)
+        result["darwin_threads_sha256"] = digest(output / "darwin-threads.json")
+    if result["status"] in ("PASS", "OBSERVED") and (result.get("qemu_exit") != 0 or decoder.buffer):
         result.update(status="FAIL", error="QEMU shutdown or final UART extent differs",
                       failure_class=EVIDENCE_INCONCLUSIVE)
     if host_sched is not None:

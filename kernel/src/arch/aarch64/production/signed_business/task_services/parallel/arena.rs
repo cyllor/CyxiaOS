@@ -86,7 +86,16 @@ pub(in super::super::super) fn wake(epoch: u64) {
     let Ok(token) = owner_context::registration(actor(epoch)) else { return; };
     let Ok(_active) = owner_context::activate(token) else { return; };
     let _ = access(|group| {
-        if !CUSTODY.closed() { group.runtime_arena_wake(); }
+        if CUSTODY.closed() { return; }
+        // Only the selected process's protected continuations may request
+        // a wake here. Do not infer a parent wake from a child request.
+        let mut batch = cyxia_prototype::domains::tasks::compute_result_v040::RetainedWakeBatch::default();
+        group.runtime_arena_wake(|key| {
+            batch.retain(key).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+        });
+        if !CUSTODY.closed() {
+            group.publish_wakes(batch);
+        }
     });
 }
 

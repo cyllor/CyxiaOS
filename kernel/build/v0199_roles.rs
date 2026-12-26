@@ -192,6 +192,7 @@ fn extract_relative(b: &[u8]) -> Vec<(u64, u64, i64)> {
     entries
 }
 pub fn build(default_catalog: bool) {
+    let cold_off = default_catalog && env::var("CYXIA_CONTROL_PLANE").as_deref() == Ok("off");
     let external = env::var_os(ROLE_PACKAGES_DIR).map(PathBuf::from);
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
     let source = root.join("user/v0199-control/main.rs");
@@ -352,7 +353,15 @@ pub fn build(default_catalog: bool) {
             "independent role ELF package unexpectedly identical"
         );
         hashes.push(hash);
-        manifest.push_str(&format!("BootPackage {{ role_id:{role}, syscall_abi:{SYSCALL_ABI}, bytes:include_bytes!(concat!(env!(\"OUT_DIR\"),\"/{name}\")), image_sha256:{hash:?}, relative_sha256:{rel:?},relative:{rust_entries} }},\n"));
+        // The signed eight-entry digest inventory is identical in both
+        // profiles. Cold OFF links only local owner images and relocations.
+        let payload = if cold_off && !matches!(role, 2 | 8 | 11) {
+            rust_entries = String::from("&[]");
+            String::from("&[]")
+        } else {
+            format!("include_bytes!(concat!(env!(\"OUT_DIR\"),\"/{name}\"))")
+        };
+        manifest.push_str(&format!("BootPackage {{ role_id:{role}, syscall_abi:{SYSCALL_ABI}, bytes:{payload}, image_sha256:{hash:?}, relative_sha256:{rel:?},relative:{rust_entries} }},\n"));
         LifecyclePackageDigest {
             role,
             image: hash,

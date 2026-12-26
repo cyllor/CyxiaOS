@@ -201,7 +201,7 @@ jobs:
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_signed_scheduler_settlement \
             2>&1 | tee artifacts/v0302-host/signed-scheduler-settlement.log
-          grep -Eq '^Ran 13 tests in ' artifacts/v0302-host/signed-scheduler-settlement.log
+          grep -Eq '^Ran 14 tests in ' artifacts/v0302-host/signed-scheduler-settlement.log
       - name: Verify F02 completion, Linux thread reports and gap evidence
         timeout-minutes: 10
         run: |
@@ -221,12 +221,31 @@ jobs:
             tests.host.test_r710_f04_waitenroll_binding \
             tests.host.test_r710_f04_receive_path \
             tests.host.test_r710_historical_guard \
+            tests.host.test_scratch_read_pause \
             tests.host.test_f12_signed_admission_reserves \
+            tests.host.test_signed_snapshot_custody \
             tests.host.test_startup_media_recovery_admission \
             tests.host.test_snapshot_file_abi \
             2>&1 | tee artifacts/v0302-host/r710-production-host.log
-          cargo test --locked --offline -p cyxia-kernel-core --test time_quality_v040 \
+          cargo test --locked --offline -p cyxia-kernel-core --test time_quality_v040 --test signed_clock_observation \
+            --test signed_capacity_observation --test f12_signed_certificate \
             2>&1 | tee artifacts/v0302-host/r710-time-quality.log
+          cargo test --locked --offline -p cyxia-kernel-core --features v040-cap-validate-bridge-trial,unified-cpu-pool \
+            --test cap_validate_bridge_v040 --test r12_control_cpu_membership --test window_ledger --test f01_boot_qualification \
+            2>&1 | tee artifacts/v0302-host/r710-signed-owners.log
+          cargo test --locked --offline -p cyxia-kernel-core --test v040_ipc_wait_bridge \
+            --test v040_f04_poll_cancel_contract --test v040_ipc_wait --test v040_ipc_wait_wiring \
+            2>&1 | tee artifacts/v0302-host/r710-receive.log
+          cargo test --locked --offline -p cyxia-prototype --test f03_cold_refill_v040 --test f03_cold_ram \
+            2>&1 | tee artifacts/v0302-host/r710-refill.log
+          cargo test --locked --offline -p cyxia-prototype --features unified-cpu-pool --test f12_window_admission \
+            --test completion_supply_wiring --test f12_signed_window \
+            2>&1 | tee artifacts/v0302-host/r710-window.log
+          for suite in time-quality signed-owners receive refill window; do
+            log="artifacts/v0302-host/r710-$suite.log"
+            grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$log"
+            if grep -Eq '^test result: ok\. 0 passed;' "$log"; then exit 1; fi
+          done
           cargo test --locked --offline -p cyxia-prototype --test domain_tasks \
             affinity_recheck_respects_local_quarantine_until_recovery \
             2>&1 | tee artifacts/v0302-host/r710-affinity-default.log

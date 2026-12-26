@@ -618,6 +618,16 @@ impl<'a> Session<'a> {
             RECORD_BUFFER - self.input
         }
     }
+    /// A draining connection only needs input for an outstanding close
+    /// handshake or a TLS record blocking a previously accepted reply.
+    /// The adapter must not dispatch new requests from this input.
+    pub(crate) fn drain_receive_capacity(&self) -> usize {
+        if self.close == CloseState::Waiting || (self.sending != 0 && self.needs_input) {
+            self.receive_capacity()
+        } else {
+            0
+        }
+    }
     /// Accepted plaintext still belongs to TLS, even before ciphertext exists.
     pub fn has_pending_plaintext(&self) -> bool {
         self.sending != 0

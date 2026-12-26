@@ -11,17 +11,15 @@ use cyxia_kernel_core::security::{
     Error,
     epoch_redo_v0199::EpochBlockIo,
     file_fsync_v1::{
-        AuthorizedFsyncJob, DirtyFile, DirtyPage, FsyncAuthorization, FsyncProgress,
-        FsyncWorkspace, commit_authorized_dirty,
+        AuthorizedFsyncJob, DirtyFile, DirtyFsyncCursor, DirtyPage, FsyncAuthorization,
+        FsyncWorkspace,
     },
     file_media_unified_v1::CANONICAL_BUSINESS_START,
     file_media_v0199::{FileReceiptV4, INODE_START},
     file_mount_v1::MountEvidence,
     file_receipt_query_v4::{
-        MountedReceiptQuery, RECEIPT_KEY_BYTES, ReceiptKey, ReceiptQueryCaller,
-        encode_receipt_reply,
+        RECEIPT_KEY_BYTES, ReceiptKey, ReceiptQueryCaller, encode_receipt_reply,
     },
-    file_receipt_store_v0199::RECEIPT_STORE_BYTES,
     file_service_v4::{
         MAX_NAME_BYTES, REPLY_HEADER, REQUEST_HEADER, Request,
         transactions::{
@@ -120,7 +118,7 @@ pub(super) struct Fsync {
     pub target: FrozenFile,
     pub authorization: FsyncAuthorization,
     pub pages: [CachedPage; CACHE_PAGES],
-    pub bound: bool,
+    pub cursor: DirtyFsyncCursor,
 }
 
 pub(super) struct NamespaceResolve {
@@ -161,6 +159,7 @@ pub(super) enum Command {
     Query {
         caller: ReceiptQueryCaller,
         frame: [u8; QUERY_BYTES],
+        expected_operation: Option<[u8; 32]>,
     },
     Ack {
         caller: ReceiptQueryCaller,
@@ -229,8 +228,9 @@ pub(super) fn fence() {
 }
 
 /// CPU0 has closed the client view and excluded CPU3 from this mailbox.
-/// Preserve queued mutations and uncertain results. A completed copyout
-/// may be dropped because its durable receipt remains independently queryable.
+/// Preserve queued mutations, uncertain results and ownership transfers.
+/// A ticket or ACK still in this mailbox has no substitute at the new
+/// view. Read-only results have no transfer to settle and can be dropped.
 pub(super) fn retire_before_view_change() -> Result<(), Error> {
     if cyxia_arch_aarch64::cpu::registered_slot() != Some(0) || FENCED.load(Ordering::Acquire) {
         return Err(Error::Stale);
@@ -242,11 +242,13 @@ pub(super) fn retire_before_view_change() -> Result<(), Error> {
             // SAFETY: under the closed view there is no CPU3 consumer. The
             // CPU0 writer is serialized and DONE initialized the result.
             let result = unsafe { (*addr_of_mut!(RESULT)).assume_init_ref() };
-            if matches!(result, Err(Error::Unknown)) {
-                return Err(Error::Unknown);
-            }
-            if matches!(result, Ok(ResultBody::Synced { .. })) {
-                return Err(Error::Busy);
+            match result {
+                Err(Error::Unknown) => return Err(Error::Unknown),
+                Err(_)
+                | Ok(
+                    ResultBody::Fetched | ResultBody::ResolvedNamespace(_) | ResultBody::Query(_),
+                ) => {}
+                Ok(_) => return Err(Error::Busy),
             }
             // SAFETY: CPU3 will only read a result after a new DONE.
             unsafe { (*addr_of_mut!(RESULT)).assume_init_drop() };
@@ -430,7 +432,11 @@ pub(in super::super::super) fn turn(
             Command::Namespace(job) => {
                 mutate_namespace(writer, mounted, config, job, live_epoch, audit_inode)
             }
-            Command::Query { caller, frame } => query(writer, mounted, config, *caller, frame)
+            Command::Query {
+                caller,
+                frame,
+                expected_operation,
+            } => query(writer, mounted, config, *caller, frame, *expected_operation)
                 .map(|reply| Some(ResultBody::Query(reply))),
             Command::Ack {
                 caller,
@@ -634,20 +640,21 @@ fn query<I: EpochBlockIo>(
     config: &VerifiedOfflineConfig<'_>,
     caller: ReceiptQueryCaller,
     frame: &[u8; QUERY_BYTES],
+    expected_operation: Option<[u8; 32]>,
 ) -> Result<[u8; REPLY_HEADER], Error> {
-    use cyxia_kernel_core::security::file_media_v0199::DATA_START;
-    // Both signed production layouts validate this fixed receipt home.
-    let base = DATA_START + 1;
-    let mut receipts = [0; RECEIPT_STORE_BYTES];
-    for (index, page) in receipts.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
-        writer.read_committed(base + index as u32, page)?;
+    Owner {
+        mounted,
+        config,
+        service_generation: caller.service_generation,
+        protected_inode: None,
     }
-    let mut index = [0; BLOCK];
-    writer.read_committed(base + (RECEIPT_STORE_BYTES / BLOCK) as u32, &mut index)?;
-    let view = MountedReceiptQuery::new(&receipts, &index, config, &mounted.security)?;
-    let mut reply = [0; REPLY_HEADER];
-    view.serve(caller, 0, frame, &mut reply)?;
-    Ok(reply)
+    .query_result(
+        writer,
+        &mut Workspace::new(),
+        caller,
+        frame,
+        expected_operation,
+    )
 }
 
 fn acknowledge<I: EpochBlockIo>(
@@ -921,7 +928,7 @@ fn sync_file<I: EpochBlockIo>(
         grown_size: None,
         pages: &[],
     };
-    let progress = commit_authorized_dirty(
+    let progress = job.cursor.advance(
         writer,
         &data,
         &mut FsyncWorkspace::new(),
@@ -940,16 +947,9 @@ fn sync_file<I: EpochBlockIo>(
             }
         },
     )?;
-    let FsyncProgress::Committed { receipt, redo } = progress else {
-        return Err(Error::Conflict);
-    };
-    if receipt.status == 2 {
-        job.bound = true;
+    let Some((receipt, redo)) = progress else {
         return Ok(None);
-    }
-    if !job.bound || receipt.status != 3 || receipt.result != 0 {
-        return Err(Error::Unknown);
-    }
+    };
     verify_frozen_result(writer, job.target, &receipt).map_err(|_| Error::Unknown)?;
     Ok(Some(ResultBody::Synced {
         receipt,

@@ -27,7 +27,7 @@ use cyxia_kernel_core::{
         },
         decision_record_v3::{DECISION_BYTES, DecisionRecordV3},
         role_manifest_v0199::{
-            AUDIT_ACK, AUDIT_READ, CANDIDATE_SUBMIT, CONTROL_MASK, DECISION_REGISTER, EPOCH_ALLOC,
+            AUDIT_ACK, AUDIT_READ, CANDIDATE_SUBMIT, CONTROL_CPU, DECISION_REGISTER, EPOCH_ALLOC,
             MODEL_MANAGE, NativeRole, PUBLISH_PLAN, READ_DECISIONS, ROLES, Role, SNAPSHOT,
             TRIAL_D15, VALIDATION_REGISTER,
         },
@@ -38,6 +38,8 @@ use cyxia_kernel_core::{
     },
 };
 
+#[cfg(not(feature = "unified-cpu-pool"))]
+use cyxia_kernel_core::control_plane::role_manifest_v0199::CONTROL_MASK;
 #[cfg(feature = "unified-cpu-pool")]
 use cyxia_kernel_core::control_plane::role_manifest_v0199::ControlCpuMembership;
 
@@ -76,18 +78,19 @@ const fn service_rights(role: Role) -> u64 {
 
 /// Coarse admission before inspecting pointer arguments. The scheduler must
 /// authenticate the original lifecycle binding before supplying a grant.
-/// V0.4 R-12 round17 candidate (default-off `unified-cpu-pool`): the validated
-/// member's own `cpu_mask` decides placement against the executing CPU. The
-/// default build keeps the legacy exact-CPU0 mask gate.
+/// Until the resident and its non-atomic tables can change owners, even a
+/// validated multi-CPU placement must run on their current writer. A mask
+/// alone cannot transfer that responsibility.
 #[cfg(feature = "unified-cpu-pool")]
 fn control_cpu_admitted(member: &NativeRole) -> bool {
-    cpu::registered_slot()
-        .is_some_and(|cpu| ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu))
+    cpu::registered_slot().is_some_and(|cpu| {
+        cpu == CONTROL_CPU && ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)
+    })
 }
 
 #[cfg(not(feature = "unified-cpu-pool"))]
 fn control_cpu_admitted(member: &NativeRole) -> bool {
-    member.cpu_mask == CONTROL_MASK
+    cpu::registered_slot() == Some(CONTROL_CPU) && member.cpu_mask == CONTROL_MASK
 }
 
 pub(super) fn authorized(
@@ -177,7 +180,7 @@ static mut AUDIT_TRANSPORT: AuditTransport = AuditTransport::new();
 static mut CONTROL_RPC: RpcTable = RpcTable::new();
 
 fn with_rpc<T>(access: impl FnOnce(&mut RpcTable) -> Result<T, RpcError>) -> Result<T, RpcError> {
-    if cpu::slot() != 0 {
+    if cpu::registered_slot() != Some(CONTROL_CPU) {
         return Err(RpcError::Auth);
     }
     // SAFETY: CPU0 uses this table only during serialized startup or the
@@ -193,12 +196,14 @@ pub(super) fn bind_audit(
 ) -> Result<(), Error> {
     if capabilities & AUDIT_RIGHTS == 0 {
         if member.role == Role::Supervisor {
+            if !control_cpu_admitted(&member) {
+                return Err(Error::Unauthorized);
+            }
             return recovery::audit_transport_online(member, false);
         }
         return Ok(());
     }
-    if cpu::slot() != 0
-        || member.role != Role::Supervisor
+    if member.role != Role::Supervisor
         || !authorized(
             &member,
             capabilities,
@@ -224,7 +229,9 @@ pub(super) fn bind_audit(
 }
 
 pub(super) fn retire_role(index: usize, member: NativeRole, selector: u64) -> Result<(), Error> {
-    if cpu::slot() != 0 || ROLES.get(index) != Some(&member.role) {
+    // Cleanup belongs to the existing owner, even if the old role can no
+    // longer be admitted for new work.
+    if cpu::registered_slot() != Some(CONTROL_CPU) || ROLES.get(index) != Some(&member.role) {
         return Err(Error::Unauthorized);
     }
     if member.role == Role::Supervisor {
@@ -253,7 +260,7 @@ pub(super) fn restore_role(
     selector: u64,
     policy: &ConfirmedBootPolicy<'_>,
 ) -> Result<(), Error> {
-    if cpu::slot() != 0
+    if !control_cpu_admitted(&next)
         || ROLES.get(index) != Some(&old.role)
         || old.role != next.role
         || old.actor.id != next.actor.id

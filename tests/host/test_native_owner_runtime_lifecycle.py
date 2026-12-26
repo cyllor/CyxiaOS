@@ -115,6 +115,8 @@ def wake_source():
         "// ACTUAL_DOMAIN_TYPES": (ROOT / "crates/prototype/src/domains/types.rs").read_text(),
         "// ACTUAL_SCHEDULER_SUPPORT": "\n".join(declaration(tasks, name) for name in
             ("MAX_GROUPS", "MAX_THREADS", "UNSET", "EMPTY_KEY")) + "\n" + block(tasks, "fn valid_key("),
+        "// ACTUAL_BATCH": '#[path = "' + str(ROOT / "crates/prototype/src/domains/tasks/compute_result_v040/retained_batch.rs")
+            + '"] pub mod compute_result_v040;',
         "// ACTUAL_SCHEDULER": scheduler.split("#[cfg(test)]\nmod tests {", 1)[0],
         "// ACTUAL_UNIFIED_SLOTS": (
             '#[path = "'
@@ -142,8 +144,11 @@ def wake_source():
             block(runtime, "enum Wait {", True), block(services, "struct Join {", True),
             block(services, "struct ChildReceipt {", True))),
         "// ACTUAL_METHODS": "\n".join((block(services, "fn wake_retained("),
+            block(services, "fn publish_wakes("),
             block(services, "pub(super) fn wake("), block(services, "pub(super) fn child_key("),
             block(services, "pub(super) fn has_child("),
+            block(services, "fn join("), block(services, "fn query("),
+            block(services, "pub(super) fn finish_owner_work("),
             block(runtime, "fn runtime_futex_wait_result("),
             block(runtime, "fn runtime_pipe_wait_result("),
             block(runtime, "fn runtime_wait_word("),
@@ -424,8 +429,8 @@ class NativeRuntimeLifecycleTests(unittest.TestCase):
             ran = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            # Nine wake cases, two shared-contract cases, two owner-telemetry cases.
-            self.assertIn("test result: ok. 13 passed; 0 failed; 0 ignored;", ran.stdout)
+            # Twelve wake cases, two shared-contract cases, two owner-telemetry cases.
+            self.assertIn("test result: ok. 16 passed; 0 failed; 0 ignored;", ran.stdout)
 
     def test_actual_clone_discharges_only_an_admitted_unused_root(self):
         rustc = os.environ.get("RUSTC", "rustc")

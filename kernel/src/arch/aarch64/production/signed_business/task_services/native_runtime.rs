@@ -2665,9 +2665,9 @@ impl Group {
 
     /// Poll protected wait records without running an untrusted context.
     /// A futex address remap is detected with the actual frame generation.
-    pub(super) fn runtime_wake(&mut self) {
+    pub(super) fn runtime_wake(&mut self, mut retain: impl FnMut(ObjectKey)) {
         #[cfg(feature="v0303-group-arena-trial")]
-        if self.runtime_arena(){self.runtime_arena_wake();return;}
+        if self.runtime_arena(){self.runtime_arena_wake(retain);return;}
         for index in 0..2 {
             if index==1 && (!self.has_child() || self.runtime.child.as_ref().is_none_or(|c|!c.released)){continue;}
             let Some(wait)=self.runtime.contexts[index].wait else{continue;};
@@ -2725,7 +2725,7 @@ impl Group {
             let pipe=self.runtime.contexts[index].pipe_operation.is_some() && self.runtime.contexts[index].wait.is_none();
             if self.runtime.contexts[index].wake_result.is_none() && !continuation && !signal && !self.runtime.contexts[index].exit_pending && !exec && !pipe {continue;}
             let key=if index==0{thread(GROUP_CPU,self.owner.actor.generation)}else{self.child_key()};
-            self.wake_retained(key);
+            retain(key);
         }
     }
 

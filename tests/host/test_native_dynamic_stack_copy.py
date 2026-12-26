@@ -50,7 +50,8 @@ def source(old_route=False):
         "// ACTUAL_SPACE": block(services, "struct Space {", True) + "\n" + block(services, "impl Space {")
             + "\n" + block(services, "struct Fragment {"),
         "// ACTUAL_COPY": "\n".join(block(services, marker) for marker in (
-            "fn visit_span(", "fn copy_out(", "fn copy_out_tracked(", "fn visit_pool_span(", "fn copy_out_pool(")),
+            "fn visit_span(", "fn copy_in(", "fn copy_out(", "fn copy_out_tracked(", "fn visit_pool_span(", "fn copy_out_pool(")),
+        "// ACTUAL_TASK_REPLY": block(services, "fn check_task_reply("),
         "// ACTUAL_OWNER_BINDING_GATE": block(owner, "pub(in super::super) fn binding("),
         "// ACTUAL_REGISTRATION": block(owner, "pub(in super::super) struct Registration {", True),
         "// ACTUAL_KEY": block(pool, "pub(in super::super) struct AddressSpaceKey {", True),

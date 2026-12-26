@@ -12,6 +12,9 @@ use cyxia_prototype::domains::{Error as ScheduleError, tasks::Dispatch};
 
 #[path = "settlement/mailbox.rs"]
 mod mailbox;
+#[cfg(feature = "v0303-domain-budget-trial")]
+#[path = "settlement/peer.rs"]
+mod peer;
 use mailbox::{Applied, Key, Mailbox};
 
 // Execution slots in the admitted AArch64 profile, including bootstrap CPU0.
@@ -297,7 +300,7 @@ pub(super) fn slot_occupied(slot: usize) -> bool {
     MAILBOXES.get(slot).is_some_and(Mailbox::occupied)
 }
 
-/// Only submit on the authenticated original CPU can enter this path.
+/// Only the authenticated original CPU can spend the dispatch's prepayment.
 /// Its single successful gate attempt covers both independent settlements.
 #[cfg(cyxia_completion_supply)]
 fn apply_local(
@@ -508,10 +511,65 @@ pub(super) fn submit(request: Request) -> Option<Receipt> {
     None
 }
 
+/// A stopped worker still holds its original dispatch permit. Once the
+/// scheduler becomes available it can spend its own paired service grant,
+/// even if the foreground consumer has not run. The gate excludes any other
+/// consumer between checking the live dispatch and claiming the mailbox.
+#[cfg(all(cyxia_completion_supply, feature = "unified-cpu-pool"))]
+fn finish_prepaid(slot: usize) {
+    let Some(mailbox) = MAILBOXES.get(slot) else {
+        return;
+    };
+    if !mailbox.pending() || !try_claim_settlement_scheduler() {
+        return;
+    }
+    let applied = access_scheduler(|scheduler| {
+        let active = scheduler.active(slot)?;
+        let placement = signed_layout(active.core_generation, slot == 0);
+        if !completion_supply::unified_qualification_allows(slot, placement) {
+            return None;
+        }
+        let claim = mailbox.claim()?;
+        let request = claim.request();
+        let key = claim.key();
+        if active != request.dispatch
+            || usize::from(active.cpu) != slot
+            || active.sequence != key.sequence
+            || active.core_generation != key.generation
+        {
+            // Retain CLAIMED. A substituted key cannot be replayed remotely.
+            fatal(BUSINESS_FAULT);
+        }
+        let Some(reservation) = request.completion else {
+            // Unpaired dispatches must still be serviced by Recovery.
+            claim.defer();
+            return None;
+        };
+        let receipt = apply_local(scheduler, request, reservation);
+        let paid = receipt.result.is_ok();
+        let applied = claim.applied(receipt);
+        if !paid {
+            // Custody is irreversible once a grant may have been touched.
+            // Never deliver a failed accounting attempt as a completion.
+            fatal(BUSINESS_FAULT);
+        }
+        Some(applied)
+    });
+    if let Some(applied) = applied {
+        // The original worker is already awake and takes the receipt below.
+        applied.complete().unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+    }
+}
+
 pub(super) fn take(slot: usize) -> Option<Receipt> {
     scheduler_terminal_check();
     if cpu::registered_slot() != Some(slot) {
         fatal(BUSINESS_FAULT);
+    }
+    #[cfg(all(cyxia_completion_supply, feature = "unified-cpu-pool"))]
+    if slot != 0 {
+        // The resident's own wall gap must remain in its foreground ledger.
+        finish_prepaid(slot);
     }
     let receipt = MAILBOXES.get(slot).and_then(Mailbox::take)?;
     let bit = admission_bit(slot);
@@ -646,6 +704,77 @@ impl ServiceSupply {
     }
 }
 
+/// One opportunistic attempt, only from a quiescent mobile GENERAL
+/// worker. The permit prevents exchange or retirement of its execution
+/// slot. The producer retains its own permit until it takes the receipt.
+#[cfg(feature = "v0303-domain-budget-trial")]
+pub(super) fn recover_peer(worker: usize, epoch: u64) {
+    #[cfg(cyxia_startup_catalog)]
+    let retiring = super::super::role_loader::retirement_pending();
+    #[cfg(not(cyxia_startup_catalog))]
+    let retiring = false;
+    if !(pending() || retiring) || !on_signed_cpu(worker) || !is_live_epoch(epoch) {
+        return;
+    }
+    let token = Token { generation: epoch, plane: Plane::Business };
+    let Ok(_permit) = GATES[worker].try_enter(token) else {
+        return;
+    };
+    let Some(instance) = context_cpu(worker) else {
+        return;
+    };
+    if !try_claim_settlement_scheduler() {
+        return;
+    }
+    let completion = access_scheduler(|scheduler| {
+        let qualified = || {
+            let layout = signed_layout(epoch, worker == 0);
+            (on_signed_cpu(worker)
+                && layout.business_mask & layout.healthy_mask & (1 << worker) != 0
+                && context_cpu(worker) == Some(instance)
+                && is_live_epoch(epoch))
+                .then_some((worker, epoch))
+        };
+        let quota = peer::Envelope {
+            cpu_ns: super::super::signed_resident::DOMAIN_MAILBOX_CPU_NS,
+            wall_ns: super::super::signed_resident::DOMAIN_MAILBOX_WALL_NS,
+        };
+        let first = NEXT.load(Ordering::Relaxed) % CPUS;
+        let Some(source) = (0..CPUS)
+            .map(|n| (first + n) % CPUS)
+            .find(|&slot| slot != worker && MAILBOXES[slot].pending())
+        else {
+            #[cfg(cyxia_startup_catalog)]
+            if retiring {
+                peer::retire(
+                    scheduler,
+                    quota,
+                    qualified,
+                    now_ns,
+                    || timer::cpu_ns(timer::cpu_ticks()),
+                    |pay| super::super::role_loader::retire_one_paid(pay).is_ok(),
+                ).unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            }
+            return None;
+        };
+        let applied = peer::recover(
+            scheduler,
+            source,
+            &MAILBOXES[source],
+            quota,
+            qualified,
+            now_ns,
+            || timer::cpu_ns(timer::cpu_ticks()),
+        )
+        .unwrap_or_else(|_| fatal(BUSINESS_FAULT))?;
+        NEXT.store((source + 1) % CPUS, Ordering::Relaxed);
+        Some(Completion(applied, source, false))
+    });
+    if let Some(completion) = completion {
+        complete(completion);
+    }
+}
+
 pub(super) fn recover(
     checkpoint: &mut dyn FnMut() -> Result<(), SvcError>,
 ) -> Result<Option<Completion>, SvcError> {
@@ -751,6 +880,11 @@ fn recover_current(
             (apply(scheduler, request), realtime)
         }
     });
+    #[cfg(feature = "v0303-domain-budget-trial")]
+    let Some(receipt) = receipt else {
+        claim.defer();
+        return Ok(None);
+    };
     NEXT.store((slot + 1) % CPUS, Ordering::Relaxed);
     Ok(Some(Completion(claim.applied(receipt), slot, realtime)))
 }

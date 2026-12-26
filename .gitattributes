@@ -24,6 +24,8 @@ docs/implementation/evidence/v0303-refactoring-r1-signal-followup-20261213/revie
 docs/design/v0.30.3/verification/r1/*.csv whitespace=cr-at-eol
 docs/design/v0.30.3/verification/rt/*.csv whitespace=cr-at-eol
 docs/design/v0.4/r7.10/*.csv whitespace=cr-at-eol
+# Keep the R7.12 manifest's original CSV record separators.
+docs/design/v0.4/r7.12/**/*.csv -text whitespace=cr-at-eol
 
 # Preserve exact captured F02 host evidence; scope whitespace exceptions to these raw transcripts only.
 docs/implementation/evidence/f02-rt-default-head-20261216/host-blocker-evidence/amfi-log-full.txt whitespace=-blank-at-eol

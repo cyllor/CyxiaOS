@@ -583,12 +583,20 @@ class A09I10DefaultBoundaryTripwire(unittest.TestCase):
             2,
             msg="signed_resident.rs CPU0 slot assertions changed",
         )
-        self.assertEqual(
-            self.read(ROLE_LOADER).count(
-                "registered_slot() != Some(profile::CONTROL_CPU)"
-            ),
-            3,
-            msg="role_loader.rs CPU0 slot checks changed",
+        # Pin every original owner separately, including the cold OFF
+        # check. Only the domain-budget profile can offer a stopped root.
+        loader = self.read(ROLE_LOADER)
+        owner = "registered_slot() != Some(profile::CONTROL_CPU)"
+        guarded = ("load_role_with_identity", "detached_role",
+                   "admit_linux_runtime_candidate", "role_stop_verified",
+                   "retire_or_collect")
+        self.assertEqual(loader.count(owner), len(guarded))
+        for name in guarded:
+            body = loader.split(f"fn {name}(", 1)[1].split("\n}", 1)[0]
+            self.assertIn(owner, body, name)
+        self.assertIn(
+            '#[cfg(all(cyxia_startup_catalog, feature = "v0303-domain-budget-trial"))]\n'
+            "pub(super) fn retire_or_collect(", loader,
         )
 
     def test_preparation_document_exists_and_states_the_unmet_status(self):

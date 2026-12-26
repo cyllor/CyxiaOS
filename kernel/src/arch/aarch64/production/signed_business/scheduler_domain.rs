@@ -160,11 +160,13 @@ pub(super) fn measure(
 /// The resident already pays for the whole CPU0 recovery turn. Bound the
 /// mailbox application inside that turn by the domain's independent R share.
 /// The caller holds the checked, unique mailbox claim and the scheduler gate.
+/// None is a pre-application refusal only. Exhaustion by a concurrent peer
+/// leaves the original business grant and mailbox available for a later turn.
 pub(super) fn recover<T>(
     scheduler: &mut Scheduler,
     request: Request,
     apply: impl FnOnce(&mut Scheduler, Request) -> T,
-) -> Result<T, ScheduleError> {
+) -> Result<Option<T>, ScheduleError> {
     use super::super::signed_resident::DOMAIN_MAILBOX_CPU_NS as SETTLEMENT_CPU_NS;
     use cyxia_prototype::domains::tasks::ExecutionStop;
     let d = request.dispatch;
@@ -182,12 +184,19 @@ pub(super) fn recover<T>(
             } else {
                 ExecutionStop::NotEntered
             })
-        })?
+        })
     } else {
-        scheduler.reserve_recovery(0, d.core_generation, now, SETTLEMENT_CPU_NS)?
+        scheduler.reserve_recovery(0, d.core_generation, now, SETTLEMENT_CPU_NS)
+    };
+    let grant = match grant {
+        Ok(grant) => grant,
+        Err(ScheduleError::Budget | ScheduleError::Busy | ScheduleError::NotReady) => {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
     };
     let start = timer::cpu_ticks();
     let receipt = apply(scheduler, request);
     scheduler.consume_recovery(grant, 0, d.core_generation, timer::cpu_elapsed_ns(start))?;
-    Ok(receipt)
+    Ok(Some(receipt))
 }

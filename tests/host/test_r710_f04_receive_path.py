@@ -3,18 +3,20 @@
 Unlike `test_r710_f04_waitenroll_binding.py` (source text only), this test pulls
 the current repository source into a temporary Rust program and runs it:
 
-* `Objects::{new, route_slot, check_epoch, route, receive}` are extracted
+* The signed route and the actual send, receive, timer, eligibility, task
+  query, leaf revocation and retirement methods are extracted
   verbatim from `kernel/src/arch/aarch64/production/signed_syscalls.rs`;
 * the queue side of `ipc_receive_v3.rs` (the part before its `svc` adapter)
   and the complete `ipc_wait_v040.rs` / `ipc_wait_bridge_v040.rs` sources are
   embedded, together with the real `control_rpc_v1::Error` enum;
 * a small host mock supplies `SignedCaller`/`NativeRole`, `ObjectGrant`,
   `VerifiedSpan` (copyout outcome), the absolute clock and the `now` argument.
-  The test calls `receive` repeatedly, like the scheduler-driven retry loop.
+  The tests exercise the role eligibility and deadline predicates, including
+  a timer wake racing a real queue send and a role exiting during a wait.
 
 The same harness is compiled twice with `rustc --test`: once with
-`--cfg feature="v040-ipc-wait-bridge-trial"` (13 tests) and once without it
-(6 tests, the pre-wait `BLOCKED` retry path).  Feature on, the real
+`--cfg feature="v040-ipc-wait-bridge-trial"` and once without it
+(the pre-wait `BLOCKED` retry path).  Feature on, the real
 `Objects::receive` calls the real `RecvWaitBridge` / `WaitModel` on the real
 `DirectionalEndpoint`; the feature-off build compiles the old receive body.
 
@@ -45,8 +47,8 @@ HARNESS = Path(__file__).with_name("r710_f04_receive_path_harness.rs.in")
 
 FEATURE = "v040-ipc-wait-bridge-trial"
 # `#[test]` functions in the harness source for each cfg configuration.
-FEATURE_ON_TESTS = 13
-FEATURE_OFF_TESTS = 6
+FEATURE_ON_TESTS = 34
+FEATURE_OFF_TESTS = 14
 
 
 def _brace_end(source: str, opening: int) -> int:
@@ -134,9 +136,31 @@ class F04ReceivePathEvidence(unittest.TestCase):
         wait = IPC_WAIT.read_text(encoding="utf-8")
         bridge = IPC_WAIT_BRIDGE.read_text(encoding="utf-8")
         rpc = CONTROL_RPC.read_text(encoding="utf-8")
+        audit = IPC_WAIT.with_name("cap_creation_audit_v1.rs").read_text(encoding="utf-8")
+        query = IPC_WAIT.with_name("syscall.rs").read_text(encoding="utf-8")
+        security = IPC_WAIT.with_name("mod.rs").read_text(encoding="utf-8")
 
         parts = {
             "/*__ERROR_ENUM__*/": _control_error_enum(rpc),
+            "/*__SECURITY_ERROR__*/": _control_error_enum(security),
+            "/*__QUERY__*/": query[
+                query.rindex("#[derive", 0, query.index("pub enum ObjectObservation")):
+                _brace_end(query, query.index("{", query.index("pub fn query_admission("))) + 1
+            ],
+            "/*__AUDIT_TYPES__*/": audit[
+                audit.rindex("#[derive", 0, audit.index("pub enum AuditDecision")):
+                audit.index("const EMPTY_FACT:")
+            ],
+            "/*__OBJECTS__*/": signed[
+                signed.index("pub(super) struct Objects {"):signed.index("impl Objects {")
+            ],
+            "/*__TASK_SLOT__*/": signed[
+                signed.index("fn task_slot("):signed.index("fn route_number(")
+            ],
+            "/*__TASK_METHODS__*/": "\n".join(
+                _object_method(signed, method)
+                for method in ("has_task_cap", "check_task_cap", "task_info", "next_event_id", "revoke")
+            ),
             "/*__RECV_TOP__*/": _receive_queue_source(receive),
             "/*__WAIT__*/": wait.rstrip("\n"),
             "/*__BRIDGE__*/": bridge.rstrip("\n"),
@@ -144,6 +168,14 @@ class F04ReceivePathEvidence(unittest.TestCase):
             "/*__ROUTE_SLOT__*/": _object_method(signed, "route_slot"),
             "/*__CHECK_EPOCH__*/": _object_method(signed, "check_epoch"),
             "/*__ROUTE__*/": _object_method(signed, "route"),
+            "/*__ROUTE_TYPE__*/": signed[
+                signed.index("struct Route {"):signed.index("pub(super) struct Objects {")
+            ],
+            "/*__SEND__*/": _object_method(signed, "send"),
+            "/*__RETIRE__*/": _object_method(signed, "retire"),
+            "/*__RECOVER_STOPPED__*/": _object_method(signed, "recover_stopped"),
+            "/*__RECEIVE_PARKED__*/": _object_method(signed, "receive_parked"),
+            "/*__RECEIVE_DEADLINE__*/": _object_method(signed, "receive_deadline"),
             "/*__RECEIVE__*/": _object_method(signed, "receive"),
         }
         harness = HARNESS.read_text(encoding="utf-8")
@@ -153,8 +185,10 @@ class F04ReceivePathEvidence(unittest.TestCase):
         self.assertNotIn("/*__", harness)
         return harness
 
-    def _compile_and_run(self, feature_enabled: bool, expected_passed: int) -> str:
-        harness = self._harness()
+    def _compile_and_run(self, feature_enabled: bool, expected_passed: int,
+                         harness: str | None = None) -> str:
+        if harness is None:
+            harness = self._harness()
         with tempfile.TemporaryDirectory(prefix="cyx-r710-f04-receive-") as temporary:
             source = Path(temporary) / "receive_path.rs"
             binary = Path(temporary) / "receive_path"
@@ -215,6 +249,52 @@ class F04ReceivePathEvidence(unittest.TestCase):
         self.assertEqual(harness.count(receive), 1)
         self.assertIn("harness_hi", harness)
         self.assertIn("harness_retired", harness)
+
+        # The Rust harness executes the owner predicates. Check separately
+        # that the real scheduler consults them before a grant and at WFI.
+        resident = SIGNED_SYSCALLS.with_name("signed_resident.rs").read_text(encoding="utf-8")
+        turn = resident[resident.index("fn turn("):resident.index("fn stopped_evidence(")]
+        self.assertLess(turn.index("objects.receive_parked(index, now_ns())"),
+                        turn.index("budget.ledger.reserve_indexed_role_with_wall("))
+        run = resident[resident.index("fn run_tasks("):resident.index("fn queue_ready(")]
+        timer = run.index("objects.receive_deadline(now_ns)")
+        self.assertLess(run.index("wake = wake.min(deadline)", timer),
+                        run.index("budget.idle_until(wake)"))
+
+    def test_accounting_bracket_is_not_a_timer_expiry(self):
+        """Exercise the actual scheduler predicate with a stopped clock."""
+        resident = SIGNED_SYSCALLS.with_name("signed_resident.rs").read_text()
+        turn = resident[resident.index("fn turn("):resident.index("fn stopped_evidence(")]
+        opening = turn.index("objects.receive_parked(")
+        predicate = turn[opening:turn.index("\n", opening)].rstrip().removesuffix(")")
+        bracket = resident.index("fn bracket(")
+        method = resident[bracket:_brace_end(resident, resident.index("{", bracket)) + 1]
+        # Include the resident's actual PMU bracket. The monotonic read at
+        # role selection is fixed here, so even a single early tick is visible.
+        case = r"""
+        #[test]
+        fn accounting_upper_edge_cannot_latch_an_empty_receive() {
+            const WINDOW_NS: u64 = 100_000_000;
+            struct Sample { before: u64, cpu_tick: u64, wall: u64 }
+            impl Sample { /*BRACKET*/ }
+            let start = Sample::bracket(80, 5, 96, 16).unwrap();
+            assert_eq!(start.wall, 112);
+            for (deadline, parked) in [(96, false), (97, true), (112, true), (113, true)] {
+                reset_copy();
+                let (mut objects, caller) = test_objects();
+                let index = RECEIVER;
+                let now_ns = || 96;
+                let args = recv_args(deadline, 0, 1);
+                assert_eq!(objects.receive(&caller, args, 10), Ok(BLOCKED));
+                assert_eq!(/*PREDICATE*/, parked, "deadline={deadline}");
+                assert_eq!(send_empty(&mut objects, 1, 96), Ok(0));
+                let result = objects.receive(&caller, args, 120);
+                assert_eq!(result, if parked { Ok(40) } else { Err(Error::Timeout as i64) });
+            }
+        }
+        """.replace("/*PREDICATE*/", predicate).replace("/*BRACKET*/", method)
+        harness = self._harness().replace("mod tests {", "mod tests {" + case, 1)
+        self._compile_and_run(True, FEATURE_ON_TESTS + 1, harness)
 
     def test_feature_on_runs_the_actual_objects_receive_path(self):
         out = self._compile_and_run(True, FEATURE_ON_TESTS)

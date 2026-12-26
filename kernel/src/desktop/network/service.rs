@@ -61,6 +61,8 @@ struct Authorization {
     owner: u32,
     raw: u64,
     authority: NativeNetAuthority,
+    generation: u64,
+    peer: Option<Endpoint>,
 }
 
 /// Project kernel authorities onto the transport destination envelope.
@@ -323,6 +325,57 @@ mod tests {
                 .unwrap()
                 .contains(" gateway=none source=dhcp dhcp=failed ")
         );
+    }
+
+    #[test]
+    fn desktop_link_generation_fences_established_io_before_consuming_data() {
+        let mut s = Service::new(stack(AddressSource::Loopback), false);
+        let role = NativeNetAuthority::LoopbackProbe;
+        let listener = s.socket(11, role).unwrap();
+        let address = [127, 0, 0, 1];
+        s.bind(11, listener, address, 8181).unwrap();
+        s.listen(11, listener, 1).unwrap();
+        let client = s.socket(22, role).unwrap();
+        assert_eq!(s.connect(22, client, address, 8181), Err(Errno::Again));
+        for i in 1..=10 {
+            s.poll_turn(i);
+        }
+        let child = s.accept_for(11, listener, 33).unwrap();
+        assert_eq!(s.write(33, child, b"pending"), Ok(7));
+        for i in 11..=20 {
+            s.poll_turn(i);
+        }
+        let mut out = [0; 7];
+        s.generation += 1;
+        assert_eq!(s.peek(22, client, &mut out), Err(Errno::Badf));
+        assert_eq!(s.read(22, client, &mut out), Err(Errno::Badf));
+        assert_eq!(s.write(33, child, b"denied"), Err(Errno::Badf));
+        assert_eq!(out, [0; 7]);
+        s.generation -= 1;
+        let index = s.grant_index(22, client).unwrap();
+        // A changed port on the same address must fail before peek or write.
+        s.authorizations[index].as_mut().unwrap().peer = Some((address, 8182));
+        assert_eq!(s.peek(22, client, &mut out), Err(Errno::Access));
+        assert_eq!(s.read(22, client, &mut out), Err(Errno::Access));
+        assert_eq!(s.write(22, client, b"denied"), Err(Errno::Access));
+        assert_eq!(out, [0; 7]);
+        s.authorizations[index].as_mut().unwrap().peer = Some((address, 8181));
+        assert_eq!(s.read(22, client, &mut out), Ok(7));
+        assert_eq!(out, *b"pending");
+    }
+
+    #[test]
+    fn desktop_link_generation_exhaustion_preserves_current_endpoints_and_allows_shutdown() {
+        let old = NetConfig::checked([10, 0, 2, 15], 24, [10, 0, 2, 2]).unwrap();
+        let mut s = Service::new(sink_stack(AddressSource::Static(old)), true);
+        s.generation = u64::MAX - 1;
+        let h = s.socket(1, NativeNetAuthority::LoopbackProbe).unwrap();
+        assert_eq!(s.apply(AddressSource::Static(old), 1), Err(Errno::Overflow));
+        assert_eq!(s.socket_kind(1, h), Ok(SOCK_STREAM));
+        assert_eq!(s.disconnect(2), Ok(u64::MAX));
+        assert_eq!(s.socket_kind(1, h), Err(Errno::Badf));
+        assert_eq!(s.apply(AddressSource::Static(old), 3), Err(Errno::Overflow));
+        assert_eq!(s.status().link, LinkState::Disconnected);
     }
 
     #[test]
@@ -818,13 +871,32 @@ impl<'a, P: Port> Service<'a, P> {
             clock_floor: 0,
         }
     }
-    fn authorization(&self, owner: u32, raw: u64) -> Result<NativeNetAuthority, Errno> {
+    fn grant_index(&self, owner: u32, raw: u64) -> Result<usize, Errno> {
         self.authorizations
             .iter()
-            .flatten()
-            .find(|a| a.owner == owner && a.raw == raw)
-            .map(|a| a.authority)
+            .position(|a| {
+                a.is_some_and(|a| {
+                    a.owner == owner && a.raw == raw && a.generation == self.generation
+                })
+            })
             .ok_or(Errno::Badf)
+    }
+    fn authorization(&self, owner: u32, raw: u64) -> Result<NativeNetAuthority, Errno> {
+        let index = self.grant_index(owner, raw)?;
+        Ok(self.authorizations[index].ok_or(Errno::Badf)?.authority)
+    }
+    // The foreground owner serializes this comparison and the socket
+    // operation. Never advance a read cursor or enqueue under a changed peer.
+    fn check_stream(&mut self, owner: u32, raw: u64) -> Result<(), Errno> {
+        let grant = self.authorizations[self.grant_index(owner, raw)?].ok_or(Errno::Badf)?;
+        match self.sockets.name(owner, Handle::from_raw(raw), true) {
+            Ok(actual) if grant.peer == Some(actual) => Ok(()),
+            Ok(_) => self.deny(),
+            // A fresh socket cannot transfer bytes. After terminal teardown
+            // the backend reports the original EOF or reset without a tuple.
+            Err(Errno::Notconn) => Ok(()),
+            Err(error) => Err(error),
+        }
     }
     fn deny<T>(&mut self) -> Result<T, Errno> {
         self.denied = self.denied.saturating_add(1);
@@ -856,6 +928,8 @@ impl<'a, P: Port> Service<'a, P> {
             owner,
             raw,
             authority,
+            generation: self.generation,
+            peer: None,
         });
         Ok(raw)
     }
@@ -889,6 +963,8 @@ impl<'a, P: Port> Service<'a, P> {
             owner,
             raw,
             authority,
+            generation: self.generation,
+            peer: None,
         });
         Ok(raw)
     }
@@ -961,9 +1037,10 @@ impl<'a, P: Port> Service<'a, P> {
         address: [u8; 4],
         port: u16,
     ) -> Result<(), Errno> {
-        let authority = self.authorization(owner, raw)?;
+        let index = self.grant_index(owner, raw)?;
+        let grant = self.authorizations[index].as_mut().ok_or(Errno::Badf)?;
         let kind = self.sockets.socket_kind(owner, Handle::from_raw(raw))?;
-        let allowed = match authority {
+        let allowed = match grant.authority {
             NativeNetAuthority::LoopbackProbe => address == [127, 0, 0, 1] && port != 0,
             // General IPv4 TCP from the trusted client. Address validity,
             // loopback/unicast policy and link state stay with TcpSet/Service.
@@ -973,8 +1050,13 @@ impl<'a, P: Port> Service<'a, P> {
         if !allowed {
             return self.deny();
         }
-        self.sockets
-            .connect(owner, Handle::from_raw(raw), address, port)
+        let result = self
+            .sockets
+            .connect(owner, Handle::from_raw(raw), address, port);
+        if matches!(result, Ok(()) | Err(Errno::Again)) {
+            grant.peer = Some((address, port));
+        }
+        result
     }
     pub fn accept_for(
         &mut self,
@@ -995,10 +1077,24 @@ impl<'a, P: Port> Service<'a, P> {
             .sockets
             .accept_for(backend_owner, Handle::from_raw(raw), caller_owner)?
             .raw();
+        let child = Handle::from_raw(accepted);
+        let peer = match self.sockets.name(caller_owner, child, true) {
+            Ok(peer) => peer,
+            Err(error) => {
+                let _ = self.sockets.close(caller_owner, child);
+                return Err(error);
+            }
+        };
+        if authority == NativeNetAuthority::LoopbackProbe && peer.0 != [127, 0, 0, 1] {
+            let _ = self.sockets.close(caller_owner, child);
+            return self.deny();
+        }
         self.authorizations[slot] = Some(Authorization {
             owner: caller_owner,
             raw: accepted,
             authority,
+            generation: self.generation,
+            peer: Some(peer),
         });
         Ok(accepted)
     }
@@ -1032,15 +1128,19 @@ impl<'a, P: Port> Service<'a, P> {
             .set_tcp_options(owner, Handle::from_raw(raw), options)
     }
     pub fn read(&mut self, owner: u32, raw: u64, out: &mut [u8]) -> Result<usize, Errno> {
+        self.check_stream(owner, raw)?;
         self.sockets.recv(owner, Handle::from_raw(raw), out)
     }
     pub fn peek(&mut self, owner: u32, raw: u64, out: &mut [u8]) -> Result<usize, Errno> {
+        self.check_stream(owner, raw)?;
         self.sockets.peek(owner, Handle::from_raw(raw), out)
     }
     pub fn write(&mut self, owner: u32, raw: u64, bytes: &[u8]) -> Result<usize, Errno> {
+        self.check_stream(owner, raw)?;
         self.sockets.send(owner, Handle::from_raw(raw), bytes)
     }
     pub fn shutdown(&mut self, owner: u32, raw: u64, how: u64) -> Result<(), Errno> {
+        self.check_stream(owner, raw)?;
         self.sockets.shutdown(owner, Handle::from_raw(raw), how)
     }
     pub fn name(&self, owner: u32, raw: u64, peer: bool) -> Result<Endpoint, Errno> {
@@ -1267,7 +1367,8 @@ impl<'a, P: Port> Service<'a, P> {
             return Ok(self.generation);
         }
         self.break_link(now_ms);
-        self.generation = self.generation.wrapping_add(1);
+        // Revocation remains possible even at the last generation.
+        self.generation = self.generation.saturating_add(1);
         self.last_error = None;
         Ok(self.generation)
     }
@@ -1317,9 +1418,15 @@ impl<'a, P: Port> Service<'a, P> {
             self.last_error = Some(error);
             return Err(error);
         }
+        // Reserve the down and up transitions before touching a live link.
+        let down = u64::from(self.link == LinkState::Up);
+        let Some(next) = self.generation.checked_add(1 + down) else {
+            self.last_error = Some(Errno::Overflow);
+            return Err(Errno::Overflow);
+        };
         if self.link == LinkState::Up {
             self.break_link(now_ms);
-            self.generation = self.generation.wrapping_add(1);
+            self.generation += 1;
         }
         if let Err(error) = self.sockets.backend_mut().set.reconnect(source, now_ms) {
             let errno = Self::set_errno(error);
@@ -1338,7 +1445,7 @@ impl<'a, P: Port> Service<'a, P> {
         };
         self.link = LinkState::Up;
         self.last_error = None;
-        self.generation = self.generation.wrapping_add(1);
+        self.generation = next;
         Ok(self.generation)
     }
 

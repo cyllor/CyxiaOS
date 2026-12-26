@@ -295,6 +295,29 @@ pub struct NativeRole {
     pub endpoint_id: u64,
 }
 impl NativeRole {
+    /// A signed catalog identity retained solely to preserve roster order
+    /// on a cold OFF boot. No address space, thread, budget or authority
+    /// exists for this row. Local owners must always stage a real member.
+    pub fn detached(role: Role, actor: Identity) -> Result<Self, Error> {
+        if !super::attachment::optional_source(role)
+            || !actor.valid()
+            || actor.id != u64::from(role.id())
+        {
+            return Err(Error::Denied);
+        }
+        Ok(Self {
+            role,
+            actor,
+            ttbr0_root: 0,
+            private_rw: PrivateRegion { base: 0, bytes: 0 },
+            caps: 0,
+            control_ns_per_100ms: 0,
+            cpu_mask: 0,
+            thread_count: 0,
+            endpoint_id: 0,
+        })
+    }
+
     // This comparison is repeated for entry, SVC and each copy direction.
     // Compare every field together so AArch64 can combine the predicates.
     // Exhaustive patterns force changes to the live record to be reviewed.
@@ -522,8 +545,9 @@ impl<'a, const SERVICES: bool> ValidatedRoleManifest<'a, SERVICES> {
     /// Candidate (V0.4 R-12): read back the single control CPU mask carried
     /// by this already validated manifest. Mixed masks fail closed.
     pub fn control_cpu_eligibility(&self) -> Result<ControlCpuEligibility, Error> {
-        let mask = self.0.members[0].cpu_mask;
-        if self.0.members.iter().any(|m| m.cpu_mask != mask) {
+        let mut live = self.0.members.iter().filter(|m| m.thread_count != 0);
+        let mask = live.next().ok_or(Error::Denied)?.cpu_mask;
+        if live.any(|m| m.cpu_mask != mask) {
             return Err(Error::Denied);
         }
         ControlCpuEligibility::from_mask(mask)
@@ -608,6 +632,20 @@ impl NativeRoleManifest {
         self.validate_inventory(false)?;
         Ok(ValidatedRoleManifest(self))
     }
+    /// The signed boot owner selects this mode before any role is staged.
+    /// Ordinary lifecycle validation and all service paths still require a
+    /// complete live roster. Cold OFF requires every optional slot absent.
+    pub fn validated_boot_lifecycle(
+        &self,
+        enabled: bool,
+    ) -> Result<ValidatedLifecycleManifest<'_>, Error> {
+        if enabled {
+            return self.validated_lifecycle();
+        }
+        let membership = ControlCpuMembership::from_online_mask(self.online_mask)?;
+        self.validate_members(false, membership, true)?;
+        Ok(ValidatedRoleManifest(self))
+    }
     pub fn validate(&self) -> Result<(), Error> {
         self.validate_inventory(true)
     }
@@ -690,6 +728,15 @@ impl NativeRoleManifest {
         services: bool,
         membership: ControlCpuMembership,
     ) -> Result<(), Error> {
+        self.validate_members(services, membership, false)
+    }
+
+    fn validate_members(
+        &self,
+        services: bool,
+        membership: ControlCpuMembership,
+        cold_off: bool,
+    ) -> Result<(), Error> {
         if self.online_mask != REQUIRED_ONLINE_MASK
             || membership.mask() & !self.online_mask != 0
             || self.other_control_ns_per_100ms >= CONTROL_NS_PER_100MS
@@ -700,6 +747,12 @@ impl NativeRoleManifest {
         let mut charge_ns = self.other_control_ns_per_100ms;
         let mut pool = self.other_protected_pool_bytes;
         for (index, entry) in self.members.iter().enumerate() {
+            if cold_off && super::attachment::optional_source(ROLES[index]) {
+                if *entry != NativeRole::detached(ROLES[index], entry.actor)? {
+                    return Err(Error::Denied);
+                }
+                continue;
+            }
             let authority_valid = if services {
                 entry.endpoint_id != 0 && entry.caps == entry.role.allowed_caps()
             } else {
@@ -735,6 +788,10 @@ impl NativeRoleManifest {
                 .checked_add(usize::try_from(entry.private_rw.bytes).map_err(|_| Error::Exhausted)?)
                 .ok_or(Error::Exhausted)?;
             for prior in &self.members[..index] {
+                if prior.thread_count == 0 {
+                    // A validated detached row has no mapping or TTBR.
+                    continue;
+                }
                 let prior_root = PrivateRegion {
                     base: prior.ttbr0_root,
                     bytes: PAGE_SIZE,
@@ -979,6 +1036,49 @@ mod tests {
             other_protected_pool_bytes: 5 * 1024 * 1024,
             other_control_ns_per_100ms: 45_000_000,
         }
+    }
+
+    #[test]
+    fn cold_off_requires_local_owners_and_no_live_optional_roles() {
+        let mut full = manifest();
+        for member in &mut full.members {
+            member.actor.id = u64::from(member.role.id());
+            member.caps = 0;
+            member.endpoint_id = 0;
+        }
+        full.validated_boot_lifecycle(true).unwrap();
+        assert!(full.validated_boot_lifecycle(false).is_err());
+        let mut cold = full;
+        for member in &mut cold.members {
+            let detached = NativeRole::detached(member.role, member.actor);
+            if matches!(member.role.id(), 2 | 8 | 11) {
+                assert_eq!(detached, Err(Error::Denied));
+            } else {
+                *member = detached.unwrap();
+                assert!(LifecycleBinding::new(*member, 0x80, 3).is_err());
+            }
+        }
+        let checked = cold.validated_boot_lifecycle(false).unwrap();
+        assert_eq!(
+            checked.control_cpu_eligibility().unwrap().mask(),
+            CONTROL_MASK
+        );
+        assert!(cold.validated_boot_lifecycle(true).is_err());
+        assert!(cold.validated_lifecycle().is_err());
+        assert!(cold.validated().is_err());
+        for index in 0..ROLE_COUNT {
+            let mut missing = cold;
+            missing.members[index].actor.generation = 0;
+            assert!(missing.validated_boot_lifecycle(false).is_err());
+            let mut partial = cold;
+            partial.members[index].ttbr0_root ^= full.members[index].ttbr0_root;
+            assert!(partial.validated_boot_lifecycle(false).is_err());
+            let mut granted = cold;
+            granted.members[index].caps = SNAPSHOT;
+            assert!(granted.validated_boot_lifecycle(false).is_err());
+        }
+        cold.members[0].actor.id = cold.members[2].actor.id;
+        assert!(cold.validated_boot_lifecycle(false).is_err());
     }
 
     #[test]

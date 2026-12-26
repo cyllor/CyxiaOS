@@ -60,6 +60,11 @@ unsafe impl Platform for Host {
     fn barrier(&self) {
         let m = self.mmio;
         unsafe {
+            if m.get32(0x70) == 0 {
+                // Conforming device: whole-function reset clears both queues.
+                self.ready.borrow_mut().fill(0);
+                m.put32(0x44, 0);
+            }
             let selector = m.get32(0x14);
             m.put32(
                 0x10,
@@ -91,6 +96,10 @@ unsafe impl Platform for Host {
 /// Bring up a real BatchedNet against the fake device, wrapped in custody.
 /// Returns the custody owner, the fake platform and the TX DMA base address.
 fn fixture() -> (CustodyNet, Host, usize) {
+    device_fixture(false)
+}
+
+fn fake_device() -> (Transport, Host) {
     let mmio = Box::leak(Box::new(Page::new()));
     unsafe {
         mmio.put32(0, 0x74726976);
@@ -110,10 +119,20 @@ fn fixture() -> (CustodyNet, Host, usize) {
         clock: Cell::new(0),
     };
     let transport = unsafe { Transport::attach(mmio.addr(), 4096).unwrap() };
+    (transport, host)
+}
+
+fn device_fixture(native: bool) -> (CustodyNet, Host, usize) {
+    let (transport, host) = fake_device();
     let rx = Box::leak(Box::new(BatchMemory::zeroed()));
     let tx = Box::leak(Box::new(BatchMemory::zeroed()));
     let tx_base = tx as *mut _ as usize;
-    let net = BatchedNet::initialize(transport, rx, tx, &host).unwrap();
+    let net = if native {
+        BatchedNet::initialize_native(transport, rx, tx, tcp_config().mac, &host)
+    } else {
+        BatchedNet::initialize(transport, rx, tx, &host)
+    }
+    .unwrap();
     (CustodyNet::new(net), host, tx_base)
 }
 
@@ -137,6 +156,63 @@ unsafe fn complete_tx(base: usize) {
         write_volatile((at + 4) as *mut u32, 0u32.to_le());
         write_volatile((used + 2) as *mut u16, u.wrapping_add(1).to_le());
     }
+}
+
+#[test]
+fn desktop_link_rebind_waits_for_single_queue_used_entry_without_sending_again() {
+    use cyxia_driver_virtio::{QueueMemory, net::Net};
+    use cyxia_net_transport::tcp_set::{
+        AddressSource, Error, Link, NetConfig, SLOT_BUFFER_SIZE, SocketStorage, TcpSet,
+    };
+    let (transport, host) = fake_device();
+    let rx = Box::leak(Box::new(QueueMemory::zeroed()));
+    let tx = Box::leak(Box::new(QueueMemory::zeroed()));
+    let tx_base = tx as *mut _ as usize;
+    let mut net = Net::initialize(transport, rx, tx, &host).unwrap();
+    let link = Link {
+        mac: net.mac(),
+        random_seed: 7,
+    };
+    let mut rx = [[0; SLOT_BUFFER_SIZE]; 1];
+    let mut tx = [[0; SLOT_BUFFER_SIZE]; 1];
+    let mut sockets = [SocketStorage::EMPTY; 2];
+    let old = AddressSource::Static(NetConfig::checked([10, 0, 0, 1], 24, [0; 4]).unwrap());
+    let new = NetConfig::checked([10, 0, 0, 3], 24, [0; 4]).unwrap();
+    let mut stack = TcpSet::new(
+        VirtioPort {
+            net: &mut net,
+            platform: &host,
+        },
+        link,
+        old,
+        0,
+        &mut rx,
+        &mut tx,
+        &mut sockets,
+    )
+    .unwrap();
+    stack.connect(0, [10, 0, 0, 2], 8443).unwrap();
+    stack.poll(1).unwrap();
+    // SAFETY: only this fake device reads the pinned TX avail ring.
+    let posted = || unsafe { u16::from_le(read_volatile((tx_base + 4096 + 2) as *const u16)) };
+    assert_eq!(posted(), 1);
+    stack.disconnect(2);
+    assert_eq!(
+        stack.reconnect(AddressSource::Static(new), 3),
+        Err(Error::Busy)
+    );
+    assert_eq!(stack.acquired(), None);
+    assert_eq!(
+        stack.reconnect(AddressSource::Static(new), 40_000),
+        Err(Error::Busy)
+    );
+    // SAFETY: exactly one pending descriptor, common split-ring layout.
+    unsafe {
+        complete_tx(tx_base);
+    }
+    stack.reconnect(AddressSource::Static(new), 40_001).unwrap();
+    assert_eq!(stack.acquired(), Some(new));
+    assert_eq!(posted(), 1);
 }
 
 fn tcp_config() -> Config {
@@ -438,4 +514,46 @@ mod service_evidence {
         service.finish(&adapter, active, &server).unwrap();
         assert_eq!(service.active_count(), 0);
     }
+}
+
+#[path = "../../../kernel/src/arch/aarch64/production/recovery/network.rs"]
+mod network_hold;
+
+#[test]
+fn resident_handoff_preserves_pinned_generations_and_rejects_late_dma() {
+    let (mut device, host, tx) = device_fixture(true);
+    device.send_queued(&[0x55; 64], &host).unwrap();
+    device.flush_tx(&host).unwrap();
+    let net = device.inner_mut();
+    assert!(network_hold::held(17, 4).is_none());
+    assert_eq!(network_hold::retain(net, 17, 4), Err(DriverError::Busy));
+    net.fence_native(&host);
+    network_hold::retain(net, 17, 4).unwrap();
+    let held = network_hold::held(17, 4).unwrap();
+    assert_eq!(Some(*held), net.fenced_chains());
+    assert!(held[0][0].is_some() && held[1][0].is_some());
+    assert!(network_hold::held(18, 4).is_none());
+    assert!(network_hold::held(17, 5).is_none());
+    assert!(network_hold::retain(net, 17, 5).is_err());
+    network_hold::retain(net, 17, 4).unwrap();
+    // SAFETY: only the mock NIC writes its old used ring after software stopped.
+    unsafe { complete_tx(tx) };
+    assert_eq!(net.poll_tx(&host), Err(DriverError::Device));
+    assert!(net.stopped_chains().is_none());
+    assert_eq!(network_hold::held(17, 4), Some(held));
+    assert_eq!(net.fenced_chains().as_ref(), Some(held));
+    assert!(network_hold::stop_result(17, 4).is_none());
+    assert_eq!(
+        network_hold::stop_once(net, &host, 17, 5, 10),
+        Err(DriverError::Busy)
+    );
+    assert!(net.stopped_chains().is_none());
+    let stopped = network_hold::stop_once(net, &host, 17, 4, 10).unwrap();
+    assert_eq!(network_hold::stop_result(17, 4), Some(Ok(stopped)));
+    assert!(network_hold::stop_result(17, 5).is_none());
+    assert_ne!(stopped[0], stopped[1]);
+    assert_eq!(net.stopped_chains().as_ref(), Some(held));
+    host.clock.set(20);
+    assert_eq!(network_hold::stop_once(net, &host, 17, 4, 10), Ok(stopped));
+    assert!(!net.tx_quiescent());
 }

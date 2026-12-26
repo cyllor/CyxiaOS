@@ -8,6 +8,58 @@
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
+/// First nominal release not yet observed, in the former last-release word.
+/// The scheduler gate serializes activation and all producer observations.
+/// This is only a trace cursor. A dropped event advances it just like an
+/// admitted one and is accounted by the queue's normal sticky loss counter.
+pub(super) struct ReleaseCursor(AtomicU64);
+
+impl ReleaseCursor {
+    pub(super) const fn new() -> Self {
+        Self(AtomicU64::new(u64::MAX))
+    }
+
+    pub(super) fn admit(&self, anchor: u64) {
+        self.0.store(anchor, Ordering::Relaxed);
+    }
+
+    /// A scheduler refresh may skip many periods without issuing a grant.
+    /// A completed job retains its old nominal time, so only an unfinished
+    /// job marks the upper bound of the skipped interval before dispatch.
+    pub(super) fn missed(
+        &self,
+        total: u64,
+        period: u64,
+        next: u64,
+        nominal: Option<u64>,
+        completed: bool,
+    ) -> Option<(u64, u64)> {
+        if total == 0 || period == 0 {
+            return None;
+        }
+        let first = self.0.load(Ordering::Relaxed);
+        let end = nominal.filter(|_| !completed).unwrap_or(next);
+        let elapsed = end.checked_sub(first)?;
+        if elapsed == 0 || !elapsed.is_multiple_of(period) {
+            return None;
+        }
+        let count = elapsed / period;
+        if count > total {
+            return None;
+        }
+        self.0.store(end, Ordering::Relaxed);
+        Some((first, count))
+    }
+
+    pub(super) fn released(&self, nominal: u64, next: u64) -> bool {
+        if self.0.load(Ordering::Relaxed) != nominal || next <= nominal {
+            return false;
+        }
+        self.0.store(next, Ordering::Relaxed);
+        true
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Event {
     pub kind: u64,

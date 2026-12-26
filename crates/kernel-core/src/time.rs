@@ -21,6 +21,9 @@ pub fn next_deadline(previous: u64, period: u64, now: u64) -> Result<u64, ClockE
     if next > now {
         Ok(next)
     } else {
-        now.checked_add(period).ok_or(ClockError::Overflow)
+        // Skip missed releases in O(1). Rearming at now + period would
+        // permanently add interrupt latency to every subsequent deadline.
+        let remaining = period - (now - previous) % period;
+        now.checked_add(remaining).ok_or(ClockError::Overflow)
     }
 }

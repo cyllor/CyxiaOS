@@ -16,6 +16,11 @@ use crate::security::ipc_receive_v3::{
 const HOLD: u64 = 100_000_000;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Batch {
+    // The serial and policy version restart independently in each owner.
+    // This token is private to the dequeue pump and never crosses the ABI.
+    boot: u64,
+    executor: u64,
+    endpoint: Endpoint,
     serial: u64,
     version: u64,
     limit: u8,
@@ -294,6 +299,9 @@ impl Owner {
         let (_, limit, version) = self.current(now);
         self.serial = self.serial.checked_add(1).ok_or(Error::Exhausted)?;
         let key = Batch {
+            boot: self.boot,
+            executor: self.executor,
+            endpoint: self.queue.endpoint(),
             serial: self.serial,
             version,
             limit,
@@ -398,6 +406,12 @@ impl Owner {
         // the normal path below still requires the exact active batch.
         let Ok(a) = self.active(key) else {
             authorize()?;
+            if key.boot != self.boot
+                || key.executor != self.executor
+                || key.endpoint != self.queue.endpoint()
+            {
+                return Err(Error::Stale);
+            }
             self.queue
                 .ack_retired(receiver, self.target.generation, seq)
                 .map_err(rpc)?;
@@ -453,10 +467,17 @@ impl Owner {
         &mut self,
         verify: impl FnOnce(ReceiveTicket, bool) -> Result<(), RpcError>,
     ) -> Result<(), Error> {
-        self.queue.recover_receive(verify).map_err(rpc)?;
-        if let Some(a) = self.active.as_mut() {
-            a.inflight = None;
-        }
+        // Compare the protected batch's exact copy ticket before transferring
+        // custody. A refused transfer leaves both owners' records intact.
+        let inflight = self.active.as_ref().and_then(|a| a.inflight.as_ref());
+        self.queue
+            .recover_receive(|ticket, done| {
+                if !inflight.is_some_and(|(seq, held, _)| *seq == ticket.seq() && *held == ticket) {
+                    return Err(RpcError::Stale);
+                }
+                verify(ticket, done)
+            })
+            .map_err(rpc)?;
         self.active = None;
         Ok(())
     }
@@ -464,10 +485,15 @@ impl Owner {
         &mut self,
         verify: impl FnOnce(&Message) -> Result<(), RpcError>,
     ) -> Result<(), Error> {
+        // Even between two receives a batch still owns the dequeue turn.
+        // Retire it via recover_idle_batch or transfer the receipt first.
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
         self.queue.recover_head(verify).map_err(rpc)
     }
     pub fn drained(&self) -> bool {
-        self.queue.drained()
+        self.active.is_none() && self.queue.drained()
     }
     pub fn expire(
         &mut self,

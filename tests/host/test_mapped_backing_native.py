@@ -82,6 +82,11 @@ mod native {
             Frame { handle:Handle { index,owner }, address:index as u64 * PAGE as u64 }
         }
         fn address(&self,h:Handle)->u64 { h.index as u64 * PAGE as u64 }
+        fn snapshot_cache_only(&mut self,h:Handle)->Result<bool,SvcError> {
+            let row=&self.rows[h.index];
+            if !row.live { return Err(SvcError::Stale); }
+            Ok(!row.quarantined && row.counts==[0,0,1])
+        }
         fn check_unreferenced(&mut self,h:Handle)->Result<(),SvcError> {
             let row=&self.rows[h.index];
             if !row.live { return Err(SvcError::Stale); }
@@ -172,6 +177,39 @@ mod native {
         assert_eq!(b.fill_snapshot(&mut l,page,frame,HOLDER,FRAME_OWNER,0xa1),Err(SvcError::Unknown));
         assert_eq!(l.rows[frame.handle.index].counts,[0;3]);
         assert!(l.rows[frame.handle.index].live);
+    }
+    #[test]
+    fn pressure_frees_only_idle_snapshot_offsets_and_reload_restores_bytes() {
+        let mut b=NativeBackings::new(); let mut l=Ledger::new();
+        b.import_snapshot(3,ObjectBinding::file_snapshot(OBJECT,SOURCE_OWNER,HOLDER,31,4099,true).unwrap(),&SNAPSHOT).unwrap();
+        let lease=b.acquire(HOLDER,3,0,8192,Protection::Read,false,31).unwrap();
+        let head=b.page(lease,HOLDER,31,0,Protection::Read).unwrap();
+        let tail=b.page(lease,HOLDER,31,1,Protection::Read).unwrap();
+        let a=l.frame(FRAME_OWNER); let z=l.frame(FRAME_OWNER);
+        for (page,frame) in [(head,a),(tail,z)] {
+            b.fill_snapshot(&mut l,page,frame,HOLDER,FRAME_OWNER,0xa1).unwrap();
+            b.install_shared_frame(&mut l,page,frame,FRAME_OWNER).unwrap();
+            l.retain(frame.handle,Reference::Mapping, |_|Ok(())).unwrap();
+        }
+        assert!(!b.reclaim_idle_snapshot(&mut l,HOLDER,FRAME_OWNER).unwrap());
+        l.release_ref(z.handle,Reference::Mapping, |_|Ok(())).unwrap();
+        for kind in [Reference::Pin,Reference::Share] {
+            l.retain(z.handle,kind, |_|Ok(())).unwrap();
+            assert!(!b.reclaim_idle_snapshot(&mut l,HOLDER,FRAME_OWNER).unwrap());
+            l.release_ref(z.handle,kind, |_|Ok(())).unwrap();
+        }
+        assert!(!b.reclaim_idle_snapshot(&mut l,HOLDER,FOREIGN_FRAME_OWNER).unwrap());
+        assert!(!b.reclaim_idle_snapshot(&mut l,SOURCE_OWNER,FRAME_OWNER).unwrap());
+        assert!(b.reclaim_idle_snapshot(&mut l,HOLDER,FRAME_OWNER).unwrap());
+        assert_eq!(b.committed_pages(),1);
+        assert_eq!(b.shared_frame(head).unwrap(),Some(a));
+        assert_eq!(b.shared_frame(tail).unwrap(),None);
+        assert!(!l.rows[z.handle.index].live);
+        assert!(crate::storage::BYTES.lock().unwrap()[z.handle.index].iter().all(|v|*v==0));
+        let replacement=l.frame(FRAME_OWNER);
+        b.fill_snapshot(&mut l,tail,replacement,HOLDER,FRAME_OWNER,0xa1).unwrap();
+        let bytes=crate::storage::BYTES.lock().unwrap();
+        assert_eq!(&bytes[replacement.handle.index][..4],&[0x5a,0x5a,0x5a,0]);
     }
     #[test]
     fn native_shared_aliases_keep_one_frame_and_separate_mapping_refs() {
@@ -379,6 +417,7 @@ mod native {
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             for name in (
                 "native_snapshot_copy_preserves_tail_zero_and_pin_lifetime",
+                "pressure_frees_only_idle_snapshot_offsets_and_reload_restores_bytes",
                 "native_shared_aliases_keep_one_frame_and_separate_mapping_refs",
                 "imported_foreign_owner_never_becomes_local_reclaim_authority",
                 "import_wrong_owner_duplicate_or_partial_failure_keeps_refs_balanced",

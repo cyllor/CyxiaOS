@@ -6,6 +6,7 @@
 use super::{
     Epochs, Error, Identity,
     advice_envelope_v1::{AdviceEnvelopeV1, TrustedAdviceScope},
+    advice_ledger_v0199::{AdviceResult, EvidenceLedger},
     advisory::{Advice, Controller, Source, TrustedScope},
     rule_profile_v2::{Candidates, Profile},
     security_finding::{FrozenObservation, SecurityFinding},
@@ -148,6 +149,33 @@ impl Pair {
         let checked = packet.into_advice(scope)?;
         self.operations
             .submit(authenticated_actor, packet.advice_seq, checked)
+    }
+
+    /// Serialized diagnostic intake. A full or rejecting evidence ledger
+    /// cannot replace a live candidate. Retained receipts are query-only,
+    /// even if the caller has just reconstructed its mailbox.
+    pub fn submit_recorded_operations(
+        &mut self,
+        authenticated_actor: Identity,
+        frame: &[u8],
+        scope: &TrustedAdviceScope<'_>,
+        ledger: &mut EvidenceLedger,
+    ) -> Result<(), Error> {
+        let mut staged = self.operations;
+        if authenticated_actor != staged.identity || !authenticated_actor.valid() {
+            return Err(Error::Denied);
+        }
+        let packet = AdviceEnvelopeV1::decode(frame)?;
+        staged.submit(
+            authenticated_actor,
+            packet.advice_seq,
+            packet.into_advice(scope)?,
+        )?;
+        if ledger.record(authenticated_actor, frame, scope)? != AdviceResult::Recorded {
+            return Err(Error::Stale);
+        }
+        self.operations = staged;
+        Ok(())
     }
 
     /// Authenticated role7 IPC intake. Reject legacy Safety+Action advice
@@ -434,6 +462,36 @@ mod tests {
             },
         };
         let mut p = pair();
+        let ops = p.operations.identity;
+        let controller = Identity {
+            id: 2,
+            generation: 1,
+        };
+        let supervisor = Identity {
+            id: 11,
+            generation: 1,
+        };
+        let mut ledger = EvidenceLedger::new(ops, controller, supervisor, 1, 1).unwrap();
+        let mut stale = EvidenceLedger::new(ops, controller, supervisor, 1, 2).unwrap();
+        assert_eq!(
+            p.submit_recorded_operations(ops, &packet, &scope, &mut stale),
+            Err(Error::Stale)
+        );
+        assert_eq!(review(&p).candidate, 2);
+        assert_eq!(p.operations.sequence, 0);
+        assert_eq!(stale.pending(), 0);
+        let mut recorded = pair();
+        recorded
+            .submit_recorded_operations(ops, &packet, &scope, &mut ledger)
+            .unwrap();
+        assert_eq!(review(&recorded).candidate, 4);
+        assert_eq!(ledger.pending(), 1);
+        assert_eq!(
+            p.submit_recorded_operations(ops, &packet, &scope, &mut ledger),
+            Err(Error::Stale)
+        );
+        assert_eq!(review(&p).candidate, 2);
+        assert_eq!(ledger.pending(), 1);
         assert_eq!(
             p.submit_operations_wire(
                 Identity {

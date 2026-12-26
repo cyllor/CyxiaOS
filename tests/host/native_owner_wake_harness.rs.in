@@ -9,6 +9,7 @@ mod domains {
     pub mod tasks {
         use super::{Error,ObjectKey,PolicyStamp};
         // ACTUAL_SCHEDULER_SUPPORT
+        // ACTUAL_BATCH
         mod scheduler {
             // ACTUAL_SCHEDULER
         }
@@ -110,11 +111,37 @@ struct Runtime{
     processes:[ProcessRuntime;2],
     contexts:[ContextRuntime;2],child:Option<Child>,pipes:Pipes,parent_exited:bool,exec:Option<Exec>,
 }
+// Only the protected selector lookup, VM walk and user copy are seams.
+// Enrollment, the join timeout, reply selection and consumption are actual.
+#[derive(Clone,Copy,Debug)]
+enum Errno{Again=-11,Stale=-116,Timeout=-110}
+struct Vm;
+struct Grant(u64);
+impl Grant {
+    fn group(&self,generation:u64)->ObjectKey{ObjectKey{id:self.0,generation}}
+}
+impl Vm{
+    fn root_key(&self){}
+    fn with_space(&mut self,_:(),call:impl FnOnce(&mut Self)->Result<(),Errno>)->Result<(),Errno>{
+        call(self)
+    }
+    fn advance_unmap(&mut self,_:Option<()>)->Result<(),Errno>{Ok(())}
+}
 struct Group{
+    vm:Vm,delivered:Vec<u64>,grant:Grant,
     owner:Space,child:Space,native_owner:native_owner::State,linux:Linux,runtime:Runtime,
     receipt:Option<ChildReceipt>,child_sleep:Option<u64>,join:Option<Join>,
 }
 impl Group{
+    fn check_child(&self,cap:u64,generation:u64)->Result<(),Errno>{
+        if cap==3 && generation==self.owner.actor.generation {Ok(())}else{Err(Errno::Stale)}
+    }
+    fn check_task_reply(&mut self,address:u64,capacity:u64)->Result<(),Errno>{
+        assert_eq!((address,capacity),(0x5000,128)); Ok(())
+    }
+    fn task_info_out(&mut self,address:u64)->Result<(),Errno>{
+        assert_eq!(address,0x5000);self.delivered.push(self.receipt.unwrap().request_id);Ok(())
+    }
     // Memory, POSIX resource readiness and clock/lock access are explicit seams.
     fn runtime_space_for(&self,index:usize)->Space{if index==0{self.owner}else{self.child}}
     fn runtime_futex_key(&self,_:Space,_:u64,_:bool)->Result<FutexKey,RuntimeError>{Ok(FutexKey{root:1})}
@@ -137,6 +164,7 @@ fn setup()->Group{
         }
     });
     Group{
+        vm:Vm,delivered:Vec::new(),grant:Grant(0x2000),
         owner:Space{actor:Identity{id:thread(2,7).id,generation:7}},
         child:Space{actor:Identity{id:0x120,generation:7}},native_owner:native_owner::State::new(),
         linux:Linux{pending:None},receipt:Some(ChildReceipt{request_id:9,digest:[0x42;32],terminal:None}),
@@ -166,7 +194,7 @@ fn dispatch(index:usize)->Option<Dispatch>{
     with_scheduler(|s|s.dispatch(2+index,layout(),now_ns(),1_000).unwrap())
 }
 fn pending_vm()->VmRequest{VmRequest{request:17,reply:[8,4,2,1]}}
-fn join()->Join{Join{cap:3,generation:7,deadline_ns:1,reply:0x5000,capacity:128,ready:false}}
+fn join()->Join{Join{child:actor_key(1),request_id:9,cap:3,generation:7,deadline_ns:1,reply:0x5000,capacity:128,ready:false}}
 fn join_words(join:Join)->[u64;6]{
     [join.cap,join.generation,join.deadline_ns,join.reply,join.capacity,join.ready as u64]
 }
@@ -208,6 +236,7 @@ fn completed_wait_replies_survive_busy_until_both_exact_grants_settle(){
         g.runtime.contexts[index].wait=Some(Wait::Futex{address:0x1000,key:FutexKey{root:1},bitset:1,deadline:Some(1)});
     }
     g.wake();assert_active(parent);assert_active(child);
+    assert_eq!(CALLS.get(),1,"resolve both futex continuations under one scheduler gate");
     assert!(g.runtime.contexts.iter().all(|row|row.wait.is_none()));
     assert_eq!([g.runtime.contexts[0].wake_result,g.runtime.contexts[1].wake_result],[Some(-110);2]);
     settle(parent,RunState::Blocked);settle(child,RunState::Blocked);
@@ -225,10 +254,12 @@ fn lock_miss_retains_every_persistent_pending_record(){
         g.runtime.contexts[index].wake_result=Some(1234);
         let before=native_owner::snapshot(&g.native_owner);
         LOCK.set(false);g.wake();
+        assert_eq!(CALLS.get(),1,"one retained batch even if a peer has three wake reasons");
         assert_eq!(native_owner::snapshot(&g.native_owner),before);
         assert_eq!(g.linux.pending,Some(pending_vm()));assert_eq!(g.runtime.contexts[index].wake_result,Some(1234));
         assert!(dispatch(0).is_none()&&dispatch(1).is_none());
         LOCK.set(true);g.wake();
+        assert_eq!(CALLS.get(),2,"one retry after the lock miss");
         assert_eq!(native_owner::snapshot(&g.native_owner),before);
         assert_eq!(g.runtime.contexts[index].wake_result,Some(1234));
         assert_eq!(dispatch(index).unwrap().thread,actor_key(index));
@@ -278,6 +309,64 @@ fn no_intent_or_unexpired_wait_cannot_make_a_thread_runnable(){
     let mut g=setup();g.child_sleep=Some(100);let mut wait=join();wait.deadline_ns=100;g.join=Some(wait);
     g.wake();assert_eq!(CALLS.get(),0);assert_eq!(g.child_sleep,Some(100));
     assert!(!g.join.unwrap().ready);assert!(dispatch(0).is_none()&&dispatch(1).is_none());
+}
+
+#[test]
+fn join_resumes_on_its_original_billed_owner_and_never_delivers_another_creation(){
+    for case in 0..5{
+        let mut g=setup();let parent=start(0);let mut context=user::Context::empty();
+        g.join=g.join([3,7,100,0x5000,128,0]).unwrap();
+        assert_eq!(g.join.unwrap().child,actor_key(1));
+        assert_eq!(g.join.unwrap().request_id,9);
+        if case==1 {g.receipt.as_mut().unwrap().request_id+=1;}
+        if case==2 {g.child.actor.generation+=1;}
+        if case!=1 && case!=2 {
+            g.receipt.as_mut().unwrap().terminal=Some((17,if case==3{101}else{100}));
+        }
+        g.wake();assert_active(parent);assert!(!g.join.unwrap().ready);
+        settle(parent,RunState::Blocked);
+        if case!=1 && case!=2 {NOW.set(200);}
+        g.wake();assert!(g.join.unwrap().ready);
+        let paid=dispatch(0).unwrap();assert_eq!(paid.thread,parent.thread);
+        if case==4 {g.receipt.as_mut().unwrap().request_id+=1;}
+        g.finish_owner_work(&mut context);
+        assert!(g.join.is_none());
+        assert_eq!(context.regs[0] as i64,match case{0=>0,3=>-110,_=>-116});
+        g.finish_owner_work(&mut context);
+        assert_eq!(g.delivered,if case==0{vec![9]}else{vec![]});
+    }
+}
+
+#[test]
+fn repeated_reasons_and_partial_busy_ack_preserve_the_only_pending_child(){
+    let mut g=setup();let child=start(1);g.child_sleep=Some(1);g.join=Some(join());
+    g.runtime.contexts[0].wake_result=Some(44);
+    g.native_owner=native_owner::queued(g.child.actor);
+    g.wake();assert_eq!(CALLS.get(),1);assert_active(child);
+    assert!(g.join.unwrap().ready);assert_eq!(g.child_sleep,Some(1));
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(44));
+    let parent=dispatch(0).unwrap();
+    settle(child,RunState::Blocked);
+    g.wake();assert_eq!(CALLS.get(),2);assert_active(parent);
+    assert_eq!(g.child_sleep,None);assert_eq!(dispatch(1).unwrap().thread,child.thread);
+    assert_eq!(g.runtime.contexts[0].wake_result,Some(44));
+}
+
+#[test]
+fn concurrent_sleep_and_join_preserve_only_the_unsettled_wake(){
+    let mut g=setup();let child=start(1);
+    g.child_sleep=Some(1);g.join=Some(join());
+    LOCK.set(false);g.wake();
+    assert_eq!(CALLS.get(),1);
+    assert_eq!(g.child_sleep,Some(1));assert!(!g.join.unwrap().ready);
+    LOCK.set(true);g.wake();
+    assert_eq!(CALLS.get(),2);
+    assert_eq!(g.child_sleep,Some(1));assert!(g.join.unwrap().ready);
+    assert_active(child);let parent=dispatch(0).unwrap();
+    settle(child,RunState::Blocked);
+    g.wake();assert_eq!(CALLS.get(),3);assert_eq!(g.child_sleep,None);
+    assert_active(parent);assert_eq!(dispatch(1).unwrap().thread,child.thread);
+    g.wake();assert_eq!(CALLS.get(),3);
 }
 
 #[test]

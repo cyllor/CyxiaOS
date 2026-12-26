@@ -49,7 +49,7 @@ mod durable {
  type Error=SecurityError;
  // The ordinary fetch path must reject mutations before inspecting their bodies.
  pub enum Command {Fetch{version:FileVersion,source:Fetch,bytes:[u8;BLOCK]},Fsync(()),Namespace(())}
- pub enum ResultBody {Fetched,Synced{}}
+ pub enum ResultBody {Fetched,Synced{},Ticket(()),NamespaceCommitted{},Ack,RetainedAck(()),ResolvedNamespace(()),Query(())}
  const IDLE:u8=0;const QUEUED:u8=1;const DONE:u8=2;const PREPARED:u8=3;
  static PHASE:AtomicU8=AtomicU8::new(IDLE);static FENCED:AtomicBool=AtomicBool::new(false);
  static mut COMMAND:MaybeUninit<Command>=MaybeUninit::uninit();
@@ -81,6 +81,22 @@ mod durable {
   assert_eq!(retire_before_view_change(),Err(Error::Busy));
   assert_eq!(PHASE.load(Ordering::Acquire),PREPARED);
   PHASE.store(IDLE,Ordering::Release);
+  crate::cpu::set(CPU);
+ }
+ #[test] fn restore_waits_for_the_actual_owner_to_consume_durable_results() {
+  crate::cpu::set(0);
+  FENCED.store(false,Ordering::Release);
+  for body in [ResultBody::Synced{},ResultBody::Ticket(()),ResultBody::NamespaceCommitted{},
+               ResultBody::Ack,ResultBody::RetainedAck(())] {
+   unsafe{(*addr_of_mut!(RESULT)).write(Ok(body));}
+   PHASE.store(DONE,Ordering::Release);
+   assert_eq!(retire_before_view_change(),Err(Error::Busy));
+   assert_eq!(PHASE.load(Ordering::Acquire),DONE);
+   crate::cpu::set(CPU);
+   assert!(matches!(receive(),Some(Ok(_))));
+   crate::cpu::set(0);
+   assert_eq!(retire_before_view_change(),Ok(()));
+  }
   crate::cpu::set(CPU);
  }
  pub fn fail_operation(operation:usize,error:Error){BACKEND.with(|s|s.borrow_mut().as_mut().unwrap().fault=Some((operation,error)));}

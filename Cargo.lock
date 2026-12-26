@@ -89,6 +89,8 @@ name = "cyxia-ai-fs"
 version = "0.1.0"
 dependencies = [
  "cyxia-contracts",
+ "cyxia-kernel-core",
+ "sha2",
 ]
 
 [[package]]
@@ -209,6 +211,7 @@ dependencies = [
  "getrandom",
  "ring",
  "rustls",
+ "sha2",
  "smoltcp",
 ]
 
