@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "cyxia-fusion"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+cyxia-driver-virtio = { path = "../../../crates/driver-virtio" }
+cyxia-shell = { path = "../../../crates/shell" }
+cyxia-ai-fs = { path = "../../../crates/ai-fs" }
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1

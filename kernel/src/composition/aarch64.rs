@@ -82,16 +82,19 @@ mod address_space;
 #[cfg(not(feature = "selftest"))]
 #[path = "../desktop/ai.rs"]
 mod ai;
-#[path = "../platform/virt/clock.rs"]
+#[cfg_attr(feature = "fusion-cosmic", path = "../platform/fusion/clock.rs")]
+#[cfg_attr(not(feature = "fusion-cosmic"), path = "../platform/virt/clock.rs")]
 mod clock;
 #[cfg(all(feature = "ported", not(feature = "selftest")))]
-#[path = "../desktop/entropy.rs"]
+#[cfg_attr(feature = "fusion-cosmic", path = "../platform/fusion/entropy.rs")]
+#[cfg_attr(not(feature = "fusion-cosmic"), path = "../desktop/entropy.rs")]
 mod entropy;
 #[cfg(all(feature = "ported", not(feature = "selftest")))]
 #[path = "../desktop/memory/exec_memory.rs"]
 mod exec_memory;
 #[cfg(feature = "graphics")]
-#[path = "../desktop/graphics.rs"]
+#[cfg_attr(feature = "fusion-cosmic", path = "../platform/fusion/graphics.rs")]
+#[cfg_attr(not(feature = "fusion-cosmic"), path = "../desktop/graphics.rs")]
 mod graphics;
 #[cfg_attr(feature = "smp-selftest", allow(dead_code))]
 #[path = "../platform/virt/interrupts.rs"]

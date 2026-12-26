@@ -2,6 +2,42 @@
 
 [文档总目录](docs/README.md)
 
+## VMware Fusion（Apple Silicon）
+
+[Fusion 安装与使用](docs/implementation/fusion-install.md) 说明了各 ARM64 配置的区别。要在 VMware 中运行完整 Chromium 158，请使用 `fusion-cosmic` 离线开发配置。启动后单击 COSMIC 底部的蓝色图标，或按 F4。默认不配置网卡。另有可选的 [en0 桥接和 Chromium 联网测试](docs/implementation/fusion-install.md#en0-桥接和-chromium-联网测试)。测试浏览器没有启用 Chromium 沙箱，请勿输入敏感信息。
+
+```sh
+python3 -B tools/fusion_cosmic.py --fixture "$FIXTURE" artifacts/CyxiaOS-COSMIC.vmwarevm
+```
+
+以下三种轻量配置均不能运行 Chromium。`--session` 启动原生开发内核和单进程 EL0 桌面。`--native` 启动默认常驻内核，缺少部署授权时仅提供只读诊断。省略两个参数会进入提供文件和便笺保存功能的 UEFI 桌面。
+
+```sh
+# 从光盘安装原生内核和单进程开发桌面
+python3 -B tools/fusion_install.py --session --from-iso artifacts/CyxiaOS-Session.vmwarevm
+# 从光盘安装原生常驻内核
+python3 -B tools/fusion_install.py --native --from-iso artifacts/CyxiaOS-Native.vmwarevm
+# 从光盘安装 UEFI 桌面
+python3 -B tools/fusion_install.py --from-iso artifacts/CyxiaOS-Setup.vmwarevm
+# 直接生成已安装的桌面
+python3 -B tools/fusion_install.py artifacts/CyxiaOS-Desktop.vmwarevm
+```
+
+安装向导支持鼠标、键盘、全盘空白检查、安装确认、写入校验和重启。可选的 [Chromium 158 离线卷](docs/implementation/fusion-install.md#chromium-158-离线卷) 使用 1 GiB 新虚拟盘，仅部署离线包。上面的 COSMIC 工具会直接生成包含运行环境的虚拟硬盘。
+
+## 从安装镜像部署到本地虚拟磁盘
+
+[AArch64 UEFI 安装工具](docs/implementation/local-install.md) 支持在 QEMU virt 上启动安装镜像，确认后写入空白 raw 系统盘，再移除安装镜像独立启动。以下示例使用交互 Shell 配置。
+
+```sh
+python3 -B tools/local_install.py build --shell artifacts/install.raw
+python3 -B tools/local_install.py install artifacts/install.raw artifacts/system.raw
+# 核对目标路径后，在安装界面输入 INSTALL 2 并回车。看到 INSTALL_OK 后再启动。
+python3 -B tools/local_install.py boot artifacts/system.raw
+```
+
+省略 `--shell` 会构建默认常驻内核，缺少启动授权时只提供 `status` 诊断。系统盘与 Shell 检查点数据盘分开使用。当前仅验证本地虚拟机，请勿写入物理磁盘。
+
 ## V0.30.3 开发设计
 
 [融合设计目录](docs/design/v0.30.3/README.md) · [总体架构](docs/design/v0.30.3/01_总体架构设计.md) · [分册与接口](docs/design/v0.30.3/02_架构决策与接口契约.md) · [需求与验收](docs/design/v0.30.3/03_需求与验收追溯矩阵.md) · [实施与未决事项](docs/design/v0.30.3/04_实施阶段与开放事项.md)
