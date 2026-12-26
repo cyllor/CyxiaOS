@@ -2171,7 +2171,8 @@ def capture(qemu_binary, qemu_source, kernel, fixture, output, case, control_pla
                         result["periodic_boundary_resumes"] = stop_periodic_observation(
                             qmp, serial_read, decoder, events, snapshot, deadline)
                     else:
-                        freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+                        freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline,
+                                                running_serial_read=serial_read)
                     if host_sched is not None:
                         host_sched.observe(phase="stopped")
                     # Read after the final stop to keep the guest observation window unchanged.

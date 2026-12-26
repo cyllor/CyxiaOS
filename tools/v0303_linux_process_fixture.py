@@ -1261,13 +1261,15 @@ def read_active_report(qmp, location):
 
 
 def freeze_complete_capture(qmp, stopped_serial_read, decoder, snapshot, deadline, *,
-                            running_serial_read):
+                            running_serial_read=None):
     """Freeze this VM at a complete UART frame, within its original deadline.
 
     A stopped CPU0 may have published only part of a frame. Retain the
     stopped snapshot, then drain that incomplete tail while the same VM
     runs. Do not repeatedly stop/snapshot an unchanged partial frame.
     Active UART can only trigger a fresh stopped capture, never a verdict.
+    Legacy callers without a running-safe reader retain the bounded stopped
+    polling path; the stopped-only callback is never called on a running VM.
     """
     previous = qmp.deadline
     end = deadline if previous is None else min(deadline, previous)
@@ -1288,6 +1290,11 @@ def freeze_complete_capture(qmp, stopped_serial_read, decoder, snapshot, deadlin
             if not decoder.buffer:
                 return raw
             qmp.execute("cont")
+            if running_serial_read is None:
+                remaining = end - time.monotonic()
+                if remaining > 0:
+                    time.sleep(min(0.05, remaining))
+                continue
             # A stopped read cannot complete an in-flight publication.
             # Keep the original limit while the same VM runs; only a
             # complete active tail justifies another fresh stopped snapshot.

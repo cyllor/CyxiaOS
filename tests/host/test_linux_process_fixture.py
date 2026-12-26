@@ -187,7 +187,7 @@ class LinuxProcessCaptureTests(unittest.TestCase):
         return raw + struct.pack("<I", zlib.crc32(raw))
 
     def capture(self, chunks, *, deadline=1.0, previous_deadline=None,
-                running_read_delay=0.0):
+                running_read_delay=0.0, legacy=False):
         now, commands, payloads, snapshots, reads = [0.0], [], [], [], []
         decoder = FrameDecoder()
         chunks = iter(chunks)
@@ -232,9 +232,34 @@ class LinuxProcessCaptureTests(unittest.TestCase):
         self.last_capture = state
         with patch.object(fixture.time, "monotonic", side_effect=lambda: now[0]), \
                 patch.object(fixture.time, "sleep", side_effect=sleep):
-            result = fixture.freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline,
-                                                     running_serial_read=running_serial_read)
+            if legacy:
+                result = fixture.freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline)
+            else:
+                result = fixture.freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline,
+                                                         running_serial_read=running_serial_read)
         return result, state
+
+    def test_legacy_stopped_only_callback_remains_bounded(self):
+        frame = self.frame()
+        result, state = self.capture([frame[:22], b"", frame[22:]],
+                                     previous_deadline=0.2, legacy=True)
+        self.assertEqual(result, b"fresh report 2")
+        self.assertEqual(state["snapshots"], [0, 1, 2])
+        self.assertEqual(state["commands"], [("stop", 0.2), ("cont", 0.2),
+                                             ("stop", 0.2), ("cont", 0.2), ("stop", 0.2)])
+        self.assertEqual([running for running, _, _ in state["reads"]], [False] * 3)
+        self.assertEqual(state["decoder"].frames, 1)
+        self.assertFalse(state["decoder"].buffer)
+        self.assertEqual(state["qmp"].deadline, 0.2)
+        with self.assertRaisesRegex(TimeoutError, "UART.*deadline"):
+            self.capture([frame[:22]], deadline=1.0, previous_deadline=0.12, legacy=True)
+        state = self.last_capture
+        self.assertEqual(state["snapshots"], [0, 1, 2])
+        self.assertEqual([running for running, _, _ in state["reads"]], [False] * 3)
+        self.assertTrue(all(at < 0.12 for _, at, _ in state["reads"]))
+        self.assertEqual(state["now"][0], 0.12)
+        self.assertEqual(state["qmp"].deadline, 0.12)
+        self.assertTrue(state["decoder"].buffer)
 
     def test_complete_frame_is_captured_without_resuming(self):
         result, state = self.capture([self.frame()], previous_deadline=2.0)
