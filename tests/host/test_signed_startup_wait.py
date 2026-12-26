@@ -238,6 +238,7 @@ mod production {
         for before_publication in [false, true] {
             for (deadline, frequency) in [(100, 0), (u64::MAX, u64::MAX)] {
                 host::reset(host::Wake::Timer);
+                host::with(|s| s.secondary = true);
                 timer::HZ.set(frequency);
                 let fault = std::panic::catch_unwind(|| sleep_until(deadline, before_publication));
                 assert_eq!(fault.unwrap_err().downcast_ref::<&str>(), Some(&"unexpected worker fault"));
@@ -271,6 +272,7 @@ mod production {
     #[test]
     fn secondary_deadline_uses_real_upward_rounding() {
         host::reset(host::Wake::Timer);
+        host::with(|s| s.secondary = true);
         timer::HZ.set(62_500_000);
         sleep_until(177, true);
         host::with(|s| {
