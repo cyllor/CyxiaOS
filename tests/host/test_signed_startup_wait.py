@@ -90,7 +90,7 @@ HARNESS = r'''
 use std::sync::atomic::{AtomicU64, Ordering};
 static IRQS: [AtomicU64; 1] = [AtomicU64::new(0)];
 mod host {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Wake { Timer, Sgi, SgiBeforeWfi, TimerAndSgi, Spurious, SoftwareTimer }
     #[derive(Debug)]
@@ -126,8 +126,12 @@ mod host {
         }
     }
     thread_local! { static STATE: RefCell<State> = RefCell::new(State::new(Wake::Timer)); }
+    thread_local! { static FREQUENCY: Cell<u64> = const { Cell::new(1_000_000_000) }; }
+    pub fn frequency() -> u64 { FREQUENCY.with(Cell::get) }
+    pub fn set_frequency(value: u64) { FREQUENCY.with(|f| f.set(value)); }
     pub fn with<R>(f: impl FnOnce(&mut State) -> R) -> R { STATE.with(|s| f(&mut s.borrow_mut())) }
     pub fn reset(wake: Wake) {
+        set_frequency(1_000_000_000);
         with(|s| *s = State::new(wake));
         super::IRQS[0].store(0, super::Ordering::Relaxed);
     }
@@ -163,7 +167,8 @@ mod production {
     #[derive(Debug, PartialEq, Eq)] enum Error { Clock }
     mod timer {
         use super::host;
-        pub fn frequency() -> u64 { 1_000_000_000 }
+        // ACTUAL_WALL_DEADLINE
+        pub fn frequency() -> u64 { host::frequency() }
         pub fn ticks() -> u64 { host::with(|s| s.now) }
         pub fn cpu_ticks() -> u64 { 0 }
         pub unsafe fn arm(deadline: u64) {
@@ -303,6 +308,33 @@ mod production {
             assert_eq!(s.events, ["arm", "enable", "wfi", "timer_irq", "mask", "disable"]);
             assert!(s.masked && !s.armed);
             assert_eq!(idle_timer_period(1), None);
+        });
+    }
+    #[test]
+    fn secondary_invalid_clock_faults_before_arming_or_unmasking() {
+        for before_publication in [false, true] {
+            for (deadline, freq) in [(100, 0), (u64::MAX, u64::MAX)] {
+                host::reset(host::Wake::Timer);
+                host::set_frequency(freq);
+                let fault = std::panic::catch_unwind(|| sleep_until(deadline, before_publication));
+                assert_eq!(fault.unwrap_err().downcast_ref::<&str>(), Some(&"unexpected worker fault"));
+                host::with(|s| {
+                    assert!(s.events.is_empty() && s.masked && !s.armed);
+                    assert_eq!((s.waits, s.timer_irqs, s.sgi_irqs), (0, 0, 0));
+                });
+                assert!(!IDLE_ARMED[0].load(Ordering::Relaxed));
+            }
+        }
+    }
+    #[test]
+    fn secondary_deadline_uses_real_upward_rounding() {
+        host::reset(host::Wake::Timer);
+        host::set_frequency(62_500_000);
+        sleep_until(177, true); // 11.0625 ticks rounds to 12, not 11.
+        host::with(|s| {
+            assert_eq!((s.now, s.deadline, s.waits, s.timer_irqs), (12, 12, 1, 0));
+            assert!(s.masked && !s.armed);
+            assert_eq!(s.events, ["arm", "wfi", "disable", "enable", "mask", "disable"]);
         });
     }
     #[test]
@@ -586,6 +618,8 @@ mod native {
         wait, call = wait_source()
         harness = HARNESS.replace("// ACTUAL_WAIT", wait).replace("// ACTUAL_CALL", call)
         harness = harness.replace("// ACTUAL_SECONDARY", secondary_source())
+        accounting = (ROOT / "crates/arch-aarch64/src/accounting.rs").read_text()
+        harness = harness.replace("// ACTUAL_WALL_DEADLINE", function(accounting, "pub fn wall_ticks_ceil_from_ns("))
         harness = harness.replace(
             "// ACTUAL_UNIFIED_SLOTS",
             '#[path = "'
@@ -608,7 +642,7 @@ mod native {
             ran = subprocess.run([str(binary), "--test-threads=1"],
                                  capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertIn("11 passed; 0 failed", ran.stdout)
+            self.assertIn("13 passed; 0 failed", ran.stdout)
             print(ran.stdout)
 
 
