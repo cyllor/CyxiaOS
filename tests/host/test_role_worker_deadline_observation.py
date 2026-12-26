@@ -30,7 +30,8 @@ def function(source, name):
 
 HARNESS = r"""
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 const BUSINESS_RECORDS: usize = 4;
 // WALL_NS_ACTUAL
 mod smp { pub mod cpu_inventory {
@@ -50,6 +51,9 @@ thread_local! {
     static FAILED_CLAIMS: Cell<u64> = Cell::new(0);
     static MISSED_CLAIM: Cell<bool> = Cell::new(false);
     static FAILED_WALL: Cell<u64> = Cell::new(101);
+    static SCRIPTED: Cell<bool> = Cell::new(false);
+    static MISSED_WALLS: RefCell<VecDeque<u64>> = RefCell::new(VecDeque::new());
+    static SLEEPS: RefCell<Vec<(u64,bool)>> = RefCell::new(Vec::new());
     static CALLS: Cell<u64> = Cell::new(0);
     static CLOCK_READS: Cell<u64> = Cell::new(0);
 }
@@ -63,10 +67,17 @@ mod cpu { pub fn registered_slot() -> Option<usize> { Some(super::SLOT.get()) } 
 fn now_ns() -> u64 {
     CLOCK_READS.set(CLOCK_READS.get()+1);
     if MISSED_CLAIM.replace(false) {
-        let wall = FAILED_WALL.get(); FAILED_WALL.set(wall+1); wall
+        if SCRIPTED.get() {
+            MISSED_WALLS.with(|samples| samples.borrow_mut().pop_front().expect("missing failed-claim wall sample"))
+        } else {
+            let wall = FAILED_WALL.get(); FAILED_WALL.set(wall+1); wall
+        }
     } else { END.get() }
 }
-fn sleep_until(_: u64, _: bool) { panic!("unexpected wait in this fixture") }
+fn sleep_until(target: u64, before_publication: bool) {
+    assert!(SCRIPTED.get(), "unexpected wait in this fixture");
+    SLEEPS.with(|sleeps| sleeps.borrow_mut().push((target,before_publication)));
+}
 fn try_claim_settlement_scheduler() -> bool {
     if !CLAIM.get() { return false; }
     let count=FAILED_CLAIMS.get();
@@ -85,6 +96,9 @@ fn access_scheduler<T>(f: impl FnOnce(&mut Scheduler) -> T) -> T { f(&mut Schedu
 fn reset() {
     for word in FAILURE.iter().chain(DEADLINE_DETAIL.iter()).chain(DEADLINE_GATE.iter()) { word.store(0, Ordering::Relaxed); }
     FAILED_CLAIMS.set(0); MISSED_CLAIM.set(false); FAILED_WALL.set(101);
+    SCRIPTED.set(false);
+    MISSED_WALLS.with(|samples| samples.borrow_mut().clear());
+    SLEEPS.with(|sleeps| sleeps.borrow_mut().clear());
     SLOT.set(1); CLAIM.set(true); ACCEPT.set(true); CALLS.set(0); CLOCK_READS.set(0);
     ACTUAL.set(7); END.set(110);
 }
@@ -170,6 +184,66 @@ fn late_and_timely_settlement_after_two_failed_claims() {
     assert_eq!(observed(),[0;14]);
     assert_eq!(gate_observed(),[0;5]);
 }
+// Script only the clock and gate outcomes. Intermediate wall samples below
+// are synthetic; the first/last and terminal samples in the ten-miss case
+// mirror the actual retained vfork trace. No wall/CPU qualification is claimed.
+fn script_misses(samples: &[u64], failures: u64) {
+    SCRIPTED.set(true);
+    FAILED_CLAIMS.set(failures);
+    MISSED_WALLS.with(|queue| queue.borrow_mut().extend(samples.iter().copied()));
+}
+fn observed_sleeps() -> Vec<(u64,bool)> {
+    SLEEPS.with(|sleeps| sleeps.borrow().clone())
+}
+#[test]
+fn ten_failed_claims_use_two_bounded_sleeps_then_accept_late_debit() {
+    reset();
+    let grant=ControlCredit {
+        cpu:1, sequence:3, core_generation:9, window:535,
+        started_ns:53_505_867_472, reserved_ns:2_000_000
+    };
+    let deadline=53_510_867_472;
+    ACTUAL.set(522_831); END.set(53_511_023_728);
+    script_misses(&[
+        53_508_407_776,53_508_507_776,53_508_607_776,53_508_707_776,
+        53_508_807_776,53_508_907_776,53_509_007_776,53_509_107_776,
+        53_510_700_000,53_510_755_296
+    ],10);
+    assert_eq!(settle(grant,3,deadline,instance(),||true),None);
+    assert_eq!(CALLS.get(),1);
+    assert_eq!(CLOCK_READS.get(),22);
+    assert_eq!(FAILED_CLAIMS.get(),0);
+    assert!(MISSED_WALLS.with(|samples| samples.borrow().is_empty()));
+    assert_eq!(observed_sleeps(),vec![(53_510_750_000,false),(53_510_805_296,false)]);
+    assert_eq!(FAILURE[1].load(Ordering::Acquire),4);
+    assert_eq!(observed(),[2,DEADLINE_DETAIL_MAGIC,1,1,4,12,3,9,535,
+        53_505_867_472,53_510_867_472,53_511_023_728,2_000_000,522_831]);
+    assert_eq!(gate_observed(),[DEADLINE_GATE_MAGIC,1,10,53_508_407_776,53_510_755_296]);
+}
+#[test]
+fn missed_gate_stops_at_deadline_and_never_fabricates_paid_deadline() {
+    reset();
+    let grant=ControlCredit {
+        cpu:1, sequence:3, core_generation:9, window:535,
+        started_ns:53_505_867_472, reserved_ns:2_000_000
+    };
+    let deadline=53_510_867_472;
+    ACTUAL.set(522_831); END.set(deadline);
+    script_misses(&[
+        53_508_407_776,53_508_507_776,53_508_607_776,53_508_707_776,
+        53_508_807_776,53_508_907_776,53_509_007_776,53_509_107_776,
+        53_510_827_472,53_510_867_472
+    ],20);
+    assert_eq!(settle(grant,3,deadline,instance(),||true),None);
+    assert_eq!(CALLS.get(),0);
+    assert_eq!(CLOCK_READS.get(),19);
+    assert_eq!(FAILED_CLAIMS.get(),10);
+    assert!(MISSED_WALLS.with(|samples| samples.borrow().is_empty()));
+    assert_eq!(observed_sleeps(),vec![(deadline,false)]);
+    assert_eq!(FAILURE[1].load(Ordering::Acquire),5);
+    assert_eq!(observed(),[0;14]);
+    assert_eq!(gate_observed(),[0;5]);
+}
 #[test]
 fn interrupted_publication_is_not_overwritten() {
     reset(); DEADLINE_DETAIL[0].store(1,Ordering::Release);
@@ -196,6 +270,11 @@ class RoleWorkerDeadlineObservation(unittest.TestCase):
         self.assertRegex(settle, r"let now = now_ns\(\);\s*"
                                  r"if attempt == 0 \{\s*first_failed_ns = now;\s*\}\s*"
                                  r"last_failed_ns = now;\s*if attempt == POLLS")
+        self.assertIn("const QUICK: u64 = 8;", settle)
+        self.assertIn("const RETRY_NS: u64 = 50_000;", settle)
+        self.assertRegex(settle, r"if attempt < QUICK \{\s*core::hint::spin_loop\(\);\s*"
+                                 r"\} else \{\s*sleep_until\(now\.saturating_add\(RETRY_NS\)"
+                                 r"\.min\(deadline_ns\), false\);")
         self.assertEqual(settle.count("record_deadline_failure("), 1)
         self.assertLess(settle.index("scheduler.complete_control(credit, actual, end).is_err()"),
                         settle.index("if end > deadline_ns"))
@@ -237,7 +316,7 @@ class RoleWorkerDeadlineObservation(unittest.TestCase):
             run = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=15)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-            self.assertIn("4 passed", run.stdout)
+            self.assertIn("6 passed", run.stdout)
 
 
 if __name__ == "__main__":
