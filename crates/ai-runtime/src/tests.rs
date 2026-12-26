@@ -51,6 +51,26 @@ fn cosmic_unix_domain_is_bounded_and_keeps_original_admission_scores() {
     assert_eq!(user_memory_policy(65, 1), Err(Error::Invalid));
 }
 #[test]
+fn fusion_shared_object_policy_exhausts_the_full_handle_index_domain() {
+    let (id, capacity) = FUSION_SHARED_OBJECT_MODEL;
+    assert_eq!(capacity, 256);
+    for free in 0..=capacity {
+        for request in 1..=capacity {
+            assert_eq!(
+                fusion_shared_object_policy(free, request),
+                Ok((free >= request, id))
+            );
+        }
+    }
+    for (free, request) in [(257, 1), (256, 0), (256, 257)] {
+        assert_eq!(
+            fusion_shared_object_policy(free, request),
+            Err(Error::Invalid)
+        );
+    }
+}
+
+#[test]
 fn shared_object_metadata_policy_exhaustive_and_page_policy_preserved() {
     for free in 0..=SHARED_OBJECT_MODEL_CAPACITY {
         for requested in 1..=SHARED_OBJECT_MODEL_CAPACITY {

@@ -773,10 +773,22 @@ const SHARED_OBJECT_MODEL: (u64, u32) = if cfg!(all(
 pub const SHARED_OBJECT_MODEL_ID: u64 = SHARED_OBJECT_MODEL.0;
 pub const SHARED_OBJECT_MODEL_CAPACITY: u32 = SHARED_OBJECT_MODEL.1;
 pub fn shared_object_policy(free: u32, requested: u32) -> Result<(bool, u64), Error> {
-    if free > SHARED_OBJECT_MODEL_CAPACITY
-        || requested == 0
-        || requested > SHARED_OBJECT_MODEL_CAPACITY
-    {
+    shared_object_decision(SHARED_OBJECT_MODEL, free, requested)
+}
+
+/// Explicit Fusion Internet profile. Only empty object metadata changes.
+/// Retain the independent grant policy for physical pages.
+pub const FUSION_SHARED_OBJECT_MODEL: (u64, u32) = (0x200f, 256);
+pub fn fusion_shared_object_policy(free: u32, requested: u32) -> Result<(bool, u64), Error> {
+    shared_object_decision(FUSION_SHARED_OBJECT_MODEL, free, requested)
+}
+
+fn shared_object_decision(
+    (id, capacity): (u64, u32),
+    free: u32,
+    requested: u32,
+) -> Result<(bool, u64), Error> {
+    if free > capacity || requested == 0 || requested > capacity {
         return Err(Error::Invalid);
     }
     let features = [1, free as i32, requested as i32, 0];
@@ -785,7 +797,7 @@ pub fn shared_object_policy(free: u32, requested: u32) -> Result<(bool, u64), Er
         .zip(features)
         .map(|(w, x)| w * x)
         .sum();
-    Ok((score >= 0, SHARED_OBJECT_MODEL_ID))
+    Ok((score >= 0, id))
 }
 
 /// Versioned metadata-only alias admission for the applet profile. Reuse the

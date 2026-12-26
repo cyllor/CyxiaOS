@@ -37,9 +37,15 @@ fn allowed(role: u64, snapshot: Snapshot, key: &[u8], val: Option<&[u8]>) -> boo
         (b"enable-features", Some(b"NetworkServiceSandbox")) => true,
         (b"disable-features", Some(b"ConditionallySkipGpuChannelFlush")) => true,
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         (b"enable-features", Some(b"NetworkServiceInProcess2,NetworkServiceSandbox,OmniboxAimPopupDeferCreation,OmniboxWebUIPopupDeferCreation"))=>true,
+        #[cfg(feature = "fusion-chromium-internet")]
+        (b"enable-features", Some(b"NetworkServiceInProcess2,NetworkServiceSandbox,OmniboxAimPopupDeferCreation,OmniboxWebUIPopupDeferCreation,V8Flag_regexp_interpret_all"))=>true,
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         (b"disable-features", Some(b"AudioServiceOutOfProcess,ConditionallySkipGpuChannelFlush,PassHistogramSharedMemoryOnLaunch,PreloadTopChromeWebUI,SpareRendererForSitePerProcess"))=>true,
+        #[cfg(feature = "fusion-chromium-internet")]
+        (b"disable-features", Some(b"AudioServiceOutOfProcess,ConditionallySkipGpuChannelFlush,PassHistogramSharedMemoryOnLaunch,PreloadTopChromeWebUI,SpareRendererForSitePerProcess,V8Maglev,V8MemoryReducer,V8OptimizeJavascript,V8Sparkplug,V8Turbofan"))=>true,
         (b"gpu-recent-crash-count", Some(b"0")) => role == 4,
         (b"gpu-preferences", Some(v)) => {
             role == 4

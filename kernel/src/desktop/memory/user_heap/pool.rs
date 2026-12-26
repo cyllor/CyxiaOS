@@ -36,9 +36,9 @@ use cyxia_kernel_core::frames::{
 use cyxia_posix::Errno;
 
 pub const PAGES: usize = if cfg!(feature = "fusion-chromium-internet") {
-    // Keep the browser medium fixed. Split the released 64 MiB evenly
-    // between shared surfaces and the renderer's private range.
-    32_768
+    // Leave transient COSMIC compositor allocations room to coexist
+    // with both the old and the replacement software surfaces.
+    40_960
 } else if cfg!(feature = "v0303-desktop-chrome-selftest") {
     49_152
 } else {

@@ -189,7 +189,12 @@ fn primary_services(info: BootInfo) -> ! {
         }
         #[cfg(feature = "ported")]
         match exec_memory::init(&mut info) {
-            #[cfg(feature = "v0303-desktop-chrome-selftest")]
+            #[cfg(feature = "fusion-chromium-internet")]
+            Ok(()) => log(b"EXEC_MEMORY_RESERVED 192MiB BOOTSTRAP\n"),
+            #[cfg(all(
+                feature = "v0303-desktop-chrome-selftest",
+                not(feature = "fusion-chromium-internet")
+            ))]
             Ok(()) => log(b"EXEC_MEMORY_RESERVED 256MiB BOOTSTRAP\n"),
             #[cfg(all(
                 feature = "v0303-browser-wayland-selftest",

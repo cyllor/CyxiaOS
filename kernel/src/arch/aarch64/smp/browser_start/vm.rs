@@ -76,6 +76,25 @@ pub(super) struct Area {
     native: publication::Kind,
 }
 impl Area {
+    #[cfg(feature = "fusion-chromium-internet")]
+    fn can_rejoin(self, other: Self) -> bool {
+        self.hi == other.lo
+            && self.file == ANON
+            && other.file == ANON
+            && !self.exec
+            && !other.exec
+            && !self.file_map
+            && !other.file_map
+            && !self.readonly
+            && !other.readonly
+            && matches!(self.native, publication::Kind::Ordinary | publication::Kind::Private)
+            && self.native == other.native
+            && self.prot == other.prot
+            && self.origin == other.origin
+            && self.offset == other.offset
+            && self.end == other.end
+    }
+
     pub(super) fn new(lo: u64, hi: u64, prot: u64, file: usize, offset: u64, end: u64) -> Self {
         Self {
             lo,
@@ -272,6 +291,27 @@ impl Vm {
         }
         Ok(p)
     }
+    // Split preserves the original reservation identity. Rejoin only its
+    // adjacent, equivalent data fragments, before taking indices or splitting
+    // again. Never cross a pin, file, guard, seal or code boundary.
+    #[cfg(feature = "fusion-chromium-internet")]
+    fn compact_data(&mut self) {
+        if self.count + 3 <= AREAS {
+            return;
+        }
+        let mut out = 0;
+        for i in 0..self.count {
+            let next = self.view[i];
+            if out != 0 && self.view[out - 1].can_rejoin(next) {
+                self.view[out - 1].hi = next.hi;
+            } else {
+                self.view[out] = next;
+                out += 1;
+            }
+        }
+        report("V5_VM_COMPACT", self.index as u64, self.count as u64, out as u64);
+        self.count = out;
+    }
     pub(super) fn insert(&mut self, a: Area) -> Result<()> {
         if a.lo >= a.hi
             || a.hi > POOL_END
@@ -283,6 +323,8 @@ impl Vm {
         {
             return Err(-13);
         }
+        #[cfg(feature = "fusion-chromium-internet")]
+        self.compact_data();
         if self.count == AREAS || !self.vacant(a.lo, a.hi) {
             report(
                 "V5_VM_FAIL",
@@ -414,6 +456,8 @@ impl Vm {
         {
             return Err(-22);
         }
+        #[cfg(feature = "fusion-chromium-internet")]
+        self.compact_data();
         if self.count + 3 > AREAS {
             report("V5_VM_FAIL", 4, self.count as u64, 0);
             return Err(-12);

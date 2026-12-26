@@ -24,17 +24,36 @@ pub fn trace(line: &[u8]) -> bool {
     if VIDEO.load(Acquire)
         && [
             b"V5_TRAP".as_slice(),
+            b"V5_BT ",
+            b"V5_NATIVE_DENIED",
+            b"V5_NATIVE_INPUT",
+            b"V5_NATIVE_RANGE",
+            b"V5_JIT_",
+            b"V5_GC_DISCARD",
+            b"V5_EXIT_BY",
+            b"V5_ROLE_EXIT",
+            b"V5_OBSERVATION_END",
+            b"MMAP_DENIED",
+            b"V5_WL_DENY",
+            b"V5_WL_EOF",
+            b"V5_WL_DISPLAY_ERR",
+            b"V5_WL_SIZE",
+            b"V5_WL_CLOSE",
+            b"V5_WL_REQUEST",
+            b"V5_WL_TRACE_STOP",
             b"V5_SIGNAL",
             b"V5_FAULT",
             b"V5_PAGE_ERR",
             b"V5_PEAK_",
             b"V5_VM_FAIL",
+            b"V5_VM_COMPACT",
             b"V5_STREAM_ERRNO",
             b"V5_RESOURCE_ERR",
             b"V5_FAILED_BY",
             b"V5_SESSION_END",
             b"V5_ARG_REFUSED",
             b"V5_MEMFD_ERROR",
+            b"V5_MEMFD_GROW",
             b"V5_PIN_FULL",
             b"V5_PRIVATE_FULL",
             b"V5_RESIZE_ERR",
@@ -100,7 +119,7 @@ mod overlay {
     use super::*;
     // CPU0 foreground, same ownership as the USB and GOP drivers.
     static SHOWN: AtomicBool = AtomicBool::new(false);
-    const LINES: usize = 14;
+    const LINES: usize = 24;
     const HEIGHT: usize = 28 + LINES * 24;
     const _: () = assert!(HEIGHT + 40 <= cyxia_driver_virtio::gpu::HEIGHT);
     static mut BACK: [u32; WIDTH * HEIGHT] = [0; WIDTH * HEIGHT];
@@ -113,6 +132,14 @@ mod overlay {
         // Only foreground V5 messages are recorded, never IRQ diagnostics.
         let notes = unsafe { &mut *core::ptr::addr_of_mut!(NOTES) };
         let row = ROWS.load(Relaxed);
+        // Repeated writes to a full diagnostic sink must not push the
+        // preceding error out of the overlay. Preserve distinct failures.
+        if row > 0 && line.starts_with(b"V5_RESOURCE_ERR ") && line.len() < 96 {
+            let last = &notes[row - 1];
+            if last.starts_with(line) && last[line.len()] == 0 {
+                return;
+            }
+        }
         if row == notes.len() {
             notes.rotate_left(1);
         }
