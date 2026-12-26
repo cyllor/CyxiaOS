@@ -741,6 +741,69 @@ pub(super) struct VmState {
     retired: bool,
 }
 
+impl VmState {
+    fn execution_live(&self) -> bool {
+        owner_context::authorize(self.owner_binding.subject()).is_ok_and(|(binding, _, epoch)| {
+            binding == self.owner_binding && is_live_epoch(epoch)
+        })
+    }
+}
+
+/// Execution bookkeeping cannot allocate, change mappings, or consume VM credit.
+/// Keep the VM state private and expose only entry, stop, and the writer gate.
+pub(super) struct ExecutionView<'a> {
+    header: &'a mut VmState,
+}
+
+impl ExecutionView<'_> {
+    #[cfg(feature = "v0303-native-owner-trial")]
+    pub(super) fn jit_allows_entry(&self, thread: Identity) -> bool {
+        self.header.jit.allows_entry(thread)
+    }
+
+    pub(super) fn observe_enter(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
+        if self.header.retiring || self.header.retired || !self.header.execution_live() {
+            return Err(SvcError::Unauthorized);
+        }
+        if self.header.pending_unmap.is_some() || self.header.pending_protect.is_some() {
+            return Err(SvcError::Busy);
+        }
+        #[cfg(feature = "v0303-group-parallel-trial")]
+        if self.header.pending_vm_stop.is_some() {
+            return Err(SvcError::Busy);
+        }
+        let (binding, current, current_generation) = owner_context::authorize(self.header.owner_binding.subject())?;
+        if binding != self.header.owner_binding
+            || current != cpu
+            || current_generation != generation
+        {
+            return Err(SvcError::Unauthorized);
+        }
+        self.header.execution.enter(binding, cpu, generation)?;
+        #[cfg(feature = "v0303-native-owner-trial")]
+        if let Err(error) = stop_requests::enter(binding, generation) {
+            // No root was installed; reverse only this unpublished entry.
+            self.header
+                .execution
+                .stopped(binding, cpu, generation)
+                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub(super) fn observe_stopped(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
+        let (binding, current, current_generation) = owner_context::authorize(self.header.owner_binding.subject())?;
+        if binding != self.header.owner_binding
+            || current != cpu
+            || current_generation != generation
+        {
+            return Err(SvcError::Unauthorized);
+        }
+        self.header.execution.stopped(binding, cpu, generation)
+    }
+}
+
 pub(super) struct VmHeader {
     state: VmState,
     tables: tables::Header,
@@ -1435,51 +1498,7 @@ impl Vm<'_> {
     }
 
     fn live(&self) -> bool {
-        owner_context::authorize(self.subject()).is_ok_and(|(binding, _, epoch)| {
-            binding == self.header.owner_binding && is_live_epoch(epoch)
-        })
-    }
-
-    pub(super) fn observe_enter(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
-        if self.header.retiring || self.header.retired || !self.live() {
-            return Err(SvcError::Unauthorized);
-        }
-        if self.header.pending_unmap.is_some() || self.header.pending_protect.is_some() {
-            return Err(SvcError::Busy);
-        }
-        #[cfg(feature = "v0303-group-parallel-trial")]
-        if self.header.pending_vm_stop.is_some() {
-            return Err(SvcError::Busy);
-        }
-        let (binding, current, current_generation) = owner_context::authorize(self.subject())?;
-        if binding != self.header.owner_binding
-            || current != cpu
-            || current_generation != generation
-        {
-            return Err(SvcError::Unauthorized);
-        }
-        self.header.execution.enter(binding, cpu, generation)?;
-        #[cfg(feature = "v0303-native-owner-trial")]
-        if let Err(error) = stop_requests::enter(binding, generation) {
-            // No root was installed; reverse only this unpublished entry.
-            self.header
-                .execution
-                .stopped(binding, cpu, generation)
-                .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    pub(super) fn observe_stopped(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
-        let (binding, current, current_generation) = owner_context::authorize(self.subject())?;
-        if binding != self.header.owner_binding
-            || current != cpu
-            || current_generation != generation
-        {
-            return Err(SvcError::Unauthorized);
-        }
-        self.header.execution.stopped(binding, cpu, generation)
+        self.header.execution_live()
     }
 
     fn acknowledge_targets(

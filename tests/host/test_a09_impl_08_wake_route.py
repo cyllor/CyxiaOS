@@ -65,7 +65,7 @@ class A0908WakeRouteBoundary(unittest.TestCase):
         self.assertIn('unified-cpu-pool = ["v0303-realtime"]', core)
         kernel = self.read(ROOT / "kernel/Cargo.toml")
         self.assertIn(
-            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial"]',
+            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial", "v040-role-handoff"]',
             kernel,
         )
         self.assertIn(

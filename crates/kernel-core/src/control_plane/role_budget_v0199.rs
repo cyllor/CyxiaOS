@@ -1,4 +1,4 @@
-//! CPU0-only shared control accounting for the V0.19.9 reference machine.
+//! CPU0-owned shared control accounting for the V0.19.9 reference machine.
 //! Every dispatch is prepaid in one category, under a serialized EL1 owner.
 //! No model-supplied time/role or scheduler migration is trusted. Actual timer
 //! programming, CPU counter observation and task stop proof remain native
@@ -24,6 +24,10 @@ pub const CLASS_LIMITS: [u64; 6] = [
 ];
 #[cfg(feature = "unified-cpu-pool")]
 pub mod domain_candidate;
+#[cfg(feature = "v040-role-handoff")]
+mod handoff;
+#[cfg(feature = "v040-role-handoff")]
+pub use handoff::WorkerReceipt;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Class {
     Operations,
@@ -91,6 +95,10 @@ impl RecoveryOrder {
 pub struct Turn {
     serial: u64,
     window: u64,
+    #[cfg(feature = "v040-role-handoff")]
+    issued_ns: u64,
+    #[cfg(feature = "v040-role-handoff")]
+    worker_mask: u64,
     class: Class,
     actor: Option<Identity>,
     role_index: Option<usize>,
@@ -151,6 +159,8 @@ pub struct Cpu0BudgetLedger {
     serial: u64,
     active: Option<Turn>,
     active_start_ns: u64,
+    #[cfg(feature = "v040-role-handoff")]
+    remote: handoff::RemoteRoles,
     spent: [u64; 6],
     role_spent: [u64; ROLE_COUNT],
     kernel_coordination_spent: u64,
@@ -176,6 +186,8 @@ impl Cpu0BudgetLedger {
             serial: 0,
             active: None,
             active_start_ns: 0,
+            #[cfg(feature = "v040-role-handoff")]
+            remote: handoff::RemoteRoles::new(),
             spent: [0; 6],
             role_spent: [0; ROLE_COUNT],
             kernel_coordination_spent: 0,
@@ -200,6 +212,8 @@ impl Cpu0BudgetLedger {
             serial: self.serial,
             active: self.active,
             active_start_ns: self.active_start_ns,
+            #[cfg(feature = "v040-role-handoff")]
+            remote: self.remote,
             spent: self.spent,
             role_spent: self.role_spent,
             kernel_coordination_spent: self.kernel_coordination_spent,
@@ -273,6 +287,8 @@ impl Cpu0BudgetLedger {
         self.continuous = true;
         Ok(())
     }
+    /// Unavailable credit in this window. A detached role holds its full
+    /// grant until settlement. Lifetime counters include only actual usage.
     pub fn spent(&self, class: Class) -> u64 {
         self.spent[class.index()]
     }
@@ -401,8 +417,14 @@ impl Cpu0BudgetLedger {
         let ending_ns = now_ns.saturating_sub(1).max(start_ns);
         let crossed = start_ns / WINDOW_NS != ending_ns / WINDOW_NS;
         self.time(now_ns)?;
-        self.enter_window(ending_ns)?;
-        let (after, late_overrun) = checked_upper(self)?;
+        // The half-open interval normally stays in the same window.
+        // No debit has been installed yet, so reuse the checked projection.
+        let (after, late_overrun) = if crossed {
+            self.enter_window(ending_ns)?;
+            checked_upper(self)?
+        } else {
+            (before, early_overrun)
+        };
         self.max_window_upper_ns = self.max_window_upper_ns.max(before).max(after);
         self.spent[idx] = self.spent[idx]
             .checked_add(actual)
@@ -657,7 +679,7 @@ impl Cpu0BudgetLedger {
         if !allowed {
             return Err(Error::Denied);
         }
-        self.reserve(
+        let turn = self.reserve(
             Some(actor),
             Some((index, member.control_ns_per_100ms)),
             class,
@@ -666,7 +688,17 @@ impl Cpu0BudgetLedger {
             wall_ns,
             now,
             false,
-        )
+        )?;
+        #[cfg(feature = "v040-role-handoff")]
+        let turn = {
+            let authorized = Turn {
+                worker_mask: member.cpu_mask,
+                ..turn
+            };
+            self.active = Some(authorized);
+            authorized
+        };
+        Ok(turn)
     }
     /// Separate trusted EL1 recovery/coordination entry. There is no user
     /// request field that can select this authority.
@@ -743,6 +775,12 @@ impl Cpu0BudgetLedger {
         if self.ordinary_closed && class != Class::Recovery && !readonly_diagnostic {
             return Err(Error::Denied);
         }
+        #[cfg(feature = "v040-role-handoff")]
+        if let Some((index, _)) = role
+            && self.remote.blocks(index, now)
+        {
+            return Err(Error::Exhausted);
+        }
         let end = self.enter_window(now)?;
         let total = self
             .spent
@@ -802,6 +840,10 @@ impl Cpu0BudgetLedger {
         let turn = Turn {
             serial,
             window: now / WINDOW_NS,
+            #[cfg(feature = "v040-role-handoff")]
+            issued_ns: now,
+            #[cfg(feature = "v040-role-handoff")]
+            worker_mask: 0,
             class,
             actor,
             role_index: role.map(|(index, _)| index),
@@ -1016,7 +1058,9 @@ impl Cpu0BudgetLedger {
             }
         }
         self.lifetime_spent[idx] = lifetime;
-        self.max_window_upper_ns = self.max_window_upper_ns.max(upper).max(self.total_spent()?);
+        // Same window: the committed sum equals upper. Across a boundary
+        // the new window holds only actual, already included in upper.
+        self.max_window_upper_ns = self.max_window_upper_ns.max(upper);
         self.active = None;
         self.active_start_ns = 0;
         if crossed || overrun {
@@ -1054,7 +1098,7 @@ mod tests {
     use crate::control_plane::role_manifest_v0199::{
         NativeRole, PAGE_SIZE, PrivateRegion, REQUIRED_ONLINE_MASK, ROLES,
     };
-    fn manifest() -> NativeRoleManifest {
+    pub(super) fn manifest() -> NativeRoleManifest {
         NativeRoleManifest {
             online_mask: REQUIRED_ONLINE_MASK,
             members: core::array::from_fn(|i| NativeRole {

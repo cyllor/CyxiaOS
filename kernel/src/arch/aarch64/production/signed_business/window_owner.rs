@@ -112,18 +112,21 @@ impl Owner {
         ledger
             .register_window(key, WindowSupply::guaranteed(lower, ceiling))
             .ok()?;
-        // Aligned adjacent windows only. No skipping a retained obligation,
-        // draining an unknown service, or reconstructing S from wall time.
-        if let Some(sealed) = scheduler
-            .publish_shared_window(
-                current,
-                key,
-                ledger,
-                now,
-                completion_supply::admission_completion_ns(),
-            )
-            .ok()?
-        {
+        // The certificate above has admitted this opening, including its
+        // latest-start and clock-error checks. A missed period receives no
+        // grant. Resume only after the old owner can seal every live charge.
+        let completion = completion_supply::admission_completion_ns();
+        let retired = match current {
+            Some(old) if old.end_ns < start_ns => Some(
+                scheduler
+                    .resume_shared_window(old, key, ledger, now, completion)
+                    .ok()?,
+            ),
+            _ => scheduler
+                .publish_shared_window(current, key, ledger, now, completion)
+                .ok()?,
+        };
+        if let Some(sealed) = retired {
             // One exact last window and lossless boot totals. At most u64::MAX
             // periods, each with u64 consumption/deficit, fit in u128.
             self.consumed += u128::from(sealed.consumed());

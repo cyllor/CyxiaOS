@@ -49,7 +49,8 @@
 //! the original business stopped and settled. Unproven work stays fenced.
 //!
 //! The opt-in signed owner calls [`Scheduler::publish_shared_window`]
-//! before releasing its staged gates and for each complete renewal.
+//! before releasing its staged gates and for adjacent renewals. Only an
+//! explicit [`Scheduler::resume_shared_window`] can cross an inactive gap.
 //! It must authenticate the supply and clock separately from the budget.
 
 use super::{Error, MAX_THREADS, ObjectKey, Scheduler, SchedulingProfile};
@@ -539,6 +540,15 @@ impl WindowAdmission {
         if !next_key.follows(self.key) {
             return Err(Error::Conflict);
         }
+        self.prepare_target(next_key, next_ledger, now)
+    }
+
+    fn prepare_target(
+        &self,
+        next_key: WindowKey,
+        next_ledger: &mut WindowLedger<1>,
+        now: u64,
+    ) -> Result<(), Error> {
         if now < next_key.start_ns || now >= next_key.end_ns {
             return Err(Error::NotReady);
         }
@@ -547,7 +557,7 @@ impl WindowAdmission {
             return Err(Error::Conflict);
         }
         // Scheduler::time requires now >= every settled finish sample.
-        // This adjacent window must contain now. Subtract the entire CPU
+        // The target window must contain now. Subtract the entire CPU
         // sample when an earlier grant could have consumed time here.
         // Preserve quality, the diagnostic upper bound and the old S.
         if self.successor_overlap_ns != 0 {
@@ -802,9 +812,39 @@ impl Scheduler {
         &mut self,
         expected: Option<WindowKey>,
         key: WindowKey,
+        ledger: WindowLedger<1>,
+        now: u64,
+        completion_per_root: u64,
+    ) -> Result<Option<SealedWindow>, Error> {
+        self.publish_roster(expected, key, ledger, now, completion_per_root, false)
+    }
+
+    /// Recover a shared roster after one or more missed renewal periods.
+    /// The signed owner attests the current window independently. Expiry
+    /// fenced new activations throughout the gap. No intermediate grant is
+    /// constructed, and the original RT jobs, deadlines, spent service and
+    /// pending overlap still apply. Work is bounded by the same roster scan
+    /// as adjacent renewal, regardless of the number of missed periods.
+    pub fn resume_shared_window(
+        &mut self,
+        expected: WindowKey,
+        key: WindowKey,
+        ledger: WindowLedger<1>,
+        now: u64,
+        completion_per_root: u64,
+    ) -> Result<SealedWindow, Error> {
+        self.publish_roster(Some(expected), key, ledger, now, completion_per_root, true)?
+            .ok_or(Error::Stale)
+    }
+
+    fn publish_roster(
+        &mut self,
+        expected: Option<WindowKey>,
+        key: WindowKey,
         mut ledger: WindowLedger<1>,
         now: u64,
         completion_per_root: u64,
+        resume_after_gap: bool,
     ) -> Result<Option<SealedWindow>, Error> {
         self.time(now)?;
         let period = self.profile.window_ns();
@@ -845,7 +885,17 @@ impl Scheduler {
                 if !old.shared || old.ledger.ledger_id() == ledger.ledger_id() {
                     return Err(Error::Conflict);
                 }
-                old.prepare_successor(key, &mut ledger, now)?;
+                if resume_after_gap {
+                    if !key.resumes_after_gap(old.key) {
+                        return Err(Error::Conflict);
+                    }
+                    if self.quarantine_mask() != 0 {
+                        return Err(Error::Busy);
+                    }
+                    old.prepare_target(key, &mut ledger, now)?;
+                } else {
+                    old.prepare_successor(key, &mut ledger, now)?;
+                }
                 let account = old.account().ok_or(Error::NotReady)?;
                 if account.active() != 0 || account.custody() != 0 {
                     return Err(Error::Busy);
@@ -865,10 +915,16 @@ impl Scheduler {
                     successor_overlap_ns: old.successor_overlap_ns,
                 };
                 if carried != 0 {
-                    sealed
-                        .ledger
-                        .transfer_outstanding(old.key, &mut ledger, key, carried, 0)
-                        .map_err(map_window_error)?;
+                    if resume_after_gap {
+                        sealed
+                            .ledger
+                            .resume_promised(old.key, &mut ledger, key, carried)
+                    } else {
+                        sealed
+                            .ledger
+                            .transfer_promised(old.key, &mut ledger, key, carried)
+                    }
+                    .map_err(map_window_error)?;
                 }
                 Some(sealed)
             }

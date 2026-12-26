@@ -175,6 +175,18 @@ impl Page {
     fn copy_prefix_to(&self, out: &mut [u8], bytes: usize) {
         self.copy_range_to(0, &mut out[..bytes]);
     }
+    /// Reduce a whole aligned scan slice without materializing a second copy.
+    /// Never stop on the first nonzero word, even for a dirty page.
+    fn zero_slice(&self, offset: usize) -> bool {
+        assert!(offset.is_multiple_of(256) && offset <= 4096 - 256);
+        let mut bits = 0u64;
+        for i in 0..32 {
+            // SAFETY: Page is page-aligned, every word is in the checked
+            // slice, and the queue holds the acquired response until ACK.
+            bits |= unsafe { read_volatile((self.address() + offset + 8 * i) as *const u64) };
+        }
+        bits == 0
+    }
     fn copy_range_to(&self, offset: usize, out: &mut [u8]) {
         assert!(offset <= 4096 && out.len() <= 4096 - offset);
         let address = self.address() + offset;

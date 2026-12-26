@@ -610,6 +610,15 @@ mod production {
 
     impl Vm<'_> {
         // ACTUAL_VM_METHODS
+
+        // Existing fixtures hold a full VM. Delegate execution to the production view.
+        pub(super) fn observe_enter(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
+            ExecutionView { header: self.header }.observe_enter(cpu, generation)
+        }
+
+        pub(super) fn observe_stopped(&mut self, cpu: usize, generation: u64) -> Result<(), SvcError> {
+            ExecutionView { header: self.header }.observe_stopped(cpu, generation)
+        }
     }
 
     #[cfg(test)]

@@ -47,7 +47,7 @@ class A09R2W08WakeRouteWiring(unittest.TestCase):
         )
         self.assertEqual(
             next(line for line in kernel.splitlines() if line.startswith("default = ")),
-            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial"]',
+            'default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial", "v040-role-handoff"]',
         )
         self.assertIn('unified-cpu-pool = ["v0303-realtime"]', core)
         self.assertIn(

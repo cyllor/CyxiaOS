@@ -265,10 +265,13 @@ class SchedulerGateProbeTest(unittest.TestCase):
     def test_gate_and_poll_order_is_unchanged(self):
         business = BUSINESS.read_text()
         claim = function(business, "fn try_claim_settlement_scheduler(")
-        self.assertEqual(claim.count("compare_exchange("), 1)
-        # The integrated gate also reserves admission bits for retained
-        # settlement slots; the probe must not restore the old whole-word CAS.
-        self.assertIn("state | SCHEDULER_HELD", claim)
+        # One ownership RMW. Changing a peer's reservation during the claim
+        # must neither clobber its bit nor defer a stopped worker to CPU0.
+        self.assertEqual(claim.count(".fetch_or("), 1)
+        self.assertNotIn("compare_exchange(", claim)
+        self.assertIn("fetch_or(SCHEDULER_HELD, Ordering::Acquire) & SCHEDULER_HELD == 0", claim)
+        ordinary = function(business, "fn try_claim_scheduler(")
+        self.assertIn("compare_exchange(0, SCHEDULER_HELD", ordinary)
         self.assertIn("let claimed = state & SCHEDULER_HELD == 0", claim)
         release = function(business, "fn release_scheduler(")
         self.assertEqual(

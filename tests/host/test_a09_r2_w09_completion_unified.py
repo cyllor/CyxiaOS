@@ -215,7 +215,7 @@ class CompletionUnifiedBoundaryTests(unittest.TestCase):
 
         # The kernel feature exposes the eligibility model but is not a default.
         self.assertIn('unified-cpu-pool = ["cyxia-kernel-core/unified-cpu-pool"]', kernel_cargo)
-        self.assertIn('default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial"]', kernel_cargo)
+        self.assertIn('default = ["v0199-local-native", "v020-production", "v0303-realtime", "v0303-linux-process-trial", "v040-ipc-wait-bridge-trial", "v040-cap-validate-native-gate-trial", "v040-role-handoff"]', kernel_cargo)
         # An explicit build override cannot bypass the protected inventory check.
         self.assertIn("CYXIA_COMPLETION_SUPPLY", build)
         self.assertIn('Ok("1") => println!("cargo:rustc-cfg=cyxia_completion_supply")', build)

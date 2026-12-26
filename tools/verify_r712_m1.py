@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R7.12 ordinary CPU inference. Local signed cold OFF boot, no timing verdict."""
+"""R7.12 signed M1, with optional role handoff and full-roster IPC checks."""
 import argparse
 import base64
 from hashlib import sha256
@@ -162,20 +162,37 @@ def model_disk(catalog, disk):
         fixture='read-only SEC-F volume', inode=1, model_coefficients_sha256=sha256(data[:44]).hexdigest()))
 
 
-def build(fixture, target):
-    rt.prepare_signed_fixture(fixture, shutil.which('rustc'), CASE, 'off', compile_business, sign_grant)
-    compile_kernel(fixture, target)
+def build(fixture, target, *, role_handoff=False, role_ipc=False):
+    # The ordinary business package and disposable FILE seed are identical.
+    # Only the IPC run adds a full lifecycle roster and a signed 6 -> 7 edge.
+    prepared = rt.prepare_signed_fixture(fixture, shutil.which('rustc'), CASE, 'off',
+                                         compile_business, sign_grant)
+    if role_ipc:
+        import r712_role_ipc as ipc
+        ipc.compile_roles(rt, fixture / 'ipc-roles')
+    compile_kernel(fixture, target, role_handoff=role_handoff, role_ipc=role_ipc)
+    if role_ipc:
+        roles = fixture / 'ipc-roles'
+        prepared.update(case='handoff-ipc', control_plane='on', ipc_source_sha256=rt.digest(ipc.PROBE),
+                        control_roles={p.name: rt.digest(p) for p in sorted(roles.glob('*.elf'))})
+        for name in ('role-services.bin', 'role-services.sig', 'lifecycle-packages.sig'):
+            prepared['catalog_sha256'][name] = rt.digest(fixture / 'catalog' / name)
+        rt.write_json(fixture / 'prepare.json', prepared)
 
 
-def check_profile(cfgs):
+def check_profile(cfgs, *, role_ipc=False):
     needed = {'cyxia_signed_resident', 'cyxia_business_package', 'cyxia_business_task_services',
               'cyxia_control_plane_disabled', 'cyxia_file_owner_package', 'cyxia_file_read_client',
               'cyxia_lifecycle_package_signature', 'cyxia_startup_catalog'}
+    if role_ipc:
+        needed.remove('cyxia_control_plane_disabled')
+        needed.add('cyxia_role_services')
+        require('cyxia_control_plane_disabled' not in cfgs, 'expected full IPC roster')
     require(needed <= cfgs and not cfgs.intersection({'cyxia_business_realtime', 'cyxia_mobile_roots',
                                                      'cyxia_linux_process'}), 'unexpected build profile')
 
 
-def compile_kernel(fixture, target):
+def compile_kernel(fixture, target, *, role_handoff=False, role_ipc=False):
     from v0303_linux_process_fixture import sign_lifecycle
     from verify_ed25519 import signature
     catalog = fixture / 'catalog'
@@ -184,6 +201,11 @@ def compile_kernel(fixture, target):
     command = ['cargo', 'build', '--locked', '--offline', '--release', '--target', rt.TARGET,
                '-p', 'cyxia-kernel', '--bin', 'cyxia-kernel', '--features', 'prototype-memory',
                '--message-format=json-render-diagnostics']
+    if role_ipc:
+        import r712_role_ipc as ipc
+        env.update(CYXIA_CONTROL_PLANE='on', CYXIA_STARTUP_ROLE_PACKAGES_DIR=str(fixture / 'ipc-roles'))
+    if role_handoff or role_ipc:
+        require('v040-role-handoff' in rt.REQUIRED_FEATURES, 'missing default handoff profile')
     for stage in ('unsigned', 'signed'):
         messages = fixture / (stage + '.jsonl')
         with messages.open('wb') as stdout, (fixture / (stage + '.log')).open('wb') as stderr:
@@ -194,10 +216,12 @@ def compile_kernel(fixture, target):
         message = Path(build_info['out_dir']) / 'startup-catalog/lifecycle-packages-to-sign.bin'
         if stage == 'unsigned':
             sign_lifecycle(fixture, message)
+            if role_ipc:
+                ipc.grant(rt, fixture, message)
     sig = (catalog / 'lifecycle-packages.sig').read_bytes()
     signature(rt.PUBLIC_KEY, message.read_bytes(), sig)
     cfgs = set(build_info['cfgs'])
-    check_profile(cfgs)
+    check_profile(cfgs, role_ipc=role_ipc)
     kernel = fixture / 'kernel.elf'
     shutil.copyfile(target / rt.TARGET / 'release/cyxia-kernel', kernel)
     image = kernel.read_bytes()
@@ -206,14 +230,29 @@ def compile_kernel(fixture, target):
     rt.write_json(fixture / 'build.json', dict(command=command, cfgs=sorted(cfgs), kernel_sha256=rt.digest(kernel)))
 
 
-def check_boot(data):
-    events = rt.decode(data)  # Check sequence, loss and terminal errors.
-    require(any(name == 'V0303_CPU0_GENERAL_PROGRESS' and a > 0 for name, a, _, _ in events)
+def progress_complete(events):
+    return (any(name == 'V0303_CPU0_GENERAL_PROGRESS' and a > 0 for name, a, _, _ in events)
             and any(name == 'V020_SIGNED_BUSINESS_PROGRESS' and min(a, b, c) > 0
-                    for name, a, b, c in events), 'incomplete CPU0 or worker progress')
+                    for name, a, b, c in events))
+
+
+def capture_ready(words, events):
+    # A fast root can finish before the first periodic resident report.
+    # Only explicit failures bypass waiting for progress, never validation.
+    return (any(w[0] == MAGIC and w[14] for w in words)
+            or (len(words) == 4 and all(w[:2] == (MAGIC, 6) for w in words)
+                and progress_complete(events)))
+
+
+def check_boot(data, *, role_ipc=False):
+    events = rt.decode(data)  # Check sequence, loss and terminal errors.
+    require(progress_complete(events), 'incomplete CPU0 or worker progress')
     required = {'SMP_BOOT_OK': (4, 15, 0), 'CYXIA_CONTROL_PLANE': (0, 0, 1),
                 'V0303_SIGNED_ATTACHMENT': (0, 0, 1), 'V040_SIGNED_ROLE_LOAD': (140, 5, 1),
                 'V020_SIGNED_BUSINESS_READY': (1, 14, 0), 'V020_SEC_D_BOOT_RECONCILE': (0, 0, 0)}
+    if role_ipc:
+        required.update(CYXIA_CONTROL_PLANE=(1, 0, 1), V0303_SIGNED_ATTACHMENT=(1, 0, 1),
+                        V040_SIGNED_ROLE_LOAD=(255, 0, 1))
     seen = {}
     for frame in rt.FrameDecoder().feed(data):
         name = frame.split(b' ', 1)[0].strip().decode('ascii', 'replace')
@@ -255,7 +294,66 @@ def summarize_roots(records):
     return complete, result
 
 
-def capture(fixture, out, source):
+HANDOFF = struct.Struct('<35Q')
+
+
+def handoff_probe(raw):
+    """Only for confirmed stopped guests. In-flight is not a settlement."""
+    require(len(raw) == HANDOFF.size, 'invalid handoff probe extent')
+    offered, withdrawn, settled, ipc, *rows = HANDOFF.unpack(raw)
+    local = rows[16]
+    denied, deferred = rows[29:31]
+    turns, paid_returns, payloads = (rows[i:i + 4] for i in (17, 21, 25))
+    entered, returned, cpu_ns, successes = (rows[i:i + 4] for i in range(0, 16, 4))
+    outstanding = offered - withdrawn - settled
+    require(0 <= outstanding <= 3 and settled > 0 and 0 < sum(cpu_ns[1:])
+            and sum(successes) <= ipc <= settled, 'invalid worker settlement totals')
+    require(successes[0] == 0
+            and all(0 <= a - b <= 1 for a, b in zip(entered, returned))
+            and turns[0] == paid_returns[0] == 0
+            and sum(turns) + ipc + deferred == settled
+            and denied <= sum(paid_returns)
+            and all(n <= 8 * t for n, t in zip(paid_returns, turns))
+            and all(p <= n for p, n in zip(payloads, successes))
+            and all(0 <= n - paid <= 8 for n, paid in zip(returned[1:], paid_returns[1:]))
+            and sum(entered[1:]) - sum(paid_returns) <= 8 * outstanding
+            and sum(entered[1:]) - sum(returned[1:]) <= outstanding
+            and any(n and debit for n, debit in zip(returned[1:], cpu_ns[1:])),
+            'missing or inconsistent lower-EL return')
+    return dict(offered=offered, withdrawn=withdrawn, settled=settled, outstanding=outstanding,
+                local_settled=local, ipc_results=ipc, enters=entered, captures=returned, actor_cpu_ns=cpu_ns,
+                ipc_successes=successes, worker_turns=turns, paid_returns=paid_returns, payload_sends=payloads,
+                control_denials=denied, deferred_rpc=deferred)
+
+
+def stopped_handoff(qmp, kernel_image, out, result):
+    from check_elf import symbol
+
+    def read(name, size, file):
+        counter = symbol(kernel_image, name)
+        require(counter['size'] == size, 'unexpected worker counter layout')
+        saved = out / file
+        qmp.execute('pmemsave', {'val': counter['pa'], 'size': size, 'filename': str(saved)})
+        return saved.read_bytes()
+
+    raw = read('V040_ROLE_HANDOFF', HANDOFF.size, 'handoff.bin')
+    result['handoff_sha256'] = sha256(raw).hexdigest()
+    failure = read('V040_ROLE_FAILURE', 32, 'role-failure.bin')
+    result['role_failure'] = list(struct.unpack('<4Q', failure))
+    # Preserve the bounded, potentially unsealed prefix for diagnostics
+    # only. It is not a substitute for the signed accounting verdict.
+    try:
+        name = 'V020_SIGNED_CPU_BUDGET_TRACE'
+        size = symbol(kernel_image, name)['size']
+        if 0 < size <= 65 * 4096:
+            prefix = read(name, size, 'budget-prefix.bin')
+            result['budget_prefix_sha256'] = sha256(prefix).hexdigest()
+    except (ValueError, KeyError, OSError) as error:
+        result['budget_prefix_error'] = str(error)
+    return raw
+
+
+def capture(fixture, out, source, *, role_handoff=False, role_ipc=False):
     from v020_production_qemu import qemu_args, shutdown
     from verify_smp import boot_ram_mib
     from qmp_stdio import PipeTransport
@@ -265,9 +363,13 @@ def capture(fixture, out, source):
     out.mkdir()
     kernel = fixture / 'kernel.elf'
     binary = source / 'build/qemu-system-aarch64'
-    result = dict(case=CASE, status='FAIL', formal_verdict=False,
+    result = dict(case=CASE, status='FAIL', formal_verdict=False, stopped_readback=False,
                   scope='Local functional test. Root 3 reads trained weights from a disposable FILE volume. No timing qualification.',
                   clock_domain='guest_monotonic', epoch=None, clock_error_bound_ns=None)
+    if role_ipc:
+        import r712_role_ipc as ipc
+        role_handoff = True
+        result.update(case='handoff-ipc', ipc_source_sha256=rt.digest(ipc.PROBE))
     qmp = transport = proc = None
     data = bytearray()
     records = {}
@@ -284,8 +386,19 @@ def capture(fixture, out, source):
         result.update(kernel_sha256=rt.digest(kernel), qemu_sha256=rt.digest(binary),
                       model_sha256=rt.digest(MODEL), cmd=cmd, addresses=probes)
         build_info = json.loads((fixture/'build.json').read_text())
-        check_profile(set(build_info['cfgs']))
+        check_profile(set(build_info['cfgs']), role_ipc=role_ipc)
+        if role_ipc:
+            for name in ('role-services.sig', 'role-services.bin'):
+                wire = (fixture/'catalog'/name).read_bytes()
+                require(wire in kernel.read_bytes(), 'missing signed IPC grant')
+                result[name + '_sha256'] = sha256(wire).hexdigest()
         prepare = json.loads((fixture/'prepare.json').read_text())
+        if role_ipc:
+            require(prepare['case'] == 'handoff-ipc' and prepare['control_plane'] == 'on'
+                    and prepare['ipc_source_sha256'] == rt.digest(ipc.PROBE)
+                    and len(prepare['control_roles']) == 8
+                    and all(rt.digest(fixture/'ipc-roles'/k) == v for k, v in prepare['control_roles'].items()),
+                    'IPC role inputs changed')
         result.update(workload=workload(), build_sha256=rt.digest(fixture/'build.json'),
                       package_sha256=rt.digest(fixture/'catalog/business-package.elf'),
                       test_key=prepare['test_signing_key'], prepare_sha256=rt.digest(fixture/'prepare.json'))
@@ -310,6 +423,7 @@ def capture(fixture, out, source):
         require('QMP' in qmp.receive(deadline), 'missing QMP handshake')
         qmp.execute('qmp_capabilities')
         decoder = rt.FrameDecoder()
+        events = []
 
         def read_probes():
             records.clear()
@@ -324,13 +438,19 @@ def capture(fixture, out, source):
                 'device': 'cyxlog', 'size': 1048576, 'format': 'base64'}))
             data.extend(raw)
             for frame in decoder.feed(raw):
-                rt.payload_row(frame)
+                if (event := rt.payload_row(frame)) is not None:
+                    events.append(event)
 
         while time.monotonic() < deadline - 4:
             time.sleep(0.5)
             pull()
             words = [WIRE.unpack(raw) for raw in read_probes().values()]
-            if all(w[:2] == (MAGIC, 6) for w in words) or any(w[0] == MAGIC and w[14] for w in words):
+            if capture_ready(words, events):
+                if role_ipc and not any(w[14] for w in words):
+                    # Live samples only guide the stop point. Re-read all
+                    # probes after QMP has confirmed the paused state.
+                    if not ipc.finished(ipc.read(qmp, kernel_image, out)):
+                        continue
                 break
         qmp.execute('stop')
         pull()
@@ -339,8 +459,21 @@ def capture(fixture, out, source):
             time.sleep(0.05)
             qmp.execute('stop')
             pull()
+        status = qmp.execute('query-status')
+        require(status.get('running') is False and status.get('status') == 'paused',
+                'unconfirmed stopped readback')
         read_probes()
-        result['boot'] = check_boot(bytes(data))
+        result['stopped_readback'] = True
+        if role_handoff:
+            raw = stopped_handoff(qmp, kernel_image, out, result)
+            result['handoff'] = handoff_probe(raw)
+            require(not any(result['role_failure']), 'worker failed before release')
+            if role_ipc:
+                stats = result['handoff']
+                require(stats['local_settled'] and stats['captures'][0] and stats['actor_cpu_ns'][0],
+                        'full roster missing local role execution')
+                result['ipc'] = ipc.validate(ipc.read(qmp, kernel_image, out), result['handoff'])
+        result['boot'] = check_boot(bytes(data), role_ipc=role_ipc)
         result['probes'], result['accounting'] = summarize_roots(records)
         require(not result['accounting']['incomplete'], 'incomplete or invalid ordinary inference')
         cpus = qmp.execute('query-cpus-fast')
@@ -349,7 +482,35 @@ def capture(fixture, out, source):
         result['status'] = 'PASS'
     except Exception as error:
         result.update(error=str(error))
-        result['probes'], result['accounting'] = summarize_roots(records)
+        # UART rejection can precede the normal stopped sample. Keep it a
+        # failure even if a separate postmortem memory read succeeds.
+        if role_handoff and qmp:
+            # The verdict is already FAIL. Give the postmortem one bounded
+            # allowance even if the original guest deadline expired.
+            qmp.deadline = time.monotonic() + 5.0
+            try:
+                qmp.execute('stop')
+                status = qmp.execute('query-status')
+                if status.get('running') is False and status.get('status') == 'paused':
+                    if not result['stopped_readback']:
+                        raw = stopped_handoff(qmp, kernel_image, out, result)
+                        result['postmortem_only'] = list(HANDOFF.unpack(raw))
+                    from v0303_linux_process_fixture import terminal_report_locations, capture_terminal_reports
+                    locations, errors = terminal_report_locations(kernel_image, rt.decode_elf(kernel_image))
+
+                    def capture_stop(name, location):
+                        path = out / name
+                        qmp.execute('pmemsave', {'val': location['pa'], 'size': location['size'],
+                                                  'filename': str(path)})
+                        return path.read_bytes()
+
+                    reports, read_errors, evidence = capture_terminal_reports(locations, capture_stop)
+                    result.update(terminal_reports=reports, terminal_errors={**errors, **read_errors},
+                                  terminal_raw_evidence=evidence)
+            except Exception as diagnostic:
+                result['postmortem_error'] = str(diagnostic)
+        # Keep live/partial samples on disk, outside the confirmed denominator.
+        result['probes'], result['accounting'] = summarize_roots(records if result['stopped_readback'] else {})
         raise
     finally:
         if qmp:
@@ -373,10 +534,16 @@ if __name__ == '__main__':
     parser.add_argument('--qemu-source', type=Path, default=rt.ROOT/'target/r712-qemu')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--reuse-build', action='store_true')
+    parser.add_argument('--role-handoff', action='store_true',
+                        help='Build with v040-role-handoff and require measured worker execution')
+    parser.add_argument('--role-ipc', action='store_true',
+                        help='Separate full-roster test with a signed IPC edge, including role handoff')
     options = parser.parse_args()
     options.output.parent.mkdir(parents=True, exist_ok=True)
     if not options.reuse_build:
         options.fixture.parent.mkdir(parents=True, exist_ok=True)
-        build(options.fixture.resolve(), options.target.resolve())
-    capture(options.fixture.resolve(), options.output.resolve(), options.qemu_source.resolve())
+        build(options.fixture.resolve(), options.target.resolve(),
+              role_handoff=options.role_handoff, role_ipc=options.role_ipc)
+    capture(options.fixture.resolve(), options.output.resolve(), options.qemu_source.resolve(),
+            role_handoff=options.role_handoff, role_ipc=options.role_ipc)
     print('PASS', options.output/'result.json')

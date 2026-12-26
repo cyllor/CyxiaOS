@@ -300,6 +300,10 @@ pub(super) fn slot_occupied(slot: usize) -> bool {
     MAILBOXES.get(slot).is_some_and(Mailbox::occupied)
 }
 
+pub(super) fn receipt_ready(slot: usize) -> bool {
+    MAILBOXES.get(slot).is_some_and(Mailbox::receipt_ready)
+}
+
 /// Only the authenticated original CPU can spend the dispatch's prepayment.
 /// Its single successful gate attempt covers both independent settlements.
 #[cfg(cyxia_completion_supply)]
@@ -505,7 +509,7 @@ pub(super) fn submit(request: Request) -> Option<Receipt> {
         )
         .unwrap_or_else(|_| fatal(BUSINESS_FAULT));
     // Every producer, RT or GENERAL, owes CPU0 the same reliable wake after
-    // the Release publication. The worker's own receipt polling is unchanged.
+    // the Release publication. Only the original worker can take the receipt.
     notify_settlement();
     signal_scheduler_event();
     None
@@ -899,8 +903,8 @@ pub(super) fn complete(completion: Completion) {
     signal_scheduler_event();
     // The mailbox is COMPLETE before this best-effort IPI. Send it only for a
     // dispatch classified as realtime before apply: GENERAL work consumes the
-    // existing scheduler gate and must not multiply GIC traffic. Other builds
-    // keep the existing timer-only wake path. The hint never claims or
+    // existing scheduler gate and must not multiply GIC traffic. All workers
+    // can consume the SEV above with a timer backup. The hint never claims or
     // applies a record and the worker's POLL_NS fallback remains mandatory.
     #[cfg(cyxia_business_realtime)]
     if realtime {

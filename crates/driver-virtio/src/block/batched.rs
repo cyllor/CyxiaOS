@@ -769,11 +769,64 @@ impl<const BYTES: usize> BatchedBlockIo<BYTES> {
         p: &impl Platform,
         checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
     ) -> Result<Option<BlockCompletion>, PollError<E>> {
-        let result = self.poll_inner(Some(out), p, checkpoint);
+        self.poll_metered(Some(out), p, checkpoint)
+    }
+
+    /// As in poll_with_checkpoint, but leave read data in its original
+    /// CPU-owned slot for an in-place check before the caller acknowledges it.
+    pub fn poll_retained_with_checkpoint<E>(
+        &mut self,
+        p: &impl Platform,
+        checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+    ) -> Result<Option<BlockCompletion>, PollError<E>> {
+        self.poll_metered(None, p, checkpoint)
+    }
+
+    fn poll_metered<E>(
+        &mut self,
+        out: Option<&mut [u8; BYTES]>,
+        p: &impl Platform,
+        checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+    ) -> Result<Option<BlockCompletion>, PollError<E>> {
+        let result = self.poll_inner(out, p, checkpoint);
         if matches!(result, Err(PollError::Checkpoint(_))) {
             self.fence_for_recovery();
         }
         result
+    }
+
+    /// Verify an exact retained READ in 256-byte grants. The used entry,
+    /// length, DMA acquire and status were validated by poll_inner. No DMA
+    /// pointer leaves the owner, and even a dirty result still requires ACK.
+    /// The checkpoint must not re-enter this owner or access its device.
+    pub fn retained_read_is_zero_with_checkpoint<E>(
+        &mut self,
+        completion: BlockCompletion,
+        checkpoint: &mut (impl FnMut() -> Result<(), E> + ?Sized),
+    ) -> Result<bool, PollError<E>> {
+        if self.state != DeviceState::Live {
+            return Err(Error::Device.into());
+        }
+        if completion.binding != self.binding()
+            || completion.token != completion.submitted
+            || !matches!(completion.operation, Operation::Read(_))
+            || !self.retains_completion(completion.token, completion.operation)
+        {
+            return Err(Error::Response.into());
+        }
+        let response = self.queue.completed_response(completion.token)?;
+        // Attachment requires a whole number of 512-byte sectors. Exclude
+        // the trailing device status byte from the data scan.
+        const _: () = assert!(SECTOR_BYTES.is_multiple_of(256));
+        let mut zero = true;
+        for offset in (0..BYTES).step_by(256) {
+            if let Err(error) = checkpoint() {
+                self.fence_for_recovery();
+                return Err(PollError::Checkpoint(error));
+            }
+            zero &= response.zero_slice(offset);
+        }
+        Ok(zero)
     }
 
     /// Bounded backoff for a drained read batch after repeated empty polls.
@@ -1655,6 +1708,84 @@ mod tests {
         b.acknowledge(token).unwrap();
         assert!(b.is_quiescent());
     }
+    #[test]
+    fn retained_zero_scan_covers_every_byte_and_requires_a_live_read() {
+        const BYTES: usize = 4 * SECTOR_BYTES;
+        let (mut block, platform, memory) = fixture_with_width::<BYTES>();
+        let mut pay = || Ok::<(), ()>(());
+        for dirty in 0..=BYTES {
+            let token = block
+                .begin(Operation::Read(0), &[0; BYTES], true, true, &platform)
+                .unwrap();
+            // SAFETY: emulate the device before posting the used entry. The
+            // response includes a status byte after all four sectors.
+            unsafe {
+                let desc = memory + usize::from(token.slot) * 32 + 16;
+                let response = u64::from_le(read_volatile(desc as *const u64)) as *mut u8;
+                response.write_bytes(0, BYTES + 1);
+                if dirty < BYTES {
+                    write_volatile(response.add(dirty), 1 << (dirty % 8));
+                }
+                complete_transfer(memory, token.slot, 0, BYTES as u32 + 1, None);
+            }
+            let completion = block
+                .poll_retained_with_checkpoint(&platform, &mut pay)
+                .unwrap()
+                .unwrap();
+            let mut slices = 0;
+            assert_eq!(
+                block.retained_read_is_zero_with_checkpoint(completion, &mut || {
+                    slices += 1;
+                    Ok::<(), ()>(())
+                }),
+                Ok(dirty == BYTES)
+            );
+            assert_eq!(slices, 8);
+            assert_eq!(block.retained_requests(), (0, 1));
+            let mut wrong = completion;
+            wrong.operation = Operation::Read(4);
+            assert_eq!(
+                block.retained_read_is_zero_with_checkpoint(wrong, &mut pay),
+                Err(PollError::Driver(Error::Response))
+            );
+            block.acknowledge_completion(completion).unwrap();
+            assert_eq!(
+                block.retained_read_is_zero_with_checkpoint(completion, &mut pay),
+                Err(PollError::Driver(Error::Response))
+            );
+        }
+    }
+
+    #[test]
+    fn refused_zero_slice_fences_verified_and_outstanding_requests() {
+        for refuse in 1..=8 {
+            let (mut block, platform, memory) = fixture_with_width::<2048>();
+            let token = block
+                .begin(Operation::Read(0), &[0; 2048], true, true, &platform)
+                .unwrap();
+            block
+                .begin(Operation::Read(4), &[0; 2048], true, true, &platform)
+                .unwrap();
+            unsafe { complete_transfer(memory, token.slot, 2048, 2049, Some(0)) };
+            let completion = block
+                .poll_retained_with_checkpoint(&platform, &mut || Ok::<(), ()>(()))
+                .unwrap()
+                .unwrap();
+            let mut slices = 0;
+            assert_eq!(
+                block.retained_read_is_zero_with_checkpoint(completion, &mut || {
+                    slices += 1;
+                    (slices != refuse).then_some(()).ok_or(refuse)
+                }),
+                Err(PollError::Checkpoint(refuse))
+            );
+            assert_eq!(slices, refuse);
+            assert!(block.state == DeviceState::RecoveryFenced);
+            assert_eq!(block.retained_requests(), (1, 1));
+            assert_eq!(block.acknowledge_completion(completion), Err(Error::Device));
+        }
+    }
+
     #[test]
     fn four_sector_read_with_short_or_missing_status_keeps_dma_quarantined() {
         const BYTES: usize = 4 * SECTOR_BYTES;

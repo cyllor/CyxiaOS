@@ -22,7 +22,44 @@ python3 -B tools/r712_measurements.py --plan "$RUN/plan.json" --capture "$RUN/ca
 
 `--periodic` 读取 [本地 Darwin 冷 OFF 同次混跑](../../tools/r712_periodic.py)。根目录存放 `plan.json`、`business.rs`、`business-package.elf`、`kernel.elf`，`capture/` 存放 `run.json`、`serial.bin`、`qmp.jsonl`、`darwin-threads.json` 及三个 `probe-*.bin`。工具核对独立重建的固定求和源码和 ELF 摘要、内核嵌入和采集摘要。重放停止时的 QMP CPU 清单，检查两次 Darwin 快照中的四个工作线程和客体启动名单。按串口核对 RT 锚点后的并发执行和关闭的作业边界。用 1 至 1,000,000 的整数和独立检查槽 1、3 的普通求和结果及槽 2 的 RT 结果。每槽仅保留最后一个和及累计完成计数，无法逐次重验此前结果，正确吞吐留空。可重建 RT 作业数与槽读回计数分列，硬件和调度保障仍待独立核查。
 
-`--m1` 读取 G04 当前版本冷 OFF 的结果和同目录 `root-0.bin` 至 `root-3.bin`。按当前模型重新校验每个已报告根的原始回读、推理结果及终态。报告推理与等待的客体墙钟时长，单位 ns。四个根的正确数只用于本轮功能诊断。失败轮可能留下停机确认前的临时样本，归入 `unconfirmed_readbacks`，不计入已确认结果。三种原始输入均缺完整混跑观测，不能跨启动拼接。
+`--m1` 读取 G04 当前版本冷 OFF 的结果和同目录 `root-0.bin` 至 `root-3.bin`。按当前模型重新校验每个已报告根的原始回读、推理结果及终态。四个根的正确数只用于本轮功能诊断。三种原始输入均缺完整混跑观测，不能跨启动拼接。
+
+## 周期对照
+
+在 Darwin 上使用同一份生产 QEMU 源码和构建，分别生成冷 OFF 的签名测试目录、Cargo target 和采集目录。每个末级目录须全新。下列命令逐轮执行，既有失败轮保留原件和退出码。
+
+```sh
+base=$(mktemp -d)
+for pacing in relative absolute
+do
+    python3 -B tools/r712_periodic.py --build "$base/$pacing-build" --pacing "$pacing" \
+        --qemu-source target/r712-qemu --output "$base/$pacing-run"
+    echo "$?" > "$base/$pacing.exit"
+    if test -f "$base/$pacing-run/capture/run.json"
+    then
+        python3 -B tools/r712_measurements.py --periodic "$base/$pacing-run" > "$base/$pacing.json"
+    fi
+done
+```
+
+复用已有镜像时以 `--kernel "$base/$pacing-build/kernel.elf" --fixture "$base/$pacing-build/fixture"` 替换 `--build` 及其参数，并给出新的 `--output`。默认和省略 `pacing` 的旧计划均按 `relative` 核对原始摘要。显式 `absolute` 使用另一组固定源码和 ELF 摘要。两个模式均保持同一求和规模、500 ms 周期、签名 RT 参数和原有校验。
+
+每个槽独立推进睡眠目标。`relative` 用本轮求和后的读钟加一周期，计算和派发耗时会逐轮累积。`absolute` 以首次求和后的客体读钟定相，以后从上次目标加一周期。若求和后读钟已到达或超过新目标，或目标越出有符号时间范围，业务写入失败标志并触发异常。两次系统调用之间仍可能延迟。首读钟与内核的名义释放点有偏差，停止时的最后一个目标和完成计数也不足以还原逐次唤醒误差。比较时保留每轮的 `producer_status`、作业数、结算 CPU 和响应时间，分别列出未完成轮。
+
+## M1 分段与主动节拍
+
+[采集端](../../tools/verify_r712_m1.py) 在原有 90 秒限时内等待四根终态及 CPU0 和工作核的两项有效进度，显式错误可提前结束。停止后核对 QMP 暂停状态并重读四根，完成后才置 `stopped_readback=true`。未确认的临时样本归入 `unconfirmed_readbacks`，不计入已确认结果。旧记录缺少该标记时保留原回放规则，标记输出为 `null`。
+
+[根任务](../../tools/fixtures/r712_m1.rs) 的四个客体单调钟读数为开始、批末、恢复后和终态前。各字段以 ns 计。
+
+| 字段 | 观测范围 |
+| --- | --- |
+| `load_and_batch_wall_ns` | 开始至三次分类完成，含模型加载、等待和中途派发。旧字段 `inference_wall_ns` 保持相同口径。 |
+| `sleep_target_ns` | 夹具指定的绝对睡眠目标，等于批末加 2 ms。 |
+| `batch_end_to_resumed_wall_ns`、`resumed_after_target_ns` | 分别从批末、指定目标到恢复后读钟。包含调用和读钟路径上的延迟，缺少实际阻塞和变为可运行的时间戳。 |
+| `through_wake_wall_ns`、`resumed_to_done_wall_ns`、`start_to_done_wall_ns` | 开始至恢复、恢复至终态前、开始至终态前。根 2 恢复后还处理子任务与 Join。 |
+
+[根 3 的 FILE 客户端](../../tools/fixtures/r712_m1_file.rs) 读取六次，每次 8 字节，取得 44 字节权重并核对填充。第 2 至 6 次读取前主动等到下一个 100 ms 边界再加 5 ms。`file_pacing` 给出五个计划等待及周期和偏移。这些等待已包含在批次墙钟中，不能固定扣减 500 ms，也无法从总时长判断设备服务时间。缺少分次读钟与 CPU 结算，`file_pacing.actual_wait_ns` 和 `model_cpu_ns` 保持 `null`。
 
 ## 同次运行的归一化输入
 

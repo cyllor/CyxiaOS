@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from tests.host.test_v0303_realtime_default import reference_qmp, rows, uart
 from tools import r712_measurements as measure
+from tools import r712_periodic as periodic
 from tools.r712_catalog import VARIANTS
 
 
@@ -240,6 +241,13 @@ class MixedMeasurements(unittest.TestCase):
             path.write_text(json.dumps(raw))
             result = measure.m1_observations(path)
             self.assertEqual(result["roots"]["0"]["inference_wall_ns"], 10)
+            timing = result["roots"]["0"]
+            self.assertEqual(timing["load_and_batch_wall_ns"], 10)
+            self.assertEqual(timing["batch_end_to_resumed_wall_ns"], 2_000_000)
+            self.assertEqual(timing["resumed_after_target_ns"], 0)
+            self.assertEqual(timing["resumed_to_done_wall_ns"], 10)
+            self.assertIsNone(timing["model_cpu_ns"])
+            self.assertIsNone(timing["file_pacing"])
             self.assertEqual(result["unobserved"], 3)
             self.assertEqual(result["correct"], 1)
             self.assertIn("predictions", result["unconfirmed_readbacks"]["1"])
@@ -249,6 +257,70 @@ class MixedMeasurements(unittest.TestCase):
             path.write_text(json.dumps(raw))
             with self.assertRaises(ValueError):
                 measure.m1_observations(path)
+
+    def test_file_waits_are_included_but_never_guessed(self):
+        m1 = measure.m1
+        model = m1.MODEL.read_bytes()
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "result.json"
+            blob = m1.WIRE.pack(m1.MAGIC, 6, 10, 510_000_010, 515_000_010, *m1.expected(model),
+                                0, 0, 0, 0, 44, 3, 0, 515_000_020)
+            raw = dict(case=m1.CASE, status="FAIL", formal_verdict=False, clock_domain="guest_monotonic",
+                       model_sha256=sha256(model).hexdigest(), workload=m1.workload(),
+                       probes={"3": m1.probe(blob, "3")})
+            path.with_name("root-3.bin").write_bytes(blob)
+            path.write_text(json.dumps(raw))
+            timing = measure.m1_observations(path)["roots"]["3"]
+            self.assertEqual(timing["load_and_batch_wall_ns"], 510_000_000)
+            self.assertEqual(timing["batch_end_to_resumed_wall_ns"], 5_000_000)
+            self.assertEqual(timing["resumed_after_target_ns"], 3_000_000)
+            self.assertEqual(timing["file_pacing"]["planned_sleeps"], 5)
+            self.assertIsNone(timing["file_pacing"]["actual_wait_ns"])
+            raw.update(stopped_readback=False, probes={})
+            path.write_text(json.dumps(raw))
+            partial = measure.m1_observations(path)
+            self.assertIn("3", partial["unconfirmed_readbacks"])
+            self.assertEqual(partial["correct"], 0)
+            raw.update(probes={"3": m1.probe(blob, "3")})
+            path.write_text(json.dumps(raw))
+            with self.assertRaises(ValueError):
+                measure.m1_observations(path)
+
+    def test_periodic_default_and_absolute_have_distinct_immutable_sources(self):
+        rt = measure.native
+        with patch.object(rt, "assemble_business", side_effect=lambda _, __, source: source):
+            baseline = rt.compile_business(None, None, "periodic")
+            self.assertEqual(periodic.compile_workload(None, None, "periodic", pacing="relative"), baseline)
+            absolute = periodic.compile_workload(None, None, "periodic", pacing="absolute")
+        self.assertEqual(sha256(baseline.encode()).hexdigest(), measure.PERIODIC_SOURCE)
+        self.assertEqual(sha256(absolute.encode()).hexdigest(), measure.ABSOLUTE_SOURCE)
+        self.assertIn("add x0, x0, x25", baseline)
+        self.assertIn("ldr x26, [x19, #24]", absolute)
+        self.assertIn("csel x26, x0, x26, eq", absolute)
+        self.assertIn("adds x26, x26, x25", absolute)
+        self.assertIn("str x26, [x19, #56]", absolute)
+
+    def test_periodic_build_isolated_and_bound_to_selected_package(self):
+        rt = periodic.rt
+        with TemporaryDirectory() as folder:
+            work = Path(folder) / "absolute"
+            kernel = work / "kernel.elf"
+            fixture = work / "fixture"
+
+            def prepare(output, rustc, case, control_plane, workload, policy):
+                self.assertEqual((output, case, control_plane, policy),
+                                 (fixture, "periodic", "off", rt.periodic_policy))
+                workload(rustc, output / "native", case)
+                return {"catalog_sha256": {}}
+
+            with patch.object(rt, "prepare_signed_fixture", side_effect=prepare), \
+                 patch.object(rt, "build", return_value=(kernel, {})) as build, \
+                 patch.object(rt, "compile_periodic_business") as compile_business:
+                self.assertEqual(periodic.build(work, "absolute"), (kernel, fixture))
+                self.assertTrue(compile_business.call_args.kwargs["absolute"])
+                self.assertEqual(build.call_args.args[:2], (work, fixture))
+                with self.assertRaises(FileExistsError):
+                    periodic.build(work, "relative")
 
     def test_concurrent_arithmetic_only_verifies_the_latest_retained_sums(self):
         rt = measure.native
@@ -296,9 +368,19 @@ class MixedMeasurements(unittest.TestCase):
                                 PERIODIC_IMAGE=rt.digest(root / "business-package.elf")):
                 result = measure.periodic_observations(root)
                 self.assertEqual(result["status"], "NOT_MEASURABLE")
+                self.assertEqual(result["pacing"], "relative")
                 self.assertEqual(result["ordinary"]["latest_sums_checked"], 2)
                 self.assertEqual(result["ordinary"]["reported_completions"], 6)
                 self.assertIsNone(result["ordinary"]["correct_per_second"])
+                for pacing in ["absolute", "unregistered", None, []]:
+                    (root / "plan.json").write_text(json.dumps(dict(plan, pacing=pacing)))
+                    with self.assertRaises(ValueError):
+                        measure.periodic_observations(root)
+                with patch.multiple(measure, ABSOLUTE_SOURCE=rt.digest(root / "business.rs"),
+                                    ABSOLUTE_IMAGE=rt.digest(root / "business-package.elf")):
+                    (root / "plan.json").write_text(json.dumps(dict(plan, pacing="absolute")))
+                    self.assertEqual(measure.periodic_observations(root)["pacing"], "absolute")
+                (root / "plan.json").write_text(json.dumps(plan))
                 record("3", total - 1)
                 with self.assertRaises(ValueError):
                     measure.periodic_observations(root)

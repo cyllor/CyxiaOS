@@ -460,7 +460,10 @@ class SignedSchedulerSettlementTests(unittest.TestCase):
         program = "\n".join((
             poll_program(),
             declaration(resident, "DYNAMIC_DISPATCH_RESUME_NS", "static"),
-            block(resident, "fn pace_dynamic_dispatch("),
+            # Exercise both pacing branches independently of the extracted
+            # local ledger. Remote receipt accounting has its own crate tests.
+            block(resident, "fn pace_dynamic_dispatch(").replace(
+                'feature = "v040-role-handoff"', 'handoff_pacing'),
             block(resident, "pub(super) fn dynamic_dispatch_deferred(").replace("pub(super) ", ""),
             r'''
 // Exercise the actual worker branch. A mutable borrow stands in for the
@@ -486,7 +489,11 @@ fn reaches_scheduler(now: u64) -> bool {
 fn only_fresh_general_dispatches_wait_for_refill() {
     WAKE_READY.store(true, Ordering::Release);
     EPOCH.store(7, Ordering::Release);
-    let limit = KERNEL_COORDINATION_LIMIT_NS * 2 / 3;
+    let limit = if cfg!(handoff_pacing) {
+        KERNEL_COORDINATION_LIMIT_NS / 2
+    } else {
+        KERNEL_COORDINATION_LIMIT_NS * 2 / 3
+    };
     let mut b = Budget::seeded(Class::Coordination, limit - 1, true);
     pace_dynamic_dispatch(&b.ledger, b.now).unwrap();
     assert!(reaches_scheduler(b.now));
@@ -510,6 +517,7 @@ fn only_fresh_general_dispatches_wait_for_refill() {
 }
 '''.replace("// ACTUAL_DISPATCH_GUARD", guard.replace("super::signed_resident::", ""))))
         self.run_cases(program, 8)
+        self.run_cases(program, 8, ("--cfg", "handoff_pacing"))
 
     def test_actual_stopped_dispatch_custody_and_paid_completion(self):
         self.run_cases(source_program(), 15)

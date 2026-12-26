@@ -252,7 +252,7 @@ class F04WaitEnrollDefaultPathEvidence(unittest.TestCase):
 
         self.assertNotIn("v040-time-quality-candidate", default)
         self.assertNotIn("v040-f03-shared-ro-map-trial", default)
-        allowed = {FEATURE, "v040-cap-validate-native-gate-trial"}
+        allowed = {FEATURE, "v040-cap-validate-native-gate-trial", "v040-role-handoff"}
         for name in self.features:
             if name.startswith("v040-") and name not in allowed:
                 self.assertNotIn(

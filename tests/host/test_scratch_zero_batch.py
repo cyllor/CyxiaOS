@@ -1,6 +1,6 @@
 """Run production zero-read and Disk callers through an explicit I/O seam.
 
-The unchanged VirtIO driver's own tests cover DMA validation. This harness
+The VirtIO driver's own tests cover DMA validation. This harness
 checks the real caller's coverage, token/ACK routing and error propagation;
 it does not measure native performance or claim Guest acceptance.
 """
@@ -61,12 +61,12 @@ struct ScratchBlock {
  acks:Vec<Token>,drains:usize,polls:usize,stops:usize,fenced:bool,retained:bool,
  dirty:Option<(u64,usize)>,dirty_byte:u8,reverse:bool,fail_begin:usize,fail_drain:bool,fail_poll:usize,fail_ack:usize,
  corrupt:u8,last:Option<Completion>,slot_op:[Option<Operation>;8],slot_seq:[usize;8],
- scan_checks:Vec<usize>,empty_polls:Vec<usize>,waits:Vec<usize>,
+ scan_checks:Vec<usize>,empty_polls:Vec<usize>,waits:Vec<usize>,copied_bytes:usize,
 }
 impl Default for ScratchBlock {
  fn default()->Self {Self{capacity:8,sectors:BLOCK_COUNT as u64*8,requests:Vec::new(),pending:[false;8],
   returned:[false;8],acks:Vec::new(),drains:0,polls:0,stops:0,fenced:false,retained:false,
-  dirty:None,dirty_byte:1,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None,slot_op:[None;8],slot_seq:[0;8],scan_checks:Vec::new(),empty_polls:Vec::new(),waits:Vec::new()}}
+  dirty:None,dirty_byte:1,reverse:false,fail_begin:0,fail_drain:false,fail_poll:0,fail_ack:0,corrupt:0,last:None,slot_op:[None;8],slot_seq:[0;8],scan_checks:Vec::new(),empty_polls:Vec::new(),waits:Vec::new(),copied_bytes:0}}
 }
 impl ScratchBlock {
  fn sectors(&self)->u64 {self.sectors}
@@ -96,6 +96,23 @@ impl ScratchBlock {
  }
  fn poll_with_checkpoint<E>(&mut self,out:&mut [u8;TRANSFER_BYTES],_:&Board,
      checkpoint:&mut (impl FnMut()->Result<(),E>+?Sized))->Result<Option<Completion>,PollError<E>> {
+  self.poll_inner(Some(out),checkpoint)
+ }
+ fn poll_retained_with_checkpoint<E>(&mut self,_:&Board,
+     checkpoint:&mut (impl FnMut()->Result<(),E>+?Sized))->Result<Option<Completion>,PollError<E>> {
+  self.poll_inner(None,checkpoint)
+ }
+ fn retained_read_is_zero_with_checkpoint<E>(&mut self,c:Completion,
+     checkpoint:&mut (impl FnMut()->Result<(),E>+?Sized))->Result<bool,PollError<E>> {
+  assert!(self.pending[c.token.0]&&self.returned[c.token.0]);
+  assert_eq!(self.slot_op[c.token.0],Some(c.operation));
+  assert_eq!(self.slot_seq[c.token.0],c.submission);
+  for _ in 0..TRANSFER_BYTES/256 {checkpoint().map_err(PollError::Checkpoint)?;}
+  Ok(!self.dirty.is_some_and(|(sector,offset)| c.operation==Operation::Read(sector)
+       &&offset<TRANSFER_BYTES&&self.dirty_byte!=0))
+ }
+ fn poll_inner<E>(&mut self,out:Option<&mut [u8;TRANSFER_BYTES]>,
+     checkpoint:&mut (impl FnMut()->Result<(),E>+?Sized))->Result<Option<Completion>,PollError<E>> {
   checkpoint().map_err(PollError::Checkpoint)?;self.polls+=1;
   if self.fail_poll==self.polls {return Err(PollError::Driver(DriverError::Response));}
   if self.empty_polls.contains(&self.polls) {return Ok(None);}
@@ -107,8 +124,11 @@ impl ScratchBlock {
   let i=if self.reverse {*choices.iter().max_by_key(|i|self.slot_seq[**i]).unwrap()}
         else {*choices.iter().min_by_key(|i|self.slot_seq[**i]).unwrap()};
   self.returned[i]=true;
-  let op=self.slot_op[i].unwrap();out.fill(0);
-  if let Some((sector,offset))=self.dirty {if op==Operation::Read(sector) {out[offset]=self.dirty_byte;}}
+  let op=self.slot_op[i].unwrap();
+  if let Some(out)=out {
+   out.fill(0);self.copied_bytes+=TRANSFER_BYTES;
+   if let Some((sector,offset))=self.dirty {if op==Operation::Read(sector) {out[offset]=self.dirty_byte;}}
+  }
   let mut c=Completion{token:Token(i),submission:self.slot_seq[i],operation:op,latency_ns:1};
   if self.corrupt==1 {c.token=Token(999);}
   if self.corrupt==2 {c.operation=Operation::Write(0);}
@@ -342,6 +362,7 @@ fn scan_meter(refuse:usize)->Result<(),SecurityError> {
   assert_eq!(require_zero_blocks(&mut disk,8..4098),expected);
   assert_eq!(disk.reads,4090);
   assert_eq!((d.drains,d.acks.len(),d.stops),(2,8180,0));
+  assert_eq!(d.copied_bytes,0,"range scans must reduce retained DMA in place");
   assert!(d.is_quiescent());
   assert!(d.requests.iter().copied().eq((8*8..4098*8).step_by(4).map(Operation::Read)));
   assert!(d.scan_checks.iter().copied().eq(std::iter::repeat_n(9,8180)));
@@ -351,8 +372,8 @@ fn scan_meter(refuse:usize)->Result<(),SecurityError> {
 // ---- continuous range pipeline: queue-full overlap, no DMA growth ----
 
 #[test] fn range_pipeline_clean_range_counts_every_block_and_reuses_slots() {
- // Ranges both below and far above the 8-slot queue (and the 16-entry acked
- // ring) must count each block exactly once and reuse slots in admission order.
+ // Ranges both below and far above the 8-slot queue must count each block
+ // exactly once and reuse slots in admission order.
  for blocks in [1usize,2,4,5,8,17,40] {
   let mut d=ScratchBlock::default();let mut count=0;
   assert_eq!(check_zero_range_metered(&mut d,64,blocks,&mut count,&mut ||Ok(())),Ok(true));
@@ -360,6 +381,17 @@ fn scan_meter(refuse:usize)->Result<(),SecurityError> {
   assert_eq!(d.acks.len(),blocks*2);
   assert!(d.is_quiescent());
   assert!(d.requests.iter().copied().eq((0..blocks*2).map(|i|Operation::Read(64+i as u64*4))));
+ }
+}
+#[test] fn range_pipeline_counts_pairs_even_when_one_half_waits_many_queue_turns() {
+ // Complete the latest submission first. Older transfers remain in flight
+ // while one slot is repeatedly refilled, even across 16 later ACKs.
+ for capacity in 1..=8 {
+  let mut d=ScratchBlock{capacity,reverse:true,..ScratchBlock::default()};let mut count=0;
+  assert_eq!(check_zero_range_metered(&mut d,64,40,&mut count,&mut ||Ok(())),Ok(true));
+  assert_eq!(d.acks.len(),80);
+  assert_eq!(count,40,"capacity {capacity}");
+  assert!(d.is_quiescent());
  }
 }
 #[test] fn range_pipeline_checks_every_byte_across_batch_boundaries() {

@@ -3020,7 +3020,9 @@ impl Group {
         self.runtime_vm_call(space,|view|view.try_retire_step())
     }
     fn runtime_jit_allows_entry(&mut self,space:Space,actor:Identity)->bool{
-        self.runtime_vm_call(space,|view|Ok(view.jit_allows_entry(actor))).unwrap_or(false)
+        self.vm.key_for_space(space)
+            .and_then(|key| self.vm.with_execution(key, |view| Ok(view.jit_allows_entry(actor))))
+            .unwrap_or(false)
     }
     fn runtime_exec_allowed(&mut self,space:Space)->bool{
         #[cfg(not(any(feature = "v0303-native-fork-vm-trial", feature = "v0303-group-arena-trial")))]

@@ -57,6 +57,11 @@ impl<Q: Copy, R: Copy> Mailbox<Q, R> {
         self.state.load(Ordering::Acquire) == PENDING
     }
 
+    /// A wake predicate only. The original producer still needs take's CAS.
+    pub fn receipt_ready(&self) -> bool {
+        self.state.load(Ordering::Acquire) == COMPLETE
+    }
+
     pub fn publish(&self, key: Key, request: Q) -> Result<(), Error> {
         self.state
             .compare_exchange(EMPTY, WRITING, Ordering::Acquire, Ordering::Relaxed)
