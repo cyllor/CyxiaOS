@@ -1817,5 +1817,132 @@ class RoleDeadlineGateObservationTests(unittest.TestCase):
                     self.assertEqual(record["observation"]["recorded"], parent_raw == self.parent())
 
 
+
+
+def legacy_retirement_elf(*, flags=6, extent=8, info=0x11, missing=False, duplicate=False, odd=False, alias=False,
+        alias_pa=None, duplicate_load=False):
+    raw = bytearray(1024)
+    names = [b"_ZN12cyxia_kernel3smp10production15signed_business"
+             b"13task_services8parallel17legacy_retirement" + field + b"17h0123456789abcdefE.0"
+             for field in (b"11GROUP_STATE", b"11CHILD_STATE")]
+    strings = b"\0"
+    offsets = []
+    for name in names:
+        offsets.append(len(strings))
+        strings += name + b"\0"
+    struct.pack_into("<16sHHIQQQIHHHHHH", raw, 0, b"\x7fELF\x02\x01\x01".ljust(16, b"\0"),
+                     2, 183, 1, 0x1000, 64, 768, 0, 64, 56, 2 if alias_pa is not None or duplicate_load else 1, 64, 4, 0)
+    struct.pack_into("<IIQQQQQQ", raw, 64, 1, flags, 0, 0x1000, 0x2000, 0, 2048, 8)
+    if alias_pa is not None:
+        # A second, different virtual mapping overlaps the physical object
+        # independently of the symbol's original virtual address.
+        struct.pack_into("<IIQQQQQQ", raw, 120, 1, 6, 0, 0x4000, alias_pa, 0, 8, 8)
+    elif duplicate_load:
+        struct.pack_into("<IIQQQQQQ", raw, 120, 1, flags, 0, 0x1000, 0x2000, 0, 2048, 8)
+    count = 1 if missing else 2
+    for i in range(count):
+        va = 0x1040 + (0 if alias else 8 * i) + (1 if odd else 0)
+        struct.pack_into("<IBBHQQ", raw, 216 + 24 * i, offsets[i], info, 0, 1, va, extent)
+    if duplicate:
+        struct.pack_into("<IBBHQQ", raw, 216 + 24 * count, offsets[0], info, 0, 1, 0x1080, extent)
+        count += 1
+    raw[320:320 + len(strings)] = strings
+    struct.pack_into("<IIQQQQIIQQ", raw, 832, 0, 8, 3, 0x1000, 0, 2048, 0, 0, 8, 0)
+    struct.pack_into("<IIQQQQIIQQ", raw, 896, 0, 2, 0, 0, 192, 24 * (count + 1), 3, 1, 8, 24)
+    struct.pack_into("<IIQQQQIIQQ", raw, 960, 0, 3, 0, 0, 320, len(strings), 0, 0, 1, 0)
+    return bytes(raw)
+
+
+
+class LegacyRetirementStateObservationTests(unittest.TestCase):
+    def test_exact_legacy_case_only(self):
+        from legacy_retirement_state_observation import applies
+        self.assertTrue(applies(SimpleNamespace(case="runtime-parallel", feature="v0303-group-parallel-trial")))
+        for workload in (None, SimpleNamespace(case="runtime-arena", feature="v0303-group-parallel-trial"),
+                         SimpleNamespace(case="runtime-parallel", feature="v0303-dynamic-runtime-trial")):
+            self.assertFalse(applies(workload))
+
+    def test_defined_identity_and_nonoverlap(self):
+        from legacy_retirement_state_observation import discover
+        self.assertEqual(set(discover(legacy_retirement_elf())), {"group", "child"})
+        for kwargs in ({"flags": 4}, {"flags": 7}, {"extent": 4}, {"info": 0x12},
+                       {"missing": True}, {"duplicate": True}, {"odd": True}, {"alias": True},
+                       {"alias_pa": 0x2040}, {"duplicate_load": True}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                discover(legacy_retirement_elf(**kwargs))
+
+    def run_capture(self, values, *, running=False, expired=False):
+        from legacy_retirement_state_observation import capture_legacy_retirement_states
+        commands, reads = [], []
+        qmp = SimpleNamespace(deadline=1 if expired else 100,
+                              execute=lambda command: (commands.append(command) or {"running": running}))
+        def capture(filename, location):
+            self.assertEqual(location["size"], 8)
+            value = values[len(reads)]
+            reads.append(filename)
+            return value if isinstance(value, bytes) else struct.pack("<Q", value)
+        original = qmp.deadline
+        with patch("legacy_retirement_state_observation.time.monotonic", return_value=2):
+            result, errors = capture_legacy_retirement_states(legacy_retirement_elf(), qmp, capture)
+        self.assertEqual(qmp.deadline, original)
+        self.assertFalse(result["authoritative"])
+        self.assertFalse(result["retirement_proof"])
+        return result, errors, commands, reads
+
+    def test_stable_valid_states_never_are_retirement_proof(self):
+        for group, child in ((0, 0), (2, 1), (3, 3), (4, 4), (6, 6), (7, 0), (8, 6), ((1 << 63) | 4, 6)):
+            with self.subTest(group=group, child=child):
+                result, errors, commands, reads = self.run_capture((group, child) * 2)
+                self.assertEqual(errors, {})
+                self.assertEqual(commands, ["query-status"])
+                self.assertEqual(len(reads), 4)
+                self.assertEqual(result["capture_status"], "STABLE_NON_AUTHORITATIVE_STATES")
+                self.assertEqual(result["group"]["raw"], group)
+                self.assertEqual(result["child"]["raw"], child)
+                self.assertEqual(result["group"]["fenced"], bool(group & (1 << 63)))
+                self.assertTrue(all(x["complete"] for x in result["raw"].values()))
+
+    def test_allowance_expires_before_second_read(self):
+        from legacy_retirement_state_observation import capture_legacy_retirement_states
+        commands, reads = [], []
+        qmp = SimpleNamespace(deadline=10, execute=lambda name: (commands.append(name) or {"running": False}))
+        def capture(filename, location):
+            reads.append(filename)
+            return struct.pack("<Q", 2)
+        with patch("legacy_retirement_state_observation.time.monotonic", side_effect=[0, 0, 0, 10]):
+            result, errors = capture_legacy_retirement_states(legacy_retirement_elf(), qmp, capture)
+        self.assertEqual(qmp.deadline, 10)
+        self.assertEqual(commands, ["query-status"])
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(result["capture_status"], "INCOMPLETE")
+        self.assertIn("1-group", errors)
+        self.assertTrue(result["raw"]["1-group"]["complete"])
+        self.assertNotIn("group", result)
+
+    def test_invalid_unstable_partial_and_running_are_not_proof(self):
+        for values, kwargs, status in (
+            ((1, 2, 1, 2), {}, "UNRECOGNIZED_STABLE_STATES_NOT_PROOF"),
+            ((2, 7, 2, 7), {}, "UNRECOGNIZED_STABLE_STATES_NOT_PROOF"),
+            ((2, 1, 3, 1), {}, "UNSTABLE_NOT_PROOF"),
+            ((2, b"short"), {}, "INCOMPLETE"),
+            ((), {"running": True}, "INCOMPLETE"),
+            ((), {"expired": True}, "INCOMPLETE"),
+        ):
+            with self.subTest(values=values, kwargs=kwargs):
+                result, errors, commands, reads = self.run_capture(values, **kwargs)
+                self.assertEqual(result["capture_status"], status)
+                self.assertNotIn("group", result)
+                self.assertNotIn("child", result)
+                if status == "INCOMPLETE":
+                    self.assertTrue(errors)
+                if kwargs.get("running") or kwargs.get("expired"):
+                    self.assertEqual(reads, [])
+                if kwargs.get("expired"):
+                    self.assertEqual(commands, [])
+                if values == (2, b"short"):
+                    self.assertEqual(result["raw"]["1-child"]["bytes"], 5)
+                    self.assertFalse(result["raw"]["1-child"]["complete"])
+
+
 if __name__ == "__main__":
     unittest.main()
